@@ -200,6 +200,7 @@ mod tests {
             }
             seen += 1;
         }
+        assert!(seen >= 13, "only {seen} L1 documents");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 }

@@ -16,8 +16,12 @@ look() { "$PY" "$HERE/look" "$@"; }
 # The dialog's position and controls are fixed; the checks below wait for it instead of
 # trusting fixed pauses (the first Save As after a boot takes noticeably longer to appear).
 POPUP="230 128 400 140"                # the folder pop-up above the file list
+# The file list's left frame: a solid line 100 pixels high while the dialog is up. Document
+# text behind the dialog never makes such a line, but large type did fill the region of the
+# Save button that an earlier check counted.
+FRAME="236 150 237 250"
 m menu 53 9 80 123                     # File > Save As...
-look wait-dark 478 272 552 296 100     # the Save button is drawn
+look wait-dark $FRAME 100              # the dialog is drawn
 sleep 0.3
 for try in 1 2 3; do
   m click 514 211                      # Desktop
@@ -43,6 +47,6 @@ case $type in
 esac
 sleep 0.3
 m key Return
-look wait-light 478 272 552 296 5      # the dialog has closed
+look wait-light $FRAME 90              # the dialog has closed
 sleep 0.5
 "$PY" "$HERE/getfile" "$name" "$out"
