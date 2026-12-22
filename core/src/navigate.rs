@@ -1,5 +1,5 @@
-//! Moving the insertion point and extending the selection with the keyboard
-//! (spec/keyboard.md, experiments K1 and K2).
+//! Moving the insertion point and selecting, with the keyboard (spec/keyboard.md, experiments
+//! K1 and K2) and the mouse (spec/mouse.md, experiment M1).
 
 use crate::document::{Position, Story};
 use crate::layout::{Frame, Line, Metrics, lay_out};
@@ -9,17 +9,59 @@ use crate::units::Twips;
 #[derive(Clone, Debug)]
 pub struct Layout {
     pub paragraphs: Vec<Vec<Line>>,
+    /// The top of each paragraph, from the top of the story's first line.
+    pub tops: Vec<f64>,
 }
 
 impl Layout {
     /// Left-aligned layout; other alignments are not yet placed.
     pub fn new(story: &Story, metrics: &dyn Metrics, paper_width: Twips) -> Layout {
-        let paragraphs = story
+        let paragraphs: Vec<Vec<Line>> = story
             .paragraphs
             .iter()
             .map(|p| lay_out(p, metrics, &Frame::new(&p.format, paper_width)))
             .collect();
-        Layout { paragraphs }
+        let mut tops = Vec::with_capacity(paragraphs.len());
+        let mut y = 0.0;
+        for lines in &paragraphs {
+            tops.push(y);
+            y += lines.iter().map(|l| l.height).sum::<f64>();
+        }
+        Layout { paragraphs, tops }
+    }
+
+    /// The line at height `y` from the top of the story: above the first line counts as the
+    /// first, below the last as the last.
+    pub fn line_at(&self, y: f64) -> (usize, usize) {
+        for (p, lines) in self.paragraphs.iter().enumerate() {
+            for (l, line) in lines.iter().enumerate() {
+                if y < self.tops[p] + line.top + line.height {
+                    return (p, l);
+                }
+            }
+        }
+        let p = self.paragraphs.len() - 1;
+        (p, self.paragraphs[p].len() - 1)
+    }
+
+    /// Where a click puts the insertion point: the character edge nearest to `x` on the line
+    /// at `y`. Left of a line that is its start; right of it its end, before the spaces a
+    /// wrapped line ends with.
+    pub fn hit(&self, x: f64, y: f64) -> Position {
+        let (p, l) = self.line_at(y);
+        self.nearest(p, l, x)
+    }
+
+    /// The character under a point, as the position before it: the one whose span holds `x`,
+    /// the first left of the line, the last right of it (its last space for a wrapped line).
+    pub fn char_at(&self, x: f64, y: f64) -> Position {
+        let (p, l) = self.line_at(y);
+        let edges = &self.paragraphs[p][l].edges;
+        let at = edges
+            .windows(2)
+            .find(|w| x < w[1].1)
+            .map_or_else(|| edges[edges.len().saturating_sub(2)].0, |w| w[0].0);
+        Position::new(p, at)
     }
 
     /// The line a position is on: a position where one line ends and the next starts belongs
@@ -259,6 +301,95 @@ pub fn move_selection(story: &Story, layout: &Layout, sel: Selection, mv: Move, 
     }
 }
 
+/// What a click selects by: characters (one click), words (two) or paragraphs (three).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unit {
+    Char,
+    Word,
+    Paragraph,
+}
+
+/// The start of a mouse selection: what the first click selected, by which unit. A drag with
+/// the button held, or a later Shift-click, extends from it by the same unit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Click {
+    pub unit: Unit,
+    pub from: Position,
+    pub to: Position,
+}
+
+/// Characters a double click takes as one word: letters, digits and hyphens. (Apostrophes,
+/// digit groups with commas and other punctuation are untested.)
+fn is_click_word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '-'
+}
+
+/// The range a click of `unit` at the character or edge `pos` selects.
+fn unit_range(story: &Story, unit: Unit, pos: Position) -> (Position, Position) {
+    match unit {
+        Unit::Char => (pos, pos),
+        Unit::Word => {
+            let text = story.paragraphs[pos.paragraph].text();
+            match text[pos.offset..].chars().next() {
+                Some(c) if is_click_word_char(c) => {
+                    let start = text[..pos.offset]
+                        .char_indices()
+                        .rev()
+                        .take_while(|&(_, c)| is_click_word_char(c))
+                        .last()
+                        .map_or(pos.offset, |(i, _)| i);
+                    let end = text[pos.offset..]
+                        .char_indices()
+                        .find(|&(_, c)| !is_click_word_char(c))
+                        .map_or(text.len(), |(i, _)| pos.offset + i);
+                    (Position::new(pos.paragraph, start), Position::new(pos.paragraph, end))
+                }
+                // Any other character is a word of its own.
+                Some(c) => (pos, Position::new(pos.paragraph, pos.offset + c.len_utf8())),
+                None => (pos, pos),
+            }
+        }
+        Unit::Paragraph => {
+            let start = Position::new(pos.paragraph, 0);
+            let end = if pos.paragraph + 1 < story.paragraphs.len() {
+                Position::new(pos.paragraph + 1, 0) // with its paragraph mark
+            } else {
+                Position::new(pos.paragraph, story.paragraphs[pos.paragraph].text().len())
+            };
+            (start, end)
+        }
+    }
+}
+
+/// The position a click of `unit` uses: the nearest edge for one click, the character under
+/// the pointer for more.
+fn click_pos(layout: &Layout, unit: Unit, x: f64, y: f64) -> Position {
+    if unit == Unit::Char { layout.hit(x, y) } else { layout.char_at(x, y) }
+}
+
+/// A click (`count` 1, 2 or 3 in a row) at `x`, `y`: the selection it makes, and what a drag
+/// or a later Shift-click extends from.
+pub fn click(story: &Story, layout: &Layout, x: f64, y: f64, count: u8) -> (Selection, Click) {
+    let unit = match count {
+        0 | 1 => Unit::Char,
+        2 => Unit::Word,
+        _ => Unit::Paragraph,
+    };
+    let (from, to) = unit_range(story, unit, click_pos(layout, unit, x, y));
+    (Selection { anchor: from, active: to, goal_x: None }, Click { unit, from, to })
+}
+
+/// Dragging to, or Shift-clicking at, `x`, `y`: the selection runs from the far end of what the
+/// first click selected to the far end of the same unit at the pointer.
+pub fn extend(story: &Story, layout: &Layout, start: &Click, x: f64, y: f64) -> Selection {
+    let (from, to) = unit_range(story, start.unit, click_pos(layout, start.unit, x, y));
+    if from < start.from {
+        Selection { anchor: start.to, active: from, goal_x: None }
+    } else {
+        Selection { anchor: start.from, active: to.max(start.to), goal_x: None }
+    }
+}
+
 /// Delete (backspace) and forward delete (also ⌥Delete): removes the selection, or the
 /// character before or after the insertion point. Returns the new insertion point.
 pub fn delete(story: &mut Story, sel: Selection, forward_delete: bool) -> Position {
@@ -410,6 +541,111 @@ mod tests {
             seen += 1;
         }
         assert_eq!(seen, 46, "K1 and K2 documents found");
+        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// Replays the M1 variants: K2's text, the mouse actions, then "#" typed over the selection,
+    /// compared with WriteNow's text. Screen x is paper x + 1; the first line's top is at
+    /// screen y 64.
+    #[test]
+    fn lab_mouse_m1() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        #[derive(Clone, Copy)]
+        enum A {
+            C(i32, i32),
+            D(i32, i32),
+            T(i32, i32),
+            S(i32, i32),
+            Drag(i32, i32, i32, i32),
+            DDrag(i32, i32, i32, i32),
+        }
+        use A::*;
+        let variants: Vec<(&str, Vec<A>)> = vec![
+            ("w156", vec![C(156, 72)]),
+            ("w157", vec![C(157, 72)]),
+            ("w161", vec![C(161, 72)]),
+            ("w162", vec![C(162, 72)]),
+            ("w163", vec![C(163, 72)]),
+            ("w166", vec![C(166, 72)]),
+            ("m220", vec![C(220, 72)]),
+            ("m221", vec![C(221, 72)]),
+            ("end530", vec![C(530, 72)]),
+            ("end600", vec![C(600, 72)]),
+            ("left30", vec![C(30, 88)]),
+            ("lastend", vec![C(400, 184)]),
+            ("below", vec![C(300, 300)]),
+            ("gap80", vec![C(161, 80)]),
+            ("gap81", vec![C(161, 81)]),
+            ("gap82", vec![C(161, 82)]),
+            ("dbrown", vec![D(150, 72)]),
+            ("dknown", vec![D(490, 72)]),
+            ("dwell", vec![D(450, 72)]),
+            ("dhyphen", vec![D(467, 72)]),
+            ("dspace", vec![D(134, 72)]),
+            ("dcomma", vec![D(352, 72)]),
+            ("ddigits", vec![D(445, 120)]),
+            ("dcomma2", vec![D(459, 120)]),
+            ("tline2", vec![T(200, 88)]),
+            ("shift", vec![C(161, 72), S(200, 104)]),
+            ("shiftback", vec![C(200, 104), S(161, 72)]),
+            ("drag", vec![Drag(161, 72, 200, 104)]),
+            ("ddrag", vec![DDrag(150, 72, 320, 72)]),
+            ("dshift", vec![D(150, 72), S(320, 72)]),
+            ("shiftshrink", vec![C(161, 72), S(200, 104), S(300, 72)]),
+        ];
+        let text = "The quick brown fox jumps over the lazy dog, while seven well-known wizards quietly hex the jovial boxer; meanwhile a sphinx of black quartz judges my vow (and five boxing wizards jump quickly over 12,345 hazy mountains). Pack my box with five dozen liquor jugs, then grab every last waltzing nymph for quick jigs and vex the bad fjord: \u{201c}How razorback-jumping frogs can level six piqued gymnasts!\u{201d} Amazingly few discotheques provide jukeboxes.\rGolf hotel india.";
+        let at = |x: i32, y: i32| (f64::from(x - 1), f64::from(y - 64));
+        let mut failures = Vec::new();
+        let mut seen = 0;
+        for (name, actions) in variants {
+            let Ok(want) = std::fs::read(lab.join(format!("docs/M1/{name}.txt"))) else { continue };
+            let want: String = crate::mac_roman::decode(&want).chars().filter(|&c| c != '\r').collect();
+            let mut story = Story::default();
+            let plain = CharFormat::default();
+            story.insert(Position::new(0, 0), text, &plain);
+            let layout = Layout::new(&story, &metrics, crate::document::Paper::LETTER.width);
+            let mut sel = Selection::caret(Position::new(0, 0));
+            let mut start = Click { unit: Unit::Char, from: sel.anchor, to: sel.anchor };
+            for a in actions {
+                let (s, c) = match a {
+                    C(x, y) | Drag(x, y, ..) => {
+                        let (x, y) = at(x, y);
+                        click(&story, &layout, x, y, 1)
+                    }
+                    D(x, y) | DDrag(x, y, ..) => {
+                        let (x, y) = at(x, y);
+                        click(&story, &layout, x, y, 2)
+                    }
+                    T(x, y) => {
+                        let (x, y) = at(x, y);
+                        click(&story, &layout, x, y, 3)
+                    }
+                    S(x, y) => {
+                        let (x, y) = at(x, y);
+                        (extend(&story, &layout, &start, x, y), start)
+                    }
+                };
+                sel = s;
+                start = c;
+                if let Drag(_, _, x, y) | DDrag(_, _, x, y) = a {
+                    let (x, y) = at(x, y);
+                    sel = extend(&story, &layout, &start, x, y);
+                }
+            }
+            if !sel.is_empty() {
+                story.delete(sel.start(), sel.end());
+            }
+            story.insert(sel.start(), "#", &plain);
+            let got: String = story.text().chars().filter(|&c| c != '\r').collect();
+            if got != want {
+                failures.push(format!("M1 {name}:\n  WriteNow: {want}\n  ours:     {got}"));
+            }
+            seen += 1;
+        }
+        assert_eq!(seen, 31, "M1 documents found");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 }

@@ -102,12 +102,29 @@ fn slot_block<'a>(
 }
 
 /// The blocks an index block lists, in order. Its entries are 16 bytes: flags, offset, length,
-/// and what looks like the height of the text in pixels.
+/// and the height of the text in pixels.
 fn indexed<'a>(data: &'a [u8], index: &[u8], kind: u16) -> Result<Vec<&'a [u8]>, ReadError> {
     let mut out = Vec::new();
     for entry in index.as_chunks::<16>().0 {
         if u32_at(entry, 0)? & UNUSED == 0 {
             out.push(block(data, u32_at(entry, 4)? as usize, kind)?);
+        }
+    }
+    Ok(out)
+}
+
+/// The height in pixels WriteNow recorded for each block of the main text: the height of its
+/// lines as WriteNow laid them out on screen.
+pub fn main_text_heights(data: &[u8]) -> Result<Vec<u32>, ReadError> {
+    if !data.starts_with(SIGNATURE) {
+        return Err(ReadError::NotWriteNow);
+    }
+    let root = block(data, u32_at(data, ROOT_POINTER + 4)? as usize, kind::ROOT)?;
+    let Some(index) = slot_block(data, root, slot::MAIN_TEXT, kind::INDEX)? else { return Ok(Vec::new()) };
+    let mut out = Vec::new();
+    for entry in index.as_chunks::<16>().0 {
+        if u32_at(entry, 0)? & UNUSED == 0 {
+            out.push(u32_at(entry, 12)?);
         }
     }
     Ok(out)

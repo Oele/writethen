@@ -17,6 +17,7 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - [x] Every dialog and helper window, with its controls and defaults ([spec/dialogs.md](../spec/dialogs.md), experiment D1).
 - [x] The file format's container, character and paragraph formatting, breaks, headers, footers, footnotes, fields and the default style sheet ([spec/file-format.md](../spec/file-format.md), experiments F1 to F3).
 - [x] Moving and selecting with the keyboard ([spec/keyboard.md](../spec/keyboard.md), experiments K1 and K2).
+- [x] Clicking, double and triple clicks, Shift-click and dragging ([spec/mouse.md](../spec/mouse.md), experiment M1).
 - [x] Line breaking on screen ([spec/layout.md](../spec/layout.md), experiments L1 to L3): widths from bitmap and TrueType screen fonts, synthesized styles, soft hyphens, dashes, tabs.
 - What each command does.
 - Behaviour per area: typing and selection, keyboard navigation, ruler and paragraph formatting, character formatting, styles, undo, find and replace, views (document, page, header, footer, footnote), pagination, columns, footnotes, headers and footers, tables, graphics, spelling, printing.
@@ -29,6 +30,7 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - [x] Reading WriteNow files: the main text with character and paragraph formatting (`core/src/wn.rs`), tested against the F1 to F3 corpora in the lab and cross-checked with libmwaw. Writing RTF.
 - [x] Line breaking with screen font widths (`core/src/layout.rs`): the same lines as WriteNow in all 37 L1 to L3 documents.
 - [x] Keyboard movement, selection and deletion (`core/src/navigate.rs`): replaying the keys of all 46 K1 and K2 variants gives WriteNow's text.
+- [x] Mouse selection (`core/src/navigate.rs`): replaying all 31 M1 variants gives WriteNow's text. Line heights match the heights recorded in all 37 L1 to L3 documents.
 
 - Document model, editing commands, selection, undo, our own layout engine (line breaking, pagination, columns, footnotes), reading and writing WriteNow files, RTF.
 - A scenario format shared by both sides: a sequence of user actions and the expected observation. Scenarios run headless against the core and, through the harness, against the original.

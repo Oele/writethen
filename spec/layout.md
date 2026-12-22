@@ -25,7 +25,7 @@ The widths are lab data read from the System's fonts (`harness/fontmetrics`) and
 - Text may end exactly on the right margin: a line whose last word ends at 468 pixels keeps it; at 469 the word goes to the next line (L3).
 - The spaces after the last word stay on the line and may stick out past the right margin; the next line starts with the next word (L3: six spaces, of which the first five cross the margin).
 - A line may also break after a hyphen inside a word ("well-" / "known" in Geneva 14 and in Geneva 12 bold, "razorback-" / "jumping" in Geneva 12) and after an em dash (L3: "alpha—" / "bravo").
-- It does not break after an en dash, nor at a non-breaking space (⌥space): in L3, "alpha–bravo" and "alpha bravo" each went to the next line whole, although the text up to and including the en dash or the space fitted.
+- It does not break after an en dash or a slash, nor at a non-breaking space (⌥space): in L3, "alpha–bravo", "alpha/bravo" and "alpha bravo" each went to the next line whole, although the text up to and including the en dash, slash or space fitted. (The slash variant ran twice: the first time some typed characters were lost and the slash never reached the margin.)
 - A word longer than a whole line goes to a line of its own and is broken after the last character that fits: "Start " stays alone on the first line, then 66 of the 90 x's (462 pixels; a 67th would make 469), then the rest of the word and the text after it.
 - Justified text breaks into the same lines as left-aligned text (L2, Geneva 12).
 
@@ -39,9 +39,14 @@ A tab moves to the first tab stop right of where the text has reached; a stop ex
 
 A tab that does fit is no break opportunity: in L3, "Alpha⇥Bravo⇥Charlie⇥supercalifragilistic" broke inside the long word, after the last character that fitted, as a word longer than the line does.
 
+## Line heights
+
+Every WriteNow document records the height in pixels of its text, as WriteNow laid it out on screen (spec/file-format.md, index blocks). With a paragraph's line spacing flexible (16 points in a new document), a line is as tall as that spacing, or as the highest ascent plus the lowest descent of the fonts on it when that is more: Geneva 12 and every 9 to 13-point font in the lab gave 16 pixels a line, Geneva 14 gave 18 (ascent 14, descent 4), Geneva 24 gave 28 (22 and 6). Outline adds a pixel to the height (17 for Geneva 12) and shadow two (18). For all 37 L1 to L3 documents this rule gives the recorded height.
+
+Where the baseline sits in a line taller than its text, and lines with mixed sizes, raised or lowered text and other spacings, are experiment L4.
+
 ## Open questions
 
-- Whether a slash is a break opportunity: in its L3 variant some typed characters were lost, so the slash did not reach the margin.
 - A tab after a space: whether the text after it can go to the next line from that space.
 - Centre, right and decimal tabs.
 - Other punctuation as break opportunities (an opening parenthesis, a question mark followed by a letter).

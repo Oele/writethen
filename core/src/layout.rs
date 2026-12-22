@@ -1,20 +1,26 @@
-//! Breaking paragraphs into lines.
+//! Breaking paragraphs into lines, and how tall the lines are.
 //!
-//! Widths are in screen pixels, 72 to the inch, as WriteNow lays out text on screen. The rules
-//! come from WriteNow's own line breaks (experiments L1 to L3, "Text with line breaks"); what is
-//! not yet confirmed is marked as such.
+//! Lengths are in screen pixels, 72 to the inch, as WriteNow lays out text on screen. The rules
+//! come from WriteNow's own line breaks (experiments L1 to L3, "Text with line breaks") and the
+//! text heights its files record; what is not yet confirmed is marked as such.
 
 use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::document::Paragraph;
-use crate::format::{CharFormat, ParaFormat};
+use crate::format::{CharFormat, LineSpacing, ParaFormat};
 use crate::units::Twips;
 
-/// How wide characters are.
+/// How wide and tall characters are.
 pub trait Metrics {
     /// The advance width of `c` in `format`, in pixels.
     fn advance(&self, format: &CharFormat, c: char) -> f64;
+
+    /// How far text in `format` reaches above and below its baseline, in pixels.
+    fn vertical(&self, format: &CharFormat) -> (f64, f64) {
+        let size = f64::from(format.size);
+        (size, (size / 4.0).ceil())
+    }
 }
 
 /// Pixels in a length (72 per inch).
@@ -65,6 +71,11 @@ impl Frame {
 pub struct Line {
     pub range: Range<usize>,
     pub edges: Vec<(usize, f64)>,
+    /// The top of the line, from the top of its paragraph.
+    pub top: f64,
+    pub height: f64,
+    /// The baseline, from the top of the line.
+    pub baseline: f64,
 }
 
 /// Breaks a paragraph into lines; returns the byte range of each line in the paragraph's text.
@@ -136,13 +147,47 @@ pub fn lay_out(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame) -> Vec<Line>
             prev = Some(c);
         }
         edges.retain(|&(o, _)| o <= end);
-        lines.push(Line { range: start..end, edges });
+        let top = lines.last().map_or(0.0, |l: &Line| l.top + l.height);
+        let (height, baseline) = line_height(p, metrics, start..end);
+        lines.push(Line { range: start..end, edges, top, height, baseline });
         if end >= text.len() {
             break;
         }
         start = end;
     }
     lines
+}
+
+/// The height of the line holding `range` of a paragraph, and its baseline from its top.
+///
+/// Flexible spacing is the paragraph's spacing or, when it is less, the highest ascent plus the
+/// lowest descent of the line's text; fixed spacing is the spacing alone. This gives the text
+/// height WriteNow records for every L1 to L3 document. (Where the baseline goes is an
+/// assumption: at the highest ascent.)
+fn line_height(p: &Paragraph, metrics: &dyn Metrics, range: Range<usize>) -> (f64, f64) {
+    let mut ascent: f64 = 0.0;
+    let mut descent: f64 = 0.0;
+    let mut measure = |f: &CharFormat| {
+        let (a, d) = metrics.vertical(f);
+        ascent = ascent.max(a);
+        descent = descent.max(d);
+    };
+    if range.is_empty() {
+        measure(p.format_at(range.start));
+    }
+    let mut at = 0;
+    for run in p.runs() {
+        let run_range = at..at + run.len;
+        if run_range.start < range.end && range.start < run_range.end {
+            measure(&run.format);
+        }
+        at += run.len;
+    }
+    let height = match p.format.line_spacing {
+        LineSpacing::Flexible(s) => px(s).max(ascent + descent),
+        LineSpacing::Fixed(s) => px(s),
+    };
+    (height, ascent)
 }
 
 fn is_break_after(c: char) -> bool {
@@ -186,8 +231,12 @@ pub struct ScreenMetrics {
     families: HashMap<String, i32>,
     /// (family, size, style) to the first character code and the widths from there.
     bitmaps: HashMap<(i32, u16, u8), (u32, Vec<i32>)>,
+    /// (family, size, style) to the bitmap font's ascent and descent.
+    bitmap_vertical: HashMap<(i32, u16, u8), (i32, i32)>,
     /// (family, style) to the units per em and the advance of each code from 0.
     outlines: HashMap<(i32, u8), (f64, Vec<i32>)>,
+    /// (family, style) to the units per em, ascender and descender (negative).
+    outline_vertical: HashMap<(i32, u8), (f64, i32, i32)>,
     /// (family, style, size) to the width of each code from 0.
     hdmx: HashMap<(i32, u8, u16), Vec<i32>>,
 }
@@ -204,7 +253,12 @@ impl ScreenMetrics {
                     m.families.insert(f[1].replace('_', " "), n(2));
                 }
                 Some(&"bitmap") if f.len() > 8 => {
-                    m.bitmaps.insert((n(1), n(2) as u16, n(3) as u8), (n(7) as u32, list(8)));
+                    let key = (n(1), n(2) as u16, n(3) as u8);
+                    m.bitmaps.insert(key, (n(7) as u32, list(8)));
+                    m.bitmap_vertical.insert(key, (n(4), n(5)));
+                }
+                Some(&"vertical") if f.len() > 5 => {
+                    m.outline_vertical.insert((n(1), n(2) as u8), (f64::from(n(3)), n(4), n(5)));
                 }
                 Some(&"outline") if f.len() > 5 => {
                     m.outlines.insert((n(1), n(2) as u8), (f64::from(n(3)), list(5)));
@@ -241,7 +295,45 @@ impl ScreenMetrics {
     }
 }
 
+impl ScreenMetrics {
+    /// Ascent and descent of the font of exactly this style at this size, like `width`.
+    fn font_vertical(&self, family: i32, size: u16, style: u8) -> Option<(i32, i32)> {
+        if let Some(&v) = self.bitmap_vertical.get(&(family, size, style)) {
+            return Some(v);
+        }
+        if self.bitmaps.keys().any(|&(f, s, _)| f == family && s == size) {
+            return None;
+        }
+        let &(upem, ascender, descender) = self.outline_vertical.get(&(family, style))?;
+        let scale = |v: i32| (f64::from(v) * f64::from(size) / upem).round() as i32;
+        Some((scale(ascender), scale(-descender)))
+    }
+}
+
 impl Metrics for ScreenMetrics {
+    /// Outline and shadow drawn from the plain font reach further: outline one pixel up and
+    /// down, shadow one up and two down. (The sums give WriteNow's line heights for Geneva 12,
+    /// 17 and 18 pixels; how they split around the baseline is an assumption.)
+    fn vertical(&self, format: &CharFormat) -> (f64, f64) {
+        let Some(&family) = self.families.get(&format.font) else { return (0.0, 0.0) };
+        let wanted = width_styles(format);
+        let (v, drawn) = match self.font_vertical(family, format.size, wanted) {
+            Some(v) => (v, wanted),
+            None => (self.font_vertical(family, format.size, 0).unwrap_or((0, 0)), 0),
+        };
+        let added = wanted & !drawn;
+        let (mut ascent, mut descent) = v;
+        if added & style::OUTLINE != 0 {
+            ascent += 1;
+            descent += 1;
+        }
+        if added & style::SHADOW != 0 {
+            ascent += 1;
+            descent += 2;
+        }
+        (f64::from(ascent), f64::from(descent))
+    }
+
     fn advance(&self, format: &CharFormat, c: char) -> f64 {
         let Some(&family) = self.families.get(&format.font) else { return 0.0 };
         let code = crate::mac_roman::encode_char(c).map_or(u32::from(b'?'), u32::from);
@@ -370,6 +462,19 @@ mod tests {
             }
             if got != want {
                 failures.push(format!("{name}:\n  WriteNow: {want:?}\n  ours:     {got:?}"));
+            }
+            // The text height WriteNow recorded against the height of our lines.
+            let data = std::fs::read(&path).unwrap();
+            let recorded: u32 = crate::wn::main_text_heights(&data).unwrap().iter().sum();
+            let ours: f64 = doc
+                .body
+                .paragraphs
+                .iter()
+                .flat_map(|p| lay_out(p, &metrics, &Frame::new(&p.format, doc.paper.width)))
+                .map(|l| l.height)
+                .sum();
+            if ours != f64::from(recorded) {
+                failures.push(format!("{name}: text height {recorded}, ours {ours}"));
             }
             seen += 1;
         }

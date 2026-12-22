@@ -14,6 +14,7 @@ Output, one record per line, fields separated by spaces:
     family NAME-WITH-UNDERSCORES ID PLAIN BOLD ITALIC UNDERLINE OUTLINE SHADOW CONDENSE EXTEND
     bitmap FAMILY-ID SIZE STYLE ASCENT DESCENT LEADING FIRST WIDTH...
     outline FAMILY-ID STYLE UNITS-PER-EM FIRST ADVANCE...
+    vertical FAMILY-ID STYLE UNITS-PER-EM ASCENDER DESCENDER LINE-GAP   (hhea, font units)
     hdmx FAMILY-ID STYLE SIZE FIRST WIDTH...
 WIDTH and ADVANCE are -1 for a character the font lacks; codes run from FIRST (always 0 for
 outline and hdmx records) upward.
@@ -95,7 +96,8 @@ def mac_roman_glyphs(data, cmap):
 
 
 def outline(data):
-    """Units per em, the advance of each code 0-255, and {size: pixel widths} from hdmx."""
+    """Units per em, the advance of each code 0-255, {size: pixel widths} from hdmx, and the
+    hhea ascender, descender and line gap."""
     t = tables(data)
     upem = struct.unpack('>H', data[t['head'][0] + 18:t['head'][0] + 20])[0]
     glyphs = mac_roman_glyphs(data, t['cmap'])
@@ -117,7 +119,9 @@ def outline(data):
         for k in range(records):
             rec = o + 8 + size * k
             sizes[data[rec]] = [data[rec + 2 + g] if g else -1 for g in glyphs]
-    return upem, advances, sizes
+    hhea = t['hhea'][0]
+    vertical = struct.unpack('>hhh', data[hhea + 4:hhea + 10])
+    return upem, advances, sizes, vertical
 
 
 def main(argv):
@@ -143,8 +147,9 @@ def main(argv):
                     found = fonts.get(('sfnt', fid))
                     o = found and outline(found)
                     if o:
-                        upem, advances, sizes = o
+                        upem, advances, sizes, vertical = o
                         lines.append(' '.join(str(x) for x in ['outline', fam, style, upem, 0] + advances))
+                        lines.append(' '.join(str(x) for x in ['vertical', fam, style, upem, *vertical]))
                         for ppem, widths in sorted(sizes.items()):
                             lines.append(' '.join(str(x) for x in ['hdmx', fam, style, ppem, 0] + widths))
                     continue
