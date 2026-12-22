@@ -1,6 +1,6 @@
 # Editing
 
-What typing and deleting do to formats and rulers. Experiment E1 builds small documents with the keyboard and saves them as WriteNow documents and as RTF; each variant was run once. The core's `session` tests replay E1's logged actions and compare text, alignment and character formats with the documents WriteNow saved (all 8 agree).
+What typing and deleting do to formats and rulers. Experiment E1 builds small documents with the keyboard and saves them as WriteNow documents and as RTF. It was run twice: the second time with the join and split variants corrected (see "Leaving the ruler") and three variants added; the variants both runs share gave the same documents. The core's `session` tests replay E1's logged actions and compare text, alignment and character formats with the documents WriteNow saved (all 11 agree).
 
 ## The format typed text gets
 
@@ -11,17 +11,19 @@ What typing and deleting do to formats and rulers. Experiment E1 builds small do
 | firstbold | "**bravo** charlie.", "W" typed at the very start of the paragraph | "**Wbravo**": the W is bold |
 | replace | "bravo" selected (Shift-Option-Left from its end) and replaced by "Z" | "Alpha **Z** charlie.": the Z is bold |
 | emptied | "Alpha **bravo**" all selected, deleted, then "Z" typed | "Z" plain |
+| mixed | " **bravo**" (a plain space, then bold) selected and replaced by "Z" | "AlphaZ charlie.": the Z is plain |
 
 Typed text takes the format of the character before the insertion point, or at the start of a paragraph the format of its first character. Text typed over a selection takes the format of the first selected character; so does text typed after everything was deleted.
 
 ## Paragraphs
 
-- Return in the middle of a centred paragraph gives two centred paragraphs (split).
-- Deleting the mark between an empty paragraph and the one after it, with Delete at the start of the second or with forward delete in the empty one, leaves one paragraph with the second paragraph's ruler (joinback, joinfwd: both were meant to join two filled paragraphs, but the insertion point was not where the experiment expected, see below).
+- Return in the middle of a centred paragraph gives two centred paragraphs (split, both runs).
+- Joining a centred "Alpha bravo." and a right-aligned "Charlie delta." by deleting the mark between them, with Delete at the start of the second or forward delete at the end of the first, gives one centred paragraph: the first paragraph's ruler stays (joinback, joinfwd, second run).
+- When the first paragraph is empty, its mark deleted the same two ways, the second paragraph's ruler stays (the first run, whose insertion point was not where the experiment meant it to be).
 
 ## Leaving the ruler
 
-With the ruler active (spec/ruler.md), a click in the text makes the ruler inactive and does nothing else: the insertion point is then at the start of the paragraph the ruler applied to, not where the click was. In all three variants that relied on it (joinback, joinfwd, split), text typed next went to the start of the paragraph.
+With the ruler active (spec/ruler.md), a click in the text makes the ruler inactive and does nothing else: the insertion point is then at the start of the paragraph the ruler applied to, not where the click was. A second click puts it where it was clicked. In the first run, three variants (joinback, joinfwd, split) relied on one click, and text typed next went to the start of the paragraph; in the second, ruler1 (one click, then "#") gives "#Alpha bravo." and ruler2 (two clicks) "Alpha bravo.#".
 
 ## Undo
 
@@ -49,7 +51,6 @@ Undo has one level. Its menu item names the last step ("Undo Typing", "Undo Styl
 
 ## Open questions
 
-- Which ruler the joined paragraph keeps when both paragraphs have text (E1 run again).
-- A selection of mixed formats replaced by typing (E1's mixed variant).
+- Which ruler stays when a selection from the start of a filled paragraph into the next one is deleted (the core keeps the last paragraph's, as for an empty first paragraph).
 - Formats of pasted text, and of text typed after a Style command at an insertion point that then moves.
 - Which other commands are steps (ruler changes, Font and Size, Clear, Find/Replace), whether Copy or a Style command at an insertion point ends a Typing step, and what Undo says after Select All.
