@@ -24,6 +24,26 @@ pub struct Session<'m> {
     paper: Paper,
     /// The paragraphs a ruler change applies to, while the ruler is active (spec/ruler.md).
     ruler: Option<std::ops::RangeInclusive<usize>>,
+    /// The one step Undo can take back, or put back after it was undone (spec/editing.md).
+    undo: Option<UndoStep>,
+    /// Whether the next typed character continues the Typing step: true until the selection
+    /// is moved or another command runs.
+    typing_open: bool,
+    clipboard: Option<Story>,
+}
+
+#[derive(Clone)]
+struct Snapshot {
+    story: Story,
+    selection: Selection,
+}
+
+struct UndoStep {
+    /// What the Edit menu calls it: "Typing", "Style Change", "Cut", "Paste".
+    name: &'static str,
+    before: Snapshot,
+    after: Snapshot,
+    undone: bool,
 }
 
 /// A change of character format that a Style command makes.
@@ -49,7 +69,111 @@ impl<'m> Session<'m> {
             metrics,
             paper: Paper::LETTER,
             ruler: None,
+            undo: None,
+            typing_open: false,
+            clipboard: None,
         }
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        Snapshot { story: self.story.clone(), selection: self.selection }
+    }
+
+    /// Starts an undoable step with what is there now as the state Undo goes back to.
+    fn begin(&mut self, name: &'static str) {
+        let before = self.snapshot();
+        self.undo = Some(UndoStep { name, after: before.clone(), before, undone: false });
+        self.typing_open = false;
+    }
+
+    /// Records the state after the step, which Redo puts back.
+    fn finish(&mut self) {
+        let after = self.snapshot();
+        if let Some(step) = &mut self.undo {
+            step.after = after;
+        }
+    }
+
+    /// Starts a Typing step unless the last step is one that typing may still continue.
+    fn begin_typing(&mut self) {
+        let open = self.typing_open && self.undo.as_ref().is_some_and(|u| u.name == "Typing" && !u.undone);
+        if !open {
+            self.begin("Typing");
+        }
+    }
+
+    /// What the first item of the Edit menu says.
+    pub fn undo_item(&self) -> String {
+        match &self.undo {
+            None => "Can't Undo".to_owned(),
+            Some(step) => format!("{} {}", if step.undone { "Redo" } else { "Undo" }, step.name),
+        }
+    }
+
+    /// ⌘Z: takes the last step back, or puts it back after it was undone. Either way the text
+    /// and the selection become what they were (E2): undoing typing leaves the insertion point
+    /// where the typing started, undoing a cut or a replacement selects the text again, redoing
+    /// typing puts the insertion point after it.
+    pub fn undo(&mut self) {
+        let Some(step) = &mut self.undo else { return };
+        let state = if step.undone { step.after.clone() } else { step.before.clone() };
+        step.undone = !step.undone;
+        self.story = state.story;
+        self.selection = state.selection;
+        self.typing = None;
+        self.typing_open = false;
+    }
+
+    /// The selection as a story of its own, for the clipboard.
+    fn selected(&self) -> Story {
+        let (start, end) = (self.selection.start(), self.selection.end());
+        let mut paragraphs = self.story.paragraphs[start.paragraph..=end.paragraph].to_vec();
+        let last = paragraphs.len() - 1;
+        paragraphs[last].split_off(end.offset);
+        paragraphs[0].delete(0..start.offset);
+        Story { paragraphs }
+    }
+
+    /// ⌘C.
+    pub fn copy(&mut self) {
+        if !self.selection.is_empty() {
+            self.clipboard = Some(self.selected());
+        }
+    }
+
+    /// ⌘X.
+    pub fn cut(&mut self) {
+        if self.selection.is_empty() {
+            return;
+        }
+        self.clipboard = Some(self.selected());
+        self.begin("Cut");
+        self.story.delete(self.selection.start(), self.selection.end());
+        self.caret(self.selection.start());
+        self.finish();
+    }
+
+    /// ⌘V: the clipboard's text and character formats replace the selection. (The rulers of
+    /// pasted paragraphs are untested.)
+    pub fn paste(&mut self) {
+        let Some(clip) = self.clipboard.clone() else { return };
+        self.begin("Paste");
+        let mut at = self.selection.start();
+        if !self.selection.is_empty() {
+            self.story.delete(self.selection.start(), self.selection.end());
+        }
+        for (i, p) in clip.paragraphs.iter().enumerate() {
+            if i > 0 {
+                at = self.story.insert(at, "\r", p.format_at(0));
+            }
+            let mut offset = 0;
+            for run in p.runs() {
+                at = self.story.insert(at, &p.text()[offset..offset + run.len], &run.format);
+                offset += run.len;
+            }
+        }
+        self.caret(at);
+        self.finish();
     }
 
     /// A Style command on the selection, or on what will be typed at the insertion point. Bold,
@@ -86,6 +210,7 @@ impl<'m> Session<'m> {
             self.typing = Some(change(&self.typing_format()));
             return;
         }
+        self.begin("Style Change");
         let (start, end) = (self.selection.start(), self.selection.end());
         let paragraphs = &mut self.story.paragraphs[start.paragraph..=end.paragraph];
         let count = paragraphs.len();
@@ -96,6 +221,7 @@ impl<'m> Session<'m> {
                 paragraph.change_format(from..to, change);
             }
         }
+        self.finish();
     }
 
     /// The format of the first selected character, or what typing would use.
@@ -148,6 +274,7 @@ impl<'m> Session<'m> {
     /// Types text over the selection. Straight quotes become curly ones, as WriteNow's Smart
     /// Quotes (on in a new document) makes them.
     pub fn type_text(&mut self, text: &str) {
+        self.begin_typing();
         for c in text.chars() {
             // Over a selection, the text takes the format of the first selected character (E1).
             let format = self.typing_format_for_selection();
@@ -161,6 +288,8 @@ impl<'m> Session<'m> {
             self.selection = Selection::caret(at);
             self.typing = Some(format);
         }
+        self.finish();
+        self.typing_open = true;
     }
 
     fn typing_format(&self) -> CharFormat {
@@ -197,20 +326,32 @@ impl<'m> Session<'m> {
             let layout = self.layout();
             self.selection = navigate::move_selection(&self.story, &layout, self.selection, mv, shift);
             self.typing = None;
+            self.typing_open = false;
             return Ok(());
         }
         match (name, command, option, shift) {
             // Home, End and Page Up do not move the insertion point (K1, K2).
             ("Home" | "End" | "Prior" | "Next", false, false, false) => {}
+            // Deleting belongs to the Typing step (E2).
             ("BackSpace", false, false, false) => {
+                self.begin_typing();
                 let at = navigate::delete(&mut self.story, self.selection, false);
                 self.caret(at);
+                self.finish();
+                self.typing_open = true;
             }
             // ⌥Delete deletes forward, like ⌦ (K1, K2).
             ("BackSpace", false, true, false) | ("Delete", false, false, false) => {
+                self.begin_typing();
                 let at = navigate::delete(&mut self.story, self.selection, true);
                 self.caret(at);
+                self.finish();
+                self.typing_open = true;
             }
+            ("z", true, false, false) => self.undo(),
+            ("x", true, false, false) => self.cut(),
+            ("c", true, false, false) => self.copy(),
+            ("v", true, false, false) => self.paste(),
             ("Return", false, false, false) => self.type_text("\r"),
             ("b", true, false, false) => self.style(StyleCommand::Bold),
             ("i", true, false, false) => self.style(StyleCommand::Italic),
@@ -224,6 +365,7 @@ impl<'m> Session<'m> {
                 let end = Position::new(last, self.story.paragraphs[last].text().len());
                 self.selection = Selection { anchor: Position::new(0, 0), active: end, goal_x: None };
                 self.typing = None;
+                self.typing_open = false;
             }
             _ => return Err(format!("key {key}")),
         }
@@ -248,6 +390,7 @@ impl<'m> Session<'m> {
         self.selection = selection;
         self.click = click;
         self.typing = None;
+        self.typing_open = false;
     }
 
     /// Shift-click, or the end of a drag, at screen coordinates.
@@ -256,6 +399,7 @@ impl<'m> Session<'m> {
         let layout = self.layout();
         self.selection = navigate::extend(&self.story, &layout, &self.click, x, y);
         self.typing = None;
+        self.typing_open = false;
     }
 
     /// One line of a harness log: a command, a tab, its arguments.
@@ -388,7 +532,7 @@ mod tests {
         let mut failures = Vec::new();
         let mut unsupported = Vec::new();
         let mut seen = 0;
-        for experiment in ["K1", "K2", "K3", "M1", "M2"] {
+        for experiment in ["K1", "K2", "K3", "M1", "M2", "E2"] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
             paths.sort();
@@ -413,7 +557,7 @@ mod tests {
             }
         }
         eprintln!("replayed {seen} action logs");
-        assert!(seen >= 94, "only {seen} logs replayed");
+        assert!(seen >= 134, "only {seen} logs replayed");
         assert!(unsupported.is_empty(), "not replayable:\n{}", unsupported.join("\n"));
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }

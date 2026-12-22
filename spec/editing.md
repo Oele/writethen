@@ -23,8 +23,33 @@ Typed text takes the format of the character before the insertion point, or at t
 
 With the ruler active (spec/ruler.md), a click in the text makes the ruler inactive and does nothing else: the insertion point is then at the start of the paragraph the ruler applied to, not where the click was. In all three variants that relied on it (joinback, joinfwd, split), text typed next went to the start of the paragraph.
 
+## Undo
+
+Experiment E2 (each variant run once) makes a small edit, photographs the Edit menu, presses ⌘Z, saves the text, then types "#" to show where the insertion point or selection was, and saves again. The core replays all 12 logs and gets WriteNow's text.
+
+Undo has one level. Its menu item names the last step ("Undo Typing", "Undo Style Change", "Undo Cut", "Undo Paste"); after ⌘Z it reads "Redo …", and ⌘Z again puts the step back.
+
+| Variant | Before ⌘Z | After ⌘Z | "#" typed then |
+|---|---|---|---|
+| typing | "Alpha bravo." typed | empty | `#` |
+| typing2 | "Alpha", ←, "X" | `Alpha` | `Alph#a`: only the X was undone |
+| redo | "Alpha", ⌘Z | `Alpha` (redone) | `Alpha#` |
+| back | "Alpha bravo", Delete ×3 | empty | `#` |
+| typeback | "Alpha bravo", Delete ×3, "XY" | empty | `#` |
+| return | "Alpha", Return, "bravo" | empty | `#` |
+| click | "Alpha bravo", a click at the line's start | empty | `#` |
+| twice | "Alpha", a click at its start, "X", ⌘Z | `XAlpha` (redone) | `X#Alpha` |
+| bold | "Alpha bravo.", Select All, ⌘B | `Alpha bravo.`, plain (RTF) | `#`: all was selected |
+| cut | "bravo" double-clicked and cut | `Alpha bravo charlie.` | `Alpha # charlie.`: "bravo" selected |
+| replace | "bravo" double-clicked, "Z" typed | `Alpha bravo charlie.` | `Alpha # charlie.`: "bravo" selected |
+| paste | "Alpha" copied, pasted at the end | `Alpha bravo.` | `Alpha bravo.#` |
+
+- Typed characters, Return, Delete and forward delete make one Typing step, until the insertion point is moved (by a key or a click) or another command runs; the next character typed then starts a new step. Moving the insertion point does not take the step away: ⌘Z after a click still undoes the typing before it.
+- Undo puts back the text and the selection as they were before the step: the insertion point where the typing started, the cut or replaced text selected, the selection a Style command applied to. Redo puts back the text and selection as they were after it: the insertion point after the typing.
+
 ## Open questions
 
 - Which ruler the joined paragraph keeps when both paragraphs have text (E1 run again).
 - A selection of mixed formats replaced by typing (E1's mixed variant).
 - Formats of pasted text, and of text typed after a Style command at an insertion point that then moves.
+- Which other commands are steps (ruler changes, Font and Size, Clear, Find/Replace), whether Copy or a Style command at an insertion point ends a Typing step, and what Undo says after Select All.
