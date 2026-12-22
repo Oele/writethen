@@ -1,6 +1,6 @@
 # WriteNow 4 file format
 
-What documents saved by WriteNow 4.0.2 contain, worked out by saving documents that differ in one property at a time and comparing them byte by byte, with WriteNow's own RTF export of the same document as a cross-check. Experiment F1 covers character formatting, F2 paragraph formatting; each variant was saved once with a correct result (runs where the harness had gone wrong, for instance by losing typed text, were repeated). Nothing here comes from WriteNow's code or from other descriptions of the format. Certainty is stated per item; *unknown* marks bytes whose meaning is not yet clear.
+What documents saved by WriteNow 4.0.2 contain, worked out by saving documents that differ in one property at a time and comparing them byte by byte, with WriteNow's own RTF export of the same document as a cross-check. Experiment F1 covers character formatting, F2 paragraph formatting, F3 document structure (breaks, headers, footers, footnotes, fields, special characters); each variant was saved once with a correct result (runs where the harness had gone wrong, for instance by losing typed text, were repeated). Nothing here comes from WriteNow's code or from other descriptions of the format. Certainty is stated per item; *unknown* marks bytes whose meaning is not yet clear.
 
 All numbers are big-endian. Offsets are from the start of the data fork. WriteNow documents have file type `nX^2` and creator `nX^n`, and no resource fork.
 
@@ -57,7 +57,27 @@ After the slots the root holds document settings not yet worked out, among them 
 
 ### Index blocks (block type 1)
 
-Entries of 16 bytes: flags, the offset and length of a block, and a number that matches the height in pixels of the text it points at (16 for one line of 12-point Geneva with 16-point spacing, 18 for a line with a superscript, 64 for a header of four empty lines). Flags with bit 0x80000000 set mark an unused entry; such entries keep stale offsets. The other flag values seen, 0x40000000, 0x60000000 and 0x64000000, are not understood. The main-text index of every document so far had one entry in use; whether a long text is split over several blocks, listed in order, is not yet known.
+Entries of 16 bytes: flags, the offset and length of a block, and a number that matches the height in pixels of the text it points at (16 for one line of 12-point Geneva with 16-point spacing, 32 for two such lines, 18 for a line with a superscript, 64 for a header of four empty lines).
+
+The flags:
+
+| Bit | Meaning |
+|---|---|
+| 0x80000000 | entry unused; such entries keep stale offsets |
+| 0x40000000 | entry in use |
+| 0x20000000 | the block holds character format records |
+| 0x10000000 | the block starts on a new page (Format ▸ Page Break before it) |
+| 0x08000000 | with 0x10000000: the break is a column break (Format ▸ Column Break) |
+| 0x04000000 | the block holds paragraph format records |
+| 0x01000000 | Keep on Same Page; Allow to Cross Page clears it |
+
+The two "holds records" bits match the block's content in all 68 entries WriteNow wrote in the F1 to F3 documents. The new-document template's entries for its default header and footer have neither bit, although those blocks hold both kinds of record.
+
+**The main text** (root slot 0) is split into blocks at page and column breaks: a page break between two paragraphs ends one block, and the next block's entry has the break bit. Without breaks, the main text of every document so far was one block. Whether WriteNow also splits a long text without breaks is not yet known. Keep on Same Page is a property of a block, not of a paragraph.
+
+**Headers and footers** (root slot 1): a new document's index lists a default header and a default footer, each four empty paragraphs in Header or Footer Style. Format ▸ Insert New Header (or Footer) puts a marker byte in the main text (below) and adds a block at the end of this index. The new header starts with the default header's four empty paragraphs, the insertion point in the last one; the new footer has the insertion point in the first.
+
+**Footnotes** (root slot 2): one block per footnote, in the order of their references in the main text. A footnote's text starts with the footnote number field in Footnote Number Style, then the note in Footnote Style.
 
 Block type 3 holds a smaller table of 12-byte entries pointing at block types 15 (what looks like a printer record: resolution 72 × 72 and the paper rectangle) and 13.
 
@@ -77,7 +97,23 @@ Block type 3 holds a smaller table of 12-byte entries pointing at block types 15
 
 ## Text (block type 2)
 
-The text is stored as Mac OS Roman characters, paragraphs ending in a carriage return (0x0d). Formatting is stored in **records** inserted in the text: a start byte, the record's fields, and the byte 0xf7. Two kinds are known: 0xff starts a character format record, 0xfc a paragraph format record.
+The text is stored as Mac OS Roman characters, paragraphs ending in a carriage return (0x0d) and a tab as 0x09. Bytes from 0xf0 up have special meanings:
+
+| Byte | Meaning |
+|---|---|
+| 0xf0 | escape: the next byte's low four bits are the low four bits of a byte from 0xf0 to 0xff. Text characters from 0xf0 to 0xff (Apple logo, ¸, ˇ, ˙, ˚ in F3) and record fields are both escaped this way |
+| 0xf3 | soft hyphen (Format ▸ Insert Soft Hyphen) |
+| 0xf4 | footnote reference: where a footnote is anchored |
+| 0xf5 | a new header starts here |
+| 0xf6 | a new footer starts here |
+| 0xf7 | end of a record |
+| 0xfc | start of a paragraph format record |
+| 0xfd | start of a field record |
+| 0xff | start of a character format record |
+
+Bytes 0xf1, 0xf2, 0xf8 to 0xfb and 0xfe have not been seen.
+
+**Field records** are 0xfd, one byte, 0xf7. The byte says what the field shows: 0 the page number (Format ▸ Insert Page #), 3 the footnote number (at the start of a footnote). Date and time fields are not yet tested.
 
 ### Character format records
 
@@ -96,18 +132,22 @@ The fourteen bytes of a format record:
 | 6 | 1 | underline kind other than single: 0x02 double, 0x04 thick, 0x08 gray, 0x10 charcoal, 0x20 dashed, 0x40 dotted | each alone |
 | 7 | 1 | colour: index into the colour table | 0, 3, 8 |
 | 8 | 2 | baseline shift in points, signed: +4 superscript, −4 subscript, 0 normal | |
-| 10 | 2 | 0 | |
-| 12 | 2 | 0x0100 in every record seen | |
+| 10 | 1 | character style number, 0 for none | 0; 6 on a footnote reference, 5 on a footnote number |
+| 11 | 1 | 0 | |
+| 12 | 1 | the paragraph style of the text | 1 Body, 2 Header, 4 Footnote |
+| 13 | 1 | 0 | |
 
 The QuickDraw style bits are those of the classic Mac OS `Style` type, which suggests WriteNow kept the system's own text style and added a byte for strike thru and one for the extra underline kinds.
 
 ### Paragraph format records
 
-A paragraph whose ruler was changed starts with a paragraph format record: 0xfc, eighteen bytes, two bytes per tab stop, 0xf7. A paragraph whose ruler was never touched has no record and follows its paragraph style (Body Style in a new document). Clicking the ruler's left-alignment button in a left-aligned paragraph is enough to write a record with the same values as the style.
+A paragraph whose ruler was changed starts with a paragraph format record: 0xfc, eighteen bytes, two bytes per tab stop, 0xf7. A paragraph whose ruler was never touched has no record and follows its paragraph style (Body Style in a new document). Clicking the ruler's left-alignment button in a left-aligned paragraph is enough to write a record with the same values as the style. Choosing Header Style from Custom ▸ Paragraph Styles writes a record with style 2 and the style's centred alignment, followed by a character format record with paragraph style 2.
+
+A paragraph format record holds for the paragraphs after it until the next record, as a character format record does. In F3 "returnafter", a paragraph with a moved left margin was ended with Return and a second one typed: the file has one record, before the first paragraph, and the screen shows both paragraphs indented. Pressing Return at the start of such a paragraph ("inherit") likewise leaves the record before the new, empty first paragraph.
 
 | Offset | Size | Meaning | Values seen |
 |---|---|---|---|
-| 0 | 1 | 1 in every record seen; perhaps the paragraph style | 1 |
+| 0 | 1 | paragraph style number | 1 Body, 2 Header, 4 Footnote |
 | 1 | 1 | 0 | |
 | 2 | 2 | left margin, points from the left paper edge | 72, 108 |
 | 4 | 2 | right margin, points from the right paper edge | 72, 108 |
@@ -126,6 +166,40 @@ WriteNow's RTF export writes Condense as `\expnd-4` and Extend as `\expnd4` (one
 
 The font table, the colour table and the style sheet share one layout. After the block header comes the number of entries (4 bytes), 4 zero bytes, and an index with 8 bytes per entry: 4 bytes of flags (0x00 for fonts; 0x03, and 0x01 for the last entry, for colours; 0x02 for styles; meaning *unknown*), then the entry's offset, counted from the start of its own index entry. The entries follow the index, each padded to a multiple of 4 bytes.
 
+## Style sheet (block type 5)
+
+A table (layout above) with one entry per style, the entry's position being the style's number. In a new document entries 0 and 1 point at the same record. The records of a new document's style sheet, the same in all 41 F1 and F2 documents:
+
+| Number | Kind | Based on | Name |
+|---|---|---|---|
+| 0, 1 | paragraph | — | Body Style |
+| 2 | paragraph | 1 | Header Style |
+| 3 | paragraph | 1 | Footer Style |
+| 4 | paragraph | 1 | Footnote Style |
+| 5 | character | — | Footnote Number Style |
+| 6 | character | — | Footnote Reference Style |
+| 7 | paragraph | 1 | Table Style |
+
+The names come from WriteNow's menus and RTF export; only Table Style's name is stored in the file. A style record:
+
+| Offset | Size | Meaning |
+|---|---|---|
+| 0x00 | 1 | 0x30 paragraph style, 0x10 character style |
+| 0x02 | 1 | number of the style it is based on (0 = none) |
+| 0x03 | 1 | the style's own number |
+| 0x04 | 1 | 7 for Table Style, 0 for the others; perhaps the style that follows on Return |
+| 0x0c | 4 | character attributes the style sets itself (bit mask, *likely*) |
+| 0x10 | 4 | character attributes the style defines (bit mask, *likely*) |
+| 0x14 | 2 | paragraph attributes the style sets itself (bit mask, *likely*) |
+| 0x16 | 2 | paragraph attributes the style defines (bit mask, *likely*) |
+| 0x1c | 2 | offset of the name in the record, 0 when the name is not stored |
+| 0x1e | 2 | offset of the character part (0x24) |
+| 0x20 | 2 | offset of the paragraph part (0x34), 0 for a character style |
+
+The character part has the fields of a character format record from font to baseline shift: font, size, style bits, strike thru, underline kind, colour, shift. The paragraph part is a length (2 bytes) and then the fields of a paragraph format record, with 0 where the record has the style number, and the tab stops ended by two zero bytes.
+
+What the masks suggest: Header and Footer Style set only alignment (centred), with paragraph mask 0x0100; Footnote Style sets only the size (10 point), with character mask 0x40; the two footnote character styles set size and superscript (9 or 10 point, 4 points up), with mask 0x50; Table Style sets the margins (4, 4, 4 points) and no tab stops, with paragraph mask 0xe080. Body Style defines everything (0xff807ef0 and 0xf380).
+
 ## Font table (block type 6)
 
 Per font an entry with the classic Mac font family number (2 bytes; Geneva 3, Times 20), four *unknown* bytes that differ per font, and the font's name as a Pascal string (a length byte, then the characters). The first font of a new document is Geneva. A font is added at the end when it is first used; format records refer to fonts by their position in this table, as the RTF export's `\f` numbers do.
@@ -140,10 +214,10 @@ The text that `core/examples/wn2rtf --text` reads from each of the 41 F1 and F2 
 
 ## Open questions
 
-- The block header's second and third fields, block type 7, root slots 3 and 9, the flag values of index entries.
+- The block header's second and third fields, block type 7, root slots 3 and 9.
 - What *Compact* changes: presumably it rewrites the file without the old blocks.
-- Whether text characters 0xf0–0xff are escaped like bytes in a format record.
-- How long texts are split over several blocks, and how the index finds them in order.
-- Paragraph format record bytes 0 to 1 and 10 to 17: expected to hold the paragraph style, page breaks and the keep-together settings of the Format menu.
-- The style sheet's record layout (block type 5); its Body Style holds the same 72, 72, 72, 16 and tabs 432, 576, 1728 as a paragraph format record.
-- Headers, footers, footnotes, tables, pictures, page breaks.
+- Whether a long text without breaks is split over several blocks.
+- Paragraph format record bytes 10 to 15 and 17: always 0 so far.
+- Why a new footer's block has no records at all while a new header's keeps the default header's.
+- The style sheet's bit masks, and the record of a style made with Paragraph Styles ▸ New….
+- Tables, pictures, horizontal lines, date and time fields, columns, long texts.

@@ -44,6 +44,10 @@ variant secondruler "m type 'Alpha bravo.'" "m key Return" "m type 'Charlie delt
 # A paragraph started with Return after a changed ruler: does it get its own record?
 variant inherit "m type 'Alpha bravo.'" "m click 73 36" "m drag 73 36 $(x 1.5) 36" \
   "m click 400 300" "m key Return" "m type 'Charlie delta.'"
+# The same, with the insertion point put at the end by the keyboard instead of a click below
+# the text (which, in "inherit", put it at the start).
+variant returnafter "m type 'Alpha bravo.'" "m click 73 36" "m drag 73 36 $(x 1.5) 36" \
+  "m click 400 300" "m key alt+Down" "m key Return" "m type 'Charlie delta.'"
 variant tab "m type 'Alpha'" "m key Tab" "m type 'bravo.'"
 variant pagebreak "m type 'Alpha bravo.'" "m key alt+shift+b" "m type 'Charlie delta.'"
 variant columnbreak "m type 'Alpha bravo.'" "m menu 135 9 180 251" "m type 'Charlie delta.'"

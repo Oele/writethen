@@ -15,7 +15,7 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 
 - [x] Every menu, item and keyboard shortcut ([spec/menus.md](../spec/menus.md), experiment I1).
 - [x] Every dialog and helper window, with its controls and defaults ([spec/dialogs.md](../spec/dialogs.md), experiment D1).
-- [x] Character and paragraph formatting in the file format ([spec/file-format.md](../spec/file-format.md), experiments F1 and F2).
+- [x] The file format's container, character and paragraph formatting, breaks, headers, footers, footnotes, fields and the default style sheet ([spec/file-format.md](../spec/file-format.md), experiments F1 to F3).
 - What each command does.
 - Behaviour per area: typing and selection, keyboard navigation, ruler and paragraph formatting, character formatting, styles, undo, find and replace, views (document, page, header, footer, footnote), pagination, columns, footnotes, headers and footers, tables, graphics, spelling, printing.
 - The file format, from documents that differ in one property at a time, checked against libmwaw.
@@ -24,7 +24,7 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 ## Phase 2: core (Rust, no GUI) (started alongside phase 1)
 
 - [x] Workspace and `writethen-core` crate: lengths, character and paragraph formats with WriteNow's defaults, a paragraph-list document model with runs, and the ruler's three drag rules (R1).
-- [x] Reading WriteNow files: text, character and paragraph formatting (`core/src/wn.rs`), tested against the F1 and F2 corpora in the lab. Writing RTF.
+- [x] Reading WriteNow files: the main text with character and paragraph formatting (`core/src/wn.rs`), tested against the F1 to F3 corpora in the lab and cross-checked with libmwaw. Writing RTF.
 
 - Document model, editing commands, selection, undo, our own layout engine (line breaking, pagination, columns, footnotes), reading and writing WriteNow files, RTF.
 - A scenario format shared by both sides: a sequence of user actions and the expected observation. Scenarios run headless against the core and, through the harness, against the original.

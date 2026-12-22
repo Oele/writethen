@@ -151,9 +151,11 @@ mod record {
     pub const PARA: u8 = 0xfc;
     /// Bytes from here up start a record.
     pub const FIRST_START: u8 = 0xf8;
-    /// Single bytes that mark a place in the text: 0xf4 a footnote reference, 0xf5 where a new
-    /// header starts. The others in this range are expected to be markers too.
+    /// Single bytes that mark a place in the text: 0xf3 a soft hyphen, 0xf4 a footnote
+    /// reference, 0xf5 and 0xf6 where a new header or footer starts. 0xf1 and 0xf2 have not
+    /// been seen and are taken to be markers too.
     pub const MARKERS: std::ops::RangeInclusive<u8> = 0xf1..=0xf6;
+    pub const SOFT_HYPHEN: u8 = 0xf3;
     pub const END: u8 = 0xf7;
     pub const ESCAPE: u8 = 0xf0;
 }
@@ -277,8 +279,6 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     let mut format = CharFormat::default();
     let mut pos = Position::new(0, 0);
     let mut pending: Vec<u8> = Vec::new();
-    // Paragraphs that start with a paragraph format record; the others follow their style.
-    let mut ruled: Vec<usize> = Vec::new();
     let mut at = 0;
     let flush = |doc: &mut Document, pos: &mut Position, pending: &mut Vec<u8>, format: &CharFormat| {
         if !pending.is_empty() {
@@ -289,8 +289,13 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     while at < text.len() {
         let start = text[at];
         if record::MARKERS.contains(&start) {
-            // Headers, footers and footnotes are not read yet.
             at += 1;
+            if start == record::SOFT_HYPHEN {
+                // Kept in the text as U+00AD; Mac OS Roman has no such character.
+                flush(&mut doc, &mut pos, &mut pending, &format);
+                pos = doc.insert(pos, "\u{ad}", &format);
+            }
+            // Headers, footers and footnotes are not read yet.
             continue;
         }
         if start >= record::FIRST_START {
@@ -307,12 +312,13 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
             match start {
                 record::CHAR => format = char_format(&fields, &fonts, &colors).unwrap_or(format),
                 record::PARA => {
+                    // A record holds until the next one: Document::insert gives each new
+                    // paragraph the ruler of the one before.
                     if let Some(p) = para_format(&fields) {
                         doc.paragraphs[pos.paragraph].format = p;
-                        ruled.push(pos.paragraph);
                     }
                 }
-                // Other kinds are not known yet.
+                // Fields (0xfd) are not read yet; other kinds are not known.
                 _ => {}
             }
             continue;
@@ -326,14 +332,6 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     // A document ends with a paragraph mark; the empty paragraph after it is not part of it.
     if doc.paragraphs.len() > 1 && doc.paragraphs.last().is_some_and(|p| p.text().is_empty()) {
         doc.paragraphs.pop();
-    }
-    // Document::insert gives a new paragraph the ruler of the one it was split from; in a file,
-    // a paragraph without a record has its style's ruler. Styles are not read yet: Body Style
-    // is taken to be the default.
-    for (i, p) in doc.paragraphs.iter_mut().enumerate() {
-        if !ruled.contains(&i) {
-            p.format = ParaFormat::default();
-        }
     }
     Ok(doc)
 }
@@ -464,6 +462,57 @@ mod tests {
                 other => panic!("unexpected variant {other}"),
             }
             assert_eq!(doc.paragraphs[0].format, want, "{name}");
+            seen += 1;
+        }
+        assert!(seen > 0, "no documents in {}", dir.display());
+    }
+
+    /// Reads the F3 corpus in the private lab, if there is one: document structure. Headers,
+    /// footers, footnotes and fields are not read yet; only the main text is checked.
+    #[test]
+    fn lab_corpus_f3() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let dir = std::path::Path::new(&lab).join("docs/F3");
+        let Ok(entries) = std::fs::read_dir(&dir) else { return };
+        let half = Twips::inches(1) / 2;
+        let mut seen = 0;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().is_none_or(|e| e != "wn") {
+                continue;
+            }
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            let doc = read(&std::fs::read(&path).unwrap()).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let want = match name.as_str() {
+                "twopara" | "secondruler" | "returnafter" | "pagebreak" | "columnbreak" => {
+                    "Alpha bravo.\rCharlie delta."
+                }
+                "inherit" => "\rCharlie delta.Alpha bravo.",
+                "tab" => "Alpha\tbravo.",
+                "keep" | "keepcross" | "headerstyle" => "Alpha bravo.",
+                "softhyphen" => "Alpha bra\u{ad}vo charlie.",
+                "highchars" => "Alpha \u{f8ff}\u{b8}\u{2c7}\u{2d9}\u{2da} charlie.",
+                "header" | "footer" => "Alpha bravo. Charlie.",
+                "footnote" | "twonotes" => "Alpha bravo charlie.",
+                "pagenum" => "Page  of the text.",
+                other => panic!("unexpected variant {other}"),
+            };
+            assert_eq!(doc.text(), want, "{name}");
+            let first = &doc.paragraphs[0].format;
+            match name.as_str() {
+                "secondruler" => {
+                    assert_eq!(*first, ParaFormat::default(), "{name}");
+                    assert_eq!(doc.paragraphs[1].format.left_margin, Twips::inches(1) + half, "{name}");
+                }
+                // One record, both paragraphs indented on screen.
+                "inherit" | "returnafter" => {
+                    for p in &doc.paragraphs {
+                        assert_eq!(p.format.left_margin, Twips::inches(1) + half, "{name}");
+                    }
+                }
+                "headerstyle" => assert_eq!(first.alignment, Alignment::Center, "{name}"),
+                _ => {}
+            }
             seen += 1;
         }
         assert!(seen > 0, "no documents in {}", dir.display());

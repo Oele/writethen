@@ -140,6 +140,7 @@ fn escape(s: &str) -> String {
                 out.push(c);
             }
             '\t' => out.push_str("\\tab "),
+            '\u{ad}' => out.push_str("\\-"),
             c if c.is_ascii() && !c.is_ascii_control() => out.push(c),
             c => {
                 let mut units = [0u16; 2];
@@ -180,5 +181,6 @@ mod tests {
     fn escapes() {
         assert_eq!(escape("a{b}\\c\td"), "a\\{b\\}\\\\c\\tab d");
         assert_eq!(escape("café “q”"), "caf\\u233? \\u8220?q\\u8221?");
+        assert_eq!(escape("bra\u{ad}vo"), "bra\\-vo");
     }
 }
