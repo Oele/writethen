@@ -58,7 +58,14 @@ opts() { # opts NAME...: exactly these check boxes on
     if [ "${STATE[$b]}" != "$want" ]; then m click ${BOX[$b]}; sleep 0.3; STATE[$b]=$want; fi
   done
 }
-press() { m click $1; sleep 1; }
+# When nothing is found WriteNow says "Text not found." in an alert (left edge at x 214),
+# which is photographed (S1-<variant>-alert) and closed with its OK.
+press() {
+  m click $1; sleep 1
+  if [ "$(look dark 214 185 215 295)" -ge 90 ]; then
+    m move 790 590; sleep 0.3; m shot "S1-$name-alert" > /dev/null; m key Return; sleep 0.8
+  fi
+}
 # Back to the document without moving its selection: a click on its title bar (the window
 # stays open behind it). Command-W would close whichever window is in front.
 finish() { m move 790 590; sleep 0.3; m shot "S1-$name" > /dev/null; m click 560 50; sleep 0.8; m type '@'; sleep 0.3; }

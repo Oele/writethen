@@ -101,7 +101,8 @@ The root's 334 bytes after the slots hold Page Setup settings, the selection and
 | 0xf0 | 2 | 0x00ff in all saved documents but one, *unknown* | 0 |
 | 0xfa, 0x1c2 | 2 each | 0xff00 in a new document, 0 in saved ones, *unknown* | 0xff00 |
 | 0xfc | 2 | 0x00ff in 116 of 187 saved documents, else 0; it differed between F5's unchanged controls | 0 |
-| 0x10a–0x113 | | *unknown*; 85, then 596 or 606, then 612 in most saved documents | 0 |
+| 0x10a | 2 | the window's vertical scroll position in points: 85 in most saved documents, where the main text starts at 89 | 0 |
+| 0x10e, 0x110 | 2 each | 596 or 606, and 612, in most saved documents: perhaps the size of the window's view | 0 |
 | 0x114, 0x124 | 2 each | 85 in a few saved documents, *unknown* | 0 |
 | 0x11e | 2 | footer height in points (Set Header/Footer Height) | 65 |
 | 0x120 | 2 | header height in points | 65 |
@@ -134,7 +135,7 @@ Fields not in the table are 0 in every document seen.
 
 Each end of the selection is 16 bytes: the offset of the text block it is in (4 bytes), its offset in that block counted from the start of the block header (4 bytes: 16 for the first character), the top and the left of the insertion point on the page in points (2 bytes each), 2 zero bytes, and the height of its line in pixels (2 bytes). In the 41 F1 and F2 documents, saved with the insertion point after the typed text, the offset is that of the final carriage return; the left edge is the insertion point's x on the page, 72 at the left margin. The top was 89 with the default 65-point header and 132 with a 108-point one: the header height plus 24. A new document's root has 89 and 89 there, with the insertion point at the start of its empty main text.
 
-The F5 Page Setup dialog refused a Page Wrap Factor of 36 and a Ruler Reduction of 50 (OK selected the field instead of closing the dialog), one run each.
+The F5 Page Setup dialog refused a Page Wrap Factor of 36 or 12 and a Ruler Reduction of 50 or 80 (OK selected the field instead of closing the dialog), one run each; which values it takes is open.
 
 ### Block types
 
@@ -278,6 +279,17 @@ Experiment F4 (each variant run once) writes copies of a saved one-line document
 | unchanged, but with file type `TEXT` | opened as a text file: WriteNow first asks whether the text file has line breaks inserted (Cancel, Yes, No) |
 
 So a writer may leave the second and third header fields at 0, the previous-root entry empty, and the file unpadded. WriteNow goes by the file type, not by the signature, to tell its own documents from text.
+
+## What a writer must write (F6)
+
+Experiment F6 (each variant run once, the five that failed at first run again after the writer was changed) has WriteNow open documents that WriteThen wrote (`core/src/wn_write.rs`): rewrites of 16 documents from F1 to F3 with character and paragraph formats, colours, fonts, tabs, a page number field, characters from 0xf0 up, soft hyphens, two paragraphs, a header, a footer and footnotes. WriteNow opened all of them and saved them back with the same text and formatting (the core's `lab_f6_opened_in_writenow` test compares). The writer gives the file the shape of a new document saved once, with the values above.
+
+What it needs:
+
+- The main text's index entries for footnotes, headers and footers (see "Attached stories"); without them WriteNow stopped the Mac.
+- The root's tail: with all of it set to zeros except the end of the chain, WriteNow said "Unexpected error #-21 occurred while reading or writing the disk" and opened nothing, also when the selection was kept.
+
+What it does not need: the print record (all zeros opened), the heights in the index blocks (zeros opened), the six bytes after a paragraph style's character fields (zeros opened), and the header fields and padding F4 tested. With the scroll position at 0, the window opened at the top of the page instead of at the text.
 
 ## Cross-check
 

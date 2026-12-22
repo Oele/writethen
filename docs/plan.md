@@ -19,6 +19,10 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - [x] Moving and selecting with the keyboard ([spec/keyboard.md](../spec/keyboard.md), experiments K1 to K3).
 - [x] Clicking, double and triple clicks, Shift-click and dragging ([spec/mouse.md](../spec/mouse.md), experiment M1).
 - [x] Line breaking on screen ([spec/layout.md](../spec/layout.md), experiments L1 to L3): widths from bitmap and TrueType screen fonts, synthesized styles, soft hyphens, dashes, tabs.
+- [x] Line heights and baselines for flexible and fixed spacing and mixed fonts (L4 to L6), alignment, and centre, right and decimal tabs (L7).
+- [x] Typing formats, paragraph splits and joins, Undo and Redo ([spec/editing.md](../spec/editing.md), E1 and E2).
+- [x] Page Setup settings and the rest of the root block, what WriteNow checks when it opens a file (F4, F5).
+- Find/Replace (S1, running), pagination (P1), printing to PostScript (P2: background printing must be off in the lab first).
 - What each command does.
 - Behaviour per area: typing and selection, keyboard navigation, ruler and paragraph formatting, character formatting, styles, undo, find and replace, views (document, page, header, footer, footnote), pagination, columns, footnotes, headers and footers, tables, graphics, spelling, printing.
 - The file format, from documents that differ in one property at a time, checked against libmwaw.
@@ -35,6 +39,7 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - Document model, editing commands, selection, undo, our own layout engine (line breaking, pagination, columns, footnotes), reading and writing WriteNow files, RTF.
 - [x] A scenario format shared by both sides: the harness logs the actions of every keyboard, mouse and editing experiment, and the core's `Session` replays the logs and compares with the text WriteNow saved (122 logs of K1 to K3, M1 and M2 so far).
 - [x] Alignment of lines (centred, right, justified), from F2's and L2's screenshots.
+- [x] Writing WriteNow files (`core/src/wn_write.rs`), including page and column breaks, footnotes, headers and footers. WriteNow opens what it writes (F6) and saves it back unchanged; every lab document survives reading, writing and reading again.
 
 ## Phase 3: macOS application
 

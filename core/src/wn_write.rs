@@ -736,6 +736,12 @@ fn root_tail(main_at: u32, end: usize) -> Vec<u8> {
     set_u16(&mut t, 0xc0, 0xf380);
     set_u16(&mut t, 0xec, 0x0900);
     set_u16(&mut t, 0xfa, 0xff00);
+    // The window's vertical scroll position in points (the top of the main text, which starts
+    // at the header height plus 24, less 4) and two sizes, as in documents WriteNow saved: with
+    // these the window opens on the text, as WriteNow's own documents do (F6 "scroll").
+    set_u16(&mut t, 0x10a, 85);
+    set_u16(&mut t, 0x10e, 596);
+    set_u16(&mut t, 0x110, 612);
     // Footer and header height in points.
     set_u16(&mut t, 0x11e, 65);
     set_u16(&mut t, 0x120, 65);
@@ -907,6 +913,10 @@ mod tests {
             ("zeroprint", "F1/plain"),
             ("zeroheights", "F1/plain"),
             ("zerostyles", "F1/plain"),
+            ("footer", "F3/footer"),
+            ("twonotes", "F3/twonotes"),
+            ("zerotailsel", "F1/plain"),
+            ("scroll", "F1/plain"),
         ];
         let mut failures = Vec::new();
         let mut seen = 0;

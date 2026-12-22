@@ -17,6 +17,9 @@
 # selection kept).
 # And plain with the window's scroll position and size as WriteNow's own documents have them
 # (scroll: 85, 596 and 612 at 0x10a, 0x10e and 0x110 of the root's content).
+# To find what in the root's tail WriteNow needs (zerotail gave "error -21"), plain with one
+# part of the tail set to zeros: ztmisc (0xbc-0x10f), ztpage (0x11e-0x16d), ztflag (0x18a),
+# ztend (0x1b4-0x1c9 and 0x1d6-0x1d9).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 H=$HERE/harness
@@ -38,7 +41,7 @@ declare -A SOURCE=(
   [header]=F3/header [footnote]=F3/footnote [pagenum]=F3/pagenum [highchars]=F3/highchars
   [softhyphen]=F3/softhyphen [twopara]=F3/twopara [footer]=F3/footer [twonotes]=F3/twonotes
 )
-ORDER="plain twofonts red super size24 align3 tabdecimal300 fixed header footnote pagenum highchars softhyphen twopara footer twonotes zerotail zeroprint zeroheights zerostyles zerotailsel scroll"
+ORDER="plain twofonts red super size24 align3 tabdecimal300 fixed header footnote pagenum highchars softhyphen twopara footer twonotes zerotail zeroprint zeroheights zerostyles zerotailsel scroll ztmisc ztpage ztflag ztend"
 for name in "${!SOURCE[@]}"; do
   "$REWRITE" "$LAB/docs/${SOURCE[$name]}.wn" "$SHARED/$name"
 done
@@ -70,6 +73,12 @@ d = bytearray(data)
 for at, v in ((0x10a, 85), (0x10e, 596), (0x110, 612)):
     d[root + 16 + at:root + 16 + at + 2] = struct.pack('>H', v)
 open(os.path.join(out, 'scroll'), 'wb').write(d)
+for name, spans in (('ztmisc', [(0xbc, 0x110)]), ('ztpage', [(0x11e, 0x16e)]), ('ztflag', [(0x18a, 0x18c)]),
+                    ('ztend', [(0x1b4, 0x1ca), (0x1d6, 0x1da)])):
+    d = bytearray(data)
+    for a, b in spans:
+        d[root + 16 + a:root + 16 + b] = b'\0' * (b - a)
+    open(os.path.join(out, name), 'wb').write(d)
 d = bytearray(data)
 for at, n, kind in blocks(d):
     if kind == 15:
