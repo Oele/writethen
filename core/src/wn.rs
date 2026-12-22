@@ -1,8 +1,8 @@
 //! Reading WriteNow 4 documents (spec/file-format.md).
 //!
-//! Covers what the spec knows so far: the block container, the font and colour tables, and text
-//! with character and paragraph formatting. Styles are not read yet. Where the spec is still a
-//! guess, so is this code; such places say so.
+//! Covers what the spec knows so far: the block store, the font and colour tables, and the main
+//! text with character and paragraph formatting. Headers, footers, footnotes and styles are not
+//! read yet. Where the spec is still a guess, so is this code; such places say so.
 
 use std::fmt;
 
@@ -36,20 +36,27 @@ impl fmt::Display for ReadError {
 impl std::error::Error for ReadError {}
 
 const SIGNATURE: &[u8] = b"WriteNow";
-/// Where the chain of blocks starts in every document seen so far.
-const FIRST_BLOCK: usize = 0x2a7;
+/// The pointer to the current root block.
+const ROOT_POINTER: usize = 0x10;
 const HEADER: usize = 16;
+/// Where the root's table of ten slots starts in its content.
+const SLOTS: usize = 0x14;
+/// An entry (in the root's slots and in index blocks) whose flags have this bit is unused.
+const UNUSED: u32 = 0x8000_0000;
 
 mod kind {
+    pub const ROOT: u16 = 0;
+    pub const INDEX: u16 = 1;
     pub const TEXT: u16 = 2;
     pub const COLORS: u16 = 4;
     pub const FONTS: u16 = 6;
 }
 
-#[derive(Clone, Copy, Debug)]
-struct Block<'a> {
-    kind: u16,
-    content: &'a [u8],
+/// What each slot of the root points at.
+mod slot {
+    pub const MAIN_TEXT: usize = 0;
+    pub const COLORS: usize = 5;
+    pub const FONTS: usize = 7;
 }
 
 fn u16_at(d: &[u8], at: usize) -> Result<u16, ReadError> {
@@ -68,26 +75,39 @@ fn pascal_at(d: &[u8], at: usize) -> Result<(String, usize), ReadError> {
     Ok((mac_roman::decode(bytes), at + 1 + len))
 }
 
-/// The chain of blocks, in file order.
-fn blocks(data: &[u8]) -> Result<Vec<Block<'_>>, ReadError> {
-    let mut out = Vec::new();
-    let mut at = FIRST_BLOCK;
-    while at + HEADER <= data.len() {
-        let len = u32_at(data, at)? as usize;
-        if len < HEADER || at + len > data.len() {
-            break;
-        }
-        out.push(Block { kind: u16_at(data, at + 12)?, content: &data[at + HEADER..at + len] });
-        at += len;
+/// The content of the block at `at`, after checking its type.
+fn block(data: &[u8], at: usize, kind: u16) -> Result<&[u8], ReadError> {
+    let len = u32_at(data, at)? as usize;
+    if len < HEADER || u16_at(data, at + 12)? != kind {
+        return Err(ReadError::Missing("block the index points at"));
     }
-    Ok(out)
+    data.get(at + HEADER..at + len).ok_or(ReadError::Truncated)
 }
 
-/// The current block of a kind. WriteNow leaves old copies in the file and writes the new one
-/// further on, so for now the last block of a kind is taken to be the current one; the index
-/// blocks that say so for certain are not read yet.
-fn current<'a>(blocks: &[Block<'a>], kind: u16) -> Option<Block<'a>> {
-    blocks.iter().rev().find(|b| b.kind == kind).copied()
+/// The block that a root slot points at, if the slot is in use.
+fn slot_block<'a>(
+    data: &'a [u8],
+    root: &[u8],
+    slot: usize,
+    kind: u16,
+) -> Result<Option<&'a [u8]>, ReadError> {
+    let entry = SLOTS + 12 * slot;
+    if u32_at(root, entry)? & UNUSED != 0 {
+        return Ok(None);
+    }
+    block(data, u32_at(root, entry + 4)? as usize, kind).map(Some)
+}
+
+/// The blocks an index block lists, in order. Its entries are 16 bytes: flags, offset, length,
+/// and what looks like the height of the text in pixels.
+fn indexed<'a>(data: &'a [u8], index: &[u8], kind: u16) -> Result<Vec<&'a [u8]>, ReadError> {
+    let mut out = Vec::new();
+    for entry in index.as_chunks::<16>().0 {
+        if u32_at(entry, 0)? & UNUSED == 0 {
+            out.push(block(data, u32_at(entry, 4)? as usize, kind)?);
+        }
+    }
+    Ok(out)
 }
 
 /// The entries of a table block (fonts, colours, styles): a count (4 bytes), 4 zero bytes, then
@@ -129,8 +149,11 @@ fn colors(content: &[u8]) -> Result<Vec<Rgb>, ReadError> {
 mod record {
     pub const CHAR: u8 = 0xff;
     pub const PARA: u8 = 0xfc;
-    /// Bytes from here up start a record; 0xf0 to 0xfb are not seen unescaped in text.
+    /// Bytes from here up start a record.
     pub const FIRST_START: u8 = 0xf8;
+    /// Single bytes that mark a place in the text: 0xf4 a footnote reference, 0xf5 where a new
+    /// header starts. The others in this range are expected to be markers too.
+    pub const MARKERS: std::ops::RangeInclusive<u8> = 0xf1..=0xf6;
     pub const END: u8 = 0xf7;
     pub const ESCAPE: u8 = 0xf0;
 }
@@ -234,16 +257,18 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     if !data.starts_with(SIGNATURE) {
         return Err(ReadError::NotWriteNow);
     }
-    let blocks = blocks(data)?;
-    let fonts = match current(&blocks, kind::FONTS) {
-        Some(b) => fonts(b.content)?,
+    let root = block(data, u32_at(data, ROOT_POINTER + 4)? as usize, kind::ROOT)?;
+    let fonts = match slot_block(data, root, slot::FONTS, kind::FONTS)? {
+        Some(b) => fonts(b)?,
         None => vec![CharFormat::default().font],
     };
-    let colors = match current(&blocks, kind::COLORS) {
-        Some(b) => colors(b.content)?,
+    let colors = match slot_block(data, root, slot::COLORS, kind::COLORS)? {
+        Some(b) => colors(b)?,
         None => vec![Rgb::BLACK],
     };
-    let text = current(&blocks, kind::TEXT).ok_or(ReadError::Missing("text"))?.content;
+    let index = slot_block(data, root, slot::MAIN_TEXT, kind::INDEX)?.ok_or(ReadError::Missing("text"))?;
+    let text: Vec<u8> = indexed(data, index, kind::TEXT)?.concat();
+    let text = &text[..];
 
     let mut doc = Document {
         paragraphs: vec![Paragraph::new("", CharFormat::default(), ParaFormat::default())],
@@ -263,6 +288,11 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     };
     while at < text.len() {
         let start = text[at];
+        if record::MARKERS.contains(&start) {
+            // Headers, footers and footnotes are not read yet.
+            at += 1;
+            continue;
+        }
         if start >= record::FIRST_START {
             at += 1;
             let mut fields = Vec::new();

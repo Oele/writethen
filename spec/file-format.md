@@ -6,34 +6,74 @@ All numbers are big-endian. Offsets are from the start of the data fork. WriteNo
 
 ## Container
 
-- **Signature.** The file starts with the eight ASCII bytes `WriteNow`, followed by `00 02 00 01` (presumably a format version).
-- **Blocks.** From offset 0x2a7 (in every document seen so far) the file is a chain of blocks, each starting with a 16-byte header:
+A WriteNow document is a small store of blocks with a root that says which blocks are current. Saving writes changed parts as new blocks and a new root, and leaves the old blocks in the file.
 
-  | Offset | Size | Meaning |
-  |---|---|---|
-  | 0 | 4 | length of the block, header included |
-  | 4 | 4 | 0 for blocks that came with the new document; for blocks written later, 0x00010000 plus the block's own offset (seen in every document so far) |
-  | 8 | 4 | *unknown*; differs between saves of different content (a checksum?) |
-  | 12 | 2 | block type |
-  | 14 | 2 | 0 |
+### File header
 
-  The last block has type 0 and fills the rest of the space in use: free space. Every small document seen so far had a data fork of exactly 4096 bytes.
-- **Old copies stay.** When a part of the document changes, WriteNow writes a new block of that type and leaves the old one in the file. A small document keeps the new document's original font table (type 6) next to the current one. The current blocks are found through index blocks (type 1, see below), not by position. This, and the *Compact* check box in the "Save changes?" dialog, suggest that saving normally appends and that compacting rewrites the file without the old copies (not yet tested).
-- **Header table.** Bytes 0x10 to 0xcf hold 12-byte entries of *flags* (4 bytes), *offset* (4) and *length* (4). Flags 0x40000000 and 0x60000000 mark an entry in use, 0xc0000000 an empty one. The entry at 0x10 points at the free block. The others point at the first blocks of the chain.
+| Offset | Size | Meaning |
+|---|---|---|
+| 0x00 | 8 | the ASCII signature `WriteNow` |
+| 0x08 | 4 | `00 02 00 01`, presumably a format version |
+| 0x0c | 4 | 0 |
+| 0x10 | 16 | the **root pointer**: flags 0x40000000, the offset and the length of the current root block, 0 |
+| 0x20 | 16 | 0 |
 
-Block types seen so far:
+### Blocks
+
+From offset 0x30 to the end of the data in use, the file is an unbroken chain of blocks. Each starts with a 16-byte header:
+
+| Offset | Size | Meaning |
+|---|---|---|
+| 0 | 4 | length of the block, header included |
+| 4 | 4 | 0 for the blocks a new document starts with; for blocks written later, the block's own offset, in most documents plus 0x10000, in one plus 0x8000; meaning *unknown* |
+| 8 | 4 | *unknown*; differs from save to save (a checksum or a serial number?) |
+| 12 | 2 | block type |
+| 14 | 2 | 0 |
+
+The data fork is longer than the chain: every small document seen so far had exactly 4096 bytes, zeros after the last block.
+
+The blocks a new document starts with sit in the same place in every document: the first root at 0x30, then the default header, footer and main text, their index blocks, and the settings, colour, style and font blocks, up to 0x78b. Blocks written by a save follow; the last block written is the new root.
+
+### The root (block type 0)
+
+The root's content begins with an entry (flags, offset, length) that points at the previous root (offset 0x30 in every saved document so far), 8 zero bytes, and then, at offset 0x14, ten **slots** of 12 bytes: flags, offset, length. Flags with bit 0x80000000 set mark an unused slot. What the slots point at:
+
+| Slot | Block type | Content |
+|---|---|---|
+| 0 | 1 | index of the main text |
+| 1 | 1 | index of the headers and footers |
+| 2 | 1 | index of the footnotes |
+| 3 | — | unused in every document so far |
+| 4 | 3 | the document settings (below) |
+| 5 | 4 | colour table |
+| 6 | 5 | style sheet |
+| 7 | 6 | font table |
+| 8 | 7 | *unknown*; eight zero bytes in every document so far |
+| 9 | — | unused in every document so far |
+
+The roots of all 42 F1 and F2 documents follow this layout. What slots 1 and 2 hold comes from one exploratory document with a header and a footnote; experiment F3 is to confirm it.
+
+After the slots the root holds document settings not yet worked out, among them values that look like the page size in points and copies of in-memory addresses.
+
+### Index blocks (block type 1)
+
+Entries of 16 bytes: flags, the offset and length of a block, and a number that matches the height in pixels of the text it points at (16 for one line of 12-point Geneva with 16-point spacing, 18 for a line with a superscript, 64 for a header of four empty lines). Flags with bit 0x80000000 set mark an unused entry; such entries keep stale offsets. The other flag values seen, 0x40000000, 0x60000000 and 0x64000000, are not understood. The main-text index of every document so far had one entry in use; whether a long text is split over several blocks, listed in order, is not yet known.
+
+Block type 3 holds a smaller table of 12-byte entries pointing at block types 15 (what looks like a printer record: resolution 72 × 72 and the paper rectangle) and 13.
+
+### Block types
 
 | Type | Content | Certainty |
 |---|---|---|
-| 0 | free space | likely |
-| 1 | index: entries of flags, offset, length pointing at other blocks | likely |
+| 0 | root | certain |
+| 1 | index of text blocks | certain |
 | 2 | text with inline formatting (below) | certain |
-| 3 | index of the document's settings blocks | likely |
+| 3 | index of the settings blocks | likely |
 | 4 | colour table (below) | certain |
-| 5 | style sheet: paragraph and character styles; contains the style names and ruler settings (tab positions in quarter points) | partly |
+| 5 | style sheet: paragraph and character styles; contains the style names and ruler settings | partly |
 | 6 | font table (below) | certain |
-| 7 | *unknown*; points at the text block | — |
-| 13, 15 | document settings; type 15 contains what looks like a printer record (resolution 72 × 72, the paper rectangle) | partly |
+| 7 | *unknown* | — |
+| 13, 15 | document settings | partly |
 
 ## Text (block type 2)
 
@@ -96,10 +136,10 @@ Per colour an entry of 16-bit red, green and blue, 2 zero bytes, and the colour'
 
 ## Open questions
 
-- The block header's third field, block type 7, the header table's use of flags 0x40000000 versus 0x60000000.
+- The block header's second and third fields, block type 7, root slots 3 and 9, the flag values of index entries.
+- What *Compact* changes: presumably it rewrites the file without the old blocks.
 - Whether text characters 0xf0–0xff are escaped like bytes in a format record.
 - How long texts are split over several blocks, and how the index finds them in order.
 - Paragraph format record bytes 0 to 1 and 10 to 17: expected to hold the paragraph style, page breaks and the keep-together settings of the Format menu.
 - The style sheet's record layout (block type 5); its Body Style holds the same 72, 72, 72, 16 and tabs 432, 576, 1728 as a paragraph format record.
 - Headers, footers, footnotes, tables, pictures, page breaks.
-- What *Compact* changes.
