@@ -5,6 +5,7 @@ pub mod document;
 pub mod format;
 pub mod layout;
 pub mod mac_roman;
+pub mod navigate;
 pub mod rtf;
 pub mod ruler;
 pub mod units;
