@@ -6,6 +6,7 @@
 # macwrite, works (Microsoft Works word processor), wn22 (WriteNow 2.2), rtf.
 # Coordinates are those of the Save dialog on an 800x600 screen.
 set -euo pipefail
+if [ -n "${WRITETHEN_DRYRUN:-}" ]; then exit 0; fi   # see m
 HERE=$(cd "$(dirname "$0")" && pwd)
 PY=${WRITETHEN_PYTHON:-python3}
 name=$1 out=$2 type=${3:-writenow}

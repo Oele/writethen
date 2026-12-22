@@ -32,8 +32,10 @@ variant() {
   local name=$1 c; shift
   if [ "$ONLY" != "  " ] && [[ "$ONLY" != *" $name "* ]]; then return; fi
   m new
+  export M_LOG=$OUT/$name.log; : > "$M_LOG"   # the actions, for the core's replay tests
   for c in "$@"; do eval "$c"; sleep 0.3; done
   m move 790 590; sleep 0.3; m shot "E1-$name" > /dev/null
+  unset M_LOG
   "$H/savedoc" "E1 $name" "$OUT/$name.wn" > /dev/null
   "$H/savedoc" "E1 $name r" "$OUT/$name.rtf" rtf > /dev/null
   m close

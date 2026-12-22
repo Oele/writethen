@@ -5,6 +5,7 @@
 # Every start begins from a fresh copy of $WRITETHEN_LAB/images/golden.dsk, so
 # experiments never influence each other. See harness/README.md for the lab layout.
 set -euo pipefail
+if [ -n "${WRITETHEN_DRYRUN:-}" ]; then exit 0; fi   # see m
 LAB=${WRITETHEN_LAB:?set WRITETHEN_LAB to the private lab directory}
 DISP=${WRITETHEN_DISPLAY:-:77}
 BASILISK=${WRITETHEN_BASILISK:-BasiliskII-jit}

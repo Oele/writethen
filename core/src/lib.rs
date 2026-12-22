@@ -8,5 +8,6 @@ pub mod mac_roman;
 pub mod navigate;
 pub mod rtf;
 pub mod ruler;
+pub mod session;
 pub mod units;
 pub mod wn;

@@ -19,10 +19,12 @@ variant() { # name, click x y, presses, key
   local name=$1 x=$2 y=$3 n=$4 k=$5
   if [ "$ONLY" != "  " ] && [[ "$ONLY" != *" $name "* ]]; then return; fi
   m new
+  export M_LOG=$OUT/$name.log; : > "$M_LOG"   # the actions, for the core's replay tests
   m type "$TEXT"; m key Return; m type 'Golf hotel india.'; m key Return; m type "$THIRD"; sleep 0.5
   m click "$x" "$y"; sleep 0.4
   keys "$n" "$k"
   m type '#'; sleep 0.3
+  unset M_LOG
   "$H/savedoc" "K3 $name" "$OUT/$name.txt" textlb > /dev/null
   m discard
   echo "$name done"

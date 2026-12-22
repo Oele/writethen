@@ -24,10 +24,12 @@ variant() { # name, then mouse commands, each one m command as a string
   local name=$1 c; shift
   if [ "$ONLY" != "  " ] && [[ "$ONLY" != *" $name "* ]]; then return; fi
   m new
+  export M_LOG=$OUT/$name.log; : > "$M_LOG"   # the actions, for the core's replay tests
   m type "$TEXT"; m key Return; m type 'Golf hotel india.'; sleep 0.5
   for c in "$@"; do eval "m $c"; sleep 0.5; done
   m move 790 590; sleep 0.2
   m type '#'; sleep 0.3
+  unset M_LOG
   "$H/savedoc" "M1 $name" "$OUT/$name.txt" textlb > /dev/null
   m discard   # saved only as Text, so the document itself is unsaved
   echo "$name done"

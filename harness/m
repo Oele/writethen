@@ -21,6 +21,10 @@
 #   m discard                File > Close and Don't Save in the "Save changes?" dialog
 #   m closeany               File > Close, and Don't Save if WriteNow asks
 #
+# With M_LOG set, the actions a user makes (type, key, clicks, drags, menus) are also written
+# to that file, one per line: the command, a tab, its arguments. The core's lab tests replay
+# these logs. With WRITETHEN_DRYRUN set, m only writes the log and does nothing else.
+#
 # The menu commands wait until the menu is really open (needs WRITETHEN_PYTHON with Pillow).
 # Always pause between moving and pressing: a press that reaches the emulator before the
 # move lands on whatever was under the pointer before.
@@ -30,6 +34,12 @@ export DISPLAY=${WRITETHEN_DISPLAY:-:77}
 HERE=$(cd "$(dirname "$0")" && pwd)
 PY=${WRITETHEN_PYTHON:-python3}
 cmd=$1; shift
+if [ -n "${M_LOG:-}" ]; then
+  case $cmd in
+    type|key|click|dclick|tclick|sclick|drag|ddrag|menu|submenu) printf '%s\t%s\n' "$cmd" "$*" >> "$M_LOG";;
+  esac
+fi
+if [ -n "${WRITETHEN_DRYRUN:-}" ]; then exit 0; fi
 mv() { xdotool mousemove "$1" "$2"; }
 press_title() { # press on the menu title at X,Y and wait until its menu is open (title inverted)
   local try
@@ -102,6 +112,12 @@ case $cmd in
       sleep 0.2; xdotool mousemove 328 283; sleep 0.2; xdotool click 1
     fi
     "$PY" "$HERE/look" wait-dark 100 100 580 300 40000 10;;
-  type) xdotool type --delay 60 "$*";;
+  type) # in pieces of 32 characters with a short pause after each: typed fast and long, the
+    # Mac sometimes loses keys (twice in about 150 experiment runs)
+    text="$*"
+    while [ -n "$text" ]; do
+      xdotool type --delay 60 "${text:0:32}"; text=${text:32}
+      if [ -n "$text" ]; then sleep 0.25; fi
+    done;;
   *) echo "unknown command $cmd" >&2; exit 2;;
 esac

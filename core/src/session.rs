@@ -1,0 +1,249 @@
+//! An editing session on one story: the selection, what a click started, the format typing
+//! uses, and the actions a user makes, as the lab's harness logs them (`harness/m` with
+//! `M_LOG`). The lab tests replay those logs and compare the text with WriteNow's.
+
+use crate::document::{Paper, Position, Story};
+use crate::format::CharFormat;
+use crate::layout::Metrics;
+use crate::navigate::{self, Click, Layout, Move, Selection, Unit};
+
+/// The lab's window: the paper's left edge is at screen x 1 and the first line's top at
+/// screen y 64 (spec/mouse.md).
+const SCREEN_X: i32 = 1;
+const SCREEN_Y: i32 = 64;
+
+pub struct Session<'m> {
+    pub story: Story,
+    pub selection: Selection,
+    click: Click,
+    /// The format the next typed character gets, when it was chosen with the insertion point
+    /// where it is (⌘B and the like); otherwise typing takes the format before the insertion
+    /// point.
+    typing: Option<CharFormat>,
+    metrics: &'m dyn Metrics,
+    paper: Paper,
+}
+
+impl<'m> Session<'m> {
+    /// A new, empty document.
+    pub fn new(metrics: &'m dyn Metrics) -> Session<'m> {
+        let start = Position::new(0, 0);
+        Session {
+            story: Story::default(),
+            selection: Selection::caret(start),
+            click: Click { unit: Unit::Char, from: start, to: start },
+            typing: None,
+            metrics,
+            paper: Paper::LETTER,
+        }
+    }
+
+    fn layout(&self) -> Layout {
+        Layout::new(&self.story, self.metrics, self.paper.width)
+    }
+
+    fn caret(&mut self, at: Position) {
+        self.selection = Selection::caret(at);
+        self.typing = None;
+    }
+
+    /// Types text over the selection. Straight quotes become curly ones, as WriteNow's Smart
+    /// Quotes (on in a new document) makes them.
+    pub fn type_text(&mut self, text: &str) {
+        for c in text.chars() {
+            let format = self.typing_format();
+            let mut at = self.selection.start();
+            if !self.selection.is_empty() {
+                self.story.delete(self.selection.start(), self.selection.end());
+            }
+            let before = self.story.paragraphs[at.paragraph].text()[..at.offset].chars().next_back();
+            let c = smart_quote(before, c);
+            at = self.story.insert(at, c.encode_utf8(&mut [0; 4]), &format);
+            self.selection = Selection::caret(at);
+            self.typing = Some(format);
+        }
+    }
+
+    fn typing_format(&self) -> CharFormat {
+        if let Some(f) = &self.typing {
+            return f.clone();
+        }
+        let at = self.selection.start();
+        self.story.paragraphs[at.paragraph].format_at(at.offset).clone()
+    }
+
+    /// One key as xdotool names it, with modifiers: `alt` is ⌘, `super` is ⌥. Returns an
+    /// error for keys the model does not know yet.
+    pub fn key(&mut self, key: &str) -> Result<(), String> {
+        let mut parts: Vec<&str> = key.split('+').collect();
+        let name = parts.pop().unwrap_or("");
+        let has = |m: &str| parts.contains(&m);
+        let (shift, command, option) = (has("shift"), has("alt"), has("super"));
+        let mv = match (name, command, option) {
+            ("Left", false, false) => Some(Move::Left),
+            ("Right", false, false) => Some(Move::Right),
+            ("Up", false, false) => Some(Move::Up),
+            ("Down", false, false) => Some(Move::Down),
+            ("Left", false, true) => Some(Move::WordLeft),
+            ("Right", false, true) => Some(Move::WordRight),
+            ("Up", false, true) => Some(Move::WordUp),
+            ("Down", false, true) => Some(Move::WordDown),
+            ("Left", true, false) => Some(Move::LineStart),
+            ("Right", true, false) => Some(Move::LineEnd),
+            ("Up", true, false) => Some(Move::Top),
+            ("Down", true, false) => Some(Move::Bottom),
+            _ => None,
+        };
+        if let Some(mv) = mv {
+            let layout = self.layout();
+            self.selection = navigate::move_selection(&self.story, &layout, self.selection, mv, shift);
+            self.typing = None;
+            return Ok(());
+        }
+        match (name, command, option, shift) {
+            // Home, End and Page Up do not move the insertion point (K1, K2).
+            ("Home" | "End" | "Prior" | "Next", false, false, false) => {}
+            ("BackSpace", false, false, false) => {
+                let at = navigate::delete(&mut self.story, self.selection, false);
+                self.caret(at);
+            }
+            // ⌥Delete deletes forward, like ⌦ (K1, K2).
+            ("BackSpace", false, true, false) | ("Delete", false, false, false) => {
+                let at = navigate::delete(&mut self.story, self.selection, true);
+                self.caret(at);
+            }
+            ("Return", false, false, false) => self.type_text("\r"),
+            ("Tab", false, false, false) => self.type_text("\t"),
+            ("a", true, false, false) => {
+                let last = self.story.paragraphs.len() - 1;
+                let end = Position::new(last, self.story.paragraphs[last].text().len());
+                self.selection = Selection { anchor: Position::new(0, 0), active: end, goal_x: None };
+                self.typing = None;
+            }
+            _ => return Err(format!("key {key}")),
+        }
+        Ok(())
+    }
+
+    fn at(x: i32, y: i32) -> (f64, f64) {
+        (f64::from(x - SCREEN_X), f64::from(y - SCREEN_Y))
+    }
+
+    /// A click (`count` in a row) at screen coordinates.
+    pub fn click(&mut self, x: i32, y: i32, count: u8) {
+        let (x, y) = Self::at(x, y);
+        let layout = self.layout();
+        let (selection, click) = navigate::click(&self.story, &layout, x, y, count);
+        self.selection = selection;
+        self.click = click;
+        self.typing = None;
+    }
+
+    /// Shift-click, or the end of a drag, at screen coordinates.
+    pub fn extend_to(&mut self, x: i32, y: i32) {
+        let (x, y) = Self::at(x, y);
+        let layout = self.layout();
+        self.selection = navigate::extend(&self.story, &layout, &self.click, x, y);
+        self.typing = None;
+    }
+
+    /// One line of a harness log: a command, a tab, its arguments.
+    pub fn apply(&mut self, line: &str) -> Result<(), String> {
+        let (command, args) = line.split_once('\t').unwrap_or((line, ""));
+        let numbers: Vec<i32> = args.split(' ').filter_map(|a| a.parse().ok()).collect();
+        let n = |i: usize| numbers.get(i).copied().ok_or_else(|| format!("bad line {line}"));
+        match command {
+            "type" => self.type_text(args),
+            "key" => {
+                for key in args.split(' ').filter(|k| !k.is_empty()) {
+                    self.key(key)?;
+                }
+            }
+            "click" => self.click(n(0)?, n(1)?, 1),
+            "dclick" => self.click(n(0)?, n(1)?, 2),
+            "tclick" => self.click(n(0)?, n(1)?, 3),
+            "sclick" => self.extend_to(n(0)?, n(1)?),
+            "drag" | "ddrag" => {
+                // A drag with ⌘ held is a plain drag (M2); with other keys held, untested.
+                let modifier = args.split(' ').nth(4).unwrap_or("");
+                if !modifier.is_empty() && modifier != "alt" {
+                    return Err(format!("drag with {modifier}"));
+                }
+                self.click(n(0)?, n(1)?, if command == "ddrag" { 2 } else { 1 });
+                if (n(0)?, n(1)?) != (n(2)?, n(3)?) {
+                    self.extend_to(n(2)?, n(3)?);
+                }
+            }
+            _ => return Err(format!("{command} {args}")),
+        }
+        Ok(())
+    }
+}
+
+/// What a typed character becomes with Smart Quotes: a straight quote opens after the start of
+/// a paragraph, a space, a tab or an opening bracket, and closes anywhere else. (Seen in every
+/// typed text so far; the context rule beyond that is untested.)
+pub fn smart_quote(before: Option<char>, c: char) -> char {
+    let opening = before.is_none_or(|b| b.is_whitespace() || matches!(b, '(' | '[' | '{'));
+    match (c, opening) {
+        ('"', true) => '\u{201c}',
+        ('"', false) => '\u{201d}',
+        ('\'', true) => '\u{2018}',
+        ('\'', false) => '\u{2019}',
+        _ => c,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::ScreenMetrics;
+
+    #[test]
+    fn smart_quotes() {
+        assert_eq!(smart_quote(None, '"'), '\u{201c}');
+        assert_eq!(smart_quote(Some('!'), '"'), '\u{201d}');
+        assert_eq!(smart_quote(Some('n'), '\''), '\u{2019}');
+    }
+
+    /// Replays every action log of the keyboard and mouse experiments in the lab and compares
+    /// the text with what WriteNow saved.
+    #[test]
+    fn lab_replay_logs() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let mut failures = Vec::new();
+        let mut unsupported = Vec::new();
+        let mut seen = 0;
+        for experiment in ["K1", "K2", "K3", "M1", "M2"] {
+            let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
+            let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+            paths.sort();
+            for path in paths {
+                if path.extension().is_none_or(|e| e != "log") {
+                    continue;
+                }
+                let Ok(want) = std::fs::read(path.with_extension("txt")) else { continue };
+                let name = format!("{experiment} {}", path.file_stem().unwrap().to_string_lossy());
+                let want: String = crate::mac_roman::decode(&want).chars().filter(|&c| c != '\r').collect();
+                let mut session = Session::new(&metrics);
+                let log = std::fs::read_to_string(&path).unwrap();
+                if let Err(e) = log.lines().try_for_each(|line| session.apply(line)) {
+                    unsupported.push(format!("{name}: {e}"));
+                    continue;
+                }
+                let got: String = session.story.text().chars().filter(|&c| c != '\r').collect();
+                if got != want {
+                    failures.push(format!("{name}:\n  WriteNow: {want}\n  ours:     {got}"));
+                }
+                seen += 1;
+            }
+        }
+        eprintln!("replayed {seen} action logs");
+        assert!(seen >= 94, "only {seen} logs replayed");
+        assert!(unsupported.is_empty(), "not replayable:\n{}", unsupported.join("\n"));
+        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+}
