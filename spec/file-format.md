@@ -208,13 +208,29 @@ Per font an entry with the classic Mac font family number (2 bytes; Geneva 3, Ti
 
 Per colour an entry of 16-bit red, green and blue, 2 zero bytes, and the colour's name as a Pascal string (empty for the eight classic colours). A new document has the eight classic QuickDraw colours in this order: black, red, green, blue, cyan, magenta, yellow, white, the same eight that begin the RTF export's colour table. A colour picked from the Color palette that is not among them is added at the end; dark red from the palette was stored as (0xaaaa, 0, 0) with the name "Chili Pepper". Format records refer to colours by their position in this table.
 
+## What WriteNow checks when it opens a document
+
+Experiment F4 (each variant run once) writes copies of a saved one-line document ("Alpha bravo charlie.", F1's plain) changed in one way each to the Mac's shared volume, opens them with File ▸ Open in a freshly started WriteNow, and saves what it shows as text.
+
+| Copy | Opens? |
+|---|---|
+| unchanged | yes |
+| the second header field (offset 4) of every block set to 0 | yes, the same text |
+| the third header field (offset 8) of every block set to 0 | yes, the same text |
+| cut at the end of the last block, without the zeros up to 4096 bytes | yes, the same text |
+| the root's pointer to the previous root set to zeros | yes, the same text |
+| one letter of the text changed, nothing else | yes, with the changed letter: no checksum covers the text |
+| unchanged, but with file type `TEXT` | opened as a text file: WriteNow first asks whether the text file has line breaks inserted (Cancel, Yes, No) |
+
+So a writer may leave the second and third header fields at 0, the previous-root entry empty, and the file unpadded. WriteNow goes by the file type, not by the signature, to tell its own documents from text.
+
 ## Cross-check
 
 The text that `core/examples/wn2rtf --text` reads from each of the 41 F1 and F2 documents equals the output of libmwaw's `mwaw2text` for the same file (libmwaw used as a black box, as the ground rules allow).
 
 ## Open questions
 
-- The block header's second and third fields, block type 7, root slots 3 and 9.
+- The meaning of the block header's second and third fields (WriteNow does not need them, F4), block type 7, root slots 3 and 9.
 - What *Compact* changes: presumably it rewrites the file without the old blocks.
 - Whether a long text without breaks is split over several blocks.
 - Paragraph format record bytes 10 to 15 and 17: always 0 so far.

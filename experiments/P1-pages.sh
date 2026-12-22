@@ -31,6 +31,7 @@ variant() {
   # closed; the next start throws the disk away.
   "$H/wn" stop > /dev/null; "$H/wn" start > /dev/null; m close
   "$H/opendoc" "Unix:P1:$file"
+  sleep 1.5; m key Return   # "No": the text file has no line breaks inserted
   sleep 4
   for c in "$@"; do eval "$c"; sleep 0.3; done
   m move 790 590; sleep 0.3; m shot "P1-$name" > /dev/null

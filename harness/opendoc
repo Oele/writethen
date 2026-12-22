@@ -3,7 +3,9 @@
 # Mac path, volume first: Unix:F4:control opens "control" in the folder F4 of the shared
 # volume. Command-D goes to the desktop; each part is typed (the file list selects the first
 # item that starts so) and opened with Return. Waits on the screen: for the dialog, for the
-# folder pop-up to change after each Return, and for the dialog to close.
+# folder pop-up to change after each Return, and for the dialog to close. For a text file
+# WriteNow then asks whether it has line breaks inserted; answering is the caller's business
+# (Return answers No: every carriage return ends a paragraph).
 set -euo pipefail
 if [ -n "${WRITETHEN_DRYRUN:-}" ]; then exit 0; fi   # see m
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -31,6 +33,8 @@ for i in "${!parts[@]}"; do
     sleep 0.5
   else
     m key Return
-    look wait-light $FRAME 60 20
+    # The frame line is about 130 dark pixels; the desktop pattern behind a dialog that may
+    # follow (a text file brings a question about line breaks) gives about 65.
+    look wait-light $FRAME 90 20
   fi
 done

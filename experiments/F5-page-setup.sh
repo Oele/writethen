@@ -2,9 +2,9 @@
 # F5: where a WriteNow document keeps its Page Setup settings. Each variant is a new document
 # with "Alpha bravo charlie.", one setting changed in File > Page Setup (LaserWriter 8 with
 # WriteNow's own settings below), saved as WriteNow to $WRITETHEN_LAB/docs/F5/<variant>.wn.
-# The dialog is photographed before OK (F5-<variant>). control and control2 change nothing,
-# so what differs between them is not a setting. Give variant names as arguments to run only
-# those.
+# The dialog is photographed before OK (F5-<variant>) and after it (F5-<variant>-ok).
+# control, control2 and control3 change nothing, so what differs between them is not a
+# setting. Give variant names as arguments to run only those.
 #
 #   startpage5   Starting Page Number 5
 #   nofootnum    Auto-Number Footnotes off
@@ -25,14 +25,17 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 H=$HERE/harness
+PY=${WRITETHEN_PYTHON:-python3}
 OUT=${WRITETHEN_LAB:?}/docs/F5
 m() { "$H/m" "$@"; }
 k() { local key; for key in "$@"; do m key "$key"; sleep 0.2; done; }
 fld() { m click "$1" "$2"; sleep 0.3; k BackSpace BackSpace BackSpace BackSpace BackSpace BackSpace; m type "$3"; sleep 0.3; }
-STARTPAGE="332 199"; FOOTSTART="322 240"; HEADER="266 286"; FOOTER="266 311"
-COLUMNS="547 197"; LEFT="465 240"; RIGHT="585 240"; WRAP="498 287"; RULER="530 309"
-REDUCE="396 121"
-AUTONUM="165 221"; SETHF="165 263"; ALTERNATE="493 221"; FRACTIONAL="387 263"
+# Measured from the dialog's frames in a screenshot (the second run still missed the page wrap
+# field and the Alternate box).
+STARTPAGE="340 197"; FOOTSTART="322 240"; HEADER="264 286"; FOOTER="264 310"
+COLUMNS="545 196"; LEFT="463 240"; RIGHT="583 240"; WRAP="520 286"; RULER="528 310"
+REDUCE="394 121"
+AUTONUM="165 222"; SETHF="165 264"; ALTERNATE="502 222"; FRACTIONAL="386 264"
 LANDSCAPE="427 159"; OK="603 44"
 
 ONLY=" $* "
@@ -46,6 +49,9 @@ variant() {
   m move 790 590; sleep 0.3; m shot "F5-$name" > /dev/null
   m click $OK; sleep 2
   m move 790 590; sleep 0.3; m shot "F5-$name-ok" > /dev/null
+  # Narrower columns bring an alert (the column width is now narrower; it suggests smaller
+  # ruler margins), whose frame is a solid line at x 214. Its default button is OK.
+  if [ "$("$PY" "$H/look" dark 214 150 215 330)" -ge 100 ]; then m key Return; sleep 1; fi
   if "$H/savedoc" "F5 $name" "$OUT/$name.wn" > /dev/null; then
     m close
     echo "$name done"
@@ -73,4 +79,5 @@ variant reduction50 'fld $RULER 50'
 variant reduce75 'fld $REDUCE 75'
 variant landscape 'm click $LANDSCAPE'
 variant control2
+variant control3
 "$H/wn" stop > /dev/null
