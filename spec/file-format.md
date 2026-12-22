@@ -53,7 +53,7 @@ The root's content begins with an entry (flags, offset, length) that points at t
 
 The roots of all 41 F1 and F2 documents (25 and 16) follow this layout. What slots 1 and 2 hold comes from one exploratory document with a header and a footnote; experiment F3 is to confirm it.
 
-After the slots the root holds document settings not yet worked out, among them values that look like the page size in points and copies of in-memory addresses.
+After the slots come 334 bytes of document state, described below ("The root's tail").
 
 ### Index blocks (block type 1)
 
@@ -79,7 +79,60 @@ The two "holds records" bits match the block's content in all 68 entries WriteNo
 
 **Footnotes** (root slot 2): one block per footnote, in the order of their references in the main text. A footnote's text starts with the footnote number field in Footnote Number Style, then the note in Footnote Style.
 
-Block type 3 holds a smaller table of 12-byte entries pointing at block types 15 (what looks like a printer record: resolution 72 × 72 and the paper rectangle) and 13.
+Block type 3 (root slot 4) holds a table of settings blocks: a count (always 8), 4 zero bytes, and 8 entries of 12 bytes (flags, offset, length). In every document the first entry points at a block of type 15, the second at one of type 13, and the other six are unused (flags 0xc0000000, offset and length 0).
+
+The block of type 15 holds 8 bytes and then the Print Manager's print record (`TPrint`, 120 bytes, as Inside Macintosh describes it), as the LaserWriter 8 driver fills it in. Its first 8 bytes are 0 in a new document; after a save the 16-bit word at offset 2 differs from save to save, even between saves of unchanged documents (F5's three controls). Landscape orientation swaps the page and paper rectangles and changes `wDev` from 0x0347 to 0x0345; Reduce or Enlarge 75 % stores 75 where 100 was, at offset 0x3a of the block (in `prXInfo`). The block of type 13 holds 20 bytes, 12 at offsets 10 and 14 and zeros elsewhere, in every document; their meaning is *unknown*.
+
+### The root's tail
+
+The root's 334 bytes after the slots hold Page Setup settings, the selection and the end of the chain. Experiment F5 changed one setting in File ▸ Page Setup per document and saved it (each variant once, with three unchanged documents as controls); the other fields come from comparing the 187 documents saved in experiments so far with each other and with a new document's root, the first block of every file. Offsets count from the start of the root's content, so the tail starts at 0x8c.
+
+| Offset | Size | Meaning | New document |
+|---|---|---|---|
+| 0x8c–0xa7, 0xb4 | | 32-bit words that look like addresses in the Mac's memory (0x03dd…); they differ between runs of WriteNow | 0 |
+| 0xb0 | 2 | 60 or 70 in saved documents, *unknown* | 0 |
+| 0xb2 | 2 | 1 in saved documents, *unknown* | 0 |
+| 0xbc | 4 | 0xff807ef0, the value of Body Style's character masks | 0xff807ef0 |
+| 0xc0 | 2 | 0xf380, the value of Body Style's paragraph masks | 0xf380 |
+| 0xd6–0xdd | | *unknown*; 2, then 0x0aa8 or 0x0b06, 0xffff, 0xffff in saved documents | 0 |
+| 0xec | 2 | 0x0900, *unknown* | 0x0900 |
+| 0xf0 | 2 | 0x00ff in all saved documents but one, *unknown* | 0 |
+| 0xfa, 0x1c2 | 2 each | 0xff00 in a new document, 0 in saved ones, *unknown* | 0xff00 |
+| 0xfc | 2 | 0x00ff in 116 of 187 saved documents, else 0; it differed between F5's unchanged controls | 0 |
+| 0x10a–0x113 | | *unknown*; 85, then 596 or 606, then 612 in most saved documents | 0 |
+| 0x114, 0x124 | 2 each | 85 in a few saved documents, *unknown* | 0 |
+| 0x11e | 2 | footer height in points (Set Header/Footer Height) | 65 |
+| 0x120 | 2 | header height in points | 65 |
+| 0x12c | 4 | 72 and 72, presumably the resolution | 72, 72 |
+| 0x130 | 2 | Starting Page Number | 1 |
+| 0x132 | 2 | flags: 0x8000 Auto-Number Footnotes, 0x4000 Fractional Widths, 0x1000 Alternate (binding margins), 0x0400 Set Header/Footer Height | 0x8000 |
+| 0x134 | 2 | 24, presumably the Page Wrap Factor (24 pts. in the dialog) | 24 |
+| 0x136 | 2 | page height in points, divided by the Reduce or Enlarge factor: 792 for US Letter, 1056 at 75 %, 612 in landscape | 792 |
+| 0x138 | 2 | page width in points less both binding margins, divided by the factor: 612, 816 at 75 %, 558 with binding margins of 36 and 18 points, 792 in landscape | 612 |
+| 0x13a | 8 | the paper rectangle around the page, divided by the factor: how far the paper reaches above and left of the page (31 and 30 points for US Letter on the LaserWriter), and where it ends below and right (761, 582); the print record's `rPaper` with the first two negated | 31, 30, 761, 582 |
+| 0x142 | 2 | 100, presumably the Ruler Reduction in percent | 100 |
+| 0x144 | 2 | the footnotes' Starting Number less 1 | 0 |
+| 0x146 | 2 | left binding margin in points | 0 |
+| 0x14a | 2 | right binding margin in points | 0 |
+| 0x14e, 0x152 | 2 each | footer and header height again; 0 in a new document, the same as 0x11e and 0x120 after a save | 0 |
+| 0x168 | 1 | Number of Columns | 1 |
+| 0x169 | 1 | 1 in saved documents, *unknown* | 0 |
+| 0x16a | 2 | column width in points: the width at 0x138 divided by the number of columns | 612 |
+| 0x16c | 2 | 306 with two columns, 0 with one: perhaps where the second column starts | 0 |
+| 0x18a | 2 | 0x4000, *unknown* | 0x4000 |
+| 0x18e | 16 | the start of the selection (below) | |
+| 0x1a2 | 16 | the end of the selection | |
+| 0x1b4 | 2 | *unknown*; 101 in most saved documents, other values in some | 0 |
+| 0x1b6 | 2 | 0x0300, *unknown* | 0x0300 |
+| 0x1ca | 4 | the end of the chain: where the next block will be written | |
+| 0x1ce, 0x1d2 | 4 each | the same value twice more | |
+| 0x1d6 | 4 | 0x8000, *unknown* | 0x8000 |
+
+Fields not in the table are 0 in every document seen.
+
+Each end of the selection is 16 bytes: the offset of the text block it is in (4 bytes), its offset in that block counted from the start of the block header (4 bytes: 16 for the first character), the top and the left of the insertion point on the page in points (2 bytes each), 2 zero bytes, and the height of its line in pixels (2 bytes). In the 41 F1 and F2 documents, saved with the insertion point after the typed text, the offset is that of the final carriage return; the left edge is the insertion point's x on the page, 72 at the left margin. The top was 89 with the default 65-point header and 132 with a 108-point one: the header height plus 24. A new document's root has 89 and 89 there, with the insertion point at the start of its empty main text.
+
+The F5 Page Setup dialog refused a Page Wrap Factor of 36 and a Ruler Reduction of 50 (OK selected the field instead of closing the dialog), one run each.
 
 ### Block types
 

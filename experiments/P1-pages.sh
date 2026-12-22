@@ -1,9 +1,11 @@
 #!/bin/bash
-# P1: where WriteNow ends a page, and how it stores a long main text. Writes generated text
-# files to the Mac's shared volume ("Unix"), opens each in WriteNow with File > Open, changes
-# the size of all text for some variants, photographs page 2 (View > Go to Page) and saves the
-# document as WriteNow to $WRITETHEN_LAB/docs/P1/<variant>.wn, whose blocks and their heights
-# show where the pages are, if WriteNow stores them. Give variant names as arguments to run
+# P1: where WriteNow ends a page, and how it stores a long main text. Writes generated texts
+# as WriteNow documents (WriteThen's writer, which F6 tests; WriteNow cannot import a text file
+# from the shared volume: "A nonexistent file path was specified") to the Mac's shared volume
+# ("Unix"), opens each in WriteNow with File > Open, changes the size of all text for some
+# variants, photographs page 2 (View > Go to Page) and saves the document as WriteNow to
+# $WRITETHEN_LAB/docs/P1/<variant>.wn, whose blocks and their heights show where the pages
+# are, if WriteNow stores them. Give variant names as arguments to run
 # only those.
 #
 #   lines100           100 one-line paragraphs "Line 001" to "Line 100" in the text's own font
@@ -31,7 +33,6 @@ variant() {
   # closed; the next start throws the disk away.
   "$H/wn" stop > /dev/null; "$H/wn" start > /dev/null; m close
   "$H/opendoc" "Unix:P1:$file"
-  sleep 1.5; m key Return   # "No": the text file has no line breaks inserted
   sleep 4
   for c in "$@"; do eval "$c"; sleep 0.3; done
   m move 790 590; sleep 0.3; m shot "P1-$name" > /dev/null
@@ -58,9 +59,13 @@ files = {
     'longpara': prose(3000),
 }
 for name, text in files.items():
-    open(os.path.join(out, name), 'wb').write(text.encode('mac_roman'))
-    open(os.path.join(out, '.finf', name), 'wb').write(b'TEXTnX^n' + b'\x01\x00' + b'\0' * 22)
+    open(os.path.join(out, name + '.txt'), 'w').write(text.replace('\r', '\n'))
+    open(os.path.join(out, '.finf', name), 'wb').write(b'nX^2nX^n' + b'\x01\x00' + b'\0' * 22)
 PYEOF
+(cd "$HERE/core" && cargo build -q --release --example wnrewrite)
+for f in "$SHARED"/*.txt; do
+  "$HERE/target/release/examples/wnrewrite" "$f" "${f%.txt}"; rm "$f"
+done
 
 "$H/wn" stop > /dev/null; "$H/wn" start > /dev/null
 m close

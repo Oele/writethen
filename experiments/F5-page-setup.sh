@@ -14,8 +14,10 @@
 #   binding      Binding Margins: left 0.5 in., right 0.25 in.
 #   alternate    Binding Margins: Alternate on
 #   fracwidths   Fractional Widths on
-#   wrap36       Page Wrap Factor 36 pts.
-#   reduction50  Ruler Reduction 50 %
+#   wrap36       Page Wrap Factor 36 pts. (the dialog refuses it: OK selects the field)
+#   reduction50  Ruler Reduction 50 % (refused the same way)
+#   wrap12       Page Wrap Factor 12 pts.
+#   reduction80  Ruler Reduction 80 %
 #   reduce75     Reduce or Enlarge 75 %
 #   landscape    Orientation: landscape
 #
@@ -76,6 +78,8 @@ variant alternate 'm click $ALTERNATE'
 variant fracwidths 'm click $FRACTIONAL'
 variant wrap36 'fld $WRAP 36'
 variant reduction50 'fld $RULER 50'
+variant wrap12 'fld $WRAP 12'
+variant reduction80 'fld $RULER 80'
 variant reduce75 'fld $REDUCE 75'
 variant landscape 'm click $LANDSCAPE'
 variant control2

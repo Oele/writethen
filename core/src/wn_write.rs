@@ -1,0 +1,835 @@
+//! Writing WriteNow 4 documents (spec/file-format.md).
+//!
+//! The file has the shape of a document WriteNow has just created and saved once: every block
+//! a new document has, in one chain, and one root. What the spec does not explain yet is
+//! written as a new document has it (spec/file-format.md gives those values field by field).
+//! Not written yet: page and column breaks, keep-together, styles other than the default ones,
+//! character styles, the paper size and Page Setup settings other than the defaults.
+
+use crate::document::{Document, Paragraph, Story, special};
+use crate::format::{
+    Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind, Underline, VerticalPosition,
+};
+use crate::layout::{Frame, Metrics, lay_out};
+use crate::mac_roman;
+use crate::units::Twips;
+
+const HEADER: usize = 16;
+const USED: u32 = 0x4000_0000;
+const UNUSED: u32 = 0xc000_0000;
+/// Root slots 4 (settings) and 7 (fonts) have this flag in every document seen.
+const USED_SETTINGS: u32 = 0x6000_0000;
+/// Index entry flags: the block holds character or paragraph format records.
+const HOLDS_CHAR_RECORDS: u32 = 0x2000_0000;
+const HOLDS_PARA_RECORDS: u32 = 0x0400_0000;
+/// The paragraph style numbers of a new document's style sheet.
+const BODY: u8 = 1;
+const HEADER_STYLE: u8 = 2;
+const FOOTER_STYLE: u8 = 3;
+const FOOTNOTE_STYLE: u8 = 4;
+
+/// Writes `doc` as a WriteNow 4 document. `metrics` gives the heights of the text that the
+/// index blocks record (WriteNow's own screen fonts make these match what it would write).
+pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
+    let mut tables = Tables::new();
+    let mut out = Out::new();
+
+    // The texts first, then the blocks that point at them.
+    let main = story_block(&doc.body, BODY, &mut tables);
+    let main_at = out.block(kind::TEXT, &main.bytes);
+    let main_index = [main.entry(main_at, story_height(&doc.body, doc, metrics))];
+
+    let default_header = || header_footer_default(HEADER_STYLE);
+    let default_footer = || header_footer_default(FOOTER_STYLE);
+    let mut hf_stories: Vec<(Story, u8)> = vec![
+        (doc.headers.first().cloned().unwrap_or_else(default_header), HEADER_STYLE),
+        (doc.footers.first().cloned().unwrap_or_else(default_footer), FOOTER_STYLE),
+    ];
+    let (mut headers, mut footers) = (doc.headers.iter().skip(1), doc.footers.iter().skip(1));
+    for c in doc.body.text().chars() {
+        match c {
+            special::HEADER => {
+                hf_stories.push((headers.next().cloned().unwrap_or_else(default_header), HEADER_STYLE))
+            }
+            special::FOOTER => {
+                hf_stories.push((footers.next().cloned().unwrap_or_else(default_footer), FOOTER_STYLE))
+            }
+            _ => {}
+        }
+    }
+    let mut hf_index = Vec::new();
+    for (story, style) in &hf_stories {
+        let b = story_block(story, *style, &mut tables);
+        let at = out.block(kind::TEXT, &b.bytes);
+        hf_index.push(b.entry(at, story_height(story, doc, metrics)));
+    }
+    let mut footnote_index = Vec::new();
+    for story in &doc.footnotes {
+        let b = story_block(story, FOOTNOTE_STYLE, &mut tables);
+        let at = out.block(kind::TEXT, &b.bytes);
+        footnote_index.push(b.entry(at, story_height(story, doc, metrics)));
+    }
+
+    let main_index_at = out.block(kind::INDEX, &main_index.concat());
+    let hf_index_at = out.block(kind::INDEX, &hf_index.concat());
+    let footnote_index_at = out.block(kind::INDEX, &footnote_index.concat());
+    let print_at = out.block(kind::PRINT_RECORD, &print_record());
+    let settings13_at = out.block(kind::SETTINGS_13, &settings_13());
+    let mut settings = Vec::new();
+    put_u32(&mut settings, 8);
+    put_u32(&mut settings, 0);
+    for i in 0..8 {
+        match i {
+            0 => settings.extend(entry(USED, print_at)),
+            1 => settings.extend(entry(USED, settings13_at)),
+            _ => settings.extend(entry(UNUSED, (0, 0))),
+        }
+    }
+    let settings_at = out.block(kind::SETTINGS, &settings);
+    let colors_at = out.block(kind::COLORS, &tables.color_table());
+    let styles_at = out.block(kind::STYLES, &style_sheet());
+    let fonts_at = out.block(kind::FONTS, &tables.font_table());
+    let unknown7_at = out.block(kind::UNKNOWN_7, &[0; 8]);
+
+    let mut root = Vec::new();
+    // The previous root: none (a new document's template has this entry too).
+    root.extend(entry(USED, (0, 0)));
+    root.extend([0; 8]);
+    for slot in [
+        (USED, main_index_at),
+        (USED, hf_index_at),
+        (USED, footnote_index_at),
+        (UNUSED, (0, 0)),
+        (USED_SETTINGS, settings_at),
+        (USED, colors_at),
+        (USED, styles_at),
+        (USED_SETTINGS, fonts_at),
+        (USED, unknown7_at),
+        (UNUSED, (0, 0)),
+    ] {
+        root.extend(entry(slot.0, slot.1));
+    }
+    let root_len = HEADER + root.len() + ROOT_TAIL;
+    let end = out.data.len() + root_len;
+    root.extend(root_tail(main_at.0, end));
+    let root_at = out.block(kind::ROOT, &root);
+
+    let mut data = out.data;
+    data[0x10..0x20].copy_from_slice(&[entry(USED, root_at), vec![0; 4]].concat());
+    // WriteNow's files are a whole number of 4096-byte pieces, zeros after the chain.
+    data.resize(data.len().div_ceil(4096) * 4096, 0);
+    data
+}
+
+mod kind {
+    pub const ROOT: u16 = 0;
+    pub const INDEX: u16 = 1;
+    pub const TEXT: u16 = 2;
+    pub const SETTINGS: u16 = 3;
+    pub const COLORS: u16 = 4;
+    pub const STYLES: u16 = 5;
+    pub const FONTS: u16 = 6;
+    pub const UNKNOWN_7: u16 = 7;
+    pub const SETTINGS_13: u16 = 13;
+    pub const PRINT_RECORD: u16 = 15;
+}
+
+fn put_u16(v: &mut Vec<u8>, n: u16) {
+    v.extend(n.to_be_bytes());
+}
+
+fn put_u32(v: &mut Vec<u8>, n: u32) {
+    v.extend(n.to_be_bytes());
+}
+
+fn set_u16(v: &mut [u8], at: usize, n: u16) {
+    v[at..at + 2].copy_from_slice(&n.to_be_bytes());
+}
+
+fn set_u32(v: &mut [u8], at: usize, n: u32) {
+    v[at..at + 4].copy_from_slice(&n.to_be_bytes());
+}
+
+/// An entry of the root, an index or the settings table: flags, offset, length.
+fn entry(flags: u32, (offset, len): (u32, u32)) -> Vec<u8> {
+    [flags, offset, len].iter().flat_map(|n| n.to_be_bytes()).collect()
+}
+
+/// The file being written: the 0x30 bytes of file header, then the chain of blocks.
+struct Out {
+    data: Vec<u8>,
+}
+
+impl Out {
+    fn new() -> Out {
+        let mut data = vec![0; 0x30];
+        data[..8].copy_from_slice(b"WriteNow");
+        data[8..12].copy_from_slice(&[0, 2, 0, 1]);
+        Out { data }
+    }
+
+    /// Appends a block; returns its offset and length (header included).
+    fn block(&mut self, kind: u16, content: &[u8]) -> (u32, u32) {
+        let at = self.data.len();
+        let len = HEADER + content.len();
+        put_u32(&mut self.data, len as u32);
+        // The header's second and third fields: WriteNow opens files with zeros there (F4).
+        put_u32(&mut self.data, 0);
+        put_u32(&mut self.data, 0);
+        put_u16(&mut self.data, kind);
+        put_u16(&mut self.data, 0);
+        self.data.extend(content);
+        (at as u32, len as u32)
+    }
+}
+
+/// The fonts and colours the texts use, in the order of their first use.
+struct Tables {
+    fonts: Vec<String>,
+    colors: Vec<Rgb>,
+}
+
+/// A new document's colour table: the eight classic QuickDraw colours.
+const CLASSIC_COLORS: [Rgb; 8] = [
+    Rgb { red: 0, green: 0, blue: 0 },
+    Rgb { red: 0xffff, green: 0, blue: 0 },
+    Rgb { red: 0, green: 0xffff, blue: 0 },
+    Rgb { red: 0, green: 0, blue: 0xffff },
+    Rgb { red: 0, green: 0xffff, blue: 0xffff },
+    Rgb { red: 0xffff, green: 0, blue: 0xffff },
+    Rgb { red: 0xffff, green: 0xffff, blue: 0 },
+    Rgb { red: 0xffff, green: 0xffff, blue: 0xffff },
+];
+
+impl Tables {
+    fn new() -> Tables {
+        Tables { fonts: vec![CharFormat::default().font], colors: CLASSIC_COLORS.to_vec() }
+    }
+
+    fn font(&mut self, name: &str) -> u16 {
+        let i = self.fonts.iter().position(|f| f == name).unwrap_or_else(|| {
+            self.fonts.push(name.to_owned());
+            self.fonts.len() - 1
+        });
+        i as u16
+    }
+
+    fn color(&mut self, c: Rgb) -> u8 {
+        let i = self.colors.iter().position(|&k| k == c).unwrap_or_else(|| {
+            self.colors.push(c);
+            self.colors.len() - 1
+        });
+        i as u8
+    }
+
+    fn font_table(&self) -> Vec<u8> {
+        table(self.fonts.iter().map(|name| {
+            let mut e = Vec::new();
+            put_u16(&mut e, family_number(name));
+            // Two zero bytes, four bytes that differ per font in saved documents (0 in a new
+            // document's table), four zero bytes.
+            e.extend([0; 10]);
+            e.extend(pascal(name));
+            (0, e)
+        }))
+    }
+
+    fn color_table(&self) -> Vec<u8> {
+        table(self.colors.iter().map(|c| {
+            let mut e = Vec::new();
+            for v in [c.red, c.green, c.blue, 0] {
+                put_u16(&mut e, v);
+            }
+            e.push(0); // an empty name
+            (0x0300_0000, e)
+        }))
+    }
+}
+
+/// The classic Mac OS font family number of a font, for the fonts whose number is fixed; 0 (the
+/// system font) for others.
+fn family_number(name: &str) -> u16 {
+    match name {
+        "Chicago" => 0,
+        "New York" => 2,
+        "Geneva" => 3,
+        "Monaco" => 4,
+        "Venice" => 5,
+        "London" => 6,
+        "Athens" => 7,
+        "San Francisco" => 8,
+        "Toronto" => 9,
+        "Cairo" => 11,
+        "Los Angeles" => 12,
+        "Palatino" => 16,
+        "Times" => 20,
+        "Helvetica" => 21,
+        "Courier" => 22,
+        "Symbol" => 23,
+        "Taliesin" => 24,
+        _ => 0,
+    }
+}
+
+fn pascal(s: &str) -> Vec<u8> {
+    let mut bytes = mac_roman::encode(s);
+    bytes.truncate(255);
+    [vec![bytes.len() as u8], bytes].concat()
+}
+
+/// A table block (fonts, colours, styles): the number of entries, 4 zero bytes, per entry its
+/// flags and the offset of its record from the entry itself, then the records, each padded to
+/// a multiple of 4 bytes. Entries with the same record share it when `records` repeats one.
+fn table(records: impl Iterator<Item = (u32, Vec<u8>)>) -> Vec<u8> {
+    let records: Vec<(u32, Vec<u8>)> = records.collect();
+    let mut body: Vec<u8> = Vec::new();
+    let mut starts = Vec::new();
+    let mut stored: Vec<(Vec<u8>, usize)> = Vec::new();
+    for (_, r) in &records {
+        let start = match stored.iter().find(|(s, _)| s == r) {
+            Some(&(_, at)) => at,
+            None => {
+                let at = body.len();
+                body.extend(r);
+                body.resize(body.len().div_ceil(4) * 4, 0);
+                stored.push((r.clone(), at));
+                at
+            }
+        };
+        starts.push(start);
+    }
+    let index_len = 8 + 8 * records.len();
+    let mut out = Vec::new();
+    put_u32(&mut out, records.len() as u32);
+    put_u32(&mut out, 0);
+    for (i, ((flags, _), start)) in records.iter().zip(starts).enumerate() {
+        put_u32(&mut out, *flags);
+        put_u32(&mut out, (index_len + start - (8 + 8 * i)) as u32);
+    }
+    out.extend(body);
+    out
+}
+
+/// The fields of a character format record, without the style numbers (10 bytes).
+fn char_fields(f: &CharFormat, tables: &mut Tables) -> Vec<u8> {
+    let mut v = Vec::new();
+    put_u16(&mut v, tables.font(&f.font));
+    put_u16(&mut v, f.size);
+    let mut style = 0u8;
+    for (on, bit) in [
+        (f.bold, 0x01),
+        (f.italic, 0x02),
+        (f.underline == Underline::Single, 0x04),
+        (f.outline, 0x08),
+        (f.shadow, 0x10),
+        (f.condense, 0x20),
+        (f.extend, 0x40),
+    ] {
+        if on {
+            style |= bit;
+        }
+    }
+    v.push(style);
+    v.push(if f.strike { 0x80 } else { 0 });
+    v.push(match f.underline {
+        Underline::Double => 0x02,
+        Underline::Thick => 0x04,
+        Underline::Gray => 0x08,
+        Underline::Charcoal => 0x10,
+        Underline::Dashed => 0x20,
+        Underline::Dotted => 0x40,
+        Underline::None | Underline::Single => 0,
+    });
+    v.push(tables.color(f.color));
+    let shift: i16 = match f.vertical {
+        VerticalPosition::Superscript => 4,
+        VerticalPosition::Subscript => -4,
+        VerticalPosition::Normal => 0,
+    };
+    v.extend(shift.to_be_bytes());
+    v
+}
+
+/// The fields of a paragraph format record after the style number: 16 bytes and the tab stops.
+fn para_fields(p: &ParaFormat) -> Vec<u8> {
+    let points = |t: Twips| (t.0 / Twips::PER_POINT) as u16;
+    let mut v = vec![0];
+    put_u16(&mut v, points(p.left_margin));
+    put_u16(&mut v, points(p.right_margin));
+    put_u16(&mut v, points(p.first_line));
+    let (spacing, fixed) = match p.line_spacing {
+        LineSpacing::Flexible(s) => (s, 0),
+        LineSpacing::Fixed(s) => (s, 0x80),
+    };
+    put_u16(&mut v, points(spacing));
+    v.extend([0; 6]);
+    v.push(
+        fixed
+            | match p.alignment {
+                Alignment::Left => 0,
+                Alignment::Justify => 1,
+                Alignment::Center => 2,
+                Alignment::Right => 3,
+            },
+    );
+    v.push(0);
+    for t in &p.tabs {
+        let kind = match t.kind {
+            TabKind::Left => 0,
+            TabKind::Center => 1,
+            TabKind::Right => 2,
+            TabKind::Decimal => 3,
+        };
+        put_u16(&mut v, ((t.position.0 / 5) as u16 & !3) | kind);
+    }
+    v
+}
+
+/// Appends a record's or a text's bytes, escaping bytes from 0xf0 up.
+fn put_escaped(out: &mut Vec<u8>, bytes: &[u8]) {
+    for &b in bytes {
+        if b >= 0xf0 {
+            out.extend([0xf0, b & 0x0f]);
+        } else {
+            out.push(b);
+        }
+    }
+}
+
+fn record(out: &mut Vec<u8>, start: u8, fields: &[u8]) {
+    out.push(start);
+    put_escaped(out, fields);
+    out.push(0xf7);
+}
+
+/// A text block's content, and which kinds of format record it holds.
+struct TextBlock {
+    bytes: Vec<u8>,
+    char_records: bool,
+    para_records: bool,
+}
+
+impl TextBlock {
+    /// The block's index entry: flags, offset, length, height in pixels.
+    fn entry(&self, (at, len): (u32, u32), height: u32) -> Vec<u8> {
+        let mut flags = USED;
+        if self.char_records {
+            flags |= HOLDS_CHAR_RECORDS;
+        }
+        if self.para_records {
+            flags |= HOLDS_PARA_RECORDS;
+        }
+        let mut e = entry(flags, (at, len));
+        put_u32(&mut e, height);
+        e
+    }
+}
+
+/// Encodes a story. Text in a header, footer or footnote starts with a paragraph format record
+/// and a character format record that name its paragraph style, as in a new document's default
+/// header and footer; the main text has records only where the format differs from Body Style.
+fn story_block(story: &Story, style: u8, tables: &mut Tables) -> TextBlock {
+    let mut b = TextBlock { bytes: Vec::new(), char_records: false, para_records: false };
+    let mut para: Option<&ParaFormat> = None;
+    let body_para = ParaFormat::default();
+    let mut chars = CharFormat::default();
+    let mut first = true;
+    for p in &story.paragraphs {
+        let wanted = &p.format;
+        let current = para.unwrap_or(&body_para);
+        if (first && style != BODY) || wanted != current {
+            let mut fields = vec![style];
+            fields.extend(para_fields(wanted));
+            record(&mut b.bytes, 0xfc, &fields);
+            b.para_records = true;
+            para = Some(wanted);
+        }
+        let mut at = 0;
+        for run in p.runs() {
+            let text = &p.text()[at..at + run.len];
+            at += run.len;
+            if text.is_empty() {
+                continue;
+            }
+            if (first && style != BODY) || run.format != chars {
+                let mut fields = char_fields(&run.format, tables);
+                fields.extend([0, 0, style, 0]);
+                record(&mut b.bytes, 0xff, &fields);
+                b.char_records = true;
+                chars = run.format.clone();
+            }
+            first = false;
+            put_text(&mut b.bytes, text);
+        }
+        if first && style != BODY {
+            // An empty first paragraph still names its style.
+            let mut fields = char_fields(&chars, tables);
+            fields.extend([0, 0, style, 0]);
+            record(&mut b.bytes, 0xff, &fields);
+            b.char_records = true;
+            first = false;
+        }
+        b.bytes.push(0x0d);
+    }
+    b
+}
+
+fn put_text(out: &mut Vec<u8>, text: &str) {
+    for c in text.chars() {
+        match c {
+            '\u{ad}' => out.push(0xf3),
+            special::FOOTNOTE => out.push(0xf4),
+            special::HEADER => out.push(0xf5),
+            special::FOOTER => out.push(0xf6),
+            c if (special::FIELD_BASE..special::FIELD_BASE + 0x100).contains(&u32::from(c)) => {
+                record(out, 0xfd, &[(u32::from(c) - special::FIELD_BASE) as u8]);
+            }
+            c => put_escaped(out, &[mac_roman::encode_char(c).unwrap_or(b'?')]),
+        }
+    }
+}
+
+/// A new document's default header or footer: four empty paragraphs in its style, centred.
+fn header_footer_default(_style: u8) -> Story {
+    let format = ParaFormat { alignment: Alignment::Center, ..ParaFormat::default() };
+    Story { paragraphs: (0..4).map(|_| Paragraph::new("", CharFormat::default(), format.clone())).collect() }
+}
+
+/// The height of a story's lines in pixels, as the index blocks record it.
+fn story_height(story: &Story, doc: &Document, metrics: &dyn Metrics) -> u32 {
+    story
+        .paragraphs
+        .iter()
+        .flat_map(|p| lay_out(p, metrics, &Frame::new(&p.format, doc.paper.width)))
+        .map(|l| l.height)
+        .sum::<f64>() as u32
+}
+
+/// The style sheet of a new document (spec/file-format.md, "Style sheet").
+fn style_sheet() -> Vec<u8> {
+    /// What a paragraph style's character part holds after the character fields.
+    const PARA_STYLE_EXTRA: [u8; 6] = [0xff, 0x80, 0x7e, 0x00, 0x00, 0x00];
+    const ALL_CHAR: u32 = 0xff80_7ef0;
+    const ALL_PARA: u16 = 0xf380;
+    struct Style {
+        kind: u8,
+        based_on: u8,
+        number: u8,
+        next: u8,
+        char_sets: u32,
+        char_defines: u32,
+        para_sets: u16,
+        para_defines: u16,
+        size: u16,
+        shift: i16,
+        para: Option<ParaFormat>,
+        name: Option<&'static str>,
+    }
+    let body = ParaFormat::default();
+    let centred = ParaFormat { alignment: Alignment::Center, ..body.clone() };
+    let four = Twips::points(4);
+    let table_para =
+        ParaFormat { left_margin: four, right_margin: four, first_line: four, tabs: vec![], ..body.clone() };
+    let para_style = |number, based_on, char_sets, para_sets, size, para: &ParaFormat| Style {
+        kind: 0x30,
+        based_on,
+        number,
+        next: 0,
+        char_sets,
+        char_defines: ALL_CHAR,
+        para_sets,
+        para_defines: ALL_PARA,
+        size,
+        shift: 0,
+        para: Some(para.clone()),
+        name: None,
+    };
+    let char_style = |number, size| Style {
+        kind: 0x10,
+        based_on: 0,
+        number,
+        next: 0,
+        char_sets: 0x50,
+        char_defines: 0x50,
+        para_sets: 0,
+        para_defines: 0,
+        size,
+        shift: 4,
+        para: None,
+        name: None,
+    };
+    let styles = [
+        para_style(1, 0, ALL_CHAR, ALL_PARA, 12, &body),
+        para_style(2, 1, 0, 0x0100, 12, &centred),
+        para_style(3, 1, 0, 0x0100, 12, &centred),
+        para_style(4, 1, 0x40, 0, 10, &body),
+        char_style(5, 9),
+        char_style(6, 10),
+        Style { next: 7, name: Some("Table Style"), ..para_style(7, 1, 0, 0xe080, 12, &table_para) },
+    ];
+    let records: Vec<(u32, Vec<u8>)> = styles
+        .iter()
+        .map(|s| {
+            let mut r = vec![s.kind, 0, s.based_on, s.number, s.next, 0, 0, 0, 0, 0, 0, 0];
+            put_u32(&mut r, s.char_sets);
+            put_u32(&mut r, s.char_defines);
+            put_u16(&mut r, s.para_sets);
+            put_u16(&mut r, s.para_defines);
+            r.extend([0; 4]);
+            let mut para_part = Vec::new();
+            if let Some(p) = &s.para {
+                let fields = para_fields(p);
+                put_u16(&mut para_part, (2 + 1 + fields.len()) as u16);
+                para_part.push(0);
+                para_part.extend(fields);
+            }
+            let name_at = if s.name.is_some() { 0x34 + para_part.len() } else { 0 };
+            put_u16(&mut r, name_at as u16);
+            put_u16(&mut r, 0x24);
+            put_u16(&mut r, if s.para.is_some() { 0x34 } else { 0 });
+            put_u16(&mut r, 0);
+            // The character part: font 0, the size, no style bits, colour 0, the shift.
+            put_u16(&mut r, 0);
+            put_u16(&mut r, s.size);
+            r.extend([0; 4]);
+            r.extend(s.shift.to_be_bytes());
+            r.extend(if s.para.is_some() { PARA_STYLE_EXTRA } else { [0; 6] });
+            r.extend(para_part);
+            if let Some(name) = s.name {
+                r.extend(pascal(name));
+            }
+            let flags = if s.name.is_some() { 0x0400_0000 } else { 0x0200_0000 };
+            (flags, r)
+        })
+        .collect();
+    // Style numbers 0 and 1 are both Body Style, one record.
+    table(std::iter::once(records[0].clone()).chain(records))
+}
+
+/// The settings block of type 15: 8 zero bytes and a Print Manager print record (`TPrint`,
+/// 120 bytes) as LaserWriter 8 makes it for US Letter at 100 %.
+fn print_record() -> Vec<u8> {
+    let mut v = vec![0; 8];
+    let words: &[i16] = &[
+        3, // iPrVersion
+        // prInfo: iDev, iVRes, iHRes, rPage (top, left, bottom, right)
+        0, 72, 72, 0, 0, 730, 552, //
+        // rPaper
+        -31, -30, 761, 582, //
+        // prStl: wDev, iPageV, iPageH, then bPort and feed as bytes
+        0x0347, 1320, 1020, 0x0002, //
+        // prInfoPT
+        0, 72, 72, 0, 0, 728, 552, //
+        // prXInfo: iRowBytes, iBandV, iBandH, iDevBytes, iBands, then bPatScale, bUlThick,
+        // bUlOffset, bUlShadow, scan and bXInfoX as bytes
+        1, 0, 100, 0, 1, 0x0003, 0x0303, 0x0000, //
+        // prJob: iFstPage, iLstPage, iCopies, bJDocLoop and fFromUsr as bytes, pIdleProc,
+        // pFileName (4 bytes each), iFileVol, bFileVers and bJobX as bytes
+        1, 9999, 1, 0x0001, 0, 0, 0, 0, 0, 0, //
+        // printX: 19 words, the driver's own
+        0x6008, 0x0019, 0x0190,
+    ];
+    for w in words {
+        v.extend(w.to_be_bytes());
+    }
+    v.resize(128, 0);
+    v
+}
+
+/// The settings block of type 13, as in every document seen: meaning unknown.
+fn settings_13() -> Vec<u8> {
+    let mut v = vec![0; 20];
+    set_u16(&mut v, 10, 12);
+    set_u16(&mut v, 14, 12);
+    v
+}
+
+/// The bytes of the root after its slots.
+const ROOT_TAIL: usize = 334;
+
+/// The root's content after the slots, as a new document has it (spec/file-format.md, "The
+/// root's tail"), with the insertion point at the start of the main text (`main_at`) and `end`,
+/// the end of the chain. Offsets below count from the start of the root's content.
+fn root_tail(main_at: u32, end: usize) -> Vec<u8> {
+    const START: usize = 0x8c;
+    let mut t = vec![0u8; START + ROOT_TAIL];
+    set_u32(&mut t, 0xbc, 0xff80_7ef0);
+    set_u16(&mut t, 0xc0, 0xf380);
+    set_u16(&mut t, 0xec, 0x0900);
+    set_u16(&mut t, 0xfa, 0xff00);
+    // Footer and header height in points.
+    set_u16(&mut t, 0x11e, 65);
+    set_u16(&mut t, 0x120, 65);
+    // Page Setup: resolution, starting page number, flags (auto-numbered footnotes), page size
+    // and paper rectangle in points.
+    for (i, w) in [72u16, 72, 1, 0x8000, 24, 792, 612, 31, 30, 761, 582, 100].iter().enumerate() {
+        set_u16(&mut t, 0x12c + 2 * i, *w);
+    }
+    set_u16(&mut t, 0x168, 0x0100);
+    set_u16(&mut t, 0x16a, 612);
+    set_u16(&mut t, 0x18a, 0x4000);
+    // The selection's two ends: block, byte offset in it (header included), y, x, height.
+    for at in [0x18e, 0x1a2] {
+        set_u32(&mut t, at, main_at);
+        set_u32(&mut t, at + 4, HEADER as u32);
+        set_u16(&mut t, at + 8, 0x59);
+        set_u16(&mut t, at + 10, 0x59);
+        set_u16(&mut t, at + 14, 16);
+    }
+    set_u16(&mut t, 0x19e, 0x4000);
+    set_u16(&mut t, 0x1b6, 0x0300);
+    set_u16(&mut t, 0x1c2, 0xff00);
+    // The end of the chain, three times.
+    for at in [0x1ca, 0x1ce, 0x1d2] {
+        set_u32(&mut t, at, end as u32);
+    }
+    set_u32(&mut t, 0x1d6, 0x8000);
+    t.split_off(START)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::format::{Tab, TabKind};
+
+    struct Mono;
+    impl Metrics for Mono {
+        fn advance(&self, _: &CharFormat, _: char) -> f64 {
+            7.0
+        }
+    }
+
+    fn round_trip(doc: &Document) -> Document {
+        crate::wn::read(&write(doc, &Mono)).expect("our own file reads back")
+    }
+
+    #[test]
+    fn plain_text_round_trips() {
+        let mut doc = Document::default();
+        doc.body.insert(crate::document::Position::new(0, 0), "Alpha bravo charlie.", &CharFormat::default());
+        let back = round_trip(&doc);
+        assert_eq!(back.body, doc.body);
+        assert_eq!(back.headers.len(), 1);
+        assert_eq!(back.footers.len(), 1);
+    }
+
+    #[test]
+    fn formats_round_trip() {
+        let mut doc = Document::default();
+        let bold = CharFormat { bold: true, font: "Times".into(), size: 14, ..CharFormat::default() };
+        let red = CharFormat { color: Rgb { red: 0xffff, green: 0, blue: 0 }, ..CharFormat::default() };
+        let odd = CharFormat {
+            color: Rgb { red: 0xaaaa, green: 0, blue: 0 },
+            underline: Underline::Dotted,
+            ..CharFormat::default()
+        };
+        let sup =
+            CharFormat { vertical: VerticalPosition::Superscript, strike: true, ..CharFormat::default() };
+        let mut at = crate::document::Position::new(0, 0);
+        at = doc.body.insert(at, "plain ", &CharFormat::default());
+        at = doc.body.insert(at, "bold\r", &bold);
+        at = doc.body.insert(at, "red ", &red);
+        at = doc.body.insert(at, "odd ", &odd);
+        at = doc.body.insert(at, "up\u{ad}per ˇ\tend", &sup);
+        let _ = at;
+        doc.body.paragraphs[1].format = ParaFormat {
+            alignment: Alignment::Right,
+            line_spacing: LineSpacing::Fixed(Twips::points(20)),
+            tabs: vec![Tab { position: Twips::points(200), kind: TabKind::Decimal }],
+            ..ParaFormat::default()
+        };
+        let back = round_trip(&doc);
+        assert_eq!(back.body, doc.body);
+    }
+
+    #[test]
+    fn tables_share_records_and_point_at_them() {
+        let t = table([(1, vec![1, 2, 3]), (2, vec![1, 2, 3]), (3, vec![9])].into_iter());
+        // Three entries, the first two sharing the padded record after the index.
+        assert_eq!(&t[..8], &[0, 0, 0, 3, 0, 0, 0, 0]);
+        assert_eq!(u32::from_be_bytes(t[12..16].try_into().unwrap()), 32 - 8);
+        assert_eq!(u32::from_be_bytes(t[20..24].try_into().unwrap()), 32 - 16);
+        assert_eq!(u32::from_be_bytes(t[28..32].try_into().unwrap()), 36 - 24);
+        assert_eq!(&t[32..], &[1, 2, 3, 0, 9, 0, 0, 0]);
+    }
+
+    /// Every document in the lab, read, written and read again, gives the same document.
+    #[test]
+    fn lab_documents_round_trip() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let mut seen = 0;
+        let mut failures = Vec::new();
+        let Ok(dirs) = std::fs::read_dir(std::path::Path::new(&lab).join("docs")) else { return };
+        let mut paths: Vec<_> = dirs
+            .flatten()
+            .filter_map(|d| std::fs::read_dir(d.path()).ok())
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "wn"))
+            .collect();
+        paths.sort();
+        for path in paths {
+            let Ok(doc) = crate::wn::read(&std::fs::read(&path).unwrap()) else { continue };
+            let back = round_trip(&doc);
+            let same = back.body == doc.body
+                && back.footnotes == doc.footnotes
+                && back.headers == doc.headers
+                && back.footers == doc.footers;
+            if !same {
+                failures.push(path.display().to_string());
+            }
+            seen += 1;
+        }
+        assert!(seen >= 100, "only {seen} documents");
+        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// The blocks a new document starts with, which every document WriteNow saved keeps
+    /// unchanged: our settings, print record, style sheet and unknown blocks must equal those
+    /// of a document in the lab.
+    #[test]
+    fn lab_new_document_blocks() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let Ok(theirs) = std::fs::read(std::path::Path::new(&lab).join("docs/F1/plain.wn")) else { return };
+        let mut doc = Document::default();
+        doc.body.insert(crate::document::Position::new(0, 0), "Alpha bravo charlie.", &CharFormat::default());
+        let ours = write(&doc, &Mono);
+        let content = |d: &[u8], kind: u16| -> Vec<u8> {
+            let mut at = 0x30;
+            while at + 16 <= d.len() {
+                let len = u32::from_be_bytes(d[at..at + 4].try_into().unwrap()) as usize;
+                if len < 16 {
+                    break;
+                }
+                if u16::from_be_bytes([d[at + 12], d[at + 13]]) == kind {
+                    return d[at + 16..at + len].to_vec();
+                }
+                at += len;
+            }
+            panic!("no block of type {kind}");
+        };
+        for k in [kind::PRINT_RECORD, kind::SETTINGS_13, kind::COLORS, kind::STYLES, kind::UNKNOWN_7] {
+            assert_eq!(content(&ours, k), content(&theirs, k), "block type {k}");
+        }
+        // The default header's text block, the first text block of the template.
+        let header = |d: &[u8], skip: usize| -> Vec<u8> {
+            let mut at = 0x30;
+            let mut n = 0;
+            while at + 16 <= d.len() {
+                let len = u32::from_be_bytes(d[at..at + 4].try_into().unwrap()) as usize;
+                if u16::from_be_bytes([d[at + 12], d[at + 13]]) == kind::TEXT {
+                    if n == skip {
+                        return d[at + 16..at + len].to_vec();
+                    }
+                    n += 1;
+                }
+                at += len;
+            }
+            panic!("no text block {skip}");
+        };
+        // Ours: main text, header, footer; theirs: header, footer, main text.
+        assert_eq!(header(&ours, 1), header(&theirs, 0), "default header");
+        assert_eq!(header(&ours, 2), header(&theirs, 1), "default footer");
+    }
+}

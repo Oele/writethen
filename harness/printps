@@ -13,20 +13,32 @@ look() { "$PY" "$HERE/look" "$@"; }
 
 PRINTFRAME="146 40 147 230"   # the Print dialog's left edge
 SAVEFRAME="240 40 241 320"    # the file dialog's left edge
+PRINTERDOT="444 111 451 118"  # the centre of the Destination radio buttons: Printer
+FILEDOT="444 135 451 142"     # and File; a chosen one has about 30 dark pixels there
 m key alt+p
 look wait-dark $PRINTFRAME 150 20
+# The driver draws its controls a while after the frame, and a click before that is lost.
+look wait-dark $PRINTERDOT 20 20
 sleep 0.5
-m click 448 138; sleep 0.5    # Destination: File (the Print button becomes Save)
+for try in 1 2 3; do
+  m click 448 138             # Destination: File (the Print button becomes Save)
+  if look wait-dark $FILEDOT 20 3; then break; fi
+done
+look wait-dark $FILEDOT 20 1 > /dev/null
 m click 597 45                # Save
 look wait-dark $SAVEFRAME 200 20
 sleep 0.5
+m shot "printps-save" > /dev/null
 m type "$name"; sleep 0.3     # the name field starts selected
 m key Return
 look wait-light $SAVEFRAME 50 20
-# The driver writes the file after the dialog has gone; wait until it can be read.
+# The driver writes the file after the dialog has gone; wait until it can be read. The dialog
+# starts in the folder of the last file saved or opened, which is not always the disk's top.
 for try in $(seq 1 20); do
   sleep 3
-  if "$PY" "$HERE/getfile" "$name" "$out" 2> /dev/null && [ -s "$out" ]; then exit 0; fi
+  for path in "$name" "WriteNow 4.0 Folder:$name" "Desktop Folder:$name"; do
+    if "$PY" "$HERE/getfile" "$path" "$out" 2> /dev/null && [ -s "$out" ]; then exit 0; fi
+  done
 done
 echo "printps: $name did not appear" >&2
 exit 1

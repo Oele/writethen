@@ -1,0 +1,56 @@
+//! Reads a WriteNow file and writes what WriteThen read from it as a new WriteNow file:
+//! `cargo run --example wnrewrite IN OUT`. An input that is not a WriteNow file is taken as
+//! UTF-8 text, one paragraph per line, in Geneva 12 with the default ruler. With
+//! $WRITETHEN_LAB set, the heights the index blocks record come from the lab's screen font
+//! metrics; otherwise from a rough guess.
+
+use writethen_core::document::{Document, Position};
+use writethen_core::layout::{Metrics, ScreenMetrics};
+use writethen_core::{format::CharFormat, wn, wn_write};
+
+/// Every character 7 pixels wide; heights from the size.
+struct Rough;
+
+impl Metrics for Rough {
+    fn advance(&self, _: &CharFormat, _: char) -> f64 {
+        7.0
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let [input, output] = args.as_slice() else {
+        eprintln!("usage: wnrewrite IN OUT");
+        std::process::exit(2);
+    };
+    let data = std::fs::read(input).unwrap_or_else(|e| {
+        eprintln!("cannot read {input}: {e}");
+        std::process::exit(1);
+    });
+    let doc = match wn::read(&data) {
+        Ok(doc) => doc,
+        Err(wn::ReadError::NotWriteNow) => {
+            let text = String::from_utf8_lossy(&data);
+            let mut doc = Document::default();
+            let text = text.strip_suffix('\n').unwrap_or(&text).replace("\r\n", "\n");
+            doc.body.insert(Position::new(0, 0), &text, &CharFormat::default());
+            doc
+        }
+        Err(e) => {
+            eprintln!("{input}: {e}");
+            std::process::exit(1);
+        }
+    };
+    let lab = std::env::var("WRITETHEN_LAB").ok();
+    let screen = lab
+        .and_then(|lab| std::fs::read_to_string(std::path::Path::new(&lab).join("metrics.txt")).ok())
+        .map(|text| ScreenMetrics::parse(&text));
+    let metrics: &dyn Metrics = match &screen {
+        Some(m) => m,
+        None => &Rough,
+    };
+    if let Err(e) = std::fs::write(output, wn_write::write(&doc, metrics)) {
+        eprintln!("cannot write {output}: {e}");
+        std::process::exit(1);
+    }
+}
