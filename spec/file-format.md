@@ -51,7 +51,7 @@ The root's content begins with an entry (flags, offset, length) that points at t
 | 8 | 7 | *unknown*; eight zero bytes in every document so far |
 | 9 | — | unused in every document so far |
 
-The roots of all 42 F1 and F2 documents follow this layout. What slots 1 and 2 hold comes from one exploratory document with a header and a footnote; experiment F3 is to confirm it.
+The roots of all 41 F1 and F2 documents (25 and 16) follow this layout. What slots 1 and 2 hold comes from one exploratory document with a header and a footnote; experiment F3 is to confirm it.
 
 After the slots the root holds document settings not yet worked out, among them values that look like the page size in points and copies of in-memory addresses.
 
@@ -133,6 +133,10 @@ Per font an entry with the classic Mac font family number (2 bytes; Geneva 3, Ti
 ## Colour table (block type 4)
 
 Per colour an entry of 16-bit red, green and blue, 2 zero bytes, and the colour's name as a Pascal string (empty for the eight classic colours). A new document has the eight classic QuickDraw colours in this order: black, red, green, blue, cyan, magenta, yellow, white, the same eight that begin the RTF export's colour table. A colour picked from the Color palette that is not among them is added at the end; dark red from the palette was stored as (0xaaaa, 0, 0) with the name "Chili Pepper". Format records refer to colours by their position in this table.
+
+## Cross-check
+
+The text that `core/examples/wn2rtf --text` reads from each of the 41 F1 and F2 documents equals the output of libmwaw's `mwaw2text` for the same file (libmwaw used as a black box, as the ground rules allow).
 
 ## Open questions
 
