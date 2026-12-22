@@ -57,7 +57,9 @@ fn move_marker(format: &mut ParaFormat, marker: Marker, by: Twips) {
 /// and whether, without a key, a paragraph keeps its own first-line indent when the left margin
 /// moves (here it does: its first line moves by the same distance as its left margin).
 pub fn drag_marker(doc: &mut Document, selected: Range<usize>, marker: Marker, to: Twips, key: DragKey) {
-    let Some(first) = doc.paragraphs.get(selected.start) else { return };
+    let Some(first) = doc.paragraphs.get(selected.start) else {
+        return;
+    };
     let shown = first.format.clone();
     let delta = to - position(&shown, marker);
     for paragraph in &mut doc.paragraphs[selected] {
@@ -86,7 +88,11 @@ mod tests {
     /// The document of experiment R1: three paragraphs, B indented 1" more than A and C.
     fn r1() -> Document {
         let mut d = Document::default();
-        d.insert(Position::new(0, 0), "Alpha paragraph\rBravo paragraph\rCharlie paragraph", &CharFormat::default());
+        d.insert(
+            Position::new(0, 0),
+            "Alpha paragraph\rBravo paragraph\rCharlie paragraph",
+            &CharFormat::default(),
+        );
         drag_marker(&mut d, 1..2, Marker::LeftMargin, Twips::inches(2), DragKey::None);
         d
     }

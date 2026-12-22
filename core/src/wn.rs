@@ -1,0 +1,313 @@
+//! Reading WriteNow 4 documents (spec/file-format.md).
+//!
+//! Covers what the spec knows so far: the block container, the font and colour tables, and text
+//! with character formatting. Paragraph formatting is not read yet: every paragraph gets the
+//! default ruler. Where the spec is still a guess, so is this code; such places say so.
+
+use std::fmt;
+
+use crate::document::{Document, Paragraph, Position};
+use crate::format::{CharFormat, ParaFormat, Rgb, Underline, VerticalPosition};
+use crate::mac_roman;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ReadError {
+    /// The data does not start with the WriteNow signature.
+    NotWriteNow,
+    /// A block or table runs past the end of the data.
+    Truncated,
+    /// A block the document needs is missing.
+    Missing(&'static str),
+}
+
+impl fmt::Display for ReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ReadError::NotWriteNow => write!(f, "not a WriteNow document"),
+            ReadError::Truncated => write!(f, "the document is cut short"),
+            ReadError::Missing(what) => write!(f, "the document has no {what}"),
+        }
+    }
+}
+
+impl std::error::Error for ReadError {}
+
+const SIGNATURE: &[u8] = b"WriteNow";
+/// Where the chain of blocks starts in every document seen so far.
+const FIRST_BLOCK: usize = 0x2a7;
+const HEADER: usize = 16;
+
+mod kind {
+    pub const TEXT: u16 = 2;
+    pub const COLORS: u16 = 4;
+    pub const FONTS: u16 = 6;
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Block<'a> {
+    kind: u16,
+    content: &'a [u8],
+}
+
+fn u16_at(d: &[u8], at: usize) -> Result<u16, ReadError> {
+    d.get(at..at + 2).map(|b| u16::from_be_bytes([b[0], b[1]])).ok_or(ReadError::Truncated)
+}
+
+fn u32_at(d: &[u8], at: usize) -> Result<u32, ReadError> {
+    d.get(at..at + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]])).ok_or(ReadError::Truncated)
+}
+
+/// A Pascal string at `at`: a length byte and that many Mac OS Roman characters. Returns the
+/// string and the offset after it.
+fn pascal_at(d: &[u8], at: usize) -> Result<(String, usize), ReadError> {
+    let len = usize::from(*d.get(at).ok_or(ReadError::Truncated)?);
+    let bytes = d.get(at + 1..at + 1 + len).ok_or(ReadError::Truncated)?;
+    Ok((mac_roman::decode(bytes), at + 1 + len))
+}
+
+/// The chain of blocks, in file order.
+fn blocks(data: &[u8]) -> Result<Vec<Block<'_>>, ReadError> {
+    let mut out = Vec::new();
+    let mut at = FIRST_BLOCK;
+    while at + HEADER <= data.len() {
+        let len = u32_at(data, at)? as usize;
+        if len < HEADER || at + len > data.len() {
+            break;
+        }
+        out.push(Block { kind: u16_at(data, at + 12)?, content: &data[at + HEADER..at + len] });
+        at += len;
+    }
+    Ok(out)
+}
+
+/// The current block of a kind. WriteNow leaves old copies in the file and writes the new one
+/// further on, so for now the last block of a kind is taken to be the current one; the index
+/// blocks that say so for certain are not read yet.
+fn current<'a>(blocks: &[Block<'a>], kind: u16) -> Option<Block<'a>> {
+    blocks.iter().rev().find(|b| b.kind == kind).copied()
+}
+
+/// The entries of a table block (fonts, colours, styles): a count (4 bytes), 4 zero bytes, then
+/// per entry 4 bytes of flags and 4 bytes of offset. Each offset counts from the start of its own
+/// index entry. Returns each entry's start.
+fn table_entries(content: &[u8]) -> Result<Vec<usize>, ReadError> {
+    let count = u32_at(content, 0)? as usize;
+    (0..count)
+        .map(|i| {
+            let entry = 8 + 8 * i;
+            let at = entry + u32_at(content, entry + 4)? as usize;
+            if at >= content.len() { Err(ReadError::Truncated) } else { Ok(at) }
+        })
+        .collect()
+}
+
+fn fonts(content: &[u8]) -> Result<Vec<String>, ReadError> {
+    table_entries(content)?
+        .into_iter()
+        // Family number (2), zero (2), unknown (4), zero (4), then the name.
+        .map(|at| pascal_at(content, at + 12).map(|(name, _)| name))
+        .collect()
+}
+
+fn colors(content: &[u8]) -> Result<Vec<Rgb>, ReadError> {
+    table_entries(content)?
+        .into_iter()
+        // Red, green, blue, 2 zero bytes, then the name (empty for the eight classic colours).
+        .map(|at| {
+            Ok(Rgb {
+                red: u16_at(content, at)?,
+                green: u16_at(content, at + 2)?,
+                blue: u16_at(content, at + 4)?,
+            })
+        })
+        .collect()
+}
+
+const RECORD_START: u8 = 0xff;
+const RECORD_END: u8 = 0xf7;
+const ESCAPE: u8 = 0xf0;
+
+/// Decodes a format record's fourteen bytes.
+fn char_format(r: &[u8; 14], fonts: &[String], colors: &[Rgb]) -> CharFormat {
+    let font = usize::from(u16::from_be_bytes([r[0], r[1]]));
+    let style = r[4];
+    let shift = i16::from_be_bytes([r[8], r[9]]);
+    let underline = if style & 0x04 != 0 {
+        Underline::Single
+    } else {
+        match r[6] {
+            0x02 => Underline::Double,
+            0x04 => Underline::Thick,
+            0x08 => Underline::Gray,
+            0x10 => Underline::Charcoal,
+            0x20 => Underline::Dashed,
+            0x40 => Underline::Dotted,
+            _ => Underline::None,
+        }
+    };
+    CharFormat {
+        font: fonts.get(font).cloned().unwrap_or_else(|| CharFormat::default().font),
+        size: u16::from_be_bytes([r[2], r[3]]),
+        bold: style & 0x01 != 0,
+        italic: style & 0x02 != 0,
+        underline,
+        outline: style & 0x08 != 0,
+        shadow: style & 0x10 != 0,
+        condense: style & 0x20 != 0,
+        extend: style & 0x40 != 0,
+        strike: r[5] & 0x80 != 0,
+        color: colors.get(usize::from(r[7])).copied().unwrap_or(Rgb::BLACK),
+        vertical: match shift {
+            s if s > 0 => VerticalPosition::Superscript,
+            s if s < 0 => VerticalPosition::Subscript,
+            _ => VerticalPosition::Normal,
+        },
+    }
+}
+
+/// Reads one byte of text or record, undoing the escape for bytes 0xf0 to 0xff.
+fn next_byte(text: &[u8], at: &mut usize) -> Option<u8> {
+    let b = *text.get(*at)?;
+    *at += 1;
+    if b == ESCAPE {
+        let low = *text.get(*at)?;
+        *at += 1;
+        return Some(0xf0 | (low & 0x0f));
+    }
+    Some(b)
+}
+
+pub fn read(data: &[u8]) -> Result<Document, ReadError> {
+    if !data.starts_with(SIGNATURE) {
+        return Err(ReadError::NotWriteNow);
+    }
+    let blocks = blocks(data)?;
+    let fonts = match current(&blocks, kind::FONTS) {
+        Some(b) => fonts(b.content)?,
+        None => vec![CharFormat::default().font],
+    };
+    let colors = match current(&blocks, kind::COLORS) {
+        Some(b) => colors(b.content)?,
+        None => vec![Rgb::BLACK],
+    };
+    let text = current(&blocks, kind::TEXT).ok_or(ReadError::Missing("text"))?.content;
+
+    let mut doc = Document {
+        paragraphs: vec![Paragraph::new("", CharFormat::default(), ParaFormat::default())],
+        ..Document::default()
+    };
+    let mut format = CharFormat::default();
+    let mut pos = Position::new(0, 0);
+    let mut pending: Vec<u8> = Vec::new();
+    let mut at = 0;
+    let flush = |doc: &mut Document, pos: &mut Position, pending: &mut Vec<u8>, format: &CharFormat| {
+        if !pending.is_empty() {
+            *pos = doc.insert(*pos, &mac_roman::decode(pending), format);
+            pending.clear();
+        }
+    };
+    while at < text.len() {
+        if text[at] == RECORD_START {
+            at += 1;
+            let mut record = [0u8; 14];
+            for byte in &mut record {
+                *byte = next_byte(text, &mut at).ok_or(ReadError::Truncated)?;
+            }
+            if text.get(at) == Some(&RECORD_END) {
+                at += 1;
+            }
+            flush(&mut doc, &mut pos, &mut pending, &format);
+            format = char_format(&record, &fonts, &colors);
+            continue;
+        }
+        match next_byte(text, &mut at) {
+            Some(b) => pending.push(b),
+            None => break,
+        }
+    }
+    flush(&mut doc, &mut pos, &mut pending, &format);
+    // A document ends with a paragraph mark; the empty paragraph after it is not part of it.
+    if doc.paragraphs.len() > 1 && doc.paragraphs.last().is_some_and(|p| p.text().is_empty()) {
+        doc.paragraphs.pop();
+    }
+    Ok(doc)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_other_files() {
+        assert_eq!(read(b"%PDF-1.4").unwrap_err(), ReadError::NotWriteNow);
+    }
+
+    #[test]
+    fn escaped_bytes() {
+        let text = [0xf0, 0x0f, 0xf0, 0x0c, 0x41];
+        let mut at = 0;
+        let got: Vec<u8> = std::iter::from_fn(|| next_byte(&text, &mut at)).collect();
+        assert_eq!(got, [0xff, 0xfc, 0x41]);
+    }
+
+    /// Reads the F1 corpus in the private lab, if there is one: each variant formats "bravo" in
+    /// "Alpha bravo charlie." in one way.
+    #[test]
+    fn lab_corpus_f1() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else {
+            return;
+        };
+        let dir = std::path::Path::new(&lab).join("docs/F1");
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return;
+        };
+        let mut seen = 0;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().is_none_or(|e| e != "wn") {
+                continue;
+            }
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            let doc = read(&std::fs::read(&path).unwrap()).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(doc.text(), "Alpha bravo charlie.", "{name}");
+            let p = &doc.paragraphs[0];
+            let base = p.format_at(1);
+            assert_eq!(*base, CharFormat::default(), "{name}: Alpha");
+            let b = p.format_at(8);
+            let expect = |ok: bool| assert!(ok, "{name}: bravo is {b:?}");
+            match name.as_str() {
+                "plain" => expect(b == base),
+                "bold" => expect(b.bold),
+                "italic" => expect(b.italic),
+                "bolditalic" => expect(b.bold && b.italic),
+                "underline" => expect(b.underline == Underline::Single),
+                "underdouble" => expect(b.underline == Underline::Double),
+                "underthick" => expect(b.underline == Underline::Thick),
+                "undergray" => expect(b.underline == Underline::Gray),
+                "undercharcoal" => expect(b.underline == Underline::Charcoal),
+                "underdashed" => expect(b.underline == Underline::Dashed),
+                "underdotted" => expect(b.underline == Underline::Dotted),
+                "outline" => expect(b.outline),
+                "shadow" => expect(b.shadow),
+                "condense" => expect(b.condense),
+                "extend" => expect(b.extend),
+                "strike" => expect(b.strike),
+                "super" => expect(b.vertical == VerticalPosition::Superscript),
+                "sub" => expect(b.vertical == VerticalPosition::Subscript),
+                "times" => expect(b.font == "Times"),
+                "courier" => expect(b.font == "Courier"),
+                "twofonts" => expect(b.font == "Times" && p.format_at(14).font == "Courier"),
+                "size24" => expect(b.size == 24),
+                "size9" => expect(b.size == 9),
+                "red" => expect(b.color == Rgb { red: 0xaaaa, green: 0, blue: 0 }),
+                "blue" => expect(b.color == Rgb { red: 0, green: 0, blue: 0xffff }),
+                other => panic!("unexpected variant {other}"),
+            }
+            if name != "twofonts" {
+                assert_eq!(p.format_at(14), base, "{name}: charlie");
+            }
+            seen += 1;
+        }
+        assert!(seen > 0, "no documents in {}", dir.display());
+    }
+}

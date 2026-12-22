@@ -59,13 +59,17 @@ The QuickDraw style bits are those of the classic Mac OS `Style` type, which sug
 
 WriteNow's RTF export writes Condense as `\expnd-4` and Extend as `\expnd4` (one point less or more letter spacing), superscript and subscript as `\up8` and `\dn8` (4 points), dotted underline as `\uld`, double as `\uldb`, and the thick, gray, charcoal and dashed underlines as plain `\ul`.
 
+## Tables
+
+The font table, the colour table and the style sheet share one layout. After the block header comes the number of entries (4 bytes), 4 zero bytes, and an index with 8 bytes per entry: 4 bytes of flags (0x00 for fonts; 0x03, and 0x01 for the last entry, for colours; 0x02 for styles; meaning *unknown*), then the entry's offset, counted from the start of its own index entry. The entries follow the index, each padded to a multiple of 4 bytes.
+
 ## Font table (block type 6)
 
-After the block header: the number of fonts (4 bytes), then per font an entry with the classic Mac font family number (2 bytes; Geneva 3, Times 20), four *unknown* bytes that differ per font, and the font's name as a Pascal string (a length byte, then the characters). The first font of a new document is Geneva. A font is added at the end when it is first used; format records refer to fonts by their position in this table, as the RTF export's `\f` numbers do.
+Per font an entry with the classic Mac font family number (2 bytes; Geneva 3, Times 20), four *unknown* bytes that differ per font, and the font's name as a Pascal string (a length byte, then the characters). The first font of a new document is Geneva. A font is added at the end when it is first used; format records refer to fonts by their position in this table, as the RTF export's `\f` numbers do.
 
 ## Colour table (block type 4)
 
-After the block header: the number of colours (4 bytes), an index of 8-byte entries, then the colours. Each colour is 16-bit red, green and blue, and a custom colour also carries its name as a Pascal string. A new document has the eight classic QuickDraw colours in this order: black, red, green, blue, cyan, magenta, yellow, white, the same eight that begin the RTF export's colour table. A colour picked from the Color palette that is not among them is added at the end; dark red from the palette was stored as (0xaaaa, 0, 0) with the name "Chili Pepper". Format records refer to colours by their position in this table.
+Per colour an entry of 16-bit red, green and blue, 2 zero bytes, and the colour's name as a Pascal string (empty for the eight classic colours). A new document has the eight classic QuickDraw colours in this order: black, red, green, blue, cyan, magenta, yellow, white, the same eight that begin the RTF export's colour table. A colour picked from the Color palette that is not among them is added at the end; dark red from the palette was stored as (0xaaaa, 0, 0) with the name "Chili Pepper". Format records refer to colours by their position in this table.
 
 ## Open questions
 

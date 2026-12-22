@@ -9,7 +9,9 @@
 use std::fmt::Write;
 
 use crate::document::Document;
-use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind, Underline, VerticalPosition};
+use crate::format::{
+    Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind, Underline, VerticalPosition,
+};
 use crate::units::Twips;
 
 /// The page margin that paragraph indents are given relative to.
@@ -166,7 +168,12 @@ mod tests {
         assert!(rtf.starts_with("{\\rtf1\\mac"));
         assert!(rtf.contains("{\\f0\\fnil Geneva;}"));
         assert!(rtf.contains("\\pard\\li0\\fi0\\ri0\\ql\\sl320\\tx720\\tx1440\\tx7200"), "{rtf}");
-        assert!(rtf.contains("\\plain\\f0\\fs24 Alpha \\plain\\f0\\fs24\\b bravo\\plain\\f0\\fs24  charlie.\\par"), "{rtf}");
+        assert!(
+            rtf.contains(
+                "\\plain\\f0\\fs24 Alpha \\plain\\f0\\fs24\\b bravo\\plain\\f0\\fs24  charlie.\\par"
+            ),
+            "{rtf}"
+        );
     }
 
     #[test]

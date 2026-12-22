@@ -145,10 +145,7 @@ pub struct ParaFormat {
 
 impl Default for ParaFormat {
     fn default() -> Self {
-        let left = |inches_x2: i32| Tab {
-            position: Twips::inches(inches_x2) / 2,
-            kind: TabKind::Left,
-        };
+        let left = |inches_x2: i32| Tab { position: Twips::inches(inches_x2) / 2, kind: TabKind::Left };
         ParaFormat {
             left_margin: Twips::inches(1),
             first_line: Twips::inches(1),

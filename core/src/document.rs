@@ -26,11 +26,7 @@ pub struct Paragraph {
 
 impl Paragraph {
     pub fn new(text: &str, chars: CharFormat, format: ParaFormat) -> Paragraph {
-        Paragraph {
-            text: text.to_owned(),
-            runs: vec![Run { len: text.len(), format: chars }],
-            format,
-        }
+        Paragraph { text: text.to_owned(), runs: vec![Run { len: text.len(), format: chars }], format }
     }
 
     pub fn text(&self) -> &str {
