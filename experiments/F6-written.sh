@@ -9,11 +9,14 @@
 #
 # Rewritten documents (the source in brackets): plain (F1 plain), twofonts, red, super, size24
 # (F1), align3, tabdecimal300, fixed (F2), header, footnote, pagenum, highchars, softhyphen,
-# twopara (F3).
+# twopara, footer, twonotes (F3).
 # The same as plain, with one part of what WriteThen writes as a new document has it set to
 # zeros instead: zerotail (the root after its slots, except the end of the chain),
 # zeroprint (the print record), zeroheights (the heights in the index blocks), zerostyles (the
-# six bytes after a paragraph style's character fields).
+# six bytes after a paragraph style's character fields), zerotailsel (as zerotail, but the
+# selection kept).
+# And plain with the window's scroll position and size as WriteNow's own documents have them
+# (scroll: 85, 596 and 612 at 0x10a, 0x10e and 0x110 of the root's content).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 H=$HERE/harness
@@ -33,9 +36,9 @@ declare -A SOURCE=(
   [plain]=F1/plain [twofonts]=F1/twofonts [red]=F1/red [super]=F1/super [size24]=F1/size24
   [align3]=F2/align3 [tabdecimal300]=F2/tabdecimal300 [fixed]=F2/fixed
   [header]=F3/header [footnote]=F3/footnote [pagenum]=F3/pagenum [highchars]=F3/highchars
-  [softhyphen]=F3/softhyphen [twopara]=F3/twopara
+  [softhyphen]=F3/softhyphen [twopara]=F3/twopara [footer]=F3/footer [twonotes]=F3/twonotes
 )
-ORDER="plain twofonts red super size24 align3 tabdecimal300 fixed header footnote pagenum highchars softhyphen twopara zerotail zeroprint zeroheights zerostyles"
+ORDER="plain twofonts red super size24 align3 tabdecimal300 fixed header footnote pagenum highchars softhyphen twopara footer twonotes zerotail zeroprint zeroheights zerostyles zerotailsel scroll"
 for name in "${!SOURCE[@]}"; do
   "$REWRITE" "$LAB/docs/${SOURCE[$name]}.wn" "$SHARED/$name"
 done
@@ -61,6 +64,12 @@ end = d[root + 16 + 0x1ca:root + 16 + 0x1d6]
 d[tail:root + 16 + 474] = b'\0' * (474 - 0x8c)
 d[root + 16 + 0x1ca:root + 16 + 0x1d6] = end
 open(os.path.join(out, 'zerotail'), 'wb').write(d)
+d[root + 16 + 0x18a:root + 16 + 0x1b8] = data[root + 16 + 0x18a:root + 16 + 0x1b8]
+open(os.path.join(out, 'zerotailsel'), 'wb').write(d)
+d = bytearray(data)
+for at, v in ((0x10a, 85), (0x10e, 596), (0x110, 612)):
+    d[root + 16 + at:root + 16 + at + 2] = struct.pack('>H', v)
+open(os.path.join(out, 'scroll'), 'wb').write(d)
 d = bytearray(data)
 for at, n, kind in blocks(d):
     if kind == 15:

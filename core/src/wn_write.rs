@@ -22,11 +22,18 @@ const USED_SETTINGS: u32 = 0x6000_0000;
 /// Index entry flags: the block holds character or paragraph format records.
 const HOLDS_CHAR_RECORDS: u32 = 0x2000_0000;
 const HOLDS_PARA_RECORDS: u32 = 0x0400_0000;
+/// Main text index entries for a footnote, header or footer that a marker in the main text
+/// brings in. The unused bit is set, so a reader that skips unused entries skips these.
+const ATTACHED_FOOTNOTE: u32 = 0xc000_0001;
+const ATTACHED_HEADER: u32 = 0xe000_0002;
+const ATTACHED_FOOTER: u32 = 0xe000_0003;
 /// The paragraph style numbers of a new document's style sheet.
 const BODY: u8 = 1;
 const HEADER_STYLE: u8 = 2;
 const FOOTER_STYLE: u8 = 3;
 const FOOTNOTE_STYLE: u8 = 4;
+const FOOTNOTE_NUMBER_STYLE: u8 = 5;
+const FOOTNOTE_REFERENCE_STYLE: u8 = 6;
 
 /// Writes `doc` as a WriteNow 4 document. `metrics` gives the heights of the text that the
 /// index blocks record (WriteNow's own screen fonts make these match what it would write).
@@ -37,7 +44,7 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
     // The texts first, then the blocks that point at them.
     let main = story_block(&doc.body, BODY, &mut tables);
     let main_at = out.block(kind::TEXT, &main.bytes);
-    let main_index = [main.entry(main_at, story_height(&doc.body, doc, metrics))];
+    let mut main_index = vec![main.entry(main_at, story_height(&doc.body, doc, metrics))];
 
     let default_header = || header_footer_default(HEADER_STYLE);
     let default_footer = || header_footer_default(FOOTER_STYLE);
@@ -58,16 +65,37 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
         }
     }
     let mut hf_index = Vec::new();
+    let mut hf_blocks = Vec::new();
     for (story, style) in &hf_stories {
         let b = story_block(story, *style, &mut tables);
         let at = out.block(kind::TEXT, &b.bytes);
         hf_index.push(b.entry(at, story_height(story, doc, metrics)));
+        hf_blocks.push(at);
     }
     let mut footnote_index = Vec::new();
+    let mut footnote_blocks = Vec::new();
     for story in &doc.footnotes {
         let b = story_block(story, FOOTNOTE_STYLE, &mut tables);
         let at = out.block(kind::TEXT, &b.bytes);
         footnote_index.push(b.entry(at, story_height(story, doc, metrics)));
+        footnote_blocks.push(at);
+    }
+    // After its text blocks, the main text's index lists what each footnote reference and each
+    // new header or footer marker brings in, in the order of the markers (F6: without these
+    // entries WriteNow stopped the Mac on opening).
+    let (mut footnotes, mut hfs) = (footnote_blocks.into_iter(), hf_blocks.into_iter().skip(2));
+    for c in doc.body.text().chars() {
+        let (flags, block) = match c {
+            special::FOOTNOTE => (ATTACHED_FOOTNOTE, footnotes.next()),
+            special::HEADER => (ATTACHED_HEADER, hfs.next()),
+            special::FOOTER => (ATTACHED_FOOTER, hfs.next()),
+            _ => continue,
+        };
+        if let Some(block) = block {
+            let mut e = entry(flags, block);
+            put_u32(&mut e, 0);
+            main_index.push(e);
+        }
     }
 
     let main_index_at = out.block(kind::INDEX, &main_index.concat());
@@ -432,7 +460,7 @@ fn story_block(story: &Story, style: u8, tables: &mut Tables) -> TextBlock {
     let mut b = TextBlock { bytes: Vec::new(), char_records: false, para_records: false };
     let mut para: Option<&ParaFormat> = None;
     let body_para = ParaFormat::default();
-    let mut chars = CharFormat::default();
+    let mut chars = (CharFormat::default(), 0u8);
     let mut first = true;
     for p in &story.paragraphs {
         let wanted = &p.format;
@@ -451,20 +479,28 @@ fn story_block(story: &Story, style: u8, tables: &mut Tables) -> TextBlock {
             if text.is_empty() {
                 continue;
             }
-            if (first && style != BODY) || run.format != chars {
+            // WriteNow gives a footnote reference the Footnote Reference Style and a footnote's
+            // number the Footnote Number Style (F3); the document model keeps no character
+            // styles, so the writer recognises the two.
+            let char_style = match text {
+                t if t == special::FOOTNOTE.to_string() => FOOTNOTE_REFERENCE_STYLE,
+                t if t == special::FOOTNOTE_NUMBER.to_string() => FOOTNOTE_NUMBER_STYLE,
+                _ => 0,
+            };
+            if (first && style != BODY) || (run.format.clone(), char_style) != chars {
                 let mut fields = char_fields(&run.format, tables);
-                fields.extend([0, 0, style, 0]);
+                fields.extend([char_style, 0, style, 0]);
                 record(&mut b.bytes, 0xff, &fields);
                 b.char_records = true;
-                chars = run.format.clone();
+                chars = (run.format.clone(), char_style);
             }
             first = false;
             put_text(&mut b.bytes, text);
         }
         if first && style != BODY {
             // An empty first paragraph still names its style.
-            let mut fields = char_fields(&chars, tables);
-            fields.extend([0, 0, style, 0]);
+            let mut fields = char_fields(&chars.0, tables);
+            fields.extend([chars.1, 0, style, 0]);
             record(&mut b.bytes, 0xff, &fields);
             b.char_records = true;
             first = false;
@@ -692,6 +728,8 @@ mod tests {
     use super::*;
     use crate::format::{Tab, TabKind};
 
+    const UNUSED_BIT: u32 = 0x8000_0000;
+
     struct Mono;
     impl Metrics for Mono {
         fn advance(&self, _: &CharFormat, _: char) -> f64 {
@@ -783,6 +821,86 @@ mod tests {
         }
         assert!(seen >= 100, "only {seen} documents");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// F6: WriteNow opened what the writer made of earlier experiments' documents and saved it;
+    /// what it saved reads as the document the writer started from.
+    #[test]
+    fn lab_f6_opened_in_writenow() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let sources = [
+            ("plain", "F1/plain"),
+            ("twofonts", "F1/twofonts"),
+            ("red", "F1/red"),
+            ("super", "F1/super"),
+            ("size24", "F1/size24"),
+            ("align3", "F2/align3"),
+            ("tabdecimal300", "F2/tabdecimal300"),
+            ("fixed", "F2/fixed"),
+            ("header", "F3/header"),
+            ("footnote", "F3/footnote"),
+            ("pagenum", "F3/pagenum"),
+            ("highchars", "F3/highchars"),
+            ("softhyphen", "F3/softhyphen"),
+            ("twopara", "F3/twopara"),
+            ("zerotail", "F1/plain"),
+            ("zeroprint", "F1/plain"),
+            ("zeroheights", "F1/plain"),
+            ("zerostyles", "F1/plain"),
+        ];
+        let mut failures = Vec::new();
+        let mut seen = 0;
+        for (name, source) in sources {
+            let Ok(saved) = std::fs::read(lab.join(format!("docs/F6/{name}.wn"))) else { continue };
+            let saved = crate::wn::read(&saved).unwrap();
+            let source =
+                crate::wn::read(&std::fs::read(lab.join(format!("docs/{source}.wn"))).unwrap()).unwrap();
+            for (what, same) in [
+                ("main text", saved.body == source.body),
+                ("headers", saved.headers == source.headers),
+                ("footers", saved.footers == source.footers),
+                ("footnotes", saved.footnotes == source.footnotes),
+            ] {
+                if !same {
+                    failures.push(format!("{name}: {what}"));
+                }
+            }
+            seen += 1;
+        }
+        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// For F3's documents with footnotes, headers and footers, the main text's index lists the
+    /// same kinds of entry as WriteNow's, and the main text and footnotes are the same bytes.
+    #[test]
+    fn lab_attachments_as_writenow() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let mut seen = 0;
+        for name in ["footnote", "twonotes", "header", "footer"] {
+            let Ok(theirs) = std::fs::read(std::path::Path::new(&lab).join(format!("docs/F3/{name}.wn")))
+            else {
+                continue;
+            };
+            let ours = write(&crate::wn::read(&theirs).unwrap(), &Mono);
+            let main_index = |d: &[u8]| -> Vec<u32> {
+                let root = u32::from_be_bytes(d[0x14..0x18].try_into().unwrap()) as usize;
+                let at =
+                    u32::from_be_bytes(d[root + 16 + 0x18..root + 16 + 0x1c].try_into().unwrap()) as usize;
+                let len = u32::from_be_bytes(d[at..at + 4].try_into().unwrap()) as usize;
+                d[at + 16..at + len]
+                    .chunks(16)
+                    .map(|e| u32::from_be_bytes(e[..4].try_into().unwrap()))
+                    .collect()
+            };
+            let flags = |d: &[u8]| -> Vec<u32> {
+                // The text blocks' "holds records" bits depend on what the block holds.
+                main_index(d).iter().map(|f| if f & UNUSED_BIT != 0 { *f } else { f & 0xc000_0000 }).collect()
+            };
+            assert_eq!(flags(&ours), flags(&theirs), "{name}");
+            seen += 1;
+        }
+        assert_eq!(seen, 4);
     }
 
     /// The blocks a new document starts with, which every document WriteNow saved keeps
