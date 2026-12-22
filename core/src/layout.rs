@@ -1,8 +1,8 @@
 //! Breaking paragraphs into lines.
 //!
 //! Widths are in screen pixels, 72 to the inch, as WriteNow lays out text on screen. The rules
-//! are being worked out against WriteNow's own line breaks (experiment L1, "Text with line
-//! breaks"); what is not yet confirmed is marked as such.
+//! come from WriteNow's own line breaks (experiments L1 to L3, "Text with line breaks"); what is
+//! not yet confirmed is marked as such.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -25,109 +25,243 @@ fn px(t: Twips) -> f64 {
 /// The width available to the first line and to the other lines of a paragraph on paper of
 /// width `paper`.
 pub fn line_widths(format: &ParaFormat, paper: Twips) -> (f64, f64) {
-    let right = px(paper - format.right_margin);
-    (right - px(format.first_line), right - px(format.left_margin))
+    let f = Frame::new(format, paper);
+    (f.right - f.first, f.right - f.left)
+}
+
+/// Where a paragraph's lines may go, in pixels from the left edge of the paper.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Frame {
+    /// Where the first line starts.
+    pub first: f64,
+    /// Where the other lines start.
+    pub left: f64,
+    /// Where every line must end.
+    pub right: f64,
+    /// The tab stops, all treated as left tabs for now.
+    pub tabs: Vec<f64>,
+}
+
+impl Frame {
+    pub fn new(format: &ParaFormat, paper: Twips) -> Frame {
+        Frame {
+            first: px(format.first_line),
+            left: px(format.left_margin),
+            right: px(paper - format.right_margin),
+            tabs: format.tabs.iter().map(|t| px(t.position)).collect(),
+        }
+    }
+
+    /// The first tab stop right of `x`, if there is one before the right margin.
+    fn next_stop(&self, x: f64) -> Option<f64> {
+        self.tabs.iter().copied().filter(|&t| t > x && t <= self.right).reduce(f64::min)
+    }
+}
+
+/// One laid-out line: its byte range in the paragraph's text and, for each character edge in
+/// it from `range.start` to `range.end`, the byte offset and the horizontal position in pixels
+/// from the paper's left edge.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    pub range: Range<usize>,
+    pub edges: Vec<(usize, f64)>,
 }
 
 /// Breaks a paragraph into lines; returns the byte range of each line in the paragraph's text.
+pub fn break_lines(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame) -> Vec<Range<usize>> {
+    lay_out(p, metrics, frame).into_iter().map(|l| l.range).collect()
+}
+
+/// Breaks a paragraph into lines (spec/layout.md).
 ///
 /// A line ends at the last break opportunity where the text before it fits. Break
 /// opportunities are after a run of spaces (the spaces may stick out past the margin) and after
-/// a hyphen or soft hyphen. A word too long for a whole line is broken after the last
-/// character that fits. (Hypotheses, to be checked against L1.)
-pub fn break_lines(p: &Paragraph, metrics: &dyn Metrics, first: f64, rest: f64) -> Vec<Range<usize>> {
+/// a hyphen, an em dash or a soft hyphen; at a soft hyphen the hyphen it then draws must fit
+/// too. A word too long for a whole line is broken after the last character that fits. A tab
+/// goes to the next tab stop right of the text; when no stop is left before the right margin,
+/// the line ends before the tab. A tab that fits is no break opportunity. (Centre, right and
+/// decimal tabs are untested and taken as left tabs.)
+pub fn lay_out(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame) -> Vec<Line> {
     let text = p.text();
     let mut lines = Vec::new();
-    if text.is_empty() {
-        lines.push(0..0);
-        return lines;
-    }
     let mut start = 0;
-    while start < text.len() {
-        let width = if lines.is_empty() { first } else { rest };
-        let mut x = 0.0;
+    loop {
+        let x0 = if lines.is_empty() { frame.first } else { frame.left };
+        let mut x = x0;
+        let mut edges = vec![(start, x0)];
         // The end of the line if it is broken at the last opportunity seen so far.
         let mut last_break: Option<usize> = None;
         let mut end = text.len();
         let mut prev: Option<char> = None;
+        // Whether the hyphen a soft hyphen draws at a line end would still fit.
+        let mut hyphen_fits = false;
         for (i, c) in text[start..].char_indices() {
             let at = start + i;
             if let Some(q) = prev
                 && is_break_after(q)
                 && c != ' '
+                && (q != '\u{ad}' || hyphen_fits)
             {
                 last_break = Some(at);
             }
-            let w = if c == '\u{ad}' { 0.0 } else { metrics.advance(p.format_at(at), c) };
-            if c != ' ' && x + w > width {
+            let w = match c {
+                '\u{ad}' => {
+                    hyphen_fits = x + metrics.advance(p.format_at(at), '-') <= frame.right;
+                    0.0
+                }
+                '\t' => match frame.next_stop(x) {
+                    Some(stop) => stop - x,
+                    None if at > start => {
+                        end = at;
+                        break;
+                    }
+                    None => 0.0,
+                },
+                _ => metrics.advance(p.format_at(at), c),
+            };
+            if c != ' ' && c != '\t' && x + w > frame.right {
                 end = match last_break {
                     Some(b) => b,
                     // Nothing to break at: break inside the word, keeping at least one character.
                     None if at > start => at,
                     None => at + c.len_utf8(),
                 };
+                if end > at {
+                    edges.push((end, x + w));
+                }
                 break;
             }
             x += w;
+            edges.push((at + c.len_utf8(), x));
             prev = Some(c);
         }
-        lines.push(start..end);
+        edges.retain(|&(o, _)| o <= end);
+        lines.push(Line { range: start..end, edges });
+        if end >= text.len() {
+            break;
+        }
         start = end;
     }
     lines
 }
 
 fn is_break_after(c: char) -> bool {
-    matches!(c, ' ' | '-' | '\u{ad}')
+    matches!(c, ' ' | '-' | '\u{2014}' | '\u{ad}')
+}
+
+/// QuickDraw style bits, as font families number their styles.
+mod style {
+    pub const BOLD: u8 = 0x01;
+    pub const ITALIC: u8 = 0x02;
+    pub const OUTLINE: u8 = 0x08;
+    pub const SHADOW: u8 = 0x10;
+    pub const CONDENSE: u8 = 0x20;
+    pub const EXTEND: u8 = 0x40;
+}
+
+/// The styles of a character format that can change its width.
+fn width_styles(f: &CharFormat) -> u8 {
+    [
+        (f.bold, style::BOLD),
+        (f.italic, style::ITALIC),
+        (f.outline, style::OUTLINE),
+        (f.shadow, style::SHADOW),
+        (f.condense, style::CONDENSE),
+        (f.extend, style::EXTEND),
+    ]
+    .iter()
+    .filter(|(on, _)| *on)
+    .fold(0, |acc, (_, bit)| acc | bit)
 }
 
 /// Screen metrics read from a file written by `harness/fontmetrics` (lab data: Apple's fonts).
-/// Bitmap fonts only; a size without a bitmap font is not supported yet.
+///
+/// A size with a bitmap font is measured with the bitmap; other sizes with the TrueType font,
+/// by its hdmx table where it has the size and otherwise by its advance widths scaled to the
+/// size and rounded. A style the font has no bitmap or outline for is drawn from the plain one
+/// and made wider: bold, outline and extend by a pixel, shadow by two, condense a pixel
+/// narrower (QuickDraw's defaults, which L1 confirmed for bold).
 #[derive(Default)]
-pub struct BitmapMetrics {
+pub struct ScreenMetrics {
     families: HashMap<String, i32>,
-    /// (family, size) to the first character code and the widths from there.
-    fonts: HashMap<(i32, u16), (u32, Vec<i32>)>,
+    /// (family, size, style) to the first character code and the widths from there.
+    bitmaps: HashMap<(i32, u16, u8), (u32, Vec<i32>)>,
+    /// (family, style) to the units per em and the advance of each code from 0.
+    outlines: HashMap<(i32, u8), (f64, Vec<i32>)>,
+    /// (family, style, size) to the width of each code from 0.
+    hdmx: HashMap<(i32, u8, u16), Vec<i32>>,
 }
 
-impl BitmapMetrics {
-    pub fn parse(text: &str) -> BitmapMetrics {
-        let mut m = BitmapMetrics::default();
+impl ScreenMetrics {
+    pub fn parse(text: &str) -> ScreenMetrics {
+        let mut m = ScreenMetrics::default();
         for line in text.lines() {
             let f: Vec<&str> = line.split(' ').collect();
+            let n = |i: usize| f.get(i).and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
+            let list = |from: usize| f[from..].iter().map(|w| w.parse().unwrap_or(-1)).collect::<Vec<i32>>();
             match f.first() {
                 Some(&"family") if f.len() > 2 => {
-                    if let Ok(id) = f[2].parse() {
-                        m.families.insert(f[1].replace('_', " "), id);
-                    }
+                    m.families.insert(f[1].replace('_', " "), n(2));
                 }
                 Some(&"bitmap") if f.len() > 8 => {
-                    let n = |i: usize| f[i].parse::<i32>().unwrap_or(0);
-                    if n(3) != 0 {
-                        continue; // only plain bitmaps; styles are made from them
-                    }
-                    let widths = f[8..].iter().map(|w| w.parse().unwrap_or(-1)).collect();
-                    m.fonts.insert((n(1), n(2) as u16), (n(7) as u32, widths));
+                    m.bitmaps.insert((n(1), n(2) as u16, n(3) as u8), (n(7) as u32, list(8)));
+                }
+                Some(&"outline") if f.len() > 5 => {
+                    m.outlines.insert((n(1), n(2) as u8), (f64::from(n(3)), list(5)));
+                }
+                Some(&"hdmx") if f.len() > 5 => {
+                    m.hdmx.insert((n(1), n(2) as u8, n(3) as u16), list(5));
                 }
                 _ => {}
             }
         }
         m
     }
+
+    /// The width of a code in the font of exactly this style, if there is one at this size.
+    fn width(&self, family: i32, size: u16, style: u8, code: u32) -> Option<i32> {
+        // Missing characters draw the font's missing-glyph shape; in a bitmap font it follows
+        // the last code. (For outlines, unconfirmed.)
+        let pick = |widths: &[i32], i: Option<u32>| -> i32 {
+            let w = i.and_then(|i| widths.get(i as usize)).copied().unwrap_or(-1);
+            if w < 0 { widths.last().copied().unwrap_or(0).max(0) } else { w }
+        };
+        if let Some((first, widths)) = self.bitmaps.get(&(family, size, style)) {
+            return Some(pick(widths, code.checked_sub(*first)));
+        }
+        if self.bitmaps.keys().any(|&(f, s, _)| f == family && s == size) {
+            return None; // a bitmap of another style at this size wins over outlines
+        }
+        if let Some(widths) = self.hdmx.get(&(family, style, size)) {
+            return Some(pick(widths, Some(code)));
+        }
+        let (upem, advances) = self.outlines.get(&(family, style))?;
+        let a = advances.get(code as usize).copied().unwrap_or(-1).max(0);
+        Some((f64::from(a) * f64::from(size) / upem).round() as i32)
+    }
 }
 
-impl Metrics for BitmapMetrics {
+impl Metrics for ScreenMetrics {
     fn advance(&self, format: &CharFormat, c: char) -> f64 {
         let Some(&family) = self.families.get(&format.font) else { return 0.0 };
-        let Some((first, widths)) = self.fonts.get(&(family, format.size)) else { return 0.0 };
         let code = crate::mac_roman::encode_char(c).map_or(u32::from(b'?'), u32::from);
-        let w = code.checked_sub(*first).and_then(|i| widths.get(i as usize)).copied().unwrap_or(-1);
-        // Missing characters draw the font's missing-glyph shape, which follows the last code.
-        let w = if w < 0 { widths.last().copied().unwrap_or(0).max(0) } else { w };
-        // QuickDraw's default extra width for styles drawn from the plain bitmap. (To check.)
-        let extra = i32::from(format.bold) + i32::from(format.outline) + 2 * i32::from(format.shadow)
-            - i32::from(format.condense)
-            + i32::from(format.extend);
+        let wanted = width_styles(format);
+        let (w, drawn) = match self.width(family, format.size, wanted, code) {
+            Some(w) => (w, wanted),
+            None => (self.width(family, format.size, 0, code).unwrap_or(0), 0),
+        };
+        let added = wanted & !drawn;
+        let extra = [
+            (style::BOLD, 1),
+            (style::OUTLINE, 1),
+            (style::SHADOW, 2),
+            (style::CONDENSE, -1),
+            (style::EXTEND, 1),
+        ]
+        .iter()
+        .filter(|(bit, _)| added & bit != 0)
+        .map(|(_, e)| e)
+        .sum::<i32>();
         f64::from(w + extra)
     }
 }
@@ -145,10 +279,14 @@ mod tests {
         }
     }
 
-    fn lines(text: &str, width: u32) -> Vec<String> {
-        let width = f64::from(width);
+    fn lines_with_tabs(text: &str, width: u32, tabs: &[f64]) -> Vec<String> {
+        let frame = Frame { first: 0.0, left: 0.0, right: f64::from(width), tabs: tabs.to_vec() };
         let p = Paragraph::new(text, CharFormat::default(), ParaFormat::default());
-        break_lines(&p, &Mono, width, width).into_iter().map(|r| text[r].to_owned()).collect()
+        break_lines(&p, &Mono, &frame).into_iter().map(|r| text[r].to_owned()).collect()
+    }
+
+    fn lines(text: &str, width: u32) -> Vec<String> {
+        lines_with_tabs(text, width, &[])
     }
 
     #[test]
@@ -162,7 +300,21 @@ mod tests {
     #[test]
     fn hyphens_and_long_words() {
         assert_eq!(lines("well-known", 6), ["well-", "known"]);
+        // A soft hyphen breaks only where its hyphen fits: "x ab" is 4 wide, with a hyphen 5.
+        assert_eq!(lines("x ab\u{ad}cd", 4), ["x ", "ab\u{ad}cd"]);
+        assert_eq!(lines("x ab\u{ad}cd", 5), ["x ab\u{ad}", "cd"]);
         assert_eq!(lines("abcdefghij", 4), ["abcd", "efgh", "ij"]);
+    }
+
+    #[test]
+    fn tabs_go_to_the_next_stop_or_the_next_line() {
+        assert_eq!(lines_with_tabs("ab\tcd\tef\tgh", 30, &[10.0, 20.0]), ["ab\tcd\tef", "\tgh"]);
+        // Past the last stop at the start of a line, a tab stays on it, with no width.
+        assert_eq!(lines_with_tabs("\tab", 30, &[]), ["\tab"]);
+        let p = Paragraph::new("ab\tc", CharFormat::default(), ParaFormat::default());
+        let frame = Frame { first: 5.0, left: 0.0, right: 30.0, tabs: vec![10.0] };
+        let edges: Vec<f64> = lay_out(&p, &Mono, &frame)[0].edges.iter().map(|e| e.1).collect();
+        assert_eq!(edges, [5.0, 6.0, 7.0, 10.0, 11.0]);
     }
 
     #[test]
@@ -175,11 +327,28 @@ mod tests {
     /// compares the lines with WriteNow's own, saved as "Text with line breaks".
     #[test]
     fn lab_corpus_l1() {
+        lab_corpus("L1", 13);
+    }
+
+    #[test]
+    fn lab_corpus_l2() {
+        lab_corpus("L2", 14);
+    }
+
+    #[test]
+    fn lab_corpus_l3() {
+        lab_corpus("L3", 10);
+    }
+
+    /// Lays out every document of an experiment with the lab's screen font widths and compares
+    /// the lines with WriteNow's "Text with line breaks" export of it, which leaves out soft
+    /// hyphens.
+    fn lab_corpus(experiment: &str, at_least: usize) {
         let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
         let lab = std::path::Path::new(&lab);
         let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
-        let metrics = BitmapMetrics::parse(&metrics);
-        let Ok(entries) = std::fs::read_dir(lab.join("docs/L1")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { return };
         let mut failures = Vec::new();
         let mut seen = 0;
         for entry in entries.flatten() {
@@ -191,16 +360,20 @@ mod tests {
             let Ok(want) = std::fs::read(path.with_extension("txt")) else { continue };
             let want: Vec<String> = crate::mac_roman::decode(&want).split('\r').map(str::to_owned).collect();
             let doc = crate::wn::read(&std::fs::read(&path).unwrap()).unwrap();
-            let p = &doc.body.paragraphs[0];
-            let (first, rest) = line_widths(&p.format, doc.paper.width);
-            let got: Vec<String> =
-                break_lines(p, &metrics, first, rest).into_iter().map(|r| p.text()[r].to_owned()).collect();
+            let mut got: Vec<String> = Vec::new();
+            for p in &doc.body.paragraphs {
+                got.extend(
+                    break_lines(p, &metrics, &Frame::new(&p.format, doc.paper.width))
+                        .into_iter()
+                        .map(|r| p.text()[r].chars().filter(|&c| c != '\u{ad}').collect()),
+                );
+            }
             if got != want {
                 failures.push(format!("{name}:\n  WriteNow: {want:?}\n  ours:     {got:?}"));
             }
             seen += 1;
         }
-        assert!(seen >= 13, "only {seen} L1 documents");
+        assert!(seen >= at_least, "only {seen} {experiment} documents");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 }

@@ -1,20 +1,9 @@
 //! Moving the insertion point and extending the selection with the keyboard
 //! (spec/keyboard.md, experiments K1 and K2).
 
-use std::ops::Range;
-
 use crate::document::{Position, Story};
-use crate::layout::{Metrics, break_lines, line_widths};
+use crate::layout::{Frame, Line, Metrics, lay_out};
 use crate::units::Twips;
-
-/// One laid-out line: its byte range in the paragraph and the horizontal position, in pixels
-/// from the paper's left edge, of every character edge in it.
-#[derive(Clone, Debug)]
-pub struct Line {
-    pub range: Range<usize>,
-    /// (byte offset in the paragraph, x) for each edge from `range.start` to `range.end`.
-    pub edges: Vec<(usize, f64)>,
-}
 
 /// Where every line and character edge of a story is.
 #[derive(Clone, Debug)]
@@ -28,25 +17,7 @@ impl Layout {
         let paragraphs = story
             .paragraphs
             .iter()
-            .map(|p| {
-                let (first, rest) = line_widths(&p.format, paper_width);
-                let ranges = break_lines(p, metrics, first, rest);
-                ranges
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, range)| {
-                        let indent = if i == 0 { p.format.first_line } else { p.format.left_margin };
-                        let mut x = f64::from(indent.0) / 20.0;
-                        let mut edges = vec![(range.start, x)];
-                        for (at, c) in p.text()[range.clone()].char_indices() {
-                            let at = range.start + at;
-                            x += if c == '\u{ad}' { 0.0 } else { metrics.advance(p.format_at(at), c) };
-                            edges.push((at + c.len_utf8(), x));
-                        }
-                        Line { range, edges }
-                    })
-                    .collect()
-            })
+            .map(|p| lay_out(p, metrics, &Frame::new(&p.format, paper_width)))
             .collect();
         Layout { paragraphs }
     }
@@ -306,7 +277,7 @@ pub fn delete(story: &mut Story, sel: Selection, forward_delete: bool) -> Positi
 mod tests {
     use super::*;
     use crate::format::CharFormat;
-    use crate::layout::BitmapMetrics;
+    use crate::layout::ScreenMetrics;
 
     /// Replays the K1 and K2 variants on the lab's Geneva 12 metrics: the keys, then "#", and
     /// compares the text with WriteNow's (line breaks removed).
@@ -315,7 +286,7 @@ mod tests {
         let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
         let lab = std::path::Path::new(&lab);
         let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
-        let metrics = BitmapMetrics::parse(&metrics);
+        let metrics = ScreenMetrics::parse(&metrics);
         let k2_text = "The quick brown fox jumps over the lazy dog, while seven well-known wizards quietly hex the jovial boxer; meanwhile a sphinx of black quartz judges my vow (and five boxing wizards jump quickly over 12,345 hazy mountains). Pack my box with five dozen liquor jugs, then grab every last waltzing nymph for quick jigs and vex the bad fjord: \u{201c}How razorback-jumping frogs can level six piqued gymnasts!\u{201d} Amazingly few discotheques provide jukeboxes.";
         use Move::*;
         // (experiment, variant, keys as (move, shift) or delete markers)

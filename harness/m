@@ -5,6 +5,9 @@
 #   m move X Y               move the pointer
 #   m click X Y              single click
 #   m dclick X Y             double click
+#   m tclick X Y             triple click
+#   m sclick X Y             click with Shift held
+#   m ddrag X1 Y1 X2 Y2      double click at X1,Y1 and drag to X2,Y2 with the second click held
 #   m drag X1 Y1 X2 Y2 [MOD] drag with the button down, MOD held throughout (shift, alt = Command)
 #   m menu X Y X2 Y2         press on a menu title at X,Y, drag to the item at X2,Y2 and release
 #   m submenu X Y X2 Y2 X3 Y3  press on a menu title, glide to the item at X2,Y2 that opens a submenu,
@@ -53,6 +56,11 @@ case $cmd in
   move) mv "$1" "$2";;
   click) mv "$1" "$2"; sleep 0.2; xdotool click 1;;
   dclick) mv "$1" "$2"; sleep 0.2; xdotool click --repeat 2 --delay 120 1;;
+  tclick) mv "$1" "$2"; sleep 0.2; xdotool click --repeat 3 --delay 120 1;;
+  sclick) mv "$1" "$2"; sleep 0.2; xdotool keydown shift; sleep 0.1; xdotool click 1; sleep 0.1; xdotool keyup shift;;
+  ddrag) # ddrag X1 Y1 X2 Y2: double-click at X1,Y1 and drag from there to X2,Y2 with the button down
+    mv "$1" "$2"; sleep 0.2; xdotool click 1; sleep 0.12; xdotool mousedown 1; sleep 0.3
+    glide "$1" "$2" "$3" "$4"; sleep 0.3; xdotool mouseup 1;;
   drag)
     mv "$1" "$2"; sleep 0.2
     if [ -n "${5:-}" ]; then xdotool keydown "$5"; fi
