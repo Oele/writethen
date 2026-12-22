@@ -3,7 +3,7 @@
 //! `M_LOG`). The lab tests replay those logs and compare the text with WriteNow's.
 
 use crate::document::{Paper, Position, Story};
-use crate::format::CharFormat;
+use crate::format::{Alignment, CharFormat, Underline, VerticalPosition};
 use crate::layout::Metrics;
 use crate::navigate::{self, Click, Layout, Move, Selection, Unit};
 
@@ -22,6 +22,19 @@ pub struct Session<'m> {
     typing: Option<CharFormat>,
     metrics: &'m dyn Metrics,
     paper: Paper,
+    /// The paragraphs a ruler change applies to, while the ruler is active (spec/ruler.md).
+    ruler: Option<std::ops::RangeInclusive<usize>>,
+}
+
+/// A change of character format that a Style command makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StyleCommand {
+    Plain,
+    Bold,
+    Italic,
+    Underline,
+    Superscript,
+    Subscript,
 }
 
 impl<'m> Session<'m> {
@@ -35,7 +48,92 @@ impl<'m> Session<'m> {
             typing: None,
             metrics,
             paper: Paper::LETTER,
+            ruler: None,
         }
+    }
+
+    /// A Style command on the selection, or on what will be typed at the insertion point. Bold,
+    /// Italic and Underline switch off when the first selected character has them and on
+    /// otherwise; Superscript and Subscript the same way, against None. (How WriteNow decides
+    /// for a selection with mixed styles is untested.)
+    pub fn style(&mut self, command: StyleCommand) {
+        let first = self.typing_format_for_selection();
+        let change = move |f: &CharFormat| -> CharFormat {
+            let mut f = f.clone();
+            match command {
+                StyleCommand::Plain => {
+                    let CharFormat { font, size, color, .. } = f;
+                    f = CharFormat { font, size, color, ..CharFormat::default() };
+                }
+                StyleCommand::Bold => f.bold = !first.bold,
+                StyleCommand::Italic => f.italic = !first.italic,
+                StyleCommand::Underline => {
+                    f.underline =
+                        if first.underline == Underline::None { Underline::Single } else { Underline::None };
+                }
+                StyleCommand::Superscript | StyleCommand::Subscript => {
+                    let wanted = if command == StyleCommand::Superscript {
+                        VerticalPosition::Superscript
+                    } else {
+                        VerticalPosition::Subscript
+                    };
+                    f.vertical = if first.vertical == wanted { VerticalPosition::Normal } else { wanted };
+                }
+            }
+            f
+        };
+        if self.selection.is_empty() {
+            self.typing = Some(change(&self.typing_format()));
+            return;
+        }
+        let (start, end) = (self.selection.start(), self.selection.end());
+        let paragraphs = &mut self.story.paragraphs[start.paragraph..=end.paragraph];
+        let count = paragraphs.len();
+        for (i, paragraph) in paragraphs.iter_mut().enumerate() {
+            let from = if i == 0 { start.offset } else { 0 };
+            let to = if i == count - 1 { end.offset } else { paragraph.text().len() };
+            if from < to {
+                paragraph.change_format(from..to, change);
+            }
+        }
+    }
+
+    /// The format of the first selected character, or what typing would use.
+    fn typing_format_for_selection(&self) -> CharFormat {
+        if self.selection.is_empty() {
+            return self.typing_format();
+        }
+        let start = self.selection.start();
+        let paragraph = &self.story.paragraphs[start.paragraph];
+        if start.offset < paragraph.text().len() {
+            let next =
+                start.offset + paragraph.text()[start.offset..].chars().next().map_or(0, char::len_utf8);
+            paragraph.format_at(next).clone()
+        } else {
+            paragraph.format_at(start.offset).clone()
+        }
+    }
+
+    /// A click on the ruler at screen coordinates (spec/ruler.md): the first activates it for
+    /// the paragraphs of the selection; then a click on an alignment button sets their
+    /// alignment. Other ruler controls are not modelled yet.
+    fn ruler_click(&mut self, x: i32, y: i32) -> Result<(), String> {
+        let Some(paragraphs) = self.ruler.clone() else {
+            self.ruler = Some(self.selection.start().paragraph..=self.selection.end().paragraph);
+            return Ok(());
+        };
+        // The buttons on the second row: left, justify, centre, right (F2).
+        let alignment = match (x, y) {
+            (70..=90, 45..=60) => Alignment::Left,
+            (100..=120, 45..=60) => Alignment::Justify,
+            (129..=149, 45..=60) => Alignment::Center,
+            (158..=178, 45..=60) => Alignment::Right,
+            _ => return Err(format!("ruler click at {x} {y}")),
+        };
+        for p in paragraphs {
+            self.story.paragraphs[p].format.alignment = alignment;
+        }
+        Ok(())
     }
 
     fn layout(&self) -> Layout {
@@ -113,6 +211,12 @@ impl<'m> Session<'m> {
                 self.caret(at);
             }
             ("Return", false, false, false) => self.type_text("\r"),
+            ("b", true, false, false) => self.style(StyleCommand::Bold),
+            ("i", true, false, false) => self.style(StyleCommand::Italic),
+            ("u", true, false, false) => self.style(StyleCommand::Underline),
+            ("t", true, false, false) => self.style(StyleCommand::Plain),
+            ("h", true, false, false) => self.style(StyleCommand::Superscript),
+            ("l", true, false, false) => self.style(StyleCommand::Subscript),
             ("Tab", false, false, false) => self.type_text("\t"),
             ("a", true, false, false) => {
                 let last = self.story.paragraphs.len() - 1;
@@ -129,8 +233,9 @@ impl<'m> Session<'m> {
         (f64::from(x - SCREEN_X), f64::from(y - SCREEN_Y))
     }
 
-    /// A click (`count` in a row) at screen coordinates.
+    /// A click (`count` in a row) at screen coordinates, in the text.
     pub fn click(&mut self, x: i32, y: i32, count: u8) {
+        self.ruler = None;
         let (x, y) = Self::at(x, y);
         let layout = self.layout();
         let (selection, click) = navigate::click(&self.story, &layout, x, y, count);
@@ -159,6 +264,8 @@ impl<'m> Session<'m> {
                     self.key(key)?;
                 }
             }
+            // Above the text: the ruler (from y 30 to 60 in the lab's window).
+            "click" if n(1)? < SCREEN_Y - 4 => self.ruler_click(n(0)?, n(1)?)?,
             "click" => self.click(n(0)?, n(1)?, 1),
             "dclick" => self.click(n(0)?, n(1)?, 2),
             "tclick" => self.click(n(0)?, n(1)?, 3),
