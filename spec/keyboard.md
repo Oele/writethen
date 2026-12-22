@@ -39,6 +39,17 @@ Experiment K2 does the same with a first paragraph long enough to wrap over seve
 
 **⌥↑ and ⌥↓** move one line up or down like ↑ and ↓ and then on to a word boundary: inside a word, to its end; between words, to the start of the next word; at the start of a word, nowhere. From the end of the text: ⌥↑ gives `discotheques provide|`, again `jumping frogs can|` (the horizontal position is kept here too), again `waltzing nymph |for` (the edge nearest 100 pixels is after "nymph", between words). From the first line ⌥↓ gives `wizards quietly |hex`, again `judges my vow (|and`; from the start of the first line `|wizards`.
 
+**What a word is.** Experiment K3 (run once; one variant again after keys were lost while typing) adds "Don’t stop: it’s 3.14 or 2,5 and e-mail’s fine;  two  spaces." as a third paragraph, puts the insertion point at its end or at the start of the second paragraph with a click, and presses ⌥← or ⌥→ one to twelve times. Words are the same as for a double click (spec/mouse.md): letters and digits, with a hyphen, an apostrophe, a full stop or a comma between two of them joining them into one word. ⌥← goes to the start of the word before the insertion point, passing over everything else; ⌥→ to the end of the word after it.
+
+| Keys | Stops, in order |
+|---|---|
+| ⌥← from the end | `\|spaces.`, `\|two`, `\|fine;`, `\|e-mail’s`, `\|and`, `\|2,5`, `\|or`, `\|3.14`, `\|it’s`, `\|stop:`, `\|Don’t`, then into the paragraph before: `Golf hotel \|india.` |
+| ⌥→ from the paragraph's start | `Don’t\|`, `stop\|`, `it’s\|`, `3.14\|`, `or\|`, `2,5\|`, `and\|`, `e-mail’s\|`, `fine\|`, `two\|`, `spaces\|`, then the end of the text after the full stop |
+| ⌥← in `over 12,3\|45` | `over \|12,345` |
+| ⌥→ in `over 12\|,345` | `12,345\| hazy` |
+| ⌥← in `well-kn\|own` | `\|well-known` |
+| ⌥→ in `well\|-known` | `well-known\|` |
+
 | Keys | Result |
 |---|---|
 | Control-↑ | as ↑ |
@@ -76,4 +87,4 @@ With a selection, ← puts the insertion point at its start and → at its end (
 
 - ⌘↑ and ⌘↓, Page Up and Page Down in a document longer than the window.
 - Which actions reset the remembered horizontal position (← and →, typing, deleting, a click).
-- What counts as a word for ⌥←, ⌥→, ⌥↑ and ⌥↓: apostrophes, hyphens, digits, punctuation.
+- Whether ⌥↑ and ⌥↓ use the same words as ⌥← and ⌥→ (likely; only letters were tested).

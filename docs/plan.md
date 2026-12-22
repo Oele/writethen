@@ -16,7 +16,7 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - [x] Every menu, item and keyboard shortcut ([spec/menus.md](../spec/menus.md), experiment I1).
 - [x] Every dialog and helper window, with its controls and defaults ([spec/dialogs.md](../spec/dialogs.md), experiment D1).
 - [x] The file format's container, character and paragraph formatting, breaks, headers, footers, footnotes, fields and the default style sheet ([spec/file-format.md](../spec/file-format.md), experiments F1 to F3).
-- [x] Moving and selecting with the keyboard ([spec/keyboard.md](../spec/keyboard.md), experiments K1 and K2).
+- [x] Moving and selecting with the keyboard ([spec/keyboard.md](../spec/keyboard.md), experiments K1 to K3).
 - [x] Clicking, double and triple clicks, Shift-click and dragging ([spec/mouse.md](../spec/mouse.md), experiment M1).
 - [x] Line breaking on screen ([spec/layout.md](../spec/layout.md), experiments L1 to L3): widths from bitmap and TrueType screen fonts, synthesized styles, soft hyphens, dashes, tabs.
 - What each command does.
@@ -33,7 +33,8 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - [x] Mouse selection (`core/src/navigate.rs`): replaying all 31 M1 variants gives WriteNow's text. Line heights match the heights recorded in all 37 L1 to L3 documents.
 
 - Document model, editing commands, selection, undo, our own layout engine (line breaking, pagination, columns, footnotes), reading and writing WriteNow files, RTF.
-- A scenario format shared by both sides: a sequence of user actions and the expected observation. Scenarios run headless against the core and, through the harness, against the original.
+- [x] A scenario format shared by both sides: the harness logs the actions of every keyboard, mouse and editing experiment, and the core's `Session` replays the logs and compares with the text WriteNow saved (122 logs of K1 to K3, M1 and M2 so far).
+- [x] Alignment of lines (centred, right, justified), from F2's and L2's screenshots.
 
 ## Phase 3: macOS application
 
