@@ -8,11 +8,14 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - [x] Private lab: Basilisk II with a Quadra 650 ROM, System 7.5.5 and WriteNow 4.0.2 (installed from the 4.0 disks plus the 4.0.1 → 4.0.2 updater), booting straight into an untitled document in about 10 seconds from a fresh copy of a golden disk image.
 - [x] Host-side control: mouse, keyboard and screenshots through xdotool on a private Xvfb display; AgentBridge inside the Mac for launching and switching applications.
 - [x] First verified behaviour: ruler drags with Shift and Command ([spec/ruler.md](../spec/ruler.md), experiment R1).
-- [ ] Getting saved documents out of the Mac through the shared folder, to read text and formatting precisely instead of from pixels.
+- [x] Getting saved documents out of the Mac, to read text and formatting precisely instead of from pixels. WriteNow cannot save onto the shared folder, so `harness/getfile` reads them from a snapshot of the Mac's disk image; `harness/savedoc` saves in any of WriteNow's seven file types.
+- [x] A printer in the golden image (LaserWriter 300/LS), so Page Setup and Print work.
 
-## Phase 1: inventory and specification
+## Phase 1: inventory and specification (in progress)
 
-- Every menu, command, keyboard shortcut and dialog, with what it does.
+- [x] Every menu, item and keyboard shortcut ([spec/menus.md](../spec/menus.md), experiment I1).
+- [x] Every dialog and helper window, with its controls and defaults ([spec/dialogs.md](../spec/dialogs.md), experiment D1).
+- What each command does.
 - Behaviour per area: typing and selection, keyboard navigation, ruler and paragraph formatting, character formatting, styles, undo, find and replace, views (document, page, header, footer, footnote), pagination, columns, footnotes, headers and footers, tables, graphics, spelling, printing.
 - The file format, from documents that differ in one property at a time, checked against libmwaw.
 - Each statement in the spec links to an experiment that can be run again.

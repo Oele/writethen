@@ -7,6 +7,8 @@
 #   m dclick X Y             double click
 #   m drag X1 Y1 X2 Y2 [MOD] drag with the button down, MOD held throughout (shift, alt = Command)
 #   m menu X Y X2 Y2         press on a menu title at X,Y, drag to the item at X2,Y2 and release
+#   m submenu X Y X2 Y2 X3 Y3  press on a menu title, glide to the item at X2,Y2 that opens a submenu,
+#                            then sideways to the submenu item at X3,Y3 and release
 #   m hold X Y NAME [X2 Y2]  press on a menu title, optionally glide to X2,Y2 (to open a submenu),
 #                            take screenshot NAME, glide back and release on the title: nothing is chosen
 #   m key KEY...             xdotool key names; alt = Command, e.g. alt+a is Command-A
@@ -38,6 +40,10 @@ case $cmd in
   menu)
     mv "$1" "$2"; sleep 0.4; xdotool mousedown 1; sleep 0.4
     glide "$1" "$2" "$3" "$4"; sleep 0.3; xdotool mouseup 1;;
+  submenu)
+    mv "$1" "$2"; sleep 0.4; xdotool mousedown 1; sleep 0.4
+    glide "$1" "$2" "$3" "$4"; sleep 0.8
+    glide "$3" "$4" "$5" "$6"; sleep 0.3; xdotool mouseup 1;;
   hold)
     mv "$1" "$2"; sleep 0.4; xdotool mousedown 1; sleep 0.6
     if [ -n "${4:-}" ]; then glide "$1" "$2" "$4" "$5"; sleep 0.8; fi

@@ -1,0 +1,122 @@
+# Dialogs and helper windows
+
+What each menu command that asks for something shows, opened from a one-line document (experiment D1, run once as a whole; most dialogs were also opened once or twice by hand while building it). Labels are given as WriteNow shows them, because a re-creation needs the same controls; the layout is described, not copied.
+
+Modal dialogs close with Command-period (Cancel). Find/Replace, Check Spelling, Merge Helper and Clipboard are windows, not dialogs: they stay open next to the document and close with Close (⌘W).
+
+## File
+
+**Open…** The system's standard open dialog (folder pop-up, file list, Eject, Desktop, Cancel, Open), extended with a list *Type of document to open:* that starts with All Types, WriteNow, Text, Text with line breaks, … It first shows the folder WriteNow itself is in.
+
+**Insert Document/Graphic…** The same dialog headed *Insert document or graphic:*, with the list *Type of document to insert:*.
+
+**Save As…** The standard save dialog with a list *Save as type:* holding, in this order: WriteNow, Text, Text with line breaks, MacWrite, Microsoft Works (WP), WriteNow 2.2, RTF (Microsoft Word). WriteNow is selected. After you change folders the file list has the keyboard focus, not the name field.
+
+**Closing a changed document** asks *Save changes to the WriteNow document "Untitled-1" before closing?* with a check box **Compact** and the buttons Don't Save, Cancel and Save (default).
+
+**Page Setup…** The printer driver's dialog with WriteNow's own settings below a dotted line:
+
+| Setting | Default |
+|---|---|
+| Starting Page Number | 1 |
+| Auto-Number Footnotes, Starting Number | on, 1 |
+| Set Header/Footer Height, Header … in., Footer … in. | off; the two fields are dimmed while it is off and show 0.9 in. (once 0.81 in.) |
+| Number of Columns | 1 |
+| Binding Margins: Alternate, Left … in., Right … in. | off, 0, 0 |
+| Fractional Widths | off |
+| Page Wrap Factor … pts. | 24 |
+| Ruler Reduction … % | 100 |
+
+While Page Setup is open the whole text of the document is shown selected (seen twice); after Cancel the insertion point is back where it was. This fits the ruler, which also selects what a change would affect.
+
+**Print Preview** is not a dialog but a mode: the window shows a whole page; a panel on the right has *Views:* (one page, two pages, many pages), a check box *Facing*, *Tools:* (three tools, shown as icons), and the buttons Print and Done. Command-period leaves it.
+
+**Print…** The printer driver's dialog. Below a dotted line: *Direction:* Forward / Reverse, and *Pages:* Odd and Even / Odd Only / Even Only.
+
+**Merge…** *Range of records to merge:* All / From … To …; *Send merged documents to:* the buttons New Document and Printer (default), and Cancel.
+
+**Merge Helper** first asks for a data document with an open dialog headed *Select the Data Document:*. After that (even after Cancel) a small window *Merge Helper* appears at the bottom of the screen with two pop-up menus, Insert Command and Insert Fieldname.
+
+**WriteNow Preferences…**
+
+| Setting | Choices (default first) |
+|---|---|
+| Quotation Marks | curly “ ” / straight " " |
+| Ruler Increments | Inches / Centimeters |
+| Scrolling Speed | Normal / Fast / Fastest |
+| Actual Fonts in Font Menu | on |
+| Preserve (paragraph)/(character) after Editing Custom Style | on |
+| Save Window Locations | on |
+| Optimize for PowerBook | off |
+| Text Cursor | thin I-beam / thick I-beam |
+
+Curly quotes are on by default, so typing a straight quote is expected to give a curly one (to be verified).
+
+## Edit
+
+**Find/Replace…** A window at the bottom of the screen: fields *Find text:* and *Replace with:*; buttons Find (default), Replace, Replace, then Find, Replace All; check boxes Find Backward, Wrap Around, Whole Word, Match Case, all off. While it is in front, the Format, Custom, Font, Size and Style menus are disabled.
+
+**Check Spelling…** A window at the top of the screen: buttons Check, Ignore, Learn, Forget, Load…; a check box *Check after replace* (on); below them room for the word and the suggestions.
+
+**Count…** A dialog with only OK, titled *Counting words in entire document…*: Words, Characters, Paragraphs, Characters per word, Words per paragraph. For the 26 typed characters "The quick brown fox jumps." it said: 5 words, 27 characters, 1 paragraph, 4.2 characters per word, 5 words per paragraph. So characters per word counts letters only (21 / 5), and the character count is one more than what was typed. See the open questions.
+
+**Change Case…** (needs a selection) *Change case of selected text to:* with the buttons Capitalize Words, Lowercase, Uppercase (default) and Cancel.
+
+**Show Clipboard** opens a window *Clipboard* at the bottom left of the screen.
+
+## Format
+
+**Insert Table** *Insert Table:* eight table formats to choose from (pictures of grids with different lines and shading, two rows of four), a preview, *Columns:* (5) and *Rows:* (3), Cancel and OK. The first format is selected.
+
+**Insert Date/Time…** *Insert:* Date / Time; *As:* Fixed Text / Updating Marker; Cancel and OK.
+
+**Insert Horizontal Line…** *Line:* and *Fill:* pop-up menus with a preview of the line below them; Cancel and OK.
+
+## Custom
+
+**Paragraph Styles ▸ New…** A movable dialog *Paragraph Style*: *Name:* (Paragraph Style-1), *⌘ Key:* pop-up (None), *Next paragraph use:* pop-up (This Style), *Base this style on:* pop-up (None), and on the right a scrolling *definition* of the style in words. While it is open the ruler is active and the Font, Size and Style menus work, so the style is defined by using them.
+
+**Character Styles ▸ New…** A movable dialog *Character Style*: *Name:* (Character Style-1), *⌘ Key:* (None), *Base this style on:* (None), *Affects:* Font, Size, Style, Color, Super/Sub (all on), and the definition on the right. Font, Size and Style menus work while it is open.
+
+**Edit/Delete Style…** *Custom Style:* a list of all styles with Cancel, Delete and Edit… (default), and the *Definition:* of the selected style. Paragraph styles come first, those based on another style indented below it; a dotted line; then the character styles. A new document has Body Style with Footer, Footnote, Header and Table Style below it, and the character styles Footnote Number Style and Footnote Reference Style. Edit… opens the same dialog as New…, with the name fixed.
+
+The definition of Body Style, as the dialog words it:
+
+```
+Font = Geneva
+Size = 12 pt.
+Style = Plain
+Color = Black
+Super/Subscript = None
+Left margin = 1 in.
+First line indent = 1 in.
+Right margin = 1 in.
+Alignment = Left
+Line spacing = 16 pt. Flexible
+Tabs = 1.5 in. Left
+       2 in. Left
+       6 in. Left
+```
+
+The first-line indent is given as a position from the paper edge, like the left margin, not as an offset from it.
+
+**Import Styles…** An open dialog headed *Import styles from:*.
+
+## Size and View
+
+**Size ▸ Other…** *Font size:* with the current size (12) selected; Cancel and OK.
+
+**Go to Page…** *Go to page:* with an empty field; Cancel and OK.
+
+**Clean Up Windows…** A row of five pictures of window arrangements to click, and Cancel.
+
+## Apple
+
+**About WriteNow…** In the lab this quits WriteNow with "error of type 4" instead of showing anything; WriteNow also quit that way when it was launched as a startup item (see harness/README.md). Not yet understood.
+
+## Open questions
+
+- What the Count dialog counts as a character (27 for 26 typed) and as a word.
+- Where the 0.81 in. and 0.9 in. header/footer heights come from.
+- The full lists of document types for Open and Insert.
+- The pop-up menus in Insert Horizontal Line, Merge Helper and the style dialogs.
