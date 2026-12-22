@@ -1,0 +1,9 @@
+# Working on WriteThen
+
+Read [docs/ground-rules.md](docs/ground-rules.md) first. In short: observe WriteNow's behaviour only, never disassemble it, and never commit anything that came from the original (screenshots, files it saved, manual text, art). This repository is public.
+
+- Repository text, code and commits are in English.
+- The private lab lives at `$WRITETHEN_LAB` (see [harness/README.md](harness/README.md)). Paths, host names and personal details stay out of the repository.
+- A behaviour goes into `spec/` only after an experiment in `experiments/` has shown it; say how often it was run. Keep open questions in the spec file they belong to.
+- Experiments start from a fresh boot (`harness/wn start`), so they never depend on each other.
+- Plans and progress live in [docs/plan.md](docs/plan.md).

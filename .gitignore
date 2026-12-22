@@ -1,0 +1,7 @@
+# Never commit anything from the private lab
+shots/
+run/
+*.dsk
+*.rom
+*.png
+/target/

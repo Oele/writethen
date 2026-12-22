@@ -1,0 +1,42 @@
+#!/bin/bash
+# m: drive the emulated Mac from the host. Coordinates are Mac screen pixels (800x600, 72 per inch).
+#
+#   m shot NAME              screenshot to $WRITETHEN_LAB/shots/NAME.png
+#   m move X Y               move the pointer
+#   m click X Y              single click
+#   m dclick X Y             double click
+#   m drag X1 Y1 X2 Y2 [MOD] drag with the button down, MOD held throughout (shift, alt = Command)
+#   m menu X Y X2 Y2         press on a menu title at X,Y, drag to the item at X2,Y2 and release
+#   m key KEY...             xdotool key names; alt = Command, e.g. alt+a is Command-A
+#   m type TEXT              type text
+#
+# Always pause between moving and pressing: a press that reaches the emulator before the
+# move lands on whatever was under the pointer before.
+set -euo pipefail
+LAB=${WRITETHEN_LAB:?set WRITETHEN_LAB to the private lab directory}
+export DISPLAY=${WRITETHEN_DISPLAY:-:77}
+cmd=$1; shift
+mv() { xdotool mousemove "$1" "$2"; }
+glide() { # glide X1 Y1 X2 Y2: move in steps so the Mac sees a drag
+  local steps=10 i
+  for i in $(seq 1 $steps); do mv $(( $1 + ($3 - $1) * i / steps )) $(( $2 + ($4 - $2) * i / steps )); sleep 0.05; done
+}
+case $cmd in
+  shot) mkdir -p "$LAB/shots"; import -window root "$LAB/shots/$1.png"; echo "$LAB/shots/$1.png";;
+  move) mv "$1" "$2";;
+  click) mv "$1" "$2"; sleep 0.2; xdotool click 1;;
+  dclick) mv "$1" "$2"; sleep 0.2; xdotool click --repeat 2 --delay 120 1;;
+  drag)
+    mv "$1" "$2"; sleep 0.2
+    if [ -n "${5:-}" ]; then xdotool keydown "$5"; fi
+    xdotool mousedown 1; sleep 0.3
+    glide "$1" "$2" "$3" "$4"; sleep 0.3
+    xdotool mouseup 1
+    if [ -n "${5:-}" ]; then xdotool keyup "$5"; fi;;
+  menu)
+    mv "$1" "$2"; sleep 0.4; xdotool mousedown 1; sleep 0.4
+    glide "$1" "$2" "$3" "$4"; sleep 0.3; xdotool mouseup 1;;
+  key) xdotool key --delay 80 "$@";;
+  type) xdotool type --delay 60 "$*";;
+  *) echo "unknown command $cmd" >&2; exit 2;;
+esac

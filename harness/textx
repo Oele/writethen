@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""textx PNG: find the text lines in WriteNow's document area and print 'top bottom left_x' per line.
+
+Assumes the Untitled window at its default place on the 800x600 screen: document area x 4..609,
+y 66..569. Move the pointer out of that area before taking the screenshot. Needs Pillow.
+"""
+import sys
+
+from PIL import Image
+
+X0, X1, Y0, Y1 = 4, 610, 66, 570
+
+
+def main(path):
+    im = Image.open(path).convert("L")
+
+    def dark(x, y):
+        return im.getpixel((x, y)) < 128
+
+    rows = [y for y in range(Y0, Y1) if any(dark(x, y) for x in range(X0, X1))]
+    lines, cur = [], []
+    for y in rows:
+        if cur and y != cur[-1] + 1:
+            lines.append(cur)
+            cur = []
+        cur.append(y)
+    if cur:
+        lines.append(cur)
+    for ln in lines:
+        print(ln[0], ln[-1], min(x for x in range(X0, X1) for y in ln if dark(x, y)))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

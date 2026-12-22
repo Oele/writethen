@@ -1,0 +1,62 @@
+#!/bin/bash
+# wn start|stop|stop-all|status
+#
+# Runs the reference WriteNow 4.0.2 in Basilisk II on a private Xvfb display.
+# Every start begins from a fresh copy of $WRITETHEN_LAB/images/golden.dsk, so
+# experiments never influence each other. See harness/README.md for the lab layout.
+set -euo pipefail
+LAB=${WRITETHEN_LAB:?set WRITETHEN_LAB to the private lab directory}
+DISP=${WRITETHEN_DISPLAY:-:77}
+BASILISK=${WRITETHEN_BASILISK:-BasiliskII-jit}
+HERE=$(cd "$(dirname "$0")" && pwd)
+AB=$LAB/shared/AgentBridge-Basilisk
+RUN=$LAB/run
+mkdir -p "$RUN" "$LAB/logs"
+
+xvfb_up() { [ -f "$RUN/xvfb.pid" ] && kill -0 "$(cat "$RUN/xvfb.pid")" 2>/dev/null; }
+emu_up() { [ -f "$RUN/basilisk.pid" ] && kill -0 "$(cat "$RUN/basilisk.pid")" 2>/dev/null; }
+front_is_writenow() { [ -f "$AB/heartbeat" ] && tr '\r' '\n' < "$AB/heartbeat" | grep -q '^FRONTAPP WriteNow'; }
+
+case ${1:-status} in
+start)
+  if emu_up; then echo "already running (pid $(cat "$RUN/basilisk.pid"))"; exit 0; fi
+  if ! xvfb_up; then
+    setsid Xvfb "$DISP" -screen 0 800x600x24 -nolisten tcp > "$LAB/logs/xvfb.log" 2>&1 < /dev/null &
+    echo $! > "$RUN/xvfb.pid"; sleep 1.5
+  fi
+  cp --reflink=auto "$LAB/images/golden.dsk" "$RUN/run.dsk"; chmod u+w "$RUN/run.dsk"
+  sed -e "s|@LAB@|$LAB|g" "$HERE/basilisk-prefs.in" > "$RUN/prefs"
+  find "$AB/inbox" "$AB/outbox" -maxdepth 1 -type f -name '*.msg' -delete
+  rm -f "$AB/heartbeat" "$AB/.seq"
+  # No session bus: otherwise SDL starts a desktop portal on the private display.
+  DISPLAY=$DISP SDL_VIDEODRIVER=x11 DBUS_SESSION_BUS_ADDRESS=disabled: \
+    setsid "$BASILISK" --config "$RUN/prefs" > "$LAB/logs/basilisk.log" 2>&1 < /dev/null &
+  echo $! > "$RUN/basilisk.pid"
+  for i in $(seq 1 90); do
+    if front_is_writenow; then
+      sleep 3
+      # Stickies is a startup item of the System 7.5.5 image and may come to the front.
+      "$HERE/ab" quit_app NAME Stickies > /dev/null 2>&1 || true
+      "$HERE/ab" activate_app NAME 'WriteNow 4.0.2' > /dev/null 2>&1 || true
+      sleep 1.5
+      if front_is_writenow; then echo "WriteNow is up after ~${i}s"; exit 0; fi
+    fi
+    sleep 1
+  done
+  echo "timeout: WriteNow did not come to the front" >&2; exit 1;;
+stop)
+  if emu_up; then
+    pid=$(cat "$RUN/basilisk.pid"); kill "$pid"
+    for _ in $(seq 1 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+    if kill -0 "$pid" 2>/dev/null; then kill -9 "$pid"; fi
+  fi
+  rm -f "$RUN/basilisk.pid"; echo stopped;;
+stop-all)
+  "$0" stop
+  if xvfb_up; then kill "$(cat "$RUN/xvfb.pid")"; fi
+  rm -f "$RUN/xvfb.pid";;
+status)
+  if emu_up; then echo "emulator running (pid $(cat "$RUN/basilisk.pid"))"; else echo "emulator not running"; fi
+  if [ -f "$AB/heartbeat" ]; then tr '\r' '\n' < "$AB/heartbeat" | grep -E 'FRONTAPP|TS' || true; fi;;
+*) echo "usage: wn start|stop|stop-all|status" >&2; exit 2;;
+esac
