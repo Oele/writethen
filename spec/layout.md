@@ -40,6 +40,18 @@ A tab moves to the first tab stop right of where the text has reached; a stop ex
 
 A tab that does fit is no break opportunity: in L3, "Alpha⇥Bravo⇥Charlie⇥supercalifragilistic" broke inside the long word, after the last character that fitted, as a word longer than the line does.
 
+Experiment L7 (each variant run once) drags the default stops at 1.5" and 2" off a paragraph's ruler, adds stops of the other kinds, and reads from a screenshot where the text after a tab starts. The text a stop aligns is what follows the tab up to the next tab or the end of the paragraph.
+
+| Stop | Text after the tab | Where it starts (paper x) |
+|---|---|---|
+| centre at 3" (216) | "Alpha bravo", 73 pixels | 179: centred on the stop, the start rounded down (216 − 36.5) |
+| right at 3" | "Alpha bravo" | 143: it ends on the stop |
+| decimal at 3" | "1234.5678" | 184: the full stop starts on the stop ("1234" is 32 pixels) |
+| decimal at 3" | "Alpha bravo", no full stop | 143: as a right stop |
+| centre at 1.25" (90) | "Alpha bravo charlie", 121 pixels | 72, where the tab is: the text does not go further left |
+| right at 3", the text before the tab already past it | "X" | 432: the next stop, the default left stop at 6" |
+| centre at 3", right at 5" | "Alpha" ⇥ "bravo" | 198 and 326 |
+
 ## Alignment
 
 Measured in screenshots: F2's centred and right-aligned "Alpha bravo charlie." (124 pixels wide, one line, each run once) and L2's justified paragraph, compared word by word with the same lines left-aligned in L1.
@@ -102,7 +114,7 @@ The recorded heights of L5's 16 and L6's 17 documents agree too.
 - Centring with an odd number of spare pixels; alignment of lines that hold tabs; whether trailing spaces count for centred and right-aligned lines.
 
 - A tab after a space: whether the text after it can go to the next line from that space.
-- Centre, right and decimal tabs.
+- Whether a decimal stop also aligns on a comma, and what a centre or right stop does with text that wraps to the next line.
 - Other punctuation as break opportunities (an opening parenthesis, a question mark followed by a letter).
 - Fonts whose family record gives other style extras than the defaults at larger sizes: Times and Helvetica give bold 341/4096 of an em, which is one pixel at 12 points.
 - A missing character in a TrueType size; how the widths of sizes above 24 points without a bitmap font, where hdmx has no entry, are rounded.

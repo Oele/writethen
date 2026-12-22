@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::document::Paragraph;
-use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, VerticalPosition};
+use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, TabKind, VerticalPosition};
 use crate::units::Twips;
 
 /// How wide and tall characters are.
@@ -44,8 +44,8 @@ pub struct Frame {
     pub left: f64,
     /// Where every line must end.
     pub right: f64,
-    /// The tab stops, all treated as left tabs for now.
-    pub tabs: Vec<f64>,
+    /// The tab stops: position and kind.
+    pub tabs: Vec<(f64, TabKind)>,
 }
 
 impl Frame {
@@ -54,13 +54,17 @@ impl Frame {
             first: px(format.first_line),
             left: px(format.left_margin),
             right: px(paper - format.right_margin),
-            tabs: format.tabs.iter().map(|t| px(t.position)).collect(),
+            tabs: format.tabs.iter().map(|t| (px(t.position), t.kind)).collect(),
         }
     }
 
     /// The first tab stop right of `x`, if there is one before the right margin.
-    fn next_stop(&self, x: f64) -> Option<f64> {
-        self.tabs.iter().copied().filter(|&t| t > x && t <= self.right).reduce(f64::min)
+    fn next_stop(&self, x: f64) -> Option<(f64, TabKind)> {
+        self.tabs
+            .iter()
+            .copied()
+            .filter(|&(t, _)| t > x && t <= self.right)
+            .reduce(|a, b| if b.0 < a.0 { b } else { a })
     }
 }
 
@@ -117,18 +121,18 @@ pub fn lay_out(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame) -> Vec<Line>
             }
             let w = match c {
                 '\u{ad}' => {
-                    hyphen_fits = x + metrics.advance(p.format_at(at), '-') <= frame.right;
+                    hyphen_fits = x + metrics.advance(format_of(p, at), '-') <= frame.right;
                     0.0
                 }
                 '\t' => match frame.next_stop(x) {
-                    Some(stop) => stop - x,
+                    Some((stop, kind)) => tab_target(p, metrics, at + 1, stop, kind).max(x) - x,
                     None if at > start => {
                         end = at;
                         break;
                     }
                     None => 0.0,
                 },
-                _ => metrics.advance(p.format_at(at), c),
+                _ => metrics.advance(format_of(p, at), c),
             };
             if c != ' ' && c != '\t' && x + w > frame.right {
                 end = match last_break {
@@ -157,6 +161,33 @@ pub fn lay_out(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame) -> Vec<Line>
         start = end;
     }
     lines
+}
+
+/// The format of the character that starts at byte `at`.
+fn format_of(p: &Paragraph, at: usize) -> &CharFormat {
+    let len = p.text()[at..].chars().next().map_or(0, char::len_utf8);
+    p.format_at(at + len)
+}
+
+/// Where the text after a tab starts, for a stop at `stop` (spec/layout.md, L7): a left stop
+/// starts it there, a right stop ends it there and a centre stop centres it there (rounding
+/// the start down); a decimal stop puts the first full stop there, or acts as a right stop
+/// when there is none. The text is what follows the tab up to the next tab or the paragraph's
+/// end. It never starts left of the tab itself (the caller makes sure of that).
+fn tab_target(p: &Paragraph, metrics: &dyn Metrics, from: usize, stop: f64, kind: TabKind) -> f64 {
+    let text = p.text();
+    let segment = &text[from..from + text[from..].find('\t').unwrap_or(text.len() - from)];
+    let width =
+        |s: &str| -> f64 { s.char_indices().map(|(i, c)| metrics.advance(format_of(p, from + i), c)).sum() };
+    match kind {
+        TabKind::Left => stop,
+        TabKind::Right => stop - width(segment),
+        TabKind::Center => (stop - width(segment) / 2.0).floor(),
+        TabKind::Decimal => match segment.find('.') {
+            Some(point) => stop - width(&segment[..point]),
+            None => stop - width(segment),
+        },
+    }
 }
 
 /// Moves a laid-out line's edges for its paragraph's alignment (spec/layout.md). The width that
@@ -445,7 +476,8 @@ mod tests {
     }
 
     fn lines_with_tabs(text: &str, width: u32, tabs: &[f64]) -> Vec<String> {
-        let frame = Frame { first: 0.0, left: 0.0, right: f64::from(width), tabs: tabs.to_vec() };
+        let tabs = tabs.iter().map(|&t| (t, TabKind::Left)).collect();
+        let frame = Frame { first: 0.0, left: 0.0, right: f64::from(width), tabs };
         let p = Paragraph::new(text, CharFormat::default(), ParaFormat::default());
         break_lines(&p, &Mono, &frame).into_iter().map(|r| text[r].to_owned()).collect()
     }
@@ -477,9 +509,65 @@ mod tests {
         // Past the last stop at the start of a line, a tab stays on it, with no width.
         assert_eq!(lines_with_tabs("\tab", 30, &[]), ["\tab"]);
         let p = Paragraph::new("ab\tc", CharFormat::default(), ParaFormat::default());
-        let frame = Frame { first: 5.0, left: 0.0, right: 30.0, tabs: vec![10.0] };
+        let frame = Frame { first: 5.0, left: 0.0, right: 30.0, tabs: vec![(10.0, TabKind::Left)] };
         let edges: Vec<f64> = lay_out(&p, &Mono, &frame)[0].edges.iter().map(|e| e.1).collect();
         assert_eq!(edges, [5.0, 6.0, 7.0, 10.0, 11.0]);
+    }
+
+    /// Where the text after a tab starts, as L7 measured it with stops of each kind.
+    #[test]
+    fn tab_kinds() {
+        let start_after_tab = |text: &str, stop: f64, kind: TabKind| -> f64 {
+            let p = Paragraph::new(text, CharFormat::default(), ParaFormat::default());
+            let frame = Frame { first: 10.0, left: 10.0, right: 100.0, tabs: vec![(stop, kind)] };
+            lay_out(&p, &Mono, &frame)[0].edges[1].1
+        };
+        assert_eq!(start_after_tab("\tabcd", 40.0, TabKind::Left), 40.0);
+        assert_eq!(start_after_tab("\tabcd", 40.0, TabKind::Right), 36.0);
+        assert_eq!(start_after_tab("\tabcde", 40.0, TabKind::Center), 37.0);
+        assert_eq!(start_after_tab("\t12.5", 40.0, TabKind::Decimal), 38.0);
+        assert_eq!(start_after_tab("\tabcd", 40.0, TabKind::Decimal), 36.0);
+        // No room before the stop: the text starts at the tab.
+        assert_eq!(start_after_tab("\tabcdefghijklmnopqrstuvwxyz0123456789", 20.0, TabKind::Center), 10.0);
+    }
+
+    /// Lays out L7's documents and compares where the text after each tab starts with where
+    /// its ink starts in L7's screenshots (paper x = screen x - 1; "A", "b", "X" and "1" start
+    /// their ink 1, 1, 1 and 3 pixels right of their origin, read from the first line).
+    #[test]
+    fn lab_tabs_l7() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let mut failures = Vec::new();
+        let mut seen = 0;
+        for (name, measured) in [
+            ("center3", &[179.0][..]),
+            ("right3", &[143.0]),
+            ("decimal3", &[184.0]),
+            ("decimalnone", &[143.0]),
+            ("center125", &[72.0]),
+            ("rightpast", &[432.0]),
+            ("twostops", &[198.0, 326.0]),
+        ] {
+            let Ok(data) = std::fs::read(lab.join(format!("docs/L7/{name}.wn"))) else { continue };
+            let doc = crate::wn::read(&data).unwrap();
+            let p = &doc.body.paragraphs[1];
+            let line = &lay_out(p, &metrics, &Frame::new(&p.format, doc.paper.width))[0];
+            let ours: Vec<f64> = line
+                .edges
+                .iter()
+                .filter(|&&(o, _)| o > 0 && &p.text()[o - 1..o] == "\t")
+                .map(|&(_, x)| x)
+                .collect();
+            if ours != measured {
+                failures.push(format!("{name}: WriteNow {measured:?}, ours {ours:?}"));
+            }
+            seen += 1;
+        }
+        assert_eq!(seen, 7, "L7 documents");
+        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
     /// Fonts with the ascents and descents of three of the System's bitmap fonts.
