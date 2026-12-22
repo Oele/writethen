@@ -9,8 +9,9 @@
 #
 # Menus: Font title x 252, items at x 290: Chicago y 27, Courier 43, Geneva 59, Helvetica 75,
 # New York 107, Palatino 123, Symbol 139, Times 155. Size title x 293, items at x 320: 12 point
-# y 59, 24 point 107; other sizes through Shift-Cmd-O. Ruler: line spacing one point smaller
-# at (356, 53), larger at (378, 53), Fixed/Flexible at (442, 53). Cmd-H superscript, Cmd-L
+# y 59, 24 point 107; other sizes through Shift-Cmd-O. Ruler: a click at (73, 36) activates it,
+# then line spacing one point smaller at (356, 53), larger at (378, 53), Fixed/Flexible at
+# (442, 53); a click at (400, 300) goes back into the text. Cmd-H superscript, Cmd-L
 # subscript; Style menu (title x 336, items x 360) Plain Text at y 235 ends them.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -54,10 +55,18 @@ variant symbol24 'font 139' 'size 107' text
 variant chicago12 'font 27' text
 variant geneva30 'other_size 30' text
 variant times36 'font 155' 'other_size 36' text
+variant times30 'font 155' 'other_size 30' text
+variant palatino30 'font 123' 'other_size 30' text
+variant helvetica30 'font 75' 'other_size 30' text
+variant geneva26 'other_size 26' text
 variant mixed "m type 'HHHH '" 'size 107' "m type H" 'size 59' "m type ' $WORDS'" 'm key Return' "m type HHHH"
-variant larger4 'times 4 m click 378 53' text
-variant smaller4 'times 4 m click 356 53' text
-variant fixed24 'm click 442 53' 'size 107' text
+ruler() { m click 73 36; sleep 0.8; "$@"; sleep 0.3; m click 400 300; sleep 0.5; }
+variant larger4 'ruler times 4 m click 378 53' text
+variant larger8 'ruler times 8 m click 378 53' text
+variant smaller4 'ruler times 4 m click 356 53' text
+variant smaller8 'ruler times 8 m click 356 53' text
+variant fixed24 'ruler m click 442 53' 'size 107' text
+variant larger8g24 'ruler times 8 m click 378 53' 'size 107' text
 variant super "m type 'HHHH '" 'm key alt+h' "m type H" 'style 235' "m type ' $WORDS'" 'm key Return' "m type HHHH"
 variant sub "m type 'HHHH '" 'm key alt+l' "m type H" 'style 235' "m type ' $WORDS'" 'm key Return' "m type HHHH"
 variant outline12 'style 91' text

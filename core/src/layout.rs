@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::document::Paragraph;
-use crate::format::{CharFormat, LineSpacing, ParaFormat};
+use crate::format::{CharFormat, LineSpacing, ParaFormat, VerticalPosition};
 use crate::units::Twips;
 
 /// How wide and tall characters are.
@@ -158,19 +158,30 @@ pub fn lay_out(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame) -> Vec<Line>
     lines
 }
 
+/// How far superscript and subscript text is moved up or down, in pixels.
+const SCRIPT_SHIFT: f64 = 4.0;
+
 /// The height of the line holding `range` of a paragraph, and its baseline from its top.
 ///
-/// Flexible spacing is the paragraph's spacing or, when it is less, the highest ascent plus the
-/// lowest descent of the line's text; fixed spacing is the spacing alone. This gives the text
-/// height WriteNow records for every L1 to L3 document. (Where the baseline goes is an
-/// assumption: at the highest ascent.)
+/// The paragraph's line spacing counts as a quarter, rounded down, below the baseline and the
+/// rest above it (15 points: 12 and 3; 16: 12 and 4; 17: 13 and 4). With flexible spacing the line reaches up to the higher of
+/// that and the highest ascent of its text, and down to the lower of that and the lowest
+/// descent; superscript text is 4 pixels higher, subscript 4 lower. The baseline is at the
+/// line's ascent. (L1 to L4, F1 to F3: the recorded height of every document, with spacings
+/// of 15, 16 and 17 points, and the baselines of 9 to 36-point text. Where the baseline goes
+/// with fixed spacing is untested.)
 fn line_height(p: &Paragraph, metrics: &dyn Metrics, range: Range<usize>) -> (f64, f64) {
     let mut ascent: f64 = 0.0;
     let mut descent: f64 = 0.0;
     let mut measure = |f: &CharFormat| {
         let (a, d) = metrics.vertical(f);
-        ascent = ascent.max(a);
-        descent = descent.max(d);
+        let shift = match f.vertical {
+            VerticalPosition::Superscript => SCRIPT_SHIFT,
+            VerticalPosition::Normal => 0.0,
+            VerticalPosition::Subscript => -SCRIPT_SHIFT,
+        };
+        ascent = ascent.max(a + shift);
+        descent = descent.max(d - shift);
     };
     if range.is_empty() {
         measure(p.format_at(range.start));
@@ -183,11 +194,18 @@ fn line_height(p: &Paragraph, metrics: &dyn Metrics, range: Range<usize>) -> (f6
         }
         at += run.len;
     }
-    let height = match p.format.line_spacing {
-        LineSpacing::Flexible(s) => px(s).max(ascent + descent),
-        LineSpacing::Fixed(s) => px(s),
+    let (spacing, flexible) = match p.format.line_spacing {
+        LineSpacing::Flexible(s) => (px(s), true),
+        LineSpacing::Fixed(s) => (px(s), false),
     };
-    (height, ascent)
+    let below = (spacing / 4.0).floor();
+    let above = spacing - below;
+    if flexible {
+        let ascent = ascent.max(above);
+        (ascent + descent.max(below), ascent)
+    } else {
+        (spacing, above)
+    }
 }
 
 fn is_break_after(c: char) -> bool {
@@ -305,8 +323,10 @@ impl ScreenMetrics {
             return None;
         }
         let &(upem, ascender, descender) = self.outline_vertical.get(&(family, style))?;
-        let scale = |v: i32| (f64::from(v) * f64::from(size) / upem).round() as i32;
-        Some((scale(ascender), scale(-descender)))
+        // Geneva 30 (ascender 30, descender 7.5 pixels) has lines of 37: the descent is
+        // rounded down. (How the ascent is rounded is untested.)
+        let scale = |v: i32| f64::from(v) * f64::from(size) / upem;
+        Some((scale(ascender).round() as i32, scale(-descender).floor() as i32))
     }
 }
 
@@ -430,6 +450,47 @@ mod tests {
     #[test]
     fn lab_corpus_l3() {
         lab_corpus("L3", 10);
+    }
+
+    #[test]
+    fn lab_corpus_l4() {
+        lab_corpus("L4", 19);
+    }
+
+    /// The text heights recorded in the F1 to F3 documents (character and paragraph formats,
+    /// breaks, headers and footers) against the heights of our lines.
+    #[test]
+    fn lab_heights_f() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let mut failures = Vec::new();
+        let mut seen = 0;
+        for experiment in ["F1", "F2", "F3"] {
+            let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
+            for path in entries.flatten().map(|e| e.path()) {
+                if path.extension().is_none_or(|e| e != "wn") {
+                    continue;
+                }
+                let data = std::fs::read(&path).unwrap();
+                let doc = crate::wn::read(&data).unwrap();
+                let recorded: u32 = crate::wn::main_text_heights(&data).unwrap().iter().sum();
+                let ours: f64 = doc
+                    .body
+                    .paragraphs
+                    .iter()
+                    .flat_map(|p| lay_out(p, &metrics, &Frame::new(&p.format, doc.paper.width)))
+                    .map(|l| l.height)
+                    .sum();
+                if ours != f64::from(recorded) {
+                    let name = path.file_stem().unwrap().to_string_lossy();
+                    failures.push(format!("{experiment} {name}: text height {recorded}, ours {ours}"));
+                }
+                seen += 1;
+            }
+        }
+        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
     /// Lays out every document of an experiment with the lab's screen font widths and compares

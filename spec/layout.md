@@ -5,8 +5,9 @@ Observed in WriteNow 4.0.2 on System 7.5.5, untitled document, default ruler (te
 - L1: one paragraph of fixed text in 13 fonts, sizes and styles.
 - L2: 14 documents for soft hyphens, tabs, justified text, sizes without a bitmap font, the other styles, and bold in fonts that have a TrueType bold.
 - L3: 10 texts made, from the fonts' widths, so that one question decides where the first line ends.
+- L4: line heights and baselines (below).
 
-WriteThen's line breaker (`core/src/layout.rs`) lays out each of these documents with the lab's font widths and is tested against WriteNow's lines: all 37 agree.
+WriteThen's line breaker (`core/src/layout.rs`) lays out each of these documents with the lab's font widths and is tested against WriteNow's lines: all agree.
 
 ## Widths
 
@@ -39,11 +40,20 @@ A tab moves to the first tab stop right of where the text has reached; a stop ex
 
 A tab that does fit is no break opportunity: in L3, "Alpha⇥Bravo⇥Charlie⇥supercalifragilistic" broke inside the long word, after the last character that fitted, as a word longer than the line does.
 
-## Line heights
+## Line heights and baselines
 
-Every WriteNow document records the height in pixels of its text, as WriteNow laid it out on screen (spec/file-format.md, index blocks). With a paragraph's line spacing flexible (16 points in a new document), a line is as tall as that spacing, or as the highest ascent plus the lowest descent of the fonts on it when that is more: Geneva 12 and every 9 to 13-point font in the lab gave 16 pixels a line, Geneva 14 gave 18 (ascent 14, descent 4), Geneva 24 gave 28 (22 and 6). Outline adds a pixel to the height (17 for Geneva 12) and shadow two (18). For all 37 L1 to L3 documents this rule gives the recorded height.
+Every WriteNow document records the height in pixels of its text as WriteNow laid it out on screen (spec/file-format.md, index blocks), and experiment L4 adds documents of capital H's, whose baselines show in a screenshot (the row below an H's last row of ink). L4 has 19 variants, each run once: 24-point Geneva, Times, Palatino, New York, Courier, Helvetica and Symbol, Chicago 12, Geneva 30 and Times 36 (sizes without a bitmap font), one 24-point H in a 12-point line, superscript, subscript, outline and shadow.
 
-Where the baseline sits in a line taller than its text, and lines with mixed sizes, raised or lowered text and other spacings, are experiment L4.
+A paragraph's line spacing (16 points in a new document) counts as a quarter, rounded down, below the baseline and the rest above it: 16 points is 12 pixels above and 4 below, 15 is 12 and 3, 17 is 13 and 4. With flexible spacing, a line reaches up to the higher of that and the highest ascent of its text, and down to the lower of that and the lowest descent; its baseline is that far below its top.
+
+- Every 9 to 14-point font in the lab gives lines of 16 pixels with the baseline 12 below the top (Geneva 9, whose ascent is 10, included); Geneva 14 gives 18 (ascent 14, descent 4).
+- At 24 points the lines are exactly ascent plus descent: Courier 22, Times 24, Palatino and Helvetica 25, New York 26, Geneva 28, Symbol 31; the baseline is the ascent below the top.
+- One 24-point H makes its 12-point line 28 pixels tall, with all of the line's text on the 24-point baseline.
+- Superscript text is 4 pixels higher and subscript 4 lower, and the line grows to hold it: a 12-point line with one superscript H is 20 pixels tall with its baseline at 16, with one subscript H 19.
+- Outline drawn from the plain font reaches one pixel further up and down, shadow one up and two down: Geneva 12 lines of 17 and 18 pixels, baseline at 13.
+- A size drawn from a TrueType font takes its ascent and descent from the font's hhea table, scaled to the size; Geneva 30 (30 and 7.5 pixels) has lines of 37, so the descent is rounded down.
+
+The recorded height of all 56 L1 to L4 documents and all 58 F1 to F3 documents (line spacings of 15, 16 and 17 points, and fixed spacing among them) agree with this rule.
 
 ## Open questions
 
@@ -51,5 +61,6 @@ Where the baseline sits in a line taller than its text, and lines with mixed siz
 - Centre, right and decimal tabs.
 - Other punctuation as break opportunities (an opening parenthesis, a question mark followed by a letter).
 - Fonts whose family record gives other style extras than the defaults at larger sizes: Times and Helvetica give bold 341/4096 of an em, which is one pixel at 12 points.
-- A missing character in a TrueType size; sizes above 24 points without a bitmap font, where hdmx has no entry.
+- A missing character in a TrueType size; how the widths of sizes above 24 points without a bitmap font, where hdmx has no entry, are rounded; how TrueType ascents are rounded.
+- Where the baseline goes with fixed line spacing, and what fixed spacing smaller than the text does (L4's fixed and spacing variants first missed the ruler and are being repeated).
 - Whether WriteNow uses printer metrics anywhere (it has a LaserWriter 8 chosen in the lab).
