@@ -1,6 +1,8 @@
 # Keyboard: moving the insertion point and selecting
 
-Observed in WriteNow 4.0.2 on System 7.5.5 with an extended keyboard, untitled document, Geneva 12. Experiment K1 types three short paragraphs,
+Observed in WriteNow 4.0.2 on System 7.5.5 with an extended keyboard, untitled document, Geneva 12. Experiments K1 and K2 each ran once per variant.
+
+Experiment K1 types three short paragraphs,
 
     Alpha bravo charlie.
     Delta echo foxtrot.
@@ -28,10 +30,19 @@ leaving the insertion point after "india.", presses keys, types "#" and saves th
 | ⌘↑ ⌘↓ | `Golf hotel india.\|` | the bottom line in the window |
 | Home | `Golf hotel india.\|` | Home and End do not move the insertion point |
 | ⌘↑ End | `Alpha bravo cha\|rlie.` | |
-| ⌥↑ | `Delta echo foxtrot\|.` | not understood yet (below) |
-| ⌘↑ ⌥↓ | `Delta echo foxtrot\|.` | not understood yet |
+| ⌥↑ | `Delta echo foxtrot\|.` | one line up, then to the end of the word (below) |
+| ⌘↑ ⌥↓ | `Delta echo foxtrot\|.` | one line down, then to the end of the word |
 
-"Keeping the horizontal position": the insertion point after "india." is 105 pixels from the left margin. One line up it lands at 101 pixels, before the "o" of "foxtrot" that spans 101 to 108; two lines up at 103, before the "r" of "charlie" that spans 103 to 109. Both fit "the left edge of the character under the position"; they also fit "the nearest character edge to a position one pixel further left". Which rule WriteNow follows is open.
+Experiment K2 does the same with a first paragraph long enough to wrap over seven lines (L1's text) and "Golf hotel india." after it, and saves the text with WriteNow's line breaks, so the line of each result is known.
+
+**Keeping the horizontal position.** ↑, ↓, ⌘↑ and ⌘↓ put the insertion point at the character edge nearest to a remembered horizontal position; a tie goes to the left edge. The position is the one the insertion point had before the first vertical move, and it is kept over several of them: after "india." it is 100 pixels from the margin, and ↑ ↑ ↑ ↑ from there lands on lines 7, 6, 5 and 4 at the edge nearest to 100 pixels each time (`discotheques pr|ovide`, `jumping frogs c|an`, `mountains). Pac|k`). ⌘↑ in K2 lands at `The quick brown| fox`: the edge at 101 pixels, not the one at 94 on the left of the "n" under 100.
+
+**⌥↑ and ⌥↓** move one line up or down like ↑ and ↓ and then on to a word boundary: inside a word, to its end; between words, to the start of the next word; at the start of a word, nowhere. From the end of the text: ⌥↑ gives `discotheques provide|`, again `jumping frogs can|` (the horizontal position is kept here too), again `waltzing nymph |for` (the edge nearest 100 pixels is after "nymph", between words). From the first line ⌥↓ gives `wizards quietly |hex`, again `judges my vow (|and`; from the start of the first line `|wizards`.
+
+| Keys | Result |
+|---|---|
+| Control-↑ | as ↑ |
+| Page Up | no change, like Home and End |
 
 ## Selecting with Shift
 
@@ -56,10 +67,13 @@ With a selection, ← puts the insertion point at its start and → at its end (
 | Delete (backspace) ×2 | `Golf hotel indi\|` |
 | ⌘↑, then forward delete (⌦) ×2 | `Alpha bravo cha\|ie.` |
 | ⌥Delete at the end of the text | no change |
+| ⌥Delete after "The" | `The\|quick`: the space after the insertion point is deleted |
+| ⌥Delete in `The qui\|ck` | `The qui\|k` |
+
+⌥Delete deletes forward, one character, like ⌦.
 
 ## Open questions
 
-- What ⌥↑ and ⌥↓ do: from the end of the text, ⌥↑ put the insertion point before the full stop of the second paragraph, and so did ⌥↓ from the first line.
-- Whether ⌥Delete deletes forward (which would change nothing at the end of the text) or does nothing.
-- Which rule keeps the horizontal position on ↑ and ↓; how long a line ↑ and ↓ remember it.
-- ↑ and ↓ in a paragraph of several lines; ⌘↑ and ⌘↓ in a document longer than the window.
+- ⌘↑ and ⌘↓, Page Up and Page Down in a document longer than the window.
+- Which actions reset the remembered horizontal position (← and →, typing, deleting, a click).
+- What counts as a word for ⌥←, ⌥→, ⌥↑ and ⌥↓: apostrophes, hyphens, digits, punctuation.
