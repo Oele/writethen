@@ -180,8 +180,8 @@ impl<'m> Session<'m> {
         } else if BUTTONS.contains(&y) {
             match x {
                 ..=240 => self.find_next(),
-                ..=335 => self.replace(),
-                ..=500 => {
+                241..=335 => self.replace(),
+                336..=500 => {
                     self.replace();
                     self.find_next();
                 }
@@ -191,8 +191,8 @@ impl<'m> Session<'m> {
             let o = &mut self.find.options;
             let flag = match x {
                 ..=300 => &mut o.backward,
-                ..=415 => &mut o.wrap_around,
-                ..=520 => &mut o.whole_word,
+                301..=415 => &mut o.wrap_around,
+                416..=520 => &mut o.whole_word,
                 _ => &mut o.match_case,
             };
             *flag = !*flag;
