@@ -21,7 +21,7 @@ variant() { # name, then the commands that switch the format on, then "--", then
   if [ "$ONLY" != "  " ] && [[ "$ONLY" != *" $name "* ]]; then return; fi
   local on=() off=() seen=0
   for a in "$@"; do if [ "$a" = -- ]; then seen=1; elif [ $seen = 0 ]; then on+=("$a"); else off+=("$a"); fi; done
-  m key alt+n; sleep 1.5
+  m new
   m type 'Alpha '
   for c in "${on[@]}"; do eval "$c"; done
   m type 'bravo'
@@ -30,12 +30,13 @@ variant() { # name, then the commands that switch the format on, then "--", then
   m move 790 590; sleep 0.3; m shot "F1-$name" > /dev/null
   "$H/savedoc" "F1 $name" "$OUT/$name.wn" > /dev/null
   "$H/savedoc" "F1 $name r" "$OUT/$name.rtf" rtf > /dev/null
-  m key alt+w; sleep 1
+  m close
   echo "$name done"
 }
 
 mkdir -p "$OUT"
 "$H/wn" stop > /dev/null; "$H/wn" start > /dev/null
+m close   # the untitled document WriteNow opens with: every variant starts from no window
 
 variant plain
 variant bold 'm key alt+b' -- 'm key alt+b'

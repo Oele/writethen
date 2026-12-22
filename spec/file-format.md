@@ -1,6 +1,6 @@
 # WriteNow 4 file format
 
-What documents saved by WriteNow 4.0.2 contain, worked out by saving documents that differ in one property at a time and comparing them byte by byte, with WriteNow's own RTF export of the same document as a cross-check (experiment F1: each variant saved once). Nothing here comes from WriteNow's code or from other descriptions of the format. Certainty is stated per item; *unknown* marks bytes whose meaning is not yet clear.
+What documents saved by WriteNow 4.0.2 contain, worked out by saving documents that differ in one property at a time and comparing them byte by byte, with WriteNow's own RTF export of the same document as a cross-check. Experiment F1 covers character formatting, F2 paragraph formatting; each variant was saved once with a correct result (runs where the harness had gone wrong, for instance by losing typed text, were repeated). Nothing here comes from WriteNow's code or from other descriptions of the format. Certainty is stated per item; *unknown* marks bytes whose meaning is not yet clear.
 
 All numbers are big-endian. Offsets are from the start of the data fork. WriteNow documents have file type `nX^2` and creator `nX^n`, and no resource fork.
 
@@ -37,7 +37,11 @@ Block types seen so far:
 
 ## Text (block type 2)
 
-The text is stored as Mac OS Roman characters, paragraphs ending in a carriage return (0x0d). Where the character formatting changes, a **format record** is inserted in the text: the byte 0xff, fourteen bytes of formatting, and the byte 0xf7. A record applies to the text after it, up to the next record. Text before the first record has the document's default format (Geneva 12, plain).
+The text is stored as Mac OS Roman characters, paragraphs ending in a carriage return (0x0d). Formatting is stored in **records** inserted in the text: a start byte, the record's fields, and the byte 0xf7. Two kinds are known: 0xff starts a character format record, 0xfc a paragraph format record.
+
+### Character format records
+
+Where the character formatting changes, a character format record is inserted: 0xff, fourteen bytes, 0xf7. It applies to the text after it, up to the next one. Text before the first record has the document's default format (Geneva 12, plain).
 
 Inside a record, a byte from 0xf0 to 0xff appears to be written as two bytes: 0xf0, then the low four bits. That is the simplest reading of the one example so far: the subscript shift of −4, `ff fc`, is stored as `f0 0f f0 0c`. Whether text characters from 0xf0 to 0xff (such as ˇ, the Apple logo) are escaped the same way is not yet tested.
 
@@ -57,7 +61,26 @@ The fourteen bytes of a format record:
 
 The QuickDraw style bits are those of the classic Mac OS `Style` type, which suggests WriteNow kept the system's own text style and added a byte for strike thru and one for the extra underline kinds.
 
-WriteNow's RTF export writes Condense as `\expnd-4` and Extend as `\expnd4` (one point less or more letter spacing), superscript and subscript as `\up8` and `\dn8` (4 points), dotted underline as `\uld`, double as `\uldb`, and the thick, gray, charcoal and dashed underlines as plain `\ul`.
+### Paragraph format records
+
+A paragraph whose ruler was changed starts with a paragraph format record: 0xfc, eighteen bytes, two bytes per tab stop, 0xf7. A paragraph whose ruler was never touched has no record and follows its paragraph style (Body Style in a new document). Clicking the ruler's left-alignment button in a left-aligned paragraph is enough to write a record with the same values as the style.
+
+| Offset | Size | Meaning | Values seen |
+|---|---|---|---|
+| 0 | 1 | 1 in every record seen; perhaps the paragraph style | 1 |
+| 1 | 1 | 0 | |
+| 2 | 2 | left margin, points from the left paper edge | 72, 108 |
+| 4 | 2 | right margin, points from the right paper edge | 72, 108 |
+| 6 | 2 | first-line indent, points from the left paper edge | 72, 108 |
+| 8 | 2 | line spacing in points | 15, 16, 17 |
+| 10 | 6 | 0 | |
+| 16 | 1 | alignment in the low bits: 0 left, 1 justified, 2 centred, 3 right; 0x80 = fixed line spacing (clear: flexible) | 0, 1, 2, 3, 0x80 |
+| 17 | 1 | 0 | |
+| 18 | 2 per tab | tab stop: position in points × 4, plus the kind in the low two bits: 0 left, 1 centre, 2 right, 3 decimal | |
+
+The tab stops are in order of position; the record ends after the last one. Removing a tab stop (dragging it off the ruler) leaves it out. All three margins are measured from the paper edge, as on the ruler, so a new document's 1-inch margins are 72, 72, 72. The ruler's two line-spacing buttons make the spacing one point smaller and one point larger.
+
+WriteNow's RTF export writes Condense as `\expnd-4` and Extend as `\expnd4` (one point less or more letter spacing), superscript and subscript as `\up8` and `\dn8` (4 points), dotted underline as `\uld`, double as `\uldb`, and the thick, gray, charcoal and dashed underlines as plain `\ul`. It writes fixed line spacing as a negative `\sl`. For a one-paragraph document whose left or right margin was moved, it moves the page margin (`\margl`, `\margr`) instead of writing `\li` or `\ri`, and gives the tab stops relative to that margin; how it chooses the page margin when paragraphs differ is not yet known.
 
 ## Tables
 
@@ -76,5 +99,7 @@ Per colour an entry of 16-bit red, green and blue, 2 zero bytes, and the colour'
 - The block header's third field, block type 7, the header table's use of flags 0x40000000 versus 0x60000000.
 - Whether text characters 0xf0–0xff are escaped like bytes in a format record.
 - How long texts are split over several blocks, and how the index finds them in order.
-- The paragraph formatting (expected in the style sheet and in records in the text), headers, footers, footnotes, tables, pictures, page breaks: experiments F2 and later.
+- Paragraph format record bytes 0 to 1 and 10 to 17: expected to hold the paragraph style, page breaks and the keep-together settings of the Format menu.
+- The style sheet's record layout (block type 5); its Body Style holds the same 72, 72, 72, 16 and tabs 432, 576, 1728 as a paragraph format record.
+- Headers, footers, footnotes, tables, pictures, page breaks.
 - What *Compact* changes.

@@ -60,8 +60,14 @@ boot() {
 case ${1:-status} in
 start)
   if emu_up; then echo "already running (pid $(cat "$RUN/basilisk.pid"))"; exit 0; fi
-  # Now and then the emulator dies silently early in the boot; one retry covers that.
-  boot || { echo "retrying once" >&2; "$0" stop > /dev/null; cp "$LAB/logs/basilisk.log" "$LAB/logs/basilisk-failed.log"; boot; };;
+  # Now and then the emulator dies early in the boot (once silently, once with two segfaults in
+  # a row); up to three attempts cover that.
+  for attempt in 1 2 3; do
+    boot && exit 0
+    "$0" stop > /dev/null; cp "$LAB/logs/basilisk.log" "$LAB/logs/basilisk-failed.log"
+    [ "$attempt" = 3 ] || echo "retrying" >&2
+  done
+  exit 1;;
 finder) # boot without opening WriteNow, to maintain the golden image
   if emu_up; then echo "already running (pid $(cat "$RUN/basilisk.pid"))"; exit 0; fi
   boot finder;;

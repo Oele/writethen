@@ -13,6 +13,8 @@
 #                            take screenshot NAME, glide back and release on the title: nothing is chosen
 #   m key KEY...             xdotool key names; alt = Command, e.g. alt+a is Command-A
 #   m type TEXT              type text
+#   m new                    File > New, waiting until the empty window is drawn (no window open before)
+#   m close                  File > Close of a document without unsaved changes, waiting until it is gone
 #
 # The menu commands wait until the menu is really open (needs WRITETHEN_PYTHON with Pillow).
 # Always pause between moving and pressing: a press that reaches the emulator before the
@@ -71,6 +73,14 @@ case $cmd in
     if [ -n "${4:-}" ]; then glide "$4" "$5" "$1" "$2"; sleep 0.3; fi
     xdotool mouseup 1;;
   key) xdotool key --delay 80 "$@";;
+  new) # File > New, and wait until the new, empty window is drawn: typing earlier loses the
+    # first characters. Expects no document window open before.
+    xdotool key --delay 80 alt+n
+    "$PY" "$HERE/look" wait-light 100 100 580 300 2000 10; sleep 0.3;;
+  close) # File > Close, for a document without unsaved changes; waits until the desktop's
+    # pattern (half its pixels dark) shows where the window was.
+    xdotool key --delay 80 alt+w
+    "$PY" "$HERE/look" wait-dark 100 100 580 300 40000 10;;
   type) xdotool type --delay 60 "$*";;
   *) echo "unknown command $cmd" >&2; exit 2;;
 esac

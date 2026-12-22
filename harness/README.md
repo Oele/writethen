@@ -53,5 +53,7 @@ WriteNow is not a startup item: `wn start` opens it from the Finder once AgentBr
 - Without `DBUS_SESSION_BUS_ADDRESS=disabled:`, SDL starts a desktop portal process on the private display.
 - WriteNow cannot save onto the shared "Unix" volume: it reports "A nonexistent file path was specified". Save onto Macintosh HD and copy the file out with `getfile`.
 - AgentBridge 1.0.1 does not implement `retrieve_file`, `open_document` or launching by creator, and `launch_app` with a path reports success but starts nothing here.
-- In Standard File dialogs the file list has the keyboard focus after you change folders; press Tab before typing a file name.
+- In Standard File dialogs the file list has the keyboard focus after you change folders. `savedoc` clicks into the name field and erases it instead of pressing Tab, which raced with the focus change.
+- Wait on the screen, not on fixed pauses. Typing right after File > New lost the first seven characters once (`m new` waits for the empty window); a menu released before WriteNow had drawn it chose nothing (`m menu` waits for the item's highlight); the first Save As after a boot is slow (`savedoc` waits for the dialog and each folder change).
+- Basilisk II now and then dies early in the boot, once with two segfaults in a row; `wn start` tries up to three times.
 - WriteNow keeps the clipboard to itself: AgentBridge's `get_clipboard` returns nothing, even after switching to the Finder.

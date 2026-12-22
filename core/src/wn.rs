@@ -1,14 +1,17 @@
 //! Reading WriteNow 4 documents (spec/file-format.md).
 //!
 //! Covers what the spec knows so far: the block container, the font and colour tables, and text
-//! with character formatting. Paragraph formatting is not read yet: every paragraph gets the
-//! default ruler. Where the spec is still a guess, so is this code; such places say so.
+//! with character and paragraph formatting. Styles are not read yet. Where the spec is still a
+//! guess, so is this code; such places say so.
 
 use std::fmt;
 
 use crate::document::{Document, Paragraph, Position};
-use crate::format::{CharFormat, ParaFormat, Rgb, Underline, VerticalPosition};
+use crate::format::{
+    Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Tab, TabKind, Underline, VerticalPosition,
+};
 use crate::mac_roman;
+use crate::units::Twips;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ReadError {
@@ -123,12 +126,20 @@ fn colors(content: &[u8]) -> Result<Vec<Rgb>, ReadError> {
         .collect()
 }
 
-const RECORD_START: u8 = 0xff;
-const RECORD_END: u8 = 0xf7;
-const ESCAPE: u8 = 0xf0;
+mod record {
+    pub const CHAR: u8 = 0xff;
+    pub const PARA: u8 = 0xfc;
+    /// Bytes from here up start a record; 0xf0 to 0xfb are not seen unescaped in text.
+    pub const FIRST_START: u8 = 0xf8;
+    pub const END: u8 = 0xf7;
+    pub const ESCAPE: u8 = 0xf0;
+}
 
-/// Decodes a format record's fourteen bytes.
-fn char_format(r: &[u8; 14], fonts: &[String], colors: &[Rgb]) -> CharFormat {
+/// Decodes a character format record's fourteen bytes. Returns None when the record is shorter.
+fn char_format(r: &[u8], fonts: &[String], colors: &[Rgb]) -> Option<CharFormat> {
+    if r.len() < 14 {
+        return None;
+    }
     let font = usize::from(u16::from_be_bytes([r[0], r[1]]));
     let style = r[4];
     let shift = i16::from_be_bytes([r[8], r[9]]);
@@ -145,7 +156,7 @@ fn char_format(r: &[u8; 14], fonts: &[String], colors: &[Rgb]) -> CharFormat {
             _ => Underline::None,
         }
     };
-    CharFormat {
+    Some(CharFormat {
         font: fonts.get(font).cloned().unwrap_or_else(|| CharFormat::default().font),
         size: u16::from_be_bytes([r[2], r[3]]),
         bold: style & 0x01 != 0,
@@ -162,14 +173,56 @@ fn char_format(r: &[u8; 14], fonts: &[String], colors: &[Rgb]) -> CharFormat {
             s if s < 0 => VerticalPosition::Subscript,
             _ => VerticalPosition::Normal,
         },
+    })
+}
+
+/// Decodes a paragraph format record: eighteen bytes, then two per tab stop.
+fn para_format(r: &[u8]) -> Option<ParaFormat> {
+    if r.len() < 18 {
+        return None;
     }
+    let points = |at: usize| Twips::points(i32::from(u16::from_be_bytes([r[at], r[at + 1]])));
+    let spacing = points(8);
+    Some(ParaFormat {
+        left_margin: points(2),
+        right_margin: points(4),
+        first_line: points(6),
+        line_spacing: if r[16] & 0x80 != 0 {
+            LineSpacing::Fixed(spacing)
+        } else {
+            LineSpacing::Flexible(spacing)
+        },
+        alignment: match r[16] & 0x03 {
+            1 => Alignment::Justify,
+            2 => Alignment::Center,
+            3 => Alignment::Right,
+            _ => Alignment::Left,
+        },
+        tabs: r[18..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&t| {
+                let v = u16::from_be_bytes(t);
+                Tab {
+                    position: Twips::quarter_points(i32::from(v & !3)),
+                    kind: match v & 3 {
+                        1 => TabKind::Center,
+                        2 => TabKind::Right,
+                        3 => TabKind::Decimal,
+                        _ => TabKind::Left,
+                    },
+                }
+            })
+            .collect(),
+    })
 }
 
 /// Reads one byte of text or record, undoing the escape for bytes 0xf0 to 0xff.
 fn next_byte(text: &[u8], at: &mut usize) -> Option<u8> {
     let b = *text.get(*at)?;
     *at += 1;
-    if b == ESCAPE {
+    if b == record::ESCAPE {
         let low = *text.get(*at)?;
         *at += 1;
         return Some(0xf0 | (low & 0x0f));
@@ -199,6 +252,8 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     let mut format = CharFormat::default();
     let mut pos = Position::new(0, 0);
     let mut pending: Vec<u8> = Vec::new();
+    // Paragraphs that start with a paragraph format record; the others follow their style.
+    let mut ruled: Vec<usize> = Vec::new();
     let mut at = 0;
     let flush = |doc: &mut Document, pos: &mut Position, pending: &mut Vec<u8>, format: &CharFormat| {
         if !pending.is_empty() {
@@ -207,17 +262,29 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
         }
     };
     while at < text.len() {
-        if text[at] == RECORD_START {
+        let start = text[at];
+        if start >= record::FIRST_START {
             at += 1;
-            let mut record = [0u8; 14];
-            for byte in &mut record {
-                *byte = next_byte(text, &mut at).ok_or(ReadError::Truncated)?;
-            }
-            if text.get(at) == Some(&RECORD_END) {
-                at += 1;
+            let mut fields = Vec::new();
+            loop {
+                match text.get(at) {
+                    None => return Err(ReadError::Truncated),
+                    Some(&record::END) => break at += 1,
+                    Some(_) => fields.push(next_byte(text, &mut at).ok_or(ReadError::Truncated)?),
+                }
             }
             flush(&mut doc, &mut pos, &mut pending, &format);
-            format = char_format(&record, &fonts, &colors);
+            match start {
+                record::CHAR => format = char_format(&fields, &fonts, &colors).unwrap_or(format),
+                record::PARA => {
+                    if let Some(p) = para_format(&fields) {
+                        doc.paragraphs[pos.paragraph].format = p;
+                        ruled.push(pos.paragraph);
+                    }
+                }
+                // Other kinds are not known yet.
+                _ => {}
+            }
             continue;
         }
         match next_byte(text, &mut at) {
@@ -229,6 +296,14 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     // A document ends with a paragraph mark; the empty paragraph after it is not part of it.
     if doc.paragraphs.len() > 1 && doc.paragraphs.last().is_some_and(|p| p.text().is_empty()) {
         doc.paragraphs.pop();
+    }
+    // Document::insert gives a new paragraph the ruler of the one it was split from; in a file,
+    // a paragraph without a record has its style's ruler. Styles are not read yet: Body Style
+    // is taken to be the default.
+    for (i, p) in doc.paragraphs.iter_mut().enumerate() {
+        if !ruled.contains(&i) {
+            p.format = ParaFormat::default();
+        }
     }
     Ok(doc)
 }
@@ -306,6 +381,59 @@ mod tests {
             if name != "twofonts" {
                 assert_eq!(p.format_at(14), base, "{name}: charlie");
             }
+            seen += 1;
+        }
+        assert!(seen > 0, "no documents in {}", dir.display());
+    }
+
+    /// Reads the F2 corpus in the private lab, if there is one: each variant changes the ruler of
+    /// the one paragraph "Alpha bravo charlie." in one way.
+    #[test]
+    fn lab_corpus_f2() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let dir = std::path::Path::new(&lab).join("docs/F2");
+        let Ok(entries) = std::fs::read_dir(&dir) else { return };
+        let tab = |inches_x2: i32, kind: TabKind| Tab { position: Twips::inches(inches_x2) / 2, kind };
+        let mut seen = 0;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().is_none_or(|e| e != "wn") {
+                continue;
+            }
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            let doc = read(&std::fs::read(&path).unwrap()).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(doc.text(), "Alpha bravo charlie.", "{name}");
+            let mut want = ParaFormat::default();
+            let half = Twips::inches(1) / 2;
+            match name.as_str() {
+                "plain" | "align1" => {}
+                "align2" => want.alignment = Alignment::Justify,
+                "align3" => want.alignment = Alignment::Center,
+                "align4" => want.alignment = Alignment::Right,
+                "left150" => {
+                    want.left_margin += half;
+                    want.first_line += half;
+                }
+                "first150" => want.first_line += half,
+                "right700" => want.right_margin += half,
+                "tableft300" | "tabcenter300" | "tabright300" | "tabdecimal300" => {
+                    let kind = match name.as_str() {
+                        "tableft300" => TabKind::Left,
+                        "tabcenter300" => TabKind::Center,
+                        "tabright300" => TabKind::Right,
+                        _ => TabKind::Decimal,
+                    };
+                    want.tabs.insert(2, tab(6, kind));
+                }
+                "tabremove150" => {
+                    want.tabs.remove(0);
+                }
+                "spacing1" => want.line_spacing = LineSpacing::Flexible(Twips::points(15)),
+                "spacing2" => want.line_spacing = LineSpacing::Flexible(Twips::points(17)),
+                "fixed" => want.line_spacing = LineSpacing::Fixed(Twips::points(16)),
+                other => panic!("unexpected variant {other}"),
+            }
+            assert_eq!(doc.paragraphs[0].format, want, "{name}");
             seen += 1;
         }
         assert!(seen > 0, "no documents in {}", dir.display());

@@ -4,7 +4,8 @@
 # Each variant is a new document with one paragraph, "Alpha bravo charlie.", whose ruler is
 # changed in one way: the ruler is activated with a first click (which selects the paragraph)
 # and then changed. Saved as WriteNow and RTF to $WRITETHEN_LAB/docs/F2/<variant>.{wn,rtf},
-# with a screenshot F2-<variant>.png taken while the ruler is still active.
+# with a screenshot F2-<variant>.png taken while the ruler is still active. Give variant names
+# as arguments to run only those.
 #
 # Ruler coordinates on an 800x600 screen: x = 1 + 72 * inches, the marker row at y = 36; the
 # second row of the active ruler at y = 53 holds four alignment buttons (left, justify, center,
@@ -18,9 +19,11 @@ OUT=${WRITETHEN_LAB:?}/docs/F2
 m() { "$H/m" "$@"; }
 x() { python3 -c "print(round(1 + 72 * $1))"; }   # ruler x for a position in inches
 
+ONLY=" $* "
 variant() { # name, then the actions on the active ruler
   local name=$1; shift
-  m key alt+n; sleep 1.5
+  if [ "$ONLY" != "  " ] && [[ "$ONLY" != *" $name "* ]]; then return; fi
+  m new
   m type 'Alpha bravo charlie.'; sleep 0.3
   m click 73 36; sleep 0.8               # activate the ruler; selects the paragraph
   for c in "$@"; do eval "$c"; sleep 0.5; done
@@ -28,12 +31,13 @@ variant() { # name, then the actions on the active ruler
   m click 400 300; sleep 0.5             # back into the text
   "$H/savedoc" "F2 $name" "$OUT/$name.wn" > /dev/null
   "$H/savedoc" "F2 $name r" "$OUT/$name.rtf" rtf > /dev/null
-  m key alt+w; sleep 1
+  m close
   echo "$name done"
 }
 
 mkdir -p "$OUT"
 "$H/wn" stop > /dev/null; "$H/wn" start > /dev/null
+m close   # the untitled document WriteNow opens with: every variant starts from no window
 
 variant plain
 variant align1 'm click 80 53'
