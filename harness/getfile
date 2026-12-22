@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""getfile: copy a file out of the running Mac's hard disk.
+
+    getfile MACPATH OUT     MACPATH is relative to the volume root, folders separated by ':'
+                            (e.g. "F01 plain" or "Docs:F01 plain"). Writes OUT (data fork),
+                            OUT.rsrc (resource fork, only if not empty) and prints
+                            "type creator data_bytes rsrc_bytes".
+    getfile --list [FOLDER] list a folder of the running disk.
+
+AgentBridge cannot copy files out (retrieve_file is not implemented in 1.0.1) and WriteNow cannot
+save onto the shared "Unix" volume, so this reads a snapshot of the emulator's disk image with
+machfs. Save first, then call this: the file appears once the Mac has written it, which in
+practice is right after the Save dialog closes. Needs machfs (run it with WRITETHEN_PYTHON).
+"""
+import os
+import shutil
+import sys
+import tempfile
+import time
+
+import machfs
+
+LAB = os.environ.get("WRITETHEN_LAB") or sys.exit("set WRITETHEN_LAB")
+DISK = os.path.join(LAB, "run", "run.dsk")
+
+
+def snapshot():
+    with tempfile.NamedTemporaryFile(dir=os.path.join(LAB, "run"), suffix=".snap") as tmp:
+        shutil.copyfile(DISK, tmp.name)
+        with open(tmp.name, "rb") as f:
+            raw = f.read()
+    vol = machfs.Volume()
+    vol.read(raw)
+    return vol
+
+
+def lookup(vol, path):
+    node = vol
+    for part in path.split(":"):
+        node = node[part]
+    return node
+
+
+def main(argv):
+    if len(argv) >= 1 and argv[0] == "--list":
+        vol = snapshot()
+        folder = lookup(vol, argv[1]) if len(argv) > 1 else vol
+        for name, item in folder.items():
+            if isinstance(item, machfs.Folder):
+                print(f"{name}/")
+            else:
+                print(f"{name}\t{item.type.decode('mac_roman')}\t{item.creator.decode('mac_roman')}"
+                      f"\t{len(item.data)}\t{len(item.rsrc)}")
+        return 0
+    if len(argv) != 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    path, out = argv
+    deadline = time.time() + 10
+    while True:
+        try:
+            item = lookup(snapshot(), path)
+            break
+        except KeyError:
+            if time.time() > deadline:
+                print(f"getfile: {path} not found on the running disk", file=sys.stderr)
+                return 1
+            time.sleep(1)
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    with open(out, "wb") as f:
+        f.write(item.data)
+    if item.rsrc:
+        with open(out + ".rsrc", "wb") as f:
+            f.write(item.rsrc)
+    print(item.type.decode("mac_roman"), item.creator.decode("mac_roman"), len(item.data), len(item.rsrc))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

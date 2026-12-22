@@ -1,0 +1,31 @@
+#!/bin/bash
+# savedoc NAME OUT [TYPE]: save the front WriteNow document onto Macintosh HD as NAME with
+# File > Save As, then copy it out of the Mac to OUT (see getfile).
+#
+# TYPE is the "Save as type" entry: writenow (default), text, textlb (text with line breaks),
+# macwrite, works (Microsoft Works word processor), wn22 (WriteNow 2.2), rtf.
+# Coordinates are those of the Save dialog on an 800x600 screen.
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+PY=${WRITETHEN_PYTHON:-python3}
+name=$1 out=$2 type=${3:-writenow}
+m() { "$HERE/m" "$@"; }
+
+m menu 53 9 80 123; sleep 1.5          # File > Save As...
+m click 514 211; sleep 1               # Desktop
+m dclick 272 157; sleep 1              # Macintosh HD, the first entry on the desktop
+m key Tab; sleep 0.3                   # focus (and select) the name field
+m type "$name"; sleep 0.3
+case $type in
+  writenow) m click 340 345;;
+  text) m click 340 361;;
+  textlb) m click 340 377;;
+  macwrite) m click 340 393;;
+  works|wn22|rtf)
+    for _ in 1 2 3; do m click 445 395; sleep 0.2; done   # scroll the type list to the end
+    case $type in works) m click 340 361;; wn22) m click 340 377;; rtf) m click 340 393;; esac;;
+  *) echo "unknown type $type" >&2; exit 2;;
+esac
+sleep 0.3
+m key Return; sleep 1.5
+"$PY" "$HERE/getfile" "$name" "$out"
