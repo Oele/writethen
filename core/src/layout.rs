@@ -367,10 +367,11 @@ impl ScreenMetrics {
             return None;
         }
         let &(upem, ascender, descender) = self.outline_vertical.get(&(family, style))?;
-        // Geneva 30 (ascender 30, descender 7.5 pixels) has lines of 37: the descent is
-        // rounded down. (How the ascent is rounded is untested.)
-        let scale = |v: i32| f64::from(v) * f64::from(size) / upem;
-        Some((scale(ascender).round() as i32, scale(-descender).floor() as i32))
+        // The hhea ascender and (negative) descender are scaled and rounded half up, the
+        // descender before its sign is dropped: Geneva 30 (30, -7.5) has lines of 37, Times 30
+        // (22.5, -7.5) of 30, Helvetica 30 (23.1, -6.9) of 30, Palatino 30 (24.7, -8.3) of 33.
+        let rounded = |v: i32| (f64::from(v) * f64::from(size) / upem + 0.5).floor() as i32;
+        Some((rounded(ascender), -rounded(descender)))
     }
 }
 
@@ -516,7 +517,7 @@ mod tests {
 
     #[test]
     fn lab_corpus_l4() {
-        lab_corpus("L4", 19);
+        lab_corpus("L4", 26);
     }
 
     /// The text heights recorded in the F1 to F3 documents (character and paragraph formats,

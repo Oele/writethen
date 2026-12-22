@@ -1,0 +1,70 @@
+//! Prints what WriteThen reads from WriteNow files: each paragraph's ruler and runs, and the
+//! main text's block heights. For looking at experiment results; `cargo run --example wndump
+//! FILE...`.
+
+use writethen_core::wn;
+
+fn main() {
+    for path in std::env::args().skip(1) {
+        println!("== {path}");
+        let data = match std::fs::read(&path) {
+            Ok(d) => d,
+            Err(e) => {
+                println!("   cannot read: {e}");
+                continue;
+            }
+        };
+        match wn::main_text_heights(&data) {
+            Ok(h) => println!("   block heights {h:?}"),
+            Err(e) => println!("   block heights: {e:?}"),
+        }
+        let doc = match wn::read(&data) {
+            Ok(d) => d,
+            Err(e) => {
+                println!("   cannot parse: {e:?}");
+                continue;
+            }
+        };
+        for (i, p) in doc.body.paragraphs.iter().enumerate() {
+            let f = &p.format;
+            println!(
+                "   ¶{i} {:?} spacing {:?} left {:?} first {:?} right {:?} tabs {}",
+                f.alignment,
+                f.line_spacing,
+                f.left_margin,
+                f.first_line,
+                f.right_margin,
+                f.tabs.len()
+            );
+            let mut at = 0;
+            for r in p.runs() {
+                let text: String = p.text()[at..at + r.len].chars().take(40).collect();
+                let c = &r.format;
+                let mut style = Vec::new();
+                for (on, name) in [
+                    (c.bold, "bold"),
+                    (c.italic, "italic"),
+                    (c.outline, "outline"),
+                    (c.shadow, "shadow"),
+                    (c.condense, "condense"),
+                    (c.extend, "extend"),
+                    (c.strike, "strike"),
+                ] {
+                    if on {
+                        style.push(name);
+                    }
+                }
+                println!(
+                    "      {} {} {} {:?} {:?} {:?}  {text:?}",
+                    c.font,
+                    c.size,
+                    style.join("+"),
+                    c.underline,
+                    c.vertical,
+                    c.color
+                );
+                at += r.len;
+            }
+        }
+    }
+}
