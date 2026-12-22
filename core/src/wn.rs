@@ -1,12 +1,13 @@
 //! Reading WriteNow 4 documents (spec/file-format.md).
 //!
 //! Covers what the spec knows so far: the block store, the font and colour tables, and the main
-//! text with character and paragraph formatting. Headers, footers, footnotes and styles are not
-//! read yet. Where the spec is still a guess, so is this code; such places say so.
+//! text, headers, footers and footnotes with character and paragraph formatting, page numbers and
+//! footnote numbers. Styles, breaks and keep-together are not read yet. Where the spec is still a
+//! guess, so is this code; such places say so.
 
 use std::fmt;
 
-use crate::document::{Document, Paragraph, Position};
+use crate::document::{Document, Position, Story, special};
 use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Tab, TabKind, Underline, VerticalPosition,
 };
@@ -55,6 +56,8 @@ mod kind {
 /// What each slot of the root points at.
 mod slot {
     pub const MAIN_TEXT: usize = 0;
+    pub const HEADERS_FOOTERS: usize = 1;
+    pub const FOOTNOTES: usize = 2;
     pub const COLORS: usize = 5;
     pub const FONTS: usize = 7;
 }
@@ -149,6 +152,7 @@ fn colors(content: &[u8]) -> Result<Vec<Rgb>, ReadError> {
 mod record {
     pub const CHAR: u8 = 0xff;
     pub const PARA: u8 = 0xfc;
+    pub const FIELD: u8 = 0xfd;
     /// Bytes from here up start a record.
     pub const FIRST_START: u8 = 0xf8;
     /// Single bytes that mark a place in the text: 0xf3 a soft hyphen, 0xf4 a footnote
@@ -156,6 +160,9 @@ mod record {
     /// been seen and are taken to be markers too.
     pub const MARKERS: std::ops::RangeInclusive<u8> = 0xf1..=0xf6;
     pub const SOFT_HYPHEN: u8 = 0xf3;
+    pub const FOOTNOTE: u8 = 0xf4;
+    pub const HEADER: u8 = 0xf5;
+    pub const FOOTER: u8 = 0xf6;
     pub const END: u8 = 0xf7;
     pub const ESCAPE: u8 = 0xf0;
 }
@@ -268,21 +275,55 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
         Some(b) => colors(b)?,
         None => vec![Rgb::BLACK],
     };
-    let index = slot_block(data, root, slot::MAIN_TEXT, kind::INDEX)?.ok_or(ReadError::Missing("text"))?;
-    let text: Vec<u8> = indexed(data, index, kind::TEXT)?.concat();
-    let text = &text[..];
-
-    let mut doc = Document {
-        paragraphs: vec![Paragraph::new("", CharFormat::default(), ParaFormat::default())],
-        ..Document::default()
+    let blocks = |slot: usize| -> Result<Vec<&[u8]>, ReadError> {
+        match slot_block(data, root, slot, kind::INDEX)? {
+            Some(index) => indexed(data, index, kind::TEXT),
+            None => Ok(Vec::new()),
+        }
     };
+
+    // The main text may be split over several blocks, at page and column breaks.
+    let main = blocks(slot::MAIN_TEXT)?;
+    if main.is_empty() {
+        return Err(ReadError::Missing("text"));
+    }
+    let mut doc = Document { body: story(&main.concat(), &fonts, &colors)?, ..Document::default() };
+
+    // Headers and footers: first the ones from the first page, then one for each marker in the
+    // main text, in the order of the markers (an assumption: only one marker of each kind has
+    // been seen in one document).
+    let mut more = blocks(slot::HEADERS_FOOTERS)?.into_iter().map(|b| story(b, &fonts, &colors));
+    if let Some(header) = more.next() {
+        doc.headers.push(header?);
+    }
+    if let Some(footer) = more.next() {
+        doc.footers.push(footer?);
+    }
+    for c in doc.body.text().chars() {
+        let list = match c {
+            special::HEADER => &mut doc.headers,
+            special::FOOTER => &mut doc.footers,
+            _ => continue,
+        };
+        if let Some(s) = more.next() {
+            list.push(s?);
+        }
+    }
+    doc.footnotes =
+        blocks(slot::FOOTNOTES)?.into_iter().map(|b| story(b, &fonts, &colors)).collect::<Result<_, _>>()?;
+    Ok(doc)
+}
+
+/// Reads one text block (or the joined blocks of the main text) into a story.
+fn story(text: &[u8], fonts: &[String], colors: &[Rgb]) -> Result<Story, ReadError> {
+    let mut story = Story::default();
     let mut format = CharFormat::default();
     let mut pos = Position::new(0, 0);
     let mut pending: Vec<u8> = Vec::new();
     let mut at = 0;
-    let flush = |doc: &mut Document, pos: &mut Position, pending: &mut Vec<u8>, format: &CharFormat| {
+    let flush = |story: &mut Story, pos: &mut Position, pending: &mut Vec<u8>, format: &CharFormat| {
         if !pending.is_empty() {
-            *pos = doc.insert(*pos, &mac_roman::decode(pending), format);
+            *pos = story.insert(*pos, &mac_roman::decode(pending), format);
             pending.clear();
         }
     };
@@ -290,12 +331,16 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
         let start = text[at];
         if record::MARKERS.contains(&start) {
             at += 1;
-            if start == record::SOFT_HYPHEN {
-                // Kept in the text as U+00AD; Mac OS Roman has no such character.
-                flush(&mut doc, &mut pos, &mut pending, &format);
-                pos = doc.insert(pos, "\u{ad}", &format);
-            }
-            // Headers, footers and footnotes are not read yet.
+            let c = match start {
+                // Mac OS Roman has no soft hyphen; Unicode's is U+00AD.
+                record::SOFT_HYPHEN => '\u{ad}',
+                record::FOOTNOTE => special::FOOTNOTE,
+                record::HEADER => special::HEADER,
+                record::FOOTER => special::FOOTER,
+                _ => continue,
+            };
+            flush(&mut story, &mut pos, &mut pending, &format);
+            pos = story.insert(pos, c.encode_utf8(&mut [0; 4]), &format);
             continue;
         }
         if start >= record::FIRST_START {
@@ -308,17 +353,22 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
                     Some(_) => fields.push(next_byte(text, &mut at).ok_or(ReadError::Truncated)?),
                 }
             }
-            flush(&mut doc, &mut pos, &mut pending, &format);
+            flush(&mut story, &mut pos, &mut pending, &format);
             match start {
-                record::CHAR => format = char_format(&fields, &fonts, &colors).unwrap_or(format),
+                record::CHAR => format = char_format(&fields, fonts, colors).unwrap_or(format),
                 record::PARA => {
-                    // A record holds until the next one: Document::insert gives each new
+                    // A record holds until the next one: Story::insert gives each new
                     // paragraph the ruler of the one before.
                     if let Some(p) = para_format(&fields) {
-                        doc.paragraphs[pos.paragraph].format = p;
+                        story.paragraphs[pos.paragraph].format = p;
                     }
                 }
-                // Fields (0xfd) are not read yet; other kinds are not known.
+                record::FIELD => {
+                    if let Some(&n) = fields.first() {
+                        pos = story.insert(pos, special::field(n).encode_utf8(&mut [0; 4]), &format);
+                    }
+                }
+                // Other kinds are not known.
                 _ => {}
             }
             continue;
@@ -328,12 +378,12 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
             None => break,
         }
     }
-    flush(&mut doc, &mut pos, &mut pending, &format);
-    // A document ends with a paragraph mark; the empty paragraph after it is not part of it.
-    if doc.paragraphs.len() > 1 && doc.paragraphs.last().is_some_and(|p| p.text().is_empty()) {
-        doc.paragraphs.pop();
+    flush(&mut story, &mut pos, &mut pending, &format);
+    // A story ends with a paragraph mark; the empty paragraph after it is not part of it.
+    if story.paragraphs.len() > 1 && story.paragraphs.last().is_some_and(|p| p.text().is_empty()) {
+        story.paragraphs.pop();
     }
-    Ok(doc)
+    Ok(story)
 }
 
 #[cfg(test)]
@@ -372,8 +422,8 @@ mod tests {
             }
             let name = path.file_stem().unwrap().to_string_lossy().into_owned();
             let doc = read(&std::fs::read(&path).unwrap()).unwrap_or_else(|e| panic!("{name}: {e}"));
-            assert_eq!(doc.text(), "Alpha bravo charlie.", "{name}");
-            let p = &doc.paragraphs[0];
+            assert_eq!(doc.body.text(), "Alpha bravo charlie.", "{name}");
+            let p = &doc.body.paragraphs[0];
             let base = p.format_at(1);
             assert_eq!(*base, CharFormat::default(), "{name}: Alpha");
             let b = p.format_at(8);
@@ -430,7 +480,7 @@ mod tests {
             }
             let name = path.file_stem().unwrap().to_string_lossy().into_owned();
             let doc = read(&std::fs::read(&path).unwrap()).unwrap_or_else(|e| panic!("{name}: {e}"));
-            assert_eq!(doc.text(), "Alpha bravo charlie.", "{name}");
+            assert_eq!(doc.body.text(), "Alpha bravo charlie.", "{name}");
             let mut want = ParaFormat::default();
             let half = Twips::inches(1) / 2;
             match name.as_str() {
@@ -461,7 +511,7 @@ mod tests {
                 "fixed" => want.line_spacing = LineSpacing::Fixed(Twips::points(16)),
                 other => panic!("unexpected variant {other}"),
             }
-            assert_eq!(doc.paragraphs[0].format, want, "{name}");
+            assert_eq!(doc.body.paragraphs[0].format, want, "{name}");
             seen += 1;
         }
         assert!(seen > 0, "no documents in {}", dir.display());
@@ -492,27 +542,47 @@ mod tests {
                 "keep" | "keepcross" | "headerstyle" => "Alpha bravo.",
                 "softhyphen" => "Alpha bra\u{ad}vo charlie.",
                 "highchars" => "Alpha \u{f8ff}\u{b8}\u{2c7}\u{2d9}\u{2da} charlie.",
-                "header" | "footer" => "Alpha bravo. Charlie.",
-                "footnote" | "twonotes" => "Alpha bravo charlie.",
-                "pagenum" => "Page  of the text.",
+                "header" => "Alpha bravo.\u{e001} Charlie.",
+                "footer" => "Alpha bravo.\u{e002} Charlie.",
+                "footnote" => "Alpha bravo\u{e000} charlie.",
+                "twonotes" => "Alpha\u{e000} bravo\u{e000} charlie.",
+                "pagenum" => "Page \u{e010} of the text.",
                 other => panic!("unexpected variant {other}"),
             };
-            assert_eq!(doc.text(), want, "{name}");
-            let first = &doc.paragraphs[0].format;
+            assert_eq!(doc.body.text(), want, "{name}");
+            let first = &doc.body.paragraphs[0].format;
             match name.as_str() {
                 "secondruler" => {
                     assert_eq!(*first, ParaFormat::default(), "{name}");
-                    assert_eq!(doc.paragraphs[1].format.left_margin, Twips::inches(1) + half, "{name}");
+                    assert_eq!(doc.body.paragraphs[1].format.left_margin, Twips::inches(1) + half, "{name}");
                 }
                 // One record, both paragraphs indented on screen.
                 "inherit" | "returnafter" => {
-                    for p in &doc.paragraphs {
+                    for p in &doc.body.paragraphs {
                         assert_eq!(p.format.left_margin, Twips::inches(1) + half, "{name}");
                     }
                 }
                 "headerstyle" => assert_eq!(first.alignment, Alignment::Center, "{name}"),
                 _ => {}
             }
+            // Every document has the default header and footer: four empty paragraphs.
+            let texts = |stories: &[Story]| stories.iter().map(Story::text).collect::<Vec<_>>();
+            let mut headers = vec!["\r\r\r".to_owned()];
+            let mut footers = vec!["\r\r\r".to_owned()];
+            let mut notes: Vec<String> = Vec::new();
+            match name.as_str() {
+                "header" => headers.push("\r\r\rHead text.".to_owned()),
+                "footer" => footers.push("Foot text.\r\r\r".to_owned()),
+                "footnote" => notes.push("\u{e013}Note text.".to_owned()),
+                "twonotes" => {
+                    notes.push("\u{e013}First note.".to_owned());
+                    notes.push("\u{e013}Second note.".to_owned());
+                }
+                _ => {}
+            }
+            assert_eq!(texts(&doc.headers), headers, "{name}");
+            assert_eq!(texts(&doc.footers), footers, "{name}");
+            assert_eq!(texts(&doc.footnotes), notes, "{name}");
             seen += 1;
         }
         assert!(seen > 0, "no documents in {}", dir.display());

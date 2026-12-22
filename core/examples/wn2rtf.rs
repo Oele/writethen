@@ -20,7 +20,7 @@ fn main() -> ExitCode {
     };
     match writethen_core::wn::read(&data) {
         Ok(doc) if text => {
-            for p in &doc.paragraphs {
+            for p in &doc.body.paragraphs {
                 println!("{}", p.text());
             }
             ExitCode::SUCCESS

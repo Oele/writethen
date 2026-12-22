@@ -8,7 +8,7 @@
 
 use std::fmt::Write;
 
-use crate::document::Document;
+use crate::document::{Document, Story, special};
 use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind, Underline, VerticalPosition,
 };
@@ -20,16 +20,20 @@ const MARGIN: Twips = Twips::inches(1);
 pub fn to_rtf(doc: &Document) -> String {
     let mut fonts: Vec<&str> = Vec::new();
     let mut colors: Vec<Rgb> = vec![Rgb::BLACK];
-    for p in &doc.paragraphs {
-        for r in p.runs() {
-            if !fonts.contains(&r.format.font.as_str()) {
-                fonts.push(&r.format.font);
-            }
-            if !colors.contains(&r.format.color) {
-                colors.push(r.format.color);
+    let stories = std::iter::once(&doc.body).chain(&doc.headers).chain(&doc.footers).chain(&doc.footnotes);
+    for story in stories {
+        for p in &story.paragraphs {
+            for r in p.runs() {
+                if !fonts.contains(&r.format.font.as_str()) {
+                    fonts.push(&r.format.font);
+                }
+                if !colors.contains(&r.format.color) {
+                    colors.push(r.format.color);
+                }
             }
         }
     }
+    let w = Writer { fonts: &fonts, colors: &colors, footnotes: &doc.footnotes };
 
     let mut out = String::from("{\\rtf1\\mac\\deff0\n{\\fonttbl");
     for (i, name) in fonts.iter().enumerate() {
@@ -46,22 +50,62 @@ pub fn to_rtf(doc: &Document) -> String {
         doc.paper.width.0, doc.paper.height.0, MARGIN.0, MARGIN.0
     )
     .unwrap();
-
-    for p in &doc.paragraphs {
-        out.push_str("\\pard");
-        paragraph_format(&mut out, &p.format);
-        let mut offset = 0;
-        for run in p.runs() {
-            out.push_str("\\plain");
-            char_format(&mut out, &run.format, &fonts, &colors);
-            out.push(' ');
-            out.push_str(&escape(&p.text()[offset..offset + run.len]));
-            offset += run.len;
+    // RTF gives a section one header and one footer. WriteNow can start new ones on later pages;
+    // only the first with any text is written.
+    for (stories, word) in [(&doc.headers, "header"), (&doc.footers, "footer")] {
+        if let Some(story) = stories.iter().find(|s| s.paragraphs.iter().any(|p| !p.text().is_empty())) {
+            writeln!(out, "{{\\{word}").unwrap();
+            w.story(&mut out, story, &mut 0);
+            out.push_str("}\n");
         }
-        out.push_str("\\par\n");
     }
+    w.story(&mut out, &doc.body, &mut 0);
     out.push('}');
     out
+}
+
+struct Writer<'a> {
+    fonts: &'a [&'a str],
+    colors: &'a [Rgb],
+    footnotes: &'a [Story],
+}
+
+impl Writer<'_> {
+    /// Writes a story's paragraphs. `next_note` counts the footnote references written so far.
+    fn story(&self, out: &mut String, story: &Story, next_note: &mut usize) {
+        for p in &story.paragraphs {
+            out.push_str("\\pard");
+            paragraph_format(out, &p.format);
+            let mut offset = 0;
+            for run in p.runs() {
+                out.push_str("\\plain");
+                char_format(out, &run.format, self.fonts, self.colors);
+                out.push(' ');
+                for c in p.text()[offset..offset + run.len].chars() {
+                    match c {
+                        special::FOOTNOTE => {
+                            out.push_str("{\\super\\chftn}");
+                            if let Some(note) = self.footnotes.get(*next_note) {
+                                *next_note += 1;
+                                out.push_str("{\\footnote\n");
+                                // A footnote holds no footnotes.
+                                let mut none = usize::MAX;
+                                self.story(out, note, &mut none);
+                                out.push('}');
+                            }
+                        }
+                        special::FOOTNOTE_NUMBER => out.push_str("{\\chftn}"),
+                        special::PAGE_NUMBER => out.push_str("{\\chpgn}"),
+                        // Header and footer changes and unknown fields have no RTF form here.
+                        c if ('\u{e000}'..='\u{e0ff}').contains(&c) => {}
+                        c => out.push_str(&escape(c.encode_utf8(&mut [0; 4]))),
+                    }
+                }
+                offset += run.len;
+            }
+            out.push_str("\\par\n");
+        }
+    }
 }
 
 fn paragraph_format(out: &mut String, f: &ParaFormat) {
@@ -162,9 +206,9 @@ mod tests {
     fn a_bold_word() {
         let mut d = Document::default();
         let plain = CharFormat::default();
-        let mut at = d.insert(Position::new(0, 0), "Alpha ", &plain);
-        at = d.insert(at, "bravo", &CharFormat { bold: true, ..plain.clone() });
-        d.insert(at, " charlie.", &plain);
+        let mut at = d.body.insert(Position::new(0, 0), "Alpha ", &plain);
+        at = d.body.insert(at, "bravo", &CharFormat { bold: true, ..plain.clone() });
+        d.body.insert(at, " charlie.", &plain);
         let rtf = to_rtf(&d);
         assert!(rtf.starts_with("{\\rtf1\\mac"));
         assert!(rtf.contains("{\\f0\\fnil Geneva;}"));

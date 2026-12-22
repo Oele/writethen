@@ -6,7 +6,7 @@
 
 use std::ops::Range;
 
-use crate::document::Document;
+use crate::document::Story;
 use crate::format::ParaFormat;
 use crate::units::Twips;
 
@@ -56,7 +56,7 @@ fn move_marker(format: &mut ParaFormat, marker: Marker, by: Twips) {
 /// the other margin or off the page; what "identical" compares for Shift (here: the whole ruler);
 /// and whether, without a key, a paragraph keeps its own first-line indent when the left margin
 /// moves (here it does: its first line moves by the same distance as its left margin).
-pub fn drag_marker(doc: &mut Document, selected: Range<usize>, marker: Marker, to: Twips, key: DragKey) {
+pub fn drag_marker(doc: &mut Story, selected: Range<usize>, marker: Marker, to: Twips, key: DragKey) {
     let Some(first) = doc.paragraphs.get(selected.start) else {
         return;
     };
@@ -86,8 +86,8 @@ mod tests {
     use crate::format::CharFormat;
 
     /// The document of experiment R1: three paragraphs, B indented 1" more than A and C.
-    fn r1() -> Document {
-        let mut d = Document::default();
+    fn r1() -> Story {
+        let mut d = Story::default();
         d.insert(
             Position::new(0, 0),
             "Alpha paragraph\rBravo paragraph\rCharlie paragraph",
@@ -98,7 +98,7 @@ mod tests {
     }
 
     /// Left margins relative to the default page margin of 1", in inches.
-    fn indents(d: &Document) -> Vec<f64> {
+    fn indents(d: &Story) -> Vec<f64> {
         d.paragraphs.iter().map(|p| (p.format.left_margin - Twips::inches(1)).as_inches()).collect()
     }
 

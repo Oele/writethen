@@ -1,5 +1,5 @@
-//! The document: a list of paragraphs, each with its text, its runs of character formatting and
-//! its ruler.
+//! The document: stories (the main text, headers, footers, footnotes), each a list of
+//! paragraphs with their text, runs of character formatting and ruler.
 
 use std::ops::Range;
 
@@ -188,22 +188,41 @@ impl Default for Paper {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Document {
-    pub paragraphs: Vec<Paragraph>,
-    pub paper: Paper,
-}
+/// Characters that stand in the text for things that are not characters: where a footnote is
+/// anchored, where a new header or footer starts, and fields WriteNow fills in. They are taken
+/// from Unicode's private use area; the only Mac OS Roman character there is the Apple logo,
+/// U+F8FF.
+pub mod special {
+    /// A footnote reference. The n-th reference in the main text belongs to the n-th footnote.
+    pub const FOOTNOTE: char = '\u{e000}';
+    /// From the page this is on, the next header applies.
+    pub const HEADER: char = '\u{e001}';
+    /// From the page this is on, the next footer applies.
+    pub const FOOTER: char = '\u{e002}';
+    /// Fields, by WriteNow's field number: 0 the page number, 3 the footnote number.
+    pub const FIELD_BASE: u32 = 0xe010;
+    pub const PAGE_NUMBER: char = '\u{e010}';
+    pub const FOOTNOTE_NUMBER: char = '\u{e013}';
 
-impl Default for Document {
-    fn default() -> Self {
-        Document {
-            paragraphs: vec![Paragraph::new("", CharFormat::default(), ParaFormat::default())],
-            paper: Paper::default(),
-        }
+    /// The character for WriteNow field number `n`.
+    pub fn field(n: u8) -> char {
+        char::from_u32(FIELD_BASE + u32::from(n)).expect("private use")
     }
 }
 
-impl Document {
+/// A run of paragraphs that flows on its own: the main text, a header, a footer, a footnote.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Story {
+    pub paragraphs: Vec<Paragraph>,
+}
+
+impl Default for Story {
+    fn default() -> Self {
+        Story { paragraphs: vec![Paragraph::new("", CharFormat::default(), ParaFormat::default())] }
+    }
+}
+
+impl Story {
     /// The text with a carriage return between paragraphs, as the Mac writes it.
     pub fn text(&self) -> String {
         let parts: Vec<&str> = self.paragraphs.iter().map(Paragraph::text).collect();
@@ -246,6 +265,18 @@ impl Document {
     }
 }
 
+/// A whole document. `headers[0]` and `footers[0]` apply from the first page; each
+/// [`special::HEADER`] or [`special::FOOTER`] in the body starts the next one in its list.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Document {
+    pub body: Story,
+    pub headers: Vec<Story>,
+    pub footers: Vec<Story>,
+    /// In the order of their references in the body.
+    pub footnotes: Vec<Story>,
+    pub paper: Paper,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -256,7 +287,7 @@ mod tests {
 
     #[test]
     fn typing_and_runs() {
-        let mut d = Document::default();
+        let mut d = Story::default();
         let plain = CharFormat::default();
         let mut at = d.insert(Position::new(0, 0), "Alpha ", &plain);
         at = d.insert(at, "bravo", &bold());
@@ -272,7 +303,7 @@ mod tests {
 
     #[test]
     fn paragraphs_split_and_join() {
-        let mut d = Document::default();
+        let mut d = Story::default();
         let plain = CharFormat::default();
         d.insert(Position::new(0, 0), "Alpha\rBravo\rCharlie", &plain);
         assert_eq!(d.paragraphs.len(), 3);
@@ -285,7 +316,7 @@ mod tests {
 
     #[test]
     fn formatting_a_range() {
-        let mut d = Document::default();
+        let mut d = Story::default();
         d.insert(Position::new(0, 0), "Alpha bravo charlie.", &CharFormat::default());
         d.paragraphs[0].change_format(6..11, |f| CharFormat { italic: true, ..f.clone() });
         let p = &d.paragraphs[0];

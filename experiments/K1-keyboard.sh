@@ -27,7 +27,7 @@ variant() { # name, then the keys
   keys "$@"
   m type '#'; sleep 0.3
   "$H/savedoc" "K1 $name" "$OUT/$name.txt" text > /dev/null
-  m close
+  m discard   # saved only as Text, so the document itself is unsaved
   echo "$name done"
 }
 
