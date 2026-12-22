@@ -1,13 +1,13 @@
 //! Reading WriteNow 4 documents (spec/file-format.md).
 //!
 //! Covers what the spec knows so far: the block store, the font and colour tables, and the main
-//! text, headers, footers and footnotes with character and paragraph formatting, page numbers and
-//! footnote numbers. Styles, breaks and keep-together are not read yet. Where the spec is still a
-//! guess, so is this code; such places say so.
+//! text, headers, footers and footnotes with character and paragraph formatting, page numbers,
+//! footnote numbers, and page and column breaks. Styles and keep-together are not read yet.
+//! Where the spec is still a guess, so is this code; such places say so.
 
 use std::fmt;
 
-use crate::document::{Document, Position, Story, special};
+use crate::document::{Break, Document, Position, Story, special};
 use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Tab, TabKind, Underline, VerticalPosition,
 };
@@ -44,6 +44,9 @@ const HEADER: usize = 16;
 const SLOTS: usize = 0x14;
 /// An entry (in the root's slots and in index blocks) whose flags have this bit is unused.
 const UNUSED: u32 = 0x8000_0000;
+/// Index entry flags: the block starts a new page; with the column bit, a new column.
+const PAGE_BREAK: u32 = 0x1000_0000;
+const COLUMN_BREAK: u32 = 0x0800_0000;
 
 mod kind {
     pub const ROOT: u16 = 0;
@@ -101,13 +104,19 @@ fn slot_block<'a>(
     block(data, u32_at(root, entry + 4)? as usize, kind).map(Some)
 }
 
-/// The blocks an index block lists, in order. Its entries are 16 bytes: flags, offset, length,
-/// and the height of the text in pixels.
-fn indexed<'a>(data: &'a [u8], index: &[u8], kind: u16) -> Result<Vec<&'a [u8]>, ReadError> {
+/// The blocks an index block lists, in order, with the break before each. Its entries are 16
+/// bytes: flags, offset, length, and the height of the text in pixels.
+fn indexed<'a>(data: &'a [u8], index: &[u8], kind: u16) -> Result<Vec<(Break, &'a [u8])>, ReadError> {
     let mut out = Vec::new();
     for entry in index.as_chunks::<16>().0 {
-        if u32_at(entry, 0)? & UNUSED == 0 {
-            out.push(block(data, u32_at(entry, 4)? as usize, kind)?);
+        let flags = u32_at(entry, 0)?;
+        if flags & UNUSED == 0 {
+            let brk = match flags & (PAGE_BREAK | COLUMN_BREAK) {
+                0 => Break::None,
+                f if f & COLUMN_BREAK != 0 => Break::Column,
+                _ => Break::Page,
+            };
+            out.push((brk, block(data, u32_at(entry, 4)? as usize, kind)?));
         }
     }
     Ok(out)
@@ -292,7 +301,7 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
         Some(b) => colors(b)?,
         None => vec![Rgb::BLACK],
     };
-    let blocks = |slot: usize| -> Result<Vec<&[u8]>, ReadError> {
+    let blocks = |slot: usize| -> Result<Vec<(Break, &[u8])>, ReadError> {
         match slot_block(data, root, slot, kind::INDEX)? {
             Some(index) => indexed(data, index, kind::TEXT),
             None => Ok(Vec::new()),
@@ -304,12 +313,12 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     if main.is_empty() {
         return Err(ReadError::Missing("text"));
     }
-    let mut doc = Document { body: story(&main.concat(), &fonts, &colors)?, ..Document::default() };
+    let mut doc = Document { body: story(&main, &fonts, &colors)?, ..Document::default() };
 
     // Headers and footers: first the ones from the first page, then one for each marker in the
     // main text, in the order of the markers (an assumption: only one marker of each kind has
     // been seen in one document).
-    let mut more = blocks(slot::HEADERS_FOOTERS)?.into_iter().map(|b| story(b, &fonts, &colors));
+    let mut more = blocks(slot::HEADERS_FOOTERS)?.into_iter().map(|b| story(&[b], &fonts, &colors));
     if let Some(header) = more.next() {
         doc.headers.push(header?);
     }
@@ -326,73 +335,82 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
             list.push(s?);
         }
     }
-    doc.footnotes =
-        blocks(slot::FOOTNOTES)?.into_iter().map(|b| story(b, &fonts, &colors)).collect::<Result<_, _>>()?;
+    doc.footnotes = blocks(slot::FOOTNOTES)?
+        .into_iter()
+        .map(|b| story(&[b], &fonts, &colors))
+        .collect::<Result<_, _>>()?;
     Ok(doc)
 }
 
-/// Reads one text block (or the joined blocks of the main text) into a story.
-fn story(text: &[u8], fonts: &[String], colors: &[Rgb]) -> Result<Story, ReadError> {
+/// Reads a story's text blocks into a story. Formatting carries over from one block to the
+/// next; a block may start with a page or column break.
+fn story(blocks: &[(Break, &[u8])], fonts: &[String], colors: &[Rgb]) -> Result<Story, ReadError> {
     let mut story = Story::default();
     let mut format = CharFormat::default();
     let mut pos = Position::new(0, 0);
     let mut pending: Vec<u8> = Vec::new();
-    let mut at = 0;
     let flush = |story: &mut Story, pos: &mut Position, pending: &mut Vec<u8>, format: &CharFormat| {
         if !pending.is_empty() {
             *pos = story.insert(*pos, &mac_roman::decode(pending), format);
             pending.clear();
         }
     };
-    while at < text.len() {
-        let start = text[at];
-        if record::MARKERS.contains(&start) {
-            at += 1;
-            let c = match start {
-                // Mac OS Roman has no soft hyphen; Unicode's is U+00AD.
-                record::SOFT_HYPHEN => '\u{ad}',
-                record::FOOTNOTE => special::FOOTNOTE,
-                record::HEADER => special::HEADER,
-                record::FOOTER => special::FOOTER,
-                _ => continue,
-            };
-            flush(&mut story, &mut pos, &mut pending, &format);
-            pos = story.insert(pos, c.encode_utf8(&mut [0; 4]), &format);
-            continue;
+    for &(brk, text) in blocks {
+        flush(&mut story, &mut pos, &mut pending, &format);
+        if brk != Break::None {
+            story.paragraphs[pos.paragraph].break_before = brk;
         }
-        if start >= record::FIRST_START {
-            at += 1;
-            let mut fields = Vec::new();
-            loop {
-                match text.get(at) {
-                    None => return Err(ReadError::Truncated),
-                    Some(&record::END) => break at += 1,
-                    Some(_) => fields.push(next_byte(text, &mut at).ok_or(ReadError::Truncated)?),
-                }
+        let mut at = 0;
+        while at < text.len() {
+            let start = text[at];
+            if record::MARKERS.contains(&start) {
+                at += 1;
+                let c = match start {
+                    // Mac OS Roman has no soft hyphen; Unicode's is U+00AD.
+                    record::SOFT_HYPHEN => '\u{ad}',
+                    record::FOOTNOTE => special::FOOTNOTE,
+                    record::HEADER => special::HEADER,
+                    record::FOOTER => special::FOOTER,
+                    _ => continue,
+                };
+                flush(&mut story, &mut pos, &mut pending, &format);
+                pos = story.insert(pos, c.encode_utf8(&mut [0; 4]), &format);
+                continue;
             }
-            flush(&mut story, &mut pos, &mut pending, &format);
-            match start {
-                record::CHAR => format = char_format(&fields, fonts, colors).unwrap_or(format),
-                record::PARA => {
-                    // A record holds until the next one: Story::insert gives each new
-                    // paragraph the ruler of the one before.
-                    if let Some(p) = para_format(&fields) {
-                        story.paragraphs[pos.paragraph].format = p;
+            if start >= record::FIRST_START {
+                at += 1;
+                let mut fields = Vec::new();
+                loop {
+                    match text.get(at) {
+                        None => return Err(ReadError::Truncated),
+                        Some(&record::END) => break at += 1,
+                        Some(_) => fields.push(next_byte(text, &mut at).ok_or(ReadError::Truncated)?),
                     }
                 }
-                record::FIELD => {
-                    if let Some(&n) = fields.first() {
-                        pos = story.insert(pos, special::field(n).encode_utf8(&mut [0; 4]), &format);
+                flush(&mut story, &mut pos, &mut pending, &format);
+                match start {
+                    record::CHAR => format = char_format(&fields, fonts, colors).unwrap_or(format),
+                    record::PARA => {
+                        // A record holds until the next one: Story::insert gives each new
+                        // paragraph the ruler of the one before.
+                        if let Some(p) = para_format(&fields) {
+                            story.paragraphs[pos.paragraph].format = p;
+                        }
                     }
+                    record::FIELD => {
+                        if let Some(&n) = fields.first() {
+                            pos = story.insert(pos, special::field(n).encode_utf8(&mut [0; 4]), &format);
+                        }
+                    }
+                    // Other kinds are not known.
+                    _ => {}
                 }
-                // Other kinds are not known.
-                _ => {}
+                continue;
             }
-            continue;
-        }
-        match next_byte(text, &mut at) {
-            Some(b) => pending.push(b),
-            None => break,
+            match next_byte(text, &mut at) {
+                Some(b) => pending.push(b),
+                None => break,
+            }
         }
     }
     flush(&mut story, &mut pos, &mut pending, &format);
@@ -580,6 +598,8 @@ mod tests {
                     }
                 }
                 "headerstyle" => assert_eq!(first.alignment, Alignment::Center, "{name}"),
+                "pagebreak" => assert_eq!(doc.body.paragraphs[1].break_before, Break::Page, "{name}"),
+                "columnbreak" => assert_eq!(doc.body.paragraphs[1].break_before, Break::Column, "{name}"),
                 _ => {}
             }
             // Every document has the default header and footer: four empty paragraphs.

@@ -6,7 +6,7 @@
 //! Not written yet: page and column breaks, keep-together, styles other than the default ones,
 //! character styles, the paper size and Page Setup settings other than the defaults.
 
-use crate::document::{Document, Paragraph, Story, special};
+use crate::document::{Break, Document, Paragraph, Story, special};
 use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind, Underline, VerticalPosition,
 };
@@ -22,6 +22,9 @@ const USED_SETTINGS: u32 = 0x6000_0000;
 /// Index entry flags: the block holds character or paragraph format records.
 const HOLDS_CHAR_RECORDS: u32 = 0x2000_0000;
 const HOLDS_PARA_RECORDS: u32 = 0x0400_0000;
+/// Index entry flags: the block starts a new page; with the column bit, a new column.
+const PAGE_BREAK: u32 = 0x1000_0000;
+const COLUMN_BREAK: u32 = 0x0800_0000;
 /// Main text index entries for a footnote, header or footer that a marker in the main text
 /// brings in. The unused bit is set, so a reader that skips unused entries skips these.
 const ATTACHED_FOOTNOTE: u32 = 0xc000_0001;
@@ -42,9 +45,31 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
     let mut out = Out::new();
 
     // The texts first, then the blocks that point at them.
-    let main = story_block(&doc.body, BODY, &mut tables);
-    let main_at = out.block(kind::TEXT, &main.bytes);
-    let mut main_index = vec![main.entry(main_at, story_height(&doc.body, doc, metrics))];
+    // The main text, one block from each page or column break to the next.
+    let mut main_index = Vec::new();
+    let mut main_at = None;
+    let mut encoder = Encoder::new(BODY);
+    let paragraphs = &doc.body.paragraphs;
+    let mut from = 0;
+    while from < paragraphs.len() {
+        let to = (from + 1..paragraphs.len())
+            .find(|&i| paragraphs[i].break_before != Break::None)
+            .unwrap_or(paragraphs.len());
+        let group = &paragraphs[from..to];
+        let b = encoder.block(group, &mut tables);
+        let at = out.block(kind::TEXT, &b.bytes);
+        main_at.get_or_insert(at.0);
+        let mut e = b.entry(at, paragraphs_height(group, doc, metrics));
+        let brk = match group[0].break_before {
+            Break::None => 0,
+            Break::Page => PAGE_BREAK,
+            Break::Column => PAGE_BREAK | COLUMN_BREAK,
+        };
+        e[0] |= (brk >> 24) as u8;
+        main_index.push(e);
+        from = to;
+    }
+    let main_at = main_at.expect("a story has a paragraph");
 
     let default_header = || header_footer_default(HEADER_STYLE);
     let default_footer = || header_footer_default(FOOTER_STYLE);
@@ -139,7 +164,7 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
     }
     let root_len = HEADER + root.len() + ROOT_TAIL;
     let end = out.data.len() + root_len;
-    root.extend(root_tail(main_at.0, end));
+    root.extend(root_tail(main_at, end));
     let root_at = out.block(kind::ROOT, &root);
 
     let mut data = out.data;
@@ -457,57 +482,72 @@ impl TextBlock {
 /// and a character format record that name its paragraph style, as in a new document's default
 /// header and footer; the main text has records only where the format differs from Body Style.
 fn story_block(story: &Story, style: u8, tables: &mut Tables) -> TextBlock {
-    let mut b = TextBlock { bytes: Vec::new(), char_records: false, para_records: false };
-    let mut para: Option<&ParaFormat> = None;
-    let body_para = ParaFormat::default();
-    let mut chars = (CharFormat::default(), 0u8);
-    let mut first = true;
-    for p in &story.paragraphs {
-        let wanted = &p.format;
-        let current = para.unwrap_or(&body_para);
-        if (first && style != BODY) || wanted != current {
-            let mut fields = vec![style];
-            fields.extend(para_fields(wanted));
-            record(&mut b.bytes, 0xfc, &fields);
-            b.para_records = true;
-            para = Some(wanted);
-        }
-        let mut at = 0;
-        for run in p.runs() {
-            let text = &p.text()[at..at + run.len];
-            at += run.len;
-            if text.is_empty() {
-                continue;
+    Encoder::new(style).block(&story.paragraphs, tables)
+}
+
+/// Encodes the paragraphs of one story, block by block: a format record holds until the next
+/// one, also in the next block, so the state carries over.
+struct Encoder {
+    style: u8,
+    para: ParaFormat,
+    chars: (CharFormat, u8),
+    first: bool,
+}
+
+impl Encoder {
+    fn new(style: u8) -> Encoder {
+        Encoder { style, para: ParaFormat::default(), chars: (CharFormat::default(), 0), first: true }
+    }
+
+    fn block(&mut self, paragraphs: &[Paragraph], tables: &mut Tables) -> TextBlock {
+        let style = self.style;
+        let mut b = TextBlock { bytes: Vec::new(), char_records: false, para_records: false };
+        for p in paragraphs {
+            let wanted = &p.format;
+            if (self.first && style != BODY) || *wanted != self.para {
+                let mut fields = vec![style];
+                fields.extend(para_fields(wanted));
+                record(&mut b.bytes, 0xfc, &fields);
+                b.para_records = true;
+                self.para = wanted.clone();
             }
-            // WriteNow gives a footnote reference the Footnote Reference Style and a footnote's
-            // number the Footnote Number Style (F3); the document model keeps no character
-            // styles, so the writer recognises the two.
-            let char_style = match text {
-                t if t == special::FOOTNOTE.to_string() => FOOTNOTE_REFERENCE_STYLE,
-                t if t == special::FOOTNOTE_NUMBER.to_string() => FOOTNOTE_NUMBER_STYLE,
-                _ => 0,
-            };
-            if (first && style != BODY) || (run.format.clone(), char_style) != chars {
-                let mut fields = char_fields(&run.format, tables);
-                fields.extend([char_style, 0, style, 0]);
+            let mut at = 0;
+            for run in p.runs() {
+                let text = &p.text()[at..at + run.len];
+                at += run.len;
+                if text.is_empty() {
+                    continue;
+                }
+                // WriteNow gives a footnote reference the Footnote Reference Style and a footnote's
+                // number the Footnote Number Style (F3); the document model keeps no character
+                // styles, so the writer recognises the two.
+                let char_style = match text {
+                    t if t == special::FOOTNOTE.to_string() => FOOTNOTE_REFERENCE_STYLE,
+                    t if t == special::FOOTNOTE_NUMBER.to_string() => FOOTNOTE_NUMBER_STYLE,
+                    _ => 0,
+                };
+                if (self.first && style != BODY) || (run.format.clone(), char_style) != self.chars {
+                    let mut fields = char_fields(&run.format, tables);
+                    fields.extend([char_style, 0, style, 0]);
+                    record(&mut b.bytes, 0xff, &fields);
+                    b.char_records = true;
+                    self.chars = (run.format.clone(), char_style);
+                }
+                self.first = false;
+                put_text(&mut b.bytes, text);
+            }
+            if self.first && style != BODY {
+                // An empty first paragraph still names its style.
+                let mut fields = char_fields(&self.chars.0, tables);
+                fields.extend([self.chars.1, 0, style, 0]);
                 record(&mut b.bytes, 0xff, &fields);
                 b.char_records = true;
-                chars = (run.format.clone(), char_style);
+                self.first = false;
             }
-            first = false;
-            put_text(&mut b.bytes, text);
+            b.bytes.push(0x0d);
         }
-        if first && style != BODY {
-            // An empty first paragraph still names its style.
-            let mut fields = char_fields(&chars.0, tables);
-            fields.extend([chars.1, 0, style, 0]);
-            record(&mut b.bytes, 0xff, &fields);
-            b.char_records = true;
-            first = false;
-        }
-        b.bytes.push(0x0d);
+        b
     }
-    b
 }
 
 fn put_text(out: &mut Vec<u8>, text: &str) {
@@ -533,8 +573,11 @@ fn header_footer_default(_style: u8) -> Story {
 
 /// The height of a story's lines in pixels, as the index blocks record it.
 fn story_height(story: &Story, doc: &Document, metrics: &dyn Metrics) -> u32 {
-    story
-        .paragraphs
+    paragraphs_height(&story.paragraphs, doc, metrics)
+}
+
+fn paragraphs_height(paragraphs: &[Paragraph], doc: &Document, metrics: &dyn Metrics) -> u32 {
+    paragraphs
         .iter()
         .flat_map(|p| lay_out(p, metrics, &Frame::new(&p.format, doc.paper.width)))
         .map(|l| l.height)
@@ -781,6 +824,22 @@ mod tests {
     }
 
     #[test]
+    fn breaks_round_trip() {
+        let mut doc = Document::default();
+        doc.body.insert(
+            crate::document::Position::new(0, 0),
+            "one\rtwo\rthree\rfour",
+            &CharFormat::default(),
+        );
+        doc.body.paragraphs[1].break_before = Break::Page;
+        doc.body.paragraphs[3].break_before = Break::Column;
+        doc.body.paragraphs[2].format.alignment = Alignment::Center;
+        let back = round_trip(&doc);
+        assert_eq!(back.body, doc.body);
+        assert_eq!(crate::wn::main_text_heights(&write(&doc, &Mono)).unwrap().len(), 3);
+    }
+
+    #[test]
     fn tables_share_records_and_point_at_them() {
         let t = table([(1, vec![1, 2, 3]), (2, vec![1, 2, 3]), (3, vec![9])].into_iter());
         // Three entries, the first two sharing the padded record after the index.
@@ -871,13 +930,13 @@ mod tests {
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
-    /// For F3's documents with footnotes, headers and footers, the main text's index lists the
-    /// same kinds of entry as WriteNow's, and the main text and footnotes are the same bytes.
+    /// For F3's documents with breaks, footnotes, headers and footers, the main text's index
+    /// lists the same kinds of entry as WriteNow's.
     #[test]
-    fn lab_attachments_as_writenow() {
+    fn lab_main_index_as_writenow() {
         let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
         let mut seen = 0;
-        for name in ["footnote", "twonotes", "header", "footer"] {
+        for name in ["footnote", "twonotes", "header", "footer", "pagebreak", "columnbreak"] {
             let Ok(theirs) = std::fs::read(std::path::Path::new(&lab).join(format!("docs/F3/{name}.wn")))
             else {
                 continue;
@@ -895,12 +954,15 @@ mod tests {
             };
             let flags = |d: &[u8]| -> Vec<u32> {
                 // The text blocks' "holds records" bits depend on what the block holds.
-                main_index(d).iter().map(|f| if f & UNUSED_BIT != 0 { *f } else { f & 0xc000_0000 }).collect()
+                main_index(d)
+                    .iter()
+                    .map(|f| if f & UNUSED_BIT != 0 { *f } else { f & !0x2400_0000 })
+                    .collect()
             };
             assert_eq!(flags(&ours), flags(&theirs), "{name}");
             seen += 1;
         }
-        assert_eq!(seen, 4);
+        assert_eq!(seen, 6);
     }
 
     /// The blocks a new document starts with, which every document WriteNow saved keeps

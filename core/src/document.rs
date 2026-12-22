@@ -13,6 +13,16 @@ pub struct Run {
     pub format: CharFormat,
 }
 
+/// What makes a paragraph start a new page or column (Format ▸ Page Break and Column Break,
+/// which WriteNow keeps between paragraphs).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Break {
+    #[default]
+    None,
+    Page,
+    Column,
+}
+
 /// One paragraph. The paragraph mark that ends it is not part of `text`.
 ///
 /// The runs cover the text exactly. An empty paragraph keeps one empty run: the format that
@@ -22,11 +32,18 @@ pub struct Paragraph {
     text: String,
     runs: Vec<Run>,
     pub format: ParaFormat,
+    /// A page or column break before the paragraph (main text only).
+    pub break_before: Break,
 }
 
 impl Paragraph {
     pub fn new(text: &str, chars: CharFormat, format: ParaFormat) -> Paragraph {
-        Paragraph { text: text.to_owned(), runs: vec![Run { len: text.len(), format: chars }], format }
+        Paragraph {
+            text: text.to_owned(),
+            runs: vec![Run { len: text.len(), format: chars }],
+            format,
+            break_before: Break::None,
+        }
     }
 
     pub fn text(&self) -> &str {
@@ -82,7 +99,7 @@ impl Paragraph {
     }
 
     /// Splits the paragraph at `at`: the text after it becomes a new paragraph with the same
-    /// ruler, which is returned.
+    /// ruler and no break before it, which is returned.
     pub fn split_off(&mut self, at: usize) -> Paragraph {
         let carry = self.format_at(at).clone();
         let tail_text = self.text.split_off(at);
@@ -95,7 +112,12 @@ impl Paragraph {
             tail_runs.push(Run { len: 0, format: carry });
         }
         self.normalize();
-        let mut tail = Paragraph { text: tail_text, runs: tail_runs, format: self.format.clone() };
+        let mut tail = Paragraph {
+            text: tail_text,
+            runs: tail_runs,
+            format: self.format.clone(),
+            break_before: Break::None,
+        };
         tail.normalize();
         tail
     }
