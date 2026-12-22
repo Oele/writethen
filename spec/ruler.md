@@ -31,7 +31,7 @@ With several paragraphs selected, the ruler shows the settings of the first one.
 - **Shift:** only paragraphs whose formatting is identical to the first paragraph change.
 - **Command:** every selected paragraph moves by the same distance, keeping their relative indents.
 
-Run three times, identical results.
+Run five times (three times on the first lab image, twice after its printer changed), identical results. The core implements this in `core/src/ruler.rs`, with R1 as its test.
 
 ## Open questions
 

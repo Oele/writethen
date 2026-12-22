@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""look: answer simple questions about the emulated Mac's screen, for waiting on the GUI.
+
+    look dark X1 Y1 X2 Y2     number of dark pixels (all channels below 128) in the rectangle
+    look left X1 Y1 X2 Y2     x of the leftmost dark pixel in the rectangle, or -1
+    look wait-dark X1 Y1 X2 Y2 MIN [SECONDS]    wait until at least MIN dark pixels are there
+    look wait-light X1 Y1 X2 Y2 MAX [SECONDS]   wait until at most MAX dark pixels are there
+    look wait-left X1 Y1 X2 Y2 X [SECONDS]      wait until the leftmost dark pixel is at X
+
+The wait forms exit 1 on timeout (default 10 s). Needs Pillow and ImageMagick's import.
+"""
+import io
+import os
+import subprocess
+import sys
+import time
+
+from PIL import Image
+
+DISPLAY = os.environ.get("WRITETHEN_DISPLAY", ":77")
+
+
+def dark(x1, y1, x2, y2):
+    png = subprocess.run(["import", "-display", DISPLAY, "-window", "root", "png:-"],
+                         check=True, capture_output=True).stdout
+    im = Image.open(io.BytesIO(png)).convert("L").crop((x1, y1, x2, y2))
+    return sum(im.histogram()[:128])
+
+
+def left(x1, y1, x2, y2):
+    png = subprocess.run(["import", "-display", DISPLAY, "-window", "root", "png:-"],
+                         check=True, capture_output=True).stdout
+    im = Image.open(io.BytesIO(png)).convert("L")
+    for x in range(x1, x2):
+        if any(im.getpixel((x, y)) < 128 for y in range(y1, y2)):
+            return x
+    return -1
+
+
+def main(argv):
+    if not argv:
+        print(__doc__, file=sys.stderr)
+        return 2
+    cmd, args = argv[0], argv[1:]
+    if cmd == "dark":
+        print(dark(*map(int, args[:4])))
+        return 0
+    if cmd == "left":
+        print(left(*map(int, args[:4])))
+        return 0
+    if cmd == "wait-left":
+        box = list(map(int, args[:4]))
+        want = int(args[4])
+        deadline = time.time() + (float(args[5]) if len(args) > 5 else 10)
+        while True:
+            x = left(*box)
+            if x == want:
+                return 0
+            if time.time() > deadline:
+                print(f"look: wait-left {' '.join(args)} timed out (at {x})", file=sys.stderr)
+                return 1
+            time.sleep(0.3)
+    if cmd in ("wait-dark", "wait-light"):
+        box = list(map(int, args[:4]))
+        limit = int(args[4])
+        deadline = time.time() + (float(args[5]) if len(args) > 5 else 10)
+        while True:
+            n = dark(*box)
+            if (n >= limit) if cmd == "wait-dark" else (n <= limit):
+                return 0
+            if time.time() > deadline:
+                print(f"look: {cmd} {' '.join(args)} timed out ({n} dark pixels)", file=sys.stderr)
+                return 1
+            time.sleep(0.3)
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

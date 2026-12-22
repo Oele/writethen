@@ -38,10 +38,12 @@ $WRITETHEN_LAB/
 2. Run the installer onto Macintosh HD. The 4.0 disks used here install 4.0.1, so the "4.0 → 4.0.2" updater refuses it and the "4.01 to 4.02" updater is the one that works. Save the result as "WriteNow 4.0.2" in the WriteNow 4.0 Folder.
 3. Put AgentBridge in `shared/AgentBridge-Basilisk/` (data fork empty, resource fork in `.rsrc/AgentBridge`, Finder info in `.finf/AgentBridge`: type `APPL`).
 4. Put an alias of AgentBridge in System Folder:Startup Items, and nothing else there (System 7.5.5 ships Stickies as a startup item: remove it).
-5. In the Chooser, select the LaserWriter 300/LS on the printer port, with AppleTalk inactive. Without a chosen printer, Page Setup and Print only show "That operation can't be completed". LaserWriter 8 needs AppleTalk, which the lab does not have. Choosing the printer also puts a desktop printer icon on the desktop.
-6. Close all Finder windows, empty the Trash and shut down from the Special menu. Copy the disk image to `images/golden.dsk`.
+5. In the Chooser, select LaserWriter 8 and let it switch AppleTalk to active (it asks for a restart; no printer needs to be found). Without a chosen printer, Page Setup and Print only show "That operation can't be completed". The LaserWriter 300/LS, which works without AppleTalk, is not usable: with it chosen WriteNow quit with "error of type 4" at random moments, at launch and on File > New.
+6. Close all Finder windows, empty the Trash and shut down from the Special menu. Copy the disk image to `images/golden.dsk`. `wn finder` boots a copy without opening WriteNow, for such maintenance: shut it down from the Special menu and copy `run/run.dsk`.
 
-WriteNow is not a startup item: launched at boot next to the desktop printer, it quit with "error of type 4" every time. `wn start` opens it from the Finder instead, once AgentBridge reports the Mac is up.
+After a crash, WriteNow leaves files such as Untitled-1 and Clipboard-1 in the System Folder: never make a golden image from such a run without removing them.
+
+WriteNow is not a startup item: `wn start` opens it from the Finder once AgentBridge reports the Mac is up (with the LaserWriter 300/LS chosen it quit at boot every time; the Finder route has stayed).
 
 ## Pitfalls
 

@@ -1,0 +1,290 @@
+//! The document: a list of paragraphs, each with its text, its runs of character formatting and
+//! its ruler.
+
+use std::ops::Range;
+
+use crate::format::{CharFormat, ParaFormat};
+
+/// A stretch of text with one character format. `len` counts bytes of the paragraph's UTF-8 text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Run {
+    pub len: usize,
+    pub format: CharFormat,
+}
+
+/// One paragraph. The paragraph mark that ends it is not part of `text`.
+///
+/// The runs cover the text exactly. An empty paragraph keeps one empty run: the format that
+/// typing there will get.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Paragraph {
+    text: String,
+    runs: Vec<Run>,
+    pub format: ParaFormat,
+}
+
+impl Paragraph {
+    pub fn new(text: &str, chars: CharFormat, format: ParaFormat) -> Paragraph {
+        Paragraph {
+            text: text.to_owned(),
+            runs: vec![Run { len: text.len(), format: chars }],
+            format,
+        }
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn runs(&self) -> &[Run] {
+        &self.runs
+    }
+
+    /// The format of the character before `at`, or of the first character when `at` is 0: what
+    /// typing at `at` continues with.
+    pub fn format_at(&self, at: usize) -> &CharFormat {
+        let mut end = 0;
+        for run in &self.runs {
+            end += run.len;
+            if at <= end && (at > end - run.len || at == 0) {
+                return &run.format;
+            }
+        }
+        &self.runs.last().expect("a paragraph always has a run").format
+    }
+
+    pub fn insert(&mut self, at: usize, s: &str, format: &CharFormat) {
+        assert!(self.text.is_char_boundary(at), "insert inside a character");
+        self.text.insert_str(at, s);
+        let index = self.split_runs_at(at);
+        self.runs.insert(index, Run { len: s.len(), format: format.clone() });
+        self.normalize();
+    }
+
+    pub fn delete(&mut self, range: Range<usize>) {
+        assert!(self.text.is_char_boundary(range.start) && self.text.is_char_boundary(range.end));
+        let keep = self.format_at(range.start).clone();
+        self.text.replace_range(range.clone(), "");
+        let first = self.split_runs_at(range.start);
+        let last = self.split_runs_at(range.end);
+        self.runs.drain(first..last);
+        if self.text.is_empty() {
+            self.runs = vec![Run { len: 0, format: keep }];
+        }
+        self.normalize();
+    }
+
+    /// Changes the character format of `range` with `change`.
+    pub fn change_format(&mut self, range: Range<usize>, change: impl Fn(&CharFormat) -> CharFormat) {
+        let first = self.split_runs_at(range.start);
+        let last = self.split_runs_at(range.end);
+        for run in &mut self.runs[first..last] {
+            run.format = change(&run.format);
+        }
+        self.normalize();
+    }
+
+    /// Splits the paragraph at `at`: the text after it becomes a new paragraph with the same
+    /// ruler, which is returned.
+    pub fn split_off(&mut self, at: usize) -> Paragraph {
+        let carry = self.format_at(at).clone();
+        let tail_text = self.text.split_off(at);
+        let index = self.split_runs_at(at);
+        let mut tail_runs = self.runs.split_off(index);
+        if self.runs.is_empty() {
+            self.runs.push(Run { len: 0, format: carry.clone() });
+        }
+        if tail_runs.is_empty() {
+            tail_runs.push(Run { len: 0, format: carry });
+        }
+        self.normalize();
+        let mut tail = Paragraph { text: tail_text, runs: tail_runs, format: self.format.clone() };
+        tail.normalize();
+        tail
+    }
+
+    /// Appends `other`'s text and runs; this paragraph's ruler stays.
+    pub fn join(&mut self, other: Paragraph) {
+        if other.text.is_empty() {
+            return;
+        }
+        if self.text.is_empty() {
+            self.runs.clear();
+        }
+        self.text.push_str(&other.text);
+        self.runs.extend(other.runs);
+        self.normalize();
+    }
+
+    /// Makes `at` a run boundary and returns the index of the run that starts there (which may
+    /// be `runs.len()`). Looks only at the runs, so it also works while the text is being changed.
+    fn split_runs_at(&mut self, at: usize) -> usize {
+        let mut start = 0;
+        for i in 0..self.runs.len() {
+            let len = self.runs[i].len;
+            if at == start {
+                return i;
+            }
+            if at < start + len {
+                let head = at - start;
+                let format = self.runs[i].format.clone();
+                self.runs[i].len = head;
+                self.runs.insert(i + 1, Run { len: len - head, format });
+                return i + 1;
+            }
+            start += len;
+        }
+        self.runs.len()
+    }
+
+    /// Drops empty runs (keeping one if the text is empty) and merges neighbours with equal
+    /// formats.
+    fn normalize(&mut self) {
+        if self.text.is_empty() {
+            let keep = self.runs.iter().find(|r| r.len == 0).or(self.runs.first()).cloned();
+            self.runs = vec![Run { len: 0, ..keep.expect("a paragraph always has a run") }];
+            return;
+        }
+        let mut merged: Vec<Run> = Vec::with_capacity(self.runs.len());
+        for run in self.runs.drain(..) {
+            if run.len == 0 {
+                continue;
+            }
+            match merged.last_mut() {
+                Some(last) if last.format == run.format => last.len += run.len,
+                _ => merged.push(run),
+            }
+        }
+        self.runs = merged;
+        debug_assert_eq!(self.runs.iter().map(|r| r.len).sum::<usize>(), self.text.len());
+    }
+}
+
+/// A place in the document: a paragraph and a byte offset into its text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Position {
+    pub paragraph: usize,
+    pub offset: usize,
+}
+
+impl Position {
+    pub fn new(paragraph: usize, offset: usize) -> Position {
+        Position { paragraph, offset }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Document {
+    pub paragraphs: Vec<Paragraph>,
+}
+
+impl Default for Document {
+    fn default() -> Self {
+        Document {
+            paragraphs: vec![Paragraph::new("", CharFormat::default(), ParaFormat::default())],
+        }
+    }
+}
+
+impl Document {
+    /// The text with a carriage return between paragraphs, as the Mac writes it.
+    pub fn text(&self) -> String {
+        let parts: Vec<&str> = self.paragraphs.iter().map(Paragraph::text).collect();
+        parts.join("\r")
+    }
+
+    /// Inserts `s` at `at` in `format`. A carriage return or line feed in `s` ends a paragraph:
+    /// the new paragraph gets the ruler of the one it was split from. Returns the position after
+    /// the inserted text.
+    pub fn insert(&mut self, at: Position, s: &str, format: &CharFormat) -> Position {
+        let mut pos = at;
+        for (i, piece) in s.split(['\r', '\n']).enumerate() {
+            if i > 0 {
+                let tail = self.paragraphs[pos.paragraph].split_off(pos.offset);
+                self.paragraphs.insert(pos.paragraph + 1, tail);
+                pos = Position::new(pos.paragraph + 1, 0);
+            }
+            if !piece.is_empty() {
+                self.paragraphs[pos.paragraph].insert(pos.offset, piece, format);
+                pos.offset += piece.len();
+            }
+        }
+        pos
+    }
+
+    /// Deletes from `from` to `to`, joining paragraphs when the range spans paragraph marks.
+    /// The joined paragraph keeps the first paragraph's ruler.
+    pub fn delete(&mut self, from: Position, to: Position) {
+        assert!(from <= to);
+        if from.paragraph == to.paragraph {
+            self.paragraphs[from.paragraph].delete(from.offset..to.offset);
+            return;
+        }
+        let first_len = self.paragraphs[from.paragraph].text().len();
+        self.paragraphs[from.paragraph].delete(from.offset..first_len);
+        let mut last = self.paragraphs[to.paragraph].clone();
+        last.delete(0..to.offset);
+        self.paragraphs.drain(from.paragraph + 1..=to.paragraph);
+        self.paragraphs[from.paragraph].join(last);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bold() -> CharFormat {
+        CharFormat { bold: true, ..CharFormat::default() }
+    }
+
+    #[test]
+    fn typing_and_runs() {
+        let mut d = Document::default();
+        let plain = CharFormat::default();
+        let mut at = d.insert(Position::new(0, 0), "Alpha ", &plain);
+        at = d.insert(at, "bravo", &bold());
+        d.insert(at, " charlie.", &plain);
+        let p = &d.paragraphs[0];
+        assert_eq!(p.text(), "Alpha bravo charlie.");
+        let lens: Vec<(usize, bool)> = p.runs().iter().map(|r| (r.len, r.format.bold)).collect();
+        assert_eq!(lens, [(6, false), (5, true), (9, false)]);
+        assert!(p.format_at(8).bold);
+        assert!(p.format_at(11).bold, "typing after a bold word continues bold");
+        assert!(!p.format_at(12).bold);
+    }
+
+    #[test]
+    fn paragraphs_split_and_join() {
+        let mut d = Document::default();
+        let plain = CharFormat::default();
+        d.insert(Position::new(0, 0), "Alpha\rBravo\rCharlie", &plain);
+        assert_eq!(d.paragraphs.len(), 3);
+        assert_eq!(d.text(), "Alpha\rBravo\rCharlie");
+        d.paragraphs[1].format.left_margin = crate::units::Twips::inches(2);
+        d.delete(Position::new(0, 3), Position::new(1, 2));
+        assert_eq!(d.text(), "Alpavo\rCharlie");
+        assert_eq!(d.paragraphs[0].format.left_margin, crate::units::Twips::inches(1));
+    }
+
+    #[test]
+    fn formatting_a_range() {
+        let mut d = Document::default();
+        d.insert(Position::new(0, 0), "Alpha bravo charlie.", &CharFormat::default());
+        d.paragraphs[0].change_format(6..11, |f| CharFormat { italic: true, ..f.clone() });
+        let p = &d.paragraphs[0];
+        let lens: Vec<(usize, bool)> = p.runs().iter().map(|r| (r.len, r.format.italic)).collect();
+        assert_eq!(lens, [(6, false), (5, true), (9, false)]);
+        let mut p2 = p.clone();
+        p2.change_format(0..20, |f| CharFormat { italic: false, ..f.clone() });
+        assert_eq!(p2.runs().len(), 1);
+    }
+
+    #[test]
+    fn deleting_everything_keeps_the_format() {
+        let mut p = Paragraph::new("bold", bold(), ParaFormat::default());
+        p.delete(0..4);
+        assert_eq!(p.text(), "");
+        assert_eq!(p.runs().len(), 1);
+        assert!(p.format_at(0).bold);
+    }
+}

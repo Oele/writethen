@@ -1,5 +1,5 @@
 #!/bin/bash
-# wn start|stop|stop-all|status
+# wn start|finder|stop|stop-all|status
 #
 # Runs the reference WriteNow 4.0.2 in Basilisk II on a private Xvfb display.
 # Every start begins from a fresh copy of $WRITETHEN_LAB/images/golden.dsk, so
@@ -31,9 +31,9 @@ boot() {
     setsid "$BASILISK" --config "$RUN/prefs" > "$LAB/logs/basilisk.log" 2>&1 < /dev/null &
   echo $! > "$RUN/basilisk.pid"
   # The golden image starts only AgentBridge at boot. WriteNow is opened from the Finder once
-  # the Mac is up: as a startup item next to the LaserWriter 300/LS desktop printer it quit with
-  # error type 4 on every boot, and AgentBridge 1.0.1 can neither launch it (launch_app reports
-  # success, nothing starts) nor open it (open_document is not implemented).
+  # the Mac is up, which also keeps the start under our control. AgentBridge 1.0.1 can neither
+  # launch it (launch_app reports success, nothing starts) nor open it (open_document is not
+  # implemented).
   # Option-Command-O opens the selection and closes the window it was in, so no Finder window
   # is left behind. Super is Option in this Basilisk II build.
   for i in $(seq 1 90); do
@@ -43,6 +43,7 @@ boot() {
   done
   [ -f "$AB/heartbeat" ] || { echo "timeout: AgentBridge did not start" >&2; return 1; }
   sleep 2
+  if [ "${1:-}" = finder ]; then echo "the Mac is up after ~${i}s, the Finder in front"; return 0; fi
   "$HERE/m" click 764 67; sleep 0.8                 # the Macintosh HD icon; brings the Finder forward
   "$HERE/m" key super+alt+o; sleep 2
   "$HERE/m" type 'WriteNow'; sleep 0.5               # type-select "WriteNow 4.0 Folder"
@@ -61,6 +62,9 @@ start)
   if emu_up; then echo "already running (pid $(cat "$RUN/basilisk.pid"))"; exit 0; fi
   # Now and then the emulator dies silently early in the boot; one retry covers that.
   boot || { echo "retrying once" >&2; "$0" stop > /dev/null; cp "$LAB/logs/basilisk.log" "$LAB/logs/basilisk-failed.log"; boot; };;
+finder) # boot without opening WriteNow, to maintain the golden image
+  if emu_up; then echo "already running (pid $(cat "$RUN/basilisk.pid"))"; exit 0; fi
+  boot finder;;
 stop)
   if emu_up; then
     pid=$(cat "$RUN/basilisk.pid"); kill "$pid"
@@ -75,5 +79,5 @@ stop-all)
 status)
   if emu_up; then echo "emulator running (pid $(cat "$RUN/basilisk.pid"))"; else echo "emulator not running"; fi
   if [ -f "$AB/heartbeat" ]; then tr '\r' '\n' < "$AB/heartbeat" | grep -E 'FRONTAPP|TS' || true; fi;;
-*) echo "usage: wn start|stop|stop-all|status" >&2; exit 2;;
+*) echo "usage: wn start|finder|stop|stop-all|status" >&2; exit 2;;
 esac

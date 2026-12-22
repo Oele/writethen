@@ -1,0 +1,7 @@
+//! The core of WriteThen: the document model and the editing rules of WriteNow, without any user
+//! interface. Each rule follows a behaviour observed in WriteNow and written down in `spec/`.
+
+pub mod document;
+pub mod format;
+pub mod ruler;
+pub mod units;

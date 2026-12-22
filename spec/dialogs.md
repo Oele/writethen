@@ -112,11 +112,12 @@ The first-line indent is given as a position from the paper edge, like the left 
 
 ## Apple
 
-**About WriteNow…** In the lab this quits WriteNow with "error of type 4" instead of showing anything; WriteNow also quit that way when it was launched as a startup item (see harness/README.md). Not yet understood.
+**About WriteNow…** In the lab this opens a new, empty untitled document and shows nothing else (seen twice, with and without other documents open). While the LaserWriter 300/LS was the chosen printer it quit WriteNow with "error of type 4" instead, as File > New sometimes did; with LaserWriter 8 neither happens. Not yet understood.
 
 ## Open questions
 
 - What the Count dialog counts as a character (27 for 26 typed) and as a word.
 - Where the 0.81 in. and 0.9 in. header/footer heights come from.
+- Why About WriteNow… opens a new document.
 - The full lists of document types for Open and Insert.
 - The pop-up menus in Insert Horizontal Line, Merge Helper and the style dialogs.

@@ -11,10 +11,25 @@ PY=${WRITETHEN_PYTHON:-python3}
 name=$1 out=$2 type=${3:-writenow}
 m() { "$HERE/m" "$@"; }
 
-m menu 53 9 80 123; sleep 1.5          # File > Save As...
-m click 514 211; sleep 1               # Desktop
-m dclick 272 157; sleep 1              # Macintosh HD, the first entry on the desktop
-m key Tab; sleep 0.3                   # focus (and select) the name field
+look() { "$PY" "$HERE/look" "$@"; }
+
+# The dialog's position and controls are fixed; the checks below wait for it instead of
+# trusting fixed pauses (the first Save As after a boot takes noticeably longer to appear).
+POPUP="230 128 400 140"                # the folder pop-up above the file list
+m menu 53 9 80 123                     # File > Save As...
+look wait-dark 478 272 552 296 100     # the Save button is drawn
+sleep 0.3
+for try in 1 2 3; do
+  m click 514 211                      # Desktop
+  if look wait-left $POPUP 296 3; then break; fi   # the pop-up says "Desktop"
+done
+m dclick 272 157                       # Macintosh HD, the first entry on the desktop
+look wait-left $POPUP 278 5            # the pop-up says "Macintosh HD"
+sleep 0.3
+# Click into the name field and clear it. Tab would also reach it, but after a folder change
+# the dialog moves the focus itself, and a Tab that arrives before that ends up elsewhere.
+m click 448 299; sleep 0.3
+m key $(printf "BackSpace %.0s" $(seq 1 32)); sleep 0.3
 m type "$name"; sleep 0.3
 case $type in
   writenow) m click 340 345;;
@@ -27,5 +42,7 @@ case $type in
   *) echo "unknown type $type" >&2; exit 2;;
 esac
 sleep 0.3
-m key Return; sleep 1.5
+m key Return
+look wait-light 478 272 552 296 5      # the dialog has closed
+sleep 0.5
 "$PY" "$HERE/getfile" "$name" "$out"

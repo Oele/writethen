@@ -9,7 +9,7 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - [x] Host-side control: mouse, keyboard and screenshots through xdotool on a private Xvfb display; AgentBridge inside the Mac for launching and switching applications.
 - [x] First verified behaviour: ruler drags with Shift and Command ([spec/ruler.md](../spec/ruler.md), experiment R1).
 - [x] Getting saved documents out of the Mac, to read text and formatting precisely instead of from pixels. WriteNow cannot save onto the shared folder, so `harness/getfile` reads them from a snapshot of the Mac's disk image; `harness/savedoc` saves in any of WriteNow's seven file types.
-- [x] A printer in the golden image (LaserWriter 300/LS), so Page Setup and Print work.
+- [x] A printer in the golden image (LaserWriter 8), so Page Setup and Print work.
 
 ## Phase 1: inventory and specification (in progress)
 
@@ -20,7 +20,9 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - The file format, from documents that differ in one property at a time, checked against libmwaw.
 - Each statement in the spec links to an experiment that can be run again.
 
-## Phase 2: core (Rust, no GUI)
+## Phase 2: core (Rust, no GUI) (started alongside phase 1)
+
+- [x] Workspace and `writethen-core` crate: lengths, character and paragraph formats with WriteNow's defaults, a paragraph-list document model with runs, and the ruler's three drag rules (R1).
 
 - Document model, editing commands, selection, undo, our own layout engine (line breaking, pagination, columns, footnotes), reading and writing WriteNow files, RTF.
 - A scenario format shared by both sides: a sequence of user actions and the expected observation. Scenarios run headless against the core and, through the harness, against the original.

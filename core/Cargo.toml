@@ -1,0 +1,9 @@
+[package]
+name = "writethen-core"
+version = "0.1.0"
+description = "Document model and editing rules of WriteThen, a re-creation of the WriteNow word processor"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
