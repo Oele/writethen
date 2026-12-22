@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::document::Paragraph;
-use crate::format::{CharFormat, LineSpacing, ParaFormat, VerticalPosition};
+use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, VerticalPosition};
 use crate::units::Twips;
 
 /// How wide and tall characters are.
@@ -147,6 +147,7 @@ pub fn lay_out(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame) -> Vec<Line>
             prev = Some(c);
         }
         edges.retain(|&(o, _)| o <= end);
+        align(text, &mut edges, frame.right, p.format.alignment, end >= text.len());
         let top = lines.last().map_or(0.0, |l: &Line| l.top + l.height);
         let (height, baseline) = line_height(p, metrics, start..end);
         lines.push(Line { range: start..end, edges, top, height, baseline });
@@ -156,6 +157,49 @@ pub fn lay_out(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame) -> Vec<Line>
         start = end;
     }
     lines
+}
+
+/// Moves a laid-out line's edges for its paragraph's alignment (spec/layout.md). The width that
+/// counts is the text's without the spaces at its end. Centred text is shifted by half the
+/// spare room (rounded down: untested), right-aligned text by all of it. A justified line but
+/// the paragraph's last spreads the spare room over its spaces, each the same whole number of
+/// pixels, the pixels left over one each to the last spaces.
+fn align(text: &str, edges: &mut [(usize, f64)], right: f64, alignment: Alignment, last: bool) {
+    // The edge after the last character that is not a trailing space.
+    let mut end_edge = edges.len() - 1;
+    while end_edge > 0 && text[edges[end_edge - 1].0..edges[end_edge].0] == *" " {
+        end_edge -= 1;
+    }
+    let spare = (right - edges[end_edge].1).max(0.0);
+    match alignment {
+        Alignment::Left => {}
+        Alignment::Center | Alignment::Right => {
+            let shift = if alignment == Alignment::Right { spare } else { (spare / 2.0).floor() };
+            for e in edges.iter_mut() {
+                e.1 += shift;
+            }
+        }
+        Alignment::Justify if !last => {
+            let gaps: Vec<usize> =
+                (0..end_edge).filter(|&i| text[edges[i].0..edges[i + 1].0] == *" ").collect();
+            if gaps.is_empty() {
+                return;
+            }
+            let n = gaps.len() as f64;
+            let base = (spare / n).floor();
+            let more = (spare - base * n).round() as usize;
+            let mut added = 0.0;
+            let mut next_gap = 0;
+            for (i, edge) in edges.iter_mut().enumerate() {
+                edge.1 += added;
+                if next_gap < gaps.len() && gaps[next_gap] == i {
+                    added += base + if next_gap >= gaps.len() - more { 1.0 } else { 0.0 };
+                    next_gap += 1;
+                }
+            }
+        }
+        Alignment::Justify => {}
+    }
 }
 
 /// How far superscript and subscript text is moved up or down, in pixels.
@@ -427,6 +471,24 @@ mod tests {
         let frame = Frame { first: 5.0, left: 0.0, right: 30.0, tabs: vec![10.0] };
         let edges: Vec<f64> = lay_out(&p, &Mono, &frame)[0].edges.iter().map(|e| e.1).collect();
         assert_eq!(edges, [5.0, 6.0, 7.0, 10.0, 11.0]);
+    }
+
+    fn starts(text: &str, width: u32, alignment: Alignment) -> Vec<Vec<f64>> {
+        let frame = Frame { first: 0.0, left: 0.0, right: f64::from(width), tabs: vec![] };
+        let format = ParaFormat { alignment, ..ParaFormat::default() };
+        let p = Paragraph::new(text, CharFormat::default(), format);
+        lay_out(&p, &Mono, &frame).iter().map(|l| l.edges.iter().map(|e| e.1).collect()).collect()
+    }
+
+    #[test]
+    fn alignment() {
+        assert_eq!(starts("ab", 7, Alignment::Center), [[2.0, 3.0, 4.0]]);
+        assert_eq!(starts("ab ", 7, Alignment::Right), [[5.0, 6.0, 7.0, 8.0]]);
+        // "a b c d" is 7 wide in 12: 5 spare pixels over 3 spaces, 1 each and the last two 2.
+        let lines = starts("a b c d eeeee", 12, Alignment::Justify);
+        assert_eq!(lines[0], [0.0, 1.0, 3.0, 4.0, 7.0, 8.0, 11.0, 12.0, 13.0]);
+        // The paragraph's last line stays left-aligned.
+        assert_eq!(lines[1], [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]);
     }
 
     #[test]

@@ -40,6 +40,14 @@ A tab moves to the first tab stop right of where the text has reached; a stop ex
 
 A tab that does fit is no break opportunity: in L3, "Alpha⇥Bravo⇥Charlie⇥supercalifragilistic" broke inside the long word, after the last character that fitted, as a word longer than the line does.
 
+## Alignment
+
+Measured in screenshots: F2's centred and right-aligned "Alpha bravo charlie." (124 pixels wide, one line, each run once) and L2's justified paragraph, compared word by word with the same lines left-aligned in L1.
+
+- A centred line starts half the spare room in: 73 + (468 − 124) / 2 = 245. How an odd number of spare pixels is split is not yet known.
+- A right-aligned line ends on the right margin: it starts at 541 − 124 = 417.
+- A justified line, except the paragraph's last, spreads the spare room over its spaces (not the spaces at its end): each space gets the same whole number of pixels, and the pixels left over go one each to the last spaces of the line. In all six lines of L2 this gives every word's position exactly; for instance 31 spare pixels over 11 spaces are 2, 2, then 3 for the other nine. The paragraph's last line stays left-aligned, and the lines break where they would left-aligned.
+
 ## Line heights and baselines
 
 Every WriteNow document records the height in pixels of its text as WriteNow laid it out on screen (spec/file-format.md, index blocks), and experiment L4 adds documents of capital H's, whose baselines show in a screenshot (the row below an H's last row of ink). L4 has 19 variants, each run once: 24-point Geneva, Times, Palatino, New York, Courier, Helvetica and Symbol, Chicago 12, Geneva 30 and Times 36 (sizes without a bitmap font), one 24-point H in a 12-point line, superscript, subscript, outline and shadow.
@@ -56,6 +64,8 @@ A paragraph's line spacing (16 points in a new document) counts as a quarter, ro
 The recorded height of all 56 L1 to L4 documents and all 58 F1 to F3 documents (line spacings of 15, 16 and 17 points, and fixed spacing among them) agree with this rule.
 
 ## Open questions
+
+- Centring with an odd number of spare pixels; alignment of lines that hold tabs; whether trailing spaces count for centred and right-aligned lines.
 
 - A tab after a space: whether the text after it can go to the next line from that space.
 - Centre, right and decimal tabs.
