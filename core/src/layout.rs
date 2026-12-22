@@ -207,16 +207,17 @@ const SCRIPT_SHIFT: f64 = 4.0;
 
 /// The height of the line holding `range` of a paragraph, and its baseline from its top.
 ///
-/// The paragraph's line spacing counts as a quarter, rounded down, below the baseline and the
-/// rest above it (15 points: 12 and 3; 16: 12 and 4; 17: 13 and 4). With flexible spacing the line reaches up to the higher of
-/// that and the highest ascent of its text, and down to the lower of that and the lowest
-/// descent; superscript text is 4 pixels higher, subscript 4 lower. The baseline is at the
-/// line's ascent. (L1 to L4, F1 to F3: the recorded height of every document, with spacings
-/// of 15, 16 and 17 points, and the baselines of 9 to 36-point text. Where the baseline goes
-/// with fixed spacing is untested.)
+/// With flexible spacing, a line of S points centres the ascent and descent of its text's
+/// fonts in S, the odd pixel going below: the baseline is (S + ascent − descent) / 2 below the
+/// top, rounded down (L5: Geneva 9 and 12 and Times 12, spacings of 14 to 40 points). Text
+/// reaching further, because it is larger or raised or lowered (superscript 4 pixels up,
+/// subscript 4 down), makes the line taller; ascent and descent for the centring are those of
+/// the text unmoved. With fixed spacing every line is S tall with its baseline at four fifths
+/// of S, rounded down (L4, L5: 12, 16 and 20 points). (L1 to L5, F1 to F3: the recorded height
+/// of every document.)
 fn line_height(p: &Paragraph, metrics: &dyn Metrics, range: Range<usize>) -> (f64, f64) {
-    let mut ascent: f64 = 0.0;
-    let mut descent: f64 = 0.0;
+    let (mut ascent, mut descent) = (0.0f64, 0.0f64);
+    let (mut font_ascent, mut font_descent) = (0.0f64, 0.0f64);
     let mut measure = |f: &CharFormat| {
         let (a, d) = metrics.vertical(f);
         let shift = match f.vertical {
@@ -224,6 +225,8 @@ fn line_height(p: &Paragraph, metrics: &dyn Metrics, range: Range<usize>) -> (f6
             VerticalPosition::Normal => 0.0,
             VerticalPosition::Subscript => -SCRIPT_SHIFT,
         };
+        font_ascent = font_ascent.max(a);
+        font_descent = font_descent.max(d);
         ascent = ascent.max(a + shift);
         descent = descent.max(d - shift);
     };
@@ -238,17 +241,18 @@ fn line_height(p: &Paragraph, metrics: &dyn Metrics, range: Range<usize>) -> (f6
         }
         at += run.len;
     }
-    let (spacing, flexible) = match p.format.line_spacing {
-        LineSpacing::Flexible(s) => (px(s), true),
-        LineSpacing::Fixed(s) => (px(s), false),
-    };
-    let below = (spacing / 4.0).floor();
-    let above = spacing - below;
-    if flexible {
-        let ascent = ascent.max(above);
-        (ascent + descent.max(below), ascent)
-    } else {
-        (spacing, above)
+    match p.format.line_spacing {
+        LineSpacing::Flexible(s) => {
+            let spacing = px(s);
+            let above = ((spacing + font_ascent - font_descent) / 2.0).floor();
+            let below = spacing - above;
+            let ascent = ascent.max(above);
+            (ascent + descent.max(below), ascent)
+        }
+        LineSpacing::Fixed(s) => {
+            let spacing = px(s);
+            (spacing, (spacing * 4.0 / 5.0).floor())
+        }
     }
 }
 
@@ -474,6 +478,55 @@ mod tests {
         assert_eq!(edges, [5.0, 6.0, 7.0, 10.0, 11.0]);
     }
 
+    /// Fonts with the ascents and descents of three of the System's bitmap fonts.
+    struct Fonts;
+
+    impl Metrics for Fonts {
+        fn advance(&self, _: &CharFormat, _: char) -> f64 {
+            1.0
+        }
+        fn vertical(&self, f: &CharFormat) -> (f64, f64) {
+            match (f.font.as_str(), f.size) {
+                ("Geneva", 12) => (12.0, 3.0),
+                ("Geneva", 9) => (10.0, 2.0),
+                ("Times", 12) => (9.0, 3.0),
+                other => panic!("no metrics for {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn baselines_measured_in_l5() {
+        let line = |font: &str, size: u16, spacing: LineSpacing| {
+            let chars = CharFormat { font: font.to_owned(), size, ..CharFormat::default() };
+            let p = Paragraph::new("H", chars, ParaFormat { line_spacing: spacing, ..ParaFormat::default() });
+            line_height(&p, &Fonts, 0..1)
+        };
+        let flexible = |points: i32| LineSpacing::Flexible(Twips(points * 20));
+        let fixed = |points: i32| LineSpacing::Fixed(Twips(points * 20));
+        // (spacing in points, line height, baseline) as L5 measured them for Geneva 12.
+        for (points, height, baseline) in [
+            (14, 15, 12),
+            (16, 16, 12),
+            (18, 18, 13),
+            (19, 19, 14),
+            (20, 20, 14),
+            (21, 21, 15),
+            (22, 22, 15),
+            (23, 23, 16),
+            (24, 24, 16),
+            (30, 30, 19),
+            (40, 40, 24),
+        ] {
+            assert_eq!(line("Geneva", 12, flexible(points)), (height as f64, baseline as f64), "{points}");
+        }
+        assert_eq!(line("Geneva", 9, flexible(20)), (20.0, 14.0));
+        assert_eq!(line("Times", 12, flexible(20)), (20.0, 13.0));
+        assert_eq!(line("Geneva", 12, fixed(12)), (12.0, 9.0));
+        assert_eq!(line("Geneva", 12, fixed(20)), (20.0, 16.0));
+        assert_eq!(line("Geneva", 9, fixed(16)), (16.0, 12.0));
+    }
+
     fn starts(text: &str, width: u32, alignment: Alignment) -> Vec<Vec<f64>> {
         let frame = Frame { first: 0.0, left: 0.0, right: f64::from(width), tabs: vec![] };
         let format = ParaFormat { alignment, ..ParaFormat::default() };
@@ -530,7 +583,7 @@ mod tests {
         let metrics = ScreenMetrics::parse(&metrics);
         let mut failures = Vec::new();
         let mut seen = 0;
-        for experiment in ["F1", "F2", "F3"] {
+        for experiment in ["F1", "F2", "F3", "L5", "L6"] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             for path in entries.flatten().map(|e| e.path()) {
                 if path.extension().is_none_or(|e| e != "wn") {

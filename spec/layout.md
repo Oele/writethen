@@ -52,7 +52,20 @@ Measured in screenshots: F2's centred and right-aligned "Alpha bravo charlie." (
 
 Every WriteNow document records the height in pixels of its text as WriteNow laid it out on screen (spec/file-format.md, index blocks), and experiment L4 adds documents of capital H's, whose baselines show in a screenshot (the row below an H's last row of ink). L4 has 26 variants: 24-point Geneva, Times, Palatino, New York, Courier, Helvetica and Symbol, Chicago 12, Geneva 26 and 30, Times 30 and 36, Palatino 30 and Helvetica 30 (sizes without a bitmap font), one 24-point H in a 12-point line, superscript, subscript, outline and shadow, line spacings of 8, 12, 20 and 24 points, and a fixed 16 points under 24-point text.
 
-A paragraph's line spacing (16 points in a new document) counts as a quarter, rounded down, below the baseline and the rest above it: 16 points is 12 pixels above and 4 below, 15 is 12 and 3, 17 is 13 and 4. With flexible spacing, a line reaches up to the higher of that and the highest ascent of its text, and down to the lower of that and the lowest descent; its baseline is that far below its top.
+A paragraph's line spacing is 16 points in a new document. With flexible spacing, a line of S points centres the ascent and descent of its fonts in S, the odd pixel going below: the baseline is (S + ascent − descent) / 2 pixels below the top, rounded down, and the rest of S is below it. Text that reaches further (a larger font in the line, superscript or subscript, outline or shadow) makes the line taller, up to the highest ascent and down to the lowest descent; the centring uses the ascent and descent of the text where it would be without superscript or subscript. With fixed spacing every line is S pixels tall, with its baseline four fifths of S below the top, rounded down.
+
+Experiment L5 (each variant run once) measures this against a reference: a first paragraph "HHHH" in Geneva 12 at 16 points (top at screen y 64, baseline 12 below it), then a paragraph of H's with the variant's spacing.
+
+| Text | Spacing | Line height | Baseline below the top |
+|---|---|---|---|
+| Geneva 12 (ascent 12, descent 3) | flexible 14 | 15 | 12 |
+| Geneva 12 | flexible 18, 19, 20, 21, 22, 23, 24 | the spacing | 13, 14, 14, 15, 15, 16, 16 |
+| Geneva 12 | flexible 30, 40 | the spacing | 19, 24 |
+| Geneva 9 (10, 2) | flexible 20 | 20 | 14 |
+| Times 12 (9, 3) | flexible 20 | 20 | 13 |
+| Geneva 24 (22, 6) | flexible 40 | 40 | 28 |
+| Geneva 12 | fixed 12, 20 | 12, 20 | 9, 16 |
+| Geneva 9 | fixed 16 | 16 | 12 |
 
 - Every 9 to 14-point font in the lab gives lines of 16 pixels with the baseline 12 below the top (Geneva 9, whose ascent is 10, included); Geneva 14 gives 18 (ascent 14, descent 4).
 - At 24 points the lines are exactly ascent plus descent: Courier 22, Times 24, Palatino and Helvetica 25, New York 26, Geneva 28, Symbol 31; the baseline is the ascent below the top.
@@ -61,11 +74,11 @@ A paragraph's line spacing (16 points in a new document) counts as a quarter, ro
 - Outline drawn from the plain font reaches one pixel further up and down, shadow one up and two down: Geneva 12 lines of 17 and 18 pixels, baseline at 13.
 - A size drawn from a TrueType font takes its ascent and descent from the font's hhea table, scaled to the size and rounded half up, the descender while still negative: Geneva 30 (ascender 30, descender −7.5 pixels) has lines of 30 + 7 = 37, Times 30 (22.5, −7.5) of 23 + 7 = 30, Helvetica 30 (23.1, −6.9) of 23 + 7 = 30, Palatino 30 (24.7, −8.3) of 25 + 8 = 33, Geneva 26 (26, −6.5) of 26 + 6 = 32.
 - Each click on the ruler's larger or smaller line-spacing button changes the spacing by one point: four clicks from a new document's 16 give 20 or 12, eight give 24 or 8. With flexible spacing a line never gets smaller than its text: Geneva 12 at 12 and at 8 points still has lines of 15 pixels (ascent 12, descent 3).
-- Fixed spacing gives every line exactly the spacing: Geneva 24 at a fixed 16 points has lines of 16 pixels, with the baseline 12 below the top (16 less a quarter), and each line's text is cut off at the top and bottom of its line.
+- Fixed spacing gives every line exactly the spacing: Geneva 24 at a fixed 16 points has lines of 16 pixels, with the baseline 12 below the top, and each line's text is cut off at the top and bottom of its line.
 
 The recorded heights of all 63 L1 to L4 documents and all 58 F1 to F3 documents (line spacings from 8 to 24 points, and fixed spacing among them) agree with this rule. L4 was run once per variant; its ten variants with TrueType sizes and spacing changes were run a second time, after the first run had missed the ruler.
 
-Where the baseline goes in a flexible line taller than its text is not settled. The quarter rule above puts it 15 below the top of a 20-point line and 18 below the top of a 24-point one; L4's screenshots suggest 14 and 16 (the extra space split evenly above and below the 16-point line), but the window had scrolled in those screenshots, so the top of the text is not known exactly. Experiment L5 measures it against a reference line.
+The recorded heights of L5's 16 documents agree too. Experiment L6 checks the rule with more fonts, sizes and fixed spacings.
 
 ## Open questions
 
@@ -76,5 +89,5 @@ Where the baseline goes in a flexible line taller than its text is not settled. 
 - Other punctuation as break opportunities (an opening parenthesis, a question mark followed by a letter).
 - Fonts whose family record gives other style extras than the defaults at larger sizes: Times and Helvetica give bold 341/4096 of an em, which is one pixel at 12 points.
 - A missing character in a TrueType size; how the widths of sizes above 24 points without a bitmap font, where hdmx has no entry, are rounded.
-- The baseline in flexible lines taller than their text (L5), and fixed spacing other than 16 points.
+- The fixed-spacing baseline beyond 12, 16 and 20 points (four fifths fits all three; L6), and which fonts' ascent and descent the centring uses in a line of mixed fonts (L6's mixtg).
 - Whether WriteNow uses printer metrics anywhere (it has a LaserWriter 8 chosen in the lab).
