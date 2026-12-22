@@ -1,21 +1,22 @@
 # Mouse: clicking and selecting
 
-Observed in WriteNow 4.0.2 on System 7.5.5, untitled document, Geneva 12. Experiment M1 types K2's text (a paragraph that wraps over seven lines, then "Golf hotel india."), uses the mouse, types "#" and saves the text with WriteNow's line breaks, so the result shows what was selected or where the insertion point was. Each of its 31 variants ran once. WriteThen's `core/src/navigate.rs` replays all 31 and gives the same text.
+Observed in WriteNow 4.0.2 on System 7.5.5, untitled document, Geneva 12. Experiment M1 types K2's text (a paragraph that wraps over seven lines, then "Golf hotel india."), uses the mouse, types "#" and saves the text with WriteNow's line breaks, so the result shows what was selected or where the insertion point was. M2 does the same with a third paragraph, "Don't stop: it's 3.14 or 2,5 and e-mail's fine;  two  spaces." (the apostrophes typed as curly ones). Each of the 31 M1 and 18 M2 variants ran once. WriteThen's `core/src/navigate.rs` replays all of them but one (Option-click, below) and gives the same text.
 
 In the lab the paper's left edge is at screen x 1, so text with the default 1" margin starts at x 73, and the lines are 16 pixels apart: the first line's letters run from y 67 to 78, its baseline is at 76.
 
 ## One click
 
-A click puts the insertion point at the character edge nearest to the pointer. "w" of "brown" covers x 156 to 167: clicks at 156, 157 and 161 put the insertion point before it, at 162, 163 and 166 after it. "m" of "jumps" (215 to 226): 220 before, 221 after.
+A click puts the insertion point at the character edge nearest to the pointer; exactly halfway, after the character. "w" of "brown" covers x 156 to 167: clicks at 156, 157 and 161 put the insertion point before it, at 162, 163 and 166 after it. "m" of "jumps" (215 to 226): 220 before, 221 after. "r" of "brown" (143 to 149): 146, three pixels from either edge, after it (M2).
 
 - Right of a line that wraps, the insertion point goes to the end of its last word, before the space the line ends with (clicks at x 530 and x 600 on the first line).
 - Left of the text, it goes to the start of the line (x 30 on the second line).
 - Right of the last line, and anywhere below the text, it goes to the end of the text.
-- Lines: clicks at y 80, 81 and 82, below the first line's letters, all went to the second line. A first line from y 64 to 79 fits this and the baseline at 76; where exactly one line's area ends is not yet measured.
+- Lines: a click belongs to the line whose area holds it, from the line's top to the next line's top. The first line runs from y 64 to 79: clicks at y 78 and 79 went to it, at 80, 81 and 82 to the second line. (With the baseline at 76, this is the line top and height of spec/layout.md.)
+- A click with ⌘ held does the same as a click.
 
 ## Double and triple clicks
 
-A double click selects the word under the pointer: a run of letters, digits and hyphens, without the spaces around it. "well-known" is one word, whether the click is on "well", on "known" or on the hyphen. A double click on a space or on a comma selects just that character.
+A double click selects the word under the pointer: a run of letters and digits, without the spaces around it, in which a hyphen, an apostrophe, a full stop or a comma between two letters or digits also counts. One word each, wherever the click is in them, also on the joining character: "well-known", "Don’t", "e-mail’s", "12,345", "3.14", "2,5". Any other character is a word of its own: a double click on a comma after a word, on an opening parenthesis, or on one of two spaces in a row selects just that character.
 
 A triple click selects the whole paragraph, with its paragraph mark: typing then replaces the paragraph and joins the text to the next one.
 
@@ -27,8 +28,7 @@ A triple click selects the whole paragraph, with its paragraph mark: typing then
 
 ## Open questions
 
-- Digits with a comma ("12,345") and apostrophes in a double click: the variants meant for "12,345" hit "grab" on the fourth line (a wrong y in the script), which fits the rule but says nothing about digits.
-- A double click on a run of several spaces; a triple click followed by a drag.
-- Which line a click exactly between two lines goes to, in other fonts and sizes and with taller lines.
-- A click exactly halfway between two edges.
-- What ⌘-click and ⌥-click do.
+- What ⌥-click does: in M2 something it did kept the document from being saved afterwards.
+- Whether a full stop or comma joins letters too ("e.g"), and other joining characters.
+- A triple click followed by a drag; Shift-click after a triple click.
+- Clicks in lines of other heights, and in the spare space of a line taller than its text.

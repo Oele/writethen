@@ -77,15 +77,16 @@ impl Layout {
         line.edges.iter().find(|(at, _)| *at == pos.offset).map_or(0.0, |(_, x)| *x)
     }
 
-    /// The edge on a line nearest to `x`; a tie goes to the left. On every line but a
-    /// paragraph's last, the edge at the very end (the start of the next line) is left out.
+    /// The edge on a line nearest to `x`; a tie goes to the right (M2: a click exactly halfway
+    /// across a character goes after it). On every line but a paragraph's last, the edge at the
+    /// very end (the start of the next line) is left out.
     fn nearest(&self, paragraph: usize, line: usize, x: f64) -> Position {
         let lines = &self.paragraphs[paragraph];
         let edges = &lines[line].edges;
         let usable = if line + 1 < lines.len() { &edges[..edges.len() - 1] } else { &edges[..] };
         let mut best = usable[0];
         for &e in usable {
-            if (e.1 - x).abs() < (best.1 - x).abs() {
+            if (e.1 - x).abs() <= (best.1 - x).abs() {
                 best = e;
             }
         }
@@ -318,37 +319,47 @@ pub struct Click {
     pub to: Position,
 }
 
-/// Characters a double click takes as one word: letters, digits and hyphens. (Apostrophes,
-/// digit groups with commas and other punctuation are untested.)
+/// Letters and digits make the words of a double click; a hyphen, an apostrophe, a full stop
+/// or a comma between two of them joins them into one word ("well-known", "Don't", "3.14",
+/// "12,345", "e-mail's"). Every other character is a word of its own, spaces one by one.
 fn is_click_word_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '-'
+    c.is_alphanumeric()
+}
+
+fn is_click_joiner(c: char) -> bool {
+    matches!(c, '-' | '\'' | '\u{2019}' | '.' | ',')
+}
+
+/// The word of a double click on the character at byte `at` of `text`, as a byte range.
+fn click_word(text: &str, at: usize) -> Option<std::ops::Range<usize>> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let i = chars.iter().position(|&(o, _)| o == at)?;
+    let word = |k: usize| chars.get(k).is_some_and(|&(_, c)| is_click_word_char(c));
+    // Whether the character at k belongs to a word: a word character, or a joiner between two.
+    let part = |k: usize| word(k) || (k > 0 && is_click_joiner(chars[k].1) && word(k - 1) && word(k + 1));
+    let end_of = |k: usize| chars.get(k).map_or(text.len(), |&(o, _)| o);
+    if !part(i) {
+        return Some(at..end_of(i + 1));
+    }
+    let mut first = i;
+    while first > 0 && part(first - 1) {
+        first -= 1;
+    }
+    let mut last = i;
+    while last + 1 < chars.len() && part(last + 1) {
+        last += 1;
+    }
+    Some(chars[first].0..end_of(last + 1))
 }
 
 /// The range a click of `unit` at the character or edge `pos` selects.
 fn unit_range(story: &Story, unit: Unit, pos: Position) -> (Position, Position) {
     match unit {
         Unit::Char => (pos, pos),
-        Unit::Word => {
-            let text = story.paragraphs[pos.paragraph].text();
-            match text[pos.offset..].chars().next() {
-                Some(c) if is_click_word_char(c) => {
-                    let start = text[..pos.offset]
-                        .char_indices()
-                        .rev()
-                        .take_while(|&(_, c)| is_click_word_char(c))
-                        .last()
-                        .map_or(pos.offset, |(i, _)| i);
-                    let end = text[pos.offset..]
-                        .char_indices()
-                        .find(|&(_, c)| !is_click_word_char(c))
-                        .map_or(text.len(), |(i, _)| pos.offset + i);
-                    (Position::new(pos.paragraph, start), Position::new(pos.paragraph, end))
-                }
-                // Any other character is a word of its own.
-                Some(c) => (pos, Position::new(pos.paragraph, pos.offset + c.len_utf8())),
-                None => (pos, pos),
-            }
-        }
+        Unit::Word => match click_word(story.paragraphs[pos.paragraph].text(), pos.offset) {
+            Some(r) => (Position::new(pos.paragraph, r.start), Position::new(pos.paragraph, r.end)),
+            None => (pos, pos),
+        },
         Unit::Paragraph => {
             let start = Position::new(pos.paragraph, 0);
             let end = if pos.paragraph + 1 < story.paragraphs.len() {
@@ -544,24 +555,81 @@ mod tests {
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
-    /// Replays the M1 variants: K2's text, the mouse actions, then "#" typed over the selection,
-    /// compared with WriteNow's text. Screen x is paper x + 1; the first line's top is at
-    /// screen y 64.
+    #[derive(Clone, Copy)]
+    enum A {
+        C(i32, i32),
+        D(i32, i32),
+        T(i32, i32),
+        S(i32, i32),
+        Drag(i32, i32, i32, i32),
+        DDrag(i32, i32, i32, i32),
+    }
+
+    const K2_TEXT: &str = "The quick brown fox jumps over the lazy dog, while seven well-known wizards quietly hex the jovial boxer; meanwhile a sphinx of black quartz judges my vow (and five boxing wizards jump quickly over 12,345 hazy mountains). Pack my box with five dozen liquor jugs, then grab every last waltzing nymph for quick jigs and vex the bad fjord: \u{201c}How razorback-jumping frogs can level six piqued gymnasts!\u{201d} Amazingly few discotheques provide jukeboxes.\rGolf hotel india.";
+
+    /// Replays mouse variants of an experiment: the text, the mouse actions, then "#" typed
+    /// over the selection, compared with WriteNow's text. Screen x is paper x + 1; the first
+    /// line's top is at screen y 64. Returns how many documents were compared.
+    fn replay_mouse(experiment: &str, text: &str, variants: &[(&str, Vec<A>)]) -> usize {
+        use A::*;
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return 0 };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return 0 };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let at = |x: i32, y: i32| (f64::from(x - 1), f64::from(y - 64));
+        let mut failures = Vec::new();
+        let mut seen = 0;
+        for (name, actions) in variants {
+            let Ok(want) = std::fs::read(lab.join(format!("docs/{experiment}/{name}.txt"))) else { continue };
+            let want: String = crate::mac_roman::decode(&want).chars().filter(|&c| c != '\r').collect();
+            let mut story = Story::default();
+            let plain = CharFormat::default();
+            story.insert(Position::new(0, 0), text, &plain);
+            let layout = Layout::new(&story, &metrics, crate::document::Paper::LETTER.width);
+            let mut sel = Selection::caret(Position::new(0, 0));
+            let mut start = Click { unit: Unit::Char, from: sel.anchor, to: sel.anchor };
+            for &a in actions {
+                let (s, c) = match a {
+                    C(x, y) | Drag(x, y, ..) => {
+                        let (x, y) = at(x, y);
+                        click(&story, &layout, x, y, 1)
+                    }
+                    D(x, y) | DDrag(x, y, ..) => {
+                        let (x, y) = at(x, y);
+                        click(&story, &layout, x, y, 2)
+                    }
+                    T(x, y) => {
+                        let (x, y) = at(x, y);
+                        click(&story, &layout, x, y, 3)
+                    }
+                    S(x, y) => {
+                        let (x, y) = at(x, y);
+                        (extend(&story, &layout, &start, x, y), start)
+                    }
+                };
+                sel = s;
+                start = c;
+                if let Drag(_, _, x, y) | DDrag(_, _, x, y) = a {
+                    let (x, y) = at(x, y);
+                    sel = extend(&story, &layout, &start, x, y);
+                }
+            }
+            if !sel.is_empty() {
+                story.delete(sel.start(), sel.end());
+            }
+            story.insert(sel.start(), "#", &plain);
+            let got: String = story.text().chars().filter(|&c| c != '\r').collect();
+            if got != want {
+                failures.push(format!("{experiment} {name}:\n  WriteNow: {want}\n  ours:     {got}"));
+            }
+            seen += 1;
+        }
+        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+        seen
+    }
+
     #[test]
     fn lab_mouse_m1() {
-        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
-        let lab = std::path::Path::new(&lab);
-        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
-        let metrics = ScreenMetrics::parse(&metrics);
-        #[derive(Clone, Copy)]
-        enum A {
-            C(i32, i32),
-            D(i32, i32),
-            T(i32, i32),
-            S(i32, i32),
-            Drag(i32, i32, i32, i32),
-            DDrag(i32, i32, i32, i32),
-        }
         use A::*;
         let variants: Vec<(&str, Vec<A>)> = vec![
             ("w156", vec![C(156, 72)]),
@@ -596,56 +664,41 @@ mod tests {
             ("dshift", vec![D(150, 72), S(320, 72)]),
             ("shiftshrink", vec![C(161, 72), S(200, 104), S(300, 72)]),
         ];
-        let text = "The quick brown fox jumps over the lazy dog, while seven well-known wizards quietly hex the jovial boxer; meanwhile a sphinx of black quartz judges my vow (and five boxing wizards jump quickly over 12,345 hazy mountains). Pack my box with five dozen liquor jugs, then grab every last waltzing nymph for quick jigs and vex the bad fjord: \u{201c}How razorback-jumping frogs can level six piqued gymnasts!\u{201d} Amazingly few discotheques provide jukeboxes.\rGolf hotel india.";
-        let at = |x: i32, y: i32| (f64::from(x - 1), f64::from(y - 64));
-        let mut failures = Vec::new();
-        let mut seen = 0;
-        for (name, actions) in variants {
-            let Ok(want) = std::fs::read(lab.join(format!("docs/M1/{name}.txt"))) else { continue };
-            let want: String = crate::mac_roman::decode(&want).chars().filter(|&c| c != '\r').collect();
-            let mut story = Story::default();
-            let plain = CharFormat::default();
-            story.insert(Position::new(0, 0), text, &plain);
-            let layout = Layout::new(&story, &metrics, crate::document::Paper::LETTER.width);
-            let mut sel = Selection::caret(Position::new(0, 0));
-            let mut start = Click { unit: Unit::Char, from: sel.anchor, to: sel.anchor };
-            for a in actions {
-                let (s, c) = match a {
-                    C(x, y) | Drag(x, y, ..) => {
-                        let (x, y) = at(x, y);
-                        click(&story, &layout, x, y, 1)
-                    }
-                    D(x, y) | DDrag(x, y, ..) => {
-                        let (x, y) = at(x, y);
-                        click(&story, &layout, x, y, 2)
-                    }
-                    T(x, y) => {
-                        let (x, y) = at(x, y);
-                        click(&story, &layout, x, y, 3)
-                    }
-                    S(x, y) => {
-                        let (x, y) = at(x, y);
-                        (extend(&story, &layout, &start, x, y), start)
-                    }
-                };
-                sel = s;
-                start = c;
-                if let Drag(_, _, x, y) | DDrag(_, _, x, y) = a {
-                    let (x, y) = at(x, y);
-                    sel = extend(&story, &layout, &start, x, y);
-                }
-            }
-            if !sel.is_empty() {
-                story.delete(sel.start(), sel.end());
-            }
-            story.insert(sel.start(), "#", &plain);
-            let got: String = story.text().chars().filter(|&c| c != '\r').collect();
-            if got != want {
-                failures.push(format!("M1 {name}:\n  WriteNow: {want}\n  ours:     {got}"));
-            }
-            seen += 1;
+        let seen = replay_mouse("M1", K2_TEXT, &variants);
+        if std::env::var_os("WRITETHEN_LAB").is_some() {
+            assert_eq!(seen, 31, "M1 documents");
         }
-        assert_eq!(seen, 31, "M1 documents found");
-        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    #[test]
+    fn lab_mouse_m2() {
+        use A::*;
+        let variants: Vec<(&str, Vec<A>)> = vec![
+            ("d12", vec![D(445, 104)]),
+            ("dcomma", vec![D(459, 104)]),
+            ("d4", vec![D(473, 104)]),
+            ("dparen", vec![D(171, 104)]),
+            ("dDon", vec![D(77, 200)]),
+            ("dapos", vec![D(97, 200)]),
+            ("dt", vec![D(102, 200)]),
+            ("dpoint", vec![D(178, 200)]),
+            ("d314", vec![D(192, 200)]),
+            ("d25", vec![D(227, 200)]),
+            ("demail", vec![D(300, 200)]),
+            ("dspace1", vec![D(354, 200)]),
+            ("dspace2", vec![D(358, 200)]),
+            ("r146", vec![C(146, 72)]),
+            ("gap78", vec![C(161, 78)]),
+            ("gap79", vec![C(161, 79)]),
+            // A click with Command held does what a click does.
+            ("cmdclick", vec![C(161, 72)]),
+        ];
+        let text = format!(
+            "{K2_TEXT}\rDon\u{2019}t stop: it\u{2019}s 3.14 or 2,5 and e-mail\u{2019}s fine;  two  spaces."
+        );
+        let seen = replay_mouse("M2", &text, &variants);
+        if std::env::var_os("WRITETHEN_LAB").is_some() {
+            assert_eq!(seen, 17, "M2 documents");
+        }
     }
 }

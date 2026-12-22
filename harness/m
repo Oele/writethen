@@ -19,6 +19,7 @@
 #   m new                    File > New, waiting until the empty window is drawn (no window open before)
 #   m close                  File > Close of a document without unsaved changes, waiting until it is gone
 #   m discard                File > Close and Don't Save in the "Save changes?" dialog
+#   m closeany               File > Close, and Don't Save if WriteNow asks
 #
 # The menu commands wait until the menu is really open (needs WRITETHEN_PYTHON with Pillow).
 # Always pause between moving and pressing: a press that reaches the emulator before the
@@ -94,6 +95,12 @@ case $cmd in
     xdotool key --delay 80 alt+w
     "$PY" "$HERE/look" wait-dark 290 275 370 292 200 10
     sleep 0.2; xdotool mousemove 328 283; sleep 0.2; xdotool click 1
+    "$PY" "$HERE/look" wait-dark 100 100 580 300 40000 10;;
+  closeany) # File > Close; Don't Save if WriteNow asks
+    xdotool key --delay 80 alt+w
+    if "$PY" "$HERE/look" wait-dark 290 275 370 292 200 2 2> /dev/null; then
+      sleep 0.2; xdotool mousemove 328 283; sleep 0.2; xdotool click 1
+    fi
     "$PY" "$HERE/look" wait-dark 100 100 580 300 40000 10;;
   type) xdotool type --delay 60 "$*";;
   *) echo "unknown command $cmd" >&2; exit 2;;
