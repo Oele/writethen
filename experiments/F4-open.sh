@@ -27,11 +27,14 @@ ONLY=" $* "
 variant() {
   local name=$1
   if [ "$ONLY" != "  " ] && [[ "$ONLY" != *" $name "* ]]; then return; fi
+  # A fresh WriteNow for each document: after one opened from the shared volume was closed,
+  # WriteNow was gone (and left a Clipboard-1 file as after a crash). The document is never
+  # closed; the next start throws the disk away.
+  "$H/wn" stop > /dev/null; "$H/wn" start > /dev/null; m close
   "$H/opendoc" "Unix:F4:$name" || true
   sleep 3
   m move 790 590; sleep 0.3; m shot "F4-$name" > /dev/null
   if "$H/savedoc" "F4 $name" "$OUT/$name.txt" text > /dev/null 2>&1; then
-    m closeany
     echo "$name opened"
   else
     echo "$name: no document (see shot F4-$name)"

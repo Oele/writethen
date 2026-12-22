@@ -1,0 +1,32 @@
+#!/bin/bash
+# printps NAME OUT: print the front WriteNow document to a PostScript file NAME on Macintosh HD
+# (Print, Destination: File, then the file dialog that follows), and copy it out of the Mac to
+# OUT (see getfile). LaserWriter 8 writes a "PostScript Job", ASCII, Level 1 compatible,
+# without fonts, unless its dialog is changed.
+set -euo pipefail
+if [ -n "${WRITETHEN_DRYRUN:-}" ]; then exit 0; fi   # see m
+HERE=$(cd "$(dirname "$0")" && pwd)
+PY=${WRITETHEN_PYTHON:-python3}
+name=$1 out=$2
+m() { "$HERE/m" "$@"; }
+look() { "$PY" "$HERE/look" "$@"; }
+
+PRINTFRAME="146 40 147 230"   # the Print dialog's left edge
+SAVEFRAME="240 40 241 320"    # the file dialog's left edge
+m key alt+p
+look wait-dark $PRINTFRAME 150 20
+sleep 0.5
+m click 448 138; sleep 0.5    # Destination: File (the Print button becomes Save)
+m click 597 45                # Save
+look wait-dark $SAVEFRAME 200 20
+sleep 0.5
+m type "$name"; sleep 0.3     # the name field starts selected
+m key Return
+look wait-light $SAVEFRAME 50 20
+# The driver writes the file after the dialog has gone; wait until it can be read.
+for try in $(seq 1 20); do
+  sleep 3
+  if "$PY" "$HERE/getfile" "$name" "$out" 2> /dev/null && [ -s "$out" ]; then exit 0; fi
+done
+echo "printps: $name did not appear" >&2
+exit 1

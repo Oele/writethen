@@ -20,7 +20,8 @@
 #   landscape    Orientation: landscape
 #
 # Dialog coordinates on the 800x600 screen (from a screenshot): a field is edited by a click
-# at the right end of its box, Delete six times and typing.
+# inside the right end of its box, Delete six times and typing. A click within about 3 pixels
+# of a field's frame does not reach the field (the first run lost footstart3 that way).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 H=$HERE/harness
@@ -28,9 +29,9 @@ OUT=${WRITETHEN_LAB:?}/docs/F5
 m() { "$H/m" "$@"; }
 k() { local key; for key in "$@"; do m key "$key"; sleep 0.2; done; }
 fld() { m click "$1" "$2"; sleep 0.3; k BackSpace BackSpace BackSpace BackSpace BackSpace BackSpace; m type "$3"; sleep 0.3; }
-STARTPAGE="332 199"; FOOTSTART="329 239"; HEADER="270 286"; FOOTER="270 311"
-COLUMNS="551 197"; LEFT="468 239"; RIGHT="589 239"; WRAP="497 287"; RULER="533 310"
-REDUCE="399 121"
+STARTPAGE="332 199"; FOOTSTART="322 240"; HEADER="266 286"; FOOTER="266 311"
+COLUMNS="547 197"; LEFT="465 240"; RIGHT="585 240"; WRAP="498 287"; RULER="530 309"
+REDUCE="396 121"
 AUTONUM="165 221"; SETHF="165 263"; ALTERNATE="493 221"; FRACTIONAL="387 263"
 LANDSCAPE="427 159"; OK="603 44"
 
@@ -44,9 +45,15 @@ variant() {
   for c in "$@"; do eval "$c"; sleep 0.3; done
   m move 790 590; sleep 0.3; m shot "F5-$name" > /dev/null
   m click $OK; sleep 2
-  "$H/savedoc" "F5 $name" "$OUT/$name.wn" > /dev/null
-  m close
-  echo "$name done"
+  m move 790 590; sleep 0.3; m shot "F5-$name-ok" > /dev/null
+  if "$H/savedoc" "F5 $name" "$OUT/$name.wn" > /dev/null; then
+    m close
+    echo "$name done"
+  else
+    m shot "F5-$name-fail" > /dev/null
+    echo "$name: not saved (see F5-$name-ok and F5-$name-fail)"
+    m key Escape; sleep 1; m key Return; sleep 1; m closeany || true
+  fi
 }
 
 mkdir -p "$OUT"

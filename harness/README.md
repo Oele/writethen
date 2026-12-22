@@ -11,6 +11,7 @@ Scripts to run the original WriteNow in an emulator and operate it from the host
 | `textx` | Finds the text lines in a screenshot and prints their left edge, for measuring indents. |
 | `savedoc` | Saves the front document under a name and file type through Save As and copies it out with `getfile`. |
 | `opendoc` | Opens a document with File > Open by keyboard only: `opendoc Unix:F4:control` (volume, folders, name). The shared volume opens slowly; it waits on the dialog's folder pop-up. |
+| `printps` | Prints the front document to a PostScript file with LaserWriter 8 (Destination: File) and copies it out: `printps NAME OUT`. |
 | `look` | Waits until a screen region turns dark or light, or a line of the screen reaches a position; scripts wait on the screen with it instead of on fixed pauses. |
 | `fontmetrics` | Reads the System's fonts from a disk image and writes their widths (bitmap fonts, TrueType advances and hdmx tables) to `$WRITETHEN_LAB/metrics.txt` for the layout tests: `fontmetrics images/golden.dsk metrics.txt`. Lab data, never in this repository. |
 | `basilisk-prefs.in` | Basilisk II settings template. |
