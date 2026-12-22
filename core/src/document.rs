@@ -4,6 +4,7 @@
 use std::ops::Range;
 
 use crate::format::{CharFormat, ParaFormat};
+use crate::units::Twips;
 
 /// A stretch of text with one character format. `len` counts bytes of the paragraph's UTF-8 text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -173,15 +174,35 @@ impl Position {
     }
 }
 
+/// The paper the document is laid out on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Paper {
+    pub width: Twips,
+    pub height: Twips,
+}
+
+impl Paper {
+    /// US Letter, 8.5 by 11 inches: the default in the lab.
+    pub const LETTER: Paper = Paper { width: Twips(12240), height: Twips(15840) };
+}
+
+impl Default for Paper {
+    fn default() -> Self {
+        Paper::LETTER
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Document {
     pub paragraphs: Vec<Paragraph>,
+    pub paper: Paper,
 }
 
 impl Default for Document {
     fn default() -> Self {
         Document {
             paragraphs: vec![Paragraph::new("", CharFormat::default(), ParaFormat::default())],
+            paper: Paper::default(),
         }
     }
 }

@@ -3,5 +3,7 @@
 
 pub mod document;
 pub mod format;
+pub mod mac_roman;
+pub mod rtf;
 pub mod ruler;
 pub mod units;

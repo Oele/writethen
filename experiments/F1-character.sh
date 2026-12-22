@@ -5,7 +5,7 @@
 # from the base: the format is switched on before typing the word and off after it. Each is
 # saved as WriteNow and as RTF and copied out to $WRITETHEN_LAB/docs/F1/<variant>.{wn,rtf};
 # a screenshot F1-<variant>.png shows the result. One boot for all variants: every variant
-# starts from File > New.
+# starts from File > New. Give variant names as arguments to run only those.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 H=$HERE/harness
@@ -15,8 +15,10 @@ style() { m menu 336 9 360 "$1"; sleep 0.3; }     # Style menu item at row y
 font() { m menu 252 9 290 "$1"; sleep 0.3; }      # Font menu item at row y
 size() { m menu 293 9 320 "$1"; sleep 0.3; }      # Size menu item at row y
 
+ONLY=" $* "
 variant() { # name, then the commands that switch the format on, then "--", then those that switch it off
   local name=$1; shift
+  if [ "$ONLY" != "  " ] && [[ "$ONLY" != *" $name "* ]]; then return; fi
   local on=() off=() seen=0
   for a in "$@"; do if [ "$a" = -- ]; then seen=1; elif [ $seen = 0 ]; then on+=("$a"); else off+=("$a"); fi; done
   m key alt+n; sleep 1.5
@@ -52,7 +54,13 @@ variant courier 'font 43' -- 'font 59'
 variant size24 'size 107' -- 'size 59'
 variant size9 'size 27' -- 'size 59'
 variant underdouble 'm submenu 336 9 380 75 450 91' -- 'm submenu 336 9 380 75 450 91'
+variant underthick 'm submenu 336 9 380 75 450 107' -- 'm submenu 336 9 380 75 450 107'
+variant undergray 'm submenu 336 9 380 75 450 123' -- 'm submenu 336 9 380 75 450 123'
+variant undercharcoal 'm submenu 336 9 380 75 450 139' -- 'm submenu 336 9 380 75 450 139'
+variant underdashed 'm submenu 336 9 380 75 450 155' -- 'm submenu 336 9 380 75 450 155'
 variant underdotted 'm submenu 336 9 380 75 450 171' -- 'm submenu 336 9 380 75 450 171'
+# The palette's cells are 9 pixels apart; these pick dark red ("Chili Pepper") and pure blue.
 variant red 'm submenu 336 9 380 187 452 197' -- 'm submenu 336 9 380 187 434 188'
 variant blue 'm submenu 336 9 380 187 461 251' -- 'm submenu 336 9 380 187 434 188'
+variant twofonts 'font 155' -- 'font 43'
 "$H/wn" stop > /dev/null
