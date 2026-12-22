@@ -207,17 +207,16 @@ const SCRIPT_SHIFT: f64 = 4.0;
 
 /// The height of the line holding `range` of a paragraph, and its baseline from its top.
 ///
-/// With flexible spacing, a line of S points centres the ascent and descent of its text's
-/// fonts in S, the odd pixel going below: the baseline is (S + ascent − descent) / 2 below the
-/// top, rounded down (L5: Geneva 9 and 12 and Times 12, spacings of 14 to 40 points). Text
-/// reaching further, because it is larger or raised or lowered (superscript 4 pixels up,
-/// subscript 4 down), makes the line taller; ascent and descent for the centring are those of
-/// the text unmoved. With fixed spacing every line is S tall with its baseline at four fifths
-/// of S, rounded down (L4, L5: 12, 16 and 20 points). (L1 to L5, F1 to F3: the recorded height
-/// of every document.)
+/// With flexible spacing, a line of S points centres the ascent and descent of the font of its
+/// first character in S, the odd pixel going below: the baseline is (S + ascent − descent) / 2
+/// below the top, rounded down (L5, L6: ten fonts and sizes, spacings of 14 to 40 points; in
+/// L6's line of Times 12 then Geneva 12 the Times centring held). Text reaching further,
+/// because it is larger or raised or lowered (superscript 4 pixels up, subscript 4 down), makes
+/// the line taller; the centring ignores the raising or lowering. With fixed spacing every line
+/// is S tall with its baseline at four fifths of S, rounded down, whatever the font (L4 to L6:
+/// 10 to 30 points). (L1 to L6, F1 to F3: the recorded height of every document.)
 fn line_height(p: &Paragraph, metrics: &dyn Metrics, range: Range<usize>) -> (f64, f64) {
     let (mut ascent, mut descent) = (0.0f64, 0.0f64);
-    let (mut font_ascent, mut font_descent) = (0.0f64, 0.0f64);
     let mut measure = |f: &CharFormat| {
         let (a, d) = metrics.vertical(f);
         let shift = match f.vertical {
@@ -225,11 +224,16 @@ fn line_height(p: &Paragraph, metrics: &dyn Metrics, range: Range<usize>) -> (f6
             VerticalPosition::Normal => 0.0,
             VerticalPosition::Subscript => -SCRIPT_SHIFT,
         };
-        font_ascent = font_ascent.max(a);
-        font_descent = font_descent.max(d);
         ascent = ascent.max(a + shift);
         descent = descent.max(d - shift);
     };
+    // The format of the line's first character: format_at gives that of the character before
+    // an offset.
+    let after_first = match p.text()[range.clone()].chars().next() {
+        Some(c) => range.start + c.len_utf8(),
+        None => range.start,
+    };
+    let (font_ascent, font_descent) = metrics.vertical(p.format_at(after_first));
     if range.is_empty() {
         measure(p.format_at(range.start));
     }
@@ -522,6 +526,14 @@ mod tests {
         }
         assert_eq!(line("Geneva", 9, flexible(20)), (20.0, 14.0));
         assert_eq!(line("Times", 12, flexible(20)), (20.0, 13.0));
+        // L6.
+        assert_eq!(line("Times", 12, flexible(16)), (16.0, 11.0));
+        assert_eq!(line("Times", 12, flexible(17)), (17.0, 11.0));
+        assert_eq!(line("Times", 12, flexible(24)), (24.0, 15.0));
+        assert_eq!(line("Times", 12, fixed(24)), (24.0, 19.0));
+        for (points, baseline) in [(10, 8), (14, 11), (24, 19), (30, 24)] {
+            assert_eq!(line("Geneva", 12, fixed(points)), (points as f64, baseline as f64));
+        }
         assert_eq!(line("Geneva", 12, fixed(12)), (12.0, 9.0));
         assert_eq!(line("Geneva", 12, fixed(20)), (20.0, 16.0));
         assert_eq!(line("Geneva", 9, fixed(16)), (16.0, 12.0));

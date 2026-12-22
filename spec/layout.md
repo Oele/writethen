@@ -52,7 +52,7 @@ Measured in screenshots: F2's centred and right-aligned "Alpha bravo charlie." (
 
 Every WriteNow document records the height in pixels of its text as WriteNow laid it out on screen (spec/file-format.md, index blocks), and experiment L4 adds documents of capital H's, whose baselines show in a screenshot (the row below an H's last row of ink). L4 has 26 variants: 24-point Geneva, Times, Palatino, New York, Courier, Helvetica and Symbol, Chicago 12, Geneva 26 and 30, Times 30 and 36, Palatino 30 and Helvetica 30 (sizes without a bitmap font), one 24-point H in a 12-point line, superscript, subscript, outline and shadow, line spacings of 8, 12, 20 and 24 points, and a fixed 16 points under 24-point text.
 
-A paragraph's line spacing is 16 points in a new document. With flexible spacing, a line of S points centres the ascent and descent of its fonts in S, the odd pixel going below: the baseline is (S + ascent − descent) / 2 pixels below the top, rounded down, and the rest of S is below it. Text that reaches further (a larger font in the line, superscript or subscript, outline or shadow) makes the line taller, up to the highest ascent and down to the lowest descent; the centring uses the ascent and descent of the text where it would be without superscript or subscript. With fixed spacing every line is S pixels tall, with its baseline four fifths of S below the top, rounded down.
+A paragraph's line spacing is 16 points in a new document. With flexible spacing, a line of S points centres the ascent and descent of the font of its first character in S, the odd pixel going below: the baseline is (S + ascent − descent) / 2 pixels below the top, rounded down, and the rest of S is below it. Text that reaches further (a larger font in the line, superscript or subscript, outline or shadow) makes the line taller, up to the highest ascent and down to the lowest descent; the centring uses the ascent and descent of the text where it would be without superscript or subscript. With fixed spacing every line is S pixels tall, with its baseline four fifths of S below the top, rounded down, whatever the font.
 
 Experiment L5 (each variant run once) measures this against a reference: a first paragraph "HHHH" in Geneva 12 at 16 points (top at screen y 64, baseline 12 below it), then a paragraph of H's with the variant's spacing.
 
@@ -67,6 +67,23 @@ Experiment L5 (each variant run once) measures this against a reference: a first
 | Geneva 12 | fixed 12, 20 | 12, 20 | 9, 16 |
 | Geneva 9 | fixed 16 | 16 | 12 |
 
+Experiment L6 (the same method, each variant run once) adds:
+
+| Text | Spacing | Line height | Baseline below the top |
+|---|---|---|---|
+| Times 12 (9, 3) | flexible 16, 17, 24 | the spacing | 11, 11, 15 |
+| Helvetica 12 (10, 3) | flexible 20 | 20 | 13 |
+| Courier 12 (10, 2) | flexible 20 | 20 | 14 |
+| Palatino 12 (10, 4) | flexible 20 | 20 | 13 |
+| New York 12 (12, 3) | flexible 20 | 20 | 14 |
+| Monaco 9 (9, 2) | flexible 20 | 20 | 13 |
+| Geneva 14 (14, 4) | flexible 24 | 24 | 17 |
+| Geneva 18 (18, 4) | flexible 30 | 30 | 22 |
+| Times 24 (18, 6) | flexible 40 | 40 | 26 |
+| "HHHH " in Times 12, the rest Geneva 12 | flexible 20 | 20 | 13 on the first line (Times centred), 14 on the second (all Geneva) |
+| Geneva 12 | fixed 10, 14, 24, 30 | the spacing | 8, 11, 19, 24 |
+| Times 12 | fixed 24 | 24 | 19 |
+
 - Every 9 to 14-point font in the lab gives lines of 16 pixels with the baseline 12 below the top (Geneva 9, whose ascent is 10, included); Geneva 14 gives 18 (ascent 14, descent 4).
 - At 24 points the lines are exactly ascent plus descent: Courier 22, Times 24, Palatino and Helvetica 25, New York 26, Geneva 28, Symbol 31; the baseline is the ascent below the top.
 - One 24-point H makes its 12-point line 28 pixels tall, with all of the line's text on the 24-point baseline.
@@ -78,7 +95,7 @@ Experiment L5 (each variant run once) measures this against a reference: a first
 
 The recorded heights of all 63 L1 to L4 documents and all 58 F1 to F3 documents (line spacings from 8 to 24 points, and fixed spacing among them) agree with this rule. L4 was run once per variant; its ten variants with TrueType sizes and spacing changes were run a second time, after the first run had missed the ruler.
 
-The recorded heights of L5's 16 documents agree too. Experiment L6 checks the rule with more fonts, sizes and fixed spacings.
+The recorded heights of L5's 16 and L6's 17 documents agree too.
 
 ## Open questions
 
@@ -89,5 +106,5 @@ The recorded heights of L5's 16 documents agree too. Experiment L6 checks the ru
 - Other punctuation as break opportunities (an opening parenthesis, a question mark followed by a letter).
 - Fonts whose family record gives other style extras than the defaults at larger sizes: Times and Helvetica give bold 341/4096 of an em, which is one pixel at 12 points.
 - A missing character in a TrueType size; how the widths of sizes above 24 points without a bitmap font, where hdmx has no entry, are rounded.
-- The fixed-spacing baseline beyond 12, 16 and 20 points (four fifths fits all three; L6), and which fonts' ascent and descent the centring uses in a line of mixed fonts (L6's mixtg).
+- Which font a line of mixed fonts is centred on: the first character's fits L6's one mixed line, whose first word was the font that gave the result; a line starting with Geneva and holding Times would tell it from "the smaller ascent".
 - Whether WriteNow uses printer metrics anywhere (it has a LaserWriter 8 chosen in the lab).
