@@ -13,17 +13,21 @@
 #   replace    the same, "bravo" selected with Shift-Option-Left and replaced by "Z"
 #   emptied    "Alpha " plain and "bravo" bold, all selected and deleted, then "Z" typed
 #   firstbold  "bravo" bold at the start of the paragraph, "W" typed at the very start
+#   mixed      the same as replace, but " bravo" (a plain space first) replaced by "Z"
+#   ruler1     "Alpha bravo." centred, one click into the text afterwards, then "#"
+#   ruler2     the same with two clicks into the text
 #
 # Ruler: a click at (73, 36) activates it for the paragraph with the insertion point; then
-# centre at (139, 53), right at (168, 53); a click at (400, 300) goes back into the text, at
-# its end.
+# centre at (139, 53), right at (168, 53). The first run showed that a click into the text then
+# only makes the ruler inactive and leaves the insertion point at the start of the paragraph
+# (ruler1 checks this); a second click at (400, 300) puts it at the end of the text.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 H=$HERE/harness
 OUT=${WRITETHEN_LAB:?}/docs/E1
 m() { "$H/m" "$@"; }
 k() { local key; for key in "$@"; do m key "$key"; sleep 0.25; done; }
-align() { m click 73 36; sleep 0.8; m click "$1" 53; sleep 0.5; m click 400 300; sleep 0.5; }
+align() { m click 73 36; sleep 0.8; m click "$1" 53; sleep 0.5; m click 400 300; sleep 0.5; m click 400 300; sleep 0.5; }
 twopara() { m type 'Alpha bravo.'; align 139; m key Return; m type 'Charlie delta.'; align 168; }
 boldword() { m type 'Alpha '; k alt+b; m type bravo; k alt+b; m type ' charlie.'; sleep 0.3; }
 
@@ -54,4 +58,7 @@ variant beforebold boldword 'k alt+Left super+Right Right' 'm type Y'
 variant replace boldword 'k alt+Left super+Right super+Right shift+super+Left' 'm type Z'
 variant emptied "m type 'Alpha '" 'k alt+b' 'm type bravo' 'k alt+a BackSpace' 'm type Z'
 variant firstbold 'k alt+b' 'm type bravo' 'k alt+b' "m type ' charlie.'" 'k alt+Left' 'm type W'
+variant mixed boldword 'k alt+Left super+Right shift+super+Right' 'm type Z'
+variant ruler1 "m type 'Alpha bravo.'" 'm click 73 36' 'sleep 0.8' 'm click 139 53' 'sleep 0.5' 'm click 400 300' 'sleep 0.5' "m type '#'"
+variant ruler2 "m type 'Alpha bravo.'" 'align 139' "m type '#'"
 "$H/wn" stop > /dev/null

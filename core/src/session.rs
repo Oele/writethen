@@ -149,7 +149,8 @@ impl<'m> Session<'m> {
     /// Quotes (on in a new document) makes them.
     pub fn type_text(&mut self, text: &str) {
         for c in text.chars() {
-            let format = self.typing_format();
+            // Over a selection, the text takes the format of the first selected character (E1).
+            let format = self.typing_format_for_selection();
             let mut at = self.selection.start();
             if !self.selection.is_empty() {
                 self.story.delete(self.selection.start(), self.selection.end());
@@ -235,7 +236,12 @@ impl<'m> Session<'m> {
 
     /// A click (`count` in a row) at screen coordinates, in the text.
     pub fn click(&mut self, x: i32, y: i32, count: u8) {
-        self.ruler = None;
+        // While the ruler is active, a click in the text only makes it inactive, and leaves the
+        // insertion point at the start of the paragraphs it applied to (E1).
+        if let Some(paragraphs) = self.ruler.take() {
+            self.caret(Position::new(*paragraphs.start(), 0));
+            return;
+        }
         let (x, y) = Self::at(x, y);
         let layout = self.layout();
         let (selection, click) = navigate::click(&self.story, &layout, x, y, count);
@@ -304,6 +310,7 @@ pub fn smart_quote(before: Option<char>, c: char) -> char {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::document::Story;
     use crate::layout::ScreenMetrics;
 
     #[test]
@@ -311,6 +318,63 @@ mod tests {
         assert_eq!(smart_quote(None, '"'), '\u{201c}');
         assert_eq!(smart_quote(Some('!'), '"'), '\u{201d}');
         assert_eq!(smart_quote(Some('n'), '\''), '\u{2019}');
+    }
+
+    /// Replays E1's logs and compares text, rulers' alignment and character formats with the
+    /// WriteNow documents it saved.
+    #[test]
+    fn lab_replay_formats() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let Ok(entries) = std::fs::read_dir(lab.join("docs/E1")) else { return };
+        let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+        paths.sort();
+        let mut failures = Vec::new();
+        let mut seen = 0;
+        for path in paths.iter().filter(|p| p.extension().is_some_and(|e| e == "log")) {
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
+            let want = crate::wn::read(&data).unwrap();
+            let mut session = Session::new(&metrics);
+            let log = std::fs::read_to_string(path).unwrap();
+            if let Err(e) = log.lines().try_for_each(|line| session.apply(line)) {
+                failures.push(format!("E1 {name}: cannot replay {e}"));
+                continue;
+            }
+            let describe = |story: &Story| -> Vec<String> {
+                story
+                    .paragraphs
+                    .iter()
+                    .map(|p| {
+                        let mut at = 0;
+                        let runs: Vec<String> = p
+                            .runs()
+                            .iter()
+                            .map(|r| {
+                                let text = &p.text()[at..at + r.len];
+                                at += r.len;
+                                let f = &r.format;
+                                format!(
+                                    "{text:?}{}{}",
+                                    if f.bold { " bold" } else { "" },
+                                    if f.italic { " italic" } else { "" }
+                                )
+                            })
+                            .collect();
+                        format!("{:?} {}", p.format.alignment, runs.join(" "))
+                    })
+                    .collect()
+            };
+            let (w, g) = (describe(&want.body), describe(&session.story));
+            if w != g {
+                failures.push(format!("E1 {name}:\n  WriteNow: {w:?}\n  ours:     {g:?}"));
+            }
+            seen += 1;
+        }
+        eprintln!("replayed {seen} E1 logs");
+        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
     /// Replays every action log of the keyboard and mouse experiments in the lab and compares

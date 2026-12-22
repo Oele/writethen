@@ -249,12 +249,17 @@ impl Story {
     }
 
     /// Deletes from `from` to `to`, joining paragraphs when the range spans paragraph marks.
-    /// The joined paragraph keeps the first paragraph's ruler.
+    /// The joined paragraph keeps the first paragraph's ruler, unless the range starts at the
+    /// start of the first paragraph: then the first paragraph goes as a whole and the last
+    /// one's ruler stays (E1, with an empty first paragraph; a non-empty one is untested).
     pub fn delete(&mut self, from: Position, to: Position) {
         assert!(from <= to);
         if from.paragraph == to.paragraph {
             self.paragraphs[from.paragraph].delete(from.offset..to.offset);
             return;
+        }
+        if from.offset == 0 {
+            self.paragraphs[from.paragraph].format = self.paragraphs[to.paragraph].format.clone();
         }
         let first_len = self.paragraphs[from.paragraph].text().len();
         self.paragraphs[from.paragraph].delete(from.offset..first_len);
