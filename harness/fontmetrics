@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""fontmetrics DISK OUT: write the screen font metrics of a System 7 disk image to OUT.
+
+Reads every font suitcase in the image's System Folder:Fonts and writes, per bitmap font
+(NFNT or FONT resource), its family, size and style, ascent, descent and leading, and the
+advance width in pixels of each character code. Also writes each family's style extras
+(the family record's "property" table). The output is lab data: it comes from Apple's
+fonts, so it never goes into the repository. Needs machfs (run it with WRITETHEN_PYTHON).
+
+Output, one record per line, fields separated by spaces:
+    family NAME-WITH-UNDERSCORES ID PLAIN BOLD ITALIC UNDERLINE OUTLINE SHADOW CONDENSE EXTEND
+    bitmap FAMILY-ID SIZE STYLE ASCENT DESCENT LEADING FIRST WIDTH...
+WIDTH is -1 for a character the font lacks; codes run from FIRST upward.
+"""
+import struct
+import sys
+
+import machfs
+
+
+def resources(fork):
+    """(type, id, name, data) for every resource in a resource fork."""
+    if len(fork) < 16:
+        return []
+    doff, moff, _dlen, mlen = struct.unpack('>IIII', fork[:16])
+    m = fork[moff:moff + mlen]
+    tl, nl = struct.unpack('>HH', m[24:28])
+    out = []
+    for i in range(struct.unpack('>H', m[tl:tl + 2])[0] + 1):
+        rtype, n, ref = struct.unpack('>4sHH', m[tl + 2 + 8 * i:tl + 10 + 8 * i])
+        for j in range(n + 1):
+            rid, name_off, attr_off = struct.unpack('>hHI', m[tl + ref + 12 * j:tl + ref + 8 + 12 * j])
+            off = doff + (attr_off & 0xffffff)
+            name = None
+            if name_off != 0xffff:
+                ln = m[nl + name_off]
+                name = m[nl + name_off + 1:nl + name_off + 1 + ln].decode('mac_roman')
+            size = struct.unpack('>I', fork[off:off + 4])[0]
+            out.append((rtype.decode('mac_roman'), rid, name, fork[off + 4:off + 4 + size]))
+    return out
+
+
+def bitmap(data):
+    """Ascent, descent, leading, first code and widths of an NFNT or FONT resource."""
+    (_type, first, last, _widmax, _kernmax, ndescent, _frw, _frh, owtloc, ascent, descent,
+     leading, _rowwords) = struct.unpack('>13h', data[:26])
+    # Large fonts keep the high word of the table offset in nDescent.
+    loc = owtloc & 0xffff
+    if ndescent > 0:
+        loc |= ndescent << 16
+    table = 16 + 2 * loc
+    widths = []
+    for i in range(last - first + 1):
+        w = struct.unpack('>H', data[table + 2 * i:table + 2 * i + 2])[0]
+        widths.append(-1 if w == 0xffff else w & 0xff)
+    return ascent, descent, leading, first, widths
+
+
+def main(argv):
+    if len(argv) != 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    vol = machfs.Volume()
+    vol.read(open(argv[0], 'rb').read())
+    lines = []
+    for _name, f in vol['System Folder']['Fonts'].items():
+        rs = resources(getattr(f, 'rsrc', b''))
+        fonts = {(t, rid): d for t, rid, _n, d in rs if t in ('NFNT', 'FONT')}
+        for t, rid, fname, d in rs:
+            if t != 'FOND':
+                continue
+            fam = struct.unpack('>h', d[2:4])[0]
+            props = struct.unpack('>9h', d[28:46])[:8]
+            lines.append(' '.join(['family', fname.replace(' ', '_'), str(fam)] + [str(p) for p in props]))
+            count = struct.unpack('>h', d[52:54])[0] + 1
+            for k in range(count):
+                size, style, fid = struct.unpack('>hhh', d[54 + 6 * k:60 + 6 * k])
+                data = fonts.get(('NFNT', fid)) or fonts.get(('FONT', fid))
+                if size == 0 or data is None:
+                    continue
+                ascent, descent, leading, first, widths = bitmap(data)
+                lines.append(' '.join(str(x) for x in
+                                      ['bitmap', fam, size, style, ascent, descent, leading, first] + widths))
+    with open(argv[1], 'w') as out:
+        out.write('\n'.join(lines) + '\n')
+    print(f'{len(lines)} records written to {argv[1]}')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

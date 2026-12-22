@@ -16,6 +16,7 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - [x] Every menu, item and keyboard shortcut ([spec/menus.md](../spec/menus.md), experiment I1).
 - [x] Every dialog and helper window, with its controls and defaults ([spec/dialogs.md](../spec/dialogs.md), experiment D1).
 - [x] The file format's container, character and paragraph formatting, breaks, headers, footers, footnotes, fields and the default style sheet ([spec/file-format.md](../spec/file-format.md), experiments F1 to F3).
+- [x] Moving and selecting with the keyboard, first pass ([spec/keyboard.md](../spec/keyboard.md), experiment K1).
 - What each command does.
 - Behaviour per area: typing and selection, keyboard navigation, ruler and paragraph formatting, character formatting, styles, undo, find and replace, views (document, page, header, footer, footnote), pagination, columns, footnotes, headers and footers, tables, graphics, spelling, printing.
 - The file format, from documents that differ in one property at a time, checked against libmwaw.
