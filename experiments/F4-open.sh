@@ -1,8 +1,8 @@
 #!/bin/bash
 # F4: which parts of a WriteNow file WriteNow checks when it opens one. Takes a document an
 # earlier experiment saved (F1's plain.wn, "Alpha bravo charlie." in Geneva 12), writes copies
-# changed in one way each to the Mac's shared volume ("Unix"), opens each with AgentBridge's
-# open_document, takes a screenshot and saves what WriteNow shows as Text to
+# changed in one way each to the Mac's shared volume ("Unix"), opens each with File > Open
+# (harness/opendoc), takes a screenshot and saves what WriteNow shows as Text to
 # $WRITETHEN_LAB/docs/F4/<variant>.txt. A variant that does not open leaves no text file and a
 # screenshot of what WriteNow said. Give variant names as arguments to run only those.
 #
@@ -27,8 +27,8 @@ ONLY=" $* "
 variant() {
   local name=$1
   if [ "$ONLY" != "  " ] && [[ "$ONLY" != *" $name "* ]]; then return; fi
-  "$PY" "$H/ab" open_document PATH "Unix:F4:$name" CREATOR 'nX^n' > /dev/null || true
-  sleep 4
+  "$H/opendoc" "Unix:F4:$name" || true
+  sleep 3
   m move 790 590; sleep 0.3; m shot "F4-$name" > /dev/null
   if "$H/savedoc" "F4 $name" "$OUT/$name.txt" text > /dev/null 2>&1; then
     m closeany

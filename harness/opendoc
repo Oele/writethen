@@ -1,0 +1,36 @@
+#!/bin/bash
+# opendoc PATH: open a document in WriteNow with File > Open, by keyboard only. PATH is the
+# Mac path, volume first: Unix:F4:control opens "control" in the folder F4 of the shared
+# volume. Command-D goes to the desktop; each part is typed (the file list selects the first
+# item that starts so) and opened with Return. Waits on the screen: for the dialog, for the
+# folder pop-up to change after each Return, and for the dialog to close.
+set -euo pipefail
+if [ -n "${WRITETHEN_DRYRUN:-}" ]; then exit 0; fi   # see m
+HERE=$(cd "$(dirname "$0")" && pwd)
+PY=${WRITETHEN_PYTHON:-python3}
+m() { "$HERE/m" "$@"; }
+look() { "$PY" "$HERE/look" "$@"; }
+
+POPUP="240 146 460 163"     # the folder pop-up above the file list
+FRAME="236 170 237 300"     # the file list's left frame: a solid line while the dialog is up
+IFS=: read -ra parts <<< "$1"
+m key alt+o
+look wait-dark $FRAME 100 15
+sleep 0.3
+h=$(look hash $POPUP)
+m key alt+d
+look wait-other "$h" $POPUP 3 || true   # no change if the dialog was already at the desktop
+sleep 0.3
+last=$(( ${#parts[@]} - 1 ))
+for i in "${!parts[@]}"; do
+  m type "${parts[i]}"; sleep 0.6
+  if (( i < last )); then
+    h=$(look hash $POPUP)
+    m key Return
+    look wait-other "$h" $POPUP 20
+    sleep 0.5
+  else
+    m key Return
+    look wait-light $FRAME 60 20
+  fi
+done

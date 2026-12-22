@@ -1,6 +1,6 @@
 #!/bin/bash
 # P1: where WriteNow ends a page, and how it stores a long main text. Writes generated text
-# files to the Mac's shared volume ("Unix"), opens each in WriteNow with AgentBridge, changes
+# files to the Mac's shared volume ("Unix"), opens each in WriteNow with File > Open, changes
 # the size of all text for some variants, photographs page 2 (View > Go to Page) and saves the
 # document as WriteNow to $WRITETHEN_LAB/docs/P1/<variant>.wn, whose blocks and their heights
 # show where the pages are, if WriteNow stores them. Give variant names as arguments to run
@@ -26,8 +26,8 @@ ONLY=" $* "
 variant() {
   local name=$1 file=$2 c; shift 2
   if [ "$ONLY" != "  " ] && [[ "$ONLY" != *" $name "* ]]; then return; fi
-  "$PY" "$H/ab" open_document PATH "Unix:P1:$file" CREATOR 'nX^n' > /dev/null || true
-  sleep 6
+  "$H/opendoc" "Unix:P1:$file"
+  sleep 4
   for c in "$@"; do eval "$c"; sleep 0.3; done
   m move 790 590; sleep 0.3; m shot "P1-$name" > /dev/null
   k shift+alt+g; sleep 1.5; m shot "P1-$name-goto" > /dev/null

@@ -6,9 +6,12 @@
     look wait-dark X1 Y1 X2 Y2 MIN [SECONDS]    wait until at least MIN dark pixels are there
     look wait-light X1 Y1 X2 Y2 MAX [SECONDS]   wait until at most MAX dark pixels are there
     look wait-left X1 Y1 X2 Y2 X [SECONDS]      wait until the leftmost dark pixel is at X
+    look hash X1 Y1 X2 Y2     a digest of the rectangle's pixels
+    look wait-other HASH X1 Y1 X2 Y2 [SECONDS]  wait until the rectangle's digest is not HASH
 
 The wait forms exit 1 on timeout (default 10 s). Needs Pillow and ImageMagick's import.
 """
+import hashlib
 import io
 import os
 import subprocess
@@ -25,6 +28,13 @@ def dark(x1, y1, x2, y2):
                          check=True, capture_output=True).stdout
     im = Image.open(io.BytesIO(png)).convert("L").crop((x1, y1, x2, y2))
     return sum(im.histogram()[:128])
+
+
+def digest(x1, y1, x2, y2):
+    png = subprocess.run(["import", "-display", DISPLAY, "-window", "root", "png:-"],
+                         check=True, capture_output=True).stdout
+    im = Image.open(io.BytesIO(png)).convert("L").crop((x1, y1, x2, y2))
+    return hashlib.sha1(im.tobytes()).hexdigest()[:16]
 
 
 def left(x1, y1, x2, y2):
@@ -47,6 +57,18 @@ def main(argv):
         return 0
     if cmd == "left":
         print(left(*map(int, args[:4])))
+        return 0
+    if cmd == "hash":
+        print(digest(*map(int, args[:4])))
+        return 0
+    if cmd == "wait-other":
+        box = list(map(int, args[1:5]))
+        deadline = time.time() + (float(args[5]) if len(args) > 5 else 10)
+        while digest(*box) == args[0]:
+            if time.time() > deadline:
+                print(f"look: wait-other {' '.join(args)} timed out", file=sys.stderr)
+                return 1
+            time.sleep(0.3)
         return 0
     if cmd == "wait-left":
         box = list(map(int, args[:4]))
