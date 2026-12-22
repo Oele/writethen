@@ -22,7 +22,8 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - [x] Line heights and baselines for flexible and fixed spacing and mixed fonts (L4 to L6), alignment, and centre, right and decimal tabs (L7).
 - [x] Typing formats, paragraph splits and joins, Undo and Redo ([spec/editing.md](../spec/editing.md), E1 and E2).
 - [x] Page Setup settings and the rest of the root block, what WriteNow checks when it opens a file (F4, F5).
-- Find/Replace (S1, running), pagination (P1), printing to PostScript (P2: background printing must be off in the lab first).
+- [x] Find/Replace ([spec/find.md](../spec/find.md), S1): the core's session replays all 18 logs.
+- Pagination (P1), printing to PostScript (P2: background printing must be off in the lab first).
 - What each command does.
 - Behaviour per area: typing and selection, keyboard navigation, ruler and paragraph formatting, character formatting, styles, undo, find and replace, views (document, page, header, footer, footnote), pagination, columns, footnotes, headers and footers, tables, graphics, spelling, printing.
 - The file format, from documents that differ in one property at a time, checked against libmwaw.

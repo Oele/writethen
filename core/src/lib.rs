@@ -2,6 +2,7 @@
 //! interface. Each rule follows a behaviour observed in WriteNow and written down in `spec/`.
 
 pub mod document;
+pub mod find;
 pub mod format;
 pub mod layout;
 pub mod mac_roman;

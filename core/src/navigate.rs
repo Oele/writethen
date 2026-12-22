@@ -323,7 +323,17 @@ pub fn move_selection(story: &Story, layout: &Layout, sel: Selection, mv: Move, 
             goal_x = Some(x);
             let p = if mv == Move::Top { 0 } else { layout.paragraphs.len() - 1 };
             let l = if mv == Move::Top { 0 } else { layout.paragraphs[p].len() - 1 };
-            layout.nearest(p, l, x)
+            // Already on that line, ⌘↑ goes to the start of the text (S1, eleven variants on a
+            // one-line text) and ⌘↓, by the same rule, to its end (S1 "end" is consistent).
+            if (from.paragraph, layout.line_of(from)) == (p, l) {
+                if mv == Move::Top {
+                    Position::new(0, 0)
+                } else {
+                    Position::new(p, story.paragraphs[p].text().len())
+                }
+            } else {
+                layout.nearest(p, l, x)
+            }
         }
     };
     if extend {

@@ -3,6 +3,7 @@
 //! `M_LOG`). The lab tests replay those logs and compare the text with WriteNow's.
 
 use crate::document::{Paper, Position, Story};
+use crate::find::{self, FindOptions};
 use crate::format::{Alignment, CharFormat, Underline, VerticalPosition};
 use crate::layout::Metrics;
 use crate::navigate::{self, Click, Layout, Move, Selection, Unit};
@@ -30,6 +31,34 @@ pub struct Session<'m> {
     /// is moved or another command runs.
     typing_open: bool,
     clipboard: Option<Story>,
+    /// The Find/Replace window. Its fields and check boxes keep their state while WriteNow
+    /// runs, also from one document to the next.
+    pub find: FindWindow,
+    /// The message of an alert that waits for its OK button.
+    pub alert: Option<String>,
+}
+
+/// The Find/Replace window (spec/dialogs.md, spec/find.md).
+#[derive(Clone, Debug, Default)]
+pub struct FindWindow {
+    pub find_text: String,
+    pub replace_text: String,
+    pub options: FindOptions,
+    /// Whether the window is in front, so that keys go to its fields.
+    pub front: bool,
+    /// The field that typing goes to: false the Find text field, true Replace with.
+    replace_focused: bool,
+}
+
+/// Where the Find/Replace window's controls are on the lab's 800 by 600 screen.
+mod find_window {
+    pub const TOP: i32 = 486;
+    pub const LEFT: i32 = 174;
+    pub const RIGHT: i32 = 628;
+    pub const FIND_FIELD: std::ops::RangeInclusive<i32> = 507..=528;
+    pub const REPLACE_FIELD: std::ops::RangeInclusive<i32> = 532..=553;
+    pub const BUTTONS: std::ops::RangeInclusive<i32> = 560..=579;
+    pub const BOXES: std::ops::RangeInclusive<i32> = 585..=600;
 }
 
 #[derive(Clone)]
@@ -72,7 +101,106 @@ impl<'m> Session<'m> {
             undo: None,
             typing_open: false,
             clipboard: None,
+            find: FindWindow::default(),
+            alert: None,
         }
+    }
+
+    /// Find: selects the next match of the Find text, or says "Text not found." (S1).
+    pub fn find_next(&mut self) {
+        let (start, end) = (self.selection.start(), self.selection.end());
+        match find::find(&self.story, start, end, &self.find.find_text, &self.find.options) {
+            Some((a, b)) => {
+                self.selection = Selection { anchor: a, active: b, goal_x: None };
+                self.typing = None;
+                self.typing_open = false;
+            }
+            None => self.alert = Some("Text not found.".to_owned()),
+        }
+    }
+
+    /// Replace: the selection becomes the Replace with text, which stays selected (S1 "one").
+    /// With an insertion point it does nothing (S1 "nosel"). Whether it checks that the
+    /// selection is a match is not known.
+    pub fn replace(&mut self) {
+        if self.selection.is_empty() {
+            return;
+        }
+        self.begin("Replace");
+        let start = self.replace_selection();
+        let end = self.selection.start();
+        self.selection = Selection { anchor: start, active: end, goal_x: None };
+        self.finish();
+    }
+
+    /// Replaces the selection with the Replace with text in the first selected character's
+    /// format; returns where the new text starts and leaves the insertion point after it.
+    fn replace_selection(&mut self) -> Position {
+        let format = self.typing_format_for_selection();
+        let start = self.selection.start();
+        self.story.delete(start, self.selection.end());
+        let text = self.find.replace_text.clone();
+        let end = self.story.insert(start, &text, &format);
+        self.caret(end);
+        start
+    }
+
+    /// Replace All: every match in the story, from its start; the insertion point ends after
+    /// the last replacement, and an alert says how many were replaced (S1).
+    pub fn replace_all(&mut self) {
+        let options = FindOptions { backward: false, wrap_around: false, ..self.find.options };
+        let mut at = Position::new(0, 0);
+        let mut count = 0;
+        let mut last = None;
+        self.begin("Replace All");
+        while let Some((a, b)) = find::find(&self.story, at, at, &self.find.find_text, &options) {
+            self.selection = Selection { anchor: a, active: b, goal_x: None };
+            self.replace_selection();
+            at = self.selection.start();
+            last = Some(at);
+            count += 1;
+        }
+        if let Some(end) = last {
+            self.caret(end);
+            self.finish();
+            self.alert = Some(format!("{count} occurrences were replaced."));
+        } else {
+            self.alert = Some("Text not found.".to_owned());
+        }
+    }
+
+    /// A click in the Find/Replace window.
+    fn find_window_click(&mut self, x: i32, y: i32) {
+        use find_window::*;
+        self.find.front = true;
+        if FIND_FIELD.contains(&y) {
+            self.find.replace_focused = false;
+        } else if REPLACE_FIELD.contains(&y) {
+            self.find.replace_focused = true;
+        } else if BUTTONS.contains(&y) {
+            match x {
+                ..=240 => self.find_next(),
+                ..=335 => self.replace(),
+                ..=500 => {
+                    self.replace();
+                    self.find_next();
+                }
+                _ => self.replace_all(),
+            }
+        } else if BOXES.contains(&y) {
+            let o = &mut self.find.options;
+            let flag = match x {
+                ..=300 => &mut o.backward,
+                ..=415 => &mut o.wrap_around,
+                ..=520 => &mut o.whole_word,
+                _ => &mut o.match_case,
+            };
+            *flag = !*flag;
+        }
+    }
+
+    fn find_field(&mut self) -> &mut String {
+        if self.find.replace_focused { &mut self.find.replace_text } else { &mut self.find.find_text }
     }
 
     fn snapshot(&self) -> Snapshot {
@@ -274,6 +402,10 @@ impl<'m> Session<'m> {
     /// Types text over the selection. Straight quotes become curly ones, as WriteNow's Smart
     /// Quotes (on in a new document) makes them.
     pub fn type_text(&mut self, text: &str) {
+        if self.find.front {
+            self.find_field().push_str(text);
+            return;
+        }
         self.begin_typing();
         for c in text.chars() {
             // Over a selection, the text takes the format of the first selected character (E1).
@@ -307,6 +439,29 @@ impl<'m> Session<'m> {
         let name = parts.pop().unwrap_or("");
         let has = |m: &str| parts.contains(&m);
         let (shift, command, option) = (has("shift"), has("alt"), has("super"));
+        if self.alert.is_some() {
+            // Return is the alert's OK; other keys are not modelled while it is up.
+            if key != "Return" {
+                return Err(format!("key {key} over an alert"));
+            }
+            self.alert = None;
+            return Ok(());
+        }
+        if key == "alt+f" {
+            self.find.front = true;
+            return Ok(());
+        }
+        if self.find.front {
+            match key {
+                // The fields are edited at their end, where the harness clicks.
+                "BackSpace" => {
+                    self.find_field().pop();
+                }
+                "Return" => self.find_next(),
+                _ => return Err(format!("key {key} in the Find/Replace window")),
+            }
+            return Ok(());
+        }
         let mv = match (name, command, option) {
             ("Left", false, false) => Some(Move::Left),
             ("Right", false, false) => Some(Move::Right),
@@ -378,6 +533,14 @@ impl<'m> Session<'m> {
 
     /// A click (`count` in a row) at screen coordinates, in the text.
     pub fn click(&mut self, x: i32, y: i32, count: u8) {
+        if self.find.front {
+            // The document's window comes to the front again; the click goes no further when it
+            // was on its title bar, as the harness's are.
+            self.find.front = false;
+            if y < SCREEN_Y - 4 {
+                return;
+            }
+        }
         // While the ruler is active, a click in the text only makes it inactive, and leaves the
         // insertion point at the start of the paragraphs it applied to (E1).
         if let Some(paragraphs) = self.ruler.take() {
@@ -414,8 +577,15 @@ impl<'m> Session<'m> {
                     self.key(key)?;
                 }
             }
+            "click"
+                if self.find.front
+                    && n(1)? >= find_window::TOP
+                    && (find_window::LEFT..=find_window::RIGHT).contains(&n(0)?) =>
+            {
+                self.find_window_click(n(0)?, n(1)?)
+            }
             // Above the text: the ruler (from y 30 to 60 in the lab's window).
-            "click" if n(1)? < SCREEN_Y - 4 => self.ruler_click(n(0)?, n(1)?)?,
+            "click" if n(1)? < SCREEN_Y - 4 && !self.find.front => self.ruler_click(n(0)?, n(1)?)?,
             "click" => self.click(n(0)?, n(1)?, 1),
             "dclick" => self.click(n(0)?, n(1)?, 2),
             "tclick" => self.click(n(0)?, n(1)?, 3),
@@ -518,6 +688,54 @@ mod tests {
             seen += 1;
         }
         eprintln!("replayed {seen} E1 logs");
+        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// Replays S1's logs in the order they ran, two runs of WriteNow, with the Find/Replace
+    /// window's state carried from one document to the next as WriteNow carries it.
+    #[test]
+    fn lab_replay_find() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let runs: [&[&str]; 2] = [
+            &["start", "twice", "word", "case", "caseword", "back", "backcase"],
+            &[
+                "end", "wrap", "atmatch", "sel", "none", "all", "allword", "allcase", "one", "thenfind",
+                "nosel",
+            ],
+        ];
+        let mut failures = Vec::new();
+        let mut seen = 0;
+        for run in runs {
+            let mut window = FindWindow::default();
+            for name in run {
+                let path = lab.join("docs/S1").join(format!("{name}.log"));
+                let (Ok(log), Ok(want)) =
+                    (std::fs::read_to_string(&path), std::fs::read(path.with_extension("txt")))
+                else {
+                    continue;
+                };
+                let want = crate::mac_roman::decode(&want);
+                let mut session = Session::new(&metrics);
+                session.find = FindWindow { front: false, ..window.clone() };
+                if let Err(e) = log.lines().try_for_each(|line| session.apply(line)) {
+                    failures.push(format!("S1 {name}: cannot replay {e}"));
+                    continue;
+                }
+                if session.story.text() != want {
+                    failures.push(format!(
+                        "S1 {name}:\n  WriteNow: {want}\n  ours:     {}",
+                        session.story.text()
+                    ));
+                }
+                window = session.find.clone();
+                seen += 1;
+            }
+        }
+        eprintln!("replayed {seen} S1 logs");
+        assert!(seen >= 18, "only {seen} S1 logs");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
