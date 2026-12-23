@@ -15,6 +15,7 @@ PRINTFRAME="146 40 147 230"   # the Print dialog's left edge
 SAVEFRAME="240 40 241 320"    # the file dialog's left edge
 PRINTERDOT="444 111 451 118"  # the centre of the Destination radio buttons: Printer
 FILEDOT="444 135 451 142"     # and File; a chosen one has about 30 dark pixels there
+ALERT="207 245 208 375"       # the left edge of the driver's "can not be printed" alert
 m key alt+p
 look wait-dark $PRINTFRAME 150 20
 # The driver draws its controls a while after the frame, and a click before that is lost.
@@ -34,8 +35,12 @@ m key Return
 look wait-light $SAVEFRAME 50 20
 # The driver writes the file after the dialog has gone; wait until it can be read. The dialog
 # starts in the folder of the last file saved or opened, which is not always the disk's top.
+# Without a printer on the network the driver then says the document "can not be printed at the
+# current time"; its default button, Print Later, writes the file all the same (LaserWriter 8
+# with Background Printing off).
 for try in $(seq 1 20); do
   sleep 3
+  if [ "$(look dark $ALERT)" -ge 120 ]; then m key Return; sleep 3; fi
   for path in "$name" "WriteNow 4.0 Folder:$name" "Desktop Folder:$name"; do
     if "$PY" "$HERE/getfile" "$path" "$out" 2> /dev/null && [ -s "$out" ]; then exit 0; fi
   done
