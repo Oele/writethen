@@ -6,7 +6,7 @@
 //! reader.
 
 use crate::document::{Break, Document, Numbering, Pages, Paper, Paragraph, Story, special};
-use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Underline};
+use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Tab, TabKind, Underline};
 use crate::graphic::Graphic;
 use crate::style::style_bits;
 use crate::units::Twips;
@@ -29,7 +29,11 @@ mod at {
     /// The binding margins.
     pub const LEFT_BINDING: usize = 0x64;
     pub const RIGHT_BINDING: usize = 0x68;
+    /// Fractional Character Widths, 0xff for on (O2: the label sheets and BatchPrint).
+    pub const FRACTIONAL: usize = 0x63;
     pub const COLUMNS: usize = 0x6e;
+    /// Dots per inch, down and across. The page's width counts in the latter.
+    pub const RESOLUTION: usize = 0x74;
     pub const FIRST_PAGE: usize = 0x78;
     pub const WRAP: usize = 0x7a;
     pub const HEIGHT: usize = 0x7c;
@@ -49,8 +53,6 @@ mod flag {
     pub const PARA_RECORDS: u8 = 0x40;
     pub const CHAR_RECORDS: u8 = 0x20;
     pub const PAGE_BREAK: u8 = 0x10;
-    /// With a page break: the break is a column break.
-    pub const COLUMN_BREAK: u8 = 0x08;
     pub const IN_USE: u8 = 0x04;
     pub const KEEP: u8 = 0x01;
     /// Of an attached entry: what it brings in, and on which pages.
@@ -156,18 +158,23 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
 fn read_with(data: &[u8], header_at: usize) -> Result<Document, ReadError> {
     let header = header(data, header_at)?;
     let main = pointed(data, header, at::MAIN_TEXT)?;
-    let mut texts =
-        Texts { data, paper: paper(data, header), fonts: Vec::new(), pictures: Vec::new(), read: 0 };
+    let mut texts = Texts {
+        data,
+        paper: paper(data, header),
+        across: match wn::u16_at(header, at::RESOLUTION + 2)? {
+            n @ 36..=300 => n.into(),
+            _ => 72,
+        },
+        fonts: Vec::new(),
+        pictures: Vec::new(),
+        read: 0,
+    };
 
     let (page, column) = (band_width(&texts.paper), texts.paper.column_width());
     let mut state = State::new(column);
     let mut blocks = Vec::new();
     for (flags, at) in entries(main).filter(|(flags, _)| flags & flag::ATTACHED == 0) {
-        let brk = match flags & (flag::PAGE_BREAK | flag::COLUMN_BREAK) {
-            f if f & flag::PAGE_BREAK == 0 => Break::None,
-            f if f & flag::COLUMN_BREAK == 0 => Break::Page,
-            _ => Break::Column,
-        };
+        let brk = if flags & flag::PAGE_BREAK == 0 { Break::None } else { Break::Page };
         blocks.push((brk, flags & flag::KEEP != 0, texts.translate(at, &mut state)?));
     }
     if blocks.is_empty() {
@@ -253,6 +260,8 @@ impl State {
 struct Texts<'a> {
     data: &'a [u8],
     paper: Paper,
+    /// Dots per inch across, which is what widths count in.
+    across: i32,
     fonts: Vec<String>,
     pictures: Vec<Vec<u8>>,
     /// How many bytes of text were read. No more than the file has: entries that all lead to one
@@ -265,16 +274,23 @@ impl Texts<'_> {
         let blocks: Vec<Block> =
             blocks.iter().map(|(brk, keep, text)| (*brk, *keep, text.as_slice())).collect();
         let picture = |n: u16| self.pictures.get(usize::from(n)).cloned().unwrap_or_default();
+        // Five quarters of an inch, in the document's own dots: 90, or 100 where 80 go in an inch.
         // In narrow columns a sixteenth of them: 14 points of 234 (O1 columns2) and 17 of 274 (O2).
         // Where that starts is not known, but one of 530 has 90.
         let column = self.paper.column_width().0 / Twips::PER_POINT;
-        let side = Twips::points(if column < 288 { column / 16 } else { 90 });
+        let quarters = |n: i32| Twips::points(self.across * n / 4);
+        let side = if column < 288 { Twips::points(column / 16) } else { quarters(5) };
+        // The main text also has tabs at 1 1/2 and 5 1/2 inch (O2, Example_1 and Example_2).
+        let tabs = match alignment {
+            Alignment::Center => Vec::new(),
+            _ => [6, 22].map(|n| Tab { position: quarters(n), kind: TabKind::Left }).into(),
+        };
         let ruler = ParaFormat {
             left_margin: side,
             first_line: side,
             right_margin: side,
             alignment,
-            tabs: Vec::new(),
+            tabs,
             ..ParaFormat::default()
         };
         wn::story(&blocks, &self.fonts, &[Rgb::BLACK], &picture, (ruler, CharFormat::default()))
@@ -334,7 +350,12 @@ impl Texts<'_> {
                             let (height, width) =
                                 (u16::from_be_bytes([h0, h1]), u16::from_be_bytes([w0, w1]));
                             let g = Graphic::new(width, height, Vec::new());
-                            record(&mut out, b, &g.to_record(self.pictures.len() as u16));
+                            let mut fields = g.to_record(self.pictures.len() as u16);
+                            // Its own frame, which comes after its length and may differ.
+                            if let Some(frame) = pict.get(2..10) {
+                                fields[..8].copy_from_slice(frame);
+                            }
+                            record(&mut out, b, &fields);
                             self.pictures.push(pict.to_vec());
                         }
                         (record::GRAPHIC, _) => {}
@@ -403,6 +424,7 @@ fn paper(data: &[u8], header: &[u8]) -> Paper {
         height: points(at::HEIGHT, Paper::LETTER.height),
         wrap: points(at::WRAP, Paper::LETTER.wrap),
         columns: header[at::COLUMNS].max(1),
+        fractional: header[at::FRACTIONAL] != 0,
         ..Paper::LETTER
     };
     paper.binding = [at::LEFT_BINDING, at::RIGHT_BINDING].map(|at| points(at, Twips(0)));
@@ -476,8 +498,8 @@ pub fn write(doc: &Document) -> Option<Vec<u8>> {
         if now.1.is_empty() {
             let brk = match p.break_before {
                 Break::None => 0,
-                Break::Page => flag::PAGE_BREAK,
-                Break::Column => flag::PAGE_BREAK | flag::COLUMN_BREAK,
+                // There is no column break; WriteNow 4 makes it a page break too (O1 columnbreak).
+                Break::Page | Break::Column => flag::PAGE_BREAK,
             };
             now.0 = brk | if p.keep { flag::KEEP } else { 0 };
             kept = p.keep;
@@ -562,7 +584,10 @@ fn make_header(doc: &Document, pointers: [u32; 5], text: u32, end: u32) -> Vec<u
     for (at, margin) in [at::LEFT_BINDING, at::RIGHT_BINDING].into_iter().zip(paper.binding) {
         put(at, &[points(margin)]);
     }
-    put(0x74, &[72, 72]);
+    put(at::RESOLUTION, &[72, 72]);
+    if paper.fractional {
+        put(at::FRACTIONAL - 1, &[0x00ff]);
+    }
     put(
         at::FIRST_PAGE,
         &[numbering.first_page, points(paper.wrap), points(paper.height), points(paper.width)],
@@ -712,7 +737,7 @@ impl Encoder {
 mod tests {
     use super::*;
     use crate::document::Position;
-    use crate::format::{Tab, TabKind, VerticalPosition};
+    use crate::format::VerticalPosition;
     use std::sync::Arc;
 
     /// A document with something of everything the format has.
@@ -765,6 +790,7 @@ mod tests {
         doc.numbering = Numbering { first_page: 3, first_note: 5, ..Numbering::default() };
         doc.paper.binding = [Twips::points(36), Twips::points(18)];
         doc.paper.width = Twips::points(558);
+        doc.paper.fractional = true;
         doc
     }
 
@@ -800,7 +826,8 @@ mod tests {
         for (size, fits) in [(40_000, true), (70_000, false)] {
             let mut doc = full();
             for n in 0..3 {
-                let graphic = Arc::new(Graphic::new(9, 9, vec![7; size]));
+                let graphic =
+                    Arc::new(Graphic::new(9, 9, [&[0, 0, 0, 0, 0, 0, 0, 9, 0, 9], &*vec![7; size]].concat()));
                 doc.body.insert_graphic(Position::new(n, 0), graphic, &CharFormat::default());
             }
             assert_eq!(write(&doc).map(|data| read(&data).unwrap() == doc), fits.then_some(true));
@@ -867,8 +894,9 @@ mod tests {
                 };
                 let old = std::fs::read(entry.path()).unwrap();
                 assert!(is_old(&old) && !is_old(&new), "{name}");
-                let ours = described(read_any(&old).unwrap_or_else(|e| panic!("{name}: {e}")));
-                let theirs = described(read_any(&new).unwrap());
+                let old_file = olds == "samples/old";
+                let ours = described(read_any(&old).unwrap_or_else(|e| panic!("{name}: {e}")), old_file);
+                let theirs = described(read_any(&new).unwrap(), old_file);
                 for (ours, theirs) in ours.iter().zip(&theirs) {
                     assert_eq!(ours, theirs, "{olds}/{name}");
                 }
@@ -880,19 +908,32 @@ mod tests {
     }
 
     /// A document in lines that say what can be seen of it.
-    fn described(mut doc: Document) -> Vec<String> {
+    fn described(mut doc: Document, old_file: bool) -> Vec<String> {
+        let first_footer = 1 + doc.headers.len();
         let stories = std::iter::once(&mut doc.body)
             .chain(&mut doc.headers)
             .chain(&mut doc.footers)
             .chain(&mut doc.footnotes);
         let mut lines = Vec::new();
         for (n, story) in stories.enumerate() {
+            // Later headers, footers and notes without a ruler have the one before's: the heights in
+            // the old files show it. WriteNow 4 gives them its own instead (O2, BatchPrint_Manual).
+            if old_file && n > 1 && n != first_footer {
+                lines.push(format!("{n}: {:?}", story.text()));
+                continue;
+            }
             for p in &mut story.paragraphs {
                 p.mark = None;
-                // WriteNow gives some headers and footers without records the number of a style.
-                p.format.style = 0;
                 p.forget_held();
-                lines.push(format!("{n}: {p:?}"));
+                // What is not known in a picture's record is chance in one document (O2, Example_2).
+                let pictures: Vec<_> = p.runs().iter().filter_map(|r| r.graphic.clone()).collect();
+                for g in pictures {
+                    let record = g.to_record(0);
+                    lines.push(format!("{:?} {:?}", &record[..24], g.pict()));
+                }
+                let runs = p.runs().iter().map(|r| (r.len, &r.format, r.graphic.is_some()));
+                let runs: Vec<_> = runs.collect();
+                lines.push(format!("{n}: {:?} {runs:?} {:?}", p.text(), (&p.format, p.break_before, p.keep)));
             }
         }
         // Auto-Number Footnotes is off in what WriteNow 4 makes of a document without footnotes,

@@ -38,13 +38,14 @@ Offsets from the start of the file, for the first copy. It is an earlier form of
 | 0x4e | 8 | *unknown*, perhaps the window's place | 86, 86, 349, 581 |
 | 0x5a | 2 | the height of the default footer and 1: 65 for four lines of 16 | 66 |
 | 0x64 | 2 | the height of the header of the last page seen and 1, *likely* | 66 |
+| 0x6b | 1 | 0xff for Fractional Character Widths: in the five of O2's documents that have it in WriteNow 4, and in no other | 0 |
 | 0x6c | 2 | left binding margin | 0 |
 | 0x70 | 2 | right binding margin | 0 |
 | 0x76 | 1 | number of columns | 1 |
 | 0x77 | 1 | 1, 2 or 3 in the old documents, *unknown* | 1 |
 | 0x78 | 2 | column width | 612 |
 | 0x7a | 2 | where the last column starts: 0 with one, the column width with two, twice that with three | 0 |
-| 0x7c | 4 | 72 and 72, in two old documents 72 and 80: the resolution | 72, 72 |
+| 0x7c | 4 | dots per inch down and across: 72 and 72, in two old documents 72 and 80. The latter's widths count in 80ths of an inch: the page is 680 wide, and WriteNow 4 leaves it at that | 72, 72 |
 | 0x80 | 2 | Starting Page Number (O1 startpage5) | 1 |
 | 0x82 | 2 | Page Wrap Factor: 6 in Apple's label sheets, else 24 | 24 |
 | 0x84 | 2 | page height | 792 |
@@ -71,9 +72,9 @@ Entries of six bytes: a pointer to a text block and the height of its text in pi
 | 0x40 | the block holds paragraph records |
 | 0x20 | the block holds character records |
 | 0x10 | the block starts on a new page |
-| 0x08 | @BIT08@ |
+| 0x08 | *unknown*: set in many entries of old documents, with and without a page break; WriteNow 4 reads those with one as page breaks and does not write it |
 | 0x04 | the entry is in use: set in all |
-| 0x01 | @BIT01@ |
+| 0x01 | the paragraphs have Keep on Same Page: WriteNow 4 reads it (O2, the label sheets and others), but does not write it |
 
 An attached entry has 0x84 and what it brings in: 1 a footnote, 2 a header, 3 a footer. For a header or footer 0x20 says that it is for all pages, 0x40 for odd pages only, and neither for even pages only (O1 evenonly, oddonly): 0xa6, 0xc6 and 0x86 for a header. These are the flags of WriteNow 4's entries, with 0x40 and 0x04 the other way round.
 
@@ -94,10 +95,10 @@ Mac OS Roman, paragraphs ended by 0x0d, tabs 0x09, with the same special bytes a
 
 - The style's bits are WriteNow 4's: 1 bold, 2 italic, 4 underline, 8 outline, 0x10 shadow, 0x20 condense, 0x40 extend.
 - The two character records are independent: text stays raised through a change of font.
-- The right margin counts from the left edge: 540 on a page of 612 points is one inch from the right. In the main text and the footnotes that is the column's left edge, in headers and footers the page's.
+- The right margin counts from the left edge: 540 on a page of 612 points is one inch from the right. In the main text and the footnotes that is the column's left edge. In headers and footers it is the first column's, and the width is that of all columns together, in whole points each: three of 182 on a page of 548 are 546 (O2, 33_Labels).
 - The alignment is 0 left, 1 justified, 2 centred, 3 right, and 0x80 more for fixed line spacing. A tab is four times its place in points and its kind in the lowest two bits, as in WriteNow 4.
-- Formatting holds from a record to the next, also from block to block, and also from one header, footer or footnote to the next: thirteen of the fourteen headers of one old manual have no records of their own, and WriteNow 4 gives them all the ruler of the first.
-- Text before the first record is Geneva 12 in @DEFAULT@. For two columns of 234 points WriteNow 4 made that 14 points on both sides (O1 columns2, the only such document).
+- Formatting holds from a record to the next, also from block to block, and also from one header, footer or footnote to the next. The heights in the indexes show the latter: in one old manual (O2, BatchPrint_Manual) a footnote of two lines without a ruler is 24 high after one whose line spacing is 12, and one of one line is 10 high after a spacing of 10.
+- Text before the first record is Geneva 12 with a line spacing of 16 and margins of 1 1/4 inch: 90 points, or 100 on the page of 80 dots per inch. The main text has tabs at 1 1/2 and 5 1/2 inch, headers and footers are centred and have none (O2, Example_1 and Example_2). In narrow columns the margins of headers and footers are a sixteenth of the column, rounded down: 14 for 234 points (O1 columns2), 17 for 274 and 11 for 182 (O2, label sheets). Columns of 530 and more have the 90.
 
 ## Saving as WriteNow 2.2 (O1)
 
