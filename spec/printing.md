@@ -61,6 +61,20 @@ Experiment P8 (each variant once) opened the 100-line document, changed one sett
 
 All fit the model with the page height for the paper's: the window is the page's height less the header and footer heights less 31 points, and each stretch is centred between header and footer. So the 31 points are WriteNow's own, not the printer's unprintable edge, which differs from paper to paper (P9 below finds them). With the reduction the page is measured in WriteNow's points before reducing.
 
+## Binding margins, landscape, fixed heights, Fractional Widths (P17)
+
+Experiment P17 (each variant once) opened a document of 40 paragraphs of 26 words, in Geneva 12 or Times 12, changed Page Setup, printed and saved it.
+
+- **Binding Margins** of 0.5 inch left and 0.25 inch right: the text's width is the paper's less both (the ruler and the page on screen are 558 points wide then, and the right margin is measured from there), and on paper everything lies the left one further to the right: lines start at 108 points from the paper's edge on every page. On screen the binding margins do not show.
+- **Alternate**: on even pages the two change places; pages 1 and 3 were shifted by 36 points and page 2 by 18. The core takes the page's number, as odd and even headers do (P14); which counts here, number or place, was not tested.
+- With two columns the text's width is divided: columns of 279 points, the first from 36 and the second from 315 points.
+- **Landscape**: the page is 792 by 612 points, and the lines break at the same distance from its right edge as on upright paper; the pages held 28, 28 and 24 lines.
+- **Set Header/Footer Height** with a header of 1.5 and a footer of 0.5 inch: header 108 and footer 36 points, and the pages follow the model above with those. Turned off again, both go back to 65. A header of eight lines does not make a fixed height grow, as it does otherwise (V3): the lines that start within 108 points are drawn and cut off there, on screen too.
+- **Fractional Widths** changed no line break in Geneva 12; in Times 12 lines broke elsewhere (the second page started one word earlier). The widths it uses are not measured yet.
+- After changing to **A4** WriteNow showed the alert about the narrower column and stopped responding after its OK, with a watch for a pointer (this document, twice); P8's and F5's shorter documents went to A4 without trouble.
+
+The core's `print` tests compare nine of the printouts, line by line.
+
 ## Page Wrap Factor (P9)
 
 Page Setup's Page Wrap Factor field says 24 pts. in a new document. Typed by hand (once each), 6 to 64 made OK ask "Are you sure you want to change the page wrap factor?"; 0 to 5 and 66 and more kept the dialog open with the field selected. Experiment P9 (each variant once) set the factor in P8's 100-line document, confirmed with OK and printed:
@@ -204,6 +218,7 @@ The core's `print` tests get every line of P12's and P13's printouts, 30 printou
 
 - Whether another printer driver (ImageWriter, StyleWriter) changes the 7 points beyond the Page Wrap Factor; what the factor does on screen.
 - Widows, Keep with next and other rules that may move a line to the next page; a line taller than a page; a column break in a one-column document.
-- A note too long for a whole page. Footnotes, headers and page breaks with columns; Insert Column Break; the line width on narrower paper.
+- A note too long for a whole page. Footnotes, headers and page breaks with columns; Insert Column Break.
+- The widths Fractional Widths lays text out with; what Undo does after Page Setup.
 - The Print dialog's own options: Reverse order, Odd Only, Even Only.
 - After a kept run longer than a page, how the following pages are cut (P15 keeplong, once).

@@ -9,11 +9,13 @@
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::sync::Arc;
+use writethen_core::document::{Numbering, Paper};
+use writethen_core::find::FindOptions;
 use writethen_core::format::{Alignment, CharFormat, LineSpacing, TabKind, Underline, VerticalPosition};
 use writethen_core::graphic::{Graphic, Handle, HorizontalLine};
 use writethen_core::layout::Metrics;
 use writethen_core::print;
-use writethen_core::session::{Session, TableItem, ViewKind};
+use writethen_core::session::{Case, PageSetup, Session, TableItem, ViewKind};
 use writethen_core::units::Twips;
 use writethen_core::view::{Piece, View};
 
@@ -794,6 +796,175 @@ pub unsafe extern "C" fn wt_invisibles(session: *mut WtSession, query: i32) -> b
     })
 }
 
+/// The Find/Replace window (⌘F): sets its fields and check boxes and does what a button does.
+/// `find` and `replace` are the fields' texts, null to leave one as it was; `options` has 1 for
+/// Find Backward, 2 for Wrap Around, 4 for Whole Word and 8 for Match Case, or is negative to leave
+/// them; `action` is 0 for nothing, 1 for Find (and Find Again, ⌘G), 2 for Replace, 3 for Replace,
+/// then Find, 4 for Replace All. What there is to say ("Text not found.") comes as the view's
+/// "alert".
+///
+/// # Safety
+/// `session` must be a live session; `find` and `replace` null or strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_find(
+    session: *mut WtSession,
+    find: *const c_char,
+    replace: *const c_char,
+    options: i32,
+    action: i32,
+) {
+    let Some(s) = (unsafe { self::session(session) }) else { return };
+    for (text, field) in [(find, &mut s.find.find_text), (replace, &mut s.find.replace_text)] {
+        if !text.is_null() {
+            *field = unsafe { CStr::from_ptr(text) }.to_string_lossy().into_owned();
+        }
+    }
+    if options >= 0 {
+        s.find.options = FindOptions {
+            backward: options & 1 != 0,
+            wrap_around: options & 2 != 0,
+            whole_word: options & 4 != 0,
+            match_case: options & 8 != 0,
+        };
+    }
+    match action {
+        1 => s.find_next(),
+        2 => s.replace(),
+        3 => {
+            s.replace();
+            s.find_next();
+        }
+        4 => s.replace_all(),
+        _ => {}
+    }
+}
+
+/// The Find/Replace window's state as JSON: {"find":"…","replace":"…","options":0}, the options as
+/// in wt_find. Free with wt_string_free.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_find_json(session: *mut WtSession) -> *mut c_char {
+    let Some(s) = (unsafe { self::session(session) }) else { return std::ptr::null_mut() };
+    let o = &s.find.options;
+    let options = [o.backward, o.wrap_around, o.whole_word, o.match_case]
+        .iter()
+        .enumerate()
+        .map(|(i, &on)| u32::from(on) << i)
+        .sum::<u32>();
+    into_c(format!(
+        r#"{{"find":{},"replace":{},"options":{options}}}"#,
+        json_string(&s.find.find_text),
+        json_string(&s.find.replace_text)
+    ))
+}
+
+/// Edit ▸ Change Case… for the selected text: 0 Capitalize Words, 1 Lowercase, 2 Uppercase (the
+/// dialog's default button).
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_change_case(session: *mut WtSession, choice: i32) {
+    let Some(s) = (unsafe { self::session(session) }) else { return };
+    match choice {
+        0 => s.change_case(Case::Capitalize),
+        1 => s.change_case(Case::Lower),
+        2 => s.change_case(Case::Upper),
+        _ => {}
+    }
+}
+
+/// File ▸ Page Setup's settings. Lengths are in points; numbers that are only on or off are 0
+/// or 1.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WtPageSetup {
+    /// The paper as it lies in the printer: wider than high for landscape.
+    pub paper_width: f64,
+    pub paper_height: f64,
+    /// Header and footer heights. They only change while `fixed_bands` is 1.
+    pub header: f64,
+    pub footer: f64,
+    pub binding_left: f64,
+    pub binding_right: f64,
+    /// Page Wrap Factor, 6 to 64.
+    pub wrap: f64,
+    /// Reduce or Enlarge, in percent.
+    pub scale: u32,
+    pub columns: u32,
+    pub first_page: u32,
+    pub first_note: u32,
+    /// Auto-Number Footnotes.
+    pub auto_notes: u32,
+    /// Set Header/Footer Height.
+    pub fixed_bands: u32,
+    /// The binding margins' Alternate.
+    pub alternate: u32,
+    pub fractional: u32,
+}
+
+/// Puts the document's page settings in `out`.
+///
+/// # Safety
+/// `session` must be a live session, `out` writable or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_page_setup(session: *mut WtSession, out: *mut WtPageSetup) {
+    let (Some(s), Some(out)) = (unsafe { self::session(session) }, unsafe { out.as_mut() }) else { return };
+    let PageSetup { paper: p, numbering: n } = s.page_setup();
+    let scale = f64::from(p.scale) / 100.0;
+    *out = WtPageSetup {
+        paper_width: (p.full_width().as_points() * scale).round(),
+        paper_height: (p.height.as_points() * scale).round(),
+        header: p.header.as_points(),
+        footer: p.footer.as_points(),
+        binding_left: p.binding[0].as_points(),
+        binding_right: p.binding[1].as_points(),
+        wrap: p.wrap.as_points(),
+        scale: p.scale.into(),
+        columns: p.columns.into(),
+        first_page: n.first_page.into(),
+        first_note: n.first_note.into(),
+        auto_notes: n.auto_notes.into(),
+        fixed_bands: p.fixed_bands.into(),
+        alternate: p.alternate.into(),
+        fractional: p.fractional.into(),
+    };
+}
+
+/// OK in File ▸ Page Setup: 0, or -1 if a setting cannot be (nothing then changes). A narrower
+/// column brings the view's "alert".
+///
+/// # Safety
+/// `session` must be a live session, `setup` point at settings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_set_page_setup(session: *mut WtSession, setup: *const WtPageSetup) -> i32 {
+    let (Some(s), Some(w)) = (unsafe { self::session(session) }, unsafe { setup.as_ref() }) else {
+        return -1;
+    };
+    let lengths =
+        [w.paper_width, w.paper_height, w.header, w.footer, w.binding_left, w.binding_right, w.wrap];
+    let paper = Paper::of_size(w.paper_width, w.paper_height, w.scale as u16);
+    let (Some(mut paper), true) = (paper, lengths.iter().all(|n| (0.0..=10_000.0).contains(n))) else {
+        return -1;
+    };
+    let points = |n: f64| Twips((n * 20.0).round() as i32);
+    paper.binding = [points(w.binding_left), points(w.binding_right)];
+    paper.width = Twips(paper.width.0 - paper.binding[0].0 - paper.binding[1].0);
+    (paper.header, paper.footer, paper.wrap) = (points(w.header), points(w.footer), points(w.wrap));
+    paper.columns = w.columns.clamp(1, 40) as u8;
+    paper.fixed_bands = w.fixed_bands != 0;
+    paper.alternate = w.alternate != 0;
+    paper.fractional = w.fractional != 0;
+    let numbering = Numbering {
+        first_page: w.first_page.min(u16::MAX.into()) as u16,
+        first_note: w.first_note.clamp(1, u16::MAX.into()) as u16,
+        auto_notes: w.auto_notes != 0,
+    };
+    if s.set_page_setup(PageSetup { paper, numbering }) { 0 } else { -1 }
+}
+
 /// View ▸ Hide Graphics / Show Graphics: returns whether pictures are now hidden: the shell draws
 /// a grey box in the place of each. With `query` nonzero it only tells.
 ///
@@ -1261,7 +1432,7 @@ pub unsafe extern "C" fn wt_preview_json(session: *mut WtSession, view: i32, fir
             2 => PreviewView::Many,
             _ => PreviewView::One,
         };
-        let paper = (doc.paper.width.as_points(), doc.paper.height.as_points());
+        let paper = (doc.paper.full_width().as_points(), doc.paper.height.as_points());
         let rect = |r: &writethen_core::view::Rect| {
             format!(r#"{{"x":{},"y":{},"width":{},"height":{}}}"#, r.x, r.y, r.width, r.height)
         };
@@ -1309,10 +1480,11 @@ fn cell_box_json(b: &print::CellBox) -> String {
     )
 }
 
-/// The printed pages as JSON: `{"paper":[width,height],"pages":[{"number":1,"rule":y or null,
-/// "lines":[…],"boxes":[…]}]}`, lines as in `wt_view_json` with `top` in points from the
-/// paper's top edge and x from its left edge. The rule is the footnote rule's top: half a
-/// point thick, from x 72 for 117.5 points. The boxes are table cells,
+/// The printed pages as JSON: `{"paper":[width,height],"scale":100,"pages":[{"number":1,"rule":
+/// null or {"x":…,"y":…,"width":…,"height":…},"lines":[…],"boxes":[…]}]}`, lines as in
+/// `wt_view_json` with `top` in points from the paper's top edge and x from its left edge. The
+/// page is to be printed at `scale` percent (Page Setup's Reduce or Enlarge). The rule is the
+/// footnote rule. The boxes are table cells,
 /// `{"x":…,"y":…,"width":…,"height":…,"fill":[r,g,b],"rules":[…],"dotted":[…]}`: cell by cell,
 /// fill the rectangle, then draw its lines, rectangles as in `wt_view_json`: the rules black,
 /// the dotted ones black for a point, white for a point and so on, from their start
@@ -1338,7 +1510,9 @@ pub unsafe extern "C" fn wt_print_json(session: *mut WtSession) -> *mut c_char {
                     line_json(l.top, l.height, l.baseline, &pieces, pictures)
                 })
                 .collect();
-            let rule = page.rule.map_or("null".to_owned(), |y| y.to_string());
+            let rule = page.rule.map_or("null".to_owned(), |y| {
+                format!(r#"{{"x":{},"y":{y},"width":117.5,"height":0.5}}"#, 72.0 + page.shift)
+            });
             let boxes: Vec<String> = page.boxes.iter().map(cell_box_json).collect();
             format!(
                 r#"{{"number":{},"rule":{},"lines":[{}],"boxes":[{}]}}"#,
@@ -1350,9 +1524,10 @@ pub unsafe extern "C" fn wt_print_json(session: *mut WtSession) -> *mut c_char {
         })
         .collect();
     into_c(format!(
-        r#"{{"paper":[{},{}],"pages":[{}]}}"#,
-        doc.paper.width.as_points(),
+        r#"{{"paper":[{},{}],"scale":{},"pages":[{}]}}"#,
+        doc.paper.full_width().as_points(),
         doc.paper.height.as_points(),
+        doc.paper.scale,
         pages.join(",")
     ))
 }
@@ -1589,7 +1764,9 @@ mod tests {
             assert_eq!(take(wt_undo_item(s)), "Undo Style Change");
             let printed = take(wt_print_json(s));
             assert!(
-                printed.starts_with(r#"{"paper":[612,792],"pages":[{"number":1,"rule":null,"lines":["#),
+                printed.starts_with(
+                    r#"{"paper":[612,792],"scale":100,"pages":[{"number":1,"rule":null,"lines":["#
+                ),
                 "{printed}"
             );
             let mut len = 0;
@@ -1641,6 +1818,50 @@ mod tests {
             );
             wt_clear(s);
             assert!(take(wt_count_json(s)).contains(r#""characters":15"#));
+            wt_session_free(s);
+        }
+    }
+
+    #[test]
+    fn finding_and_case() {
+        let s = wt_session_new(metrics());
+        let null = std::ptr::null();
+        unsafe {
+            wt_type(s, c"one two one".as_ptr());
+            wt_find(s, c"one".as_ptr(), c"three".as_ptr(), 1, 1);
+            assert_eq!(take(wt_find_json(s)), r#"{"find":"one","replace":"three","options":1}"#);
+            wt_find(s, null, null, -1, 3);
+            wt_change_case(s, 2);
+            assert!(take(wt_view_json(s)).contains("ONE"), "the last one found is chosen");
+            wt_find(s, c"nowhere".as_ptr(), null, 0, 1);
+            assert!(take(wt_view_json(s)).contains(r#""alert":"Text not found."#));
+            wt_session_free(s);
+        }
+    }
+
+    #[test]
+    fn page_setup() {
+        let s = wt_session_new(metrics());
+        unsafe {
+            let mut w = WtPageSetup::default();
+            wt_page_setup(s, &mut w);
+            let sizes = (w.paper_width, w.paper_height, w.header, w.footer, w.wrap);
+            assert_eq!(sizes, (612.0, 792.0, 65.0, 65.0, 24.0));
+            assert_eq!((w.scale, w.columns, w.first_page, w.auto_notes), (100, 1, 1, 1));
+            let changed = WtPageSetup { binding_left: 36.0, binding_right: 18.0, alternate: 1, ..w };
+            assert_eq!(wt_set_page_setup(s, &changed), 0);
+            assert!(take(wt_view_json(s)).contains("narrower"));
+            wt_page_setup(s, &mut w);
+            assert_eq!(w, changed);
+            // Heights only change with Set Header/Footer Height, and go back without it.
+            let fixed = WtPageSetup { header: 108.0, footer: 36.0, ..w };
+            for (on, header) in [(0, 65.0), (1, 108.0), (0, 65.0)] {
+                assert_eq!(wt_set_page_setup(s, &WtPageSetup { fixed_bands: on, ..fixed }), 0);
+                wt_page_setup(s, &mut w);
+                assert_eq!(w.header, header);
+            }
+            assert_eq!(wt_set_page_setup(s, &WtPageSetup { wrap: 5.0, ..w }), -1);
+            assert_eq!(wt_set_page_setup(s, &WtPageSetup { paper_width: f64::NAN, ..w }), -1);
             wt_session_free(s);
         }
     }

@@ -3,9 +3,12 @@
 import { loadCore } from "./core.js";
 import { caretSpan, drawView, viewSize } from "./draw.js";
 import {
-  alertBox, bordersDialog, colourDialog, countDialog, dateDialog, focusText, lineDialog, sizeDialog, tableDialog,
+  alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, focusText, lineDialog, pageSetupDialog,
+  sizeDialog, tableDialog,
 } from "./dialogs.js";
+import { buildFind } from "./find.js";
 import { buildMenus } from "./menus.js";
+import { preview, printDocument } from "./print.js";
 import { buildRuler } from "./ruler.js";
 
 const $ = (id) => document.getElementById(id);
@@ -195,7 +198,43 @@ function save() {
   setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
 }
 
+/** Asks for the settings until the core takes them or it is cancelled. */
+async function pageSetup() {
+  const now = session.pageSetup();
+  const chosen = await pageSetupDialog(now);
+  if (!chosen) return;
+  if (chosen.wrap !== now.wrap) {
+    const sure = await alertBox("Are you sure you want to change the page wrap factor?", ["OK", "Cancel"]);
+    if (sure !== "OK") return;
+  }
+  const taken = session.setPageSetup(chosen);
+  refresh();
+  if (!taken) alertBox("The page cannot be set up that way.", ["OK"]);
+}
+
+const showFind = buildFind($("find"), (...args) => {
+  session.find(...args);
+  refresh();
+}, focusText);
+
+const print = () => printDocument(session).then(focusText);
 const commands = {
+  pageSetup,
+  "alt+shift+u": pageSetup,
+  print,
+  "alt+p": print,
+  preview: () => preview(session).then((next) => (next === "Print" ? print() : focusText())),
+  "alt+shift+p": () => commands.preview(),
+  find: () => showFind(session.json("find_json")),
+  "alt+f": () => commands.find(),
+  // With nothing looked for yet it opens the panel, as WriteNow does.
+  findAgain: () => (session.json("find_json").find ? act((s) => s.find(undefined, undefined, -1, 1)) : commands.find()),
+  "alt+g": () => commands.findAgain(),
+  changeCase: () => {
+    if (session.json("count_json").entire) return;
+    caseDialog().then((c) => c !== null && act((s) => s.call("change_case", c)));
+  },
+  "alt+shift+w": () => commands.changeCase(),
   new: () => use(Session.create(), "Untitled"),
   open: openFile,
   save,

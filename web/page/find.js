@@ -1,0 +1,56 @@
+// Edit ▸ Find/Replace…: a panel at the bottom of the window that stays while the text is worked on.
+
+const BOXES = ["Find Backward", "Wrap Around", "Whole Word", "Match Case"];
+const ACTIONS = ["Find", "Replace", "Replace, then Find", "Replace All"];
+
+const element = (tag, props = {}, ...children) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
+};
+
+/** Fills the panel; `run(find, replace, options, action)` does what a button says. Returns what
+    shows it, given the core's state. */
+export function buildFind(panel, run, close) {
+  const inputs = ["Find text:", "Replace with:"].map((label) => {
+    const input = element("input", { type: "text", autocomplete: "off", spellcheck: false });
+    return { input, row: element("label", {}, element("span", { textContent: label }), input) };
+  });
+  const [find, replace] = inputs.map((i) => i.input);
+  const boxes = BOXES.map(() => element("input", { type: "checkbox" }));
+  const press = (action) =>
+    run(find.value, replace.value, boxes.reduce((sum, b, k) => sum + (b.checked ? 1 << k : 0), 0), action);
+  const buttons = ACTIONS.map((label, k) => {
+    const button = element("button", { type: k ? "button" : "submit", textContent: label, className: k ? "" : "default" });
+    if (k) button.onclick = () => press(k + 1);
+    return button;
+  });
+  const form = element("form", {},
+    ...inputs.map((i) => i.row),
+    element("div", { className: "buttons" }, ...buttons),
+    element("div", { className: "boxes" }, ...boxes.map((b, k) => element("label", {}, b, BOXES[k]))),
+    element("button", { type: "button", className: "close", textContent: "×", ariaLabel: "Close", onclick: () => hide() }));
+  const hide = () => {
+    panel.hidden = true;
+    close();
+  };
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    press(1);
+  });
+  form.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") hide();
+    else return;
+    e.preventDefault();
+  });
+  panel.replaceChildren(form);
+  return (state) => {
+    if (panel.hidden) {
+      [find.value, replace.value] = [state.find, state.replace];
+      boxes.forEach((b, k) => (b.checked = !!(state.options & (1 << k))));
+      panel.hidden = false;
+    }
+    find.focus();
+    find.select();
+  };
+}

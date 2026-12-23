@@ -35,7 +35,8 @@ function show(content, buttons = ["Cancel", "OK"]) {
       e.preventDefault();
       answer(e.submitter.value);
     });
-    box.onclose = () => answer("Cancel"); // Escape
+    // Escape. The last dialog's close event may come when this one is already open.
+    box.onclose = () => box.open || answer("Cancel");
     box.showModal();
   });
 }
@@ -89,6 +90,78 @@ export async function tableDialog(text = false) {
   const size = text ? [] : [field("Columns", columns), field("Rows", rows)];
   const answer = await show([formats, ...size]);
   return answer === "OK" ? { format, columns: +columns.value, rows: +rows.value } : null;
+}
+
+// Paper, width and height in points.
+const PAPERS = [["US Letter", 612, 792], ["US Legal", 612, 1008], ["A4", 595, 842], ["B5", 499, 708]];
+
+/** Page Setup…: the settings as chosen, from those in `now` (Session.pageSetup). */
+export async function pageSetupDialog(now) {
+  const upright = [now.paperWidth, now.paperHeight].sort((a, b) => a - b);
+  const papers = [...PAPERS];
+  if (!papers.some(([, w, h]) => w === upright[0] && h === upright[1])) {
+    papers.push([`${upright.map((n) => +(n / 72).toFixed(2)).join(" × ")} in.`, ...upright]);
+  }
+  const check = (label, checked) => {
+    const input = element("input", { type: "checkbox", checked: !!checked });
+    return { input, row: element("label", {}, input, label) };
+  };
+  const count = (value, min, max) => number(value, min, max);
+  const inches = (points) => Object.assign(number(+(points / 72).toFixed(2), 0, 20), { step: "any" });
+  const paper = element("select", {}, ...papers.map(([textContent, w, h], value) =>
+    element("option", { textContent, value, selected: w === upright[0] && h === upright[1] })));
+  const across = check("Landscape", now.paperWidth > now.paperHeight);
+  const scale = count(now.scale, 25, 400);
+  const firstPage = count(now.firstPage, 0, 65535);
+  const autoNotes = check("Auto-Number Footnotes", now.autoNotes);
+  const firstNote = count(now.firstNote, 1, 65535);
+  const bands = check("Set Header/Footer Height", now.fixedBands);
+  const [header, footer, left, right] = [now.header, now.footer, now.bindingLeft, now.bindingRight].map(inches);
+  const columns = count(now.columns, 1, 10);
+  const alternate = check("Alternate", now.alternate);
+  const fractional = check("Fractional Widths", now.fractional);
+  const wrap = count(now.wrap, 6, 64);
+  const dim = () => {
+    header.disabled = footer.disabled = !bands.input.checked;
+    firstNote.disabled = !autoNotes.input.checked;
+  };
+  bands.input.onchange = autoNotes.input.onchange = dim;
+  dim();
+  const group = (...rows) => element("fieldset", {}, ...rows);
+  const answer = await show([element("div", { className: "setup" },
+    group(field("Paper", paper), across.row, field("Reduce or enlarge, %", scale)),
+    group(field("Number of columns", columns), field("Page wrap factor, pts.", wrap), fractional.row),
+    group(field("Starting page number", firstPage), autoNotes.row, field("Starting number", firstNote)),
+    group(field("Binding margin left, in.", left), field("Right, in.", right), alternate.row),
+    group(bands.row, field("Header, in.", header), field("Footer, in.", footer)))]);
+  if (answer !== "OK") return null;
+  // A length left as it was stays exact.
+  const points = (input, before) => (+input.value === +(before / 72).toFixed(2) ? before : Math.round(input.value * 72));
+  const [, w, h] = papers[+paper.value];
+  return {
+    paperWidth: across.input.checked ? h : w,
+    paperHeight: across.input.checked ? w : h,
+    header: points(header, now.header),
+    footer: points(footer, now.footer),
+    bindingLeft: points(left, now.bindingLeft),
+    bindingRight: points(right, now.bindingRight),
+    wrap: +wrap.value,
+    scale: +scale.value,
+    columns: +columns.value,
+    firstPage: +firstPage.value,
+    firstNote: +firstNote.value,
+    autoNotes: +autoNotes.input.checked,
+    fixedBands: +bands.input.checked,
+    alternate: +alternate.input.checked,
+    fractional: +fractional.input.checked,
+  };
+}
+
+/** Change Case…: 0 Capitalize Words, 1 Lowercase, 2 Uppercase. */
+export async function caseDialog() {
+  const cases = ["Capitalize Words", "Lowercase", "Uppercase"];
+  const chosen = cases.indexOf(await show([element("p", { textContent: "Change case of selected text to:" })], ["Cancel", ...cases]));
+  return chosen < 0 ? null : chosen;
 }
 
 /** Count…: what the core counted. */

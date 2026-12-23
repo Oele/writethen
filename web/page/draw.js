@@ -123,7 +123,7 @@ function drawLine(c, line, pictures) {
   }
   c.strokeStyle = c.fillStyle = "#8a8a8a";
   c.lineWidth = 1;
-  for (const i of line.invisibles) {
+  for (const i of line.invisibles ?? []) {
     if (i.kind === "space") c.fillRect(i.x, i.y, 1, 1);
     else if (i.kind === "tab") {
       c.beginPath();
@@ -134,7 +134,24 @@ function drawLine(c, line, pictures) {
       c.stroke();
     } else drawReturn(c, i);
   }
-  for (const i of line.icons) drawIcon(c, i.marker, i.x, line.top + i.y);
+  for (const i of line.icons ?? []) drawIcon(c, i.marker, i.x, line.top + i.y);
+}
+
+/** Draws a printed page (wt_print_json) from the paper's corner. */
+export function drawPrinted(c, page, pictures) {
+  c.fontKerning = "none";
+  c.textRendering = "optimizeSpeed";
+  const fill = (r) => c.fillRect(r.x, r.y, r.width, r.height);
+  for (const box of page.boxes) {
+    c.fillStyle = rgb(box.fill);
+    fill(box);
+    c.fillStyle = "#000";
+    box.rules.forEach(fill);
+    for (const r of box.dotted) drawDotted(c, r);
+  }
+  for (const line of page.lines) drawLine(c, line, pictures);
+  c.fillStyle = "#000";
+  if (page.rule) fill(page.rule);
 }
 
 function drawPiece(c, p, y) {

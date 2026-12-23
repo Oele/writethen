@@ -21,7 +21,20 @@ The window's fields and check boxes keep their state from one use to the next, a
 | sel | `catalog` selected | "cat" | `Cat` (8): not the match at the start of the selection |
 | none | start | "xyz" | nothing: "Text not found."; the insertion point stays |
 
-Find selects the match. The core searches forward from the end of the selection and backward for the last match that starts before the selection's start; S1 does not show whether a forward search starts at the selection's end or one character after its start, nor what Whole Word counts as a word character beyond letters.
+Find selects the match. It searches forward from the end of the selection ("aa" in `aaaaa b` found 0 and then 2: S2 overlap) and backward for the last match that starts before the selection's start. With an empty Find text it says "Text not found." (S2 emptyfind).
+
+**Find Again** (⌘G) does what the Find button does, with the fields and check boxes as they are, Find Backward included, from the document's window or from the Find/Replace window (S2 again, againback, againend, againopen). With nothing looked for yet it opens the Find/Replace window (S2 unused).
+
+## What is searched (S2, each variant once)
+
+- From the main text or a table's cell: the main text and its tables' cells, in reading order (cellbody: the text above a table, then its first cell). Not the footnotes (docnote).
+- From a footnote: all the footnotes, the second after the first (notes); not the main text.
+- From a header: the header (header; with several headers and footers, the core goes through all in the order Header/Footer View shows them, by analogy).
+
+## What matches
+
+- Without Match Case, letters that differ in case or accent are the same: "é" and "e" each found é, É, e and E (accent, accente). "o" found ö, o and ø, "c" ç and c, "n" ñ and n, "a" å and a but not æ (accento, accentc, accentn, accenta). With Match Case "e" found only e (accentcase).
+- Whole Word: letters and digits before or after the match go on the word, and so does an apostrophe between it and another letter (`cat's`, `x'cat`); hyphens, underscores, slashes, commas and quotation marks end it: Replace All made `cat's cat-tail cat_x cat9 9cat cat. (cat) cat,cat cat/cat` into `cat's dog-tail dog_x cat9 9cat dog. (dog) dog,dog dog/dog` (words), and `'cat' x'cat cat' cat's` into `'dog' x'cat dog' cat's` (quotes).
 
 ## Replace
 
@@ -36,8 +49,16 @@ With "cat" to find and "dog" to replace it with, starting at the start of the te
 | allword | Replace All, Whole Word | `catalog dog dog dog dog.`; "4 occurrences were replaced." |
 | allcase | Replace All, Match Case | `dogalog Cat dog CAT dog.`, three replaced |
 
+S2 (each variant once) adds:
+
+- Replace replaces the selection whether or not it matches the Find text: with "log" selected and "cat" to find, `catalog` became `catadog` (mismatch).
+- Replace All replaces every match in all that Find would go through, from its start: with the insertion point in the middle (middle), with some of the matches selected (selected) and with Find Backward on (allback). It counts them together (cellbody: one above the table and one in a cell, "2 occurrences were replaced."). One match gives "1 occurrences were replaced." (single), none "Text not found." (nothing). With an empty Replace with field the matches go (empty).
+- The new text takes the format of the match's first character: of "cat" with only its c bold, all of the new word was bold (bold).
+- Both are called Replace in the Edit menu; Undo takes all of a Replace All back at once and brings the old selection back, and then it is Redo Replace (undo).
+
+The core's `lab_replay_find` test replays both experiments and compares the texts with WriteNow's.
+
 ## Open questions
 
-- Whether Replace checks that the selection matches the Find text; what Replace All says when nothing matches, and whether it starts at the start of the text or at the insertion point.
-- Whether Find goes across paragraph marks and what it does with formatting; what Undo calls Replace and Replace All.
-- Case folding of letters outside ASCII (é and É).
+- Whether ß matches ss without Match Case.
+- Find with several headers and footers. A Find text with a paragraph mark or a tab, if one can be pasted.

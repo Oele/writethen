@@ -16,14 +16,19 @@ const tableItems = (item) => [
 const MENUS = {
   File: () => [
     named("New", "new"), named("Open…", "open", "alt+o"), named("Insert Graphic…", "graphic"), LINE,
-    named("Save", "save", "alt+s"),
+    named("Save", "save", "alt+s"), LINE,
+    named("Page Setup…", "pageSetup", "alt+shift+u"), named("Print Preview", "preview", "alt+shift+p"),
+    named("Print…", "print", "alt+p"),
   ],
   Edit: (s) => {
     const undo = s.text("undo_item");
+    const entire = s.json("count_json").entire;
     return [
       { ...key(undo, "alt+z"), off: undo === "Can't Undo" }, LINE,
       key("Cut", "alt+x"), key("Copy", "alt+c"), key("Paste", "alt+v"), call("Clear", "clear"), key("Select All", "alt+a"), LINE,
-      named(s.json("count_json").entire ? "Count…" : "Count Selection…", "count"),
+      named("Find/Replace…", "find", "alt+f"), named("Find Again", "findAgain", "alt+g"), LINE,
+      named(entire ? "Count…" : "Count Selection…", "count"),
+      { ...named("Change Case…", "changeCase", "alt+shift+w"), off: entire },
     ];
   },
   Format: (s) => [

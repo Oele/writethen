@@ -70,7 +70,7 @@ The flags:
 | 0x08000000 | with 0x10000000: the break is a column break (Format ▸ Column Break) |
 | 0x04000000 | the block holds paragraph format records |
 | 0x01000000 | Keep on Same Page; Allow to Cross Page clears it |
-| 0x00200000 | the block starts with a table; WriteNow sets Keep on such a block too (T1, T1c, T2: 33 documents) |
+| 0x00200000 | the block starts with a table; WriteNow sets Keep on such a block too (all 305 such entries of T1 to T16) |
 
 The two "holds records" bits match the block's content in all 68 entries WriteNow wrote in the F1 to F3 documents. The new-document template's entries for its default header and footer have neither bit, although those blocks hold both kinds of record.
 
@@ -136,6 +136,8 @@ Fields not in the table are 0 in every document seen.
 
 Each end of the selection is 16 bytes: the offset of the text block it is in (4 bytes), its offset in that block counted from the start of the block header (4 bytes: 16 for the first character), the top and the left of the insertion point on the page in points (2 bytes each), 2 zero bytes, and the height of its line in pixels (2 bytes). In the 41 F1 and F2 documents, saved with the insertion point after the typed text, the offset is that of the final carriage return; the left edge is the insertion point's x on the page, 72 at the left margin. The top was 89 with the default 65-point header and 132 with a 108-point one: the header height plus 24. A new document's root has 89 and 89 there, with the insertion point at the start of its empty main text.
 
+In landscape the page and the paper rectangle are turned as a sheet turned to the left is (30, 31, 582, 761). Other papers (F5 legal, a4, b5, a4land, each once): US Legal 612 by 1008 with 54, 64, 954, 548; A4 595 by 842 with 31, 28, 812, 566; B5 499 by 708 with 3, 17, 705, 482; A4 landscape 842 by 595 with 29, 31, 567, 812.
+
 The F5 Page Setup dialog refused a Page Wrap Factor of 36 or 12 and a Ruler Reduction of 50 or 80 (OK selected the field instead of closing the dialog), one run each; which values it takes is open.
 
 ### Block types
@@ -178,7 +180,7 @@ Bytes 0xf1, 0xf2, 0xf8, 0xf9 and 0xfb have not been seen.
 | Offset | Size | Meaning | Values seen |
 |---|---|---|---|
 | 0 | 1 | 1 table, 2 cell | |
-| 1 | 1 | a cell's: 5 in a table just inserted, whose cells are then all chosen; 1 once a click elsewhere took that away (T1c), and in the cells chosen (spec/tables.md, "Choosing cells"); 0 in the others; the table record had 5, 1 or 0, and 2 inside a table (below) | 0, 1, 2, 5 |
+| 1 | 1 | a cell's: 5 in a table just inserted, whose cells are then all chosen; 1 once a click elsewhere took that away (T1c), and in the cells chosen (spec/tables.md, "Choosing cells"); 0 in the others | 0, 1, 5 |
 | 2 | 1 | 0 | |
 | 3 | 1 | the fill, a colour table index: 7 white, 0 black (the heading cells of formats 6 and 8); a colour from the table palette's tool 8 is added to the colour table (T3b: index 8) | 0, 7, 8 |
 | 4 | 8 | the lines along the cell's top, right, bottom and left edges, two bytes each: the style (0 none, 1 a line, 3 thick, 5 double, 0x11 dotted, 0xe1 a hairline; spec/tables.md, "The Borders dialog"), then 0 | 0, 1, 3, 5, 0x11, 0x21, 0x83, 0xe1 |
@@ -186,9 +188,7 @@ Bytes 0xf1, 0xf2, 0xf8, 0xf9 and 0xfb have not been seen.
 | 18 | 8 | the cell's rectangle in points from the table's top left corner: top, left, bottom, right | |
 | 26 | 2 | 0 | |
 
-In the table record the rectangle is the table's: 0, 0, its height, its width. After the table palette added rows it is taller than the cells by the rows' height, and the text after the table starts at its bottom (T3b, T3c; spec/tables.md).
-
-The table palette's scissors left a record with first byte 1 inside a table, state 2, no lines, with a cell's rectangle, followed by paragraphs as a cell's are (T3b, T3c); WriteThen keeps it among the cells as it found it. What it means is *unknown*. Its fill and lines vary with the format chosen in the dialog and do not match its cells' (with the preselected first format untouched: 0 and no lines; with the first format clicked: 5 and four lines); what they are for is *unknown*.
+In the table record the rectangle is the table's: 0, 0, its height, its width, which its cells fill together (307 tables of T1 to T16). Its other fields are always the same: no state, white, no lines (310 tables). An earlier version of this page gave them meanings; those values came from the emulator's JIT ([harness/README.md](../harness/README.md), "Pitfalls").
 
 Next cells overlap by a point, sharing the line between them: in a 2 by 2 table the cells are 0-234 and 233-467 wide and 0-22 and 21-43 high. A new table is as wide as the column allows: each of n columns is ⌈468/n⌉ points, the table n·⌈468/n⌉ − (n − 1) (2 to 8 columns: 234, 156, 117, 94, 78, 67, 59). A row is 22 points for a line of 16, 38 for two such lines (T1 cellret): 6 more than its text. The index entry's height counts the table's height and the lines after it (59 = 43 + 16).
 

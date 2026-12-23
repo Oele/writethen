@@ -161,7 +161,7 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
     let main_index_at = out.block(kind::INDEX, &main_index.concat());
     let hf_index_at = out.block(kind::INDEX, &hf_index.concat());
     let footnote_index_at = out.block(kind::INDEX, &footnote_index.concat());
-    let print_at = out.block(kind::PRINT_RECORD, &print_record());
+    let print_at = out.block(kind::PRINT_RECORD, &print_record(&doc.paper));
     let settings13_at = out.block(kind::SETTINGS_13, &settings_13());
     // Pictures have numbers from 8 on in the table of the settings block (H2).
     let pictures: Vec<(u32, u32)> =
@@ -574,11 +574,7 @@ impl Encoder {
     fn table(&mut self, t: &Table, b: &mut TextBlock, tables: &mut Tables) {
         record(&mut b.bytes, record_kind::TABLE, &cell_fields(1, &t.format, &t.rect, tables));
         for cell in &t.cells {
-            record(
-                &mut b.bytes,
-                record_kind::TABLE,
-                &cell_fields(cell.kind, &cell.format, &cell.rect, tables),
-            );
+            record(&mut b.bytes, record_kind::TABLE, &cell_fields(2, &cell.format, &cell.rect, tables));
             self.after_table = true;
             for p in &cell.story.paragraphs {
                 self.paragraph(p, b, tables);
@@ -787,27 +783,67 @@ fn style_sheet(styles: &StyleSheet, tables: &mut Tables) -> Vec<u8> {
 }
 
 /// The settings block of type 15: 8 zero bytes and a Print Manager print record (`TPrint`,
-/// 120 bytes) as LaserWriter 8 makes it for US Letter at 100 %.
-fn print_record() -> Vec<u8> {
+/// 120 bytes) as LaserWriter 8 makes it for US Letter at 100 %, with the paper's rectangles.
+fn print_record(paper: &Paper) -> Vec<u8> {
     let mut v = vec![0; 8];
+    let [top, left, bottom, right] = paper.reach;
+    // Landscape changes a bit of wDev (F5).
+    let device = if paper.full_width() > paper.height { 0x0345 } else { 0x0347 };
     let words: &[i16] = &[
         3, // iPrVersion
-        // prInfo: iDev, iVRes, iHRes, rPage (top, left, bottom, right)
-        0, 72, 72, 0, 0, 730, 552, //
+        // prInfo: iDev, iVRes, iHRes, rPage (top, left, bottom, right): as far from the paper's
+        // bottom and right edges as from the others
+        0,
+        72,
+        72,
+        0,
+        0,
+        bottom.saturating_sub(top),
+        right.saturating_sub(left),
         // rPaper
-        -31, -30, 761, 582, //
+        top.saturating_neg(),
+        left.saturating_neg(),
+        bottom,
+        right,
         // prStl: wDev, iPageV, iPageH, then bPort and feed as bytes
-        0x0347, 1320, 1020, 0x0002, //
+        device,
+        1320,
+        1020,
+        0x0002, //
         // prInfoPT
-        0, 72, 72, 0, 0, 728, 552, //
+        0,
+        72,
+        72,
+        0,
+        0,
+        728,
+        552, //
         // prXInfo: iRowBytes, iBandV, iBandH, iDevBytes, iBands, then bPatScale, bUlThick,
         // bUlOffset, bUlShadow, scan and bXInfoX as bytes
-        1, 0, 100, 0, 1, 0x0003, 0x0303, 0x0000, //
+        1,
+        0,
+        paper.scale.min(1000) as i16,
+        0,
+        1,
+        0x0003,
+        0x0303,
+        0x0000, //
         // prJob: iFstPage, iLstPage, iCopies, bJDocLoop and fFromUsr as bytes, pIdleProc,
         // pFileName (4 bytes each), iFileVol, bFileVers and bJobX as bytes
-        1, 9999, 1, 0x0001, 0, 0, 0, 0, 0, 0, //
+        1,
+        9999,
+        1,
+        0x0001,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0, //
         // printX: 19 words, the driver's own
-        0x6008, 0x0019, 0x0190,
+        0x6008,
+        0x0019,
+        0x0190,
     ];
     for w in words {
         v.extend(w.to_be_bytes());
@@ -846,23 +882,36 @@ fn root_tail(main_at: u32, end: usize, paper: &Paper, numbering: &Numbering) -> 
     // Footer and header height in points.
     set_u16(&mut t, 0x11e, paper.footer.as_points().round() as u16);
     set_u16(&mut t, 0x120, paper.header.as_points().round() as u16);
-    // Page Setup: resolution, starting page number, flags (auto-numbered footnotes), page size
-    // and paper rectangle in points.
-    for (i, w) in [72u16, 72, 1, 0x8000, 24, 792, 612, 31, 30, 761, 582, 100].iter().enumerate() {
-        set_u16(&mut t, 0x12c + 2 * i, *w);
+    // Page Setup: resolution, starting page number, flags, page size, paper rectangle in points,
+    // Ruler Reduction.
+    set_u16(&mut t, 0x12c, 72);
+    set_u16(&mut t, 0x12e, 72);
+    set_u16(&mut t, 0x142, 100);
+    for (i, n) in paper.reach.into_iter().enumerate() {
+        set_u16(&mut t, 0x13a + 2 * i, n as u16);
     }
     set_u16(&mut t, 0x130, numbering.first_page);
-    set_u16(&mut t, 0x132, if numbering.auto_notes { 0x8000 } else { 0 });
+    let flags = [
+        (numbering.auto_notes, 0x8000),
+        (paper.fractional, 0x4000),
+        (paper.alternate, 0x1000),
+        (paper.fixed_bands, 0x0400),
+    ];
+    set_u16(&mut t, 0x132, flags.iter().filter(|(on, _)| *on).map(|(_, bit)| bit).sum());
     set_u16(&mut t, 0x144, numbering.first_note.saturating_sub(1));
     set_u16(&mut t, 0x134, paper.wrap.as_points().round() as u16);
+    let width = paper.width.as_points().round() as u16;
     set_u16(&mut t, 0x136, paper.height.as_points().round() as u16);
+    set_u16(&mut t, 0x138, width);
+    set_u16(&mut t, 0x146, paper.binding[0].as_points().round() as u16);
+    set_u16(&mut t, 0x14a, paper.binding[1].as_points().round() as u16);
     // Number of Columns and the column width; with two columns 0x16c held 306 as well, which
     // is written for more columns too (unchecked).
     let columns = paper.columns.max(1);
     t[0x168] = columns;
-    set_u16(&mut t, 0x16a, 612 / u16::from(columns));
+    set_u16(&mut t, 0x16a, width / u16::from(columns));
     if columns > 1 {
-        set_u16(&mut t, 0x16c, 612 / u16::from(columns));
+        set_u16(&mut t, 0x16c, width / u16::from(columns));
     }
     set_u16(&mut t, 0x18a, 0x4000);
     // The selection's two ends: block, byte offset in it (header included), y, x, height.

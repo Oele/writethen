@@ -7,12 +7,14 @@
 use std::panic;
 use std::sync::Mutex;
 
-use writethen_core::document::{Break, Document};
+use writethen_core::document::{Break, Document, Paper};
+use writethen_core::find::FindOptions;
 use writethen_core::format::Rgb;
 use writethen_core::graphic::{Graphic, HorizontalLine};
 use writethen_core::layout::ScreenMetrics;
 use writethen_core::session::{Case, Session, StyleCommand, TableItem, ViewKind};
 use writethen_core::table::line;
+use writethen_core::units::Twips;
 
 static PLACE: Mutex<String> = Mutex::new(String::new());
 
@@ -83,7 +85,7 @@ const WORDS: [&str; 9] = [
 
 fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
     let (x, y) = (n.next(620) as f64, n.next(900) as f64);
-    match n.next(46) {
+    match n.next(50) {
         0..=9 => {
             let word = n.of(&WORDS);
             s.type_text(word);
@@ -222,6 +224,44 @@ fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
             s.release();
             format!("scale {handle:?} from {x} {y} by {dx} {dy}")
         }
+        45 | 46 => {
+            let o = FindOptions {
+                backward: n.next(3) == 0,
+                wrap_around: n.next(2) == 0,
+                whole_word: n.next(3) == 0,
+                match_case: n.next(3) == 0,
+            };
+            s.find.options = o;
+            s.find.find_text = n.of(&["a", "alpha", "the", "E", "x-y", " ", ""]).to_owned();
+            s.find.replace_text = n.of(&["", "b", "alpha beta", "caf\u{e9}"]).to_owned();
+            let action = n.next(4);
+            match action {
+                0 | 1 => s.find_next(),
+                2 => s.replace(),
+                _ => s.replace_all(),
+            }
+            format!("find {action} {:?} for {:?} {o:?}", s.find.replace_text, s.find.find_text)
+        }
+        47 => {
+            let (across, down) = n.of(&[(612.0, 792.0), (595.0, 842.0), (842.0, 595.0), (499.0, 708.0)]);
+            let mut setup = s.page_setup();
+            let paper = &mut setup.paper;
+            *paper = Paper { columns: paper.columns, ..Paper::of_size(across, down, 100).expect("a size") };
+            paper.binding = [Twips::points(n.of(&[0, 18, 72])), Twips::points(n.of(&[0, 36]))];
+            paper.width = Twips(paper.width.0 - paper.binding[0].0 - paper.binding[1].0);
+            paper.alternate = n.next(2) == 0;
+            paper.fixed_bands = n.next(3) == 0;
+            if paper.fixed_bands {
+                (paper.header, paper.footer) =
+                    (Twips::points(n.of(&[20, 108])), Twips::points(n.of(&[0, 36])));
+            }
+            paper.columns = n.of(&[1, 1, 2, 3]);
+            paper.wrap = Twips::points(n.of(&[6, 24, 64]));
+            setup.numbering.first_page = n.next(9) as u16;
+            let taken = s.set_page_setup(setup);
+            let _ = writethen_core::print::print(&s.document(), s.metrics());
+            format!("page setup {setup:?} {taken}")
+        }
         _ => {
             s.undo();
             "undo".to_owned()
@@ -233,6 +273,9 @@ fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
 fn round_trip(doc: &Document, metrics: &ScreenMetrics) -> Result<(), String> {
     let bytes = writethen_core::wn_write::write(doc, metrics);
     let back = writethen_core::wn::read(&bytes).map_err(|e| format!("not read back: {e:?}"))?;
+    if back.paper != doc.paper || back.numbering != doc.numbering {
+        return Err(format!("written and read: {:?} {:?}", back.paper, back.numbering));
+    }
     differ(doc, &back).map_or(Ok(()), |d| Err(format!("written and read: {d}")))
 }
 
@@ -257,7 +300,7 @@ fn unchosen(mut doc: Document) -> Document {
 
 /// The first place where two documents' descriptions differ.
 fn differ(a: &Document, b: &Document) -> Option<String> {
-    let (a, b) = (format!("{:?}", a.body), format!("{:?}", b.body));
+    let (a, b) = (format!("{:?} {:?}", a.body, a.footnotes), format!("{:?} {:?}", b.body, b.footnotes));
     let at = a.bytes().zip(b.bytes()).position(|(a, b)| a != b).or((a.len() != b.len()).then_some(0))?;
     let cut = |s: &str| s.chars().skip(at.saturating_sub(120)).take(200).collect::<String>();
     Some(format!("\n    {}\n    {}", cut(&a), cut(&b)))

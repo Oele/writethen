@@ -18,7 +18,9 @@ pub const INSET: f64 = 3.0;
 /// 468-point column).
 pub fn column_width(width: i32, columns: usize) -> i32 {
     let n = columns.max(1) as i32;
-    (width + n - 1) / n
+    // Margins that leave the text no room (narrow columns): a cell still holds a point between its
+    // insets. What WriteNow does then is unknown.
+    ((width + n - 1) / n).max(2 * INSET as i32 + 1)
 }
 
 /// The dialog's formats, 1 to 8 (T1, T1c): which lines a cell has and whether it is black.
@@ -69,7 +71,7 @@ pub fn new_table(
         if r == 0 && format.merged_heading() {
             let fill = if matches!(format.0, 6 | 8) { Rgb::BLACK } else { Rgb::WHITE };
             let format = CellFormat { state: 1, fill, ..CellFormat::default() };
-            cells.push(Cell { kind: 2, format, rect: rect(0, columns), story: story_on(fill) });
+            cells.push(Cell { format, rect: rect(0, columns), story: story_on(fill) });
             continue;
         }
         for c in 0..columns {
@@ -95,7 +97,7 @@ pub fn new_table(
                 }
             }
             let story = story_on(f.fill);
-            cells.push(Cell { kind: 2, format: f, rect, story });
+            cells.push(Cell { format: f, rect, story });
         }
     }
     let right = cells.iter().map(|c| c.rect.right).max().unwrap_or(0);
@@ -152,7 +154,7 @@ pub fn text_width(cell: &Cell) -> Twips {
 /// 2·[`INSET`], less the shared line (T1 cellret: a cell of two 16-point lines is 38 points high).
 pub fn needs(table: &Table, metrics: &dyn Metrics) -> Vec<i32> {
     let need = |c: &Cell| (cell_layout(c, metrics).height() + 2.0 * INSET).round() as i32 - 1;
-    table.cells.iter().map(|c| if c.kind == 2 { need(c) } else { 0 }).collect()
+    table.cells.iter().map(need).collect()
 }
 
 /// Makes the rows as high as the cells' text needs. `before` is what the cells needed before an
@@ -165,7 +167,7 @@ pub fn needs(table: &Table, metrics: &dyn Metrics) -> Vec<i32> {
 /// heights, from the top, the last taking what is left (T10 four, T14 tall, tall3cut, tallercut,
 /// T15 fourback). The cells below move along.
 pub fn refit(table: &mut Table, metrics: &dyn Metrics, before: &[i32]) {
-    let cells: Vec<usize> = (0..table.cells.len()).filter(|&i| table.cells[i].kind == 2).collect();
+    let cells: Vec<usize> = (0..table.cells.len()).collect();
     let lines_of = |i: usize| [table.cells[i].rect.top, table.cells[i].rect.bottom - 1];
     let mut lines: Vec<i16> = cells.iter().flat_map(|&i| lines_of(i)).collect();
     lines.sort_unstable();
@@ -239,9 +241,7 @@ pub mod state {
 /// Makes the cells in `chosen` the chosen ones (state 1), the others not (0).
 pub fn choose(table: &mut Table, chosen: std::ops::Range<usize>) {
     for (i, cell) in table.cells.iter_mut().enumerate() {
-        if cell.kind == 2 {
-            cell.format.state = if chosen.contains(&i) { state::CHOSEN } else { 0 };
-        }
+        cell.format.state = if chosen.contains(&i) { state::CHOSEN } else { 0 };
     }
 }
 
@@ -307,12 +307,10 @@ pub fn chosen(table: &Table) -> usize {
 /// The Borders dialog's OK (T4b to T4g): gives the chosen cells' lines the styles picked for
 /// them: those of the top, right, bottom and left edges, and of the level and the upright
 /// lines inside; None leaves a line as it is. The edges are those round the chosen cells, and
-/// the cells next to them change along ([`line::shared`]); with several cells the table record
-/// keeps the lines inside (T4g upright).
+/// the cells next to them change along ([`line::shared`]).
 pub fn set_borders(table: &mut Table, styles: [Option<u8>; 6]) {
     let Some(r) = chosen_span(table) else { return };
-    let several = chosen(table) > 1;
-    for cell in table.cells.iter_mut().filter(|c| c.kind == 2) {
+    for cell in &mut table.cells {
         let n = cell.rect;
         if cell.format.state != 0 {
             let edge = [n.top == r.top, n.right == r.right, n.bottom == r.bottom, n.left == r.left];
@@ -339,19 +337,6 @@ pub fn set_borders(table: &mut Table, styles: [Option<u8>; 6]) {
                 let own = &mut cell.format.borders[(side + 2) % 4];
                 *own = [line::shared(style) | own[0] & 6, 0];
             }
-        }
-    }
-    if several {
-        let [_, _, _, _, level, upright] = styles.map(|s| s.map(line::inside));
-        keep_borders(table, [level, upright, level, upright]);
-    }
-}
-
-/// Gives the table record's own lines these styles.
-fn keep_borders(table: &mut Table, styles: [Option<u8>; 4]) {
-    for (line, style) in table.format.borders.iter_mut().zip(styles) {
-        if let Some(style) = style {
-            *line = [style, 0];
         }
     }
 }
@@ -386,7 +371,7 @@ pub fn chosen_cells(table: &Table) -> Option<Table> {
 
 /// The rectangle all the cells span.
 fn cells_span(table: &Table) -> CellRect {
-    let cells = table.cells.iter().filter(|c| c.kind == 2).map(|c| c.rect);
+    let cells = table.cells.iter().map(|c| c.rect);
     cells
         .reduce(|a, b| CellRect {
             top: a.top.min(b.top),
@@ -411,7 +396,7 @@ pub fn removal_takes_all(table: &Table, columns: bool) -> bool {
 /// Chooses every cell in the columns the chosen cells span.
 pub fn choose_columns(table: &mut Table) {
     let Some(span) = chosen_span(table) else { return };
-    for c in table.cells.iter_mut().filter(|c| c.kind == 2) {
+    for c in &mut table.cells {
         if c.rect.left >= span.left && c.rect.right <= span.right {
             c.format.state = state::CHOSEN;
         }
@@ -423,15 +408,12 @@ pub fn choose_columns(table: &mut Table) {
 fn emptied(c: &Cell) -> Cell {
     let first = &c.story.paragraphs[0];
     let empty = Paragraph::new("", first.runs()[0].format.clone(), first.format.clone());
-    Cell { kind: 2, format: c.format.clone(), rect: c.rect, story: Story { paragraphs: vec![empty] } }
+    Cell { format: c.format.clone(), rect: c.rect, story: Story { paragraphs: vec![empty] } }
 }
 
-/// Orders the cells row by row, left to right, as WriteNow saves them; tables holding records
-/// of the table's kind are left as they are.
+/// Orders the cells row by row, left to right, as WriteNow saves them.
 fn sort_cells(table: &mut Table) {
-    if table.cells.iter().all(|c| c.kind == 2) {
-        table.cells.sort_by_key(|c| (c.rect.top, c.rect.left));
-    }
+    table.cells.sort_by_key(|c| (c.rect.top, c.rect.left));
 }
 
 /// The table palette's tool 4 (T3 tool4): the rows the chosen cells span go and the cells
@@ -440,8 +422,8 @@ fn sort_cells(table: &mut Table) {
 pub fn remove_rows(table: &mut Table) {
     let Some(span) = chosen_span(table) else { return };
     let gone = span.bottom - 1 - span.top;
-    table.cells.retain(|c| c.kind != 2 || c.rect.top < span.top || c.rect.bottom > span.bottom);
-    for c in table.cells.iter_mut().filter(|c| c.kind == 2) {
+    table.cells.retain(|c| c.rect.top < span.top || c.rect.bottom > span.bottom);
+    for c in &mut table.cells {
         if c.rect.top >= span.bottom - 1 {
             c.rect.top -= gone;
             c.rect.bottom -= gone;
@@ -457,8 +439,8 @@ pub fn remove_rows(table: &mut Table) {
 pub fn remove_columns(table: &mut Table) {
     let Some(span) = chosen_span(table) else { return };
     let gone = span.right - 1 - span.left;
-    table.cells.retain(|c| c.kind != 2 || c.rect.left < span.left || c.rect.right > span.right);
-    for c in table.cells.iter_mut().filter(|c| c.kind == 2) {
+    table.cells.retain(|c| c.rect.left < span.left || c.rect.right > span.right);
+    for c in &mut table.cells {
         if c.rect.left >= span.right - 1 {
             c.rect.left -= gone;
             c.rect.right -= gone;
@@ -474,9 +456,9 @@ pub fn remove_columns(table: &mut Table) {
 /// that reaches over the place becomes wider (assumed).
 pub fn add_columns_right(table: &mut Table, span: CellRect) {
     let width = span.right - 1 - span.left;
-    let inside = |c: &Cell| c.kind == 2 && c.rect.left >= span.left && c.rect.right <= span.right;
+    let inside = |c: &Cell| c.rect.left >= span.left && c.rect.right <= span.right;
     let mut new: Vec<Cell> = table.cells.iter().filter(|c| inside(c)).map(emptied).collect();
-    for c in table.cells.iter_mut().filter(|c| c.kind == 2) {
+    for c in &mut table.cells {
         c.format.state = 0;
         if c.rect.left >= span.right - 1 {
             c.rect.left += width;
@@ -502,7 +484,7 @@ pub fn add_columns_right(table: &mut Table, span: CellRect) {
 pub fn add_rows_below(table: &mut Table, span: CellRect, metrics: &dyn Metrics) {
     let (at, height) = (span.bottom - 1, span.bottom - 1 - span.top);
     let mut new = Vec::new();
-    for c in table.cells.iter_mut().filter(|c| c.kind == 2) {
+    for c in &mut table.cells {
         if c.rect.top >= span.top && c.rect.bottom <= span.bottom {
             let mut cell = emptied(c);
             cell.rect.top += height;
@@ -582,7 +564,7 @@ pub fn join(table: &mut Table, metrics: &dyn Metrics) {
 
 /// The bottom of the table's lowest cell.
 fn cells_bottom(table: &Table) -> i16 {
-    table.cells.iter().filter(|c| c.kind == 2).map(|c| c.rect.bottom).max().unwrap_or(0)
+    table.cells.iter().map(|c| c.rect.bottom).max().unwrap_or(0)
 }
 
 /// Tab in the last cell (T3 tabend): an empty row like the last one goes below it; the number of

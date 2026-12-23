@@ -1,5 +1,7 @@
-//! Find/Replace (spec/find.md, experiment S1): searching a story for a text with the window's
-//! four options, and replacing.
+//! Find/Replace (spec/find.md, experiments S1 and S2): searching stories for a text with the
+//! window's four options.
+
+use std::ops::Range;
 
 use crate::document::{Position, Story};
 
@@ -12,17 +14,20 @@ pub struct FindOptions {
     pub match_case: bool,
 }
 
-/// The story's characters in one list, with where each one is.
+/// A place's characters in one list, with where each one is.
 struct Flat {
     chars: Vec<char>,
     positions: Vec<Position>,
 }
 
 impl Flat {
-    fn new(story: &Story) -> Flat {
+    fn new(place: &Place) -> Flat {
         let mut chars = Vec::new();
         let mut positions = Vec::new();
-        for (i, p) in story.paragraphs.iter().enumerate() {
+        for (i, p) in place.story.paragraphs.iter().enumerate().take(place.paragraphs.end) {
+            if i < place.paragraphs.start {
+                continue;
+            }
             for (offset, c) in p.text().char_indices() {
                 chars.push(c);
                 positions.push(Position::new(i, offset));
@@ -55,9 +60,13 @@ impl Flat {
             return false;
         }
         if o.whole_word {
-            let before = at.checked_sub(1).map(|i| self.chars[i]);
-            let after = self.chars.get(at + pattern.len()).copied();
-            if before.is_some_and(char::is_alphanumeric) || after.is_some_and(char::is_alphanumeric) {
+            // Letters and digits go on a word, and so does an apostrophe between two of them;
+            // hyphens and underscores do not (S2 words, quotes).
+            let word = |i: usize| self.chars.get(i).is_some_and(|c| c.is_alphanumeric());
+            let apostrophe = |i: usize| matches!(self.chars.get(i), Some('\'' | '\u{2019}'));
+            let end = at + pattern.len();
+            let goes_back = at > 0 && (word(at - 1) || at > 1 && apostrophe(at - 1) && word(at - 2));
+            if goes_back || word(end) || apostrophe(end) && word(end + 1) {
                 return false;
             }
         }
@@ -65,43 +74,74 @@ impl Flat {
     }
 }
 
+/// Letters that differ only in case or accents are the same without Match Case (S2 accent: é
+/// found é, É, e and E; accento: o found ø too).
 fn fold(c: char) -> char {
-    c.to_lowercase().next().unwrap_or(c)
+    match c.to_lowercase().next().unwrap_or(c) {
+        'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' => 'a',
+        'ç' => 'c',
+        'è' | 'é' | 'ê' | 'ë' => 'e',
+        'ì' | 'í' | 'î' | 'ï' => 'i',
+        'ñ' => 'n',
+        'ò' | 'ó' | 'ô' | 'ö' | 'õ' | 'ø' => 'o',
+        'ù' | 'ú' | 'û' | 'ü' => 'u',
+        'ÿ' => 'y',
+        c => c,
+    }
 }
 
-/// Where Find finds `pattern`, given the selection (`start`, `end`): searching forward from the
-/// selection's end, which with an insertion point is where it is, so that a match starting
-/// there counts (S1 "atmatch"); backward, the last match that starts before the selection's
-/// start. With Wrap Around the search goes on from the other end of the story. Returns the
-/// match's start and end, or None ("Text not found.").
+/// A stretch of paragraphs a search goes through: a whole story, or the main text between two
+/// tables.
+pub struct Place<'a> {
+    pub story: &'a Story,
+    pub paragraphs: Range<usize>,
+}
+
+/// Where Find finds `pattern` in `places`, which it goes through as one text, given the selection
+/// (`start`, `end`) in the place `at`: searching forward from the selection's end, which with an
+/// insertion point is where it is, so that a match starting there counts (S1 "atmatch");
+/// backward, the last match that starts before the selection's start. With Wrap Around the
+/// search goes on from the other end. Returns the match's place, start and end, or None
+/// ("Text not found.").
 pub fn find(
-    story: &Story,
+    places: &[Place],
+    at: usize,
     start: Position,
     end: Position,
     pattern: &str,
     o: &FindOptions,
-) -> Option<(Position, Position)> {
-    let flat = Flat::new(story);
+) -> Option<(usize, Position, Position)> {
     let pattern: Vec<char> = pattern.chars().collect();
-    let n = flat.chars.len();
-    let hit = |i: usize| (flat.position(i), flat.position(i + pattern.len()));
+    let search = |place: usize, before: Option<Position>, after: Option<Position>| {
+        let flat = Flat::new(&places[place]);
+        let from = after.map_or(0, |p| flat.index(p));
+        let to = before.map_or(flat.chars.len(), |p| flat.index(p));
+        let mut starts = from..to;
+        let hit = |i: &usize| flat.matches_at(*i, &pattern, o);
+        let i = if o.backward { starts.rfind(hit) } else { starts.find(hit) }?;
+        Some((place, flat.position(i), flat.position(i + pattern.len())))
+    };
     if o.backward {
-        let from = flat.index(start);
-        let earlier = (0..from).rev().find(|&i| flat.matches_at(i, &pattern, o));
-        let wrapped = || (from..n).rev().find(|&i| flat.matches_at(i, &pattern, o));
-        earlier.or_else(|| if o.wrap_around { wrapped() } else { None }).map(hit)
+        let earlier =
+            || search(at, Some(start), None).or_else(|| (0..at).rev().find_map(|k| search(k, None, None)));
+        let wrapped = || {
+            let rest = (at + 1..places.len()).rev().find_map(|k| search(k, None, None));
+            rest.or_else(|| search(at, None, Some(start)))
+        };
+        earlier().or_else(|| if o.wrap_around { wrapped() } else { None })
     } else {
-        let from = flat.index(end);
-        let later = (from..n).find(|&i| flat.matches_at(i, &pattern, o));
-        let wrapped = || (0..from).find(|&i| flat.matches_at(i, &pattern, o));
-        later.or_else(|| if o.wrap_around { wrapped() } else { None }).map(hit)
+        let later = || {
+            search(at, None, Some(end)).or_else(|| (at + 1..places.len()).find_map(|k| search(k, None, None)))
+        };
+        let wrapped = || (0..at).find_map(|k| search(k, None, None)).or_else(|| search(at, Some(end), None));
+        later().or_else(|| if o.wrap_around { wrapped() } else { None })
     }
 }
 
-/// Every match of `pattern` in the story, from its start, not overlapping: what Replace All
+/// Every match of `pattern` in a place, from its start, not overlapping: what Replace All
 /// replaces (S1 "all": also inside a longer word without Whole Word, with no change of case).
-pub fn all_matches(story: &Story, pattern: &str, o: &FindOptions) -> Vec<(Position, Position)> {
-    let flat = Flat::new(story);
+pub fn all_matches(place: &Place, pattern: &str, o: &FindOptions) -> Vec<(Position, Position)> {
+    let flat = Flat::new(place);
     let pattern: Vec<char> = pattern.chars().collect();
     let mut out = Vec::new();
     let mut i = 0;
@@ -132,8 +172,9 @@ mod tests {
     fn s1() {
         let s = story("catalog Cat cat CAT cat.");
         let at = |o: usize| Position::new(0, o);
+        let whole = [Place { story: &s, paragraphs: 0..1 }];
         let found = |from: usize, to: usize, pattern: &str, o: FindOptions| {
-            find(&s, at(from), at(to), pattern, &o).map(|(a, b)| (a.offset, b.offset))
+            find(&whole, 0, at(from), at(to), pattern, &o).map(|(_, a, b)| (a.offset, b.offset))
         };
         let none = FindOptions::default();
         assert_eq!(found(0, 0, "cat", none), Some((0, 3)));
@@ -150,18 +191,58 @@ mod tests {
         assert_eq!(found(8, 8, "cat", none), Some((8, 11)));
         assert_eq!(found(0, 7, "cat", none), Some((8, 11)));
         assert_eq!(found(0, 0, "xyz", none), None);
-        assert_eq!(all_matches(&s, "cat", &none).len(), 5);
-        assert_eq!(all_matches(&s, "cat", &FindOptions { whole_word: true, ..none }).len(), 4);
-        assert_eq!(all_matches(&s, "cat", &FindOptions { match_case: true, ..none }).len(), 3);
+        assert_eq!(all_matches(&whole[0], "cat", &none).len(), 5);
+        assert_eq!(all_matches(&whole[0], "cat", &FindOptions { whole_word: true, ..none }).len(), 4);
+        assert_eq!(all_matches(&whole[0], "cat", &FindOptions { match_case: true, ..none }).len(), 3);
+    }
+
+    /// S2 accent, accentcase, accento, words and quotes.
+    #[test]
+    fn accents_and_words() {
+        let count = |text: &str, pattern: &str, o: FindOptions| {
+            let s = story(text);
+            all_matches(&Place { story: &s, paragraphs: 0..1 }, pattern, &o).len()
+        };
+        let none = FindOptions::default();
+        assert_eq!(count("é É e E", "é", none), 4);
+        assert_eq!(count("é É e E", "e", none), 4);
+        assert_eq!(count("é É e E", "e", FindOptions { match_case: true, ..none }), 1);
+        assert_eq!(count("ö o ø ç c ñ n", "o", none), 3);
+        let word = FindOptions { whole_word: true, ..none };
+        assert_eq!(count("cat’s cat-tail cat_x cat9 9cat cat. (cat) cat,cat cat/cat", "cat", word), 8);
+        assert_eq!(count("‘cat’ x’cat cat’ cat’s don’t", "cat", word), 2);
     }
 
     #[test]
     fn across_paragraphs_and_at_the_end() {
         let s = story("one\rtwo cat");
+        let whole = [Place { story: &s, paragraphs: 0..2 }];
+        let start = Position::new(0, 0);
+        let none = FindOptions::default();
         assert_eq!(
-            find(&s, Position::new(0, 0), Position::new(0, 0), "cat", &FindOptions::default()),
-            Some((Position::new(1, 4), Position::new(1, 7)))
+            find(&whole, 0, start, start, "cat", &none),
+            Some((0, Position::new(1, 4), Position::new(1, 7)))
         );
-        assert_eq!(find(&s, Position::new(0, 0), Position::new(0, 0), "", &FindOptions::default()), None);
+        assert_eq!(find(&whole, 0, start, start, "", &none), None);
+        // In several places, as one text.
+        let t = story("cat");
+        let places = [
+            Place { story: &t, paragraphs: 0..1 },
+            Place { story: &s, paragraphs: 0..2 },
+            Place { story: &t, paragraphs: 0..1 },
+        ];
+        let from = |at: usize, backward: bool, wrap_around: bool| {
+            let o = FindOptions { backward, wrap_around, ..none };
+            find(&places, at, Position::new(0, 0), Position::new(0, 3), "cat", &o).map(|f| f.0)
+        };
+        assert_eq!(
+            [from(0, false, false), from(1, false, false), from(2, false, false)],
+            [Some(1), Some(1), None]
+        );
+        assert_eq!(
+            [from(2, false, true), from(2, true, false), from(1, true, false)],
+            [Some(0), Some(1), Some(0)]
+        );
+        assert_eq!([from(0, true, false), from(0, true, true)], [None, Some(2)]);
     }
 }

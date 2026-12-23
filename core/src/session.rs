@@ -265,6 +265,17 @@ pub struct StyleDialog {
     pub based_on: u8,
 }
 
+/// What File ▸ Page Setup sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PageSetup {
+    pub paper: Paper,
+    pub numbering: crate::document::Numbering,
+}
+
+/// The alert after a Page Setup that makes the columns narrower (P8, P12).
+const NARROWER: &str = "The column width is narrower than it used to be.  You may want to reduce your left \
+                        and right ruler margins.";
+
 /// The Find/Replace window (spec/dialogs.md, spec/find.md).
 #[derive(Clone, Debug, Default)]
 pub struct FindWindow {
@@ -308,6 +319,18 @@ struct Stories {
     footnotes: Vec<Story>,
     header_pages: Vec<Pages>,
     footer_pages: Vec<Pages>,
+}
+
+impl Stories {
+    fn of(doc: &Document) -> Stories {
+        Stories {
+            headers: doc.headers.clone(),
+            footers: doc.footers.clone(),
+            footnotes: doc.footnotes.clone(),
+            header_pages: doc.header_pages.clone(),
+            footer_pages: doc.footer_pages.clone(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -431,11 +454,96 @@ impl<M: Metrics> Session<M> {
         }
     }
 
-    /// Find: selects the next match of the Find text, or says "Text not found." (S1).
+    /// File ▸ Page Setup's settings.
+    pub fn page_setup(&self) -> PageSetup {
+        PageSetup { paper: self.paper, numbering: self.rest.numbering }
+    }
+
+    /// OK in File ▸ Page Setup. False, with nothing changed, for a Page Wrap Factor that WriteNow
+    /// refuses (P9: 6 to 64 points are taken). A narrower column brings an alert (P8, P12).
+    /// Turning Set Header/Footer Height off gives header and footer the room a new document has,
+    /// or what they need (P17 unsethf; with more in them than that, assumed). What WriteNow's
+    /// Undo does with it is not known: here it is no step.
+    pub fn set_page_setup(&mut self, mut setup: PageSetup) -> bool {
+        let wrap = setup.paper.wrap.as_points();
+        if !(6.0..=64.0).contains(&wrap) || setup.paper.width.0 <= 0 || setup.paper.height.0 <= 0 {
+            return false;
+        }
+        setup.paper.columns = setup.paper.columns.max(1);
+        let before = self.paper;
+        if !setup.paper.fixed_bands {
+            (setup.paper.header, setup.paper.footer) = if before.fixed_bands {
+                (Paper::LETTER.header, Paper::LETTER.footer)
+            } else {
+                (before.header, before.footer)
+            };
+        }
+        (self.paper, self.rest.numbering) = (setup.paper, setup.numbering);
+        if !setup.paper.fixed_bands {
+            let doc = self.document();
+            let tall = |stories: &[Story]| -> f64 {
+                let lines = |s: &Story| {
+                    crate::print::story_lines(s, &doc, &self.metrics).map(|l| l.2.height).sum::<f64>()
+                };
+                stories.iter().map(lines).fold(0.0, f64::max)
+            };
+            let (header, footer) = (tall(&doc.headers), tall(&doc.footers));
+            let room = |band: Twips, lines: f64| band.max(Twips((lines + 1.0).round() as i32 * 20));
+            self.paper.header = room(self.paper.header, header);
+            self.paper.footer = room(self.paper.footer, footer);
+        }
+        if self.paper.column_width() < before.column_width() {
+            self.alert = Some(NARROWER.to_owned());
+        }
+        true
+    }
+
+    /// The stories Find and Replace All go through, as one text in this order: the main text with
+    /// its tables' cells, where the main text or a cell is worked on; all footnotes, or all
+    /// headers and footers in view, where one of them is (S2; for headers and footers S2 had
+    /// only one, the rest is by analogy).
+    fn searched(&self) -> Vec<(Part, std::ops::Range<usize>)> {
+        let all = |part: Part| (part, 0..self.story_of(part).paragraphs.len());
+        match self.target {
+            Part::Body | Part::Cell(..) => {
+                let body = self.main_story();
+                let mut out = Vec::new();
+                let mut from = 0;
+                for (i, p) in body.paragraphs.iter().enumerate() {
+                    if let Some(t) = &p.table_before {
+                        out.push((Part::Body, from..i));
+                        out.extend((0..t.cells.len()).map(|c| all(Part::Cell(i, c))));
+                        from = i;
+                    }
+                }
+                out.push((Part::Body, from..body.paragraphs.len()));
+                out
+            }
+            Part::Footnote(_) => (0..self.rest.footnotes.len()).map(|i| all(Part::Footnote(i))).collect(),
+            Part::Header(_) | Part::Footer(_) => {
+                let parts = self.view_parts_of(ViewKind::HeaderFooter);
+                let parts = if parts.contains(&self.target) { parts } else { vec![self.target] };
+                parts.into_iter().map(all).collect()
+            }
+        }
+    }
+
+    /// Find, and Edit ▸ Find Again: selects the next match of the Find text, or says "Text not
+    /// found." (S1, S2).
     pub fn find_next(&mut self) {
         let (start, end) = (self.selection.start(), self.selection.end());
-        match find::find(&self.story, start, end, &self.find.find_text, &self.find.options) {
-            Some((a, b)) => {
+        let searched = self.searched();
+        let at = searched
+            .iter()
+            .position(|(part, range)| *part == self.target && range.contains(&start.paragraph))
+            .unwrap_or(0);
+        let places: Vec<find::Place> = searched
+            .iter()
+            .map(|(part, range)| find::Place { story: self.story_of(*part), paragraphs: range.clone() })
+            .collect();
+        match find::find(&places, at, start, end, &self.find.find_text, &self.find.options) {
+            Some((place, a, b)) => {
+                self.retarget(searched[place].0);
                 self.selection = Selection { anchor: a, active: b, goal_x: None };
                 self.typing = None;
                 self.typing_open = false;
@@ -444,54 +552,80 @@ impl<M: Metrics> Session<M> {
         }
     }
 
-    /// Replace: the selection becomes the Replace with text, which stays selected (S1 "one").
-    /// With an insertion point it does nothing (S1 "nosel"). Whether it checks that the
-    /// selection is a match is not known.
+    /// Replace: the selection becomes the Replace with text, which stays selected (S1 "one"),
+    /// whether or not it is a match (S2 mismatch). With an insertion point it does nothing
+    /// (S1 "nosel").
     pub fn replace(&mut self) {
         if self.selection.is_empty() {
             return;
         }
         self.begin("Replace");
-        let start = self.replace_selection();
-        let end = self.selection.start();
-        self.selection = Selection { anchor: start, active: end, goal_x: None };
-        self.finish();
-    }
-
-    /// Replaces the selection with the Replace with text in the first selected character's
-    /// format; returns where the new text starts and leaves the insertion point after it.
-    fn replace_selection(&mut self) -> Position {
         let format = self.typing_format_for_selection();
         let start = self.selection.start();
         self.delete_selected();
         let text = self.find.replace_text.clone();
         let end = self.story.insert(start, &text, &format);
         self.caret(end);
-        start
+        self.selection = Selection { anchor: start, active: end, goal_x: None };
+        self.finish();
     }
 
-    /// Replace All: every match in the story, from its start; the insertion point ends after
-    /// the last replacement, and an alert says how many were replaced (S1).
+    /// Replace All: every match in what Find goes through, from its start and whatever is
+    /// selected (S2 middle, selected, allback), each in its first character's format (S2 bold);
+    /// the insertion point ends after the last replacement, and an alert says how many were
+    /// replaced (S1). Undo takes all of it back.
     pub fn replace_all(&mut self) {
-        let options = FindOptions { backward: false, wrap_around: false, ..self.find.options };
-        let mut at = Position::new(0, 0);
-        let mut count = 0;
-        let mut last = None;
-        self.begin("Replace All");
-        while let Some((a, b)) = find::find(&self.story, at, at, &self.find.find_text, &options) {
-            self.selection = Selection { anchor: a, active: b, goal_x: None };
-            self.replace_selection();
-            at = self.selection.start();
-            last = Some(at);
-            count += 1;
+        let searched = self.searched();
+        let mut hits = Vec::new();
+        for (part, range) in searched {
+            let place = find::Place { story: self.story_of(part), paragraphs: range };
+            let found = find::all_matches(&place, &self.find.find_text, &self.find.options);
+            hits.extend(found.into_iter().map(|(a, b)| (part, a, b)));
         }
-        if let Some(end) = last {
-            self.caret(end);
-            self.finish();
-            self.alert = Some(format!("{count} occurrences were replaced."));
-        } else {
+        let Some(&(last, ..)) = hits.last() else {
             self.alert = Some("Text not found.".to_owned());
+            return;
+        };
+        self.begin("Replace");
+        let mut doc = self.document();
+        if let Some(step) = &mut self.undo {
+            step.before.stories = Some(Stories::of(&doc));
         }
+        let text = self.find.replace_text.clone();
+        let mut end = None;
+        // From the last to the first, so that the places of those still to do stay right.
+        for &(part, a, b) in hits.iter().rev() {
+            let story = slot(&mut doc, part);
+            let paragraph = &story.paragraphs[a.paragraph];
+            let first = paragraph.text()[a.offset..].chars().next().map_or(0, char::len_utf8);
+            let format = paragraph.format_at(a.offset + first).clone();
+            story.delete(a, b);
+            let after = story.insert(a, &text, &format);
+            end = Some(match end {
+                None => after,
+                Some(e) if part == last => moved(e, b, after),
+                Some(e) => e,
+            });
+        }
+        for p in &mut doc.body.paragraphs {
+            if let Some(t) = p.table_before.as_deref_mut() {
+                crate::table::refit(t, &self.metrics, &[]);
+            }
+        }
+        self.story = std::mem::take(slot(&mut doc, self.target));
+        self.rest = doc;
+        let step = self.undo.take();
+        self.caret(Position::new(0, 0));
+        self.retarget(last);
+        self.undo = step;
+        self.caret(end.expect("a match"));
+        self.note_needs();
+        self.finish();
+        let stories = Stories::of(&self.document());
+        if let Some(step) = &mut self.undo {
+            step.after.stories = Some(stories);
+        }
+        self.alert = Some(format!("{} occurrences were replaced.", hits.len()));
     }
 
     /// A click in the Find/Replace window.
@@ -531,13 +665,7 @@ impl<M: Metrics> Session<M> {
     fn snapshot(&self) -> Snapshot {
         let rest = &self.rest;
         let body = matches!(self.target, Part::Cell(..)).then(|| rest.body.clone());
-        let stories = matches!(self.target, Part::Body | Part::Cell(..)).then(|| Stories {
-            headers: rest.headers.clone(),
-            footers: rest.footers.clone(),
-            footnotes: rest.footnotes.clone(),
-            header_pages: rest.header_pages.clone(),
-            footer_pages: rest.footer_pages.clone(),
-        });
+        let stories = matches!(self.target, Part::Body | Part::Cell(..)).then(|| Stories::of(rest));
         Snapshot { story: self.story.clone(), selection: self.selection, target: self.target, body, stories }
     }
 
@@ -604,8 +732,8 @@ impl<M: Metrics> Session<M> {
         // table inserted goes (T5 undoinsert).
         if matches!(self.target, Part::Body | Part::Cell(..)) {
             self.rest.body = state.body.unwrap_or_default();
-            self.target = state.target;
         }
+        self.target = state.target;
         if let Some(s) = state.stories {
             let rest = &mut self.rest;
             (rest.headers, rest.footers, rest.footnotes) = (s.headers, s.footers, s.footnotes);
@@ -2679,7 +2807,7 @@ impl<M: Metrics> Session<M> {
         let c = table
             .cells
             .iter()
-            .position(|cell| cell.kind == 2 && (cell.rect.top, cell.rect.left) == corner)
+            .position(|cell| (cell.rect.top, cell.rect.left) == corner)
             .filter(|_| same)
             .unwrap_or(0);
         if c != 0 || !same {
@@ -2739,7 +2867,6 @@ impl<M: Metrics> Session<M> {
             for cell in t.cells.iter_mut().filter(|cell| cell.is_chosen()) {
                 cell.format.fill = rgb;
             }
-            t.format.fill = rgb;
         });
         // The one cell's text is selected (T4f filltype).
         if self.chosen_cells() == 1 {
@@ -2749,8 +2876,8 @@ impl<M: Metrics> Session<M> {
     }
 
     /// Tool 8's pop-up, the Color palette's swatches 9 pixels apart from 485,265 (T3b): the
-    /// colour fills the chosen cells, also in a table just inserted, and the table record
-    /// keeps it too (T3b fill8: A1 clicked; T3e fill4: four cells dragged across).
+    /// colour fills the chosen cells, also in a table just inserted (T3b fill8: A1 clicked; T3e
+    /// fill4: four cells dragged across).
     fn palette_fill(&mut self, x: i32, y: i32) -> Result<(), String> {
         let rgb = palette((y - 265).div_euclid(9), (x - 485).div_euclid(9))
             .ok_or_else(|| format!("no swatch at {x},{y}"))?;
@@ -3216,13 +3343,17 @@ impl<M: Metrics> Session<M> {
     }
 
     /// A header or footer grows to hold its lines, one point more than they are tall (V3: six
-    /// lines of Geneva 12 made the header 97 points). For footers, by analogy (untested).
+    /// lines of Geneva 12 made the header 97 points), unless Page Setup sets its height (P17
+    /// fixgrow). For footers, by analogy (untested).
     fn grow_band(&mut self) {
         let footer = match self.target {
             Part::Header(_) => false,
             Part::Footer(_) => true,
             _ => return,
         };
+        if self.paper.fixed_bands {
+            return;
+        }
         let needed = Twips((height(&self.layout()) + 1.0).round() as i32 * 20);
         let band = if footer { &mut self.paper.footer } else { &mut self.paper.header };
         if needed > *band {
@@ -3398,8 +3529,7 @@ impl<M: Metrics> Session<M> {
             // 3 pixels in from the cell's edges, and the insertion point does not show
             // (T3c: after Insert Table, a drag across cells, tool 2).
             let chosen = |cell: &crate::document::Cell| {
-                cell.kind == 2
-                    && matches!(cell.format.state, crate::table::state::CHOSEN | crate::table::state::SHOWN)
+                matches!(cell.format.state, crate::table::state::CHOSEN | crate::table::state::SHOWN)
             };
             let several = table.cells.iter().enumerate().any(|(i, cell)| chosen(cell) && i != c);
             if several {
@@ -3752,8 +3882,17 @@ impl<M: Metrics> Session<M> {
                 "BackSpace" => {
                     self.find_field().pop();
                 }
-                "Return" => self.find_next(),
+                "Return" | "alt+g" => self.find_next(),
                 _ => return Err(format!("key {key} in the Find/Replace window")),
+            }
+            return Ok(());
+        }
+        // Find Again; before anything was looked for it opens the window (S2 unused).
+        if key == "alt+g" {
+            if self.find.find_text.is_empty() {
+                self.find.front = true;
+            } else {
+                self.find_next();
             }
             return Ok(());
         }
@@ -4074,8 +4213,7 @@ impl<M: Metrics> Session<M> {
                 .iter()
                 .position(|c| {
                     let r = c.rect;
-                    c.kind == 2
-                        && (left + f64::from(r.left)..left + f64::from(r.right)).contains(&x)
+                    (left + f64::from(r.left)..left + f64::from(r.right)).contains(&x)
                         && (top + f64::from(r.top)..top + f64::from(r.bottom)).contains(&y)
                 })
                 .map(|c| {
@@ -4158,7 +4296,7 @@ impl<M: Metrics> Session<M> {
                             bottom: a.bottom.max(b.bottom),
                             right: a.right.max(b.right),
                         };
-                        for cell in t.cells.iter_mut().filter(|cell| cell.kind == 2) {
+                        for cell in &mut t.cells {
                             let r = cell.rect;
                             let inside = r.top >= span.top
                                 && r.left >= span.left
@@ -4266,7 +4404,7 @@ impl<M: Metrics> Session<M> {
         // Where a cell's text starts, from the paper's left edge.
         let left = |c: usize| table_left + f64::from(table.cells[c].rect.left) + inset;
         let x = self.selection.goal_x.unwrap_or_else(|| layout.x_of(from)) + c.map_or(0.0, left);
-        let cells = table.cells.iter().enumerate().filter(|(_, cell)| cell.kind == 2);
+        let cells = table.cells.iter().enumerate();
         let next = if level {
             let mut cells = cells.map(|(i, _)| i);
             match (c, back) {
@@ -4648,6 +4786,15 @@ fn follow_para(p: &ParaFormat, was: &ParaFormat, now: &ParaFormat) -> ParaFormat
     follow!(left_margin, first_line, right_margin, alignment, line_spacing, tabs)
 }
 
+/// Where a position at or after `from` lies once the text up to `from` ends at `to`.
+fn moved(at: Position, from: Position, to: Position) -> Position {
+    if at.paragraph == from.paragraph {
+        Position::new(to.paragraph, to.offset + at.offset - from.offset)
+    } else {
+        Position::new(at.paragraph + to.paragraph - from.paragraph, at.offset)
+    }
+}
+
 fn slot(doc: &mut Document, part: Part) -> &mut Story {
     match part {
         Part::Body => &mut doc.body,
@@ -4810,11 +4957,7 @@ mod tests {
                 continue;
             }
             let got = session.document();
-            for (w, g) in want.body.paragraphs.iter_mut().zip(&got.body.paragraphs) {
-                // When WriteNow gives the table record itself lines is unknown (spec/tables.md).
-                if let (Some(w), Some(g)) = (&mut w.table_before, &g.table_before) {
-                    w.format.borders = g.format.borders;
-                }
+            for w in &mut want.body.paragraphs {
                 // The paragraph after a removed table was left with Keep on Same Page set: not
                 // copied (docs/deviations.md).
                 if name == "row" {
@@ -5124,49 +5267,94 @@ mod tests {
         eprintln!("imported styles in {seen} documents");
     }
 
-    /// Replays S1's logs in the order they ran, two runs of WriteNow, with the Find/Replace
-    /// window's state carried from one document to the next as WriteNow carries it.
+    /// Replays S1's and S2's logs in the order they ran, with the Find/Replace window's state
+    /// carried from one document to the next as WriteNow carries it.
     #[test]
     fn lab_replay_find() {
         let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
         let lab = std::path::Path::new(&lab);
         let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
         let metrics = ScreenMetrics::parse(&metrics);
-        // All in one session of WriteNow, whose Find/Replace window keeps its state.
-        let run = [
-            "start", "twice", "word", "case", "caseword", "back", "backcase", "end", "wrap", "atmatch",
-            "sel", "none", "all", "allword", "allcase", "one", "thenfind", "nosel",
+        // Each list ran in one session of WriteNow, whose Find/Replace window keeps its state.
+        let runs: [(&str, &[&str]); 6] = [
+            (
+                "S1",
+                &[
+                    "start", "twice", "word", "case", "caseword", "back", "backcase", "end", "wrap",
+                    "atmatch", "sel", "none", "all", "allword", "allcase", "one", "thenfind", "nosel",
+                ],
+            ),
+            (
+                "S2",
+                &[
+                    "unused",
+                    "again",
+                    "againback",
+                    "againend",
+                    "againopen",
+                    "overlap",
+                    "mismatch",
+                    "mismatchf",
+                    "middle",
+                    "selected",
+                    "nothing",
+                ],
+            ),
+            ("S2", &["allback", "empty", "emptyfind", "words", "lines"]),
+            ("S2", &["bold", "undo", "notefront", "cell"]),
+            ("S2", &["cellbody", "docnote", "docall", "notes"]),
+            ("S2", &["header", "quotes", "single"]),
         ];
+        let runs_of = |doc: &Document| -> Vec<String> {
+            let mut stories = vec![&doc.body];
+            for p in &doc.body.paragraphs {
+                stories.extend(p.table_before.iter().flat_map(|t| &t.cells).map(|c| &c.story));
+            }
+            stories.extend(&doc.footnotes);
+            stories.extend(doc.headers.iter().skip(1));
+            let paragraph = |p: &Paragraph| {
+                let runs: Vec<String> = p
+                    .runs()
+                    .iter()
+                    .map(|r| format!("{}{}", r.len, if r.format.bold { "b" } else { "" }))
+                    .collect();
+                format!("{:?} {}", p.text(), runs.join(" "))
+            };
+            stories
+                .iter()
+                .map(|s| s.paragraphs.iter().map(paragraph).collect::<Vec<_>>().join(" / "))
+                .collect()
+        };
         let mut failures = Vec::new();
         let mut seen = 0;
-        let mut window = FindWindow::default();
-        {
-            for name in run {
-                let path = lab.join("docs/S1").join(format!("{name}.log"));
-                let (Ok(log), Ok(want)) =
-                    (std::fs::read_to_string(&path), std::fs::read(path.with_extension("txt")))
-                else {
-                    continue;
-                };
-                let want = crate::mac_roman::decode(&want);
+        for (experiment, names) in runs {
+            let mut window = FindWindow::default();
+            for name in names {
+                let path = lab.join("docs").join(experiment).join(format!("{name}.log"));
+                let Ok(log) = std::fs::read_to_string(&path) else { continue };
+                let name = format!("{experiment} {name}");
                 let mut session = Session::new(&metrics);
                 session.find = FindWindow { front: false, ..window.clone() };
                 if let Err(e) = log.lines().try_for_each(|line| session.apply(line)) {
-                    failures.push(format!("S1 {name}: cannot replay {e}"));
+                    failures.push(format!("{name}: cannot replay {e}"));
                     continue;
                 }
-                if session.story.text() != want {
-                    failures.push(format!(
-                        "S1 {name}:\n  WriteNow: {want}\n  ours:     {}",
-                        session.story.text()
-                    ));
+                let (want, got) = if experiment == "S1" {
+                    let Ok(want) = std::fs::read(path.with_extension("txt")) else { continue };
+                    (vec![crate::mac_roman::decode(&want)], vec![session.story.text()])
+                } else {
+                    let Ok(want) = std::fs::read(path.with_extension("wn")) else { continue };
+                    (runs_of(&crate::wn::read(&want).unwrap()), runs_of(&session.document()))
+                };
+                if got != want {
+                    failures.push(format!("{name}:\n  WriteNow: {want:?}\n  ours:     {got:?}"));
                 }
                 window = session.find.clone();
                 seen += 1;
             }
         }
-        eprintln!("replayed {seen} S1 logs");
-        assert!(seen >= 18, "only {seen} S1 logs");
+        eprintln!("replayed {seen} S1 and S2 logs");
+        assert!(seen >= 45, "only {seen} logs");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
@@ -5322,26 +5510,6 @@ mod tests {
         let mut pict = (body.len() as u16 + 2).to_be_bytes().to_vec();
         pict.extend(body);
         Graphic::new(w, h, pict)
-    }
-
-    #[test]
-    fn zz_where() {
-        let lab = std::env::var("WRITETHEN_LAB").unwrap();
-        let metrics = std::fs::read_to_string(std::path::Path::new(&lab).join("metrics.txt")).unwrap();
-        let metrics = ScreenMetrics::parse(&metrics);
-        let mut s = Session::new(&metrics);
-        for l in [
-            "type\tAlpha",
-            "key\tReturn",
-            "type\tbravo",
-            "key\tUp",
-            "key\talt+shift+k",
-            "key\tRight",
-            "key\tDelete",
-        ] {
-            s.apply(l).unwrap();
-            eprintln!("{l:?} {:?} {:?}", s.selection, s.story.text());
-        }
     }
 
     /// Replays the experiments with pictures, horizontal lines, Keep on Same Page and raised text

@@ -69,6 +69,7 @@ mod kind {
     pub const STYLES: u16 = 5;
     pub const FONTS: u16 = 6;
     pub const PICTURE: u16 = 14;
+    pub const PRINT_RECORD: u16 = 15;
 }
 
 /// What each slot of the root points at.
@@ -510,12 +511,24 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     own(&mut body, style::BODY);
     doc.body = body.pop().expect("the body");
 
-    // From Page Setup in the root's tail: the page height, the header's and footer's heights
-    // and the Page Wrap Factor, in points. The width stays US Letter's: the field at 0x138
-    // leaves out the binding margins, which nothing here models yet.
+    // From Page Setup in the root's tail: the page's height and width, the header's and footer's
+    // heights and the Page Wrap Factor, in points.
     let points = |at: usize| u16_at(root, at).ok().filter(|&v| v > 0).map(|v| Twips::points(v.into()));
     if let Some(height) = points(0x136) {
         doc.paper.height = height;
+    }
+    if let Some(width) = points(0x138) {
+        doc.paper.width = width;
+    }
+    // Reduce or Enlarge is in the print record (F5 reduce75), the first of the settings blocks:
+    // the word at 50 of the 120 bytes after 8.
+    let record = table.and_then(|t| block(data, u32_at(t, 12).ok()? as usize, kind::PRINT_RECORD).ok());
+    if let Some(scale) = record.and_then(|r| u16_at(r, 0x3a).ok()).filter(|&n| n > 0) {
+        doc.paper.scale = scale;
+    }
+    doc.paper.binding = [0x146, 0x14a].map(|at| points(at).unwrap_or_default());
+    if let Some(reach) = root.get(0x13a..0x142).filter(|r| r.iter().any(|&b| b != 0)) {
+        doc.paper.reach = std::array::from_fn(|i| i16::from_be_bytes([reach[2 * i], reach[2 * i + 1]]));
     }
     doc.paper.footer = u16_at(root, 0x11e).map_or(doc.paper.footer, |v| Twips::points(v.into()));
     doc.paper.header = u16_at(root, 0x120).map_or(doc.paper.header, |v| Twips::points(v.into()));
@@ -531,6 +544,9 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     }
     if let Ok(flags) = u16_at(root, 0x132) {
         doc.numbering.auto_notes = flags & 0x8000 != 0;
+        doc.paper.fractional = flags & 0x4000 != 0;
+        doc.paper.alternate = flags & 0x1000 != 0;
+        doc.paper.fixed_bands = flags & 0x0400 != 0;
     }
     if let Ok(first) = u16_at(root, 0x144) {
         doc.numbering.first_note = first.saturating_add(1);
@@ -719,7 +735,8 @@ fn story(
                         }
                     }
                     record::TABLE => match (fields.first(), cell_record(&fields, colors)) {
-                        (Some(&kind @ (1 | 2)), Some((cell, rect))) if table.is_some() => {
+                        // In an open table any record that is not its end is a cell's.
+                        (Some(1 | 2), Some((cell, rect))) if table.is_some() => {
                             if let Some((t, at)) = table.as_mut() {
                                 if let Some(last) = t.cells.last_mut() {
                                     drop_last_mark(&mut last.story);
@@ -727,7 +744,6 @@ fn story(
                                 }
                                 let paragraph = Paragraph::new("", format.clone(), ruler);
                                 t.cells.push(Cell {
-                                    kind,
                                     format: cell,
                                     rect,
                                     story: Story { paragraphs: vec![paragraph] },
@@ -786,6 +802,7 @@ fn story(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::document::{Numbering, Paper};
 
     #[test]
     fn rejects_other_files() {
@@ -863,6 +880,59 @@ mod tests {
 
     /// Reads the F2 corpus in the private lab, if there is one: each variant changes the ruler of
     /// the one paragraph "Alpha bravo charlie." in one way.
+    /// F5: one Page Setup setting changed per document. Read as set, and the same after our
+    /// writer wrote it.
+    #[test]
+    fn lab_page_setup_f5() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let dir = std::path::Path::new(&lab).join("docs/F5");
+        let Ok(entries) = std::fs::read_dir(&dir) else { return };
+        let size = |w, h, scale| Paper::of_size(w, h, scale).unwrap();
+        let mut seen = 0;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().is_none_or(|e| e != "wn") {
+                continue;
+            }
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            let doc = read(&std::fs::read(&path).unwrap()).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let (mut paper, mut numbering) = (Paper::LETTER, Numbering::default());
+            match name.as_str() {
+                "control" | "control2" | "control3" => {}
+                "startpage5" => numbering.first_page = 5,
+                "footstart3" => numbering.first_note = 3,
+                "nofootnum" => numbering.auto_notes = false,
+                "hfheight" => {
+                    paper.fixed_bands = true;
+                    (paper.header, paper.footer) = (Twips::points(108), Twips::points(36));
+                }
+                "columns2" => paper.columns = 2,
+                "binding" => {
+                    paper.binding = [Twips::points(36), Twips::points(18)];
+                    paper.width = Twips::points(558);
+                }
+                "alternate" => paper.alternate = true,
+                "fracwidths" => paper.fractional = true,
+                "reduce75" => paper = size(612.0, 792.0, 75),
+                "landscape" => paper = size(792.0, 612.0, 100),
+                "legal" => paper = size(612.0, 1008.0, 100),
+                "a4" => paper = size(595.0, 842.0, 100),
+                "b5" => paper = size(499.0, 708.0, 100),
+                "a4land" => {
+                    paper = size(842.0, 595.0, 100);
+                    paper.reach = [29, 31, 567, 812];
+                }
+                other => panic!("unexpected variant {other}"),
+            }
+            assert_eq!((doc.paper, doc.numbering), (paper, numbering), "{name}");
+            let metrics = crate::layout::ScreenMetrics::default();
+            let again = read(&crate::wn_write::write(&doc, &metrics)).unwrap();
+            assert_eq!((again.paper, again.numbering), (paper, numbering), "{name} written");
+            seen += 1;
+        }
+        assert!(seen >= 17, "{seen} documents in {}", dir.display());
+    }
+
     #[test]
     fn lab_corpus_f2() {
         let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };

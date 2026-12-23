@@ -112,9 +112,10 @@ void wt_ruler_marker(WtSession *session, uint32_t marker, double to, uint32_t ke
 void wt_ruler_tab(WtSession *session, double from, double to, uint32_t kind);
 void wt_ruler_spacing(WtSession *session, double points, bool fixed);
 
-/* The printed pages as JSON: {"paper":[w,h],"pages":[{"number":1,"rule":y or null,"lines":[...],
-   "boxes":[...]}]}, lines as in wt_view_json, in points from the paper's top and left edges; free
-   with wt_string_free. Date and time fields print the clock's time: call wt_set_clock first.
+/* The printed pages as JSON: {"paper":[w,h],"scale":100,"pages":[{"number":1,"rule":null or
+   {"x","y","width","height"},"lines":[...],"boxes":[...]}]}, lines as in wt_view_json, in points
+   from the paper's top and left edges, to be printed at `scale` percent; the rule is the footnote
+   rule; free with wt_string_free. Date and time fields print the clock's time: call wt_set_clock first.
    Boxes are table cells, {"x","y","width","height","fill":[r,g,b],"rules":[...],"dotted":[...]}:
    cell by cell, fill the rectangle, then draw its lines, {"x","y","width","height"} each: the
    rules black, the dotted ones black for a point, white for a point and so on, from their
@@ -194,6 +195,39 @@ int32_t wt_insert_line(WtSession *session, int32_t line, int32_t fill);
 uint8_t *wt_line_image(uint8_t line, uint8_t fill, uint16_t across, uint32_t *width, uint32_t *height);
 
 uint32_t wt_date_time(WtSession *session, int32_t action);
+
+/* The Find/Replace window (Edit ▸ Find/Replace…). wt_find sets its fields and check boxes and does
+   what a button does: find and replace are the fields' texts, null to leave one as it was; options
+   has 1 for Find Backward, 2 for Wrap Around, 4 for Whole Word and 8 for Match Case, or is negative
+   to leave them; action 0 nothing, 1 Find (and Edit ▸ Find Again, which with an empty Find text
+   opens the window instead), 2 Replace, 3 Replace, then Find,
+   4 Replace All. What there is to say ("Text not found.") comes as the view's "alert".
+   wt_find_json: {"find":"…","replace":"…","options":0}. */
+void wt_find(WtSession *session, const char *find, const char *replace, int32_t options, int32_t action);
+char *wt_find_json(WtSession *session);
+
+/* Edit ▸ Change Case… for the selected text: 0 Capitalize Words, 1 Lowercase, 2 Uppercase (the
+   dialog's default button). */
+void wt_change_case(WtSession *session, int32_t choice);
+
+/* File ▸ Page Setup… Lengths are in points; the last five are 0 or 1. */
+typedef struct {
+    double paper_width, paper_height;   /* as the paper lies: wider than high for landscape */
+    double header, footer;              /* heights; they only change while fixed_bands is 1 */
+    double binding_left, binding_right;
+    double wrap;                        /* Page Wrap Factor, 6 to 64 */
+    uint32_t scale;                     /* Reduce or Enlarge, percent */
+    uint32_t columns, first_page, first_note;
+    uint32_t auto_notes;                /* Auto-Number Footnotes */
+    uint32_t fixed_bands;               /* Set Header/Footer Height */
+    uint32_t alternate;                 /* the binding margins' Alternate */
+    uint32_t fractional;                /* Fractional Widths */
+} WtPageSetup;
+void wt_page_setup(WtSession *session, WtPageSetup *setup);
+/* OK in the dialog: 0, or -1 if a setting cannot be; nothing changes then. A changed wrap factor
+   needs the question "Are you sure you want to change the page wrap factor?" first (the shell asks
+   it); a narrower column brings the view's "alert". */
+int32_t wt_set_page_setup(WtSession *session, const WtPageSetup *setup);
 
 /* Tables. wt_insert_table: Format ▸ Insert Table with the dialog's choices (format 1-8, the
    dialog's pictures row by row; columns; rows); a table too tall for a page brings the view's

@@ -53,6 +53,8 @@ The first item is "About WriteNow…". The rest is the system's Apple menu.
 | — | |
 | Show Clipboard | |
 
+Find Again: [find.md](find.md).
+
 The Undo item names what it would undo; "Can't Undo" is its text when there is nothing to undo.
 
 ## Format

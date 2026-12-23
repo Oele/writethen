@@ -20,6 +20,8 @@
 #   reduction80  Ruler Reduction 80 %
 #   reduce75     Reduce or Enlarge 75 %
 #   landscape    Orientation: landscape
+#   legal, a4, b5   Paper: US Legal, A4, B5
+#   a4land       A4 and landscape
 #
 # Dialog coordinates on the 800x600 screen (from a screenshot): a field is edited by a click
 # inside the right end of its box, Delete six times and typing. A click within about 3 pixels
@@ -38,7 +40,7 @@ STARTPAGE="340 197"; FOOTSTART="322 240"; HEADER="264 286"; FOOTER="264 310"
 COLUMNS="545 196"; LEFT="463 240"; RIGHT="583 240"; WRAP="520 286"; RULER="528 310"
 REDUCE="394 121"
 AUTONUM="165 222"; SETHF="165 264"; ALTERNATE="502 222"; FRACTIONAL="386 264"
-LANDSCAPE="427 159"; OK="603 44"
+LANDSCAPE="427 159"; PAPER="385 65"; OK="603 44"
 
 ONLY=" $* "
 variant() {
@@ -82,6 +84,10 @@ variant wrap12 'fld $WRAP 12'
 variant reduction80 'fld $RULER 80'
 variant reduce75 'fld $REDUCE 75'
 variant landscape 'm click $LANDSCAPE'
+variant legal 'm drag $PAPER 385 82'
+variant a4 'm drag $PAPER 385 99'
+variant b5 'm drag $PAPER 385 115'
+variant a4land 'm drag $PAPER 385 99' 'm click $LANDSCAPE'
 variant control2
 variant control3
 "$H/wn" stop > /dev/null

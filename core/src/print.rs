@@ -131,6 +131,9 @@ pub struct PrintedLine {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PrintedPage {
     pub number: usize,
+    /// How far right a binding margin moves the page's text: lines and boxes have it in their
+    /// places, the footnote rule starts it further.
+    pub shift: f64,
     /// The footnote rule's top, in points from the paper's top: half a point thick, from the
     /// left margin for 117.5 points (P6, P7).
     pub rule: Option<f64>,
@@ -379,7 +382,15 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
                     metrics,
                 );
             }
-            PrintedPage { number: k + usize::from(doc.numbering.first_page), rule, lines, boxes }
+            let number = k + usize::from(doc.numbering.first_page);
+            let shift = doc.paper.shift(number).as_points();
+            for (_, x) in lines.iter_mut().flat_map(|l| &mut l.edges) {
+                *x += shift;
+            }
+            for b in &mut boxes {
+                b.x += shift;
+            }
+            PrintedPage { number, shift, rule, lines, boxes }
         })
         .collect()
 }
@@ -678,6 +689,21 @@ mod tests {
                 .chain(["both", "oddonly", "evenonly", "pair", "footodd"].map(|n| ("V6", n, "", 0)))
                 .chain(["start5", "start2odd", "notes5", "noauto"].map(|n| ("P14", n, n, 0)))
                 .chain(["body", "header", "shown"].map(|n| ("P16", n, "", 0)))
+                // Fractional Widths needs other metrics than the screen's (fractimes).
+                .chain(
+                    [
+                        "bind",
+                        "alternate",
+                        "bindcols",
+                        "landscape",
+                        "a4",
+                        "times",
+                        "sethf",
+                        "unsethf",
+                        "fixgrow",
+                    ]
+                    .map(|n| ("P17", n, "", 0)),
+                )
                 .chain(["text", "heading", "tabend", "shifttab", "f7big", "f8big"].map(|n| ("T2", n, "", 0)));
         // Each page's lines by where they start, in the driver's coordinates (30 points left
         // of the paper's and 31 above it): x, the baseline's y, the text. The driver prints the
@@ -737,7 +763,8 @@ mod tests {
                                 } else {
                                     0.0
                                 };
-                                Some((first.x - 30.0, l.top + l.baseline - 31.0 - lift, text))
+                                let [above, left, ..] = doc.paper.reach.map(f64::from);
+                                Some((first.x - left, l.top + l.baseline - above - lift, text))
                             })
                             .collect()
                     })

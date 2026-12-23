@@ -63,7 +63,8 @@ pub struct Paragraph {
 /// A table (T1): cells, each with a story of its own and a rectangle on the table's grid.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Table {
-    /// The fields the table record shares with a cell's; how WriteNow uses them is not known.
+    /// The fields the table record shares with a cell's: no state, white and without lines in every
+    /// file WriteNow wrote (310 of them), and kept as read.
     pub format: CellFormat,
     /// Points from the table's top left corner: its bottom and right edges.
     pub rect: CellRect,
@@ -73,9 +74,6 @@ pub struct Table {
 /// One cell of a table.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cell {
-    /// 2 for a cell. A record of the table's kind (1) inside a table, as T3's scissors tool
-    /// left one, is kept here with 1, with the text after it (what it means is not known).
-    pub kind: u8,
     pub format: CellFormat,
     pub rect: CellRect,
     pub story: Story,
@@ -84,7 +82,7 @@ pub struct Cell {
 impl Cell {
     /// Whether the cell is one of those chosen, on which the palette's tools act.
     pub fn is_chosen(&self) -> bool {
-        self.kind == 2 && self.format.state != 0
+        self.format.state != 0
     }
 }
 
@@ -101,8 +99,7 @@ pub struct CellRect {
 /// What a cell record says besides the rectangle (T1, spec/file-format.md).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CellFormat {
-    /// 5 in a table just inserted, 1 in the cell typed in last, 0 in the others; not
-    /// understood, and kept as read.
+    /// Whether the cell is chosen: [`crate::table::state`], or 0.
     pub state: u8,
     /// The byte after `state`: 0 in every record seen.
     pub byte2: u8,
@@ -456,9 +453,12 @@ impl Position {
     }
 }
 
-/// The paper the document is laid out on, and the room its header and footer take.
+/// The paper the document is laid out on, and the room its header and footer take: File ▸ Page
+/// Setup.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Paper {
+    /// The width the text's margins are measured in: the paper's less both binding margins. The
+    /// window shows the page this wide (P17).
     pub width: Twips,
     pub height: Twips,
     /// The header's and footer's heights (Document ▸ Set Header/Footer Height): 65 points
@@ -472,6 +472,21 @@ pub struct Paper {
     /// Number of Columns (File ▸ Page Setup): each column is the paper's width divided by the
     /// number, and holds a page's window of text (P12).
     pub columns: u8,
+    /// The binding margins, left and right: on paper everything lies the left one further to the
+    /// right (P17).
+    pub binding: [Twips; 2],
+    /// Alternate: on even pages the binding margins change places (P17).
+    pub alternate: bool,
+    /// Set Header/Footer Height: header and footer keep the heights above, whatever they hold.
+    pub fixed_bands: bool,
+    /// Fractional Widths: text is laid out with the fonts' exact widths. Kept for the file; the
+    /// metrics a shell gives decide.
+    pub fractional: bool,
+    /// Reduce or Enlarge, in percent: a page printed at 75 % is 1056 by 816 points here.
+    pub scale: u16,
+    /// How far the paper reaches from the corner of the area the printer reaches: above it and
+    /// left of it, below and right of it, in points.
+    pub reach: [i16; 4],
 }
 
 impl Paper {
@@ -489,7 +504,61 @@ impl Paper {
         footer: Twips(1300),
         wrap: Twips(480),
         columns: 1,
+        binding: [Twips(0); 2],
+        alternate: false,
+        fixed_bands: false,
+        fractional: false,
+        scale: 100,
+        reach: [31, 30, 761, 582],
     };
+
+    /// The papers of LaserWriter 8's Page Setup that were measured, upright: width, height and
+    /// `reach` (F5: US Letter, US Legal, A4, B5).
+    const SIZES: [(u16, u16, [i16; 4]); 4] = [
+        (612, 792, [31, 30, 761, 582]),
+        (612, 1008, [54, 64, 954, 548]),
+        (595, 842, [31, 28, 812, 566]),
+        (499, 708, [3, 17, 705, 482]),
+    ];
+
+    /// Paper of `width` by `height` points, wider than high for landscape, printed at `scale`
+    /// percent: at 75 % US Letter holds 816 by 1056 points (F5 reduce75). A size that was not
+    /// measured gets US Letter's unprintable edges (assumed). `None` for sizes no page can have.
+    pub fn of_size(width: f64, height: f64, scale: u16) -> Option<Paper> {
+        let sizes = 72.0..=5000.0;
+        if !sizes.contains(&width) || !sizes.contains(&height) || !(25..=400).contains(&scale) {
+            return None;
+        }
+        let landscape = width > height;
+        let (across, down) = if landscape { (height, width) } else { (width, height) };
+        let known = Self::SIZES
+            .iter()
+            .find(|(w, h, _)| (across - f64::from(*w)).abs() < 1.0 && (down - f64::from(*h)).abs() < 1.0);
+        let [top, left, bottom, right] =
+            known.map_or([31.0, 30.0, down - 31.0, across - 30.0], |k| k.2.map(f64::from));
+        // Turned, the paper's left edge is at the top (F5 landscape: 30, 31, 582, 761; A4's
+        // came out a point off, 29, 31, 567, 812).
+        let reach = if landscape { [left, top, right, bottom] } else { [top, left, bottom, right] };
+        let larger = 100.0 / f64::from(scale);
+        let points = |n: f64| Twips::points((n * larger).round() as i32);
+        Some(Paper {
+            width: points(width),
+            height: points(height),
+            scale,
+            reach: reach.map(|n| (n * larger) as i16),
+            ..Paper::LETTER
+        })
+    }
+
+    /// The paper's width with the binding margins.
+    pub fn full_width(&self) -> Twips {
+        Twips(self.width.0 + self.binding[0].0 + self.binding[1].0)
+    }
+
+    /// How far right everything lies on the page with this number.
+    pub fn shift(&self, number: usize) -> Twips {
+        self.binding[usize::from(self.alternate && number.is_multiple_of(2))]
+    }
 }
 
 impl Default for Paper {

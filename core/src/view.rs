@@ -216,7 +216,7 @@ fn highlight(story: &Story, layout: &Layout, selection: &Selection) -> Vec<Rect>
             let right = left + f64::from(table.rect.right);
             out.push(Rect { x: 0.0, y, width: left, height });
             out.push(Rect { x: right, y, width: layout.width - right, height });
-            out.extend(table.cells.iter().filter(|c| c.kind == 2).map(|c| cell_box(c, left, y)));
+            out.extend(table.cells.iter().map(|c| cell_box(c, left, y)));
         }
         for (l, line) in layout.paragraphs[p].iter().enumerate() {
             if (p, l) < first || (p, l) > last {
