@@ -25,6 +25,7 @@ const MENUS = {
     named("Page Setup…", "pageSetup", "alt+shift+u"), named("Print Preview", "preview", "alt+shift+p"),
     named("Print…", "print", "alt+p"), named("Merge…", "merge"), named("Merge Helper", "mergeHelper", "alt+m"), LINE,
     named("Save As Default Document", "saveAsDefault"), named("WriteThen Preferences…", "preferences"),
+    named("About WriteThen…", "about"),
   ],
   Edit: (s) => {
     const undo = s.text("undo_item");

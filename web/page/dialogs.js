@@ -1,5 +1,7 @@
 // The dialogs. Each function shows one and resolves to what was chosen, or null for Cancel.
 
+import { VERSION } from "./version.js"; // Written by build.sh.
+
 const box = document.getElementById("dialog");
 const keys = document.getElementById("keys");
 
@@ -57,6 +59,21 @@ const option = (name, label, checked) =>
 
 export async function alertBox(message, buttons) {
   return show([element("p", { textContent: message })], [...buttons].reverse());
+}
+
+/** About WriteThen… */
+export async function aboutDialog() {
+  const date = new Date(VERSION.date).toLocaleDateString("en-GB", { dateStyle: "long", timeZone: "UTC" });
+  const home = "https://github.com/Oele/writethen";
+  const link = (textContent, href) => element("a", { textContent, href, target: "_blank", rel: "noopener" });
+  await show([element("div", { className: "about" }, element("img", { src: "icon.svg", alt: "" }), element("div", {},
+    element("h2", { textContent: "WriteThen" }),
+    element("p", { textContent: `Version of ${date}${VERSION.commit && ` (${VERSION.commit})`}` }),
+    element("p", { textContent: "A word processor that aims to behave like WriteNow, the word processor for the Macintosh." }),
+    element("p", {}, link("Source code", home), ", under the ", link("Apache License 2.0", `${home}/blob/main/LICENSE`),
+      ". The word list for spelling is from ", link("SCOWL", `${home}/blob/main/words/COPYRIGHT`), "."),
+    element("p", { textContent: "WriteThen is an independent project. It is not affiliated with or endorsed by the original developers, publishers or rights holders of WriteNow." }),
+  ))], ["OK"]);
 }
 
 /** Merge…: the records, as numbers from 1 or -1 where none is given, and whether the letters go to

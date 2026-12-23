@@ -81,6 +81,10 @@ dialog .buttons button.default { background: var(--choice); border-color: var(--
 #ruler .handle:hover path { fill: var(--choice); }
 dialog th { text-align: left; font-weight: normal; padding: 2px 24px 2px 0; }
 dialog:has(.setup) { width: 40rem; max-width: 95vw; }
+.about { display: grid; grid-template-columns: 5rem 1fr; gap: 1.2rem; }
+.about h2 { margin: 0 0 .3rem; font-size: 1.2rem; }
+.about p { margin: 0 0 .7rem; }
+.about a { color: inherit; }
 .setup { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .8rem; }
 .setup fieldset { margin: 0; padding: .3rem .8rem; border: 1px solid var(--line); border-radius: 6px; }
 .setup label > span { flex: 1; }

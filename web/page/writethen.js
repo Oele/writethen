@@ -3,8 +3,8 @@
 import { base64, bytesOf, loadCore } from "./core.js";
 import { caretSpan, drawView, viewSize } from "./draw.js";
 import {
-  alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, focusText, lineDialog, pageDialog, pageSetupDialog,
-  preferencesDialog, saveDialog, sizeDialog, tableDialog,
+  aboutDialog, alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, focusText, lineDialog, pageDialog,
+  pageSetupDialog, preferencesDialog, saveDialog, sizeDialog, tableDialog,
 } from "./dialogs.js";
 import { buildClipboard } from "./clipboard.js";
 import { newDocument, saveAsDefault } from "./default.js";
@@ -499,6 +499,7 @@ const commands = {
   })),
 };
 buildMenus($("menus"), () => session, commands, MAC);
+  about: aboutDialog,
 const showRuler = buildRuler($("ruler"), act);
 const showStyles = buildStyles($("styles"), () => session, (f) => {
   f(session);
