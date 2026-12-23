@@ -13,6 +13,12 @@
 #               the text, Command-4, "charlie" typed
 #   upper lower capitalize   "alpha BRAVO charlie-delta o'neil 3d mcdonald" selected, Edit >
 #               Change Case…, the button
+# copyruler left the second paragraph left-aligned although the Edit menu offered "Undo Paste
+# Ruler" (first run). So, with "#" typed at the end to show where the insertion point is:
+#   ruler2      the first paragraph right-aligned and its left indent at 2 inches; Command-1 in
+#               it; the second paragraph triple-clicked; Command-2
+#   ruler3      as ruler2, but a plain click in the second paragraph
+#   fsscaret2   as fsscaret, but the click goes before "Alpha", and "X" is typed after Command-4
 #
 # Geneva 12 on line 1 (y 72): "Alpha" spans x 73-108, "bravo" 112-146. Ruler: the active
 # ruler's centre button at 139,53 (F2). Change Case dialog: Capitalize Words 444,216,
@@ -29,7 +35,7 @@ centre_first() { m click 90 72; sleep 0.3; m click 73 36; sleep 0.8; m click 139
 bravo_big() { m dclick 129 72; sleep 0.3; m menu 252 9 290 155; sleep 0.3; m menu 293 9 320 91; sleep 0.3; k alt+b; }
 change_case() { # the button's x and y
   m type "alpha BRAVO charlie-delta o'neil 3d mcdonald"; sleep 0.3; k alt+a
-  k shift+alt+w; look wait-dark 275 170 276 300 200 10
+  k shift+alt+w; look wait-dark 275 170 276 300 120 10
   sleep 0.3; m click "$1" "$2"; look wait-light 275 170 276 300 20 10
 }
 
@@ -56,6 +62,11 @@ variant rulerundo 'm type Alpha' 'k Return' 'm type Bravo' centre_first 'k alt+1
   'm move 790 590' 'm hold 91 9 E4-rulerundo-before > /dev/null' 'k alt+z'
 variant copyfss "m type 'Alpha bravo'" bravo_big 'k alt+3' 'm dclick 90 72' 'k alt+4'
 variant fsscaret "m type 'Alpha bravo'" bravo_big 'k alt+3' 'm click 400 72' 'k alt+4' 'm type charlie'
+right_first() { m click 90 72; sleep 0.3; m click 73 36; sleep 0.8; m click 168 53; sleep 0.5
+  m drag 73 36 145 36; sleep 0.5; m click 200 72; sleep 0.5; }
+variant ruler2 'm type Alpha' 'k Return' 'm type Bravo' right_first 'k alt+1' 'm tclick 90 88' 'k alt+2' 'm type "#"'
+variant ruler3 'm type Alpha' 'k Return' 'm type Bravo' right_first 'k alt+1' 'm click 90 88' 'k alt+2' 'm type "#"'
+variant fsscaret2 "m type 'Alpha bravo'" bravo_big 'k alt+3' 'm click 74 74' 'k alt+4' 'm type X'
 variant upper 'change_case 444 282'
 variant lower 'change_case 444 250'
 variant capitalize 'change_case 444 216'
