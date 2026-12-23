@@ -961,6 +961,16 @@ pub unsafe extern "C" fn wt_words_new(list: *const c_char) -> *mut WtWords {
     Box::into_raw(Box::new(WtWords(Arc::new(Words::parse(&list)))))
 }
 
+/// How many words a text of the user's has as such a list, which wt_words_new then reads after the
+/// others; 0 if it is something else.
+///
+/// # Safety
+/// `list` must be a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_words_count(list: *const c_char) -> usize {
+    if list.is_null() { 0 } else { Words::count(&unsafe { CStr::from_ptr(list) }.to_string_lossy()) }
+}
+
 /// The sessions that got the list keep it.
 ///
 /// # Safety
@@ -2688,6 +2698,8 @@ mod tests {
     #[test]
     fn spelling() {
         unsafe {
+            assert_eq!(wt_words_count(c"the\nquick\nfox".as_ptr()), 3);
+            assert_eq!(wt_words_count(c"the quick\nfox".as_ptr()), 0);
             let words = wt_words_new(c"the\nquick\nfox".as_ptr());
             let s = wt_session_new(metrics());
             wt_set_words(s, words);

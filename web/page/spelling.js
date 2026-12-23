@@ -1,8 +1,21 @@
 // Edit ▸ Check Spelling…: a panel at the bottom of the window. It takes no keys: they go to the
 // text, where the wrong word is selected.
 
+import { alertBox } from "./dialogs.js";
+
 const ACTIONS = ["Check", "Ignore", "Learn", "Forget"];
 const KEPT = "writethen.learned";
+
+/** Where the browser keeps the user's own list, which can be too long for localStorage: `use` gets
+    the cache; null where there is none, as on a page without https. */
+const keeping = (use) => (globalThis.caches ? caches.open("writethen.dictionary").then(use).catch(() => null) : null);
+const OWN = "own-words";
+const keepOwn = ({ name, text }) => keeping((cache) => cache.put(OWN, new Response(text, { headers: { "x-name": encodeURIComponent(name) } })));
+const forgetOwn = () => keeping((cache) => cache.delete(OWN));
+const keptOwn = () => keeping(async (cache) => {
+  const kept = await cache.match(OWN);
+  return kept ? { name: decodeURIComponent(kept.headers.get("x-name")), text: await kept.text() } : null;
+});
 
 const element = (tag, props = {}, ...children) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -10,9 +23,12 @@ const element = (tag, props = {}, ...children) => {
   return e;
 };
 
-/** Fills the panel; `act` runs one of the core's commands and shows the result. Returns `open`,
-    which shows it, and `ready`, which gives a new session the words and closes the panel. */
-export function buildSpelling(panel, Session, act, focusText) {
+/** Fills the panel; `act` runs one of the core's commands and shows the result, `textOf` reads a
+    file's bytes as text. Returns `open`, which shows it, and `ready`, which gives a new session the
+    words and closes the panel. */
+export function buildSpelling(panel, Session, act, textOf, focusText) {
+  let english;
+  let own; // the user's list beside it, {name, text}
   let words;
   const guesses = element("div", { className: "guesses", ariaLive: "polite" });
   const after = element("input", { type: "checkbox", checked: true });
@@ -37,9 +53,38 @@ export function buildSpelling(panel, Session, act, focusText) {
     focusText();
   };
   after.addEventListener("change", () => action(5));
+
+  const useWords = () => {
+    words = Session.words(`${english}\n${own?.text ?? ""}`);
+    remove.hidden = !own;
+    remove.textContent = `Remove ${own?.name}`;
+    act((s) => s.setWords(words));
+  };
+  /** Load…: a list of the user's beside the English one, instead of the one loaded before. */
+  const load = async (file) => {
+    const text = textOf(new Uint8Array(await file.arrayBuffer()));
+    const count = Session.countWords(text);
+    if (!count) return alertBox(`“${file.name}” is not a list of words, with one word on each line.`, ["OK"]);
+    own = { name: file.name, text };
+    keepOwn(own);
+    useWords();
+    guesses.replaceChildren(`${file.name}: ${count.toLocaleString("en")} words beside the English ones.`);
+  };
+  const file = element("input", { type: "file", id: "words-file", hidden: true, onchange: () => file.files[0] && load(file.files[0]) });
+  const remove = element("button", { type: "button", hidden: true, className: "own", onclick: () => {
+    guesses.replaceChildren(`${own.name} is not used any more.`);
+    own = null;
+    forgetOwn();
+    useWords();
+  } });
+  const choose = () => {
+    file.value = "";
+    file.click();
+  };
   panel.replaceChildren(element("form", {},
     element("div", { className: "buttons" },
       ...ACTIONS.map((label, k) => element("button", { type: "button", textContent: label, onclick: () => action(k + 1) })),
+      element("button", { type: "button", textContent: "Load…", onclick: choose }), remove, file,
       element("label", {}, after, " Check after replace")),
     guesses,
     element("button", { type: "button", className: "close", textContent: "×", ariaLabel: "Close", onclick: hide })));
@@ -53,8 +98,8 @@ export function buildSpelling(panel, Session, act, focusText) {
     if (!words) {
       const list = await fetch("words/english.txt");
       if (!list.ok) return false;
-      words = Session.words(await list.text());
-      session.setWords(words);
+      [english, own] = [await list.text(), await keptOwn()];
+      useWords();
     }
     panel.hidden = false;
     action(0);

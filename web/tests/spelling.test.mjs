@@ -48,6 +48,36 @@ pageTest("Check Spelling… from word to word", async (tab) => {
   await becomes("after a reload", async () => { const [word, guesses] = await shown(tab); return [word, guesses.split(" ")[0]]; }, ["wrod", "word"]);
 });
 
+pageTest("Load… puts a list of the user's beside the English one", async (tab) => {
+  const message = () => tab.page.locator("#spelling .guesses").textContent();
+  const check = async (wanted) => {
+    await tab.press("⌘ArrowUp", "⌘ArrowUp");
+    await press(tab, "Check");
+    await becomes("the first unknown word", async () => (await shown(tab))[0], wanted);
+  };
+  await tab.type("My fiets and huis wrod");
+  await tab.press("⌘e");
+  await check("fiets");
+  await tab.choose("#words-file", "letter.txt", "Dear Sir,\nHere it is.\n");
+  await tab.asked("“letter.txt” is not a list of words, with one word on each line.");
+  await tab.answer("OK");
+  await tab.choose("#words-file", "nederlands.txt", "Fiets\r\nhuis\r\nre\u00ebel\r\n");
+  await becomes("what it says", message, "nederlands.txt: 3 words beside the English ones.");
+  await check("wrod");
+  // It is there on the next visit too, until it is taken away.
+  await tab.reload();
+  await tab.type("My fiets and huis wrod");
+  await tab.press("⌘e");
+  await check("wrod");
+  await press(tab, "Remove nederlands.txt");
+  await becomes("what it says", message, "nederlands.txt is not used any more.");
+  await check("fiets");
+  await tab.reload();
+  await tab.type("My fiets");
+  await tab.press("⌘e");
+  await check("fiets");
+});
+
 pageTest("typing goes on while the spelling panel is open", async (tab) => {
   await tab.type("wrod");
   await tab.press("⌘e");

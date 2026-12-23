@@ -184,22 +184,19 @@ final class FindPanel: ToolPanel {
 /// Edit ▸ Check Spelling… The wrong word is the selection in the document, which keeps the keys.
 final class SpellingPanel: ToolPanel {
     private static let kept = "LearnedWords"
-    /// The word list, read when it is first needed.
-    static let words: Words? = {
-        let file = Bundle.main.url(forResource: "english", withExtension: "txt")
-        return file.flatMap { try? String(contentsOf: $0, encoding: .utf8) }.map { Words($0) }
-    }()
 
     private let guesses = stack([], spacing: 4)
     private let message = label("")
     private let after = Look.checkBox("Check after replace")
+    private let loading = Look.button("Load…")
+    private let removing = Look.button("Remove")
 
     init() {
         let buttons = ["Check", "Ignore", "Learn", "Forget"].map { Look.button($0) }
         guesses.widthAnchor.constraint(equalToConstant: 190).isActive = true
         guesses.heightAnchor.constraint(equalToConstant: 170).isActive = true
-        let left = stack(buttons)
-        for button in buttons { button.widthAnchor.constraint(equalToConstant: 90).isActive = true }
+        let left = stack(buttons + [loading, removing])
+        for button in buttons + [loading, removing] { button.widthAnchor.constraint(equalToConstant: 90).isActive = true }
         let columns = stack([left, guesses], across: true, spacing: 14)
         columns.alignment = .top
         super.init("Check Spelling", framed(stack([columns, message, after], spacing: 10)))
@@ -208,11 +205,13 @@ final class SpellingPanel: ToolPanel {
         }
         buttons[0].keyEquivalent = "\r"
         (after.target, after.action, after.tag) = (self, #selector(press), 5)
+        (loading.target, loading.action) = (self, #selector(chooseWords))
+        (removing.target, removing.action) = (self, #selector(removeWords))
     }
 
     /// Gives a document the words before it is checked.
     private func prepare(_ controller: DocumentWindowController) -> Bool {
-        guard let words = Self.words else { return false }
+        guard let words = WordLists.words else { return false }
         controller.session.setWords(words)
         controller.session.learnedWords = UserDefaults.standard.string(forKey: Self.kept) ?? ""
         return true
@@ -243,9 +242,50 @@ final class SpellingPanel: ToolPanel {
         update()
     }
 
+    @objc private func chooseWords() {
+        let open = NSOpenPanel()
+        open.prompt = "Load"
+        open.beginSheetModal(for: panel) { [weak self] answer in
+            guard answer == .OK, let url = open.url else { return }
+            // Once this sheet is gone: there may be an alert.
+            RunLoop.main.perform { self?.loadWords(url) }
+        }
+    }
+
+    func loadWords(_ url: URL) {
+        changeWords {
+            let count = try WordLists.load(url)
+            return "\(url.lastPathComponent): \(count.formatted()) words beside the English ones."
+        }
+    }
+
+    @objc func removeWords() {
+        let name = WordLists.name ?? ""
+        changeWords {
+            try WordLists.removeOwn()
+            return "\(name) is not used any more."
+        }
+    }
+
+    /// Every document gets the words after `change`, and the panel says what that returns.
+    private func changeWords(_ change: () throws -> String) {
+        do {
+            let told = try change()
+            for window in NSDocumentController.shared.documents.flatMap(\.windowControllers) {
+                if let window = window as? DocumentWindowController { _ = prepare(window) }
+            }
+            update()
+            guesses.views.forEach { $0.removeFromSuperview() }
+            message.stringValue = told
+        } catch {
+            NSAlert(error: error).beginSheetModal(for: panel)
+        }
+    }
+
     override func update() {
         guard let state = front?.session.spellingState else { return }
         after.state = state.check_after_replace ? .on : .off
+        (removing.isHidden, removing.toolTip) = (WordLists.name == nil, WordLists.name)
         message.stringValue = state.message ?? ""
         guesses.views.forEach { $0.removeFromSuperview() }
         for (n, guess) in state.guesses.enumerated() {

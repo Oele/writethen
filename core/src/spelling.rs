@@ -1,6 +1,7 @@
 //! Check Spelling (spec/spelling.md, experiments SP1 to SP3): a list of words, which of a text's
 //! words are not in it, and the guesses for one that is not. The list comes with the shell
-//! (words/english.txt); WriteNow's own dictionary is not used.
+//! (words/english.txt), which may put one of the user's beside it; WriteNow's own dictionary is not
+//! used.
 
 use crate::document::{Position, special};
 use crate::find::{Flat, Place};
@@ -19,10 +20,10 @@ pub struct Words {
 impl Words {
     /// Reads a list with a word on each line, in any order; lines that start with # are left out.
     pub fn parse(list: &str) -> Words {
-        let text = list.to_lowercase();
+        let text = list.to_lowercase().replace('\u{2019}', "'");
         let mut entries = Vec::new();
         let mut start = 0;
-        for line in text.split('\n') {
+        for line in text.split(['\n', '\r']) {
             let word = line.trim_end();
             if let (Ok(at), Ok(len)) = (u32::try_from(start), u8::try_from(word.len()))
                 && len > 0
@@ -39,6 +40,23 @@ impl Words {
 
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+
+    /// How many words a text of the user's has as such a list; 0 if it is something else: more than one
+    /// line in ten is not a single word. (With a slash and letters after each word it is a list for a
+    /// program that makes the other forms by rules.)
+    pub fn count(list: &str) -> usize {
+        let lines =
+            || list.split(['\n', '\r']).map(str::trim_end).filter(|l| !l.is_empty() && !l.starts_with('#'));
+        let word = |l: &&str| {
+            l.len() <= usize::from(u8::MAX)
+                && l.chars().any(char::is_alphabetic)
+                && !l.contains(|c: char| {
+                    c.is_whitespace() || c.is_control() || ['/', char::REPLACEMENT_CHARACTER].contains(&c)
+                })
+        };
+        let words = lines().filter(word).count();
+        if words * 10 >= lines().count() * 9 { words } else { 0 }
     }
 
     fn word(&self, i: usize) -> &str {
@@ -160,6 +178,29 @@ mod tests {
         }
         for w in ["teh", "1990s", "# a list", "a"] {
             assert!(!right(w), "{w}");
+        }
+    }
+
+    #[test]
+    fn a_list_of_the_users() {
+        let list = "# Nederlands\r\nfiets\r\nfoto\u{2019}s\r\nAmsterdam\r\n\r\nre\u{eb}el\r\n";
+        assert_eq!(Words::count(list), 4);
+        let words = Words::parse(&format!("{LIST}\n{list}"));
+        for w in ["Fiets", "foto's", "foto\u{2019}s", "amsterdam", "RE\u{cb}EL", "quick"] {
+            assert!(is_right(w, |w| words.has(w)), "{w}");
+        }
+        // The lines of a Macintosh.
+        assert_eq!(Words::count("een\rtwee\rdrie"), 3);
+        assert!(Words::parse("een\rtwee\rdrie").has("twee"));
+        for text in [
+            "",
+            "# nothing",
+            "Dear Sir,\nHere is the letter.\nYours",
+            "PK\u{3}\u{4}\u{0}\n\u{fffd}\u{fffd}",
+            "1\n2\n3",
+            "2\nfiets/Zb\nhuis/A",
+        ] {
+            assert_eq!(Words::count(text), 0, "{text:?}");
         }
     }
 

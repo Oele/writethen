@@ -6,6 +6,9 @@ public final class Words {
 
     public init(_ list: String) { words = wt_words_new(list) }
 
+    /// How many words a text of the user's has as such a list; 0 if it is something else.
+    public static func count(_ list: String) -> Int { wt_words_count(list) }
+
     deinit { wt_words_free(words) }
 }
 

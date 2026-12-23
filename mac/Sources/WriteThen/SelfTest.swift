@@ -24,6 +24,8 @@ final class SelfTest {
             try? DefaultDocument.restore()
             // Here alone; what whoever runs this has chosen stays.
             Look.isClassic = false
+            WordLists.own = folder.appendingPathComponent("default/Own Words.txt")
+            try? WordLists.removeOwn()
             widths()
             try letter()
         } catch {
@@ -238,7 +240,10 @@ final class SelfTest {
         Panels.spelling.run(.check)
         let spelling = controller.session.spellingState
         expect(!spelling.guesses.isEmpty || spelling.message?.isEmpty == false, "a word checked: \(spelling)")
+        ownWords(controller)
         picture(Panels.spelling.panel.contentView, "5-spelling")
+        Panels.spelling.removeWords()
+        expect(WordLists.name == nil, "Remove takes it away")
         Panels.spelling.panel.close()
 
         controller.act { $0.newParagraphStyle() }
@@ -453,6 +458,26 @@ final class SelfTest {
         view.layoutSubtreeIfNeeded()
         view.cacheDisplay(in: view.bounds, to: image)
         return image.tiffRepresentation
+    }
+
+    /// Load… in Check Spelling: a list of the user's beside the English one.
+    private func ownWords(_ controller: DocumentWindowController) {
+        toStart(controller)
+        type("Zork ", in: controller)
+        let unknown = {
+            NSPasteboard.general.clearContents()
+            self.toStart(controller)
+            Panels.spelling.run(.check)
+            controller.copy(with: "alt+c")
+            return NSPasteboard.general.string(forType: .string) ?? ""
+        }
+        expect(unknown() == "Zork", "a word that is not in the list")
+        let list = folder.appendingPathComponent("words.txt")
+        try? "zork\r\nfiets\r\n".write(to: list, atomically: true, encoding: .utf8)
+        Panels.spelling.loadWords(list)
+        expect(WordLists.name == "words.txt", "a list of the user's: \(WordLists.name ?? "none")")
+        expect(unknown() != "Zork", "which has it: \(unknown())")
+        controller.act { $0.key("alt+z") }
     }
 
     /// The words of a justified line stand apart until the right margin, on the screen itself.

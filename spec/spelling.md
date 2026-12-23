@@ -28,7 +28,7 @@ Edit ▸ Check Spelling… (⌘E) opens a window at the top of the screen, over 
 
 ## WriteThen
 
-WriteNow's dictionary is not used. The words come from SCOWL, a free list of 73,700 English words ([words/](../words/)), so which words are right and which guesses there are differs. The guesses follow the rule above, with the apostrophe as a letter ("don't" for "dont"), and stand in order: letters swapped, a letter put in, a letter left out, another letter, each by the alphabet. The number before a note is not selected with its first word.
+WriteNow's dictionary is not used. The words come from SCOWL, a free list of 73,700 English words ([words/](../words/)), so which words are right and which guesses there are differs. The guesses follow the rule above, with the apostrophe as a letter ("don't" for "dont"), and stand in order: letters swapped, a letter put in, a letter left out, another letter, each by the alphabet. The number before a note is not selected with its first word. Load… opens a text with a word on each line, in any order and with any capitals; those words are then right too, and guesses. It is refused when more than one line in ten is not a single word.
 
 ## Experiments
 

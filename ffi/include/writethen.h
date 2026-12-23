@@ -201,6 +201,8 @@ char *wt_count_json(WtSession *session);
 
 /* The Check Spelling window (Edit ▸ Check Spelling…). wt_words_new reads a word list, UTF-8 with a
    word on each line (words/english.txt); sessions share it and keep it after wt_words_free.
+   wt_words_count: how many words a text of the user's has as such a list, to go after the others;
+   0 if it is something else.
    wt_spelling: 0 opens the window, 1 is Check, 2 Ignore, 3 Learn, 4 Forget, 5 its check box Check
    after replace, 6 closes it; wt_use_guess: a guess's button, from 0. wt_spelling_json: {"open",
    "check_after_replace","guesses":["quick",…],"used","message"}; "used" is true when the guesses
@@ -209,6 +211,7 @@ char *wt_count_json(WtSession *session);
    to its other documents with wt_set_learned_words. */
 typedef struct WtWords WtWords;
 WtWords *wt_words_new(const char *list);
+size_t wt_words_count(const char *list);
 void wt_words_free(WtWords *words);
 void wt_set_words(WtSession *session, const WtWords *words);
 void wt_spelling(WtSession *session, int32_t action);

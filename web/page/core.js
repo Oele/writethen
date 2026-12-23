@@ -170,6 +170,10 @@ export async function loadCore(url) {
     static words(text) {
       return withString(text, (p) => wasm.wt_words_new(p));
     }
+    /** How many words a text of the user's has as such a list; 0 if it is something else. */
+    static countWords(text) {
+      return withString(text, (p) => wasm.wt_words_count(p));
+    }
     /** null if the bytes are not a WriteNow 4 document. */
     static open(bytes) {
       const at = withBytes(bytes, (p, n) => wasm.web_open(p, n));

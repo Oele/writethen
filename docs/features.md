@@ -211,7 +211,7 @@ The commands for styles are under Styles.
 | Guesses to click, and Check after replace | yes | yes | |
 | Ignore | yes | yes | |
 | Learn and Forget, also for the next documents | yes | yes | |
-| Load… another dictionary | no | no | The button is not there; there is only the English list. |
+| Load… another dictionary | part | part | A text with a word on each line, beside the English list and kept for the next time. Not the dictionaries made for WriteNow. |
 
 ## Printing and preview
 
