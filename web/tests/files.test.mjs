@@ -124,7 +124,7 @@ pageTest("files that are no documents", async (tab) => {
   const bytes = [1, 2, 3, 0, 255];
   await tab.type("Alpha");
   await tab.choose("#file", "thing", bytes);
-  await tab.asked("“thing” is not a WriteNow 4 document or a text file.");
+  await tab.asked("“thing” is not a WriteNow document or a text file.");
   await tab.answer("OK");
   await tab.choose("#insert-file", "thing", bytes);
   await tab.asked("“thing” is not a document, picture or text file WriteThen can read.");
