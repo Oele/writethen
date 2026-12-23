@@ -764,7 +764,20 @@ pub unsafe extern "C" fn wt_ruler_tab(session: *mut WtSession, from: f64, to: f6
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_ruler_spacing(session: *mut WtSession, points: f64, key: u32) {
     if let Some(s) = unsafe { self::session(session) } {
-        s.change_ruler(Change::Space(twips(points.clamp(1.0, 500.0))), drag_key(key));
+        s.change_ruler(Change::Space(twips(points.clamp(1.0, 127.0))), drag_key(key));
+    }
+}
+
+/// The ruler's buttons for a point less (`by` -1) or more (1) line spacing; `key` as in
+/// wt_ruler_marker. WriteNow's go on while held, after half a second, five points a second: for
+/// those `going_on` is true, which makes them one step for Undo.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_ruler_space_by(session: *mut WtSession, by: i32, key: u32, going_on: bool) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.space_by(Twips::points(by.clamp(-127, 127)), drag_key(key), going_on);
     }
 }
 

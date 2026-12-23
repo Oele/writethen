@@ -92,7 +92,9 @@ fn spacing(format: &ParaFormat) -> Twips {
     value
 }
 
+/// The value stays between 1 and 127 points (R4 limits).
 fn with_value(old: LineSpacing, value: Twips) -> LineSpacing {
+    let value = value.clamp(Twips::points(1), Twips::points(127));
     match old {
         LineSpacing::Fixed(_) => LineSpacing::Fixed(value),
         LineSpacing::Flexible(_) => LineSpacing::Flexible(value),

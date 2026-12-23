@@ -123,13 +123,16 @@ void wt_color(WtSession *session, uint16_t red, uint16_t green, uint16_t blue);
    margins and spacing change by the same amount. wt_ruler_marker drops a margin's marker (0 the
    left margin, taking the first line's along, 1 the first line, 2 the right margin) at `to`.
    wt_ruler_tab drags a tab from `from` (negative: a new one of `kind` from its well) to `to`
-   (negative: off the ruler, which removes it). wt_ruler_spacing sets the spacing's points,
-   wt_ruler_fixed its kind, each leaving the other as it is. */
+   (negative: off the ruler, which removes it). wt_ruler_spacing sets the spacing's points, 1 to
+   127, wt_ruler_fixed its kind, each leaving the other as it is. wt_ruler_space_by is a press on
+   the button for a point less (-1) or more (1); held down, WriteNow's goes on after half a second,
+   five points a second: pass going_on for those, so that Undo takes them back together. */
 char *wt_format_json(WtSession *session);
 void wt_ruler_align(WtSession *session, uint32_t alignment, uint32_t key);
 void wt_ruler_marker(WtSession *session, uint32_t marker, double to, uint32_t key);
 void wt_ruler_tab(WtSession *session, double from, double to, uint32_t kind, uint32_t key);
 void wt_ruler_spacing(WtSession *session, double points, uint32_t key);
+void wt_ruler_space_by(WtSession *session, int32_t by, uint32_t key, bool going_on);
 void wt_ruler_fixed(WtSession *session, bool fixed, uint32_t key);
 
 /* The printed pages as JSON: {"paper":[w,h],"scale":100,"pages":[{"number":1,"rule":null or

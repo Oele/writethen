@@ -39,8 +39,12 @@ final class RulerBar: NSView, NSTextFieldDelegate {
         kind.toolTip = "Fixed spacing stays as it is; flexible spacing grows with larger type"
         kind.target = self
         kind.action = #selector(chooseKind)
-        let row = NSStackView(views: [alignment, wells, spacing, kind])
+        let closer = SpacingButton(-1, "Less line spacing") { [weak self] in self?.widen(by: -1, goingOn: $0) }
+        let wider = SpacingButton(1, "More line spacing") { [weak self] in self?.widen(by: 1, goingOn: $0) }
+        let row = NSStackView(views: [alignment, wells, closer, wider, spacing, kind])
         row.spacing = 14
+        row.setCustomSpacing(2, after: closer)
+        row.setCustomSpacing(6, after: wider)
         row.setCustomSpacing(4, after: spacing)
         let edge = NSBox()
         edge.boxType = .separator
@@ -89,9 +93,58 @@ final class RulerBar: NSView, NSTextFieldDelegate {
         act? { $0.setSpacing(points) }
     }
 
+    private func widen(by points: Int, goingOn: Bool) {
+        let key = Session.MarkerKey(NSEvent.modifierFlags)
+        act? { $0.addSpacing(points, with: key, goingOn: goingOn) }
+    }
+
     @objc private func chooseKind() {
         let fixed = kind.indexOfSelectedItem == 1
-        act? { $0.setFixedSpacing(fixed) }
+        let key = Session.MarkerKey(NSEvent.modifierFlags)
+        act? { $0.setFixedSpacing(fixed, with: key) }
+    }
+}
+
+/// A point less or more line spacing: at once, and held down on after half a second, five points a
+/// second (spec/ruler.md, R4).
+final class SpacingButton: NSButton {
+    private let press: (Bool) -> Void
+    private var started = false
+
+    /// `press` gets whether the button has been down since the last call.
+    init(_ points: Int, _ title: String, press: @escaping (Bool) -> Void) {
+        self.press = press
+        super.init(frame: .zero)
+        (bezelStyle, imagePosition, toolTip) = (.texturedRounded, .imageOnly, title)
+        image = Self.lines(gap: points < 0 ? 2.5 : 4)
+        image?.accessibilityDescription = title
+        (target, action) = (self, #selector(go))
+        sendAction(on: [.leftMouseDown, .periodic])
+        setPeriodicDelay(0.5, interval: 0.2)
+    }
+
+    required init?(coder: NSCoder) { fatalError("made in code") }
+
+    override func mouseDown(with event: NSEvent) {
+        started = false
+        super.mouseDown(with: event)
+        started = false
+    }
+
+    @objc private func go() {
+        press(started)
+        started = true
+    }
+
+    /// Lines of text, close together or far apart.
+    private static func lines(gap: Double) -> NSImage {
+        let image = NSImage(size: NSSize(width: 16, height: 14), flipped: true) { room in
+            NSColor.black.setFill()
+            for y in stride(from: 1.0, to: room.height, by: gap) { NSRect(x: 1, y: y, width: 14, height: 1).fill() }
+            return true
+        }
+        image.isTemplate = true
+        return image
     }
 }
 

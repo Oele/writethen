@@ -131,8 +131,8 @@ The commands for styles are under Styles.
 | Snapping to sixteenths of an inch, free with Option | yes | yes | |
 | Shift and ⌘ for several paragraphs with rulers of their own | yes | yes | |
 | Line spacing in points, fixed or flexible | yes | yes | |
-| Buttons for a point more or less line spacing | no | yes | Mac: there is only the field to type in. |
-| Shift and ⌘ for the line spacing | no | no | The spacing of all selected paragraphs becomes the same. |
+| Buttons for a point more or less line spacing | yes | yes | |
+| Shift and ⌘ for the line spacing | yes | yes | |
 
 ## Tables
 

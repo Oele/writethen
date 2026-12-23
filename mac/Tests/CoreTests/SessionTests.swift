@@ -130,6 +130,16 @@ final class SessionTests: XCTestCase {
         XCTAssertFalse(session.setPageSetup(setup))
     }
 
+    func testTheSpacingButtons() {
+        let session = Session(measurer: Even())
+        session.type("Alpha")
+        session.addSpacing(1)
+        for _ in 0..<3 { session.addSpacing(1, goingOn: true) }
+        XCTAssertEqual(session.format.ruler.spacing, 20)
+        _ = session.key("alt+z")
+        XCTAssertEqual(session.format.ruler.spacing, 16)
+    }
+
     func testDefiningAStyle() {
         let session = Session(measurer: Even())
         session.newParagraphStyle()

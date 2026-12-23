@@ -82,6 +82,12 @@ public final class Session {
         wt_ruler_spacing(session, points, key.rawValue)
     }
 
+    /// A point more (or -1, less) line spacing; `goingOn` for what a button held down does after its
+    /// first, which is one step with it for Undo.
+    public func addSpacing(_ points: Int, with key: MarkerKey = .none, goingOn: Bool = false) {
+        wt_ruler_space_by(session, Int32(points), key.rawValue, goingOn)
+    }
+
     public func setFixedSpacing(_ fixed: Bool, with key: MarkerKey = .none) {
         wt_ruler_fixed(session, fixed, key.rawValue)
     }

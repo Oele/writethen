@@ -54,12 +54,38 @@ export function buildRuler(place, act) {
     b.addEventListener("pointerdown", (e) => drag(e, (at, m) => at !== null && act((s) => s.call("ruler_tab", -1, at, k, held(m))), path));
   });
   gap();
-  const spacing = Object.assign(document.createElement("input"), { type: "number", min: 1, max: 500, title: "Line spacing in points" });
+  const spacing = Object.assign(document.createElement("input"), { type: "number", min: 1, max: 127, title: "Line spacing in points" });
   const kind = document.createElement("select");
   kind.title = "Fixed spacing stays as it is; flexible spacing grows with larger type";
   kind.append(new Option("Flexible", "0"), new Option("Fixed", "1"));
+  // A point less or more: at once, and held down on after half a second, five points a second
+  // (spec/ruler.md, R4). What it does while held is one step for Undo.
+  for (const [title, by, gap] of [["Less line spacing", -1, 3], ["More line spacing", 1, 5]]) {
+    const path = Array.from({ length: Math.ceil(15 / gap) }, (_, k) => `M3 ${5 + gap * k}H21`).join("");
+    const press = (e, goingOn) => act((s) => s.call("ruler_space_by", by, held(e), goingOn));
+    // A click that no pointer made: Return or the space bar.
+    const b = button(title, path, (e) => e.detail === 0 && press(e, false));
+    let next;
+    b.addEventListener("mousedown", (e) => e.preventDefault()); // The text keeps the keyboard.
+    b.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      b.setPointerCapture(e.pointerId);
+      let keys = e;
+      const again = () => {
+        press(keys, true);
+        next = setTimeout(again, 200);
+      };
+      press(e, false);
+      next = setTimeout(again, 500);
+      b.onpointermove = (m) => (keys = m);
+    });
+    for (const end of ["pointerup", "pointercancel"]) b.addEventListener(end, () => clearTimeout(next));
+  }
   spacing.addEventListener("change", () => act((s) => s.call("ruler_spacing", +spacing.value || 16, 0)));
-  kind.addEventListener("change", () => act((s) => s.call("ruler_fixed", +kind.value, 0)));
+  // A pop-up's change does not tell which keys are held.
+  let keys = {};
+  for (const kindOf of ["pointerdown", "pointerup", "keydown", "keyup"]) kind.addEventListener(kindOf, (e) => (keys = e));
+  kind.addEventListener("change", () => act((s) => s.call("ruler_fixed", +kind.value, held(keys))));
   buttons.append(spacing, kind);
 
   /** Follows the pointer with `path` and gives where it is let go, or null off the scale. */

@@ -2563,6 +2563,18 @@ impl<M: Metrics> Session<M> {
         });
     }
 
+    /// A press on the ruler's button for a point less or more line spacing. `going_on` for what a
+    /// button held down does after its first point: all of it is one step for Undo, as whatever is
+    /// done while WriteNow's ruler is active is (R2 undotwo).
+    pub fn space_by(&mut self, by: Twips, key: crate::ruler::DragKey, going_on: bool) {
+        let active = self.ruler.clone();
+        if going_on {
+            self.ruler = Some(self.ruler_paragraphs());
+        }
+        self.change_ruler(crate::ruler::Change::SpaceBy(by), key);
+        self.ruler = active;
+    }
+
     /// A click on the ruler at screen coordinates (spec/ruler.md): the first activates it for
     /// the paragraphs of the selection; then its second row has the alignment buttons, those for
     /// less and more line spacing, the spacing's value and the Fixed/Flexible switch.
@@ -7535,6 +7547,28 @@ mod tests {
         }
         eprintln!("replayed {seen} V4 logs");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// R4: a spacing button held down stops at 1 and 127 points; for Undo it is one step.
+    #[test]
+    fn spacing_buttons() {
+        use crate::ruler::DragKey;
+        let mut s = Session::new(ScreenMetrics::default());
+        let points = |s: &Session<ScreenMetrics>| match s.shown_ruler().line_spacing {
+            LineSpacing::Flexible(value) | LineSpacing::Fixed(value) => value.as_points(),
+        };
+        s.type_text("Alpha");
+        let press = |s: &mut Session<ScreenMetrics>, by: i32, times: usize| {
+            (0..times).for_each(|n| s.space_by(Twips::points(by), DragKey::None, n > 0));
+        };
+        press(&mut s, 1, 1);
+        assert_eq!(points(&s), 17.0);
+        press(&mut s, -1, 30);
+        assert_eq!(points(&s), 1.0);
+        s.undo();
+        assert_eq!(points(&s), 17.0);
+        press(&mut s, 1, 200);
+        assert_eq!(points(&s), 127.0);
     }
 
     /// V6: clicks on a header's Even and Odd check boxes in Header/Footer View.

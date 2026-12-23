@@ -29,7 +29,8 @@ What follows was measured in R2 (22 variants, once each: a new document of three
 
 ## Line spacing
 
-- The two buttons with lines take a point off the line spacing or add one (R2 lessspace, morespace: three clicks each).
+- The two buttons with lines take a point off the line spacing or add one (R2 lessspace, morespace: three clicks each). Held down, a button goes on after about half a second, five points a second: from 16 the spacing was 21 after 1.2 seconds, 23 after 1.6 and 24 when the button was let go (R4 hold, once each).
+- The spacing stays between 1 and 127 points (R4 limits, once). OK in the dialog with 0 or with 128, 255 and more puts 1 or 127 in the field and leaves the dialog open. The button for less held down from 3 stopped at 1.
 - A click on the value, 16 at first, opens a dialog, "Line spacing:" with the value selected, Cancel and OK (value; a double-click does the same). The Fixed/Flexible switch: F2.
 
 ## Undo
@@ -70,7 +71,6 @@ The core implements this in `core/src/ruler.rs` and replays R3's documents.
 
 ## Open questions
 
-- How fast a spacing button held down goes on, and how small or large the spacing can get.
 - After the change in R1 the text is drawn about 80 px lower in the window than before. Why?
 
 ## Experiments
@@ -78,3 +78,4 @@ The core implements this in `core/src/ruler.rs` and replays R3's documents.
 - R1: [experiments/R1-ruler-modifiers.sh](../experiments/R1-ruler-modifiers.sh)
 - R2: [experiments/R2-ruler-more.sh](../experiments/R2-ruler-more.sh)
 - R3: [experiments/R3-ruler-several.sh](../experiments/R3-ruler-several.sh)
+- R4: [experiments/R4-spacing-buttons.sh](../experiments/R4-spacing-buttons.sh)
