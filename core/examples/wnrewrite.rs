@@ -3,7 +3,7 @@
 //! UTF-8 text, one paragraph per line, in Geneva 12 with the default ruler, or in the font and
 //! size given with `--font NAME` and `--size N` before IN and OUT. In text, a line may start
 //! with a size and a bar ("24|Line 002") to set that paragraph's size, or a font, a size and
-//! styles ("New York 17 bold italic|Line 002"), or an alignment (right, center, justify), with a form feed to
+//! styles ("New York 17 bold italic|Line 002"), or an alignment (right, center, justify), indents and tab stops (see `ruler_word`), with a form feed to
 //! put a page break before it, and with a tilde, after those, to keep it on the same page. A `^` in a line ends it with a footnote reference; the text
 //! after it is the note, `|` starting another of its paragraphs. `--header TEXT` and `--footer TEXT` give the document a
 //! header and a footer from the first page, of four centred paragraphs as WriteNow makes them:
@@ -20,6 +20,7 @@
 use writethen_core::document::{Break, Document, Pages, Paragraph, Position, Story, special};
 use writethen_core::format::{Alignment, Tab, TabKind, Underline, VerticalPosition};
 use writethen_core::layout::{Metrics, ScreenMetrics};
+use writethen_core::units::Twips;
 use writethen_core::{format::CharFormat, wn, wn_write};
 
 /// Every character 7 pixels wide; heights from the size.
@@ -59,10 +60,13 @@ fn format_named(name: &str, base: &CharFormat) -> Option<CharFormat> {
     (!name.is_empty() && (font.is_empty() || fonts.contains(&f.font.as_str()))).then_some(f)
 }
 
-/// Words of a line's format that are its paragraph's: an alignment, and `rtab` for a ruler with
-/// one tab stop, a right one at 4 inches from the paper's edge.
+/// Words of a line's format that are its paragraph's: an alignment; `rtab` for a ruler with
+/// one tab stop, a right one at 4 inches from the paper's edge; `tabs=l1.5,c3,r4,d5` for left,
+/// centre, right and decimal stops at those places in inches, none without any; and `left=2`,
+/// `first=2.5` and `end=6` for the indents, all from the paper's left edge.
 fn ruler_word(word: &str) -> bool {
     matches!(word, "right" | "center" | "justify" | "rtab")
+        || word.split_once('=').is_some_and(|(name, _)| matches!(name, "tabs" | "left" | "first" | "end"))
 }
 
 fn set_ruler(p: &mut Paragraph, name: &str) {
@@ -72,11 +76,37 @@ fn set_ruler(p: &mut Paragraph, name: &str) {
             "center" => p.format.alignment = Alignment::Center,
             "justify" => p.format.alignment = Alignment::Justify,
             "rtab" => {
-                let position = writethen_core::units::Twips::points(288);
+                let position = Twips::points(288);
                 p.format.tabs = vec![Tab { position, kind: TabKind::Right }];
             }
-            _ => {}
+            _ => set_place(p, word),
         }
+    }
+}
+
+fn set_place(p: &mut Paragraph, word: &str) {
+    let inches = |s: &str| s.parse::<f64>().ok().map(|n| Twips((n * 1440.0).round() as i32));
+    match word.split_once('=') {
+        Some(("tabs", stops)) => {
+            let stop = |s: &str| {
+                let kind = match s.chars().next()? {
+                    'l' => TabKind::Left,
+                    'c' => TabKind::Center,
+                    'r' => TabKind::Right,
+                    'd' => TabKind::Decimal,
+                    _ => return None,
+                };
+                Some(Tab { position: inches(&s[1..])?, kind })
+            };
+            p.format.tabs = stops.split(',').filter_map(stop).collect();
+        }
+        Some(("left", at)) => p.format.left_margin = inches(at).unwrap_or(p.format.left_margin),
+        Some(("first", at)) => p.format.first_line = inches(at).unwrap_or(p.format.first_line),
+        // The format counts it from the paper's right edge, on Letter.
+        Some(("end", at)) => {
+            p.format.right_margin = inches(at).map_or(p.format.right_margin, |at| Twips(12240 - at.0));
+        }
+        _ => {}
     }
 }
 

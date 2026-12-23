@@ -18,7 +18,7 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - [x] The file format's container, character and paragraph formatting, breaks, headers, footers, footnotes, fields and the default style sheet ([spec/file-format.md](../spec/file-format.md), experiments F1 to F3).
 - [x] Moving and selecting with the keyboard ([spec/keyboard.md](../spec/keyboard.md), experiments K1 to K3).
 - [x] Clicking, double and triple clicks, Shift-click and dragging ([spec/mouse.md](../spec/mouse.md), experiments M1 to M3).
-- [x] Line breaking on screen ([spec/layout.md](../spec/layout.md), experiments L1 to L3): widths from bitmap and TrueType screen fonts, synthesized styles, soft hyphens, dashes, tabs.
+- [x] Line breaking on screen ([spec/layout.md](../spec/layout.md), experiments L1 to L3, L7, L11 to L17): widths from bitmap and TrueType screen fonts, synthesized styles, soft hyphens, dashes, tabs of every kind, alignment.
 - [x] Line heights and baselines for flexible and fixed spacing and mixed fonts (L4 to L6), alignment, and centre, right and decimal tabs (L7).
 - [x] Typing formats, paragraph splits and joins, Undo and Redo ([spec/editing.md](../spec/editing.md), E1 and E2).
 - [x] Page Setup settings and the rest of the root block, what WriteNow checks when it opens a file (F4, F5).
@@ -44,7 +44,7 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 
 - [x] Workspace and `writethen-core` crate: lengths, character and paragraph formats with WriteNow's defaults, a paragraph-list document model with runs, and the ruler's three drag rules (R1).
 - [x] Reading WriteNow files: the main text with character and paragraph formatting (`core/src/wn.rs`), tested against the F1 to F3 corpora in the lab and cross-checked with libmwaw. Writing RTF. Damaged files are refused or read as far as they go: 1.5 million documents with bytes changed or cut short (`core/examples/wndamage.rs`), no panic. Random editing sessions, saved, opened again, undone and redone as they go (`core/examples/wnmonkey.rs`): 3,200 of 300 steps without a difference.
-- [x] Line breaking with screen font widths (`core/src/layout.rs`): the same lines as WriteNow in all 37 L1 to L3 documents.
+- [x] Line breaking with screen font widths (`core/src/layout.rs`): the same lines as WriteNow in all 37 L1 to L3 documents, and the same places on paper for all 3395 printed lines of L17.
 - [x] Keyboard movement, selection and deletion (`core/src/navigate.rs`): replaying the keys of all 46 K1 and K2 variants gives WriteNow's text.
 - [x] Mouse selection (`core/src/navigate.rs`): replaying all 31 M1 variants gives WriteNow's text. Line heights match the heights recorded in all 37 L1 to L3 documents.
 

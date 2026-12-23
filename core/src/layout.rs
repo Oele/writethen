@@ -37,6 +37,12 @@ pub trait Metrics {
         false
     }
 
+    /// Whether lines are placed for paper: they break as in the window, but italic text keeps
+    /// no room for its slant (L17).
+    fn on_paper(&self) -> bool {
+        false
+    }
+
     /// How far text in `format` reaches above and below its baseline, in pixels.
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
         let size = f64::from(format.size);
@@ -53,6 +59,9 @@ impl<T: Metrics + ?Sized> Metrics for &T {
     }
     fn shows_markers(&self) -> bool {
         (**self).shows_markers()
+    }
+    fn on_paper(&self) -> bool {
+        (**self).on_paper()
     }
     fn field(&self, c: char) -> Option<String> {
         (**self).field(c)
@@ -74,6 +83,9 @@ impl<T: Metrics + ?Sized> Metrics for Box<T> {
     }
     fn shows_markers(&self) -> bool {
         (**self).shows_markers()
+    }
+    fn on_paper(&self) -> bool {
+        (**self).on_paper()
     }
     fn field(&self, c: char) -> Option<String> {
         (**self).field(c)
@@ -108,6 +120,9 @@ impl<M: Metrics> Metrics for Widths<M> {
     fn shows_markers(&self) -> bool {
         self.metrics.shows_markers()
     }
+    fn on_paper(&self) -> bool {
+        self.metrics.on_paper()
+    }
     fn field(&self, c: char) -> Option<String> {
         self.metrics.field(c)
     }
@@ -116,6 +131,33 @@ impl<M: Metrics> Metrics for Widths<M> {
     }
     fn hides(&self, c: char) -> bool {
         self.metrics.hides(c)
+    }
+}
+
+/// Metrics for the printed pages (`Metrics::on_paper`).
+pub struct OnPaper<M>(pub M);
+
+impl<M: Metrics> Metrics for OnPaper<M> {
+    fn advance(&self, format: &CharFormat, c: char) -> f64 {
+        self.0.advance(format, c)
+    }
+    fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
+        self.0.fractional_advance(format, c)
+    }
+    fn vertical(&self, format: &CharFormat) -> (f64, f64) {
+        self.0.vertical(format)
+    }
+    fn hides(&self, c: char) -> bool {
+        self.0.hides(c)
+    }
+    fn shows_markers(&self) -> bool {
+        self.0.shows_markers()
+    }
+    fn on_paper(&self) -> bool {
+        true
+    }
+    fn field(&self, c: char) -> Option<String> {
+        self.0.field(c)
     }
 }
 
@@ -143,6 +185,9 @@ impl Metrics for Unnumbered<'_> {
     }
     fn shows_markers(&self) -> bool {
         self.0.shows_markers()
+    }
+    fn on_paper(&self) -> bool {
+        self.0.on_paper()
     }
     fn field(&self, c: char) -> Option<String> {
         self.0.field(c)
@@ -195,6 +240,9 @@ impl Metrics for Shown<'_> {
     fn shows_markers(&self) -> bool {
         self.markers
     }
+    fn on_paper(&self) -> bool {
+        self.metrics.on_paper()
+    }
     fn field(&self, c: char) -> Option<String> {
         match c {
             special::DATE => Some(self.date.to_owned()),
@@ -244,11 +292,14 @@ impl Frame {
         }
     }
 
-    /// The first tab stop right of `x`, if there is one before the right margin.
-    fn next_stop(&self, x: f64) -> Option<(f64, TabKind)> {
+    /// The first tab stop right of `x`, if there is one before the right margin. In the
+    /// paragraph's first line the left indent is one too (L17).
+    fn next_stop(&self, x: f64, first: bool) -> Option<(f64, TabKind)> {
+        let indent = first.then_some((self.left, TabKind::Left));
         self.tabs
             .iter()
             .copied()
+            .chain(indent)
             .filter(|&(t, _)| t > x && t <= self.right)
             .reduce(|a, b| if b.0 < a.0 { b } else { a })
     }
@@ -320,11 +371,22 @@ struct Pen<'a> {
     start: f64,
     run: f64,
     format: Option<&'a CharFormat>,
+    /// Whether italic text keeps room for its slant.
+    slants: bool,
 }
 
 impl<'a> Pen<'a> {
     fn new(metrics: &'a dyn Metrics, x: f64) -> Pen<'a> {
-        Pen { metrics, start: x, run: 0.0, format: None }
+        Pen { metrics, start: x, run: 0.0, format: None, slants: true }
+    }
+
+    /// One like it that starts at `x`.
+    fn at(&self, x: f64) -> Pen<'a> {
+        Pen { start: x, run: 0.0, format: None, ..*self }
+    }
+
+    fn overhang(&self, format: &CharFormat) -> f64 {
+        if self.slants { overhang(self.metrics, format) } else { 0.0 }
     }
 
     /// Goes on in `format`; returns where its text starts.
@@ -332,8 +394,8 @@ impl<'a> Pen<'a> {
         if let Some(before) = self.format
             && !std::ptr::eq(before, format)
         {
-            let hang = if format.italic { 0.0 } else { overhang(self.metrics, before) };
-            *self = Pen::new(self.metrics, self.end() + hang);
+            let hang = if format.italic { 0.0 } else { self.overhang(before) };
+            *self = self.at(self.end() + hang);
         }
         self.format = Some(format);
         self.start + self.run
@@ -345,7 +407,7 @@ impl<'a> Pen<'a> {
 
     /// How far the text reaches if `w` more in the same format is its last.
     fn reach(&self, w: f64) -> f64 {
-        let hang = self.format.map_or(0.0, |f| overhang(self.metrics, f));
+        let hang = self.format.map_or(0.0, |f| self.overhang(f));
         self.start + (self.run + w + 0.5).floor() + hang
     }
 }
@@ -357,97 +419,215 @@ impl<'a> Pen<'a> {
 /// a hyphen, an em dash or a soft hyphen; at a soft hyphen the hyphen it then draws must fit
 /// too. A word too long for a whole line is broken after the last character that fits. A tab
 /// goes to the next tab stop right of the text; when no stop is left before the right margin,
-/// the line ends before the tab. A tab that fits is no break opportunity. (Centre, right and
-/// decimal tabs are untested and taken as left tabs.)
+/// the line ends before the tab. A tab that fits is no break opportunity, but a line can end
+/// after it when no character more fits (L17).
 pub fn lay_out(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame) -> Vec<Line> {
     let text = p.text();
     let mut lines = Vec::new();
     let mut start = 0;
     loop {
-        let x0 = if lines.is_empty() { frame.first } else { frame.left };
-        let mut pen = Pen::new(metrics, x0);
-        let mut edges = vec![(start, x0)];
-        // The end of the line if it is broken at the last opportunity seen so far.
-        let mut last_break: Option<usize> = None;
-        let mut end = text.len();
-        let mut prev: Option<char> = None;
-        // Whether the hyphen a soft hyphen draws at a line end would still fit.
-        let mut hyphen_fits = false;
-        for (i, c) in text[start..].char_indices() {
-            let at = start + i;
-            if let Some(q) = prev
-                && is_break_after(q)
-                && c != ' '
-                && (q != '\u{ad}' || hyphen_fits)
-            {
-                last_break = Some(at);
-            }
-            let format = format_of(p, at);
-            let x = pen.change(format);
-            if let Some(edge) = edges.last_mut() {
-                edge.1 = x;
-            }
-            let w = match c {
-                '\u{ad}' => {
-                    hyphen_fits = pen.reach(metrics.advance(format, '-')) <= frame.right;
-                    if metrics.shows_markers() { MARKER_ADVANCE } else { 0.0 }
-                }
-                c if metrics.shows_markers() && special::is_marker(c) => MARKER_ADVANCE,
-                '\t' => match frame.next_stop(x) {
-                    // The text after it is measured from there.
-                    Some((stop, kind)) => {
-                        let to = tab_target(p, metrics, at + 1, stop, kind).max(x);
-                        pen = Pen::new(metrics, to);
-                        0.0
-                    }
-                    None if at > start => {
-                        end = at;
-                        break;
-                    }
-                    None => 0.0,
-                },
-                // Header and footer markers take no room while Show Markers is off (V2c).
-                special::HEADER | special::FOOTER => 0.0,
-                _ => char_width(p, metrics, at, c),
-            };
-            if c != ' ' && c != '\t' && pen.reach(w) > frame.right {
-                end = match last_break {
-                    Some(b) => b,
-                    // Nothing to break at: break inside the word, keeping at least one character.
-                    None if at > start => at,
-                    // The spaces after it stay on its line (G1 wide).
-                    None => {
-                        let after = &text[at + c.len_utf8()..];
-                        text.len() - after.trim_start_matches(' ').len()
-                    }
-                };
-                if end > at {
-                    edges.push((end, x + w));
-                }
-                break;
-            }
-            pen.run += w;
-            edges.push((at + c.len_utf8(), pen.start + pen.run));
-            prev = Some(c);
+        let first = lines.is_empty();
+        let (end, mut edges, filled) = lay_line(p, metrics, frame, start, first, None);
+        if metrics.on_paper() && p.runs().iter().any(|r| r.format.italic) {
+            edges = lay_line(p, metrics, frame, start, first, Some(end)).1;
         }
-        edges.retain(|&(o, _)| o <= end);
-        // The line's last italic character needs its room in the frame as well (L13 places).
-        let shown = text[start..end].trim_end_matches(' ');
-        let hang = match shown.chars().next_back() {
-            Some(c) if c != '\t' => overhang(metrics, format_of(p, start + shown.len() - c.len_utf8())),
-            _ => 0.0,
-        };
-        align(text, &mut edges, frame.right - hang, p.format.alignment, end >= text.len());
         let top = lines.last().map_or(0.0, |l: &Line| l.top + l.height);
         let (height, baseline) = line_height(p, metrics, start..end);
         let slants = slants(p, metrics, &edges);
         lines.push(Line { range: start..end, edges, top, height, baseline, slants });
-        if end >= text.len() {
+        // A tab that takes the rest of the line has an empty line after it (L17 breaks).
+        if end >= text.len() && !filled {
             break;
         }
         start = end;
     }
     lines
+}
+
+/// Lays out the line from byte `start` on: its end, its edges, and whether a tab without a stop
+/// took the rest of it. The line ends where the frame makes it, or at `to` if that is given: then it is one on paper, where the breaks are
+/// known and italic text keeps no room (L17).
+fn lay_line(
+    p: &Paragraph,
+    metrics: &dyn Metrics,
+    frame: &Frame,
+    start: usize,
+    first: bool,
+    to: Option<usize>,
+) -> (usize, Vec<(usize, f64)>, bool) {
+    let text = &p.text()[..to.unwrap_or(p.text().len())];
+    let last = |end: usize| end >= p.text().len();
+    // Centred and right-aligned text has no first-line indent, and its tabs are spaces (L17).
+    let tabs_are_spaces = matches!(p.format.alignment, Alignment::Center | Alignment::Right);
+    let x0 = if first && !tabs_are_spaces { frame.first } else { frame.left };
+    let mut pen = Pen::new(metrics, x0);
+    pen.slants = to.is_none();
+    let mut edges = vec![(start, x0)];
+    // The stretches of text at centre, right and decimal stops. The edges in them are where
+    // the text would be if it started at the tab.
+    let mut stretches: Vec<Stretch> = Vec::new();
+    // The end of the line if it is broken at the last opportunity seen so far.
+    let mut last_break: Option<usize> = None;
+    // Whether spaces, and maybe tabs after them, followed the last other character.
+    let mut spaced = false;
+    let mut filled = false;
+    let mut end = text.len();
+    let mut prev: Option<char> = None;
+    // Whether the last hyphen or dash, or the hyphen a soft one draws at a line's end, stays
+    // clear of the right margin: one that reaches it is no place to break (L17).
+    let mut hyphen_fits = false;
+    for (i, c) in text[start..].char_indices() {
+        let at = start + i;
+        if prev.is_some_and(is_hyphen) && c != ' ' && hyphen_fits {
+            last_break = Some(at);
+        }
+        let format = format_of(p, at);
+        let x = pen.change(format);
+        if let Some(edge) = edges.last_mut() {
+            edge.1 = x;
+        }
+        let mut before_tab = None;
+        match c {
+            // The line can end after the spaces.
+            ' ' if !spaced && prev != Some(' ') => {
+                let spaces = text[at..].len() - text[at..].trim_start_matches(' ').len();
+                last_break = Some(at + spaces);
+                spaced = prev != Some('\t');
+            }
+            ' ' => {}
+            // Once a tab fits, the line can no longer be broken before it, but for right before
+            // it if there are spaces (L17).
+            '\t' if spaced => last_break = Some(at),
+            '\t' => before_tab = last_break.take(),
+            _ => spaced = false,
+        }
+        let shift = |reach: f64| stretches.last().map_or(0.0, |s| s.shift(reach));
+        let w = match c {
+            '\u{ad}' => {
+                let reach = pen.reach(metrics.advance(format, '-'));
+                hyphen_fits = reach + shift(reach) < frame.right;
+                if metrics.shows_markers() { MARKER_ADVANCE } else { 0.0 }
+            }
+            c if metrics.shows_markers() && special::is_marker(c) => MARKER_ADVANCE,
+            '\t' if tabs_are_spaces => {
+                let w = metrics.advance(format, ' ');
+                // One that starts on the margin takes the word before it along. The first
+                // character always stays, however narrow the frame.
+                if to.is_none() && at > start && x >= frame.right {
+                    end = before_tab.or(last_break).unwrap_or(at);
+                    break;
+                }
+                if to.is_none() && at > start && x + w > frame.right {
+                    end = at;
+                    break;
+                }
+                w
+            }
+            '\t' => {
+                let unshifted = x;
+                let x = x + shift(x);
+                match frame.next_stop(x, first) {
+                    // The text after it is measured from there.
+                    Some((stop, TabKind::Left)) => {
+                        stretches.push(Stretch::fixed(edges.len()));
+                        pen = pen.at(stop);
+                        0.0
+                    }
+                    Some((stop, kind)) => {
+                        stretches.push(Stretch { first: edges.len(), from: x, stop, kind, point: None });
+                        pen = pen.at(x);
+                        0.0
+                    }
+                    // It goes to the next line, unless this one has no stop at all.
+                    None if at > start && to.is_none() && frame.next_stop(x0, false).is_some() => {
+                        // A word that ends on the right margin goes with it.
+                        end = before_tab.filter(|_| x >= frame.right).unwrap_or(at);
+                        break;
+                    }
+                    // Then it takes the rest of it (L17).
+                    None => {
+                        edges.push((at + 1, unshifted));
+                        end = at + 1;
+                        filled = true;
+                        break;
+                    }
+                }
+            }
+            // Header and footer markers take no room while Show Markers is off (V2c).
+            special::HEADER | special::FOOTER => 0.0,
+            _ => char_width(p, metrics, at, c),
+        };
+        if c == '.'
+            && let Some(s) = stretches.last_mut()
+        {
+            s.point.get_or_insert(x);
+        }
+        let reach = pen.reach(w);
+        let shift = stretches.last().map_or(0.0, |s| s.shift(reach));
+        if matches!(c, '-' | '\u{2014}') {
+            hyphen_fits = reach + shift < frame.right;
+        }
+        if to.is_none() && c != ' ' && c != '\t' && reach + shift > frame.right {
+            end = match last_break {
+                Some(b) => b,
+                // Nothing to break at: break inside the word, keeping at least one character.
+                None if at > start => at,
+                // The spaces after it stay on its line (G1 wide).
+                None => {
+                    let after = &text[at + c.len_utf8()..];
+                    text.len() - after.trim_start_matches(' ').len()
+                }
+            };
+            if end > at {
+                edges.push((end, x + w));
+            }
+            break;
+        }
+        pen.run += w;
+        edges.push((at + c.len_utf8(), pen.start + pen.run));
+        prev = Some(c);
+    }
+    edges.retain(|&(o, _)| o <= end);
+    // The line's last italic character needs its room in the frame as well (L13 places).
+    let mut shown = text[start..end].trim_end_matches(' ');
+    stretches.retain(|s| s.first < edges.len());
+    let reach = edges.last().map_or(0.0, |e| e.1);
+    let reach = reach + stretches.last().map_or(0.0, |s| s.shift(reach));
+    // A tab that the next line starts with and that has room in this one: a centred or
+    // right-aligned line counts it (L17 tabs3).
+    let next_tab = p.text()[end..].starts_with('\t');
+    let tab = if tabs_are_spaces && next_tab && reach < frame.right {
+        metrics.advance(format_of(p, end), ' ')
+    } else {
+        0.0
+    };
+    // If they fit, the spaces at the line's end count when they follow a tab, end the paragraph
+    // or stand before a tab (L17).
+    let after_tab = shown.ends_with('\t');
+    if reach <= frame.right && (after_tab || last(end) || tab > 0.0 || (next_tab && !tabs_are_spaces)) {
+        shown = &text[start..end];
+    }
+    // Where plain text follows, that room is in the edge already.
+    let next = start + shown.len();
+    let hang = match shown.chars().next_back() {
+        Some(_) if next < text.len() && !format_of(p, next).italic => 0.0,
+        Some(c) if c != '\t' => pen.overhang(format_of(p, start + shown.len() - c.len_utf8())),
+        _ => 0.0,
+    };
+    for (k, stretch) in stretches.iter().enumerate() {
+        let to = stretches.get(k + 1).map_or(edges.len(), |next| next.first);
+        // Up to the next tab, or without the spaces at the line's end.
+        let last_edge = if to < edges.len() {
+            edges[to - 1].1
+        } else {
+            edges.iter().rfind(|e| e.0 <= start + shown.len()).map_or(stretch.from, |e| e.1) + hang
+        };
+        let shift = stretch.shift(last_edge.max(stretch.from));
+        edges[stretch.first..to].iter_mut().for_each(|e| e.1 += shift);
+    }
+    let counted = start + shown.len();
+    align(text, &mut edges, counted, frame.right - hang - tab, p.format.alignment, last(end));
+    (end, edges, filled)
 }
 
 /// The edges after italic characters among a line's.
@@ -483,45 +663,55 @@ fn char_width(p: &Paragraph, metrics: &dyn Metrics, at: usize, c: char) -> f64 {
     }
 }
 
-/// Where the text after a tab starts, for a stop at `stop` (spec/layout.md, L7): a left stop
-/// starts it there, a right stop ends it there and a centre stop centres it there (rounding
-/// the start down); a decimal stop puts the first full stop there, or acts as a right stop
-/// when there is none. The text is what follows the tab up to the next tab or the paragraph's
-/// end. It never starts left of the tab itself (the caller makes sure of that).
-fn tab_target(p: &Paragraph, metrics: &dyn Metrics, from: usize, stop: f64, kind: TabKind) -> f64 {
-    let text = p.text();
-    let segment = &text[from..from + text[from..].find('\t').unwrap_or(text.len() - from)];
-    let width = |s: &str| -> f64 {
-        let mut pen = Pen::new(metrics, 0.0);
-        for (i, c) in s.char_indices() {
-            pen.change(format_of(p, from + i));
-            pen.run += char_width(p, metrics, from + i, c);
-        }
-        pen.reach(0.0)
-    };
-    match kind {
-        TabKind::Left => stop,
-        TabKind::Right => stop - width(segment),
-        TabKind::Center => (stop - width(segment) / 2.0).floor(),
-        TabKind::Decimal => match segment.find('.') {
-            Some(point) => stop - width(&segment[..point]),
-            None => stop - width(segment),
-        },
+/// The text after a tab, up to the next tab or the line's end (spec/layout.md, L7, L17). A right
+/// stop ends it there and a centre stop centres it there, rounding the start down; a decimal
+/// stop puts the first full stop there, or acts as a right stop when there is none. The text
+/// moves left as it grows, no further than the tab, so only the text in the line counts.
+struct Stretch {
+    /// The first edge in it: the tab's right edge.
+    first: usize,
+    /// Where the tab is.
+    from: f64,
+    stop: f64,
+    kind: TabKind,
+    /// Where the first full stop would be if the text started at the tab.
+    point: Option<f64>,
+}
+
+impl Stretch {
+    /// At a left stop, where the pen starts at the stop.
+    fn fixed(first: usize) -> Stretch {
+        Stretch { first, from: 0.0, stop: 0.0, kind: TabKind::Left, point: None }
+    }
+
+    /// How far right the text goes when it would reach `reach` from the tab.
+    fn shift(&self, reach: f64) -> f64 {
+        let width = reach - self.from;
+        let start = match self.kind {
+            TabKind::Left => return 0.0,
+            TabKind::Right => self.stop - width,
+            TabKind::Center => (self.stop - width / 2.0).floor(),
+            TabKind::Decimal => self.stop - self.point.map_or(width, |point| point - self.from),
+        };
+        (start - self.from).max(0.0)
     }
 }
 
 /// Moves a laid-out line's edges for its paragraph's alignment (spec/layout.md). The width that
-/// counts is the text's without the spaces at its end. Centred text is shifted by half the
-/// spare room (rounded down: untested), right-aligned text by all of it. A justified line but
-/// the paragraph's last spreads the spare room over its spaces, each the same whole number of
-/// pixels, the pixels left over one each to the last spaces.
-fn align(text: &str, edges: &mut [(usize, f64)], right: f64, alignment: Alignment, last: bool) {
-    // The edge after the last character that is not a trailing space.
-    let mut end_edge = edges.len() - 1;
-    while end_edge > 0 && text[edges[end_edge - 1].0..edges[end_edge].0] == *" " {
-        end_edge -= 1;
-    }
-    let spare = (right - edges[end_edge].1).max(0.0);
+/// counts is that of the text before byte `counted`. Centred text is shifted by half the spare room, rounded down, right-aligned text
+/// by all of it. A justified line but the paragraph's last spreads the spare room over the
+/// spaces after its last tab, each the same whole number of pixels, the pixels left over one
+/// each to the last spaces.
+fn align(
+    text: &str,
+    edges: &mut [(usize, f64)],
+    counted: usize,
+    right: f64,
+    alignment: Alignment,
+    last: bool,
+) {
+    let end_edge = edges.iter().rposition(|e| e.0 <= counted).unwrap_or(0);
+    let spare = right - edges[end_edge].1;
     match alignment {
         Alignment::Left => {}
         Alignment::Center | Alignment::Right => {
@@ -531,8 +721,9 @@ fn align(text: &str, edges: &mut [(usize, f64)], right: f64, alignment: Alignmen
             }
         }
         Alignment::Justify if !last => {
-            let gaps: Vec<usize> =
-                (0..end_edge).filter(|&i| text[edges[i].0..edges[i + 1].0] == *" ").collect();
+            let is = |i: usize, c: &str| text[edges[i].0..edges[i + 1].0] == *c;
+            let from = (0..end_edge).rfind(|&i| is(i, "\t")).map_or(0, |tab| tab + 1);
+            let gaps: Vec<usize> = (from..end_edge).filter(|&i| is(i, " ")).collect();
             if gaps.is_empty() {
                 return;
             }
@@ -578,7 +769,7 @@ fn line_height(p: &Paragraph, metrics: &dyn Metrics, range: Range<usize>) -> (f6
     };
     // An empty paragraph's line is as high as its mark, whatever is chosen for typing there
     // (E6 sizeleave: 18 points chosen, and the line stayed 16 pixels high).
-    let mark = p.mark.as_ref().unwrap_or_else(|| p.format_at(range.start));
+    let mark = p.mark.as_ref().unwrap_or_else(|| p.format_at(range.end));
     let mut first = None;
     let mut pictures = Vec::new();
     let mut at = 0;
@@ -627,8 +818,9 @@ fn line_height(p: &Paragraph, metrics: &dyn Metrics, range: Range<usize>) -> (f6
     }
 }
 
-fn is_break_after(c: char) -> bool {
-    matches!(c, ' ' | '-' | '\u{2014}' | '\u{ad}')
+/// The characters besides spaces that a line may break after.
+fn is_hyphen(c: char) -> bool {
+    matches!(c, '-' | '\u{2014}' | '\u{ad}')
 }
 
 /// QuickDraw style bits, as font families number their styles.
@@ -921,17 +1113,26 @@ pub(crate) mod tests {
     #[test]
     fn hyphens_and_long_words() {
         assert_eq!(lines("well-known", 6), ["well-", "known"]);
+        // A hyphen or dash that ends on the right margin is no place to break (L17).
+        assert_eq!(lines("x ab-cd", 5), ["x ", "ab-cd"]);
+        assert_eq!(lines("x ab-cd", 6), ["x ab-", "cd"]);
+        assert_eq!(lines("x ab\u{2014}cd", 5), ["x ", "ab\u{2014}cd"]);
         // A soft hyphen breaks only where its hyphen fits: "x ab" is 4 wide, with a hyphen 5.
         assert_eq!(lines("x ab\u{ad}cd", 4), ["x ", "ab\u{ad}cd"]);
-        assert_eq!(lines("x ab\u{ad}cd", 5), ["x ab\u{ad}", "cd"]);
+        assert_eq!(lines("x ab\u{ad}cd", 5), ["x ", "ab\u{ad}cd"]);
+        assert_eq!(lines("x ab\u{ad}cde", 6), ["x ab\u{ad}", "cde"]);
         assert_eq!(lines("abcdefghij", 4), ["abcd", "efgh", "ij"]);
     }
 
     #[test]
     fn tabs_go_to_the_next_stop_or_the_next_line() {
         assert_eq!(lines_with_tabs("ab\tcd\tef\tgh", 30, &[10.0, 20.0]), ["ab\tcd\tef", "\tgh"]);
-        // Past the last stop at the start of a line, a tab stays on it, with no width.
-        assert_eq!(lines_with_tabs("\tab", 30, &[]), ["\tab"]);
+        // In a line without any stop, a tab takes the rest of it (L17).
+        assert_eq!(lines_with_tabs("\tab", 30, &[]), ["\t", "ab"]);
+        assert_eq!(lines_with_tabs("ab\tcd", 30, &[]), ["ab\t", "cd"]);
+        // A tab leaves no place to break before it, and takes a word on the margin along.
+        assert_eq!(lines_with_tabs("a b\tcdef", 8, &[5.0]), ["a b\tcde", "f"]);
+        assert_eq!(lines_with_tabs("ab cdef\tg", 7, &[5.0]), ["ab ", "cdef\tg"]);
         let p = Paragraph::new("ab\tc", CharFormat::default(), ParaFormat::default());
         let frame = Frame { first: 5.0, left: 0.0, right: 30.0, tabs: vec![(10.0, TabKind::Left)] };
         let edges: Vec<f64> = lay_out(&p, &Mono, &frame)[0].edges.iter().map(|e| e.1).collect();
@@ -1037,6 +1238,17 @@ pub(crate) mod tests {
         assert_eq!((count(0..0, 11.0), count(0..0, 10.0)), (1, 2));
         let last = &lines("aaa bbb", 4..7, Alignment::Right, 100.0)[0];
         assert_eq!((last.edges[0].1, last.edges[7].1, last.caret(7)), (87.0, 94.0, Some(100.0)));
+        // L17 slants: the room counts once where the line wraps too, and on paper not at all.
+        let mut p = Paragraph::new(
+            "aaa bbb ccc",
+            plain.clone(),
+            ParaFormat { alignment: Alignment::Right, ..ParaFormat::default() },
+        );
+        p.change_format(4..7, italic);
+        let frame = Frame { first: 0.0, left: 0.0, right: 14.0, tabs: Vec::new() };
+        assert_eq!(lay_out(&p, &Fonts, &frame)[0].edges[0].1, 1.0);
+        let paper = lay_out(&p, &OnPaper(Fonts), &frame);
+        assert_eq!((paper[0].range.clone(), paper[0].edges[0].1), (0..8, 7.0));
     }
 
     /// With Fractional Widths each run counts as whole pixels (L11 to L14).
@@ -1155,7 +1367,13 @@ pub(crate) mod tests {
     #[test]
     fn alignment() {
         assert_eq!(starts("ab", 7, Alignment::Center), [[2.0, 3.0, 4.0]]);
-        assert_eq!(starts("ab ", 7, Alignment::Right), [[5.0, 6.0, 7.0, 8.0]]);
+        // Spaces that end the paragraph count, if they fit; so do tabs, a space wide (L17).
+        assert_eq!(starts("ab ", 7, Alignment::Right), [[4.0, 5.0, 6.0, 7.0]]);
+        assert_eq!(starts("ab  ", 3, Alignment::Right), [[1.0, 2.0, 3.0, 4.0, 5.0]]);
+        assert_eq!(starts("a\tb", 7, Alignment::Right), [[4.0, 5.0, 6.0, 7.0]]);
+        assert_eq!(starts("abc defg", 5, Alignment::Right)[0], [2.0, 3.0, 4.0, 5.0, 6.0]);
+        // No room at all: a character a line.
+        assert_eq!(starts("\t\ta", 0, Alignment::Center).len(), 3);
         // "a b c d" is 7 wide in 12: 5 spare pixels over 3 spaces, 1 each and the last two 2.
         let lines = starts("a b c d eeeee", 12, Alignment::Justify);
         assert_eq!(lines[0], [0.0, 1.0, 3.0, 4.0, 7.0, 8.0, 11.0, 12.0, 13.0]);
@@ -1288,6 +1506,8 @@ pub(crate) mod tests {
     /// strings shown after it, joined. Enough for P2's files, which draw one line per moveto.
     pub(crate) fn printed_lines(ps: &str) -> Vec<Vec<(f64, f64, String)>> {
         let mut pages: Vec<Vec<(f64, f64, String)>> = Vec::new();
+        // A backslash at a line's end carries a string on to the next line.
+        let ps = ps.replace("\\\r\n", "").replace("\\\r", "").replace("\\\n", "");
         let Some(body) = ps.find("%%Page: 1 1") else { return pages };
         for line in ps[body..].split(['\r', '\n']) {
             if line.starts_with("%%Page:") {

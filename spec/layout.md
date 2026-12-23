@@ -7,6 +7,7 @@ Observed in WriteNow 4.0.2 on System 7.5.5, untitled document, default ruler (te
 - L3: 10 texts made, from the fonts' widths, so that one question decides where the first line ends.
 - L4: line heights and baselines (below).
 - L11 to L14: 626 paragraphs that WriteThen wrote, in nine fonts, sizes from 9 to 36 points and all styles, with and without Fractional Widths, opened by WriteNow and saved with its line breaks (22 documents, each once). L15 and L16: the insertion point and clicks in italic text.
+- L17: 22 documents of short paragraphs that WriteThen wrote, printed by WriteNow to PostScript, which gives the place of every stretch of text: 3395 lines. Five of them hold the text of five others, with Fractional Widths on. Each ran once, two of them again after a change. In eleven of them the first screen, 336 lines, was compared word by word as well.
 
 WriteThen's line breaker (`core/src/layout.rs`) lays out each of these documents with the lab's font widths and is tested against WriteNow's lines: all agree.
 
@@ -37,6 +38,8 @@ Italic text keeps room for its slant: half its font's ascent, rounded down (6 pi
 
 - Plain text after italic text starts that much further to the right.
 - A line that ends in italic text must have that room before the right margin, also when it is right-aligned, centred or justified, or ends at a right tab.
+- A tab after italic text starts that much further to the right too (L17 italics).
+- On paper the lines break in the same places, but nothing is moved for the slant: plain text follows italic text directly, and centred, right-aligned and justified lines and text at tab stops are placed as if the room were not there (L17 italics, justify, slants, f-italics; in the window the same documents have it).
 - From italic text to other italic text no room is kept, whatever the fonts, sizes and other styles (L13).
 - Inside italic text the insertion point stands half the room further right than the character's edge, rounded down (3 pixels in Geneva 12 and Times 18), and after its last character the whole room; the ends of the highlight are in the same places (L15, L16).
 - Clicks count from the characters' edges without that shift, the end of the italic text without its room (L16). After a click at the end of an italic word with plain text after it, the insertion point stood at half the room, not at the whole room as after the arrow keys; WriteThen always shows it at the whole room.
@@ -46,24 +49,34 @@ The widths are lab data read from the System's fonts (`harness/fontmetrics`) and
 ## Where a line breaks
 
 - A line takes as many words as fit between the paragraph's indents; the first line starts at the first-line indent.
-- Text may end exactly on the right margin: a line whose last word ends at 468 pixels keeps it; at 469 the word goes to the next line (L3).
+- Text may end exactly on the right margin: a line whose last word ends at 468 pixels keeps it; at 469 the word goes to the next line (L3, L17 edges).
 - The spaces after the last word stay on the line and may stick out past the right margin; the next line starts with the next word (L3: six spaces, of which the first five cross the margin).
-- A line may also break after a hyphen inside a word ("well-" / "known" in Geneva 14 and in Geneva 12 bold, "razorback-" / "jumping" in Geneva 12) and after an em dash (L3: "alpha—" / "bravo").
+- A line may also break after a hyphen inside a word ("well-" / "known" in Geneva 14 and in Geneva 12 bold, "razorback-" / "jumping" in Geneva 12) and after an em dash (L3: "alpha—" / "bravo"), between two hyphens too (L17 more: "--", "-—", rows of 100 and 300 hyphens). The hyphen or dash must stay clear of the right margin: one that ends exactly on it is no place to break (L17 edges, breaks). At the end of the paragraph, or before a space, it may end there.
 - It does not break after an en dash or a slash, nor at a non-breaking space (⌥space): in L3, "alpha–bravo", "alpha/bravo" and "alpha bravo" each went to the next line whole, although the text up to and including the en dash, slash or space fitted. (The slash variant ran twice: the first time some typed characters were lost and the slash never reached the margin.)
+- Nor does it break after or before any other sign: L17 (signs, wide) has 60 signs inside a word that crosses the margin, brackets, quotes, stops, a question mark and an ellipsis among them, and only the hyphen and the em dash let the line break.
 - A word longer than a whole line goes to a line of its own and is broken after the last character that fits: "Start " stays alone on the first line, then 66 of the 90 x's (462 pixels; a 67th would make 469), then the rest of the word and the text after it.
 - Justified text breaks into the same lines as left-aligned text (L2, Geneva 12).
 
 ### Soft hyphens
 
-A soft hyphen (⌘-) is a break opportunity. Where a line ends at one, WriteNow draws a hyphen there; elsewhere it is invisible and takes no room (L2, Geneva 12 and 14: "su" / "percalifragilisticexpialidocious", "supercali-" / "fragilisticexpialidocious"). The hyphen must fit too: in L3, "in-com-pre-hen-si-ble" broke as "in-" / "comprehensible" where "incom" fitted but "incom-" did not. "Text with line breaks" leaves soft hyphens out, also at a line end.
+A soft hyphen (⌘-) is a break opportunity. Where a line ends at one, WriteNow draws a hyphen there; elsewhere it is invisible and takes no room (L2, Geneva 12 and 14: "su" / "percalifragilisticexpialidocious", "supercali-" / "fragilisticexpialidocious"). The hyphen must fit too: in L3, "in-com-pre-hen-si-ble" broke as "in-" / "comprehensible" where "incom" fitted but "incom-" did not; as other hyphens, it may not end on the margin itself (L17 edges). "Text with line breaks" leaves soft hyphens out, also at a line end.
 
 ### Tabs
 
-A tab moves to the first tab stop right of where the text has reached; a stop exactly where the text ends does not count (L3: after a word ending on the 1.5" stop, the tab went to 2"). When no stop is left before the right margin, the line ends before the tab: the tab starts the next line and moves to the first stop there (L2, two documents of words and tabs). There are no implicit stops after the last one: after the 6" stop a tab always went to the next line, though 7" would have fit.
+A tab moves to the first tab stop right of where the text has reached; a stop exactly where the text ends does not count (L3: after a word ending on the 1.5" stop, the tab went to 2"). In a paragraph's first line, a left indent further to the right is a stop too, a left one: "Alpha⇥bravo" with the first line at 1" and the left indent at 3" has "bravo" at 3", after the stops in between and with or without other stops (L17 tabs, tabs2). There are no other implicit stops, and stops beyond the right margin do not count; one on the margin does.
 
-A tab that does fit is no break opportunity: in L3, "Alpha⇥Bravo⇥Charlie⇥supercalifragilistic" broke inside the long word, after the last character that fitted, as a word longer than the line does.
+When no stop is left before the right margin (L17 tabs, tabs2, breaks):
 
-Experiment L7 (each variant run once) drags the default stops at 1.5" and 2" off a paragraph's ruler, adds stops of the other kinds, and reads from a screenshot where the text after a tab starts. The text a stop aligns is what follows the tab up to the next tab or the end of the paragraph.
+- The line ends before the tab: the tab starts the next line and moves to the first stop there (L2). A word that ends exactly on the right margin goes to the next line with the tab after it.
+- In a line that has no stop at all after its start (the left indent of a first line does not help here), the tab stays and takes the rest of the line; what follows it goes to the next line, which is empty if the paragraph ends there.
+
+A tab that fits changes where the line can break (L3 tabword; L17 tabs3, more):
+
+- The line can no longer break at a place before it: "Alpha bravo⇥supercalifragilistic" breaks inside the long word, after the last character that fits, or right after the tab when none does.
+- If there are spaces before the tab, the line can break right before it: "Alpha ⇥supercalifragilistic" puts the tab and the word on the next line. So it can before a second tab ("Alpha ⇥⇥super…", "Alpha ⇥ ⇥super…").
+- Spaces after the tab are a place to break ("Alpha⇥ super…" breaks after the space), but not if there were spaces before the tab as well: "Alpha ⇥ super…" breaks before the tab, and the tab and the space then have a line to themselves if the word does not fit after them.
+
+Experiment L7 (each variant run once) drags the default stops at 1.5" and 2" off a paragraph's ruler, adds stops of the other kinds, and reads from a screenshot where the text after a tab starts. The text a stop aligns is what follows the tab, up to the next tab or the end of the line.
 
 | Stop | Text after the tab | Where it starts (paper x) |
 |---|---|---|
@@ -75,13 +88,19 @@ Experiment L7 (each variant run once) drags the default stops at 1.5" and 2" off
 | right at 3", the text before the tab already past it | "X" | 432: the next stop, the default left stop at 6" |
 | centre at 3", right at 5" | "Alpha" ⇥ "bravo" | 198 and 326 |
 
+Text at a centre, right or decimal stop moves left as it grows, until it reaches the tab, and a character fits as long as the text so moved ends before the right margin (L17 tabs2: at a centre stop 1/2" before the margin, the first two words of a long text stand centred on the stop and the rest is on the next lines). The spaces where the line breaks do not count in the text's width; spaces before a tab, at the paragraph's end or right after the tab do. A decimal stop aligns on the first full stop, wherever it is ("Mr. 12.5", "12.34.56", "abc.def"), and not on a comma: "1234,56" stands as at a right stop (L17 tabs).
+
 ## Alignment
 
-Measured in screenshots: F2's centred and right-aligned "Alpha bravo charlie." (124 pixels wide, one line, each run once) and L2's justified paragraph, compared word by word with the same lines left-aligned in L1.
+Measured in screenshots and, in L17 (align, align2, halves, tabs3, justify), on paper: F2's centred and right-aligned "Alpha bravo charlie." (124 pixels wide, one line, each run once) and L2's justified paragraph, compared word by word with the same lines left-aligned in L1.
 
-- A centred line starts half the spare room in: 73 + (468 − 124) / 2 = 245. How an odd number of spare pixels is split is not yet known.
+- A centred line starts half the spare room in: 73 + (468 − 124) / 2 = 245. With an odd number of spare pixels, or indents on half pixels (every other 1/16"), the start is rounded down.
 - A right-aligned line ends on the right margin: it starts at 541 − 124 = 417.
-- A justified line, except the paragraph's last, spreads the spare room over its spaces (not the spaces at its end): each space gets the same whole number of pixels, and the pixels left over go one each to the last spaces of the line. In all six lines of L2 this gives every word's position exactly; for instance 31 spare pixels over 11 spaces are 2, 2, then 3 for the other nine. The paragraph's last line stays left-aligned, and the lines break where they would left-aligned.
+- A justified line, except the paragraph's last, spreads the spare room over its spaces (not the spaces at its end): each space gets the same whole number of pixels, and the pixels left over go one each to the last spaces of the line. In all six lines of L2 this gives every word's position exactly; for instance 31 spare pixels over 11 spaces are 2, 2, then 3 for the other nine. The paragraph's last line stays left-aligned, and the lines break where they would left-aligned. In a line with tabs, only the spaces after the last tab get wider. Non-breaking spaces do not.
+- Centred and right-aligned text has no first-line indent: every line goes between the left and the right indent.
+- In centred and right-aligned text a tab is a space, as wide as one in its font, whatever the stops. It is still no place to break the line, by the rules above.
+- The spaces at the end of a centred or right-aligned line do not count, but where they end the paragraph they do, if they all fit; with one space too many none counts. Spaces after a tab count as well, if they fit.
+- If the next line starts with a tab that had room to start in this one, the line makes room for it as if it were its last character: "alpha bravo" (71 pixels), centred in 72 to 74 pixels before "⇥charlie", stands a pixel or two left of the left indent.
 
 ## Line heights and baselines
 
@@ -130,16 +149,12 @@ Experiment L6 (the same method, each variant run once) adds:
 
 The recorded heights of all 63 L1 to L4 documents and all 58 F1 to F3 documents (line spacings from 8 to 24 points, and fixed spacing among them) agree with this rule. L4 was run once per variant; its ten variants with TrueType sizes and spacing changes were run a second time, after the first run had missed the ruler.
 
-The recorded heights of L5's 16 and L6's 17 documents agree too.
+The recorded heights of L5's 16 and L6's 17 documents agree too. L17 (fonts) has lines that start in one of nine fonts and sizes and go on in another, all 72 pairs, each with the second at the end and in the middle: they are centred on the first character's font.
+
+One height is fickle (L17 heights, spaces). Where a line ends at a space of another font and size than the word before it, WriteNow sometimes gives the line the height of the word's font at the space's size: "alpha bravo charlie" in Geneva 12 with a space in Times 24 after it gets the ascent of Geneva 24, 22 pixels, not that of Times 24, 18. It did so only where the document had text in that font, size and style as well, and not always then: in 14 of the 28 such lines of spaces. WriteThen always uses the space's own font.
 
 ## Open questions
 
-- Centring with an odd number of spare pixels; alignment of lines that hold tabs; whether trailing spaces count for centred and right-aligned lines.
-
-- A tab after a space: whether the text after it can go to the next line from that space.
-- Whether a decimal stop also aligns on a comma, and what a centre or right stop does with text that wraps to the next line.
-- Other punctuation as break opportunities (an opening parenthesis, a question mark followed by a letter).
-- Whether a picture or a tab between italic and plain text keeps the italic text's room.
+- Whether a picture between italic and plain text keeps the italic text's room.
 - A missing character in a TrueType size; how the widths of sizes above 24 points without a bitmap font, where hdmx has no entry, are rounded.
-- Which font a line of mixed fonts is centred on: the first character's fits L6's one mixed line, whose first word was the font that gave the result; a line starting with Geneva and holding Times would tell it from "the smaller ascent".
 - Whether WriteNow uses printer metrics anywhere (it has a LaserWriter 8 chosen in the lab).

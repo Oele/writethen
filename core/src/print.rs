@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use crate::document::{Break, Document, Story, Table, special};
 use crate::format::Rgb;
-use crate::layout::{Frame, Line, Metrics, Widths, lay_out_in};
+use crate::layout::{Frame, Line, Metrics, OnPaper, Widths, lay_out_in};
 use crate::paginate::{ColumnLine, PageFrame, RULE_ABOVE_NOTES, paginate};
 use crate::view::{self, Piece};
 
@@ -277,7 +277,7 @@ pub(crate) fn story_lines<'a>(
 /// The pages of a document. Headers and footers apply from the first page; a header or footer
 /// marker in the main text makes the next one apply from the page the marker is on.
 pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
-    let metrics = &Widths { metrics, fractional: doc.paper.fractional };
+    let metrics = &OnPaper(Widths { metrics, fractional: doc.paper.fractional });
     let frame = PageFrame::of(&doc.paper);
     let Column { lines: column, body, notes } = column(doc, metrics);
     let windows = paginate(&column, &notes, &frame);
@@ -581,6 +581,143 @@ mod tests {
             seen += 1;
         }
         eprintln!("{seen} printed tables");
+    }
+
+    /// L17: signs at the margin, alignment, tab stops and mixed fonts, line by line: the text of
+    /// each printed line, where its stretches of text start and how far it is below the line
+    /// before it.
+    #[test]
+    fn lab_paper_lines_l17() {
+        use crate::layout::{ScreenMetrics, tests::printed_lines};
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        // Blank stretches are dropped from theirs, from ours only where a whole line is blank.
+        let blank = |text: &str| {
+            text.trim_matches([' ', '\t', '\u{a0}']).is_empty() || text.ends_with("\u{2014}\u{2014}")
+        };
+        /// A line: its page, its baseline, its stretches of text with their left edges, and
+        /// whether its height is one WriteNow is fickle about (spec/layout.md): it wraps at a
+        /// space of another font and size than the word before it, or in the document's first
+        /// line of another size.
+        #[derive(Debug)]
+        struct Row {
+            page: usize,
+            y: f64,
+            parts: Vec<(f64, String)>,
+            fickle: bool,
+        }
+        fn rows(page: usize, parts: impl Iterator<Item = (f64, f64, String, bool)>) -> Vec<Row> {
+            let mut rows: Vec<Row> = Vec::new();
+            for (x, y, text, fickle) in parts {
+                match rows.last_mut() {
+                    Some(row) if row.y == y => row.parts.push((x, text)),
+                    _ => rows.push(Row { page, y, parts: vec![(x, text)], fickle }),
+                }
+            }
+            rows
+        }
+        // Spaces at the end of a line or before a tab are not always printed.
+        let solid = |s: &str| s.chars().filter(|c| !matches!(c, ' ' | '\t')).collect::<String>();
+        let text = |row: &Row| row.parts.iter().map(|p| solid(&p.1)).collect::<String>();
+        let starts = |row: &Row| {
+            let mut at = 0;
+            let mut starts = Vec::new();
+            for (x, piece) in &row.parts {
+                starts.push((at, *x));
+                at += solid(piece).len();
+            }
+            starts
+        };
+        let mut failures = Vec::new();
+        let mut seen = 0;
+        let names = "signs align tabs fonts edges wide halves tabs2 align2 italics breaks justify tabs3 \
+                     heights more spaces slants f-align f-tabs f-halves f-tabs2 f-italics";
+        for name in names.split_whitespace() {
+            let dir = lab.join("docs/L17");
+            let (Ok(ps), Ok(doc)) = (
+                std::fs::read(dir.join(format!("{name}.ps"))),
+                std::fs::read(dir.join(format!("{name}.wn"))),
+            ) else {
+                continue;
+            };
+            let doc = crate::wn::read(&doc).unwrap();
+            let theirs: Vec<Row> = printed_lines(&crate::mac_roman::decode(&ps))
+                .into_iter()
+                .enumerate()
+                .flat_map(|(n, page)| {
+                    let page = page.into_iter().filter(|(_, _, t)| !blank(t));
+                    rows(n, page.map(|(x, y, t)| (x + 30.0, y + 31.0, t, false)))
+                })
+                .collect();
+            // The driver prints these from the Symbol font, which holds them for every font.
+            let without = |s: String| s.replace(['°', '±', '≤', '≥', '÷', '≠', '∞'], "").replace('µ', "m");
+            let fickle = |line: &PrintedLine| {
+                let p = &doc.body.paragraphs[line.paragraph];
+                let shown = p.text()[line.range.clone()].trim_end_matches(' ').len();
+                let space = line.range.start + shown;
+                let (word, space) = (p.format_at(space), p.format_after(space));
+                !line.last
+                    && shown > 0
+                    && word.size != space.size
+                    && (word.font != space.font || line.paragraph == 0)
+            };
+            let ours: Vec<Row> = print(&doc, &metrics)
+                .iter()
+                .enumerate()
+                .flat_map(|(n, page)| {
+                    let parts = page.lines.iter().flat_map(|line| {
+                        let pieces = pieces(&doc, page, line, &metrics);
+                        // The driver gives a place for the first piece, raised if that is, and
+                        // goes on from there.
+                        let raised = pieces.first().map_or(0, |p| p.format.vertical.shift());
+                        let y = line.top + line.baseline - f64::from(raised);
+                        let fickle = fickle(line);
+                        pieces.into_iter().map(move |p| (p.x, y, without(p.text), fickle))
+                    });
+                    let mut rows = rows(n, parts);
+                    // The driver prints a long row of em dashes some other way.
+                    rows.retain(|row| !row.parts.iter().all(|(_, t)| blank(t)));
+                    rows
+                })
+                .collect();
+            seen += theirs.len();
+            if std::env::var("L17_ALL").is_ok_and(|all| all == name) {
+                let show = |rows: &[Row]| {
+                    let row = |r: &Row| {
+                        let parts: Vec<String> = r.parts.iter().map(|p| format!("{}:{}", p.0, p.1)).collect();
+                        format!("{} {}", r.y, parts.join(" / "))
+                    };
+                    rows.iter().map(row).collect::<Vec<_>>().join("\n")
+                };
+                eprintln!("THEIRS\n{}\nOURS\n{}", show(&theirs), show(&ours));
+            }
+            if theirs.len() != ours.len() {
+                failures.push(format!("{name}: {} lines, ours {}", theirs.len(), ours.len()));
+            }
+            let any_fickle = ours.iter().any(|r| r.fickle);
+            for (i, (t, o)) in theirs.iter().zip(&ours).enumerate() {
+                // How far below the line before it on the page.
+                let step = |rows: &[Row]| match i.checked_sub(1) {
+                    Some(k) if rows[k].page == rows[i].page => Some(rows[i].y - rows[k].y),
+                    _ => None,
+                };
+                // Where a line's height is fickle, so is what fits on the page.
+                let same_step = match (step(&theirs), step(&ours)) {
+                    (Some(a), Some(b)) => a == b || o.fickle || ours[i - 1].fickle,
+                    (None, None) => t.y == o.y || o.fickle,
+                    _ => any_fickle,
+                };
+                // The driver goes on without a new place where only the font changes.
+                let our_starts = starts(o);
+                if !same_step || text(t) != text(o) || !starts(t).iter().all(|s| our_starts.contains(s)) {
+                    failures.push(format!("{name}: {t:?}\n   ours {o:?}"));
+                }
+            }
+        }
+        eprintln!("compared {seen} printed lines");
+        assert!(failures.is_empty(), "{} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
     /// G1 to G3, H1, H2 and F7: where WriteNow lets each picture show on paper, page by page.

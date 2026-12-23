@@ -16,6 +16,8 @@ fn main() {
     );
     let format =
         CharFormat { font: font.replace('_', " "), size: size.parse().unwrap(), ..CharFormat::default() };
+    let (ascent, descent) = metrics.vertical(&format);
+    println!("ascent {ascent} descent {descent}");
     for text in text {
         let width: f64 = text.chars().map(|c| metrics.advance(&format, c)).sum();
         let spaces = text.chars().filter(|&c| c == ' ').count();
