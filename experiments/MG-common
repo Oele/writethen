@@ -5,7 +5,8 @@
 # boot, runs the commands (`merge` when none is given: Merge… ▸ New Document), photographs what
 # there is, answers alerts with Return (Continue) and photographs again (<MG>-<variant>-2 and on),
 # and saves the front document. WriteThen writes the documents (wnrewrite's text format, escapes
-# such as \t made); `txt:` before a text makes a text file of it. $EXTRA is a third one, "extra";
+# such as \t made); `txt:` before a text makes a text file of it, and `lab:FILE` takes a document
+# WriteNow saved, by its place in the lab. $EXTRA is a third one, "extra";
 # LETTER_OPTIONS, DATA_OPTIONS and EXTRA_OPTIONS go to wnrewrite. The texts are kept beside the
 # result: docs/<MG>/<variant>.letter, .data and .extra, the documents made of them with .wn after
 # that, for the core's lab test. MG_FILES=1 makes these and runs nothing. $WNREWRITE is a built
@@ -26,6 +27,8 @@ file() {
     printf '%b' "${text#txt:}" | tr '\n' '\r' | iconv -f UTF-8 -t MACINTOSH > "$DIR/$n"
     printf 'TEXTttxt' > "$DIR/.finf/$n"
     cp "$DIR/$n" "$OUT/$name.$n"
+  elif [[ "$text" == lab:* ]]; then
+    cp "$LAB/${text#lab:}" "$DIR/$n"; echo "$text" > "$OUT/$name.$n"
   else
     printf '%b' "$text" > "$DIR/.finf/$n.src"; cp "$DIR/.finf/$n.src" "$OUT/$name.$n"
     "$R" "$@" "$DIR/.finf/$n.src" "$DIR/$n"

@@ -81,6 +81,23 @@ variant quotename '«DATA data»[«"Name"»] [«IF "City" = Rome»x«ENDIF»] [�
 variant onlyomit '«DATA data»Dear «Name»\nBye«OMIT»' "$CITIES"
 variant askstop '«DATA data»Dear «Name», «ASK Word =?Which word»[«Word»] «City»\nBye' "$CITIES" merge 'm type One; m key Return; sleep 3' \
   'm shot MG2-askstop-a > /dev/null; m click 411 283; sleep 3'
+# A text file could be put in again and again, a WriteNow document only once.
+EXTRA='txt:Included one' variant includetexttwice '«DATA data»A«INCLUDE extra»B«INCLUDE extra»C «Name»' "$CITIES"
+EXTRA='txt:one of «Name»«IF Age > 40» «INCLUDE extra»«ENDIF»' variant includeself '«DATA data»A«INCLUDE extra»B' 'Name\tAge\nAnn\t30\nBob\t41\nCy\t30'
+EXTRA='one of «Name»«IF Age > 40» «INCLUDE extra»«ENDIF»' variant includeselfsaved '«DATA data»A«INCLUDE extra»B' 'Name\tAge\nAnn\t30\nBob\t41\nCy\t30' \
+  'm key alt+o; look wait-dark 236 170 237 300 100 15; sleep 1; m type extra; sleep 0.8; m key Return; sleep 3' \
+  'm type New; sleep 0.5; m key alt+s; sleep 2; m key Return; sleep 3; m key alt+w; sleep 2' merge
+# A document WriteNow saved in an earlier experiment, not opened before.
+EXTRA=lab:docs/MG1/plain.wn variant includekept '«DATA data»A«INCLUDE extra»B «Name»' "$CITIES"
+EXTRA=lab:docs/MG1/plain.wn variant includekepttwice '«DATA data»A«INCLUDE extra»B«INCLUDE extra»C «Name»' "$CITIES"
+# Fields within a command: askname showed one in a question.
+variant setnested '«DATA data»«SET Word = «Name»»[«Word»]' "$CITIES"
+variant setmixed '«DATA data»«SET Word = Dear «Name» of «City»»[«Word»] «SET Word = "Dear «Name»"»[«Word»]' "$CITIES"
+variant iffield '«DATA data»«Name»:«IF Age > «Other»»more«ENDIF» «IF City = "«Name»"»same«ENDIF»' 'Name\tCity\tAge\tOther\nAnn\tAnn\t30\t40\nBob\tRome\t41\t40'
+EXTRA='Included one' variant includenested '«DATA data»A«INCLUDE «File»»B' 'Name\tFile\nAnn\textra'
+variant fieldnested '«DATA data»[««Which»»]' 'Name\tCity\tWhich\nAnn\tParis\tName\nBob\tRome\tCity'
+variant asknested '«DATA data»«ASK Word =?For «Street» or «Name»? «IF Age > 40»Old«ENDIF»»[«Word»]' "$CITIES" merge 'm shot MG2-asknested-a > /dev/null' \
+  'm key Return; sleep 2; m shot MG2-asknested-b > /dev/null' 'm type One; m key Return; sleep 3'
 # Stop Merge in an error's alert, in the second letter; its place as the picture shows it.
 STOP='m shot MG2-$name-a > /dev/null; m click 406 286; sleep 3'
 variant stop '«DATA data»One «Name» «IF Name = Bob»«Street» «ENDIF»two «City»' "$CITIES" merge "$STOP"

@@ -134,6 +134,8 @@ pub struct Merge {
     /// What the shell found for the names in DATA and INCLUDE.
     documents: Vec<(String, Option<Document>)>,
     answer: Option<String>,
+    /// How many unknown fields within the present command have been told of.
+    told: usize,
     /// The last step was a question.
     asked: bool,
     /// The letters so far.
@@ -142,9 +144,15 @@ pub struct Merge {
     copy: Copy,
 }
 
+/// The most documents a letter takes in. One that includes itself would never end, as it does not
+/// in WriteNow when it is a text file (MG2 includeself).
+const INCLUDES: usize = 1000;
+
 /// The letter being made: a copy in which the commands are worked off from `at` on.
 struct Copy {
     document: Document,
+    /// How many documents INCLUDE put in.
+    included: usize,
     part: Part,
     at: Position,
     /// How many IFs whose text stays are open.
@@ -213,6 +221,7 @@ impl Merge {
             set: Vec::new(),
             documents: Vec::new(),
             answer: None,
+            told: 0,
             asked: false,
             merged: None,
             done: false,
@@ -232,6 +241,7 @@ impl Merge {
             if let Some(step) = self.carry_out(&tag, metrics) {
                 return step;
             }
+            self.told = 0;
         }
         Step::Done
     }
@@ -274,7 +284,7 @@ impl Merge {
     fn said(&mut self, field: &str, value: Value) -> Result<String, Step> {
         let message = match value {
             Value::Is(value) => return Ok(value),
-            Value::Asked(message) => message,
+            Value::Asked(message) => self.with_fields(&message)?,
         };
         let name = field.trim_matches(' ').to_lowercase();
         let answer = self.answer.take();
@@ -285,16 +295,35 @@ impl Merge {
         })
     }
 
+    /// A question or an INCLUDE's document with the values of the fields in it (MG2 askname,
+    /// includenested). Commands are no fields here, and an unknown field, told of one at a
+    /// time, gives nothing (asknested).
+    fn with_fields(&mut self, text: &str) -> Result<String, Step> {
+        let (mut out, mut unknown, mut rest) = (String::new(), 0, text);
+        while let Some((before, after)) = rest.split_once('«') {
+            let (name, after) = after.split_once('»').unwrap_or((after, ""));
+            let value = self.value(name);
+            unknown += usize::from(value.is_none());
+            out += before;
+            out += &value.unwrap_or_default();
+            rest = after;
+        }
+        if self.told < unknown {
+            self.told += 1;
+            return Err(Step::Problem(Problem::NoField));
+        }
+        Ok(out + rest)
+    }
+
     fn kept(&self, field: &str) -> Option<&str> {
         let name = field.trim_matches(' ').to_lowercase();
         self.set.iter().find(|(n, _)| *n == name).map(|(_, value)| value.as_str())
     }
 
-    /// The document with this name, which can be used once in a merge; as an error whether the
-    /// shell has not been asked for it.
-    fn document(&mut self, name: &str) -> Result<Document, bool> {
-        let found = self.documents.iter_mut().find(|(n, _)| n == name).ok_or(true)?;
-        found.1.take().ok_or(false)
+    /// The document with this name; as an error whether the shell has not been asked for it.
+    fn document(&self, name: &str) -> Result<Document, bool> {
+        let found = self.documents.iter().find(|(n, _)| n == name).ok_or(true)?;
+        found.1.clone().ok_or(false)
     }
 
     /// Writes what is wrong into a tag, behind the first `at` bytes of its text; the tag stays.
@@ -314,6 +343,14 @@ impl Merge {
         self.set.push((name, value));
     }
 
+    /// A record gives its fields values, also those that SET or ASK gave one (MG2 setover).
+    fn go_to_record(&mut self, record: usize) {
+        self.record = record;
+        if let Some(data) = &self.data {
+            self.set.retain(|(name, _)| !data.names.contains(name));
+        }
+    }
+
     /// The record after the last one wanted.
     fn end(&self) -> usize {
         self.last.min(self.data.as_ref().map_or(0, |d| d.records.len()))
@@ -331,7 +368,7 @@ impl Merge {
         if self.copy.next_part(metrics) {
             return None;
         }
-        self.record += 1;
+        self.go_to_record(self.record + 1);
         // Styles that came with an included document stay.
         self.letter.styles = self.copy.document.styles.clone();
         self.keep(Copy::of(&self.letter));
@@ -409,18 +446,26 @@ impl Merge {
                 let data = Data::read(&document);
                 let none = data.as_ref().is_none_or(|d| d.records.is_empty());
                 self.data = data;
-                self.record = self.first - 1;
+                self.go_to_record(self.first - 1);
                 if none {
                     return Some(self.wrong(tag, tag.text.len(), Problem::NoData));
                 }
                 self.copy.replace(tag, "");
             }
             Command::Include(name) => {
+                let name = match self.with_fields(&name) {
+                    Ok(name) => name,
+                    Err(step) => return Some(step),
+                };
                 let source = match self.document(&name) {
                     Ok(document) => document,
                     Err(true) => return Some(Step::Document { name, data: false }),
                     Err(false) => return Some(self.wrong(tag, tag.text.len(), Problem::NoDocument)),
                 };
+                if self.copy.included == INCLUDES {
+                    return Some(self.wrong(tag, tag.text.len(), Problem::NoDocument));
+                }
+                self.copy.included += 1;
                 self.copy.replace(tag, "");
                 let document = std::mem::take(&mut self.copy.document);
                 let place = (self.copy.part, self.copy.at);
@@ -430,7 +475,7 @@ impl Merge {
                 }
             }
             Command::Omit => {
-                self.record += 1;
+                self.go_to_record(self.record + 1);
                 self.letter.styles = self.copy.document.styles.clone();
                 if self.record < self.end() {
                     self.copy = Copy::of(&self.letter);
@@ -443,7 +488,7 @@ impl Merge {
             }
             Command::Next => {
                 if self.record + 1 < self.end() {
-                    self.record += 1;
+                    self.go_to_record(self.record + 1);
                     self.copy.replace(tag, "");
                 } else {
                     self.copy.cut_off(tag);
@@ -457,7 +502,7 @@ impl Merge {
 impl Copy {
     fn of(letter: &Document) -> Copy {
         let at = Position::new(0, 0);
-        Copy { document: letter.clone(), part: Part::Body, at, open: 0, tables: 0, outside: 0 }
+        Copy { document: letter.clone(), included: 0, part: Part::Body, at, open: 0, tables: 0, outside: 0 }
     }
 
     fn story(&mut self) -> &mut Story {
@@ -669,10 +714,13 @@ pub(crate) fn data_command(story: &Story) -> Option<(Position, Position, String)
 /// Where the text of a tag ends in `text`, which starts with it; `None` if that goes on in the
 /// next paragraph, or does not come at all.
 fn tag_end(text: &str) -> Option<usize> {
-    let (mut quoted, mut value) = (false, false);
+    let fields = may_hold_fields(text);
+    let (mut quoted, mut value, mut inner) = (false, false, false);
     for (at, c) in text.char_indices() {
         match c {
             _ if quoted => quoted = !is_quote(c),
+            '«' if at >= fields => inner = true,
+            '»' if inner => inner = false,
             '»' | '\r' => return Some(at),
             '=' | '≠' | '<' | '>' | '≤' | '≥' => value = true,
             ' ' => {}
@@ -683,6 +731,23 @@ fn tag_end(text: &str) -> Option<usize> {
         }
     }
     None
+}
+
+/// From where on the text of a command may hold fields in « and » of their own: INCLUDE's
+/// document and the question of ASK and SET.
+fn may_hold_fields(text: &str) -> usize {
+    let command = text.trim_start_matches(' ');
+    let (word, rest) = command.split_once(' ').unwrap_or((command, ""));
+    let question = || {
+        let (_, value) = rest.split_once('=')?;
+        value.trim_start_matches(' ').strip_prefix('?')
+    };
+    let held = match word.to_uppercase().as_str() {
+        "INCLUDE" => Some(rest),
+        "ASK" | "SET" => question(),
+        _ => None,
+    };
+    held.map_or(usize::MAX, |held| text.len() - held.len())
 }
 
 /// The place behind the first `skip` bytes at `start` and then `text`.
@@ -891,9 +956,18 @@ mod tests {
         assert_eq!(merged("«SET a = \"1\r»\"»«a»", "Name\rAnn"), "1/»");
         assert_eq!(merged("«Name»«SET a = \"1»«a»\r«Name»", "Name\rAnn"), "Ann");
         assert_eq!(merged("«SET Word = \"Hello\"»«Word» «Name»", CITIES), "Hello Ann|Hello Bob|Hello Carla");
+        assert_eq!(merged("«Name» «SET Name = Zed»«Name»", CITIES), "Ann Zed|Bob Zed|Carla Zed");
         let ask = |message: &str, before: &str| Step::Ask { message: message.into(), before: before.into() };
         let (steps, out) = run("«SET Word =?»«word»", CITIES, [None, None], &["Hi"]);
         assert_eq!((steps, out.as_str()), (vec![ask("What is the value of word?", "")], "Hi|Hi|Hi"));
+        let problem = Step::Problem(Problem::NoField);
+        let letter = "«ASK Word =?«Street»For «name»»«word»";
+        let (steps, out) = run(letter, CITIES, [None, Some(2)], &["Hi", "Ho"]);
+        let want = vec![problem.clone(), ask("For Ann", ""), problem, ask("For Bob", "Hi")];
+        assert_eq!((steps, out.as_str()), (want, "Hi|Ho"));
+        assert_eq!(merged("«INCLUDE «File»»!", "Name,File\rAnn,more"), "some Ann/more!");
+        assert_eq!(merged("«INCLUDE more»-«INCLUDE more»", "Name\rAnn"), "some Ann/more-some Ann/more");
+        assert_eq!(merged("«SET Word = «Name»»«Word»", "Name\rAnn"), "»«Name");
         let (steps, out) = run("«ASK Word =?Which word»«word»", CITIES, [None, Some(2)], &["Hi", "Ho"]);
         assert_eq!((steps, out.as_str()), (vec![ask("Which word", ""), ask("Which word", "Hi")], "Hi|Ho"));
     }
@@ -913,11 +987,14 @@ mod tests {
         assert_eq!(wrong("«Name»«ENDIF».", Problem::StrayEndif), "Ann«ENDIF#».");
         assert_eq!(wrong("«IF Name = Bob»x«Name»", Problem::OpenIf), "xAnn#");
         assert_eq!(wrong("«INCLUDE less»«Name»", Problem::NoDocument), "«INCLUDE less#»Ann");
-        // A document can be put in once.
-        assert_eq!(
-            wrong("«INCLUDE more»-«INCLUDE more»", Problem::NoDocument),
-            "some Ann/more-«INCLUDE more#»"
-        );
+        // A document that includes itself.
+        let mut merge = Merge::new(text("«INCLUDE self»"), None, None);
+        let metrics = ScreenMetrics::default();
+        assert_eq!(merge.step(&metrics), Step::Document { name: "self".into(), data: false });
+        merge.provide("self", Some(text("a«INCLUDE self»")));
+        assert_eq!(merge.step(&metrics), Step::Problem(Problem::NoDocument));
+        assert_eq!(merge.step(&metrics), Step::Done);
+        assert!(merge.finish().body.text().starts_with(&"a".repeat(INCLUDES)));
         // Stopped at a problem, the letter keeps the commands behind it.
         let mut merge = Merge::new(text("«Name»«IF City»."), None, None);
         assert_eq!(merge.step(&ScreenMetrics::default()), Step::Problem(Problem::NoField));
@@ -977,9 +1054,18 @@ mod tests {
                 };
                 let mut answers = match name {
                     "ask" => ["One", "Two", "Three"].iter(),
+                    "asknested" => [""].iter(),
                     "askname" | "askcancel" | "askstop" => ["One"].iter(),
+                    "settext" => ["Hi"].iter(),
                     _ => ["Hi all"].iter(),
                 };
+                // WriteNow took the documents WriteThen wrote only once in a merge, its own in every
+                // letter (spec/merge.md): only the first letter compares, and includetwice not at all.
+                let once = ["include", "includelines", "includefields"].contains(&name);
+                // These were changed in WriteNow before the merge.
+                if name.ends_with("saved") || name == "includetwice" {
+                    continue;
+                }
                 let mut merge = Merge::new(read(".letter.wn").unwrap(), range[0], range[1]);
                 loop {
                     match merge.step(&metrics) {
@@ -993,13 +1079,20 @@ mod tests {
                         {
                             break;
                         }
-                        Step::Ask { .. } => merge.answer(answers.next().unwrap_or(&"")),
+                        // Later questions got only Return: the answer before.
+                        Step::Ask { before, .. } => merge.answer(answers.next().unwrap_or(&before.as_str())),
                         Step::Problem(_) if name.starts_with("stop") => break,
                         Step::Problem(_) => {}
                     }
                 }
                 seen += 1;
-                let (want, got) = (describe(&want), describe(&merge.finish()));
+                let (mut want, mut got) = (describe(&want), describe(&merge.finish()));
+                if once {
+                    for lines in [&mut want, &mut got] {
+                        let first = lines.iter().position(|l| l.starts_with("body: Page"));
+                        lines.truncate(first.unwrap_or(usize::MAX));
+                    }
+                }
                 if want != got {
                     let differ = want.iter().zip(&got).find(|(w, g)| w != g);
                     failures.push(format!(

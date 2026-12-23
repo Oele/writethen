@@ -269,12 +269,13 @@ final class SelfTest {
         range.fill(from: 2, to: 3)
         expect(range.chosen == (2, 3), "a range of records")
         asked = []
+        let before = documents.documents
         // New Document.
         window.endSheet(sheet, returnCode: NSApplication.ModalResponse(1))
         wait()
         expect(asked == ["message", "message", "message"], "a question for each letter: \(asked)")
-        let letters = documents.documents.last as? Document
-        guard let merged = letters?.windowControllers.first as? DocumentWindowController, merged !== controller else {
+        let letters = documents.documents.first { !before.contains($0) } as? Document
+        guard let merged = letters?.windowControllers.first as? DocumentWindowController else {
             return expect(false, "the letters have a window")
         }
         expect(text(merged) == "Dear Ann\nDear Bob\nDear Carla", "the letters: \(text(merged))")
