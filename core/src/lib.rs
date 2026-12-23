@@ -14,6 +14,7 @@ pub mod merge;
 pub mod navigate;
 pub mod paginate;
 pub mod pict;
+pub mod place;
 pub mod preview;
 pub mod print;
 pub mod rtf;

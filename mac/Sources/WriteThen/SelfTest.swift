@@ -128,7 +128,10 @@ final class SelfTest {
         guard let other = again.windowControllers.first as? DocumentWindowController else { return }
         expect(words(other.shown) == words(controller.shown), "the file opens as it was saved")
         expect(!again.isDocumentEdited, "an opened document has not changed")
-        press("Home", .home, in: other)
+        expect(
+            other.shown.highlight.count == 1 && other.shown.highlight == controller.shown.highlight,
+            "with the word selected that was: \(other.shown.highlight)")
+        toStart(other)
         type("X", in: other)
         other.paste()
         expect(other.shown.lines[0].pieces.map(\.text).joined().hasPrefix("X"), "typed at the start")
@@ -157,6 +160,7 @@ final class SelfTest {
         }
 
         goingBack(again, other, file)
+        try whereItWas(folder.appendingPathComponent("long.wn"))
         try startingWith(other)
 
         let question = TextFile.askLineBreaks
@@ -459,7 +463,7 @@ final class SelfTest {
         let opened = words(controller.shown)
         expect(opened != changed && !document.isDocumentEdited, "Revert to Saved: \(opened[0])")
         expect(controller.session.revertItem == .none, "no backup in a file of WriteThen")
-        press("Home", .home, in: controller)
+        toStart(controller)
         type("Once more: ", in: controller)
         save(document, to: file)
         expect(!document.isDocumentEdited && controller.session.revertItem == .backup, "saved again")
@@ -471,6 +475,47 @@ final class SelfTest {
         expect(words(controller.shown)[0].hasPrefix("Once more: "), "and back: \(words(controller.shown)[0])")
         expect(!document.isDocumentEdited, "which is what was saved")
         expect(controller.session.revertItem == .backup, "the backup is still there")
+    }
+
+    /// To the start: Home only scrolls, and ⌘↑ goes to the first line and from there to its start.
+    private func toStart(_ controller: DocumentWindowController) {
+        controller.act {
+            $0.key("Home")
+            $0.key("alt+Up")
+            $0.key("alt+Up")
+        }
+    }
+
+    /// A document opens with its window where it was, also when that was only scrolled before saving, and
+    /// with the insertion point where it was.
+    private func whereItWas(_ file: URL) throws {
+        func shown(_ document: Document) -> DocumentWindowController? {
+            document.makeWindowControllers()
+            document.showWindows()
+            return document.windowControllers.first as? DocumentWindowController
+        }
+        let document = Document()
+        guard let window = shown(document) else { return expect(false, "a window") }
+        defer { document.close() }
+        window.act { $0.type((1...150).map { "Line \($0)" }.joined(separator: "\r")) }
+        window.scroll(to: 700)
+        wait()
+        try document.data(ofType: Document.writeNow).write(to: file)
+        let again = try Document(contentsOf: file, ofType: Document.writeNow)
+        guard let other = shown(again) else { return expect(false, "a window") }
+        defer { again.close() }
+        wait()
+        expect(abs(window.top - 700) < 1 && abs(other.top - window.top) < 1, "it opens where it was: \(other.top)")
+        type("!", in: other)
+        expect(words(other.shown).last == "Line 150!", "and typing goes on there: \(words(other.shown).last ?? "")")
+        let old = file.deletingLastPathComponent().appendingPathComponent("old long.wn")
+        window.scroll(to: 700)
+        try document.data(ofType: Document.Format.older.rawValue).write(to: old)
+        let older = try Document(contentsOf: old, ofType: Document.writeNow)
+        guard let third = shown(older) else { return expect(false, "a window") }
+        defer { older.close() }
+        wait()
+        expect(abs(third.top - 700) < 1, "one of WriteNow 2.2 too: \(third.top)")
     }
 
     /// File ▸ Save As Default Document, a new document after it, and the way back.
@@ -492,12 +537,7 @@ final class SelfTest {
             window.endSheet(sheet, returnCode: code)
             wait()
         }
-        // To the start: Home only scrolls, and ⌘↑ goes to the first line and from there to its start.
-        controller.act {
-            $0.key("Home")
-            $0.key("alt+Up")
-            $0.key("alt+Up")
-        }
+        toStart(controller)
         let text = words(controller.shown)
         answer(.alertFirstButtonReturn)
         expect(try made() == ["X"], "Cancel keeps no default document")

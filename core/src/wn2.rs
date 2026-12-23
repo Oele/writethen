@@ -8,6 +8,8 @@
 use crate::document::{Break, Document, Numbering, Pages, Paper, Paragraph, Story, special};
 use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Tab, TabKind, Underline};
 use crate::graphic::Graphic;
+use crate::place::WindowPlace;
+use crate::session::ViewKind;
 use crate::style::style_bits;
 use crate::units::Twips;
 use crate::wn::{self, Block, ReadError, record};
@@ -24,6 +26,10 @@ mod at {
     pub const BANDS: usize = 0x04;
     pub const NOTES: usize = 0x08;
     pub const PRINT_RECORD: usize = 0x10;
+    /// The window's top, left, bottom and right on the pages, two bytes each, and what is to be added to
+    /// top and bottom, four bytes (WP1).
+    pub const WINDOW: usize = 0x46;
+    pub const WINDOW_OFFSET: usize = 0x4e;
     pub const FOOTER_HEIGHT: usize = 0x52;
     pub const HEADER_HEIGHT: usize = 0x5c;
     /// The binding margins.
@@ -161,6 +167,18 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     }
     // The second copy is the header of an earlier save, or the same.
     read_with(data, HEADERS[0]).or_else(|e| read_with(data, HEADERS[1]).map_err(|_| e))
+}
+
+/// Where the window was when such a document was saved (WP1). They do not say where the selection was,
+/// as far as is known: WriteNow 4 puts the insertion point at the start.
+pub fn place(data: &[u8], doc: &Document) -> WindowPlace {
+    let start = WindowPlace::start(&doc.paper);
+    let header = HEADERS.iter().find_map(|&at| header(data, at).ok());
+    let scroll = header.and_then(|h| {
+        let top = wn::u16_at(h, at::WINDOW).ok()? as i16;
+        Some(f64::from(top) + f64::from(wn::u32_at(h, at::WINDOW_OFFSET).ok()? as i32))
+    });
+    scroll.map_or(start, |scroll| WindowPlace { scroll, main_scroll: scroll, ..start })
 }
 
 fn read_with(data: &[u8], header_at: usize) -> Result<Document, ReadError> {
@@ -474,6 +492,11 @@ const BLOCK_HEIGHT: f64 = 16384.0;
 /// table's cells come as paragraphs, as when WriteNow 4 writes this format. None if a paragraph,
 /// with the pictures in it, or the whole is too long for the format's 16 and 24 bit lengths.
 pub fn write(doc: &Document) -> Option<Vec<u8>> {
+    write_at(doc, &WindowPlace::start(&doc.paper))
+}
+
+/// The same with the window's place, of which these files keep how far it is scrolled.
+pub fn write_at(doc: &Document, place: &WindowPlace) -> Option<Vec<u8>> {
     let mut out = Out(vec![0; BLOCKS]);
     let mut body = doc.body.clone();
     body.flatten_tables(false);
@@ -564,7 +587,7 @@ pub fn write(doc: &Document) -> Option<Vec<u8>> {
         out.block(&[0, 8, 0, 0, 0, 0])?,
         out.block(&print_record(&doc.paper)[8..])?,
     ];
-    let header = make_header(doc, pointers, main[0].1, out.0.len() as u32);
+    let header = make_header(doc, place, pointers, main[0].1, out.0.len() as u32);
     let mut data = out.0;
     for at in HEADERS {
         data[at..at + HEADER_LEN].copy_from_slice(&header);
@@ -573,7 +596,7 @@ pub fn write(doc: &Document) -> Option<Vec<u8>> {
 }
 
 /// The header of a document just saved. What is not known in it is as WriteNow 4 writes it.
-fn make_header(doc: &Document, pointers: [u32; 5], text: u32, end: u32) -> Vec<u8> {
+fn make_header(doc: &Document, place: &WindowPlace, pointers: [u32; 5], text: u32, end: u32) -> Vec<u8> {
     let (paper, numbering) = (&doc.paper, &doc.numbering);
     let points = |t: Twips| (t.0 / Twips::PER_POINT) as u16;
     let mut h = vec![0; HEADER_LEN];
@@ -587,8 +610,15 @@ fn make_header(doc: &Document, pointers: [u32; 5], text: u32, end: u32) -> Vec<u
         put(4 * i, &long(u32::from(flag::IN_USE) << 24 | at));
     }
     put(0x38, &[0x0900]);
-    // The part of the document the window shows.
-    put(0x46, &[86, 86, 349, 581]);
+    // The part of the document the window shows, as in the root of WriteNow 4 (WP1).
+    let scroll = match place.view {
+        ViewKind::Document => place.scroll,
+        _ => place.main_scroll,
+    };
+    let scroll = scroll.round().max(0.0) as u32;
+    let top = (scroll % 0x4000) as u16;
+    put(at::WINDOW, &[top, 86, top + 263, 581]);
+    put(at::WINDOW_OFFSET, &long(scroll - u32::from(top)));
     // Fixed heights do not exist here: a header is as high as its text (O3, hfheight).
     let high = |set: Twips| points(if paper.fixed_bands { NOT_MEASURED } else { set });
     put(at::FOOTER_HEIGHT, &[high(paper.footer)]);

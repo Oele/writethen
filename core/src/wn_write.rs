@@ -6,19 +6,21 @@
 //! Not written yet: keep-together, character styles on text other than footnote references
 //! and numbers, the paper size and Page Setup settings other than those the model holds.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use crate::document::{
-    Break, CellFormat, CellRect, Document, Numbering, Pages, Paper, Paragraph, Position, Story, Table,
-    special,
+    Break, CellFormat, CellRect, Document, Numbering, Pages, Paper, Paragraph, Story, Table, special,
 };
 use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind};
 use crate::graphic::Graphic;
 use crate::layout::{Frame, Metrics, Widths, lay_out};
 use crate::mac_roman;
-use crate::navigate::Selection;
+use crate::place::WindowPlace;
+use crate::session::ViewKind;
 use crate::style::{self, StyleSheet};
 use crate::units::Twips;
+use crate::wn::tail;
 
 const HEADER: usize = 16;
 const USED: u32 = 0x4000_0000;
@@ -54,12 +56,12 @@ const FOOTNOTE_REFERENCE_STYLE: u8 = style::FOOTNOTE_REFERENCE;
 /// Writes `doc` as a WriteNow 4 document. `metrics` gives the heights of the text that the
 /// index blocks record (WriteNow's own screen fonts make these match what it would write).
 pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
-    write_at(doc, metrics, &Selection::caret(Position::new(0, 0)))
+    write_at(doc, metrics, &WindowPlace::start(&doc.paper))
 }
 
-/// The same with the selection somewhere in the main text, where `wn::place` finds it again: a new
-/// document made after the default one starts there (DD1).
-pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &Selection) -> Vec<u8> {
+/// The same with the window somewhere else than at the start, where it is again when the document is
+/// opened (WP1; `wn::place`).
+pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &WindowPlace) -> Vec<u8> {
     let metrics = &Widths { metrics, fractional: doc.paper.fractional };
     let mut tables = Tables::new();
     let mut out = Out::new();
@@ -69,9 +71,13 @@ pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &Selection) -> Vec
     // run of kept paragraphs (MK2). A long text is cut between paragraphs: WriteNow does not
     // open a block taller than 32767 pixels, and cuts its own texts long before that (F9).
     let mut main_index = Vec::new();
-    // The selection's two ends: the block and the offset in it.
+    // The selection's two ends: the paragraph and the offset in it, and then the block and the offset in
+    // that.
+    let story = doc.story(place.part).unwrap_or(&doc.body);
+    let sought = [place.selection.start(), place.selection.end()]
+        .map(|at| story.paragraphs.get(at.paragraph).map(|p| (p, at.offset)));
     let mut ends = [None; 2];
-    let mut encoder = Encoder::new(BODY, &doc.styles);
+    let mut encoder = Encoder::new(BODY, &doc.styles, sought);
     let paragraphs = &doc.body.paragraphs;
     let heights: Vec<f64> = paragraphs.iter().map(|p| paragraph_height(p, doc, metrics)).collect();
     let mut from = 0;
@@ -87,15 +93,9 @@ pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &Selection) -> Vec
             })
             .unwrap_or(paragraphs.len());
         let group = &paragraphs[from..to];
-        let before = [place.anchor.min(place.active), place.anchor.max(place.active)].map(|p| {
-            let here = (from..to).contains(&p.paragraph);
-            here.then(|| encoder.length_to(group, Position::new(p.paragraph - from, p.offset), &tables))
-        });
         let b = encoder.block(group, &mut tables);
         let at = out.block(kind::TEXT, &b.bytes);
-        for (end, before) in ends.iter_mut().zip(before) {
-            *end = end.or(before.map(|n| (at.0, (HEADER + n) as u32)));
-        }
+        b.ends(at, &mut ends);
         let mut e = b.entry(at, heights[from..to].iter().sum::<f64>() as u32);
         let brk = match group[0].break_before {
             Break::None => 0,
@@ -113,42 +113,43 @@ pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &Selection) -> Vec
         main_index.push(e);
         from = to;
     }
-    let ends = ends.map(|end| end.expect("the selection is in the text"));
-
     let default_header = || header_footer_default(HEADER_STYLE);
     let default_footer = || header_footer_default(FOOTER_STYLE);
-    let mut hf_stories: Vec<(Story, u8)> = vec![
-        (doc.headers.first().cloned().unwrap_or_else(default_header), HEADER_STYLE),
-        (doc.footers.first().cloned().unwrap_or_else(default_footer), FOOTER_STYLE),
+    let mut hf_stories = vec![
+        (or_default(doc.headers.first(), default_header), HEADER_STYLE),
+        (or_default(doc.footers.first(), default_footer), FOOTER_STYLE),
     ];
     let (mut headers, mut footers) = (doc.headers.iter().skip(1), doc.footers.iter().skip(1));
     for c in doc.body.markers() {
         match c {
-            special::HEADER => {
-                hf_stories.push((headers.next().cloned().unwrap_or_else(default_header), HEADER_STYLE))
-            }
-            special::FOOTER => {
-                hf_stories.push((footers.next().cloned().unwrap_or_else(default_footer), FOOTER_STYLE))
-            }
+            special::HEADER => hf_stories.push((or_default(headers.next(), default_header), HEADER_STYLE)),
+            special::FOOTER => hf_stories.push((or_default(footers.next(), default_footer), FOOTER_STYLE)),
             _ => {}
         }
     }
     let mut hf_index = Vec::new();
     let mut hf_blocks = Vec::new();
     for (story, style) in &hf_stories {
-        let b = story_block(story, *style, &doc.styles, &mut tables);
+        let b = Encoder::new(*style, &doc.styles, sought).block(&story.paragraphs, &mut tables);
         let at = out.block(kind::TEXT, &b.bytes);
         hf_index.push(b.entry(at, story_height(story, doc, metrics)));
         hf_blocks.push(at);
+        b.ends(at, &mut ends);
     }
     let mut footnote_index = Vec::new();
     let mut footnote_blocks = Vec::new();
     for story in &doc.footnotes {
-        let b = story_block(story, FOOTNOTE_STYLE, &doc.styles, &mut tables);
+        let b = Encoder::new(FOOTNOTE_STYLE, &doc.styles, sought).block(&story.paragraphs, &mut tables);
         let at = out.block(kind::TEXT, &b.bytes);
         footnote_index.push(b.entry(at, story_height(story, doc, metrics)));
         footnote_blocks.push(at);
+        b.ends(at, &mut ends);
     }
+    // One that is nowhere is at the start.
+    let ends = match ends {
+        [Some(start), Some(end)] => [start, end],
+        _ => [(0x30, HEADER as u32); 2],
+    };
     // After its text blocks, the main text's index lists what each footnote reference and each
     // new header or footer marker brings in, in the order of the markers (F6: without these
     // entries WriteNow stopped the Mac on opening).
@@ -225,7 +226,7 @@ pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &Selection) -> Vec
     }
     let root_len = HEADER + root.len() + ROOT_TAIL;
     let end = out.data.len() + root_len;
-    root.extend(root_tail(ends, end, &doc.paper, &doc.numbering));
+    root.extend(root_tail(place, ends, end, &doc.paper, &doc.numbering));
     let root_at = out.block(kind::ROOT, &root);
 
     let mut data = out.data;
@@ -522,9 +523,18 @@ struct TextBlock {
     bytes: Vec<u8>,
     char_records: bool,
     para_records: bool,
+    /// Where in `bytes` the selection's ends are, if they are in this block.
+    found: [Option<usize>; 2],
 }
 
 impl TextBlock {
+    /// Puts the selection's ends that are in this block, which is written at `at`, into `ends`.
+    fn ends(&self, at: (u32, u32), ends: &mut [Option<(u32, u32)>; 2]) {
+        for (end, found) in ends.iter_mut().zip(self.found) {
+            *end = end.or(found.map(|n| (at.0, (HEADER + n) as u32)));
+        }
+    }
+
     /// The block's index entry: flags, offset, length, height in pixels.
     fn entry(&self, (at, len): (u32, u32), height: u32) -> Vec<u8> {
         let mut flags = USED;
@@ -540,17 +550,11 @@ impl TextBlock {
     }
 }
 
-/// Encodes a story. Text in a header, footer or footnote starts with a paragraph format record
-/// and a character format record that name its paragraph style, as in a new document's default
-/// header and footer; the main text has records only where the format differs from Body Style.
-fn story_block(story: &Story, style: u8, sheet: &StyleSheet, tables: &mut Tables) -> TextBlock {
-    Encoder::new(style, sheet).block(&story.paragraphs, tables)
-}
-
 /// Encodes the paragraphs of one story, block by block: a format record holds until the next
-/// one, also in the next block, so the state carries over.
-#[derive(Clone)]
-struct Encoder {
+/// one, also in the next block, so the state carries over. Text in a header, footer or footnote starts
+/// with a paragraph format record and a character format record, body text only with the records it
+/// needs.
+struct Encoder<'a> {
     style: u8,
     para: ParaFormat,
     /// The last character record's format, character style and paragraph style.
@@ -559,36 +563,57 @@ struct Encoder {
     /// Right after a table or cell record: WriteNow then writes the character record before
     /// the paragraph record, also for an empty paragraph (T1).
     after_table: bool,
+    /// The selection's ends: a paragraph and an offset in it.
+    sought: [Option<(&'a Paragraph, usize)>; 2],
 }
 
-impl Encoder {
+impl<'a> Encoder<'a> {
     /// Text before the first record has the story's style (ES1), so records are needed only
     /// where the text differs from it.
-    fn new(style: u8, sheet: &StyleSheet) -> Encoder {
+    fn new(style: u8, sheet: &StyleSheet, sought: [Option<(&'a Paragraph, usize)>; 2]) -> Encoder<'a> {
         let defaults = StyleSheet::default();
         let s = sheet.get(style).or(defaults.get(style)).expect("WriteNow's own styles");
         let para = s.para.clone().unwrap_or_default();
-        Encoder { style, para, chars: (s.chars.clone(), 0, style), first: true, after_table: false }
+        Encoder { style, para, chars: (s.chars.clone(), 0, style), first: true, after_table: false, sought }
     }
 
-    /// How many bytes of the block of these paragraphs come before a place in them.
-    fn length_to(&self, paragraphs: &[Paragraph], at: Position, tables: &Tables) -> usize {
-        if at == Position::new(0, 0) {
-            return 0;
+    /// Notes where the selection's ends are that lie in `p` between `from` and what `text` adds to it,
+    /// before that is written. The first place there is counts, before the records of what follows.
+    fn seek(&self, p: &Paragraph, from: usize, text: &str, b: &mut TextBlock) {
+        for (sought, found) in self.sought.iter().zip(&mut b.found) {
+            let Some((paragraph, at)) = sought else { continue };
+            if found.is_none() && std::ptr::eq(*paragraph, p) && (from..=from + text.len()).contains(at) {
+                let mut before = Vec::new();
+                put_text(&mut before, text.get(..at - from).unwrap_or(text));
+                *found = Some(b.bytes.len() + before.len());
+            }
         }
-        let mut before = paragraphs[..=at.paragraph].to_vec();
-        before[at.paragraph].split_off(at.offset);
-        before[at.paragraph].mark = None;
-        self.clone().block(&before, &mut tables.clone()).bytes.len() - 1
+    }
+
+    /// The selection's ends at a place where typing has a format of its own come after its record.
+    fn hold(&self, p: &Paragraph, held: usize, b: &mut TextBlock) {
+        for (sought, found) in self.sought.iter().zip(&mut b.found) {
+            if sought.is_some_and(|(paragraph, at)| std::ptr::eq(paragraph, p) && at == held) {
+                *found = Some(b.bytes.len());
+            }
+        }
     }
 
     fn block(&mut self, paragraphs: &[Paragraph], tables: &mut Tables) -> TextBlock {
-        let mut b = TextBlock { bytes: Vec::new(), char_records: false, para_records: false };
+        let mut b =
+            TextBlock { bytes: Vec::new(), char_records: false, para_records: false, found: [None; 2] };
         for p in paragraphs {
             if let Some(t) = &p.table_before {
                 self.table(t, &mut b, tables);
             }
             self.paragraph(p, &mut b, tables);
+        }
+        // A block's very start is before its records.
+        for (sought, found) in self.sought.iter().zip(&mut b.found) {
+            let start = paragraphs.first().filter(|p| p.table_before.is_none());
+            if sought.zip(start).is_some_and(|((p, at), start)| at == 0 && std::ptr::eq(p, start)) {
+                *found = Some(0);
+            }
         }
         b
     }
@@ -642,8 +667,9 @@ impl Encoder {
             for run in p.runs() {
                 let end = at + run.len;
                 while at < end {
-                    while let Some((_, f)) = held.next_if(|(h, _)| *h == at) {
+                    while let Some((h, f)) = held.next_if(|(h, _)| *h == at) {
                         self.char_record(b, tables, f, 0, para_style);
+                        self.hold(p, *h, b);
                     }
                     let stop = held.peek().map_or(end, |(h, _)| *h).min(end);
                     let text = &p.text()[at..stop];
@@ -661,17 +687,22 @@ impl Encoder {
                     }
                     self.first = false;
                     match &run.graphic {
-                        Some(g) => text.chars().for_each(|_| {
+                        Some(g) => text.char_indices().for_each(|(i, _)| {
+                            self.seek(p, at + i, "", b);
                             let number = tables.picture(g);
                             record(&mut b.bytes, record_kind::GRAPHIC, &g.to_record(number));
                         }),
-                        None => put_text(&mut b.bytes, text),
+                        None => {
+                            self.seek(p, at, text, b);
+                            put_text(&mut b.bytes, text);
+                        }
                     }
                     at = stop;
                 }
             }
-            for (_, f) in held {
+            for (h, f) in held {
                 self.char_record(b, tables, f, 0, para_style);
+                self.hold(p, *h, b);
             }
             // An empty paragraph has the format typing there gets before its mark's (E6
             // leave); a first one still names its style.
@@ -687,6 +718,7 @@ impl Encoder {
                     self.first = false;
                 }
             }
+            self.seek(p, p.text().len(), "", b);
             if let Some(mark) = p.mark.as_ref().filter(|m| **m != self.chars.0) {
                 self.char_record(b, tables, mark, 0, para_style);
             }
@@ -727,6 +759,10 @@ pub(crate) fn put_text(out: &mut Vec<u8>, text: &str) {
             c => put_escaped(out, &[mac_roman::encode_char(c).unwrap_or(b'?')]),
         }
     }
+}
+
+fn or_default(story: Option<&Story>, default: impl Fn() -> Story) -> Cow<'_, Story> {
+    story.map_or_else(|| Cow::Owned(default()), Cow::Borrowed)
 }
 
 /// A new document's default header or footer: four empty paragraphs in its style, centred.
@@ -887,9 +923,15 @@ fn settings_13() -> Vec<u8> {
 const ROOT_TAIL: usize = 334;
 
 /// The root's content after the slots, as a new document has it (spec/file-format.md, "The
-/// root's tail"), with the selection's `ends` (a text block and an offset in it) and `end`, the end
-/// of the chain. Offsets below count from the start of the root's content.
-fn root_tail(ends: [(u32, u32); 2], end: usize, paper: &Paper, numbering: &Numbering) -> Vec<u8> {
+/// root's tail"), with where the window is, the selection's `ends` (a text block and an offset in it)
+/// and `end`, the end of the chain. Offsets below count from the start of the root's content.
+fn root_tail(
+    place: &WindowPlace,
+    ends: [(u32, u32); 2],
+    end: usize,
+    paper: &Paper,
+    numbering: &Numbering,
+) -> Vec<u8> {
     const START: usize = 0x8c;
     let mut t = vec![0u8; START + ROOT_TAIL];
     set_u32(&mut t, 0xbc, 0xff80_7ef0);
@@ -897,12 +939,22 @@ fn root_tail(ends: [(u32, u32); 2], end: usize, paper: &Paper, numbering: &Numbe
     set_u16(&mut t, 0xec, 0x0900);
     // 0xfa and 0x1c2 stay 0. A new document has 0xff00 there, and with that at 0xfa WriteNow deletes the
     // file when the document is closed: it takes it for one that nobody has saved (MG5).
-    // The window's vertical scroll position in points (the top of the main text, which starts
-    // at the header height plus 24, less 4) and two sizes, as in documents WriteNow saved: with
-    // these the window opens on the text, as WriteNow's own documents do (F6 "scroll").
-    set_u16(&mut t, 0x10a, 85);
-    set_u16(&mut t, 0x10e, 596);
-    set_u16(&mut t, 0x110, 612);
+    // Where the window is (WP1): its rectangle on the pages, as high and as wide as in documents
+    // WriteNow saved. Far down it goes in the longer number beside it.
+    t[tail::VIEW] = match place.view {
+        ViewKind::Document => 0,
+        ViewKind::Footnotes => 1,
+        ViewKind::HeaderFooter => 0xff,
+    };
+    let scroll = place.scroll.round().max(0.0) as u32;
+    let top = scroll % 0x4000;
+    set_u16(&mut t, tail::WINDOW, top as u16);
+    set_u16(&mut t, tail::WINDOW + 4, top as u16 + 511);
+    set_u16(&mut t, tail::WINDOW + 6, 612);
+    set_u32(&mut t, tail::WINDOW_OFFSET, scroll - top);
+    if place.view != ViewKind::Document {
+        set_u32(&mut t, tail::MAIN_SCROLL, place.main_scroll.round().max(0.0) as u32);
+    }
     // Footer and header height in points.
     set_u16(&mut t, 0x11e, paper.footer.as_points().round() as u16);
     set_u16(&mut t, 0x120, paper.header.as_points().round() as u16);
@@ -961,7 +1013,10 @@ fn root_tail(ends: [(u32, u32); 2], end: usize, paper: &Paper, numbering: &Numbe
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::document::Position;
     use crate::format::{Tab, TabKind};
+    use crate::navigate::Selection;
+    use crate::print::Part;
 
     const UNUSED_BIT: u32 = 0x8000_0000;
 
@@ -1000,28 +1055,82 @@ mod tests {
         }
     }
 
-    /// DD1: the selection's place, in every paragraph of a text with styles, breaks and pictures.
+    /// DD1, WP1: the selection's place, in every paragraph of a text with styles, breaks, pictures and
+    /// tables, in cells, headers, footers and notes, and how far the window is scrolled.
     #[test]
-    fn the_selection_is_found_again() {
-        let mut doc = Document::from_text("Alpha caf\u{e9}\r\rbravo \u{fb01}ne\rcharlie", false);
+    fn the_place_is_found_again() {
+        let mut doc = Document::from_text("Alpha caf\u{e9}\r\rbravo \u{fb01}ne\rcharlie\r\rend", false);
         let bold = CharFormat { bold: true, ..CharFormat::default() };
         doc.body.paragraphs[0].change_format(2..7, |_| bold.clone());
         doc.body.paragraphs[2].break_before = Break::Page;
         doc.body.paragraphs[2].mark = Some(bold.clone());
         doc.body.paragraphs[3].format.alignment = Alignment::Center;
         doc.body.paragraphs[3].hold(3, &bold);
-        let mut places = Vec::new();
-        for (k, p) in doc.body.paragraphs.iter().enumerate() {
-            let ends = p.text().char_indices().map(|(at, _)| at).chain([p.text().len()]);
-            places.extend(ends.map(|at| Position::new(k, at)));
+        let plain = CharFormat::default();
+        for (paragraph, marker) in [(0, special::FOOTNOTE), (1, special::HEADER), (3, special::FOOTER)] {
+            doc.body.insert(Position::new(paragraph, 0), &marker.to_string(), &plain);
         }
-        for &anchor in &places {
-            for &active in places.iter().filter(|p| **p >= anchor) {
-                let place = Selection { anchor, active, goal_x: None };
-                let data = write_at(&doc, &Mono, &place);
-                assert_eq!(crate::wn::place(&data), Some(place));
-                assert_eq!(crate::wn::read(&data).unwrap(), round_trip(&doc));
+        let story = |text: &str| Document::from_text(text, false).body;
+        doc.footnotes = vec![story("a note")];
+        doc.headers = vec![Story::header_footer(), story("one\rtwo")];
+        doc.footers = vec![Story::header_footer(), story("below")];
+        for paragraph in [0, 4] {
+            let mut table = crate::table::new_table(
+                2,
+                2,
+                crate::table::Format(1),
+                100,
+                &Story::default().paragraphs[0],
+                &Mono,
+            );
+            table.cells[1].story = story("cell\r\rmore");
+            table.cells[1].story.paragraphs[0].change_format(1..3, |_| bold.clone());
+            table.cells[3].story = story("last");
+            doc.body.paragraphs[paragraph].table_before = Some(Box::new(table));
+        }
+        let doc = round_trip(&doc);
+        let places = |story: &Story| -> Vec<Position> {
+            let paragraphs = story.paragraphs.iter().enumerate();
+            paragraphs
+                .flat_map(|(k, p)| {
+                    let ends = p.text().char_indices().map(|(at, _)| at).chain([p.text().len()]);
+                    ends.map(move |at| Position::new(k, at)).collect::<Vec<_>>()
+                })
+                .collect()
+        };
+        let mut stories = vec![(ViewKind::Document, Part::Body, doc.body.clone())];
+        for (p, paragraph) in doc.body.paragraphs.iter().enumerate() {
+            let cells = paragraph.table_before.iter().flat_map(|t| &t.cells).enumerate();
+            stories.extend(cells.map(|(c, cell)| (ViewKind::Document, Part::Cell(p, c), cell.story.clone())));
+        }
+        stories.push((ViewKind::HeaderFooter, Part::Header(1), doc.headers[1].clone()));
+        stories.push((ViewKind::HeaderFooter, Part::Footer(1), doc.footers[1].clone()));
+        stories.push((ViewKind::Footnotes, Part::Footnote(0), doc.footnotes[0].clone()));
+        assert_eq!(stories.len(), 12);
+        for (view, part, story) in stories {
+            let places = places(&story);
+            for (i, &anchor) in places.iter().enumerate() {
+                for &active in &places[i..] {
+                    let selection = Selection { anchor, active, goal_x: None };
+                    for scroll in [0.0, 85.0, 40000.0, 70000.0] {
+                        let main_scroll = if view == ViewKind::Document { scroll } else { 40001.0 };
+                        let place = WindowPlace { view, part, selection, scroll, main_scroll };
+                        let data = write_at(&doc, &Mono, &place);
+                        assert_eq!(crate::wn::place(&data), Some(place));
+                    }
+                    let data = write_at(
+                        &doc,
+                        &Mono,
+                        &WindowPlace { view, part, selection, ..WindowPlace::start(&doc.paper) },
+                    );
+                    assert_eq!(crate::wn::read(&data).unwrap(), doc);
+                }
             }
+        }
+        for scroll in [85.0, 40000.0] {
+            let place = WindowPlace { scroll, main_scroll: scroll, ..WindowPlace::start(&doc.paper) };
+            let data = crate::wn2::write_at(&doc, &place).unwrap();
+            assert_eq!(crate::wn2::place(&data, &doc), place);
         }
     }
 

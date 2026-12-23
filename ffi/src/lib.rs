@@ -18,7 +18,8 @@ use writethen_core::format::{Alignment, CharFormat, LineSpacing, TabKind, Underl
 use writethen_core::graphic::{Graphic, Handle, HorizontalLine};
 use writethen_core::layout::Metrics;
 use writethen_core::navigate::Selection;
-use writethen_core::print;
+use writethen_core::place::WindowPlace;
+use writethen_core::print::{self, Part};
 use writethen_core::ruler::Change;
 use writethen_core::session::{Case, PageSetup, Session, TableItem, ViewKind};
 use writethen_core::spelling::Words;
@@ -157,7 +158,8 @@ pub extern "C" fn wt_session_new(metrics: WtMetrics) -> *mut WtSession {
     start(Session::new(ShellMetrics(metrics)))
 }
 
-/// Opens a WriteNow 4 document from its bytes (the data fork); null if it cannot be read.
+/// Opens a WriteNow 4 document from its bytes (the data fork), with the window where it was when it was
+/// saved: what it shows, the selection and how far it is scrolled; null if it cannot be read.
 ///
 /// # Safety
 /// `data` must point at `len` readable bytes.
@@ -170,12 +172,15 @@ pub unsafe extern "C" fn wt_session_open(data: *const u8, len: usize, metrics: W
     let Ok(doc) = writethen_core::wn2::read_any(bytes) else { return std::ptr::null_mut() };
     let metrics = ShellMetrics(metrics);
     if !writethen_core::wn2::is_old(bytes) {
-        let session = Session::open(doc, metrics);
-        let start = session.place();
-        let backup = writethen_core::wn::backup(bytes).map(|b| (b, start));
-        return begin(session, Kept { saved: Some(start), backup });
+        let at = writethen_core::wn::place(bytes).unwrap_or(WindowPlace::start(&doc.paper));
+        let session = Session::open_at(doc, metrics, &at);
+        let backup = writethen_core::wn::backup(bytes).map(|(doc, at)| (doc, at.in_main_text()));
+        return begin(session, Kept { saved: Some(at.in_main_text()), backup });
     }
-    let new = start(Session::open_older(doc, metrics));
+    let at = writethen_core::wn2::place(bytes, &doc);
+    let mut session = Session::open_older(doc, metrics);
+    session.go_to(&at);
+    let new = start(session);
     // Nobody has saved the new document yet (O4: WriteNow asks when it is closed at once).
     unsafe { (*new).2 = Document::default() };
     new
@@ -207,8 +212,11 @@ pub unsafe extern "C" fn wt_session_new_from(
     }
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
     writethen_core::wn::read(bytes).map_or(std::ptr::null_mut(), |doc| {
-        let at = writethen_core::wn::place(bytes).unwrap_or(Selection::caret(Position::new(0, 0)));
-        start(Session::open_at(doc, ShellMetrics(metrics), at))
+        // Only the selection: how far the default document was scrolled does not count (DD1).
+        let selection = writethen_core::wn::place(bytes).map(|at| at.in_main_text());
+        let at = WindowPlace::start(&doc.paper);
+        let at = WindowPlace { selection: selection.unwrap_or(at.selection), ..at };
+        start(Session::open_at(doc, ShellMetrics(metrics), &at))
     })
 }
 
@@ -1686,14 +1694,15 @@ unsafe fn give_bytes(bytes: Vec<u8>, len: *mut usize) -> *mut u8 {
     Box::into_raw(bytes.into_boxed_slice()).cast()
 }
 
-/// Saves the document as WriteNow 4; returns the bytes and puts their number in `len`.
+/// Saves the document as WriteNow 4, with where its window is; returns the bytes and puts their number
+/// in `len`.
 ///
 /// # Safety
 /// `session` must be a live session and `len` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_save(session: *mut WtSession, len: *mut usize) -> *mut u8 {
     let Some(s) = (unsafe { self::session(session) }) else { return std::ptr::null_mut() };
-    unsafe { give_bytes(writethen_core::wn_write::write(&s.document(), s.metrics()), len) }
+    unsafe { give_bytes(writethen_core::wn_write::write_at(&s.document(), s.metrics(), &s.place()), len) }
 }
 
 /// The same as WriteNow 2.2, which keeps less (spec/file-format-2.md); null if it is too long for that.
@@ -1702,7 +1711,8 @@ pub unsafe extern "C" fn wt_save(session: *mut WtSession, len: *mut usize) -> *m
 /// `session` must be a live session and `len` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_save_older(session: *mut WtSession, len: *mut usize) -> *mut u8 {
-    let older = unsafe { self::session(session) }.and_then(|s| writethen_core::wn2::write(&s.document()));
+    let older = unsafe { self::session(session) }
+        .and_then(|s| writethen_core::wn2::write_at(&s.document(), &s.place()));
     older.map_or(std::ptr::null_mut(), |bytes| unsafe { give_bytes(bytes, len) })
 }
 
@@ -1714,7 +1724,12 @@ pub unsafe extern "C" fn wt_save_older(session: *mut WtSession, len: *mut usize)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_default_document(session: *mut WtSession, len: *mut usize) -> *mut u8 {
     let Some(s) = (unsafe { self::session(session) }) else { return std::ptr::null_mut() };
-    unsafe { give_bytes(writethen_core::wn_write::write_at(&s.document(), s.metrics(), &s.place()), len) }
+    let at = WindowPlace {
+        part: Part::Body,
+        selection: s.main_place(),
+        ..WindowPlace::start(&s.document().paper)
+    };
+    unsafe { give_bytes(writethen_core::wn_write::write_at(&s.document(), s.metrics(), &at), len) }
 }
 
 /// Whether the document is another than when it was made, opened or last given to `wt_saved`.
@@ -1735,7 +1750,7 @@ pub unsafe extern "C" fn wt_saved(session: *mut WtSession) {
     if let Some(WtSession(s, _, saved, kept)) = unsafe { session.as_mut() } {
         let before = std::mem::replace(saved, s.document());
         let at = kept.saved.unwrap_or(Selection::caret(Position::new(0, 0)));
-        *kept = Kept { saved: Some(s.place()), backup: Some((before, at)) };
+        *kept = Kept { saved: Some(s.main_place()), backup: Some((before, at)) };
     }
 }
 
@@ -2301,6 +2316,45 @@ mod tests {
             wt_bytes_free(bytes, len);
             assert_eq!(wt_revert_item(opened), 0);
             wt_session_free(opened);
+            wt_session_free(a);
+        }
+    }
+
+    /// WP1: the place goes with both kinds of file, and is no change to the document. A new document made
+    /// after the default one takes the selection only.
+    #[test]
+    fn a_document_opens_where_it_was() {
+        let c = |s: &str| CString::new(s).unwrap();
+        let text = (1..=80).map(|n| format!("Line {n}")).collect::<Vec<_>>().join("\r");
+        let a = wt_session_new(metrics());
+        unsafe {
+            wt_type(a, c(&text).as_ptr());
+            wt_key(a, c("shift+Left").as_ptr());
+            wt_saved(a);
+            wt_set_scroll(a, 700.0);
+            assert!(!wt_changed(a));
+            type Save = unsafe extern "C" fn(*mut WtSession, *mut usize) -> *mut u8;
+            type Open = unsafe extern "C" fn(*const u8, usize, WtMetrics) -> *mut WtSession;
+            let files: [(Save, Open); 3] = [
+                (wt_save, wt_session_open),
+                (wt_save_older, wt_session_open),
+                (wt_default_document, wt_session_new_from),
+            ];
+            let opened = files.map(|(save, open)| {
+                let mut len = 0;
+                let bytes = save(a, &mut len);
+                let b = open(bytes, len, metrics());
+                wt_bytes_free(bytes, len);
+                let scroll = (*b).0.scroll;
+                wt_type(b, c("!").as_ptr());
+                let text = take(wt_export(b, 0));
+                wt_session_free(b);
+                (scroll, text)
+            });
+            let start = Session::new(ShellMetrics(metrics())).scroll;
+            let at_the_end = format!("{}!", text.strip_suffix('0').unwrap()).replace('\r', "\n");
+            let at_the_start = format!("!{text}").replace('\r', "\n");
+            assert_eq!(opened, [(700.0, at_the_end.clone()), (700.0, at_the_start), (start, at_the_end)]);
             wt_session_free(a);
         }
     }

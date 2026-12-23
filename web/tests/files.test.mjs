@@ -213,3 +213,49 @@ pageTest("Save As Default Document", async (tab) => {
   await tab.answer("Don’t Save");
   await tab.shows("");
 });
+
+pageTest("a document opens with its window where it was when it was saved", async (tab) => {
+  const top = () => tab.page.locator("#desk").evaluate((d) => d.scrollTop);
+  const lines = Array.from({ length: 150 }, (_, i) => `Line ${i + 1}`);
+  await tab.fill(lines.join("\n"));
+  await tab.press("⇧ArrowLeft", "⇧ArrowLeft");
+  await tab.page.locator("#desk").evaluate((d) => (d.scrollTop = 700));
+  await becomes("scrolled by hand", async () => (await tab.told("view_json")).scroll, 700);
+  const kinds = [["Kept", "WriteNow"], ["Older", "WriteNow 2.2"]];
+  const files = [];
+  for (const [name, type] of kinds) files.push(await saveAs(tab, name, type));
+  await tab.menu("File", "New");
+  await becomes("a new document at its start", async () => [await tab.text(), (await top()) < 100], ["", true]);
+
+  await tab.choose("#file", "Kept.wn", files[0].content);
+  await becomes("the title", () => tab.title(), "Kept.wn – WriteThen");
+  await becomes("the place", top, 700);
+  assert.equal(await tab.selected(), "50", "what was selected still is");
+  assert.equal(await tab.page.evaluate(() => window.writethen.session.call("changed")), 0, "nothing has changed");
+  await tab.type("!");
+  await tab.shows([...lines.slice(0, -1), "Line 1!"].join("\n"));
+  await tab.press("⌘z", "⌘s"); // To what was saved, for the next one to open without a question.
+
+  // One of WriteNow 2.2 says only how far it was scrolled.
+  await tab.choose("#file", "Older.wn", files[1].content);
+  await becomes("the title", () => tab.title(), "Older (WN4) – WriteThen");
+  await becomes("the place", top, 700);
+  await tab.type("!");
+  await tab.shows([`!${lines[0]}`, ...lines.slice(1)].join("\n"));
+});
+
+pageTest("a document saved in Header/Footer View opens in it", async (tab) => {
+  await tab.type("Text");
+  await tab.press("⇧⌘h");
+  await tab.type("Head");
+  const saved = await saveAs(tab, "Header", "WriteNow");
+  await tab.menu("File", "New");
+  await becomes("a new document", () => tab.text(), "");
+  await tab.choose("#file", "Header.wn", saved.content);
+  await becomes("the title", () => tab.title(), "Header.wn – WriteThen");
+  await tab.type("ing");
+  assert.ok((await tab.lines()).includes("Heading"), "typing goes on in the header");
+  await tab.menu("View", "Document View");
+  await tab.shows("Text");
+  assert.ok((await tab.lines()).includes("Text"), "the main text comes back");
+});

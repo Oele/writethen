@@ -103,9 +103,10 @@ The root's 334 bytes after the slots hold Page Setup settings, the selection and
 | 0xfa | 2 | 0xff00 marks a document that **nobody has saved**: WriteNow deletes its file when it is closed ("What a writer must write", MG5). 0 in saved documents, 0x00ff in some (151 of some 1600, *unknown*) | 0xff00 |
 | 0x1c2 | 2 | 0xff00 in a new document, 0 in saved ones; alone it does no harm (MG5 fa) | 0xff00 |
 | 0xfc | 2 | 0x00ff in 116 of 187 saved documents, else 0; it differed between F5's unchanged controls | 0 |
-| 0x10a | 2 | the window's vertical scroll position in points: 85 in most saved documents, where the main text starts at 89 | 0 |
-| 0x10e, 0x110 | 2 each | 596 or 606, and 612, in most saved documents: perhaps the size of the window's view | 0 |
-| 0x114, 0x124 | 2 each | 85 in a few saved documents, *unknown* | 0 |
+| 0xf2 | 1 | what the window shows: 0 the pages, 1 Footnote View, 0xff Header/Footer View (15 documents, WP1) | 0 |
+| 0x10a | 8 | the part of the pages that the window shows: top, left, bottom and right in points. The top is 85 in most saved documents, where the main text starts at 89 | 0 |
+| 0x112 | 4 | to be added to that top and bottom, 0 in most documents. Up to 30757 has been seen, in documents where the window had gone far down; with 32768 and 65536 there WriteNow opened a document of 200 pages at 40000 and 80000 points (WP1 deep, deeper) | 0 |
+| 0x122 | 4 | how far the main text is scrolled while the window shows another view; else what it was the last time | 0 |
 | 0x11e | 2 | footer height in points (Set Header/Footer Height); WriteNow paginates by it and by 0x120 also when the flag at 0x132 is not set (P4) | 65 |
 | 0x120 | 2 | header height in points | 65 |
 | 0x12c | 4 | 72 and 72, presumably the resolution | 72, 72 |
@@ -389,7 +390,7 @@ Other readers may need more. libmwaw (used as a black box) did not read the writ
 
 Experiment F7 (19 variants, each once) did the same with pictures, horizontal lines and raised text: eleven documents of G1 to G3, H2, L10 and MK4 read and written again, and eight made by WriteThen from the keys and clicks of G2, G3, H2 and L10. WriteNow opened every one and saved the same main text, pictures and frames included (`lab_f7_pictures_opened_in_writenow`), and printed the pictures at the same places.
 
-**The mark of a new document (MG5).** WriteThen first wrote 0xff00 at 0xfa and 0x1c2 of the root, as a new document has them. WriteNow opened such a file, but when its window was closed, without any change to the text, the file was gone from the disk (ours, three runs of three; the Open dialog no longer listed it). With 0 at both it is still there (mended, three of three), and so it is with 0 at 0xfa only (fa, once). It takes a file with that mark for the one it makes itself behind a new, untitled window, which it throws away. The previous root's entry has nothing to do with it: a file with the mark and a previous root was deleted (prev, once), one of WriteNow's own without a previous root was not (theirs0, once). A merge closes the documents it includes, which is why INCLUDE found a file of WriteThen's only once ([merge.md](merge.md)). A WriteNow 2.2 document that WriteThen wrote stays (older, once): WriteNow opens it as a new document beside it, and only that one goes.
+**The mark of a new document (MG5).** WriteThen first wrote 0xff00 at 0xfa and 0x1c2 of the root, as a new document has them. WriteNow opened such a file, but when its window was closed, without any change to the text, the file was gone from the disk (ours, three runs of three; the Open dialog no longer listed it). With 0 at both it is still there (mended, three of three), and so it is with 0 at 0xfa only (fa, once), but not with 0 at 0x1c2 only (c2, once). A document WriteNow had saved itself was deleted too once the mark was put in it (theirsff, once). It takes a file with that mark for the one it makes itself behind a new, untitled window, which it throws away. The previous root's entry has nothing to do with it: a file with the mark and a previous root was deleted (prev, once), one of WriteNow's own without a previous root was not (theirs0, once). A merge closes the documents it includes, which is why INCLUDE found a file of WriteThen's only once ([merge.md](merge.md)). A WriteNow 2.2 document that WriteThen wrote stays (older, once): WriteNow opens it as a new document beside it, and only that one goes.
 
 **What else differs** between the root WriteThen writes and the one WriteNow wrote for the same document, compared word by word for 14 documents (F1 to F3, F5, F9, G3, ST8, T1, WP1):
 
@@ -401,6 +402,8 @@ Experiment F7 (19 variants, each once) did the same with pictures, horizontal li
 | 0x14e, 0x152 | 0 instead of the header's and footer's heights again | 0 in 342 documents that WriteNow saved |
 | 0xee | 0; 0xff00 or 0x00ff in some documents saved with something selected | 0 in 184 of 268 of those |
 | 0x192 to 0x19d, 0x1a6 to 0x1b1 | the insertion point's place on the page and its line's height are not worked out | WriteNow wrote the right ones when it saved the file again (WP1) |
+
+WP1 had WriteNow open eight of its own documents that WriteThen had read and written again, saved with the window and the selection in different places and views (each once). It showed the same as with its own file, and what was typed came in the same place. Typing at the start of a centred bold paragraph after a plain one, before a bold word and below a table gave what it gives in WriteNow (ours-second, ours-run, ours-table, each once).
 
 What it does not need: the print record (all zeros opened), the heights in the index blocks (zeros opened), the six bytes after a paragraph style's character fields (zeros opened), and the header fields and padding F4 tested. With the scroll position at 0, the window opened at the top of the page instead of at the text.
 

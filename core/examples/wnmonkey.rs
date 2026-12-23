@@ -354,7 +354,7 @@ fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
                 "revert".to_owned()
             }
             _ => {
-                n.saved = Some((s.document(), s.place()));
+                n.saved = Some((s.document(), s.main_place()));
                 "save".to_owned()
             }
         },
@@ -458,6 +458,28 @@ fn round_trip(doc: &Document, metrics: &ScreenMetrics) -> Result<(), String> {
     differ(&first, &second).map_or(Ok(()), |d| Err(format!("as WriteNow 2.2 again: {d}")))
 }
 
+/// Whether the window's place is found again in the file the document is saved in, and is the same when
+/// that is opened (WP1).
+fn place_comes_back(s: &Session<&ScreenMetrics>, metrics: &ScreenMetrics) -> Result<(), String> {
+    let (doc, mut at) = (s.document(), s.place());
+    (at.selection, at.scroll, at.main_scroll) = (
+        Selection { anchor: at.selection.start(), active: at.selection.end(), goal_x: None },
+        at.scroll.round(),
+        at.main_scroll.round(),
+    );
+    let bytes = writethen_core::wn_write::write_at(&doc, metrics, &at);
+    let read = writethen_core::wn::place(&bytes).ok_or("no place in the file")?;
+    if read != at {
+        return Err(format!("the place read is {read:?} for {at:?}"));
+    }
+    let back = writethen_core::wn::read(&bytes).map_err(|e| format!("not read back: {e:?}"))?;
+    let opened = Session::open_at(back, metrics, &at).place();
+    if (opened.view, opened.part, opened.selection) != (at.view, at.part, at.selection) {
+        return Err(format!("opened at {opened:?} for {at:?}"));
+    }
+    Ok(())
+}
+
 /// Whether the paragraphs of the tables' cells all name their style, as the file has it.
 fn cells_name_styles(s: &Session<&ScreenMetrics>) -> Result<(), String> {
     let doc = s.document();
@@ -540,6 +562,7 @@ fn main() {
                         return Err(format!("references and notes: {refs} and {notes}"));
                     }
                     round_trip(&doc, &metrics)?;
+                    place_comes_back(&session, &metrics)?;
                     log.push("undo, redo".to_owned());
                     session.undo();
                     selection_in_text(&session)?;

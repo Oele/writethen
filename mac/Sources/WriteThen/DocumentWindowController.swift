@@ -124,13 +124,18 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         ruler.show(format.ruler, paperLeft: page.paperLeft - scrollView.contentView.bounds.minX)
     }
 
-    private func tellWindow() {
+    /// Tells the core what part of the document the window shows: also before it is saved, as the file
+    /// says where the window was.
+    func tellWindow() {
         let window = scrollView.contentView.bounds
         told = max(0, window.minY)
         session.setWindow(top: told, height: window.height)
     }
 
-    private func scroll(to y: Double) {
+    /// How far the window is scrolled.
+    var top: Double { scrollView.contentView.bounds.minY }
+
+    func scroll(to y: Double) {
         let clip = scrollView.contentView
         let most = max(0, page.frame.height - clip.bounds.height)
         clip.scroll(to: NSPoint(x: clip.bounds.minX, y: min(max(0, y), most)))

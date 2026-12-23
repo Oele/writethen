@@ -15,11 +15,15 @@
 //! (V6). `--marks` gives text in `<bold italic 18|...>` that format. `--fractional` turns Page Setup's Fractional Widths on, `--columns N` sets Page
 //! Setup's Number of Columns, `--wrap N` its Page Wrap Factor in points. With
 //! $WRITETHEN_LAB set, the heights the index blocks record come from the lab's screen font
-//! metrics; otherwise from a rough guess. `--older` writes WriteNow 2.2 instead of 4.
+//! metrics; otherwise from a rough guess. `--older` writes WriteNow 2.2 instead of 4. The window's place
+//! is that of the document read, or with `--at P,N` at character N of paragraph P, both from 0, and with
+//! `--scroll N` that many points down (WP1).
 
 use writethen_core::document::{Break, Document, Pages, Paragraph, Position, Story, special};
 use writethen_core::format::{Alignment, Tab, TabKind, Underline, VerticalPosition};
 use writethen_core::layout::{Metrics, ScreenMetrics};
+use writethen_core::navigate::Selection;
+use writethen_core::place::WindowPlace;
 use writethen_core::units::Twips;
 use writethen_core::{format::CharFormat, wn, wn_write, wn2};
 
@@ -129,6 +133,8 @@ fn main() {
     let (mut header, mut footer) = (None, None);
     let (mut columns, mut wrap) = (None, None);
     let mut odd_header = None;
+    let mut at: Option<(usize, usize)> = None;
+    let mut scroll = None;
     let mut flag = |name: &str| args.iter().position(|a| a == name).map(|at| args.remove(at)).is_some();
     let (fractional, marks, older) = (flag("--fractional"), flag("--marks"), flag("--older"));
     while args.len() > 2 && args[0].starts_with("--") {
@@ -141,6 +147,8 @@ fn main() {
             "--odd-header" => odd_header = Some(value),
             "--columns" => columns = value.parse::<u8>().ok(),
             "--wrap" => wrap = value.parse::<i32>().ok(),
+            "--at" => at = value.split_once(',').and_then(|(p, n)| Some((p.parse().ok()?, n.parse().ok()?))),
+            "--scroll" => scroll = value.parse::<f64>().ok(),
             other => {
                 eprintln!("unknown option {other}");
                 std::process::exit(2);
@@ -150,7 +158,7 @@ fn main() {
     let [input, output] = args.as_slice() else {
         eprintln!(
             "usage: wnrewrite [--font NAME] [--size N] [--header TEXT] [--footer TEXT] [--odd-header TEXT] \
-             [--columns N] [--wrap N] IN OUT"
+             [--columns N] [--wrap N] [--at P,N] [--scroll N] IN OUT"
         );
         std::process::exit(2);
     };
@@ -293,9 +301,20 @@ fn main() {
         Some(m) => m,
         None => &Rough,
     };
+    let old = wn2::is_old(&data).then(|| wn2::place(&data, &doc));
+    let mut place = old.or_else(|| wn::place(&data)).unwrap_or(WindowPlace::start(&doc.paper));
+    if let Some((paragraph, nth)) = at {
+        let text = doc.body.paragraphs[paragraph].text();
+        let offset = text.char_indices().nth(nth).map_or(text.len(), |(at, _)| at);
+        let selection = Selection::caret(Position::new(paragraph, offset));
+        place = WindowPlace { selection, ..WindowPlace::start(&doc.paper) };
+    }
+    if let Some(scroll) = scroll {
+        (place.scroll, place.main_scroll) = (scroll, scroll);
+    }
     let bytes = match older {
-        true => wn2::write(&doc).expect("short enough for WriteNow 2.2"),
-        false => wn_write::write(&doc, metrics),
+        true => wn2::write_at(&doc, &place).expect("short enough for WriteNow 2.2"),
+        false => wn_write::write_at(&doc, metrics, &place),
     };
     if let Err(e) = std::fs::write(output, bytes) {
         eprintln!("cannot write {output}: {e}");

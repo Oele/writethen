@@ -16,6 +16,7 @@ use crate::format::{
 use crate::graphic::{Graphic, Handle, HorizontalLine};
 use crate::layout::{Frame, Line, Metrics, Widths, lay_out};
 use crate::navigate::{self, Click, Layout, Move, Selection, Unit};
+use crate::place::WindowPlace;
 use crate::print::Part;
 use crate::screen::{self, BlockKind, PageView, Stack};
 use crate::spelling::{self, Words};
@@ -1074,21 +1075,58 @@ impl<M: Metrics> Session<M> {
         }
     }
 
-    /// A new document made after a default one, with the selection `at` it had when it was saved (DD1).
-    pub fn open_at(document: Document, metrics: M, at: Selection) -> Session<M> {
+    /// Opens a document with its window where it was when it was saved (WP1): what it showed, the
+    /// selection, and how far it was scrolled, as far as the pages go now.
+    pub fn open_at(document: Document, metrics: M, at: &WindowPlace) -> Session<M> {
         let mut session = Session::open(document, metrics);
-        let there = |p: Position| {
-            session.story.paragraphs.get(p.paragraph).is_some_and(|q| q.text().is_char_boundary(p.offset))
-        };
-        if there(at.anchor) && there(at.active) {
-            session.selection = at;
-        }
+        session.go_to(at);
         session
+    }
+
+    /// Puts the window of a document just opened where `at` says, or as near as there is something.
+    pub fn go_to(&mut self, at: &WindowPlace) {
+        self.scroll_to(at.main_scroll);
+        self.show(at.view);
+        if self.view_kind != at.view {
+            return;
+        }
+        let there = match at.part {
+            Part::Body | Part::Cell(..) if at.view != ViewKind::Document => false,
+            Part::Body => true,
+            Part::Cell(p, c) => {
+                let table = self.story.paragraphs.get(p).and_then(|p| p.table_before.as_ref());
+                table.is_some_and(|t| c < t.cells.len())
+            }
+            part => self.view_parts().contains(&part),
+        };
+        if there {
+            self.retarget(at.part);
+            self.choose_cell();
+            let ends = [at.selection.anchor, at.selection.active];
+            let paragraphs = &self.story.paragraphs;
+            let known = |p: &Position| {
+                paragraphs.get(p.paragraph).is_some_and(|q| q.text().is_char_boundary(p.offset))
+            };
+            if ends.iter().all(known) {
+                self.selection = at.selection;
+            }
+        }
+        self.scroll_to(at.scroll);
+    }
+
+    /// Where the window is: a document is saved with that.
+    pub fn place(&self) -> WindowPlace {
+        let main_scroll = match self.view_kind {
+            ViewKind::Document => self.scroll,
+            _ => self.main_scroll,
+        };
+        let (part, selection) = (self.target, self.selection);
+        WindowPlace { view: self.view_kind, part, selection, scroll: self.scroll, main_scroll }
     }
 
     /// The selection in the main text, for [`Self::revert`] and the default document: its start while the insertion point is
     /// in a table's cell.
-    pub fn place(&self) -> Selection {
+    pub fn main_place(&self) -> Selection {
         let (part, selection) = match self.view_kind {
             ViewKind::Document => (self.target, self.selection),
             _ => (self.main_part, self.main_selection),
@@ -5981,6 +6019,41 @@ mod tests {
         assert_eq!(cells(&s), ["a", ""]);
     }
 
+    /// WP1: a document opens where its window was, or as near as there is something.
+    #[test]
+    fn a_document_opens_where_it_was() {
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text(&(1..=80).map(|n| format!("Line {n}")).collect::<Vec<_>>().join("\r"));
+        s.key("shift+Left").unwrap();
+        s.scroll_to(700.0);
+        let (doc, at) = (s.document(), s.place());
+        let open = |doc: &Document, at: &WindowPlace| {
+            let s = Session::open_at(doc.clone(), ScreenMetrics::default(), at);
+            assert_eq!(s.document(), *doc, "opening changes nothing");
+            s
+        };
+        assert_eq!(open(&doc, &at).place(), at);
+        let scrolled = |scroll: f64| open(&doc, &WindowPlace { scroll, main_scroll: scroll, ..at }).scroll;
+        assert_eq!((scrolled(20000.0), scrolled(-100.0)), (3.0 * 802.0 - WINDOW_HEIGHT, 0.0)); // far, minus
+        let nowhere = Selection::caret(Position::new(90, 0));
+        let opened = open(&doc, &WindowPlace { selection: nowhere, ..at }).place();
+        assert_eq!((opened.selection, opened.scroll), (Selection::caret(Position::new(0, 0)), 700.0));
+        // The document has no notes to show.
+        let notes = WindowPlace { view: ViewKind::Footnotes, part: Part::Footnote(0), scroll: 0.0, ..at };
+        let opened = open(&doc, &notes).place();
+        assert_eq!((opened.view, opened.part, opened.scroll), (ViewKind::Document, Part::Body, 700.0));
+
+        s.caret(Position::new(3, 0));
+        s.insert_header_footer(false).unwrap();
+        s.type_text("Head");
+        let (doc, at) = (s.document(), s.place());
+        assert_eq!((at.view, at.part, at.main_scroll), (ViewKind::HeaderFooter, Part::Header(1), 700.0));
+        let mut again = open(&doc, &at);
+        assert_eq!(again.place(), at);
+        again.show(ViewKind::Document);
+        assert_eq!((again.scroll, again.target), (700.0, Part::Body));
+    }
+
     /// B1 header: Revert to Saved in Header/Footer View, and Undo there.
     #[test]
     fn revert_in_a_header() {
@@ -5989,7 +6062,7 @@ mod tests {
         s.type_text("One ");
         s.insert_header_footer(false).unwrap();
         s.type_text("Two ");
-        let (saved, at) = (s.document(), s.place());
+        let (saved, at) = (s.document(), s.main_place());
         s.type_text("Three");
         let changed = s.document();
         s.revert(saved.clone(), at);

@@ -19,6 +19,9 @@ use crate::format::{
 use crate::graphic::Graphic;
 use crate::mac_roman;
 use crate::navigate::Selection;
+use crate::place::WindowPlace;
+use crate::print::Part;
+use crate::session::ViewKind;
 use crate::style::{self, Style, StyleKind, StyleSheet};
 use crate::units::Twips;
 
@@ -52,6 +55,18 @@ const HEADER: usize = 16;
 const SLOTS: usize = 0x14;
 /// Where the root keeps the start and the end of the selection.
 const SELECTION: [usize; 2] = [0x18e, 0x1a2];
+
+/// Fields of the root that say where the window was (WP1), counted from the start of its content.
+pub(crate) mod tail {
+    /// What it shows: 0 the pages, 1 the footnotes, 0xff the headers and footers.
+    pub const VIEW: usize = 0xf2;
+    /// Its top, left, bottom and right on the pages, in points, two bytes each.
+    pub const WINDOW: usize = 0x10a;
+    /// To be added to the top and the bottom.
+    pub const WINDOW_OFFSET: usize = 0x112;
+    /// How far the main text is scrolled while the window shows something else.
+    pub const MAIN_SCROLL: usize = 0x122;
+}
 /// An entry (in the root's slots and in index blocks) whose flags have this bit is unused.
 const UNUSED: u32 = 0x8000_0000;
 const IN_USE: u32 = 0x4000_0000;
@@ -401,37 +416,91 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
 }
 
 /// The document as it was saved the time before, which the file still holds: what Revert to Backup
-/// goes back to (B1). A document saved once has the empty one it began as; WriteThen's files have
-/// none.
-pub fn backup(data: &[u8]) -> Option<Document> {
+/// goes back to (B1), and its place then. A document saved once has the empty one it began as;
+/// WriteThen's files have none.
+pub fn backup(data: &[u8]) -> Option<(Document, WindowPlace)> {
     let root = block(data, root_offset(data).ok()?, kind::ROOT).ok()?;
     match u32_at(root, 4).ok()? {
         0 => None,
-        previous => read_root(data, previous as usize).ok(),
+        previous => {
+            let doc = read_root(data, previous as usize).ok()?;
+            let at = place_in(data, previous as usize, &doc)?;
+            Some((doc, at))
+        }
     }
 }
 
-/// Where the selection was in the main text when the document was saved: a new document starts there
-/// when it is made after the default document (DD1). None if it was elsewhere.
-pub fn place(data: &[u8]) -> Option<Selection> {
-    let root = block(data, root_offset(data).ok()?, kind::ROOT).ok()?;
-    let index = slot_block(data, root, slot::MAIN_TEXT, kind::INDEX).ok()??;
-    let main = indexed(data, index, kind::TEXT).ok()?;
+/// Where the window was when the document was saved: it opens there (WP1). A selection that is
+/// nowhere in the document is the start of the main text.
+pub fn place(data: &[u8]) -> Option<WindowPlace> {
+    let at = root_offset(data).ok()?;
+    place_in(data, at, &read_root(data, at).ok()?)
+}
+
+fn place_in(data: &[u8], root_at: usize, doc: &Document) -> Option<WindowPlace> {
+    let root = block(data, root_at, kind::ROOT).ok()?;
+    let start = WindowPlace::start(&doc.paper);
+    // The window's top, and what is to be added to it in a long document.
+    let long = |at: usize| u32_at(root, at).ok().map(|n| f64::from(n as i32));
+    let scroll = f64::from(u16_at(root, tail::WINDOW).ok()? as i16) + long(tail::WINDOW_OFFSET)?;
+    let view = match root.get(tail::VIEW)? {
+        0xff => ViewKind::HeaderFooter,
+        1 => ViewKind::Footnotes,
+        _ => ViewKind::Document,
+    };
+    let main_scroll = if view == ViewKind::Document { scroll } else { long(tail::MAIN_SCROLL)? };
+    let (part, selection) = selected(data, root, doc).unwrap_or((start.part, start.selection));
+    Some(WindowPlace { view, part, selection, scroll, main_scroll })
+}
+
+/// The selection and the story it is in.
+fn selected(data: &[u8], root: &[u8], doc: &Document) -> Option<(Part, Selection)> {
+    let blocks = |slot: usize| match slot_block(data, root, slot, kind::INDEX) {
+        Ok(Some(index)) => indexed(data, index, kind::TEXT).unwrap_or_default(),
+        _ => Vec::new(),
+    };
     let settings = slot_block(data, root, slot::SETTINGS, kind::SETTINGS).ok().flatten();
     let pictures = |n| picture(data, settings.unwrap_or_default(), n);
-    // The text up to there is read, with a character after it that no text has.
-    let end = |at: usize| -> Option<Position> {
-        let (in_block, offset) = (u32_at(root, at).ok()? as usize, u32_at(root, at + 4).ok()? as usize);
-        let k =
-            main.iter().position(|b| b.2.as_ptr() as usize == data.as_ptr() as usize + in_block + HEADER)?;
-        let text = [main[k].2.get(..offset.checked_sub(HEADER)?)?, &[1]].concat();
-        let mut before = main[..k].to_vec();
-        before.push((main[k].0, main[k].1, &text));
-        let story = story(&before, &[], &[], &pictures, Default::default(), &mut Held::default()).ok()?;
-        let last = story.paragraphs.last()?.text().strip_suffix('\u{1}')?.len();
-        Some(Position::new(story.paragraphs.len() - 1, last))
+    // The text up to there is read, with a character after it that no text has: in the main text also
+    // in a table's cell, and then with the table's end after that.
+    let position = |blocks: &[Block], offset: usize| -> Option<(Option<(usize, usize)>, Position)> {
+        let (last, before) = blocks.split_last()?;
+        let text = last.2.get(..offset.checked_sub(HEADER)?)?;
+        [&[1][..], &[1, record::TABLE, 0, record::END]].into_iter().find_map(|end| {
+            let text = [text, end].concat();
+            let blocks = [before, &[(last.0, last.1, &text)]].concat();
+            let mut story =
+                story(&blocks, &[], &[], &pictures, Default::default(), &mut Held::default()).ok()?;
+            let mut cell = None;
+            if end.len() > 1 {
+                let table = story.paragraphs.last_mut()?.table_before.take()?;
+                cell = Some((story.paragraphs.len() - 1, table.cells.len().checked_sub(1)?));
+                story = table.cells.into_iter().next_back()?.story;
+            }
+            let n = story.paragraphs.last()?.text().strip_suffix('\u{1}')?.len();
+            Some((cell, Position::new(story.paragraphs.len() - 1, n)))
+        })
     };
-    Some(Selection { anchor: end(SELECTION[0])?, active: end(SELECTION[1])?, goal_x: None })
+    let (main, bands, notes) =
+        (blocks(slot::MAIN_TEXT), blocks(slot::HEADERS_FOOTERS), blocks(slot::FOOTNOTES));
+    let end = |at: usize| -> Option<(Part, Position)> {
+        let (in_block, offset) = (u32_at(root, at).ok()? as usize, u32_at(root, at + 4).ok()? as usize);
+        let find = |blocks: &[Block]| {
+            blocks.iter().position(|b| b.2.as_ptr() as usize == data.as_ptr() as usize + in_block + HEADER)
+        };
+        if let Some(k) = find(&main) {
+            let (cell, at) = position(&main[..=k], offset)?;
+            return Some((cell.map_or(Part::Body, |(p, c)| Part::Cell(p, c)), at));
+        }
+        let (part, block) = match (find(&bands), find(&notes)) {
+            (Some(k), _) => (*doc.bands().get(k)?, bands[k]),
+            (None, Some(k)) => (Part::Footnote(k), notes[k]),
+            _ => return None,
+        };
+        Some((part, position(&[block], offset)?.1))
+    };
+    let (start, end) = (end(SELECTION[0])?, end(SELECTION[1])?);
+    (start.0 == end.0).then_some((start.0, Selection { anchor: start.1, active: end.1, goal_x: None }))
 }
 
 fn root_offset(data: &[u8]) -> Result<usize, ReadError> {
@@ -908,7 +977,7 @@ mod tests {
         let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
         let texts = |name: &str| {
             let data = std::fs::read(std::path::Path::new(&lab).join("docs/B1").join(name)).ok()?;
-            Some((read(&data).unwrap().body.text(), backup(&data).map(|d| d.body.text())))
+            Some((read(&data).unwrap().body.text(), backup(&data).map(|d| d.0.body.text())))
         };
         for (name, now, before) in [
             ("twice.first", "One ", Some("")),
@@ -927,7 +996,9 @@ mod tests {
         for (name, paragraph, offset) in [("text.wn", 0, 17), ("ruler.wn", 1, 1), ("where.wn", 0, 7)] {
             let path = std::path::Path::new(&lab).join("docs/DD1").join(name);
             let Ok(data) = std::fs::read(path) else { continue };
-            assert_eq!(place(&data), Some(Selection::caret(Position::new(paragraph, offset))), "{name}");
+            let at = place(&data).expect("a place");
+            let caret = Selection::caret(Position::new(paragraph, offset));
+            assert_eq!((at.part, at.selection), (Part::Body, caret), "{name}");
         }
     }
 

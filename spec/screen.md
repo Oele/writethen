@@ -138,6 +138,22 @@ Held open (ST11, once each), the first lists New Paragraph Style… with ⇧⌘Y
 
 A new document, and one opened with the default header, footer and factor, shows its first line at screen y 64: the window is scrolled 85 pixels down the first page. With the first line closer to the page's top the window is scrolled less, in steps of 16: 69 with a factor of 6 (first line at 71), 53 with header and footer of 30 (first line at 54). Leaving the active ruler scrolls the window to the top of the page (spec/editing.md), which puts the first line at 149.
 
+A document that was saved opens with its window as it was then (WP1, 17 variants, each once):
+
+- as far down the pages (middle, range), also when that is not where the insertion point is (away, above);
+- with the insertion point there (middle), or the same text selected, so that typing replaces it (word, range), in a table's cell too (cell);
+- in Header/Footer View or Footnote View, with the insertion point in that header or note (header, note). Document View then shows the main text as far down as it was;
+- in a window of the same size at the same place on the screen (window);
+- at the end of the document if the place lies beyond it (far, far2), at the top of the first page for one above it (minus, zero).
+
+Scrolling alone changes nothing in the file, and closing does not ask: a document that was scrolled back to the start after it was saved opened where it had been saved (later). WriteNow does not notice a selection that the file puts past the end of its text or in no text at all (past, lost; made by hand): it opens the document, and what is typed then goes nowhere.
+
+Beyond 65535 points, from the 82nd page on, WriteNow opens a document in the right place too, but the next character typed there makes the window jump to a place 65536 points higher up; the text goes where it should (deep, deeper: 8000 lines). WriteThen stays with the insertion point.
+
+A document of WriteNow 2.2 opens as far down as it was, with the insertion point at the start of the text (O2).
+
+WriteThen does the same, but for the window's size and place, which it leaves to the platform: WriteNow's documents were saved for screens of 512 or 640 points. With a selection that is nowhere the insertion point is at the start.
+
 The core's `screen` module places lines and pages this way, and its session maps the lab's clicks through it: all keyboard, mouse and editing logs still replay to WriteNow's documents.
 
 ## Scrolling (K4, K5)

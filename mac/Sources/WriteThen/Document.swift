@@ -70,7 +70,8 @@ final class Document: NSDocument {
     override class var autosavesInPlace: Bool { false }
 
     override func data(ofType typeName: String) throws -> Data {
-        switch Format(rawValue: typeName) {
+        for case let window as DocumentWindowController in windowControllers { window.tellWindow() }
+        return switch Format(rawValue: typeName) {
         case .text: Data(session.text(lineBreaks: false).utf8)
         case .lines: Data(session.text(lineBreaks: true).utf8)
         case .older:

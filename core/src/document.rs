@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use crate::format::{CharFormat, ParaFormat, Rgb};
 use crate::graphic::Graphic;
+use crate::print::Part;
 use crate::units::Twips;
 
 /// A stretch of text with one character format. `len` counts bytes of the paragraph's UTF-8 text.
@@ -892,6 +893,37 @@ impl Document {
     pub fn pages(&self, footer: bool, i: usize) -> Pages {
         let list = if footer { &self.footer_pages } else { &self.header_pages };
         list.get(i).copied().unwrap_or_default()
+    }
+
+    /// The story a part is, if there is one.
+    pub fn story(&self, part: Part) -> Option<&Story> {
+        match part {
+            Part::Body => Some(&self.body),
+            Part::Header(i) => self.headers.get(i),
+            Part::Footer(i) => self.footers.get(i),
+            Part::Footnote(i) => self.footnotes.get(i),
+            Part::Cell(p, c) => {
+                let table = self.body.paragraphs.get(p)?.table_before.as_deref()?;
+                table.cells.get(c).map(|cell| &cell.story)
+            }
+        }
+    }
+
+    /// The headers and footers in the order a file has them: the two every document has, then the ones
+    /// markers bring in.
+    pub fn bands(&self) -> Vec<Part> {
+        let (mut headers, mut footers) = (0, 0);
+        let mut parts = vec![Part::Header(0), Part::Footer(0)];
+        for c in self.body.markers() {
+            if c == special::HEADER {
+                headers += 1;
+                parts.push(Part::Header(headers));
+            } else if c == special::FOOTER {
+                footers += 1;
+                parts.push(Part::Footer(footers));
+            }
+        }
+        parts
     }
 
     /// A text file as a document (I1): each line is a paragraph. With `line_breaks` its lines

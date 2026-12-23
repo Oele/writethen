@@ -37,7 +37,8 @@ Offsets from the start of the file, for the first copy. It is an earlier form of
 | 0x14 | 4 | pointer to a block of numbers of four bytes after its own length (2 bytes): *unknown*, perhaps words the spelling checker was to skip. 9 of the 27 old documents have 1 to 36 of them that look like chance numbers | 8 and one 0 |
 | 0x18 | 4 | pointer to the Print Manager's print record (`TPrint`, 120 bytes) | |
 | 0x40 | 2 | *unknown* | 0x0900, as in all old documents |
-| 0x4e | 8 | the part of the document that the window showed: top, left, bottom and right in points, from the document's start; of a place past 65535 the low 16 bits. BatchPrint_Manual has 2576 at the top, 53 points into its fourth page of 841, and that is what WriteNow 4 shows on opening it (O2) | 86, 86, 349, 581 |
+| 0x4e | 8 | the part of the document that the window showed: top, left, bottom and right in points, from the document's start. BatchPrint_Manual has 2576 at the top, 53 points into its fourth page of 841, and that is what WriteNow 4 shows on opening it (O2) | 86, 86, 349, 581 |
+| 0x56 | 4 | to be added to that top and bottom, as in WriteNow 4 (0x112 of its root): 25 to 15312 in 21 of 27 old documents. With it WriteNow 4 opens them where they were, or at the end where they would reach past it: Crossword_Puzzler_Manual says 5216 and opened at 5093 (O2) | 0 |
 | 0x5a | 2 | the height of the default footer and 1: 65 for four lines of 16 | 66 |
 | 0x64 | 2 | the height of the header of the last page seen and 1, *likely* | 66 |
 | 0x6a | 1 | 0xff for Auto-Number Footnotes, which WriteNow 4 turns on for those files and off for the others (O1, O2, O3: 112 files). In what it saves itself it is 0 for a document without footnotes, also when it is on | 0 or 0xff |
@@ -156,6 +157,7 @@ WriteThen reads what WriteNow 4 made of these files (O1 and O2, 86 documents, an
 
 ## Open questions
 
+- How far down WriteNow 4 opens such a document when the place is on a later page. One of 80 lines that WriteThen wrote with 1087 points as its place, on the second of three pages, opened at 281, the end of the first page (WP1 ours-older, once); BatchPrint_Manual opened at its 2576. WriteThen goes to the place itself.
 - What WriteNow 2.2 itself makes of these files. Only documents that it wrote were at hand, not the program.
 - The words marked *unknown* above, the flag 0x08 of index entries before all.
 - What a column break was in WriteNow 2.2, if it had one: no old document has shown one.
