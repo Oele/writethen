@@ -32,6 +32,10 @@ variant() {
   local c; name=$1; shift
   if [ "$ONLY" != "  " ] && [[ "$ONLY" != *" $name "* ]]; then return; fi
   "$H/wn" stop > /dev/null; "$H/wn" start > /dev/null; m close
+  # Copied in for each variant: after the first variant's Save As the file was gone from the
+  # shared volume.
+  cp "$SOURCES/table3" "$SHARED/table3"
+  printf 'nX^2nX^n\001\000' > "$SHARED/.finf/table3"; head -c 22 /dev/zero >> "$SHARED/.finf/table3"
   "$H/opendoc" "Unix:T3e:table3" > /dev/null; sleep 2
   step opened
   export M_LOG=$OUT/$name.log; : > "$M_LOG"
@@ -50,8 +54,6 @@ mkdir -p "$OUT" "$SHARED/.finf" "$SOURCES"
   printf 'type\tC3\nclick\t300 560\n'
 } > "$SOURCES/table3.log"
 "$HERE/target/release/examples/wnreplay" "$SOURCES/table3.log" "$SOURCES/table3"
-cp "$SOURCES/table3" "$SHARED/table3"
-printf 'nX^2nX^n\001\000' > "$SHARED/.finf/table3"; head -c 22 /dev/zero >> "$SHARED/.finf/table3"
 B2='m click 300 112'
 variant opened
 variant addrow "$B2" 'tool 2' 'step tool'

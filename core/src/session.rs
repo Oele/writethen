@@ -55,10 +55,20 @@ pub enum ViewKind {
 enum Pending {
     /// Delete (forward or not) with the selection as it is.
     Delete { forward: bool },
+    /// Remove the table before this paragraph (T3c delrow, delcol).
+    DeleteTable(usize),
 }
 
 /// The alert that deleting a marker brings (V3).
 pub const DELETE_MARKER_ALERT: &str = "This operation will delete a header, footer, or footnote marker.";
+
+/// The alert for adding columns to a table that would not fit (T3, T3c addcol).
+pub const TABLE_TOO_WIDE: &str = "The selected columns cannot be added to the table, because it would make the table too wide to fit on the current page.";
+
+/// The alert for removing rows or columns where that would remove the whole table (T3, T3c,
+/// T3e selrow); its OK removes the table (T3c delrow, delcol).
+pub const TABLE_DELETE_ALL: &str =
+    "This operation will delete the entire table, because an entire row or column is selected.";
 
 /// The alert for a table taller than a page (T2 long).
 pub const TABLE_TOO_TALL: &str =
@@ -131,6 +141,13 @@ pub struct Session<M: Metrics> {
     pub date_time_open: bool,
     /// The Insert Table dialog, while it is open.
     pub table_dialog: Option<TableDialog>,
+    /// File ▸ Save As…'s dialog, while it is open.
+    pub save_dialog: bool,
+    /// The paragraph before which Insert Table put a table since the document was opened:
+    /// the palette's tools then act on the whole table, whatever cells are chosen (T3c; in a
+    /// table WriteNow opened they act on the chosen cells, T3e). What ends this other than
+    /// opening the document again is not known yet (T3f).
+    fresh_table: Option<usize>,
     /// The Find/Replace window. Its fields and check boxes keep their state while WriteNow
     /// runs, also from one document to the next.
     pub find: FindWindow,
@@ -289,6 +306,8 @@ impl<M: Metrics> Session<M> {
             date_time: DateTimeChoice::default(),
             date_time_open: false,
             table_dialog: None,
+            save_dialog: false,
+            fresh_table: None,
             find: FindWindow::default(),
             alert: None,
             pending: None,
@@ -1694,8 +1713,22 @@ impl<M: Metrics> Session<M> {
         tail.table_before = Some(Box::new(table));
         self.story.paragraphs.insert(at.paragraph + 1, tail);
         self.finish();
+        self.fresh_table = Some(at.paragraph + 1);
         self.retarget(Part::Cell(at.paragraph + 1, 0));
         self.caret(Position::new(0, 0));
+    }
+
+    /// Removes the table before paragraph `p`; the insertion point goes to the start of that
+    /// paragraph (T3c delrow: the document then empty).
+    fn delete_table(&mut self, p: usize) {
+        self.retarget(Part::Body);
+        self.begin("Clear");
+        self.story.paragraphs[p].table_before = None;
+        if self.fresh_table == Some(p) {
+            self.fresh_table = None;
+        }
+        self.caret(Position::new(p, 0));
+        self.finish();
     }
 
     /// Makes the cell being edited the chosen one (see [`crate::table::state`]).
@@ -1723,15 +1756,47 @@ impl<M: Metrics> Session<M> {
         on.then(|| (y - 76) / 26 + 1)
     }
 
-    /// A click on the table palette's tool (T3 to T3c). Clicked, a tool acts on the whole
-    /// table: only adding rows is modelled; tool 7 is dimmed.
+    /// A click on the table palette's tool (T3 to T3e). The tools act on the chosen cells
+    /// (T3e), but in a table inserted since the document was opened or made, on the whole
+    /// table (T3c; see `fresh_table`). Tool 7 is dimmed; tool 9's Borders dialog, and the
+    /// scissors on a whole table, are not modelled.
     fn palette_click(&mut self, tool: i32) -> Result<(), String> {
+        let Part::Cell(p, _) = self.target else { return Ok(()) };
+        let whole = self.fresh_table == Some(p);
+        let Some(table) = self.rest.body.paragraphs[p].table_before.as_deref() else { return Ok(()) };
+        let span = crate::table::chosen_span(table).filter(|_| !whole).unwrap_or(table.rect);
         match tool {
+            // New columns as wide as the chosen ones; a table already as wide as the column
+            // leaves no room (T3, T3c, T3e).
+            1 => {
+                let width = i32::from(table.rect.right) + i32::from(span.right - span.left) - 1;
+                if width > self.width_of(Part::Body).as_points().round() as i32 {
+                    self.alert = Some(TABLE_TOO_WIDE.to_owned());
+                } else {
+                    return Err("adding columns to a narrower table is not modelled".to_owned());
+                }
+            }
             2 => {
                 self.begin("Add Rows");
-                self.edit_table(|t, m| {
-                    let new = crate::table::add_rows(t, m);
-                    crate::table::choose(t, new);
+                self.restructure(|t, m| crate::table::add_rows_below(t, span, m));
+                self.finish();
+            }
+            3 | 4 if whole || crate::table::removal_takes_all(table) => {
+                self.alert = Some(TABLE_DELETE_ALL.to_owned());
+                self.pending = Some(Pending::DeleteTable(p));
+            }
+            3 | 4 => {
+                self.begin(if tool == 3 { "Remove Columns" } else { "Remove Rows" });
+                self.restructure(|t, _| {
+                    if tool == 3 { crate::table::remove_columns(t) } else { crate::table::remove_rows(t) }
+                });
+                self.finish();
+            }
+            5 | 6 if whole => return Err(format!("table tool {tool} on a whole table is not modelled")),
+            5 | 6 => {
+                self.begin("Split Cells");
+                self.restructure(|t, m| {
+                    if tool == 5 { crate::table::split_rows(t, m) } else { crate::table::split_columns(t) }
                 });
                 self.finish();
             }
@@ -1741,15 +1806,43 @@ impl<M: Metrics> Session<M> {
         Ok(())
     }
 
+    /// Runs `f`, which may add, move or remove cells, on the table whose cell is being edited,
+    /// and goes on editing that cell where it went, or the first cell if it went.
+    fn restructure(&mut self, f: impl FnOnce(&mut crate::document::Table, &dyn Metrics)) {
+        let Part::Cell(p, c) = self.target else { return };
+        let Some(table) = self.rest.body.paragraphs[p].table_before.as_deref_mut() else { return };
+        table.cells[c].story = std::mem::take(&mut self.story);
+        let corner = (table.cells[c].rect.top, table.cells[c].rect.left);
+        let count = table.cells.len();
+        f(table, &self.metrics);
+        let same = table.cells.len() >= count;
+        let c = table
+            .cells
+            .iter()
+            .position(|cell| cell.kind == 2 && (cell.rect.top, cell.rect.left) == corner)
+            .filter(|_| same)
+            .unwrap_or(0);
+        if c != 0 || !same {
+            self.selection = Selection::caret(Position::new(0, 0));
+        }
+        self.story = std::mem::take(&mut table.cells[c].story);
+        self.target = Part::Cell(p, c);
+    }
+
     /// Tool 8's pop-up, the Color palette's swatches 9 pixels apart from 485,265 (T3b): the
-    /// colour fills the cell being edited, and the table record keeps it too (T3b fill8).
+    /// colour fills the chosen cells, also in a table just inserted, and the table record
+    /// keeps it too (T3b fill8: A1 clicked; T3e fill4: four cells dragged across).
     fn palette_fill(&mut self, x: i32, y: i32) -> Result<(), String> {
         let rgb = palette((y - 265).div_euclid(9), (x - 485).div_euclid(9))
             .ok_or_else(|| format!("no swatch at {x},{y}"))?;
-        let Part::Cell(_, c) = self.target else { return Ok(()) };
+        if !matches!(self.target, Part::Cell(..)) {
+            return Ok(());
+        }
         self.begin("Fill");
         self.edit_table(|t, _| {
-            t.cells[c].format.fill = rgb;
+            for cell in t.cells.iter_mut().filter(|cell| cell.kind == 2 && cell.format.state != 0) {
+                cell.format.fill = rgb;
+            }
             t.format.fill = rgb;
         });
         self.finish();
@@ -2193,6 +2286,34 @@ impl<M: Metrics> Session<M> {
             let moved = |r: crate::view::Rect| crate::view::Rect { x: r.x + x, y: r.y + y, ..r };
             view.caret = inner.caret.map(moved);
             view.highlight = inner.highlight.into_iter().map(moved).collect();
+            // Chosen cells other than the one being typed in show inverted inside their lines,
+            // 3 pixels in from the cell's edges, and the insertion point does not show
+            // (T3c: after Insert Table, a drag across cells, tool 2).
+            let chosen = |cell: &crate::document::Cell| {
+                cell.kind == 2
+                    && matches!(
+                        cell.format.state,
+                        crate::table::state::CHOSEN | crate::table::state::INSERTED
+                    )
+            };
+            let several = table.cells.iter().enumerate().any(|(i, cell)| chosen(cell) && i != c);
+            if several {
+                let (left, top) =
+                    (main.paragraphs[p].format.left_margin.as_points(), layout.tops[p] - table.height());
+                let inset = crate::table::INSET;
+                view.caret = None;
+                view.highlight = table
+                    .cells
+                    .iter()
+                    .filter(|cell| chosen(cell))
+                    .map(|cell| crate::view::Rect {
+                        x: left + f64::from(cell.rect.left) + inset,
+                        y: top + f64::from(cell.rect.top) + inset,
+                        width: f64::from(cell.rect.right - cell.rect.left) - 2.0 * inset,
+                        height: f64::from(cell.rect.bottom - cell.rect.top) - 2.0 * inset,
+                    })
+                    .collect();
+            }
         }
         for rect in view.highlight.iter_mut().chain(view.caret.as_mut()) {
             let (dx, y) = pages.place(rect.y);
@@ -2350,9 +2471,13 @@ impl<M: Metrics> Session<M> {
             match key {
                 "Return" => {
                     self.alert = None;
-                    if let Some(Pending::Delete { forward }) = self.pending.take() {
-                        self.drop_marked_stories(forward);
-                        self.delete(forward);
+                    match self.pending.take() {
+                        Some(Pending::Delete { forward }) => {
+                            self.drop_marked_stories(forward);
+                            self.delete(forward);
+                        }
+                        Some(Pending::DeleteTable(p)) => self.delete_table(p),
+                        None => {}
                     }
                 }
                 "alt+period" => {
@@ -2845,6 +2970,9 @@ impl<M: Metrics> Session<M> {
                 };
                 self.style(command);
             }
+            // File ▸ Save As…: its dialog takes the clicks, keys and typing until Return or ⌘.;
+            // saving itself is the shell's.
+            53 if y == 123 => self.save_dialog = true,
             382 => match y {
                 27 => self.show(ViewKind::Document),
                 43 => self.show(ViewKind::HeaderFooter),
@@ -2886,6 +3014,14 @@ impl<M: Metrics> Session<M> {
             && self.ruler_blocks_menus()
             && matches!(numbers.first(), Some(135 | 200 | 252 | 293 | 336))
         {
+            return Ok(());
+        }
+        if self.save_dialog {
+            match (command, args) {
+                ("key", "Return" | "KP_Enter" | "alt+period" | "Escape") => self.save_dialog = false,
+                ("type" | "key" | "click" | "dclick", _) => {}
+                _ => return Err(format!("{command} {args} in the Save dialog")),
+            }
             return Ok(());
         }
         match command {
@@ -3652,7 +3788,9 @@ mod tests {
         };
         let (mut seen, mut skipped) = (0, Vec::new());
         let mut failures = Vec::new();
-        for experiment in ["T1", "T1c", "T2", "T3", "T3b", "T3c"] {
+        // T3e's logs start in the document WriteNow opened, which WriteThen had made.
+        let opened = std::fs::read(lab.join("sources/T3e/table3")).ok().map(|d| crate::wn::read(&d).unwrap());
+        for experiment in ["T1", "T1c", "T2", "T3", "T3b", "T3c", "T3e", "T3f"] {
             let Ok(dir) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut names: Vec<String> = dir
                 .flatten()
@@ -3672,7 +3810,11 @@ mod tests {
                 let log =
                     std::fs::read_to_string(lab.join("docs").join(experiment).join(format!("{name}.log")))
                         .unwrap();
-                let mut session = Session::new(&metrics);
+                let mut session = match (&opened, experiment) {
+                    (Some(doc), "T3e") => Session::open(doc.clone(), &metrics),
+                    (None, "T3e") => continue,
+                    _ => Session::new(&metrics),
+                };
                 match log.lines().try_for_each(|line| session.apply(line)) {
                     Err(e) if e.contains("not modelled") => {
                         skipped.push(format!("{experiment} {name}"));
@@ -3741,6 +3883,53 @@ mod tests {
             seen += 1;
         }
         eprintln!("checked {seen} tables on the screen");
+    }
+
+    /// T3c: chosen cells show inverted 3 pixels inside their edges, measured in the shots
+    /// (each box from its left column and top row to the first column and row past it): every
+    /// cell right after Insert Table, the four a drag from A1 to B2 chose, the row a drag
+    /// across A2 to C2 chose, and the three rows tool 2 added. The palette hides the third
+    /// column from x 458; it is checked up to there.
+    #[test]
+    fn lab_chosen_cells_on_screen() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let columns = [(76.0, 226.0), (231.0, 381.0), (386.0, 536.0)];
+        type Boxes = Vec<(f64, f64, f64, f64)>;
+        let rows = |tops: &[f64]| -> Boxes {
+            tops.iter().flat_map(|&y| columns.iter().map(move |&(a, b)| (a, y, b, y + 16.0))).collect()
+        };
+        let cases: [(&str, usize, Boxes); 4] = [
+            ("click", 6, rows(&[83.0, 104.0, 125.0])),
+            ("drag", 7, rows(&[83.0, 104.0]).into_iter().filter(|r| r.0 < 386.0).collect()),
+            ("dragrow", 7, rows(&[104.0])),
+            ("addrow", 8, rows(&[146.0, 167.0, 188.0])),
+        ];
+        let mut seen = 0;
+        for (name, lines, expected) in cases {
+            let Ok(log) = std::fs::read_to_string(lab.join("docs/T3c").join(format!("{name}.log"))) else {
+                continue;
+            };
+            let mut session = Session::new(&metrics);
+            log.lines().take(lines).try_for_each(|line| session.apply(line)).unwrap();
+            let view = session.view();
+            let screen =
+                |x: f64, y: f64| (x + f64::from(SCREEN_X), y - session.scroll + f64::from(CONTENT_TOP));
+            let boxes: Vec<(f64, f64, f64, f64)> = view
+                .highlight
+                .iter()
+                .map(|r| {
+                    let (x, y) = screen(r.x, r.y);
+                    (x, y, x + r.width, y + r.height)
+                })
+                .collect();
+            assert_eq!(boxes, expected, "{name}");
+            assert!(view.caret.is_none(), "{name}");
+            seen += 1;
+        }
+        eprintln!("checked {seen} choices of cells on the screen");
     }
 
     /// MK1: where the markers' icons lie on the screen with Show Markers on, measured in the

@@ -1,6 +1,6 @@
 # Tables
 
-Experiments T1 (14 variants), T1c (13), T2 (7), T3 (10), T3b (9), T3c (11) and T3d (8), each variant once in a new document after a fresh boot, logged, photographed, saved and (T1c, T2) printed to PostScript. T1 first ran all its variants in one boot; the Mac froze after format 6's OK there, and the variants from format 5 on were run again, one boot each. The file format is in [file-format.md](file-format.md) ("Table records").
+Experiments T1 (14 variants), T1c (13), T2 (7), T3 (10), T3b (9), T3c (11), T3d (8), T3e (8) and T3f (4), each variant once after a fresh boot in a new document (T3e: in one WriteThen made, opened), logged, photographed, saved and (T1c, T2) printed to PostScript. T1 first ran all its variants in one boot; the Mac froze after format 6's OK there, and the variants from format 5 on were run again, one boot each. The file format is in [file-format.md](file-format.md) ("Table records").
 
 ## Insert Table
 
@@ -32,29 +32,32 @@ The eight formats, as the cells of a 2 by 2 table (T1c) and of a 3 by 3 one (T2 
 
 ## The palette
 
-The tools, from the top, as T3 found them in a 2 by 2 table with the selection Insert Table leaves (every cell, also after typing "A1" in the first), and T3b after a click in A1 and typing "A1" there. Both gave the same but for tool 8.
+Nine tools, from the top. They are buttons: each acts on release over it; dragged from the palette into the table, none did anything, nothing showing during the drag (T3d, tools 1 to 6, to B2 or to the line under it; a row chosen before stayed chosen). The palette stands at the window's right while the insertion point is in a table and goes when it leaves (T3c out).
 
-| Tool | Picture | What it did (T3, T3b) |
+What they do to the chosen cells, in a 3 by 3 table that WriteThen made and WriteNow opened, with B2 chosen by a click or cells chosen by a drag (T3e):
+
+| Tool | Picture | What it does |
 |---|---|---|
-| 1 | + and a column | the alert "The selected columns cannot be added to the table, because it would make the table too wide to fit on the current page." (OK); the table spans the column's whole width |
-| 2 | + and a row | two new rows below the table, selected (their cells saved with state 1) |
-| 3 | − and a column | the alert "This operation will delete the entire table, because an entire row or column is selected." (Cancel, OK) |
-| 4 | − and a row | the same alert |
-| 5 | scissors and a cell | not understood: on the screen the first column inverted and a cell's outline below the table; saved, B1 and B2 as one cell two rows high, a cell under A2 outside the table, and a record of the table's kind (1, state 2, no lines) inside the table, spanning the second row, followed by a cell over B2 |
-| 6 | a cell and scissors | the cells unchanged; the table record's rectangle saved as the right column's (left 233) |
+| 1 | + and a column | adds columns; a table as wide as the column leaves no room: the alert "The selected columns cannot be added to the table, because it would make the table too wide to fit on the current page." (OK) (T3, T3c; in a narrower table, untested) |
+| 2 | + and a row | as many empty rows as the chosen cells span go below them, copies of their last row, chosen; the rows below move down (B2: one row between the second and the third) |
+| 3 | − and a column | the columns the chosen cells span go; the columns right of them move left and the table narrows (B2: the table 311 points wide, A and C left); every cell is chosen afterwards |
+| 4 | − and a row | the rows the chosen cells span go and the rows below move up; every cell is chosen afterwards |
+| 5 | scissors and a cell | each chosen cell gets an empty cell below it in a new row, both chosen; the other cells of that row reach down over the new row, and the rows below move down (B2: B2 21–43 and a new cell 42–64; A2 and C2 21–64; the third row 63–85) |
+| 6 | a cell and scissors | each chosen cell is cut into two halves side by side sharing a line, the right one empty, both chosen (B2, 155–311: 155–234 and 233–311) |
 | 7 | (dimmed) | nothing |
-| 8 | a palette | a pop-up of the Color palette's 88 swatches, 8 across and 11 down, in the same order (from x 480 to 564, y 260 to 366; each 8 pixels square inside 1-pixel lines, column k's middle at x 490 + 9k and row r's at y 270 + 9r); the first swatch of the second row filled A1 alone (T3b) dark red (0x4444, 0, 0), saved as a new colour, index 8, in the cell's and the table record's fill |
-| 9 | a grid | on release, a dialog "Borders:" with a sample of text, two ▼ above it, two ▶ left of it, a button showing lines, Cancel and OK |
+| 8 | a palette | a pop-up of the Color palette's 88 swatches, 8 across and 11 down, in the same order (from x 480 to 564, y 260 to 366; each 8 pixels square inside 1-pixel lines, column k's middle at x 490 + 9k and row r's at y 270 + 9r); the colour fills the chosen cells: the first swatch of the second row filled the four cells a drag from A1 to B2 chose (T3e fill4) dark red (0x4444, 0, 0), saved as a new colour, index 8, in the cells' and the table record's fill |
+| 9 | a grid | on release, a dialog "Borders:" with a sample of text, two ▼ above it, two ▶ left of it, a button showing lines, Cancel and OK (T3b) |
 
-Clicked, the tools act on the whole table, whatever cells are chosen (T3c, a 3 by 3 table):
+With a whole row or a whole column chosen, tools 3 and 4 give the alert "This operation will delete the entire table, because an entire row or column is selected." (Cancel, OK) (T3e selrow: the second row chosen by a drag, tool 4); its OK removes the table (T3c delrow, delcol).
 
-- Adding rows (tool 2) added as many rows as the table had, three, below the last, and selected them, after a click in B2, after a drag across the second row, and after a click below the table first (T3c addrow, dragrow, out).
-- Removing rows or columns (tools 4, 3) after a click in B2 gave the alert that the whole table would go; its OK removed the table (T3c delrow, delcol).
-- The scissors cut at the table's middle: tool 5 after a click in B2 left a record of the table's kind from y 32 (half of 64) to the bottom, B2 and a new cell below it selected, and A2 and C2 two rows high; tool 6 after a drag across A1 and B1 made the table record's rectangle the left half (right 234) and put a record of the table's kind over the right half (from 233), the cells unchanged (T3c split, merge). T3b's scissors in a 2 by 2 table cut at y 21 and x 233 alike.
+**In a table inserted since the document was opened**, tools 1 to 6 act on the whole table, as on one cell as large as the table record, whatever cells are chosen; tool 8 still fills the chosen cells (T3b fill8). Seen in T3, T3b (2 by 2) and T3c (3 by 3), after a click in a cell, after a drag across a row, and after a click below the table first:
 
-Dragged from the palette into the table, to B2 or to the line under it, no tool did anything: nothing showed during the drag, the table was saved unchanged, and a row chosen before stayed chosen (T3d, tools 1 to 6, with the cells holding their names). The palette's tools are buttons that act on release over them. T3e tries them in a table WriteNow opened from a file.
+- Tool 2 added as many rows as the table had, below it, chosen (T3c addrow, dragrow, out). Clicked again, it added as many as the table then had, six, below the table record's rectangle, which reached 62 points past the cells: they went there, leaving that space empty between the old and the new rows (T3f twice).
+- Tools 3 and 4 gave the alert that the whole table would go (T3, T3c delrow, delcol); tool 1 the alert that the table would be too wide.
+- The scissors cut the table record at its middle: tool 5 left a record of the table's kind from y 32 (half of 64) to the bottom, with B2 cut as above; tool 6 made the table record's rectangle the left half (right 234) and put a record of the table's kind over the right half (from 233), the cells unchanged (T3c split, merge; T3b alike at y 21 and x 233 in a 2 by 2 table).
+- The state lasted through Save As onto another disk and through a second document opened and closed (T3f saved, window); opening the document again ended it (T3e).
 
-Adding rows makes the table record's rectangle grow by twice the rows' height: two rows of 21 points took its bottom from 43 to 127, while the cells end at 85 (T3, T3b tool 2 and tabend); three rows took a 3 by 3 table's from 64 to 190 (T3c). The text after the table starts at the record's bottom, so 42 points of white show below the cells (T3b, the empty paragraph's insertion point at y 207 against the last line at 164).
+Adding rows makes the table record's rectangle grow by twice the rows' height, also in an opened table (T3e addrow: one row of 21 points, 64 to 106, the cells ending at 85): two rows took a 2 by 2 table's from 43 to 127 (T3, T3b tool 2 and tabend), three a 3 by 3 table's from 64 to 190 (T3c). The text after the table starts at the record's bottom, so white shows below the cells (T3b, the empty paragraph's insertion point at y 207 against the last line at 164). Removing rows takes off only their height (T3e delrow: 64 to 43), and tool 5 adds only the new row's (T3e cuth: 64 to 85).
 
 ## Typing in cells
 
@@ -74,8 +77,9 @@ Adding rows makes the table record's rectangle grow by twice the rows' height: t
 
 ## Open questions
 
-- The palette's tools; selecting cells; deleting, cutting and pasting a table; Undo.
-- How the row, column and scissors tools are meant to be used (T3d drags them).
+- Deleting, cutting and pasting a table; Undo of the tools; shift-clicks across cells.
+- What ends the whole-table state of a table just inserted, other than opening the document again.
+- Adding columns to a table narrower than the column.
 - The Borders dialog.
 - How many rows fit on a page before the alert.
 - Where the table goes when the paragraph has other margins (the core puts its left edge at the left margin of the paragraph after it).
