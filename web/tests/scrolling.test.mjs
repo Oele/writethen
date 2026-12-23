@@ -1,0 +1,41 @@
+import assert from "node:assert/strict";
+import { becomes, pageTest } from "./page.mjs";
+
+const PAGE = 802; // From the top of a page to the next one's: Letter, and the band between.
+
+pageTest("scrolling by hand, by Home and End, and back by typing", async (tab) => {
+  const desk = tab.page.locator("#desk");
+  const top = () => desk.evaluate((d) => d.scrollTop);
+  /** The pages in the window, from 0, and those whose header is shown. */
+  const seen = () => tab.page.evaluate((page) => {
+    const { scrollTop, clientHeight } = document.getElementById("desk");
+    const { view } = window.writethen;
+    const inWindow = view.pages.flatMap((p, k) => (p.y < scrollTop + clientHeight && p.y + p.height > scrollTop ? [k] : []));
+    const headers = [...new Set(view.decorations.map((d) => Math.floor(d.top / page)))];
+    return [inWindow, headers];
+  }, PAGE);
+
+  await tab.press("⇧⌘h");
+  await tab.type("Top of page");
+  await tab.press("⌘d", "⇧⌘b", "⇧⌘b", "⇧⌘b", "⇧⌘b");
+  await becomes("five pages, the last ones in the window", seen, [[3, 4], [3, 4]]);
+  const last = await top();
+  await desk.evaluate((d, to) => (d.scrollTop = to), 3 * PAGE - 200);
+  await becomes("scrolled by hand", seen, [[2, 3], [2, 3]]);
+  await tab.press("Home");
+  await becomes("Home", async () => [await top(), await seen()], [0, [[0], [0]]]);
+  await tab.type("x"); // The insertion point is still on the last page.
+  await becomes("typing", async () => [await top(), await seen()], [last, [[3, 4], [3, 4]]]);
+  await tab.press("Home", "PageDown");
+  await becomes("Page Down", async () => (await top()) > 0, true);
+  await tab.press("End");
+  await becomes("End", async () => (await seen())[0].at(-1), 4);
+});
+
+pageTest("Go to Page…", async (tab) => {
+  await tab.press("⇧⌘b", "⇧⌘b", "⇧⌘g");
+  await tab.dialog.locator("input[type=number]").fill("2");
+  await tab.answer("OK");
+  await becomes("the second page's top", () => tab.page.locator("#desk").evaluate((d) => d.scrollTop), PAGE);
+  assert.equal(await tab.asks(), null);
+});

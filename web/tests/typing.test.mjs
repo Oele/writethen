@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { becomes, pageTest } from "./page.mjs";
+
+pageTest("typing with sizes, styles and underlines", async (tab) => {
+  await tab.type("WriteThen in a web page");
+  await tab.press("⌘a");
+  await tab.menu("Size", "24 Point");
+  await tab.menu("Style", "Bold");
+  await tab.press("ArrowRight", "Enter");
+  await tab.menu("Style", "Plain Text");
+  await tab.menu("Size", "12 Point");
+  const sentence = "The quick brown fox jumps over the lazy dog, and then goes on until the line is full and wraps to the next one. ";
+  await tab.type(sentence);
+  await tab.menu("Style", "Double");
+  await tab.type("double");
+  await tab.menu("Style", "Plain Text");
+  await tab.type(" and H");
+  await tab.menu("Style", "Subscript");
+  await tab.type("2");
+  await tab.menu("Style", "None");
+  await tab.type("O");
+  await tab.shows(`WriteThen in a web page\n${sentence}double and H2O`);
+  const pieces = await tab.pieces((p) => [p.text, p.size, p.style, p.underline, Math.sign(p.vertical)]);
+  assert.deepEqual(pieces[0], ["WriteThen in a web page", 24, 1, 0, 0]);
+  assert.deepEqual(pieces.slice(-4), [["double", 12, 4, 2, 0], [" and H", 12, 0, 0, 0], ["2", 12, 0, 0, -1], ["O", 12, 0, 0, 0]]);
+  assert.ok((await tab.view()).lines.length > 2, "the sentence wraps");
+});
+
+pageTest("what is typed is drawn", async (tab) => {
+  /** How many pixels of the first line are dark, and how many are neither dark nor white. */
+  const ink = () => tab.page.evaluate(() => {
+    const canvas = document.getElementById("view");
+    const { view } = window.writethen;
+    const scale = canvas.width / canvas.clientWidth;
+    const line = view.lines[0];
+    // The canvas shows the part of the page in the window.
+    const [x, y] = [line.pieces[0].x, line.top - document.getElementById("desk").scrollTop].map((n) => n * scale);
+    const { data } = canvas.getContext("2d").getImageData(x, y, 200 * scale, line.height * scale);
+    let [dark, tinted] = [0, 0];
+    for (let k = 0; k < data.length; k += 4) {
+      const light = data[k] + data[k + 1] + data[k + 2];
+      if (light < 200) dark++;
+      else if (light < 740) tinted++;
+    }
+    return [dark, tinted];
+  });
+  await tab.type("HHHHHHHHHHHH");
+  await becomes("dark pixels", async () => (await ink())[0] > 100, true);
+  const [, before] = await ink();
+  await tab.press("⌘a");
+  await becomes("the selection is tinted", async () => (await ink())[1] > before + 500, true);
+});
+
+pageTest("Return and Delete are the same with Shift or Option", async (tab) => {
+  await tab.type("One");
+  await tab.press("⇧Enter");
+  await tab.type("Twoo");
+  await tab.press("⇧Backspace", "⌥Enter");
+  await tab.type("Three");
+  await tab.shows("One\nTwo\nThree");
+});
+
+pageTest("Undo and Redo", async (tab) => {
+  assert.equal(await tab.undoes(), "Can't Undo");
+  await tab.type("Alpha");
+  assert.equal(await tab.undoes(), "Undo Typing");
+  await tab.press("⌘z");
+  await tab.shows("");
+  assert.equal(await tab.undoes(), "Redo Typing");
+  await tab.press("⌘z");
+  await tab.shows("Alpha");
+});
+
+pageTest("a table, with Tab from cell to cell and its palette", async (tab) => {
+  const palette = tab.page.locator("#palette");
+  assert.equal(await palette.isVisible(), false);
+  await tab.type("above");
+  await tab.press("Enter");
+  await tab.menu("Format", "Insert Table…");
+  assert.deepEqual([await tab.field("Columns").inputValue(), await tab.field("Rows").inputValue()], ["5", "3"]);
+  await tab.field("Columns").fill("3");
+  await tab.field("Rows").fill("2");
+  await tab.answer("OK");
+  await palette.waitFor();
+  for (const cell of ["A1", "B1", "C1"]) {
+    await tab.type(cell);
+    await tab.press("Tab");
+  }
+  await tab.type("A2");
+  await tab.shows("above\nA1\tB1\tC1\nA2\t\t\n");
+  await tab.press("⇧Tab");
+  // The cell's text is selected, with the mark that ends it.
+  assert.equal(await tab.selected(), "C1\n");
+  await tab.press("⇧Tab", "⇧Tab");
+  await tab.type("a1");
+  await tab.shows("above\na1\tB1\tC1\nA2\t\t\n");
+  // Tab in the last cell adds a row.
+  await tab.press("Tab", "Tab", "Tab", "Tab", "Tab", "Tab");
+  await tab.type("A3");
+  await tab.shows("above\na1\tB1\tC1\nA2\t\t\nA3\t\t\n");
+});

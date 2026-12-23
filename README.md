@@ -26,6 +26,15 @@ python3 -m http.server -d target/web
 
 Then open <http://localhost:8000>. The macOS application is built on a Mac with `mac/build.sh`.
 
+`cargo test` tests the core, and `web/test.sh` the page, in a browser. That one needs Node 22 or later, Chrome and `playwright-core`, which can be installed outside the repository:
+
+```
+npm install --prefix ~/playwright playwright-core@1.59.1
+WRITETHEN_PLAYWRIGHT=~/playwright/node_modules/playwright-core web/test.sh
+```
+
+GitHub runs both for every change, and publishes only what passes.
+
 ## How it works
 
 1. **Observe.** The original WriteNow 4.0.2 runs in an emulated Macintosh (Basilisk II, System 7.5.5). Scripts drive it with mouse and keyboard, take screenshots and collect the files it saves. See [`harness/`](harness/).

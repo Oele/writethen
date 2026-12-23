@@ -1,0 +1,144 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { becomes, pageTest } from "./page.mjs";
+
+const SAVE = (name) => `Save changes to the WriteNow document “${name}” before closing?`;
+const BREAKS = (name) => `Does the text file “${name}” have line breaks inserted?`;
+const nameField = (tab) => tab.dialog.locator("input:not([type=radio])");
+/** File ▸ Save As… with a name and a type. */
+async function saveAs(tab, name, type) {
+  await tab.menu("File", "Save As…");
+  await nameField(tab).fill(name);
+  await tab.dialog.locator("label").filter({ hasText: new RegExp(`^${type}$`) }).locator("input").check();
+  return tab.saved(() => tab.answer("Save"));
+}
+
+pageTest("Save As… in each type", async (tab) => {
+  const text = `${"The quick brown fox jumps over the lazy dog and goes on. ".repeat(3)}\nSecond “é”`;
+  await tab.fill(text);
+  await tab.shows(text);
+  const plain = await saveAs(tab, "My letter", "Text");
+  assert.deepEqual([plain.name, plain.content.toString()], ["My letter.txt", text]);
+  const broken = await saveAs(tab, "My letter", "Text with line breaks");
+  const lines = broken.content.toString().split("\n");
+  assert.equal(broken.name, "My letter.txt");
+  assert.ok(lines.length > 2, "a line to each line of the page");
+  assert.equal(`${lines.slice(0, -1).join("")}\n${lines.at(-1)}`, text);
+  const rtf = await saveAs(tab, "My letter", "RTF");
+  assert.equal(rtf.name, "My letter.rtf");
+  assert.match(rtf.content.toString("latin1"), /^\{\\rtf1[^]*The quick brown fox[^]*\\par[^]*Second[^]*\}\s*$/);
+  // Those were copies: the document has no name yet.
+  assert.equal(await tab.title(), "Untitled – WriteThen");
+  const own = await saveAs(tab, "My letter", "WriteNow");
+  assert.equal(own.name, "My letter");
+  assert.equal(own.content.toString("latin1", 0, 8), "WriteNow");
+  await becomes("the title", () => tab.title(), "My letter – WriteThen");
+
+  await tab.choose("#file", "copy.wn", own.content);
+  await becomes("the document opened", () => tab.title(), "copy.wn – WriteThen");
+  await tab.shows(text);
+});
+
+pageTest("New, Open and Save ask what they have to", async (tab) => {
+  await tab.type("One");
+  await tab.menu("File", "New");
+  await tab.asked(SAVE("Untitled"));
+  assert.equal(await tab.page.evaluate(() => document.activeElement.textContent), "Save", "Return saves");
+  await tab.answer("Cancel");
+  await tab.asked(null);
+  await tab.shows("One");
+  await tab.menu("File", "Save");
+  assert.equal(await nameField(tab).inputValue(), "Untitled");
+  await nameField(tab).fill("Letter");
+  const first = await tab.saved(() => tab.answer("Save"));
+  assert.equal(first.name, "Letter");
+  await tab.type("!");
+  const second = await tab.saved(() => tab.press("⌘s"));
+  assert.deepEqual([second.name, await tab.asks()], ["Letter", null], "a second time without a question");
+  await tab.menu("File", "New");
+  await becomes("a new document, without a question after saving", () => tab.title(), "Untitled – WriteThen");
+  await tab.shows("");
+
+  await tab.type("gone");
+  await tab.choose("#file", "Letter.wn", second.content);
+  await tab.asked(SAVE("Untitled"));
+  await tab.answer("Don’t Save");
+  await becomes("the title", () => tab.title(), "Letter.wn – WriteThen");
+  await tab.shows("One!");
+});
+
+pageTest("Save in the question saves before the document goes", async (tab) => {
+  await tab.type("kept");
+  await tab.menu("File", "New");
+  await tab.answer("Save");
+  await nameField(tab).fill("Kept");
+  const file = await tab.saved(() => tab.answer("Save"));
+  assert.equal(file.name, "Kept");
+  await becomes("the next document", () => tab.title(), "Untitled – WriteThen");
+  await tab.choose("#file", "Kept", file.content);
+  await tab.shows("kept");
+});
+
+pageTest("opening a text file, with and without line breaks", async (tab) => {
+  const file = "Line one\nLine two\n\nLine four";
+  await tab.choose("#file", "notes.txt", file);
+  await tab.asked(BREAKS("notes.txt"));
+  await tab.press("Enter"); // No is the default button.
+  await tab.shows(file);
+  // It is a new document, which has to be saved under a name.
+  await becomes("the title", () => tab.title(), "notes – WriteThen");
+  await tab.press("⌘s");
+  assert.equal(await nameField(tab).inputValue(), "notes");
+  await tab.answer("Cancel");
+  await tab.choose("#file", "more.txt", file);
+  await tab.answer("Yes");
+  await tab.shows("Line one Line two\n\nLine four");
+});
+
+pageTest("Insert Document/Graphic… with a document and a text file", async (tab) => {
+  await tab.type("Centred one");
+  await tab.page.getByTitle("Centre", { exact: true }).click();
+  await tab.press("Enter");
+  await tab.page.getByTitle("Align left").click();
+  await tab.menu("Font", "Times");
+  await tab.type("Times two");
+  const source = await saveAs(tab, "two", "WriteNow");
+  await tab.menu("File", "New");
+  await tab.shows("");
+  await tab.type("Alpha ");
+  await tab.choose("#insert-file", "two", source.content);
+  await tab.shows("Alpha Centred one\nTimes two");
+  await tab.type("#");
+  await tab.shows("Alpha Centred one\nTimes two#");
+  assert.deepEqual(await tab.pieces((p) => p.font), ["Geneva", "Times"]);
+  await tab.choose("#insert-file", "words.txt", "Line one\nLine two\n\nLine four");
+  await tab.asked(BREAKS("words.txt"));
+  await tab.answer("Yes");
+  await tab.shows("Alpha Centred one\nTimes two#Line one Line two\n\nLine four");
+  await tab.press("⌘z");
+  await tab.shows("Alpha Centred one\nTimes two#");
+});
+
+pageTest("files that are no documents", async (tab) => {
+  const bytes = [1, 2, 3, 0, 255];
+  await tab.type("Alpha");
+  await tab.choose("#file", "thing", bytes);
+  await tab.asked("“thing” is not a WriteNow 4 document or a text file.");
+  await tab.answer("OK");
+  await tab.choose("#insert-file", "thing", bytes);
+  await tab.asked("“thing” is not a document, picture or text file WriteThen can read.");
+  await tab.answer("OK");
+  await tab.shows("Alpha");
+});
+
+const lab = process.env.WRITETHEN_LAB && `${process.env.WRITETHEN_LAB}/sources/I1/two`;
+pageTest("a document that WriteNow saved", async (tab) => {
+  const content = await readFile(lab);
+  await tab.choose("#file", "two", content);
+  await tab.shows("Centred one\nTimes two");
+  await tab.menu("File", "New");
+  await tab.type("Alpha ");
+  await tab.choose("#insert-file", "two", content);
+  await tab.shows("Alpha Centred one\nTimes two");
+}, { skip: !(lab && existsSync(lab)) && "needs the private lab" });

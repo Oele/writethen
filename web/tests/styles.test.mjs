@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import { becomes, pageTest } from "./page.mjs";
+
+/** The definition in the style dialog, line by line; "—" for a dotted line. */
+const definition = (tab) => tab.page.locator("#styles .definition > *").evaluateAll((lines) =>
+  lines.map((line) => (line.tagName === "HR" ? "—" : line.textContent.trim())));
+const affects = (tab, label) => tab.page.locator("#styles fieldset label").filter({ hasText: label }).locator("input");
+const names = async (tab, kind) => (await tab.told("styles_json"))[kind].map((style) => style.name);
+const ok = (tab) => tab.page.locator("#styles button[type=submit]").click();
+const PARAGRAPH = ["Body Style", "Footer Style", "Footnote Style", "Header Style", "Table Style"];
+
+pageTest("a paragraph style, defined with the menus, the keys and the ruler", async (tab) => {
+  await tab.type("A heading");
+  await tab.press("Enter");
+  await tab.type("Some text with a word in it.");
+  await tab.press("⌘ArrowUp");
+  await tab.menu("Custom", "New…");
+  const panel = tab.page.locator("#styles");
+  await panel.waitFor();
+  assert.equal(await panel.locator("input").first().inputValue(), "Paragraph Style-1");
+  assert.deepEqual(await names(tab, "paragraph"), PARAGRAPH);
+  await tab.type("Heading"); // The name is selected.
+  await tab.menu("Size", "24 Point");
+  await tab.press("⌘b");
+  await tab.page.getByTitle("Centre", { exact: true }).click();
+  await tab.menu("Style", "Condense");
+  await becomes("the definition", () => definition(tab), [
+    "Font = Geneva", "Size = 24 pt.", "Style = Bold", "Condense", "Color = Black", "Super/Subscript = None", "—",
+    "Left margin = 1 in.", "First line indent = 1 in.", "Right margin = 1 in.", "Alignment = Center",
+    "Line spacing = 16 pt. Flexible", "Tabs = 1.5 in. Left", "2 in. Left", "6 in. Left",
+  ]);
+  await panel.locator("label", { hasText: "Base this style on:" }).locator("select").selectOption({ label: "Body Style" });
+  const based = ["Based on: Body Style", "with the following changes:", "—", "Size = 24 pt.", "Style = Bold", "Condense"];
+  await becomes("based on another", () => definition(tab), [...based, "—", "Alignment = Center"]);
+  await affects(tab, "Alignment").click();
+  await becomes("without the alignment", () => definition(tab), based);
+  await affects(tab, "Alignment").click();
+  await tab.page.getByTitle("Centre", { exact: true }).click();
+  await ok(tab);
+  await panel.waitFor({ state: "hidden" });
+  assert.deepEqual(await names(tab, "paragraph"), [...PARAGRAPH.slice(0, 4), "Heading", "Table Style"]);
+  assert.equal(await tab.undoes(), "Undo New Style");
+  const look = (p) => [p.text, p.size, p.style];
+  assert.deepEqual(await tab.pieces(look), [["A heading", 24, 33], ["Some text with a word in it.", 12, 0]]);
+  assert.equal((await tab.ruler()).alignment, 2);
+  // The keyboard is the text's again.
+  await tab.type("!");
+  await becomes("typing goes on", async () => (await tab.text()).includes("!"), true);
+});
+
+pageTest("the size and raise keys work while a style is defined", async (tab) => {
+  await tab.type("Alpha");
+  await tab.menu("Custom", "New…");
+  await tab.page.locator("#styles").waitFor();
+  await tab.press("⌘k", "⌘k", "⌘j", "⌘h", "⌘h", "⌘l");
+  await becomes("the definition", async () => (await definition(tab)).filter((l) => /^(Size|Super)/.test(l)), ["Size = 13 pt.", "Super/Subscript = 1 pt."]);
+});
+
+pageTest("the list of styles, and a transparent character style", async (tab) => {
+  await tab.type("A heading");
+  await tab.press("Enter");
+  await tab.type("Some text");
+  await tab.press("⇧⌘e");
+  const panel = tab.page.locator("#styles");
+  await panel.locator(".list button", { hasText: "Footnote Number" }).click();
+  await becomes("its definition", () => definition(tab), ["Size = 9 pt.", "Super/Subscript = 4 pt."]);
+  await tab.press("Escape");
+  await panel.waitFor({ state: "hidden" });
+
+  await tab.press("⌘a");
+  await tab.menu("Custom", "New…", 1);
+  await panel.waitFor();
+  assert.equal(await panel.locator("h2").textContent(), "Character Style");
+  await tab.menu("Style", "Transparent");
+  await tab.press("⌘i");
+  await becomes("the definition", () => definition(tab),
+    ["Font = Geneva", "Size = 12 pt.", "Style = Italic", "(other styles transparent)", "Color = Black", "Super/Subscript = None"]);
+  await affects(tab, "Size").click();
+  await becomes("without the size", async () => (await definition(tab)).some((l) => l.startsWith("Size")), false);
+  await tab.press("Enter");
+  await panel.waitFor({ state: "hidden" });
+  assert.deepEqual(await names(tab, "character"), ["No Character Style", "Character Style-1"]);
+  assert.deepEqual(await tab.pieces((p) => [p.text, p.size, p.style]), [["A heading", 12, 2], ["Some text", 12, 2]]);
+  await tab.press("⌘z");
+  await becomes("undone", () => names(tab, "character"), ["No Character Style"]);
+  assert.deepEqual(await tab.pieces((p) => p.style), [0, 0]);
+});
+
+pageTest("the styles at the bottom of the window", async (tab) => {
+  const bar = tab.page.locator("#style-bar");
+  const shown = () => tab.page.locator("#style-bar select").evaluateAll((all) => all.map((s) => s.selectedOptions[0]?.textContent.trim() ?? ""));
+  const room = () => tab.page.locator("#desk").evaluate((desk) => desk.clientHeight);
+  await tab.type("Alpha bravo.");
+  await tab.press("Enter");
+  await tab.type("Charlie.");
+  assert.equal(await bar.isVisible(), false, "a new document has none");
+  const before = await room();
+  await tab.menu("Custom", "New…");
+  await tab.press("⌘b");
+  await ok(tab);
+  await bar.waitFor();
+  assert.deepEqual(await shown(), ["Paragraph Style-1", ""]);
+  assert.ok((await room()) < before, "it takes some of the window");
+  await bar.locator("select").nth(0).selectOption({ label: "Body Style" });
+  await becomes("another style", shown, ["Body Style", ""]);
+  await tab.press("⌘z");
+  await becomes("Undo", shown, ["Paragraph Style-1", ""]);
+  await bar.locator("select").nth(1).selectOption({ label: "New Character Style…" });
+  await tab.page.locator("#styles h2", { hasText: "Character Style" }).waitFor();
+  assert.equal(await bar.locator("select:disabled").count(), 2);
+  await ok(tab);
+  await becomes("the new style", shown, ["Paragraph Style-1", "Character Style-1"]);
+});
