@@ -754,6 +754,7 @@ fn root_tail(main_at: u32, end: usize, paper: &Paper) -> Vec<u8> {
     for (i, w) in [72u16, 72, 1, 0x8000, 24, 792, 612, 31, 30, 761, 582, 100].iter().enumerate() {
         set_u16(&mut t, 0x12c + 2 * i, *w);
     }
+    set_u16(&mut t, 0x134, paper.wrap.as_points().round() as u16);
     set_u16(&mut t, 0x136, paper.height.as_points().round() as u16);
     set_u16(&mut t, 0x168, 0x0100);
     set_u16(&mut t, 0x16a, 612);

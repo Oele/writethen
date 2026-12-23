@@ -197,7 +197,7 @@ The QuickDraw style bits are those of the classic Mac OS `Style` type, which sug
 
 ### Paragraph format records
 
-A paragraph whose ruler was changed starts with a paragraph format record: 0xfc, eighteen bytes, two bytes per tab stop, 0xf7. A paragraph whose ruler was never touched has no record and follows its paragraph style (Body Style in a new document). Clicking the ruler's left-alignment button in a left-aligned paragraph is enough to write a record with the same values as the style. Choosing Header Style from Custom ▸ Paragraph Styles writes a record with style 2 and the style's centred alignment, followed by a character format record with paragraph style 2.
+A paragraph whose ruler was changed starts with a paragraph format record: 0xfc, eighteen bytes, two bytes per tab stop, 0xf7. A paragraph whose ruler was never touched has no record and follows its paragraph style (Body Style in a new document's main text, Header or Footer Style in a header or footer). Clicking the ruler's left-alignment button in a left-aligned paragraph is enough to write a record with the same values as the style. Choosing Header Style from Custom ▸ Paragraph Styles writes a record with style 2 and the style's centred alignment, followed by a character format record with paragraph style 2.
 
 A paragraph format record holds for the paragraphs after it until the next record, as a character format record does. In F3 "returnafter", a paragraph with a moved left margin was ended with Return and a second one typed: the file has one record, before the first paragraph, and the screen shows both paragraphs indented. Pressing Return at the start of such a paragraph ("inherit") likewise leaves the record before the new, empty first paragraph.
 
@@ -303,6 +303,6 @@ The text that `core/examples/wn2rtf --text` reads from each of the 41 F1 and F2 
 - What *Compact* changes: presumably it rewrites the file without the old blocks.
 - Whether a long text without breaks is split over several blocks.
 - Paragraph format record bytes 10 to 15 and 17: always 0 so far.
-- Why a new footer's block has no records at all while a new header's keeps the default header's.
+- Why a new footer's block has no records at all while a new header's keeps the default header's. Its paragraphs follow Footer Style: WriteNow printed such a footer centred (P6, wnfooter, once).
 - The style sheet's bit masks, and the record of a style made with Paragraph Styles ▸ New….
 - Tables, pictures, horizontal lines, date and time fields, columns, long texts.

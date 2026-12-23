@@ -1,5 +1,5 @@
-//! Printed pages: the main text's pages (`paginate`) with each page's header and footer, as
-//! WriteNow prints them (spec/printing.md, P6). Footnotes are not placed yet.
+//! Printed pages: the main text's pages (`paginate`) with each page's header, footer and
+//! footnotes, as WriteNow prints them (spec/printing.md, P6, P7, P10).
 
 use std::ops::Range;
 
@@ -48,12 +48,12 @@ pub struct PrintedPage {
 }
 
 /// The main text as one column for [`paginate`]: its lines, each with its paragraph and
-/// layout, and the heights of the footnotes. The n-th footnote reference belongs to the n-th
+/// layout, and the footnotes' line heights. The n-th footnote reference belongs to the n-th
 /// footnote.
 pub struct Column {
     pub lines: Vec<ColumnLine>,
     pub body: Vec<(usize, Line)>,
-    pub notes: Vec<f64>,
+    pub notes: Vec<Vec<f64>>,
 }
 
 pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
@@ -77,17 +77,25 @@ pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
             body.push((i, line));
         }
     }
-    let notes = doc.footnotes.iter().map(|story| story_height(story, doc, metrics)).collect();
+    let notes = doc
+        .footnotes
+        .iter()
+        .map(|story| story_lines(story, doc, metrics).map(|l| l.2.height).collect())
+        .collect();
     Column { lines, body, notes }
 }
 
-fn story_height(story: &Story, doc: &Document, metrics: &dyn Metrics) -> f64 {
-    story
-        .paragraphs
-        .iter()
-        .flat_map(|p| lay_out(p, metrics, &Frame::new(&p.format, doc.paper.width)))
-        .map(|l| l.height)
-        .sum()
+/// A story's lines: each with its paragraph and whether it is the paragraph's last.
+fn story_lines<'a>(
+    story: &'a Story,
+    doc: &'a Document,
+    metrics: &'a dyn Metrics,
+) -> impl Iterator<Item = (usize, bool, Line)> + 'a {
+    story.paragraphs.iter().enumerate().flat_map(move |(i, p)| {
+        let laid = lay_out(p, metrics, &Frame::new(&p.format, doc.paper.width));
+        let count = laid.len();
+        laid.into_iter().enumerate().map(move |(k, line)| (i, k + 1 == count, line))
+    })
 }
 
 /// The pages of a document. Headers and footers apply from the first page; a header or footer
@@ -141,9 +149,21 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
                 });
             }
             if let Some(mut y) = page.notes_top {
-                for &n in &page.notes {
-                    band(&mut lines, Part::Footnote(n), &doc.footnotes[n], y, f64::INFINITY, doc, metrics);
-                    y += notes[n];
+                for part in &page.notes {
+                    let story = story_lines(&doc.footnotes[part.note], doc, metrics);
+                    for (paragraph, last, line) in story.skip(part.lines.start).take(part.lines.len()) {
+                        lines.push(PrintedLine {
+                            part: Part::Footnote(part.note),
+                            paragraph,
+                            range: line.range.clone(),
+                            edges: line.edges.clone(),
+                            last,
+                            top: y,
+                            height: line.height,
+                            baseline: line.baseline,
+                        });
+                        y += line.height;
+                    }
                 }
             }
             let footer = in_force(&footer_from, k);
@@ -176,24 +196,20 @@ fn band(
     metrics: &dyn Metrics,
 ) {
     let mut y = 0.0;
-    for (i, p) in story.paragraphs.iter().enumerate() {
-        let laid = lay_out(p, metrics, &Frame::new(&p.format, doc.paper.width));
-        let count = laid.len();
-        for (k, line) in laid.into_iter().enumerate() {
-            if y < height {
-                out.push(PrintedLine {
-                    part,
-                    paragraph: i,
-                    range: line.range.clone(),
-                    edges: line.edges.clone(),
-                    last: k + 1 == count,
-                    top: top + y,
-                    height: line.height,
-                    baseline: line.baseline,
-                });
-            }
-            y += line.height;
+    for (paragraph, last, line) in story_lines(story, doc, metrics) {
+        if y < height {
+            out.push(PrintedLine {
+                part,
+                paragraph,
+                range: line.range.clone(),
+                edges: line.edges.clone(),
+                last,
+                top: top + y,
+                height: line.height,
+                baseline: line.baseline,
+            });
         }
+        y += line.height;
     }
 }
 
@@ -267,7 +283,8 @@ mod tests {
                 .chain(
                     ["note10", "notes3", "notes2", "longnote", "note39", "note38", "wnsuper"]
                         .map(|n| ("P7", n)),
-                );
+                )
+                .chain(["bignote", "latebig", "hugenote", "every", "twobig"].map(|n| ("P10", n)));
         for (experiment, name) in printouts {
             let Ok(ps) = std::fs::read(lab.join("docs").join(experiment).join(format!("{name}.ps"))) else {
                 continue;
@@ -275,8 +292,35 @@ mod tests {
             let source = lab.join("sources").join(experiment).join(name);
             let doc = crate::wn::read(&std::fs::read(source).unwrap()).unwrap();
             let ps = crate::mac_roman::decode(&ps);
+            let printed = printed_lines(&ps);
             let theirs: Vec<Vec<(f64, String)>> =
-                printed_lines(&ps).into_iter().map(|p| p.into_iter().map(|l| (l.1, l.2)).collect()).collect();
+                printed.iter().map(|p| p.iter().map(|l| (l.1, l.2.clone())).collect()).collect();
+            // Where each line starts, in the driver's coordinates (30 points left of the paper's).
+            let their_x: Vec<Vec<f64>> = printed.iter().map(|p| p.iter().map(|l| l.0).collect()).collect();
+            let our_x: Vec<Vec<f64>> = print(&doc, &metrics)
+                .iter()
+                .map(|page| {
+                    page.lines
+                        .iter()
+                        .filter_map(|l| {
+                            let pieces = pieces(&doc, page, l);
+                            if pieces
+                                .iter()
+                                .map(|p| p.text.as_str())
+                                .collect::<String>()
+                                .trim_end()
+                                .is_empty()
+                            {
+                                return None;
+                            }
+                            Some(pieces.iter().find(|p| !p.text.is_empty())?.x - 30.0)
+                        })
+                        .collect()
+                })
+                .collect();
+            if our_x != their_x {
+                failures.push(format!("{name} x:\n  WriteNow {their_x:?}\n  ours     {our_x:?}"));
+            }
             let ours: Vec<Vec<(f64, String)>> = print(&doc, &metrics)
                 .iter()
                 .map(|page| {
@@ -322,7 +366,7 @@ mod tests {
             }
             seen += 1;
         }
-        eprintln!("compared {seen} P6 and P7 printouts");
+        eprintln!("compared {seen} P6, P7 and P10 printouts");
         assert!(failures.is_empty(), "{} differ:\n{}", failures.len(), failures.join("\n"));
     }
 }

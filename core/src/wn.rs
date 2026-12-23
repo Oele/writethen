@@ -313,12 +313,15 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     if main.is_empty() {
         return Err(ReadError::Missing("text"));
     }
-    let mut doc = Document { body: story(&main, &fonts, &colors)?, ..Document::default() };
+    let mut doc = Document { body: story(&main, &fonts, &colors, Alignment::Left)?, ..Document::default() };
 
     // Headers and footers: first the ones from the first page, then one for each marker in the
     // main text, in the order of the markers (an assumption: only one marker of each kind has
-    // been seen in one document).
-    let mut more = blocks(slot::HEADERS_FOOTERS)?.into_iter().map(|b| story(&[b], &fonts, &colors));
+    // been seen in one document). A paragraph there without a record follows Header or Footer
+    // Style, which centres: a new footer's block has no records, and WriteNow prints it centred
+    // (P6, wnfooter).
+    let mut more =
+        blocks(slot::HEADERS_FOOTERS)?.into_iter().map(|b| story(&[b], &fonts, &colors, Alignment::Center));
     if let Some(header) = more.next() {
         doc.headers.push(header?);
     }
@@ -337,25 +340,35 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     }
     doc.footnotes = blocks(slot::FOOTNOTES)?
         .into_iter()
-        .map(|b| story(&[b], &fonts, &colors))
+        .map(|b| story(&[b], &fonts, &colors, Alignment::Left))
         .collect::<Result<_, _>>()?;
 
-    // From Page Setup in the root's tail: the page height and the header's and footer's
-    // heights, in points. The width stays US Letter's: the field at 0x138 leaves out the
-    // binding margins, which nothing here models yet.
+    // From Page Setup in the root's tail: the page height, the header's and footer's heights
+    // and the Page Wrap Factor, in points. The width stays US Letter's: the field at 0x138
+    // leaves out the binding margins, which nothing here models yet.
     let points = |at: usize| u16_at(root, at).ok().filter(|&v| v > 0).map(|v| Twips::points(v.into()));
     if let Some(height) = points(0x136) {
         doc.paper.height = height;
     }
     doc.paper.footer = u16_at(root, 0x11e).map_or(doc.paper.footer, |v| Twips::points(v.into()));
     doc.paper.header = u16_at(root, 0x120).map_or(doc.paper.header, |v| Twips::points(v.into()));
+    if let Some(wrap) = points(0x134) {
+        doc.paper.wrap = wrap;
+    }
     Ok(doc)
 }
 
 /// Reads a story's text blocks into a story. Formatting carries over from one block to the
-/// next; a block may start with a page or column break.
-fn story(blocks: &[(Break, &[u8])], fonts: &[String], colors: &[Rgb]) -> Result<Story, ReadError> {
+/// next; a block may start with a page or column break. Paragraphs before the first paragraph
+/// record have Body Style's ruler with the story's own alignment.
+fn story(
+    blocks: &[(Break, &[u8])],
+    fonts: &[String],
+    colors: &[Rgb],
+    alignment: Alignment,
+) -> Result<Story, ReadError> {
     let mut story = Story::default();
+    story.paragraphs[0].format.alignment = alignment;
     let mut format = CharFormat::default();
     let mut pos = Position::new(0, 0);
     let mut pending: Vec<u8> = Vec::new();

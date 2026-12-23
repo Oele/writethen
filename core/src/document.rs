@@ -201,13 +201,22 @@ pub struct Paper {
     /// each in a new document.
     pub header: Twips,
     pub footer: Twips,
+    /// The Page Wrap Factor (File ▸ Page Setup): 24 points in a new document, 6 to 64 allowed
+    /// (P9). The text window is this much and 7 points shorter than the room between header and
+    /// footer.
+    pub wrap: Twips,
 }
 
 impl Paper {
     /// US Letter, 8.5 by 11 inches, with a new document's header and footer: the default in
     /// the lab.
-    pub const LETTER: Paper =
-        Paper { width: Twips(12240), height: Twips(15840), header: Twips(1300), footer: Twips(1300) };
+    pub const LETTER: Paper = Paper {
+        width: Twips(12240),
+        height: Twips(15840),
+        header: Twips(1300),
+        footer: Twips(1300),
+        wrap: Twips(480),
+    };
 }
 
 impl Default for Paper {

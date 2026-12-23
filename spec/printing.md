@@ -59,7 +59,24 @@ Experiment P8 (each variant once) opened the 100-line document, changed one sett
 | Reduce or Enlarge 75 % | 1056 | 55 (88), 45 (73) | 895 |
 | Landscape | 612 | 28 (82), 28 (82), 28 (82), 16 (76) | 451 |
 
-All fit the model with the page height for the paper's: the window is the page's height less the header and footer heights less 31 points, and each stretch is centred between header and footer. So the 31 points are WriteNow's own, not the printer's unprintable edge, which differs from paper to paper. With the reduction the page is measured in WriteNow's points before reducing. The core's `paginate` gets all 47 printouts of P1 to P5 and P8.
+All fit the model with the page height for the paper's: the window is the page's height less the header and footer heights less 31 points, and each stretch is centred between header and footer. So the 31 points are WriteNow's own, not the printer's unprintable edge, which differs from paper to paper (P9 below finds them). With the reduction the page is measured in WriteNow's points before reducing.
+
+## Page Wrap Factor (P9)
+
+Page Setup's Page Wrap Factor field says 24 pts. in a new document. Typed by hand (once each), 6 to 64 made OK ask "Are you sure you want to change the page wrap factor?"; 0 to 5 and 66 and more kept the dialog open with the field selected. Experiment P9 (each variant once) set the factor in P8's 100-line document, confirmed with OK and printed:
+
+| Page Wrap Factor | Pages: lines (top of the text) | Window |
+|---|---|---|
+| 24 (control) | 39 (84), 39 (84), 22 (73) | 631 |
+| 6 | 40 (76), 41 (68), 19 (70) | 649 |
+| 12 | 40 (76), 40 (76), 20 (71) | 643 |
+| 30 | 39 (84), 39 (84), 22 (82) | 625 |
+| 48 | 37 (100), 38 (92), 25 (85) | 607 |
+| 64 | 36 (108), 37 (100), 27 (93) | 591 |
+
+The window is the page's height less the header and footer heights less the Page Wrap Factor less 7 points; all else stays as in the model above. A factor of 65 kept the dialog open. The core's `paginate` gets all 53 printouts of P1 to P5, P8 and P9.
+
+On screen, Go to Page… (⇧⌘G) with 2 scrolled the window to the second page, whose first line came lower in the window the larger the factor (once each): its top 122, 134, 142, 154, 158 and 174 pixels from the screen's top for factors 6, 12, 24, 30, 48 and 64. Between pages the window shows a grey band 10 pixels tall, framed above and below by a black line (factor 24).
 
 Experiment P5 (each variant once) printed 100 lines of mixed sizes, and 100 lines of 12 point with page breaks (Format ▸ Insert Page Break, written by WriteThen's writer):
 
@@ -83,8 +100,9 @@ Experiment P6 (each variant once) printed 100 lines with a header and a footer o
 - Each band is clipped to its height and to the printable area: the header draws in 31 to 65 points from the paper's top, the footer in 727 to 761. A six-paragraph header (H1 to H6) printed H1 to H5, the fifth line (64 to 80) only because it reaches into the band; H6 was left out, and the text below did not move. The footer likewise printed F1 to F5.
 - The page number field prints the page's number: "Page 1", "Page 2", "Page 3" in the header and "- 1 -" … in the footer.
 - With a header or footer only on the first page of a one-page document (F3's), the result is the same.
+- Lines start where they start on screen, with the page number in place of the field: centred "Page 1" and "- 1 -" lie where the centred text with that number lies. F3's footer, made with Insert New Footer, whose block holds no paragraph records, printed centred: its paragraphs follow Footer Style.
 
-## Footnotes (P6, P7)
+## Footnotes (P6, P7, P10)
 
 A one-line document with one footnote (F3's, P6) printed its line at 77 points from the paper's top instead of 80. Below the text, a rule half a point thick runs from the left margin for 117.5 points, 4 points above the notes. A note's first line is 18 points tall, as is a text line with a reference: the 9- or 10-point superscript number, raised 4 points, rises above a plain 16-point line.
 
@@ -101,12 +119,24 @@ Experiment P7 (each variant once) printed 100 lines of Geneva 12 with footnotes 
 A model that fits all of P6's and P7's printouts, line by line (the core's `print` tests):
 
 - A page's notes are those whose references are on it. Their height comes off the page's window, and off every later window: the grid of P1 to P5 moves up by it. A line goes on the page when its bottom fits the window less the notes already there.
-- A note goes on its reference's page when the line's bottom fits the window less the notes and itself; otherwise it starts the next page's notes, and the line stays (note39).
+- A note goes on its reference's page when the line's bottom fits the window less the notes and itself; otherwise it starts the next page's notes, and the line stays (note39). A longer note is split (P10 below): its lines go below the reference's line as far as they fit, and the rest starts the next page's notes.
 - A page with notes or references prints 6 points and its notes below its text, as part of the stretch that is centred between header and footer (P1 to P5): the stretch is its text, then 6 points, then its notes. On the last page, the text's part runs to the moved grid line as before. The rule lies 4 points above the first note.
+
+Experiment P10 (each variant once) printed 100 lines of Geneva 12 with notes too long for their page, one note paragraph a line (a note's first line 18 points tall, the others 16):
+
+| Footnotes | Pages: lines, note lines |
+|---|---|
+| 30 lines on line 10 | 10 with lines 1 to 29 of the note, 38 with its line 30, 40, 12 |
+| 30 lines on line 30 | 30 with lines 1 to 9, 18 with lines 10 to 30, 40, 12 |
+| 60 lines on line 10 | 10 with lines 1 to 29, 8 with lines 30 to 60, 40, 39, 3 |
+| 20 lines on line 10 and 20 on line 12 | 12 with the first note and lines 1 to 6 of the second, 26 with lines 7 to 20, 39, 23 |
+| one line on each of lines 1 to 60 | 18 with notes 1 to 17, 17 with notes 18 to 35, 18 with notes 36 to 52, 29 with notes 53 to 60, 18 |
+
+With a note on every line, the last line on a page keeps its note back to the next page when it does not fit (lines 18 and 53). The grid moves up by each page's note lines as before: the third page's 40 lines are what the moved grid leaves room for. The page with the rest of a note prints the rule above it as above any note. The core's `print` tests get every line of P6's, P7's and P10's printouts: text, position and rule.
 
 ## Open questions
 
-- Why 31 points; whether another printer driver (ImageWriter, StyleWriter) changes them.
+- Whether another printer driver (ImageWriter, StyleWriter) changes the 7 points beyond the Page Wrap Factor; what the factor does on screen.
 - Widows, Keep with next and other rules that may move a line to the next page; a line taller than a page; a column break in a one-column document.
-- A footnote too long for its page; more notes than fit; the Footnote Starting Number. Two columns; the line width on narrower paper.
+- A note too long for a whole page; the Footnote Starting Number. Two columns; the line width on narrower paper.
 - The Print dialog's own options: Reverse order, Odd Only, Even Only.
