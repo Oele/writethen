@@ -484,7 +484,12 @@ final class SelfTest {
             window.endSheet(sheet, returnCode: code)
             wait()
         }
-        controller.act { $0.key("Home") }
+        // To the start: Home only scrolls, and ⌘↑ goes to the first line and from there to its start.
+        controller.act {
+            $0.key("Home")
+            $0.key("alt+Up")
+            $0.key("alt+Up")
+        }
         let text = words(controller.shown)
         answer(.alertFirstButtonReturn)
         expect(try made() == ["X"], "Cancel keeps no default document")
