@@ -66,8 +66,9 @@ WriteNow is not a startup item: `wn start` opens it from the Finder once AgentBr
 - Without `DBUS_SESSION_BUS_ADDRESS=disabled:`, SDL starts a desktop portal process on the private display.
 - WriteNow cannot save onto the shared "Unix" volume: it reports "A nonexistent file path was specified". Save onto Macintosh HD and copy the file out with `getfile`.
 - For the same reason WriteNow cannot open a WriteNow 2.2 document from the shared volume: it writes the converted document beside it. Put such files on a disk made with `mkdisk`.
-- A document WriteNow opened from the shared volume was gone from it after the document was saved onto Macintosh HD with Save As (T3e, once). Copy a file in again before each time it is opened.
-- A long document opened from the shared volume (100 paragraphs, P1) disappeared from it when it was saved with Save As onto Macintosh HD; short ones (F6) stayed. Whether a real Mac would do the same is not known: experiments copy such a document onto the shared volume afresh before each run.
+- Documents opened from the shared volume were gone from it after they were closed or saved elsewhere (T3e, P1). Until 24 December 2026 WriteThen marked its files as ones that nobody had saved, and WriteNow deletes those (spec/file-format.md, MG5). The experiments still copy a file in afresh before each run.
+- `getfile --tree` reads the disk while the Mac has it open, and may list a file that has just been deleted. Whether a file is there, an Open dialog tells.
+- At startup the Mac says now and then that the original of the alias of AgentBridge could not be found; `wn start` then opens AgentBridge itself after 40 seconds.
 - After a document was opened from the shared volume, the Print dialog's file dialog starts there, and the PostScript file lands on the shared volume (`printps` looks there too).
 - `m discard` (or `m closeany`) closes the window and presses Don't Save if WriteNow asks; it waits until it has seen the "Save changes?" dialog or the desktop, so that no click lands on the desktop and brings the Finder to the front.
 - AgentBridge 1.0.1 does not implement `retrieve_file`, `open_document` or launching by creator, and `launch_app` with a path reports success but starts nothing here.

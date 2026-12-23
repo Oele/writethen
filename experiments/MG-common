@@ -7,7 +7,7 @@
 # and saves the front document. WriteThen writes the documents (wnrewrite's text format, escapes
 # such as \t made); `txt:` before a text makes a text file of it, and `lab:FILE` takes a document
 # WriteNow saved, by its place in the lab. $EXTRA is a third one, "extra";
-# LETTER_OPTIONS, DATA_OPTIONS and EXTRA_OPTIONS go to wnrewrite. The texts are kept beside the
+# LETTER_OPTIONS, DATA_OPTIONS and EXTRA_OPTIONS go to wnrewrite. $EXTRA_TYPE is another file type for it. The texts are kept beside the
 # result: docs/<MG>/<variant>.letter, .data and .extra, the documents made of them with .wn after
 # that, for the core's lab test. MG_FILES=1 makes these and runs nothing. $WNREWRITE is a built
 # wnrewrite to use while the core is being worked on.
@@ -52,6 +52,7 @@ variant() { # variant NAME LETTER DATA [COMMAND...]
   # shellcheck disable=SC2086
   [ -z "$data" ] || file data "$data" ${DATA_OPTIONS:-}
   [ -z "${EXTRA:-}" ] || file extra "$EXTRA" ${EXTRA_OPTIONS:-}
+  [ -z "${EXTRA_TYPE:-}" ] || printf '%snX^n' "$EXTRA_TYPE" > "$DIR/.finf/extra"
   [ -z "${MG_FILES:-}" ] || return 0
   "$PY" "$H/disk" "$LAB/run/own.dsk" "$DIR"
   WRITETHEN_DISK=$LAB/run/own.dsk "$H/wn" start > /dev/null

@@ -44,6 +44,14 @@ boot() {
   for i in $(seq 1 90); do
     [ -f "$AB/heartbeat" ] && break
     emu_up || { echo "the emulator exited during boot" >&2; return 1; }
+    # Now and then the Mac says at startup that the alias of AgentBridge has no original: away with the
+    # alert, and open AgentBridge itself.
+    if [ "$i" = 40 ]; then
+      "$HERE/m" key Return; sleep 1; "$HERE/m" click 764 103; sleep 0.8   # the icon of the shared volume
+      "$HERE/m" key super+alt+o; sleep 2; "$HERE/m" type 'AgentBridge-'; sleep 0.5
+      "$HERE/m" key super+alt+o; sleep 2; "$HERE/m" type 'AgentBridge'; sleep 0.5
+      "$HERE/m" key super+alt+o
+    fi
     sleep 1
   done
   [ -f "$AB/heartbeat" ] || { echo "timeout: AgentBridge did not start" >&2; return 1; }

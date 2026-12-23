@@ -1095,11 +1095,8 @@ mod tests {
                     "settext" => ["Hi"].iter(),
                     _ => ["Hi all"].iter(),
                 };
-                // WriteNow took the documents WriteThen wrote only once in a merge, its own in every
-                // letter (spec/merge.md): only the first letter compares, and includetwice not at all.
-                let once = ["include", "includelines", "includefields"].contains(&name);
                 // These were changed in WriteNow before the merge.
-                if name.ends_with("saved") || name == "includetwice" {
+                if name.ends_with("saved") {
                     continue;
                 }
                 let mut merge = Merge::new(read(".letter.wn").unwrap(), range[0], range[1]).unwrap();
@@ -1122,13 +1119,7 @@ mod tests {
                     }
                 }
                 seen += 1;
-                let (mut want, mut got) = (describe(&want), describe(&merge.finish()));
-                if once {
-                    for lines in [&mut want, &mut got] {
-                        let first = lines.iter().position(|l| l.starts_with("body: Page"));
-                        lines.truncate(first.unwrap_or(usize::MAX));
-                    }
-                }
+                let (want, got) = (describe(&want), describe(&merge.finish()));
                 if want != got {
                     let differ = want.iter().zip(&got).find(|(w, g)| w != g);
                     failures.push(format!(

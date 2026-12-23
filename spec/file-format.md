@@ -100,7 +100,8 @@ The root's 334 bytes after the slots hold Page Setup settings, the selection and
 | 0xd6–0xdd | | *unknown*; 2, then 0x0aa8 or 0x0b06, 0xffff, 0xffff in saved documents | 0 |
 | 0xec | 2 | 0x0900, *unknown* | 0x0900 |
 | 0xf0 | 2 | 0x00ff in all saved documents but one, *unknown* | 0 |
-| 0xfa, 0x1c2 | 2 each | 0xff00 in a new document, 0 in saved ones, *unknown* | 0xff00 |
+| 0xfa | 2 | 0xff00 marks a document that **nobody has saved**: WriteNow deletes its file when it is closed ("What a writer must write", MG5). 0 in saved documents, 0x00ff in some (151 of some 1600, *unknown*) | 0xff00 |
+| 0x1c2 | 2 | 0xff00 in a new document, 0 in saved ones; alone it does no harm (MG5 fa) | 0xff00 |
 | 0xfc | 2 | 0x00ff in 116 of 187 saved documents, else 0; it differed between F5's unchanged controls | 0 |
 | 0x10a | 2 | the window's vertical scroll position in points: 85 in most saved documents, where the main text starts at 89 | 0 |
 | 0x10e, 0x110 | 2 each | 596 or 606, and 612, in most saved documents: perhaps the size of the window's view | 0 |
@@ -387,6 +388,19 @@ What it needs:
 Other readers may need more. libmwaw (used as a black box) did not read the writer's files ("Parse Exception") until the root's second header field held the root's own offset, as in the root of a document WriteNow has saved; that one field was enough. With it, libmwaw reads the same text from the writer's version of each of the 72 F1, F2, F3 and F5 documents as from WriteNow's (the core's `lab_libmwaw_reads_written` test). Setting every block's second field to its offset plus 0x10000 did not help.
 
 Experiment F7 (19 variants, each once) did the same with pictures, horizontal lines and raised text: eleven documents of G1 to G3, H2, L10 and MK4 read and written again, and eight made by WriteThen from the keys and clicks of G2, G3, H2 and L10. WriteNow opened every one and saved the same main text, pictures and frames included (`lab_f7_pictures_opened_in_writenow`), and printed the pictures at the same places.
+
+**The mark of a new document (MG5).** WriteThen first wrote 0xff00 at 0xfa and 0x1c2 of the root, as a new document has them. WriteNow opened such a file, but when its window was closed, without any change to the text, the file was gone from the disk (ours, three runs of three; the Open dialog no longer listed it). With 0 at both it is still there (mended, three of three), and so it is with 0 at 0xfa only (fa, once). It takes a file with that mark for the one it makes itself behind a new, untitled window, which it throws away. The previous root's entry has nothing to do with it: a file with the mark and a previous root was deleted (prev, once), one of WriteNow's own without a previous root was not (theirs0, once). A merge closes the documents it includes, which is why INCLUDE found a file of WriteThen's only once ([merge.md](merge.md)). A WriteNow 2.2 document that WriteThen wrote stays (older, once): WriteNow opens it as a new document beside it, and only that one goes.
+
+**What else differs** between the root WriteThen writes and the one WriteNow wrote for the same document, compared word by word for 14 documents (F1 to F3, F5, F9, G3, ST8, T1, WP1):
+
+| Where | What | Why it does no harm |
+|---|---|---|
+| 0x04 | no previous root | nothing to revert to; F4, MG5 theirs0 |
+| the slots, 0x1ca to 0x1d5, 0x18e, 0x1a2 | offsets | the blocks lie elsewhere |
+| 0x8c to 0xb7, 0xd6 to 0xdd, 0xf0, 0xfc, 0x169, 0x1b4 | WriteThen writes what a new document has, 0 | addresses in the memory of the Mac that saved the file and *unknown* numbers. WriteNow opened files with 0 there in F4, F6, F7 and MG5, and where a document of WriteThen's was saved again it wrote some of those zeros back (0xf0, 0xfc: WP1) and opened that too |
+| 0x14e, 0x152 | 0 instead of the header's and footer's heights again | 0 in 342 documents that WriteNow saved |
+| 0xee | 0; 0xff00 or 0x00ff in some documents saved with something selected | 0 in 184 of 268 of those |
+| 0x192 to 0x19d, 0x1a6 to 0x1b1 | the insertion point's place on the page and its line's height are not worked out | WriteNow wrote the right ones when it saved the file again (WP1) |
 
 What it does not need: the print record (all zeros opened), the heights in the index blocks (zeros opened), the six bytes after a paragraph style's character fields (zeros opened), and the header fields and padding F4 tested. With the scroll position at 0, the window opened at the top of the page instead of at the text.
 

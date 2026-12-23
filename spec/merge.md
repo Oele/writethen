@@ -69,7 +69,7 @@ Commands are the same in upper and lower case (lower, MG2 lowercase), and spaces
 
 `«INCLUDE name»` puts in a document, with its formats, rulers and styles; its fields and commands are worked off after that (include, includefields). `«INCLUDE «File»»` takes the name from a field (includenested); `«INCLUDE File»` means a document called File (includename), and quotation marks are part of a name (includequoted).
 
-A document can be put in again in the same letter and in the next ones (includekept, includekepttwice, includetext, includetexttwice). For a text file the question about its line breaks comes every time. A text file that includes itself never ends (includeself: 60 questions, then given up).
+A document can be put in again in the same letter and in the next ones (includekept, includekepttwice, includetext, includetexttwice). In the first runs WriteNow found a document that WriteThen had written only the first time, and said after that that it can't be found (include, includelines, includefields, includetwice): the file was marked as one that nobody had saved, and WriteNow deleted it after taking it in ([file-format.md](file-format.md), "The mark of a new document"). Without the mark it is taken every time (MG5 mended-twice and those four letters again, each once). For a text file the question about its line breaks comes every time. A text file that includes itself never ends (includeself: 60 questions, then given up).
 
 ### OMIT and NEXT
 
@@ -129,13 +129,12 @@ A small window at the bottom of the screen with the pop-up menus Insert Command 
 
 ## In WriteThen
 
-The core merges (`core/src/merge.rs`), and stops where it needs a document, an answer or a decision; the shell gives it and goes on. The lab test `lab_merge` merges the letters of MG1 to MG3 and compares text, formats, headers, notes and page breaks with what WriteNow saved: all 134 agree. The letters with a table (table, tablenext) are not among them, because it was made in WriteNow; a unit test has what they showed. Nor are the documents that were changed in WriteNow before the merge (includesaved) and includetwice (see the first open question).
+The core merges (`core/src/merge.rs`), and stops where it needs a document, an answer or a decision; the shell gives it and goes on. The lab test `lab_merge` merges the letters of MG1 to MG3 and compares text, formats, headers, notes and page breaks with what WriteNow saved: all 135 agree. The letters with a table (table, tablenext) are not among them, because it was made in WriteNow; a unit test has what they showed. Nor are the documents that were changed in WriteNow before the merge (includesaved).
 
 Where WriteThen differs is in [docs/deviations.md](../docs/deviations.md).
 
 ## Open questions
 
-- A document that **WriteThen** wrote is put in only once in a merge: the second time WriteNow says that it can't be found or is already being used (include, includelines, includefields, includetwice). The same kind of document saved by WriteNow is taken every time (includesaved, includekept). Something in the files WriteThen writes must differ that matters here; what is not known.
 - Whether a WriteNow document that includes itself ever ends (includeselfsaved: it was still at it, without an alert, when the variant was given up).
 - What Merge… ▸ Printer does with the second and later letters: the emulator has no printer, and after "Print Later" the letter was in front again (printer).
 - How long a value, a record or a name may be, and how many records there may be.
