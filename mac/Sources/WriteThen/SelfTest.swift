@@ -159,6 +159,7 @@ final class SelfTest {
         opened.close()
 
         dialogs(controller)
+        try justified()
         try merging()
         controller.comeToFront()
 
@@ -245,6 +246,43 @@ final class SelfTest {
         wait()
         picture(Preview.content, "8-preview")
         preview(controller)
+    }
+
+    /// The words of a justified line stand apart until the right margin, on the screen itself.
+    private func justified() throws {
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
+        controller.act {
+            $0.type(String(repeating: "The quick brown fox jumps over the lazy dog, and the dog does not mind. ", count: 4))
+            $0.key("alt+a")
+        }
+        choose("Style", "Underline", in: controller)
+        controller.act { $0.key("Home") }
+        let ragged = inkEnds(controller)
+        controller.ruler.act?({ $0.align(1) })
+        let ends = inkEnds(controller)
+        let right = controller.format.ruler.right
+        expect(ragged.count >= 4 && ragged.dropLast().contains { $0 < right - 6 }, "lines of their own length: \(ragged)")
+        expect(ends.dropLast().allSatisfy { abs($0 - right) <= 8 }, "justified to \(right): \(ends)")
+        expect(ends.last == ragged.last, "but the last line")
+        picture(controller, "4-justified")
+        document.close()
+    }
+
+    /// Where the ink of each line in the window ends, in points from the paper's left edge.
+    private func inkEnds(_ controller: DocumentWindowController) -> [Double] {
+        let page = controller.page
+        guard let image = page.bitmapImageRepForCachingDisplay(in: page.bounds) else { return [] }
+        page.cacheDisplay(in: page.bounds, to: image)
+        let scale = Double(image.pixelsWide) / page.bounds.width
+        let paper = Int(page.paperLeft * scale)..<Int((page.paperLeft + controller.shown.pages[0].width) * scale)
+        return controller.shown.lines.map { line in
+            let rows = Int(line.top * scale)..<Int((line.top + line.height) * scale)
+            let ink = paper.last { x in
+                rows.contains { y in (image.colorAt(x: x, y: y)?.usingColorSpace(.deviceGray)?.whiteComponent ?? 1) < 0.4 }
+            }
+            return ((Double(ink ?? paper.lowerBound) / scale) - page.paperLeft).rounded()
+        }
     }
 
     /// A letter with the Merge Helper, and three records merged with it.

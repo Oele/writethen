@@ -85,7 +85,7 @@ struct Drawing {
         } else {
             line.draw(in: context, at: place, colour)
         }
-        let width = line.width
+        let width = piece.width ?? line.width
         context.setFillColor(colour)
         if piece.strike {
             let y = (baseline - Double(piece.size) * 0.3).rounded()

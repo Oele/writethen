@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use crate::document::{Paragraph, Story};
-use crate::format::{CharFormat, Rgb};
+use crate::format::{Alignment, CharFormat, Rgb};
 use crate::graphic::Graphic;
 use crate::graphic::Handle;
 use crate::layout::Line;
@@ -17,6 +17,9 @@ use crate::navigate::{Layout, Selection};
 pub struct Piece {
     pub x: f64,
     pub text: String,
+    /// How wide it is, underline and all, if that is not just its characters' own widths: a word of
+    /// a justified line, whose last character is a space that was made wider.
+    pub width: Option<f64>,
     pub format: CharFormat,
     /// A picture instead of text, its lower left corner at `x` on the baseline.
     pub graphic: Option<Arc<Graphic>>,
@@ -492,7 +495,8 @@ pub fn icons(paragraph: &Paragraph, line: &Line, iconic: impl Fn(char) -> bool) 
 
 /// A line's pieces of text. `special` may give what a character shows instead of itself
 /// (a field's value when printing); otherwise a tab shows nothing, and a soft hyphen a hyphen
-/// where it ends a line that is not its paragraph's last (spec/layout.md).
+/// where it ends a line that is not its paragraph's last (spec/layout.md). In a justified line a
+/// piece ends after each space, so that the next word stands where the spare room puts it.
 pub fn pieces(
     paragraph: &Paragraph,
     line: &Line,
@@ -503,6 +507,7 @@ pub fn pieces(
     let x_at = |i: usize| line.edges.iter().find(|(at, _)| *at == i).map(|(_, x)| *x);
     let mut pieces: Vec<Piece> = Vec::new();
     let mut open: Option<Piece> = None;
+    let justified = paragraph.format.alignment == Alignment::Justify && !last_line;
     for (i, c) in text[line.range.clone()].char_indices() {
         let i = i + line.range.start;
         // `format_at` gives the format before an offset: this character's is the one after it.
@@ -511,7 +516,7 @@ pub fn pieces(
             pieces.extend(open.take());
             let x = x_at(i).unwrap_or(0.0);
             let (format, graphic) = (format.clone(), Some(graphic.clone()));
-            pieces.push(Piece { x, text: String::new(), format, graphic });
+            pieces.push(Piece { x, text: String::new(), width: None, format, graphic });
             continue;
         }
         let shown = match special(c) {
@@ -532,8 +537,12 @@ pub fn pieces(
             _ => {
                 pieces.extend(open.take());
                 let x = x_at(i).unwrap_or(0.0);
-                open = Some(Piece { x, text: shown, format: format.clone(), graphic: None });
+                open = Some(Piece { x, text: shown, width: None, format: format.clone(), graphic: None });
             }
+        }
+        if justified && c == ' ' {
+            let end = x_at(i + 1);
+            pieces.extend(open.take().map(|o| Piece { width: end.map(|end| end - o.x), ..o }));
         }
     }
     pieces.extend(open.take());
@@ -575,6 +584,33 @@ mod tests {
         let pieces: Vec<(&str, bool)> =
             v.lines[0].pieces.iter().map(|p| (p.text.as_str(), p.format.bold)).collect();
         assert_eq!(pieces, [("Alpha ", false), ("bravo", true), (" c", false)]);
+    }
+
+    /// A justified line reaches the right margin, each word where the wider spaces put it; the
+    /// paragraph's last line is one piece.
+    #[test]
+    fn justified_words_stand_apart() {
+        let mut story = Story::default();
+        story.insert(Position::new(0, 0), "\tone two three four five", &CharFormat::default());
+        story.paragraphs[0].format.alignment = Alignment::Justify;
+        let ruler = &story.paragraphs[0].format;
+        let paper = ruler.left_margin.as_points() + ruler.right_margin.as_points() + 150.0;
+        let layout = Layout::new(&story, &Rough, Twips((paper * 20.0) as i32));
+        let v = view(&story, &layout, &Selection::caret(Position::new(0, 0)));
+        let pieces: Vec<(f64, &str, Option<f64>)> =
+            v.lines[0].pieces.iter().map(|p| (p.x, p.text.as_str(), p.width)).collect();
+        let texts: Vec<&str> = pieces.iter().map(|p| p.1).collect();
+        assert_eq!(texts, ["one ", "two ", "three "], "{pieces:?}");
+        let gaps: Vec<f64> = pieces.windows(2).map(|w| w[1].0 - w[0].0 - 4.0 * 7.0).collect();
+        assert!(gaps.iter().all(|&g| g > 0.0), "wider spaces: {gaps:?}");
+        for w in pieces.windows(2) {
+            assert_eq!(w[0].2, Some(w[1].0 - w[0].0));
+        }
+        let end = pieces[2].0 + 5.0 * 7.0;
+        assert_eq!(end, ruler.left_margin.as_points() + 150.0, "the last word ends at the margin");
+        let last = v.lines.last().unwrap();
+        assert_eq!(last.pieces.len(), 1);
+        assert_eq!(last.pieces[0].width, None);
     }
 
     #[test]

@@ -36,6 +36,8 @@ public struct Piece: Decodable {
 
     public let x: Double
     public let text: String
+    /// Its width where that is not the text's own: a word of a justified line and the space after it.
+    public let width: Double?
     public let font: String
     public let size: Int
     public let style: FontStyle

@@ -159,7 +159,7 @@ function drawPiece(c, p, y) {
   c.font = cssFont(p.font, p.size, p.style);
   c.letterSpacing = `${extraWidth(p.style)}px`;
   c.fillStyle = c.strokeStyle = rgb(p.color);
-  const width = c.measureText(p.text).width;
+  const width = p.width ?? c.measureText(p.text).width;
   if (p.style & (OUTLINE | SHADOW)) {
     if (p.style & SHADOW) c.fillText(p.text, p.x + 1.5, y + 1.5);
     c.lineWidth = 1.5;

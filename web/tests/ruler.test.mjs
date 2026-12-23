@@ -35,6 +35,43 @@ pageTest("the margins, a tab and the alignment", async (tab) => {
   await becomes("Undo", async () => (await tab.ruler()).tabs.length, 4);
 });
 
+/** Where the ink of each line in the window ends, in points from the paper's left edge. */
+function inkEnds(tab) {
+  return tab.page.evaluate(() => {
+    const { view } = window.writethen;
+    const canvas = document.getElementById("view");
+    const [box, desk] = [canvas.getBoundingClientRect(), document.getElementById("desk")];
+    const scale = canvas.width / box.width;
+    const left = Math.max(0, Math.floor((box.width - view.pages[0].width) / 2));
+    const c = canvas.getContext("2d");
+    return view.lines.map((line) => {
+      const [top, height] = [Math.round((line.top - desk.scrollTop) * scale), Math.round(line.height * scale)];
+      const across = Math.round(view.pages[0].width * scale);
+      const { data } = c.getImageData(Math.round(left * scale), top, across, height);
+      let end = 0;
+      for (let at = 0; at < data.length; at += 4) {
+        if (data[at] + data[at + 1] + data[at + 2] < 300) end = Math.max(end, (at / 4) % across);
+      }
+      return Math.round(end / scale);
+    });
+  });
+}
+
+pageTest("justified lines are drawn to the right margin", async (tab) => {
+  await tab.fill("The quick brown fox jumps over the lazy dog, and the dog does not mind it at all. ".repeat(4) + "End.");
+  await tab.press("⌘Home");
+  const { right } = await tab.ruler();
+  const ragged = await inkEnds(tab);
+  assert.ok(ragged.length >= 4, `lines: ${ragged}`);
+  assert.ok(ragged.slice(0, -1).some((end) => end < right - 6), `without it some lines are shorter: ${ragged}`);
+  await tab.page.getByTitle("Justify").click();
+  await becomes("the alignment", async () => (await tab.ruler()).alignment, 1);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  const ends = await inkEnds(tab);
+  for (const end of ends.slice(0, -1)) assert.ok(Math.abs(end - right) <= 3, `lines end at ${ends}, not at ${right}`);
+  assert.equal(ends.at(-1), ragged.at(-1), "but the paragraph's last line does not");
+});
+
 pageTest("the buttons for the line spacing", async (tab) => {
   const spacing = async () => (await tab.ruler()).spacing;
   const [less, more] = ["Less line spacing", "More line spacing"].map((title) => tab.page.getByTitle(title));

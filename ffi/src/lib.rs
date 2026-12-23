@@ -1765,8 +1765,9 @@ fn pieces_json(height: f64, baseline: f64, pieces: &[Piece], pictures: &mut Pict
                 let frame = [top, left, bottom, right];
                 format!(r#","graphic":{{"id":{},"frame":{frame:?},"picture":{:?}}}"#, pictures.id(g), g.picture())
             });
+            let width = p.width.map_or(String::new(), |w| format!(r#","width":{w}"#));
             format!(
-                r#"{{"x":{},"text":{},"font":{},"size":{},"style":{},"color":[{},{},{}],"vertical":{},"underline":{},"strike":{}{graphic}}}"#,
+                r#"{{"x":{},"text":{}{width},"font":{},"size":{},"style":{},"color":[{},{},{}],"vertical":{},"underline":{},"strike":{}{graphic}}}"#,
                 p.x,
                 json_string(&p.text),
                 json_string(&f.font),

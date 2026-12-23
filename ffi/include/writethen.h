@@ -227,7 +227,10 @@ void wt_set_clock(WtSession *session, uint16_t year, uint8_t month, uint8_t day,
                   uint8_t minute);
 void wt_insert(WtSession *session, int32_t what);
 
-/* Pictures. A piece in wt_view_json's and wt_print_json's lines that is a picture has an empty
+/* Justified lines. In wt_view_json's and wt_print_json's lines each word of one is a piece of its own,
+   with the space after it and "width": how wide the two are together, for an underline.
+
+   Pictures. A piece in wt_view_json's and wt_print_json's lines that is a picture has an empty
    "text" and "graphic":{"id":1,"frame":[top,left,bottom,right],"picture":[…]}: rectangles in
    points from where the picture stands, the piece's x on the baseline (raised by "vertical").
    Draw the picture into "picture", as much of it as lies in "frame" (and in the line). wt_graphic gives its pixels
