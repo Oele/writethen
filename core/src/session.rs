@@ -91,6 +91,9 @@ pub struct Session<M: Metrics> {
     /// View ▸ Show Markers (⌘Y): markers show as icons and take room (MK1). Off in a new
     /// window.
     pub show_markers: bool,
+    /// View ▸ Show Invisibles (⌘;): spaces, tabs and paragraph ends shown (MK2; how they look
+    /// is not modelled yet).
+    pub show_invisibles: bool,
     /// The date and time Insert Date/Time… uses; the shell keeps it current.
     pub clock: crate::clock::Clock,
     /// The Insert Date/Time… dialog's choices: open while `date_time_open`, and kept for the
@@ -243,6 +246,7 @@ impl<M: Metrics> Session<M> {
             style_dialog: None,
             style_list: None,
             show_markers: false,
+            show_invisibles: false,
             clock: crate::clock::Clock::default(),
             date_time: DateTimeChoice::default(),
             date_time_open: false,
@@ -1225,7 +1229,14 @@ impl<M: Metrics> Session<M> {
         let unnumbered = crate::layout::Unnumbered(&self.metrics);
         let metrics: &dyn Metrics = if self.rest.numbering.auto_notes { &self.metrics } else { &unnumbered };
         let (date, time) = (self.clock.date_text(), self.clock.time_text());
-        let shown = crate::layout::Shown { metrics, markers: self.show_markers, date: &date, time: &time };
+        let page_icons = part != Part::Body;
+        let shown = crate::layout::Shown {
+            metrics,
+            markers: self.show_markers,
+            page_icons,
+            date: &date,
+            time: &time,
+        };
         Layout::new(story, &shown, width)
     }
 
@@ -1247,6 +1258,25 @@ impl<M: Metrics> Session<M> {
         let p = self.selection.start().paragraph;
         self.story.paragraphs[p].break_before = kind;
         self.typing_open = false;
+    }
+
+    /// Format ▸ Keep on Same Page (⇧⌘K) or, with `keep` false, Allow to Cross Page (⇧⌘A), in
+    /// the main text: every paragraph the selection touches; their text is selected
+    /// afterwards, as after choosing a paragraph style (MK1: "#" typed next replaced "Alpha
+    /// bravo."; MK2). What Undo says is untested.
+    pub fn keep_on_page(&mut self, keep: bool) {
+        if self.target != Part::Body {
+            return;
+        }
+        let (first, last) = (self.selection.start().paragraph, self.selection.end().paragraph);
+        self.begin(if keep { "Keep on Same Page" } else { "Allow to Cross Page" });
+        for p in &mut self.story.paragraphs[first..=last] {
+            p.keep = keep;
+        }
+        let end = Position::new(last, self.story.paragraphs[last].text().len());
+        self.selection = Selection { anchor: Position::new(first, 0), active: end, goal_x: None };
+        self.typing = None;
+        self.finish();
     }
 
     /// Format ▸ Insert Page # and Insert Soft Hyphen (⌘-): the character typed in (MK1).
@@ -1532,8 +1562,12 @@ impl<M: Metrics> Session<M> {
         let mut note = usize::from(numbering.first_note.max(1)) - 1;
         let (date, time) = (self.clock.date_text(), self.clock.time_text());
         let markers = self.show_markers;
-        let mut view =
-            crate::view::view_with(&self.story, &layout, &self.selection, markers, |line, c| match c {
+        let mut view = crate::view::view_with(
+            &self.story,
+            &layout,
+            &self.selection,
+            |_| markers,
+            |line, c| match c {
                 crate::document::special::FOOTNOTE if !numbering.auto_notes => Some(String::new()),
                 crate::document::special::FOOTNOTE => {
                     note += 1;
@@ -1547,7 +1581,8 @@ impl<M: Metrics> Session<M> {
                 // Markers show nothing unless Show Markers is on (V2c).
                 special::HEADER | special::FOOTER => Some(String::new()),
                 _ => None,
-            });
+            },
+        );
         for line in &mut view.lines {
             let (dx, y) = pages.place(line.top);
             line.top = y;
@@ -1758,7 +1793,10 @@ impl<M: Metrics> Session<M> {
             ("y", true, false, true) => self.new_paragraph_style(),
             ("e", true, false, true) => self.edit_delete_style(),
             ("y", true, false, false) => self.toggle_markers(),
+            ("semicolon", true, false, false) => self.show_invisibles = !self.show_invisibles,
             ("b", true, false, true) => self.insert_break(Break::Page),
+            ("k", true, false, true) => self.keep_on_page(true),
+            ("a", true, false, true) => self.keep_on_page(false),
             ("minus", true, false, false) => self.insert_special(special::SOFT_HYPHEN),
             // ⌘. with nothing to cancel does nothing (ES2 cancel).
             ("period", true, false, false) => {}
@@ -1824,8 +1862,10 @@ impl<M: Metrics> Session<M> {
             let auto = self.rest.numbering.auto_notes;
             let (date, time) = (self.clock.date_text(), self.clock.time_text());
             let markers = self.show_markers;
+            // In the Header/Footer View a page number field is always an icon (MK2).
+            let iconic = |c: char| markers || c == special::PAGE_NUMBER;
             let mut view =
-                crate::view::view_with(story, &self.layout_of(part), selection, markers, |_, c| match c {
+                crate::view::view_with(story, &self.layout_of(part), selection, iconic, |_, c| match c {
                     special::FOOTNOTE_NUMBER if !auto => Some(String::new()),
                     special::FOOTNOTE_NUMBER => Some(number.clone()),
                     special::DATE => Some(date.clone()),
@@ -2045,6 +2085,7 @@ impl<M: Metrics> Session<M> {
                 43 => self.show(ViewKind::HeaderFooter),
                 59 => self.show(ViewKind::Footnotes),
                 123 => self.toggle_markers(),
+                139 => self.show_invisibles = !self.show_invisibles,
                 _ => return Err(unknown()),
             },
             135 => match y {
@@ -2053,6 +2094,8 @@ impl<M: Metrics> Session<M> {
                 171 => self.insert_special(special::SOFT_HYPHEN),
                 235 => self.insert_break(Break::Page),
                 251 => self.insert_break(Break::Column),
+                267 => self.keep_on_page(true),
+                283 => self.keep_on_page(false),
                 _ => return Err(unknown()),
             },
             _ => return Err(unknown()),
@@ -2618,28 +2661,32 @@ mod tests {
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
-    /// Replays MK1's logs (Show Markers, breaks and inserted fields) and compares the main
-    /// text's paragraphs and their breaks with the documents WriteNow saved. The clock is set
-    /// to the experiment's day. Keep on Same Page is not modelled yet.
+    /// Replays MK1's and MK2's logs (Show Markers, breaks, inserted fields, Keep on Same Page)
+    /// and compares the main text's paragraphs, their breaks and keeps with the documents
+    /// WriteNow saved. The clock is set to the experiment's day.
     #[test]
     fn lab_replay_markers() {
         let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
         let lab = std::path::Path::new(&lab);
         let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
         let metrics = ScreenMetrics::parse(&metrics);
-        let Ok(entries) = std::fs::read_dir(lab.join("docs/MK1")) else { return };
-        let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+        let mut paths: Vec<_> = ["MK1", "MK2"]
+            .iter()
+            .filter_map(|e| std::fs::read_dir(lab.join("docs").join(e)).ok())
+            .flat_map(|d| d.flatten().map(|e| e.path()))
+            .collect();
         paths.sort();
         let describe = |story: &Story| -> Vec<String> {
-            story.paragraphs.iter().map(|p| format!("{:?} {:?}", p.break_before, p.text())).collect()
+            story
+                .paragraphs
+                .iter()
+                .map(|p| format!("{:?}{} {:?}", p.break_before, if p.keep { " keep" } else { "" }, p.text()))
+                .collect()
         };
         let mut failures = Vec::new();
         let mut seen = 0;
         for path in paths.iter().filter(|p| p.extension().is_some_and(|e| e == "log")) {
-            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
-            if name == "keep" {
-                continue;
-            }
+            let name = path.display().to_string();
             let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
             let want = crate::wn::read(&data).unwrap();
             let mut session = Session::new(&metrics);
@@ -2649,14 +2696,15 @@ mod tests {
                 failures.push(format!("MK1 {name}: cannot replay {e}"));
                 continue;
             }
-            assert!(session.show_markers, "{name}: markers shown at the end");
+            let invisibles = name.ends_with("invisibles.log");
+            assert!(session.show_markers != invisibles, "{name}: markers shown at the end");
             let (w, g) = (describe(&want.body), describe(&session.document().body));
             if w != g {
                 failures.push(format!("MK1 {name}:\n  WriteNow {w:?}\n  ours     {g:?}"));
             }
             seen += 1;
         }
-        eprintln!("replayed {seen} MK1 logs");
+        eprintln!("replayed {seen} MK1 and MK2 logs");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
@@ -2679,6 +2727,17 @@ mod tests {
             ("headfoot", &[(109.0, 67.0), (158.0, 67.0)], 168.0),
             ("footnote", &[(109.0, 65.0)], 119.0),
         ];
+        // MK2: a page number field in a header, in Header/Footer View with markers hidden.
+        if let Ok(log) = std::fs::read_to_string(lab.join("docs/MK2/headerpage.log")) {
+            let mut session = Session::new(&metrics);
+            log.lines().take(4).try_for_each(|line| session.apply(line)).unwrap();
+            assert!(!session.show_markers);
+            let view = session.view();
+            let line = view.lines.iter().find(|l| !l.icons.is_empty()).expect("an icon");
+            let icon = line.icons[0];
+            let at = (icon.rect.x + f64::from(SCREEN_X), line.top + icon.rect.y + f64::from(CONTENT_TOP));
+            assert_eq!(at, (319.0, 111.0), "headerpage");
+        }
         let mut seen = 0;
         for (name, icons, after) in cases {
             let Ok(log) = std::fs::read_to_string(lab.join("docs/MK1").join(format!("{name}.log"))) else {

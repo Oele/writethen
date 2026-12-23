@@ -34,6 +34,9 @@ pub struct Paragraph {
     pub format: ParaFormat,
     /// A page or column break before the paragraph (main text only).
     pub break_before: Break,
+    /// Format ▸ Keep on Same Page (MK2; main text only): the kept paragraphs next to each
+    /// other are one block in the file.
+    pub keep: bool,
 }
 
 impl Paragraph {
@@ -43,6 +46,7 @@ impl Paragraph {
             runs: vec![Run { len: text.len(), format: chars }],
             format,
             break_before: Break::None,
+            keep: false,
         }
     }
 
@@ -117,6 +121,7 @@ impl Paragraph {
             runs: tail_runs,
             format: self.format.clone(),
             break_before: Break::None,
+            keep: self.keep,
         };
         tail.normalize();
         tail

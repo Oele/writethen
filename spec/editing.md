@@ -142,7 +142,7 @@ MK1 (each variant once, logged; the core's session replays the eleven logs to th
 - Insert Page # puts the page number field at the insertion point; it shows the page's number ("Page 1 end").
 - Insert Soft Hyphen (⌘-) puts a soft hyphen at the insertion point (spec/layout.md).
 - Insert Date/Time… (spec/dialogs.md) puts the date ("Wed, Dec 23, 2026") or the time ("7:27 AM") at the insertion point: as plain text with Fixed Text, as a field with Updating Marker (spec/file-format.md), which shows the current date or time.
-- Keep on Same Page (⇧⌘K) selected the paragraph's text, "Alpha bravo.", so "#" typed next replaced it. The core does not model Keep on Same Page yet.
+- Keep on Same Page (⇧⌘K) selected the paragraph's text, "Alpha bravo.", so "#" typed next replaced it; the paragraph stayed kept. MK2 (once each) kept the middle one of three paragraphs and, after Select All, all three: the kept paragraphs are what the selection touches (spec/file-format.md for the blocks). Allow to Cross Page (⇧⌘A) clears it (F3). The core replays MK1's and MK2's logs to the same paragraphs and keeps. How a kept paragraph is placed on the pages is not yet tested.
 
 ## Open questions
 

@@ -26,6 +26,7 @@ const HOLDS_PARA_RECORDS: u32 = 0x0400_0000;
 /// Index entry flags: the block starts a new page; with the column bit, a new column.
 const PAGE_BREAK: u32 = 0x1000_0000;
 const COLUMN_BREAK: u32 = 0x0800_0000;
+const KEEP: u32 = 0x0100_0000;
 /// Main text index entries for a footnote, header or footer that a marker in the main text
 /// brings in. The unused bit is set, so a reader that skips unused entries skips these.
 const ATTACHED_FOOTNOTE: u32 = 0xc000_0001;
@@ -50,7 +51,8 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
     let mut out = Out::new();
 
     // The texts first, then the blocks that point at them.
-    // The main text, one block from each page or column break to the next.
+    // The main text, one block from each page or column break to the next, and one for each
+    // run of kept paragraphs (MK2).
     let mut main_index = Vec::new();
     let mut main_at = None;
     let mut encoder = Encoder::new(BODY, &doc.styles);
@@ -58,7 +60,9 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
     let mut from = 0;
     while from < paragraphs.len() {
         let to = (from + 1..paragraphs.len())
-            .find(|&i| paragraphs[i].break_before != Break::None)
+            .find(|&i| {
+                paragraphs[i].break_before != Break::None || paragraphs[i].keep != paragraphs[from].keep
+            })
             .unwrap_or(paragraphs.len());
         let group = &paragraphs[from..to];
         let b = encoder.block(group, &mut tables);
@@ -70,7 +74,8 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
             Break::Page => PAGE_BREAK,
             Break::Column => PAGE_BREAK | COLUMN_BREAK,
         };
-        e[0] |= (brk >> 24) as u8;
+        let keep = if group[0].keep { KEEP } else { 0 };
+        e[0] |= ((brk | keep) >> 24) as u8;
         main_index.push(e);
         from = to;
     }
@@ -1128,15 +1133,26 @@ mod tests {
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
-    /// For F3's documents with breaks, footnotes, headers and footers, the main text's index
-    /// lists the same kinds of entry as WriteNow's.
+    /// For F3's documents with breaks, footnotes, headers, footers and keeps, and MK1's and
+    /// MK2's with keeps, the main text's index lists the same kinds of entry as WriteNow's.
     #[test]
     fn lab_main_index_as_writenow() {
         let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
         let mut seen = 0;
-        for name in ["footnote", "twonotes", "header", "footer", "pagebreak", "columnbreak"] {
-            let Ok(theirs) = std::fs::read(std::path::Path::new(&lab).join(format!("docs/F3/{name}.wn")))
-            else {
+        for name in [
+            "F3/footnote",
+            "F3/twonotes",
+            "F3/header",
+            "F3/footer",
+            "F3/pagebreak",
+            "F3/columnbreak",
+            "F3/keep",
+            "F3/keepcross",
+            "MK1/keep",
+            "MK2/keep3",
+            "MK2/keepall",
+        ] {
+            let Ok(theirs) = std::fs::read(std::path::Path::new(&lab).join(format!("docs/{name}.wn"))) else {
                 continue;
             };
             let ours = write(&crate::wn::read(&theirs).unwrap(), &Mono);
@@ -1160,7 +1176,7 @@ mod tests {
             assert_eq!(flags(&ours), flags(&theirs), "{name}");
             seen += 1;
         }
-        assert_eq!(seen, 6);
+        assert_eq!(seen, 11);
     }
 
     /// The blocks a new document starts with, which every document WriteNow saved keeps

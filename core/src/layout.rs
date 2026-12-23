@@ -79,6 +79,9 @@ pub const MARKER_ADVANCE: f64 = 11.0;
 pub struct Shown<'a> {
     pub metrics: &'a dyn Metrics,
     pub markers: bool,
+    /// Whether the page number field is an icon whatever `markers` says: in the Header/Footer
+    /// View, where there is no page (MK2).
+    pub page_icons: bool,
     pub date: &'a str,
     pub time: &'a str,
 }
@@ -89,6 +92,7 @@ impl Metrics for Shown<'_> {
         match c {
             special::DATE => self.date.chars().map(|c| self.metrics.advance(format, c)).sum(),
             special::TIME => self.time.chars().map(|c| self.metrics.advance(format, c)).sum(),
+            special::PAGE_NUMBER if self.page_icons => MARKER_ADVANCE,
             c => self.metrics.advance(format, c),
         }
     }

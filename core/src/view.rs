@@ -109,16 +109,17 @@ pub struct Bar {
 /// goes past the end of a line (to the line's end or to the margin) is not yet observed; this
 /// highlights to the end of the line's text.
 pub fn view(story: &Story, layout: &Layout, selection: &Selection) -> View {
-    view_with(story, layout, selection, false, |_, _| None)
+    view_with(story, layout, selection, |_| false, |_, _| None)
 }
 
 /// The view, with `special` giving what a character on the n-th line shows instead of itself
-/// (a page number, a footnote reference's number), and with `markers` the markers as icons.
+/// (a page number, a footnote reference's number), and the markers for which `iconic` holds
+/// as icons.
 pub fn view_with(
     story: &Story,
     layout: &Layout,
     selection: &Selection,
-    markers: bool,
+    iconic: impl Fn(char) -> bool,
     mut special: impl FnMut(usize, char) -> Option<String>,
 ) -> View {
     let mut lines = Vec::new();
@@ -131,14 +132,14 @@ pub fn view_with(
             let x_at = |i: usize| line.edges.iter().find(|(at, _)| *at == i).map(|(_, x)| *x);
             let n = lines.len();
             let pieces = pieces(paragraph, line, l + 1 == count, |c| {
-                if markers && Marker::of(c).is_some() { Some(String::new()) } else { special(n, c) }
+                if Marker::of(c).is_some() && iconic(c) { Some(String::new()) } else { special(n, c) }
             });
             let mut icons = Vec::new();
-            if markers {
-                for (i, c) in paragraph.text()[line.range.clone()].char_indices() {
-                    let (Some(marker), Some(x)) = (Marker::of(c), x_at(line.range.start + i)) else {
-                        continue;
-                    };
+            for (i, c) in paragraph.text()[line.range.clone()].char_indices() {
+                let (Some(marker), Some(x)) = (Marker::of(c), x_at(line.range.start + i)) else {
+                    continue;
+                };
+                if iconic(c) {
                     let rise = match paragraph.format_at(line.range.start + i + c.len_utf8()).vertical {
                         crate::format::VerticalPosition::Superscript => 4.0,
                         crate::format::VerticalPosition::Normal => 0.0,

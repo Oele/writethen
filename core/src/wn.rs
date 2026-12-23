@@ -50,6 +50,8 @@ const IN_USE: u32 = 0x4000_0000;
 /// Index entry flags: the block starts a new page; with the column bit, a new column.
 const PAGE_BREAK: u32 = 0x1000_0000;
 const COLUMN_BREAK: u32 = 0x0800_0000;
+/// Keep on Same Page (F3, MK2).
+const KEEP: u32 = 0x0100_0000;
 
 mod kind {
     pub const ROOT: u16 = 0;
@@ -111,7 +113,7 @@ fn slot_block<'a>(
 
 /// The blocks an index block lists, in order, with the break before each. Its entries are 16
 /// bytes: flags, offset, length, and the height of the text in pixels.
-fn indexed<'a>(data: &'a [u8], index: &[u8], kind: u16) -> Result<Vec<(Break, &'a [u8])>, ReadError> {
+fn indexed<'a>(data: &'a [u8], index: &[u8], kind: u16) -> Result<Vec<Block<'a>>, ReadError> {
     let mut out = Vec::new();
     for entry in index.as_chunks::<16>().0 {
         let flags = u32_at(entry, 0)?;
@@ -121,7 +123,7 @@ fn indexed<'a>(data: &'a [u8], index: &[u8], kind: u16) -> Result<Vec<(Break, &'
                 f if f & COLUMN_BREAK != 0 => Break::Column,
                 _ => Break::Page,
             };
-            out.push((brk, block(data, u32_at(entry, 4)? as usize, kind)?));
+            out.push((brk, flags & KEEP != 0, block(data, u32_at(entry, 4)? as usize, kind)?));
         }
     }
     Ok(out)
@@ -368,7 +370,7 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
         Some(b) => colors(b)?,
         None => vec![Rgb::BLACK],
     };
-    let blocks = |slot: usize| -> Result<Vec<(Break, &[u8])>, ReadError> {
+    let blocks = |slot: usize| -> Result<Vec<Block>, ReadError> {
         match slot_block(data, root, slot, kind::INDEX)? {
             Some(index) => indexed(data, index, kind::TEXT),
             None => Ok(Vec::new()),
@@ -502,8 +504,11 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
 /// Reads a story's text blocks into a story. Formatting carries over from one block to the
 /// next; a block may start with a page or column break. Paragraphs before the first paragraph
 /// record have Body Style's ruler with the story's own alignment.
+/// A text block: the break before it, whether it is kept on one page, its bytes.
+type Block<'a> = (Break, bool, &'a [u8]);
+
 fn story(
-    blocks: &[(Break, &[u8])],
+    blocks: &[Block],
     fonts: &[String],
     colors: &[Rgb],
     (ruler, chars): (ParaFormat, CharFormat),
@@ -518,10 +523,17 @@ fn story(
             pending.clear();
         }
     };
-    for &(brk, text) in blocks {
+    // The paragraphs of kept blocks: from where such a block starts to where the next starts.
+    let mut kept = Vec::new();
+    let mut open: Option<usize> = None;
+    for &(brk, keep, text) in blocks {
         flush(&mut story, &mut pos, &mut pending, &format);
+        kept.extend(open.take().map(|first| first..pos.paragraph));
         if brk != Break::None {
             story.paragraphs[pos.paragraph].break_before = brk;
+        }
+        if keep {
+            open = Some(pos.paragraph);
         }
         let mut at = 0;
         while at < text.len() {
@@ -577,6 +589,12 @@ fn story(
         }
     }
     flush(&mut story, &mut pos, &mut pending, &format);
+    kept.extend(open.map(|first| first..pos.paragraph + 1));
+    for range in kept {
+        for p in story.paragraphs.iter_mut().take(range.end).skip(range.start) {
+            p.keep = true;
+        }
+    }
     // A story ends with a paragraph mark; the empty paragraph after it is not part of it.
     if story.paragraphs.len() > 1 && story.paragraphs.last().is_some_and(|p| p.text().is_empty()) {
         story.paragraphs.pop();
