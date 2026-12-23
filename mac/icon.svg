@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- WriteThen's icon: a sheet with the ruler's markers over it, a letter and the insertion point. -->
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2f8f9d"/><stop offset="1" stop-color="#17505f"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ece7dc"/>
+    </linearGradient>
+    <clipPath id="edge"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#ground)"/>
+  <g clip-path="url(#edge)">
+    <rect x="236" y="262" width="580" height="700" rx="10" fill="#0d333d" opacity=".45"/>
+    <rect x="222" y="246" width="580" height="700" rx="10" fill="url(#paper)"/>
+    <rect x="100" y="100" width="824" height="146" fill="#f4c95d"/>
+    <rect x="100" y="238" width="824" height="8" fill="#b98a1c"/>
+    <path fill="none" stroke="#5a430b" stroke-width="12" d="M222 100v78M342 100v46M462 100v78M582 100v46M702 100v78M822 100v46"/>
+    <path fill="#17505f" d="M268 238l44-62 44 62zM668 238l44-62 44 62z"/>
+  </g>
+  <path fill="none" stroke="#1d2b30" stroke-width="54" stroke-miterlimit="1" d="M372 416l66 290 74-236 74 236 66-290"/>
+  <path fill="#1d2b30" d="M304 396h136v32h-136zM584 396h136v32h-136z"/>
+  <rect x="304" y="786" width="330" height="26" rx="6" fill="#9aa5a6"/>
+  <rect x="304" y="846" width="226" height="26" rx="6" fill="#9aa5a6"/>
+  <rect x="654" y="758" width="16" height="82" fill="#d1432b"/>
+</svg>

@@ -16,6 +16,6 @@ APP=target/mac/WriteThen.app/Contents
 mkdir -p $APP/MacOS $APP/Resources
 cp target/swift/release/WriteThen $APP/MacOS/WriteThen
 cp mac/Info.plist $APP/Info.plist
-cp words/english.txt words/COPYRIGHT $APP/Resources/
+cp words/english.txt words/COPYRIGHT mac/WriteThen.icns $APP/Resources/
 codesign --force --sign - target/mac/WriteThen.app
 echo "target/mac/WriteThen.app"

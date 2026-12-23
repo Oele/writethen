@@ -9,6 +9,9 @@
 #   breaks    "one", a page break, "two", a column break, "three", Return, "", Return, "five"
 #   hyphen    a long word with soft hyphens over two lines, and "co-operate"
 #   quotes    typed quotation marks, a long dash and a non-breaking space
+#   notes     two footnotes, the second of two paragraphs
+#   header    a header and a footer
+#   view      a footnote, saved while Footnote View shows it
 # Give variant names to run only those.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -41,4 +44,8 @@ variant page 'm type "Page "' 'm menu 135 9 180 139'
 variant breaks 'm type one' 'm key alt+shift+b' 'm type two' 'm menu 135 9 180 251' 'm type three; m key Return Return; m type five'
 variant hyphen 'm type "The quick brown fox jumps over the lazy dog and then on to the su"; m key alt+minus; m type per; m key alt+minus; m type cali; m key alt+minus; m type fragi; m key alt+minus; m type "listic co-operate"'
 variant quotes "m type \"She said 'no' \"; m type '\"never\"'; m key super+shift+minus; m type x; m key super+space; m type y"
+variant notes 'm type One' 'm key alt+shift+n' 'm type "first note"' 'm key alt+d' 'm type " two"; m key Return; m type three' 'm key alt+shift+n' \
+  'm type "second note"; m key Return; m type more' 'm key alt+d' 'm type " four"'
+variant header 'm type Body' 'm key alt+shift+h' 'm type Head' 'm key alt+d' 'm key alt+shift+f' 'm type Foot' 'm key alt+d'
+variant view 'm type Body' 'm key alt+shift+n' 'm type "the note"'
 "$H/wn" stop > /dev/null
