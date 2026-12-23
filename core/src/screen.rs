@@ -121,6 +121,7 @@ impl PageView {
                     top: layout.tops[p] + line.top,
                     height: line.height,
                     page_break,
+                    kept: paragraph.keep,
                     notes: range,
                 });
             }

@@ -127,6 +127,9 @@ pub struct ColumnLine {
     pub height: f64,
     /// The line starts its paragraph, which has a page break before it.
     pub page_break: bool,
+    /// The line's paragraph is kept on one page (Keep on Same Page); kept lines next to each
+    /// other are one run.
+    pub kept: bool,
     /// The footnotes whose references are on the line, as indices into the note heights.
     pub notes: Range<usize>,
 }
@@ -134,7 +137,7 @@ pub struct ColumnLine {
 impl ColumnLine {
     /// A line without footnote references.
     pub fn plain(top: f64, height: f64, page_break: bool) -> ColumnLine {
-        ColumnLine { top, height, page_break, notes: 0..0 }
+        ColumnLine { top, height, page_break, kept: false, notes: 0..0 }
     }
 }
 
@@ -160,9 +163,10 @@ pub fn paginate(lines: &[ColumnLine], notes: &[Vec<f64>], frame: &PageFrame) -> 
     let mut pages: Vec<Page> = Vec::new();
     let mut from = 0;
     loop {
-        let to = (from + 1..lines.len()).find(|&i| lines[i].page_break).unwrap_or(lines.len());
+        let next = (from + 1..lines.len()).find(|&i| lines[i].page_break).unwrap_or(lines.len());
         let mut windows = Vec::new();
-        section(lines, from..to, notes, frame, &mut windows);
+        // A kept run that does not fit ends the section early, as a page break before it would.
+        let to = section(lines, from..next, notes, frame, &mut windows).unwrap_or(next);
         // The section starts a page; its windows fill the page's columns in turn.
         let first_page = pages.last().map_or(0, |p| p.page + 1);
         for (k, group) in windows.chunks_mut(frame.columns).enumerate() {
@@ -225,14 +229,19 @@ impl Open {
     }
 }
 
-/// The pages of the lines from one page break to the next.
+/// The pages of the lines from one page break to the next. A run of kept lines that does not
+/// fit below the page's lines starts a new page as a page break before it would, the grid
+/// starting afresh (P15: lines 37 to 42 of 100 kept, and a kept paragraph of ten lines from
+/// line 36); the section then ends before it, and the run's first line is returned. The lines
+/// of a run are never parted: a run longer than a page is printed on one page, beyond its
+/// edges (P15 keeplong).
 fn section(
     lines: &[ColumnLine],
     range: Range<usize>,
     heights: &[Vec<f64>],
     frame: &PageFrame,
     out: &mut Vec<Page>,
-) {
+) -> Option<usize> {
     let window = frame.window();
     let origin = lines.get(range.start).map_or(0.0, |l| l.top);
     let mut boundary = origin + window;
@@ -257,10 +266,19 @@ fn section(
             spread: 0.0,
         });
     };
+    let mut stop = None;
     for i in range.clone() {
         let line = &lines[i];
         let bottom = line.top + line.height;
-        if bottom > boundary - page.used && i > page.first {
+        let in_run = line.kept && i > range.start && lines[i - 1].kept;
+        if line.kept && !in_run && i > page.first {
+            let end = (i..range.end).find(|&j| !lines[j].kept).unwrap_or(range.end);
+            if lines[end - 1].top + lines[end - 1].height > boundary - page.used {
+                stop = Some(i);
+                break;
+            }
+        }
+        if bottom > boundary - page.used && i > page.first && !in_run {
             finish(&page, i, line.top, out);
             let grid = boundary - page.used;
             boundary += window - page.used;
@@ -294,7 +312,8 @@ fn section(
         page.used += heights[n][rest.clone()].iter().sum::<f64>();
         page.add(n, rest);
     }
-    finish(&page, range.end, boundary - page.used, out);
+    finish(&page, stop.unwrap_or(range.end), boundary - page.used, out);
+    stop
 }
 
 #[cfg(test)]
@@ -364,7 +383,13 @@ mod tests {
             if let Some(&(_, count)) = note {
                 notes.push((0..count).map(|k| if k == 0 { 18.0 } else { 16.0 }).collect());
             }
-            lines.push(ColumnLine { top: y, height, page_break: false, notes: first..notes.len() });
+            lines.push(ColumnLine {
+                top: y,
+                height,
+                page_break: false,
+                kept: false,
+                notes: first..notes.len(),
+            });
             y += height;
         }
         (lines, notes)
@@ -456,10 +481,10 @@ mod tests {
         (media / m[0], (media - edge) / m[0])
     }
 
-    /// Lays out the main text of every document printed in P1 to P5 and P8 and compares each page's
-    /// lines and its top with WriteNow's PostScript: the clip rectangle each page draws in
-    /// starts at the top of its first line, in the driver's coordinates (31 points below the
-    /// paper's top on the LaserWriter).
+    /// Lays out the main text of every document printed in P1 to P5, P8, P9, P11 and P15 and
+    /// compares each page's lines and its top with WriteNow's PostScript: the clip rectangle
+    /// each page draws in starts at the top of its first line, in the driver's coordinates (31
+    /// points below the paper's top on the LaserWriter).
     #[test]
     fn lab_pages() {
         use crate::layout::{ScreenMetrics, tests::printed_lines};
@@ -469,7 +494,7 @@ mod tests {
         let metrics = ScreenMetrics::parse(&metrics);
         let mut failures = Vec::new();
         let mut seen = 0;
-        for experiment in ["P1", "P2", "P3", "P4", "P5", "P8", "P9", "P11"] {
+        for experiment in ["P1", "P2", "P3", "P4", "P5", "P8", "P9", "P11", "P15"] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
             paths.sort();
@@ -507,7 +532,15 @@ mod tests {
                     .collect();
                 let pages = paginate(&column.lines, &column.notes, &PageFrame::of(&doc.paper));
                 let ours: Vec<(usize, f64)> = pages.iter().map(|p| (p.lines.len(), p.top - offset)).collect();
-                let theirs: Vec<(usize, f64)> = printed.into_iter().zip(clips).collect();
+                let mut theirs: Vec<(usize, f64)> = printed.into_iter().zip(clips).collect();
+                let mut ours = ours;
+                if experiment == "P15" && stem == "keeplong" {
+                    // A kept run longer than a page: its page draws no clip, and how WriteNow
+                    // goes on after it (30 lines on one page, 77 points down) is open. The
+                    // lines of the pages before and of the run's page count.
+                    theirs = vec![theirs[0], (printed_lines(&ps)[1].len(), 0.0)];
+                    ours = vec![ours[0], (ours[1].0, 0.0)];
+                }
                 if ours != theirs {
                     failures
                         .push(format!("{experiment} {stem}:\n  WriteNow {theirs:?}\n  ours     {ours:?}"));

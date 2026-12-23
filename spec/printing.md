@@ -92,6 +92,20 @@ The model holds for mixed line heights unchanged. A page break starts the grid a
 
 The clip rectangle is one point taller than the page's lines (625 for 39 lines of 16), except on a page with a single line, where it is as tall as the line (16).
 
+### Keep on Same Page (P15)
+
+P15 (each variant once; the last after a first run that did not print) printed 100 one-line paragraphs of Geneva 12 with some kept (Format ▸ Keep on Same Page, written by WriteThen's writer):
+
+| Document | Pages: lines (top of the text in points from the paper's top) |
+|---|---|
+| lines 37 to 42 kept | 36 (80), 39 (84), 25 (77) |
+| line 39 kept | 39 (84), 39 (84), 22 (73), as without keeps |
+| lines 20 to 70 kept | 19 (80), 51 (from 12 points above the paper's top), 30 (77) |
+| lines 1 to 35, a kept paragraph of ten lines, lines 37 to 100 | 35 (80), 39 (84), 35 (77) |
+| the same, the paragraph not kept | 39 (84), 39 (84), 31 (73): the paragraph is parted |
+
+A run of kept paragraphs that does not fit below the page's lines starts a new page, as a page break before it would: the page before ends as a section's last page (80 points down) and the grid starts afresh at the run. A run that fits stays where it is. A run longer than a page is not parted: its 51 lines went on one page, centred, so that the first and last of them lie beyond the paper's edges. The core paginates all this, except what follows such a run: WriteNow put the remaining 30 lines on one page, 77 points down, where a grid going on from the run would give 27 and 3.
+
 ## Headers, footers and page numbers (P6)
 
 Experiment P6 (each variant once) printed 100 lines with a header and a footer of four centred paragraphs, as WriteNow makes them, the header's text in its last paragraph and the footer's in its first (written by WriteThen's writer), and F3's one-page documents with a header, a footer and a page number field as WriteNow saved them.
@@ -180,4 +194,5 @@ The core's `print` tests get every line of P12's and P13's printouts, 30 printou
 - Widows, Keep with next and other rules that may move a line to the next page; a line taller than a page; a column break in a one-column document.
 - A note too long for a whole page. Footnotes, headers and page breaks with columns; Insert Column Break; the line width on narrower paper.
 - The Print dialog's own options: Reverse order, Odd Only, Even Only.
+- After a kept run longer than a page, how the following pages are cut (P15 keeplong, once).
 - Date and time fields (Insert Date/Time… as Updating Marker, MK1) on paper: which date and time they print. The core shows them on screen from the shell's clock but does not print them yet.

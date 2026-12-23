@@ -74,6 +74,7 @@ pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
                 top: y,
                 height: line.height,
                 page_break: k == 0 && p.break_before != Break::None,
+                kept: p.keep,
                 notes,
             });
             y += line.height;
