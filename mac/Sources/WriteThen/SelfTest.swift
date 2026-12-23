@@ -278,9 +278,9 @@ final class SelfTest {
         controller.act {
             $0.type(String(repeating: "The quick brown fox jumps over the lazy dog, and the dog does not mind. ", count: 4))
             $0.key("alt+a")
+            $0.key("alt+u")
+            $0.key("Home")
         }
-        choose("Style", "Underline", in: controller)
-        controller.act { $0.key("Home") }
         let ragged = inkEnds(controller)
         controller.ruler.act?({ $0.align(1) })
         let ends = inkEnds(controller)
