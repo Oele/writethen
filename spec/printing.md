@@ -56,7 +56,7 @@ Experiment P5 (each variant once) printed 100 lines of mixed sizes, and 100 line
 | page breaks before lines 11 and 51 | 10 (80), 39 (84), 1 (77), 39 (84), 11 (77) |
 | page break before line 40 | 39 (80), 39 (84), 22 (77) |
 
-The model holds for mixed line heights unchanged. A page break starts the grid afresh at the line after it: the text after the break is paginated as a document of its own would be (the 90 lines after a break before line 11 as P3's lines90 would; 40 and 50 lines as lines40 and lines50), and the page before the break ends as a document's last page does, its stretch running to its grid line: 10 lines start at 80, as a single page does. A break where the page was full anyway (before line 40) adds no page, but its page starts at 80, not 84. All 41 printouts of P1 to P5 agree with the core's `paginate`.
+The model holds for mixed line heights unchanged. A page break starts the grid afresh at the line after it: the text after the break is paginated as a document of its own would be (the 90 lines after a break before line 11 give 39, 39 and 12, as the model gives for 90 lines; the 40 and the 50 lines after the breaks before lines 11 and 51 print as P3's lines40 and lines50 did), and the page before the break ends as a document's last page does, its stretch running to its grid line: 10 lines start at 80, as a single page does. A break where the page was full anyway (before line 40) adds no page, but its page starts at 80, not 84. All 41 printouts of P1 to P5 agree with the core's `paginate`.
 
 The clip rectangle is one point taller than the page's lines (625 for 39 lines of 16), except on a page with a single line, where it is as tall as the line (16).
 
