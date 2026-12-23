@@ -109,7 +109,7 @@ The Undo item names what it would undo; "Can't Undo" is its text when there is n
 | Header Style | |
 | Table Style | |
 
-The check mark is on the style of the paragraph that holds the insertion point. A new document has these five paragraph styles, in alphabetical order.
+The check mark is on the style of the paragraph that holds the insertion point. A new document has these five paragraph styles. The list is a tree: the styles based on no style in alphabetical order, each followed by the styles based on it, indented, in alphabetical order too (ST1b: a new style Paragraph Style-1 came after Table Style, at the level of Body Style; ST2: one named Aardvark came first, above Body Style). The items start at y 171 on the 800 by 600 screen, 16 pixels apart.
 
 **Character Styles ▸**
 

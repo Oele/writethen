@@ -3,8 +3,8 @@
 //! The file has the shape of a document WriteNow has just created and saved once: every block
 //! a new document has, in one chain, and one root. What the spec does not explain yet is
 //! written as a new document has it (spec/file-format.md gives those values field by field).
-//! Not written yet: page and column breaks, keep-together, styles other than the default ones,
-//! character styles, the paper size and Page Setup settings other than the defaults.
+//! Not written yet: keep-together, character styles on text other than footnote references
+//! and numbers, the paper size and Page Setup settings other than those the model holds.
 
 use crate::document::{Break, Document, Numbering, Pages, Paper, Paragraph, Story, special};
 use crate::format::{
@@ -12,6 +12,7 @@ use crate::format::{
 };
 use crate::layout::{Frame, Metrics, lay_out};
 use crate::mac_roman;
+use crate::style::{self, StyleKind, StyleSheet};
 use crate::units::Twips;
 
 const HEADER: usize = 16;
@@ -34,13 +35,13 @@ const ATTACHED_FOOTER: u32 = 0xe000_0003;
 /// (V6); without either, even pages only.
 const PAGES_ODD: u32 = 0x0400_0000;
 const PAGES_BOTH: u32 = 0x2000_0000;
-/// The paragraph style numbers of a new document's style sheet.
-const BODY: u8 = 1;
-const HEADER_STYLE: u8 = 2;
-const FOOTER_STYLE: u8 = 3;
-const FOOTNOTE_STYLE: u8 = 4;
-const FOOTNOTE_NUMBER_STYLE: u8 = 5;
-const FOOTNOTE_REFERENCE_STYLE: u8 = 6;
+/// The style numbers of a new document's style sheet.
+const BODY: u8 = style::BODY;
+const HEADER_STYLE: u8 = style::HEADER;
+const FOOTER_STYLE: u8 = style::FOOTER;
+const FOOTNOTE_STYLE: u8 = style::FOOTNOTE;
+const FOOTNOTE_NUMBER_STYLE: u8 = style::FOOTNOTE_NUMBER;
+const FOOTNOTE_REFERENCE_STYLE: u8 = style::FOOTNOTE_REFERENCE;
 
 /// Writes `doc` as a WriteNow 4 document. `metrics` gives the heights of the text that the
 /// index blocks record (WriteNow's own screen fonts make these match what it would write).
@@ -155,8 +156,9 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
         }
     }
     let settings_at = out.block(kind::SETTINGS, &settings);
+    let styles = style_sheet(&doc.styles, &mut tables);
     let colors_at = out.block(kind::COLORS, &tables.color_table());
-    let styles_at = out.block(kind::STYLES, &style_sheet());
+    let styles_at = out.block(kind::STYLES, &styles);
     let fonts_at = out.block(kind::FONTS, &tables.font_table());
     let unknown7_at = out.block(kind::UNKNOWN_7, &[0; 8]);
 
@@ -510,13 +512,14 @@ fn story_block(story: &Story, style: u8, tables: &mut Tables) -> TextBlock {
 struct Encoder {
     style: u8,
     para: ParaFormat,
-    chars: (CharFormat, u8),
+    /// The last character record's format, character style and paragraph style.
+    chars: (CharFormat, u8, u8),
     first: bool,
 }
 
 impl Encoder {
     fn new(style: u8) -> Encoder {
-        Encoder { style, para: ParaFormat::default(), chars: (CharFormat::default(), 0), first: true }
+        Encoder { style, para: ParaFormat::default(), chars: (CharFormat::default(), 0, style), first: true }
     }
 
     fn block(&mut self, paragraphs: &[Paragraph], tables: &mut Tables) -> TextBlock {
@@ -524,8 +527,10 @@ impl Encoder {
         let mut b = TextBlock { bytes: Vec::new(), char_records: false, para_records: false };
         for p in paragraphs {
             let wanted = &p.format;
+            // The paragraph's style: 0 in the model stands for the story's own.
+            let para_style = if wanted.style == 0 { style } else { wanted.style };
             if (self.first && style != BODY) || *wanted != self.para {
-                let mut fields = vec![style];
+                let mut fields = vec![para_style];
                 fields.extend(para_fields(wanted));
                 record(&mut b.bytes, 0xfc, &fields);
                 b.para_records = true;
@@ -546,12 +551,13 @@ impl Encoder {
                     t if t == special::FOOTNOTE_NUMBER.to_string() => FOOTNOTE_NUMBER_STYLE,
                     _ => 0,
                 };
-                if (self.first && style != BODY) || (run.format.clone(), char_style) != self.chars {
+                let state = (run.format.clone(), char_style, para_style);
+                if (self.first && style != BODY) || state != self.chars {
                     let mut fields = char_fields(&run.format, tables);
-                    fields.extend([char_style, 0, style, 0]);
+                    fields.extend([char_style, 0, para_style, 0]);
                     record(&mut b.bytes, 0xff, &fields);
                     b.char_records = true;
-                    self.chars = (run.format.clone(), char_style);
+                    self.chars = state;
                 }
                 self.first = false;
                 put_text(&mut b.bytes, text);
@@ -559,7 +565,7 @@ impl Encoder {
             if self.first && style != BODY {
                 // An empty first paragraph still names its style.
                 let mut fields = char_fields(&self.chars.0, tables);
-                fields.extend([self.chars.1, 0, style, 0]);
+                fields.extend([self.chars.1, 0, para_style, 0]);
                 record(&mut b.bytes, 0xff, &fields);
                 b.char_records = true;
                 self.first = false;
@@ -603,72 +609,23 @@ fn paragraphs_height(paragraphs: &[Paragraph], doc: &Document, metrics: &dyn Met
         .sum::<f64>() as u32
 }
 
-/// The style sheet of a new document (spec/file-format.md, "Style sheet").
-fn style_sheet() -> Vec<u8> {
+/// The style sheet (spec/file-format.md): entries 0 and 1 both Body Style's record, then one
+/// per style. WriteNow's own styles keep a stored name (Table Style's) after the paragraph part;
+/// a style made with New… has it first, from 0x24 (ST1).
+fn style_sheet(styles: &StyleSheet, tables: &mut Tables) -> Vec<u8> {
     /// What a paragraph style's character part holds after the character fields.
     const PARA_STYLE_EXTRA: [u8; 6] = [0xff, 0x80, 0x7e, 0x00, 0x00, 0x00];
-    const ALL_CHAR: u32 = 0xff80_7ef0;
-    const ALL_PARA: u16 = 0xf380;
-    struct Style {
-        kind: u8,
-        based_on: u8,
-        number: u8,
-        next: u8,
-        char_sets: u32,
-        char_defines: u32,
-        para_sets: u16,
-        para_defines: u16,
-        size: u16,
-        shift: i16,
-        para: Option<ParaFormat>,
-        name: Option<&'static str>,
-    }
-    let body = ParaFormat::default();
-    let centred = ParaFormat { alignment: Alignment::Center, ..body.clone() };
-    let four = Twips::points(4);
-    let table_para =
-        ParaFormat { left_margin: four, right_margin: four, first_line: four, tabs: vec![], ..body.clone() };
-    let para_style = |number, based_on, char_sets, para_sets, size, para: &ParaFormat| Style {
-        kind: 0x30,
-        based_on,
-        number,
-        next: 0,
-        char_sets,
-        char_defines: ALL_CHAR,
-        para_sets,
-        para_defines: ALL_PARA,
-        size,
-        shift: 0,
-        para: Some(para.clone()),
-        name: None,
-    };
-    let char_style = |number, size| Style {
-        kind: 0x10,
-        based_on: 0,
-        number,
-        next: 0,
-        char_sets: 0x50,
-        char_defines: 0x50,
-        para_sets: 0,
-        para_defines: 0,
-        size,
-        shift: 4,
-        para: None,
-        name: None,
-    };
-    let styles = [
-        para_style(1, 0, ALL_CHAR, ALL_PARA, 12, &body),
-        para_style(2, 1, 0, 0x0100, 12, &centred),
-        para_style(3, 1, 0, 0x0100, 12, &centred),
-        para_style(4, 1, 0x40, 0, 10, &body),
-        char_style(5, 9),
-        char_style(6, 10),
-        Style { next: 7, name: Some("Table Style"), ..para_style(7, 1, 0, 0xe080, 12, &table_para) },
-    ];
     let records: Vec<(u32, Vec<u8>)> = styles
+        .0
         .iter()
-        .map(|s| {
-            let mut r = vec![s.kind, 0, s.based_on, s.number, s.next, 0, 0, 0, 0, 0, 0, 0];
+        .enumerate()
+        .map(|(i, s)| {
+            let number = (i + 1) as u8;
+            let kind = match s.kind {
+                StyleKind::Paragraph => 0x30,
+                StyleKind::Character => 0x10,
+            };
+            let mut r = vec![kind, 0, s.based_on, number, s.next, 0, 0, 0, 0, 0, 0, 0];
             put_u32(&mut r, s.char_sets);
             put_u32(&mut r, s.char_defines);
             put_u16(&mut r, s.para_sets);
@@ -678,30 +635,36 @@ fn style_sheet() -> Vec<u8> {
             if let Some(p) = &s.para {
                 let fields = para_fields(p);
                 put_u16(&mut para_part, (2 + 1 + fields.len()) as u16);
-                para_part.push(0);
+                para_part.push(s.origin);
                 para_part.extend(fields);
             }
-            let name_at = if s.name.is_some() { 0x34 + para_part.len() } else { 0 };
+            let mut char_part = char_fields(&s.chars, tables);
+            char_part.extend(if s.para.is_some() { PARA_STYLE_EXTRA } else { [0; 6] });
+            let name = s.stored_name.then(|| pascal(&s.name));
+            let name_first = name.is_some() && number > style::TABLE;
+            let (name_at, char_at) = match &name {
+                Some(n) if name_first => (0x24, 0x24 + n.len().next_multiple_of(4)),
+                Some(_) => (0x24 + char_part.len() + para_part.len(), 0x24),
+                None => (0, 0x24),
+            };
             put_u16(&mut r, name_at as u16);
-            put_u16(&mut r, 0x24);
-            put_u16(&mut r, if s.para.is_some() { 0x34 } else { 0 });
+            put_u16(&mut r, char_at as u16);
+            put_u16(&mut r, if s.para.is_some() { (char_at + char_part.len()) as u16 } else { 0 });
             put_u16(&mut r, 0);
-            // The character part: font 0, the size, no style bits, colour 0, the shift.
-            put_u16(&mut r, 0);
-            put_u16(&mut r, s.size);
-            r.extend([0; 4]);
-            r.extend(s.shift.to_be_bytes());
-            r.extend(if s.para.is_some() { PARA_STYLE_EXTRA } else { [0; 6] });
-            r.extend(para_part);
-            if let Some(name) = s.name {
-                r.extend(pascal(name));
+            if let Some(n) = name.as_ref().filter(|_| name_first) {
+                r.extend(n);
+                r.resize(char_at, 0);
             }
-            let flags = if s.name.is_some() { 0x0400_0000 } else { 0x0200_0000 };
-            (flags, r)
+            r.extend(char_part);
+            r.extend(para_part);
+            if let Some(n) = name.filter(|_| !name_first) {
+                r.extend(n);
+            }
+            (s.flags, r)
         })
         .collect();
     // Style numbers 0 and 1 are both Body Style, one record.
-    table(std::iter::once(records[0].clone()).chain(records))
+    table(records.first().cloned().into_iter().chain(records))
 }
 
 /// The settings block of type 15: 8 zero bytes and a Print Manager print record (`TPrint`,
@@ -922,6 +885,64 @@ mod tests {
         }
         assert!(seen >= 100, "only {seen} documents");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// ST1, ST2: paragraph styles. The style sheet and the paragraphs' styles read from
+    /// WriteNow's documents as the experiments made them, and the writer gives back the same
+    /// style sheet, byte for byte but for the two bytes after a new style's name, which
+    /// WriteNow leaves as they were in memory.
+    #[test]
+    fn lab_st_styles() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = crate::layout::ScreenMetrics::parse(&metrics);
+        // The variant, the names of the styles beyond the defaults, the body's paragraph styles.
+        let cases: [(&str, &str, &[&str], &[u8]); 10] = [
+            ("ST1", "pheader", &[], &[style::HEADER]),
+            ("ST1", "pfootnote", &[], &[style::FOOTNOTE]),
+            ("ST1", "ptable", &[], &[style::TABLE]),
+            ("ST1", "pbody", &[], &[0]),
+            ("ST1", "pnew", &["Paragraph Style-1"], &[8, 8]),
+            ("ST1", "papply", &["Paragraph Style-1"], &[8, 8]),
+            ("ST1", "plain", &[], &[0]),
+            ("ST2", "order", &["Aardvark"], &[8]),
+            ("ST2", "headerbold", &[], &[style::HEADER]),
+            ("ST2", "twopara", &["Paragraph Style-1"], &[8, 8]),
+        ];
+        let mut seen = 0;
+        for (experiment, name, own, body) in cases {
+            let Ok(data) = std::fs::read(lab.join("docs").join(experiment).join(format!("{name}.wn"))) else {
+                continue;
+            };
+            let doc = crate::wn::read(&data).unwrap();
+            let names: Vec<&str> = doc.styles.0[7..].iter().map(|s| s.name.as_str()).collect();
+            assert_eq!(names, own, "{name}");
+            let styles: Vec<u8> = doc.body.paragraphs.iter().map(|p| p.format.style).collect();
+            assert_eq!(styles, body, "{name}");
+            assert_eq!(doc.styles.0[..7], StyleSheet::default().0[..], "{name}");
+            let back = crate::wn::read(&write(&doc, &metrics)).unwrap();
+            assert_eq!(back.styles, doc.styles, "{name}");
+            assert_eq!(back.body, doc.body, "{name}");
+            // The style sheet's bytes.
+            let sheet = |data: &[u8]| {
+                let u32_at = |at: usize| u32::from_be_bytes(data[at..at + 4].try_into().unwrap());
+                let root = u32_at(0x14) as usize;
+                let at = u32_at(root + 16 + 0x14 + 12 * 6 + 4) as usize;
+                data[at + 16..at + u32_at(at) as usize].to_vec()
+            };
+            let (mut theirs, ours) = (sheet(&data), sheet(&write(&doc, &metrics)));
+            for (i, s) in doc.styles.0.iter().enumerate().skip(7) {
+                // The entry of style i + 1 is entry i + 1 of the table.
+                let at = 8 + 8 * (i + 1);
+                let start = at + u32::from_be_bytes(theirs[at + 4..at + 8].try_into().unwrap()) as usize;
+                let end = start + 0x24 + (1 + s.name.len()).next_multiple_of(4);
+                theirs[start + 0x24 + 1 + s.name.len()..end].fill(0);
+            }
+            assert_eq!(ours, theirs, "{name}");
+            seen += 1;
+        }
+        eprintln!("checked {seen} ST1 and ST2 documents");
     }
 
     /// V6: the Even and Odd check boxes, read from WriteNow's documents.

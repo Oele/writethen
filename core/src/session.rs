@@ -2,13 +2,14 @@
 //! uses, and the actions a user makes, as the lab's harness logs them (`harness/m` with
 //! `M_LOG`). The lab tests replay those logs and compare the text with WriteNow's.
 
-use crate::document::{Document, Pages, Paper, Position, Story, special};
+use crate::document::{Document, Pages, Paper, Paragraph, Position, Story, special};
 use crate::find::{self, FindOptions};
 use crate::format::{Alignment, CharFormat, ParaFormat, Rgb, Underline, VerticalPosition};
 use crate::layout::Metrics;
 use crate::navigate::{self, Click, Layout, Move, Selection, Unit};
 use crate::print::Part;
 use crate::screen::{self, BlockKind, PageView, Stack};
+use crate::style::{self, Style};
 use crate::units::Twips;
 
 /// The lab's window: the paper's left edge is at screen x 1, and the page view (`screen.rs`)
@@ -83,6 +84,9 @@ pub struct Session<M: Metrics> {
     pub scroll: f64,
     /// The Change Case dialog is up (replays only).
     change_case_dialog: bool,
+    /// The Paragraph Style dialog of Paragraph Styles ▸ New…, while it is open: the name in its
+    /// Name field, and whether all of it is still selected, as when the dialog opens (D1, ST1b).
+    pub style_dialog: Option<(String, bool)>,
     /// The Find/Replace window. Its fields and check boxes keep their state while WriteNow
     /// runs, also from one document to the next.
     pub find: FindWindow,
@@ -200,6 +204,7 @@ impl<M: Metrics> Session<M> {
             copied_ruler: None,
             scroll: opening_scroll(&paper),
             change_case_dialog: false,
+            style_dialog: None,
             find: FindWindow::default(),
             alert: None,
             pending: None,
@@ -500,6 +505,127 @@ impl<M: Metrics> Session<M> {
         self.change_chars("Paste Font-Size-Style", move |f| {
             *f = CharFormat { color: f.color, vertical: f.vertical, ..from.clone() };
         });
+    }
+
+    /// The paragraph style a paragraph of the story being edited has when its ruler names none.
+    fn own_style(&self) -> u8 {
+        match self.target {
+            Part::Body => style::BODY,
+            Part::Header(_) => style::HEADER,
+            Part::Footer(_) => style::FOOTER,
+            Part::Footnote(_) => style::FOOTNOTE,
+        }
+    }
+
+    /// The paragraph style of the paragraph where the selection starts.
+    pub fn paragraph_style(&self) -> u8 {
+        match self.story.paragraphs[self.selection.start().paragraph].format.style {
+            0 => self.own_style(),
+            n => n,
+        }
+    }
+
+    /// The Paragraph Styles submenu's styles, in its order: number, name, indentation depth,
+    /// and whether it is checked (the style of the paragraph where the selection starts).
+    pub fn paragraph_styles_menu(&self) -> Vec<(u8, String, usize, bool)> {
+        let current = self.paragraph_style();
+        let styles = &self.rest.styles;
+        styles
+            .paragraph_menu()
+            .into_iter()
+            .map(|(n, depth)| {
+                (n, styles.get(n).map_or(String::new(), |s| s.name.clone()), depth, n == current)
+            })
+            .collect()
+    }
+
+    /// What the style pop-ups at the bottom of the window show, in a document with a style of
+    /// its own (ST1, ST2): the paragraph style's name and the character style's (none yet).
+    pub fn style_bar(&self) -> Option<(String, String)> {
+        let styles = &self.rest.styles;
+        styles.has_own().then(|| {
+            (styles.get(self.paragraph_style()).map_or(String::new(), |s| s.name.clone()), String::new())
+        })
+    }
+
+    /// Custom ▸ Paragraph Styles ▸ a style: the paragraphs of the selection take the style's
+    /// ruler, and all their characters its character format, so bold and other sizes go (ST2:
+    /// with Body Style and with Header Style). Footnote references and numbers keep their
+    /// character style's size and position. Then the paragraphs' text is selected, without the
+    /// last paragraph mark (the selections WriteNow saved in ST1 and ST2). As an undoable step
+    /// (its name in the Edit menu not yet seen).
+    pub fn apply_paragraph_style(&mut self, number: u8) {
+        let styles = &self.rest.styles;
+        let Some(style) = styles.get(number).cloned() else { return };
+        let Some(para) = style.para.clone() else { return };
+        let over = |n: u8| {
+            let mut f = style.chars.clone();
+            if let Some(c) = styles.get(n) {
+                (f.size, f.vertical) = (c.chars.size, c.chars.vertical);
+            }
+            f
+        };
+        let (reference, note_number) = (over(style::FOOTNOTE_REFERENCE), over(style::FOOTNOTE_NUMBER));
+        let format = ParaFormat { style: if number == self.own_style() { 0 } else { number }, ..para };
+        self.begin("Paragraph Style");
+        let (first, last) = (self.selection.start().paragraph, self.selection.end().paragraph);
+        for p in &mut self.story.paragraphs[first..=last] {
+            let text = p.text().to_owned();
+            let brk = p.break_before;
+            *p = Paragraph::new(&text, style.chars.clone(), format.clone());
+            p.break_before = brk;
+            for (i, c) in text.char_indices() {
+                let f = match c {
+                    special::FOOTNOTE => &reference,
+                    special::FOOTNOTE_NUMBER => &note_number,
+                    _ => continue,
+                };
+                p.change_format(i..i + c.len_utf8(), |_| f.clone());
+            }
+        }
+        let end = Position::new(last, self.story.paragraphs[last].text().len());
+        self.selection = Selection { anchor: Position::new(first, 0), active: end, goal_x: None };
+        self.typing = None;
+        self.finish();
+    }
+
+    /// Custom ▸ Paragraph Styles ▸ New… (⇧⌘Y): opens the Paragraph Style dialog, its name
+    /// Paragraph Style-1 selected (D1, ST1b).
+    pub fn new_paragraph_style(&mut self) {
+        self.style_dialog = Some((self.rest.styles.new_paragraph_name(), true));
+    }
+
+    /// The Paragraph Style dialog's OK: a new style from the ruler and the first character of
+    /// the paragraph where the selection starts (ST2: two paragraphs, the first's 14 points),
+    /// based on none, which every selected paragraph then gets (ST1, ST2).
+    fn make_paragraph_style(&mut self) {
+        let Some((name, _)) = self.style_dialog.take() else { return };
+        let p = &self.story.paragraphs[self.selection.start().paragraph];
+        let first = p.text().chars().next().map_or(0, char::len_utf8);
+        let style = Style::paragraph(&name, &p.format_at(first).clone(), &p.format);
+        let number = self.rest.styles.add(style);
+        self.apply_paragraph_style(number);
+    }
+
+    /// A key while the Paragraph Style dialog is open: Return is OK, ⌘. Cancel, Delete edits the
+    /// name.
+    fn style_dialog_key(&mut self, key: &str) -> Result<(), String> {
+        match key {
+            "Return" | "KP_Enter" => self.make_paragraph_style(),
+            "alt+period" | "Escape" => self.style_dialog = None,
+            "BackSpace" => {
+                if let Some((name, all)) = &mut self.style_dialog {
+                    if *all {
+                        name.clear();
+                    } else {
+                        name.pop();
+                    }
+                    *all = false;
+                }
+            }
+            _ => return Err(format!("key {key} in the Paragraph Style dialog")),
+        }
+        Ok(())
     }
 
     /// Custom ▸ Copy Ruler (⌘1): the ruler of the paragraph where the selection starts.
@@ -946,6 +1072,14 @@ impl<M: Metrics> Session<M> {
             self.find_field().push_str(text);
             return;
         }
+        if let Some((name, all)) = &mut self.style_dialog {
+            if *all {
+                name.clear();
+                *all = false;
+            }
+            name.push_str(text);
+            return;
+        }
         self.begin_typing();
         for c in text.chars() {
             // Over a selection, the text takes the format of the first selected character (E1).
@@ -1005,6 +1139,9 @@ impl<M: Metrics> Session<M> {
                 _ => return Err(format!("key {key} over an alert")),
             }
             return Ok(());
+        }
+        if self.style_dialog.is_some() {
+            return self.style_dialog_key(key);
         }
         if self.change_case_dialog {
             if key != "Return" {
@@ -1076,6 +1213,7 @@ impl<M: Metrics> Session<M> {
             ("h", true, false, true) => self.insert_header_footer(false)?,
             ("f", true, false, true) => self.insert_header_footer(true)?,
             ("n", true, false, true) => self.insert_footnote()?,
+            ("y", true, false, true) => self.new_paragraph_style(),
             ("z", true, false, false) => self.undo(),
             ("x", true, false, false) => self.cut(),
             ("c", true, false, false) => self.copy(),
@@ -1236,7 +1374,16 @@ impl<M: Metrics> Session<M> {
             }
             return;
         }
-        let (x, y) = self.page_view().to_column(x, y);
+        let view = self.page_view();
+        // In the header band a click does nothing; between it and the text it puts the
+        // insertion point at the start of the page's text, wherever it was across (C1, C1b: on
+        // the first page; other pages are assumed to be alike).
+        match view.above_text(y, self.paper.header.as_points()) {
+            Some(screen::Above::Band) => return,
+            Some(screen::Above::Gap(grid)) => return self.click_text(0.0, grid, 1),
+            None => {}
+        }
+        let (x, y) = view.to_column(x, y);
         self.click_text(x, y, count);
     }
 
@@ -1388,6 +1535,20 @@ impl<M: Metrics> Session<M> {
             "tclick" => self.click(n(0)?, n(1)?, 3),
             "sclick" => self.extend_to(n(0)?, n(1)?),
             "menu" => self.menu(n(0)?, n(2)?, n(3)?)?,
+            // Custom ▸ Paragraph Styles: New… at y 123, Remove at 139, then the styles from 171,
+            // 16 apart, in the menu's order (ST1b, ST2).
+            "submenu" if (n(0)?, n(3)?) == (200, 123) => match n(5)? {
+                123 => self.new_paragraph_style(),
+                y if y >= 171 && (y - 171) % 16 == 0 => {
+                    let menu = self.rest.styles.paragraph_menu();
+                    let (number, _) = menu
+                        .get(((y - 171) / 16) as usize)
+                        .copied()
+                        .ok_or_else(|| format!("bad line {line}"))?;
+                    self.apply_paragraph_style(number);
+                }
+                _ => return Err(format!("{command} {args}")),
+            },
             // Style ▸ Underline ▸ a kind.
             "submenu" if (n(0)?, n(3)?) == (336, 75) => {
                 let kinds = [
@@ -1631,6 +1792,115 @@ mod tests {
             }
         }
         eprintln!("replayed {seen} E3/E4 logs");
+        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// C1, C1b and ST3: clicks above the text and inside a selection, replayed from the logs;
+    /// the main text must be what WriteNow saved. C1 headertext starts from the document it
+    /// opened.
+    #[test]
+    fn lab_replay_clicks() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let mut failures = Vec::new();
+        let mut seen = 0;
+        for experiment in ["C1", "C1b", "ST3"] {
+            let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
+            let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+            paths.sort();
+            for path in paths.iter().filter(|p| p.extension().is_some_and(|e| e == "log")) {
+                let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
+                let name = format!("{experiment} {stem}");
+                let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
+                let want = crate::wn::read(&data).unwrap();
+                let source = lab.join("sources").join(experiment).join(&stem);
+                let mut session = match std::fs::read(&source) {
+                    Ok(d) => Session::open(crate::wn::read(&d).unwrap(), &metrics),
+                    Err(_) => Session::new(&metrics),
+                };
+                let log = std::fs::read_to_string(path).unwrap();
+                if let Err(e) = log.lines().try_for_each(|line| session.apply(line)) {
+                    failures.push(format!("{name}: cannot replay {e}"));
+                    continue;
+                }
+                let (w, g) = (want.body.text(), session.document().body.text());
+                if w != g {
+                    failures.push(format!("{name}: WriteNow {w:?}, ours {g:?}"));
+                }
+                seen += 1;
+            }
+        }
+        eprintln!("replayed {seen} C1, C1b and ST3 logs");
+        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// ST1, ST2: paragraph styles applied and made, replayed from the logs; the text's formats,
+    /// the rulers (with their styles) and the style sheet must be what WriteNow saved.
+    #[test]
+    fn lab_replay_styles() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let mut failures = Vec::new();
+        let mut seen = 0;
+        for experiment in ["ST1", "ST2"] {
+            let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
+            let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+            paths.sort();
+            for path in paths.iter().filter(|p| p.extension().is_some_and(|e| e == "log")) {
+                let name = format!("{experiment} {}", path.file_stem().unwrap().to_string_lossy());
+                let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
+                let want = crate::wn::read(&data).unwrap();
+                let mut session = Session::new(&metrics);
+                let log = std::fs::read_to_string(path).unwrap();
+                if let Err(e) = log.lines().try_for_each(|line| session.apply(line)) {
+                    failures.push(format!("{name}: cannot replay {e}"));
+                    continue;
+                }
+                let got = session.document();
+                let paragraphs = |story: &Story| -> Vec<String> {
+                    story
+                        .paragraphs
+                        .iter()
+                        .map(|p| {
+                            let mut at = 0;
+                            let runs: Vec<String> = p
+                                .runs()
+                                .iter()
+                                .filter(|r| r.len > 0)
+                                .map(|r| {
+                                    let text = &p.text()[at..at + r.len];
+                                    at += r.len;
+                                    format!(
+                                        "{text:?} {} {}{}",
+                                        r.format.font,
+                                        r.format.size,
+                                        if r.format.bold { " bold" } else { "" }
+                                    )
+                                })
+                                .collect();
+                            format!("{:?} {}", p.format, runs.join(", "))
+                        })
+                        .collect()
+                };
+                let (w, g) = (paragraphs(&want.body), paragraphs(&got.body));
+                if w != g {
+                    failures.push(format!("{name}:\n  WriteNow: {w:?}\n  ours:     {g:?}"));
+                }
+                if want.styles != got.styles {
+                    failures.push(format!(
+                        "{name} styles:\n  WriteNow: {:?}\n  ours:     {:?}",
+                        want.styles.0[7..].to_vec(),
+                        got.styles.0[7..].to_vec()
+                    ));
+                }
+                seen += 1;
+            }
+        }
+        eprintln!("replayed {seen} ST1/ST2 logs");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 

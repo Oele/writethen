@@ -362,6 +362,7 @@ pub struct Document {
     pub header_pages: Vec<Pages>,
     pub footer_pages: Vec<Pages>,
     pub numbering: Numbering,
+    pub styles: crate::style::StyleSheet,
 }
 
 /// How pages and footnotes are numbered (Page Setup: Starting Page Number, Auto-Number

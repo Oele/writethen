@@ -133,6 +133,9 @@ pub enum LineSpacing {
 /// right edge.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ParaFormat {
+    /// The paragraph style, by number in the document's style sheet; 0 for the style of the
+    /// story the paragraph is in (Body Style in the main text, Header Style in a header, …).
+    pub style: u8,
     pub left_margin: Twips,
     /// Where the first line starts. Equal to `left_margin` when the first line is not indented.
     pub first_line: Twips,
@@ -147,6 +150,7 @@ impl Default for ParaFormat {
     fn default() -> Self {
         let left = |inches_x2: i32| Tab { position: Twips::inches(inches_x2) / 2, kind: TabKind::Left };
         ParaFormat {
+            style: 0,
             left_margin: Twips::inches(1),
             first_line: Twips::inches(1),
             right_margin: Twips::inches(1),

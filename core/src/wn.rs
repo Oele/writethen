@@ -2,7 +2,8 @@
 //!
 //! Covers what the spec knows so far: the block store, the font and colour tables, and the main
 //! text, headers, footers and footnotes with character and paragraph formatting, page numbers,
-//! footnote numbers, and page and column breaks. Styles and keep-together are not read yet.
+//! footnote numbers, page and column breaks, and the style sheet with each paragraph's style.
+//! Character styles on text and keep-together are not read yet.
 //! Where the spec is still a guess, so is this code; such places say so.
 
 use std::fmt;
@@ -12,6 +13,7 @@ use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Tab, TabKind, Underline, VerticalPosition,
 };
 use crate::mac_roman;
+use crate::style::{self, Style, StyleKind, StyleSheet};
 use crate::units::Twips;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -54,6 +56,7 @@ mod kind {
     pub const INDEX: u16 = 1;
     pub const TEXT: u16 = 2;
     pub const COLORS: u16 = 4;
+    pub const STYLES: u16 = 5;
     pub const FONTS: u16 = 6;
 }
 
@@ -63,6 +66,7 @@ mod slot {
     pub const HEADERS_FOOTERS: usize = 1;
     pub const FOOTNOTES: usize = 2;
     pub const COLORS: usize = 5;
+    pub const STYLES: usize = 6;
     pub const FONTS: usize = 7;
 }
 
@@ -176,6 +180,54 @@ fn colors(content: &[u8]) -> Result<Vec<Rgb>, ReadError> {
         .collect()
 }
 
+/// The style sheet: a table whose entries 0 and 1 are both Body Style, then one entry per
+/// style in the order of their numbers (spec/file-format.md, "Style sheet").
+fn styles(content: &[u8], fonts: &[String], colors: &[Rgb]) -> Result<StyleSheet, ReadError> {
+    let count = u32_at(content, 0)? as usize;
+    let starts = table_entries(content)?;
+    let defaults = StyleSheet::default();
+    let mut sheet = Vec::new();
+    for (i, &at) in starts.iter().enumerate().skip(1) {
+        let r = &content[at..];
+        let flags = u32_at(content, 8 + 8 * i)?;
+        let field = |offset: usize| u16_at(r, offset).map(usize::from);
+        let number = *r.get(3).ok_or(ReadError::Truncated)?;
+        let (name_at, char_at, para_at) = (field(0x1c)?, field(0x1e)?, field(0x20)?);
+        let name = if name_at != 0 {
+            pascal_at(r, name_at)?.0
+        } else {
+            defaults.get(number).map_or_else(|| format!("Style {number}"), |s| s.name.clone())
+        };
+        let chars =
+            r.get(char_at..).and_then(|c| char_format(c, fonts, colors)).ok_or(ReadError::Truncated)?;
+        let (para, origin) = if para_at == 0 {
+            (None, 0)
+        } else {
+            let len = field(para_at)?;
+            let fields = r.get(para_at + 2..para_at + len).ok_or(ReadError::Truncated)?;
+            let para = para_format(fields).ok_or(ReadError::Truncated)?;
+            (Some(ParaFormat { style: 0, ..para }), fields[0])
+        };
+        sheet.push(Style {
+            kind: if r[0] & 0x20 != 0 { StyleKind::Paragraph } else { StyleKind::Character },
+            name,
+            stored_name: name_at != 0,
+            based_on: r[2],
+            next: *r.get(4).ok_or(ReadError::Truncated)?,
+            chars,
+            para,
+            char_sets: u32_at(r, 0x0c)?,
+            char_defines: u32_at(r, 0x10)?,
+            para_sets: u16_at(r, 0x14)?,
+            para_defines: u16_at(r, 0x16)?,
+            origin,
+            flags,
+        });
+    }
+    debug_assert!(count == 0 || sheet.len() + 1 == count);
+    Ok(StyleSheet(sheet))
+}
+
 mod record {
     pub const CHAR: u8 = 0xff;
     pub const PARA: u8 = 0xfc;
@@ -243,6 +295,7 @@ fn para_format(r: &[u8]) -> Option<ParaFormat> {
     let points = |at: usize| Twips::points(i32::from(u16::from_be_bytes([r[at], r[at + 1]])));
     let spacing = points(8);
     Some(ParaFormat {
+        style: r[0],
         left_margin: points(2),
         right_margin: points(4),
         first_line: points(6),
@@ -373,6 +426,23 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
         .into_iter()
         .map(|b| story(&[b], &fonts, &colors, Alignment::Left))
         .collect::<Result<_, _>>()?;
+    if let Some(b) = slot_block(data, root, slot::STYLES, kind::STYLES)? {
+        doc.styles = styles(b, &fonts, &colors)?;
+    }
+    // A ruler names its paragraph style; the model keeps 0 for the story's own.
+    let own = |stories: &mut Vec<Story>, style: u8| {
+        for p in stories.iter_mut().flat_map(|s| s.paragraphs.iter_mut()) {
+            if p.format.style == style {
+                p.format.style = 0;
+            }
+        }
+    };
+    own(&mut doc.headers, style::HEADER);
+    own(&mut doc.footers, style::FOOTER);
+    own(&mut doc.footnotes, style::FOOTNOTE);
+    let mut body = vec![std::mem::take(&mut doc.body)];
+    own(&mut body, style::BODY);
+    doc.body = body.pop().expect("the body");
 
     // From Page Setup in the root's tail: the page height, the header's and footer's heights
     // and the Page Wrap Factor, in points. The width stays US Letter's: the field at 0x138

@@ -62,6 +62,14 @@ Capitalize Words makes the first letter of each word a capital and leaves the ot
 
 With the ruler active (spec/ruler.md), a click in the text makes the ruler inactive and does nothing else: the insertion point is then at the start of the paragraph the ruler applied to, not where the click was. The window then shows the top of the page: in a new document the first line, which was 64 pixels from the screen's top, moves down to 149, below the 85 points of page above the text (E1 and E4 screens). A second click puts it where it was clicked. In the first run, three variants (joinback, joinfwd, split) relied on one click, and text typed next went to the start of the paragraph; in the second, ruler1 (one click, then "#") gives "#Alpha bravo." and ruler2 (two clicks) "Alpha bravo.#".
 
+## Clicks above the text and in a selection
+
+Experiments C1 (four variants) and C1b (three runs, sixteen positions) clicked above the main text after leaving the ruler had scrolled the window to the top of the page, each case once; ST3 (six variants, once each) clicked inside a selection. All logged their actions: the core's session replays the 26 logs to the same text.
+
+- A click in the header band at the top of the page, the header's height (65 points in a new document) from the page's top edge, does nothing: the selection stays as it was. On the screen that was every y from 62 to 124 with the page's top at y 60 (C1b), on the empty default header and on a header's text alike (C1 headertext: a click on "Head" left the insertion point where it was).
+- A click between the header band and the first line puts the insertion point at the start of the text, wherever it is across: y 126 to 146 (the first line's top at 149), at x 125 and x 300 (C1b, C1 gap). Whether a click above the text of a later page goes to the start of that page's text, as the core assumes, is not yet tested; the footer band neither.
+- A click inside the selection puts the insertion point where it was clicked: in a word selected by a double click (0.6 and 1 second later), in a line selected by a triple click, in text selected with a shift-click, and in text selected by New…'s OK (ST3, all six: "X" then went into "bravo"). Whether a drag that starts in the selection moves the text is not yet tested.
+
 ## Undo
 
 Experiment E2 (each variant run once) makes a small edit, photographs the Edit menu, presses ⌘Z, saves the text, then types "#" to show where the insertion point or selection was, and saves again. The core replays all 12 logs and gets WriteNow's text.
@@ -97,8 +105,19 @@ Experiments V2c, V2d, V3 and V4 (each variant once) made headers, footers and fo
 - Document View brings back the main text with the insertion point after the marker or reference just made. Text typed there takes the format of the text before the reference, not the reference's raised 10 point (four V4 variants).
 - Deleting a marker or a footnote reference from the main text first asks, with a stop alert, "This operation will delete a header, footer, or footnote marker." (Cancel and OK, OK the default). OK deletes it with its header, footer or note; the following notes are numbered one lower. Cancel (⌘.) leaves everything as it was. Select All and Delete over a header marker deleted the header with the text (V4 hfdelete).
 
+## Paragraph styles
+
+Experiments ST1 (seven variants, then an eighth), ST1b (once, step by step in pictures) and ST2 (five variants) applied and made paragraph styles from Custom ▸ Paragraph Styles and saved the documents. ST1 and ST2 logged their actions: the core's session replays them to the same text, formats, rulers and style sheet (but for ST1 pnewcenter, below).
+
+- Choosing a style sets the ruler of every paragraph in the selection to the style's (Header Style centres, Table Style has 4-point margins and no tab stops) and gives all their characters the style's character format: a bold word and 14-point text became plain Geneva 12 with Body Style and with Header Style alike (ST2 bodybold, headerbold), and Footnote Style made the text Geneva 10. Then the paragraphs' text is selected, from the first one's start to the end of the last one's text (the selections WriteNow saved in all six documents where a style was chosen).
+- New… (⇧⌘Y) opens the Paragraph Style dialog (spec/dialogs.md) with the name Paragraph Style-1 selected; typing replaces it (ST2 order: Aardvark). Its definition shows the format of the paragraph with the insertion point (Size = 14 pt after Size ▸ 14). OK makes the style from the first selected paragraph's ruler and characters (ST2 twopara: from a 14-point paragraph and a 12-point one the style had 14 points), based on no style, and gives it to all selected paragraphs, whose text is then selected as above (ST1b: "Alpha" highlighted after OK).
+- Return at the end of a paragraph in the new style gives the next paragraph the same style ("Next paragraph use: This Style", ST1 pnew).
+- The new style is listed in the Paragraph Styles submenu and checked (spec/menus.md), and the window shows the style pop-ups (spec/screen.md).
+- In ST1 pnewcenter, after New…'s OK, a click at y 70 left the selected text as it was, and Return then replaced it: leaving the ruler before had scrolled the window to the top of the page, so the click fell in the header band (see "Clicks above the text and in a selection").
+
 ## Open questions
 
 - Which ruler stays when a selection from the start of a filled paragraph into the next one is deleted (the core keeps the last paragraph's, as for an empty first paragraph).
 - Formats of pasted text, and of text typed after a Style command at an insertion point that then moves.
 - Which other commands are steps (ruler changes, Font and Size, Clear, Find/Replace), whether Copy or a Style command at an insertion point ends a Typing step, and what Undo says after Select All.
+- Paragraph styles: what Undo says after choosing a style or after New… (the core makes choosing a style a step and leaves a new style in the style sheet); "Next paragraph use" with another style; whether a character style survives a paragraph style; the name New… proposes when Paragraph Style-1 is taken (the core takes the next free number); Remove, Edit/Delete Style…, Add to Style, ⌘ keys for styles, Import Styles… and character styles.

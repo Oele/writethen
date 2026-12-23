@@ -78,7 +78,7 @@ Curly quotes are on by default, so typing a straight quote is expected to give a
 
 ## Custom
 
-**Paragraph Styles ▸ New…** A movable dialog *Paragraph Style*: *Name:* (Paragraph Style-1), *⌘ Key:* pop-up (None), *Next paragraph use:* pop-up (This Style), *Base this style on:* pop-up (None), and on the right a scrolling *definition* of the style in words. While it is open the ruler is active and the Font, Size and Style menus work, so the style is defined by using them.
+**Paragraph Styles ▸ New…** A movable dialog *Paragraph Style*: *Name:* (Paragraph Style-1), *⌘ Key:* pop-up (None), *Next paragraph use:* pop-up (This Style), *Base this style on:* pop-up (None), and on the right a scrolling *definition* of the style in words. While it is open the ruler is active and the Font, Size and Style menus work, so the style is defined by using them. It opens with the name selected and with the definition of the paragraph that holds the insertion point (ST1b); OK (Return) makes the style (spec/editing.md, "Paragraph styles").
 
 **Character Styles ▸ New…** A movable dialog *Character Style*: *Name:* (Character Style-1), *⌘ Key:* (None), *Base this style on:* (None), *Affects:* Font, Size, Style, Color, Super/Sub (all on), and the definition on the right. Font, Size and Style menus work while it is open.
 

@@ -62,6 +62,10 @@ The core's `preview` module places the pages this way, and the FFI's `wt_preview
 
 With two or three columns (P12, once each) the window shows a page's columns side by side, each its column's width (306 or 204 pixels) right of the one before, and each column's window placed as a page's is: the second column's first line, 7 points above its grid line, lay at 82 below the page's top, the third's at 75. On screen the columns are not spread to one height as on paper.
 
+## Style pop-ups (ST1, ST2)
+
+A document with a style of its own, beyond the seven of a new document, shows two pop-up menus at the bottom of its window, where the horizontal scroll bar starts, which grows shorter: the paragraph style of the paragraph with the insertion point (with its name, for example "Paragraph Style-1" or "Table Style") and to its right, empty in every case so far, the character style. They appeared as soon as New… had made a style, and in a saved document with a style made by New… when it was opened again (ST2). Documents with only WriteNow's own styles never showed them, also with Header, Footnote or Table Style chosen (ST1, eight documents). The left end of the bar lay under the system's Control Strip in the lab, so where the pop-ups start is not yet measured; on the 800 by 600 screen the bar runs from y 581 to 596, the paragraph pop-up ends at x 332 with its arrow (11 pixels wide) centred at 324, and the character pop-up ends at 519, its arrow centred at 510, where the scroll bar's left arrow begins (ST1b).
+
 ## Where a document opens
 
 A new document, and one opened with the default header, footer and factor, shows its first line at screen y 64: the window is scrolled 85 pixels down the first page. With the first line closer to the page's top the window is scrolled less, in steps of 16: 69 with a factor of 6 (first line at 71), 53 with header and footer of 30 (first line at 54). Leaving the active ruler scrolls the window to the top of the page (spec/editing.md), which puts the first line at 149.

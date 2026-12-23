@@ -37,6 +37,15 @@ pub struct PageView {
     footer_from: Vec<(usize, usize)>,
 }
 
+/// What lies above a page's text (see [`PageView::above_text`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Above {
+    /// The header band.
+    Band,
+    /// Between the header band and the text, which starts at this y in the column.
+    Gap(f64),
+}
+
 /// Where one window of the column (a page's text, or one of its columns) is shown.
 #[derive(Clone, Debug, PartialEq)]
 struct Window {
@@ -139,6 +148,19 @@ impl PageView {
             _ => self.windows.get(self.line_window[i - 1]),
         };
         window.map_or((0.0, y), |w| (w.column as f64 * self.column_pitch, w.origin + (y - w.grid)))
+    }
+
+    /// Where a point of the view lies above a page's text (C1, C1b): in the header band at the
+    /// page's top (`header` high), or between it and the page's text, which then gives the y
+    /// in the column where the page's text starts.
+    pub fn above_text(&self, y: f64, header: f64) -> Option<Above> {
+        let page = self.pages.partition_point(|&top| top <= y).checked_sub(1)?;
+        if y - self.pages[page] < header {
+            return Some(Above::Band);
+        }
+        let first =
+            self.windows.iter().filter(|w| w.page == page).min_by(|a, b| a.origin.total_cmp(&b.origin))?;
+        (y < first.origin).then_some(Above::Gap(first.grid))
     }
 
     /// Where a point of the view lies in the column: its x within its column and its y, on

@@ -186,6 +186,54 @@ pub unsafe extern "C" fn wt_show_view(session: *mut WtSession, kind: i32) {
     }
 }
 
+/// Custom ▸ Paragraph Styles: 0 is New…, which opens the Paragraph Style dialog (its name is
+/// typed with wt_type, Return through wt_key is OK, "alt+period" Cancel); another number
+/// applies that style.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_paragraph_style(session: *mut WtSession, number: u8) {
+    if let Some(s) = unsafe { self::session(session) } {
+        if number == 0 { s.new_paragraph_style() } else { s.apply_paragraph_style(number) }
+    }
+}
+
+/// The styles as JSON: `{"paragraph":[{"number":1,"name":"Body Style","depth":0,
+/// "checked":true}, …],"bar":null or {"paragraph":"…","character":"…"},"dialog":null or
+/// {"name":"…","selected":true}}`. "paragraph" lists the Paragraph Styles submenu in its order,
+/// "bar" is what the window's style pop-ups show (null: no pop-ups), "dialog" the open
+/// Paragraph Style dialog's name field.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_styles_json(session: *mut WtSession) -> *mut c_char {
+    unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| into_c(styles_json(s)))
+}
+
+fn styles_json(s: &Session<ShellMetrics>) -> String {
+    let menu: Vec<String> = s
+        .paragraph_styles_menu()
+        .iter()
+        .map(|(number, name, depth, checked)| {
+            format!(
+                r#"{{"number":{number},"name":{},"depth":{depth},"checked":{checked}}}"#,
+                json_string(name)
+            )
+        })
+        .collect();
+    let bar = s.style_bar().map_or_else(
+        || "null".to_owned(),
+        |(p, c)| format!(r#"{{"paragraph":{},"character":{}}}"#, json_string(&p), json_string(&c)),
+    );
+    let dialog = s.style_dialog.as_ref().map_or_else(
+        || "null".to_owned(),
+        |(name, all)| format!(r#"{{"name":{},"selected":{all}}}"#, json_string(name)),
+    );
+    format!(r#"{{"paragraph":[{}],"bar":{bar},"dialog":{dialog}}}"#, menu.join(","))
+}
+
 /// Shift-click, or the mouse moving while a button is down.
 ///
 /// # Safety
@@ -523,6 +571,28 @@ mod tests {
         let out = unsafe { CStr::from_ptr(s) }.to_str().unwrap().to_owned();
         unsafe { wt_string_free(s) };
         out
+    }
+
+    #[test]
+    fn styles_json_lists_the_submenu() {
+        let s = wt_session_new(metrics());
+        let json = unsafe { CString::from_raw(wt_styles_json(s)) }.into_string().unwrap();
+        assert!(json.starts_with(r#"{"paragraph":[{"number":1,"name":"Body Style","depth":0,"checked":true},{"number":3,"name":"Footer Style","depth":1,"checked":false}"#), "{json}");
+        assert!(json.ends_with(r#""bar":null,"dialog":null}"#), "{json}");
+        unsafe {
+            wt_paragraph_style(s, 0);
+            let name = CString::new("Aardvark").unwrap();
+            wt_type(s, name.as_ptr());
+            let key = CString::new("Return").unwrap();
+            wt_key(s, key.as_ptr());
+        }
+        let json = unsafe { CString::from_raw(wt_styles_json(s)) }.into_string().unwrap();
+        assert!(
+            json.starts_with(r#"{"paragraph":[{"number":8,"name":"Aardvark","depth":0,"checked":true}"#),
+            "{json}"
+        );
+        assert!(json.ends_with(r#""bar":{"paragraph":"Aardvark","character":""},"dialog":null}"#), "{json}");
+        unsafe { wt_session_free(s) };
     }
 
     #[test]

@@ -44,6 +44,14 @@ int32_t wt_key(WtSession *session, const char *key);
 void wt_click(WtSession *session, double x, double y, uint8_t count);
 /* View > Document View (0), Header/Footer View (1), Footnote View (2). */
 void wt_show_view(WtSession *session, int32_t kind);
+/* Custom ▸ Paragraph Styles: 0 is New… (the Paragraph Style dialog: its name through wt_type,
+   OK as "Return" and Cancel as "alt+period" through wt_key); another number applies that style.
+   wt_styles_json: {"paragraph":[{"number":1,"name":"Body Style","depth":0,"checked":true},…],
+   "bar":null or {"paragraph":"…","character":"…"},"dialog":null or {"name":"…","selected":true}}:
+   the submenu's styles in its order, the window's style pop-ups (null: none shown) and the open
+   dialog's name; free with wt_string_free. */
+void wt_paragraph_style(WtSession *session, uint8_t number);
+char *wt_styles_json(WtSession *session);
 void wt_extend(WtSession *session, double x, double y);
 
 /* Font, Size and Style menus, on the selection or for the text typed next. wt_style items:

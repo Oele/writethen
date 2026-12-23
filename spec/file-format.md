@@ -236,7 +236,7 @@ A table (layout above) with one entry per style, the entry's position being the 
 | 6 | character | — | Footnote Reference Style |
 | 7 | paragraph | 1 | Table Style |
 
-The names come from WriteNow's menus and RTF export; only Table Style's name is stored in the file. A style record:
+The names come from WriteNow's menus and RTF export; only Table Style's name is stored in the file. In the table's index the entries of styles 0 to 6 have flags 0x02000000, Table Style's 0x04000000, and a style made with New… 0 (ST1, ST2); what the flags mean is *unknown*. A style record:
 
 | Offset | Size | Meaning |
 |---|---|---|
@@ -249,10 +249,14 @@ The names come from WriteNow's menus and RTF export; only Table Style's name is 
 | 0x14 | 2 | paragraph attributes the style sets itself (bit mask, *likely*) |
 | 0x16 | 2 | paragraph attributes the style defines (bit mask, *likely*) |
 | 0x1c | 2 | offset of the name in the record, 0 when the name is not stored |
-| 0x1e | 2 | offset of the character part (0x24) |
-| 0x20 | 2 | offset of the paragraph part (0x34), 0 for a character style |
+| 0x1e | 2 | offset of the character part (0x24; after the name in a style made with New…) |
+| 0x20 | 2 | offset of the paragraph part (0x34; after the character part in a style made with New…), 0 for a character style |
 
 The character part has the fields of a character format record from font to baseline shift: font, size, style bits, strike thru, underline kind, colour, shift. The paragraph part is a length (2 bytes) and then the fields of a paragraph format record, with 0 where the record has the style number, and the tab stops ended by two zero bytes.
+
+A style made with Paragraph Styles ▸ New… (ST1, ST2: four documents) has its name first, at 0x24, as a Pascal string; the character part follows at the next multiple of 4 (0x38 for the 17 characters of "Paragraph Style-1"), and the two bytes before it held 0x20 0x90 in every such style, left over from memory. Its masks are those of Body Style (it sets and defines everything), it is based on no style, the byte at 0x04 is 0 ("Next paragraph use: This Style"), and the paragraph part's byte where a paragraph record holds the style number is 1 where WriteNow's own styles have 0. The core writes all records like these, with zeros for the two left-over bytes, and gives back the style sheets of the ST1 and ST2 documents otherwise byte for byte.
+
+A paragraph in a style has a paragraph format record with the style's number, and its character format record holds the number at offset 12 too (ST1: 8 for Paragraph Style-1). When a style is chosen from the menu, every paragraph it changed starts with both records, also where the one before has the same (ST1 papply).
 
 What the masks suggest: Header and Footer Style set only alignment (centred), with paragraph mask 0x0100; Footnote Style sets only the size (10 point), with character mask 0x40; the two footnote character styles set size and superscript (9 or 10 point, 4 points up), with mask 0x50; Table Style sets the margins (4, 4, 4 points) and no tab stops, with paragraph mask 0xe080. Body Style defines everything (0xff807ef0 and 0xf380).
 
