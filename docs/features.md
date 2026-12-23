@@ -20,8 +20,8 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 | Opening a document from the Finder | yes | - | Web: a page cannot be the program a file belongs to. |
 | Several documents open at once, with a list of them | yes | part | Web: one document in a browser tab; New and Open… replace it. |
 | Insert Document/Graphic… with a document or a text file | yes | yes | |
-| Close, with a question to save the changes first | yes | part | Web: the browser warns when the tab is closed; New and Open… drop the changes without a word. |
-| Save | yes | part | Web: every save downloads a copy, a new document's as "Untitled" without asking for a name. |
+| Close, with a question to save the changes first | yes | yes | Web: New and Open… ask it; when the tab is closed the browser asks in its own words. |
+| Save | yes | part | Web: every save downloads a copy, as a page cannot write over a file. |
 | Save As… | yes | yes | |
 | Revert to Saved | yes | no | Web: the command is not there. |
 | Revert to Backup | no | no | No backup is kept; what WriteNow goes back to is not measured yet. |
@@ -37,7 +37,7 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 |---|---|---|---|
 | Undo and Redo, with the name of the step | yes | yes | One step, as in WriteNow. |
 | Cut, Copy and Paste | yes | yes | |
-| Copying with formats to another WriteThen document | yes | part | Web: with the keys; Copy and Cut in the menu give the other document plain text. |
+| Copying with formats to another WriteThen document | yes | yes | Web: between its tabs in one browser. |
 | Copying with formats to other programs | yes | part | Web: RTF with the keys, as far as the browser passes it on; the menu gives plain text. |
 | Pasting text from other programs | yes | yes | |
 | Clear and Select All | yes | yes | |
@@ -241,7 +241,7 @@ The commands for styles are under Styles.
 |---|---|---|---|
 | Opening WriteNow 4 documents | yes | yes | |
 | Saving WriteNow 4 documents | yes | yes | |
-| Opening text files, with or without line breaks | part | part | On the Mac Save is then refused and only Save As… works; on the web Save gives a WriteNow document the text file's name. |
+| Opening text files, with or without line breaks | part | yes | Mac: Save is then refused and only Save As… works. |
 | Opening other word processors' and older WriteNow documents | no | no | Only WriteNow 4 documents and text files can be opened. |
 | Saving as text, with or without line breaks | yes | yes | |
 | Saving as RTF | yes | yes | |

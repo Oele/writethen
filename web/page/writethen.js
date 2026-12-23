@@ -20,6 +20,7 @@ const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
 let session = Session.create();
 let name = "Untitled";
+let named = false; // whether Save knows what to call it
 let view;
 let format;
 let scrolled = 0; // how far the core knows the window to be scrolled
@@ -112,12 +113,18 @@ keys.addEventListener("compositionend", () => {
 const CLIP = "application/x-writethen";
 const base64 = (bytes) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
 let copied = {}; // what this document put on the system's clipboard
+let latest = {}; // what a document in any of WriteThen's tabs put there last
+const tabs = new BroadcastChannel("writethen");
+tabs.onmessage = ({ data }) => (data === "latest?" ? latest.all && tabs.postMessage(latest) : (latest = data));
+tabs.postMessage("latest?");
 function copy(key) {
   const some = view.highlight.length > 0 || view.chosen;
   act((s) => s.say("key", key));
   const bytes = some && session.bytes("clipboard");
   if (!bytes) return null;
-  return (copied = { all: base64(bytes), text: session.text("clipboard_text", 0) });
+  latest = copied = { all: base64(bytes), text: session.text("clipboard_text", 0) };
+  tabs.postMessage(latest);
+  return copied;
 }
 function paste(all, text) {
   if (all && all !== copied.all && session.setClipboard(Uint8Array.from(atob(all), (c) => c.charCodeAt(0)))) copied = {};
@@ -127,9 +134,16 @@ function paste(all, text) {
   }
   act((s) => s.say("key", "alt+v"));
 }
-/** Puts it on the system's clipboard from a menu, where the browser may refuse. */
-const share = (put) => put && navigator.clipboard?.writeText(put.text).catch(() => {});
+/** Copy and Cut from the menu: the browser sends the event the keys send. */
+function clip(event, key) {
+  focusText();
+  if (document.execCommand(event)) return;
+  const put = copy(key);
+  if (put) navigator.clipboard?.writeText(put.text).catch(() => {});
+}
 for (const [event, key] of [["copy", "alt+c"], ["cut", "alt+x"]]) {
+  // Chromium and Safari: the command works though nothing is selected in the text field.
+  keys.addEventListener(`before${event}`, (e) => e.preventDefault());
   keys.addEventListener(event, (e) => {
     e.preventDefault();
     const put = copy(key);
@@ -197,14 +211,22 @@ keys.addEventListener("focus", draw);
 keys.addEventListener("blur", draw);
 
 // Documents.
-function use(next, title) {
+/** Another document in the place of this one, `own` telling whether the title is its file's name. */
+async function use(next, title, own) {
+  if (!(await leave())) return next.close();
   session.close();
-  [session, name, copied] = [next, title, {}];
+  [session, name, named, copied] = [next, title, own, {}];
   spelling.ready(session);
   session.call("set_window_height", desk.clientHeight);
   desk.scrollTop = scrolled = 0;
   refresh();
   focusText();
+}
+/** WriteNow's question before a changed document goes; false for Cancel. */
+async function leave() {
+  if (!session.call("changed")) return true;
+  const answer = await alertBox(`Save changes to the WriteNow document “${name}” before closing?`, ["Save", "Don’t Save", "Cancel"]);
+  return answer === "Save" ? save() : answer === "Don’t Save";
 }
 async function openFile() {
   $("file").value = "";
@@ -215,11 +237,11 @@ $("file").addEventListener("change", async (e) => {
   if (!file) return;
   const bytes = new Uint8Array(await file.arrayBuffer());
   const next = Session.open(bytes);
-  if (next) return use(next, file.name);
+  if (next) return use(next, file.name, true);
   const text = textOf(bytes);
   if (text === null) return alertBox(`“${file.name}” is not a WriteNow 4 document or a text file.`, ["OK"]);
   const breaks = await askLineBreaks(file.name);
-  if (breaks !== null) use(Session.openText(text, breaks), file.name);
+  if (breaks !== null) use(Session.openText(text, breaks), file.name.replace(/\.te?xt$/i, ""), false);
 });
 
 /** A text file's text, in UTF-8 or else Mac OS Roman; null for a file with other bytes in it. */
@@ -282,20 +304,27 @@ function download(content, title, type) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
 }
-const save = () => download(session.save(), name, "application/octet-stream");
+/** Returns whether the document has been saved, as saveAs does. */
+async function save() {
+  if (!named) return saveAs();
+  download(session.save(), name, "application/octet-stream");
+  session.call("saved");
+  return true;
+}
 
-/** As text and RTF it saves a copy: the document keeps its name (spec/export.md). */
+/** As text and RTF it saves a copy: the document keeps its name and its changes (spec/export.md). */
 async function saveAs() {
   const chosen = await saveDialog(name);
-  if (!chosen?.name) return;
+  if (!chosen?.name) return false;
   if (chosen.type === 0) {
-    name = chosen.name;
-    save();
-    return refresh();
+    [name, named] = [chosen.name, true];
+    refresh();
+    return save();
   }
   const [end, type] = chosen.type === 3 ? [".rtf", "application/rtf"] : [".txt", "text/plain;charset=utf-8"];
   const title = /\.\w+$/.test(chosen.name) ? chosen.name : chosen.name + end;
   download(session.text("export", chosen.type - 1), title, type);
+  return false;
 }
 
 /** Asks for the settings until the core takes them or it is cancelled. */
@@ -346,16 +375,19 @@ const commands = {
   "alt+shift+w": () => commands.changeCase(),
   goToPage: () => pageDialog(session.call("go_to_page", 0)).then((n) => n && act((s) => s.call("go_to_page", n))),
   "alt+shift+g": () => commands.goToPage(),
-  new: () => use(Session.create(), "Untitled"),
+  new: () => use(Session.create(), "Untitled", false),
   open: openFile,
   save,
   saveAs,
   "alt+o": openFile,
   "alt+s": save,
-  // From the menu; without the system's clipboard, Paste has this document's own.
-  cut: () => share(copy("alt+x")),
-  copy: () => share(copy("alt+c")),
-  paste: async () => paste(null, await navigator.clipboard?.readText().catch(() => "")),
+  cut: () => clip("cut", "alt+x"),
+  copy: () => clip("copy", "alt+c"),
+  // A page may read the clipboard's text only; the formats come from the tab that copied it.
+  paste: async () => {
+    const text = await navigator.clipboard?.readText().catch(() => "");
+    paste(!text || text === latest.text ? latest.all : null, text);
+  },
   key: (k) => act((s) => s.say("key", k)),
   call: (f, ...args) => act((s) => s.call(f, ...args)),
   font: (f) => act((s) => s.say("font", f)),
@@ -428,7 +460,7 @@ TOOLS.forEach(([title, path], k) => {
   palette.append(button);
 });
 
-window.addEventListener("beforeunload", (e) => session.text("undo_item") !== "Can't Undo" && e.preventDefault());
+window.addEventListener("beforeunload", (e) => session.call("changed") && e.preventDefault());
 resized.observe(desk);
 refresh();
 focusText();

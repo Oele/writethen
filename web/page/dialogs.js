@@ -17,7 +17,11 @@ function show(content, buttons = ["Cancel", "OK"]) {
     const row = Object.assign(document.createElement("div"), { className: "buttons" });
     for (const label of buttons) {
       const button = Object.assign(document.createElement("button"), { textContent: label, value: label });
-      if (label === buttons.at(-1)) button.className = "default";
+      if (label === buttons.at(-1)) {
+        button.className = "default";
+        // Return presses it: with nothing to fill in, the first button would have the keyboard.
+        button.autofocus = !form.querySelector("input, select");
+      }
       row.append(button);
     }
     // Return presses the first submit button in the form: the default one goes first there.
