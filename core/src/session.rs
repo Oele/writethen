@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use crate::definition::Definition;
 use crate::document::{Attached, Break, Document, Marks, Pages, Paper, Paragraph, Position, Story, special};
 use crate::find::{self, FindOptions};
 use crate::format::{
@@ -14,7 +15,7 @@ use crate::layout::Metrics;
 use crate::navigate::{self, Click, Layout, Move, Selection, Unit};
 use crate::print::Part;
 use crate::screen::{self, BlockKind, PageView, Stack};
-use crate::style::{self, Style, StyleKind};
+use crate::style::{self, Style, StyleKind, StyleSheet};
 use crate::units::Twips;
 
 /// The lab's window: the paper's left edge is at screen x 1, and the page view (`screen.rs`)
@@ -250,8 +251,9 @@ pub struct StyleDialog {
     pub all: bool,
     /// The style being edited (Edit… in Edit/Delete Style), or none for New….
     pub editing: Option<u8>,
-    /// For a style based on another: what its Affects boxes check, as the masks of what it
-    /// sets itself (ES3, ES4); none for a style based on none, which sets everything.
+    /// What the Affects boxes check, as the masks of what the style sets itself (ES3, ES4);
+    /// none for a paragraph style based on none, which sets everything and has no boxes (a
+    /// character style has them always, ST8).
     pub affects: Option<(u32, u16)>,
     /// The definition so far: the Font, Size and Style menus and the ruler change it while the
     /// dialog is open (D1).
@@ -263,6 +265,10 @@ pub struct StyleDialog {
     pub next: u8,
     /// The Base this style on pop-up: a style's number, 0 for None.
     pub based_on: u8,
+    /// Transparent rather than Opaque in a character style's Style menu (ST6 transparent).
+    pub transparent: bool,
+    /// Whether a style was chosen from the Style menu since the dialog opened.
+    pub restyled: bool,
 }
 
 /// What File ▸ Page Setup sets.
@@ -342,6 +348,8 @@ struct Snapshot {
     body: Option<Story>,
     /// In the main text or a table's cell, the other stories, which deleting markers deletes.
     stories: Option<Stories>,
+    /// For a step that changes the styles, which all the document's text follows, all of it.
+    whole: Option<Document>,
 }
 
 struct UndoStep {
@@ -666,7 +674,8 @@ impl<M: Metrics> Session<M> {
         let rest = &self.rest;
         let body = matches!(self.target, Part::Cell(..)).then(|| rest.body.clone());
         let stories = matches!(self.target, Part::Body | Part::Cell(..)).then(|| Stories::of(rest));
-        Snapshot { story: self.story.clone(), selection: self.selection, target: self.target, body, stories }
+        let (story, selection, target) = (self.story.clone(), self.selection, self.target);
+        Snapshot { story, selection, target, body, stories, whole: None }
     }
 
     /// Starts an undoable step with what is there now as the state Undo goes back to.
@@ -690,9 +699,21 @@ impl<M: Metrics> Session<M> {
         }
         self.grow_band();
         self.clicked = None;
-        let after = self.snapshot();
+        let mut after = self.snapshot();
+        let styles = self.undo.as_ref().is_some_and(|step| step.before.whole.is_some());
+        after.whole = styles.then(|| self.document());
         if let Some(step) = &mut self.undo {
             step.after = after;
+        }
+    }
+
+    /// Starts a step that changes the document's styles (ST8: Undo takes a new style away
+    /// again, and gives an edited or deleted one and the text in it back).
+    fn begin_styles(&mut self, name: &'static str) {
+        self.begin(name);
+        let whole = self.document();
+        if let Some(step) = &mut self.undo {
+            step.before.whole = Some(whole);
         }
     }
 
@@ -728,12 +749,18 @@ impl<M: Metrics> Session<M> {
         (self.alert, self.pending) = (None, None);
         let state = if step.undone { step.after.clone() } else { step.before.clone() };
         step.undone = !step.undone;
+        let mut restyled = false;
         // What the palette's tools did to a table goes back with its text (T4c undo), and a
         // table inserted goes (T5 undoinsert).
         if matches!(self.target, Part::Body | Part::Cell(..)) {
             self.rest.body = state.body.unwrap_or_default();
         }
         self.target = state.target;
+        if let Some(whole) = state.whole {
+            let numbering = self.rest.numbering;
+            self.rest = Document { numbering, ..whole };
+            restyled = true;
+        }
         if let Some(s) = state.stories {
             let rest = &mut self.rest;
             (rest.headers, rest.footers, rest.footnotes) = (s.headers, s.footers, s.footnotes);
@@ -745,6 +772,9 @@ impl<M: Metrics> Session<M> {
         self.clicked = None;
         self.typing = None;
         self.typing_open = false;
+        if restyled {
+            self.fit_bands(); // ST9 undobody
+        }
     }
 
     /// The selection as a story of its own, for the clipboard.
@@ -1166,34 +1196,25 @@ impl<M: Metrics> Session<M> {
         if current.style != 0
             && let Some(own) = styles.get(current.style)
         {
-            return CharFormat { style: current.style, ..own.chars.clone() };
+            return CharFormat { style: current.style, ..own.over(&para.chars) };
         }
         let mut f = para.chars.clone();
-        let footnote = match c {
-            special::FOOTNOTE => style::FOOTNOTE_REFERENCE,
-            special::FOOTNOTE_NUMBER => style::FOOTNOTE_NUMBER,
-            _ => return f,
-        };
-        if let Some(n) = styles.get(footnote) {
-            (f.size, f.vertical) = (n.chars.size, n.chars.vertical);
+        if let Some(n) = marker_style(c).and_then(|n| styles.get(n)) {
+            f = CharFormat { style: f.style, ..n.over(&f) };
         }
         f
     }
 
     /// A paragraph as it becomes in a paragraph style, whose ruler is `format`.
     fn restyled(&self, style: &style::Style, format: &ParaFormat, old: &Paragraph) -> Paragraph {
-        let chars: Vec<CharFormat> = old
-            .text()
-            .char_indices()
-            .map(|(at, c)| self.styled_format(style, c, old.format_at(at + c.len_utf8())))
-            .collect();
-        let empty = self.styled_format(style, '\r', old.format_at(0));
-        let mut p = Paragraph::new("", empty, format.clone());
-        (p.break_before, p.table_before) = (old.break_before, old.table_before.clone());
+        let mut p = old.clone();
+        p.format = format.clone();
+        p.forget_held();
+        p.set_empty_format(&self.styled_format(style, '\r', old.format_at(0)));
         p.mark = old.mark.as_ref().map(|m| self.styled_format(style, '\r', m));
-        for ((_, c), f) in old.text().char_indices().zip(&chars) {
-            let len = p.text().len();
-            p.insert(len, c.encode_utf8(&mut [0; 4]), f);
+        for (at, c) in old.text().char_indices() {
+            let f = self.styled_format(style, c, old.format_at(at + c.len_utf8()));
+            p.change_format(at..at + c.len_utf8(), |_| f.clone());
         }
         p
     }
@@ -1202,13 +1223,24 @@ impl<M: Metrics> Session<M> {
     /// ruler, and their characters its character format, so bold and other sizes go (ST2:
     /// with Body Style and with Header Style), except where a character style holds (CS1).
     /// Then the paragraphs' text is selected, without the last paragraph mark (the selections
-    /// WriteNow saved in ST1, ST2 and CS1). As an undoable step (its name in the Edit menu not
-    /// yet seen).
+    /// WriteNow saved in ST1, ST2 and CS1).
     pub fn apply_paragraph_style(&mut self, number: u8) {
+        if self.rest.styles.get(number).is_some_and(|s| s.para.is_some()) {
+            self.begin("Style Change");
+            self.put_paragraph_style(number);
+            self.finish();
+        }
+    }
+
+    /// What applying a paragraph style does, without a step for Undo.
+    fn put_paragraph_style(&mut self, number: u8) {
         let Some(style) = self.rest.styles.get(number).cloned() else { return };
         let Some(para) = style.para.clone() else { return };
-        let format = ParaFormat { style: if number == self.own_style() { 0 } else { number }, ..para };
-        self.begin("Paragraph Style");
+        // The paragraphs of cells name their style, also Table Style; elsewhere the model has 0
+        // for the story's own.
+        let in_cell = matches!(self.target, Part::Cell(..));
+        let own = !in_cell && number == self.own_style();
+        let format = ParaFormat { style: if own { 0 } else { number }, ..para };
         // All the text of several chosen cells (T12 parastyle).
         if self.chosen_cells() > 1 {
             self.on_chosen(|s, story| {
@@ -1217,7 +1249,6 @@ impl<M: Metrics> Session<M> {
                 }
             });
             self.typing = None;
-            self.finish();
             return;
         }
         let (first, last) = (self.selection.start().paragraph, self.selection.end().paragraph);
@@ -1227,60 +1258,68 @@ impl<M: Metrics> Session<M> {
         let end = Position::new(last, self.story.paragraphs[last].text().len());
         self.selection = Selection { anchor: Position::new(first, 0), active: end, goal_x: None };
         self.typing = None;
-        self.finish();
     }
 
     /// Custom ▸ Character Styles ▸ a style, or No Character Style (0): the selected characters
     /// take the style's format, every attribute of it (CS1: Character Style-1 made "charlie"
-    /// Geneva 18 bold), or, with none, their paragraph style's (CS1: back to Geneva 12). The
-    /// selection stays; at an insertion point it is the format typing gets (assumed, as for
-    /// the Style menu).
+    /// Geneva 18 bold); a transparent one's leaves the styles they have on (ST7 tbold,
+    /// tselect), but those of the character style they were in (ST7 tover). With none, what the
+    /// character style gave them goes back to their paragraph style's (CS1: back to Geneva 12),
+    /// and what they have otherwise stays (ST7 toff, osize, thand, nostyle: the italic or the 24
+    /// points given by hand). The selection stays; at an insertion point it is the format typing
+    /// gets (assumed, as for the Style menu).
     pub fn apply_character_style(&mut self, number: u8) {
-        let styles = &self.rest.styles;
-        let chars = match number {
-            0 => None,
-            n => match styles.get(n) {
-                Some(s) => Some(CharFormat { style: n, ..s.chars.clone() }),
-                None => return,
-            },
-        };
-        let own = self.own_style();
-        let of_paragraph = |p: &Paragraph| -> CharFormat {
-            let n = if p.format.style == 0 { own } else { p.format.style };
-            styles.get(n).map_or_else(CharFormat::default, |s| s.chars.clone())
-        };
-        if self.selection.is_empty() {
-            let p = &self.story.paragraphs[self.selection.start().paragraph];
-            self.typing = Some(chars.unwrap_or_else(|| of_paragraph(p)));
+        if number != 0 && self.rest.styles.get(number).is_none() {
             return;
         }
-        let per_paragraph: Vec<CharFormat> =
-            self.story.paragraphs.iter().map(|p| chars.clone().unwrap_or_else(|| of_paragraph(p))).collect();
-        self.begin("Character Style");
-        let (start, end) = (self.selection.start(), self.selection.end());
-        for i in start.paragraph..=end.paragraph {
-            let paragraph = &mut self.story.paragraphs[i];
-            let from = if i == start.paragraph { start.offset } else { 0 };
-            let to = if i == end.paragraph { end.offset } else { paragraph.text().len() };
-            let f = per_paragraph[i].clone();
-            if i < end.paragraph {
-                paragraph.change_format_on(from, |_| f.clone());
-            } else if from < to {
-                paragraph.change_format(from..to, |_| f.clone());
-            }
+        if self.selection.is_empty() {
+            return self.put_character_style(number);
         }
+        self.begin("Style Change");
+        self.put_character_style(number);
         self.finish();
     }
 
+    /// What applying a character style does, without a step for Undo.
+    fn put_character_style(&mut self, number: u8) {
+        let sheet = self.rest.styles.clone();
+        let own = self.own_style();
+        let restyle = |para: u8, f: &CharFormat| -> CharFormat {
+            let para = sheet.get(if para == 0 { own } else { para });
+            let without = match (sheet.get(f.style), para) {
+                (Some(was), Some(now)) => follow_chars(f, &was.over(&now.chars), &now.chars),
+                _ => f.clone(),
+            };
+            CharFormat { style: number, ..sheet.get(number).map_or(without.clone(), |s| s.over(&without)) }
+        };
+        if self.selection.is_empty() {
+            let para = self.story.paragraphs[self.selection.start().paragraph].format.style;
+            self.typing = Some(restyle(para, &self.typing_format()));
+            return;
+        }
+        let (start, end) = (self.selection.start(), self.selection.end());
+        let count = end.paragraph - start.paragraph + 1;
+        for (i, paragraph) in self.story.paragraphs.iter_mut().enumerate().skip(start.paragraph).take(count) {
+            let from = if i == start.paragraph { start.offset } else { 0 };
+            let to = if i == end.paragraph { end.offset } else { paragraph.text().len() };
+            let para = paragraph.format.style;
+            if i < end.paragraph {
+                paragraph.change_format_on(from, |f| restyle(para, f));
+            } else if from < to {
+                paragraph.change_format(from..to, |f| restyle(para, f));
+            }
+        }
+    }
+
     /// Custom ▸ Paragraph Styles ▸ New… (⇧⌘Y): opens the Paragraph Style dialog, its name
-    /// Paragraph Style-1 selected and its definition that of the paragraph where the selection
-    /// starts: its ruler and its first character (D1, ST1b; ST2: of two paragraphs, the
-    /// first's 14 points).
+    /// Paragraph Style-1 selected and its definition the ruler of the paragraph where the
+    /// selection starts and the format of the first selected character, or of what typing would
+    /// give (D1, ST1b; ST2: of two paragraphs, the first's 14 points; ST7 tpitalic: at the end
+    /// of a paragraph with a bold last word, bold).
     pub fn new_paragraph_style(&mut self) {
         let name = self.rest.styles.new_paragraph_name();
-        let p = &self.story.paragraphs[self.selection.start().paragraph];
-        let first = p.text().chars().next().map_or(0, char::len_utf8);
-        let (chars, para) = (p.format_at(first).clone(), Some(p.format.clone()));
+        let chars = CharFormat { style: 0, ..self.typing_format_for_selection() };
+        let para = Some(self.story.paragraphs[self.selection.start().paragraph].format.clone());
         self.style_dialog = Some(StyleDialog {
             kind: StyleKind::Paragraph,
             name,
@@ -1292,6 +1331,8 @@ impl<M: Metrics> Session<M> {
             key: 0,
             next: 0,
             based_on: 0,
+            transparent: false,
+            restyled: false,
         });
     }
 
@@ -1305,13 +1346,65 @@ impl<M: Metrics> Session<M> {
             name,
             all: false,
             editing: None,
-            affects: None,
+            affects: Some((style::ALL_CHAR, 0)),
             chars,
             para: None,
             key: 0,
             next: 0,
             based_on: 0,
+            transparent: false,
+            restyled: false,
         });
+    }
+
+    /// Whether the open style dialog is a footnote style's, which has the Affects boxes but no
+    /// key and no base (ST8 footnumber).
+    pub fn marker_dialog(&self) -> bool {
+        let edited = self.style_dialog.as_ref().and_then(|d| d.editing);
+        edited.and_then(|n| self.rest.styles.get(n)).is_some_and(Style::is_marker)
+    }
+
+    /// Opaque or Transparent, the first items of the Style menu while the Character Style
+    /// dialog is open (ST6 transparent).
+    pub fn set_transparent(&mut self, transparent: bool) {
+        if let Some(d) = self.style_dialog.as_mut().filter(|d| d.kind == StyleKind::Character) {
+            d.transparent = transparent;
+        }
+    }
+
+    /// The name in a new style's dialog, as if typed over (an edited style's is fixed, ES1).
+    pub fn name_style(&mut self, name: &str) {
+        if let Some(d) = self.style_dialog.as_mut().filter(|d| d.editing.is_none()) {
+            (d.name, d.all) = (name.to_owned(), false);
+        }
+    }
+
+    /// The open style dialog's definition in words, or the one of the style selected in
+    /// Edit/Delete Style (spec/dialogs.md); a dotted line is `None`.
+    pub fn style_definition(&self) -> Vec<Option<String>> {
+        let styles = &self.rest.styles;
+        let name = |n: u8| styles.get(n).map(|s| s.name.as_str());
+        if let Some(d) = &self.style_dialog {
+            let edited = d.editing.and_then(|n| styles.get(n)).map(|s| (s.char_sets, s.para_sets));
+            let sets = d.affects.or(edited).unwrap_or((style::ALL_CHAR, style::ALL_PARA));
+            return Definition {
+                chars: &d.chars,
+                para: d.para.as_ref(),
+                sets,
+                base: name(d.based_on),
+                transparent: d.transparent,
+            }
+            .lines();
+        }
+        let Some(s) = self.style_list.and_then(|n| styles.get(n)) else { return Vec::new() };
+        Definition {
+            chars: &s.chars,
+            para: s.para.as_ref(),
+            sets: (s.char_sets, s.para_sets),
+            base: name(s.based_on),
+            transparent: s.transparent(),
+        }
+        .lines()
     }
 
     /// The style dialog's OK. A new style is based on none; a paragraph style goes to every
@@ -1320,14 +1413,30 @@ impl<M: Metrics> Session<M> {
     fn make_style(&mut self) {
         let Some(dialog) = self.style_dialog.take() else { return };
         if let Some(number) = dialog.editing {
+            self.begin_styles("Edit Style");
+            let old = self.rest.styles.clone();
+            let base = self.rest.styles.get(dialog.based_on).map_or(0, |b| b.char_defines);
             if let Some(s) = self.rest.styles.get_mut(number) {
                 if let Some((c, p)) = dialog.affects {
                     (s.char_sets, s.para_sets) = (c, p);
+                    if s.kind == StyleKind::Character {
+                        s.char_defines = c | base;
+                    }
                 }
                 (s.key, s.next) = (dialog.key, dialog.next);
+                if s.kind == StyleKind::Paragraph || s.listed_character() {
+                    if dialog.transparent {
+                        s.make_transparent();
+                    } else if s.transparent() || (dialog.restyled && dialog.based_on == 0) {
+                        s.make_opaque();
+                    }
+                }
             }
-            return self.edit_style(number, dialog.chars, dialog.para);
+            self.edit_style(old, number, dialog.chars, dialog.para);
+            self.finish();
+            return;
         }
+        self.begin_styles("New Style");
         let mut style = match dialog.kind {
             StyleKind::Paragraph => {
                 Style::paragraph(&dialog.name, &dialog.chars, &dialog.para.unwrap_or_default())
@@ -1335,16 +1444,36 @@ impl<M: Metrics> Session<M> {
             StyleKind::Character => Style::character(&dialog.name, &dialog.chars),
         };
         (style.key, style.next) = (dialog.key, dialog.next);
-        style.refresh_tail();
+        // A style chosen in the dialog of one based on none: fe ff ff (ST7 opaque, tpitalic),
+        // and fe 80 7e when the text had the style (CS1). One based on another has its base's
+        // form (ST5 cbase, ST8 based).
+        let base = self.rest.styles.get(dialog.based_on);
+        let full = base.map_or(dialog.restyled, |b| b.tail[2] == 0xff);
+        if dialog.transparent {
+            style.make_transparent();
+        } else if full {
+            style.make_opaque();
+        } else {
+            style.refresh_tail();
+        }
+        if let Some((c, p)) = dialog.affects {
+            style.char_sets = c;
+            match dialog.kind {
+                StyleKind::Paragraph => style.para_sets = p,
+                StyleKind::Character => style.char_defines = c | base.map_or(0, |b| b.char_defines),
+            }
+        }
         // A style based on another holds 0 where one based on none holds 1 (ST5).
-        if let Some((c, p)) = dialog.affects.filter(|_| dialog.based_on != 0) {
-            (style.based_on, style.char_sets, style.para_sets, style.origin) = (dialog.based_on, c, p, 0);
+        if dialog.based_on != 0 {
+            (style.based_on, style.origin) = (dialog.based_on, 0);
         }
-        let number = self.rest.styles.add(style);
-        match dialog.kind {
-            StyleKind::Paragraph => self.apply_paragraph_style(number),
-            StyleKind::Character => self.apply_character_style(number),
+        if let Some(number) = self.rest.styles.add(style) {
+            match dialog.kind {
+                StyleKind::Paragraph => self.put_paragraph_style(number),
+                StyleKind::Character => self.put_character_style(number),
+            }
         }
+        self.finish();
     }
 
     /// A choice from one of the style dialog's pop-ups, pressed at `x`,`y` and released at
@@ -1410,10 +1539,11 @@ impl<M: Metrics> Session<M> {
     /// Alignment checked, "Alignment = Left"; pbody: based on Body Style, none checked, and
     /// Size ▸ 18 then changed nothing; cbase: a plain 12-point word's style based on a bold
     /// 18-point one had Size and Style checked). None takes the boxes away.
-    fn choose_base(&mut self, base: u8) {
+    pub fn choose_base(&mut self, base: u8) {
         let base_style = self.rest.styles.get(base).cloned();
         let Some(d) = self.style_dialog.as_mut() else { return };
         d.based_on = base;
+        let none = (d.kind == StyleKind::Character).then_some((style::ALL_CHAR, 0));
         d.affects = base_style.map(|b| {
             let para = match (&d.para, &b.para) {
                 (Some(p), Some(bp)) => style::differing_para(p, bp),
@@ -1421,6 +1551,7 @@ impl<M: Metrics> Session<M> {
             };
             (style::differing_chars(&d.chars, &b.chars), para)
         });
+        d.affects = d.affects.or(none);
     }
 
     /// A key that applies a style: the ⌘ Key a style was given (ST4 cmdkey: ⌘5 gave the
@@ -1442,13 +1573,20 @@ impl<M: Metrics> Session<M> {
     /// A click in the dialog of a style based on another: on an Affects box (ES3, ES4), which
     /// it checks or clears. A cleared attribute goes back to the base style's.
     fn affects_click(&mut self, x: i32, y: i32) {
-        if !(292..=384).contains(&y) || (y - 290) % 16 > 12 {
+        // The first box is lower the more there is above it: only the name in the footnote
+        // styles' dialog, the key and the base in a character style's (ST8).
+        let top = match self.style_dialog.as_ref().map(|d| d.kind) {
+            Some(StyleKind::Paragraph) => 290,
+            _ if self.marker_dialog() => 225,
+            _ => 268,
+        };
+        if !(top + 2..=top + 94).contains(&y) || (y - top) % 16 > 12 {
             return;
         }
-        let row = ((y - 290) / 16) as usize;
+        let row = ((y - top) / 16) as usize;
         match x {
             232..=245 if row < style::affects::CHAR_BOXES.len() => self.toggle_affects(row),
-            328..=341 if row < style::affects::PARA_BOXES.len() => {
+            328..=341 if top == 290 && row < style::affects::PARA_BOXES.len() => {
                 self.toggle_affects(style::affects::CHAR_BOXES.len() + row);
             }
             _ => {}
@@ -1533,7 +1671,7 @@ impl<M: Metrics> Session<M> {
     }
 
     /// The document's style sheet.
-    pub fn styles(&self) -> &crate::style::StyleSheet {
+    pub fn styles(&self) -> &StyleSheet {
         &self.rest.styles
     }
 
@@ -1554,7 +1692,9 @@ impl<M: Metrics> Session<M> {
     pub fn delete_listed_style(&mut self) {
         if let Some(n) = self.style_list.filter(|_| self.listed_style_deletable()) {
             self.style_list = None;
+            self.begin_styles("Delete Style(s)");
             self.delete_style(n);
+            self.finish();
         }
     }
 
@@ -1573,21 +1713,35 @@ impl<M: Metrics> Session<M> {
             name: s.name.clone(),
             all: false,
             editing: Some(n),
-            affects: (s.based_on != 0).then_some((s.char_sets, s.para_sets)),
+            affects: (s.based_on != 0 || s.para.is_none()).then_some((s.char_sets, s.para_sets)),
             chars: s.chars.clone(),
             para: s.para.clone(),
             key: s.key,
             next: s.next,
             based_on: s.based_on,
+            transparent: s.listed_character() && s.transparent(),
+            restyled: false,
         });
     }
 
     /// Every story of the document with the paragraph style its paragraphs have when their
     /// ruler names none, changed by `change` and put back.
-    fn for_each_story(&mut self, mut change: impl FnMut(&mut Story, u8, &crate::style::StyleSheet)) {
+    fn for_each_story(&mut self, mut change: impl FnMut(&mut Story, u8, &StyleSheet)) {
         let mut doc = self.document();
+        // The first header and footer of a new document, which the model leaves out, change with
+        // their styles too (ES1 editbody).
+        for list in [&mut doc.headers, &mut doc.footers] {
+            if list.is_empty() {
+                list.push(Story::header_footer());
+            }
+        }
         let sheet = doc.styles.clone();
         change(&mut doc.body, style::BODY, &sheet);
+        for t in doc.body.paragraphs.iter_mut().filter_map(|p| p.table_before.as_deref_mut()) {
+            t.cells.iter_mut().for_each(|c| change(&mut c.story, style::TABLE, &sheet));
+            // The rows grow with the text (ST9 body18) but do not shrink (ST9 bodyless).
+            crate::table::refit(t, &self.metrics, &[]);
+        }
         for s in &mut doc.headers {
             change(s, style::HEADER, &sheet);
         }
@@ -1599,6 +1753,7 @@ impl<M: Metrics> Session<M> {
         }
         self.story = slot(&mut doc, self.target).clone();
         self.rest = doc;
+        self.fit_bands();
     }
 
     /// OK in an edited style's dialog: the style gets the new definition, the styles based on
@@ -1606,8 +1761,8 @@ impl<M: Metrics> Session<M> {
     /// what was changed by hand (ES1: Body Style made 18 point changed the whole text to 18
     /// points, a bold word staying bold, and Header Style, based on Body Style, became 18 point
     /// too).
-    fn edit_style(&mut self, number: u8, chars: CharFormat, para: Option<ParaFormat>) {
-        let old = self.rest.styles.clone();
+    /// `old` is the style sheet before the change.
+    fn edit_style(&mut self, old: StyleSheet, number: u8, chars: CharFormat, para: Option<ParaFormat>) {
         // WriteNow leaves unused numbers after the others: five after editing Body Style (with
         // its four based on it), two after Header Style (based on Body Style) (ES1, ES2: six
         // edits). Taken here as one for the style, its bases and the styles based on it.
@@ -1627,7 +1782,9 @@ impl<M: Metrics> Session<M> {
             false
         };
         let below = old.numbers().filter(|&n| n != number && descends(n)).count();
-        self.rest.styles.0.extend(std::iter::repeat_n(None, 1 + bases + below));
+        // Two after a character style based on none (ST4 addchar, ST7 edit).
+        let character = usize::from(old.get(number).is_some_and(|s| s.kind == StyleKind::Character));
+        self.rest.styles.reserve(1 + bases + below + character);
         self.redefine_style(number, chars, para);
         self.follow_styles(&old);
     }
@@ -1656,6 +1813,10 @@ impl<M: Metrics> Session<M> {
                 if let Some(child) = self.rest.styles.get_mut(n) {
                     child.name_last = false;
                     child.chars = follow_chars(&child.chars, &was.chars, &now.chars);
+                    // With the base's form (ST7 obody: fd ff ff in all of them).
+                    if now.tail[1..3] != [0x80, 0x7e] && child.kind == StyleKind::Paragraph {
+                        child.make_opaque();
+                    }
                     child.refresh_tail();
                     if let (Some(p), Some(w), Some(nw)) = (&child.para, &was.para, &now.para) {
                         child.para = Some(follow_para(p, w, nw));
@@ -1668,7 +1829,7 @@ impl<M: Metrics> Session<M> {
 
     /// All text follows its styles' new definitions where it had their `old` values, keeping
     /// what was changed by hand (ES1).
-    fn follow_styles(&mut self, old: &crate::style::StyleSheet) {
+    fn follow_styles(&mut self, old: &StyleSheet) {
         self.for_each_story(|story, own, sheet| {
             for p in &mut story.paragraphs {
                 let n = if p.format.style == 0 { own } else { p.format.style };
@@ -1676,16 +1837,22 @@ impl<M: Metrics> Session<M> {
                 if let (Some(w), Some(nw)) = (&was.para, &now.para) {
                     p.format = follow_para(&p.format, w, nw);
                 }
-                p.change_format_on(0, |f| {
-                    let (w, nw) = match f.style {
-                        0 => (&was.chars, &now.chars),
-                        c => match (old.get(c), sheet.get(c)) {
-                            (Some(a), Some(b)) => (&a.chars, &b.chars),
-                            _ => return f.clone(),
-                        },
-                    };
-                    follow_chars(f, w, nw)
-                });
+                let follow = |f: &CharFormat, style: u8| match (old.get(style), sheet.get(style)) {
+                    _ if style == 0 => follow_chars(f, &was.chars, &now.chars),
+                    (Some(a), Some(b)) => follow_chars(f, &a.over(&was.chars), &b.over(&now.chars)),
+                    _ => f.clone(),
+                };
+                // Footnote references and numbers follow their own styles (ST8 footsize).
+                let markers: Vec<_> = p
+                    .text()
+                    .char_indices()
+                    .filter_map(|(at, c)| Some((at..at + c.len_utf8(), marker_style(c)?)))
+                    .map(|(range, style)| (follow(p.format_at(range.end), style), range))
+                    .collect();
+                p.change_format_on(0, |f| follow(f, f.style));
+                for (f, range) in markers {
+                    p.change_format(range, |_| f.clone());
+                }
             }
         });
     }
@@ -1698,12 +1865,12 @@ impl<M: Metrics> Session<M> {
     /// the unused numbers (ST4 import: Character Style-1 and Imported, then seven unused). The
     /// order of the added ones is taken as their names' (one document: Character Style-1
     /// before Imported, the reverse of the source's).
-    pub fn import_styles(&mut self, source: &crate::style::StyleSheet) {
+    pub fn import_styles(&mut self, source: &StyleSheet) {
         let old = self.rest.styles.clone();
-        let named = |sheet: &crate::style::StyleSheet, name: &str| {
+        let named = |sheet: &StyleSheet, name: &str| {
             sheet.numbers().find(|&n| sheet.get(n).is_some_and(|s| s.name == name))
         };
-        self.begin("Import Styles");
+        self.begin_styles("Import Styles");
         let mut merged = 0;
         let mut added: Vec<(u8, Style)> = Vec::new();
         for n in source.numbers() {
@@ -1713,6 +1880,7 @@ impl<M: Metrics> Session<M> {
                     merged += 1;
                     if let Some(t) = self.rest.styles.get_mut(here) {
                         (t.char_sets, t.para_sets, t.key) = (s.char_sets, s.para_sets, s.key);
+                        t.char_defines = s.char_defines;
                     }
                     self.redefine_style(here, s.chars.clone(), s.para.clone());
                 }
@@ -1722,7 +1890,7 @@ impl<M: Metrics> Session<M> {
         added.sort_by(|a, b| a.1.name.cmp(&b.1.name));
         // Numbers in the source become numbers here: by name.
         let first = self.rest.styles.0.len() as u8 + 1;
-        let number_of = |n: u8, sheet: &crate::style::StyleSheet| -> u8 {
+        let number_of = |n: u8, sheet: &StyleSheet| -> u8 {
             if let Some(i) = added.iter().position(|(m, _)| *m == n) {
                 return first + i as u8;
             }
@@ -1804,7 +1972,7 @@ impl<M: Metrics> Session<M> {
                 .get(n)
                 .map_or_else(CharFormat::default, |s| CharFormat { style: 0, ..s.chars.clone() });
             let plain = |f: &CharFormat| match styles.get(f.style).filter(|_| f.style != 0) {
-                Some(c) => CharFormat { style: f.style, ..c.chars.clone() },
+                Some(c) => CharFormat { style: f.style, ..c.over(&chars) },
                 None => chars.clone(),
             };
             if i < end.paragraph {
@@ -1826,10 +1994,12 @@ impl<M: Metrics> Session<M> {
     /// and the text in the style follows as after Edit… (ST4: Header Style took the 18 points
     /// a triple-clicked paragraph had been given, and the other paragraph in it became 18
     /// points too; Character Style-1 took the italic added to a word in it, and another word
-    /// in it became italic). With the first selected character in a character style, that
-    /// style takes its format; otherwise the first selected paragraph's style takes its ruler
-    /// and the character format. A style based on another then also sets what differs from
-    /// its base (ST4: Header Style's Affects gained Size).
+    /// in it became italic). With the first selected character in a character style that style
+    /// takes what it defines, if that differs (ST8 addboth). Otherwise the first selected
+    /// paragraph's style takes its ruler and the character format, but for what a character
+    /// style gave (ST8 addsize: a character style without Size on a 24-point word, and Body
+    /// Style became 24 points; addtrans). A style based on another then also sets what differs
+    /// from its base (ST4: Header Style's Affects gained Size).
     pub fn add_to_style(&mut self) {
         // ST4b addruler: ⇧⌘Z with the ruler active did nothing.
         if self.ruler_blocks_menus() {
@@ -1837,15 +2007,22 @@ impl<M: Metrics> Session<M> {
         }
         let chars = self.typing_format_for_selection();
         let p = &self.story.paragraphs[self.selection.start().paragraph];
-        let (number, para) = match chars.style {
-            0 => {
-                (if p.format.style == 0 { self.own_style() } else { p.format.style }, Some(p.format.clone()))
+        let of_paragraph = if p.format.style == 0 { self.own_style() } else { p.format.style };
+        let ruler = p.format.clone();
+        let (number_of_character, character) = (chars.style, self.rest.styles.get(chars.style).cloned());
+        let chars = CharFormat { style: 0, ..chars };
+        let (number, chars, para) = match character {
+            Some(c) if CharFormat { style: 0, ..c.over(&chars) } != chars => {
+                (number_of_character, c.taking(&chars), None)
             }
-            n => (n, None),
+            c => {
+                let Some(style) = self.rest.styles.get(of_paragraph) else { return };
+                (of_paragraph, c.map_or(chars.clone(), |c| c.beside(&chars, &style.chars)), Some(ruler))
+            }
         };
         let Some(style) = self.rest.styles.get(number).cloned() else { return };
-        let para = if style.para.is_some() { para } else { None };
-        let chars = CharFormat { style: 0, ..chars };
+        self.begin_styles("Add to Style");
+        let old = self.rest.styles.clone();
         if let Some(base) = self.rest.styles.get(style.based_on).cloned()
             && let Some(s) = self.rest.styles.get_mut(number)
         {
@@ -1854,12 +2031,7 @@ impl<M: Metrics> Session<M> {
                 s.para_sets |= style::differing_para(p, b);
             }
         }
-        self.begin("Add to Style");
-        // A character style leaves one more unused number than Edit… (ST4 addchar: two).
-        if style.kind == StyleKind::Character {
-            self.rest.styles.0.push(None);
-        }
-        self.edit_style(number, chars, para);
+        self.edit_style(old, number, chars, para);
         self.finish();
     }
 
@@ -1877,10 +2049,14 @@ impl<M: Metrics> Session<M> {
             }
         }
         self.for_each_story(|story, own, sheet| {
+            // A cell's text goes to Body Style, as the text around the table (ST9 delstyle).
+            let in_cell = own == style::TABLE;
+            let own = if in_cell { style::BODY } else { own };
             let Some(own_style) = sheet.get(own) else { return };
             for p in &mut story.paragraphs {
                 if p.format.style == number {
-                    p.format = ParaFormat { style: 0, ..own_style.para.clone().unwrap_or_default() };
+                    let style = if in_cell { own } else { 0 };
+                    p.format = ParaFormat { style, ..own_style.para.clone().unwrap_or_default() };
                     p.change_format_on(0, |f| if f.style == 0 { own_style.chars.clone() } else { f.clone() });
                 }
                 let n = if p.format.style == 0 { own } else { p.format.style };
@@ -1965,6 +2141,7 @@ impl<M: Metrics> Session<M> {
         if let Some(d) = &mut self.style_dialog {
             let old = d.chars.clone();
             change(&self.metrics, &mut d.chars);
+            d.restyled |= style::style_bytes(&old) != style::style_bytes(&d.chars);
             if let Some((sets, _)) = d.affects {
                 d.chars = style::masked_chars(&d.chars, &old, sets);
             }
@@ -2041,8 +2218,11 @@ impl<M: Metrics> Session<M> {
     }
 
     /// The format the menus' check marks show: that of the first selected character, or of the
-    /// text typed next.
+    /// text typed next; the style's while its dialog is open.
     pub fn current_format(&self) -> CharFormat {
+        if let Some(d) = &self.style_dialog {
+            return d.chars.clone();
+        }
         self.typing_format_for_selection()
     }
 
@@ -2055,8 +2235,12 @@ impl<M: Metrics> Session<M> {
         start.paragraph..=end.paragraph - usize::from(short)
     }
 
-    /// The ruler shown: the first of those paragraphs' (spec/ruler.md).
+    /// The ruler shown: the first of those paragraphs' (spec/ruler.md); the style's while a
+    /// paragraph style's dialog is open.
     pub fn shown_ruler(&self) -> ParaFormat {
+        if let Some(para) = self.style_dialog.as_ref().and_then(|d| d.para.as_ref()) {
+            return para.clone();
+        }
         if self.chosen_cells() > 1
             && let Part::Cell(p, _) = self.target
             && let Some(table) = self.main_now().paragraphs[p].table_before.as_deref()
@@ -2081,6 +2265,22 @@ impl<M: Metrics> Session<M> {
     /// (T12 center, left150). What changes while WriteNow's ruler is active is one step to undo
     /// (R2 undo, undotwo); for a shell that draws its own ruler each change is one.
     fn on_rulers(&mut self, change: impl Fn(&mut Story, std::ops::Range<usize>, Twips)) {
+        // With a paragraph style's dialog open the ruler defines the style, in what its Affects
+        // boxes check (D1, ES3); with a character style's it does nothing.
+        if self.style_dialog.is_some() {
+            let width = self.width_of(self.target);
+            let Some(d) = self.style_dialog.as_mut() else { return };
+            let Some(old) = &d.para else { return };
+            let mut story = Story::default();
+            story.paragraphs[0].format = old.clone();
+            change(&mut story, 0..1, width);
+            let new = std::mem::take(&mut story.paragraphs[0].format);
+            d.para = Some(match d.affects {
+                Some((_, sets)) => style::masked_para(&new, old, sets),
+                None => new,
+            });
+            return;
+        }
         let open =
             self.ruler.is_some() && self.undo.as_ref().is_some_and(|u| u.name == "Ruler Change" && !u.undone);
         if !open {
@@ -2138,14 +2338,6 @@ impl<M: Metrics> Session<M> {
             (158..=178, 45..=60) => Some(Alignment::Right),
             _ => None,
         };
-        if let Some(d) = self.style_dialog.as_mut() {
-            let alignment = alignment.ok_or_else(|| format!("ruler click at {x} {y}"))?;
-            let checked = d.affects.is_none_or(|(_, p)| p & style::affects::ALIGNMENT != 0);
-            if let Some(para) = d.para.as_mut().filter(|_| checked) {
-                para.alignment = alignment;
-            }
-            return Ok(());
-        }
         // One point less or more a click (R2 lessspace, morespace), relative to each paragraph's
         // own (assumed for several).
         let step = |by: i32| {
@@ -3194,7 +3386,7 @@ impl<M: Metrics> Session<M> {
         let index = if footer { marks.footers } else { marks.headers } + 1;
         let format = self.typing_format();
         let after = self.story.insert(at, &marker.to_string(), &format);
-        let own = vec![(Story::header_footer(), Pages::Both)];
+        let own = vec![(self.new_band(footer), Pages::Both)];
         let attached = if footer {
             Attached { footers: own, ..Attached::default() }
         } else {
@@ -3211,6 +3403,19 @@ impl<M: Metrics> Session<M> {
         self.caret(Position::new(paragraph, 0));
         self.scroll = 0.0;
         Ok(())
+    }
+
+    /// A new header or footer: four empty paragraphs in its style.
+    fn new_band(&self, footer: bool) -> Story {
+        let mut story = Story::header_footer();
+        let style = self.rest.styles.get(if footer { style::FOOTER } else { style::HEADER });
+        if let Some((s, para)) = style.and_then(|s| Some((s, s.para.as_ref()?))) {
+            for p in &mut story.paragraphs {
+                p.format = ParaFormat { style: 0, ..para.clone() };
+                p.change_format_on(0, |_| CharFormat { style: 0, ..s.chars.clone() });
+            }
+        }
+        story
     }
 
     /// Whether a table lies right before the insertion point, or after it (`forward`).
@@ -3358,6 +3563,30 @@ impl<M: Metrics> Session<M> {
         let band = if footer { &mut self.paper.footer } else { &mut self.paper.header };
         if needed > *band {
             *band = needed;
+        }
+    }
+
+    /// After a change to the styles the header and footer are as high as their text needs, also
+    /// lower than before (ST8 editgrown: Body Style of 24 points and then of 10 left them at 65
+    /// points), unless Page Setup sets their heights.
+    fn fit_bands(&mut self) {
+        if self.paper.fixed_bands {
+            return;
+        }
+        let needed = |parts: Vec<Part>| {
+            let heights = parts.into_iter().map(|p| height(&self.layout_of(p)) + 1.0);
+            heights.fold(None, |a: Option<f64>, b| Some(a.map_or(b, |a| a.max(b))))
+        };
+        let (header, footer) = (
+            needed((0..self.rest.headers.len()).map(Part::Header).collect()),
+            needed((0..self.rest.footers.len()).map(Part::Footer).collect()),
+        );
+        let points = |h: f64| Twips(h.round() as i32 * 20);
+        if let Some(h) = header {
+            self.paper.header = points(h);
+        }
+        if let Some(f) = footer {
+            self.paper.footer = points(f);
         }
     }
 
@@ -4179,10 +4408,11 @@ impl<M: Metrics> Session<M> {
         let view = self.page_view();
         // In the header band a click does nothing; between it and the text it puts the
         // insertion point at the start of the page's text, wherever it was across (C1, C1b: on
-        // the first page; other pages are assumed to be alike).
+        // the first page; other pages are assumed to be alike), and a double click selects the
+        // first word (ST8 editnew).
         match view.above_text(y, self.paper.header.as_points()) {
             Some(screen::Above::Band) => return,
-            Some(screen::Above::Gap(grid)) => return self.click_text(0.0, grid, 1),
+            Some(screen::Above::Gap(grid)) => return self.click_text(0.0, grid, count),
             None => {}
         }
         let (x, y) = view.to_column(x, y);
@@ -4464,6 +4694,17 @@ impl<M: Metrics> Session<M> {
     /// A menu item chosen in the lab: the menu title's x, and the item's x and y on the 800 by
     /// 600 screen (spec/menus.md; items 16 pixels apart from y 27).
     fn menu(&mut self, title: i32, _x: i32, y: i32) -> Result<(), String> {
+        // Opaque, Transparent and a line come before the Style menu's other items while the
+        // Character Style dialog is open (ST6 transparent).
+        let character = self.style_dialog.as_ref().is_some_and(|d| d.kind == StyleKind::Character);
+        let y = match y {
+            31 | 43 if title == 336 && character => {
+                self.set_transparent(y == 43);
+                return Ok(());
+            }
+            _ if title == 336 && character => y - 48,
+            _ => y,
+        };
         const FONTS: [&str; 9] = [
             "Chicago",
             "Courier",
@@ -4477,12 +4718,14 @@ impl<M: Metrics> Session<M> {
         ];
         const SIZES: [u16; 10] = [9, 10, 12, 14, 18, 24, 36, 48, 60, 72];
         let unknown = || format!("menu item at {title} {y}");
+        // The first item is chosen by a drag to y 31 too (at 27 in some menus by none).
+        let y = if y == 31 && matches!(title, 252 | 293) { 27 } else { y };
         match title {
             252 => self.font(item(&FONTS, 27, y).ok_or_else(unknown)?),
             293 => self.size(item(&SIZES, 27, y).ok_or_else(unknown)?),
             336 => {
                 let command = match y {
-                    27 => StyleCommand::Plain,
+                    27 | 31 => StyleCommand::Plain,
                     43 => StyleCommand::Bold,
                     59 => StyleCommand::Italic,
                     91 => StyleCommand::Outline,
@@ -4656,7 +4899,7 @@ impl<M: Metrics> Session<M> {
                 _ => return Err(format!("{command} {args}")),
             },
             // Style ▸ Underline ▸ a kind.
-            "submenu" if (n(0)?, n(3)?) == (336, 75) => {
+            "submenu" if n(0)? == 336 && matches!(n(3)?, 75 | 123) => {
                 let kinds = [
                     Underline::Single,
                     Underline::Double,
@@ -4666,7 +4909,7 @@ impl<M: Metrics> Session<M> {
                     Underline::Dashed,
                     Underline::Dotted,
                 ];
-                let kind = item(&kinds, 75, n(5)?).ok_or_else(|| format!("bad line {line}"))?;
+                let kind = item(&kinds, n(3)?, n(5)?).ok_or_else(|| format!("bad line {line}"))?;
                 self.style(StyleCommand::UnderlineAs(kind));
             }
             "color" => {
@@ -4765,6 +5008,15 @@ fn change_case_in(story: &mut Story, start: Position, end: Position, case: Case)
 }
 
 /// A story's slot in a document.
+/// The style of a footnote's reference in the text or of its number in the note.
+fn marker_style(c: char) -> Option<u8> {
+    match c {
+        special::FOOTNOTE => Some(style::FOOTNOTE_REFERENCE),
+        special::FOOTNOTE_NUMBER => Some(style::FOOTNOTE_NUMBER),
+        _ => None,
+    }
+}
+
 /// A format that follows its style's change: each attribute it had as the style had it takes
 /// the style's new value; one changed by hand stays (ES1).
 fn follow_chars(f: &CharFormat, was: &CharFormat, now: &CharFormat) -> CharFormat {
@@ -5132,7 +5384,9 @@ mod tests {
         let metrics = ScreenMetrics::parse(&metrics);
         let mut failures = Vec::new();
         let mut seen = 0;
-        for experiment in ["ST1", "ST2", "CS1", "ES1", "ES2", "ES3", "ES4", "ST4", "ST4b", "ST4c", "ST5"] {
+        for experiment in [
+            "ST1", "ST2", "CS1", "ES1", "ES2", "ES3", "ES4", "ST4", "ST4b", "ST4c", "ST5", "ST7", "ST8", "M3",
+        ] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
             paths.sort();
@@ -5165,9 +5419,10 @@ mod tests {
                                     let text = &p.text()[at..at + r.len];
                                     at += r.len;
                                     format!(
-                                        "{text:?} {} {}{}{} style {}",
+                                        "{text:?} {} {} {:+}{}{} style {}",
                                         r.format.font,
                                         r.format.size,
+                                        r.format.vertical.shift(),
                                         if r.format.bold { " bold" } else { "" },
                                         if r.format.italic { " italic" } else { "" },
                                         r.format.style
@@ -5178,13 +5433,28 @@ mod tests {
                         })
                         .collect()
                 };
-                let (w, g) = (paragraphs(&want.body), paragraphs(&got.body));
+                // The first header and footer, which a session leaves out while nothing changed
+                // them, and how high they are.
+                let band = |list: &[Story], height: Twips| -> Vec<String> {
+                    let first = list.first().cloned().unwrap_or_else(Story::header_footer);
+                    let mut out = paragraphs(&first);
+                    out.push(format!("{height:?} high"));
+                    out
+                };
+                let all = |doc: &Document| -> Vec<String> {
+                    let mut out: Vec<String> =
+                        std::iter::once(&doc.body).chain(&doc.footnotes).flat_map(paragraphs).collect();
+                    out.extend(band(&doc.headers, doc.paper.header));
+                    out.extend(band(&doc.footers, doc.paper.footer));
+                    out
+                };
+                let (w, g) = (all(&want), all(&got));
                 if w != g {
                     failures.push(format!("{name}:\n  WriteNow: {w:?}\n  ours:     {g:?}"));
                 }
                 // The last two bytes of a record's tail are left from memory after an edit
                 // (ES1: 03 e6): they do not count.
-                let masked = |sheet: &crate::style::StyleSheet| {
+                let masked = |sheet: &StyleSheet| {
                     let mut sheet = sheet.clone();
                     for s in sheet.0.iter_mut().flatten() {
                         s.tail[4..].fill(0);
@@ -5210,7 +5480,7 @@ mod tests {
                 seen += 1;
             }
         }
-        eprintln!("replayed {seen} ST1, ST2, CS1, ES1-ES4 and ST4 logs");
+        eprintln!("replayed {seen} logs of styles and M3");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
@@ -5251,7 +5521,7 @@ mod tests {
                     .collect()
             };
             assert_eq!(formats(&got.body), formats(&want.body), "{experiment} {name}");
-            let masked = |sheet: &crate::style::StyleSheet| {
+            let masked = |sheet: &StyleSheet| {
                 let mut sheet = sheet.clone();
                 for s in sheet.0.iter_mut().flatten() {
                     s.tail[4..].fill(0);
@@ -5729,7 +5999,7 @@ mod tests {
         };
         for experiment in [
             "T1", "T1c", "T2", "T3", "T3b", "T3c", "T3e", "T3f", "T4", "T4b", "T4c", "T4d", "T4e", "T4f",
-            "T4g", "T4h", "T5", "T8", "T9", "T10", "T11", "T12", "T13", "T14", "T15", "T16",
+            "T4g", "T4h", "T5", "T8", "T9", "T10", "T11", "T12", "T13", "T14", "T15", "T16", "ST9",
         ] {
             let Ok(dir) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut names: Vec<String> = dir
@@ -5750,7 +6020,7 @@ mod tests {
                 let log =
                     std::fs::read_to_string(lab.join("docs").join(experiment).join(format!("{name}.log")))
                         .unwrap();
-                let in_opened = ["T3e", "T5", "T8", "T9", "T10", "T11", "T12", "T14", "T15"]
+                let in_opened = ["T3e", "T5", "T8", "T9", "T10", "T11", "T12", "T14", "T15", "ST9"]
                     .contains(&experiment)
                     || experiment.starts_with("T4");
                 let mut session = match opened(experiment, &name) {
@@ -5788,6 +6058,13 @@ mod tests {
                     let (ours, theirs) = (formats(&session.document()), formats(&theirs));
                     for (a, b) in ours.iter().zip(&theirs).filter(|(a, b)| a != b) {
                         failures.push(format!("{experiment} {name}:\n  WriteNow {b}\n  ours     {a}"));
+                    }
+                }
+                if experiment == "ST9" {
+                    let paper = |doc: &Document| (doc.paper.header, doc.paper.footer);
+                    let (a, b) = (paper(&session.document()), paper(&theirs));
+                    if a != b {
+                        failures.push(format!("{experiment} {name}: header, footer {b:?}, ours {a:?}"));
                     }
                 }
                 let (mut ours, theirs) = (shape(&session.document()), shape(&theirs));

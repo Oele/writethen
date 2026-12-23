@@ -120,6 +120,10 @@ export async function loadCore(url) {
     insertImage({ data, width, height }, across, down) {
       return withBytes(data, (p) => wasm.wt_insert_image(this.at, p, width, height, across, down)) === 0;
     }
+    /** Custom ▸ Import Styles… from a document's bytes: whether they were one. */
+    importStyles(bytes) {
+      return !!withBytes(bytes, (p, n) => wasm.wt_import_styles(this.at, p, n));
+    }
     static create() {
       return new Session(wasm.web_new());
     }

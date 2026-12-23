@@ -768,6 +768,8 @@ fn story(
                                 let after = &mut story.paragraphs[pos.paragraph];
                                 after.table_before = Some(Box::new(t));
                                 after.format = ruler;
+                                // The formats carry on out of the last cell too.
+                                after.set_empty_format(&format);
                             }
                         }
                         _ => {}

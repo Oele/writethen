@@ -78,11 +78,14 @@ Curly quotes are on by default, so typing a straight quote is expected to give a
 
 ## Custom
 
-**Paragraph Styles ▸ New…** A movable dialog *Paragraph Style*: *Name:* (Paragraph Style-1), *⌘ Key:* pop-up (None), *Next paragraph use:* pop-up (This Style), *Base this style on:* pop-up (None), and on the right a scrolling *definition* of the style in words. While it is open the ruler is active and the Font, Size and Style menus work, so the style is defined by using them. It opens with the name selected and with the definition of the paragraph that holds the insertion point (ST1b); OK (Return) makes the style (spec/editing.md, "Paragraph styles").
+**Paragraph Styles ▸ New…** A movable dialog *Paragraph Style*: *Name:* (Paragraph Style-1), *⌘ Key:* pop-up (None), *Next paragraph use:* pop-up (This Style), *Base this style on:* pop-up (None), and on the right a scrolling *definition* of the style in words. While it is open the ruler is active and the Font, Size and Style menus work, so the style is defined by using them. The File, Format, Custom and View menus are dimmed, and in the Edit menu only Cut, Copy, Paste and Clear work. It opens with the name selected and with the ruler of the paragraph that holds the insertion point and the format typing would get there (ST1b; ST7 tpitalic: at the end of a paragraph whose last word was bold, bold); OK (Return) makes the style (spec/editing.md, "Paragraph styles").
 
 Its pop-ups (ST4a, once, held open): *⌘ Key:* lists None, a line, then ⌘5 to ⌘9, ⌘0, ⇧⌘M, ⇧⌘Q, ⇧⌘S, ⇧⌘U and F5 to F15 (the list reached the screen's bottom; there may be more); on the 800 by 600 screen the pop-up is at 265,229 and opens with None at y 228, ⌘5 at 260 and 16 pixels between items. *Next paragraph use:* (at 383,251) lists This Style, a line, then the paragraph styles as the submenu does, indented below Body Style (Body 282, Footer 298, Footnote 314, Header 330, Table 346). *Base this style on:* (at 383,272) lists None, a line, then the same styles (Body Style at 304). Choosing a base in a new style's dialog (ST5, each variant once) makes the dialog show the Affects boxes, as for Header Style in ES3, checked for what the definition so far has otherwise than the base, and the definition starts "Based on: …"; the definition itself stays. A paragraph in Body Style based on Body Style: no box checked, and Size ▸ 18 then changed nothing; based on Header Style: Alignment checked, "with the following changes: Alignment = Left". With no box checked, the Font, Size and Style menus and the ruler were dimmed. In the Character Style dialog (Base at 347,251: None, a line, the document's character styles), a plain 12-point word's style based on a bold 18-point one had Size and Style checked, and ⌘I then made it italic.
 
-**Character Styles ▸ New…** A movable dialog *Character Style*: *Name:* (Character Style-1), *⌘ Key:* (None, at 265,229 as in the Paragraph Style dialog), *Base this style on:* (None, at 347,251), *Affects:* Font, Size, Style, Color, Super/Sub (all on), and the definition on the right; Cancel at 520,352 and OK at 592,352 (ST4a). Font, Size and Style menus work while it is open.
+**Character Styles ▸ New…** A movable dialog *Character Style*: *Name:* (Character Style-1), *⌘ Key:* (None, at 265,229 as in the Paragraph Style dialog), *Base this style on:* (None, at 347,251), *Affects:* Font, Size, Style, Color, Super/Sub (all on), and the definition on the right; Cancel at 520,352 and OK at 592,352 (ST4a). Font, Size and Style menus work while it is open; the ruler does not.
+
+- The Affects boxes are there without a base too (at x 238, y 276 to 340; ST8, each variant once). What a cleared box stands for is left out of the definition, and the style leaves it as it is in the text it is given to (spec/editing.md, "Character styles"). With the Size box cleared, Size ▸ 18 did nothing (cleared).
+- The Style menu starts with two items more, *Opaque* (checked) and *Transparent*, and a line; the others are 48 pixels lower (ST6 transparent, and by hand). They say what the style does with the styles it does not have itself: an opaque bold style makes italic text bold, a transparent one bold italic (ST7). Plain Text and the styles leave the choice as it is.
 
 **Edit/Delete Style…** *Custom Style:* a list of all styles with Cancel, Delete and Edit… (default), and the *Definition:* of the selected style. Paragraph styles come first, those based on another style indented below it; a dotted line; then the character styles. A new document has Body Style with Footer, Footnote, Header and Table Style below it, and the character styles Footnote Number Style and Footnote Reference Style. Edit… opens the same dialog as New…, with the name fixed.
 
@@ -90,7 +93,11 @@ With a character style of the document's own, the list puts it between two dotte
 
 The dialog of a style based on another (Header Style, Table Style) is larger (ES3): *Base this style on:* shows the base (Body Style), the definition starts "Based on: Body Style with the following changes:" and lists only those, and *Affects:* has check boxes for Font, Size, Style, Color and Super/Sub on the left and Left Margin, First Line Indent, Right Margin, Alignment, Line Spacing and Tabs on the right; Header Style has only Alignment checked. The Font, Size and Style menus and the ruler change only what is checked: Size ▸ 18 left Header Style and Table Style at 12 points, while the ruler's right-alignment button made Header Style right-aligned (ES3). The check boxes lie at x 238 (left column) and 334 (right column), from y 298, 16 apart; OK at 592,374 and Cancel at 520,374. A click checks or clears a box (ES4, each box once), and the Size box checked, Size ▸ 18 then made Header Style 18 point (size18). Which mask bit each box stands for is in spec/file-format.md. The dialog of Body Style, based on no style, has no check boxes and its *Base this style on:* is dimmed (ES1).
 
-The definition of Body Style, as the dialog words it:
+The two footnote styles have a smaller dialog, *Marker Style* (ST8 footnumber, footsize): the name, the Affects boxes (x 238, y 233 to 298; Size and Super/Sub checked) and the definition, without key and base.
+
+### The definition in words
+
+Experiment ST6 (six variants, each once) photographed the definition while the menus, the ruler and the boxes changed the style. Body Style's:
 
 ```
 Font = Geneva
@@ -98,6 +105,7 @@ Size = 12 pt.
 Style = Plain
 Color = Black
 Super/Subscript = None
+................................
 Left margin = 1 in.
 First line indent = 1 in.
 Right margin = 1 in.
@@ -108,7 +116,14 @@ Tabs = 1.5 in. Left
        6 in. Left
 ```
 
-The first-line indent is given as a position from the paper edge, like the left margin, not as an offset from it.
+- A dotted line stands between the character and the paragraph attributes, when there are both. Only the attributes the Affects boxes check are listed.
+- A style based on another starts with "Based on: Body Style"; if a box is checked, "with the following changes:" follows, indented, then a dotted line and the list.
+- Font: its name. Size: "12 pt.". Super/Subscript: "None", or how far in points, negative for subscript ("4 pt.", "-3 pt.").
+- Style: "Plain", or Bold, Italic, Underline with its kind ("Underline (Single)", "(Double)", "(Thick)", "(Gray)", "(Charcoal)", "(Dashed)", "(Dotted)"), Outline, Shadow, Condense, Extend, Strike Thru, in this order, each on a line of its own below the first. A transparent character style has "Plain (transparent)", or "(other styles transparent)", indented, on the line after its styles.
+- Color: a name. WriteNow has one for each of the palette's 88 colours; the greys' are percentages (85%, 65%, 45%, 25%, 15%, 5%). WriteThen has its own for the other colours, after the palette's rows and columns: Red, Light Red, Darkest Blue.
+- Margins, indent and tabs: inches, rounded to hundredths, half up (1.125 is "1.13 in.", 4 points "0.06 in."), without zeros at the end. The first-line indent is given as a position from the paper edge, like the left margin, not as an offset from it.
+- Alignment: Left, Center, Right or Justified. Line spacing: "16 pt. Flexible" or "17 pt. Fixed".
+- Tabs: "None", or each tab stop with its kind (Left, Center, Right, Decimal), the second and later ones on lines of their own.
 
 **Import Styles…** An open dialog headed *Import styles from:* (ST4a, once): the file list, Eject, Desktop, Cancel and Open, and below it *Type of document to insert:* with All Types, WriteNow, Text, Text with line breaks and more, as the Insert dialog has. It opened in the WriteNow 4.0 Folder; ⌘. closes it.
 

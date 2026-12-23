@@ -1,7 +1,7 @@
 //! The document's style sheet: its paragraph and character styles (spec/file-format.md, "Style
 //! sheet"; spec/editing.md, "Paragraph styles").
 
-use crate::format::{Alignment, CharFormat, ParaFormat, VerticalPosition};
+use crate::format::{Alignment, CharFormat, ParaFormat, Underline, VerticalPosition};
 use crate::units::Twips;
 
 /// The numbers of the styles every document has.
@@ -119,7 +119,7 @@ pub fn style_bits(f: &CharFormat) -> u8 {
     [
         (f.bold, 0x01),
         (f.italic, 0x02),
-        (f.underline == crate::format::Underline::Single, 0x04),
+        (f.underline == Underline::Single, 0x04),
         (f.outline, 0x08),
         (f.shadow, 0x10),
         (f.condense, 0x20),
@@ -128,6 +128,52 @@ pub fn style_bits(f: &CharFormat) -> u8 {
     .into_iter()
     .filter(|(on, _)| *on)
     .fold(0, |bits, (_, bit)| bits | bit)
+}
+
+/// The three bytes records hold the styles in: the style bits, Strike Thru, and the kinds of
+/// underline other than Single.
+pub fn style_bytes(f: &CharFormat) -> [u8; 3] {
+    let underline = match f.underline {
+        Underline::Double => 0x02,
+        Underline::Thick => 0x04,
+        Underline::Gray => 0x08,
+        Underline::Charcoal => 0x10,
+        Underline::Dashed => 0x20,
+        Underline::Dotted => 0x40,
+        Underline::None | Underline::Single => 0,
+    };
+    [style_bits(f), if f.strike { 0x80 } else { 0 }, underline]
+}
+
+/// `new` with the styles of `old` that are on as well: what a transparent character style does
+/// (ST7 tbold: italic text in a transparent bold style became bold italic).
+pub fn with_styles_of(new: &CharFormat, old: &CharFormat) -> CharFormat {
+    CharFormat {
+        bold: new.bold || old.bold,
+        italic: new.italic || old.italic,
+        underline: if new.underline == Underline::None { old.underline } else { new.underline },
+        outline: new.outline || old.outline,
+        shadow: new.shadow || old.shadow,
+        condense: new.condense || old.condense,
+        extend: new.extend || old.extend,
+        strike: new.strike || old.strike,
+        ..new.clone()
+    }
+}
+
+/// `f` with only those of its styles that `own` has as well.
+fn common_styles(own: &CharFormat, f: &CharFormat) -> CharFormat {
+    CharFormat {
+        bold: own.bold && f.bold,
+        italic: own.italic && f.italic,
+        underline: if own.underline == Underline::None { Underline::None } else { f.underline },
+        outline: own.outline && f.outline,
+        shadow: own.shadow && f.shadow,
+        condense: own.condense && f.condense,
+        extend: own.extend && f.extend,
+        strike: own.strike && f.strike,
+        ..f.clone()
+    }
 }
 
 /// The Affects boxes whose attributes differ between two character formats.
@@ -194,7 +240,8 @@ pub struct Style {
     pub chars: CharFormat,
     /// A paragraph style's ruler; `style` is 0.
     pub para: Option<ParaFormat>,
-    /// Which attributes the style sets itself and which it defines (bit masks, *likely*).
+    /// Which attributes the style sets itself (its Affects boxes, ES4, ST8) and which it
+    /// defines, with those of the styles it is based on (ST8 based).
     pub char_sets: u32,
     pub char_defines: u32,
     pub para_sets: u16,
@@ -207,10 +254,12 @@ pub struct Style {
     /// The record's first byte: 0x30 for a paragraph style, 0x10 for the two footnote
     /// character styles, 0x20 for a character style made with New… (CS1).
     pub code: u8,
-    /// The six bytes after the character part's fields: ff 80 7e 00 00 00 in a paragraph
-    /// style, zeros in the footnote character styles. In a character style made with New… the
-    /// first is the complement of its style bits: fe for bold (CS1), fc for bold italic after
-    /// Add to Style (ST4 addchar). Meaning otherwise *unknown*.
+    /// The six bytes after the character part's fields. The first three are the styles it
+    /// turns off, as [`style_bytes`] has them: ff 80 7e in a paragraph style, the complement
+    /// of its own styles in a character style (fe 80 7e for bold, CS1), zeros in a transparent
+    /// one (ST7) and in the footnote character styles. With a style chosen from the Style menu
+    /// in the dialog of a style based on none the whole complement: fe ff ff for bold (ST7).
+    /// The last three are zeros or left over from memory.
     pub tail: [u8; 6],
 }
 
@@ -268,18 +317,78 @@ impl Style {
         }
     }
 
-    /// The tail's first byte follows the style bits, but in the footnote character styles,
-    /// whose tail is zeros (ST4 addchar, ST5 pfollow: Body Style and the styles based on it
-    /// made bold held fe).
+    /// The tail follows the styles, but in the footnote character styles and transparent ones,
+    /// where it is zeros (ST4 addchar, ST5 pfollow: Body Style and the styles based on it made
+    /// bold held fe; ST7 edit).
     pub fn refresh_tail(&mut self) {
-        if self.tail[1..3] == [0x80, 0x7e] {
-            self.tail[0] = !style_bits(&self.chars);
+        match self.tail[1..3] {
+            [0, 0] => {}
+            [0x80, 0x7e] => self.tail[0] = !style_bits(&self.chars),
+            _ => self.make_opaque(),
         }
+    }
+
+    /// Whether the style leaves the text's other styles on: Transparent in the Character Style
+    /// dialog's Style menu (ST7).
+    pub fn transparent(&self) -> bool {
+        self.kind == StyleKind::Character && self.tail[..3] == [0; 3]
+    }
+
+    /// Whether it is one of the two footnote styles, whose dialog has no more than a name and
+    /// the Affects boxes (ST8).
+    pub fn is_marker(&self) -> bool {
+        self.kind == StyleKind::Character && self.code == 0x10
+    }
+
+    /// The format a character style gives text that is `under` without it, such as the
+    /// characters of its paragraph's style: what its Affects boxes leave out stays (ST8), and
+    /// with a transparent one the styles that are on (ST7 tbody, tpitalic).
+    pub fn over(&self, under: &CharFormat) -> CharFormat {
+        let own = masked_chars(&self.chars, under, self.char_defines);
+        if self.transparent() { with_styles_of(&own, under) } else { own }
+    }
+
+    /// A character style's definition once it takes the format `f` of text in it: what it
+    /// defines (ST8 addboth); a transparent one loses the styles taken off.
+    pub fn taking(&self, f: &CharFormat) -> CharFormat {
+        let new = masked_chars(f, &self.chars, self.char_defines);
+        if self.transparent() { common_styles(&self.chars, &new) } else { new }
+    }
+
+    /// What text of the format `f` in this character style has beside the style, given the
+    /// format `under` for what the style gives (ST8 addsize, addtrans).
+    pub fn beside(&self, f: &CharFormat, under: &CharFormat) -> CharFormat {
+        let own = masked_chars(under, f, self.char_defines);
+        if !self.transparent() || self.char_defines & affects::STYLE == 0 {
+            return own;
+        }
+        let c = &self.chars;
+        CharFormat {
+            bold: if c.bold { under.bold } else { f.bold },
+            italic: if c.italic { under.italic } else { f.italic },
+            underline: if c.underline == Underline::None { f.underline } else { under.underline },
+            outline: if c.outline { under.outline } else { f.outline },
+            shadow: if c.shadow { under.shadow } else { f.shadow },
+            condense: if c.condense { under.condense } else { f.condense },
+            extend: if c.extend { under.extend } else { f.extend },
+            strike: if c.strike { under.strike } else { f.strike },
+            ..own
+        }
+    }
+
+    pub fn make_transparent(&mut self) {
+        self.tail = [0; 6];
+    }
+
+    /// Opaque: every style the style does not have is turned off (ST7 opaque, editopaque).
+    pub fn make_opaque(&mut self) {
+        let [a, b, c] = style_bytes(&self.chars);
+        self.tail = [!a, !b, !c, 0, 0, 0];
     }
 
     /// Whether the Character Styles submenu lists it: the footnote styles are not (CS1).
     pub fn listed_character(&self) -> bool {
-        self.kind == StyleKind::Character && self.code != 0x10
+        self.kind == StyleKind::Character && !self.is_marker()
     }
 }
 
@@ -440,10 +549,25 @@ impl StyleSheet {
         out.into_iter().map(|(n, _)| n).collect()
     }
 
-    /// Adds a style at the end and gives its number.
-    pub fn add(&mut self, style: Style) -> u8 {
-        self.0.push(Some(style));
-        self.0.len() as u8
+    /// Adds a style and gives its number: the first unused one (ST8 editnew, delnew), or the
+    /// next after the last. None if all 255 are taken.
+    pub fn add(&mut self, style: Style) -> Option<u8> {
+        let at = self.0.iter().position(Option::is_none).unwrap_or(self.0.len());
+        let number = u8::try_from(at + 1).ok()?;
+        if at == self.0.len() {
+            self.0.push(None);
+        }
+        self.0[at] = Some(style);
+        Some(number)
+    }
+
+    /// Makes sure that `count` numbers are unused, with new ones after the last: editing a
+    /// style needs them for the time it takes, and uses the same ones again the next time (ST8
+    /// editmany).
+    pub fn reserve(&mut self, count: usize) {
+        let unused = self.0.iter().filter(|s| s.is_none()).count();
+        let end = (self.0.len() + count.saturating_sub(unused)).min(usize::from(u8::MAX));
+        self.0.resize(end.max(self.0.len()), None);
     }
 }
 

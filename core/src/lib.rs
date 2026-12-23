@@ -3,6 +3,7 @@
 
 pub mod clock;
 pub mod count;
+pub mod definition;
 pub mod document;
 pub mod find;
 pub mod format;

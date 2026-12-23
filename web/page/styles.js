@@ -1,0 +1,121 @@
+// Custom ▸ New…, Edit/Delete Style…: a panel beside the text, so that the Font, Size and Style
+// menus and the ruler can define the style while it is open, as in WriteNow.
+
+const element = (tag, props = {}, ...children) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
+};
+const AFFECTS = ["Font", "Size", "Style", "Color", "Super/Sub", "Left Margin", "First Line Indent", "Right Margin",
+  "Alignment", "Line Spacing", "Tabs"];
+
+/** A pop-up: `items` are {value, label, depth} or null for a line. */
+function popup(items, value, change, disabled = false) {
+  const select = element("select", { disabled }, ...items.map((item) => (item
+    ? element("option", { value: item.value, textContent: `${"\u2003".repeat(item.depth ?? 0)}${item.label}` })
+    : document.createElement("hr"))));
+  select.value = value;
+  select.onchange = () => change(+select.value);
+  return select;
+}
+
+/** Keeps the panel as the core says: `run` does something with the session and refreshes, `focus`
+    gives the keyboard back to the text. Returns what to call after every refresh. */
+export function buildStyles(panel, session, run, focus, mac) {
+  let open = null;
+  const button = (label, press, props = {}) => element("button", { type: "button", textContent: label, onclick: press, ...props });
+  const leave = (f) => {
+    run(f);
+    if (!panel.hidden) return;
+    focus();
+  };
+
+  const definition = (lines) => element("div", { className: "definition", ariaLabel: "Definition" }, ...lines.map((line) =>
+    (line === null ? document.createElement("hr") : element("div", { textContent: line }))));
+
+  /** The Paragraph Style or Character Style dialog. */
+  const dialog = (d, styles) => {
+    const paragraph = d.kind === "paragraph";
+    const title = d.marker ? "Footnote Style" : paragraph ? "Paragraph Style" : "Character Style";
+    const list = (paragraph ? styles.paragraph : styles.character.filter((s) => s.number)).map((s) => ({ value: s.number, label: s.name, depth: s.depth }));
+    const name = element("input", { type: "text", value: d.name, disabled: d.editing, autocomplete: "off", spellcheck: false });
+    name.oninput = () => session().say("style_dialog_name", name.value);
+    const keys = session().json("style_keys_json").map((k) => k && { value: k.key, label: k.label });
+    const choose = (key, next, base) => run((s) => s.call("style_dialog_choose", key, next, base));
+    const row = (label, input) => element("label", {}, element("span", { textContent: label }), input);
+    const rows = [row("Name:", name), row(mac ? "⌘ Key:" : "Key:", popup(keys, d.key, (k) => choose(k, -1, -1)))];
+    if (paragraph) {
+      const next = [{ value: 0, label: "This Style" }, null, ...list];
+      rows.push(row("Next paragraph use:", popup(next, d.next, (n) => choose(-1, n, -1))));
+    }
+    rows.push(row("Base this style on:", popup([{ value: 0, label: "None" }, null, ...list], d.based_on, (b) => choose(-1, -1, b), d.editing)));
+    const boxes = d.affects && element("fieldset", {}, element("legend", { textContent: "Affects:" }),
+      ...AFFECTS.slice(0, paragraph ? 11 : 5).map((label, k) => {
+        const box = element("input", { type: "checkbox", checked: d.affects[k] });
+        box.onchange = () => run((s) => s.call("style_affects", k));
+        return element("label", {}, box, label);
+      }));
+    // The footnote styles have only these.
+    if (d.marker) rows.length = 1;
+    const form = element("form", {}, element("h2", { textContent: title }), ...rows,
+      ...(boxes ? [boxes] : []), definition(d.definition),
+      element("div", { className: "buttons" }, button("Cancel", () => leave((s) => s.say("key", "alt+period"))),
+        element("button", { type: "submit", textContent: "OK", className: "default" })));
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      leave((s) => s.say("key", "Return"));
+    };
+    return [form, name];
+  };
+
+  /** Edit/Delete Style. */
+  const lister = (l) => {
+    const act = (action, number = 0) => (action ? leave : run)((s) => s.call("style_list", action, number));
+    const rows = l.rows.map((r) => (r
+      ? button(r.name, () => act(0, r.number), { ariaPressed: r.number === l.selected, style: `padding-left:${0.6 + 1.2 * r.depth}rem`,
+        ondblclick: () => act(2) })
+      : document.createElement("hr")));
+    const form = element("form", {}, element("h2", { textContent: "Edit/Delete Style" }),
+      element("div", { className: "list" }, ...rows), definition(l.definition),
+      element("div", { className: "buttons" }, button("Cancel", () => act(3)), button("Delete", () => act(1), { disabled: !l.deletable }),
+        element("button", { type: "submit", textContent: "Edit…", className: "default" })));
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      act(2);
+    };
+    return [form, form.querySelector("[aria-pressed=true]")];
+  };
+
+  panel.addEventListener("keydown", (e) => {
+    // The Style menu's and the Size menu's keys define the style here too.
+    const command = mac ? e.metaKey : e.ctrlKey;
+    if (command && !e.altKey && !e.shiftKey && "tbiuhljk".includes(e.key.toLowerCase())) {
+      e.preventDefault();
+      run((s) => s.say("key", `alt+${e.key.toLowerCase()}`));
+      return;
+    }
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    leave((s) => (s.json("styles_json").list ? s.call("style_list", 3, 0) : s.say("key", "alt+period")));
+  });
+  return () => {
+    const styles = session().json("styles_json");
+    const shown = styles.dialog ?? styles.list;
+    panel.hidden = !shown;
+    if (!shown) {
+      open = null;
+      return;
+    }
+    const kind = styles.dialog ? `dialog ${styles.dialog.kind} ${styles.dialog.editing}` : "list";
+    const [form, first] = styles.dialog ? dialog(styles.dialog, styles) : lister(styles.list);
+    // What had the keyboard keeps it when the panel is made anew.
+    const controls = (f) => [...f.querySelectorAll("input, select, button")];
+    const old = panel.firstChild ? controls(panel).indexOf(document.activeElement) : -1;
+    panel.replaceChildren(form);
+    if (open !== kind) {
+      first?.focus();
+      if (first instanceof HTMLInputElement) first.select();
+    } else if (old >= 0) controls(form)[old]?.focus();
+    open = kind;
+  };
+}

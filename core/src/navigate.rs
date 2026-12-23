@@ -452,8 +452,25 @@ pub fn click(story: &Story, layout: &Layout, x: f64, y: f64, count: u8) -> (Sele
         2 => Unit::Word,
         _ => Unit::Paragraph,
     };
-    let (from, to, mark) = unit_range(story, unit, click_pos(layout, unit, x, y));
+    let (from, to, mark) = if unit != Unit::Paragraph && y >= layout.height() {
+        // One click or two anywhere below the text go to its end (M1 below; M3 below, belowone).
+        let last = story.paragraphs.len() - 1;
+        let end = Position::new(last, story.paragraphs[last].text().len());
+        (end, end, false)
+    } else if unit == Unit::Word && right_of_line(layout, x, y) {
+        // So does a double click right of a line, to the line's end (M3).
+        let at = layout.hit(x, y);
+        (at, at, false)
+    } else {
+        unit_range(story, unit, click_pos(layout, unit, x, y))
+    };
     (Selection { anchor: from, active: to, goal_x: None }, mark, Click { unit, from, to })
+}
+
+/// Whether a point is right of its line's text (M3 past7: one pixel is enough).
+fn right_of_line(layout: &Layout, x: f64, y: f64) -> bool {
+    let (p, l) = layout.line_at(y);
+    layout.paragraphs[p][l].edges.last().is_none_or(|e| x > e.1)
 }
 
 /// Dragging to, or Shift-clicking at, `x`, `y`: the selection runs from the far end of what the

@@ -261,6 +261,11 @@ impl Paragraph {
         &self.held
     }
 
+    /// Typing gets the format of the text before it everywhere again.
+    pub fn forget_held(&mut self) {
+        self.held.clear();
+    }
+
     /// Drops held formats that are no different from the text's before or after them, which
     /// the file could not tell from it.
     fn tidy_held(&mut self) {

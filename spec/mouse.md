@@ -10,13 +10,22 @@ A click puts the insertion point at the character edge nearest to the pointer; e
 
 - Right of a line that wraps, the insertion point goes to the end of its last word, before the space the line ends with (clicks at x 530 and x 600 on the first line).
 - Left of the text, it goes to the start of the line (x 30 on the second line).
-- Right of the last line, and anywhere below the text, it goes to the end of the text.
+- Right of the last line it goes to the end of the text.
+- Below the text the insertion point goes to its end wherever the click is across: at x 100, under the first letters of "charlie", too (M3 belowone).
 - Lines: a click belongs to the line whose area holds it, from the line's top to the next line's top. The first line runs from y 64 to 79: clicks at y 78 and 79 went to it, at 80, 81 and 82 to the second line. (With the baseline at 76, this is the line top and height of spec/layout.md.)
 - A click with ⌘ or ⌥ held does the same as a click (M2 cmdclick, optclick).
 
 ## Double and triple clicks
 
 A double click selects the word under the pointer: a run of letters and digits, without the spaces around it, in which a hyphen, an apostrophe, a full stop or a comma between two letters or digits also counts. One word each, wherever the click is in them, also on the joining character: "well-known", "Don’t", "e-mail’s", "12,345", "3.14", "2,5". Any other character is a word of its own: a double click on a comma after a word, on an opening parenthesis, or on one of two spaces in a row selects just that character.
+
+Experiment M3 (19 variants, each once, replayed by the core) double-clicked beside the text:
+
+- Right of a line's text a double click does the same as one click. "bravo" ended at x 146: at 142, 144, 145 and 146 it was selected, at 147, 148 and 200 the insertion point stood after it, with and without a paragraph below. On a line that wraps, far to the right, it stood after the last word, before the space. In a table's cell it is the same (ST9 newchar).
+- Below the text, too, it puts the insertion point at the end.
+- Left of a line it selects the line's first word, and between the header band and the text the text's first word (above; ST8 editnew).
+
+A triple click below the text selects the last paragraph, one between the header band and the text the first (ruled, abovethree).
 
 A triple click selects the whole paragraph, with its paragraph mark: typing then replaces the paragraph and joins the text to the next one.
 

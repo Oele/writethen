@@ -53,13 +53,18 @@ void wt_show_view(WtSession *session, int32_t kind);
    "character":[{"number":0,"name":"No Character Style","checked":true},…],
    "bar":null or {"paragraph":"…","character":"…"},
    "dialog":null or {"kind":"paragraph" or "character","name":"…","selected":true,
-   "editing":false,"affects":null or [11 booleans]},
+   "editing":false,"affects":null or [11 booleans],"key":0,"next":0,"based_on":0,
+   "transparent":false,"marker":false,"definition":["Font = Geneva",…,null,…]},
    "list":null or {"rows":[{"number":1,"name":"Body Style","depth":0} or null,…],"selected":1,
-   "deletable":false}}:
+   "deletable":false,"definition":[…]}}:
    the submenus' styles in their order, the window's style pop-ups (null: none shown), the open
-   style dialog (its name, whether it edits a style, the Affects boxes of a style based on
-   another) and the open Edit/Delete Style dialog (null rows are dotted lines); free with
-   wt_string_free.
+   style dialog (its name, whether it edits a style, the Affects boxes, null for a
+   paragraph style based on none, "marker" for a footnote style, which has neither key nor base,
+   its definition in words) and the open Edit/Delete Style dialog, with the selected
+   style's definition (null rows and lines are dotted lines, a line that goes on from the one
+   above starts with spaces); free with wt_string_free.
+   While a style dialog is open, wt_font, wt_size, wt_style, wt_color and, in the Paragraph
+   Style dialog, the wt_ruler functions change the style, and wt_format_json shows it.
    wt_edit_delete_style opens Custom ▸ Edit/Delete Style…; wt_style_list acts in it: 0 selects
    style `number`, 1 Delete, 2 Edit… (the style's own dialog), 3 Cancel. wt_style_affects
    clicks an Affects box: 0-4 Font, Size, Style, Color, Super/Sub; 5-10 Left Margin, First Line
@@ -72,13 +77,17 @@ void wt_style_list(WtSession *session, int32_t action, uint8_t number);
 void wt_style_affects(WtSession *session, int32_t index);
 /* The style dialogs' pop-ups: wt_style_keys_json lists the ⌘ Key items, [{"key":0,"label":
    "None"}, null (a line), {"key":53,"label":"⌘5"}, …]; the submenus' styles carry "key" (null
-   or {"key":…,"label":…}) and the open dialog "key" and "next" (a paragraph style, 0 for This
-   Style). wt_style_dialog_choose sets them (-1 leaves one as it is). wt_add_to_style is
+   or {"key":…,"label":…}) and the open dialog "key", "next" (a paragraph style, 0 for This
+   Style) and "based_on" (a style, 0 for None). wt_style_dialog_choose sets them (-1 leaves one
+   as it is; a style being edited keeps its base); wt_style_dialog_name sets a new style's name,
+   wt_style_transparent a character style's Opaque or Transparent. wt_add_to_style is
    Custom ▸ Add to Style (⇧⌘Z); wt_style_remove the Paragraph (false) or Character (true)
    Styles submenu's Remove; wt_import_styles Import Styles… from a WriteNow document's bytes
    (false if unreadable). */
 char *wt_style_keys_json(void);
-void wt_style_dialog_choose(WtSession *session, int32_t key, int32_t next);
+void wt_style_dialog_choose(WtSession *session, int32_t key, int32_t next, int32_t base);
+void wt_style_dialog_name(WtSession *session, const char *name);
+void wt_style_transparent(WtSession *session, bool transparent);
 void wt_add_to_style(WtSession *session);
 void wt_style_remove(WtSession *session, bool character);
 bool wt_import_styles(WtSession *session, const uint8_t *data, size_t len);

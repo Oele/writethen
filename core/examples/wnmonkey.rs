@@ -9,7 +9,7 @@ use std::sync::Mutex;
 
 use writethen_core::document::{Break, Document, Paper};
 use writethen_core::find::FindOptions;
-use writethen_core::format::Rgb;
+use writethen_core::format::{Alignment, Rgb};
 use writethen_core::graphic::{Graphic, HorizontalLine};
 use writethen_core::layout::ScreenMetrics;
 use writethen_core::session::{Case, Session, StyleCommand, TableItem, ViewKind};
@@ -85,7 +85,7 @@ const WORDS: [&str; 9] = [
 
 fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
     let (x, y) = (n.next(620) as f64, n.next(900) as f64);
-    match n.next(50) {
+    match n.next(56) {
         0..=9 => {
             let word = n.of(&WORDS);
             s.type_text(word);
@@ -262,6 +262,28 @@ fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
             let _ = writethen_core::print::print(&s.document(), s.metrics());
             format!("page setup {setup:?} {taken}")
         }
+        48..=50 => define_style(s, n),
+        51 => {
+            let numbers: Vec<u8> = s.styles().numbers().collect();
+            let number = n.of(&numbers);
+            s.apply_paragraph_style(number);
+            format!("paragraph style {number}")
+        }
+        52 => {
+            let menu = s.character_styles_menu();
+            let number = menu[n.next(menu.len())].0;
+            s.apply_character_style(number);
+            format!("character style {number}")
+        }
+        53 => {
+            let which = n.next(3);
+            match which {
+                0 => s.add_to_style(),
+                1 => s.remove_paragraph_changes(),
+                _ => s.remove_character_changes(),
+            }
+            format!("add to style or remove {which}")
+        }
         _ => {
             s.undo();
             "undo".to_owned()
@@ -269,12 +291,72 @@ fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
     }
 }
 
+/// A new style or an edited one, defined in its dialog, or a style deleted.
+fn define_style(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
+    let mut done = Vec::new();
+    let kind = n.next(4);
+    match kind {
+        0 => s.new_paragraph_style(),
+        1 => s.new_character_style(),
+        _ => {
+            s.edit_delete_style();
+            let rows: Vec<u8> = s.style_list_rows().into_iter().flatten().collect();
+            let number = n.of(&rows);
+            s.select_listed_style(number);
+            done.push(format!("style {number}"));
+            if kind == 2 && s.listed_style_deletable() {
+                s.delete_listed_style();
+                return format!("delete {}", done[0]);
+            }
+            s.edit_listed_style();
+        }
+    }
+    for _ in 0..n.next(6) {
+        let what = n.next(7);
+        match what {
+            0 => s.size(n.of(&[9, 24])),
+            1 => s.style(n.of(&[StyleCommand::Bold, StyleCommand::Italic, StyleCommand::Strike])),
+            2 => s.toggle_affects(n.next(11)),
+            3 => s.set_transparent(n.next(2) == 0),
+            4 => {
+                let to = n.of(&[Alignment::Center, Alignment::Right]);
+                s.change_rulers(|r| r.alignment = to);
+            }
+            5 => {
+                let kind = s.style_dialog.as_ref().map(|d| d.kind);
+                let own = |s: &Session<&ScreenMetrics>, k: u8| s.styles().get(k).map(|s| s.kind) == kind;
+                let bases: Vec<u8> = std::iter::once(0)
+                    .chain(s.style_list_rows().into_iter().flatten().filter(|&k| own(s, k)))
+                    .filter(|&k| !matches!(k, 5 | 6))
+                    .collect();
+                if s.style_dialog.as_ref().is_some_and(|d| d.editing.is_none()) {
+                    s.choose_base(n.of(&bases));
+                }
+            }
+            _ => s.name_style(&format!("Style {}", n.next(1000))),
+        }
+        done.push(what.to_string());
+    }
+    let lines = s.style_definition().len();
+    let key = n.of(&["Return", "Return", "Return", "alt+period"]);
+    let _ = s.key(key);
+    format!("define {kind} {} {lines} {key}", done.join(" "))
+}
+
 /// What a document has become after being written and read, if it is not the same.
 fn round_trip(doc: &Document, metrics: &ScreenMetrics) -> Result<(), String> {
     let bytes = writethen_core::wn_write::write(doc, metrics);
+    if let Some(path) = std::env::var_os("WNMONKEY_SAVE") {
+        std::fs::write(path, &bytes).map_err(|e| e.to_string())?;
+    }
     let back = writethen_core::wn::read(&bytes).map_err(|e| format!("not read back: {e:?}"))?;
     if back.paper != doc.paper || back.numbering != doc.numbering {
         return Err(format!("written and read: {:?} {:?}", back.paper, back.numbering));
+    }
+    if back.styles != doc.styles {
+        let differs = |i: &usize| back.styles.0.get(*i) != doc.styles.0.get(*i);
+        let at = (0..256).find(differs).unwrap_or(0);
+        return Err(format!("written and read: {:?} {:?}", doc.styles.0.get(at), back.styles.0.get(at)));
     }
     differ(doc, &back).map_or(Ok(()), |d| Err(format!("written and read: {d}")))
 }

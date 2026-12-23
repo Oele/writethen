@@ -292,13 +292,13 @@ The names come from WriteNow's menus and RTF export; only Table Style's name is 
 
 | Offset | Size | Meaning |
 |---|---|---|
-| 0x00 | 1 | 0x30 paragraph style, 0x10 character style |
+| 0x00 | 1 | 0x30 paragraph style, 0x10 footnote character style, 0x20 character style made with New… |
 | 0x01 | 1 | the ⌘ Key: 0 for None, the digit for ⌘5 to ⌘0 ("5", ST4 cmdkey), the capital letter for ⇧⌘M, ⇧⌘Q, ⇧⌘S, ⇧⌘U ("M", ST4b keyshift), 0xe5 for F5 (ST4b keyf5; the other function keys likely 0xe0 and their number) |
 | 0x02 | 1 | number of the style it is based on (0 = none) |
 | 0x03 | 1 | the style for the next paragraph ("Next paragraph use"); the style's own number for This Style (ST4 nextuse: Header Style's 2; the style's own number in every other record seen). The style's own number is its place in the table |
 | 0x04 | 1 | 7 for Table Style, 0 for the others; meaning *unknown* |
 | 0x0c | 4 | character attributes the style sets itself (bit mask, below) |
-| 0x10 | 4 | character attributes the style defines (bit mask, *likely*) |
+| 0x10 | 4 | character attributes the style defines: all in a paragraph style, in a character style those it sets itself and those its base defines (bit mask, ST8) |
 | 0x14 | 2 | paragraph attributes the style sets itself (bit mask, below) |
 | 0x16 | 2 | paragraph attributes the style defines (bit mask, *likely*) |
 | 0x1c | 2 | offset of the name in the record, 0 when the name is not stored (WriteNow's own styles but Table Style) |
@@ -311,7 +311,16 @@ A style made with Paragraph Styles ▸ New… (ST1, ST2: four documents) has its
 
 A character style made with Character Styles ▸ New… (CS1, five documents) starts with 0x20 where the paragraph styles have 0x30 and the footnote character styles 0x10. Like a new paragraph style it has its name first, at 0x24, and the two left-over bytes after it; its character part follows at 0x38, the paragraph part's offset is 0, and both character masks are 0xff807ef0 (it sets everything), the paragraph masks 0. The six bytes after its character fields are fe 80 7e 00 00 00, where a paragraph style's are ff 80 7e 00 00 00 and the footnote styles' zeros.
 
-Add to Style and Import Styles… leave unused numbers too (ST4, ST4b). Add to Style leaves as many as Edit… for a paragraph style (two for Header Style, ST4 addsize) and two for Character Style-1, based on none (ST4 addchar). Import Styles… gives every style of the source document a number after the document's own: the styles it adds take the first of them (ST4 import: Character Style-1 8, Imported 9; added in their names' order, or the reverse of the source's), and each style that replaced one of the same name leaves its number unused (seven for WriteNow's own styles in ST4 import, eight with "Imported" in ST4b importclash). A record rewritten so has its name first (Table Style). The first byte after the character part's fields is the complement of the style's style bits, but in the footnote character styles, whose six bytes are zeros: fe for a bold character style (CS1), fc for bold italic (ST4 addchar), fe in Body Style and the styles based on it once Body Style was bold (ST5 pfollow). The byte where a paragraph record has the style number is 1 in a paragraph style made with New… based on none, 0 in one based on another (ST5).
+Unused numbers are used again. A style made with New… after Body Style was edited took the first of the five numbers that had left unused (8; ST8 editnew), and one made after Character Style-1 was deleted took its number (delnew). Editing Body Style five times left five unused numbers, not 25 (editmany). So WriteNow seems to need the numbers only while it edits.
+
+Add to Style and Import Styles… leave unused numbers too (ST4, ST4b). Add to Style leaves as many as Edit… for a paragraph style (two for Header Style, ST4 addsize) and two for Character Style-1, based on none (ST4 addchar). Import Styles… gives every style of the source document a number after the document's own: the styles it adds take the first of them (ST4 import: Character Style-1 8, Imported 9; added in their names' order, or the reverse of the source's), and each style that replaced one of the same name leaves its number unused (seven for WriteNow's own styles in ST4 import, eight with "Imported" in ST4b importclash). A record rewritten so has its name first (Table Style). The byte where a paragraph record has the style number is 1 in a paragraph style made with New… based on none, 0 in one based on another (ST5).
+
+Of the six bytes after the character part's fields the first three are the styles the style turns off, in the form of the format's own three style bytes (style bits, strike thru, underline kind); the others are zeros or left over from memory.
+
+- A paragraph style and an opaque character style have the complement of their own styles. Its second and third byte are 80 7e, the bits the mask below has for Style, when the style's format came from the text: fe 80 7e for a bold character style (CS1), fc 80 7e for bold italic (ST4 addchar), fe 80 7e in Body Style and the styles based on it once Body Style was bold through Add to Style (ST5 pfollow). They are the full complement when a style was chosen from the Style menu in the dialog of a style based on none: fe ff ff for bold (ST7 opaque; tbody: fd ff ff in Body Style made italic and in the styles based on it). A character style based on another has the form of its base (ST5 cbase, ST8 based).
+- A transparent character style has zeros (ST7, twelve documents), also when it is bold or struck through itself, and so do the footnote character styles.
+
+In a character style the Affects boxes set both character masks (ST8): without Size both are 0xff807eb0, with no box checked 0, and one that sets only Style (0xff807e00), based on that style without Size, defines 0xff807eb0.
 
 The "sets itself" masks are the dialog's Affects check boxes (ES4: Header Style's dialog with one box clicked, then OK; each of the eleven boxes once, in its own document). Header Style sets only Alignment (0x0100); clicking a box added its bits, and clicking Alignment cleared 0x0100:
 

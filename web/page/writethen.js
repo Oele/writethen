@@ -10,6 +10,7 @@ import { buildFind } from "./find.js";
 import { buildMenus } from "./menus.js";
 import { preview, printDocument } from "./print.js";
 import { buildRuler } from "./ruler.js";
+import { buildStyles } from "./styles.js";
 
 const $ = (id) => document.getElementById(id);
 const [desk, space, canvas, keys, palette] = ["desk", "space", "view", "keys", "palette"].map($);
@@ -46,6 +47,7 @@ function refresh(follow = true) {
   blink = setInterval(() => ((caretOn = !caretOn), draw()), 530);
   draw();
   showRuler(format, space.getBoundingClientRect().left);
+  showStyles();
   if (view.alert) alertBox(view.alert, view.alert.includes("delete") ? ["OK", "Cancel"] : ["OK"]).then((answer) => {
     session.say("key", answer === "OK" ? "Return" : "alt+period");
     refresh();
@@ -62,7 +64,7 @@ function draw() {
 function act(f, follow = true) {
   f(session);
   refresh(follow);
-  focusText();
+  if ($("styles").hidden) focusText();
 }
 
 // The keys, with the names the core gives them: alt is Command, super Option.
@@ -113,6 +115,7 @@ const place = (e) => {
 canvas.addEventListener("pointerdown", (e) => {
   if (e.button !== 0) return;
   e.preventDefault();
+  if (!$("styles").hidden) return;
   canvas.setPointerCapture(e.pointerId);
   const [x, y] = place(e);
   clicks = e.timeStamp - last.time < 400 && Math.hypot(x - last.x, y - last.y) < 5 ? clicks + 1 : 1;
@@ -190,6 +193,14 @@ async function insertGraphic(file) {
 }
 $("graphic").addEventListener("change", (e) => e.target.files[0] && insertGraphic(e.target.files[0]));
 
+$("styles-file").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const done = session.importStyles(new Uint8Array(await file.arrayBuffer()));
+  refresh();
+  if (!done) alertBox(`“${file.name}” is not a WriteNow 4 document.`, ["OK"]);
+});
+
 function save() {
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([session.save()], { type: "application/octet-stream" }));
@@ -253,6 +264,10 @@ const commands = {
   },
   "alt+shift+t": () => commands.table(),
   count: () => countDialog(session.json("count_json")),
+  importStyles: () => {
+    $("styles-file").value = "";
+    $("styles-file").click();
+  },
   graphic: () => {
     $("graphic").value = "";
     $("graphic").click();
@@ -272,6 +287,10 @@ const commands = {
 };
 buildMenus($("menus"), () => session, commands, MAC);
 const showRuler = buildRuler($("ruler"), act);
+const showStyles = buildStyles($("styles"), () => session, (f) => {
+  f(session);
+  refresh();
+}, focusText, MAC);
 
 // The table palette.
 const TOOLS = [

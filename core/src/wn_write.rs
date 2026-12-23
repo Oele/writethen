@@ -11,7 +11,7 @@ use std::sync::Arc;
 use crate::document::{
     Break, CellFormat, CellRect, Document, Numbering, Pages, Paper, Paragraph, Story, Table, special,
 };
-use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind, Underline};
+use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind};
 use crate::graphic::Graphic;
 use crate::layout::{Frame, Metrics, lay_out};
 use crate::mac_roman;
@@ -436,17 +436,7 @@ fn char_fields(f: &CharFormat, tables: &mut Tables) -> Vec<u8> {
     let mut v = Vec::new();
     put_u16(&mut v, tables.font(&f.font));
     put_u16(&mut v, f.size);
-    v.push(crate::style::style_bits(f));
-    v.push(if f.strike { 0x80 } else { 0 });
-    v.push(match f.underline {
-        Underline::Double => 0x02,
-        Underline::Thick => 0x04,
-        Underline::Gray => 0x08,
-        Underline::Charcoal => 0x10,
-        Underline::Dashed => 0x20,
-        Underline::Dotted => 0x40,
-        Underline::None | Underline::Single => 0,
-    });
+    v.extend(crate::style::style_bytes(f));
     v.push(tables.color(f.color));
     let shift: i16 = f.vertical.shift();
     v.extend(shift.to_be_bytes());
@@ -968,7 +958,7 @@ mod tests {
         let red = CharFormat { color: Rgb { red: 0xffff, green: 0, blue: 0 }, ..CharFormat::default() };
         let odd = CharFormat {
             color: Rgb { red: 0xaaaa, green: 0, blue: 0 },
-            underline: Underline::Dotted,
+            underline: crate::format::Underline::Dotted,
             ..CharFormat::default()
         };
         let sup = CharFormat {

@@ -225,13 +225,17 @@ pub unsafe extern "C" fn wt_paragraph_style(session: *mut WtSession, number: u8)
 /// The styles as JSON: `{"paragraph":[{"number":1,"name":"Body Style","depth":0,
 /// "checked":true}, …],"character":[{"number":0,"name":"No Character Style","checked":true},
 /// …],"bar":null or {"paragraph":"…","character":"…"},"dialog":null or {"kind":"paragraph" or
-/// "character","name":"…","selected":true,"editing":false,"affects":null or [true, …]},
-/// "list":null or {"rows":[{"number":1,"name":"Body Style","depth":0}, null, …],"selected":1,
-/// "deletable":false}}`. "paragraph" and "character" list the Paragraph and Character Styles
+/// "character","name":"…","selected":true,"editing":false,"affects":null or [true, …],
+/// "key":0,"next":0,"based_on":0,"transparent":false,"marker":false,"definition":["Font =
+/// Geneva", …, null, …]},"list":null or {"rows":[{"number":1,"name":"Body Style","depth":0}, null, …],
+/// "selected":1,"deletable":false,"definition":[…]}}`. "paragraph" and "character" list the Paragraph and Character Styles
 /// submenus after New… and Remove, in their order; "bar" is what the window's style pop-ups
 /// show (null: no pop-ups); "dialog" the open style dialog: its name field, whether it edits a
-/// style (its name then fixed) and, for a style based on another, its eleven Affects boxes
-/// (wt_style_affects); "list" the open Edit/Delete Style dialog: its rows (null a dotted
+/// style (its name then fixed), its eleven Affects boxes (wt_style_affects; null for a paragraph
+/// style based on none, and only the first five for a character style), its pop-ups, whether a
+/// character style is transparent, whether it is a footnote style, which has neither key nor
+/// base, and its definition in words (null a dotted line; a line that goes on from the one above starts with
+/// spaces); "list" the open Edit/Delete Style dialog: its rows (null a dotted
 /// line), the selected style and whether Delete works.
 ///
 /// # Safety
@@ -270,6 +274,12 @@ fn styles_json(s: &Session<ShellMetrics>) -> String {
             )
         })
         .collect();
+    let definition = || {
+        let lines = s.style_definition();
+        let lines: Vec<String> =
+            lines.iter().map(|l| l.as_ref().map_or_else(|| "null".to_owned(), |l| json_string(l))).collect();
+        lines.join(",")
+    };
     let dialog = s.style_dialog.as_ref().map_or_else(
         || "null".to_owned(),
         |d| {
@@ -288,12 +298,16 @@ fn styles_json(s: &Session<ShellMetrics>) -> String {
                 },
             );
             format!(
-                r#"{{"kind":"{kind}","name":{},"selected":{},"editing":{},"affects":{affects},"key":{},"next":{}}}"#,
+                r#"{{"kind":"{kind}","name":{},"selected":{},"editing":{},"affects":{affects},"key":{},"next":{},"based_on":{},"transparent":{},"marker":{},"definition":[{}]}}"#,
                 json_string(&d.name),
                 d.all,
                 d.editing.is_some(),
                 d.key,
-                d.next
+                d.next,
+                d.based_on,
+                d.transparent,
+                s.marker_dialog(),
+                definition()
             )
         },
     );
@@ -314,9 +328,10 @@ fn styles_json(s: &Session<ShellMetrics>) -> String {
                 })
                 .collect();
             format!(
-                r#"{{"rows":[{}],"selected":{selected},"deletable":{}}}"#,
+                r#"{{"rows":[{}],"selected":{selected},"deletable":{},"definition":[{}]}}"#,
                 rows.join(","),
-                s.listed_style_deletable()
+                s.listed_style_deletable(),
+                definition()
             )
         },
     );
@@ -381,19 +396,46 @@ pub extern "C" fn wt_style_keys_json() -> *mut c_char {
 }
 
 /// The open style dialog's pop-ups: `key` a byte from wt_style_keys_json (⌘ Key), `next` a
-/// paragraph style's number or 0 for This Style (Next paragraph use); -1 leaves either as it
-/// is.
+/// paragraph style's number or 0 for This Style (Next paragraph use), `base` a style's number
+/// or 0 for None (Base this style on, in a new style's dialog only); -1 leaves one as it is.
 ///
 /// # Safety
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wt_style_dialog_choose(session: *mut WtSession, key: i32, next: i32) {
-    let Some(d) = (unsafe { self::session(session) }).and_then(|s| s.style_dialog.as_mut()) else { return };
+pub unsafe extern "C" fn wt_style_dialog_choose(session: *mut WtSession, key: i32, next: i32, base: i32) {
+    let Some(s) = (unsafe { self::session(session) }) else { return };
+    let Some(d) = s.style_dialog.as_mut() else { return };
     if let Ok(k) = u8::try_from(key) {
         d.key = k;
     }
     if let Ok(n) = u8::try_from(next) {
         d.next = n;
+    }
+    if let (Ok(b), None) = (u8::try_from(base), d.editing) {
+        s.choose_base(b);
+    }
+}
+
+/// The name in a new style's dialog, instead of typing it with wt_type.
+///
+/// # Safety
+/// `session` must be a live session; `name` must be a null-terminated UTF-8 string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_style_dialog_name(session: *mut WtSession, name: *const c_char) {
+    if let (Some(s), Some(name)) = (unsafe { self::session(session) }, unsafe { self::text(name) }) {
+        s.name_style(name);
+    }
+}
+
+/// Opaque (false) or Transparent (true), the first items of the Style menu while the Character
+/// Style dialog is open: whether text in the style keeps the styles it has besides.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_style_transparent(session: *mut WtSession, transparent: bool) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.set_transparent(transparent);
     }
 }
 
@@ -443,7 +485,7 @@ pub unsafe extern "C" fn wt_import_styles(session: *mut WtSession, data: *const 
     }
 }
 
-/// An Affects box clicked in the dialog of a style based on another: 0 to 4 Font, Size,
+/// An Affects box clicked in the style dialog: 0 to 4 Font, Size,
 /// Style, Color, Super/Sub; 5 to 10 Left Margin, First Line Indent, Right Margin, Alignment,
 /// Line Spacing, Tabs.
 ///
@@ -1680,7 +1722,7 @@ mod tests {
             wt_paragraph_style(s, 0);
             let name = CString::new("Aardvark").unwrap();
             wt_type(s, name.as_ptr());
-            wt_style_dialog_choose(s, 53, -1);
+            wt_style_dialog_choose(s, 53, -1, -1);
             let key = CString::new("Return").unwrap();
             wt_key(s, key.as_ptr());
         }
@@ -1719,14 +1761,17 @@ mod tests {
             json.contains(r#"null,{"number":9,"name":"Character Style-1","depth":0},null,{"number":5"#),
             "{json}"
         );
-        assert!(json.ends_with(r#""selected":8,"deletable":true}}"#), "{json}");
+        assert!(json.contains(r#""selected":8,"deletable":true,"definition":["Font = Geneva","#), "{json}");
         unsafe {
             wt_style_list(s, 0, 2);
             wt_style_list(s, 2, 0);
         }
         let json = unsafe { CString::from_raw(wt_styles_json(s)) }.into_string().unwrap();
-        assert!(json.contains(r#""dialog":{"kind":"paragraph","name":"Header Style","selected":false,"editing":true,"affects":[false,false,false,false,false,false,false,false,true,false,false],"key":0,"next":0},"list":null"#), "{json}");
+        assert!(json.contains(r#""dialog":{"kind":"paragraph","name":"Header Style","selected":false,"editing":true,"affects":[false,false,false,false,false,false,false,false,true,false,false],"key":0,"next":0,"based_on":1,"transparent":false,"marker":false,"definition":["Based on: Body Style","  with the following changes:",null,"Alignment = Center"]},"list":null"#), "{json}");
         unsafe {
+            // An edited style keeps its name and its base.
+            wt_style_dialog_name(s, c"Other".as_ptr());
+            wt_style_dialog_choose(s, -1, -1, 0);
             wt_style_affects(s, 1);
             let key = CString::new("Return").unwrap();
             wt_key(s, key.as_ptr());

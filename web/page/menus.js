@@ -47,13 +47,17 @@ const MENUS = {
       key("Copy Ruler", "alt+1"), key("Paste Ruler", "alt+2"), LINE,
       key("Copy Font-Size-Style", "alt+3"), key("Paste Font-Size-Style", "alt+4"), LINE,
       { heading: "Paragraph Styles" },
+      { ...call("New…", "paragraph_style", 0), key: "alt+shift+y" }, call("Remove Changes", "style_remove", 0),
       ...styles.paragraph.map((p) => ({
-        label: `${"\u2003".repeat(p.depth)}${p.name}`, checked: p.checked, run: (c) => c.call("paragraph_style", p.number),
+        label: `${"\u2003".repeat(p.depth)}${p.name}`, checked: p.checked, note: p.key?.label, run: (c) => c.call("paragraph_style", p.number),
       })), LINE,
       { heading: "Character Styles" },
+      call("New…", "character_style", -1), call("Remove Changes", "style_remove", 1),
       ...styles.character.map((p) => ({
-        label: p.name, checked: p.checked, run: (c) => c.call("character_style", p.number),
-      })),
+        label: p.name, checked: p.checked, note: p.key?.label, run: (c) => c.call("character_style", p.number),
+      })), LINE,
+      { ...call("Edit/Delete Style…", "edit_delete_style"), key: "alt+shift+e" },
+      { ...call("Add to Style", "add_to_style"), key: "alt+shift+z" }, named("Import Styles…", "importStyles"),
     ];
   },
   Font: (s) => {
@@ -71,7 +75,13 @@ const MENUS = {
     const f = s.json("format_json");
     const bit = (label, item, b, k) => ({ ...style(label, item, k), checked: !!(f.style & b) });
     const line = (label, k, shortcut) => ({ ...style(label, 19 + k, shortcut), checked: f.underline === k });
+    const { dialog } = s.json("styles_json");
+    const opacity = dialog?.kind !== "character" || dialog.marker ? [] : [
+      { ...call("Opaque", "style_transparent", 0), checked: !dialog.transparent },
+      { ...call("Transparent", "style_transparent", 1), checked: dialog.transparent }, LINE,
+    ];
     return [
+      ...opacity,
       { ...style("Plain Text", 0, "alt+t"), checked: !f.style && !f.strike },
       bit("Bold", 1, 1, "alt+b"), bit("Italic", 2, 2, "alt+i"), bit("Outline", 4, 8), bit("Shadow", 5, 16),
       bit("Condense", 6, 32), bit("Extend", 7, 64), { ...style("Strike Thru", 8), checked: f.strike }, LINE,
@@ -103,13 +113,17 @@ export function buildMenus(bar, session, commands, mac) {
   const open = (menu, items) => {
     close();
     const list = menu.querySelector(".items");
+    // While a style is being defined only the menus that define it work.
+    const styles = session().json("styles_json");
+    const off = styles.list || (styles.dialog && ![MENUS.Font, MENUS.Size, MENUS.Style].includes(items));
     list.replaceChildren(...items(session()).map((item) => {
       if (item === LINE) return document.createElement("hr");
       if (item.heading) return Object.assign(document.createElement("h2"), { textContent: item.heading });
-      const button = Object.assign(document.createElement("button"), { textContent: item.label, disabled: !!item.off });
+      const button = Object.assign(document.createElement("button"), { textContent: item.label, disabled: !!(off || item.off) });
       button.setAttribute("role", "menuitem");
       button.classList.toggle("checked", !!item.checked);
-      if (item.key) button.append(Object.assign(document.createElement("kbd"), { textContent: shown(item.key) }));
+      const shortcut = item.key ? shown(item.key) : item.note;
+      if (shortcut) button.append(Object.assign(document.createElement("kbd"), { textContent: shortcut }));
       button.addEventListener("click", () => {
         close();
         item.run(commands);
