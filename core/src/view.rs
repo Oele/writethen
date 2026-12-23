@@ -23,6 +23,46 @@ pub struct ViewLine {
     /// From the line's top.
     pub baseline: f64,
     pub pieces: Vec<Piece>,
+    /// The markers' icons while Show Markers is on.
+    pub icons: Vec<Icon>,
+}
+
+/// What a marker stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Marker {
+    Header,
+    Footer,
+    Footnote,
+    PageNumber,
+    Date,
+    Time,
+    SoftHyphen,
+}
+
+impl Marker {
+    pub fn of(c: char) -> Option<Marker> {
+        use crate::document::special;
+        Some(match c {
+            special::HEADER => Marker::Header,
+            special::FOOTER => Marker::Footer,
+            special::FOOTNOTE => Marker::Footnote,
+            special::PAGE_NUMBER => Marker::PageNumber,
+            special::DATE => Marker::Date,
+            special::TIME => Marker::Time,
+            special::SOFT_HYPHEN => Marker::SoftHyphen,
+            _ => return None,
+        })
+    }
+}
+
+/// A marker shown as an icon (MK1): 9 pixels square, from a pixel right of where the marker
+/// starts; its bottom row is the letters' bottom row, raised with the marker's character (4
+/// pixels for a footnote reference). `rect.y` counts from the line's top, as `baseline` does.
+/// The icons' pictures are the shell's own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Icon {
+    pub marker: Marker,
+    pub rect: Rect,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -69,15 +109,16 @@ pub struct Bar {
 /// goes past the end of a line (to the line's end or to the margin) is not yet observed; this
 /// highlights to the end of the line's text.
 pub fn view(story: &Story, layout: &Layout, selection: &Selection) -> View {
-    view_with(story, layout, selection, |_, _| None)
+    view_with(story, layout, selection, false, |_, _| None)
 }
 
 /// The view, with `special` giving what a character on the n-th line shows instead of itself
-/// (a page number, a footnote reference's number).
+/// (a page number, a footnote reference's number), and with `markers` the markers as icons.
 pub fn view_with(
     story: &Story,
     layout: &Layout,
     selection: &Selection,
+    markers: bool,
     mut special: impl FnMut(usize, char) -> Option<String>,
 ) -> View {
     let mut lines = Vec::new();
@@ -89,7 +130,24 @@ pub fn view_with(
             let top = layout.tops[p] + line.top;
             let x_at = |i: usize| line.edges.iter().find(|(at, _)| *at == i).map(|(_, x)| *x);
             let n = lines.len();
-            let pieces = pieces(paragraph, line, l + 1 == count, |c| special(n, c));
+            let pieces = pieces(paragraph, line, l + 1 == count, |c| {
+                if markers && Marker::of(c).is_some() { Some(String::new()) } else { special(n, c) }
+            });
+            let mut icons = Vec::new();
+            if markers {
+                for (i, c) in paragraph.text()[line.range.clone()].char_indices() {
+                    let (Some(marker), Some(x)) = (Marker::of(c), x_at(line.range.start + i)) else {
+                        continue;
+                    };
+                    let rise = match paragraph.format_at(line.range.start + i + c.len_utf8()).vertical {
+                        crate::format::VerticalPosition::Superscript => 4.0,
+                        crate::format::VerticalPosition::Normal => 0.0,
+                        crate::format::VerticalPosition::Subscript => -4.0,
+                    };
+                    let rect = Rect { x: x + 1.0, y: line.baseline - rise - 9.0, width: 9.0, height: 9.0 };
+                    icons.push(Icon { marker, rect });
+                }
+            }
             // The highlight on this line: from the selection's start or the line's, to its end
             // or the line's.
             let line_start = Position::new(p, line.range.start);
@@ -107,7 +165,7 @@ pub fn view_with(
                     highlight.push(Rect { x: a, y: top, width: b - a, height: line.height });
                 }
             }
-            lines.push(ViewLine { top, height: line.height, baseline: line.baseline, pieces });
+            lines.push(ViewLine { top, height: line.height, baseline: line.baseline, pieces, icons });
         }
     }
     let caret = selection.is_empty().then(|| {

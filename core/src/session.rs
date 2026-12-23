@@ -2,7 +2,7 @@
 //! uses, and the actions a user makes, as the lab's harness logs them (`harness/m` with
 //! `M_LOG`). The lab tests replay those logs and compare the text with WriteNow's.
 
-use crate::document::{Document, Pages, Paper, Paragraph, Position, Story, special};
+use crate::document::{Break, Document, Pages, Paper, Paragraph, Position, Story, special};
 use crate::find::{self, FindOptions};
 use crate::format::{Alignment, CharFormat, ParaFormat, Rgb, Underline, VerticalPosition};
 use crate::layout::Metrics;
@@ -88,6 +88,15 @@ pub struct Session<M: Metrics> {
     pub style_dialog: Option<StyleDialog>,
     /// The Edit/Delete Style dialog while it is open: the style selected in its list.
     pub style_list: Option<u8>,
+    /// View ▸ Show Markers (⌘Y): markers show as icons and take room (MK1). Off in a new
+    /// window.
+    pub show_markers: bool,
+    /// The date and time Insert Date/Time… uses; the shell keeps it current.
+    pub clock: crate::clock::Clock,
+    /// The Insert Date/Time… dialog's choices: open while `date_time_open`, and kept for the
+    /// next time (MK1: it opened with Updating Marker chosen after a marker was inserted).
+    pub date_time: DateTimeChoice,
+    pub date_time_open: bool,
     /// The Find/Replace window. Its fields and check boxes keep their state while WriteNow
     /// runs, also from one document to the next.
     pub find: FindWindow,
@@ -104,8 +113,16 @@ pub struct Session<M: Metrics> {
     main_scroll: f64,
 }
 
-/// A style dialog of New…: which kind of style it makes, the name in its Name field, and
-/// whether all of the name is still selected, as when the dialog opens (D1, ST1b).
+/// What Insert Date/Time… inserts: the date or the time, as text or as a marker that shows
+/// the current one. A new session starts with Date and Fixed Text (D1, MK1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DateTimeChoice {
+    pub time: bool,
+    pub marker: bool,
+}
+
+/// A style dialog of New… or Edit…: which kind of style it makes, the name in its Name field,
+/// and whether all of the name is still selected, as when the dialog opens (D1, ST1b).
 #[derive(Clone, Debug, PartialEq)]
 pub struct StyleDialog {
     pub kind: StyleKind,
@@ -225,6 +242,10 @@ impl<M: Metrics> Session<M> {
             change_case_dialog: false,
             style_dialog: None,
             style_list: None,
+            show_markers: false,
+            clock: crate::clock::Clock::default(),
+            date_time: DateTimeChoice::default(),
+            date_time_open: false,
             find: FindWindow::default(),
             alert: None,
             pending: None,
@@ -1201,10 +1222,69 @@ impl<M: Metrics> Session<M> {
 
     fn layout_of(&self, part: Part) -> Layout {
         let (story, width) = (self.story_of(part), self.width_of(part));
-        if self.rest.numbering.auto_notes {
-            Layout::new(story, &self.metrics, width)
-        } else {
-            Layout::new(story, &crate::layout::Unnumbered(&self.metrics), width)
+        let unnumbered = crate::layout::Unnumbered(&self.metrics);
+        let metrics: &dyn Metrics = if self.rest.numbering.auto_notes { &self.metrics } else { &unnumbered };
+        let (date, time) = (self.clock.date_text(), self.clock.time_text());
+        let shown = crate::layout::Shown { metrics, markers: self.show_markers, date: &date, time: &time };
+        Layout::new(story, &shown, width)
+    }
+
+    /// View ▸ Show Markers or Hide Markers (⌘Y; MK1).
+    pub fn toggle_markers(&mut self) {
+        self.show_markers = !self.show_markers;
+    }
+
+    /// Format ▸ Page Break (⇧⌘B) or Column Break, in the main text: the paragraph is split at
+    /// the insertion point as by Return (a selection is replaced), and the new paragraph starts
+    /// on a new page or column, the insertion point at its start (MK1: "Alpha" then the break
+    /// then "Bravo"; with the insertion point before "bravo." in "Alpha bravo.", "Alpha " stayed
+    /// on the first page). A column break in a one-column document also starts a new page.
+    pub fn insert_break(&mut self, kind: Break) {
+        if self.target != Part::Body {
+            return;
+        }
+        self.type_text("\r");
+        let p = self.selection.start().paragraph;
+        self.story.paragraphs[p].break_before = kind;
+        self.typing_open = false;
+    }
+
+    /// Format ▸ Insert Page # and Insert Soft Hyphen (⌘-): the character typed in (MK1).
+    pub fn insert_special(&mut self, c: char) {
+        self.type_text(&c.to_string());
+    }
+
+    /// Format ▸ Insert Date/Time…: opens its dialog with the choices made last time (MK1).
+    pub fn open_date_time(&mut self) {
+        self.date_time_open = true;
+    }
+
+    /// OK in the Insert Date/Time… dialog: the date or time as text ("Wed, Dec 23, 2026",
+    /// "7:27 AM"), or a marker showing the current one (MK1).
+    pub fn insert_date_time(&mut self) {
+        self.date_time_open = false;
+        let DateTimeChoice { time, marker } = self.date_time;
+        let text = match (time, marker) {
+            (false, false) => self.clock.date_text(),
+            (true, false) => self.clock.time_text(),
+            (false, true) => special::DATE.to_string(),
+            (true, true) => special::TIME.to_string(),
+        };
+        self.type_text(&text);
+    }
+
+    /// A click in the Insert Date/Time… dialog (D1, MK1): the radio buttons Date (y 186), Time
+    /// (203), Fixed Text (227) and Updating Marker (244) at x 357 to 420; Cancel and OK.
+    fn date_time_click(&mut self, x: i32, y: i32) {
+        let row = |at: i32| (at - 7..=at + 7).contains(&y);
+        match x {
+            357..=420 if row(186) => self.date_time.time = false,
+            357..=420 if row(203) => self.date_time.time = true,
+            357..=440 if row(227) => self.date_time.marker = false,
+            357..=460 if row(244) => self.date_time.marker = true,
+            360..=420 if row(278) => self.date_time_open = false,
+            435..=495 if row(278) => self.insert_date_time(),
+            _ => {}
         }
     }
 
@@ -1450,24 +1530,32 @@ impl<M: Metrics> Session<M> {
         // (V2).
         let numbering = self.rest.numbering;
         let mut note = usize::from(numbering.first_note.max(1)) - 1;
-        let mut view = crate::view::view_with(&self.story, &layout, &self.selection, |line, c| match c {
-            crate::document::special::FOOTNOTE if !numbering.auto_notes => Some(String::new()),
-            crate::document::special::FOOTNOTE => {
-                note += 1;
-                Some(note.to_string())
-            }
-            crate::document::special::PAGE_NUMBER => {
-                Some((pages.page_of_line(line) + usize::from(numbering.first_page)).to_string())
-            }
-            // Markers show nothing unless Show Markers is on (V2c).
-            special::HEADER | special::FOOTER => Some(String::new()),
-            _ => None,
-        });
+        let (date, time) = (self.clock.date_text(), self.clock.time_text());
+        let markers = self.show_markers;
+        let mut view =
+            crate::view::view_with(&self.story, &layout, &self.selection, markers, |line, c| match c {
+                crate::document::special::FOOTNOTE if !numbering.auto_notes => Some(String::new()),
+                crate::document::special::FOOTNOTE => {
+                    note += 1;
+                    Some(note.to_string())
+                }
+                crate::document::special::PAGE_NUMBER => {
+                    Some((pages.page_of_line(line) + usize::from(numbering.first_page)).to_string())
+                }
+                special::DATE => Some(date.clone()),
+                special::TIME => Some(time.clone()),
+                // Markers show nothing unless Show Markers is on (V2c).
+                special::HEADER | special::FOOTER => Some(String::new()),
+                _ => None,
+            });
         for line in &mut view.lines {
             let (dx, y) = pages.place(line.top);
             line.top = y;
             for piece in &mut line.pieces {
                 piece.x += dx;
+            }
+            for icon in &mut line.icons {
+                icon.rect.x += dx;
             }
         }
         for rect in view.highlight.iter_mut().chain(view.caret.as_mut()) {
@@ -1589,6 +1677,14 @@ impl<M: Metrics> Session<M> {
             }
             return Ok(());
         }
+        if self.date_time_open {
+            match key {
+                "Return" | "KP_Enter" => self.insert_date_time(),
+                "alt+period" | "Escape" => self.date_time_open = false,
+                _ => return Err(format!("key {key} in the Insert Date/Time dialog")),
+            }
+            return Ok(());
+        }
         if self.change_case_dialog {
             if key != "Return" {
                 return Err(format!("key {key} in the Change Case dialog"));
@@ -1661,6 +1757,9 @@ impl<M: Metrics> Session<M> {
             ("n", true, false, true) => self.insert_footnote()?,
             ("y", true, false, true) => self.new_paragraph_style(),
             ("e", true, false, true) => self.edit_delete_style(),
+            ("y", true, false, false) => self.toggle_markers(),
+            ("b", true, false, true) => self.insert_break(Break::Page),
+            ("minus", true, false, false) => self.insert_special(special::SOFT_HYPHEN),
             // ⌘. with nothing to cancel does nothing (ES2 cancel).
             ("period", true, false, false) => {}
             ("z", true, false, false) => self.undo(),
@@ -1723,12 +1822,17 @@ impl<M: Metrics> Session<M> {
             let none = Selection::caret(Position::new(0, 0));
             let selection = if part == self.target { &self.selection } else { &none };
             let auto = self.rest.numbering.auto_notes;
-            let mut view = crate::view::view_with(story, &self.layout_of(part), selection, |_, c| match c {
-                special::FOOTNOTE_NUMBER if !auto => Some(String::new()),
-                special::FOOTNOTE_NUMBER => Some(number.clone()),
-                special::HEADER | special::FOOTER => Some(String::new()),
-                _ => None,
-            });
+            let (date, time) = (self.clock.date_text(), self.clock.time_text());
+            let markers = self.show_markers;
+            let mut view =
+                crate::view::view_with(story, &self.layout_of(part), selection, markers, |_, c| match c {
+                    special::FOOTNOTE_NUMBER if !auto => Some(String::new()),
+                    special::FOOTNOTE_NUMBER => Some(number.clone()),
+                    special::DATE => Some(date.clone()),
+                    special::TIME => Some(time.clone()),
+                    special::HEADER | special::FOOTER => Some(String::new()),
+                    _ => None,
+                });
             let top = stack.tops[k];
             for line in &mut view.lines {
                 line.top += top;
@@ -1940,6 +2044,15 @@ impl<M: Metrics> Session<M> {
                 27 => self.show(ViewKind::Document),
                 43 => self.show(ViewKind::HeaderFooter),
                 59 => self.show(ViewKind::Footnotes),
+                123 => self.toggle_markers(),
+                _ => return Err(unknown()),
+            },
+            135 => match y {
+                139 => self.insert_special(special::PAGE_NUMBER),
+                155 => self.open_date_time(),
+                171 => self.insert_special(special::SOFT_HYPHEN),
+                235 => self.insert_break(Break::Page),
+                251 => self.insert_break(Break::Column),
                 _ => return Err(unknown()),
             },
             _ => return Err(unknown()),
@@ -1979,6 +2092,7 @@ impl<M: Metrics> Session<M> {
             }
             // Above the text: the ruler (from y 30 to 60 in the lab's window).
             "click" if self.style_list.is_some() => self.style_list_click(n(0)?, n(1)?),
+            "click" if self.date_time_open => self.date_time_click(n(0)?, n(1)?),
             "click"
                 if self.style_dialog.as_ref().is_some_and(|d| d.affects.is_some())
                     && n(1)? >= RULER_BOTTOM =>
@@ -2502,6 +2616,88 @@ mod tests {
         assert!(seen >= 134, "only {seen} logs replayed");
         assert!(unsupported.is_empty(), "not replayable:\n{}", unsupported.join("\n"));
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// Replays MK1's logs (Show Markers, breaks and inserted fields) and compares the main
+    /// text's paragraphs and their breaks with the documents WriteNow saved. The clock is set
+    /// to the experiment's day. Keep on Same Page is not modelled yet.
+    #[test]
+    fn lab_replay_markers() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let Ok(entries) = std::fs::read_dir(lab.join("docs/MK1")) else { return };
+        let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+        paths.sort();
+        let describe = |story: &Story| -> Vec<String> {
+            story.paragraphs.iter().map(|p| format!("{:?} {:?}", p.break_before, p.text())).collect()
+        };
+        let mut failures = Vec::new();
+        let mut seen = 0;
+        for path in paths.iter().filter(|p| p.extension().is_some_and(|e| e == "log")) {
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            if name == "keep" {
+                continue;
+            }
+            let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
+            let want = crate::wn::read(&data).unwrap();
+            let mut session = Session::new(&metrics);
+            session.clock = crate::clock::Clock { year: 2026, month: 12, day: 23, hour: 7, minute: 27 };
+            let log = std::fs::read_to_string(path).unwrap();
+            if let Err(e) = log.lines().try_for_each(|line| session.apply(line)) {
+                failures.push(format!("MK1 {name}: cannot replay {e}"));
+                continue;
+            }
+            assert!(session.show_markers, "{name}: markers shown at the end");
+            let (w, g) = (describe(&want.body), describe(&session.document().body));
+            if w != g {
+                failures.push(format!("MK1 {name}:\n  WriteNow {w:?}\n  ours     {g:?}"));
+            }
+            seen += 1;
+        }
+        eprintln!("replayed {seen} MK1 logs");
+        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// MK1: where the markers' icons lie on the screen with Show Markers on, measured in the
+    /// shots: the left column and top row of each 9-pixel box, and where the text after the
+    /// last icon starts.
+    #[test]
+    fn lab_marker_icons() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        // The variant, its icons' left columns and top rows, and the first column of a piece.
+        type Case<'a> = (&'a str, &'a [(f64, f64)], f64);
+        let cases: [Case; 6] = [
+            ("softhyphen", &[(133.0, 67.0)], 143.0),
+            ("pagenum", &[(107.0, 67.0)], 117.0),
+            ("datemarker", &[(93.0, 67.0)], 103.0),
+            ("timemarker", &[(93.0, 67.0)], 103.0),
+            ("headfoot", &[(109.0, 67.0), (158.0, 67.0)], 168.0),
+            ("footnote", &[(109.0, 65.0)], 119.0),
+        ];
+        let mut seen = 0;
+        for (name, icons, after) in cases {
+            let Ok(log) = std::fs::read_to_string(lab.join("docs/MK1").join(format!("{name}.log"))) else {
+                continue;
+            };
+            let mut session = Session::new(&metrics);
+            log.lines().try_for_each(|line| session.apply(line)).unwrap();
+            let view = session.view();
+            let to_screen =
+                |x: f64, y: f64| (x + f64::from(SCREEN_X), y - session.scroll + f64::from(CONTENT_TOP));
+            let line = &view.lines[0];
+            let got: Vec<(f64, f64)> =
+                line.icons.iter().map(|i| to_screen(i.rect.x, line.top + i.rect.y)).collect();
+            assert_eq!(got, icons, "{name}");
+            let starts: Vec<f64> = line.pieces.iter().map(|p| to_screen(p.x, 0.0).0).collect();
+            assert!(starts.contains(&after), "{name}: pieces start at {starts:?}");
+            seen += 1;
+        }
+        eprintln!("checked the icons of {seen} MK1 documents");
     }
 
     /// Replays V4's logs (headers, footers and footnotes made and edited in their views) and

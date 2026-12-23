@@ -180,3 +180,4 @@ The core's `print` tests get every line of P12's and P13's printouts, 30 printou
 - Widows, Keep with next and other rules that may move a line to the next page; a line taller than a page; a column break in a one-column document.
 - A note too long for a whole page. Footnotes, headers and page breaks with columns; Insert Column Break; the line width on narrower paper.
 - The Print dialog's own options: Reverse order, Odd Only, Even Only.
+- Date and time fields (Insert Date/Time… as Updating Marker, MK1) on paper: which date and time they print. The core shows them on screen from the shell's clock but does not print them yet.

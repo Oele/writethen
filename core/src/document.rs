@@ -248,7 +248,17 @@ pub mod special {
     /// Fields, by WriteNow's field number: 0 the page number, 3 the footnote number.
     pub const FIELD_BASE: u32 = 0xe010;
     pub const PAGE_NUMBER: char = '\u{e010}';
+    /// Insert Date/Time… as an Updating Marker: field 1 the date, field 2 the time (MK1).
+    pub const DATE: char = '\u{e011}';
+    pub const TIME: char = '\u{e012}';
     pub const FOOTNOTE_NUMBER: char = '\u{e013}';
+    pub const SOFT_HYPHEN: char = '\u{ad}';
+
+    /// Whether `c` shows as an icon while Show Markers is on (MK1, V2c): header and footer
+    /// markers, footnote references, the page number, date and time fields, soft hyphens.
+    pub fn is_marker(c: char) -> bool {
+        matches!(c, FOOTNOTE | HEADER | FOOTER | PAGE_NUMBER | DATE | TIME | SOFT_HYPHEN)
+    }
 
     /// The character for WriteNow field number `n`.
     pub fn field(n: u8) -> char {

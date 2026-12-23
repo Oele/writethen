@@ -2,6 +2,7 @@
 #ifndef WRITETHEN_H
 #define WRITETHEN_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -98,8 +99,23 @@ char *wt_preview_json(WtSession *session, int32_t view, size_t first);
    stories' white areas, the "rules" black lines and rows around them, and "bars" the headers'
    and footers' bars, from the top of the window's text area. "alert" is the message of an
    alert waiting for "Return" (OK) or "alt+period" (Cancel) through wt_key, or null. */
+/* Each line of wt_view_json also has "icons": the markers shown while Show Markers is on,
+   [{"marker":"header" | "footer" | "footnote" | "page" | "date" | "time" | "hyphen","x":…,
+   "y":…}], each 9 points square, y from the line's top; their pictures are the shell's. */
 char *wt_undo_item(WtSession *session);
 char *wt_view_json(WtSession *session);
+
+/* View ▸ Show Markers / Hide Markers: toggles (query 0) or only tells (query nonzero) whether
+   markers show. wt_set_clock gives the local date and time for Insert Date/Time… (month 1-12,
+   hour 0-23). wt_insert: Format ▸ Insert Page # (0), Insert Soft Hyphen (1), Page Break (2),
+   Column Break (3), Insert Date/Time… (4, opening its dialog). wt_date_time acts in that
+   dialog (0 nothing, 1 Date, 2 Time, 3 Fixed Text, 4 Updating Marker, 5 OK, 6 Cancel) and
+   returns its state: bit 1 open, 2 Time, 4 Updating Marker. */
+bool wt_markers(WtSession *session, int32_t query);
+void wt_set_clock(WtSession *session, uint16_t year, uint8_t month, uint8_t day, uint8_t hour,
+                  uint8_t minute);
+void wt_insert(WtSession *session, int32_t what);
+uint32_t wt_date_time(WtSession *session, int32_t action);
 void wt_string_free(char *s);
 
 /* The document as WriteNow 4 bytes; give them back with wt_bytes_free. */

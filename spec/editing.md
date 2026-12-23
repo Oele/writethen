@@ -133,6 +133,17 @@ Experiments ST1 (seven variants, then an eighth), ST1b (once, step by step in pi
 - The new style is listed in the Paragraph Styles submenu and checked (spec/menus.md), and the window shows the style pop-ups (spec/screen.md).
 - In ST1 pnewcenter, after New…'s OK, a click at y 70 left the selected text as it was, and Return then replaced it: leaving the ruler before had scrolled the window to the top of the page, so the click fell in the header band (see "Clicks above the text and in a selection").
 
+## Breaks and inserts
+
+MK1 (each variant once, logged; the core's session replays the eleven logs to the same paragraphs, breaks and text) used the Format menu's inserts:
+
+- Page Break (⇧⌘B) splits the paragraph at the insertion point, as Return does, and the new paragraph starts a new page; the insertion point goes to its start and the window scrolls to the new page. "Alpha" then a page break then "Bravo" gave two paragraphs, "Bravo" on page 2; with the insertion point before "bravo." in "Alpha bravo.", "Alpha " stayed on page 1 and "#" typed next went before "bravo.".
+- Column Break does the same with a column break; in a one-column document the new paragraph also started a new page.
+- Insert Page # puts the page number field at the insertion point; it shows the page's number ("Page 1 end").
+- Insert Soft Hyphen (⌘-) puts a soft hyphen at the insertion point (spec/layout.md).
+- Insert Date/Time… (spec/dialogs.md) puts the date ("Wed, Dec 23, 2026") or the time ("7:27 AM") at the insertion point: as plain text with Fixed Text, as a field with Updating Marker (spec/file-format.md), which shows the current date or time.
+- Keep on Same Page (⇧⌘K) selected the paragraph's text, "Alpha bravo.", so "#" typed next replaced it. The core does not model Keep on Same Page yet.
+
 ## Open questions
 
 - Which ruler stays when a selection from the start of a filled paragraph into the next one is deleted (the core keeps the last paragraph's, as for an empty first paragraph).

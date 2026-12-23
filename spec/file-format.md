@@ -169,7 +169,7 @@ The text is stored as Mac OS Roman characters, paragraphs ending in a carriage r
 
 Bytes 0xf1, 0xf2, 0xf8 to 0xfb and 0xfe have not been seen.
 
-**Field records** are 0xfd, one byte, 0xf7. The byte says what the field shows: 0 the page number (Format ▸ Insert Page #), 3 the footnote number (at the start of a footnote). Date and time fields are not yet tested.
+**Field records** are 0xfd, one byte, 0xf7. The byte says what the field shows: 0 the page number (Format ▸ Insert Page #), 1 the date and 2 the time (Insert Date/Time… as Updating Marker; MK1, one document each), 3 the footnote number (at the start of a footnote). A date or time inserted as Fixed Text is plain text.
 
 ### Character format records
 

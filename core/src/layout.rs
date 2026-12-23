@@ -16,6 +16,11 @@ pub trait Metrics {
     /// The advance width of `c` in `format`, in pixels.
     fn advance(&self, format: &CharFormat, c: char) -> f64;
 
+    /// Whether markers show as icons (View ▸ Show Markers), each taking `MARKER_ADVANCE`.
+    fn shows_markers(&self) -> bool {
+        false
+    }
+
     /// How far text in `format` reaches above and below its baseline, in pixels.
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
         let size = f64::from(format.size);
@@ -27,6 +32,9 @@ impl<T: Metrics + ?Sized> Metrics for &T {
     fn advance(&self, format: &CharFormat, c: char) -> f64 {
         (**self).advance(format, c)
     }
+    fn shows_markers(&self) -> bool {
+        (**self).shows_markers()
+    }
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
         (**self).vertical(format)
     }
@@ -35,6 +43,9 @@ impl<T: Metrics + ?Sized> Metrics for &T {
 impl<T: Metrics + ?Sized> Metrics for Box<T> {
     fn advance(&self, format: &CharFormat, c: char) -> f64 {
         (**self).advance(format, c)
+    }
+    fn shows_markers(&self) -> bool {
+        (**self).shows_markers()
     }
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
         (**self).vertical(format)
@@ -52,6 +63,40 @@ impl Metrics for Unnumbered<'_> {
     }
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
         self.0.vertical(format)
+    }
+    fn shows_markers(&self) -> bool {
+        self.0.shows_markers()
+    }
+}
+
+/// The room a marker takes while Show Markers is on: its icon, 9 pixels square, and a pixel
+/// on either side, whatever the size of the text (MK1: Geneva 12, and the footnote
+/// reference's 10 points).
+pub const MARKER_ADVANCE: f64 = 11.0;
+
+/// Metrics as the window lays text out: the date and time fields as wide as the text they
+/// show, and markers as icons while Show Markers is on (MK1).
+pub struct Shown<'a> {
+    pub metrics: &'a dyn Metrics,
+    pub markers: bool,
+    pub date: &'a str,
+    pub time: &'a str,
+}
+
+impl Metrics for Shown<'_> {
+    fn advance(&self, format: &CharFormat, c: char) -> f64 {
+        use crate::document::special;
+        match c {
+            special::DATE => self.date.chars().map(|c| self.metrics.advance(format, c)).sum(),
+            special::TIME => self.time.chars().map(|c| self.metrics.advance(format, c)).sum(),
+            c => self.metrics.advance(format, c),
+        }
+    }
+    fn vertical(&self, format: &CharFormat) -> (f64, f64) {
+        self.metrics.vertical(format)
+    }
+    fn shows_markers(&self) -> bool {
+        self.markers
     }
 }
 
@@ -159,8 +204,9 @@ pub fn lay_out(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame) -> Vec<Line>
             let w = match c {
                 '\u{ad}' => {
                     hyphen_fits = x + metrics.advance(format_of(p, at), '-') <= frame.right;
-                    0.0
+                    if metrics.shows_markers() { MARKER_ADVANCE } else { 0.0 }
                 }
+                c if metrics.shows_markers() && crate::document::special::is_marker(c) => MARKER_ADVANCE,
                 '\t' => match frame.next_stop(x) {
                     Some((stop, kind)) => tab_target(p, metrics, at + 1, stop, kind).max(x) - x,
                     None if at > start => {

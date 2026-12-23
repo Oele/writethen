@@ -250,6 +250,7 @@ impl PageView {
                     height: line.height,
                     baseline: line.baseline,
                     pieces,
+                    icons: Vec::new(),
                 });
             }
         }

@@ -44,7 +44,18 @@ V2 (each variant once) opened a document with a header and footer and one with a
   - six rows of grey between one and the next.
   The bar holds an icon of a page with its header (or footer) marked and two check boxes, Even and Odd, both checked for a new header or footer: Even from x 114 to 125, Odd from 172 to 183, 3 to 14 pixels below the bar's top. They choose the pages the header is for (spec/printing.md, V6). The text lies as on the page: "Head" in a new header's last line had its baseline 60 below the top.
 - Footnote View shows the footnotes one below the other from the top of the text area, each starting with its number, on white as tall as the notes (18 pixels for one line with its raised number), three black rows below them, grey below that.
-- Header and footer markers take no room while hidden: with both after "Line two", the insertion point stood right after "two", and a footnote reference typed next followed "two" as it would without them. Show Markers (⌘Y) shows each marker as a small icon of a page, 11 pixels apart; the item then reads Hide Markers. A footnote reference shows its number either way.
+- Header and footer markers take no room while hidden: with both after "Line two", the insertion point stood right after "two", and a footnote reference typed next followed "two" as it would without them. Show Markers (⌘Y) shows each marker as a small icon of a page, 11 pixels apart; the item then reads Hide Markers. The footnote reference then shows as an icon too, raised (V2c, MK1).
+
+## Show Markers (MK1)
+
+MK1 (each of twelve variants once, Geneva 12) made a document with one marker or insert, photographed the window with markers hidden and, after View ▸ Show Markers (⌘Y), shown, then typed "#" and saved the document. A new window starts with markers hidden; the View menu's item then reads Hide Markers.
+
+- While shown, every marker is an icon: a square of 9 by 9 pixels starting a pixel right of where the marker starts, its bottom row the same as the letters' bottom row, and the next character 11 pixels further on. So shown are header and footer markers (a page with its top or bottom band marked), footnote references (raised 4 pixels, as the reference is, in place of its number), the page number field (in place of the number), the date and time fields that Insert Date/Time… makes as Updating Marker (in place of the date or time) and soft hyphens (which take no room while hidden). Each kind has a picture of its own; WriteThen draws its own pictures.
+- A date or time inserted as Fixed Text is plain text and shows no marker. Tabs and paragraph ends show nothing with Show Markers: View ▸ Show Invisibles (⌘;) is a command of its own (not yet observed).
+- The insertion point stands after the icon, where "#" was then typed (all variants).
+- Page breaks, column breaks and Keep on Same Page showed no icon in the part of the window photographed (the window had scrolled to the new page; MK1 did not look at the end of the page before).
+
+The core lays text out with markers 11 pixels wide while they show, and its view gives each marker's icon (`view::Icon`); the six documents with icons match the shots to the pixel, as does where the text after the last icon starts.
 
 ## Print Preview (V2, V5)
 

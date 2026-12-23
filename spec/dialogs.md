@@ -72,7 +72,7 @@ Curly quotes are on by default, so typing a straight quote is expected to give a
 
 **Insert Table** *Insert Table:* eight table formats to choose from (pictures of grids with different lines and shading, two rows of four), a preview, *Columns:* (5) and *Rows:* (3), Cancel and OK. The first format is selected.
 
-**Insert Date/Time…** *Insert:* Date / Time; *As:* Fixed Text / Updating Marker; Cancel and OK.
+**Insert Date/Time…** *Insert:* Date / Time; *As:* Fixed Text / Updating Marker; Cancel and OK. A new session opens it with Date and Fixed Text; it keeps the last choices (MK1: after a date was inserted as Updating Marker it opened with Updating Marker chosen). On the 800 by 600 screen the radio buttons lie at x 363 and y 186 (Date), 203 (Time), 227 (Fixed Text) and 244 (Updating Marker); Cancel at 390,278 and OK at 465,278.
 
 **Insert Horizontal Line…** *Line:* and *Fill:* pop-up menus with a preview of the line below them; Cancel and OK.
 

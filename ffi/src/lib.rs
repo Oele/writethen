@@ -477,6 +477,82 @@ pub unsafe extern "C" fn wt_view_json(session: *mut WtSession) -> *mut c_char {
     })
 }
 
+/// View ▸ Show Markers / Hide Markers (⌘Y, also through wt_key): returns whether markers now
+/// show. With `query` nonzero it only tells.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_markers(session: *mut WtSession, query: i32) -> bool {
+    unsafe { self::session(session) }.is_some_and(|s| {
+        if query == 0 {
+            s.toggle_markers();
+        }
+        s.show_markers
+    })
+}
+
+/// Sets the clock that Insert Date/Time… and its markers use, in local time: month 1 to 12,
+/// hour 0 to 23. The shell keeps it current.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_set_clock(
+    session: *mut WtSession,
+    year: u16,
+    month: u8,
+    day: u8,
+    hour: u8,
+    minute: u8,
+) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.clock = writethen_core::clock::Clock { year, month, day, hour, minute };
+    }
+}
+
+/// Format ▸ Insert Page # (0), Insert Soft Hyphen (1), Page Break (2), Column Break (3) and
+/// Insert Date/Time… (4, which opens its dialog: see wt_date_time).
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_insert(session: *mut WtSession, what: i32) {
+    use writethen_core::document::{Break, special};
+    if let Some(s) = unsafe { self::session(session) } {
+        match what {
+            0 => s.insert_special(special::PAGE_NUMBER),
+            1 => s.insert_special(special::SOFT_HYPHEN),
+            2 => s.insert_break(Break::Page),
+            3 => s.insert_break(Break::Column),
+            4 => s.open_date_time(),
+            _ => {}
+        }
+    }
+}
+
+/// The Insert Date/Time… dialog: returns its state as bits (1 open, 2 Time chosen rather than
+/// Date, 4 Updating Marker rather than Fixed Text) after `action`: 0 nothing, 1 Date, 2 Time,
+/// 3 Fixed Text, 4 Updating Marker, 5 OK, 6 Cancel. The choices stay for the next time.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_date_time(session: *mut WtSession, action: i32) -> u32 {
+    unsafe { self::session(session) }.map_or(0, |s| {
+        match action {
+            1 => s.date_time.time = false,
+            2 => s.date_time.time = true,
+            3 => s.date_time.marker = false,
+            4 => s.date_time.marker = true,
+            5 if s.date_time_open => s.insert_date_time(),
+            6 => s.date_time_open = false,
+            _ => {}
+        }
+        u32::from(s.date_time_open) | u32::from(s.date_time.time) << 1 | u32::from(s.date_time.marker) << 2
+    })
+}
+
 /// Saves the document as WriteNow 4; returns the bytes and puts their number in `len`.
 ///
 /// # Safety
@@ -561,6 +637,30 @@ fn line_json(top: f64, height: f64, baseline: f64, pieces: &[Piece]) -> String {
     )
 }
 
+/// A view line with its markers' icons: `"icons":[{"marker":"header","x":…,"y":…}]`, each 9
+/// points square, `y` from the line's top.
+fn view_line_json(l: &writethen_core::view::ViewLine) -> String {
+    use writethen_core::view::Marker;
+    let icons: Vec<String> = l
+        .icons
+        .iter()
+        .map(|i| {
+            let marker = match i.marker {
+                Marker::Header => "header",
+                Marker::Footer => "footer",
+                Marker::Footnote => "footnote",
+                Marker::PageNumber => "page",
+                Marker::Date => "date",
+                Marker::Time => "time",
+                Marker::SoftHyphen => "hyphen",
+            };
+            format!(r#"{{"marker":"{marker}","x":{},"y":{}}}"#, i.rect.x, i.rect.y)
+        })
+        .collect();
+    let line = line_json(l.top, l.height, l.baseline, &l.pieces);
+    format!(r#"{},"icons":[{}]}}"#, &line[..line.len() - 1], icons.join(","))
+}
+
 /// Print Preview's pages as JSON, for view 0 (one page), 1 (two) or 2 (many) from page
 /// `first` (counted from 0): `{"pages":[{"page":0,"rect":{…},"label":{…} or null}]}`, in
 /// pixels of the preview's window (`writethen_core::preview`). Draw `wt_print_json`'s pages
@@ -629,8 +729,7 @@ fn view_json(view: &View, scroll: f64, kind: &str, alert: Option<&str>) -> Strin
     let rect = |r: &writethen_core::view::Rect| {
         format!(r#"{{"x":{},"y":{},"width":{},"height":{}}}"#, r.x, r.y, r.width, r.height)
     };
-    let lines: Vec<String> =
-        view.lines.iter().map(|l| line_json(l.top, l.height, l.baseline, &l.pieces)).collect();
+    let lines: Vec<String> = view.lines.iter().map(view_line_json).collect();
     let highlight: Vec<String> = view.highlight.iter().map(rect).collect();
     let caret = view.caret.as_ref().map_or_else(|| "null".to_owned(), rect);
     let pages: Vec<String> = view.pages.iter().map(rect).collect();
@@ -690,6 +789,36 @@ mod tests {
         let out = unsafe { CStr::from_ptr(s) }.to_str().unwrap().to_owned();
         unsafe { wt_string_free(s) };
         out
+    }
+
+    #[test]
+    fn markers_and_inserts() {
+        let s = wt_session_new(metrics());
+        unsafe {
+            wt_set_clock(s, 2026, 12, 23, 7, 27);
+            let text = CString::new("On ").unwrap();
+            wt_type(s, text.as_ptr());
+            wt_insert(s, 4);
+            assert_eq!(wt_date_time(s, 2), 3);
+            assert_eq!(wt_date_time(s, 5), 2);
+            wt_type(s, text.as_ptr());
+            wt_insert(s, 4);
+            wt_date_time(s, 1);
+            wt_date_time(s, 5);
+            assert!(!wt_markers(s, 1));
+            assert!(wt_markers(s, 0));
+        }
+        let json = unsafe { CString::from_raw(wt_view_json(s)) }.into_string().unwrap();
+        assert!(json.contains(r#""text":"On 7:27 AMOn Wed, Dec 23, 2026""#), "{json}");
+        assert!(json.contains(r#""icons":[]"#), "{json}");
+        unsafe {
+            wt_date_time(s, 4);
+            wt_insert(s, 4);
+            wt_date_time(s, 5);
+        }
+        let json = unsafe { CString::from_raw(wt_view_json(s)) }.into_string().unwrap();
+        assert!(json.contains(r#""icons":[{"marker":"date","x":"#), "{json}");
+        unsafe { wt_session_free(s) };
     }
 
     #[test]
