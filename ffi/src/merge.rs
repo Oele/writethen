@@ -10,7 +10,8 @@ use writethen_core::session::Session;
 pub struct WtMerge(Merge, ShellMetrics, String);
 
 /// Merge…: starts merging the session's document with the records `from` to `to` of the data
-/// document it names, counted from 1 (-1: none given, from the first or to the last).
+/// document it names, counted from 1 (-1: none given, from the first or to the last). Null when
+/// the last comes before the first: WriteNow does nothing then.
 ///
 /// # Safety
 /// `letter` must be a live session.
@@ -23,7 +24,9 @@ pub unsafe extern "C" fn wt_merge_new(
 ) -> *mut WtMerge {
     let Some(letter) = (unsafe { crate::session(letter) }) else { return std::ptr::null_mut() };
     let number = |n: i32| usize::try_from(n).ok();
-    let merge = Merge::new(letter.document(), number(from), number(to));
+    let Some(merge) = Merge::new(letter.document(), number(from), number(to)) else {
+        return std::ptr::null_mut();
+    };
     Box::into_raw(Box::new(WtMerge(merge, ShellMetrics(metrics), String::new())))
 }
 
@@ -178,7 +181,7 @@ pub unsafe extern "C" fn wt_field_names_text(text: *const c_char, line_breaks: i
 
 fn names(document: &Document) -> String {
     let data = Data::read(document).unwrap_or_default();
-    let names: Vec<_> = data.names().iter().map(|name| json_string(name)).collect();
+    let names: Vec<_> = data.names().map(json_string).collect();
     format!("[{}]", names.join(","))
 }
 

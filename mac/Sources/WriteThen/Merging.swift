@@ -53,9 +53,10 @@ enum Merging {
         return file
     }
 
-    /// Runs a merge as far as it goes: the letters, and whether it was stopped.
-    static func run(_ controller: DocumentWindowController, from: Int?, to: Int?) -> (letters: Session, stopped: Bool) {
-        let merge = controller.session.merge(from: from, to: to)
+    /// Runs a merge as far as it goes: the letters, and whether it was stopped; nil if the last
+    /// record comes before the first.
+    static func run(_ controller: DocumentWindowController, from: Int?, to: Int?) -> (letters: Session, stopped: Bool)? {
+        guard let merge = controller.session.merge(from: from, to: to) else { return nil }
         while true {
             switch merge.step() {
             case .done: return (merge.finish(), false)
@@ -98,7 +99,7 @@ enum Merging {
 
     /// Merges, and puts the letters in a new document or prints them.
     static func merge(_ controller: DocumentWindowController, from: Int?, to: Int?, print: Bool) {
-        let (letters, stopped) = run(controller, from: from, to: to)
+        guard let (letters, stopped) = run(controller, from: from, to: to) else { return }
         if !print { return Document.show(letters) }
         guard !stopped, let document = try? Document(letters) else { return }
         document.displayName = controller.document?.displayName

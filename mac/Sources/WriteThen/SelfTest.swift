@@ -284,7 +284,9 @@ final class SelfTest {
 
         let pdf = folder.appendingPathComponent("letters.pdf")
         let settings: [NSPrintInfo.AttributeKey: Any] = [.jobDisposition: NSPrintInfo.JobDisposition.save, .jobSavingURL: pdf]
-        let printed = try Document(Merging.run(controller, from: nil, to: 2).letters)
+        expect(Merging.run(controller, from: 3, to: 2) == nil, "nothing to merge from 3 to 2")
+        guard let firstTwo = Merging.run(controller, from: nil, to: 2) else { return expect(false, "a merge to 2") }
+        let printed = try Document(firstTwo.letters)
         let operation = try printed.printOperation(withSettings: settings)
         (operation.showsPrintPanel, operation.showsProgressPanel) = (false, false)
         expect(operation.run() && FileManager.default.fileExists(atPath: pdf.path), "letters printed without a window")

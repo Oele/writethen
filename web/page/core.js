@@ -177,9 +177,11 @@ export async function loadCore(url) {
     close() {
       wasm.wt_session_free(this.at);
     }
-    /** File ▸ Merge…: the document as a letter, with the records `from` to `to` (-1: not given). */
+    /** File ▸ Merge…: the document as a letter, with the records `from` to `to` (-1: not given);
+        null if the last comes before the first. */
     merge(from, to) {
-      return new Merge(wasm.web_merge(this.at, from, to));
+      const at = wasm.web_merge(this.at, from, to);
+      return at ? new Merge(at) : null;
     }
     /** The field names of a data document, a WriteNow 4 document's bytes or a text file's text and
         whether its lines were broken by hand; null if it cannot be read. */

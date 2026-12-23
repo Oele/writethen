@@ -353,8 +353,8 @@ public final class Session {
     // MARK: Merging
 
     /// File ▸ Merge…: the document as a letter, with the records `from` to `to` of its data
-    /// document, counted from 1; nil: the first, the last.
-    public func merge(from: Int?, to: Int?) -> Merge { Merge(self, from: from, to: to) }
+    /// document, counted from 1; nil: the first, the last. Nothing if the last comes before the first.
+    public func merge(from: Int?, to: Int?) -> Merge? { Merge(self, from: from, to: to) }
 
     /// The Merge Helper: a command or field name in the place of the selection.
     public func insertMergeText(_ text: String) { wt_insert_merge_text(session, text) }

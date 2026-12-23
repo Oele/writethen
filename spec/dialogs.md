@@ -41,9 +41,9 @@ The lengths, header, footer and binding margins, are in the ruler's unit. With c
 
 **Print…** The printer driver's dialog. Below a dotted line: *Direction:* Forward / Reverse, and *Pages:* Odd and Even / Odd Only / Even Only.
 
-**Merge…** *Range of records to merge:* All / From … To …; *Send merged documents to:* the buttons New Document and Printer (default), and Cancel.
+**Merge…** *Range of records to merge:* All / From … To …; *Send merged documents to:* the buttons New Document and Printer (default), and Cancel. What merging does is in [merge.md](merge.md).
 
-**Merge Helper** first asks for a data document with an open dialog headed *Select the Data Document:*. After that (even after Cancel) a small window *Merge Helper* appears at the bottom of the screen with two pop-up menus, Insert Command and Insert Fieldname.
+**Merge Helper** first asks for a data document, unless the letter names one that is found, with an open dialog headed *Select the Data Document:*. After that (even after Cancel) a small window *Merge Helper* appears at the bottom of the screen with two pop-up menus, Insert Command and Insert Fieldname ([merge.md](merge.md)).
 
 **WriteNow Preferences…**
 
@@ -150,4 +150,4 @@ Tabs = 1.5 in. Left
 - Where the 0.81 in. and 0.9 in. header/footer heights come from.
 - Why About WriteNow… opens a new document.
 - The full lists of document types for Open and Insert.
-- The pop-up menus in Merge Helper and the style dialogs.
+- The pop-up menus in the style dialogs.

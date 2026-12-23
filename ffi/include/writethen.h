@@ -338,9 +338,10 @@ void wt_saved(WtSession *session);
 char *wt_export(WtSession *session, int32_t kind);
 
 /* File ▸ Merge… (spec/merge.md): merges the letter in a session with the records from to to of the
-   data document it names, counted from 1 (-1: none given). wt_merge_step goes on until something
-   is needed (wt_string_free): {"kind":"document","name":"…","data":true} the document a DATA
-   command names, or with false an INCLUDE command, to give with wt_merge_document (bytes of a
+   data document it names, counted from 1 (-1: none given); NULL if to comes before from, as
+   WriteNow does nothing then. wt_merge_step goes on until something is needed (wt_string_free):
+   {"kind":"document","name":"…","data":true} the document a DATA command names, or with false an
+   INCLUDE command, to give with wt_merge_document (bytes of a
    WriteNow 4 document, false if they are none; NULL: not found) or wt_merge_text (see
    wt_session_open_text); {"kind":"ask","message":"…","before":"…"} an answer, shown the one
    before it, to give with wt_merge_answer; {"kind":"problem","message":"…"} tells of an error in

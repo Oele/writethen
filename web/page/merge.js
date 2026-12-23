@@ -42,8 +42,7 @@ export function buildMerging(panel, { Session, session, act, read, focusText }) 
   }
 
   /** Runs a merge as far as it goes: the letters' session, and whether it was stopped. */
-  async function run(from, to) {
-    const merge = session().merge(from, to);
+  async function run(merge) {
     for (;;) {
       const step = merge.step();
       let stop = false;
@@ -62,7 +61,9 @@ export function buildMerging(panel, { Session, session, act, read, focusText }) 
   async function merge(use, print) {
     const chosen = await mergeDialog();
     if (!chosen) return;
-    const { merged, stopped } = await run(chosen.from, chosen.to);
+    const started = session().merge(chosen.from, chosen.to);
+    if (!started) return focusText();
+    const { merged, stopped } = await run(started);
     if (!chosen.printer) return use(merged);
     if (!stopped) await print(merged);
     merged.close();

@@ -185,7 +185,7 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(session.undoItem.prefix(4), "Undo")
     }
 
-    func testMerging() {
+    func testMerging() throws {
         let letter = Session(text: "«ASK Word =?Which»«Word» «Name»«Street»", lineBreaks: false, measurer: Even())
         letter.insertDataCommand("people")
         letter.insertMergeText("«NEXT»")
@@ -196,7 +196,8 @@ final class SessionTests: XCTestCase {
         let people = MergeSource.text("Name\tCity\nAnn\tParis\nBob\tRome\nCarla\tOslo", lineBreaks: false)
         XCTAssertEqual(people.fieldNames, ["name", "city"])
         XCTAssertNil(MergeSource.document(Data([1, 2])).fieldNames)
-        let merge = letter.merge(from: 2, to: nil)
+        XCTAssertNil(letter.merge(from: 2, to: 1))
+        let merge = try XCTUnwrap(letter.merge(from: 2, to: nil))
         XCTAssertEqual(merge.step(), .document(name: "people", data: true))
         merge.provide(people)
         XCTAssertEqual(merge.step(), .ask(message: "Which", before: ""))

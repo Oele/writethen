@@ -25,8 +25,8 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 | Save As… | yes | yes | |
 | Revert to Saved | yes | no | Web: the command is not there. |
 | Revert to Backup | no | no | No backup is kept; what WriteNow goes back to is not measured yet. |
-| Merge… | no | no | No merging of a form letter with records. |
-| Merge Helper | no | no | No window to insert merge commands and field names. |
+| Merge… | yes | part | Web: a page cannot look for the data document, so it asks for each document that the letter names; the letters take the letter's place, as the page has one document. |
+| Merge Helper | yes | yes | |
 | Save As Default Document | no | no | A new document always has WriteNow's own defaults. |
 | WriteNow Preferences… | part | part | It has the quotation marks and the ruler's unit. The others have rows under their subjects, or are for an old Mac. |
 | About | yes | no | Web: nothing says what the page is or which version. |

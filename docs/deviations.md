@@ -11,3 +11,6 @@ WriteThen copies what WriteNow 4.0.2 does, also where that is unusual. The cases
 | The keypad's Enter types nothing (K6). | It is Return, as in other applications. |
 | Insert Horizontal Line… has ornaments among its fills, from the 22nd on (H2). | They are WriteNow's artwork, so the dialog has the 21 plain patterns before them. A document that has such a line keeps and shows it. |
 | The arrow keys do nothing in Print Preview (V8). | They turn a row of pages, as Page Up and Page Down do; so does the scroll wheel, which the computers of WriteNow's time did not have. |
+| Merging looks for the documents a letter names in WriteNow's folder and in the System Folder, and says that they have to be there. | The Mac app looks in the letter's own folder, also for a file with an extension, and then asks. A web page cannot look for files: it asks, once for each name. |
+| For a text file in a merge, the question whether it has line breaks comes every time it is put in (MG2 includetext). | It comes once in a merge. |
+| A text file that includes itself never ends (MG2 includeself). | A letter takes in at most 1000 documents; the next INCLUDE is an error. |

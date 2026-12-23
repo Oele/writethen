@@ -81,7 +81,8 @@ variant quotename '«DATA data»[«"Name"»] [«IF "City" = Rome»x«ENDIF»] [�
 variant onlyomit '«DATA data»Dear «Name»\nBye«OMIT»' "$CITIES"
 variant askstop '«DATA data»Dear «Name», «ASK Word =?Which word»[«Word»] «City»\nBye' "$CITIES" merge 'm type One; m key Return; sleep 3' \
   'm shot MG2-askstop-a > /dev/null; m click 411 283; sleep 3'
-# A text file could be put in again and again, a WriteNow document only once.
+# The documents WriteThen wrote were taken only once in a merge (include, includetwice). Text files,
+# documents WriteNow saved, and documents that include themselves:
 EXTRA='txt:Included one' variant includetexttwice '«DATA data»A«INCLUDE extra»B«INCLUDE extra»C «Name»' "$CITIES"
 EXTRA='txt:one of «Name»«IF Age > 40» «INCLUDE extra»«ENDIF»' variant includeself '«DATA data»A«INCLUDE extra»B' 'Name\tAge\nAnn\t30\nBob\t41\nCy\t30'
 EXTRA='one of «Name»«IF Age > 40» «INCLUDE extra»«ENDIF»' variant includeselfsaved '«DATA data»A«INCLUDE extra»B' 'Name\tAge\nAnn\t30\nBob\t41\nCy\t30' \

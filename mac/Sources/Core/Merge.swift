@@ -43,10 +43,12 @@ public final class Merge {
     private var merge: OpaquePointer?
     private let measured: MeasuredText
 
-    init(_ letter: Session, from: Int?, to: Int?) {
+    /// Nil when the last record comes before the first.
+    init?(_ letter: Session, from: Int?, to: Int?) {
         measured = letter.measured
         let number = { (n: Int?) in n.map { Int32(clamping: $0) } ?? -1 }
-        merge = wt_merge_new(letter.session, number(from), number(to), measured.functions)
+        guard let merge = wt_merge_new(letter.session, number(from), number(to), measured.functions) else { return nil }
+        self.merge = merge
     }
 
     deinit { wt_merge_free(merge) }

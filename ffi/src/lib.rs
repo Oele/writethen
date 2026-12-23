@@ -2518,8 +2518,9 @@ mod tests {
             let mut len = 0;
             let bytes = wt_save(data, &mut len);
             assert_eq!(take(wt_field_names(bytes, len)), r#"["name","city"]"#);
-            assert_eq!(take(wt_field_names_text(c"\"A \"\"b\"\"\",c".as_ptr(), 0)), r#"["a \"b\"","c"]"#);
+            assert_eq!(take(wt_field_names_text(c"\"A \"\"b\"\"\",,c".as_ptr(), 0)), r#"["a \"b\"","c"]"#);
             assert!(wt_field_names([1, 2, 3].as_ptr(), 3).is_null());
+            assert!(wt_merge_new(letter, 2, 1, metrics()).is_null());
             let merge = wt_merge_new(letter, 2, -1, metrics());
             assert_eq!(take(wt_merge_step(merge)), r#"{"kind":"document","name":"people","data":true}"#);
             assert!(wt_merge_document(merge, bytes, len));

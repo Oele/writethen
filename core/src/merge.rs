@@ -15,9 +15,10 @@ pub struct Data {
 }
 
 impl Data {
-    /// In lower case, as the Merge Helper puts them into the text (MG4).
-    pub fn names(&self) -> &[String] {
-        &self.names
+    /// The names the Merge Helper has: in lower case, and without those that are empty (MG4
+    /// names).
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.names.iter().map(String::as_str).filter(|name| !name.is_empty())
     }
 
     /// Reads the main text: a record to a paragraph, the first with the fields' names; `None` when
@@ -210,12 +211,15 @@ fn note(problem: Problem) -> String {
 
 impl Merge {
     /// A merge of the letter with the records `first` to `last`, counted from 1; without them, all.
-    pub fn new(letter: Document, first: Option<usize>, last: Option<usize>) -> Merge {
-        Merge {
+    /// `None` when the last comes before the first: nothing happens then (MG3 rturned).
+    pub fn new(letter: Document, first: Option<usize>, last: Option<usize>) -> Option<Merge> {
+        let first = first.unwrap_or(1).max(1);
+        let last = last.unwrap_or(usize::MAX);
+        (first <= last).then(|| Merge {
             copy: Copy::of(&letter),
             letter,
-            first: first.unwrap_or(1).max(1),
-            last: last.unwrap_or(usize::MAX),
+            first,
+            last,
             data: None,
             record: 0,
             set: Vec::new(),
@@ -225,7 +229,7 @@ impl Merge {
             asked: false,
             merged: None,
             done: false,
-        }
+        })
     }
 
     /// Goes on until the merge is done or needs something.
@@ -328,6 +332,7 @@ impl Merge {
 
     /// Writes what is wrong into a tag, behind the first `at` bytes of its text; the tag stays.
     fn wrong(&mut self, tag: &Tag, at: usize, problem: Problem) -> Step {
+        self.told = 0;
         let at = after(tag.start, &tag.text[..at], '«'.len_utf8());
         self.copy.at = tag.end;
         let end = self.copy.story().paragraphs[tag.end.paragraph].text().len() - tag.end.offset;
@@ -379,11 +384,14 @@ impl Merge {
     /// Puts the letter that is ready behind the others and goes on with another.
     fn keep(&mut self, next: Copy) {
         let mut letter = std::mem::replace(&mut self.copy, next).document;
+        // A break the letter itself starts with does not count (MG3 breakfirst).
+        let first = &mut letter.body.paragraphs[0].break_before;
         let Some(merged) = &mut self.merged else {
+            *first = Break::None;
             self.merged = Some(letter);
             return;
         };
-        letter.body.paragraphs[0].break_before = Break::Page;
+        *first = Break::Page;
         merged.styles = letter.styles.clone();
         let (at, all) = (merged.body.marks(), letter.body.marks());
         let attached = letter.attached(Marks::default(), all);
@@ -860,6 +868,7 @@ mod tests {
     use super::*;
     use crate::format::{CharFormat, ParaFormat};
     use crate::layout::ScreenMetrics;
+    use crate::session::Session;
 
     const CITIES: &str = "Name\tCity\tAge\rAnn\tParis\t30\rBob\tRome\t41\rCarla\tOslo\t52";
 
@@ -870,7 +879,7 @@ mod tests {
     /// Runs a merge to its end: the steps it stopped at, and the letters' texts with | between
     /// letters and / between paragraphs.
     fn run(letter: &str, data: &str, range: [Option<usize>; 2], answers: &[&str]) -> (Vec<Step>, String) {
-        let mut merge = Merge::new(text(&format!("«DATA people»{letter}")), range[0], range[1]);
+        let mut merge = Merge::new(text(&format!("«DATA people»{letter}")), range[0], range[1]).unwrap();
         let mut answers = answers.iter();
         let mut steps = Vec::new();
         loop {
@@ -972,6 +981,32 @@ mod tests {
         assert_eq!((steps, out.as_str()), (vec![ask("Which word", ""), ask("Which word", "Hi")], "Hi|Ho"));
     }
 
+    /// A table's cells have their turn where it stands: a NEXT behind it comes too late for them
+    /// (MG3 table, tablenext).
+    #[test]
+    fn tables() {
+        let mut session = Session::open(text("«DATA people»\r«NEXT»«Name»"), ScreenMetrics::default());
+        session.key("alt+Right").unwrap();
+        session.insert_table_with(1, 2, 1);
+        session.type_text("«Name»");
+        session.key("Tab").unwrap();
+        session.type_text("«City»");
+        let mut merge = Merge::new(session.document(), None, None).unwrap();
+        let metrics = ScreenMetrics::default();
+        assert_eq!(merge.step(&metrics), Step::Document { name: "people".into(), data: true });
+        merge.provide("people", Some(text(CITIES)));
+        assert_eq!(merge.step(&metrics), Step::Done);
+        let mut letters = Vec::new();
+        for p in merge.finish().body.paragraphs {
+            for cell in p.table_before.iter().flat_map(|t| &t.cells) {
+                letters.push(cell.story.text());
+            }
+            letters.push(p.text().to_owned());
+        }
+        letters.retain(|text| !text.is_empty());
+        assert_eq!(letters, ["Ann", "Paris", "Bob", "Carla", "Oslo"]);
+    }
+
     /// What is wrong stands in the letter, inside the tag; the merge goes on behind it.
     #[test]
     fn problems() {
@@ -988,23 +1023,24 @@ mod tests {
         assert_eq!(wrong("«IF Name = Bob»x«Name»", Problem::OpenIf), "xAnn#");
         assert_eq!(wrong("«INCLUDE less»«Name»", Problem::NoDocument), "«INCLUDE less#»Ann");
         // A document that includes itself.
-        let mut merge = Merge::new(text("«INCLUDE self»"), None, None);
+        let mut merge = Merge::new(text("«INCLUDE self»"), None, None).unwrap();
         let metrics = ScreenMetrics::default();
         assert_eq!(merge.step(&metrics), Step::Document { name: "self".into(), data: false });
         merge.provide("self", Some(text("a«INCLUDE self»")));
         assert_eq!(merge.step(&metrics), Step::Problem(Problem::NoDocument));
         assert_eq!(merge.step(&metrics), Step::Done);
         assert!(merge.finish().body.text().starts_with(&"a".repeat(INCLUDES)));
+        assert!(Merge::new(text("«Name»"), Some(4), Some(2)).is_none());
         // Stopped at a problem, the letter keeps the commands behind it.
-        let mut merge = Merge::new(text("«Name»«IF City»."), None, None);
+        let mut merge = Merge::new(text("«Name»«IF City»."), None, None).unwrap();
         assert_eq!(merge.step(&ScreenMetrics::default()), Step::Problem(Problem::NoField));
         assert_eq!(merge.finish().body.text(), format!("«Name{}»«IF City».", note(Problem::NoField)));
         // Stopped at a question, it is an empty page.
-        let mut merge = Merge::new(text("Dear «ASK Word =?»you."), None, None);
+        let mut merge = Merge::new(text("Dear «ASK Word =?»you."), None, None).unwrap();
         let ask = Step::Ask { message: "What is the value of word?".into(), before: String::new() };
         assert_eq!(merge.step(&ScreenMetrics::default()), ask);
         assert_eq!(merge.finish().body.text(), "");
-        let mut merge = Merge::new(text("«DATA people»«Name»"), None, None);
+        let mut merge = Merge::new(text("«DATA people»«Name»"), None, None).unwrap();
         let step = merge.step(&ScreenMetrics::default());
         assert_eq!(step, Step::Document { name: "people".into(), data: true });
         merge.provide("people", Some(text("Name")));
@@ -1043,7 +1079,7 @@ mod tests {
                 let range = match name {
                     "rmiddle" => [Some(2), Some(4)],
                     "rfrom" => [Some(3), None],
-                    "rto" => [None, Some(2)],
+                    "rto" | "rletters" => [None, Some(2)],
                     "rzero" => [Some(0), Some(2)],
                     "rbeyond" => [Some(4), Some(9)],
                     "rafter" => [Some(7), Some(9)],
@@ -1066,7 +1102,7 @@ mod tests {
                 if name.ends_with("saved") || name == "includetwice" {
                     continue;
                 }
-                let mut merge = Merge::new(read(".letter.wn").unwrap(), range[0], range[1]);
+                let mut merge = Merge::new(read(".letter.wn").unwrap(), range[0], range[1]).unwrap();
                 loop {
                     match merge.step(&metrics) {
                         Step::Done => break,
