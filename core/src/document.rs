@@ -192,16 +192,22 @@ impl Position {
     }
 }
 
-/// The paper the document is laid out on.
+/// The paper the document is laid out on, and the room its header and footer take.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Paper {
     pub width: Twips,
     pub height: Twips,
+    /// The header's and footer's heights (Document ▸ Set Header/Footer Height): 65 points
+    /// each in a new document.
+    pub header: Twips,
+    pub footer: Twips,
 }
 
 impl Paper {
-    /// US Letter, 8.5 by 11 inches: the default in the lab.
-    pub const LETTER: Paper = Paper { width: Twips(12240), height: Twips(15840) };
+    /// US Letter, 8.5 by 11 inches, with a new document's header and footer: the default in
+    /// the lab.
+    pub const LETTER: Paper =
+        Paper { width: Twips(12240), height: Twips(15840), header: Twips(1300), footer: Twips(1300) };
 }
 
 impl Default for Paper {

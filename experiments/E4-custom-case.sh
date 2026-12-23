@@ -14,11 +14,16 @@
 #   upper lower capitalize   "alpha BRAVO charlie-delta o'neil 3d mcdonald" selected, Edit >
 #               Change Case…, the button
 # copyruler left the second paragraph left-aligned although the Edit menu offered "Undo Paste
-# Ruler" (first run). So, with "#" typed at the end to show where the insertion point is:
-#   ruler2      the first paragraph right-aligned and its left indent at 2 inches; Command-1 in
-#               it; the second paragraph triple-clicked; Command-2
-#   ruler3      as ruler2, but a plain click in the second paragraph
+# Ruler" (first run). Perhaps Copy Ruler makes the ruler active, so that the click in the second
+# paragraph only made it inactive and Paste Ruler went to the first. So, with "#" typed at the
+# end to show where the insertion point is:
+#   ruler4      as copyruler, but two clicks in the second paragraph
+#   ruler5      as copyruler, with the screen photographed after Command-1 (E4-ruler5-copied)
+#               and after the click (E4-ruler5-clicked)
 #   fsscaret2   as fsscaret, but the click goes before "Alpha", and "X" is typed after Command-4
+# (ruler2 and ruler3, which right-aligned the first paragraph and dragged its left indent, ran
+# into "Do you want to insert a header or footer at the beginning of the document?" and are
+# left out.)
 #
 # Geneva 12 on line 1 (y 72): "Alpha" spans x 73-108, "bravo" 112-146. Ruler: the active
 # ruler's centre button at 139,53 (F2). Change Case dialog: Capitalize Words 444,216,
@@ -62,10 +67,10 @@ variant rulerundo 'm type Alpha' 'k Return' 'm type Bravo' centre_first 'k alt+1
   'm move 790 590' 'm hold 91 9 E4-rulerundo-before > /dev/null' 'k alt+z'
 variant copyfss "m type 'Alpha bravo'" bravo_big 'k alt+3' 'm dclick 90 72' 'k alt+4'
 variant fsscaret "m type 'Alpha bravo'" bravo_big 'k alt+3' 'm click 400 72' 'k alt+4' 'm type charlie'
-right_first() { m click 90 72; sleep 0.3; m click 73 36; sleep 0.8; m click 168 53; sleep 0.5
-  m drag 73 36 145 36; sleep 0.5; m click 200 72; sleep 0.5; }
-variant ruler2 'm type Alpha' 'k Return' 'm type Bravo' right_first 'k alt+1' 'm tclick 90 88' 'k alt+2' 'm type "#"'
-variant ruler3 'm type Alpha' 'k Return' 'm type Bravo' right_first 'k alt+1' 'm click 90 88' 'k alt+2' 'm type "#"'
+variant ruler4 'm type Alpha' 'k Return' 'm type Bravo' centre_first 'k alt+1' 'm click 90 88' 'sleep 0.8' 'm click 90 88' 'k alt+2' 'm type "#"'
+variant ruler5 'm type Alpha' 'k Return' 'm type Bravo' centre_first 'k alt+1' 'm move 790 590' \
+  'm shot E4-ruler5-copied > /dev/null' 'm click 90 88' 'm move 790 590' 'm shot E4-ruler5-clicked > /dev/null' \
+  'k alt+2' 'm type "#"'
 variant fsscaret2 "m type 'Alpha bravo'" bravo_big 'k alt+3' 'm click 74 74' 'k alt+4' 'm type X'
 variant upper 'change_case 444 282'
 variant lower 'change_case 444 250'

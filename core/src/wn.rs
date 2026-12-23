@@ -339,6 +339,16 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
         .into_iter()
         .map(|b| story(&[b], &fonts, &colors))
         .collect::<Result<_, _>>()?;
+
+    // From Page Setup in the root's tail: the page height and the header's and footer's
+    // heights, in points. The width stays US Letter's: the field at 0x138 leaves out the
+    // binding margins, which nothing here models yet.
+    let points = |at: usize| u16_at(root, at).ok().filter(|&v| v > 0).map(|v| Twips::points(v.into()));
+    if let Some(height) = points(0x136) {
+        doc.paper.height = height;
+    }
+    doc.paper.footer = u16_at(root, 0x11e).map_or(doc.paper.footer, |v| Twips::points(v.into()));
+    doc.paper.header = u16_at(root, 0x120).map_or(doc.paper.header, |v| Twips::points(v.into()));
     Ok(doc)
 }
 

@@ -388,7 +388,9 @@ impl<M: Metrics> Session<M> {
 
     /// Custom ▸ Copy Ruler (⌘1): the ruler of the paragraph where the selection starts.
     pub fn copy_ruler(&mut self) {
-        self.copied_ruler = Some(self.story.paragraphs[self.selection.start().paragraph].format.clone());
+        let (start, end) = (self.selection.start().paragraph, self.selection.end().paragraph);
+        self.copied_ruler = Some(self.story.paragraphs[start].format.clone());
+        self.ruler = Some(start..=end);
     }
 
     /// Custom ▸ Paste Ruler (⌘2): the copied ruler on every paragraph the selection touches, as
@@ -954,7 +956,7 @@ mod tests {
                     |story: &Story| story.paragraphs.iter().map(|p| p.format.clone()).collect::<Vec<_>>();
                 let (w, g) = (rulers(&want.body), rulers(&session.story));
                 // Under study: WriteNow left the second paragraph as it was (E4b looks closer).
-                if w != g && name != "E4 copyruler" {
+                if w != g {
                     failures.push(format!("{name} rulers:\n  WriteNow: {w:?}\n  ours:     {g:?}"));
                 }
                 seen += 1;

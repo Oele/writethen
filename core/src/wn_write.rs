@@ -6,7 +6,7 @@
 //! Not written yet: page and column breaks, keep-together, styles other than the default ones,
 //! character styles, the paper size and Page Setup settings other than the defaults.
 
-use crate::document::{Break, Document, Paragraph, Story, special};
+use crate::document::{Break, Document, Paper, Paragraph, Story, special};
 use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind, Underline, VerticalPosition,
 };
@@ -164,7 +164,7 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
     }
     let root_len = HEADER + root.len() + ROOT_TAIL;
     let end = out.data.len() + root_len;
-    root.extend(root_tail(main_at, end));
+    root.extend(root_tail(main_at, end, &doc.paper));
     let root_at = out.block(kind::ROOT, &root);
 
     let mut data = out.data;
@@ -733,7 +733,7 @@ const ROOT_TAIL: usize = 334;
 /// The root's content after the slots, as a new document has it (spec/file-format.md, "The
 /// root's tail"), with the insertion point at the start of the main text (`main_at`) and `end`,
 /// the end of the chain. Offsets below count from the start of the root's content.
-fn root_tail(main_at: u32, end: usize) -> Vec<u8> {
+fn root_tail(main_at: u32, end: usize, paper: &Paper) -> Vec<u8> {
     const START: usize = 0x8c;
     let mut t = vec![0u8; START + ROOT_TAIL];
     set_u32(&mut t, 0xbc, 0xff80_7ef0);
@@ -747,13 +747,14 @@ fn root_tail(main_at: u32, end: usize) -> Vec<u8> {
     set_u16(&mut t, 0x10e, 596);
     set_u16(&mut t, 0x110, 612);
     // Footer and header height in points.
-    set_u16(&mut t, 0x11e, 65);
-    set_u16(&mut t, 0x120, 65);
+    set_u16(&mut t, 0x11e, paper.footer.as_points().round() as u16);
+    set_u16(&mut t, 0x120, paper.header.as_points().round() as u16);
     // Page Setup: resolution, starting page number, flags (auto-numbered footnotes), page size
     // and paper rectangle in points.
     for (i, w) in [72u16, 72, 1, 0x8000, 24, 792, 612, 31, 30, 761, 582, 100].iter().enumerate() {
         set_u16(&mut t, 0x12c + 2 * i, *w);
     }
+    set_u16(&mut t, 0x136, paper.height.as_points().round() as u16);
     set_u16(&mut t, 0x168, 0x0100);
     set_u16(&mut t, 0x16a, 612);
     set_u16(&mut t, 0x18a, 0x4000);

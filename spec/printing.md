@@ -31,17 +31,26 @@ Thirty-nine lines of 16 points fill the first page, and so does a single page of
 A model that fits all of them:
 
 - **Where pages break.** The main text is one long column, and the breaks lie on a fixed grid in it, 631 points apart. A line goes on the page whose stretch of the grid holds its bottom; a line that crosses a grid line starts the next page. So the breaks do not start afresh at the top of each page's first line: 39 lines (624 points) leave 7 points of a 631-point stretch, and the line that crosses the first grid line starts the second page 7 points above it; after two pages that overhang is 14 points, after three 5, and a page holds 40 lines when the overhang lets them (640 points from 14 points above the grid line ends at 626).
-- **Where the page's text lies on paper.** Each page covers the column from the top of its first line to the top of the next page's first line; the last page covers it to its grid line. That stretch is centred on the paper (792 points), rounded down. A full page of 39 lines (624) starts at 84, of 40 lines (640) at 76, of 35 lines of 18 points (630) at 81; a single page, whose stretch is the whole 631, at 80; a last page, whose stretch is 631 points plus its overhang, a few points higher (77, 73).
+- **Where the page's text lies on paper.** Each page covers the column from the top of its first line to the top of the next page's first line; the last page covers it to its grid line. That stretch is centred on the paper (792 points), rounded down; with unequal header and footer heights, between them (P4 below). A full page of 39 lines (624) starts at 84, of 40 lines (640) at 76, of 35 lines of 18 points (630) at 81; a single page, whose stretch is the whole 631, at 80; a last page, whose stretch is 631 points plus its overhang, a few points higher (77, 73).
 
 Line heights in this table follow the ruler's line spacing: the default is "at least 16 points", so 9- and 10-point Geneva lines are 16 points apart too, and 14, 18, 24 and 36 point lines 18, 22, 28 and 45 (P3, one run each).
 
-Why 631 points: it is 792, less 31 (the paper below the LaserWriter's printable area), less the two 65-point header and footer heights, but that is a guess; experiment P4 changes the header and footer heights.
+Experiment P4 (each variant once) printed the 100-line document with other header and footer heights, written into the file (spec/file-format.md, 0x11e and 0x120):
+
+| Header, footer | Pages: lines (top of the text in points from the paper's top) |
+|---|---|
+| 65, 65 | 39 (84), 39 (84), 22 (73) |
+| 108, 65 | 36 (129), 37 (121), 27 (119) |
+| 65, 108 | 36 (86), 37 (78), 27 (76) |
+| 30, 30 | 43 (52), 44 (44), 13 (40) |
+
+So the grid's spacing is the paper's height less the header and footer heights less 31 points: 631 with the defaults, 588 with a 108-point header or footer, 701 with 30-point ones. Each page's stretch is centred on the middle of the room between header and footer, (792 + header − footer) / 2 from the paper's top, which with equal heights is the middle of the paper. The same document with the 108-point header but without the "Set Header/Footer Height" flag printed the same pages. Where the 31 points come from, and whether paper size and Reduce or Enlarge change them, is not yet known.
 
 The clip rectangle is one point taller than the page's lines (625 for 39 lines of 16), except on a page with a single line, where it is as tall as the line (16).
 
 ## Open questions
 
-- What sets the 631-point grid (P4: header and footer heights; paper size, the printer, Reduce or Enlarge).
+- The 31 points the grid lacks: other paper sizes, the printer, Reduce or Enlarge.
 - Lines of different heights on a page, widows, and Keep with next; a line taller than a page.
 - Headers, footers, footnotes and page numbers on paper; Page Setup's reduction, landscape, two columns.
 - The Print dialog's own options: Reverse order, Odd Only, Even Only.

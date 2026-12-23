@@ -104,7 +104,7 @@ The root's 334 bytes after the slots hold Page Setup settings, the selection and
 | 0x10a | 2 | the window's vertical scroll position in points: 85 in most saved documents, where the main text starts at 89 | 0 |
 | 0x10e, 0x110 | 2 each | 596 or 606, and 612, in most saved documents: perhaps the size of the window's view | 0 |
 | 0x114, 0x124 | 2 each | 85 in a few saved documents, *unknown* | 0 |
-| 0x11e | 2 | footer height in points (Set Header/Footer Height) | 65 |
+| 0x11e | 2 | footer height in points (Set Header/Footer Height); WriteNow paginates by it and by 0x120 also when the flag at 0x132 is not set (P4) | 65 |
 | 0x120 | 2 | header height in points | 65 |
 | 0x12c | 4 | 72 and 72, presumably the resolution | 72, 72 |
 | 0x130 | 2 | Starting Page Number | 1 |
