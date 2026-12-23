@@ -413,7 +413,8 @@ pub unsafe extern "C" fn wt_edit_delete_style(session: *mut WtSession) {
 }
 
 /// The Edit/Delete Style dialog: 0 selects style `number` in the list, 1 is Delete, 2 Edit…
-/// (which opens the style's own dialog), 3 Cancel.
+/// (which opens the style's own dialog), 3 Cancel. Without it, 4 opens the dialog of style `number`,
+/// as choosing it in the menu with Option does.
 ///
 /// # Safety
 /// `session` must be a live session.
@@ -425,6 +426,7 @@ pub unsafe extern "C" fn wt_style_list(session: *mut WtSession, action: i32, num
             1 => s.delete_listed_style(),
             2 => s.edit_listed_style(),
             3 => s.cancel_style_list(),
+            4 => s.open_style(number),
             _ => {}
         }
     }
@@ -439,15 +441,22 @@ fn key_json(key: u8) -> String {
 }
 
 /// The ⌘ Key pop-up's items as JSON, for the style dialogs: [{"key":0,"label":"None"}, null
-/// (a line), {"key":53,"label":"⌘5"}, …]. Free with wt_string_free.
+/// (a line), {"key":53,"label":"⌘5"}, …], with "taken":true where another style has the key.
+/// Free with wt_string_free.
+///
+/// # Safety
+/// `session` must be a live session.
 #[unsafe(no_mangle)]
-pub extern "C" fn wt_style_keys_json() -> *mut c_char {
+pub unsafe extern "C" fn wt_style_keys_json(session: *mut WtSession) -> *mut c_char {
+    let taken = unsafe { self::session(session) }.map(|s| s.taken_keys()).unwrap_or_default();
     let items: Vec<String> = writethen_core::style::KEYS
         .iter()
         .map(|k| match k {
             None => "null".to_owned(),
             Some(k) => {
-                format!(r#"{{"key":{k},"label":{}}}"#, json_string(&writethen_core::style::key_label(*k)))
+                let label = json_string(&writethen_core::style::key_label(*k));
+                let taken = if taken.contains(k) { r#","taken":true"# } else { "" };
+                format!(r#"{{"key":{k},"label":{label}{taken}}}"#)
             }
         })
         .collect();
@@ -463,8 +472,9 @@ pub extern "C" fn wt_style_keys_json() -> *mut c_char {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_style_dialog_choose(session: *mut WtSession, key: i32, next: i32, base: i32) {
     let Some(s) = (unsafe { self::session(session) }) else { return };
+    let taken = s.taken_keys();
     let Some(d) = s.style_dialog.as_mut() else { return };
-    if let Ok(k) = u8::try_from(key) {
+    if let Some(k) = u8::try_from(key).ok().filter(|k| !taken.contains(k)) {
         d.key = k;
     }
     if let Ok(n) = u8::try_from(next) {
@@ -2218,7 +2228,7 @@ mod tests {
             ),
             "{json}"
         );
-        let keys = unsafe { CString::from_raw(wt_style_keys_json()) }.into_string().unwrap();
+        let keys = unsafe { CString::from_raw(wt_style_keys_json(s)) }.into_string().unwrap();
         assert!(keys.starts_with(r#"[{"key":0,"label":"None"},null,{"key":53,"label":"⌘5"}"#), "{keys}");
         unsafe {
             wt_paragraph_style(s, 0);

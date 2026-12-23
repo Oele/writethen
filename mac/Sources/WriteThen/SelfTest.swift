@@ -224,6 +224,7 @@ final class SelfTest {
         expect(Panels.style.isOpen, "the Paragraph Style dialog")
         choose("Style", "Italic", in: controller)
         controller.act { $0.nameStyle("Quotation") }
+        controller.act { $0.chooseInStyle(key: 0xe5) }
         picture(Panels.style.panel.contentView, "6-style")
         controller.act { $0.key("Return") }
         expect(!Panels.style.isOpen, "the style is defined")
@@ -236,6 +237,7 @@ final class SelfTest {
         expect(Panels.style.isOpen, "the list of styles")
         picture(Panels.style.panel.contentView, "6-styles")
         controller.act { $0.styleList(.cancel) }
+        styleKeys(controller)
 
         controller.act { $0.insertTable(format: 1, columns: 2, rows: 2) }
         expect(Panels.table.isOpen, "the table palette")
@@ -419,6 +421,21 @@ final class SelfTest {
 
     private func words(_ view: View) -> [String] {
         view.lines.map { $0.pieces.map(\.text).joined() }
+    }
+
+    /// F5, the key of the style "Quotation", and F1, which is Undo.
+    private func styleKeys(_ controller: DocumentWindowController) {
+        controller.act { $0.newParagraphStyle() }
+        let taken = controller.session.styleKeys.compactMap { $0 }.filter { $0.taken == true }.map(\.label)
+        expect(taken == ["F5"], "another style cannot have its key: \(taken)")
+        controller.act { $0.key("alt+period") }
+        controller.act { $0.setParagraphStyle(1) }
+        expect(controller.styleBar.titles == ["Body Style", ""], "another style: \(controller.styleBar.titles)")
+        press("F5", .f5, in: controller)
+        expect(controller.styleBar.titles == ["Quotation", ""], "F5 applies its style: \(controller.styleBar.titles)")
+        press("F1", .f1, in: controller)
+        expect(controller.styleBar.titles == ["Body Style", ""], "F1 undoes it: \(controller.styleBar.titles)")
+        press("F5", .f5, in: controller)
     }
 
     private func type(_ text: String, in controller: DocumentWindowController) {

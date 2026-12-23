@@ -111,3 +111,36 @@ pageTest("the styles at the bottom of the window", async (tab) => {
   await ok(tab);
   await becomes("the new style", shown, ["Paragraph Style-1", "Character Style-1"]);
 });
+
+pageTest("a function key applies the style that has it, and with Option opens it", async (tab) => {
+  const panel = tab.page.locator("#styles");
+  const key = panel.locator("label", { hasText: "Key:" }).locator("select");
+  const sizes = () => tab.pieces((p) => p.size);
+  await tab.type("Alpha");
+  await tab.press("Enter");
+  await tab.type("Bravo");
+  await tab.press("⇧⌘y");
+  await tab.menu("Size", "18 Point");
+  await key.selectOption({ label: "F7" });
+  await ok(tab);
+  await tab.press("ArrowUp", "ArrowUp");
+  await becomes("the first paragraph as it was", sizes, [12, 18]);
+  await tab.press("F7");
+  await becomes("in the style", sizes, [18, 18]);
+
+  // Another style cannot have the same key, and one it does not have stays as it is.
+  await tab.press("⇧⌘y");
+  await panel.waitFor();
+  assert.deepEqual(await key.locator("option:disabled").allTextContents(), ["F7"]);
+  await tab.press("Escape");
+  await panel.waitFor({ state: "hidden" });
+
+  await tab.press("⌥F7");
+  await panel.waitFor();
+  await becomes("the style with the key", () => key.inputValue(), String(0xe7));
+  await tab.press("Escape");
+  await panel.waitFor({ state: "hidden" });
+  await tab.page.locator("#menus .menu > button", { hasText: "Custom" }).click();
+  await tab.page.locator("#menus .open .items button", { hasText: "Header Style" }).click({ modifiers: ["Alt"] });
+  await becomes("a style chosen with Option", () => panel.locator("input").first().inputValue(), "Header Style");
+});

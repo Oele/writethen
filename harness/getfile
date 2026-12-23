@@ -6,6 +6,9 @@
                             OUT.rsrc (resource fork, only if not empty) and prints
                             "type creator data_bytes rsrc_bytes".
     getfile --list [FOLDER] list a folder of the running disk.
+    getfile --tree          list every file on it with its path, type, creator, the sizes of its
+                            forks and when it was changed (seconds since 1904), to compare two
+                            moments with diff.
 
 AgentBridge cannot copy files out (retrieve_file is not implemented in 1.0.1) and WriteNow cannot
 save onto the shared "Unix" volume, so this reads a snapshot of the emulator's disk image with
@@ -48,6 +51,12 @@ def main(argv):
             else:
                 print(f"{name}\t{item.type.decode('mac_roman')}\t{item.creator.decode('mac_roman')}"
                       f"\t{len(item.data)}\t{len(item.rsrc)}")
+        return 0
+    if argv == ["--tree"]:
+        for path, item in snapshot().iter_paths():
+            if not isinstance(item, machfs.Folder):
+                print(":".join(path), item.type.decode("mac_roman"), item.creator.decode("mac_roman"),
+                      len(item.data), len(item.rsrc), item.mddate, sep="\t")
         return 0
     if len(argv) != 2:
         print(__doc__, file=sys.stderr)

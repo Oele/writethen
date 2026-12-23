@@ -9,10 +9,13 @@ const element = (tag, props = {}, ...children) => {
 const AFFECTS = ["Font", "Size", "Style", "Color", "Super/Sub", "Left Margin", "First Line Indent", "Right Margin",
   "Alignment", "Line Spacing", "Tabs"];
 
+/** A style's key as this computer has it: Ctrl for ⌘ elsewhere than on a Mac. */
+export const keyLabel = (label, mac) => (mac ? label : label.replace("⇧⌘", "Ctrl+Shift+").replace("⌘", "Ctrl+"));
+
 /** A pop-up: `items` are {value, label, depth} or null for a line. */
 function popup(items, value, change, disabled = false) {
   const select = element("select", { disabled }, ...items.map((item) => (item
-    ? element("option", { value: item.value, textContent: `${"\u2003".repeat(item.depth ?? 0)}${item.label}` })
+    ? element("option", { value: item.value, disabled: !!item.taken, textContent: `${"\u2003".repeat(item.depth ?? 0)}${item.label}` })
     : document.createElement("hr"))));
   select.value = value;
   select.onchange = () => change(+select.value);
@@ -40,7 +43,7 @@ export function buildStyles(panel, session, run, focus, mac) {
     const list = (paragraph ? styles.paragraph : styles.character.filter((s) => s.number)).map((s) => ({ value: s.number, label: s.name, depth: s.depth }));
     const name = element("input", { type: "text", value: d.name, disabled: d.editing, autocomplete: "off", spellcheck: false });
     name.oninput = () => session().say("style_dialog_name", name.value);
-    const keys = session().json("style_keys_json").map((k) => k && { value: k.key, label: k.label });
+    const keys = session().json("style_keys_json").map((k) => k && { value: k.key, label: keyLabel(k.label, mac), taken: k.taken });
     const choose = (key, next, base) => run((s) => s.call("style_dialog_choose", key, next, base));
     const row = (label, input) => element("label", {}, element("span", { textContent: label }), input);
     const rows = [row("Name:", name), row(mac ? "⌘ Key:" : "Key:", popup(keys, d.key, (k) => choose(k, -1, -1)))];
@@ -65,7 +68,7 @@ export function buildStyles(panel, session, run, focus, mac) {
       e.preventDefault();
       leave((s) => s.say("key", "Return"));
     };
-    return [form, name];
+    return [form, d.editing ? form.querySelector(".default") : name];
   };
 
   /** Edit/Delete Style. */

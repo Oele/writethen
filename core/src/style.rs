@@ -74,8 +74,8 @@ pub fn masked_para(new: &ParaFormat, old: &ParaFormat, sets: u16) -> ParaFormat 
 
 /// The ⌘ Key pop-up's items in order, as a style record holds each key (ST4a, ST4, ST4b):
 /// None (0), a line (`None`), ⌘5 to ⌘9 and ⌘0 (their digits; ⌘5 seen), ⇧⌘M, ⇧⌘Q, ⇧⌘S and
-/// ⇧⌘U (their capital letters; ⇧⌘M seen), then F5 to F15 (0xe0 and the number, *likely*:
-/// F5's 0xe5 seen).
+/// ⇧⌘V (their capital letters; ⇧⌘M and ⇧⌘V seen), then F5 to F15 (0xe0 and the number: F5, F6 and F12
+/// seen, ST12).
 pub const KEYS: [Option<u8>; 23] = [
     Some(0),
     None,
@@ -88,7 +88,7 @@ pub const KEYS: [Option<u8>; 23] = [
     Some(b'M'),
     Some(b'Q'),
     Some(b'S'),
-    Some(b'U'),
+    Some(b'V'),
     Some(0xe5),
     Some(0xe6),
     Some(0xe7),
@@ -247,7 +247,8 @@ pub struct Style {
     pub para_sets: u16,
     pub para_defines: u16,
     /// The byte the paragraph part holds where a paragraph record holds the style number: 0 in
-    /// WriteNow's own styles, 1 in a style made with New… (ST1). Meaning *unknown*.
+    /// WriteNow's own styles, the style of the paragraph it was made from in one made with New…
+    /// (ST1, ST12), 0 again if that is based on another (ST5).
     pub origin: u8,
     /// The flags of the style's entry in the file's table. Meaning *unknown*.
     pub flags: u32,

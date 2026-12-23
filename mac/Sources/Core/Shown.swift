@@ -206,6 +206,8 @@ public struct Styles: Decodable {
     public struct Key: Decodable {
         public let key: Int
         public let label: String
+        /// Another style has it.
+        public let taken: Bool?
     }
 
     public struct Style: Decodable {

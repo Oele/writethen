@@ -204,6 +204,8 @@ public final class Session {
 
     public func setParagraphStyle(_ number: Int) { wt_paragraph_style(session, UInt8(clamping: number)) }
     public func setCharacterStyle(_ number: Int) { wt_character_style(session, Int32(number)) }
+    /// Opens the style's dialog, to change it.
+    public func openStyle(_ number: Int) { wt_style_list(session, 4, UInt8(clamping: number)) }
     public func addToStyle() { wt_add_to_style(session) }
     public func removeChanges(fromCharacters: Bool) { wt_style_remove(session, fromCharacters) }
 
@@ -234,7 +236,7 @@ public final class Session {
     }
 
     /// What the ⌘ Key pop-up offers; nil for a line.
-    public var styleKeys: [Styles.Key?] { decoded(wt_style_keys_json()) }
+    public var styleKeys: [Styles.Key?] { decoded(wt_style_keys_json(session)) }
 
     // MARK: Tables
 

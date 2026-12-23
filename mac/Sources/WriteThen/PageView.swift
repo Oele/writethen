@@ -172,6 +172,8 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         .home: "Home", .end: "End", .pageUp: "Page_Up", .pageDown: "Page_Down",
         .carriageReturn: "Return", .enter: "Return", .newline: "Return", .tab: "Tab", .backTab: "Tab",
         .delete: "BackSpace", .backspace: "BackSpace", .deleteForward: "Delete",
+        .f5: "F5", .f6: "F6", .f7: "F7", .f8: "F8", .f9: "F9", .f10: "F10", .f11: "F11", .f12: "F12", .f13: "F13",
+        .f14: "F14", .f15: "F15",
     ]
     private static let signs = [".": "period", ";": "semicolon", "-": "minus"]
 
@@ -189,8 +191,17 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
             + (held.contains(.shift) ? "shift+" : "") + name
     }
 
+    /// F1 to F4 are Undo, Cut, Copy and Paste, as on the Macs of WriteNow's time (ST12).
+    private static let editing: [NSEvent.SpecialKey: Selector] = [
+        .f1: #selector(undo), .f2: #selector(cut), .f3: #selector(copy(_:)), .f4: #selector(paste),
+    ]
+
     override func keyDown(with event: NSEvent) {
         NSCursor.setHiddenUntilMouseMoves(true)
+        if !event.modifierFlags.contains(.command), let command = event.specialKey.flatMap({ Self.editing[$0] }) {
+            NSApp.sendAction(command, to: self, from: self)
+            return
+        }
         if composed.isEmpty, let name = name(of: event) {
             controller?.act { if !$0.key(name) { NSSound.beep() } }
         } else {

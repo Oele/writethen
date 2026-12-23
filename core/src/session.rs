@@ -1774,9 +1774,11 @@ impl<M: Metrics> Session<M> {
                 StyleKind::Character => style.char_defines = c | base.map_or(0, |b| b.char_defines),
             }
         }
-        // A style based on another holds 0 where one based on none holds 1 (ST5).
-        if dialog.based_on != 0 {
-            (style.based_on, style.origin) = (dialog.based_on, 0);
+        // One based on none holds the style of the paragraph it was made from (ST1; ST12 twokeys),
+        // one based on another 0 (ST5).
+        style.based_on = dialog.based_on;
+        if style.kind == StyleKind::Paragraph {
+            style.origin = if style.based_on == 0 { self.paragraph_style() } else { 0 };
         }
         if let Some(number) = self.rest.styles.add(style) {
             match dialog.kind {
@@ -1816,12 +1818,14 @@ impl<M: Metrics> Session<M> {
             self.choose_base(base);
             return Ok(());
         }
+        let taken = self.taken_keys();
         let Some(d) = self.style_dialog.as_mut() else { return Err("no style dialog".into()) };
         match (x, y) {
             (250..=300, 220..=238) => {
                 let current = style::KEYS.iter().position(|k| *k == Some(d.key)).unwrap_or(0);
                 let chosen = usize::try_from(current as i32 + steps).ok().and_then(|i| style::KEYS.get(i));
                 match chosen {
+                    Some(Some(key)) if taken.contains(key) => {}
                     Some(Some(key)) => d.key = *key,
                     Some(None) => {}
                     None => return Err(format!("no ⌘ Key item at {y2}")),
@@ -1865,15 +1869,26 @@ impl<M: Metrics> Session<M> {
         d.affects = d.affects.or(none);
     }
 
+    /// The keys other styles than the open dialog's have: its ⌘ Key pop-up shows them grey (ST12
+    /// twokeys).
+    pub fn taken_keys(&self) -> Vec<u8> {
+        let own = self.style_dialog.as_ref().and_then(|d| d.editing);
+        let sheet = &self.rest.styles;
+        let others = sheet.numbers().filter(|&n| Some(n) != own);
+        others.filter_map(|n| sheet.get(n)).map(|s| s.key).filter(|&k| k != 0).collect()
+    }
+
     /// A key that applies a style: the ⌘ Key a style was given (ST4 cmdkey: ⌘5 gave the
-    /// paragraph with the insertion point Paragraph Style-1). Returns whether a style has it.
-    fn style_key(&mut self, key: u8) -> bool {
+    /// paragraph with the insertion point Paragraph Style-1), or opens it to `edit` it. Returns
+    /// whether a style has it.
+    fn style_key(&mut self, key: u8, edit: bool) -> bool {
         let Some(number) =
             self.rest.styles.numbers().find(|&n| self.rest.styles.get(n).is_some_and(|s| s.key == key))
         else {
             return false;
         };
         match self.rest.styles.get(number).map(|s| s.kind) {
+            Some(_) if edit => self.open_style(number),
             Some(StyleKind::Paragraph) => self.apply_paragraph_style(number),
             Some(StyleKind::Character) => self.apply_character_style(number),
             None => return false,
@@ -2017,7 +2032,14 @@ impl<M: Metrics> Session<M> {
     /// Edit… in the Edit/Delete Style dialog: the style's own dialog, its name fixed and its
     /// definition the style's (ES1).
     pub fn edit_listed_style(&mut self) {
-        let Some(n) = self.style_list.take() else { return };
+        if let Some(n) = self.style_list.take() {
+            self.open_style(n);
+        }
+    }
+
+    /// Opens a style's dialog, to change it: also with Option held when it is chosen in its submenu
+    /// (ST12 optionmenu).
+    pub fn open_style(&mut self, n: u8) {
         let Some(s) = self.rest.styles.get(n) else { return };
         self.style_dialog = Some(StyleDialog {
             kind: s.kind,
@@ -2395,6 +2417,8 @@ impl<M: Metrics> Session<M> {
                     d.all = false;
                 }
             }
+            // A style's key applies nothing here (ST12 dialog).
+            _ if function_key(key).is_some() => {}
             _ => return Err(format!("key {key} in the style dialog")),
         }
         Ok(())
@@ -4736,24 +4760,31 @@ impl<M: Metrics> Session<M> {
             self.typing_open = false;
             return Ok(());
         }
-        // A style's ⌘ Key (ST4 cmdkey: ⌘5; ST4b keyshift: ⇧⌘M).
-        if command && !option {
-            let key = match (name.as_bytes(), shift) {
-                ([digit @ (b'0' | b'5'..=b'9')], false) => Some(*digit),
-                ([letter @ (b'm' | b'q' | b's' | b'u')], true) => Some(letter.to_ascii_uppercase()),
-                _ => None,
-            };
-            if key.is_some_and(|k| self.style_key(k)) {
-                return Ok(());
-            }
+        // A style's ⌘ Key (ST4 cmdkey: ⌘5; ST4b keyshift: ⇧⌘M; ST12: F5 and on, with Shift too).
+        // With Option a function key opens the style to be changed (option) and ⌘5 does nothing
+        // (optiondigit).
+        let style = match (name.as_bytes(), command, option, shift) {
+            ([digit @ (b'0' | b'5'..=b'9')], true, false, false) => Some(*digit),
+            ([letter @ (b'm' | b'q' | b's' | b'v')], true, false, true) => Some(letter.to_ascii_uppercase()),
+            (_, false, _, _) => function_key(name).map(|n| 0xe0 + n),
+            _ => None,
+        };
+        if style.is_some_and(|k| self.style_key(k, option)) {
+            return Ok(());
         }
         match (name, command, option, shift) {
             // They do not move the insertion point (K1, K2, K4).
             (key, false, false, false) if self.scroll_key(key) => {}
-            // ST4b keyf5: F5, given to a style as its ⌘ Key, did nothing in the lab (the
-            // emulator may not pass function keys on).
-            (f, false, false, false) if f.len() > 1 && f.starts_with('F') && f[1..].parse::<u8>().is_ok() => {
-            }
+            // F1 to F4 are Undo, Cut, Copy and Paste (ST12 edit); the others do nothing but as a
+            // style's key (unused), nor with Command (command).
+            ("F1", false, false, _) => self.undo(),
+            ("F2", false, false, _) => self.cut(),
+            ("F3", false, false, _) => self.copy(),
+            ("F4", false, false, _) => self.paste(),
+            _ if function_key(name).is_some() => {}
+            ("0" | "5" | "6" | "7" | "8" | "9", true, true, _) => {}
+            // Page Setup… is the shell's.
+            ("u", true, false, true) => {}
             // Deleting belongs to the Typing step (E2). Deleting a marker asks first (V3).
             // ⌥Delete deletes forward, like ⌦ (K1, K2).
             // Shift changes nothing for the keys that type or delete (K6).
@@ -5491,6 +5522,15 @@ impl<M: Metrics> Session<M> {
                 }
                 _ => return Err(format!("{command} {args}")),
             },
+            // A style chosen with Option held (ST12 optionmenu).
+            "osubmenu" if (n(0)?, n(3)?) == (200, 123) && n(5)? >= 171 => {
+                let menu = self.rest.styles.paragraph_menu();
+                let (number, _) = menu
+                    .get(((n(5)? - 171) / 16) as usize)
+                    .copied()
+                    .ok_or_else(|| format!("bad line {line}"))?;
+                self.open_style(number);
+            }
             // Style ▸ Underline ▸ a kind.
             "submenu" if n(0)? == 336 && matches!(n(3)?, 75 | 123) => {
                 let kinds = [
@@ -5766,6 +5806,11 @@ pub fn palette(row: i32, column: i32) -> Option<Rgb> {
     Some(Rgb { red: wide(16), green: wide(8), blue: wide(0) })
 }
 
+/// The number in a function key's name: 5 for "F5".
+fn function_key(name: &str) -> Option<u8> {
+    name.strip_prefix('F')?.parse().ok().filter(|n| (1..=15).contains(n))
+}
+
 /// What a typed character becomes with Smart Quotes: a straight quote opens after the start of
 /// a paragraph, a space, a tab or an opening bracket, and closes anywhere else. (Seen in every
 /// typed text so far; the context rule beyond that is untested.)
@@ -5808,6 +5853,41 @@ mod tests {
         s.key("alt+v").unwrap();
         for p in &s.document().body.paragraphs {
             assert!(p.runs().iter().all(|r| r.format.style != made), "{p:?}");
+        }
+    }
+
+    /// F5 and on apply the style that has them, and open it with Option; another style cannot get
+    /// the same key (ST12).
+    #[test]
+    fn function_keys_are_styles_keys() {
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text("Alpha\rBravo");
+        s.key("F7").unwrap();
+        s.new_paragraph_style();
+        s.apply("menu\t293 9 320 91").unwrap();
+        s.apply("pick\t265 229 265 452").unwrap();
+        s.key("Return").unwrap();
+        s.click(80, 70, 1);
+        let size = |s: &Session<_>| s.document().body.paragraphs[0].format_at(0).size;
+        assert_eq!(size(&s), 12);
+        s.key("F7").unwrap();
+        assert_eq!(size(&s), 18);
+        s.key("super+F7").unwrap();
+        assert_eq!(s.style_dialog.as_ref().map(|d| (d.key, d.editing.is_some())), Some((0xe7, true)));
+        assert!(s.taken_keys().is_empty());
+        s.key("alt+period").unwrap();
+        s.new_paragraph_style();
+        assert_eq!(s.taken_keys(), [0xe7]);
+        s.apply("pick\t265 229 265 452").unwrap();
+        assert_eq!(s.style_dialog.as_ref().map(|d| d.key), Some(0));
+        s.key("alt+period").unwrap();
+        // F1 to F4 are Undo, Cut, Copy and Paste.
+        s.key("alt+a").unwrap();
+        for (key, text) in
+            [("F2", ""), ("F1", "Alpha\rBravo"), ("F3", "Alpha\rBravo"), ("F4", "Alpha\rBravo")]
+        {
+            s.key(key).unwrap();
+            assert_eq!(s.document().body.text(), text, "{key}");
         }
     }
 
@@ -6079,7 +6159,7 @@ mod tests {
         let mut seen = 0;
         for experiment in [
             "ST1", "ST2", "CS1", "ES1", "ES2", "ES3", "ES4", "ST4", "ST4b", "ST4c", "ST5", "ST7", "ST8",
-            "ST10", "M3", "D2", "K6",
+            "ST10", "ST12", "M3", "D2", "K6",
         ] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();

@@ -183,7 +183,7 @@ The commands for styles are under Styles.
 | Affects boxes and the definition in words | yes | yes | |
 | Opaque and Transparent character styles | yes | yes | |
 | Styles based on another, and one for the next paragraph | yes | yes | |
-| A key for a style | part | part | F5 to F15 can be chosen but do nothing. |
+| A key for a style | yes | yes | Web: the browser keeps some of ⌘5 to ⌘9 for itself, and every function key no style has. |
 | Edit/Delete Style… | yes | yes | |
 | Add to Style, and Remove what was changed by hand | yes | yes | |
 | Import Styles… | yes | yes | |

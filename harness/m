@@ -14,6 +14,7 @@
 #   m menu X Y X2 Y2         press on a menu title at X,Y, drag to the item at X2,Y2 and release
 #   m submenu X Y X2 Y2 X3 Y3  press on a menu title, glide to the item at X2,Y2 that opens a submenu,
 #                            then sideways to the submenu item at X3,Y3 and release
+#   m osubmenu X Y X2 Y2 X3 Y3  the same with Option held
 #   m color ROW COL          Style > Color, the palette's swatch in row ROW and column COL (from 0;
 #                            8 columns, 11 rows)
 #   m hold X Y NAME [X2 Y2]  press on a menu title, optionally glide to X2,Y2 (to open a submenu),
@@ -43,7 +44,7 @@ PY=${WRITETHEN_PYTHON:-python3}
 cmd=$1; shift
 if [ -n "${M_LOG:-}" ]; then
   case $cmd in
-    type|key|click|dclick|tclick|sclick|drag|drag2|jump|ddrag|menu|submenu|color|pick) printf '%s\t%s\n' "$cmd" "$*" >> "$M_LOG";;
+    type|key|click|dclick|tclick|sclick|drag|drag2|jump|ddrag|menu|submenu|osubmenu|color|pick) printf '%s\t%s\n' "$cmd" "$*" >> "$M_LOG";;
     dragshot) printf 'drag\t%s %s %s %s\n' "$1" "$2" "$3" "$4" >> "$M_LOG";;
   esac
 fi
@@ -102,7 +103,8 @@ case $cmd in
   menu)
     press_title "$1" "$2"; sleep 0.2
     glide "$1" "$2" "$3" "$4"; wait_item "$3" "$4"; sleep 0.1; xdotool mouseup 1;;
-  submenu)
+  submenu|osubmenu)
+    [ "$cmd" = submenu ] || { xdotool keydown super; trap 'xdotool keyup super' EXIT; }
     press_title "$1" "$2"; sleep 0.2
     glide "$1" "$2" "$3" "$4"; sleep 0.8
     glide "$3" "$4" "$5" "$6"; wait_item "$5" "$6"; sleep 0.1; xdotool mouseup 1;;
@@ -126,7 +128,18 @@ case $cmd in
     mkdir -p "$LAB/shots"; import -window root "$LAB/shots/$3.png"; echo "$LAB/shots/$3.png"
     if [ -n "${4:-}" ]; then glide "$4" "$5" "$1" "$2"; sleep 0.3; fi
     xdotool mouseup 1;;
-  key) xdotool key --delay 80 "$@";;
+  key) # F1 to F12 go by the numbers of their keys: by their names xdotool holds the Command key with
+    # them (Key Caps showed it).
+    keys=()
+    for k in "$@"; do
+      f=${k##*+}
+      case $f in
+        F[1-9]|F10) k=${k%"$f"}$(( 66 + ${f#F} ));;
+        F11|F12) k=${k%"$f"}$(( 84 + ${f#F} ));;
+      esac
+      keys+=("$k")
+    done
+    xdotool key --delay 80 "${keys[@]}";;
   new) # File > New, and wait until the new, empty window is drawn: typing earlier loses the
     # first characters. Expects no document window open before.
     xdotool key --delay 80 alt+n

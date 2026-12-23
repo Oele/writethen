@@ -421,7 +421,10 @@ final class StylePanel: ToolPanel {
         base.isEnabled = !dialog.editing
         let same = dialog.kind == .paragraph ? styles.paragraph : styles.character.filter { $0.number != 0 }
         let listed: [(String, Int)?] = [nil] + same.map { (String(repeating: "    ", count: $0.depth ?? 0) + $0.name, $0.number) }
-        fill(key, front?.session.styleKeys.map { $0.map { ($0.label, $0.key) } } ?? [], dialog.key)
+        let keys = front?.session.styleKeys ?? []
+        fill(key, keys.map { $0.map { ($0.label, $0.key) } }, dialog.key)
+        key.autoenablesItems = false
+        for (item, key) in zip(key.itemArray, keys) { item.isEnabled = key?.taken != true }
         fill(next, [("This Style", 0)] + listed, dialog.next)
         fill(base, [("None", 0)] + listed, dialog.based_on)
         for (box, on) in zip(boxes, dialog.affects ?? []) { box.state = on ? .on : .off }

@@ -1,8 +1,12 @@
 // The menu bar, with WriteNow's menus and items.
 
+import { keyLabel } from "./styles.js";
+
 const LINE = null;
 const key = (label, k) => ({ label, key: k, run: (c) => c.key(k) });
 const call = (label, f, ...args) => ({ label, run: (c) => c.call(f, ...args) });
+/** Applies a style, or with Option (Alt) opens it, to be changed. */
+const styled = (f, number) => (c, e) => (e.altKey ? c.call("style_list", 4, number) : c.call(f, number));
 const named = (label, command, k) => ({ label, key: k, run: (c) => c[command]() });
 const style = (label, item, k) => ({ label, key: k, run: (c) => c.call("style", item) });
 const FONTS = ["Chicago", "Courier", "Geneva", "Helvetica", "Monaco", "New York", "Palatino", "Symbol", "Times"];
@@ -51,12 +55,12 @@ const MENUS = {
       { heading: "Paragraph Styles" },
       { ...call("New…", "paragraph_style", 0), key: "alt+shift+y" }, call("Remove Changes", "style_remove", 0),
       ...styles.paragraph.map((p) => ({
-        label: `${"\u2003".repeat(p.depth)}${p.name}`, checked: p.checked, note: p.key?.label, run: (c) => c.call("paragraph_style", p.number),
+        label: `${"\u2003".repeat(p.depth)}${p.name}`, checked: p.checked, note: p.key?.label, run: styled("paragraph_style", p.number),
       })), LINE,
       { heading: "Character Styles" },
       call("New…", "character_style", -1), call("Remove Changes", "style_remove", 1),
       ...styles.character.map((p) => ({
-        label: p.name, checked: p.checked, note: p.key?.label, run: (c) => c.call("character_style", p.number),
+        label: p.name, checked: p.checked, note: p.key?.label, run: styled("character_style", p.number),
       })), LINE,
       { ...call("Edit/Delete Style…", "edit_delete_style"), key: "alt+shift+e" },
       { ...call("Add to Style", "add_to_style"), key: "alt+shift+z" }, named("Import Styles…", "importStyles"),
@@ -125,11 +129,11 @@ export function buildMenus(bar, session, commands, mac) {
       const button = Object.assign(document.createElement("button"), { textContent: item.label, disabled: !!(off || item.off) });
       button.setAttribute("role", "menuitem");
       button.classList.toggle("checked", !!item.checked);
-      const shortcut = item.key ? shown(item.key) : item.note;
+      const shortcut = item.key ? shown(item.key) : item.note && keyLabel(item.note, mac);
       if (shortcut) button.append(Object.assign(document.createElement("kbd"), { textContent: shortcut }));
-      button.addEventListener("click", () => {
+      button.addEventListener("click", (e) => {
         close();
-        item.run(commands);
+        item.run(commands, e);
       });
       return button;
     }));

@@ -301,8 +301,16 @@ final class MainMenu: NSObject, NSMenuDelegate {
         let list = paragraphs ? styles.paragraph : styles.character
         let items = list.map { style in
             let item = CommandItem(style.name, state: { _ in .init(checked: style.checked) }) {
+                // With Option it is opened, to be changed.
+                let edit = NSApp.currentEvent?.modifierFlags.contains(.option) == true
                 $0.act {
-                    if paragraphs { $0.setParagraphStyle(style.number) } else { $0.setCharacterStyle(style.number) }
+                    if edit {
+                        $0.openStyle(style.number)
+                    } else if paragraphs {
+                        $0.setParagraphStyle(style.number)
+                    } else {
+                        $0.setCharacterStyle(style.number)
+                    }
                 }
             }
             item.indentationLevel = style.depth ?? 0
@@ -310,6 +318,10 @@ final class MainMenu: NSObject, NSMenuDelegate {
             if let sign = style.key?.label.last, style.key?.label.contains("⌘") == true {
                 item.keyEquivalent = sign.lowercased()
                 item.keyEquivalentModifierMask = style.key?.label.hasPrefix("⇧") == true ? [.command, .shift] : .command
+            } else if let label = style.key?.label, label.hasPrefix("F"), let number = Int(label.dropFirst()),
+                let sign = UnicodeScalar(NSF1FunctionKey + number - 1)
+            {
+                (item.keyEquivalent, item.keyEquivalentModifierMask) = (String(sign), [])
             }
             return item
         }

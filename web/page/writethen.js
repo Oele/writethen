@@ -86,11 +86,19 @@ const NAMES = {
 const PASSED_ON = new Set(["Left", "Right", "Up", "Down", "Return", "Tab", "BackSpace", "Delete", "Home", "End",
   "Page_Up", "Page_Down"]);
 
+/** Whether it is a function key that a style has: the others stay the browser's. */
+const styleKey = (e) => {
+  if (!/^F\d+$/.test(e.key) || e.ctrlKey || e.metaKey) return false;
+  const { paragraph, character } = session.json("styles_json");
+  return [...paragraph, ...character].some((s) => s.key?.label === e.key);
+};
+
 keys.addEventListener("keydown", (e) => {
   if (e.isComposing) return;
   const command = MAC ? e.metaKey : e.ctrlKey;
-  const key = NAMES[e.key] ?? (e.key.length === 1 ? e.key.toLowerCase() : null);
-  if (!key || (!command && !PASSED_ON.has(key))) return;
+  const ofStyle = styleKey(e);
+  const key = ofStyle ? e.key : NAMES[e.key] ?? (e.key.length === 1 ? e.key.toLowerCase() : null);
+  if (!key || !(command || ofStyle || PASSED_ON.has(key))) return;
   if (command && "cxv".includes(key) && !e.shiftKey) return; // The clipboard's own events follow.
   const shortcut = `${command ? "alt+" : ""}${e.altKey ? "super+" : ""}${e.shiftKey ? "shift+" : ""}${key}`;
   if (command && commands[shortcut]) {
