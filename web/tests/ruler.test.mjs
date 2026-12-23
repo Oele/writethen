@@ -111,3 +111,19 @@ pageTest("the field and the switch for the line spacing", async (tab) => {
   await field.press("Enter");
   await becomes("the most", async () => (await tab.ruler()).spacing, 127);
 });
+
+for (const classic of [false, true]) {
+  pageTest(`all of the ruler in a narrow window, ${classic ? "Classic" : "Modern"}`, async (tab) => {
+    const { page } = tab;
+    await page.evaluate((classic) => localStorage.setItem("writethen.preferences", JSON.stringify({ classic })), classic);
+    await tab.reload();
+    for (const part of await page.locator("#ruler .buttons :is(button, input, select)").all()) {
+      const { x, width } = await part.boundingBox();
+      assert.ok(x >= 0 && x + width <= 390, `${await part.getAttribute("title")}: ${x} to ${x + width}`);
+    }
+    // The ruler goes along with a page scrolled sideways.
+    const lefts = () => page.evaluate(() => ["#space", "#ruler rect.paper"].map((s) => document.querySelector(s).getBoundingClientRect().left));
+    await page.locator("#desk").evaluate((d) => (d.scrollLeft = 100));
+    await becomes("the ruler over the page", async () => { const [page, ruler] = await lefts(); return page < 0 && Math.abs(page - ruler) < 1; }, true);
+  }, { width: 390, height: 500 });
+}

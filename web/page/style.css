@@ -57,7 +57,7 @@ dialog .buttons button.default { background: var(--choice); border-color: var(--
 .lines button[aria-pressed=true] { border-color: var(--choice); }
 .preview { display: grid; place-items: center; height: 2.6rem; margin-top: .8rem; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
 #ruler { background: var(--bar); border-bottom: 1px solid var(--line); user-select: none; }
-#ruler .buttons { display: flex; align-items: center; gap: 2px; padding: .25rem .7rem; }
+#ruler .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: .25rem .7rem; }
 #ruler .buttons button { padding: 3px; line-height: 0; border-radius: 4px; }
 #ruler .buttons button:hover { background: #e3e3de; }
 #ruler .buttons button.on { background: #cfdcf0; }
