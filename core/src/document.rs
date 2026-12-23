@@ -276,7 +276,7 @@ impl Paragraph {
 
     /// Drops held formats that are no different from the text's before or after them, which
     /// the file could not tell from it.
-    fn tidy_held(&mut self) {
+    pub(crate) fn tidy_held(&mut self) {
         let held = std::mem::take(&mut self.held);
         let after = |at: usize| match self.text[at..].chars().next() {
             Some(c) => Some(self.format_at(at + c.len_utf8())),

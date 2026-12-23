@@ -2,11 +2,12 @@
 //! uses, and the actions a user makes, as the lab's harness logs them (`harness/m` with
 //! `M_LOG`). The lab tests replay those logs and compare the text with WriteNow's.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::definition::Definition;
 use crate::document::{Attached, Break, Document, Marks, Pages, Paper, Paragraph, Position, Story, special};
-use crate::find::{self, FindOptions};
+use crate::find::{self, FindOptions, Place};
 use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind, Underline, VerticalPosition,
 };
@@ -15,6 +16,7 @@ use crate::layout::{Metrics, Widths};
 use crate::navigate::{self, Click, Layout, Move, Selection, Unit};
 use crate::print::Part;
 use crate::screen::{self, BlockKind, PageView, Stack};
+use crate::spelling::{self, Words};
 use crate::style::{self, Style, StyleKind, StyleSheet};
 use crate::units::Twips;
 
@@ -210,6 +212,7 @@ pub struct Session<M: Metrics> {
     /// The Find/Replace window. Its fields and check boxes keep their state while WriteNow
     /// runs, also from one document to the next.
     pub find: FindWindow,
+    pub spelling: SpellingWindow,
     /// The message of an alert that waits for its OK button.
     pub alert: Option<String>,
     /// What the alert's OK does.
@@ -292,6 +295,38 @@ pub struct FindWindow {
     pub front: bool,
     /// The field that typing goes to: false the Find text field, true Replace with.
     replace_focused: bool,
+}
+
+/// The Check Spelling window (spec/dialogs.md, spec/spelling.md).
+#[derive(Clone, Debug)]
+pub struct SpellingWindow {
+    pub open: bool,
+    /// Its check box: a guess put in goes on to the next word.
+    pub check_after_replace: bool,
+    /// The guesses for the word found last, as buttons.
+    pub guesses: Vec<String>,
+    /// Whether one of them was put in and the search did not go on: they are dimmed then.
+    pub used: bool,
+    /// What the window says instead of guesses, or nothing.
+    pub message: &'static str,
+    words: Arc<Words>,
+    learned: BTreeSet<String>,
+    ignored: BTreeSet<String>,
+}
+
+impl Default for SpellingWindow {
+    fn default() -> Self {
+        SpellingWindow {
+            open: false,
+            check_after_replace: true,
+            guesses: Vec::new(),
+            used: false,
+            message: "",
+            words: Arc::default(),
+            learned: BTreeSet::new(),
+            ignored: BTreeSet::new(),
+        }
+    }
 }
 
 /// Where the Find/Replace window's controls are on the lab's 800 by 600 screen.
@@ -466,6 +501,7 @@ impl<M: Metrics> Session<M> {
             save_dialog: false,
             pressed: false,
             find: FindWindow::default(),
+            spelling: SpellingWindow::default(),
             alert: None,
             pending: None,
             view_kind: ViewKind::Document,
@@ -528,20 +564,7 @@ impl<M: Metrics> Session<M> {
     fn searched(&self) -> Vec<(Part, std::ops::Range<usize>)> {
         let all = |part: Part| (part, 0..self.story_of(part).paragraphs.len());
         match self.target {
-            Part::Body | Part::Cell(..) => {
-                let body = self.main_story();
-                let mut out = Vec::new();
-                let mut from = 0;
-                for (i, p) in body.paragraphs.iter().enumerate() {
-                    if let Some(t) = &p.table_before {
-                        out.push((Part::Body, from..i));
-                        out.extend((0..t.cells.len()).map(|c| all(Part::Cell(i, c))));
-                        from = i;
-                    }
-                }
-                out.push((Part::Body, from..body.paragraphs.len()));
-                out
-            }
+            Part::Body | Part::Cell(..) => self.main_places(),
             Part::Footnote(_) => (0..self.rest.footnotes.len()).map(|i| all(Part::Footnote(i))).collect(),
             Part::Header(_) | Part::Footer(_) => {
                 let parts = self.view_parts_of(ViewKind::HeaderFooter);
@@ -549,6 +572,25 @@ impl<M: Metrics> Session<M> {
                 parts.into_iter().map(all).collect()
             }
         }
+    }
+
+    /// The main text and its tables' cells in the order of the text.
+    fn main_places(&self) -> Vec<(Part, std::ops::Range<usize>)> {
+        let body = self.main_story();
+        let mut out = Vec::new();
+        let mut from = 0;
+        for (i, p) in body.paragraphs.iter().enumerate() {
+            if let Some(t) = &p.table_before {
+                out.push((Part::Body, from..i));
+                out.extend((0..t.cells.len()).map(|c| {
+                    let cell = Part::Cell(i, c);
+                    (cell, 0..self.story_of(cell).paragraphs.len())
+                }));
+                from = i;
+            }
+        }
+        out.push((Part::Body, from..body.paragraphs.len()));
+        out
     }
 
     /// Find, and Edit ▸ Find Again: selects the next match of the Find text, or says "Text not
@@ -579,15 +621,18 @@ impl<M: Metrics> Session<M> {
     /// whether or not it is a match (S2 mismatch). With an insertion point it does nothing
     /// (S1 "nosel").
     pub fn replace(&mut self) {
-        if self.selection.is_empty() {
-            return;
+        if !self.selection.is_empty() {
+            self.replace_selection(&self.find.replace_text.clone());
         }
+    }
+
+    /// Puts a text in the place of the selection and selects it.
+    fn replace_selection(&mut self, text: &str) {
         self.begin("Replace");
         let format = self.typing_format_for_selection();
         let start = self.selection.start();
         self.delete_selected();
-        let text = self.find.replace_text.clone();
-        let end = self.story.insert(start, &text, &format);
+        let end = self.story.insert(start, text, &format);
         self.caret(end);
         self.selection = Selection { anchor: start, active: end, goal_x: None };
         self.finish();
@@ -649,6 +694,151 @@ impl<M: Metrics> Session<M> {
             step.after.stories = Some(stories);
         }
         self.alert = Some(format!("{} occurrences were replaced.", hits.len()));
+    }
+
+    /// The words Check Spelling knows: a list with one on each line (words/english.txt).
+    pub fn set_words(&mut self, words: Arc<Words>) {
+        self.spelling.words = words;
+    }
+
+    /// The words Learn has added, for the shell to keep and give to its other documents: WriteNow
+    /// knows them there too (SP1 forget).
+    pub fn learned_words(&self) -> impl Iterator<Item = &str> {
+        self.spelling.learned.iter().map(String::as_str)
+    }
+
+    pub fn set_learned_words<'a>(&mut self, words: impl Iterator<Item = &'a str>) {
+        self.spelling.learned = words.map(spelling::plain).filter(|w| !w.is_empty()).collect();
+    }
+
+    /// Edit ▸ Check Spelling… (⌘E): opens the window. With text selected it goes to the first
+    /// wrong word in it (SP1 selected).
+    pub fn open_spelling(&mut self) {
+        let s = &mut self.spelling;
+        (s.open, s.message, s.used) = (true, "", false);
+        s.guesses.clear();
+        if self.selection.is_empty() {
+            return;
+        }
+        let place = Place { story: &self.story, paragraphs: 0..self.story.paragraphs.len() };
+        let wrong = spelling::words(&place).into_iter().find(|(start, end, word)| {
+            *start >= self.selection.start() && *end <= self.selection.end() && !self.is_spelled(word)
+        });
+        self.show_wrong(wrong.map(|(start, end, word)| (self.target, start, end, word)));
+    }
+
+    pub fn close_spelling(&mut self) {
+        self.spelling.open = false;
+    }
+
+    /// Check: selects the next word that is in none of the lists, after the selection or the
+    /// insertion point, on past the end of the text to the same place again: the main text with
+    /// its tables' cells, then the headers and footers, then the notes, each in its view (SP3
+    /// stories, with one header and one note; footers by analogy).
+    pub fn check_spelling(&mut self) {
+        let main = self.main_places();
+        let bands = self.view_parts_of(ViewKind::HeaderFooter);
+        let notes = self.view_parts_of(ViewKind::Footnotes);
+        let whole = |part: Part| (part, 0..self.story_of(part).paragraphs.len());
+        let places: Vec<_> = main.into_iter().chain(bands.into_iter().chain(notes).map(whole)).collect();
+        let from = self.selection.end();
+        let at = places
+            .iter()
+            .position(|(part, range)| *part == self.target && range.contains(&from.paragraph))
+            .unwrap_or(0);
+        let wrong_in = |k: usize, near: &dyn Fn(Position) -> bool| {
+            let (part, paragraphs) = places[k].clone();
+            let place = Place { story: self.story_of(part), paragraphs };
+            spelling::words(&place)
+                .into_iter()
+                .find(|(_, end, word)| near(*end) && !self.is_spelled(word))
+                .map(|(start, end, word)| (part, start, end, word))
+        };
+        let others = (at + 1..places.len()).chain(0..at);
+        let found = wrong_in(at, &|end| end > from)
+            .or_else(|| others.into_iter().find_map(|k| wrong_in(k, &|_| true)))
+            .or_else(|| wrong_in(at, &|end| end <= from));
+        self.show_wrong(found);
+    }
+
+    fn is_spelled(&self, word: &str) -> bool {
+        let s = &self.spelling;
+        spelling::is_right(word, |w| s.words.has(w) || s.learned.contains(w) || s.ignored.contains(w))
+    }
+
+    /// Selects a wrong word and gives its guesses, or says that there is none.
+    fn show_wrong(&mut self, found: Option<(Part, Position, Position, String)>) {
+        let Some((part, start, end, word)) = found else {
+            (self.spelling.message, self.spelling.used) = ("No more misspelled words were found.", false);
+            self.spelling.guesses.clear();
+            return;
+        };
+        self.show(match part {
+            Part::Body | Part::Cell(..) => ViewKind::Document,
+            Part::Header(_) | Part::Footer(_) => ViewKind::HeaderFooter,
+            Part::Footnote(_) => ViewKind::Footnotes,
+        });
+        self.retarget(part);
+        self.selection = Selection { anchor: start, active: end, goal_x: None };
+        self.typing = None;
+        self.typing_open = false;
+        let guesses = spelling::guesses(&word, &self.spelling.words);
+        self.spelling.message = if guesses.is_empty() { "No guesses." } else { "" };
+        (self.spelling.guesses, self.spelling.used) = (guesses, false);
+    }
+
+    /// A guess's button: it takes the place of the selected word, and with Check after replace
+    /// the search goes on; without, it stays selected and the guesses are dimmed (SP3 guess,
+    /// guessoff). Undo calls it "Replace" (guessundo).
+    pub fn use_guess(&mut self, i: usize) {
+        let Some(guess) = self.spelling.guesses.get(i).cloned() else { return };
+        if self.spelling.used || self.selection.is_empty() {
+            return;
+        }
+        self.replace_selection(&guess);
+        if self.spelling.check_after_replace {
+            self.check_spelling();
+        } else {
+            self.spelling.used = true;
+        }
+    }
+
+    /// Ignore: passes over the selected word in this document from now on, and goes on (SP1
+    /// ignore; in the next document it was wrong again, SP3 ignored).
+    pub fn ignore_word(&mut self) {
+        if let Some(word) = self.word_to_check() {
+            self.spelling.ignored.insert(word);
+            self.check_spelling();
+        }
+    }
+
+    /// Learn: the same for good, however it is written (SP1 learn).
+    pub fn learn_word(&mut self) {
+        if let Some(word) = self.word_to_check() {
+            self.spelling.learned.insert(word);
+            self.check_spelling();
+        }
+    }
+
+    /// Forget: takes the word away again that Learn added; the window then says nothing (SP1
+    /// forget, with the insertion point before the word). Whether it can take away one of the
+    /// dictionary's own words is not known; here it cannot.
+    pub fn forget_word(&mut self) {
+        let Some(word) = self.word_to_check() else { return };
+        self.spelling.learned.remove(&word);
+        self.spelling.ignored.remove(&word);
+        (self.spelling.message, self.spelling.used) = ("", false);
+        self.spelling.guesses.clear();
+    }
+
+    /// The word that starts the selection or has the insertion point in it or at its end.
+    fn word_to_check(&self) -> Option<String> {
+        let at = self.selection.start();
+        let place = Place { story: &self.story, paragraphs: at.paragraph..at.paragraph + 1 };
+        let words = spelling::words(&place);
+        let after = words.iter().find(|(start, end, _)| *start <= at && at < *end);
+        let word = after.or_else(|| words.iter().find(|(_, end, _)| *end == at));
+        word.map(|(_, _, word)| spelling::plain(word))
     }
 
     /// A click in the Find/Replace window.
@@ -1948,6 +2138,7 @@ impl<M: Metrics> Session<M> {
                 p.change_format(at..at + c.len_utf8(), |_| f.clone());
             }
             p.mark = old.mark.as_ref().map(|m| self.styled_format(&style, '\r', m));
+            p.tidy_held();
             self.story.paragraphs[i] = p;
         }
         self.select_paragraphs(chosen);
@@ -3847,7 +4038,9 @@ impl<M: Metrics> Session<M> {
                     d.name.clear();
                     d.all = false;
                 }
-                d.name.push_str(text);
+                // The file has a byte for its length.
+                let room = 255usize.saturating_sub(d.name.chars().count());
+                d.name.extend(text.chars().take(room));
             }
             return;
         }
@@ -4268,6 +4461,10 @@ impl<M: Metrics> Session<M> {
         }
         if key == "alt+f" {
             self.find.front = true;
+            return Ok(());
+        }
+        if key == "alt+e" {
+            self.open_spelling();
             return Ok(());
         }
         if self.find.front {
@@ -6113,6 +6310,125 @@ mod tests {
         }
         eprintln!("replayed {seen} logs with pictures, lines and keeps");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    fn spelling(text: &str) -> Session<ScreenMetrics> {
+        let list = "a\nand\nthe\nquick\nbrown\njumps\namps\nimps\nhere\none\ntwo\nthree\nfour\nfox\nrun\n";
+        let mut s = Session::new(ScreenMetrics::default());
+        s.set_words(Arc::new(Words::parse(list)));
+        s.type_text(text);
+        s.caret(Position::new(0, 0));
+        s.key("alt+e").unwrap();
+        s
+    }
+
+    fn selected_word(s: &Session<ScreenMetrics>) -> &str {
+        let (a, b) = (s.selection.start(), s.selection.end());
+        &s.story.paragraphs[a.paragraph].text()[a.offset..b.offset]
+    }
+
+    /// The steps of SP3 guess, guessoff, guessundo and guesscap, and SP1 clean.
+    #[test]
+    fn spelling_guesses() {
+        let mut s = spelling("The quikc brown jmps here.");
+        assert_eq!((s.spelling.message, s.selection.is_empty()), ("", true));
+        s.check_spelling();
+        assert_eq!((selected_word(&s), s.spelling.guesses.clone()), ("quikc", vec!["quick".to_owned()]));
+        s.use_guess(0);
+        assert_eq!((selected_word(&s), s.spelling.guesses.len()), ("jmps", 3));
+        s.undo();
+        assert_eq!((selected_word(&s), s.undo_item()), ("quikc", "Redo Replace".to_owned()));
+        s.undo();
+        s.check_spelling();
+        s.use_guess(1);
+        assert_eq!(selected_word(&s), "amps");
+        assert_eq!(s.spelling.message, "No more misspelled words were found.");
+        assert_eq!(s.story.paragraphs[0].text(), "The quick brown amps here.");
+
+        let mut s = spelling("The quikc brown jmps here.");
+        s.spelling.check_after_replace = false;
+        s.check_spelling();
+        s.use_guess(0);
+        assert_eq!((selected_word(&s), s.spelling.used), ("quick", true));
+        s.use_guess(0);
+        s.check_spelling();
+        assert_eq!((selected_word(&s), s.spelling.used), ("jmps", false));
+
+        let mut s = spelling("Quikc and QUIKC run.");
+        s.check_spelling();
+        s.use_guess(0);
+        s.use_guess(0);
+        assert_eq!(s.story.paragraphs[0].text(), "Quick and QUICK run.");
+    }
+
+    /// SP1 ignore, learn, forget, selected and SP3 ignored.
+    #[test]
+    fn spelling_lists() {
+        let mut s = spelling("A quikc fox and a quikc fox jmps.");
+        s.check_spelling();
+        s.ignore_word();
+        assert_eq!(selected_word(&s), "jmps");
+        s.ignore_word();
+        assert_eq!(s.spelling.message, "No more misspelled words were found.");
+
+        let mut s = spelling("Smorf and smorf SMORF.");
+        s.check_spelling();
+        assert_eq!((selected_word(&s), s.spelling.message), ("Smorf", "No guesses."));
+        s.learn_word();
+        assert_eq!(s.spelling.message, "No more misspelled words were found.");
+        let learned: Vec<String> = s.learned_words().map(str::to_owned).collect();
+        assert_eq!(learned, ["smorf"]);
+
+        let mut s = spelling("Smorf and");
+        s.set_learned_words(learned.iter().map(String::as_str));
+        s.check_spelling();
+        assert_eq!(s.spelling.message, "No more misspelled words were found.");
+        s.forget_word();
+        assert_eq!((s.spelling.message, s.learned_words().count()), ("", 0));
+        s.check_spelling();
+        s.check_spelling();
+        assert_eq!(selected_word(&s), "Smorf");
+
+        let mut s = spelling("The quikc fox jmps teh");
+        s.selection = Selection { anchor: Position::new(0, 14), active: Position::new(0, 18), goal_x: None };
+        s.open_spelling();
+        assert_eq!(selected_word(&s), "jmps");
+        s.check_spelling();
+        assert_eq!(selected_word(&s), "teh");
+        s.check_spelling();
+        assert_eq!(selected_word(&s), "quikc");
+    }
+
+    /// SP3 stories: from a table's cell to the header, the note, the main text and the cell.
+    #[test]
+    fn spelling_in_all_stories() {
+        let mut s = spelling("");
+        s.close_spelling();
+        s.type_text("Onne ");
+        s.key("shift+alt+h").unwrap();
+        s.type_text("Twwo");
+        s.show(ViewKind::Document);
+        s.key("shift+alt+n").unwrap();
+        s.type_text("Threee");
+        s.show(ViewKind::Document);
+        s.key("alt+Down").unwrap();
+        s.key("Return").unwrap();
+        s.insert_table_with(1, 2, 2);
+        s.type_text("Fourr");
+        s.open_spelling();
+        let mut seen = Vec::new();
+        for _ in 0..5 {
+            s.check_spelling();
+            seen.push((selected_word(&s).to_owned(), s.view_kind));
+        }
+        let want = [
+            ("Twwo", ViewKind::HeaderFooter),
+            ("Threee", ViewKind::Footnotes),
+            ("Onne", ViewKind::Document),
+            ("Fourr", ViewKind::Document),
+            ("Twwo", ViewKind::HeaderFooter),
+        ];
+        assert_eq!(seen, want.map(|(w, v)| (w.to_owned(), v)));
     }
 
     /// The first paragraph goes on in the one it is put in, the last one takes the rest of it, and

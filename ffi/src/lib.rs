@@ -16,6 +16,7 @@ use writethen_core::graphic::{Graphic, Handle, HorizontalLine};
 use writethen_core::layout::Metrics;
 use writethen_core::print;
 use writethen_core::session::{Case, PageSetup, Session, TableItem, ViewKind};
+use writethen_core::spelling::Words;
 use writethen_core::units::Twips;
 use writethen_core::view::{Piece, View};
 
@@ -807,6 +808,116 @@ pub unsafe extern "C" fn wt_count_json(session: *mut WtSession) -> *mut c_char {
             c.paragraphs,
             c.characters_per_word(),
             c.words_per_paragraph()
+        ))
+    })
+}
+
+/// A word list for Check Spelling, which sessions can share.
+pub struct WtWords(Arc<Words>);
+
+/// Reads a word list: UTF-8 text with a word on each line, in any order (words/english.txt).
+///
+/// # Safety
+/// `list` must be a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_words_new(list: *const c_char) -> *mut WtWords {
+    if list.is_null() {
+        return std::ptr::null_mut();
+    }
+    let list = unsafe { CStr::from_ptr(list) }.to_string_lossy();
+    Box::into_raw(Box::new(WtWords(Arc::new(Words::parse(&list)))))
+}
+
+/// The sessions that got the list keep it.
+///
+/// # Safety
+/// `words` must come from `wt_words_new` and not be used afterwards.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_words_free(words: *mut WtWords) {
+    if !words.is_null() {
+        drop(unsafe { Box::from_raw(words) });
+    }
+}
+
+/// Gives a session the words Check Spelling knows.
+///
+/// # Safety
+/// `session` must be a live session and `words` come from `wt_words_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_set_words(session: *mut WtSession, words: *const WtWords) {
+    if let (Some(s), Some(words)) = unsafe { (self::session(session), words.as_ref()) } {
+        s.set_words(words.0.clone());
+    }
+}
+
+/// The words Learn has added, one on each line, for the shell to keep and give to its other
+/// documents with wt_set_learned_words.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_learned_words(session: *mut WtSession) -> *mut c_char {
+    unsafe { self::session(session) }
+        .map_or(std::ptr::null_mut(), |s| into_c(s.learned_words().map(|w| format!("{w}\n")).collect()))
+}
+
+/// # Safety
+/// `session` must be a live session and `words` a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_set_learned_words(session: *mut WtSession, words: *const c_char) {
+    if let (Some(s), false) = (unsafe { self::session(session) }, words.is_null()) {
+        s.set_learned_words(unsafe { CStr::from_ptr(words) }.to_string_lossy().lines());
+    }
+}
+
+/// The Check Spelling window (Edit ▸ Check Spelling…): 0 opens it, 1 is Check, 2 Ignore, 3 Learn,
+/// 4 Forget, 5 its check box Check after replace, 6 closes it.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_spelling(session: *mut WtSession, action: i32) {
+    let Some(s) = (unsafe { self::session(session) }) else { return };
+    match action {
+        0 => s.open_spelling(),
+        1 => s.check_spelling(),
+        2 => s.ignore_word(),
+        3 => s.learn_word(),
+        4 => s.forget_word(),
+        5 => s.spelling.check_after_replace = !s.spelling.check_after_replace,
+        6 => s.close_spelling(),
+        _ => {}
+    }
+}
+
+/// A guess's button in it, counted from 0.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_use_guess(session: *mut WtSession, index: u32) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.use_guess(index as usize);
+    }
+}
+
+/// What it shows: {"open","check_after_replace","guesses":["quick",…],"used","message"}. "used" is
+/// true when the guesses are dimmed; the message stands in their place.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_spelling_json(session: *mut WtSession) -> *mut c_char {
+    unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| {
+        let w = &s.spelling;
+        let guesses: Vec<String> = w.guesses.iter().map(|g| json_string(g)).collect();
+        into_c(format!(
+            r#"{{"open":{},"check_after_replace":{},"guesses":[{}],"used":{},"message":{}}}"#,
+            w.open,
+            w.check_after_replace,
+            guesses.join(","),
+            w.used,
+            json_string(w.message)
         ))
     })
 }
@@ -1991,6 +2102,38 @@ mod tests {
             assert_eq!(wt_table_item(s), 2);
             assert_eq!(take(wt_undo_item(s)), "Undo Table to Text");
             wt_session_free(s);
+        }
+    }
+
+    /// The Check Spelling window: a word found, its guess put in, one learned for another session.
+    #[test]
+    fn spelling() {
+        unsafe {
+            let words = wt_words_new(c"the\nquick\nfox".as_ptr());
+            let s = wt_session_new(metrics());
+            wt_set_words(s, words);
+            wt_type(s, c"The quikc fox zork".as_ptr());
+            wt_spelling(s, 0);
+            wt_spelling(s, 1);
+            let shown =
+                r#"{"open":true,"check_after_replace":true,"guesses":["quick"],"used":false,"message":""}"#;
+            assert_eq!(take(wt_spelling_json(s)), shown);
+            wt_use_guess(s, 0);
+            assert!(
+                take(wt_spelling_json(s)).ends_with(r#""guesses":[],"used":false,"message":"No guesses."}"#)
+            );
+            wt_spelling(s, 3);
+            assert!(
+                take(wt_spelling_json(s)).ends_with(r#""message":"No more misspelled words were found."}"#)
+            );
+            let learned = wt_learned_words(s);
+            let other = wt_session_new(metrics());
+            wt_set_learned_words(other, learned);
+            assert_eq!(take(learned), "zork\n");
+            assert_eq!(take(wt_learned_words(other)), "zork\n");
+            wt_words_free(words);
+            wt_session_free(s);
+            wt_session_free(other);
         }
     }
 

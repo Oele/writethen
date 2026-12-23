@@ -135,6 +135,10 @@ export async function loadCore(url) {
     static create() {
       return new Session(wasm.web_new());
     }
+    /** A list for `setWords`, from a text with a word on each line. */
+    static words(text) {
+      return withString(text, (p) => wasm.wt_words_new(p));
+    }
     /** null if the bytes are not a WriteNow 4 document. */
     static open(bytes) {
       const at = withBytes(bytes, (p, n) => wasm.web_open(p, n));
@@ -153,6 +157,10 @@ export async function loadCore(url) {
     /** Calls one that takes a string. */
     say(name, s) {
       return withString(s, (p) => wasm[`wt_${name}`](this.at, p));
+    }
+    /** The words Check Spelling knows, from `Session.words`. */
+    setWords(list) {
+      wasm.wt_set_words(this.at, list);
     }
     text(name, ...args) {
       return take(wasm[`wt_${name}`](this.at, ...args));

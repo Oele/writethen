@@ -19,6 +19,7 @@ pub mod rtf;
 pub mod ruler;
 pub mod screen;
 pub mod session;
+pub mod spelling;
 pub mod style;
 pub mod table;
 pub mod units;

@@ -5,7 +5,7 @@
 //! that seed again with `wnmonkey 1 STEPS SEED`.
 
 use std::panic;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use writethen_core::document::{Break, Document, Paper};
 use writethen_core::find::FindOptions;
@@ -13,6 +13,7 @@ use writethen_core::format::{Alignment, Rgb};
 use writethen_core::graphic::{Graphic, HorizontalLine};
 use writethen_core::layout::ScreenMetrics;
 use writethen_core::session::{Case, Session, StyleCommand, TableItem, ViewKind};
+use writethen_core::spelling::Words;
 use writethen_core::table::line;
 use writethen_core::units::Twips;
 
@@ -90,7 +91,7 @@ const WORDS: [&str; 9] = [
 
 fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
     let (x, y) = (n.next(620) as f64, n.next(900) as f64);
-    match n.next(58) {
+    match n.next(60) {
         0..=9 => {
             let word = n.of(&WORDS);
             s.type_text(word);
@@ -290,6 +291,21 @@ fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
             }
             format!("add to style or remove {which}")
         }
+        56 => {
+            s.open_spelling();
+            s.check_spelling();
+            let guess = n.next(3);
+            s.use_guess(guess);
+            format!("check spelling, guess {guess}")
+        }
+        57 => {
+            match n.next(3) {
+                0 => s.ignore_word(),
+                1 => s.learn_word(),
+                _ => s.forget_word(),
+            }
+            "ignore, learn or forget".to_owned()
+        }
         54 => {
             s.insert_document(n.kept.clone());
             format!("insert document of {} paragraphs", n.kept.body.paragraphs.len())
@@ -419,6 +435,8 @@ fn main() {
     let metrics =
         std::fs::read_to_string(std::path::Path::new(&lab).join("metrics.txt")).expect("metrics.txt");
     let metrics = ScreenMetrics::parse(&metrics);
+    // Few enough that most of the text is wrong, and near enough to it for guesses.
+    let words = Arc::new(Words::parse("the\nquick\nbrow\nfix\njump\nx\ny\nxa\ncafe\n"));
     panic::set_hook(Box::new(|info| *PLACE.lock().unwrap() = info.to_string().replace('\n', " ")));
     // What each step did, for a session that went wrong.
     let trace = std::env::var_os("WNMONKEY_TRACE").is_some();
@@ -430,6 +448,7 @@ fn main() {
         };
         let mut log: Vec<String> = Vec::new();
         let mut session = Session::new(&metrics);
+        session.set_words(words.clone());
         let outcome = panic::catch_unwind(panic::AssertUnwindSafe(|| {
             for k in 0..steps {
                 log.push("?".to_owned());

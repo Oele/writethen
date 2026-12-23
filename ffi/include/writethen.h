@@ -168,6 +168,25 @@ char *wt_undo_item(WtSession *session);
    "n/a"); "entire" is false when the selection was counted. */
 void wt_clear(WtSession *session);
 char *wt_count_json(WtSession *session);
+
+/* The Check Spelling window (Edit ▸ Check Spelling…). wt_words_new reads a word list, UTF-8 with a
+   word on each line (words/english.txt); sessions share it and keep it after wt_words_free.
+   wt_spelling: 0 opens the window, 1 is Check, 2 Ignore, 3 Learn, 4 Forget, 5 its check box Check
+   after replace, 6 closes it; wt_use_guess: a guess's button, from 0. wt_spelling_json: {"open",
+   "check_after_replace","guesses":["quick",…],"used","message"}; "used" is true when the guesses
+   are dimmed, and the message stands in their place. The wrong word is the selection.
+   wt_learned_words: the words Learn has added, one on each line, for the shell to keep and give
+   to its other documents with wt_set_learned_words. */
+typedef struct WtWords WtWords;
+WtWords *wt_words_new(const char *list);
+void wt_words_free(WtWords *words);
+void wt_set_words(WtSession *session, const WtWords *words);
+void wt_spelling(WtSession *session, int32_t action);
+void wt_use_guess(WtSession *session, uint32_t index);
+char *wt_spelling_json(WtSession *session);
+char *wt_learned_words(WtSession *session);
+void wt_set_learned_words(WtSession *session, const char *words);
+
 char *wt_view_json(WtSession *session);
 
 /* wt_set_window_height: how tall the window shows the document, in points; headers, footers

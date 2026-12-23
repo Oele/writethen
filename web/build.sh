@@ -5,4 +5,6 @@ cd "$(dirname "$0")/.."
 cargo build --release --target wasm32-unknown-unknown -p writethen-web
 mkdir -p target/web
 cp web/page/* target/wasm32-unknown-unknown/release/writethen_web.wasm target/web/
+mkdir -p target/web/words
+cp words/english.txt words/COPYRIGHT target/web/words/
 echo "target/web: serve it over HTTP, for example with python3 -m http.server -d target/web"

@@ -15,13 +15,13 @@ pub struct FindOptions {
 }
 
 /// A place's characters in one list, with where each one is.
-struct Flat {
-    chars: Vec<char>,
+pub(crate) struct Flat {
+    pub(crate) chars: Vec<char>,
     positions: Vec<Position>,
 }
 
 impl Flat {
-    fn new(place: &Place) -> Flat {
+    pub(crate) fn new(place: &Place) -> Flat {
         let mut chars = Vec::new();
         let mut positions = Vec::new();
         for (i, p) in place.story.paragraphs.iter().enumerate().take(place.paragraphs.end) {
@@ -44,7 +44,7 @@ impl Flat {
         self.positions.partition_point(|&p| p < at)
     }
 
-    fn position(&self, index: usize) -> Position {
+    pub(crate) fn position(&self, index: usize) -> Position {
         self.positions
             .get(index)
             .copied()

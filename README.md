@@ -2,11 +2,23 @@
 
 WriteThen is an open-source word processor that aims to behave like **WriteNow**, the fast, compact word processor for the classic Macintosh (T/Maker, 1980s–1990s). The goal is a faithful re-creation of how WriteNow worked: editing, selection, the ruler, styles, pagination, footnotes, headers and footers, and its file format. It runs on modern systems, macOS first, with Linux, Windows and the web to follow.
 
-**Status:** research and core. There is no application to use yet. What exists:
+**Status:** a core and a web page to try it in; the macOS application comes next. What exists:
 
 - a specification of WriteNow's behaviour in [`spec/`](spec/): menus, dialogs, the file format, line breaking, keyboard and mouse, editing and undo, find and replace, printing, each backed by experiments;
 - a Rust core in [`core/`](core/) that reads and writes WriteNow 4 documents (WriteNow opens what it writes, and so does libmwaw), breaks lines as WriteNow does, and replays the lab's recorded keyboard, mouse and editing sessions with WriteNow's results;
-- a C interface for the native application shells in [`ffi/`](ffi/); the macOS application comes next.
+- a C interface for the native application shells in [`ffi/`](ffi/);
+- a web page in [`web/`](web/) with the core as WebAssembly: writing, styles, tables, pictures, the ruler, notes, headers and footers, find and replace, spelling, page setup, print preview and printing, opening and saving WriteNow 4 documents.
+
+## Try it
+
+With Rust and its `wasm32-unknown-unknown` target installed:
+
+```
+web/build.sh
+python3 -m http.server -d target/web
+```
+
+Then open <http://localhost:8000>. The page works in the browser alone: documents are opened from and saved to your computer, and nothing is sent anywhere.
 
 ## How it works
 
@@ -22,4 +34,4 @@ WriteThen is an independent project, inspired by WriteNow. It is not affiliated 
 
 ## License
 
-Apache License 2.0, see [LICENSE](LICENSE).
+Apache License 2.0, see [LICENSE](LICENSE). The word list in [`words/`](words/) comes from SCOWL and has its own, similarly free terms: see [words/COPYRIGHT](words/COPYRIGHT).

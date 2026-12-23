@@ -27,6 +27,7 @@ const MENUS = {
       { ...key(undo, "alt+z"), off: undo === "Can't Undo" }, LINE,
       key("Cut", "alt+x"), key("Copy", "alt+c"), key("Paste", "alt+v"), call("Clear", "clear"), key("Select All", "alt+a"), LINE,
       named("Find/Replace…", "find", "alt+f"), named("Find Again", "findAgain", "alt+g"), LINE,
+      named("Check Spelling…", "spelling", "alt+e"),
       named(entire ? "Count…" : "Count Selection…", "count"),
       { ...named("Change Case…", "changeCase", "alt+shift+w"), off: entire },
     ];

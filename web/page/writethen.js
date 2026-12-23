@@ -10,6 +10,7 @@ import { buildFind } from "./find.js";
 import { buildMenus } from "./menus.js";
 import { preview, printDocument } from "./print.js";
 import { buildRuler } from "./ruler.js";
+import { buildSpelling } from "./spelling.js";
 import { buildStyles } from "./styles.js";
 
 const $ = (id) => document.getElementById(id);
@@ -154,6 +155,7 @@ keys.addEventListener("blur", draw);
 function use(next, title) {
   session.close();
   [session, name] = [next, title];
+  spelling.ready(session);
   session.call("set_window_height", desk.clientHeight);
   desk.scrollTop = 0;
   refresh(false);
@@ -255,6 +257,9 @@ const showFind = buildFind($("find"), (...args) => {
   refresh();
 }, focusText);
 
+const spelling = buildSpelling($("spelling"), Session, act, focusText);
+spelling.ready(session);
+
 const print = () => printDocument(session).then(focusText);
 const commands = {
   pageSetup,
@@ -268,6 +273,8 @@ const commands = {
   // With nothing looked for yet it opens the panel, as WriteNow does.
   findAgain: () => (session.json("find_json").find ? act((s) => s.find(undefined, undefined, -1, 1)) : commands.find()),
   "alt+g": () => commands.findAgain(),
+  spelling: () => spelling.open(session).then((there) => there || alertBox("The word list could not be loaded.", ["OK"])),
+  "alt+e": () => commands.spelling(),
   changeCase: () => {
     if (session.json("count_json").entire) return;
     caseDialog().then((c) => c !== null && act((s) => s.call("change_case", c)));
