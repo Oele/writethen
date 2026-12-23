@@ -60,6 +60,9 @@ WriteNow is not a startup item: `wn start` opens it from the Finder once AgentBr
 - `wn stop` waits until the emulator has exited. Otherwise the dying instance keeps writing AgentBridge's heartbeat and the next start believes WriteNow is already up.
 - Without `DBUS_SESSION_BUS_ADDRESS=disabled:`, SDL starts a desktop portal process on the private display.
 - WriteNow cannot save onto the shared "Unix" volume: it reports "A nonexistent file path was specified". Save onto Macintosh HD and copy the file out with `getfile`.
+- A long document opened from the shared volume (100 paragraphs, P1) disappeared from it when it was saved with Save As onto Macintosh HD; short ones (F6) stayed. Whether a real Mac would do the same is not known: experiments copy such a document onto the shared volume afresh before each run.
+- After a document was opened from the shared volume, the Print dialog's file dialog starts there, and the PostScript file lands on the shared volume (`printps` looks there too).
+- `m discard` expects the "Save changes?" dialog; after a save without later changes, use `m closeany`, or the click lands on the desktop and brings the Finder to the front.
 - AgentBridge 1.0.1 does not implement `retrieve_file`, `open_document` or launching by creator, and `launch_app` with a path reports success but starts nothing here.
 - In Standard File dialogs the file list has the keyboard focus after you change folders. `savedoc` clicks into the name field and erases it instead of pressing Tab, which raced with the focus change.
 - Wait on the screen, not on fixed pauses. Typing right after File > New lost the first seven characters once (`m new` waits for the empty window); a menu released before WriteNow had drawn it chose nothing (`m menu` waits for the item's highlight); the first Save As after a boot is slow (`savedoc` waits for the dialog and each folder change).

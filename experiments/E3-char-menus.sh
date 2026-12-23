@@ -50,7 +50,7 @@ variant() {
   unset M_LOG
   m move 790 590; sleep 0.3; m hold 91 9 "E3-$name-menu" > /dev/null; sleep 0.5
   "$H/savedoc" "E3 $name" "$OUT/$name.wn" > /dev/null
-  m discard
+  m closeany
   echo "$name done"
 }
 
