@@ -1671,7 +1671,7 @@ impl<M: Metrics> Session<M> {
         let frame =
             crate::layout::Frame::new(&self.story.paragraphs[at.paragraph].format, self.width_of(Part::Body));
         let width = (frame.right - frame.left).round() as i32;
-        let table = crate::table::new_table(
+        let mut table = crate::table::new_table(
             columns,
             rows,
             crate::table::Format(d.format),
@@ -1679,6 +1679,9 @@ impl<M: Metrics> Session<M> {
             &empty,
             &self.metrics,
         );
+        for cell in &mut table.cells {
+            cell.format.state = crate::table::state::INSERTED;
+        }
         if table.height() > crate::paginate::PageFrame::of(&self.paper).window() {
             self.alert = Some(TABLE_TOO_TALL.to_owned());
             return;
@@ -1695,6 +1698,64 @@ impl<M: Metrics> Session<M> {
         self.caret(Position::new(0, 0));
     }
 
+    /// Makes the cell being edited the chosen one (see [`crate::table::state`]).
+    fn choose_cell(&mut self) {
+        if let Part::Cell(_, c) = self.target {
+            self.edit_table(|t, _| crate::table::choose(t, c..c + 1));
+        }
+    }
+
+    /// Runs `f` on the table whose cell is being edited, that cell's text in its place.
+    fn edit_table<R>(&mut self, f: impl FnOnce(&mut crate::document::Table, &dyn Metrics) -> R) -> Option<R> {
+        let Part::Cell(p, c) = self.target else { return None };
+        let table = self.rest.body.paragraphs[p].table_before.as_deref_mut()?;
+        table.cells[c].story = std::mem::take(&mut self.story);
+        let result = f(table, &self.metrics);
+        self.story = std::mem::take(&mut table.cells[c].story);
+        Some(result)
+    }
+
+    /// The table palette, which stands at the window's right while the insertion point is in a
+    /// table (T3c: gone after a click below the table): which tool is at `y` when `x` is on it.
+    /// Its nine tools are 26 pixels apart, the first from y 76 (T3).
+    fn palette_tool(&self, x: i32, y: i32) -> Option<i32> {
+        let on = matches!(self.target, Part::Cell(..)) && (458..=485).contains(&x) && (76..310).contains(&y);
+        on.then(|| (y - 76) / 26 + 1)
+    }
+
+    /// A click on the table palette's tool (T3 to T3c). Clicked, a tool acts on the whole
+    /// table: only adding rows is modelled; tool 7 is dimmed.
+    fn palette_click(&mut self, tool: i32) -> Result<(), String> {
+        match tool {
+            2 => {
+                self.begin("Add Rows");
+                self.edit_table(|t, m| {
+                    let new = crate::table::add_rows(t, m);
+                    crate::table::choose(t, new);
+                });
+                self.finish();
+            }
+            7 => {}
+            _ => return Err(format!("table tool {tool} is not modelled")),
+        }
+        Ok(())
+    }
+
+    /// Tool 8's pop-up, the Color palette's swatches 9 pixels apart from 485,265 (T3b): the
+    /// colour fills the cell being edited, and the table record keeps it too (T3b fill8).
+    fn palette_fill(&mut self, x: i32, y: i32) -> Result<(), String> {
+        let rgb = palette((y - 265).div_euclid(9), (x - 485).div_euclid(9))
+            .ok_or_else(|| format!("no swatch at {x},{y}"))?;
+        let Part::Cell(_, c) = self.target else { return Ok(()) };
+        self.begin("Fill");
+        self.edit_table(|t, _| {
+            t.cells[c].format.fill = rgb;
+            t.format.fill = rgb;
+        });
+        self.finish();
+        Ok(())
+    }
+
     /// Tab and ⇧Tab in a cell: the next cell or the one before, in rows from left to right,
     /// with its text selected (T1 cells, T2 shifttab: "<" typed after ⇧Tab replaced "A1").
     /// Past the last cell or before the first nothing happens yet (T2 tabend is not
@@ -1702,9 +1763,19 @@ impl<M: Metrics> Session<M> {
     fn tab_to_cell(&mut self, back: bool) {
         let Part::Cell(p, c) = self.target else { return };
         let count = self.rest.body.paragraphs[p].table_before.as_ref().map_or(0, |t| t.cells.len());
+        // Past the last cell, rows are added as the palette's tool 2 adds them, and the
+        // insertion point goes to the start of the first cell (T3 to T3c tabend).
+        if !back && c + 1 == count {
+            self.edit_table(crate::table::add_rows);
+            self.retarget(Part::Cell(p, 0));
+            self.choose_cell();
+            self.caret(Position::new(0, 0));
+            return;
+        }
         let next = if back { c.checked_sub(1) } else { Some(c + 1).filter(|&n| n < count) };
         let Some(next) = next else { return };
         self.retarget(Part::Cell(p, next));
+        self.choose_cell();
         let last = self.story.paragraphs.len() - 1;
         let end = Position::new(last, self.story.paragraphs[last].text().len());
         self.selection = Selection { anchor: Position::new(0, 0), active: end, goal_x: None };
@@ -1815,11 +1886,15 @@ impl<M: Metrics> Session<M> {
         }
         let current = std::mem::take(&mut self.story);
         *slot(&mut self.rest, self.target) = current;
-        // A cell left behind sets its row's height (T1 cellret).
+        // A cell left behind sets its row's height (T1 cellret). Left for the main text, a
+        // table just inserted keeps every cell chosen (T1c: state 1).
         if let Part::Cell(p, _) = self.target {
             let body = if to == Part::Body { &mut self.rest.body } else { slot(&mut self.rest, Part::Body) };
             if let Some(t) = body.paragraphs[p].table_before.as_deref_mut() {
                 crate::table::refit(t, &self.metrics);
+                for cell in t.cells.iter_mut().filter(|c| c.format.state == crate::table::state::INSERTED) {
+                    cell.format.state = crate::table::state::CHOSEN;
+                }
             }
         }
         self.story = std::mem::take(slot(&mut self.rest, to));
@@ -2192,6 +2267,9 @@ impl<M: Metrics> Session<M> {
             return;
         }
         self.begin_typing();
+        if matches!(self.target, Part::Cell(..)) {
+            self.choose_cell();
+        }
         for c in text.chars() {
             // Over a selection, the text takes the format of the first selected character (E1).
             let format = self.typing_format_for_selection();
@@ -2600,29 +2678,10 @@ impl<M: Metrics> Session<M> {
         }
         let (x, y) = view.to_column(x, y);
         // In a table's cell the click goes to the cell's text; elsewhere to the main text.
-        let main = self.main_now();
-        let layout = self.layout_of(Part::Body);
-        let hit = main.paragraphs.iter().enumerate().find_map(|(p, paragraph)| {
-            let table = paragraph.table_before.as_deref()?;
-            let (left, top) = (paragraph.format.left_margin.as_points(), layout.tops[p] - table.height());
-            table
-                .cells
-                .iter()
-                .position(|c| {
-                    let r = c.rect;
-                    (left + f64::from(r.left)..left + f64::from(r.right)).contains(&x)
-                        && (top + f64::from(r.top)..top + f64::from(r.bottom)).contains(&y)
-                })
-                .map(|c| {
-                    let r = table.cells[c].rect;
-                    let inset = crate::table::INSET;
-                    (p, c, x - left - f64::from(r.left) - inset, y - top - f64::from(r.top) - inset)
-                })
-        });
-        drop(main);
-        match hit {
+        match self.cell_at(x, y) {
             Some((p, c, x, y)) => {
                 self.retarget(Part::Cell(p, c));
+                self.choose_cell();
                 self.click_text(x, y, count);
             }
             None => {
@@ -2630,6 +2689,31 @@ impl<M: Metrics> Session<M> {
                 self.click_text(x, y, count);
             }
         }
+    }
+
+    /// The table cell at a point in the column (as `PageView::to_column` gives it), if any:
+    /// its paragraph, its number, and the point from the top left of its text.
+    fn cell_at(&self, x: f64, y: f64) -> Option<(usize, usize, f64, f64)> {
+        let main = self.main_now();
+        let layout = self.layout_of(Part::Body);
+        main.paragraphs.iter().enumerate().find_map(|(p, paragraph)| {
+            let table = paragraph.table_before.as_deref()?;
+            let (left, top) = (paragraph.format.left_margin.as_points(), layout.tops[p] - table.height());
+            table
+                .cells
+                .iter()
+                .position(|c| {
+                    let r = c.rect;
+                    c.kind == 2
+                        && (left + f64::from(r.left)..left + f64::from(r.right)).contains(&x)
+                        && (top + f64::from(r.top)..top + f64::from(r.bottom)).contains(&y)
+                })
+                .map(|c| {
+                    let r = table.cells[c].rect;
+                    let inset = crate::table::INSET;
+                    (p, c, x - left - f64::from(r.left) - inset, y - top - f64::from(r.top) - inset)
+                })
+        })
     }
 
     /// A click (`count` in a row) in the text, at pixels from the paper's left edge and the
@@ -2659,6 +2743,35 @@ impl<M: Metrics> Session<M> {
             return;
         }
         let (x, y) = self.page_view().to_column(x, y);
+        // Within a cell a drag selects its text. From one cell into another it chooses the
+        // cells of the rectangle they span, drawn inverted (T3c drag, dragrow); the text
+        // selection stays (not modelled). Out of the table, untested.
+        if let Part::Cell(p, c) = self.target {
+            match self.cell_at(x, y) {
+                Some((q, d, x, y)) if (q, d) == (p, c) => self.extend_text(x, y),
+                Some((q, d, _, _)) if q == p => self
+                    .edit_table(|t, _| {
+                        let (a, b) = (t.cells[c].rect, t.cells[d].rect);
+                        let span = crate::document::CellRect {
+                            top: a.top.min(b.top),
+                            left: a.left.min(b.left),
+                            bottom: a.bottom.max(b.bottom),
+                            right: a.right.max(b.right),
+                        };
+                        for cell in t.cells.iter_mut().filter(|cell| cell.kind == 2) {
+                            let r = cell.rect;
+                            let inside = r.top >= span.top
+                                && r.left >= span.left
+                                && r.bottom <= span.bottom
+                                && r.right <= span.right;
+                            cell.format.state = if inside { crate::table::state::CHOSEN } else { 0 };
+                        }
+                    })
+                    .unwrap_or(()),
+                _ => {}
+            }
+            return;
+        }
         self.extend_text(x, y);
     }
 
@@ -2804,6 +2917,10 @@ impl<M: Metrics> Session<M> {
             "click" if self.style_list.is_some() => self.style_list_click(n(0)?, n(1)?),
             "click" if self.date_time_open => self.date_time_click(n(0)?, n(1)?),
             "click" if self.table_dialog.is_some() => self.table_dialog_click(n(0)?, n(1)?, 1),
+            "click" if self.palette_tool(n(0)?, n(1)?).is_some() => {
+                self.palette_click(self.palette_tool(n(0)?, n(1)?).unwrap_or(0))?
+            }
+            "pick" if self.palette_tool(n(0)?, n(1)?) == Some(8) => self.palette_fill(n(2)?, n(3)?)?,
             "dclick" if self.table_dialog.is_some() => self.table_dialog_click(n(0)?, n(1)?, 2),
             "click"
                 if self.style_dialog.as_ref().is_some_and(|d| d.affects.is_some())
@@ -3512,25 +3629,30 @@ mod tests {
         let lab = std::path::Path::new(&lab);
         let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
         let metrics = ScreenMetrics::parse(&metrics);
-        type Cells = Vec<(String, crate::document::CellRect, crate::format::Rgb, [[u8; 2]; 4])>;
+        type Cell = (String, crate::document::CellRect, u8, crate::format::Rgb, [[u8; 2]; 4]);
+        type Cells = (crate::document::CellRect, Vec<Cell>);
         let shape = |doc: &Document| -> Vec<(String, Option<Cells>)> {
             doc.body
                 .paragraphs
                 .iter()
                 .map(|p| {
                     let cells = p.table_before.as_ref().map(|t| {
-                        t.cells
+                        let cells = t
+                            .cells
                             .iter()
-                            .map(|c| (c.story.text(), c.rect, c.format.fill, c.format.borders))
-                            .collect()
+                            .map(|c| {
+                                (c.story.text(), c.rect, c.format.state, c.format.fill, c.format.borders)
+                            })
+                            .collect();
+                        (t.rect, cells)
                     });
                     (p.text().to_owned(), cells)
                 })
                 .collect()
         };
-        let mut seen = 0;
+        let (mut seen, mut skipped) = (0, Vec::new());
         let mut failures = Vec::new();
-        for experiment in ["T1", "T1c", "T2"] {
+        for experiment in ["T1", "T1c", "T2", "T3", "T3b", "T3c"] {
             let Ok(dir) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut names: Vec<String> = dir
                 .flatten()
@@ -3538,9 +3660,8 @@ mod tests {
                 .collect();
             names.sort();
             for name in names {
-                // T2 tabend: Tab past the last cell is not understood yet. T1 f5: the run in
-                // which the Mac began to fail; WriteNow saved no table.
-                if name == "tabend" || (experiment, name.as_str()) == ("T1", "f5") {
+                // T1 f5: the run in which the Mac began to fail; WriteNow saved no table.
+                if (experiment, name.as_str()) == ("T1", "f5") {
                     continue;
                 }
                 let Ok(data) = std::fs::read(lab.join("docs").join(experiment).join(format!("{name}.wn")))
@@ -3552,9 +3673,16 @@ mod tests {
                     std::fs::read_to_string(lab.join("docs").join(experiment).join(format!("{name}.log")))
                         .unwrap();
                 let mut session = Session::new(&metrics);
-                if let Err(e) = log.lines().try_for_each(|line| session.apply(line)) {
-                    failures.push(format!("{experiment} {name}: {e}"));
-                    continue;
+                match log.lines().try_for_each(|line| session.apply(line)) {
+                    Err(e) if e.contains("not modelled") => {
+                        skipped.push(format!("{experiment} {name}"));
+                        continue;
+                    }
+                    Err(e) => {
+                        failures.push(format!("{experiment} {name}: {e}"));
+                        continue;
+                    }
+                    Ok(()) => {}
                 }
                 let (ours, theirs) = (shape(&session.document()), shape(&theirs));
                 if ours != theirs {
@@ -3565,7 +3693,7 @@ mod tests {
             }
         }
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
-        eprintln!("replayed {seen} table logs");
+        eprintln!("replayed {seen} table logs; tools not modelled in {}", skipped.join(", "));
     }
 
     /// T1c and T1: a table on the screen where WriteNow drew it, measured in the shots: its

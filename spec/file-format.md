@@ -176,15 +176,17 @@ Bytes 0xf1, 0xf2, 0xf8, 0xf9, 0xfb and 0xfe have not been seen.
 | Offset | Size | Meaning | Values seen |
 |---|---|---|---|
 | 0 | 1 | 1 table, 2 cell | |
-| 1 | 1 | 5 in a table just inserted, whose cells are then all selected; 1 once a click elsewhere took the selection away (T1c) and in the cell typed in last; 0 in the others; the table record had 5, 1 or 0 | 0, 1, 5 |
+| 1 | 1 | a cell's: 5 in a table just inserted, whose cells are then all chosen; 1 once a click elsewhere took that away (T1c), and in the cells chosen (spec/tables.md, "Choosing cells"); 0 in the others; the table record had 5, 1 or 0, and 2 inside a table (below) | 0, 1, 2, 5 |
 | 2 | 1 | 0 | |
-| 3 | 1 | the fill, a colour table index: 7 white, 0 black (the heading cells of formats 6 and 8) | 0, 7 |
+| 3 | 1 | the fill, a colour table index: 7 white, 0 black (the heading cells of formats 6 and 8); a colour from the table palette's tool 8 is added to the colour table (T3b: index 8) | 0, 7, 8 |
 | 4 | 8 | the lines along the cell's top, right, bottom and left edges, two bytes each: 1 a line, 0 none, then 0 | |
 | 12 | 6 | 0 | |
 | 18 | 8 | the cell's rectangle in points from the table's top left corner: top, left, bottom, right | |
 | 26 | 2 | 0 | |
 
-In the table record the rectangle is the table's: 0, 0, its height, its width. Its fill and lines vary with the format chosen in the dialog and do not match its cells' (with the preselected first format untouched: 0 and no lines; with the first format clicked: 5 and four lines); what they are for is *unknown*.
+In the table record the rectangle is the table's: 0, 0, its height, its width. After the table palette added rows it is taller than the cells by the rows' height, and the text after the table starts at its bottom (T3b, T3c; spec/tables.md).
+
+The table palette's scissors left a record with first byte 1 inside a table, state 2, no lines, with a cell's rectangle, followed by paragraphs as a cell's are (T3b, T3c); WriteThen keeps it among the cells as it found it. What it means is *unknown*. Its fill and lines vary with the format chosen in the dialog and do not match its cells' (with the preselected first format untouched: 0 and no lines; with the first format clicked: 5 and four lines); what they are for is *unknown*.
 
 Next cells overlap by a point, sharing the line between them: in a 2 by 2 table the cells are 0-234 and 233-467 wide and 0-22 and 21-43 high. A new table is as wide as the column allows: each of n columns is ⌈468/n⌉ points, the table n·⌈468/n⌉ − (n − 1) (2 to 8 columns: 234, 156, 117, 94, 78, 67, 59). A row is 22 points for a line of 16, 38 for two such lines (T1 cellret): 6 more than its text. The index entry's height counts the table's height and the lines after it (59 = 43 + 16).
 

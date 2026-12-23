@@ -656,6 +656,21 @@ fn story(
                         }
                     }
                     record::TABLE => match (fields.first(), cell_record(&fields, colors)) {
+                        (Some(&kind @ (1 | 2)), Some((cell, rect))) if table.is_some() => {
+                            if let Some((t, at)) = table.as_mut() {
+                                if let Some(last) = t.cells.last_mut() {
+                                    drop_last_mark(&mut last.story);
+                                }
+                                let paragraph = Paragraph::new("", format.clone(), ruler);
+                                t.cells.push(Cell {
+                                    kind,
+                                    format: cell,
+                                    rect,
+                                    story: Story { paragraphs: vec![paragraph] },
+                                });
+                                *at = Position::new(0, 0);
+                            }
+                        }
                         (Some(1), Some((cell, rect))) => {
                             // A table stands between paragraphs.
                             if pos.offset > 0 {
@@ -663,20 +678,6 @@ fn story(
                             }
                             table =
                                 Some((Table { format: cell, rect, cells: Vec::new() }, Position::new(0, 0)));
-                        }
-                        (Some(2), Some((cell, rect))) => {
-                            if let Some((t, at)) = table.as_mut() {
-                                if let Some(last) = t.cells.last_mut() {
-                                    drop_last_mark(&mut last.story);
-                                }
-                                let paragraph = Paragraph::new("", format.clone(), ruler);
-                                t.cells.push(Cell {
-                                    format: cell,
-                                    rect,
-                                    story: Story { paragraphs: vec![paragraph] },
-                                });
-                                *at = Position::new(0, 0);
-                            }
                         }
                         (Some(0), _) => {
                             if let Some((mut t, _)) = table.take() {

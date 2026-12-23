@@ -555,7 +555,11 @@ impl Encoder {
     fn table(&mut self, t: &Table, b: &mut TextBlock, tables: &mut Tables) {
         record(&mut b.bytes, record_kind::TABLE, &cell_fields(1, &t.format, &t.rect, tables));
         for cell in &t.cells {
-            record(&mut b.bytes, record_kind::TABLE, &cell_fields(2, &cell.format, &cell.rect, tables));
+            record(
+                &mut b.bytes,
+                record_kind::TABLE,
+                &cell_fields(cell.kind, &cell.format, &cell.rect, tables),
+            );
             self.after_table = true;
             for p in &cell.story.paragraphs {
                 self.paragraph(p, b, tables);

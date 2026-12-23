@@ -55,6 +55,9 @@ pub struct Table {
 /// One cell of a table.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cell {
+    /// 2 for a cell. A record of the table's kind (1) inside a table, as T3's scissors tool
+    /// left one, is kept here with 1, with the text after it (what it means is not known).
+    pub kind: u8,
     pub format: CellFormat,
     pub rect: CellRect,
     pub story: Story,

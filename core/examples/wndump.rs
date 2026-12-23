@@ -45,8 +45,12 @@ fn story(indent: &str, s: &writethen_core::document::Story) {
                 println!("{indent}   table {:?} {:?}", t.rect, t.format);
                 for c in &t.cells {
                     println!(
-                        "{indent}     cell {:?} state {} fill {:?} borders {:?}",
-                        c.rect, c.format.state, c.format.fill, c.format.borders
+                        "{indent}     {} {:?} state {} fill {:?} borders {:?}",
+                        if c.kind == 2 { "cell" } else { "kind-1" },
+                        c.rect,
+                        c.format.state,
+                        c.format.fill,
+                        c.format.borders
                     );
                     story(&format!("{indent}       "), &c.story);
                 }

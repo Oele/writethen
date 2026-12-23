@@ -42,6 +42,7 @@ cmd=$1; shift
 if [ -n "${M_LOG:-}" ]; then
   case $cmd in
     type|key|click|dclick|tclick|sclick|drag|ddrag|menu|submenu|color|pick) printf '%s\t%s\n' "$cmd" "$*" >> "$M_LOG";;
+    dragshot) printf 'drag\t%s %s %s %s\n' "$1" "$2" "$3" "$4" >> "$M_LOG";;
   esac
 fi
 if [ -n "${WRITETHEN_DRYRUN:-}" ]; then exit 0; fi
@@ -84,6 +85,12 @@ case $cmd in
     glide "$1" "$2" "$3" "$4"; sleep 0.3
     xdotool mouseup 1
     if [ -n "${5:-}" ]; then xdotool keyup "$5"; fi;;
+  dragshot) # dragshot X1 Y1 X2 Y2 NAME: press at X1,Y1, glide to X2,Y2, photograph, release
+    mv "$1" "$2"; sleep 0.2
+    xdotool mousedown 1; sleep 0.3
+    glide "$1" "$2" "$3" "$4"; sleep 0.8
+    mkdir -p "$LAB/shots"; import -window root "$LAB/shots/$5.png"; echo "$LAB/shots/$5.png"
+    xdotool mouseup 1;;
   menu)
     press_title "$1" "$2"; sleep 0.2
     glide "$1" "$2" "$3" "$4"; wait_item "$3" "$4"; sleep 0.1; xdotool mouseup 1;;

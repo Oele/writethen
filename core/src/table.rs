@@ -61,7 +61,7 @@ pub fn new_table(
         if r == 0 && format.merged_heading() {
             let fill = if matches!(format.0, 6 | 8) { Rgb::BLACK } else { Rgb::WHITE };
             let format = CellFormat { state: 1, fill, ..CellFormat::default() };
-            cells.push(Cell { format, rect: rect(0, columns), story: story.clone() });
+            cells.push(Cell { kind: 2, format, rect: rect(0, columns), story: story.clone() });
             continue;
         }
         for c in 0..columns {
@@ -85,7 +85,7 @@ pub fn new_table(
                     f.fill = Rgb::BLACK;
                 }
             }
-            cells.push(Cell { format: f, rect: rect(c, c + 1), story: story.clone() });
+            cells.push(Cell { kind: 2, format: f, rect: rect(c, c + 1), story: story.clone() });
         }
     }
     let right = cells.iter().map(|c| c.rect.right).max().unwrap_or(0);
@@ -109,18 +109,24 @@ pub fn cell_layout(cell: &Cell, metrics: &dyn Metrics) -> Layout {
 /// with it, each sharing its top line with the bottom line of the row above. A cell over
 /// several rows grows the last of them if its text needs more.
 pub fn refit(table: &mut Table, metrics: &dyn Metrics) {
-    let mut tops: Vec<i16> = table.cells.iter().map(|c| c.rect.top).collect();
+    // What the table record's rectangle has beyond the cells (after rows were added, T3c)
+    // stays. Records of the table's kind inside the table are left as they are.
+    let extra = (table.rect.bottom - cells_bottom(table)).max(0);
+    let rows: Vec<usize> = (0..table.cells.len()).filter(|&i| table.cells[i].kind == 2).collect();
+    let mut tops: Vec<i16> = rows.iter().map(|&i| table.cells[i].rect.top).collect();
     tops.sort_unstable();
     tops.dedup();
     let row_of = |y: i16| tops.iter().position(|&t| t >= y).unwrap_or(tops.len());
     // Each cell's first row and the row after its last.
-    let spans: Vec<(usize, usize)> = table
-        .cells
+    let spans: Vec<(usize, usize)> = rows
         .iter()
-        .map(|c| (row_of(c.rect.top), row_of(c.rect.bottom - 1).max(row_of(c.rect.top) + 1)))
+        .map(|&i| table.cells[i].rect)
+        .map(|r| (row_of(r.top), row_of(r.bottom - 1).max(row_of(r.top) + 1)))
         .collect();
-    let needs: Vec<i32> =
-        table.cells.iter().map(|c| (cell_layout(c, metrics).height() + 2.0 * INSET).round() as i32).collect();
+    let needs: Vec<i32> = rows
+        .iter()
+        .map(|&i| (cell_layout(&table.cells[i], metrics).height() + 2.0 * INSET).round() as i32)
+        .collect();
     let mut heights = vec![0; tops.len()];
     for (&(a, b), &need) in spans.iter().zip(&needs) {
         if b == a + 1 {
@@ -142,11 +148,71 @@ pub fn refit(table: &mut Table, metrics: &dyn Metrics) {
         y += h - 1;
     }
     new_tops.push(y);
-    for (cell, &(a, b)) in table.cells.iter_mut().zip(&spans) {
+    for (&i, &(a, b)) in rows.iter().zip(&spans) {
+        let cell = &mut table.cells[i];
         cell.rect.top = new_tops[a] as i16;
         cell.rect.bottom = (new_tops[b] + 1) as i16;
     }
-    table.rect.bottom = table.cells.iter().map(|c| c.rect.bottom).max().unwrap_or(0);
+    table.rect.bottom = cells_bottom(table) + extra;
+}
+
+/// The cells' state bytes as WriteNow saves them (T1 to T3c): 5 for every cell right after
+/// Insert Table, all chosen; 1 for each of them once a click outside the table ends that; 1
+/// for the cell the insertion point went to by typing, Tab or a click, 0 for the others.
+pub mod state {
+    pub const INSERTED: u8 = 5;
+    pub const CHOSEN: u8 = 1;
+}
+
+/// Makes the cells in `chosen` the chosen ones (state 1), the others not (0).
+pub fn choose(table: &mut Table, chosen: std::ops::Range<usize>) {
+    for (i, cell) in table.cells.iter_mut().enumerate() {
+        if cell.kind == 2 {
+            cell.format.state = if chosen.contains(&i) { state::CHOSEN } else { 0 };
+        }
+    }
+}
+
+/// The bottom of the table's lowest cell.
+fn cells_bottom(table: &Table) -> i16 {
+    table.cells.iter().filter(|c| c.kind == 2).map(|c| c.rect.bottom).max().unwrap_or(0)
+}
+
+/// The table palette's tool 2, and Tab in the last cell (T3, T3b, T3c): as many rows as the
+/// table has, copies of its last row emptied, go below it. The table record's rectangle grows
+/// by twice their height, so that white space that high shows below the cells. Returns the
+/// new cells.
+pub fn add_rows(table: &mut Table, metrics: &dyn Metrics) -> std::ops::Range<usize> {
+    let mut tops: Vec<i16> = table.cells.iter().filter(|c| c.kind == 2).map(|c| c.rect.top).collect();
+    tops.sort_unstable();
+    tops.dedup();
+    let Some(&last) = tops.last() else { return 0..0 };
+    let row: Vec<Cell> = table
+        .cells
+        .iter()
+        .filter(|c| c.kind == 2 && c.rect.top == last)
+        .map(|c| {
+            let first = &c.story.paragraphs[0];
+            let empty = Paragraph::new("", first.runs()[0].format.clone(), first.format.clone());
+            let mut format = c.format.clone();
+            format.state = 0;
+            Cell { kind: 2, format, rect: c.rect, story: Story { paragraphs: vec![empty] } }
+        })
+        .collect();
+    let before = cells_bottom(table);
+    let start = table.cells.len();
+    // Each new row starts a point lower than the one before; refit gives them their heights.
+    for top in (before - 1..).take(tops.len()) {
+        for c in &row {
+            let mut cell = c.clone();
+            cell.rect.top = top;
+            cell.rect.bottom = top + 1;
+            table.cells.push(cell);
+        }
+    }
+    refit(table, metrics);
+    table.rect.bottom += cells_bottom(table) - before;
+    start..table.cells.len()
 }
 
 #[cfg(test)]
