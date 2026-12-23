@@ -9,6 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // `WriteThen --selftest FOLDER` tries the application out and leaves pictures there.
         let arguments = CommandLine.arguments
         if let n = arguments.firstIndex(of: "--selftest"), n + 1 < arguments.count {
+            // A line at a time, so that a crash leaves what came before it.
+            setlinebuf(stdout)
             // Not on the main queue: what the application puts there has to run while the test waits.
             RunLoop.main.perform { SelfTest(URL(fileURLWithPath: arguments[n + 1])).run() }
         }

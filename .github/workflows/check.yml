@@ -3,7 +3,8 @@
 name: check
 on:
   push:
-    branches: [main]
+    # On a branch try/… it is tried out here without being published.
+    branches: [main, "try/**"]
   pull_request:
 permissions:
   contents: read
@@ -32,6 +33,7 @@ jobs:
           path: target/web
   # The same on an Apple processor. Nothing waits for it: its runners are often not to be had.
   core-mac:
+    if: github.ref == 'refs/heads/main'
     runs-on: macos-latest
     concurrency:
       group: core-mac-${{ github.ref }}
@@ -52,10 +54,16 @@ jobs:
       - run: swift --version && sw_vers
       - run: bash mac/build.sh test
         env:
-          UNIVERSAL: 1
+          UNIVERSAL: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
           BUILD: ${{ github.run_number }}
       - run: target/mac/WriteThen.app/Contents/MacOS/WriteThen --selftest target/mac/selftest
         timeout-minutes: 5
+      # Once more in the debugger, which shows where a crash comes from.
+      - if: failure()
+        timeout-minutes: 4
+        run: |
+          lldb --batch -o run -k "thread backtrace -c 70" -k quit -- \
+            target/mac/WriteThen.app/Contents/MacOS/WriteThen --selftest target/mac/again
       - uses: actions/upload-artifact@v7
         if: always()
         with:
