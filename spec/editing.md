@@ -49,6 +49,17 @@ E9 (20 variants, once each) typed "Alpha bravo charlie.", selected a word, cut, 
 - Paste puts a space before the words, unless there is one, or the paragraph starts there, or an opening bracket stands before it; and one after them when a letter follows. The insertion point then stands after that space: `bravo #Alpha bravo charlie.`, `Alpha bravo cha bravo #rlie.`, `Alpha bravo# bravo charlie.`, `Alpha bravo charlie. bravo#`, `… charlie. (bravo#`, `… charlie. x- bravo#` (before, middle, after, end, bracket, dash). Pasted over a double-clicked word it added none, both spaces being there (over).
 - Assumed: what counts as an opening bracket besides `(`, digits as letters, and the added space's format, that of the text before it.
 
+## Pasting paragraphs
+
+E10 (28 variants, once each, opartmid and oallmid twice) copied text with rulers and styles of its own and pasted it in the same document or in another one, then typed "#". The core replays all of them.
+
+- A piece of one paragraph, without its mark, goes on in the paragraph it is pasted in, with that one's ruler and paragraph style. Its characters change with the style: what they had from the old one they get from the new one. "Source" of 18 points from a style became Geneva 12 in Body Style (ostyled), "Alpha" of 18 points 12 in Header Style (usualword), "Bravo" of 12 points 18 in Paragraph Style-1 (wordup).
+- Of more than one paragraph, all after the first come with their own ruler and style. The text after the insertion point goes on in the last one and takes its ruler and style, its characters as above: "yankee" became Geneva 18 in Paragraph Style-1 (okeyedmid), "lta four" centred (indented).
+- The first of them joins the text before the insertion point, with that paragraph's ruler and style (part, all, indented, okeyedmid, ousualmid). At the start of a paragraph it keeps its own (two, triple, oall, okeyed, ousual, opartmid, oallmid).
+- Text that ends with a paragraph's mark, as after a triple click, leaves the rest of the paragraph it is pasted in as it was: "Bravo two", centred, pasted in "Echo five" gave "EcBravo two" and "#ho five", both left-aligned (triplemid), and at its end "Echo fiveBravo two" and an empty paragraph, both left-aligned (tripleend). In an empty paragraph at the end of the document the empty paragraph after it takes the ruler of the pasted one (otriple); in one before "Bravo two" it stays as it was (tripleempty).
+- Page breaks come along (broken); Keep on Same Page does not, and the paragraph pasted in keeps its own setting (kept).
+- Pasted in another document, the styles the text uses, those it names in passing included (ostyled), are added to that document's (ostyled, okeyed, ousual, ochars). One with a name that is there already takes the definition there: text of 18 points in Paragraph Style-1 became 14 points (oclash). This is as with Import Styles and Insert Document/Graphic… below.
+
 ## Change Case
 
 Edit ▸ Change Case… (⇧⌘W) offers Capitalize Words, Lowercase and Uppercase (the default button). E4 (each once) typed "alpha BRAVO charlie-delta o'neil 3d mcdonald" (Smart Quotes made the apostrophe ’), selected all and chose each:
@@ -216,6 +227,7 @@ For a text file WriteNow first asks "Does the text file “…” have line brea
 
 - What becomes of the notes of cells that are removed (T6): the core lets them go with their cells.
 - Inserting documents: what becomes of notes and headers in a document put in a header, a footer or a note (the core leaves them out) and of its tables in a cell (the core puts their text in, as Paste does); a document with other pages in its first header or footer; which kinds of text file besides Mac ones it reads.
+- Pasting (the core's assumptions): a table's cell gives all pasted paragraphs its own ruler; between the text and a header, a footer or a note, a paragraph keeps the style it had by name; plain text from another program takes the format and the ruler of the insertion point; notes and headers go along to another document as they do in the same one.
 - Where a Shift-click after typing starts the selection (the core: at the insertion point typing left).
 - Keep on Same Page for the paragraph after a table: the file has no place for it, and the core leaves the paragraph as it is.
 - Which other commands are steps (ruler changes, Font and Size, Clear, Find/Replace), whether Copy or a Style command at an insertion point ends a Typing step, and what Undo says after Select All.

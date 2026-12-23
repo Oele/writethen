@@ -46,7 +46,8 @@ impl<M: Metrics> Session<M> {
             Source::Document(styles) => styles.clone(),
             _ => self.rest.styles.clone(),
         };
-        let body = clip.story.clone();
+        let mut body = clip.story.clone();
+        body.name_styles(clip.own, style::BODY);
         Document {
             body,
             headers,
@@ -96,6 +97,7 @@ impl<M: Metrics> Session<M> {
             attached,
             cells: flags & CELLS != 0,
             words: flags & WORDS != 0,
+            own: style::BODY,
             source: Source::Document(doc.styles),
         });
         true
@@ -117,20 +119,23 @@ impl<M: Metrics> Session<M> {
             attached: Attached::default(),
             cells: false,
             words: false,
+            own: style::BODY,
             source: Source::Text,
         });
     }
 
     /// A clip as this document's own: its styles are this document's of the same name or new
-    /// ones, as for Insert Document/Graphic…, and text alone gets `format`.
-    pub(super) fn own_clip(&mut self, clip: &mut Clip, format: &CharFormat) {
+    /// ones, as for Insert Document/Graphic…, and text alone gets `format` and
+    /// `ruler`.
+    pub(super) fn own_clip(&mut self, clip: &mut Clip, format: &CharFormat, ruler: &ParaFormat) {
         match std::mem::take(&mut clip.source) {
             Source::Here => {}
             Source::Document(from) => {
                 let used = used_styles(clip, &from);
                 let mut taken = from.clone();
                 for (n, style) in taken.0.iter_mut().enumerate() {
-                    if !used.contains(&(n as u8)) {
+                    // The first place in the sheet is style 1's.
+                    if !used.contains(&(n as u8 + 1)) {
                         *style = None;
                     }
                 }
@@ -138,14 +143,12 @@ impl<M: Metrics> Session<M> {
                 let number = |n: u8| numbers[usize::from(n)];
                 let sheet = &self.rest.styles;
                 adopt_attached(&mut clip.attached, &from, sheet, &number);
-                let own = if self.own_style() == style::TABLE { 0 } else { self.own_style() };
-                adopt_story(&mut clip.story, (&from, style::BODY), (sheet, own), &number);
+                adopt_story(&mut clip.story, (&from, style::BODY), (sheet, style::BODY), &number);
             }
             Source::Text => {
+                clip.own = self.own_style();
                 for p in &mut clip.story.paragraphs {
-                    let len = p.text().len();
-                    p.change_format(0..len, |_| format.clone());
-                    p.set_empty_format(format);
+                    *p = Paragraph::new(p.text(), format.clone(), ruler.clone());
                 }
             }
         }

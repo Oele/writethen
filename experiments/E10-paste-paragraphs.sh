@@ -23,7 +23,8 @@
 #   usualpart usualword wordup   in usual, from "Al|pha" to "Bra|vo", pasted at the end; the
 #            word "Alpha" pasted after "Bravo", and "Bravo" after "Alpha"
 #   o...     the same copied, then pasted in a new document: opart, otriple, oall in an empty
-#            one; opartmid, oallmid in "Xray yankee" before "yankee"
+#            one; opartmid, oallmid in "Xray yankee", at its start: the new window stood 10
+#            pixels lower there, and the click before "yankee" came above the text
 #   ostyled okeyed ousual ochars     all of those sources, in an empty document; with "mid"
 #            after the name before "yankee"
 #   oclash   keyed, in a document with a Paragraph Style-1 of its own of 14 points
@@ -82,7 +83,7 @@ PASTE='m key alt+v; sleep 1'
 ALL='m key alt+a'
 PART='m drag 85 72 492 104'
 TRIPLE='m tclick 295 88'
-YANKEE='m type "Xray yankee"; sleep 0.5; m click 107 72; sleep 0.8'
+YANKEE='m type "Xray yankee"; sleep 0.5; m click 107 72; sleep 0.8; (unset M_LOG; m shot "E10-$name-before" > /dev/null)'
 variant part 'open rulers' "$PART" "$COPY" 'm click 89 136; sleep 0.8' "$PASTE"
 variant triple 'open rulers' "$TRIPLE" "$COPY" 'm click 73 136; sleep 0.8' "$PASTE"
 variant tripleend 'open rulers' "$TRIPLE" "$COPY" 'm click 400 136; sleep 0.8' "$PASTE"

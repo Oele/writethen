@@ -2,12 +2,13 @@
 
 WriteThen is an open-source word processor that aims to behave like **WriteNow**, the fast, compact word processor for the classic Macintosh (T/Maker, 1980s–1990s). The goal is a faithful re-creation of how WriteNow worked: editing, selection, the ruler, styles, pagination, footnotes, headers and footers, and its file format. It runs on modern systems, macOS first, with Linux, Windows and the web to follow.
 
-**Status:** a core and a web page to try it in; the macOS application comes next. What exists:
+**Status:** a core and a web page to try it in; the macOS application is being built. What exists:
 
 - a specification of WriteNow's behaviour in [`spec/`](spec/): menus, dialogs, the file format, line breaking, keyboard and mouse, editing and undo, find and replace, printing, each backed by experiments;
 - a Rust core in [`core/`](core/) that reads and writes WriteNow 4 documents (WriteNow opens what it writes, and so does libmwaw), breaks lines as WriteNow does, and replays the lab's recorded keyboard, mouse and editing sessions with WriteNow's results;
 - a C interface for the native application shells in [`ffi/`](ffi/);
-- a web page in [`web/`](web/) with the core as WebAssembly: writing, styles, tables, pictures, the ruler, notes, headers and footers, find and replace, spelling, page setup, print preview and printing, opening and saving WriteNow 4 documents.
+- a web page in [`web/`](web/) with the core as WebAssembly: writing, styles, tables, pictures, the ruler, notes, headers and footers, find and replace, spelling, page setup, print preview and printing, opening and saving WriteNow 4 documents;
+- the beginnings of the macOS application in [`mac/`](mac/), in Swift with AppKit.
 
 ## Try it
 

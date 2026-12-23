@@ -1958,12 +1958,14 @@ mod tests {
             let view = take(wt_view_json(b));
             assert!(view.contains(r#""text":"One","font":"Geneva","size":12,"style":1,"#), "{view}");
             assert_eq!(take(wt_undo_item(b)), "Undo Paste");
-            // Text alone takes the format it comes in.
+            // Text alone takes the format and the ruler it comes in.
+            wt_ruler_align(a, 2);
             wt_set_clipboard_text(a, c("x\r\ny\u{e001}\u{7}").as_ptr());
             wt_key(a, c("alt+v").as_ptr());
             let view = take(wt_view_json(a));
             assert!(view.contains(r#""text":"x","font":"Geneva","size":12,"style":1,"#), "{view}");
             assert!(view.contains(r#""text":"y","#), "{view}");
+            assert!(take(wt_format_json(a)).contains(r#""alignment":2"#));
             wt_session_free(a);
             wt_session_free(b);
         }

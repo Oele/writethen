@@ -366,6 +366,8 @@ struct Clip {
     cells: bool,
     /// Words selected by a double click, which get spaces round them when pasted (E9).
     words: bool,
+    /// The style of a paragraph that names none: its story's own.
+    own: u8,
     source: clipboard::Source,
 }
 
@@ -1000,12 +1002,12 @@ impl<M: Metrics> Session<M> {
             let last = paragraphs.len() - 1;
             let format = format_typed_at(&paragraphs[last], paragraphs[last].text().len());
             let ruler = paragraphs[last].format.clone();
-            paragraphs[last].end_with_mark();
+            paragraphs[last].mark = Some(format.clone());
             paragraphs.push(Paragraph::new("", format, ruler));
         }
         let attached = self.attached(start, end);
         let (words, source) = (self.takes_words(), clipboard::Source::Here);
-        Clip { story: Story { paragraphs }, attached, cells: false, words, source }
+        Clip { story: Story { paragraphs }, attached, cells: false, words, own: self.own_style(), source }
     }
 
     /// Whether the selection takes a paragraph's mark along (see `marked`). The main text's last
@@ -1038,7 +1040,7 @@ impl<M: Metrics> Session<M> {
         let mut after = empty.clone();
         after.table_before = Some(Box::new(crate::table::chosen_cells(table)?));
         let (story, source) = (Story { paragraphs: vec![empty, after] }, clipboard::Source::Here);
-        Some(Clip { story, attached, cells: true, words: false, source })
+        Some(Clip { story, attached, cells: true, words: false, own: style::BODY, source })
     }
 
     /// Empties the chosen cells, the stories their markers bring in going with the text (T5
@@ -1167,9 +1169,9 @@ impl<M: Metrics> Session<M> {
         self.finish();
     }
 
-    /// ⌘V: the clipboard's text and character formats replace the selection. (The rulers of
-    /// pasted paragraphs are untested, and so are markers in it: their headers, footers and
-    /// notes are pasted with them, but only into the main text.)
+    /// ⌘V: the clipboard takes the place of the selection, its paragraphs as in `put_in`. The
+    /// headers, footers and notes of markers in it come along into the main text (E5) and a cell
+    /// (T6 copy); elsewhere the markers are left out, which is untested.
     pub fn paste(&mut self) {
         let Some(mut clip) = self.clipboard.clone() else { return };
         if clip.brings_styles() {
@@ -1198,41 +1200,32 @@ impl<M: Metrics> Session<M> {
         let paragraph = &self.story.paragraphs[at.paragraph];
         let format = format_typed_at(paragraph, at.offset);
         let before = paragraph.text()[..at.offset].chars().next_back();
-        self.own_clip(&mut clip, &format);
+        let ruler = paragraph.format.clone();
+        self.own_clip(&mut clip, &format, &ruler);
+        clip.story.name_styles(clip.own, self.own_style());
         if body || cell {
             self.rest.attach(self.marks_to(at), std::mem::take(&mut clip.attached));
         }
         if clip.words && before.is_some_and(|c| !c.is_whitespace() && !opens(c)) {
             at = self.story.insert(at, " ", &format);
         }
-        for (i, p) in clip.story.paragraphs.iter().enumerate() {
-            if i > 0 {
-                at = self.story.insert(at, "\r", p.format_at(0));
-                if body && p.table_before.is_some() {
-                    let after = &mut self.story.paragraphs[at.paragraph];
-                    after.table_before = p.table_before.clone();
-                    // The file has no place for Keep on Same Page after a table.
-                    after.keep = false;
-                    // The paragraph after pasted cells is in Table Style (T5 cellcut).
-                    if clip.cells {
-                        after.format = p.format.clone();
-                    }
-                }
+        let mut parts = std::mem::take(&mut clip.story.paragraphs);
+        if clip.cells {
+            // The empty paragraph before the cells is only there to hold them (T13 cut).
+            parts[0].format = self.story.paragraphs[at.paragraph].format.clone();
+        }
+        for p in &mut parts {
+            // Keep on Same Page stays as it is around the text (E10 kept), and the file has no
+            // place for it after a table.
+            p.keep = self.story.paragraphs[at.paragraph].keep && p.table_before.is_none();
+            if !body {
+                p.break_before = Break::None;
             }
-            let mut offset = 0;
-            for run in p.runs() {
-                let text = &p.text()[offset..offset + run.len];
-                offset += run.len;
-                if let Some(graphic) = &run.graphic {
-                    at = self.story.insert_graphic(at, graphic.clone(), &run.format);
-                } else if body || cell {
-                    at = self.story.insert(at, text, &run.format);
-                } else {
-                    let text: String = text.chars().filter(|&c| !is_marker(c)).collect();
-                    at = self.story.insert(at, &text, &run.format);
-                }
+            if !(body || cell) {
+                p.remove_markers();
             }
         }
+        at = self.put_in(at, parts);
         let after = self.story.paragraphs[at.paragraph].text()[at.offset..].chars().next();
         if clip.words && after.is_some_and(char::is_alphanumeric) {
             at = self.story.insert(at, " ", &format);
@@ -4167,10 +4160,7 @@ impl<M: Metrics> Session<M> {
             }
         }
         if !in_body && !in_cell {
-            for p in &mut body.paragraphs {
-                let markers: Vec<_> = p.text().char_indices().filter(|&(_, c)| is_marker(c)).collect();
-                markers.into_iter().rev().for_each(|(at, c)| p.delete(at..at + c.len_utf8()));
-            }
+            body.paragraphs.iter_mut().for_each(Paragraph::remove_markers);
         }
         adopt_story(
             &mut body,
@@ -4187,15 +4177,6 @@ impl<M: Metrics> Session<M> {
         if in_body || in_cell {
             self.rest.attach(self.marks_to(at), attached);
         }
-        let own = self.own_style();
-        // A paragraph's text in the style and with the ruler of another.
-        let fit = |p: &mut Paragraph, to: &ParaFormat| {
-            let style = |f: &ParaFormat| sheet.get(if f.style == 0 { own } else { f.style });
-            if let (Some(was), Some(now)) = (style(&p.format), style(to)) {
-                follow_text(p, (&sheet, was), (&sheet, now), |n| n);
-            }
-            p.format = to.clone();
-        };
         // A file's blocks (spec/file-format.md) decide what Keep on Same Page holds for: the text
         // around goes on in the first and the last one of the source (I1 keptin, breakskept,
         // breaks). The paragraphs after this one do only if its ruler and characters where the
@@ -4229,8 +4210,34 @@ impl<M: Metrics> Session<M> {
                 p.keep = keep;
             }
         }
+        let end = self.put_in(at, parts);
+        self.caret(end);
+        self.finish();
+    }
+
+    /// Puts paragraphs in at `at`, for Paste and Insert Document/Graphic…; returns the place after
+    /// them. The first one goes on in the paragraph there, with its style and ruler, unless there
+    /// are more and it comes at that paragraph's start; the others keep their own, and the text
+    /// after `at` goes on in the last one. If that is empty, as after a paragraph's mark, the text
+    /// after `at` keeps its own, or, at the end of the story with none, those of the one before
+    /// (E10, I1). A cell's text has one ruler.
+    fn put_in(&mut self, at: Position, mut parts: Vec<Paragraph>) -> Position {
+        let own = self.own_style();
+        let sheet = &self.rest.styles;
+        // A paragraph's text in the style and with the ruler of another.
+        let fit = |p: &mut Paragraph, to: &ParaFormat| {
+            let style = |f: &ParaFormat| sheet.get(if f.style == 0 { own } else { f.style });
+            if let (Some(was), Some(now)) = (style(&p.format), style(to)) {
+                follow_text(p, (sheet, was), (sheet, now), |n| n);
+            }
+            p.format = to.clone();
+        };
+        let story_ends = at.paragraph + 1 == self.story.paragraphs.len();
+        let paragraphs = &mut self.story.paragraphs;
+        let here = paragraphs[at.paragraph].format.clone();
         let count = parts.len();
-        if in_cell {
+        parts[..count - 1].iter_mut().for_each(Paragraph::end_with_mark);
+        if matches!(self.target, Part::Cell(..)) {
             parts.iter_mut().for_each(|p| fit(p, &here));
         } else if count == 1 || at.offset > 0 {
             fit(&mut parts[0], &here);
@@ -4243,6 +4250,10 @@ impl<M: Metrics> Session<M> {
             head.set_empty_format(first.format_at(0));
         }
         head.join(first);
+        let mut before = head.format.clone();
+        if let [.., p, _] = &parts[..] {
+            before = p.format.clone();
+        }
         let end = match parts.last_mut() {
             None => {
                 let end = Position::new(at.paragraph, head.text().len());
@@ -4252,14 +4263,20 @@ impl<M: Metrics> Session<M> {
             Some(last) => {
                 head.end_with_mark();
                 let end = Position::new(at.paragraph + count - 1, last.text().len());
-                fit(&mut tail, &last.format.clone());
+                if !last.text().is_empty() || last.table_before.is_some() {
+                    fit(&mut tail, &last.format.clone());
+                } else if story_ends && tail.text().is_empty() {
+                    fit(&mut tail, &before);
+                    last.format = before;
+                } else {
+                    last.format = tail.format.clone();
+                }
                 last.join(tail);
                 end
             }
         };
         paragraphs.splice(at.paragraph + 1..at.paragraph + 1, parts);
-        self.caret(end);
-        self.finish();
+        end
     }
 
     /// The numbers another document's styles have here, by theirs: this document's style of the
@@ -5496,11 +5513,6 @@ fn height(layout: &Layout) -> f64 {
     layout.paragraphs.iter().flatten().map(|l| l.height).sum()
 }
 
-/// Whether a character in the main text brings in a header, a footer or a note.
-fn is_marker(c: char) -> bool {
-    matches!(c, special::FOOTNOTE | special::HEADER | special::FOOTER)
-}
-
 /// The entry of a menu whose items are 16 pixels apart from `first`, at `y`.
 fn item<T: Copy>(items: &[T], first: i32, y: i32) -> Option<T> {
     let i = (y - first).checked_div(16).filter(|_| (y - first) % 16 == 0)?;
@@ -5993,6 +6005,72 @@ mod tests {
             seen += 1;
         }
         eprintln!("imported styles in {seen} documents");
+    }
+
+    /// Replays E10's logs: paragraphs copied and pasted in the document they are from or in
+    /// another one, and compares the main text and the styles with what WriteNow saved.
+    #[test]
+    fn lab_replay_paste() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let Ok(entries) = std::fs::read_dir(lab.join("docs/E10")) else { return };
+        let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+        paths.sort();
+        let (mut seen, mut failures) = (0, Vec::new());
+        for path in paths.iter().filter(|p| p.extension().is_some_and(|e| e == "log")) {
+            let name = path.file_stem().unwrap().to_string_lossy();
+            let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
+            let want = crate::wn::read(&data).unwrap();
+            let mut session = Session::new(&metrics);
+            let log = std::fs::read_to_string(path).unwrap();
+            // The window of a new document stood 10 pixels lower when that of "rulers" was open,
+            // and the click before "yankee" came above its text.
+            let lower = log.starts_with("opendoc\trulers");
+            let log = if lower { log.replace("click\t107 72", "click\t107 62") } else { log };
+            for line in log.lines() {
+                let next = match line.split_once('\t') {
+                    Some(("opendoc", source)) => {
+                        let source = std::fs::read(lab.join("sources/E10").join(source)).unwrap();
+                        Session::open(crate::wn::read(&source).unwrap(), &metrics)
+                    }
+                    Some(("new", _)) => Session::new(&metrics),
+                    _ => {
+                        session.apply(line).unwrap();
+                        continue;
+                    }
+                };
+                let clip = std::mem::replace(&mut session, next).clipboard();
+                assert!(clip.is_none_or(|c| session.set_clipboard(&c)));
+            }
+            let got = session.document();
+            let shown = |d: &Document| -> Vec<String> {
+                let runs = |p: &Paragraph| {
+                    let run = |r: &crate::document::Run| {
+                        format!("{} {} {} {}", r.len, r.format.size, r.format.bold, r.format.style)
+                    };
+                    p.runs().iter().map(run).collect::<Vec<_>>().join(", ")
+                };
+                let paragraph = |p: &Paragraph| {
+                    let f = &p.format;
+                    let kept = (f.style, f.alignment, f.left_margin.0, p.break_before, p.keep);
+                    let mark = p.mark.as_ref().map(|m| (m.size, m.bold, m.style));
+                    format!("{:?} [{}] {kept:?} mark {mark:?}", p.text(), runs(p))
+                };
+                let styles = d.styles.numbers().skip(7).filter_map(|n| d.styles.get(n));
+                let styles = styles.map(|s| format!("{} {:?} {}", s.name, s.kind, s.chars.size));
+                d.body.paragraphs.iter().map(paragraph).chain(styles).collect()
+            };
+            let (want, got) = (shown(&want), shown(&got));
+            if want != got {
+                let lines = |l: &[String]| l.join("\n            ");
+                failures.push(format!("{name}:\n  WriteNow {}\n  ours     {}", lines(&want), lines(&got)));
+            }
+            seen += 1;
+        }
+        eprintln!("replayed {seen} E10 logs");
+        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
     /// Replays S1's and S2's logs in the order they ran, with the Find/Replace window's state

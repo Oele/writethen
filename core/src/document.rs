@@ -385,6 +385,13 @@ impl Paragraph {
         pieces
     }
 
+    /// Takes out the markers that bring in a header, a footer or a note.
+    pub fn remove_markers(&mut self) {
+        let brings = |c: char| matches!(c, special::FOOTNOTE | special::HEADER | special::FOOTER);
+        let markers: Vec<_> = self.text.char_indices().filter(|&(_, c)| brings(c)).collect();
+        markers.into_iter().rev().for_each(|(at, c)| self.delete(at..at + c.len_utf8()));
+    }
+
     /// Another paragraph now follows this one, a story's last: it gets a mark, in the format of
     /// its end.
     pub fn end_with_mark(&mut self) {
@@ -707,6 +714,15 @@ impl Story {
         let last = flat.len().saturating_sub(1);
         flat[..last].iter_mut().for_each(Paragraph::end_with_mark);
         self.paragraphs = flat;
+    }
+
+    /// For text that goes from one story to another: a paragraph that names no style has the
+    /// story's own, `from` where it comes from and `to` here. (A table's cells name theirs.)
+    pub fn name_styles(&mut self, from: u8, to: u8) {
+        for p in &mut self.paragraphs {
+            let style = if p.format.style == 0 { from } else { p.format.style };
+            p.format.style = if style == to && to != crate::style::TABLE { 0 } else { style };
+        }
     }
 
     /// Inserts `s` at `at` in `format`. A carriage return or line feed in `s` ends a paragraph:

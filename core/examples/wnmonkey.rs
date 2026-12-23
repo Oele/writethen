@@ -91,7 +91,7 @@ const WORDS: [&str; 9] = [
 
 fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
     let (x, y) = (n.next(620) as f64, n.next(900) as f64);
-    match n.next(60) {
+    match n.next(63) {
         0..=9 => {
             let word = n.of(&WORDS);
             s.type_text(word);
@@ -323,6 +323,27 @@ fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
             }
             "keep document".to_owned()
         }
+        58 => {
+            s.set_clipboard_text("One\r\ntwo\t\u{e000}three\n\n");
+            s.paste();
+            "paste another program's text".to_owned()
+        }
+        // Copied and pasted as if from another document: from the kept one, or from this one.
+        59 => {
+            let mut other = Session::open(n.kept.clone(), s.metrics());
+            other.key("alt+a").unwrap();
+            other.copy();
+            let done = other.clipboard().is_some_and(|c| s.set_clipboard(&c));
+            s.paste();
+            format!("paste the kept document {done}")
+        }
+        60 => {
+            s.copy();
+            let done = s.clipboard().is_some_and(|c| s.set_clipboard(&c));
+            let _ = (s.clipboard_rtf(), s.clipboard_text());
+            s.paste();
+            format!("copy and paste as another document {done}")
+        }
         _ => {
             s.undo();
             "undo".to_owned()
@@ -400,6 +421,17 @@ fn round_trip(doc: &Document, metrics: &ScreenMetrics) -> Result<(), String> {
     differ(doc, &back).map_or(Ok(()), |d| Err(format!("written and read: {d}")))
 }
 
+/// Whether the paragraphs of the tables' cells all name their style, as the file has it.
+fn cells_name_styles(s: &Session<&ScreenMetrics>) -> Result<(), String> {
+    let doc = s.document();
+    let tables = doc.body.paragraphs.iter().filter_map(|p| p.table_before.as_ref());
+    let mut paragraphs = tables.flat_map(|t| &t.cells).flat_map(|c| &c.story.paragraphs);
+    match paragraphs.find(|p| p.format.style == 0) {
+        Some(p) => Err(format!("a cell's paragraph without a style: {:?}", p.text())),
+        None => Ok(()),
+    }
+}
+
 /// Whether the selection's ends lie in the text being edited.
 fn selection_in_text(s: &Session<&ScreenMetrics>) -> Result<(), String> {
     for at in [s.selection.anchor, s.selection.active] {
@@ -462,6 +494,7 @@ fn main() {
                 }
                 selection_in_text(&session)?;
                 let _ = session.view();
+                cells_name_styles(&session)?;
                 if k % 10 == 9 {
                     let doc = session.document();
                     if doc.body.notes() != doc.footnotes.len() {
