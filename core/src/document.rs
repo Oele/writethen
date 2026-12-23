@@ -504,6 +504,9 @@ pub struct Paper {
     pub fractional: bool,
     /// Reduce or Enlarge, in percent: a page printed at 75 % is 1056 by 816 points here.
     pub scale: u16,
+    /// Ruler Reduction, in percent: the ruler's inch is longer by as much as a page printed at
+    /// that size shrinks (D3), see [`crate::ruler::Scale`].
+    pub ruler: u16,
     /// How far the paper reaches from the corner of the area the printer reaches: above it and
     /// left of it, below and right of it, in points.
     pub reach: [i16; 4],
@@ -529,6 +532,7 @@ impl Paper {
         fixed_bands: false,
         fractional: false,
         scale: 100,
+        ruler: 100,
         reach: [31, 30, 761, 582],
     };
 

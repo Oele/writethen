@@ -50,11 +50,58 @@ pub enum Change {
     Fixed(bool),
 }
 
-/// Where a marker or tab dropped at `points` from the ruler's 0 lands: at the nearest sixteenth of
-/// an inch, in whole points (R2 snap: 111 to 112, 182 to 180, 39 to 40). With Option held it
-/// stays where it is (R2 snapoption, tabmoveoption).
-pub fn snap(points: f64) -> f64 {
-    ((points / 4.5).round() * 4.5).floor()
+/// The marks on the ruler, in inches or, as WriteNow Preferences… has it, in centimetres (D3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Scale {
+    /// Page Setup's Ruler Reduction in percent.
+    pub reduction: u16,
+    pub centimetres: bool,
+}
+
+impl Scale {
+    /// From one number to the next, in 65536ths of a point, rounded down as WriteNow's: at 70 %
+    /// the fourteenth eighth of an inch is at 179, not 180 (D3 ruler70). A centimetre is a hair more
+    /// than it should be (28.346 points): what D3's ticks and tabs allow is 28.3663 to 28.3673.
+    /// Ruler Reduction makes centimetres longer too (D3 cm70).
+    fn unit(self) -> i64 {
+        let whole = if self.centimetres { 1_859_050 } else { 72 << 16 };
+        whole * 100 / i64::from(self.reduction.max(1))
+    }
+
+    /// From one number to the next, in points.
+    pub fn number(self) -> f64 {
+        self.unit() as f64 / 65536.0
+    }
+
+    /// How many ticks go in that: eighths of an inch, or fifths of a centimetre. A tick stands at the
+    /// whole point below its place.
+    pub fn ticks(self) -> u32 {
+        if self.centimetres { 5 } else { 8 }
+    }
+
+    /// What is dragged goes to the nearest half of a tick, in points.
+    pub fn step(self) -> f64 {
+        (self.unit() / i64::from(2 * self.ticks())) as f64 / 65536.0
+    }
+
+    /// Where a marker or tab dropped at `points` from the ruler's 0 lands: at the nearest sixteenth
+    /// of an inch, or millimetre, in whole points (R2 snap: 111 to 112, 182 to 180, 39 to 40; D3
+    /// cm, cmgrid, cmgrid2, ruler80, ruler70, cm70). With Option held it stays where it is (R2 snapoption,
+    /// tabmoveoption).
+    pub fn snap(self, points: f64) -> f64 {
+        ((points / self.step()).round() * self.step()).floor()
+    }
+}
+
+/// A ruler after another Ruler Reduction, in percent: what stood at an inch stands at an inch, so
+/// each place grows or shrinks with the inch in whole points, to the nearest point (D3 mixed: at 70 %
+/// the inch is 102 points long, and 189 becomes 268, 234 becomes 332).
+pub fn reduce(format: &mut ParaFormat, from: u16, to: u16) {
+    let inch = |percent: u16| 7200 / i32::from(percent.max(1));
+    let (old, new) = (inch(from), inch(to));
+    let follow = |t: &mut Twips| *t = Twips::points((2 * t.0 * new + 20 * old).div_euclid(40 * old));
+    [&mut format.left_margin, &mut format.first_line, &mut format.right_margin].into_iter().for_each(follow);
+    format.tabs.iter_mut().for_each(|t| follow(&mut t.position));
 }
 
 /// `shown` with the change made, on a page or in a cell `width` wide.
@@ -249,10 +296,43 @@ mod tests {
 
     #[test]
     fn r2_snaps_to_sixteenths_of_an_inch() {
+        let inches = Scale { reduction: 100, centimetres: false };
         for (dropped, landed) in
             [(111.0, 112.0), (499.0, 499.0), (182.0, 180.0), (39.0, 40.0), (559.0, 558.0)]
         {
-            assert_eq!(snap(dropped), landed, "{dropped}");
+            assert_eq!(inches.snap(dropped), landed, "{dropped}");
         }
+    }
+
+    /// D3 cmgrid, cmgrid2, ruler80, ruler70, cm70: tabs dropped 11 (or 13) points apart.
+    #[test]
+    fn d3_snaps_to_the_scale() {
+        let check = |centimetres, reduction, start: i32, apart: i32, landed: [i32; 11]| {
+            let scale = Scale { reduction, centimetres };
+            let got: Vec<i32> =
+                (0..11).map(|k| scale.snap(f64::from(start - 1 + k * apart)) as i32).collect();
+            assert_eq!(got, landed, "{scale:?}");
+        };
+        check(true, 100, 170, 11, [170, 178, 190, 201, 212, 224, 235, 246, 258, 266, 277]);
+        check(true, 100, 300, 13, [297, 312, 326, 337, 351, 363, 377, 388, 402, 416, 428]);
+        check(false, 80, 170, 11, [168, 180, 191, 202, 213, 225, 236, 247, 258, 270, 281]);
+        check(false, 70, 170, 11, [167, 179, 192, 199, 212, 224, 237, 244, 257, 269, 276]);
+        check(true, 70, 170, 11, [170, 178, 190, 202, 214, 222, 235, 247, 255, 267, 279]);
+    }
+
+    /// D3 mixed: tabs at 100 %, then at 70, 100 again and 110.
+    #[test]
+    fn d3_places_follow_ruler_reduction() {
+        let mut f = ParaFormat::default();
+        let tabs = |f: &ParaFormat| f.tabs.iter().map(|t| t.position.0 / 20).collect::<Vec<_>>();
+        let at = [108, 144, 171, 180, 189, 202, 211, 225, 234, 247, 256, 270, 279, 432];
+        f.tabs = at.map(|p| crate::format::Tab { position: Twips::points(p), kind: TabKind::Left }).to_vec();
+        reduce(&mut f, 100, 70);
+        assert_eq!(tabs(&f), [153, 204, 242, 255, 268, 286, 299, 319, 332, 350, 363, 383, 395, 612]);
+        assert_eq!((f.left_margin, f.first_line, f.right_margin), ([102; 3].map(Twips::points)).into());
+        reduce(&mut f, 70, 100);
+        assert_eq!(tabs(&f), at);
+        reduce(&mut f, 100, 110);
+        assert_eq!(tabs(&f), [98, 130, 154, 163, 171, 182, 190, 203, 211, 223, 231, 244, 252, 390]);
     }
 }

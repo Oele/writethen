@@ -881,7 +881,7 @@ fn root_tail(main_at: u32, end: usize, paper: &Paper, numbering: &Numbering) -> 
     // Ruler Reduction.
     set_u16(&mut t, 0x12c, 72);
     set_u16(&mut t, 0x12e, 72);
-    set_u16(&mut t, 0x142, 100);
+    set_u16(&mut t, 0x142, paper.ruler);
     for (i, n) in paper.reach.into_iter().enumerate() {
         set_u16(&mut t, 0x13a + 2 * i, n as u16);
     }

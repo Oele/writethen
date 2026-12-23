@@ -642,11 +642,14 @@ pub unsafe extern "C" fn wt_style(session: *mut WtSession, item: i32) -> i32 {
 /// What the menus' check marks and the ruler show, as JSON; free with wt_string_free:
 /// `{"font":"Geneva","size":12,"style":0,"underline":0,"strike":false,"vertical":0,
 /// "color":[0,0,0],"ruler":{"origin":0,"width":612,"left":72,"first":72,"right":540,
-/// "alignment":0,"spacing":16,"fixed":false,"tabs":[{"at":108,"kind":0},…]}}`, the first
+/// "alignment":0,"spacing":16,"fixed":false,"number":72,"ticks":8,"step":4.5,
+/// "tabs":[{"at":108,"kind":0},…]}}`, the first
 /// selected character's format (`style`, `underline` and `vertical` as in wt_view_json) and the
 /// first selected paragraph's ruler. Positions are points from `origin`, the ruler's 0 in the
 /// view; alignment is 0 left, 1 justified, 2 centred, 3 right, as the ruler's buttons are; a
-/// tab's kind 0 left, 1 centre, 2 right, 3 decimal, as its wells are.
+/// tab's kind 0 left, 1 centre, 2 right, 3 decimal, as its wells are. The scale has a number every
+/// `number` points, with `ticks` ticks from one to the next, each at the whole point below its
+/// place; what is dragged goes to the nearest `step` and then to the whole point below.
 ///
 /// # Safety
 /// `session` must be a live session.
@@ -654,7 +657,7 @@ pub unsafe extern "C" fn wt_style(session: *mut WtSession, item: i32) -> i32 {
 pub unsafe extern "C" fn wt_format_json(session: *mut WtSession) -> *mut c_char {
     unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| {
         let (f, r) = (s.current_format(), s.shown_ruler());
-        let (origin, width) = s.ruler_place();
+        let ((origin, width), scale) = (s.ruler_place(), s.ruler_scale());
         let (spacing, fixed) = match r.line_spacing {
             LineSpacing::Fixed(t) => (t, true),
             LineSpacing::Flexible(t) => (t, false),
@@ -668,7 +671,7 @@ pub unsafe extern "C" fn wt_format_json(session: *mut WtSession) -> *mut c_char 
             })
             .collect();
         into_c(format!(
-            r#"{{"font":{},"size":{},"style":{},"underline":{},"strike":{},"vertical":{},"color":[{},{},{}],"ruler":{{"origin":{origin},"width":{width},"left":{},"first":{},"right":{},"alignment":{},"spacing":{},"fixed":{fixed},"tabs":[{}]}}}}"#,
+            r#"{{"font":{},"size":{},"style":{},"underline":{},"strike":{},"vertical":{},"color":[{},{},{}],"ruler":{{"origin":{origin},"width":{width},"left":{},"first":{},"right":{},"alignment":{},"spacing":{},"fixed":{fixed},"number":{},"ticks":{},"step":{},"tabs":[{}]}}}}"#,
             json_string(&f.font),
             f.size,
             style_bits(&f),
@@ -683,6 +686,9 @@ pub unsafe extern "C" fn wt_format_json(session: *mut WtSession) -> *mut c_char 
             width - r.right_margin.as_points(),
             ALIGNMENTS.iter().position(|&a| a == r.alignment).unwrap_or(0),
             spacing.as_points(),
+            scale.number(),
+            scale.ticks(),
+            scale.step(),
             tabs.join(",")
         ))
     })
@@ -1149,6 +1155,8 @@ pub struct WtPageSetup {
     /// The binding margins' Alternate.
     pub alternate: u32,
     pub fractional: u32,
+    /// Ruler Reduction, in percent.
+    pub ruler: u32,
 }
 
 /// Puts the document's page settings in `out`.
@@ -1176,11 +1184,13 @@ pub unsafe extern "C" fn wt_page_setup(session: *mut WtSession, out: *mut WtPage
         fixed_bands: p.fixed_bands.into(),
         alternate: p.alternate.into(),
         fractional: p.fractional.into(),
+        ruler: p.ruler.into(),
     };
 }
 
 /// OK in File ▸ Page Setup: 0, or -1 if a setting cannot be (nothing then changes). A narrower
-/// column brings the view's "alert".
+/// column brings the view's "alert". Another Ruler Reduction, 25 to 400, takes all
+/// rulers along and drops the step to undo.
 ///
 /// # Safety
 /// `session` must be a live session, `setup` point at settings.
@@ -1203,12 +1213,30 @@ pub unsafe extern "C" fn wt_set_page_setup(session: *mut WtSession, setup: *cons
     paper.fixed_bands = w.fixed_bands != 0;
     paper.alternate = w.alternate != 0;
     paper.fractional = w.fractional != 0;
+    paper.ruler = w.ruler.min(1000) as u16;
     let numbering = Numbering {
         first_page: w.first_page.min(u16::MAX.into()) as u16,
         first_note: w.first_note.clamp(1, u16::MAX.into()) as u16,
         auto_notes: w.auto_notes != 0,
     };
     if s.set_page_setup(PageSetup { paper, numbering }) { 0 } else { -1 }
+}
+
+/// File ▸ WriteNow Preferences…, the settings that the core knows: quotation marks typed as they
+/// are instead of curly, and a ruler in centimetres instead of inches. The shell keeps them and
+/// tells every session.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_set_preferences(
+    session: *mut WtSession,
+    straight_quotes: bool,
+    centimetres: bool,
+) {
+    if let Some(s) = unsafe { self::session(session) } {
+        (s.straight_quotes, s.centimetres) = (straight_quotes, centimetres);
+    }
 }
 
 /// View ▸ Hide Graphics / Show Graphics: returns whether pictures are now hidden: the shell draws

@@ -208,11 +208,9 @@ final class TabWell: NSView {
     override func mouseDown(with event: NSEvent) { scale?.drag(.tab(shape, from: nil), from: event) }
 }
 
-/// The scale in inches. Its places are points from the ruler's 0, as the core gives them.
+/// The scale in inches or centimetres. Its places are points from the ruler's 0, as the core gives them.
 final class RulerScale: NSView {
     static let height = 31.0
-    /// A sixteenth of an inch, rounded down to whole points, as WriteNow (spec/ruler.md).
-    private static let step = 4.5
 
     enum Thing {
         case marker(Session.Marker)
@@ -263,12 +261,13 @@ final class RulerScale: NSView {
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 9), .foregroundColor: NSColor.secondaryLabelColor,
         ]
-        for n in 0...Int(ruler.width / 9) {
-            let place = Double(9 * n)
-            let long = n % 8 == 0 ? 16.0 : n % 4 == 0 ? 7 : 4
+        let tick = ruler.number / Double(ruler.ticks)
+        for n in 0...Int(ruler.width / tick) {
+            let place = (Double(n) * tick).rounded(.down)
+            let long = n % ruler.ticks == 0 ? 16.0 : 2 * n % ruler.ticks == 0 ? 7 : 4
             NSRect(x: x(place).rounded(), y: 16 - long, width: 1, height: long).fill()
-            if n % 8 == 0, place < ruler.width - 12 {
-                String(n / 8).draw(at: NSPoint(x: x(place) + 4, y: 0), withAttributes: attributes)
+            if n % ruler.ticks == 0, place < ruler.width - 12 {
+                String(n / ruler.ticks).draw(at: NSPoint(x: x(place) + 4, y: 0), withAttributes: attributes)
             }
         }
         for (thing, place) in things { path(thing, at: place).fill() }
@@ -309,7 +308,8 @@ final class RulerScale: NSView {
         guard p.y > -12, p.y < bounds.height + 12 else { return nil }
         let place = p.x - x(0)
         let free = event.modifierFlags.contains(.option)
-        let stepped = ((place / Self.step).rounded() * Self.step).rounded(.down)
+        // As the core does it, so that what is dragged shows where it will land.
+        let stepped = ((place / ruler.step).rounded() * ruler.step).rounded(.down)
         return min(max(free ? place.rounded() : stepped, 0), ruler.width)
     }
 

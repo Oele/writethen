@@ -2,7 +2,6 @@
 // tabs and line spacing. Positions are points from the ruler's 0 (wt_format_json).
 
 const SVG = "http://www.w3.org/2000/svg";
-const SNAP = 4.5; // a sixteenth of an inch, then whole points, as WriteNow (spec/ruler.md)
 const svg = (tag, attributes, ...children) => {
   const e = document.createElementNS(SVG, tag);
   for (const [k, v] of Object.entries(attributes)) e.setAttribute(k, v);
@@ -88,6 +87,9 @@ export function buildRuler(place, act) {
   kind.addEventListener("change", () => act((s) => s.call("ruler_fixed", +kind.value, held(keys))));
   buttons.append(spacing, kind);
 
+  // As the core does it (wt_format_json), so that what is dragged shows where it will land.
+  const snap = (x) => Math.floor(Math.round(x / shown.step) * shown.step);
+
   /** Follows the pointer with `path` and gives where it is let go, or null off the scale. */
   function drag(e, done, path) {
     e.preventDefault();
@@ -98,7 +100,7 @@ export function buildRuler(place, act) {
       const r = scale.getBoundingClientRect();
       if (m.clientY < r.top - 12 || m.clientY > r.bottom + 12) return null;
       const x = m.clientX - r.left - left - shown.origin;
-      return Math.min(Math.max(m.altKey ? Math.round(x) : Math.floor(Math.round(x / SNAP) * SNAP), 0), shown.width);
+      return Math.min(Math.max(m.altKey ? Math.round(x) : snap(x), 0), shown.width);
     };
     let moved = false;
     const move = (m) => {
@@ -131,10 +133,12 @@ export function buildRuler(place, act) {
     const zero = left + shown.origin;
     const parts = [svg("rect", { x: zero, y: 0, width: shown.width, height: 16, class: "paper" })];
     let ticks = "";
-    for (let k = 0; k * 9 <= shown.width; k++) {
-      const x = Math.round(zero + k * 9) + 0.5;
-      ticks += `M${x} 16v-${k % 8 === 0 ? 16 : k % 4 === 0 ? 7 : 4}`;
-      if (k % 8 === 0 && k * 9 < shown.width - 12) parts.push(svg("text", { x: x + 3, y: 10 }, String(k / 8)));
+    const tick = shown.number / shown.ticks;
+    for (let k = 0; k * tick <= shown.width; k++) {
+      const x = Math.round(zero + Math.floor(k * tick)) + 0.5;
+      const number = k % shown.ticks === 0;
+      ticks += `M${x} 16v-${number ? 16 : (2 * k) % shown.ticks === 0 ? 7 : 4}`;
+      if (number && k * tick < shown.width - 12) parts.push(svg("text", { x: x + 3, y: 10 }, String(k / shown.ticks)));
     }
     parts.push(svg("path", { d: ticks, class: "ticks" }));
     const marker = (k) => (to, e) =>

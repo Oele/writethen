@@ -179,6 +179,10 @@ public final class Session {
 
     // MARK: Page Setup
 
+    public func set(_ preferences: Preferences) {
+        wt_set_preferences(session, preferences.straightQuotes, preferences.centimetres)
+    }
+
     public var pageSetup: PageSetup {
         var setup = WtPageSetup()
         wt_page_setup(session, &setup)

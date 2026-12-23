@@ -139,6 +139,12 @@ public struct Format: Decodable {
         public let alignment: Int
         public let spacing: Double
         public let fixed: Bool
+        /// The scale has a number every so many points, and this many ticks from one to the next,
+        /// each at the whole point below its place.
+        public let number: Double
+        public let ticks: Int
+        /// What is dragged goes to the nearest of these, and then to the whole point below.
+        public let step: Double
         public let tabs: [Tab]
     }
 

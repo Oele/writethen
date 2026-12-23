@@ -113,10 +113,12 @@ void wt_color(WtSession *session, uint16_t red, uint16_t green, uint16_t blue);
 /* What the menus' check marks and the ruler show: {"font":"Geneva","size":12,"style":0,
    "underline":0,"strike":false,"vertical":0,"color":[0,0,0],"ruler":{"origin":0,"width":612,
    "left":72,"first":72,"right":540,"alignment":0,"spacing":16,"fixed":false,
-   "tabs":[{"at":108,"kind":0},…]}}: the first selected character's format (as in
+   "number":72,"ticks":8,"step":4.5,"tabs":[{"at":108,"kind":0},…]}}: the first selected character's format (as in
    wt_view_json's pieces) and the first selected paragraph's ruler, in points from "origin", the
    ruler's 0 in the view. alignment: 0 left, 1 justified, 2 centred, 3 right; a tab's kind: 0
-   left, 1 centre, 2 right, 3 decimal. Free with wt_string_free.
+   left, 1 centre, 2 right, 3 decimal. The scale has a number every `number` points, with `ticks`
+   ticks from one to the next, each at the whole point below its place; what is dragged goes to the
+   nearest `step`, and then to the whole point below. Free with wt_string_free.
    The other functions change the ruler of the paragraphs the selection touches. The change is
    made to the ruler shown, the first paragraph's; the others get its new value or, with `key` 1
    (Shift held), only those whose whole ruler is as the first one's change, or, with 2 (Command),
@@ -268,6 +270,11 @@ char *wt_find_json(WtSession *session);
    dialog's default button). */
 void wt_change_case(WtSession *session, int32_t choice);
 
+/* File ▸ WriteNow Preferences…, the settings the core knows: quotation marks typed as they are
+   instead of curly, and a ruler in centimetres instead of inches. The shell keeps them and tells
+   every session. */
+void wt_set_preferences(WtSession *session, bool straight_quotes, bool centimetres);
+
 /* View > Go to Page...: scrolls to the top of a page, counted from 1. With 0 it stays and gives the
    number the dialog proposes, that of the next page. */
 uint32_t wt_go_to_page(WtSession *session, uint32_t page);
@@ -275,7 +282,7 @@ uint32_t wt_go_to_page(WtSession *session, uint32_t page);
 /* View > Go to Selection: scrolls to the insertion point or the start of the selection. */
 void wt_go_to_selection(WtSession *session);
 
-/* File ▸ Page Setup… Lengths are in points; the last five are 0 or 1. */
+/* File ▸ Page Setup… Lengths are in points; the four from auto_notes to fractional are 0 or 1. */
 typedef struct {
     double paper_width, paper_height;   /* as the paper lies: wider than high for landscape */
     double header, footer;              /* heights; they only change while fixed_bands is 1 */
@@ -287,6 +294,8 @@ typedef struct {
     uint32_t fixed_bands;               /* Set Header/Footer Height */
     uint32_t alternate;                 /* the binding margins' Alternate */
     uint32_t fractional;                /* Fractional Widths */
+    uint32_t ruler;                     /* Ruler Reduction, percent, 25 to 400; another one takes
+                                           all rulers along and drops the step to undo */
 } WtPageSetup;
 void wt_page_setup(WtSession *session, WtPageSetup *setup);
 /* OK in the dialog: 0, or -1 if a setting cannot be; nothing changes then. A changed wrap factor

@@ -28,7 +28,7 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 | Merge… | no | no | No merging of a form letter with records. |
 | Merge Helper | no | no | No window to insert merge commands and field names. |
 | Save As Default Document | no | no | A new document always has WriteNow's own defaults. |
-| WriteNow Preferences… | no | no | There is no dialog; the settings that still have a use are rows under their subjects. |
+| WriteNow Preferences… | part | part | It has the quotation marks and the ruler's unit. The others have rows under their subjects, or are for an old Mac. |
 | About | yes | no | Web: nothing says what the page is or which version. |
 
 ## Edit
@@ -38,7 +38,7 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 | Undo and Redo, with the name of the step | yes | yes | One step, as in WriteNow. |
 | Cut, Copy and Paste | yes | yes | |
 | Copying with formats to another WriteThen document | yes | yes | Web: between its tabs in one browser. |
-| Copying with formats to other programs | yes | part | Web: RTF with the keys, as far as the browser passes it on; the menu gives plain text. |
+| Copying with formats to other programs | yes | part | Web: RTF, as far as the browser passes it on. |
 | Pasting text from other programs | yes | yes | |
 | Clear and Select All | yes | yes | |
 | Show Clipboard | no | no | No window that shows what was copied. |
@@ -106,7 +106,7 @@ The commands for styles are under Styles.
 | Feature | Mac | Web | Note |
 |---|---|---|---|
 | Typing, with quotation marks made curly | yes | yes | |
-| Straight quotation marks (a preference) | no | no | Quotation marks always become curly. |
+| Straight quotation marks (a preference) | yes | yes | |
 | Accented letters with dead keys | yes | yes | |
 | WriteNow's ⌘ keys for the menus' commands | yes | part | Web: browsers keep the keys of New, Plain Text, Insert New Footnote, Insert Table and Change Case. |
 | Arrow keys, also by word and to the edges | yes | yes | |
@@ -123,8 +123,8 @@ The commands for styles are under Styles.
 | Feature | Mac | Web | Note |
 |---|---|---|---|
 | A scale in inches with the margins and tabs | yes | yes | |
-| Centimetres on the ruler (a preference) | no | no | The scale is in inches only. |
-| Ruler Reduction (in Page Setup) | no | no | The setting is not in the dialog; the scale is always at full size. |
+| Centimetres on the ruler (a preference) | yes | yes | |
+| Ruler Reduction (in Page Setup), for the ruler and the lengths in the dialog | yes | yes | |
 | Alignment left, centred, right and justified | yes | yes | |
 | Left and right margins and first-line indent | yes | yes | |
 | Left, centre, right and decimal tabs | yes | yes | |
@@ -156,7 +156,7 @@ The commands for styles are under Styles.
 | Inserting a picture of today (PNG, JPEG and others) | yes | yes | |
 | Everything in a QuickDraw picture drawn | part | part | Text in a picture and QuickTime images are left out. |
 | Pasting a picture from another program | yes | no | Web: Paste takes text only. |
-| Copying a picture to another program | part | part | Only inside RTF, as a QuickDraw picture; on the web with the keys only. |
+| Copying a picture to another program | part | part | Only inside RTF, as a QuickDraw picture. |
 | Choosing a picture and scaling it by its corner | yes | yes | |
 | Cropping a picture, and moving it within its frame | yes | yes | |
 | Insert Horizontal Line… | yes | yes | Without the ornaments among the fills, which are WriteNow's artwork. |

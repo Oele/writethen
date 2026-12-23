@@ -4,10 +4,11 @@ import { loadCore } from "./core.js";
 import { caretSpan, drawView, viewSize } from "./draw.js";
 import {
   alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, focusText, lineDialog, pageDialog, pageSetupDialog,
-  saveDialog, sizeDialog, tableDialog,
+  preferencesDialog, saveDialog, sizeDialog, tableDialog,
 } from "./dialogs.js";
 import { buildFind } from "./find.js";
 import { buildMenus } from "./menus.js";
+import { applyPreferences, keepPreferences, preferences } from "./preferences.js";
 import { preview, printDocument } from "./print.js";
 import { buildRuler } from "./ruler.js";
 import { buildSpelling } from "./spelling.js";
@@ -19,6 +20,7 @@ const Session = await loadCore("writethen_web.wasm");
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
 let session = Session.create();
+applyPreferences(session);
 let name = "Untitled";
 let named = false; // whether Save knows what to call it
 let view;
@@ -218,6 +220,7 @@ async function use(next, title, own) {
   session.close();
   [session, name, named, copied] = [next, title, own, {}];
   spelling.ready(session);
+  applyPreferences(session);
   session.call("set_window_height", desk.clientHeight);
   desk.scrollTop = scrolled = 0;
   refresh();
@@ -331,7 +334,7 @@ async function saveAs() {
 /** Asks for the settings until the core takes them or it is cancelled. */
 async function pageSetup() {
   const now = session.pageSetup();
-  const chosen = await pageSetupDialog(now);
+  const chosen = await pageSetupDialog(now, format.ruler.number, preferences().centimetres);
   if (!chosen) return;
   if (chosen.wrap !== now.wrap) {
     const sure = await alertBox("Are you sure you want to change the page wrap factor?", ["OK", "Cancel"]);
@@ -401,6 +404,11 @@ const commands = {
     }
   },
   "alt+shift+t": () => commands.table(),
+  preferences: () => preferencesDialog(preferences()).then((chosen) => {
+    if (!chosen) return;
+    keepPreferences(chosen);
+    act(applyPreferences);
+  }),
   count: () => countDialog(session.json("count_json")),
   importStyles: () => {
     $("styles-file").value = "";

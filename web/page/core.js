@@ -4,9 +4,9 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const BOLD = 1, ITALIC = 2, OUTLINE = 8, SHADOW = 16, CONDENSE = 32, EXTEND = 64;
 
-// WtPageSetup's fields: seven doubles, then eight 32-bit numbers.
+// WtPageSetup's fields: seven doubles, then nine 32-bit numbers.
 const SETUP = ["paperWidth", "paperHeight", "header", "footer", "bindingLeft", "bindingRight", "wrap", "scale",
-  "columns", "firstPage", "firstNote", "autoNotes", "fixedBands", "alternate", "fractional"];
+  "columns", "firstPage", "firstNote", "autoNotes", "fixedBands", "alternate", "fractional", "ruler"];
 
 // The fonts of WriteNow's time, and what stands in for them where they are missing.
 const FONTS = {
@@ -176,22 +176,22 @@ export async function loadCore(url) {
     }
     /** File ▸ Page Setup's settings, by the names in SETUP. */
     pageSetup() {
-      const at = wasm.web_alloc(88);
+      const at = wasm.web_alloc(96);
       wasm.wt_page_setup(this.at, at);
-      const data = new DataView(wasm.memory.buffer, at, 88);
+      const data = new DataView(wasm.memory.buffer, at, 96);
       const setup = Object.fromEntries(SETUP.map((name, k) =>
         [name, k < 7 ? data.getFloat64(8 * k, true) : data.getUint32(28 + 4 * k, true)]));
-      wasm.web_free(at, 88);
+      wasm.web_free(at, 96);
       return setup;
     }
     /** Whether the core took them. */
     setPageSetup(setup) {
-      const at = wasm.web_alloc(88);
-      const data = new DataView(wasm.memory.buffer, at, 88);
+      const at = wasm.web_alloc(96);
+      const data = new DataView(wasm.memory.buffer, at, 96);
       SETUP.forEach((name, k) =>
         k < 7 ? data.setFloat64(8 * k, setup[name], true) : data.setUint32(28 + 4 * k, setup[name], true));
       const taken = wasm.wt_set_page_setup(this.at, at) === 0;
-      wasm.web_free(at, 88);
+      wasm.web_free(at, 96);
       return taken;
     }
     borders(styles) {

@@ -7,10 +7,10 @@ extension NSPasteboard.PasteboardType {
     static let writeThen = NSPasteboard.PasteboardType("org.writethen.clipping")
 }
 
-/// A document's window: the ruler over the text. Everything done to the document goes through
-/// `act`, which then shows what the core says.
+/// A document's window: the ruler over the text, and its styles under it. Everything done to the
+/// document goes through `act`, which then shows what the core says.
 final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
-    private(set) var session: Session
+    private(set) var session: Session { didSet { session.set(Kept.preferences) } }
     private(set) var shown: View
     private(set) var format: Format
     let page = PageView(frame: .zero)
@@ -26,6 +26,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     init(session: Session) {
         self.session = session
         session.setClock(Date())
+        session.set(Kept.preferences)
         (shown, format) = (session.view, session.format)
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 660, height: 720),

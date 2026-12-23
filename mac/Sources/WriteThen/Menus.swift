@@ -99,6 +99,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
         NSApp.servicesMenu = services
         return menu("WriteThen", [
             usual("About WriteThen", #selector(NSApplication.orderFrontStandardAboutPanel(_:))), line,
+            CommandItem("Settings…", ",") { Dialogs.preferences($0) }, line,
             holding(services), line,
             usual("Hide WriteThen", #selector(NSApplication.hide)),
             usual("Hide Others", #selector(NSApplication.hideOtherApplications)),
@@ -118,7 +119,8 @@ final class MainMenu: NSObject, NSMenuDelegate {
             usual("Revert to Saved", #selector(NSDocument.revertToSaved)), line,
             CommandItem("Page Setup…", "u", shift: true) { Dialogs.pageSetup($0) },
             CommandItem("Print Preview", "p", shift: true) { Preview.show($0) },
-            usual("Print…", #selector(NSDocument.printDocument), "p"),
+            usual("Print…", #selector(NSDocument.printDocument), "p"), line,
+            CommandItem("WriteThen Preferences…") { Dialogs.preferences($0) },
         ])
     }
 

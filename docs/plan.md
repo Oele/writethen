@@ -16,7 +16,7 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - [x] Every menu, item and keyboard shortcut ([spec/menus.md](../spec/menus.md), experiment I1).
 - [x] Every dialog and helper window, with its controls and defaults ([spec/dialogs.md](../spec/dialogs.md), experiment D1).
 - [x] The file format's container, character and paragraph formatting, breaks, headers, footers, footnotes, fields and the default style sheet ([spec/file-format.md](../spec/file-format.md), experiments F1 to F3).
-- [x] Moving and selecting with the keyboard ([spec/keyboard.md](../spec/keyboard.md), experiments K1 to K3).
+- [x] Moving and selecting with the keyboard ([spec/keyboard.md](../spec/keyboard.md), experiments K1 to K3). K6: Return, Tab and Delete with Shift or Option held.
 - [x] Clicking, double and triple clicks, Shift-click and dragging ([spec/mouse.md](../spec/mouse.md), experiments M1 to M3).
 - [x] Line breaking on screen ([spec/layout.md](../spec/layout.md), experiments L1 to L3, L7, L11 to L17): widths from bitmap and TrueType screen fonts, synthesized styles, soft hyphens, dashes, tabs of every kind, alignment.
 - [x] Line heights and baselines for flexible and fixed spacing and mixed fonts (L4 to L6), alignment, and centre, right and decimal tabs (L7).
@@ -30,12 +30,12 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - [x] Counting words ([spec/count.md](../spec/count.md), N1: all 28 dialogs). Checking spelling ([spec/spelling.md](../spec/spelling.md), SP1 to SP3), with a free word list ([words/](../words/)).
 - [x] The clipboard (E9, E10): words with their spaces, paragraphs with their rulers and styles, to other documents and programs as text and RTF. The session replays all 48 logs.
 - [x] Font, Size and Style menus, Copy/Paste Ruler and Font-Size-Style, Change Case (E3, E4): the session replays all 32 logs. E6: a format given at an insertion point stays there, also in an empty line (23 logs).
-- [x] Paragraph and character styles ([spec/editing.md](../spec/editing.md), [spec/dialogs.md](../spec/dialogs.md); ST1 to ST10, CS1, ES1 to ES4): applying, making, editing, deleting, importing, the Affects boxes, transparent character styles, the definition in words. The session replays all their logs, and ST9's seven with a table.
+- [x] Paragraph and character styles ([spec/editing.md](../spec/editing.md), [spec/dialogs.md](../spec/dialogs.md); ST1 to ST10, CS1, ES1 to ES4): applying, making, editing, deleting, importing, the Affects boxes, transparent character styles, the definition in words, the keys that work while a style's dialog is open (D2), the pop-ups at the bottom of the window (ST11). The session replays all their logs, and ST9's seven with a table.
 - [x] Typing, cutting, pasting and Undo over text with footnotes and headers, footnotes in table cells (E5: the session replays all 12 logs).
 - [x] Tables ([spec/tables.md](../spec/tables.md), T1 to T15, measured again without the emulator's JIT): the file format, new tables in the eight formats, cells on screen and on paper, choosing cells, all nine tools of the palette, the rows' heights, the Borders dialog and the line styles, Tab and arrows between cells, and every command on several cells: 239 of 239 logs replay to the tables WriteNow saved.
 - [x] Pictures, horizontal lines, raised and lowered text, Keep on Same Page while typing ([spec/pictures.md](../spec/pictures.md), G1 to G3, H1, H2, L8 to L10, MK4 to MK6): inserting, choosing and resizing, on screen, on paper and in the file. The session replays all 96 logs; WriteNow opens and prints what WriteThen writes (F7). Still to do: other graphic formats.
 - [x] Inserting documents and text files ([spec/editing.md](../spec/editing.md), I1): the session replays all 41 logs to the same text, formats, styles, notes and headers.
-- [x] The ruler ([spec/ruler.md](../spec/ruler.md), R1, R2): markers, tabs, snapping, line spacing, Undo; all 22 logs of R2 replay.
+- [x] The ruler ([spec/ruler.md](../spec/ruler.md), R1, R2): markers, tabs, snapping, line spacing, Undo; all 22 logs of R2 replay. Several paragraphs with rulers of their own (R3), the spacing buttons held down (R4), centimetres and Ruler Reduction (D3).
 - [x] Scrolling ([spec/screen.md](../spec/screen.md), [spec/keyboard.md](../spec/keyboard.md), K4, K5): how far keys, clicks and typing move the window, ⌘↑ and ⌘↓ in a long document, Go to Page… and Go to Selection. The session shows every line of the 283 pictures where WriteNow drew it.
 - [x] Saving as text and RTF ([spec/export.md](../spec/export.md), X1, X2): the core gives the same text as WriteNow, and Save As… in both shells saves a copy, as WriteNow does.
 - What each command does.

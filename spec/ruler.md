@@ -27,6 +27,15 @@ What follows was measured in R2 (22 variants, once each: a new document of three
 - A margin dragged past the other one changes places with it: the left one let go at 558 points, past the right one at 540, left the margins at 540 and 558, the first line at 558, where the marker had taken it; the right one let go at 40, past the left one at 72, left them at 40 and 72, the first line still at 72 (leftpast, rightpast). The left margin can go to 0, the paper's edge (leftzero).
 - A tab is dragged out of its well onto the scale, along it, or off it. Dropped on another tab it does not replace it: both stay, at the same place (tabonto, tabnewonto). It may stand right of the right margin (tabpast).
 
+## Centimetres and Ruler Reduction
+
+D3, each variant once.
+
+- With centimetres chosen in WriteNow Preferences… the ruler has a number every centimetre and a tick every 2 millimetres, without a longer one halfway. What is dragged lands on the nearest millimetre, rounded down to a whole point. A millimetre is 2.8366 to 2.8367 points here, a hair more than the true 2.8346: 24 tabs let go at the paper's left half and the ticks up to the right edge all fit that (cm, cmgrid, cmgrid2).
+- Page Setup's Ruler Reduction makes the ruler's inch longer, by as much as a page printed at that size shrinks: 72 points divided by 0.8 is 90 points at 80 %, 102.857 at 70 %. Ticks and the grid for what is dragged stay eighths and sixteenths of that inch, rounded down to whole points: at 70 % the fourteenth tick stands at 179 (ruler80, ruler70). A centimetre becomes longer in the same way (cm70). The text keeps its size.
+- All rulers go along, in the text, headers, footers and in every style, so that a margin at 1 inch stays at 1 inch of the ruler: at 80 % the margins went from 72 to 90 points and the tabs from 108 to 135 (again). They stay whole points: at 70 % 171 became 242, 189 became 268 and 234 became 332, which is times 102 (102.857 rounded down) divided by 72, to the nearest point (mixed). From 70 % back to 100 % they were what they had been, and from there to 110 % they went by 65/72 (mixed). A new document's margins and tabs followed that rule through 13 values from 25 to 400, one after the other (clean1 to clean3).
+- Reduce or Enlarge alone leaves the ruler as it is and makes the page wider or narrower (reduce).
+
 ## Line spacing
 
 - The two buttons with lines take a point off the line spacing or add one (R2 lessspace, morespace: three clicks each). Held down, a button goes on after about half a second, five points a second: from 16 the spacing was 21 after 1.2 seconds, 23 after 1.6 and 24 when the button was let go (R4 hold, once each).
@@ -79,3 +88,4 @@ The core implements this in `core/src/ruler.rs` and replays R3's documents.
 - R2: [experiments/R2-ruler-more.sh](../experiments/R2-ruler-more.sh)
 - R3: [experiments/R3-ruler-several.sh](../experiments/R3-ruler-several.sh)
 - R4: [experiments/R4-spacing-buttons.sh](../experiments/R4-spacing-buttons.sh)
+- D3: [experiments/D3-preferences.sh](../experiments/D3-preferences.sh)

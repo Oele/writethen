@@ -126,8 +126,19 @@ final class SessionTests: XCTestCase {
         XCTAssertTrue(session.setPageSetup(setup))
         XCTAssertEqual(session.pageSetup, setup)
         XCTAssertEqual(session.printed.paper, [595, 842])
+        setup.ruler = 80
+        XCTAssertTrue(session.setPageSetup(setup))
+        XCTAssertEqual([session.format.ruler.left, session.format.ruler.number], [90, 90])
         setup.bindingLeft = 700
         XCTAssertFalse(session.setPageSetup(setup))
+    }
+
+    func testThePreferences() {
+        let session = Session(measurer: Even())
+        session.set(Preferences(straightQuotes: true, centimetres: true))
+        session.type("\"a\"")
+        XCTAssertEqual(session.view.lines[0].pieces.map(\.text).joined(), "\"a\"")
+        XCTAssertEqual(session.format.ruler.ticks, 5)
     }
 
     func testTheSpacingButtons() {

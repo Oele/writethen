@@ -99,19 +99,22 @@ export async function tableDialog(text = false) {
 // Paper, width and height in points.
 const PAPERS = [["US Letter", 612, 792], ["US Legal", 612, 1008], ["A4", 595, 842], ["B5", 499, 708]];
 
-/** Page Setup…: the settings as chosen, from those in `now` (Session.pageSetup). */
-export async function pageSetupDialog(now) {
+/** Page Setup…: the settings as chosen, from those in `now` (Session.pageSetup). Lengths are in the
+    ruler's unit, `unit` points long, which Ruler Reduction makes longer or shorter (spec/dialogs.md). */
+export async function pageSetupDialog(now, unit, centimetres) {
   const upright = [now.paperWidth, now.paperHeight].sort((a, b) => a - b);
   const papers = [...PAPERS];
+  const [name, whole] = centimetres ? ["cm", 72 / 2.54] : ["in.", 72];
+  const shown = (points) => +(points / unit).toFixed(2);
   if (!papers.some(([, w, h]) => w === upright[0] && h === upright[1])) {
-    papers.push([`${upright.map((n) => +(n / 72).toFixed(2)).join(" × ")} in.`, ...upright]);
+    papers.push([`${upright.map((n) => +(n / whole).toFixed(2)).join(" × ")} ${name}`, ...upright]);
   }
   const check = (label, checked) => {
     const input = element("input", { type: "checkbox", checked: !!checked });
     return { input, row: element("label", {}, input, label) };
   };
   const count = (value, min, max) => number(value, min, max);
-  const inches = (points) => Object.assign(number(+(points / 72).toFixed(2), 0, 20), { step: "any" });
+  const length = (points) => Object.assign(number(shown(points), 0, 50), { step: "any" });
   const paper = element("select", {}, ...papers.map(([textContent, w, h], value) =>
     element("option", { textContent, value, selected: w === upright[0] && h === upright[1] })));
   const across = check("Landscape", now.paperWidth > now.paperHeight);
@@ -120,11 +123,12 @@ export async function pageSetupDialog(now) {
   const autoNotes = check("Auto-Number Footnotes", now.autoNotes);
   const firstNote = count(now.firstNote, 1, 65535);
   const bands = check("Set Header/Footer Height", now.fixedBands);
-  const [header, footer, left, right] = [now.header, now.footer, now.bindingLeft, now.bindingRight].map(inches);
+  const [header, footer, left, right] = [now.header, now.footer, now.bindingLeft, now.bindingRight].map(length);
   const columns = count(now.columns, 1, 10);
   const alternate = check("Alternate", now.alternate);
   const fractional = check("Fractional Widths", now.fractional);
   const wrap = count(now.wrap, 6, 64);
+  const ruler = count(now.ruler, 25, 400);
   const dim = () => {
     header.disabled = footer.disabled = !bands.input.checked;
     firstNote.disabled = !autoNotes.input.checked;
@@ -134,13 +138,13 @@ export async function pageSetupDialog(now) {
   const group = (...rows) => element("fieldset", {}, ...rows);
   const answer = await show([element("div", { className: "setup" },
     group(field("Paper", paper), across.row, field("Reduce or enlarge, %", scale)),
-    group(field("Number of columns", columns), field("Page wrap factor, pts.", wrap), fractional.row),
+    group(field("Number of columns", columns), field("Page wrap factor, pts.", wrap), fractional.row, field("Ruler reduction, %", ruler)),
     group(field("Starting page number", firstPage), autoNotes.row, field("Starting number", firstNote)),
-    group(field("Binding margin left, in.", left), field("Right, in.", right), alternate.row),
-    group(bands.row, field("Header, in.", header), field("Footer, in.", footer)))]);
+    group(field(`Binding margin left, ${name}`, left), field(`Right, ${name}`, right), alternate.row),
+    group(bands.row, field(`Header, ${name}`, header), field(`Footer, ${name}`, footer)))]);
   if (answer !== "OK") return null;
   // A length left as it was stays exact.
-  const points = (input, before) => (+input.value === +(before / 72).toFixed(2) ? before : Math.round(input.value * 72));
+  const points = (input, before) => (+input.value === shown(before) ? before : Math.round(input.value * unit));
   const [, w, h] = papers[+paper.value];
   return {
     paperWidth: across.input.checked ? h : w,
@@ -158,7 +162,19 @@ export async function pageSetupDialog(now) {
     fixedBands: +bands.input.checked,
     alternate: +alternate.input.checked,
     fractional: +fractional.input.checked,
+    ruler: +ruler.value,
   };
+}
+
+/** WriteThen Preferences…: the settings as chosen, from those in `now`. */
+export async function preferencesDialog(now) {
+  const popup = (names, second) =>
+    element("select", {}, ...names.map((textContent, k) => element("option", { textContent, value: k, selected: second === !!k })));
+  const marks = popup(["Curly: “ ”", 'Straight: " "'], now.straight);
+  const increments = popup(["Inches", "Centimeters"], now.centimetres);
+  const answer = await show([element("p", { textContent: "WriteThen Preferences" }),
+    field("Quotation marks", marks), field("Ruler increments", increments)]);
+  return answer === "OK" ? { straight: marks.value === "1", centimetres: increments.value === "1" } : null;
 }
 
 /** Change Case…: 0 Capitalize Words, 1 Lowercase, 2 Uppercase. */

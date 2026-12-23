@@ -156,9 +156,15 @@ final class SelfTest {
     private func dialogs(_ controller: DocumentWindowController) {
         controller.comeToFront()
         let sheets = [
-            ("File", "Page Setup…"), ("Edit", "Count…"), ("Format", "Insert Date/Time…"),
-            ("Format", "Insert Horizontal Line…"), ("Size", "Other…"), ("Style", "Color…"),
+            ("File", "Page Setup…"), ("File", "WriteThen Preferences…"), ("Edit", "Count…"),
+            ("Format", "Insert Date/Time…"), ("Format", "Insert Horizontal Line…"), ("Size", "Other…"), ("Style", "Color…"),
         ]
+        let kept = Kept.preferences
+        Kept.preferences = Preferences(straightQuotes: true, centimetres: true)
+        expect(controller.format.ruler.ticks == 5, "a ruler in centimetres")
+        picture(controller, "4-centimetres")
+        Kept.preferences = kept
+        expect(controller.format.ruler.ticks == (kept.centimetres ? 5 : 8), "and as it was")
         controller.act { $0.key("Left") }
         for (n, (menu, title)) in sheets.enumerated() {
             choose(menu, title, in: controller)

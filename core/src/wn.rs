@@ -526,6 +526,9 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     if let Some(scale) = record.and_then(|r| u16_at(r, 0x3a).ok()).filter(|&n| n > 0) {
         doc.paper.scale = scale;
     }
+    if let Some(percent) = u16_at(root, 0x142).ok().filter(|n| (10..=1000).contains(n)) {
+        doc.paper.ruler = percent;
+    }
     doc.paper.binding = [0x146, 0x14a].map(|at| points(at).unwrap_or_default());
     if let Some(reach) = root.get(0x13a..0x142).filter(|r| r.iter().any(|&b| b != 0)) {
         doc.paper.reach = std::array::from_fn(|i| i16::from_be_bytes([reach[2 * i], reach[2 * i + 1]]));

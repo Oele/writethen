@@ -114,7 +114,7 @@ The root's 334 bytes after the slots hold Page Setup settings, the selection and
 | 0x136 | 2 | page height in points, divided by the Reduce or Enlarge factor: 792 for US Letter, 1056 at 75 %, 612 in landscape | 792 |
 | 0x138 | 2 | page width in points less both binding margins, divided by the factor: 612, 816 at 75 %, 558 with binding margins of 36 and 18 points, 792 in landscape | 612 |
 | 0x13a | 8 | the paper rectangle around the page, divided by the factor: how far the paper reaches above and left of the page (31 and 30 points for US Letter on the LaserWriter), and where it ends below and right (761, 582); the print record's `rPaper` with the first two negated | 31, 30, 761, 582 |
-| 0x142 | 2 | 100, presumably the Ruler Reduction in percent | 100 |
+| 0x142 | 2 | Ruler Reduction in percent: what was set, 25 to 400 (D3, 20 documents) | 100 |
 | 0x144 | 2 | the footnotes' Starting Number less 1: 4 here numbered the notes from 5 (P14) | 0 |
 | 0x146 | 2 | left binding margin in points | 0 |
 | 0x14a | 2 | right binding margin in points | 0 |
@@ -138,7 +138,7 @@ Each end of the selection is 16 bytes: the offset of the text block it is in (4 
 
 In landscape the page and the paper rectangle are turned as a sheet turned to the left is (30, 31, 582, 761). Other papers (F5 legal, a4, b5, a4land, each once): US Legal 612 by 1008 with 54, 64, 954, 548; A4 595 by 842 with 31, 28, 812, 566; B5 499 by 708 with 3, 17, 705, 482; A4 landscape 842 by 595 with 29, 31, 567, 812.
 
-The F5 Page Setup dialog refused a Page Wrap Factor of 36 or 12 and a Ruler Reduction of 50 or 80 (OK selected the field instead of closing the dialog), one run each; which values it takes is open.
+The F5 Page Setup dialog left a Page Wrap Factor of 36 or 12 and a Ruler Reduction of 50 or 80 untaken: OK selected the field instead of closing the dialog, one run each. Both are in the range the dialog takes; the harness clicked in the field and deleted, which left a digit of the old number there, too much for it ([dialogs.md](dialogs.md), D3). Later experiments select the number with a double click.
 
 ### Block types
 

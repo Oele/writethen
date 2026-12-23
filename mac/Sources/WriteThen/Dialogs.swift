@@ -219,6 +219,22 @@ enum Dialogs {
         }
     }
 
+    /// File ▸ WriteThen Preferences…: the settings of WriteNow's that still have a use.
+    static func preferences(_ controller: DocumentWindowController) {
+        guard let window = controller.window else { return }
+        let now = Kept.preferences
+        let marks = choices(["Curly: “ ”", "Straight: \" \""])
+        let increments = choices(["Inches", "Centimeters"])
+        marks.selectItem(at: now.straightQuotes ? 1 : 0)
+        increments.selectItem(at: now.centimetres ? 1 : 0)
+        let rows = [labelled("Quotation marks:", marks), labelled("Ruler increments:", increments)]
+        Sheet("WriteThen Preferences", on: window, rows).run {
+            guard $0 == 1 else { return }
+            Kept.preferences = Preferences(
+                straightQuotes: marks.indexOfSelectedItem == 1, centimetres: increments.indexOfSelectedItem == 1)
+        }
+    }
+
     // MARK: Page Setup
 
     private static let papers: [(name: String, width: Double, height: Double)] = [
@@ -231,37 +247,41 @@ enum Dialogs {
         return box
     }
 
-    /// A length, shown in inches. One left as it was stays exact.
-    private final class Inches {
+    /// A length in the ruler's unit, `unit` points long. One left as it was stays exact.
+    private final class Length {
         let field = NSTextField(string: "")
-        private let before: Double
+        private let (before, unit): (Double, Double)
         private let shown: String
 
-        init(_ points: Double) {
-            before = points
+        init(_ points: Double, _ unit: Double) {
+            (before, self.unit) = (points, unit)
             let format = NumberFormatter()
             (format.minimumFractionDigits, format.maximumFractionDigits) = (0, 2)
-            (format.minimum, format.maximum) = (0, 20)
+            (format.minimum, format.maximum) = (0, 50)
             format.numberStyle = .decimal
             field.formatter = format
-            field.doubleValue = points / 72
+            field.doubleValue = points / unit
             field.alignment = .right
             field.widthAnchor.constraint(equalToConstant: 60).isActive = true
             shown = field.stringValue
         }
 
-        var points: Double { field.stringValue == shown ? before : (field.doubleValue * 72).rounded() }
+        var points: Double { field.stringValue == shown ? before : (field.doubleValue * unit).rounded() }
     }
 
     /// File ▸ Page Setup…
     static func pageSetup(_ controller: DocumentWindowController) {
         guard let window = controller.window else { return }
         let now = controller.session.pageSetup
+        // Ruler Reduction makes the unit longer or shorter here too, as in WriteNow (spec/dialogs.md).
+        let centimetres = Kept.preferences.centimetres
+        let unit = centimetres ? "cm" : "in."
+        let length = { Length($0, controller.format.ruler.number) }
         let upright = [now.paperWidth, now.paperHeight].sorted()
         var papers = Self.papers
         if !papers.contains(where: { $0.width == upright[0] && $0.height == upright[1] }) {
-            let inches = upright.map { String(format: "%.2f", $0 / 72) }
-            papers.append(("\(inches[0]) × \(inches[1]) in.", upright[0], upright[1]))
+            let size = upright.map { String(format: "%.2f", centimetres ? $0 / 72 * 2.54 : $0 / 72) }
+            papers.append(("\(size[0]) × \(size[1]) \(unit)", upright[0], upright[1]))
         }
         let paper = choices(papers.map(\.name))
         paper.selectItem(at: papers.firstIndex { $0.width == upright[0] && $0.height == upright[1] } ?? 0)
@@ -270,13 +290,14 @@ enum Dialogs {
         let columns = field("Number of columns:", now.columns, 1...10)
         let wrap = field("Page wrap factor, pts.:", Int(now.wrap), 6...64)
         let fractional = check("Fractional Widths", now.fractional)
+        let ruler = field("Ruler reduction, %:", now.ruler, 25...400)
         let firstPage = field("Starting page number:", now.firstPage, 0...65535)
         let autoNotes = check("Auto-Number Footnotes", now.autoNotes)
         let firstNote = field("Starting number:", now.firstNote, 1...65535)
-        let (left, right) = (Inches(now.bindingLeft), Inches(now.bindingRight))
+        let (left, right) = (length(now.bindingLeft), length(now.bindingRight))
         let alternate = check("Alternate", now.alternate)
         let bands = check("Set Header/Footer Height", now.fixedBands)
-        let (header, footer) = (Inches(now.header), Inches(now.footer))
+        let (header, footer) = (length(now.header), length(now.footer))
         let dim = {
             for band in [header, footer] { band.field.isEnabled = bands.state == .on }
             firstNote.field.isEnabled = autoNotes.state == .on
@@ -286,9 +307,9 @@ enum Dialogs {
         for box in [bands, autoNotes] { (box.target, box.action) = (watcher, #selector(ActionWatcher.fire)) }
         let grid = NSGridView(views: [
             [labelled("Paper:", paper), columns.row], [landscape, wrap.row], [scale.row, fractional],
-            [firstPage.row, labelled("Binding margin left, in.:", left.field)],
-            [autoNotes, labelled("Right, in.:", right.field)], [firstNote.row, alternate],
-            [bands, labelled("Header, in.:", header.field)], [NSView(), labelled("Footer, in.:", footer.field)],
+            [firstPage.row, labelled("Binding margin left, \(unit):", left.field)],
+            [autoNotes, labelled("Right, \(unit):", right.field)], [firstNote.row, alternate],
+            [bands, labelled("Header, \(unit):", header.field)], [ruler.row, labelled("Footer, \(unit):", footer.field)],
         ])
         grid.columnSpacing = 24
         for column in 0..<2 { grid.column(at: column).xPlacement = .leading }
@@ -302,6 +323,7 @@ enum Dialogs {
             (setup.header, setup.footer) = (header.points, footer.points)
             (setup.bindingLeft, setup.bindingRight) = (left.points, right.points)
             (setup.scale, setup.columns) = (scale.field.integerValue, columns.field.integerValue)
+            setup.ruler = ruler.field.integerValue
             if wrap.field.integerValue != Int(now.wrap) { setup.wrap = Double(wrap.field.integerValue) }
             (setup.firstPage, setup.firstNote) = (firstPage.field.integerValue, firstNote.field.integerValue)
             (setup.autoNotes, setup.fixedBands) = (autoNotes.state == .on, bands.state == .on)

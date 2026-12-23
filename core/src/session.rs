@@ -185,6 +185,10 @@ pub struct Session<M: Metrics> {
     pub show_invisibles: bool,
     /// View ▸ Hide Graphics: every picture shows as a grey box as large as it is (G2 hide).
     pub hide_graphics: bool,
+    /// WriteNow Preferences…: straight quotation marks are typed as they are, and the ruler is in
+    /// centimetres (D3). They are the shell's to keep, and the same for every document.
+    pub straight_quotes: bool,
+    pub centimetres: bool,
     /// The date and time Insert Date/Time… uses; the shell keeps it current.
     pub clock: crate::clock::Clock,
     /// The Insert Date/Time… dialog's choices: open while `date_time_open`, and kept for the
@@ -527,6 +531,8 @@ impl<M: Metrics> Session<M> {
             show_markers: false,
             show_invisibles: false,
             hide_graphics: false,
+            straight_quotes: false,
+            centimetres: false,
             clock: crate::clock::Clock::default(),
             date_time: DateTimeChoice::default(),
             date_time_open: false,
@@ -560,12 +566,17 @@ impl<M: Metrics> Session<M> {
     }
 
     /// OK in File ▸ Page Setup. False, with nothing changed, for a Page Wrap Factor that WriteNow
-    /// refuses (P9: 6 to 64 points are taken). A narrower column brings an alert (P8, P12).
+    /// refuses (P9: 6 to 64 points are taken) or a Ruler Reduction (D3 clean: 25 to 400). A narrower column brings an alert (P8, P12).
     /// Turning Set Header/Footer Height off gives header and footer the room a new document has,
     /// or what they need (P17 unsethf; with more in them than that, assumed). What WriteNow's
     /// Undo does with it is not known: here it is no step.
     pub fn set_page_setup(&mut self, mut setup: PageSetup) -> bool {
         let wrap = setup.paper.wrap.as_points();
+        // One the document came with may stay.
+        let ruler = setup.paper.ruler;
+        if ruler != self.paper.ruler && !(25..=400).contains(&ruler) {
+            return false;
+        }
         if !(6.0..=64.0).contains(&wrap) || setup.paper.width.0 <= 0 || setup.paper.height.0 <= 0 {
             return false;
         }
@@ -580,6 +591,9 @@ impl<M: Metrics> Session<M> {
         }
         (self.paper, self.rest.numbering) = (setup.paper, setup.numbering);
         self.metrics.fractional = self.paper.fractional;
+        if self.paper.ruler != before.ruler {
+            self.reduce_rulers(before.ruler, self.paper.ruler);
+        }
         if !setup.paper.fixed_bands {
             let doc = self.document();
             let tall = |stories: &[Story]| -> f64 {
@@ -597,6 +611,28 @@ impl<M: Metrics> Session<M> {
             self.alert = Some(NARROWER.to_owned());
         }
         true
+    }
+
+    /// Another Ruler Reduction: every ruler goes along, the styles' too (D3 again, mixed). The step to
+    /// undo, whose rulers would not fit any more, is dropped (what WriteNow does is not known).
+    fn reduce_rulers(&mut self, from: u16, to: u16) {
+        for n in 1..=u8::MAX {
+            if let Some(para) = self.rest.styles.get_mut(n).and_then(|s| s.para.as_mut()) {
+                crate::ruler::reduce(para, from, to);
+            }
+        }
+        self.for_each_story(|story, _, _| {
+            story.paragraphs.iter_mut().for_each(|p| crate::ruler::reduce(&mut p.format, from, to));
+        });
+        if let Some(copied) = &mut self.copied_ruler {
+            crate::ruler::reduce(copied, from, to);
+        }
+        (self.undo, self.ruler, self.typing_open) = (None, None, false);
+    }
+
+    /// The marks on the ruler.
+    pub fn ruler_scale(&self) -> crate::ruler::Scale {
+        crate::ruler::Scale { reduction: self.paper.ruler, centimetres: self.centimetres }
     }
 
     /// The stories Find and Replace All go through, as one text in this order: the main text with
@@ -2629,13 +2665,14 @@ impl<M: Metrics> Session<M> {
     /// margin's or the first line's marker, a tab, or a new tab out of its well. What is grabbed
     /// moves as far as the pointer.
     fn ruler_drag(&mut self, (x, y): (i32, i32), (to_x, to_y): (i32, i32), key: &str) -> Result<(), String> {
-        use crate::ruler::{Change, DragKey, Marker, snap};
+        use crate::ruler::{Change, DragKey, Marker};
+        let scale = self.ruler_scale();
         // In a cell the ruler's 0 is the cell's left line, not where its margins count from.
         let origin = match self.target {
             Part::Cell(..) => self.ruler_place().0 - crate::table::INSET,
             _ => 0.0,
         } + f64::from(SCREEN_X);
-        let drop = |points: f64| if key == "super" { points } else { snap(points) };
+        let drop = |points: f64| if key == "super" { points } else { scale.snap(points) };
         let land = |points: f64| Twips::points(drop(points) as i32);
         let off = to_y >= 60;
         // With Shift and Command both it goes as with Shift (R3 both).
@@ -4181,7 +4218,7 @@ impl<M: Metrics> Session<M> {
         let mut at = self.selection.start();
         self.delete_selected();
         let before = self.story.paragraphs[at.paragraph].text()[..at.offset].chars().next_back();
-        let c = smart_quote(before, c);
+        let c = if self.straight_quotes { c } else { smart_quote(before, c) };
         at = match graphic {
             Some(g) => self.story.insert_graphic(at, g, &format),
             None => self.story.insert(at, c.encode_utf8(&mut [0; 4]), &format),
@@ -7569,6 +7606,67 @@ mod tests {
         assert_eq!(points(&s), 17.0);
         press(&mut s, 1, 200);
         assert_eq!(points(&s), 127.0);
+    }
+
+    /// D3: a new document is as WriteNow saved it after each OK with another Ruler Reduction.
+    #[test]
+    fn lab_ruler_reduction() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let mut s = Session::new(ScreenMetrics::default());
+        for (name, percent) in [
+            ("again", 80),
+            ("", 100),
+            ("clean99", 99),
+            ("clean95", 95),
+            ("clean81", 81),
+            ("clean75", 75),
+            ("clean49", 49),
+            ("clean50", 50),
+            ("", 100),
+            ("clean255", 255),
+            ("clean299", 299),
+            ("clean301", 301),
+            ("clean400", 400),
+            ("", 100),
+            ("clean40", 40),
+            ("clean30", 30),
+            ("clean25", 25),
+        ] {
+            if name.is_empty() {
+                s = Session::new(ScreenMetrics::default());
+                continue;
+            }
+            let Ok(data) = std::fs::read(format!("{lab}/docs/D3/{name}.wn")) else { return };
+            let want = crate::wn::read(&data).unwrap();
+            if s.document().body.text().is_empty() {
+                s.type_text("Alpha");
+            }
+            let mut setup = s.page_setup();
+            setup.paper.ruler = percent;
+            assert!(s.set_page_setup(setup));
+            let got = s.document();
+            assert_eq!((got.paper.ruler, want.paper.ruler), (percent, percent), "{name}");
+            assert_eq!(got.body.paragraphs[0].format, want.body.paragraphs[0].format, "{name}");
+            for n in 1..=7 {
+                let ruler = |d: &Document| d.styles.get(n).unwrap().para.clone();
+                assert_eq!(ruler(&got), ruler(&want), "{name}, style {n}");
+            }
+            let again = crate::wn::read(&crate::wn_write::write(&got, &ScreenMetrics::default())).unwrap();
+            assert_eq!(again.paper.ruler, percent);
+        }
+        let mut setup = s.page_setup();
+        setup.paper.ruler = 24;
+        assert!(!s.set_page_setup(setup));
+    }
+
+    /// D3 straight: straight quotation marks, once chosen, are typed as they are.
+    #[test]
+    fn straight_quotes() {
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text("\"a\" ");
+        s.straight_quotes = true;
+        s.type_text("\"c\" 'd'");
+        assert_eq!(s.document().body.text(), "“a” \"c\" 'd'");
     }
 
     /// V6: clicks on a header's Even and Odd check boxes in Header/Footer View.

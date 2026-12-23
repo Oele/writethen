@@ -33,6 +33,10 @@ OK with a changed Page Wrap Factor asks *Are you sure you want to change the pag
 
 OK after choosing narrower paper (A4, B5) is followed by an alert: *The column width is narrower than it used to be. You may want to reduce your left and right ruler margins.* with OK (P8).
 
+The Ruler Reduction takes 25 to 400 (D3 clean1 to clean3, 18 values once each: 25, 30, 40, 49, 50, 75, 81, 95, 99, 255, 299, 301 and 400 were taken as they are). With less, OK puts the number the document had back and leaves the dialog open (24, 20 and 10 with 25 before, 0 with 400). With more it takes away the digits before the insertion point until the number fits, selects it and leaves the dialog open: 999 became 99, and with the 0 of the old 100 still behind what was typed 950 became 90, 1010 became 100 and 2550 became 250 (D3 values, bounds). What the setting does is in [ruler.md](ruler.md).
+
+The lengths, header, footer and binding margins, are in the ruler's unit. With centimetres chosen in WriteNow Preferences… the header is 2.29 cm instead of 0.9 in. (D3 cmsetup, once). With a Ruler Reduction the inch is as long as the ruler's: the same header showed as 0.45 in. at 50 % and as 2.71 in. at 300 % (limits), and a left binding margin of 1 in., typed at 50 %, was saved as 144 points (binding; once each).
+
 **Print Preview** is not a dialog but a mode: the window shows whole pages; a panel on the right has *Views:* (one page, two pages, many pages), a check box *Facing*, *Tools:* (three icons: a magnifier, a hand, and one that goes to the page clicked in the document), and the buttons Print and Done. Return is Done, and Command-period leaves it too. What each does is in [screen.md](screen.md) (V5, V8, V9).
 
 **Print…** The printer driver's dialog. Below a dotted line: *Direction:* Forward / Reverse, and *Pages:* Odd and Even / Odd Only / Even Only.
@@ -54,7 +58,7 @@ OK after choosing narrower paper (A4, B5) is followed by an alert: *The column w
 | Optimize for PowerBook | off |
 | Text Cursor | thin I-beam / thick I-beam |
 
-Curly quotes are on by default, so typing a straight quote is expected to give a curly one (to be verified).
+Straight quotation marks, once chosen, are what is typed from then on, also in a new document; the curly ones already in the text stay (D3 straight, once: "a" 'b' typed before and "c" 'd' after). What centimetres change is in [ruler.md](ruler.md) and under Page Setup… above. Not measured: Scrolling Speed, Actual Fonts in Font Menu, Preserve … after Editing Custom Style, Save Window Locations, Optimize for PowerBook and Text Cursor.
 
 ## Edit
 
