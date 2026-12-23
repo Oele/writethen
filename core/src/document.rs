@@ -195,6 +195,14 @@ impl Paragraph {
         &self.runs.last().expect("a paragraph always has a run").format
     }
 
+    /// The format of the character after `at`, or of the paragraph's mark at the end.
+    pub fn format_after(&self, at: usize) -> &CharFormat {
+        match self.text[at..].chars().next() {
+            Some(c) => self.format_at(at + c.len_utf8()),
+            None => self.mark.as_ref().unwrap_or_else(|| self.format_at(at)),
+        }
+    }
+
     pub fn insert(&mut self, at: usize, s: &str, format: &CharFormat) {
         self.insert_run(at, s, Run::text(s.len(), format.clone()));
     }
@@ -733,7 +741,8 @@ impl Story {
     /// Deletes from `from` to `to`, joining paragraphs when the range spans paragraph marks.
     /// The joined paragraph keeps the first paragraph's ruler, unless the range starts at the
     /// start of the first paragraph: then the first paragraph goes as a whole and the last
-    /// one's ruler stays (E1, with an empty first paragraph; a non-empty one is untested).
+    /// one's ruler and Keep on Same Page stay (E1, ST10, MK5, MK6). A page or column break before
+    /// the first stays in either case (MK6 breakown, breaknext).
     pub fn delete(&mut self, from: Position, to: Position) {
         assert!(from <= to);
         if from.paragraph == to.paragraph {
@@ -741,7 +750,11 @@ impl Story {
             return;
         }
         if from.offset == 0 {
-            self.paragraphs[from.paragraph].format = self.paragraphs[to.paragraph].format.clone();
+            let last = &self.paragraphs[to.paragraph];
+            let (format, keep) = (last.format.clone(), last.keep);
+            let first = &mut self.paragraphs[from.paragraph];
+            // The file has no place for Keep on Same Page after a table.
+            (first.format, first.keep) = (format, keep && first.table_before.is_none());
         }
         let first_len = self.paragraphs[from.paragraph].text().len();
         self.paragraphs[from.paragraph].delete(from.offset..first_len);
@@ -854,6 +867,27 @@ impl Document {
     pub fn pages(&self, footer: bool, i: usize) -> Pages {
         let list = if footer { &self.footer_pages } else { &self.header_pages };
         list.get(i).copied().unwrap_or_default()
+    }
+
+    /// A text file as a document (I1): each line is a paragraph. With `line_breaks` its lines
+    /// were broken by hand, and only an empty line parts paragraphs: a line end between two lines
+    /// with text becomes a space, unless there is one already (quirksyes, wordsyes).
+    pub fn from_text(text: &str, line_breaks: bool) -> Document {
+        let text = text.replace("\r\n", "\r").replace('\n', "\r");
+        let mut joined = String::with_capacity(text.len());
+        let mut lines = text.split('\r').peekable();
+        while let Some(line) = lines.next() {
+            joined.push_str(line);
+            let Some(next) = lines.peek() else { break };
+            if !line_breaks || line.is_empty() || next.is_empty() {
+                joined.push('\r');
+            } else if !line.ends_with(' ') {
+                joined.push(' ');
+            }
+        }
+        let mut doc = Document { body: Story::default(), ..Document::default() };
+        doc.body.insert(Position::new(0, 0), &joined, &CharFormat::default());
+        doc
     }
 
     /// Where the headers, footers and notes are that the main text's markers from `from` to

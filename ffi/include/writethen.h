@@ -39,6 +39,9 @@ typedef struct WtSession WtSession;
 WtSession *wt_session_new(WtMetrics metrics);
 /* NULL if the bytes are not a WriteNow 4 document. */
 WtSession *wt_session_open(const uint8_t *data, size_t len, WtMetrics metrics);
+/* A text file, as UTF-8. Each line is a paragraph; with line_breaks not 0 its lines were broken by
+   hand, and only an empty line parts paragraphs. WriteNow asks which it is. */
+WtSession *wt_session_open_text(const char *text, int32_t line_breaks, WtMetrics metrics);
 void wt_session_free(WtSession *session);
 
 void wt_type(WtSession *session, const char *text);
@@ -195,7 +198,9 @@ void wt_insert(WtSession *session, int32_t what);
    them go through wt_click, wt_extend and wt_release as others do. During a drag it is the
    frame the picture will get, without handles.
    wt_insert_pict: File ▸ Insert Document/Graphic… with a PICT file; wt_insert_image with an image
-   of width by height pixels, to show at across by down points. Both 0, or -1 if they cannot.
+   of width by height pixels, to show at across by down points; wt_insert_document with a WriteNow
+   4 document. All 0, or -1 if they cannot. wt_insert_text: with a text file (see
+   wt_session_open_text).
    wt_insert_line: Format ▸ Insert Horizontal Line… with the dialog's choices, line 0-23 and fill
    0-20; returns them as line + 256 × fill for the next time, and with a negative line only tells.
    wt_line_image: how such a line looks, for the dialog. */
@@ -204,6 +209,8 @@ bool wt_graphics_hidden(WtSession *session, int32_t query);
 int32_t wt_insert_pict(WtSession *session, const uint8_t *data, size_t len);
 int32_t wt_insert_image(WtSession *session, const uint8_t *rgba, uint32_t width, uint32_t height,
                         uint16_t across, uint16_t down);
+int32_t wt_insert_document(WtSession *session, const uint8_t *data, size_t len);
+void wt_insert_text(WtSession *session, const char *text, int32_t line_breaks);
 int32_t wt_insert_line(WtSession *session, int32_t line, int32_t fill);
 uint8_t *wt_line_image(uint8_t line, uint8_t fill, uint16_t across, uint32_t *width, uint32_t *height);
 

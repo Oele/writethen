@@ -166,15 +166,36 @@ async function openFile() {
 $("file").addEventListener("change", async (e) => {
   const file = e.target.files[0];
   if (!file) return;
-  const next = Session.open(new Uint8Array(await file.arrayBuffer()));
-  if (next) use(next, file.name);
-  else alertBox(`“${file.name}” is not a WriteNow 4 document.`, ["OK"]);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const next = Session.open(bytes);
+  if (next) return use(next, file.name);
+  const text = textOf(bytes);
+  if (text === null) return alertBox(`“${file.name}” is not a WriteNow 4 document or a text file.`, ["OK"]);
+  const breaks = await askLineBreaks(file.name);
+  if (breaks !== null) use(Session.openText(text, breaks), file.name);
 });
 
-/** An image file goes in as large as it is, or as wide as an empty page's text if it is wider. */
-async function insertGraphic(file) {
+/** A text file's text, in UTF-8 or else Mac OS Roman; null for a file with other bytes in it. */
+function textOf(bytes) {
+  if (bytes.some((b) => b < 32 && ![9, 10, 12, 13].includes(b))) return null;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder("macintosh").decode(bytes);
+  }
+}
+
+/** WriteNow's question about a text file: true, false, or null for Cancel. */
+async function askLineBreaks(name) {
+  const answer = await alertBox(`Does the text file “${name}” have line breaks inserted?`, ["No", "Yes", "Cancel"]);
+  return answer === "No" ? false : answer === "Yes" ? true : null;
+}
+
+/** A document, a picture or a text file. An image goes in as large as it is, or as wide as an
+ *  empty page's text if it is wider. */
+async function insertFile(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  let done = session.insertPict(bytes);
+  let done = session.insertDocument(bytes) || session.insertPict(bytes);
   if (!done) {
     const image = await createImageBitmap(new Blob([bytes])).catch(() => null);
     if (image) {
@@ -188,10 +209,16 @@ async function insertGraphic(file) {
       done = session.insertImage(c.getImageData(0, 0, width, height), across, down);
     }
   }
+  const text = done ? null : textOf(bytes);
+  if (text !== null) {
+    const breaks = await askLineBreaks(file.name);
+    if (breaks !== null) session.insertText(text, breaks);
+    done = true;
+  }
   refresh();
-  if (!done) alertBox(`“${file.name}” is not a picture WriteThen can read.`, ["OK"]);
+  if (!done) alertBox(`“${file.name}” is not a document, picture or text file WriteThen can read.`, ["OK"]);
 }
-$("graphic").addEventListener("change", (e) => e.target.files[0] && insertGraphic(e.target.files[0]));
+$("insert-file").addEventListener("change", (e) => e.target.files[0] && insertFile(e.target.files[0]));
 
 $("styles-file").addEventListener("change", async (e) => {
   const file = e.target.files[0];
@@ -268,9 +295,9 @@ const commands = {
     $("styles-file").value = "";
     $("styles-file").click();
   },
-  graphic: () => {
-    $("graphic").value = "";
-    $("graphic").click();
+  insertFile: () => {
+    $("insert-file").value = "";
+    $("insert-file").click();
   },
   line: () => {
     const now = session.call("insert_line", -1, 0);

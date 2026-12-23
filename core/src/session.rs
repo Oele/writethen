@@ -1237,8 +1237,7 @@ impl<M: Metrics> Session<M> {
     /// Custom ▸ Paragraph Styles ▸ a style: the paragraphs of the selection take the style's
     /// ruler, and their characters its character format, so bold and other sizes go (ST2:
     /// with Body Style and with Header Style), except where a character style holds (CS1).
-    /// Then the paragraphs' text is selected, without the last paragraph mark (the selections
-    /// WriteNow saved in ST1, ST2 and CS1).
+    /// Then the paragraphs are selected with their marks (ST10).
     pub fn apply_paragraph_style(&mut self, number: u8) {
         if self.rest.styles.get(number).is_some_and(|s| s.para.is_some()) {
             self.begin("Style Change");
@@ -1266,12 +1265,22 @@ impl<M: Metrics> Session<M> {
             self.typing = None;
             return;
         }
-        let (first, last) = (self.selection.start().paragraph, self.selection.end().paragraph);
-        for i in first..=last {
+        let chosen = self.ruler_paragraphs();
+        for i in chosen.clone() {
             self.story.paragraphs[i] = self.restyled(&style, &format, &self.story.paragraphs[i]);
         }
-        let end = Position::new(last, self.story.paragraphs[last].text().len());
-        self.selection = Selection { anchor: Position::new(first, 0), active: end, goal_x: None };
+        self.select_paragraphs(chosen);
+    }
+
+    /// Selects paragraphs with their marks; the story's last has none.
+    fn select_paragraphs(&mut self, chosen: std::ops::RangeInclusive<usize>) {
+        let last = *chosen.end();
+        let end = if last + 1 < self.story.paragraphs.len() {
+            Position::new(last + 1, 0)
+        } else {
+            Position::new(last, self.story.paragraphs[last].text().len())
+        };
+        self.selection = Selection { anchor: Position::new(*chosen.start(), 0), active: end, goal_x: None };
         self.typing = None;
     }
 
@@ -1852,22 +1861,7 @@ impl<M: Metrics> Session<M> {
                 if let (Some(w), Some(nw)) = (&was.para, &now.para) {
                     p.format = follow_para(&p.format, w, nw);
                 }
-                let follow = |f: &CharFormat, style: u8| match (old.get(style), sheet.get(style)) {
-                    _ if style == 0 => follow_chars(f, &was.chars, &now.chars),
-                    (Some(a), Some(b)) => follow_chars(f, &a.over(&was.chars), &b.over(&now.chars)),
-                    _ => f.clone(),
-                };
-                // Footnote references and numbers follow their own styles (ST8 footsize).
-                let markers: Vec<_> = p
-                    .text()
-                    .char_indices()
-                    .filter_map(|(at, c)| Some((at..at + c.len_utf8(), marker_style(c)?)))
-                    .map(|(range, style)| (follow(p.format_at(range.end), style), range))
-                    .collect();
-                p.change_format_on(0, |f| follow(f, f.style));
-                for (f, range) in markers {
-                    p.change_format(range, |_| f.clone());
-                }
+                follow_text(p, (old, was), (sheet, now), |n| n);
             }
         });
     }
@@ -1934,10 +1928,10 @@ impl<M: Metrics> Session<M> {
     /// the story's last (the saved selections of ST4 premove and ST4b premovechar). Whether
     /// the ruler goes back too is not yet seen; the core takes the style's ruler.
     pub fn remove_paragraph_changes(&mut self) {
-        let (first, last) = (self.selection.start().paragraph, self.selection.end().paragraph);
+        let chosen = self.ruler_paragraphs();
         let own = self.own_style();
         self.begin("Remove");
-        for i in first..=last {
+        for i in chosen.clone() {
             let n = match self.story.paragraphs[i].format.style {
                 0 => own,
                 n => n,
@@ -1956,13 +1950,7 @@ impl<M: Metrics> Session<M> {
             p.mark = old.mark.as_ref().map(|m| self.styled_format(&style, '\r', m));
             self.story.paragraphs[i] = p;
         }
-        let end = if last + 1 < self.story.paragraphs.len() {
-            Position::new(last + 1, 0)
-        } else {
-            Position::new(last, self.story.paragraphs[last].text().len())
-        };
-        self.selection = Selection { anchor: Position::new(first, 0), active: end, goal_x: None };
-        self.typing = None;
+        self.select_paragraphs(chosen);
         self.finish();
     }
 
@@ -2125,21 +2113,16 @@ impl<M: Metrics> Session<M> {
     }
 
     /// Custom ▸ Paste Ruler (⌘2): the copied ruler on every paragraph the selection touches, as
-    /// "Paste Ruler". Those paragraphs are selected afterwards, their marks included (E4: "#"
-    /// typed next replaced the paragraph).
+    /// "Paste Ruler". Those paragraphs are selected afterwards, their marks included (E4 and MK5
+    /// ruler: "#" typed next replaced the paragraph).
     pub fn paste_ruler(&mut self) {
         let Some(ruler) = self.copied_ruler.clone() else { return };
         self.begin("Paste Ruler");
-        let (first, last) = (self.selection.start().paragraph, self.selection.end().paragraph);
-        for paragraph in &mut self.story.paragraphs[first..=last] {
+        let chosen = self.ruler_paragraphs();
+        for paragraph in &mut self.story.paragraphs[chosen.clone()] {
             paragraph.format = ruler.clone();
         }
-        let end = if last + 1 < self.story.paragraphs.len() {
-            Position::new(last + 1, 0)
-        } else {
-            Position::new(last, self.story.paragraphs[last].text().len())
-        };
-        self.selection = Selection { anchor: Position::new(first, 0), active: end, goal_x: None };
+        self.select_paragraphs(chosen);
         self.finish();
     }
 
@@ -3191,27 +3174,21 @@ impl<M: Metrics> Session<M> {
     }
 
     /// Format ▸ Keep on Same Page (⇧⌘K) or, with `keep` false, Allow to Cross Page (⇧⌘A), in
-    /// the main text: every paragraph the selection touches; their text is selected
-    /// afterwards, as after choosing a paragraph style (MK1: "#" typed next replaced "Alpha
-    /// bravo."; MK2). What Undo says is untested.
+    /// the main text: every paragraph the selection touches; they are selected afterwards with
+    /// their marks, as after choosing a paragraph style (MK1: "#" typed next replaced "Alpha
+    /// bravo."; MK2, MK4 joindown, MK5). What Undo says is untested.
     pub fn keep_on_page(&mut self, keep: bool) {
         if self.target != Part::Body {
             return;
         }
-        let (first, last) = (self.selection.start().paragraph, self.selection.end().paragraph);
+        let chosen = self.ruler_paragraphs();
         self.begin(if keep { "Keep on Same Page" } else { "Allow to Cross Page" });
-        for p in &mut self.story.paragraphs[first..=last] {
+        for p in &mut self.story.paragraphs[chosen.clone()] {
             // The file has no place for it on a paragraph after a table, whose block always
             // has the flag (spec/file-format.md).
             p.keep = keep && p.table_before.is_none();
         }
-        // The last one's mark is selected too (MK4 joindown: Right went to the next one's start).
-        let end = match last + 1 < self.story.paragraphs.len() {
-            true => Position::new(last + 1, 0),
-            false => Position::new(last, self.story.paragraphs[last].text().len()),
-        };
-        self.selection = Selection { anchor: Position::new(first, 0), active: end, goal_x: None };
-        self.typing = None;
+        self.select_paragraphs(chosen);
         self.finish();
     }
 
@@ -3952,6 +3929,166 @@ impl<M: Metrics> Session<M> {
             paragraph.keep = paragraph.table_before.is_none();
         }
         self.finish();
+    }
+
+    /// File ▸ Insert Document/Graphic… with a document (I1): its text takes the selection's place.
+    ///
+    /// The first paragraph's text goes on in the paragraph it is put in, the last one's is
+    /// followed by the rest of that paragraph, which gets the last one's style and ruler; at the
+    /// start of a paragraph the first keeps its own too, unless it is the only one. Text follows
+    /// the style it comes in, or this document's style of the same name, and keeps what was
+    /// changed by hand; other styles are added. Notes, headers and footers that markers bring in
+    /// come along; Page Setup and the first header and footer do not.
+    pub fn insert_document(&mut self, mut source: Document) {
+        self.begin_styles("Insert");
+        self.choose_place();
+        let in_cell = matches!(self.target, Part::Cell(..));
+        let in_body = self.target == Part::Body;
+        let from = std::mem::take(&mut source.styles);
+        let numbers = self.adopt_styles(&from);
+        let number = |n: u8| numbers[usize::from(n)];
+        if source.body.paragraphs.is_empty() {
+            source.body = Story::default();
+        }
+        let last = source.body.paragraphs.len() - 1;
+        let marks = source.body.marks_before(last, None)
+            + source.body.paragraphs[last].marks_to(source.body.paragraphs[last].text().len());
+        let mut attached = source.attached(Marks::default(), marks);
+        let sheet = self.rest.styles.clone();
+        for (story, own) in (attached.headers.iter_mut().map(|(s, _)| (s, style::HEADER)))
+            .chain(attached.footers.iter_mut().map(|(s, _)| (s, style::FOOTER)))
+            .chain(attached.notes.iter_mut().map(|s| (s, style::FOOTNOTE)))
+        {
+            adopt_story(story, (&from, own), (&sheet, own), &number);
+        }
+        let mut body = source.body;
+        if !in_body {
+            body.flatten_tables(false);
+            for p in &mut body.paragraphs {
+                (p.break_before, p.keep) = (Break::None, false);
+            }
+        }
+        if !in_body && !in_cell {
+            for p in &mut body.paragraphs {
+                let markers: Vec<_> = p.text().char_indices().filter(|&(_, c)| is_marker(c)).collect();
+                markers.into_iter().rev().for_each(|(at, c)| p.delete(at..at + c.len_utf8()));
+            }
+        }
+        adopt_story(
+            &mut body,
+            (&from, style::BODY),
+            (&sheet, if in_cell { 0 } else { self.own_style() }),
+            &number,
+        );
+        for t in body.paragraphs.iter_mut().filter_map(|p| p.table_before.as_deref_mut()) {
+            crate::table::refit(t, &self.metrics, &[]);
+        }
+
+        let at = self.selection.start();
+        self.delete_selected();
+        if in_body || in_cell {
+            self.rest.attach(self.marks_to(at), attached);
+        }
+        let own = self.own_style();
+        // A paragraph's text in the style and with the ruler of another.
+        let fit = |p: &mut Paragraph, to: &ParaFormat| {
+            let style = |f: &ParaFormat| sheet.get(if f.style == 0 { own } else { f.style });
+            if let (Some(was), Some(now)) = (style(&p.format), style(to)) {
+                follow_text(p, (&sheet, was), (&sheet, now), |n| n);
+            }
+            p.format = to.clone();
+        };
+        // A file's blocks (spec/file-format.md) decide what Keep on Same Page holds for: the text
+        // around goes on in the first and the last one of the source (I1 keptin, breakskept,
+        // breaks). The paragraphs after this one do only if its ruler and characters where the
+        // two meet are the source's (breaksright, breakstimes, breaksbold, breaksallbold; what
+        // comes further on does not matter: breaksthird).
+        let paragraphs = &mut self.story.paragraphs;
+        let (keep, here) = (paragraphs[at.paragraph].keep, paragraphs[at.paragraph].format.clone());
+        let block_start = |p: &Paragraph, before: &Paragraph| {
+            p.break_before != Break::None || p.keep != before.keep || p.table_before.is_some()
+        };
+        let starts =
+            |ps: &[Paragraph]| (1..ps.len()).filter(|&i| block_start(&ps[i], &ps[i - 1])).collect::<Vec<_>>();
+        let block_end = at.paragraph
+            + 1
+            + (at.paragraph + 1..paragraphs.len())
+                .take_while(|&i| !block_start(&paragraphs[i], &paragraphs[i - 1]))
+                .count();
+        let inner = starts(&body.paragraphs);
+        let mut parts = body.paragraphs;
+        for p in &mut parts[..inner.first().copied().unwrap_or(last + 1).min(last + 1)] {
+            p.keep = keep;
+        }
+        if in_body
+            && let Some(&start) = inner.last()
+            && parts[last].format == here
+            && parts[last].format_at(parts[last].text().len())
+                == paragraphs[at.paragraph].format_after(at.offset)
+        {
+            let keep = parts[start].keep;
+            for p in &mut paragraphs[at.paragraph + 1..block_end] {
+                p.keep = keep;
+            }
+        }
+        let count = parts.len();
+        if in_cell {
+            parts.iter_mut().for_each(|p| fit(p, &here));
+        } else if count == 1 || at.offset > 0 {
+            fit(&mut parts[0], &here);
+        }
+        let mut tail = paragraphs[at.paragraph].split_off(at.offset);
+        let first = parts.remove(0);
+        let head = &mut paragraphs[at.paragraph];
+        head.format = first.format.clone();
+        if head.text().is_empty() && first.text().is_empty() {
+            head.set_empty_format(first.format_at(0));
+        }
+        head.join(first);
+        let end = match parts.last_mut() {
+            None => {
+                let end = Position::new(at.paragraph, head.text().len());
+                head.join(tail);
+                end
+            }
+            Some(last) => {
+                head.end_with_mark();
+                let end = Position::new(at.paragraph + count - 1, last.text().len());
+                fit(&mut tail, &last.format.clone());
+                last.join(tail);
+                end
+            }
+        };
+        paragraphs.splice(at.paragraph + 1..at.paragraph + 1, parts);
+        self.caret(end);
+        self.finish();
+    }
+
+    /// The numbers another document's styles have here, by theirs: this document's style of the
+    /// same name, whose definition stays (I1 clash, clashchars, editbody), or a new one.
+    fn adopt_styles(&mut self, source: &StyleSheet) -> Vec<u8> {
+        let mut numbers = vec![0; 256];
+        let here = &self.rest.styles;
+        let same = |s: &Style| {
+            here.numbers().find(|&n| here.get(n).is_some_and(|h| h.name == s.name && h.kind == s.kind))
+        };
+        let mut added = Vec::new();
+        for n in source.numbers() {
+            match source.get(n).map(|s| (s, same(s))) {
+                Some((_, Some(number))) => numbers[usize::from(n)] = number,
+                Some((s, None)) => added.push((n, s.clone())),
+                None => {}
+            }
+        }
+        for (n, s) in &added {
+            numbers[usize::from(*n)] = self.rest.styles.add(s.clone()).unwrap_or(0);
+        }
+        for (n, _) in &added {
+            if let Some(s) = self.rest.styles.get_mut(numbers[usize::from(*n)]) {
+                (s.based_on, s.next) = (numbers[usize::from(s.based_on)], numbers[usize::from(s.next)]);
+            }
+        }
+        numbers
     }
 
     /// Format ▸ Insert Horizontal Line…: opens its dialog with the choices made last time.
@@ -5056,6 +5193,36 @@ fn follow_chars(f: &CharFormat, was: &CharFormat, now: &CharFormat) -> CharForma
     follow!(font, size, bold, italic, underline, outline, shadow, condense, extend, strike, color, vertical)
 }
 
+/// A paragraph's characters when its style changes from `was` in the sheet `old` to `now` in
+/// `new`: each attribute they had as their paragraph and character styles had it follows.
+/// `number` gives a character style's number in the new sheet.
+fn follow_text(
+    p: &mut Paragraph,
+    (old, was): (&StyleSheet, &Style),
+    (new, now): (&StyleSheet, &Style),
+    number: impl Fn(u8) -> u8,
+) {
+    let follow = |f: &CharFormat, style: u8| {
+        let f = match (old.get(style), new.get(number(style))) {
+            _ if style == 0 => follow_chars(f, &was.chars, &now.chars),
+            (Some(a), Some(b)) => follow_chars(f, &a.over(&was.chars), &b.over(&now.chars)),
+            _ => f.clone(),
+        };
+        CharFormat { style: number(f.style), ..f }
+    };
+    // Footnote references and numbers follow their own styles (ST8 footsize).
+    let markers: Vec<_> = p
+        .text()
+        .char_indices()
+        .filter_map(|(at, c)| Some((at..at + c.len_utf8(), marker_style(c)?)))
+        .map(|(range, style)| (follow(p.format_at(range.end), style), range))
+        .collect();
+    p.change_format_on(0, |f| follow(f, f.style));
+    for (f, range) in markers {
+        p.change_format(range, |_| f.clone());
+    }
+}
+
 /// The same for a ruler.
 fn follow_para(p: &ParaFormat, was: &ParaFormat, now: &ParaFormat) -> ParaFormat {
     macro_rules! follow {
@@ -5064,6 +5231,31 @@ fn follow_para(p: &ParaFormat, was: &ParaFormat, now: &ParaFormat) -> ParaFormat
         };
     }
     follow!(left_margin, first_line, right_margin, alignment, line_spacing, tabs)
+}
+
+/// A story from another document in this one's styles: `from` and `to` are the documents' style
+/// sheets and the style a paragraph has that names none (0 in `to`: every paragraph names it, as
+/// in a table's cell), `number` a style's number here.
+fn adopt_story(
+    story: &mut Story,
+    from: (&StyleSheet, u8),
+    to: (&StyleSheet, u8),
+    number: &impl Fn(u8) -> u8,
+) {
+    for p in &mut story.paragraphs {
+        let theirs = if p.format.style == 0 { from.1 } else { p.format.style };
+        let ours = number(theirs);
+        if let (Some(was), Some(now)) = (from.0.get(theirs), to.0.get(ours)) {
+            follow_text(p, (from.0, was), (to.0, now), number);
+            if let (Some(w), Some(n)) = (&was.para, &now.para) {
+                p.format = follow_para(&p.format, w, n);
+            }
+        }
+        p.format.style = if ours == to.1 { 0 } else { ours };
+        for cell in p.table_before.as_deref_mut().into_iter().flat_map(|t| &mut t.cells) {
+            adopt_story(&mut cell.story, (from.0, style::TABLE), (to.0, 0), number);
+        }
+    }
 }
 
 /// Where a position at or after `from` lies once the text up to `from` ends at `to`.
@@ -5438,7 +5630,8 @@ mod tests {
         let mut failures = Vec::new();
         let mut seen = 0;
         for experiment in [
-            "ST1", "ST2", "CS1", "ES1", "ES2", "ES3", "ES4", "ST4", "ST4b", "ST4c", "ST5", "ST7", "ST8", "M3",
+            "ST1", "ST2", "CS1", "ES1", "ES2", "ES3", "ES4", "ST4", "ST4b", "ST4c", "ST5", "ST7", "ST8",
+            "ST10", "M3",
         ] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
@@ -5836,7 +6029,7 @@ mod tests {
     }
 
     /// Replays the experiments with pictures, horizontal lines, Keep on Same Page and raised text
-    /// (G1, G2, G3, H1, H2, MK4, L8, L9, L10) and compares the main text, its formats and pictures with the documents
+    /// (G1, G2, G3, H1, H2, MK4, MK5, MK6, L8, L9, L10) and compares the main text, its formats and pictures with the documents
     /// WriteNow saved.
     #[test]
     fn lab_replay_graphics() {
@@ -5844,7 +6037,7 @@ mod tests {
         let lab = std::path::Path::new(&lab);
         let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
         let metrics = ScreenMetrics::parse(&metrics);
-        let mut paths: Vec<_> = ["G1", "G2", "G3", "H1", "H2", "MK4", "L8", "L9", "L10"]
+        let mut paths: Vec<_> = ["G1", "G2", "G3", "H1", "H2", "MK4", "MK5", "MK6", "L8", "L9", "L10"]
             .iter()
             .filter_map(|e| std::fs::read_dir(lab.join("docs").join(e)).ok())
             .flat_map(|d| d.flatten().map(|e| e.path()))
@@ -5919,6 +6112,125 @@ mod tests {
             }
         }
         eprintln!("replayed {seen} logs with pictures, lines and keeps");
+        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// The first paragraph goes on in the one it is put in, the last one takes the rest of it, and
+    /// styles go by their names.
+    #[test]
+    fn documents_put_in() {
+        let mut source = Session::new(ScreenMetrics::default());
+        source.type_text("One");
+        source.new_paragraph_style();
+        source.size(18);
+        source.key("Return").unwrap();
+        source.caret(Position::new(0, 3));
+        source.type_text("\rTwo");
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text("Alpha bravo\rCharlie");
+        s.caret(Position::new(0, 5));
+        s.insert_document(source.document());
+        s.type_text("#");
+        let doc = s.document();
+        let texts: Vec<_> = doc.body.paragraphs.iter().map(|p| p.text().to_owned()).collect();
+        assert_eq!(texts, ["AlphaOne", "Two# bravo", "Charlie"]);
+        let formats: Vec<_> =
+            doc.body.paragraphs.iter().map(|p| (p.format.style, p.format_at(1).size)).collect();
+        assert_eq!(formats, [(0, 12), (8, 18), (0, 12)]);
+        assert_eq!(doc.styles.get(8).unwrap().name, "Paragraph Style-1");
+        // Here the style has another definition, which the text takes.
+        let mut s = Session::new(ScreenMetrics::default());
+        s.new_paragraph_style();
+        s.size(24);
+        s.key("Return").unwrap();
+        s.insert_document(source.document());
+        let doc = s.document();
+        assert_eq!(doc.body.paragraphs[0].format_at(1).size, 24);
+        assert_eq!(doc.styles.numbers().count(), 8);
+        s.undo();
+        assert_eq!(s.document().body.paragraphs[0].text(), "");
+    }
+
+    /// A text file with lines broken by hand and without (I1 quirks, quirksyes).
+    #[test]
+    fn text_files() {
+        let texts = |breaks| -> Vec<String> {
+            let doc = Document::from_text("one\ntwo \r\nthree\r\r\rfour\r", breaks);
+            doc.body.paragraphs.iter().map(|p| p.text().to_owned()).collect()
+        };
+        assert_eq!(texts(false), ["one", "two ", "three", "", "", "four", ""]);
+        assert_eq!(texts(true), ["one two three", "", "", "four", ""]);
+    }
+
+    /// Replays experiment I1, documents and text files put in with Insert Document, and compares
+    /// all stories, their formats and styles with the documents WriteNow saved.
+    #[test]
+    fn lab_insert_document_i1() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let Ok(dir) = std::fs::read_dir(lab.join("docs/I1")) else { return };
+        let mut paths: Vec<_> = dir.flatten().map(|e| e.path()).collect();
+        paths.sort();
+        fn describe(name: &str, story: &Story, out: &mut Vec<String>) {
+            for p in &story.paragraphs {
+                for cell in p.table_before.iter().flat_map(|t| &t.cells) {
+                    out.push(format!("{name}: cell {:?}", cell.rect));
+                    describe(name, &cell.story, out);
+                }
+                let mut at = 0;
+                let runs = p.runs().iter().map(|r| {
+                    at += r.len;
+                    format!("{:?} {:?}", &p.text()[at - r.len..at], r.format)
+                });
+                let runs: Vec<_> = runs.collect();
+                out.push(format!("{name}: {:?} {} {:?} {runs:?}", p.break_before, p.keep, p.format));
+            }
+        }
+        let everything = |doc: &Document| {
+            let mut out = Vec::new();
+            describe("body", &doc.body, &mut out);
+            doc.headers.iter().skip(1).for_each(|s| describe("header", s, &mut out));
+            doc.footers.iter().skip(1).for_each(|s| describe("footer", s, &mut out));
+            doc.footnotes.iter().for_each(|s| describe("note", s, &mut out));
+            out.extend(doc.styles.numbers().filter(|&n| n > style::TABLE).filter_map(|n| {
+                doc.styles
+                    .get(n)
+                    .map(|s| format!("style {n} {:?} {} {:?} {:?}", s.name, s.based_on, s.chars, s.para))
+            }));
+            out
+        };
+        let (mut failures, mut seen) = (Vec::new(), 0);
+        for path in paths.iter().filter(|p| p.extension().is_some_and(|e| e == "log")) {
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
+            let want = crate::wn::read(&data).unwrap();
+            let mut session = Session::new(&metrics);
+            let log = std::fs::read_to_string(path).unwrap();
+            let mut lines = log.lines();
+            seen += 1;
+            while let Some(line) = lines.next() {
+                let Some(source) = line.strip_prefix("insertdoc\t") else {
+                    session.apply(line).unwrap_or_else(|e| panic!("{name}: cannot replay {e}"));
+                    continue;
+                };
+                let data = std::fs::read(lab.join("sources/I1").join(source)).unwrap();
+                let doc = crate::wn::read(&data).unwrap_or_else(|_| {
+                    // The question whether it has line breaks: Return for No, a click on Yes.
+                    let breaks = lines.next().is_some_and(|l| l.starts_with("click"));
+                    Document::from_text(&crate::mac_roman::decode(&data), breaks)
+                });
+                session.insert_document(doc);
+            }
+            session.release();
+            let (w, g) = (everything(&want), everything(&session.document()));
+            if w != g {
+                let differ = w.iter().zip(&g).find(|(w, g)| w != g);
+                failures.push(format!("{name}: {} and {} lines, first {differ:#?}", w.len(), g.len()));
+            }
+        }
+        eprintln!("replayed {seen} logs with documents put in");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 

@@ -9,7 +9,7 @@
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::sync::Arc;
-use writethen_core::document::{Numbering, Paper};
+use writethen_core::document::{Document, Numbering, Paper};
 use writethen_core::find::FindOptions;
 use writethen_core::format::{Alignment, CharFormat, LineSpacing, TabKind, Underline, VerticalPosition};
 use writethen_core::graphic::{Graphic, Handle, HorizontalLine};
@@ -149,8 +149,31 @@ pub unsafe extern "C" fn wt_session_open(data: *const u8, len: usize, metrics: W
     }
 }
 
+/// Opens a text file, given as UTF-8, as a new document. Each line is a paragraph, or, with
+/// `line_breaks` not 0, only an empty line parts paragraphs (WriteNow asks which).
+///
 /// # Safety
-/// `session` must come from `wt_session_new` or `wt_session_open` and not be used afterwards.
+/// `text` must be a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_session_open_text(
+    text: *const c_char,
+    line_breaks: i32,
+    metrics: WtMetrics,
+) -> *mut WtSession {
+    let Some(doc) = (unsafe { text_document(text, line_breaks) }) else { return std::ptr::null_mut() };
+    Box::into_raw(Box::new(WtSession(Session::open(doc, ShellMetrics(metrics)), Pictures::default())))
+}
+
+unsafe fn text_document(text: *const c_char, line_breaks: i32) -> Option<Document> {
+    if text.is_null() {
+        return None;
+    }
+    let text = unsafe { CStr::from_ptr(text) }.to_string_lossy();
+    Some(Document::from_text(&text, line_breaks != 0))
+}
+
+/// # Safety
+/// `session` must come from one of the functions above and not be used afterwards.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_session_free(session: *mut WtSession) {
     if !session.is_null() {
@@ -1070,7 +1093,36 @@ pub unsafe extern "C" fn wt_graphic(
     unsafe { give_pixels(pict.and_then(|p| writethen_core::pict::draw(p)), width, height) }
 }
 
-/// File ▸ Insert Document/Graphic… with a PICT file (with the 512 bytes such a file starts with,
+/// File ▸ Insert Document/Graphic… with a WriteNow 4 document's bytes: 0, or -1 if they are none.
+///
+/// # Safety
+/// `session` must be a live session and `data` point at `len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_insert_document(session: *mut WtSession, data: *const u8, len: usize) -> i32 {
+    let Some(s) = (unsafe { self::session(session) }) else { return -1 };
+    if data.is_null() {
+        return -1;
+    }
+    match writethen_core::wn::read(unsafe { std::slice::from_raw_parts(data, len) }) {
+        Ok(doc) => s.insert_document(doc),
+        Err(_) => return -1,
+    }
+    0
+}
+
+/// The same with a text file, as wt_session_open_text takes it.
+///
+/// # Safety
+/// `session` must be a live session and `text` a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_insert_text(session: *mut WtSession, text: *const c_char, line_breaks: i32) {
+    let Some(s) = (unsafe { self::session(session) }) else { return };
+    if let Some(doc) = unsafe { text_document(text, line_breaks) } {
+        s.insert_document(doc);
+    }
+}
+
+/// The same with a PICT file (with the 512 bytes such a file starts with,
 /// or without): 0, or -1 if it is none that WriteThen can draw.
 ///
 /// # Safety
@@ -1938,6 +1990,32 @@ mod tests {
             wt_table_to_text(s);
             assert_eq!(wt_table_item(s), 2);
             assert_eq!(take(wt_undo_item(s)), "Undo Table to Text");
+            wt_session_free(s);
+        }
+    }
+
+    /// A document and a text file put in the text, and a text file opened.
+    #[test]
+    fn documents_put_in() {
+        let text = |s: *mut WtSession| {
+            let doc = unsafe { &*s }.0.document();
+            doc.body.paragraphs.iter().map(|p| p.text()).collect::<Vec<_>>().join("\n")
+        };
+        unsafe {
+            let source = wt_session_open_text(c"Two\nlines".as_ptr(), 0, metrics());
+            assert_eq!(text(source), "Two\nlines");
+            let mut len = 0;
+            let bytes = wt_save(source, &mut len);
+            let s = wt_session_new(metrics());
+            wt_type(s, c"One ".as_ptr());
+            assert_eq!(wt_insert_document(s, bytes, len), 0);
+            assert_eq!(text(s), "One Two\nlines");
+            assert_eq!(take(wt_undo_item(s)), "Undo Insert");
+            assert_eq!(wt_insert_document(s, c"no document".as_ptr().cast(), 11), -1);
+            wt_insert_text(s, c" broken\nby hand".as_ptr(), 1);
+            assert_eq!(text(s), "One Two\nlines broken by hand");
+            wt_bytes_free(bytes, len);
+            wt_session_free(source);
             wt_session_free(s);
         }
     }

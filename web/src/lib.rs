@@ -55,6 +55,15 @@ pub unsafe extern "C" fn web_open(data: *const u8, len: usize) -> *mut WtSession
     unsafe { writethen_ffi::wt_session_open(data, len, metrics()) }
 }
 
+/// Opens a text file: see `wt_session_open_text`.
+///
+/// # Safety
+/// `text` must be a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_open_text(text: *const c_char, line_breaks: i32) -> *mut WtSession {
+    unsafe { writethen_ffi::wt_session_open_text(text, line_breaks, metrics()) }
+}
+
 fn layout(len: usize) -> Layout {
     Layout::from_size_align(len.max(1), 8).expect("a size that fits in memory")
 }

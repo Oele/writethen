@@ -1,11 +1,11 @@
 //! Replays a harness log (harness/m's M_LOG) in WriteThen and writes the document as a WriteNow
 //! file: `cargo run --example wnreplay LOG OUT`. A line `insert NAME` (with a tab) puts the
 //! picture NAME from the lab's shared folder G1 in the text, a PICT file as experiment G1 makes
-//! them. Text is measured with the lab's screen fonts ($WRITETHEN_LAB/metrics.txt).
+//! them; `insertdoc NAME` the document NAME from sources/I1 (no text files). Text is measured with the lab's screen fonts ($WRITETHEN_LAB/metrics.txt).
 
 use writethen_core::graphic::Graphic;
 use writethen_core::layout::ScreenMetrics;
-use writethen_core::{pict, session::Session, wn_write};
+use writethen_core::{pict, session::Session, wn, wn_write};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -23,6 +23,9 @@ fn main() {
             let picture = file[512..].to_vec();
             let (width, height) = pict::size(&picture).expect("a PICT");
             session.insert_graphic(Graphic::new(width as u16, height as u16, picture));
+        } else if let Some(name) = line.strip_prefix("insertdoc\t") {
+            let file = std::fs::read(lab.join("sources/I1").join(name)).expect("the document");
+            session.insert_document(wn::read(&file).expect("a WriteNow document"));
         } else if let Err(e) = session.apply(line) {
             eprintln!("cannot replay {line}: {e}");
             std::process::exit(1);

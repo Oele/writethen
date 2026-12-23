@@ -70,4 +70,4 @@ Style ▸ Superscript and Subscript are here because pictures follow the same ru
 - Geneva 36 gave 12 points in one run and 13 in the next (3/8 of 36 is 13.5), with the line 54 and 58 points high.
 - Whether Shift or Option changes what a drag does.
 - A press one pixel below the frame did nothing (G3, once): how far outside the frame a press still counts.
-- What Insert Document/Graphic… does with documents, and which graphic formats it reads.
+- Which graphic formats Insert Document/Graphic… reads (for documents, see [editing.md](editing.md)).

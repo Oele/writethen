@@ -19,14 +19,18 @@ use writethen_core::units::Twips;
 static PLACE: Mutex<String> = Mutex::new(String::new());
 
 /// A small generator of the same numbers every run (xorshift).
-struct Numbers(u64);
+struct Numbers {
+    state: u64,
+    /// A document to put in the text later.
+    kept: Document,
+}
 
 impl Numbers {
     fn next(&mut self, below: usize) -> usize {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        (self.0 % below.max(1) as u64) as usize
+        self.state ^= self.state << 13;
+        self.state ^= self.state >> 7;
+        self.state ^= self.state << 17;
+        (self.state % below.max(1) as u64) as usize
     }
 
     fn of<T: Copy>(&mut self, list: &[T]) -> T {
@@ -86,7 +90,7 @@ const WORDS: [&str; 9] = [
 
 fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
     let (x, y) = (n.next(620) as f64, n.next(900) as f64);
-    match n.next(56) {
+    match n.next(58) {
         0..=9 => {
             let word = n.of(&WORDS);
             s.type_text(word);
@@ -286,6 +290,23 @@ fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
             }
             format!("add to style or remove {which}")
         }
+        54 => {
+            s.insert_document(n.kept.clone());
+            format!("insert document of {} paragraphs", n.kept.body.paragraphs.len())
+        }
+        55 => {
+            n.kept = s.document();
+            n.kept.body.paragraphs.truncate(12);
+            // Now and then with styles that the document it goes into does not have.
+            for number in n.kept.styles.numbers().skip(7).collect::<Vec<_>>() {
+                if n.next(2) == 0
+                    && let Some(style) = n.kept.styles.get_mut(number)
+                {
+                    style.name.push('x');
+                }
+            }
+            "keep document".to_owned()
+        }
         _ => {
             s.undo();
             "undo".to_owned()
@@ -403,7 +424,10 @@ fn main() {
     let trace = std::env::var_os("WNMONKEY_TRACE").is_some();
     let mut wrong = 0;
     for seed in first..first + seeds {
-        let mut numbers = Numbers((seed as u64 * 0x9e37_79b9_7f4a_7c15) | 1);
+        let mut numbers = Numbers {
+            state: (seed as u64 * 0x9e37_79b9_7f4a_7c15) | 1,
+            kept: Document::from_text("Kept\rtext", false),
+        };
         let mut log: Vec<String> = Vec::new();
         let mut session = Session::new(&metrics);
         let outcome = panic::catch_unwind(panic::AssertUnwindSafe(|| {

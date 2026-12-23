@@ -8,7 +8,7 @@ Modal dialogs close with Command-period (Cancel). Find/Replace, Check Spelling, 
 
 **Open…** The system's standard open dialog (folder pop-up, file list, Eject, Desktop, Cancel, Open), extended with a list *Type of document to open:* that starts with All Types, WriteNow, Text, Text with line breaks, … It first shows the folder WriteNow itself is in.
 
-**Insert Document/Graphic…** The same dialog headed *Insert document or graphic:*, with the list *Type of document to insert:*.
+**Insert Document/Graphic…** The same dialog headed *Insert document or graphic:*, with the list *Type of document to insert:*. For a text file both ask *Does the text file “…” have line breaks inserted?* with Cancel, Yes and No (default); what each does is in [editing.md](editing.md) (I1).
 
 **Save As…** The standard save dialog with a list *Save as type:* holding, in this order: WriteNow, Text, Text with line breaks, MacWrite, Microsoft Works (WP), WriteNow 2.2, RTF (Microsoft Word). WriteNow is selected. After you change folders the file list has the keyboard focus, not the name field.
 

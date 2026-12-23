@@ -116,6 +116,14 @@ export async function loadCore(url) {
     insertPict(bytes) {
       return withBytes(bytes, (p, n) => wasm.wt_insert_pict(this.at, p, n)) === 0;
     }
+    /** The same with a WriteNow 4 document's bytes. */
+    insertDocument(bytes) {
+      return withBytes(bytes, (p, n) => wasm.wt_insert_document(this.at, p, n)) === 0;
+    }
+    /** The same with a text file; with `breaks` its lines were broken by hand. */
+    insertText(text, breaks) {
+      withString(text, (p) => wasm.wt_insert_text(this.at, p, breaks ? 1 : 0));
+    }
     /** The same with an image's pixels (ImageData), to show at `across` by `down` points. */
     insertImage({ data, width, height }, across, down) {
       return withBytes(data, (p) => wasm.wt_insert_image(this.at, p, width, height, across, down)) === 0;
@@ -131,6 +139,9 @@ export async function loadCore(url) {
     static open(bytes) {
       const at = withBytes(bytes, (p, n) => wasm.web_open(p, n));
       return at ? new Session(at) : null;
+    }
+    static openText(text, breaks) {
+      return new Session(withString(text, (p) => wasm.web_open_text(p, breaks ? 1 : 0)));
     }
     close() {
       wasm.wt_session_free(this.at);

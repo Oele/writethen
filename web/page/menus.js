@@ -15,7 +15,7 @@ const tableItems = (item) => [
 
 const MENUS = {
   File: () => [
-    named("New", "new"), named("Open…", "open", "alt+o"), named("Insert Graphic…", "graphic"), LINE,
+    named("New", "new"), named("Open…", "open", "alt+o"), named("Insert Document/Graphic…", "insertFile"), LINE,
     named("Save", "save", "alt+s"), LINE,
     named("Page Setup…", "pageSetup", "alt+shift+u"), named("Print Preview", "preview", "alt+shift+p"),
     named("Print…", "print", "alt+p"),

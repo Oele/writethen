@@ -2,7 +2,8 @@
 //! main text's block heights. For looking at experiment results; `cargo run --example wndump
 //! FILE...`.
 
-use writethen_core::wn;
+use writethen_core::document::Break;
+use writethen_core::{style::StyleSheet, wn};
 
 fn main() {
     for path in std::env::args().skip(1) {
@@ -26,6 +27,13 @@ fn main() {
             }
         };
         story("", &doc.body);
+        // The document's own styles, and those of WriteNow's that are not as in a new one.
+        let new = StyleSheet::default();
+        for n in doc.styles.numbers().filter(|&n| doc.styles.get(n) != new.get(n)) {
+            let s = doc.styles.get(n).expect("a style");
+            let (c, base) = (&s.chars, s.based_on);
+            println!("   style {n} {:?} {:?} based on {base}: {} {}", s.name, s.kind, c.font, c.size);
+        }
         println!("   paper {:?}", doc.paper);
         for (kind, stories) in
             [("header", &doc.headers), ("footer", &doc.footers), ("footnote", &doc.footnotes)]
@@ -53,7 +61,7 @@ fn story(indent: &str, s: &writethen_core::document::Story) {
             }
             let f = &p.format;
             println!(
-                "{indent}   ¶{i} style {} {:?} spacing {:?} left {:?} first {:?} right {:?} tabs [{}]",
+                "{indent}   ¶{i} style {} {:?} spacing {:?} left {:?} first {:?} right {:?} tabs [{}]{}{}{}",
                 f.style,
                 f.alignment,
                 f.line_spacing,
@@ -64,7 +72,16 @@ fn story(indent: &str, s: &writethen_core::document::Story) {
                     .iter()
                     .map(|t| format!("{} {:?}", t.position.0, t.kind))
                     .collect::<Vec<_>>()
-                    .join(", ")
+                    .join(", "),
+                match p.break_before {
+                    Break::None => "",
+                    Break::Page => " after a page break",
+                    Break::Column => " after a column break",
+                },
+                if p.keep { " kept" } else { "" },
+                p.mark
+                    .as_ref()
+                    .map_or(String::new(), |m| format!(" mark {} {} style {}", m.font, m.size, m.style))
             );
             let mut at = 0;
             for r in p.runs() {
@@ -83,6 +100,10 @@ fn story(indent: &str, s: &writethen_core::document::Story) {
                     if on {
                         style.push(name);
                     }
+                }
+                let number = format!("in style {}", c.style);
+                if c.style != 0 {
+                    style.push(&number);
                 }
                 println!(
                     "{indent}      {} {} {} {:?} {:?} {:?}  {text:?}",
