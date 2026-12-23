@@ -1,6 +1,15 @@
 import AppKit
 import Core
 
+extension NSView {
+    /// The pointer's look over the part of `place` that is in sight. What is out of sight has none:
+    /// AppKit throws at the place such an intersection gives, and that ends the application.
+    func addCursor(_ cursor: NSCursor, over place: CGRect) {
+        let seen = place.intersection(visibleRect)
+        if !seen.isEmpty { addCursorRect(seen, cursor: cursor) }
+    }
+}
+
 /// The text of a document's window: draws the core's view, and passes it keys and the mouse.
 final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     weak var controller: DocumentWindowController?
@@ -145,14 +154,14 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         guard let shown = controller?.shown else { return }
         let left = paperLeft
         for page in shown.pages {
-            addCursorRect(page.cg.offsetBy(dx: left, dy: 0).intersection(visibleRect), cursor: .iBeam)
+            addCursor(.iBeam, over: page.cg.offsetBy(dx: left, dy: 0))
         }
         guard let chosen = shown.chosen else { return }
-        addCursorRect(chosen.frame.cg.offsetBy(dx: left, dy: 0), cursor: .arrow)
+        addCursor(.arrow, over: chosen.frame.cg.offsetBy(dx: left, dy: 0))
         for handle in chosen.handles {
             let cursor: NSCursor =
                 handle.kind == .right ? .resizeLeftRight : handle.kind == .bottom ? .resizeUpDown : .crosshair
-            addCursorRect(handle.rect.cg.offsetBy(dx: left, dy: 0), cursor: cursor)
+            addCursor(cursor, over: handle.rect.cg.offsetBy(dx: left, dy: 0))
         }
     }
 

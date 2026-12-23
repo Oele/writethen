@@ -58,11 +58,16 @@ jobs:
           BUILD: ${{ github.run_number }}
       - run: target/mac/WriteThen.app/Contents/MacOS/WriteThen --selftest target/mac/selftest
         timeout-minutes: 5
-      # Once more in the debugger, which shows where a crash comes from.
+      # Once more in the debugger, which shows where a crash comes from, and what AppKit had to say.
       - if: failure()
         timeout-minutes: 4
         run: |
-          lldb --batch -o run -k "thread backtrace -c 70" -k quit -- \
+          cat > "$RUNNER_TEMP/debug" <<'END'
+          breakpoint set --name objc_exception_throw
+          breakpoint command add 1 --one-liner "po (id)$arg1" --one-liner "thread backtrace -c 45" --one-liner "continue"
+          run
+          END
+          lldb --batch --source "$RUNNER_TEMP/debug" --one-line-on-crash "thread backtrace -c 70" --one-line-on-crash quit -- \
             target/mac/WriteThen.app/Contents/MacOS/WriteThen --selftest target/mac/again
       - uses: actions/upload-artifact@v7
         if: always()

@@ -281,6 +281,23 @@ final class SelfTest {
         expect(text(merged) == "Dear Ann\nDear Bob\nDear Carla", "the letters: \(text(merged))")
         expect(merged.shown.pages.count == 3 && letters?.isDocumentEdited == true, "on three pages, not saved yet")
         picture(merged, "9-letters")
+        // To its end and through the preview: pages are out of sight there, above and below.
+        merged.comeToFront()
+        merged.act { $0.key("End") }
+        wait()
+        expect(merged.shown.scroll > merged.shown.pages[1].y, "at the last page: \(merged.shown.scroll)")
+        choose("File", "Print Preview", in: merged)
+        wait()
+        guard let sheets = Preview.sheets else { return expect(false, "Print Preview of three pages") }
+        for view in [Session.PreviewView.many, .one] {
+            sheets.view = view
+            sheets.lay()
+            wait()
+        }
+        sheets.click(0, at: 0.5, across: 0.5)
+        wait()
+        picture(Preview.content, "9-preview")
+        Preview.end()
 
         let pdf = folder.appendingPathComponent("letters.pdf")
         let settings: [NSPrintInfo.AttributeKey: Any] = [.jobDisposition: NSPrintInfo.JobDisposition.save, .jobSavingURL: pdf]

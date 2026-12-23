@@ -322,11 +322,11 @@ final class PreviewSheets: NSView {
             return NSCursor(image: image, hotSpot: NSPoint(x: image.size.width * 0.4, y: image.size.height * 0.4))
         }
         switch tool {
-        case .hand: addCursorRect(visibleRect, cursor: .openHand)
-        case .go: frames.forEach { addCursorRect($0.frame.intersection(visibleRect), cursor: .pointingHand) }
+        case .hand: addCursor(.openHand, over: visibleRect)
+        case .go: frames.forEach { addCursor(.pointingHand, over: $0.frame) }
         case .magnifier:
             let look = cursor(whole == nil ? "plus.magnifyingglass" : "minus.magnifyingglass")
-            frames.forEach { addCursorRect($0.frame.intersection(visibleRect), cursor: look) }
+            frames.forEach { addCursor(look, over: $0.frame) }
         }
     }
 
