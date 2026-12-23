@@ -170,7 +170,23 @@ Each style item is drawn in its own style. Superscript, None and Subscript are a
 
 **Underline ▸**: Single (⌘U), Double, Thick, Gray, Charcoal, Dashed, Dotted, each drawn with its own kind of underline.
 
-**Color ▸**: not a list but a palette of 8 columns by 11 rows of colour swatches. The first row holds black, white and six greys from dark to light; the next nine rows each hold one hue from dark to light (red, orange, yellow, green, teal, cyan, blue, violet, magenta); the last row holds browns and earth tones. The exact colour values are still to be measured (the screen runs in 256 colours, so the swatches on screen may be rounded). A wide swatch below the grid shows the current colour (black in a new document).
+**Color ▸**: not a list but a palette of 8 columns by 11 rows of colour swatches. The first row holds black, white and six greys from dark to light; the next nine rows each hold one hue from dark to light (red, orange, yellow, green, teal, cyan, blue, violet, magenta); the last row holds browns and earth tones. A wide swatch below the grid shows the current colour (black in a new document), with its name below it.
+
+The colours, as WriteNow stores them in a document (experiment E3, run once: each of the 88 swatches given to one typed character), written here as 8-bit RGB; the file holds 16 bits per component, each byte twice (`aa` as 0xaaaa):
+
+| Row | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| 1 | `000000` | `ffffff` | `222222` | `555555` | `888888` | `bbbbbb` | `dddddd` | `eeeeee` |
+| 2 | `440000` | `770000` | `aa0000` | `ff0000` | `ff3333` | `ff6666` | `ff9999` | `ffcccc` |
+| 3 | `663300` | `993300` | `cc3300` | `ff3300` | `ff6600` | `ff6633` | `ff9966` | `ffcc99` |
+| 4 | `996600` | `cc9900` | `ffcc00` | `ffff00` | `ffff33` | `ffff66` | `ffff99` | `ffffcc` |
+| 5 | `004400` | `006600` | `00bb00` | `00ff00` | `66ff66` | `99ff66` | `99ff99` | `ccffcc` |
+| 6 | `003333` | `336666` | `006666` | `009999` | `00cccc` | `66cccc` | `66ffcc` | `99ffcc` |
+| 7 | `0033ff` | `0066ff` | `00ccff` | `00ffff` | `33ffff` | `66ffff` | `99ffff` | `ccffff` |
+| 8 | `000055` | `000077` | `0000aa` | `0000ff` | `3366ff` | `3399ff` | `66ccff` | `99ccff` |
+| 9 | `330066` | `660099` | `663399` | `9900cc` | `9933ff` | `9966ff` | `9999ff` | `ccccff` |
+| 10 | `660066` | `990066` | `cc0099` | `ff00ff` | `ff33cc` | `ff66ff` | `ff99ff` | `ffccff` |
+| 11 | `550000` | `990000` | `663333` | `666633` | `996633` | `cc9933` | `ff9900` | `cc9966` |
 
 ## View
 

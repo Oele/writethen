@@ -799,13 +799,27 @@ fn item<T: Copy>(items: &[T], first: i32, y: i32) -> Option<T> {
     items.get(usize::try_from(i).ok()?).copied()
 }
 
-/// The Color palette's swatch in a row and column (spec/menus.md), where measured.
+/// The Style ▸ Color palette, row by row, as 8-bit RGB; WriteNow stores each component as the
+/// byte twice (0x44 as 0x4444). Measured in E3 "palette" (spec/menus.md).
+pub const PALETTE: [[u32; 8]; 11] = [
+    [0x000000, 0xffffff, 0x222222, 0x555555, 0x888888, 0xbbbbbb, 0xdddddd, 0xeeeeee],
+    [0x440000, 0x770000, 0xaa0000, 0xff0000, 0xff3333, 0xff6666, 0xff9999, 0xffcccc],
+    [0x663300, 0x993300, 0xcc3300, 0xff3300, 0xff6600, 0xff6633, 0xff9966, 0xffcc99],
+    [0x996600, 0xcc9900, 0xffcc00, 0xffff00, 0xffff33, 0xffff66, 0xffff99, 0xffffcc],
+    [0x004400, 0x006600, 0x00bb00, 0x00ff00, 0x66ff66, 0x99ff66, 0x99ff99, 0xccffcc],
+    [0x003333, 0x336666, 0x006666, 0x009999, 0x00cccc, 0x66cccc, 0x66ffcc, 0x99ffcc],
+    [0x0033ff, 0x0066ff, 0x00ccff, 0x00ffff, 0x33ffff, 0x66ffff, 0x99ffff, 0xccffff],
+    [0x000055, 0x000077, 0x0000aa, 0x0000ff, 0x3366ff, 0x3399ff, 0x66ccff, 0x99ccff],
+    [0x330066, 0x660099, 0x663399, 0x9900cc, 0x9933ff, 0x9966ff, 0x9999ff, 0xccccff],
+    [0x660066, 0x990066, 0xcc0099, 0xff00ff, 0xff33cc, 0xff66ff, 0xff99ff, 0xffccff],
+    [0x550000, 0x990000, 0x663333, 0x666633, 0x996633, 0xcc9933, 0xff9900, 0xcc9966],
+];
+
+/// The Color palette's swatch in a row and column, both from 0.
 pub fn palette(row: i32, column: i32) -> Option<Rgb> {
-    match (row, column) {
-        // E3 "red".
-        (1, 2) => Some(Rgb { red: 0xaaaa, green: 0, blue: 0 }),
-        _ => None,
-    }
+    let rgb = *PALETTE.get(usize::try_from(row).ok()?)?.get(usize::try_from(column).ok()?)?;
+    let wide = |shift: u32| ((rgb >> shift) & 0xff) as u16 * 257;
+    Some(Rgb { red: wide(16), green: wide(8), blue: wide(0) })
 }
 
 /// What a typed character becomes with Smart Quotes: a straight quote opens after the start of

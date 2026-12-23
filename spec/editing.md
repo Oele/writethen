@@ -15,6 +15,29 @@ What typing and deleting do to formats and rulers. Experiment E1 builds small do
 
 Typed text takes the format of the character before the insertion point, or at the start of a paragraph the format of its first character. Text typed over a selection takes the format of the first selected character; so does text typed after everything was deleted.
 
+## Font, Size and Style menus
+
+Experiment E3 (each variant run once) types "Alpha bravo charlie.", double-clicks "bravo" and chooses one menu item or key, or types "Alpha ", chooses the item at the insertion point and types "bravo". It photographs the Edit menu and saves the document. The core's `session` tests replay all its logs and compare every run's full format and every ruler with the saved documents (E3 and E4: 26 logs agree).
+
+| Variant | Command on "bravo" | Result | Edit menu |
+|---|---|---|---|
+| fontsel | Font ▸ Times | Times 12 | Undo Font Change |
+| sizesel | Size ▸ 18 Point | Geneva 18 | Undo Size Change |
+| larger, larger3 | ⌘K once, three times | 13, 15 point: one point more each time, not the next size in the menu | Undo Size Change |
+| smaller, smaller9 | ⌘J; 9 Point then ⌘J | 11 point; 8 point | Undo Size Change |
+| largermixed | "bravo" 18 point, then Select All and ⌘K | 13, 19, 13: every character one point larger | Undo Size Change |
+| outline, shadow, condense, extend, strike | the Style menu item | that style | Undo Style Change |
+| outline2 | Outline twice | plain again | Undo Style Change |
+| dunder, dotted | Style ▸ Underline ▸ Double, Dotted | that underline | Undo Style Change |
+| red | Style ▸ Color, row 2, column 3 | colour `aa0000` | Undo Style Change |
+| plain | Times, 18 Point, ⌘B and red, then Select All and ⌘T | "bravo" stays Times 18 red, only bold goes | Undo Style Change |
+
+At an insertion point each of these sets the format of the text typed next (fontcaret, sizecaret, largercaret, colorcaret): "bravo" was Times 12, Geneva 18, Geneva 13 and red.
+
+## Copy and paste of formats
+
+Experiment E4 (run once). Custom ▸ Copy Font-Size-Style (⌘3) on "bravo" in Times 18 bold, then Paste Font-Size-Style (⌘4) on a double-clicked "Alpha" made "Alpha" Times 18 bold; the Edit menu then offered "Undo Paste Font-Size-Style" (copyfss). Copy Ruler (⌘1) in a centred paragraph and Paste Ruler (⌘2) after a click in the next, left-aligned paragraph left that paragraph left-aligned, although the Edit menu offered "Undo Paste Ruler", and ⌘Z then "Redo Paste Ruler" (copyruler, rulerundo). Why is not yet known.
+
 ## Paragraphs
 
 - Return in the middle of a centred paragraph gives two centred paragraphs (split, both runs).
