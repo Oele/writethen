@@ -71,11 +71,27 @@ Experiment P6 (each variant once) printed 100 lines with a header and a footer o
 
 ## Footnotes (P6, P7)
 
-A one-line document with one footnote (F3's, P6) printed its line at 77 points from the paper's top instead of 80. Below the text, a rule half a point thick runs from the left margin for 117.5 points, 4 points above the notes; the note's line (18 points, its number raised 4 points) ends 715 points from the paper's top. With two notes the rule moves up by the second note's height and the notes still end at 715; the text stays at 77. Experiment P7 prints footnotes in longer documents.
+A one-line document with one footnote (F3's, P6) printed its line at 77 points from the paper's top instead of 80. Below the text, a rule half a point thick runs from the left margin for 117.5 points, 4 points above the notes. A note's first line is 18 points tall, as is a text line with a reference: the 9- or 10-point superscript number, raised 4 points, rises above a plain 16-point line.
+
+Experiment P7 (each variant once) printed 100 lines of Geneva 12 with footnotes written as WriteNow makes them, and F1's superscript document:
+
+| Footnotes | Pages: lines (top of the text in points from the paper's top), notes |
+|---|---|
+| on line 10 (note10, and on line 38: note38) | 38 (79) with the note, 39 (84), 23 (75) |
+| on lines 10, 50 and 90 | 38 (79) note 1, 38 (79) note 2, 24 (74) note 3 |
+| on lines 5 and 6 | 36 (85) notes 1 and 2, 40 (76), 24 (77) |
+| a five-paragraph note on line 10 (82 points) | 34 (79) with the note, 39 (84), 27 (75) |
+| on line 39 | 39 (80) without its note, 38 (80) with the note, 23 (75) |
+
+A model that fits all of P6's and P7's printouts, line by line (the core's `print` tests):
+
+- A page's notes are those whose references are on it. Their height comes off the page's window, and off every later window: the grid of P1 to P5 moves up by it. A line goes on the page when its bottom fits the window less the notes already there.
+- A note goes on its reference's page when the line's bottom fits the window less the notes and itself; otherwise it starts the next page's notes, and the line stays (note39).
+- A page with notes or references prints 6 points and its notes below its text, as part of the stretch that is centred between header and footer (P1 to P5): the stretch is its text, then 6 points, then its notes. On the last page, the text's part runs to the moved grid line as before. The rule lies 4 points above the first note.
 
 ## Open questions
 
 - The 31 points the grid lacks: other paper sizes, the printer, Reduce or Enlarge.
 - Widows, Keep with next and other rules that may move a line to the next page; a line taller than a page; a column break in a one-column document.
-- Footnotes: how much text a page with notes holds; a note too long for its page. Page Setup's reduction, landscape, two columns.
+- A footnote too long for its page; more notes than fit; the Footnote Starting Number. Page Setup's reduction, landscape, two columns.
 - The Print dialog's own options: Reverse order, Odd Only, Even Only.

@@ -48,15 +48,25 @@ impl PageFrame {
     }
 }
 
+/// The room between the end of a page's text window and its footnotes (P6, P7).
+pub const NOTES_GAP: f64 = 6.0;
+/// The footnote rule lies this far above the notes' top, half a point thick (P6, P7).
+pub const RULE_ABOVE_NOTES: f64 = 4.0;
+
 /// One printed page.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Page {
     /// The lines on the page, as indices into the lines given to [`paginate`].
     pub lines: Range<usize>,
+    /// The footnotes printed at the page's foot, as indices into the note heights given to
+    /// [`paginate`], in order.
+    pub notes: Vec<usize>,
     /// Where the page's stretch of the column starts in the column's own coordinates.
     pub start: f64,
     /// The paper's top edge to the top of the stretch, in points.
     pub top: f64,
+    /// The paper's top edge to the top of the first footnote, when the page has notes.
+    pub notes_top: Option<f64>,
 }
 
 impl Page {
@@ -68,25 +78,41 @@ impl Page {
 }
 
 /// A line of the main text's column, for [`paginate`].
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ColumnLine {
     pub top: f64,
     pub height: f64,
     /// The line starts its paragraph, which has a page break before it.
     pub page_break: bool,
+    /// The footnotes whose references are on the line, as indices into the note heights.
+    pub notes: Range<usize>,
 }
 
-/// Splits a column of lines, with the first at 0, into pages. A page break starts the grid
-/// afresh at the line after it, and the page before it ends as a document's last page does
-/// (P5). A line taller than the window starts a page, whose window then reaches to the next
-/// break of the grid below its bottom (untested in WriteNow). An empty column gives one empty
-/// page.
-pub fn paginate(lines: &[ColumnLine], frame: &PageFrame) -> Vec<Page> {
+impl ColumnLine {
+    /// A line without footnote references.
+    pub fn plain(top: f64, height: f64, page_break: bool) -> ColumnLine {
+        ColumnLine { top, height, page_break, notes: 0..0 }
+    }
+}
+
+/// Splits a column of lines, with the first at 0, into pages; `notes` are the heights of the
+/// footnotes in order.
+///
+/// A page break starts the grid afresh at the line after it, and the page before it ends as a
+/// document's last page does (P5). Footnotes go at the foot of the page that has their
+/// reference, and take their height from its window and from every later window of the grid
+/// (P7). A line goes on a page when its bottom fits the window less the notes already there;
+/// a note goes with it when the line's bottom fits the window less those notes and itself,
+/// and otherwise to the top of the next page's notes. A page that has notes or references
+/// prints `NOTES_GAP` and its notes below its text, as part of its stretch. A line taller than
+/// the window starts a page, whose window then reaches to the next break of the grid below its
+/// bottom (untested in WriteNow). An empty column gives one empty page.
+pub fn paginate(lines: &[ColumnLine], notes: &[f64], frame: &PageFrame) -> Vec<Page> {
     let mut pages = Vec::new();
     let mut from = 0;
     loop {
         let to = (from + 1..lines.len()).find(|&i| lines[i].page_break).unwrap_or(lines.len());
-        pages.extend(section(lines, from..to, frame));
+        section(lines, from..to, notes, frame, &mut pages);
         if to >= lines.len() {
             return pages;
         }
@@ -94,35 +120,76 @@ pub fn paginate(lines: &[ColumnLine], frame: &PageFrame) -> Vec<Page> {
     }
 }
 
+/// A page being filled.
+struct Open {
+    first: usize,
+    start: f64,
+    notes: Vec<usize>,
+    /// The height of the notes on the page.
+    used: f64,
+    references: bool,
+}
+
 /// The pages of the lines from one page break to the next.
-fn section(lines: &[ColumnLine], range: Range<usize>, frame: &PageFrame) -> Vec<Page> {
+fn section(
+    lines: &[ColumnLine],
+    range: Range<usize>,
+    heights: &[f64],
+    frame: &PageFrame,
+    out: &mut Vec<Page>,
+) {
     let window = frame.window();
     let origin = lines.get(range.start).map_or(0.0, |l| l.top);
-    let mut starts: Vec<(usize, f64)> = vec![(range.start, origin)];
     let mut boundary = origin + window;
+    let mut page =
+        Open { first: range.start, start: origin, notes: Vec::new(), used: 0.0, references: false };
+    let mut deferred: Vec<usize> = Vec::new();
+    let finish = |page: &Open, last: usize, end: f64, out: &mut Vec<Page>| {
+        let foot = if page.references || !page.notes.is_empty() { NOTES_GAP + page.used } else { 0.0 };
+        let stretch = end - page.start + foot;
+        let top = (frame.middle() - stretch / 2.0).floor();
+        let notes_top = (!page.notes.is_empty()).then_some(top + stretch - page.used);
+        out.push(Page {
+            lines: page.first..last,
+            notes: page.notes.clone(),
+            start: page.start,
+            top,
+            notes_top,
+        });
+    };
     for i in range.clone() {
-        let bottom = lines[i].top + lines[i].height;
-        if bottom <= boundary {
-            continue;
+        let line = &lines[i];
+        let bottom = line.top + line.height;
+        if bottom > boundary - page.used && i > page.first {
+            finish(&page, i, line.top, out);
+            boundary += window - page.used;
+            page = Open { first: i, start: line.top, notes: Vec::new(), used: 0.0, references: false };
+            for n in deferred.drain(..) {
+                page.notes.push(n);
+                page.used += heights[n];
+            }
         }
-        if starts.last().is_some_and(|s| s.0 < i) {
-            starts.push((i, lines[i].top));
+        if i == page.first {
+            while bottom > boundary - page.used {
+                boundary += window;
+            }
         }
-        while bottom > boundary {
-            boundary += window;
+        for n in line.notes.clone() {
+            page.references = true;
+            if deferred.is_empty() && bottom <= boundary - page.used - heights[n] {
+                page.notes.push(n);
+                page.used += heights[n];
+            } else {
+                deferred.push(n);
+            }
         }
     }
-    let count = starts.len();
-    (0..count)
-        .map(|k| {
-            let (first, start) = starts[k];
-            let (end_line, end) = match starts.get(k + 1) {
-                Some(&(next, next_top)) => (next, next_top),
-                None => (range.end, origin + window * count as f64),
-            };
-            Page { lines: first..end_line, start, top: (frame.middle() - (end - start) / 2.0).floor() }
-        })
-        .collect()
+    // Notes that fitted nowhere go on the section's last page (untested).
+    for n in deferred {
+        page.notes.push(n);
+        page.used += heights[n];
+    }
+    finish(&page, range.end, boundary - page.used, out);
 }
 
 #[cfg(test)]
@@ -132,7 +199,11 @@ mod tests {
     const LETTER: PageFrame = PageFrame { paper_height: 792.0, header: 65.0, footer: 65.0 };
 
     fn column(n: usize, h: f64) -> Vec<ColumnLine> {
-        (0..n).map(|i| ColumnLine { top: i as f64 * h, height: h, page_break: false }).collect()
+        (0..n).map(|i| ColumnLine::plain(i as f64 * h, h, false)).collect()
+    }
+
+    fn paginate_plain(lines: &[ColumnLine], frame: &PageFrame) -> Vec<Page> {
+        paginate(lines, &[], frame)
     }
 
     fn summary(pages: &[Page]) -> Vec<(usize, f64)> {
@@ -142,18 +213,21 @@ mod tests {
     #[test]
     fn lines_on_pages() {
         // P3: one page of any length up to 39 lines; its text 80 points down.
-        assert_eq!(summary(&paginate(&column(1, 16.0), &LETTER)), [(1, 80.0)]);
-        assert_eq!(summary(&paginate(&column(39, 16.0), &LETTER)), [(39, 80.0)]);
+        assert_eq!(summary(&paginate_plain(&column(1, 16.0), &LETTER)), [(1, 80.0)]);
+        assert_eq!(summary(&paginate_plain(&column(39, 16.0), &LETTER)), [(39, 80.0)]);
         // 40 lines: the 40th line's bottom (640) lies below 631.
-        assert_eq!(summary(&paginate(&column(40, 16.0), &LETTER)), [(39, 84.0), (1, 77.0)]);
-        assert_eq!(summary(&paginate(&column(100, 16.0), &LETTER)), [(39, 84.0), (39, 84.0), (22, 73.0)]);
+        assert_eq!(summary(&paginate_plain(&column(40, 16.0), &LETTER)), [(39, 84.0), (1, 77.0)]);
+        assert_eq!(
+            summary(&paginate_plain(&column(100, 16.0), &LETTER)),
+            [(39, 84.0), (39, 84.0), (22, 73.0)]
+        );
         // P1 lines1000: the third page holds 40 lines.
-        let pages = paginate(&column(1000, 16.0), &LETTER);
+        let pages = paginate_plain(&column(1000, 16.0), &LETTER);
         assert_eq!(pages.len(), 26);
         assert_eq!(summary(&pages[..4]), [(39, 84.0), (39, 84.0), (40, 76.0), (39, 84.0)]);
         assert_eq!(summary(&pages[25..]), [(15, 73.0)]);
         assert_eq!(pages[2].paper_y(pages[2].start + 16.0), 92.0);
-        assert_eq!(summary(&paginate(&[], &LETTER)), [(0, 80.0)]);
+        assert_eq!(summary(&paginate(&[], &[], &LETTER)), [(0, 80.0)]);
     }
 
     #[test]
@@ -162,22 +236,66 @@ mod tests {
         let mut lines = column(100, 16.0);
         lines[10].page_break = true;
         lines[50].page_break = true;
-        let pages = paginate(&lines, &LETTER);
+        let pages = paginate(&lines, &[], &LETTER);
         assert_eq!(summary(&pages), [(10, 80.0), (39, 84.0), (1, 77.0), (39, 84.0), (11, 77.0)]);
         assert_eq!(pages[1].paper_y(160.0), 84.0);
         // A break before the first line changes nothing.
         let mut lines = column(3, 16.0);
         lines[0].page_break = true;
-        assert_eq!(summary(&paginate(&lines, &LETTER)), [(3, 80.0)]);
+        assert_eq!(summary(&paginate(&lines, &[], &LETTER)), [(3, 80.0)]);
+    }
+
+    /// P7: 100 lines of 16 points; a line with a footnote reference is 18 points tall, and a
+    /// one-line note 18.
+    fn with_notes(at: &[(usize, f64)]) -> (Vec<ColumnLine>, Vec<f64>) {
+        let mut lines = Vec::new();
+        let mut notes = Vec::new();
+        let mut y = 0.0;
+        for i in 1..=100 {
+            let note = at.iter().find(|n| n.0 == i);
+            let height = if note.is_some() { 18.0 } else { 16.0 };
+            let first = notes.len();
+            if let Some(&(_, h)) = note {
+                notes.push(h);
+            }
+            lines.push(ColumnLine { top: y, height, page_break: false, notes: first..notes.len() });
+            y += height;
+        }
+        (lines, notes)
+    }
+
+    #[test]
+    fn footnotes() {
+        let summary = |pages: &[Page]| -> Vec<(usize, f64, Vec<usize>, Option<f64>)> {
+            pages.iter().map(|p| (p.lines.len(), p.top, p.notes.clone(), p.notes_top)).collect()
+        };
+        // note10: the note takes 18 points from the first page and from the grid after it.
+        let (lines, notes) = with_notes(&[(10, 18.0)]);
+        assert_eq!(
+            summary(&paginate(&lines, &notes, &LETTER)),
+            [(38, 79.0, vec![0], Some(695.0)), (39, 84.0, vec![], None), (23, 75.0, vec![], None)]
+        );
+        // notes2: two notes on the first page.
+        let (lines, notes) = with_notes(&[(5, 18.0), (6, 18.0)]);
+        assert_eq!(
+            summary(&paginate(&lines, &notes, &LETTER)),
+            [(36, 85.0, vec![0, 1], Some(671.0)), (40, 76.0, vec![], None), (24, 77.0, vec![], None)]
+        );
+        // note39: the line stays, its note goes to the next page.
+        let (lines, notes) = with_notes(&[(39, 18.0)]);
+        assert_eq!(
+            summary(&paginate(&lines, &notes, &LETTER)),
+            [(39, 80.0, vec![], None), (38, 80.0, vec![0], Some(694.0)), (23, 75.0, vec![], None)]
+        );
     }
 
     #[test]
     fn a_line_taller_than_the_window() {
         let lines: Vec<ColumnLine> = [(0.0, 16.0), (16.0, 700.0), (716.0, 16.0), (732.0, 600.0)]
             .iter()
-            .map(|&(top, height)| ColumnLine { top, height, page_break: false })
+            .map(|&(top, height)| ColumnLine::plain(top, height, false))
             .collect();
-        let pages = paginate(&lines, &LETTER);
+        let pages = paginate(&lines, &[], &LETTER);
         assert_eq!(pages.iter().map(|p| p.lines.clone()).collect::<Vec<_>>(), [0..1, 1..3, 3..4]);
     }
 
@@ -187,7 +305,7 @@ mod tests {
     /// paper's top on the LaserWriter).
     #[test]
     fn lab_pages() {
-        use crate::layout::{Frame, ScreenMetrics, lay_out, tests::printed_lines};
+        use crate::layout::{ScreenMetrics, tests::printed_lines};
         let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
         let lab = std::path::Path::new(&lab);
         let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
@@ -206,17 +324,7 @@ mod tests {
                     continue;
                 };
                 let doc = crate::wn::read(&data).unwrap();
-                let mut lines = Vec::new();
-                let mut y = 0.0;
-                for p in &doc.body.paragraphs {
-                    for (k, l) in
-                        lay_out(p, &metrics, &Frame::new(&p.format, doc.paper.width)).iter().enumerate()
-                    {
-                        let page_break = k == 0 && p.break_before != crate::document::Break::None;
-                        lines.push(ColumnLine { top: y, height: l.height, page_break });
-                        y += l.height;
-                    }
-                }
+                let column = crate::print::column(&doc, &metrics);
                 let ps = crate::mac_roman::decode(&std::fs::read(path).unwrap());
                 let printed: Vec<usize> = printed_lines(&ps).iter().map(Vec::len).collect();
                 // Each page clips to its printable area ("gS 0 0 552 730 rC") and then to its
@@ -232,7 +340,7 @@ mod tests {
                         clip.split(' ').nth(1)?.parse().ok()
                     })
                     .collect();
-                let pages = paginate(&lines, &PageFrame::of(&doc.paper));
+                let pages = paginate(&column.lines, &column.notes, &PageFrame::of(&doc.paper));
                 let ours: Vec<(usize, f64)> = pages.iter().map(|p| (p.lines.len(), p.top - 31.0)).collect();
                 let theirs: Vec<(usize, f64)> = printed.into_iter().zip(clips).collect();
                 if ours != theirs {
