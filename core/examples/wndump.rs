@@ -25,10 +25,25 @@ fn main() {
                 continue;
             }
         };
-        for (i, p) in doc.body.paragraphs.iter().enumerate() {
+        story("", &doc.body);
+        println!("   paper {:?}", doc.paper);
+        for (kind, stories) in
+            [("header", &doc.headers), ("footer", &doc.footers), ("footnote", &doc.footnotes)]
+        {
+            for (i, s) in stories.iter().enumerate() {
+                println!("   {kind} {i}:");
+                story("   ", s);
+            }
+        }
+    }
+}
+
+fn story(indent: &str, story: &writethen_core::document::Story) {
+    {
+        for (i, p) in story.paragraphs.iter().enumerate() {
             let f = &p.format;
             println!(
-                "   ¶{i} {:?} spacing {:?} left {:?} first {:?} right {:?} tabs {}",
+                "{indent}   ¶{i} {:?} spacing {:?} left {:?} first {:?} right {:?} tabs {}",
                 f.alignment,
                 f.line_spacing,
                 f.left_margin,
@@ -55,7 +70,7 @@ fn main() {
                     }
                 }
                 println!(
-                    "      {} {} {} {:?} {:?} {:?}  {text:?}",
+                    "{indent}      {} {} {} {:?} {:?} {:?}  {text:?}",
                     c.font,
                     c.size,
                     style.join("+"),

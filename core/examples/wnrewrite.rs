@@ -3,11 +3,15 @@
 //! UTF-8 text, one paragraph per line, in Geneva 12 with the default ruler, or in the font and
 //! size given with `--font NAME` and `--size N` before IN and OUT. In text, a line may start
 //! with a size and a bar ("24|Line 002") to set that paragraph's size, and with a form feed to
-//! put a page break before it. With
+//! put a page break before it. `--header TEXT` and `--footer TEXT` give the document a
+//! header and a footer from the first page, of four centred paragraphs as WriteNow makes them:
+//! the header's text in the last, the footer's in the first; each `|` in TEXT starts another
+//! paragraph in its place, and `#` stands for the page number. With
 //! $WRITETHEN_LAB set, the heights the index blocks record come from the lab's screen font
 //! metrics; otherwise from a rough guess.
 
-use writethen_core::document::{Break, Document, Position};
+use writethen_core::document::{Break, Document, Position, Story, special};
+use writethen_core::format::Alignment;
 use writethen_core::layout::{Metrics, ScreenMetrics};
 use writethen_core::{format::CharFormat, wn, wn_write};
 
@@ -23,11 +27,14 @@ impl Metrics for Rough {
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let mut format = CharFormat::default();
+    let (mut header, mut footer) = (None, None);
     while args.len() > 2 && args[0].starts_with("--") {
         let value = args.remove(1);
         match args.remove(0).as_str() {
             "--font" => format.font = value,
             "--size" => format.size = value.parse().unwrap_or(format.size),
+            "--header" => header = Some(value),
+            "--footer" => footer = Some(value),
             other => {
                 eprintln!("unknown option {other}");
                 std::process::exit(2);
@@ -35,7 +42,7 @@ fn main() {
         }
     }
     let [input, output] = args.as_slice() else {
-        eprintln!("usage: wnrewrite [--font NAME] [--size N] IN OUT");
+        eprintln!("usage: wnrewrite [--font NAME] [--size N] [--header TEXT] [--footer TEXT] IN OUT");
         std::process::exit(2);
     };
     let data = std::fs::read(input).unwrap_or_else(|e| {
@@ -85,6 +92,32 @@ fn main() {
             std::process::exit(1);
         }
     };
+    let mut doc = doc;
+    let band = |text: &str, at_end: bool| -> Story {
+        let mut lines: Vec<String> =
+            text.split('|').map(|l| l.replace('#', &special::PAGE_NUMBER.to_string())).collect();
+        while lines.len() < 4 {
+            if at_end {
+                lines.insert(0, String::new());
+            } else {
+                lines.push(String::new());
+            }
+        }
+        let mut story = Story::default();
+        story.insert(Position::new(0, 0), &lines.join("\n"), &CharFormat::default());
+        for p in &mut story.paragraphs {
+            p.format.alignment = Alignment::Center;
+        }
+        story
+    };
+    if let Some(text) = header {
+        doc.headers = vec![band(&text, true)];
+        doc.footers.resize_with(1, || band("", false));
+    }
+    if let Some(text) = footer {
+        doc.footers = vec![band(&text, false)];
+        doc.headers.resize_with(1, || band("", true));
+    }
     let lab = std::env::var("WRITETHEN_LAB").ok();
     let screen = lab
         .and_then(|lab| std::fs::read_to_string(std::path::Path::new(&lab).join("metrics.txt")).ok())
