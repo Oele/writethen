@@ -427,10 +427,12 @@ fn round_trip(doc: &Document, metrics: &ScreenMetrics) -> Result<(), String> {
     }
     // WriteNow 2.2 keeps less, but of what is left it loses nothing.
     let older = |doc: &Document| {
-        let bytes = wn2::write(doc).ok_or("too long for WriteNow 2.2")?;
-        wn2::read(&bytes).map_err(|e| format!("not read back as WriteNow 2.2: {e:?}"))
+        let bytes = wn2::write(doc);
+        let read = bytes.map(|bytes| wn2::read(&bytes)).transpose();
+        read.map_err(|e| format!("not read back as WriteNow 2.2: {e:?}"))
     };
-    let first = older(doc)?;
+    // None if a paragraph, with the pictures in it, is too large.
+    let Some(first) = older(doc)? else { return Ok(()) };
     let texts = |doc: &Document| -> Vec<String> {
         let mut body = doc.body.clone();
         body.flatten_tables(false);
@@ -439,7 +441,7 @@ fn round_trip(doc: &Document, metrics: &ScreenMetrics) -> Result<(), String> {
     if texts(&first) != texts(doc) {
         return Err(format!("as WriteNow 2.2: {:?} for {:?}", texts(&first), texts(doc)));
     }
-    let second = older(&first)?;
+    let second = older(&first)?.ok_or("too large for WriteNow 2.2 the second time")?;
     differ(&first, &second).map_or(Ok(()), |d| Err(format!("as WriteNow 2.2 again: {d}")))
 }
 

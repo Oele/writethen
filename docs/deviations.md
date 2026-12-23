@@ -15,5 +15,4 @@ WriteThen copies what WriteNow 4.0.2 does, also where that is unusual. The cases
 | For a text file in a merge, the question whether it has line breaks comes every time it is put in (MG2 includetext). | It comes once in a merge. |
 | A text file that includes itself never ends (MG2 includeself). | A letter takes in at most 1000 documents; the next INCLUDE is an error. |
 | Saved as WriteNow 2.2, a document in Geneva opens in Chicago, in WriteNow too (O1, every variant): the font's number in the file is 0. | The number is Geneva's, 3. |
-| In a document of WriteNow 2.2 or older, a header or footnote without a ruler of its own had the one before's. Opened in WriteNow 4 it gets a new document's ruler, and a header Geneva too (O2, BatchPrint_Manual: 13 headers and 5 footnotes). | It has the one before's. |
 | A document of WriteNow 2.2 or older without footnotes has Auto-Number Footnotes off once it is open (O1, every variant but the ones with footnotes). | It is on, as in a new document. |

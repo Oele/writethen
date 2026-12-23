@@ -180,18 +180,19 @@ fn read_with(data: &[u8], header_at: usize) -> Result<Document, ReadError> {
     if blocks.is_empty() {
         return Err(ReadError::Missing("text"));
     }
-    let mut doc = Document { body: texts.story(&blocks, Alignment::Left)?, ..Document::default() };
+    let mut doc = Document {
+        body: texts.story(&blocks, Alignment::Left, &mut wn::Held::default())?,
+        ..Document::default()
+    };
 
     // Within an index the formatting holds from one text to the next.
     let mut stories = |index: usize, start: Alignment, width: Twips| -> Result<Vec<Story>, ReadError> {
-        let mut state = State::new(width);
+        let (mut state, mut held) = (State::new(width), wn::Held::default());
         entries(pointed(data, header, index)?)
             .filter(|(flags, _)| flags & flag::ATTACHED == 0)
             .map(|(_, at)| {
-                let mut text = state.ruler.clone();
-                state.changed = state.set;
-                text.extend(texts.translate(at, &mut state)?);
-                texts.story(&[(Break::None, false, text)], start)
+                let text = texts.translate(at, &mut state)?;
+                texts.story(&[(Break::None, false, text)], start, &mut held)
             })
             .collect()
     };
@@ -243,16 +244,12 @@ struct State {
     /// Not yet written as a WriteNow 4 record. Two such records in a row mean something (E6), and
     /// here font and shift have one each.
     changed: bool,
-    /// Whether there was a record at all.
-    set: bool,
-    /// The last paragraph record, as WriteNow 4's.
-    ruler: Vec<u8>,
 }
 
 impl State {
     fn new(width: Twips) -> State {
         let (font, size) = (FONTS[0].0, 12);
-        State { width, font, size, style: 0, shift: 0, changed: false, set: false, ruler: Vec::new() }
+        State { width, font, size, style: 0, shift: 0, changed: false }
     }
 }
 
@@ -270,7 +267,12 @@ struct Texts<'a> {
 }
 
 impl Texts<'_> {
-    fn story(&self, blocks: &[(Break, bool, Vec<u8>)], alignment: Alignment) -> Result<Story, ReadError> {
+    fn story(
+        &self,
+        blocks: &[(Break, bool, Vec<u8>)],
+        alignment: Alignment,
+        held: &mut wn::Held,
+    ) -> Result<Story, ReadError> {
         let blocks: Vec<Block> =
             blocks.iter().map(|(brk, keep, text)| (*brk, *keep, text.as_slice())).collect();
         let picture = |n: u16| self.pictures.get(usize::from(n)).cloned().unwrap_or_default();
@@ -293,7 +295,7 @@ impl Texts<'_> {
             tabs,
             ..ParaFormat::default()
         };
-        wn::story(&blocks, &self.fonts, &[Rgb::BLACK], &picture, (ruler, CharFormat::default()))
+        wn::story(&blocks, &self.fonts, &[Rgb::BLACK], &picture, (ruler, CharFormat::default()), held)
     }
 
     /// The text of the block at `at` as WriteNow 4 would have it.
@@ -329,15 +331,14 @@ impl Texts<'_> {
             match (b, fields.as_slice()) {
                 (record::CHAR, &[_, font, size, style, ..]) => {
                     (state.font, state.size, state.style) = (font, size, style);
-                    (state.changed, state.set) = (true, true);
+                    state.changed = true;
                 }
                 (old::SHIFT, &[shift, ..]) => {
                     state.shift = shift as i8;
-                    (state.changed, state.set) = (true, true);
+                    state.changed = true;
                 }
                 (record::PARA, f) if f.len() >= 8 => {
-                    state.ruler = para_record(f, state.width);
-                    out.extend(&state.ruler);
+                    out.extend(para_record(f, state.width));
                 }
                 (record::FIELD | record::GRAPHIC | old::LEADER, f) => {
                     if std::mem::take(&mut state.changed) {
@@ -894,9 +895,8 @@ mod tests {
                 };
                 let old = std::fs::read(entry.path()).unwrap();
                 assert!(is_old(&old) && !is_old(&new), "{name}");
-                let old_file = olds == "samples/old";
-                let ours = described(read_any(&old).unwrap_or_else(|e| panic!("{name}: {e}")), old_file);
-                let theirs = described(read_any(&new).unwrap(), old_file);
+                let ours = described(read_any(&old).unwrap_or_else(|e| panic!("{name}: {e}")));
+                let theirs = described(read_any(&new).unwrap());
                 for (ours, theirs) in ours.iter().zip(&theirs) {
                     assert_eq!(ours, theirs, "{olds}/{name}");
                 }
@@ -908,23 +908,18 @@ mod tests {
     }
 
     /// A document in lines that say what can be seen of it.
-    fn described(mut doc: Document, old_file: bool) -> Vec<String> {
-        let first_footer = 1 + doc.headers.len();
+    fn described(mut doc: Document) -> Vec<String> {
         let stories = std::iter::once(&mut doc.body)
             .chain(&mut doc.headers)
             .chain(&mut doc.footers)
             .chain(&mut doc.footnotes);
         let mut lines = Vec::new();
         for (n, story) in stories.enumerate() {
-            // Later headers, footers and notes without a ruler have the one before's: the heights in
-            // the old files show it. WriteNow 4 gives them its own instead (O2, BatchPrint_Manual).
-            if old_file && n > 1 && n != first_footer {
-                lines.push(format!("{n}: {:?}", story.text()));
-                continue;
-            }
             for p in &mut story.paragraphs {
                 p.mark = None;
                 p.forget_held();
+                // Styles are WriteNow 4's: a footer that has the header's ruler has its style too.
+                p.format.style = 0;
                 // What is not known in a picture's record is chance in one document (O2, Example_2).
                 let pictures: Vec<_> = p.runs().iter().filter_map(|r| r.graphic.clone()).collect();
                 for g in pictures {

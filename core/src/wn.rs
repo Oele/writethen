@@ -434,19 +434,21 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
         (s.para.clone().unwrap_or_default(), s.chars.clone())
     };
     let mut doc = Document {
-        body: story(&main, &fonts, &colors, &pictures, start(style::BODY))?,
+        body: story(&main, &fonts, &colors, &pictures, start(style::BODY), &mut Held::default())?,
         ..Document::default()
     };
 
     // Headers and footers: first the ones from the first page, then one for each marker in the
     // main text, in the order of the markers (an assumption: only one marker of each kind has
-    // been seen in one document). A paragraph there without a record follows Header or Footer
-    // Style, which centres: a new footer's block has no records, and WriteNow prints it centred
-    // (P6, wnfooter).
+    // been seen in one document). One without records has the formatting of the one before it
+    // there: WriteNow writes records where something changes (F3 footer, E5 pastehead, and O2's
+    // BatchPrint_Manual, with thirteen such headers). Before any record it is Header or Footer
+    // Style, which centres.
     let mut more = blocks(slot::HEADERS_FOOTERS)?.into_iter();
+    let mut held = Held::default();
     let mut next = |footer: bool| {
         let s = if footer { style::FOOTER } else { style::HEADER };
-        more.next().map(|b| story(&[b], &fonts, &colors, &pictures, start(s)))
+        more.next().map(|b| story(&[b], &fonts, &colors, &pictures, start(s), &mut held))
     };
     if let Some(header) = next(false) {
         doc.headers.push(header?);
@@ -494,9 +496,10 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
             list[i] = pages;
         }
     }
+    let mut held = Held::default();
     doc.footnotes = blocks(slot::FOOTNOTES)?
         .into_iter()
-        .map(|b| story(&[b], &fonts, &colors, &pictures, start(style::FOOTNOTE)))
+        .map(|b| story(&[b], &fonts, &colors, &pictures, start(style::FOOTNOTE), &mut held))
         .collect::<Result<_, _>>()?;
     doc.styles = sheet;
     // A ruler names its paragraph style; the model keeps 0 for the story's own.
@@ -634,16 +637,27 @@ fn picture(data: &[u8], table: &[u8], number: u16) -> Vec<u8> {
     content.get(8..).unwrap_or_default().to_vec()
 }
 
+/// The ruler and the characters of the last records in an index: they hold until the next ones,
+/// also from one header, footer or footnote to the next.
+#[derive(Default)]
+pub(crate) struct Held {
+    ruler: Option<ParaFormat>,
+    chars: Option<CharFormat>,
+}
+
 /// Reads a story's text blocks into a story. Formatting carries over from one block to the
-/// next; a block may start with a page or column break. Text before the first records has the
-/// ruler and the characters given last. `pictures` gives the picture with a number.
+/// next; a block may start with a page or column break. Text before the first records has what is
+/// `held` from the stories before it, or else the ruler and the characters given. `pictures` gives
+/// the picture with a number.
 pub(crate) fn story(
     blocks: &[Block],
     fonts: &[String],
     colors: &[Rgb],
     pictures: &dyn Fn(u16) -> Vec<u8>,
     (ruler, chars): (ParaFormat, CharFormat),
+    held: &mut Held,
 ) -> Result<Story, ReadError> {
+    let (ruler, chars) = (held.ruler.clone().unwrap_or(ruler), held.chars.clone().unwrap_or(chars));
     let mut story = Story { paragraphs: vec![Paragraph::new("", chars.clone(), ruler)] };
     let mut format = chars;
     let mut pos = Position::new(0, 0);
@@ -712,6 +726,7 @@ pub(crate) fn story(
                 match start {
                     record::CHAR => {
                         format = char_format(&fields, fonts, colors).unwrap_or(format);
+                        held.chars = Some(format.clone());
                         // An empty paragraph keeps the format typing there gets. Where its mark
                         // has another one, a second record gives that (E6 leave, back: a line
                         // made bold and left; the text typed there later was bold).
@@ -728,6 +743,7 @@ pub(crate) fn story(
                     record::PARA => {
                         // Story::insert gives each new paragraph the ruler of the one before.
                         if let Some(f) = para_format(&fields) {
+                            held.ruler = Some(f.clone());
                             s.paragraphs[p.paragraph].format = f;
                         }
                     }
@@ -818,6 +834,26 @@ mod tests {
     #[test]
     fn rejects_other_files() {
         assert_eq!(read(b"%PDF-1.4").unwrap_err(), ReadError::NotWriteNow);
+    }
+
+    /// A header without records has the formatting of the one before it (O2, BatchPrint_Manual).
+    #[test]
+    fn formatting_holds_from_one_header_to_the_next() {
+        let start = || (ParaFormat::default(), CharFormat::default());
+        let mut held = Held::default();
+        let fonts = ["Geneva".to_owned(), "Times".to_owned()];
+        let mut read = |text: &[u8]| {
+            story(&[(Break::None, false, text)], &fonts, &[Rgb::BLACK], &|_| Vec::new(), start(), &mut held)
+                .unwrap()
+                .paragraphs
+                .remove(0)
+        };
+        let plain = read(b"Plain\r");
+        assert_eq!((&plain.format, plain.format_at(1)), (&start().0, &start().1));
+        let first = read(b"\xff\0\x01\0\x12\0\0\0\0\0\0\0\0\0\0\xf7First\r");
+        let second = read(b"Second\r");
+        assert_eq!((second.format_at(1).font.as_str(), second.format_at(1).size), ("Times", 18));
+        assert_eq!((&first.format, first.format_at(1)), (&second.format, second.format_at(1)));
     }
 
     #[test]
