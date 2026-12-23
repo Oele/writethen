@@ -20,6 +20,9 @@ const RULER_BOTTOM: i32 = CONTENT_TOP;
 /// How far a document opens scrolled down: a new document's first line then lies at screen
 /// y 64 (V1).
 const OPENING_SCROLL: f64 = 85.0;
+/// How tall the lab's window shows the page view, from below the ruler to above the
+/// horizontal scroll bar; a shell sets its own.
+pub const WINDOW_HEIGHT: f64 = 520.0;
 /// What one click on a scroll arrow scrolls (V1).
 pub const SCROLL_STEP: f64 = 16.0;
 
@@ -82,6 +85,9 @@ pub struct Session<M: Metrics> {
     copied_ruler: Option<ParaFormat>,
     /// How far the window is scrolled: the page view's y at the window's top.
     pub scroll: f64,
+    /// How much of the page view the window shows: the pages' headers, footers and notes are
+    /// laid out only for the pages that reach into it.
+    pub window_height: f64,
     /// The Change Case dialog is up (replays only).
     change_case_dialog: bool,
     /// The Paragraph Style or Character Style dialog of New…, while it is open (D1, ST1b).
@@ -242,6 +248,7 @@ impl<M: Metrics> Session<M> {
             copied_chars: None,
             copied_ruler: None,
             scroll: opening_scroll(&paper),
+            window_height: WINDOW_HEIGHT,
             change_case_dialog: false,
             style_dialog: None,
             style_list: None,
@@ -1614,7 +1621,8 @@ impl<M: Metrics> Session<M> {
             date: &date,
             time: &time,
         };
-        (view.decorations, view.rules) = pages.decorations(&self.document(), &shown);
+        let visible = self.scroll..self.scroll + self.window_height;
+        (view.decorations, view.rules) = pages.decorations(&self.document(), &shown, visible);
         view.pages = pages
             .pages
             .iter()

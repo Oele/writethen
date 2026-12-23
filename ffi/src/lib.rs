@@ -507,6 +507,18 @@ pub unsafe extern "C" fn wt_invisibles(session: *mut WtSession, query: i32) -> b
     })
 }
 
+/// Sets how tall the window shows the document, in points: headers, footers and notes are
+/// laid out only for the pages in view.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_set_window_height(session: *mut WtSession, height: f64) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.window_height = height.max(0.0);
+    }
+}
+
 /// Sets the clock that Insert Date/Time… and its markers use, in local time: month 1 to 12,
 /// hour 0 to 23. The shell keeps it current.
 ///
@@ -771,8 +783,7 @@ fn view_json(view: &View, scroll: f64, kind: &str, alert: Option<&str>) -> Strin
     let highlight: Vec<String> = view.highlight.iter().map(rect).collect();
     let caret = view.caret.as_ref().map_or_else(|| "null".to_owned(), rect);
     let pages: Vec<String> = view.pages.iter().map(rect).collect();
-    let decorations: Vec<String> =
-        view.decorations.iter().map(|l| line_json(l.top, l.height, l.baseline, &l.pieces)).collect();
+    let decorations: Vec<String> = view.decorations.iter().map(view_line_json).collect();
     let rules: Vec<String> = view.rules.iter().map(rect).collect();
     let bars: Vec<String> = view
         .bars

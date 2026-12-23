@@ -108,14 +108,17 @@ char *wt_preview_json(WtSession *session, int32_t view, size_t first);
 char *wt_undo_item(WtSession *session);
 char *wt_view_json(WtSession *session);
 
-/* View ▸ Show Markers / Hide Markers: toggles (query 0) or only tells (query nonzero) whether
-   markers show. wt_set_clock gives the local date and time for Insert Date/Time… (month 1-12,
+/* wt_set_window_height: how tall the window shows the document, in points; headers, footers
+   and notes are laid out only for the pages in view. */
+/* View ▸ Show Markers / Hide Markers (and wt_invisibles: Show Invisibles): toggles (query 0)
+   or only tells (query nonzero) whether markers show. wt_set_clock gives the local date and time for Insert Date/Time… (month 1-12,
    hour 0-23). wt_insert: Format ▸ Insert Page # (0), Insert Soft Hyphen (1), Page Break (2),
    Column Break (3), Insert Date/Time… (4, opening its dialog). wt_date_time acts in that
    dialog (0 nothing, 1 Date, 2 Time, 3 Fixed Text, 4 Updating Marker, 5 OK, 6 Cancel) and
    returns its state: bit 1 open, 2 Time, 4 Updating Marker. */
 bool wt_markers(WtSession *session, int32_t query);
 bool wt_invisibles(WtSession *session, int32_t query);
+void wt_set_window_height(WtSession *session, double height);
 void wt_set_clock(WtSession *session, uint16_t year, uint8_t month, uint8_t day, uint8_t hour,
                   uint8_t minute);
 void wt_insert(WtSession *session, int32_t what);

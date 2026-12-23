@@ -15,6 +15,7 @@ use crate::navigate::Layout;
 use crate::paginate::{ColumnLine, NotePart, PageFrame, RULE_ABOVE_NOTES, paginate};
 use crate::print::{self, Part, PrintedLine, PrintedPage};
 use crate::view::{Bar, Rect, ViewLine};
+use std::ops::Range;
 
 /// The grey band between pages: a black line, eight rows of pattern, a black line (V1).
 pub const BAND: f64 = 10.0;
@@ -179,13 +180,22 @@ impl PageView {
     /// What the pages show besides the main text: each page's header and footer, and its
     /// footnotes with their rules, with page and note numbers filled in (V2).
     /// With `metrics` showing markers (Show Markers), the markers in headers, footers and notes
-    /// are icons (MK3).
-    pub fn decorations(&self, doc: &Document, metrics: &dyn Metrics) -> (Vec<ViewLine>, Vec<Rect>) {
+    /// are icons (MK3). Only the pages that reach into `visible`, a stretch of the page view,
+    /// are given theirs.
+    pub fn decorations(
+        &self,
+        doc: &Document,
+        metrics: &dyn Metrics,
+        visible: Range<f64>,
+    ) -> (Vec<ViewLine>, Vec<Rect>) {
         let markers = metrics.shows_markers();
         let (header, footer) = (doc.paper.header.as_points(), doc.paper.footer.as_points());
         let mut lines = Vec::new();
         let mut rules = Vec::new();
         for (k, &top) in self.pages.iter().enumerate() {
+            if top + self.page_height <= visible.start || top >= visible.end {
+                continue;
+            }
             let mut printed: Vec<(f64, PrintedLine)> = Vec::new();
             let mut add =
                 |shift: f64, out: Vec<PrintedLine>| printed.extend(out.into_iter().map(|l| (shift, l)));
@@ -416,7 +426,8 @@ mod tests {
             Some(crate::session::Session::open(crate::wn::read(&data).ok()?, ScreenMetrics::parse(&metrics)))
         };
         let text = |l: &ViewLine| l.pieces.iter().map(|p| p.text.as_str()).collect::<String>();
-        if let Some(session) = open("hfpage") {
+        if let Some(mut session) = open("hfpage") {
+            session.window_height = 1000.0;
             let view = session.view();
             let page_two = view.pages[1].y;
             let found: Vec<(String, f64)> = view
