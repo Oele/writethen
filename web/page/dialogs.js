@@ -289,28 +289,22 @@ export async function lineDialog(picture, now) {
 
 /** The Color palette, as wt_palette_json tells of it: the present colour is marked, and shows below
     with its name, or the one under the pointer does. Resolves to a colour as the core takes it. */
-export function colourDialog({ colors, now }) {
-  return new Promise((resolve) => {
-    let chosen = null;
-    const css = (c) => `rgb(${c.map((part) => part >> 8).join()})`;
-    const [swatch, name] = [element("div"), element("div")];
-    const tell = (entry) => ([swatch.style.background, name.textContent] = [css(entry.color), entry.name]);
-    const grid = element("div", { className: "swatches" });
-    for (const entry of colors) {
-      const button = element("button", { type: "button", ariaLabel: entry.name });
-      button.style.background = css(entry.color);
-      if (`${entry.color}` === `${now.color}`) button.setAttribute("aria-current", "true");
-      button.onclick = () => {
-        chosen = entry.color;
-        box.close();
-      };
-      button.onpointerenter = button.onfocus = () => tell(entry);
-      grid.append(button);
-    }
-    grid.onpointerleave = () => tell(now);
-    tell(now);
-    show([grid, element("div", { className: "now" }, swatch, name)], ["Cancel"]).then(() => resolve(chosen));
-  });
+export async function colourDialog({ colors, now }) {
+  const css = (c) => `rgb(${c.map((part) => part >> 8).join()})`;
+  const [swatch, name] = [element("div"), element("div")];
+  const tell = (entry) => ([swatch.style.background, name.textContent] = [css(entry.color), entry.name]);
+  const grid = element("div", { className: "swatches" });
+  for (const [k, entry] of colors.entries()) {
+    const button = element("button", { value: k, ariaLabel: entry.name });
+    button.style.background = css(entry.color);
+    if (`${entry.color}` === `${now.color}`) button.setAttribute("aria-current", "true");
+    button.onpointerenter = button.onfocus = () => tell(entry);
+    grid.append(button);
+  }
+  grid.onpointerleave = () => tell(now);
+  tell(now);
+  const answer = await show([grid, element("div", { className: "now" }, swatch, name)], ["Cancel"]);
+  return colors[answer]?.color ?? null;
 }
 
 /** Six styles, for the top, right, bottom, left, level and upright lines; -1 leaves one. */
