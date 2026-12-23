@@ -1,6 +1,6 @@
 # Keyboard: moving the insertion point and selecting
 
-Observed in WriteNow 4.0.2 on System 7.5.5 with an extended keyboard, untitled document, Geneva 12. Experiments K1 and K2 each ran once per variant.
+Observed in WriteNow 4.0.2 on System 7.5.5 with an extended keyboard, untitled document, Geneva 12. Experiments K1, K2 and K4 each ran once per variant.
 
 Experiment K1 types three short paragraphs,
 
@@ -35,11 +35,11 @@ leaving the insertion point after "india.", presses keys, types "#" and saves th
 
 Experiment K2 does the same with a first paragraph long enough to wrap over seven lines (L1's text) and "Golf hotel india." after it, and saves the text with WriteNow's line breaks, so the line of each result is known.
 
-**⌘↑ on the first line.** With the insertion point already on the text's first line, ⌘↑ moves it to the start of the text. Seen in experiment S1 (spec/find.md), whose one-line text ends with the insertion point after it: in all eleven variants that pressed ⌘↑ there, what was typed or found next started at the start of the text. ⌘↓ on the last line presumably goes to the end in the same way; S1 pressed it only with the insertion point already at the end.
+**⌘↑ on the first line.** With the insertion point already on the text's first line, ⌘↑ moves it to the start of the text. Seen in experiment S1 (spec/find.md), whose one-line text ends with the insertion point after it: in all eleven variants that pressed ⌘↑ there, what was typed or found next started at the start of the text. ⌘↓ on the last line goes to the end of the text in the same way (K4 down3).
 
-**Keeping the horizontal position.** ↑, ↓, ⌘↑ and ⌘↓ put the insertion point at the character edge nearest to a remembered horizontal position; a tie goes to the left edge. The position is the one the insertion point had before the first vertical move, and it is kept over several of them: after "india." it is 100 pixels from the margin, and ↑ ↑ ↑ ↑ from there lands on lines 7, 6, 5 and 4 at the edge nearest to 100 pixels each time (`discotheques pr|ovide`, `jumping frogs c|an`, `mountains). Pac|k`). ⌘↑ in K2 lands at `The quick brown| fox`: the edge at 101 pixels, not the one at 94 on the left of the "n" under 100.
+**Keeping the horizontal position.** ↑, ↓, ⌘↑ and ⌘↓ put the insertion point at the character edge nearest to a remembered horizontal position; a tie goes to the right edge (K2 optup3, topoptdown). The position is the one the insertion point had before the first vertical move, and it is kept over several of them: after "india." it is 100 pixels from the margin, and ↑ ↑ ↑ ↑ from there lands on lines 7, 6, 5 and 4 at the edge nearest to 100 pixels each time (`discotheques pr|ovide`, `jumping frogs c|an`, `mountains). Pac|k`). K4 tried what makes WriteNow forget the position, with "Alpha bravo charlie.", "Hi" and "Golf hotel india." and ↑ before and after it: ← and →, ⌘← and ⌘→, typing, deleting and a click do; Bold, another size, ⇧↑ followed by ↓ and Page Up do not. ⌘↑ in K2 lands at `The quick brown| fox`: the edge at 101 pixels, not the one at 94 on the left of the "n" under 100.
 
-**⌥↑ and ⌥↓** move one line up or down like ↑ and ↓ and then on to a word boundary: inside a word, to its end; between words, to the start of the next word; at the start of a word, nowhere. From the end of the text: ⌥↑ gives `discotheques provide|`, again `jumping frogs can|` (the horizontal position is kept here too), again `waltzing nymph |for` (the edge nearest 100 pixels is after "nymph", between words). From the first line ⌥↓ gives `wizards quietly |hex`, again `judges my vow (|and`; from the start of the first line `|wizards`.
+**⌥↑ and ⌥↓** move one line up or down like ↑ and ↓ and then on to a word boundary: inside a word, to its end; at the start or the end of a word, nowhere; anywhere else, to the start of the next word. Words are those of ⌥← and ⌥→ below: "3.14", "2,5" and "e-mail’s" are one word each (K4 words1 to words8). From the end of the text: ⌥↑ gives `discotheques provide|`, again `jumping frogs can|` (the horizontal position is kept here too), again `waltzing nymph |for` (the edge nearest 100 pixels is after "nymph", between words). From the first line ⌥↓ gives `wizards quietly |hex`, again `judges my vow (|and`; from the start of the first line `|wizards`.
 
 **What a word is.** Experiment K3 (run once; one variant again after keys were lost while typing) adds "Don’t stop: it’s 3.14 or 2,5 and e-mail’s fine;  two  spaces." as a third paragraph, puts the insertion point at its end or at the start of the second paragraph with a click, and presses ⌥← or ⌥→ one to twelve times. Words are the same as for a double click (spec/mouse.md): letters and digits, with a hyphen, an apostrophe, a full stop or a comma between two of them joining them into one word. ⌥← goes to the start of the word before the insertion point, passing over everything else; ⌥→ to the end of the word after it.
 
@@ -57,7 +57,17 @@ Experiment K2 does the same with a first paragraph long enough to wrap over seve
 | Control-↑ | as ↑ |
 | Page Up | no change, like Home and End |
 
-Home does scroll: in Document View it showed the top of the first page, its header included (MK3, once). The core sets the scroll to 0 for it.
+Home, End, Page Up and Page Down scroll the window and leave the insertion point where it was (K4, K5; spec/screen.md, "Scrolling").
+
+## ⌘↑ and ⌘↓ in a long document (K4, K5)
+
+K4 opened a document of 80 numbered lines, longer than the window, pressed keys and typed "#"; K5 photographed the window after each key. The document opened with line 1 at the window's top and line 33 the lowest of which something showed.
+
+- ⌘↓ goes to the last line of which any part shows in the window, ⌘↑ to the first. That line then shows whole.
+- With the insertion point already on that line, the window first moves a page further (as Page Down and Page Up do), and the insertion point goes to the line that is then the last or the first.
+- On the last line of the text ⌘↓ goes to its end, on the first line ⌘↑ goes to its start.
+- "In the window" is what shows at that moment: after Page Down, End or Home the insertion point comes to where the window is (K4 page1, pagebottom, endup, home).
+- When ⌘↓ in a short document reaches the last line, that line comes to the window's top (K5 short).
 
 ## Selecting with Shift
 
@@ -86,9 +96,3 @@ With a selection, ← puts the insertion point at its start and → at its end (
 | ⌥Delete in `The qui\|ck` | `The qui\|k` |
 
 ⌥Delete deletes forward, one character, like ⌦.
-
-## Open questions
-
-- ⌘↑ and ⌘↓, Page Up and Page Down in a document longer than the window.
-- Which actions reset the remembered horizontal position (← and →, typing, deleting, a click).
-- Whether ⌥↑ and ⌥↓ use the same words as ⌥← and ⌥→ (likely; only letters were tested).

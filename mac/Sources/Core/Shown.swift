@@ -109,10 +109,11 @@ public struct View: Decodable {
     /// Whether the alert asks for OK or Cancel; the others only tell something.
     public var alertCancels: Bool { alert?.contains("delete") ?? false }
 
-    /// The right and bottom of everything in it: how far it can be scrolled.
+    /// How far it can be scrolled: to the right and the bottom of everything in it, with the
+    /// band after the last page as between two.
     public var size: (width: Double, height: Double) {
         let places = pages + bars.map(\.rect)
-        return (places.map(\.right).max() ?? 0, places.map(\.bottom).max() ?? 0)
+        return (places.map(\.right).max() ?? 0, (places.map(\.bottom).max() ?? 0) + (bars.isEmpty ? 10 : 0))
     }
 
     /// The pages that reach between `top` and `bottom`: the core lays out the headers, footers

@@ -3,7 +3,7 @@
 import { loadCore } from "./core.js";
 import { caretSpan, drawView, viewSize } from "./draw.js";
 import {
-  alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, focusText, lineDialog, pageSetupDialog,
+  alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, focusText, lineDialog, pageDialog, pageSetupDialog,
   sizeDialog, tableDialog,
 } from "./dialogs.js";
 import { buildFind } from "./find.js";
@@ -26,8 +26,9 @@ let scrolled = 0; // how far the core knows the window to be scrolled
 let caretOn = true;
 let blink;
 
-/** Asks the core what to show and shows it; with `follow`, the insertion point stays in view. */
-function refresh(follow = true) {
+/** Asks the core what to show and shows it. The core scrolls to follow the insertion point;
+    with `follow`, the window goes along with a drag. */
+function refresh(follow = false) {
   const now = new Date();
   session.call("set_clock", now.getFullYear(), now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes());
   view = session.json("view_json");
@@ -36,7 +37,6 @@ function refresh(follow = true) {
   space.style.width = `${width}px`;
   space.style.height = `${Math.max(height, desk.clientHeight)}px`;
   if (view.scroll !== scrolled) {
-    // Home, or another view: the core says where to.
     desk.scrollTop = scrolled = view.scroll;
   } else if (follow) {
     const caret = caretSpan(view);
@@ -66,7 +66,7 @@ function draw() {
 }
 
 /** Runs one of the core's commands and shows the result. */
-function act(f, follow = true) {
+function act(f, follow = false) {
   f(session);
   refresh(follow);
   if ($("styles").hidden) focusText();
@@ -75,9 +75,11 @@ function act(f, follow = true) {
 // The keys, with the names the core gives them: alt is Command, super Option.
 const NAMES = {
   ArrowLeft: "Left", ArrowRight: "Right", ArrowUp: "Up", ArrowDown: "Down", Enter: "Return", Tab: "Tab",
-  Backspace: "BackSpace", Delete: "Delete", Home: "Home", ";": "semicolon", ".": "period", "-": "minus",
+  Backspace: "BackSpace", Delete: "Delete", Home: "Home", End: "End", PageUp: "Page_Up", PageDown: "Page_Down",
+  ";": "semicolon", ".": "period", "-": "minus",
 };
-const PASSED_ON = new Set(["Left", "Right", "Up", "Down", "Return", "Tab", "BackSpace", "Delete", "Home"]);
+const PASSED_ON = new Set(["Left", "Right", "Up", "Down", "Return", "Tab", "BackSpace", "Delete", "Home", "End",
+  "Page_Up", "Page_Down"]);
 
 keys.addEventListener("keydown", (e) => {
   if (e.isComposing) return;
@@ -153,10 +155,12 @@ canvas.addEventListener("pointerdown", (e) => {
   if (!$("styles").hidden) return;
   canvas.setPointerCapture(e.pointerId);
   const [x, y] = place(e);
-  clicks = e.timeStamp - last.time < 400 && Math.hypot(x - last.x, y - last.y) < 5 ? clicks + 1 : 1;
-  last = { x, y, time: e.timeStamp };
-  act((s) => (e.shiftKey ? s.call("extend", x, y) : s.call("click", x, y, Math.min(clicks, 3))), false);
+  clicks = e.timeStamp - last.time < 400 && moved(e) < 5 ? clicks + 1 : 1;
+  last = { x: e.clientX, y: e.clientY, time: e.timeStamp };
+  act((s) => (e.shiftKey ? s.call("extend", x, y) : s.call("click", x, y, Math.min(clicks, 3))));
 });
+/** How far from the last press: on the screen, as a click may scroll the text under it. */
+const moved = (e) => Math.hypot(e.clientX - last.x, e.clientY - last.y);
 let clicks = 0;
 let last = { x: 0, y: 0, time: -1000 };
 const CURSORS = { right: "ew-resize", bottom: "ns-resize", corner: "nwse-resize", inside: "move" };
@@ -169,9 +173,9 @@ canvas.addEventListener("pointermove", (e) => {
     canvas.style.cursor = CURSORS[handle] ?? "";
     return;
   }
-  if (Math.hypot(x - last.x, y - last.y) >= 2) act((s) => s.call("extend", x, y));
+  if (moved(e) >= 2) act((s) => s.call("extend", x, y), true);
 });
-canvas.addEventListener("pointerup", () => act((s) => s.call("release"), false));
+canvas.addEventListener("pointerup", () => act((s) => s.call("release")));
 
 /** The pages the window shows: the core lays out their headers, footers and notes only. */
 const pagesShown = (top) =>
@@ -187,7 +191,7 @@ desk.addEventListener("scroll", () => {
 // After the menus and the ruler are there.
 const resized = new ResizeObserver(() => {
   session.call("set_window_height", desk.clientHeight);
-  refresh(false);
+  refresh();
 });
 keys.addEventListener("focus", draw);
 keys.addEventListener("blur", draw);
@@ -199,7 +203,7 @@ function use(next, title) {
   spelling.ready(session);
   session.call("set_window_height", desk.clientHeight);
   desk.scrollTop = scrolled = 0;
-  refresh(false);
+  refresh();
   focusText();
 }
 async function openFile() {
@@ -321,6 +325,8 @@ const commands = {
     caseDialog().then((c) => c !== null && act((s) => s.call("change_case", c)));
   },
   "alt+shift+w": () => commands.changeCase(),
+  goToPage: () => pageDialog(session.call("go_to_page", 0)).then((n) => n && act((s) => s.call("go_to_page", n))),
+  "alt+shift+g": () => commands.goToPage(),
   new: () => use(Session.create(), "Untitled"),
   open: openFile,
   save,
@@ -404,6 +410,6 @@ TOOLS.forEach(([title, path], k) => {
 
 window.addEventListener("beforeunload", (e) => session.text("undo_item") !== "Can't Undo" && e.preventDefault());
 resized.observe(desk);
-refresh(false);
+refresh();
 focusText();
 window.writethen = { get session() { return session; }, get view() { return view; }, act };

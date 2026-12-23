@@ -181,6 +181,12 @@ export async function sizeDialog() {
   return (await show([field("Size in points", size)])) === "OK" ? +size.value : null;
 }
 
+/** Go to Page…, with the number the core proposes. */
+export async function pageDialog(next) {
+  const page = number(next, 1, 9999);
+  return (await show([field("Go to page", page)])) === "OK" ? +page.value : null;
+}
+
 export async function dateDialog() {
   const content = [
     option("what", "Date", true), option("what", "Time", false), element("hr"),

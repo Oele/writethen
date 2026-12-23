@@ -1,0 +1,29 @@
+# Saving as text and RTF
+
+What WriteNow 4.0.2 writes when File ▸ Save As… is set to Text, Text with line breaks or RTF (Microsoft). Experiment X1 (seven documents, each once) made a document with a table, a date and a time, a horizontal line, a page number, page and column breaks, soft hyphens and typed quotation marks, and saved it in each format. The plain documents of E1 and F1 to F3 were saved as RTF before (spec/editing.md, spec/file-format.md).
+
+## Text
+
+- The text is in Mac OS Roman, paragraphs ended by a carriage return, with none after the last.
+- An empty paragraph is an empty line; so is a horizontal line.
+- Page and column breaks end the paragraph and leave nothing else.
+- A table comes where it stands in the text: the cells of a row are separated by tabs, rows by a carriage return, and so are the paragraphs within a cell (`above`, `A1⇥B1`, `A2⇥B2`, `b2`, `below`).
+- A date inserted as Fixed Text is text. A date or time that updates and a page number are left out: "On Wed, Dec 23, 2026 and ." and "Page ".
+- Soft hyphens are left out. Curly quotation marks, dashes and the non-breaking space are the characters they are.
+
+## Text with line breaks
+
+The same, with a carriage return after every line as well. A line keeps the space it was broken after. A line broken at a soft hyphen ends without the hyphen it shows ("supercali", "fragilistic").
+
+## RTF
+
+- The file is `\rtf0\mac`, with fonts, colours and the styles in a style sheet.
+- A page break is `\page`, a column break `\column`, a soft hyphen `\-`, an updating time `\time`, a page number `\chpgn`.
+- A table is not kept as one: its cells come as paragraphs of their own, with stray `\chdate`, `\time` and `\chpgn` codes before them.
+- A horizontal line is a picture, `\pict\macpict`.
+
+WriteThen writes the same text. The core gives it as Unicode with line feeds, for the shell to save as UTF-8, since nothing today expects Mac OS Roman. Its RTF differs on purpose where WriteNow loses something: tables are written as RTF tables, with their widths, borders, merged cells and fills.
+
+## Open questions
+
+- What is written for footnotes, headers and footers in the text formats (F1's RTF has them).

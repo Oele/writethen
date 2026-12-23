@@ -238,7 +238,11 @@ final class MainMenu: NSObject, NSMenuDelegate {
             ) { $0.act { $0.toggleInvisibles() } },
             CommandItem(
                 "Hide Graphics", state: { .init(title: $0.session.hidesGraphics ? "Show Graphics" : "Hide Graphics") }
-            ) { $0.act { $0.toggleGraphics() } },
+            ) { $0.act { $0.toggleGraphics() } }, line,
+            CommandItem("Go to Selection") { $0.act { $0.goToSelection() } },
+            CommandItem("Go to Page…", "g", shift: true, state: { .init(enabled: $0.shown.view == .document) }) {
+                Dialogs.page($0)
+            },
         ])
     }
 

@@ -109,6 +109,11 @@ public final class Session {
     public func insert(text: String, lineBreaks: Bool) { wt_insert_text(session, text, lineBreaks ? 1 : 0) }
 
     /// Edit ▸ Change Case…: 0 Capitalize Words, 1 Lowercase, 2 Uppercase.
+    /// The number Go to Page… proposes: the next page's.
+    public var nextPage: Int { Int(wt_go_to_page(session, 0)) }
+    public func goToPage(_ page: Int) { _ = wt_go_to_page(session, UInt32(max(page, 1))) }
+    public func goToSelection() { wt_go_to_selection(session) }
+
     public func changeCase(_ choice: Int) { wt_change_case(session, Int32(choice)) }
 
     /// Format ▸ Insert Horizontal Line…, with its dialog's choices, both from 0.

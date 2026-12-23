@@ -252,6 +252,13 @@ char *wt_find_json(WtSession *session);
    dialog's default button). */
 void wt_change_case(WtSession *session, int32_t choice);
 
+/* View > Go to Page...: scrolls to the top of a page, counted from 1. With 0 it stays and gives the
+   number the dialog proposes, that of the next page. */
+uint32_t wt_go_to_page(WtSession *session, uint32_t page);
+
+/* View > Go to Selection: scrolls to the insertion point or the start of the selection. */
+void wt_go_to_selection(WtSession *session);
+
 /* File ▸ Page Setup… Lengths are in points; the last five are 0 or 1. */
 typedef struct {
     double paper_width, paper_height;   /* as the paper lies: wider than high for landscape */

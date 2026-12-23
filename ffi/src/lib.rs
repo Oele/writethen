@@ -1068,6 +1068,31 @@ pub unsafe extern "C" fn wt_change_case(session: *mut WtSession, choice: i32) {
     }
 }
 
+/// View ▸ Go to Page…: scrolls to the top of a page, counted from 1. With 0 it stays and gives
+/// the number the dialog proposes, that of the next page.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_go_to_page(session: *mut WtSession, page: u32) -> u32 {
+    let Some(s) = (unsafe { self::session(session) }) else { return 0 };
+    if page > 0 {
+        s.go_to_page(page as usize);
+    }
+    s.next_page() as u32
+}
+
+/// View ▸ Go to Selection: scrolls to the insertion point or the start of the selection.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_go_to_selection(session: *mut WtSession) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.go_to_selection();
+    }
+}
+
 /// File ▸ Page Setup's settings. Lengths are in points; numbers that are only on or off are 0
 /// or 1.
 #[repr(C)]
@@ -1336,14 +1361,15 @@ pub unsafe extern "C" fn wt_set_window_height(session: *mut WtSession, height: f
 }
 
 /// Tells how far the window is scrolled: the y in the view's coordinates at its top. The core
-/// moves it too, for Home and for another view: wt_view_json's "scroll" is where it stands.
+/// moves it too, to follow the insertion point and for Home, End, Page Up and Page Down:
+/// wt_view_json's "scroll" is where it stands.
 ///
 /// # Safety
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_set_scroll(session: *mut WtSession, y: f64) {
     if let Some(s) = unsafe { self::session(session) } {
-        s.scroll = y.max(0.0);
+        s.scrolled(y);
     }
 }
 

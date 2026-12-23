@@ -101,8 +101,36 @@ A new document, and one opened with the default header, footer and factor, shows
 
 The core's `screen` module places lines and pages this way, and its session maps the lab's clicks through it: all keyboard, mouse and editing logs still replay to WriteNow's documents.
 
+## Scrolling (K4, K5)
+
+K5 (each of its variants once, 283 pictures) opened K4's document of 80 numbered lines, each 16 pixels high, pressed keys, clicked and used the scroll bar, and photographed the window after each step; three variants typed lines in a new document. K4 (spec/keyboard.md) saved where the insertion point went. The window is 521 pixels high, from screen y 60 to 581. In what follows a place in the window is counted from its top.
+
+**Keys and the scroll bar.** They move the window and leave the insertion point where it was, also when it no longer shows.
+
+| Action | Window |
+|---|---|
+| Page Down, Page Up; a click in the scroll bar's grey area | 501 pixels on or back: its height less 20 |
+| The scroll bar's arrows | 16 pixels |
+| Home | to the top of the first page |
+| End | to the end: the last page's bottom edge and the band below it at the window's bottom |
+| Go to Page… (⇧⌘G) | the page's top edge to the window's top |
+| Go to Selection | as before typing (below), for the insertion point or the start of the selection |
+
+The window never moves beyond the top of the first page or the end. Go to Page… proposes the number after that of the page at the window's top; the insertion point stays (K5 goto, gotoself). A drag of the scroll box over 100 pixels moved the window from 85 to 480 in this two-page document (thumb).
+
+**Showing the insertion point.**
+
+- *The arrows, with and without Shift, and clicks* move the window by as little as shows the whole line the insertion point is now on (lines, downs, ups, shiftd, part, parttop).
+- *Before typing, and after everything else that changes the text or its look* (paste, cut, a style, a word found), the line of the insertion point is looked up. If all of it shows, the window stays. If it lies above, or its top is cut off, it comes a quarter of the window down: its top at 130. If it lies below, its bottom comes there (back, find, bold, paste, cutb, cutt).
+- After ⌘↓ the line at the window's bottom counts as lying above: the next thing typed brings its top to 130, even though it shows whole (typing, flush, whole). A click makes it an ordinary line again.
+- *While typing and deleting* the line of the insertion point keeps its place in the window. When text grows downwards the insertion point may sink until its line starts a third of the window down, at 173; from there on the text moves up instead. This holds for Return, for a line that wraps and for Backspace into the line before (typing, middle, wrap, backup, fresh, words).
+- ⌘↑ and ⌘↓ are in spec/keyboard.md. ⌘A does not move the window (all).
+- Undo puts the window back where it was at the step it undoes, and Redo where it was when Undo was chosen (undo, undostay, redo).
+
+The core does all of this (`core/src/session/window.rs`); a shell passes on the keys and what its scroll bar does, and draws the view at the scroll the core gives. Replaying K5's logs puts every numbered line of the 283 pictures where WriteNow drew it, and K4's 36 logs give the text WriteNow saved.
+
 ## Open questions
 
 - Clicking into headers, footers and footnotes on the pages; what the Even and Odd check boxes do; the icon's exact pixels; several notes and long notes in Footnote View.
-- How far the window scrolls when typing reaches its bottom, and with the scroll bar's grey area.
+- How the scroll box's place follows from the document's length; scrolling sideways; whether Go to Page… counts pages or uses the numbers printed on them.
 - Print Preview: the third tool, the scroll bar, Done, more pages in the many-pages view.

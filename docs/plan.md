@@ -36,6 +36,8 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - [x] Pictures, horizontal lines, raised and lowered text, Keep on Same Page while typing ([spec/pictures.md](../spec/pictures.md), G1 to G3, H1, H2, L8 to L10, MK4 to MK6): inserting, choosing and resizing, on screen, on paper and in the file. The session replays all 96 logs; WriteNow opens and prints what WriteThen writes (F7). Still to do: other graphic formats.
 - [x] Inserting documents and text files ([spec/editing.md](../spec/editing.md), I1): the session replays all 41 logs to the same text, formats, styles, notes and headers.
 - [x] The ruler ([spec/ruler.md](../spec/ruler.md), R1, R2): markers, tabs, snapping, line spacing, Undo; all 22 logs of R2 replay.
+- [x] Scrolling ([spec/screen.md](../spec/screen.md), [spec/keyboard.md](../spec/keyboard.md), K4, K5): how far keys, clicks and typing move the window, ⌘↑ and ⌘↓ in a long document, Go to Page… and Go to Selection. The session shows every line of the 283 pictures where WriteNow drew it.
+- [ ] Saving as text and RTF ([spec/export.md](../spec/export.md), X1): the core gives the same text as WriteNow; the shells do not offer it yet.
 - What each command does.
 - Behaviour per area: typing and selection, keyboard navigation, ruler and paragraph formatting, character formatting, styles, undo, find and replace, views (document, page, header, footer, footnote), pagination, columns, footnotes, headers and footers, tables, graphics, spelling, printing.
 - The file format, from documents that differ in one property at a time, checked against libmwaw.
@@ -71,4 +73,4 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 ## Open questions
 
 - Fonts: WriteNow documents name classic Mac fonts (Geneva, New York, Times, ...). Comparing line breaks exactly needs their metrics; which free fonts to ship is open.
-- Look: modern macOS, or a freshly drawn classic style. To be decided in phase 3.
+- Look: modern macOS now. A freshly drawn classic style as a setting beside it is a possibility for later.

@@ -114,7 +114,8 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         window?.makeFirstResponder(self)
         unmarkText()
         let (x, y) = place(event)
-        controller?.act(follow: false) {
+        pressed = event.locationInWindow
+        controller?.act {
             if event.modifierFlags.contains(.shift) {
                 $0.extend(x: x, y: y)
             } else {
@@ -123,14 +124,21 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         }
     }
 
+    /// Where the mouse button went down, until the mouse has moved: the click itself may have
+    /// scrolled the text under it.
+    private var pressed: NSPoint?
+
     override func mouseDragged(with event: NSEvent) {
+        let p = event.locationInWindow
+        if let from = pressed, hypot(p.x - from.x, p.y - from.y) < 3 { return }
+        pressed = nil
         autoscroll(with: event)
         let (x, y) = place(event)
-        controller?.act(follow: false) { $0.extend(x: x, y: y) }
+        controller?.act { $0.extend(x: x, y: y) }
     }
 
     override func mouseUp(with event: NSEvent) {
-        controller?.act(follow: false) { $0.release() }
+        controller?.act { $0.release() }
     }
 
     override func resetCursorRects() {
@@ -151,7 +159,8 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     // MARK: Keys
 
     private static let names: [NSEvent.SpecialKey: String] = [
-        .leftArrow: "Left", .rightArrow: "Right", .upArrow: "Up", .downArrow: "Down", .home: "Home",
+        .leftArrow: "Left", .rightArrow: "Right", .upArrow: "Up", .downArrow: "Down",
+        .home: "Home", .end: "End", .pageUp: "Page_Up", .pageDown: "Page_Down",
         .carriageReturn: "Return", .enter: "Return", .newline: "Return", .tab: "Tab", .backTab: "Tab",
         .delete: "BackSpace", .backspace: "BackSpace", .deleteForward: "Delete",
     ]
@@ -175,27 +184,12 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     override func keyDown(with event: NSEvent) {
         NSCursor.setHiddenUntilMouseMoves(true)
-        if composed.isEmpty {
-            switch event.specialKey {
-            case .pageUp?: return scrollPage(by: -1)
-            case .pageDown?: return scrollPage(by: 1)
-            case .end?: return scrollToEnd()
-            default: break
-            }
-            if let name = name(of: event) {
-                controller?.act { if !$0.key(name) { NSSound.beep() } }
-                return
-            }
+        if composed.isEmpty, let name = name(of: event) {
+            controller?.act { if !$0.key(name) { NSSound.beep() } }
+        } else {
+            interpretKeyEvents([event])
         }
-        interpretKeyEvents([event])
     }
-
-    private func scrollPage(by pages: Double) {
-        guard let clip = enclosingScrollView?.contentView else { return }
-        controller?.scroll(to: clip.bounds.minY + pages * (clip.bounds.height - 16))
-    }
-
-    private func scrollToEnd() { controller?.scroll(to: bounds.height) }
 
     // MARK: Typing (NSTextInputClient)
 
@@ -246,7 +240,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     @objc func copy(_ sender: Any?) { controller?.copy(with: "alt+c") }
     @objc func paste(_ sender: Any?) { controller?.paste() }
     @objc func delete(_ sender: Any?) { controller?.act { $0.clear() } }
-    override func selectAll(_ sender: Any?) { controller?.act(follow: false) { $0.key("alt+a") } }
+    override func selectAll(_ sender: Any?) { controller?.act { $0.key("alt+a") } }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard let controller else { return false }

@@ -13,6 +13,13 @@ pub struct Graphic {
     pict: Arc<[u8]>,
 }
 
+/// Hashed without its bytes, of which there are many.
+impl std::hash::Hash for Graphic {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (self.record, self.pict.len()).hash(state);
+    }
+}
+
 /// The two rectangles a record gives its picture, in points from where it stands on the
 /// baseline: top (negative), left, bottom, right. The first is where the picture is drawn,
 /// scaled to it; the second is the frame, the part that shows and takes room (G3).

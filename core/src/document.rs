@@ -9,7 +9,7 @@ use crate::graphic::Graphic;
 use crate::units::Twips;
 
 /// A stretch of text with one character format. `len` counts bytes of the paragraph's UTF-8 text.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Run {
     pub len: usize,
     pub format: CharFormat,
@@ -25,7 +25,7 @@ impl Run {
 
 /// What makes a paragraph start a new page or column (Format ▸ Page Break and Column Break,
 /// which WriteNow keeps between paragraphs).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Break {
     #[default]
     None,
@@ -37,7 +37,7 @@ pub enum Break {
 ///
 /// The runs cover the text exactly. An empty paragraph keeps one empty run: the format that
 /// typing there will get.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Paragraph {
     text: String,
     runs: Vec<Run>,
@@ -61,7 +61,7 @@ pub struct Paragraph {
 }
 
 /// A table (T1): cells, each with a story of its own and a rectangle on the table's grid.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Table {
     /// The fields the table record shares with a cell's: no state, white and without lines in every
     /// file WriteNow wrote (310 of them), and kept as read.
@@ -72,7 +72,7 @@ pub struct Table {
 }
 
 /// One cell of a table.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Cell {
     pub format: CellFormat,
     pub rect: CellRect,
@@ -88,7 +88,7 @@ impl Cell {
 
 /// A rectangle in points from the table's top left corner, as QuickDraw orders one. Next cells
 /// overlap by a point: they share the line between them (T1).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct CellRect {
     pub top: i16,
     pub left: i16,
@@ -97,7 +97,7 @@ pub struct CellRect {
 }
 
 /// What a cell record says besides the rectangle (T1, spec/file-format.md).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct CellFormat {
     /// Whether the cell is chosen: [`crate::table::state`], or 0.
     pub state: u8,
@@ -622,7 +622,7 @@ pub mod special {
 }
 
 /// A run of paragraphs that flows on its own: the main text, a header, a footer, a footnote.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Story {
     pub paragraphs: Vec<Paragraph>,
 }

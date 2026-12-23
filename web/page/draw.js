@@ -7,7 +7,8 @@ const NOTHING_VISIBLE = { top: Infinity, bottom: -Infinity };
 
 const rgb = ([r, g, b]) => `rgb(${r >> 8} ${g >> 8} ${b >> 8})`;
 
-/** The bottom of everything the view holds: how far it can be scrolled. */
+/** The size of everything the view holds, with the band after the last page as between two: how far
+    it can be scrolled. */
 export function viewSize(view) {
   let width = 0, height = 0;
   for (const p of view.pages) {
@@ -15,7 +16,7 @@ export function viewSize(view) {
     height = Math.max(height, p.y + p.height);
   }
   for (const b of view.bars) height = Math.max(height, b.rect.y + b.rect.height);
-  return { width, height };
+  return { width, height: height + (view.bars.length ? 0 : 10) };
 }
 
 /** Draws the part of the view from `top`, `height` tall, into the canvas. `pictures` gives a

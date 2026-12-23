@@ -2,7 +2,7 @@
 //! uses, and the actions a user makes, as the lab's harness logs them (`harness/m` with
 //! `M_LOG`). The lab tests replay those logs and compare the text with WriteNow's.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use crate::definition::Definition;
@@ -12,7 +12,7 @@ use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind, Underline, VerticalPosition,
 };
 use crate::graphic::{Graphic, Handle, HorizontalLine};
-use crate::layout::{Metrics, Widths};
+use crate::layout::{Frame, Line, Metrics, Widths, lay_out};
 use crate::navigate::{self, Click, Layout, Move, Selection, Unit};
 use crate::print::Part;
 use crate::screen::{self, BlockKind, PageView, Stack};
@@ -21,6 +21,8 @@ use crate::style::{self, Style, StyleKind, StyleSheet};
 use crate::units::Twips;
 
 mod clipboard;
+mod export;
+mod window;
 
 /// The lab's window: the paper's left edge is at screen x 1, and the page view (`screen.rs`)
 /// starts at screen y 60, below the ruler (spec/mouse.md, spec/screen.md).
@@ -34,7 +36,7 @@ const TITLE_BAR_TOP: i32 = 41;
 const OPENING_SCROLL: f64 = 85.0;
 /// How tall the lab's window shows the page view, from below the ruler to above the
 /// horizontal scroll bar; a shell sets its own.
-pub const WINDOW_HEIGHT: f64 = 520.0;
+pub const WINDOW_HEIGHT: f64 = 521.0;
 /// What one click on a scroll arrow scrolls (V1).
 pub const SCROLL_STEP: f64 = 16.0;
 
@@ -163,8 +165,14 @@ pub struct Session<M: Metrics> {
     /// How much of the page view the window shows: the pages' headers, footers and notes are
     /// laid out only for the pages that reach into it.
     pub window_height: f64,
+    /// The lines of the paragraphs laid out lately, for [`Self::layout_of`].
+    laid: std::cell::RefCell<Laid>,
+    /// ⌘↓ was the last thing to happen, and left its line at the window's bottom.
+    low: bool,
     /// The Change Case dialog is up (replays only).
     change_case_dialog: bool,
+    /// The Go to Page dialog's field, and whether all of it is selected.
+    page_dialog: Option<(String, bool)>,
     /// The Paragraph Style or Character Style dialog of New…, while it is open (D1, ST1b).
     pub style_dialog: Option<StyleDialog>,
     /// The Edit/Delete Style dialog while it is open: the style selected in its list.
@@ -406,12 +414,38 @@ struct Snapshot {
     whole: Option<Document>,
 }
 
+/// What the lines of a paragraph depend on besides the paragraph and the width.
+#[derive(Default, PartialEq)]
+struct Shows {
+    auto_notes: bool,
+    markers: bool,
+    fractional: bool,
+    date: String,
+    time: String,
+}
+
+type Lines = Arc<Vec<Line>>;
+
+/// The lines paragraphs were laid out in, by the width and whether page numbers are icons.
+#[derive(Default)]
+struct Laid {
+    shows: Shows,
+    lines: HashMap<(Twips, bool), HashMap<Paragraph, Lines>>,
+}
+
+/// How many paragraphs' lines are kept before they are all forgotten: more than any but the
+/// longest documents have.
+const LAID: usize = 20_000;
+
 struct UndoStep {
     /// What the Edit menu calls it: "Typing", "Style Change", "Cut", "Paste".
     name: &'static str,
     before: Snapshot,
     after: Snapshot,
     undone: bool,
+    /// How far the window was scrolled when the step started, or when it was undone or redone
+    /// last: ⌘Z scrolls back there (K5 undo, undostay, redo).
+    scroll: f64,
 }
 
 /// Edit ▸ Change Case…: the dialog's three buttons.
@@ -484,7 +518,10 @@ impl<M: Metrics> Session<M> {
             copied_ruler: None,
             scroll: opening_scroll(&paper),
             window_height: WINDOW_HEIGHT,
+            laid: Default::default(),
+            low: false,
             change_case_dialog: false,
+            page_dialog: None,
             style_dialog: None,
             style_list: None,
             show_markers: false,
@@ -617,6 +654,7 @@ impl<M: Metrics> Session<M> {
                 self.selection = Selection { anchor: a, active: b, goal_x: None };
                 self.typing = None;
                 self.typing_open = false;
+                self.reveal(a);
             }
             None => self.alert = Some("Text not found.".to_owned()),
         }
@@ -790,6 +828,7 @@ impl<M: Metrics> Session<M> {
         let guesses = spelling::guesses(&word, &self.spelling.words);
         self.spelling.message = if guesses.is_empty() { "No guesses." } else { "" };
         (self.spelling.guesses, self.spelling.used) = (guesses, false);
+        self.reveal(start);
     }
 
     /// A guess's button: it takes the place of the selected word, and with Check after replace
@@ -893,7 +932,8 @@ impl<M: Metrics> Session<M> {
         // An alert still unanswered was about what the text was before.
         (self.alert, self.pending) = (None, None);
         let before = self.snapshot();
-        self.undo = Some(UndoStep { name, after: before.clone(), before, undone: false });
+        let scroll = self.scroll;
+        self.undo = Some(UndoStep { name, after: before.clone(), before, undone: false, scroll });
         self.typing_open = false;
         self.note_needs();
     }
@@ -915,6 +955,7 @@ impl<M: Metrics> Session<M> {
         if let Some(step) = &mut self.undo {
             step.after = after;
         }
+        self.reveal(self.selection.start());
     }
 
     /// Starts a step that changes the document's styles (ST8: Undo takes a new style away
@@ -959,6 +1000,8 @@ impl<M: Metrics> Session<M> {
         (self.alert, self.pending) = (None, None);
         let state = if step.undone { step.after.clone() } else { step.before.clone() };
         step.undone = !step.undone;
+        std::mem::swap(&mut self.scroll, &mut step.scroll);
+        self.low = false;
         let mut restyled = false;
         // What the palette's tools did to a table goes back with its text (T4c undo), and a
         // table inserted goes (T5 undoinsert).
@@ -1083,6 +1126,7 @@ impl<M: Metrics> Session<M> {
             true => Position::new(0, 0),
             false => Position::new(last, self.story.paragraphs[last].text().len()),
         });
+        self.show_line();
     }
 
     /// Puts the insertion point into the first chosen cell, which is then the only one.
@@ -3334,7 +3378,27 @@ impl<M: Metrics> Session<M> {
             date: &date,
             time: &time,
         };
-        Layout::new(story, &shown, width)
+        // Only the paragraphs that changed are broken into lines again.
+        let shows = Shows {
+            auto_notes: self.rest.numbering.auto_notes,
+            markers: self.show_markers,
+            fractional: self.metrics.fractional,
+            date: date.clone(),
+            time: time.clone(),
+        };
+        let mut laid = self.laid.borrow_mut();
+        if laid.shows != shows || laid.lines.values().map(HashMap::len).sum::<usize>() > LAID {
+            *laid = Laid { shows, lines: HashMap::new() };
+        }
+        let known = laid.lines.entry((width, page_icons)).or_default();
+        Layout::of(story, width, |p| {
+            if let Some(lines) = known.get(p) {
+                return lines.clone();
+            }
+            let lines = Arc::new(lay_out(p, &shown, &Frame::new(&p.format, width)));
+            known.insert(p.clone(), lines.clone());
+            lines
+        })
     }
 
     /// View ▸ Show Markers or Hide Markers (⌘Y; MK1).
@@ -4025,6 +4089,13 @@ impl<M: Metrics> Session<M> {
             self.find_field().push_str(text);
             return;
         }
+        if let Some((field, all)) = &mut self.page_dialog {
+            if std::mem::take(all) {
+                field.clear();
+            }
+            field.push_str(text);
+            return;
+        }
         if let Some(d) = &mut self.table_dialog {
             let field = if d.rows_field { &mut d.rows } else { &mut d.columns };
             if d.all {
@@ -4060,7 +4131,9 @@ impl<M: Metrics> Session<M> {
             self.pending = Some(Pending::Type(c));
             return;
         }
+        let place = self.place_in_window();
         self.insert_typed(text);
+        self.keep_place(place);
     }
 
     fn insert_typed(&mut self, text: &str) {
@@ -4438,6 +4511,7 @@ impl<M: Metrics> Session<M> {
         }
         if matches!(self.target, Part::Cell(..)) && matches!(key, "Tab" | "shift+Tab") {
             self.tab_to_cell(key == "shift+Tab");
+            self.show_line();
             return Ok(());
         }
         if key == "alt+shift+t" {
@@ -4469,6 +4543,22 @@ impl<M: Metrics> Session<M> {
             }
             return Ok(());
         }
+        if let Some((field, _)) = &self.page_dialog {
+            match key {
+                "Return" => {
+                    let page = field.parse().unwrap_or(1);
+                    self.page_dialog = None;
+                    self.go_to_page(page);
+                }
+                "alt+period" | "Escape" => self.page_dialog = None,
+                _ => return Err(format!("key {key} in the Go to Page dialog")),
+            }
+            return Ok(());
+        }
+        if matches!(key, "alt+shift+g" | "shift+alt+g") && self.view_kind == ViewKind::Document {
+            self.page_dialog = Some((self.next_page().to_string(), true));
+            return Ok(());
+        }
         if self.change_case_dialog {
             if key != "Return" {
                 return Err(format!("key {key} in the Change Case dialog"));
@@ -4496,6 +4586,7 @@ impl<M: Metrics> Session<M> {
                     self.find_field().pop();
                 }
                 "Return" | "alt+g" => self.find_next(),
+                "alt+w" => self.find.front = false,
                 _ => return Err(format!("key {key} in the Find/Replace window")),
             }
             return Ok(());
@@ -4535,11 +4626,20 @@ impl<M: Metrics> Session<M> {
             return Ok(());
         }
         if let Some(mv) = mv {
+            self.reveal(self.selection.active);
             if self.cross_story(mv, shift) || self.cross_table(mv, shift) {
+                self.show_line();
                 return Ok(());
             }
-            let layout = self.layout();
-            self.selection = navigate::move_selection(&self.story, &layout, self.selection, mv, shift);
+            match window::to_edge(mv).filter(|_| self.target == Part::Body) {
+                Some(down) => self.move_to_edge(down, shift),
+                None => {
+                    let layout = self.layout();
+                    self.selection =
+                        navigate::move_selection(&self.story, &layout, self.selection, mv, shift);
+                    self.show_line();
+                }
+            }
             self.framed = None;
             self.typing = None;
             self.typing_open = false;
@@ -4557,10 +4657,8 @@ impl<M: Metrics> Session<M> {
             }
         }
         match (name, command, option, shift) {
-            // Home, End and Page Up do not move the insertion point (K1, K2). Home scrolls to
-            // the top of the first page (MK3: its header showed).
-            ("Home", false, false, false) if self.view_kind == ViewKind::Document => self.scroll = 0.0,
-            ("Home" | "End" | "Prior" | "Next", false, false, false) => {}
+            // They do not move the insertion point (K1, K2, K4).
+            (key, false, false, false) if self.scroll_key(key) => {}
             // ST4b keyf5: F5, given to a style as its ⌘ Key, did nothing in the lab (the
             // emulator may not pass function keys on).
             (f, false, false, false) if f.len() > 1 && f.starts_with('F') && f[1..].parse::<u8>().is_ok() => {
@@ -4582,7 +4680,9 @@ impl<M: Metrics> Session<M> {
                     self.alert = Some(DELETE_MARKER_ALERT.to_owned());
                     self.pending = Some(Pending::Delete { forward });
                 } else {
+                    let place = self.place_in_window();
                     self.delete(forward);
+                    self.keep_place(place);
                 }
             }
             ("d", true, false, false) => self.show(ViewKind::Document),
@@ -4775,6 +4875,15 @@ impl<M: Metrics> Session<M> {
     /// A click (`count` in a row) at the view's coordinates (`view`): in the page view, or in
     /// the Header/Footer or Footnote view in the story clicked.
     pub fn click_view(&mut self, x: f64, y: f64, count: u8) {
+        self.low = false;
+        self.click_story(x, y, count);
+        // A line that showed in part shows whole then (K5 part, parttop).
+        if self.view_kind == ViewKind::Document && self.chosen_cells() < 2 {
+            self.show_line();
+        }
+    }
+
+    fn click_story(&mut self, x: f64, y: f64, count: u8) {
         self.pressed = true;
         if count == 1 && self.press_chosen(x, y) {
             return;
@@ -5134,6 +5243,7 @@ impl<M: Metrics> Session<M> {
                 123 => self.toggle_markers(),
                 139 => self.show_invisibles = !self.show_invisibles,
                 155 => self.hide_graphics = !self.hide_graphics,
+                187 => self.go_to_selection(),
                 _ => return Err(unknown()),
             },
             // Custom: Edit/Delete Style… at 171, Add to Style at 187 (ST4).
@@ -5510,7 +5620,7 @@ fn slot(doc: &mut Document, part: Part) -> &mut Story {
 
 /// The height of a laid-out story's lines.
 fn height(layout: &Layout) -> f64 {
-    layout.paragraphs.iter().flatten().map(|l| l.height).sum()
+    layout.paragraphs.iter().flat_map(|p| p.iter()).map(|l| l.height).sum()
 }
 
 /// The entry of a menu whose items are 16 pixels apart from `first`, at `y`.
@@ -6070,6 +6180,128 @@ mod tests {
             seen += 1;
         }
         eprintln!("replayed {seen} E10 logs");
+        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// Replays K5's logs and compares where the window's lines and the insertion point are after
+    /// each step with the pictures, as `seen.txt` has them: the variant, the step, the lines of
+    /// the log it took so far, then the lines' numbers and the insertion point with their y.
+    #[test]
+    fn lab_replay_scrolling() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let Ok(seen) = std::fs::read_to_string(lab.join("docs/K5/seen.txt")) else { return };
+        let (mut steps, mut failures) = (0, Vec::new());
+        let mut session = Session::new(&metrics);
+        let (mut name, mut log, mut done) = (String::new(), Vec::new(), 0);
+        for picture in seen.lines() {
+            let mut words = picture.split(' ');
+            let variant = words.next().unwrap();
+            let step: usize = words.next().unwrap().parse().unwrap();
+            let upto: usize = words.next().unwrap().parse().unwrap();
+            if variant != name {
+                let text = std::fs::read_to_string(lab.join(format!("docs/K5/{variant}.log"))).unwrap();
+                log = text.lines().map(str::to_owned).collect();
+                (name, done) = (variant.to_owned(), 0);
+                session = if log[0].starts_with("new") {
+                    Session::new(&metrics)
+                } else {
+                    let source = std::fs::read(lab.join("sources/K4/long")).unwrap();
+                    Session::open(crate::wn::read(&source).unwrap(), &metrics)
+                };
+            }
+            for line in &log[done + 1..=upto] {
+                // The scroll bar is the shell's: a click on it scrolls as the keys do, or a line.
+                match line.as_str() {
+                    "click\t621 480" => session.key("Page_Down").unwrap(),
+                    "click\t621 80" => session.key("Page_Up").unwrap(),
+                    "click\t621 574" => session.scroll_to(session.scroll + SCROLL_STEP),
+                    "click\t621 67" => session.scroll_to(session.scroll - SCROLL_STEP),
+                    line => session.apply(line).unwrap(),
+                }
+            }
+            done = upto;
+            let view = session.view();
+            let on_screen = |y: f64| y - session.scroll + f64::from(CONTENT_TOP);
+            let mut ours: Vec<String> = view
+                .lines
+                .iter()
+                .filter_map(|l| {
+                    let text: String = l.pieces.iter().map(|p| p.text.as_str()).collect();
+                    let number: u32 = text.split("Line ").nth(1)?.get(..2)?.parse().ok()?;
+                    Some(format!("{number}:{}", on_screen(l.top) + 3.0))
+                })
+                .collect();
+            ours.extend(view.caret.map(|c| format!("caret:{}", on_screen(c.y))));
+            // The edge of a selection can look like an insertion point.
+            let shown = |w: &&str| view.caret.is_some() || !w.starts_with("caret");
+            let missing: Vec<&str> = words.filter(shown).filter(|w| !ours.iter().any(|o| o == w)).collect();
+            if !missing.is_empty() {
+                failures.push(format!("{variant} {step}: scroll {} without {missing:?}", session.scroll));
+            }
+            steps += 1;
+        }
+        eprintln!("compared {steps} pictures of K5");
+        assert!(failures.is_empty(), "{} of {steps} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// The text and the text with line breaks of X1's documents, as WriteNow saved them.
+    #[test]
+    fn lab_export() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        for name in ["table", "date", "line", "page", "breaks", "hyphen", "quotes"] {
+            let read = |end: &str| std::fs::read(lab.join(format!("docs/X1/{name}{end}"))).unwrap();
+            let session = Session::open(crate::wn::read(&read(".wn")).unwrap(), &metrics);
+            for (end, line_breaks) in [(".txt", false), (".lb.txt", true)] {
+                let theirs = crate::mac_roman::decode(&read(end)).replace('\r', "\n");
+                assert_eq!(session.export_text(line_breaks), theirs, "{name}{end}");
+            }
+        }
+    }
+
+    /// Replays K4's logs, moves in a document longer than the window and what keeps the
+    /// horizontal position, and compares the text with what WriteNow saved.
+    #[test]
+    fn lab_replay_long() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let Ok(entries) = std::fs::read_dir(lab.join("docs/K4")) else { return };
+        let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+        paths.sort();
+        let (mut seen, mut failures) = (0, Vec::new());
+        for path in paths.iter().filter(|p| p.extension().is_some_and(|e| e == "log")) {
+            let name = path.file_stem().unwrap().to_string_lossy();
+            let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
+            let texts = |d: Document| -> Vec<String> {
+                d.body.paragraphs.iter().map(|p| p.text().to_owned()).collect()
+            };
+            let want = texts(crate::wn::read(&data).unwrap());
+            let log = std::fs::read_to_string(path).unwrap();
+            let mut session = if log.starts_with("opendoc") {
+                let source = std::fs::read(lab.join("sources/K4/long")).unwrap();
+                Session::open(crate::wn::read(&source).unwrap(), &metrics)
+            } else {
+                Session::new(&metrics)
+            };
+            let opened = |l: &&str| !l.starts_with("opendoc") && !l.starts_with("new");
+            for line in log.lines().filter(opened) {
+                session.apply(line).unwrap();
+            }
+            let got = texts(session.document());
+            if got != want {
+                let differ: Vec<_> = want.iter().zip(&got).filter(|(a, b)| a != b).take(3).collect();
+                failures.push(format!("{name}: {} and {} paragraphs, {differ:?}", want.len(), got.len()));
+            }
+            seen += 1;
+        }
+        eprintln!("replayed {seen} K4 logs");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 

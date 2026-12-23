@@ -15,6 +15,18 @@ look() { "$PY" "$HERE/look" "$@"; }
 
 POPUP="240 146 460 163"     # the folder pop-up above the file list
 FRAME="236 170 237 300"     # the file list's left frame: a solid line while the dialog is up
+LIST="237 150 450 320"      # the file list with the pop-up's lower edge
+# Waits until the pop-up and the list stay as they are for a second: on a busy computer the Mac
+# draws them late, and keys typed before that go to the list that was there.
+settled() {
+  local before='' now same=0 i
+  for i in $(seq 1 40); do
+    now="$(look hash $POPUP) $(look hash $LIST)"
+    if [ "$now" = "$before" ]; then same=$((same + 1)); else same=0; fi
+    if [ "$same" -ge 2 ]; then return 0; fi
+    before=$now; sleep 0.4
+  done
+}
 IFS=: read -ra parts <<< "$1"
 # OPENDOC_MENU="X Y X2 Y2" opens the dialog with that menu item instead of File > Open: the
 # Import Styles… dialog (Custom, 200 9 240 203) has the same frame and pop-up.
@@ -24,7 +36,7 @@ sleep 0.3
 h=$(look hash $POPUP)
 m key alt+d
 look wait-other "$h" $POPUP 3 || true   # no change if the dialog was already at the desktop
-sleep 0.3
+settled
 last=$(( ${#parts[@]} - 1 ))
 for i in "${!parts[@]}"; do
   m type "${parts[i]}"; sleep 0.6
@@ -32,7 +44,7 @@ for i in "${!parts[@]}"; do
     h=$(look hash $POPUP)
     m key Return
     look wait-other "$h" $POPUP 20
-    sleep 0.5
+    settled
   else
     m key Return
     # The frame line is about 130 dark pixels; the desktop pattern behind a dialog that may

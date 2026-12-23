@@ -156,7 +156,7 @@ impl<M: Metrics> Session<M> {
 }
 
 /// A character of the ones WriteThen keeps markers, fields and pictures as.
-fn private(c: char) -> bool {
+pub(super) fn private(c: char) -> bool {
     ('\u{e000}'..='\u{e0ff}').contains(&c)
 }
 

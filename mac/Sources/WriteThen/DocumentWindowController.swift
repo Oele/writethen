@@ -38,7 +38,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         layOut(window)
         page.controller = self
         ruler.act = { [weak self] change in self?.act(change) }
-        refresh(follow: false)
+        refresh()
         window.makeFirstResponder(page)
     }
 
@@ -77,29 +77,26 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     func show(_ session: Session) {
         self.session = session
         (pictures, told) = ([:], 0)
-        refresh(follow: false)
+        refresh()
     }
 
     // MARK: Doing and showing
 
-    /// Does something to the document and shows what came of it; with `follow` the insertion
-    /// point stays in the window.
-    func act(follow: Bool = true, _ change: (Session) -> Void) {
+    /// Does something to the document and shows what came of it.
+    func act(_ change: (Session) -> Void) {
         tellWindow()
         session.setClock(Date())
         change(session)
-        refresh(follow: follow)
+        refresh()
     }
 
-    private func refresh(follow: Bool) {
+    private func refresh() {
         (shown, format) = (session.view, session.format)
         page.fit()
+        // The core scrolls to follow the insertion point.
         if abs(shown.scroll - told) > 0.5 {
-            // Home, or another view: the core says where to.
             told = shown.scroll
             scroll(to: told)
-        } else if follow {
-            followCaret()
         }
         showRuler()
         (document as? NSDocument)?.updateChangeCount(session.changed ? .changeDone : .changeCleared)
@@ -121,22 +118,11 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         session.setWindow(top: told, height: window.height)
     }
 
-    func scroll(to y: Double) {
+    private func scroll(to y: Double) {
         let clip = scrollView.contentView
         let most = max(0, page.frame.height - clip.bounds.height)
         clip.scroll(to: NSPoint(x: clip.bounds.minX, y: min(max(0, y), most)))
         scrollView.reflectScrolledClipView(clip)
-    }
-
-    /// Scrolls until the insertion point, or the end of the selection, is in the window.
-    private func followCaret() {
-        guard let place = shown.caret ?? shown.highlight.last else { return }
-        let window = scrollView.contentView.bounds
-        if place.y < window.minY {
-            scroll(to: place.y - 20)
-        } else if place.bottom > window.maxY {
-            scroll(to: place.bottom - window.height + 20)
-        }
     }
 
     /// The core lays out the headers, footers and notes of the pages in the window only.

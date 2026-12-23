@@ -99,7 +99,8 @@ const MENUS = {
     call("Footnote View", "show_view", 2), LINE,
     { ...call(s.call("markers", 1) ? "Hide Markers" : "Show Markers", "markers", 0), key: "alt+y" },
     { ...call(s.call("invisibles", 1) ? "Hide Invisibles" : "Show Invisibles", "invisibles", 0), key: "alt+;" },
-    call(s.call("graphics_hidden", 1) ? "Show Graphics" : "Hide Graphics", "graphics_hidden", 0),
+    call(s.call("graphics_hidden", 1) ? "Show Graphics" : "Hide Graphics", "graphics_hidden", 0), LINE,
+    call("Go to Selection", "go_to_selection"), named("Go to Page…", "goToPage", "alt+shift+g"),
   ],
 };
 

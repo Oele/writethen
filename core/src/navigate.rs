@@ -1,14 +1,16 @@
 //! Moving the insertion point and selecting, with the keyboard (spec/keyboard.md, experiments
 //! K1 and K2) and the mouse (spec/mouse.md, experiment M1).
 
-use crate::document::{Position, Story};
+use std::sync::Arc;
+
+use crate::document::{Paragraph, Position, Story};
 use crate::layout::{Frame, Line, Metrics, lay_out};
 use crate::units::Twips;
 
 /// Where every line and character edge of a story is.
 #[derive(Clone, Debug)]
 pub struct Layout {
-    pub paragraphs: Vec<Vec<Line>>,
+    pub paragraphs: Vec<Arc<Vec<Line>>>,
     /// The top of each paragraph, from the top of the story's first line; a table before a
     /// paragraph lies between it and the paragraph before (T1).
     pub tops: Vec<f64>,
@@ -19,11 +21,16 @@ pub struct Layout {
 impl Layout {
     /// Left-aligned layout; other alignments are not yet placed.
     pub fn new(story: &Story, metrics: &dyn Metrics, paper_width: Twips) -> Layout {
-        let paragraphs: Vec<Vec<Line>> = story
-            .paragraphs
-            .iter()
-            .map(|p| lay_out(p, metrics, &Frame::new(&p.format, paper_width)))
-            .collect();
+        Layout::of(story, paper_width, |p| Arc::new(lay_out(p, metrics, &Frame::new(&p.format, paper_width))))
+    }
+
+    /// The same with the lines `lines` has for each paragraph.
+    pub(crate) fn of(
+        story: &Story,
+        paper_width: Twips,
+        lines: impl FnMut(&Paragraph) -> Arc<Vec<Line>>,
+    ) -> Layout {
+        let paragraphs: Vec<Arc<Vec<Line>>> = story.paragraphs.iter().map(lines).collect();
         let mut tops = Vec::with_capacity(paragraphs.len());
         let mut y = 0.0;
         for (lines, p) in paragraphs.iter().zip(&story.paragraphs) {
@@ -264,14 +271,14 @@ fn word_right(story: &Story, mut pos: Position) -> Position {
     pos
 }
 
-/// After ⌥↑ or ⌥↓: inside a word, on to its end; between words, on to the start of the next;
-/// at the start of a word, stay.
+/// After ⌥↑ or ⌥↓: inside a word, on to its end; at its start or end, stay; elsewhere on to the
+/// start of the next word (K4 words1 to words8; K2 has the horizontal position halfway across
+/// the space after a word twice, which the ends in those are not).
 fn snap_to_word(story: &Story, pos: Position) -> Position {
-    if word_after(story, pos) && !word_before(story, pos) {
-        return pos;
-    }
-    if word_after(story, pos) {
-        return word_right(story, pos);
+    match (word_before(story, pos), word_after(story, pos)) {
+        (true, true) => return word_right(story, pos),
+        (false, false) => {}
+        _ => return pos,
     }
     let mut p = pos;
     while !word_after(story, p) {
