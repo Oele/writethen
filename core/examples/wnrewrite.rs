@@ -1,11 +1,13 @@
 //! Reads a WriteNow file and writes what WriteThen read from it as a new WriteNow file:
 //! `cargo run --example wnrewrite IN OUT`. An input that is not a WriteNow file is taken as
 //! UTF-8 text, one paragraph per line, in Geneva 12 with the default ruler, or in the font and
-//! size given with `--font NAME` and `--size N` before IN and OUT. With
+//! size given with `--font NAME` and `--size N` before IN and OUT. In text, a line may start
+//! with a size and a bar ("24|Line 002") to set that paragraph's size, and with a form feed to
+//! put a page break before it. With
 //! $WRITETHEN_LAB set, the heights the index blocks record come from the lab's screen font
 //! metrics; otherwise from a rough guess.
 
-use writethen_core::document::{Document, Position};
+use writethen_core::document::{Break, Document, Position};
 use writethen_core::layout::{Metrics, ScreenMetrics};
 use writethen_core::{format::CharFormat, wn, wn_write};
 
@@ -46,7 +48,36 @@ fn main() {
             let text = String::from_utf8_lossy(&data);
             let mut doc = Document::default();
             let text = text.strip_suffix('\n').unwrap_or(&text).replace("\r\n", "\n");
-            doc.body.insert(Position::new(0, 0), &text, &format);
+            let mut sizes = Vec::new();
+            let mut breaks = Vec::new();
+            let lines: Vec<String> = text
+                .split('\n')
+                .map(|line| {
+                    let line = match line.strip_prefix('\x0c') {
+                        Some(rest) => {
+                            breaks.push(sizes.len());
+                            rest
+                        }
+                        None => line,
+                    };
+                    let (size, line) = match line.split_once('|') {
+                        Some((n, rest)) if n.parse::<u16>().is_ok() => (n.parse().ok(), rest),
+                        _ => (None, line),
+                    };
+                    sizes.push(size);
+                    line.to_owned()
+                })
+                .collect();
+            doc.body.insert(Position::new(0, 0), &lines.join("\n"), &format);
+            for (p, size) in doc.body.paragraphs.iter_mut().zip(sizes) {
+                if let Some(size) = size {
+                    let len = p.text().len();
+                    p.change_format(0..len, |f| CharFormat { size, ..f.clone() });
+                }
+            }
+            for p in breaks {
+                doc.body.paragraphs[p].break_before = Break::Page;
+            }
             doc
         }
         Err(e) => {
