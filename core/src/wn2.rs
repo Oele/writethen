@@ -928,7 +928,7 @@ mod tests {
                 seen += 1;
             }
         }
-        assert!(seen == 0 || seen > 30, "{seen} documents");
+        assert!(seen == 0 || seen > 100, "{seen} documents");
     }
 
     /// A document in lines that say what can be seen of it.

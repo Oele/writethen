@@ -2,11 +2,11 @@
 
 WriteNow 4.0.2 opens documents of WriteNow 2.2 and older and can save as WriteNow 2.2 (*Save as type: WriteNow 2.2* in File ▸ Save As…). This page is about that format, and about what WriteNow does with such files. Where it comes from:
 
-- **O1**: documents of earlier experiments, which differ in one thing, saved by WriteNow 4 as WriteNow 2.2 and opened again (@O1@ variants, once each).
-- **O2**: @O2@ documents that WriteNow 1, 2 and 3 themselves wrote between 1986 and the 1990s, opened by WriteNow 4 and saved as WriteNow 4 (once each). They are public: shareware manuals, a magazine article and Apple's own label sheets, from disks and CD-ROMs of the time. None of them is in this repository.
-- **O3**: documents that WriteThen wrote as WriteNow 2.2, opened by WriteNow 4 (@O3@ variants, once each).
+- **O1**: documents of earlier experiments, which differ in one thing, saved by WriteNow 4 as WriteNow 2.2 and opened again (63 variants, once each).
+- **O2**: 24 documents that WriteNow 1, 2 and 3 themselves wrote between 1986 and the 1990s, opened by WriteNow 4 and saved as WriteNow 4 (once each): 18 of WriteNow 1 and 2, 6 of WriteNow 3. "The 27 old documents" below are those 18 and nine more of WriteNow 1 and 2 that were only read, not opened. They are public: shareware manuals, a magazine article and Apple's own label sheets, from disks and CD-ROMs of the time. None of them is in this repository.
+- **O3**: documents that WriteThen wrote as WriteNow 2.2, opened by WriteNow 4 (46 variants, once each).
 - **O4**: what opening an old document does to its name, its file and the question before closing (six variants, once each).
-- **O5**: how long a paragraph may be in a 2.2 file (@O5@ lengths, once each).
+- **O5**: how long a paragraph may be in a 2.2 file (eleven lengths, once each).
 
 No WriteNow 1 or 2 was run. What is said about those versions comes from their documents and from how WriteNow 4 reads them.
 
@@ -112,6 +112,7 @@ Mac OS Roman, paragraphs ended by 0x0d, tabs 0x09, with the same special bytes a
 
 - *WriteNow 2.2* is in Save As…'s list between *Text with line breaks* and *RTF (Microsoft)*, and is a file of type `nX^d`. As with the text types only a copy is written: the window keeps its name, and ⌘S goes on with the document as it was.
 - WriteNow says nothing about what is lost: no alert came for any of the documents, those with colours, strike-through and a table among them.
+- Only a very long paragraph stops it. A paragraph of 49 900 characters was saved, one of 50 000 brought the alert "This operation cannot be completed because a picture or paragraph is too large." and left an empty file (O5; O1 onepara). A text of as many characters in short paragraphs is saved, cut into blocks of about 1570 bytes (O1 paras). WriteThen gives the same alert, but only from 65 535 bytes, the most that a block can hold; WriteNow 4 opened its file with the paragraph of 50 000 characters (O3 onepara).
 
 What a document loses or gets on the way, each seen once, in O1's variant:
 
@@ -151,7 +152,7 @@ A document of WriteNow 3 (type `nX^2`) opens as itself: the window has its name 
 
 What it writes differs from what WriteNow writes where that loses something the format can hold, and WriteNow 4 reads all of it back (O3): Geneva's own number 3, Keep on Same Page, Ruler Reduction, the time that updates, a soft hyphen without a space after it, a header's or footer's marker in the middle of a paragraph, a table's text without the stray fields, and Auto-Number Footnotes for a document without footnotes.
 
-WriteThen reads what WriteNow 4 made of these files (O1 and O2, @N12@ documents, and @O3@ of O3) as it reads the old file itself: the same text, formatting, pictures, rulers and page. Of O3's documents that WriteThen wrote from a WriteNow 4 document or an old one, WriteNow 4 has the same main text and page as the original, and the same words in the headers, footers and footnotes, in all but four: a column break is a page break (columnbreak), headers have the height of their text (hfheight), a picture with a part cut off is whole (rightin), and a table is paragraphs (midtext). Cut short or with bytes changed, old documents are refused or read wrongly, but never bring WriteThen down (`wndamage`: some 7000 damaged files).
+WriteThen reads what WriteNow 4 made of these files (O1 and O2, 86 documents, and 46 of O3) as it reads the old file itself: the same text, formatting, pictures, rulers and page. Of O3's documents that WriteThen wrote from a WriteNow 4 document or an old one, WriteNow 4 has the same main text and page as the original, and the same words in the headers, footers and footnotes, in all but four: a column break is a page break (columnbreak), headers have the height of their text (hfheight), a picture with a part cut off is whole (rightin), and a table is paragraphs (midtext). Cut short or with bytes changed, old documents are refused or read wrongly, but never bring WriteThen down (`wndamage`: some 7000 damaged files).
 
 ## Open questions
 
