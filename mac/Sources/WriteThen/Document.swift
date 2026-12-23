@@ -149,8 +149,11 @@ final class Document: NSDocument {
             let message = "That document is currently in use. Save with a different name."
             return completionHandler(CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: message]))
         }
-        super.save(
-            to: url, ofType: typeName, for: copy ? .saveToOperation : operation, completionHandler: completionHandler)
+        super.save(to: url, ofType: typeName, for: copy ? .saveToOperation : operation) { [session] error in
+            // Here and not in updateChangeCount(withToken:for:), which macOS does not call.
+            if error == nil, !copy, operation != .saveToOperation { session.markSaved() }
+            completionHandler(error)
+        }
     }
 
     override func fileNameExtension(
@@ -179,11 +182,6 @@ final class Document: NSDocument {
             throw CocoaError(.fileReadCorruptFile)
         }
         controller?.show(session)
-    }
-
-    override func updateChangeCount(withToken token: Any, for operation: NSDocument.SaveOperationType) {
-        super.updateChangeCount(withToken: token, for: operation)
-        if operation == .saveOperation || operation == .saveAsOperation { session.markSaved() }
     }
 
     // MARK: Printing

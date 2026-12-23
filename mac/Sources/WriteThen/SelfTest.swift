@@ -455,6 +455,8 @@ final class SelfTest {
         type("Once more: ", in: controller)
         save(document, to: file)
         expect(!document.isDocumentEdited && controller.session.revertItem == .backup, "saved again")
+        press("Left", .leftArrow, in: controller)
+        expect(!document.isDocumentEdited, "and still saved after a key that changes nothing")
         choose("File", "Revert to Backup", in: controller)
         expect(words(controller.shown) == opened && document.isDocumentEdited, "Revert to Backup: \(words(controller.shown)[0])")
         controller.act { $0.key("alt+z") }
@@ -520,6 +522,8 @@ final class SelfTest {
 
     /// ⌘Z goes back to the view a step was made in, and once more to the one it was chosen in.
     private func undoElsewhere(_ controller: DocumentWindowController) {
+        // An insertion point: with a selection there is no new footnote.
+        controller.act { $0.key("Left") }
         let text = words(controller.shown)
         choose("Format", "Insert New Footnote", in: controller)
         expect(controller.session.undoItem == "Undo Insert", "a new footnote is a step")
