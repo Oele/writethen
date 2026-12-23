@@ -2330,6 +2330,11 @@ impl<M: Metrics> Session<M> {
             "alt+i" => self.style(StyleCommand::Italic),
             "alt+u" => self.style(StyleCommand::Underline),
             "alt+t" => self.style(StyleCommand::Plain),
+            // A point at a time each, ⌘H and ⌘L too (D2).
+            "alt+k" => self.grow(1),
+            "alt+j" => self.grow(-1),
+            "alt+h" => self.style(StyleCommand::Shift(1)),
+            "alt+l" => self.style(StyleCommand::Shift(-1)),
             "BackSpace" => {
                 if let Some(d) = self.style_dialog.as_mut().filter(|d| d.editing.is_none()) {
                     if d.all {

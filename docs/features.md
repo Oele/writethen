@@ -179,7 +179,7 @@ The commands for styles are under Styles.
 |---|---|---|---|
 | Choosing a paragraph or character style | yes | yes | |
 | New paragraph and character styles | yes | yes | |
-| Defining a style with the menus and the ruler | part | part | Smaller and Larger do nothing while the dialog is open; on the Mac nor do Superscript and Subscript. |
+| Defining a style with the menus and the ruler | yes | yes | |
 | Affects boxes and the definition in words | yes | yes | |
 | Opaque and Transparent character styles | yes | yes | |
 | Styles based on another, and one for the next paragraph | yes | yes | |
