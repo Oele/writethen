@@ -12,6 +12,8 @@
 #   m menu X Y X2 Y2         press on a menu title at X,Y, drag to the item at X2,Y2 and release
 #   m submenu X Y X2 Y2 X3 Y3  press on a menu title, glide to the item at X2,Y2 that opens a submenu,
 #                            then sideways to the submenu item at X3,Y3 and release
+#   m color ROW COL          Style > Color, the palette's swatch in row ROW and column COL (from 0;
+#                            8 columns, 11 rows)
 #   m hold X Y NAME [X2 Y2]  press on a menu title, optionally glide to X2,Y2 (to open a submenu),
 #                            take screenshot NAME, glide back and release on the title: nothing is chosen
 #   m key KEY...             xdotool key names; alt = Command, e.g. alt+a is Command-A
@@ -36,7 +38,7 @@ PY=${WRITETHEN_PYTHON:-python3}
 cmd=$1; shift
 if [ -n "${M_LOG:-}" ]; then
   case $cmd in
-    type|key|click|dclick|tclick|sclick|drag|ddrag|menu|submenu) printf '%s\t%s\n' "$cmd" "$*" >> "$M_LOG";;
+    type|key|click|dclick|tclick|sclick|drag|ddrag|menu|submenu|color) printf '%s\t%s\n' "$cmd" "$*" >> "$M_LOG";;
   esac
 fi
 if [ -n "${WRITETHEN_DRYRUN:-}" ]; then exit 0; fi
@@ -86,6 +88,13 @@ case $cmd in
     press_title "$1" "$2"; sleep 0.2
     glide "$1" "$2" "$3" "$4"; sleep 0.8
     glide "$3" "$4" "$5" "$6"; wait_item "$5" "$6"; sleep 0.1; xdotool mouseup 1;;
+  color) # the palette opens to the right of the Color item (Style menu at x 336): its swatches
+    # are 9 pixels apart, the first centred at 435,189. Enter it on the first row, then move.
+    press_title 336 9; sleep 0.2
+    glide 336 9 380 187; sleep 0.8
+    glide 380 187 435 189; sleep 0.3
+    glide 435 189 $(( 435 + 9 * $2 )) $(( 189 + 9 * $1 )); sleep 0.3
+    xdotool mouseup 1;;
   hold)
     press_title "$1" "$2"; sleep 0.4
     if [ -n "${4:-}" ]; then glide "$1" "$2" "$4" "$5"; sleep 0.8; fi

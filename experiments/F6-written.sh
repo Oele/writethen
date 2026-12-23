@@ -22,7 +22,9 @@
 # ztend (0x1b4-0x1c9 and 0x1d6-0x1d9). ztpage failed too; its parts: zthf (0x11e-0x121, the
 # header's and footer's heights), ztmargins (0x12c-0x12f), ztstart (0x130-0x135), ztpaper
 # (0x136-0x141), ztreduce (0x142-0x143), ztcolumns (0x144-0x16d). ztend failed as well; the
-# fields in it that WriteThen does not leave at zero, one at a time: zt1b6, zt1c2, zt1d6.
+# fields in it that WriteThen does not leave at zero, one at a time: zt1b6, zt1c2, zt1d6 (which
+# zeroed two bytes that were zero already) and zt1d8. Then the single fields of the parts that
+# failed: zt12c, zt12e, zt136, zt138, zt13a, zt13c, zt13e, zt140, zt168, zt16a.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 H=$HERE/harness
@@ -44,7 +46,7 @@ declare -A SOURCE=(
   [header]=F3/header [footnote]=F3/footnote [pagenum]=F3/pagenum [highchars]=F3/highchars
   [softhyphen]=F3/softhyphen [twopara]=F3/twopara [footer]=F3/footer [twonotes]=F3/twonotes
 )
-ORDER="plain twofonts red super size24 align3 tabdecimal300 fixed header footnote pagenum highchars softhyphen twopara footer twonotes zerotail zeroprint zeroheights zerostyles zerotailsel scroll ztmisc ztpage ztflag ztend zthf ztmargins ztstart ztpaper ztreduce ztcolumns zt1b6 zt1c2 zt1d6"
+ORDER="plain twofonts red super size24 align3 tabdecimal300 fixed header footnote pagenum highchars softhyphen twopara footer twonotes zerotail zeroprint zeroheights zerostyles zerotailsel scroll ztmisc ztpage ztflag ztend zthf ztmargins ztstart ztpaper ztreduce ztcolumns zt1b6 zt1c2 zt1d6 zt1d8 zt12c zt12e zt136 zt138 zt13a zt13c zt13e zt140 zt168 zt16a"
 for name in "${!SOURCE[@]}"; do
   "$REWRITE" "$LAB/docs/${SOURCE[$name]}.wn" "$SHARED/$name"
 done
@@ -80,7 +82,9 @@ for name, spans in (('ztmisc', [(0xbc, 0x110)]), ('ztpage', [(0x11e, 0x16e)]), (
                     ('ztend', [(0x1b4, 0x1ca), (0x1d6, 0x1da)]), ('zthf', [(0x11e, 0x122)]),
                     ('ztmargins', [(0x12c, 0x130)]), ('ztstart', [(0x130, 0x136)]), ('ztpaper', [(0x136, 0x142)]),
                     ('ztreduce', [(0x142, 0x144)]), ('ztcolumns', [(0x144, 0x16e)]),
-                    ('zt1b6', [(0x1b6, 0x1b8)]), ('zt1c2', [(0x1c2, 0x1c4)]), ('zt1d6', [(0x1d6, 0x1d8)])):
+                    ('zt1b6', [(0x1b6, 0x1b8)]), ('zt1c2', [(0x1c2, 0x1c4)]), ('zt1d6', [(0x1d6, 0x1d8)]),
+                    ('zt1d8', [(0x1d8, 0x1da)])) + tuple(('zt%x' % a, [(a, a + 2)]) for a in (
+                        0x12c, 0x12e, 0x136, 0x138, 0x13a, 0x13c, 0x13e, 0x140, 0x168, 0x16a)):
     d = bytearray(data)
     for a, b in spans:
         d[root + 16 + a:root + 16 + b] = b'\0' * (b - a)
