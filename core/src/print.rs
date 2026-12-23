@@ -62,7 +62,8 @@ pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
     let mut y = 0.0;
     let mut note = 0;
     for (i, p) in doc.body.paragraphs.iter().enumerate() {
-        for (k, line) in lay_out(p, metrics, &Frame::new(&p.format, doc.paper.width)).into_iter().enumerate()
+        for (k, line) in
+            lay_out(p, metrics, &Frame::new(&p.format, doc.paper.column_width())).into_iter().enumerate()
         {
             let refs = p.text()[line.range.clone()].chars().filter(|&c| c == special::FOOTNOTE).count();
             let notes = note.min(doc.footnotes.len())..(note + refs).min(doc.footnotes.len());
@@ -103,9 +104,9 @@ fn story_lines<'a>(
 pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
     let frame = PageFrame::of(&doc.paper);
     let Column { lines: column, body, notes } = column(doc, metrics);
-    let pages = paginate(&column, &notes, &frame);
+    let windows = paginate(&column, &notes, &frame);
     // Which header and footer each page shows.
-    let page_of = |line: usize| pages.iter().position(|p| p.lines.contains(&line)).unwrap_or(0);
+    let page_of = |line: usize| windows.iter().find(|w| w.lines.contains(&line)).map_or(0, |w| w.page);
     let (mut header_from, mut footer_from) = (vec![0], vec![0]);
     for (n, (i, line)) in body.iter().enumerate() {
         for c in doc.body.paragraphs[*i].text()[line.range.clone()].chars() {
@@ -118,10 +119,10 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
     }
     let in_force = |from: &[usize], page: usize| from.iter().rposition(|&p| p <= page).unwrap_or(0);
     let height = doc.paper.height.as_points();
-    pages
-        .iter()
-        .enumerate()
-        .map(|(k, page)| {
+    let column_width = doc.paper.column_width().as_points();
+    let count = windows.last().map_or(0, |w| w.page + 1);
+    (0..count)
+        .map(|k| {
             let mut lines = Vec::new();
             let header = in_force(&header_from, k);
             if let Some(story) = doc.headers.get(header) {
@@ -135,34 +136,41 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
                     metrics,
                 );
             }
-            for n in page.lines.clone() {
-                let (paragraph, line) = &body[n];
-                lines.push(PrintedLine {
-                    part: Part::Body,
-                    paragraph: *paragraph,
-                    range: line.range.clone(),
-                    edges: line.edges.clone(),
-                    last: body.get(n + 1).is_none_or(|next| next.0 != *paragraph),
-                    top: page.paper_y(column[n].top),
-                    height: line.height,
-                    baseline: line.baseline,
-                });
-            }
-            if let Some(mut y) = page.notes_top {
-                for part in &page.notes {
-                    let story = story_lines(&doc.footnotes[part.note], doc, metrics);
-                    for (paragraph, last, line) in story.skip(part.lines.start).take(part.lines.len()) {
-                        lines.push(PrintedLine {
-                            part: Part::Footnote(part.note),
-                            paragraph,
-                            range: line.range.clone(),
-                            edges: line.edges.clone(),
-                            last,
-                            top: y,
-                            height: line.height,
-                            baseline: line.baseline,
-                        });
-                        y += line.height;
+            let mut rule = None;
+            for window in windows.iter().filter(|w| w.page == k) {
+                // A column's lines lie its number of column widths to the right (P12).
+                let shift = window.column as f64 * column_width;
+                let shifted = |edges: &[(usize, f64)]| edges.iter().map(|&(at, x)| (at, x + shift)).collect();
+                for n in window.lines.clone() {
+                    let (paragraph, line) = &body[n];
+                    lines.push(PrintedLine {
+                        part: Part::Body,
+                        paragraph: *paragraph,
+                        range: line.range.clone(),
+                        edges: shifted(&line.edges),
+                        last: body.get(n + 1).is_none_or(|next| next.0 != *paragraph),
+                        top: window.line_y(n, column[n].top),
+                        height: line.height,
+                        baseline: line.baseline,
+                    });
+                }
+                if let Some(mut y) = window.notes_top {
+                    rule = rule.or(Some(y - RULE_ABOVE_NOTES));
+                    for part in &window.notes {
+                        let story = story_lines(&doc.footnotes[part.note], doc, metrics);
+                        for (paragraph, last, line) in story.skip(part.lines.start).take(part.lines.len()) {
+                            lines.push(PrintedLine {
+                                part: Part::Footnote(part.note),
+                                paragraph,
+                                range: line.range.clone(),
+                                edges: shifted(&line.edges),
+                                last,
+                                top: y,
+                                height: line.height,
+                                baseline: line.baseline,
+                            });
+                            y += line.height;
+                        }
                     }
                 }
             }
@@ -179,7 +187,7 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
                     metrics,
                 );
             }
-            PrintedPage { number: k + 1, rule: page.notes_top.map(|y| y - RULE_ABOVE_NOTES), lines }
+            PrintedPage { number: k + 1, rule, lines }
         })
         .collect()
 }
@@ -276,77 +284,78 @@ mod tests {
         let metrics = ScreenMetrics::parse(&metrics);
         let mut failures = Vec::new();
         let mut seen = 0;
+        // Printout, the document it printed, and Number of Columns set in Page Setup.
         let printouts =
             ["hf", "hfpage", "hf6", "wnheader", "wnfooter", "wnpagenum", "wnfootnote", "wntwonotes"]
-                .map(|n| ("P6", n))
+                .map(|n| ("P6", n, n, 1))
                 .into_iter()
                 .chain(
                     ["note10", "notes3", "notes2", "longnote", "note39", "note38", "wnsuper"]
-                        .map(|n| ("P7", n)),
+                        .map(|n| ("P7", n, n, 1)),
                 )
-                .chain(["bignote", "latebig", "hugenote", "every", "twobig"].map(|n| ("P10", n)));
-        for (experiment, name) in printouts {
+                .chain(["bignote", "latebig", "hugenote", "every", "twobig"].map(|n| ("P10", n, n, 1)))
+                .chain([
+                    ("P12", "lines2", "lines", 2),
+                    ("P12", "lines3", "lines", 3),
+                    ("P12", "text1", "text", 1),
+                    ("P12", "text2", "text", 2),
+                ])
+                .chain(["c2n50", "c2n60", "c3n100", "c2w6n50", "c2s24", "c2n200"].map(|n| ("P13", n, n, 0)));
+        // Each page's lines by where they start, in the driver's coordinates (30 points left
+        // of the paper's and 31 above it): x, the baseline's y, the text. The driver prints the
+        // columns' lines in turn, row by row.
+        type Lines = Vec<Vec<(f64, f64, String)>>;
+        let sorted = |mut pages: Lines| -> Lines {
+            for page in &mut pages {
+                page.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+            }
+            pages
+        };
+        for (experiment, name, source, columns) in printouts {
             let Ok(ps) = std::fs::read(lab.join("docs").join(experiment).join(format!("{name}.ps"))) else {
                 continue;
             };
-            let source = lab.join("sources").join(experiment).join(name);
-            let doc = crate::wn::read(&std::fs::read(source).unwrap()).unwrap();
-            let ps = crate::mac_roman::decode(&ps);
-            let printed = printed_lines(&ps);
-            let theirs: Vec<Vec<(f64, String)>> =
-                printed.iter().map(|p| p.iter().map(|l| (l.1, l.2.clone())).collect()).collect();
-            // Where each line starts, in the driver's coordinates (30 points left of the paper's).
-            let their_x: Vec<Vec<f64>> = printed.iter().map(|p| p.iter().map(|l| l.0).collect()).collect();
-            let our_x: Vec<Vec<f64>> = print(&doc, &metrics)
-                .iter()
-                .map(|page| {
-                    page.lines
-                        .iter()
-                        .filter_map(|l| {
-                            let pieces = pieces(&doc, page, l);
-                            if pieces
-                                .iter()
-                                .map(|p| p.text.as_str())
-                                .collect::<String>()
-                                .trim_end()
-                                .is_empty()
-                            {
-                                return None;
-                            }
-                            Some(pieces.iter().find(|p| !p.text.is_empty())?.x - 30.0)
-                        })
-                        .collect()
-                })
-                .collect();
-            if our_x != their_x {
-                failures.push(format!("{name} x:\n  WriteNow {their_x:?}\n  ours     {our_x:?}"));
+            let source = lab.join("sources").join(experiment).join(source);
+            let mut doc = crate::wn::read(&std::fs::read(source).unwrap()).unwrap();
+            // 0: as the file says (P13).
+            if columns > 0 {
+                doc.paper.columns = columns;
             }
-            let ours: Vec<Vec<(f64, String)>> = print(&doc, &metrics)
-                .iter()
-                .map(|page| {
-                    page.lines
-                        .iter()
-                        .map(|l| {
-                            // The driver moves to a raised first character's baseline.
-                            let raised = |story: &Story| {
-                                let f = story.paragraphs[l.paragraph].format_at(l.range.start);
-                                if f.vertical == crate::format::VerticalPosition::Superscript {
-                                    4.0
-                                } else {
-                                    0.0
+            let ps = crate::mac_roman::decode(&ps);
+            let theirs = sorted(printed_lines(&ps));
+            let ours = sorted(
+                print(&doc, &metrics)
+                    .iter()
+                    .map(|page| {
+                        page.lines
+                            .iter()
+                            .filter_map(|l| {
+                                let pieces = pieces(&doc, page, l);
+                                let text = line_text(&doc, page, l).trim_end().to_owned();
+                                if text.is_empty() {
+                                    return None;
                                 }
-                            };
-                            let lift = match l.part {
-                                Part::Footnote(n) => raised(&doc.footnotes[n]),
-                                Part::Body => raised(&doc.body),
-                                _ => 0.0,
-                            };
-                            (l.top + l.baseline - 31.0 - lift, line_text(&doc, page, l).trim_end().to_owned())
-                        })
-                        .filter(|l| !l.1.is_empty())
-                        .collect()
-                })
-                .collect();
+                                // The driver moves to a raised first character's baseline.
+                                let raised = |story: &Story| {
+                                    let f = story.paragraphs[l.paragraph].format_at(l.range.start);
+                                    if f.vertical == crate::format::VerticalPosition::Superscript {
+                                        4.0
+                                    } else {
+                                        0.0
+                                    }
+                                };
+                                let lift = match l.part {
+                                    Part::Footnote(n) => raised(&doc.footnotes[n]),
+                                    Part::Body => raised(&doc.body),
+                                    _ => 0.0,
+                                };
+                                let x = pieces.iter().find(|p| !p.text.is_empty())?.x - 30.0;
+                                Some((x, l.top + l.baseline - 31.0 - lift, text))
+                            })
+                            .collect()
+                    })
+                    .collect(),
+            );
             if ours != theirs {
                 failures.push(format!("{name}:\n  WriteNow {theirs:?}\n  ours     {ours:?}"));
             }
@@ -366,7 +375,7 @@ mod tests {
             }
             seen += 1;
         }
-        eprintln!("compared {seen} P6, P7 and P10 printouts");
+        eprintln!("compared {seen} P6, P7, P10, P12 and P13 printouts");
         assert!(failures.is_empty(), "{} differ:\n{}", failures.len(), failures.join("\n"));
     }
 }

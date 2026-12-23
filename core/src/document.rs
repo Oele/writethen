@@ -205,9 +205,17 @@ pub struct Paper {
     /// (P9). The text window is this much and 7 points shorter than the room between header and
     /// footer.
     pub wrap: Twips,
+    /// Number of Columns (File ▸ Page Setup): each column is the paper's width divided by the
+    /// number, and holds a page's window of text (P12).
+    pub columns: u8,
 }
 
 impl Paper {
+    /// One column's width: the text's paragraph indents are measured within it (P12).
+    pub fn column_width(&self) -> Twips {
+        Twips(self.width.0 / i32::from(self.columns.max(1)))
+    }
+
     /// US Letter, 8.5 by 11 inches, with a new document's header and footer: the default in
     /// the lab.
     pub const LETTER: Paper = Paper {
@@ -216,6 +224,7 @@ impl Paper {
         header: Twips(1300),
         footer: Twips(1300),
         wrap: Twips(480),
+        columns: 1,
     };
 }
 

@@ -26,6 +26,8 @@ pub struct PageFrame {
     pub header: f64,
     pub footer: f64,
     pub wrap: f64,
+    /// Columns on a page, each holding one window (P12).
+    pub columns: usize,
 }
 
 impl PageFrame {
@@ -35,6 +37,7 @@ impl PageFrame {
             header: paper.header.as_points(),
             footer: paper.footer.as_points(),
             wrap: paper.wrap.as_points(),
+            columns: usize::from(paper.columns.max(1)),
         }
     }
 
@@ -65,10 +68,13 @@ pub struct NotePart {
     pub lines: Range<usize>,
 }
 
-/// One printed page.
+/// One window of the column on a printed page: the whole page's text, or one of its columns.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Page {
-    /// The lines on the page, as indices into the lines given to [`paginate`].
+    /// Which page the window is on, counted from 0, and which column of it.
+    pub page: usize,
+    pub column: usize,
+    /// The lines in the window, as indices into the lines given to [`paginate`].
     pub lines: Range<usize>,
     /// The footnotes, or the parts of them, printed at the page's foot, in order.
     pub notes: Vec<NotePart>,
@@ -77,17 +83,40 @@ pub struct Page {
     /// Where the page's window starts in the column: the grid line above its first line, which
     /// may start a little above it; on a section's first page, its first line's top.
     pub grid: f64,
-    /// The paper's top edge to the top of the stretch, in points.
+    /// The paper's top edge to the top of the stretch, in points; the same for all the
+    /// columns of a page.
     pub top: f64,
     /// The paper's top edge to the top of the first footnote, when the page has notes.
     pub notes_top: Option<f64>,
+    /// The window's stretch: its text from its first line's top to the next window's (or to
+    /// its grid line), and its notes.
+    pub stretch: f64,
+    /// Points added between the window's lines so that it is as tall as the page's tallest
+    /// column (P13).
+    pub spread: f64,
 }
 
 impl Page {
-    /// Where a line whose top lies at `y` in the column is printed, in points from the paper's
-    /// top edge.
+    /// Where a point `y` of the column is printed, in points from the paper's top edge,
+    /// without the spread.
     pub fn paper_y(&self, y: f64) -> f64 {
         self.top + (y - self.start)
+    }
+
+    /// Where the window's line `i` (an index into the lines given to [`paginate`]), whose top
+    /// lies at `y` in the column, is printed. The spread goes into the gaps between the lines,
+    /// evenly, the last gaps one point more where it does not divide (P13: 30 points over 21
+    /// gaps gave 12 gaps of one point and the last 9 of two).
+    pub fn line_y(&self, i: usize, y: f64) -> f64 {
+        let gaps = self.lines.len().saturating_sub(1);
+        let before = i.saturating_sub(self.lines.start).min(gaps);
+        if gaps == 0 || self.spread <= 0.0 {
+            return self.paper_y(y);
+        }
+        let spread = self.spread.round() as usize;
+        let (each, more) = (spread / gaps, spread % gaps);
+        let extra = each * before + before.saturating_sub(gaps - more);
+        self.paper_y(y) + extra as f64
     }
 }
 
@@ -109,8 +138,12 @@ impl ColumnLine {
     }
 }
 
-/// Splits a column of lines, with the first at 0, into pages; `notes` are the footnotes' line
-/// heights, in order.
+/// Splits a column of lines, with the first at 0, into pages' windows; `notes` are the
+/// footnotes' line heights, in order.
+///
+/// With several columns (P12, P13), each column of a page is a window: the text runs from one
+/// column to the next and then to the next page. The page's stretch is its tallest column's,
+/// all its columns start at its top, and each shorter column is spread to its height.
 ///
 /// A page break starts the grid afresh at the line after it, and the page before it ends as a
 /// document's last page does (P5). Footnotes go at the foot of the page that has their
@@ -124,11 +157,26 @@ impl ColumnLine {
 /// next break of the grid below its bottom (untested in WriteNow). An empty column gives one
 /// empty page.
 pub fn paginate(lines: &[ColumnLine], notes: &[Vec<f64>], frame: &PageFrame) -> Vec<Page> {
-    let mut pages = Vec::new();
+    let mut pages: Vec<Page> = Vec::new();
     let mut from = 0;
     loop {
         let to = (from + 1..lines.len()).find(|&i| lines[i].page_break).unwrap_or(lines.len());
-        section(lines, from..to, notes, frame, &mut pages);
+        let mut windows = Vec::new();
+        section(lines, from..to, notes, frame, &mut windows);
+        // The section starts a page; its windows fill the page's columns in turn.
+        let first_page = pages.last().map_or(0, |p| p.page + 1);
+        for (k, group) in windows.chunks_mut(frame.columns).enumerate() {
+            let top = group.iter().map(|w| w.top).fold(f64::INFINITY, f64::min);
+            let stretch = group.iter().map(|w| w.stretch).fold(0.0, f64::max);
+            for (column, window) in group.iter_mut().enumerate() {
+                window.page = first_page + k;
+                window.column = column;
+                window.notes_top = window.notes_top.map(|y| y - window.top + top);
+                window.top = top;
+                window.spread = stretch - window.stretch;
+            }
+        }
+        pages.extend(windows);
         if to >= lines.len() {
             return pages;
         }
@@ -197,12 +245,16 @@ fn section(
         let top = (frame.middle() - stretch / 2.0).floor();
         let notes_top = (!page.notes.is_empty()).then_some(top + stretch - page.used);
         out.push(Page {
+            page: 0,
+            column: 0,
             lines: page.first..last,
             notes: page.notes.clone(),
             start: page.start,
             grid: page.grid,
             top,
             notes_top,
+            stretch,
+            spread: 0.0,
         });
     };
     for i in range.clone() {
@@ -249,7 +301,8 @@ fn section(
 mod tests {
     use super::*;
 
-    const LETTER: PageFrame = PageFrame { paper_height: 792.0, header: 65.0, footer: 65.0, wrap: 24.0 };
+    const LETTER: PageFrame =
+        PageFrame { paper_height: 792.0, header: 65.0, footer: 65.0, wrap: 24.0, columns: 1 };
 
     fn column(n: usize, h: f64) -> Vec<ColumnLine> {
         (0..n).map(|i| ColumnLine::plain(i as f64 * h, h, false)).collect()

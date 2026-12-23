@@ -21,6 +21,10 @@ The second page's first line lies higher than the first page's by as much as it 
 
 Go to Page… with 2 scrolls the window so that the second page's top edge lies at the top of the text area, the band just above it. Six clicks on the up arrow then showed the band at screen y 146 to 155 in every variant: each click scrolls 16 pixels.
 
+## Columns
+
+With two or three columns (P12, once each) the window shows a page's columns side by side, each its column's width (306 or 204 pixels) right of the one before, and each column's window placed as a page's is: the second column's first line, 7 points above its grid line, lay at 82 below the page's top, the third's at 75. On screen the columns are not spread to one height as on paper.
+
 ## Where a document opens
 
 A new document, and one opened with the default header, footer and factor, shows its first line at screen y 64: the window is scrolled 85 pixels down the first page. With the first line closer to the page's top the window is scrolled less, in steps of 16: 69 with a factor of 6 (first line at 71), 53 with header and footer of 30 (first line at 54). Leaving the active ruler scrolls the window to the top of the page (spec/editing.md), which puts the first line at 149.

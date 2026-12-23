@@ -118,10 +118,10 @@ The root's 334 bytes after the slots hold Page Setup settings, the selection and
 | 0x146 | 2 | left binding margin in points | 0 |
 | 0x14a | 2 | right binding margin in points | 0 |
 | 0x14e, 0x152 | 2 each | footer and header height again; 0 in a new document, the same as 0x11e and 0x120 after a save | 0 |
-| 0x168 | 1 | Number of Columns | 1 |
+| 0x168 | 1 | Number of Columns; WriteNow printed a file written with 2 or 3 here in that many columns (P13) | 1 |
 | 0x169 | 1 | 1 in saved documents, *unknown* | 0 |
 | 0x16a | 2 | column width in points: the width at 0x138 divided by the number of columns | 612 |
-| 0x16c | 2 | 306 with two columns, 0 with one: perhaps where the second column starts | 0 |
+| 0x16c | 2 | 306 with two columns, 0 with one: perhaps where the second column starts; WriteThen writes the column width for any number of columns, and WriteNow took 204 with three (P13) | 0 |
 | 0x18a | 2 | 0x4000, *unknown* | 0x4000 |
 | 0x18e | 16 | the start of the selection (below) | |
 | 0x1a2 | 16 | the end of the selection | |

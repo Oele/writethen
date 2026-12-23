@@ -21,11 +21,22 @@ pub struct PageView {
     pub pages: Vec<f64>,
     /// The paper's height: each page's height in the view.
     pub page_height: f64,
-    /// Each line's top in the column and in the view, in the column's order.
+    /// Each line's top in the column, and the window it is shown in, in the column's order.
     column: Vec<f64>,
-    view: Vec<f64>,
-    /// Where each page's window starts in the column, and in the view.
-    grids: Vec<(f64, f64)>,
+    line_window: Vec<usize>,
+    windows: Vec<Window>,
+    /// How far apart the columns of a page lie on screen: a column's width (P12).
+    column_pitch: f64,
+}
+
+/// Where one window of the column (a page's text, or one of its columns) is shown.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Window {
+    page: usize,
+    column: usize,
+    /// Where the window starts in the column, and where that lies in the view.
+    grid: f64,
+    origin: f64,
 }
 
 impl PageView {
@@ -36,22 +47,28 @@ impl PageView {
             lines.iter().map(|l| ColumnLine::plain(l.top, l.height, l.page_break)).collect();
         let pitch = frame.paper_height + BAND;
         let text = frame.header + frame.wrap;
-        let pages = paginate(&plain, &[], &frame);
-        let mut view = vec![0.0; lines.len()];
-        let mut grids = Vec::new();
-        for (k, page) in pages.iter().enumerate() {
-            let origin = k as f64 * pitch + text;
-            grids.push((page.grid, origin));
-            for i in page.lines.clone() {
-                view[i] = origin + (lines[i].top - page.grid);
+        let placed = paginate(&plain, &[], &frame);
+        let mut line_window = vec![0; lines.len()];
+        let mut windows = Vec::new();
+        for (w, window) in placed.iter().enumerate() {
+            windows.push(Window {
+                page: window.page,
+                column: window.column,
+                grid: window.grid,
+                origin: window.page as f64 * pitch + text,
+            });
+            for i in window.lines.clone() {
+                line_window[i] = w;
             }
         }
+        let count = placed.last().map_or(1, |w| w.page + 1);
         PageView {
-            pages: (0..pages.len()).map(|k| k as f64 * pitch).collect(),
+            pages: (0..count).map(|k| k as f64 * pitch).collect(),
             page_height: frame.paper_height,
             column: lines.iter().map(|l| l.top).collect(),
-            view,
-            grids,
+            line_window,
+            windows,
+            column_pitch: paper.column_width().as_points(),
         }
     }
 
@@ -67,19 +84,27 @@ impl PageView {
         PageView::new(&lines, paper)
     }
 
-    /// Where a point `y` of the column lies in the view: on the line that holds it.
-    pub fn to_view(&self, y: f64) -> f64 {
+    /// Where a point `y` of the column lies in the view, on the line that holds it: how far
+    /// right its column is moved, and its y.
+    pub fn place(&self, y: f64) -> (f64, f64) {
         let i = self.column.partition_point(|&top| top <= y);
-        if i == 0 {
-            return self.grids.first().map_or(y, |&(grid, origin)| origin + (y - grid));
-        }
-        self.view[i - 1] + (y - self.column[i - 1])
+        let window = match i {
+            0 => self.windows.first(),
+            _ => self.windows.get(self.line_window[i - 1]),
+        };
+        window.map_or((0.0, y), |w| (w.column as f64 * self.column_pitch, w.origin + (y - w.grid)))
     }
 
-    /// Where a point `y` of the view lies in the column: on the page whose area holds it.
-    pub fn to_column(&self, y: f64) -> f64 {
-        let k = self.pages.partition_point(|&top| top <= y).saturating_sub(1);
-        self.grids.get(k).map_or(y, |&(grid, origin)| grid + (y - origin))
+    /// Where a point of the view lies in the column: its x within its column and its y, on
+    /// the page and in the column whose area holds it.
+    pub fn to_column(&self, x: f64, y: f64) -> (f64, f64) {
+        let page = self.pages.partition_point(|&top| top <= y).saturating_sub(1);
+        let column = (x / self.column_pitch).floor().max(0.0) as usize;
+        let on_page: Vec<&Window> = self.windows.iter().filter(|w| w.page == page).collect();
+        let Some(w) = on_page.iter().find(|w| w.column == column).or(on_page.last()) else {
+            return (x, y);
+        };
+        (x - w.column as f64 * self.column_pitch, w.grid + (y - w.origin))
     }
 }
 
@@ -114,14 +139,31 @@ mod tests {
                 ..Paper::LETTER
             };
             let view = PageView::new(&column(100), &paper);
-            assert_eq!(view.view[0], first, "{header} {footer} {wrap}");
+            let tops: Vec<f64> = view.column.iter().map(|&y| view.place(y).1).collect();
+            assert_eq!(tops[0], first, "{header} {footer} {wrap}");
             let page_two = view.pages[1];
             assert_eq!(page_two, 802.0);
-            let line = view.view.iter().position(|&y| y > page_two).unwrap();
-            assert_eq!(view.view[line] - page_two, second, "{header} {footer} {wrap}");
+            let line = tops.iter().position(|&y| y > page_two).unwrap();
+            assert_eq!(tops[line] - page_two, second, "{header} {footer} {wrap}");
             // From the view back to the column, on both pages.
-            assert_eq!(view.to_column(view.view[line]), view.column[line]);
-            assert_eq!(view.to_view(view.column[line] + 3.0), view.view[line] + 3.0);
+            assert_eq!(view.to_column(100.0, tops[line]), (100.0, view.column[line]));
+            assert_eq!(view.place(view.column[line] + 3.0), (0.0, tops[line] + 3.0));
+        }
+    }
+
+    /// P12: two and three columns of 100 lines side by side, each column's window shown as a
+    /// page's; the second column starts 7 points above its grid line, the third 14.
+    #[test]
+    fn columns_on_screen() {
+        for (columns, starts) in
+            [(2, vec![(0.0, 89.0), (306.0, 82.0)]), (3, vec![(0.0, 89.0), (204.0, 82.0), (408.0, 75.0)])]
+        {
+            let view = PageView::new(&column(100), &Paper { columns, ..Paper::LETTER });
+            assert_eq!(view.pages.len(), if columns == 2 { 2 } else { 1 });
+            let found: Vec<(f64, f64)> =
+                [0, 39, 78].iter().take(columns as usize).map(|&i| view.place(view.column[i])).collect();
+            assert_eq!(found, starts);
+            assert_eq!(view.to_column(starts[1].0 + 80.0, starts[1].1 + 1.0), (80.0, view.column[39] + 1.0));
         }
     }
 }

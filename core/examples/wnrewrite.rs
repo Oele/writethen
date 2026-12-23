@@ -7,7 +7,8 @@
 //! after it is the note, `|` starting another of its paragraphs. `--header TEXT` and `--footer TEXT` give the document a
 //! header and a footer from the first page, of four centred paragraphs as WriteNow makes them:
 //! the header's text in the last, the footer's in the first; each `|` in TEXT starts another
-//! paragraph in its place, and `#` stands for the page number. With
+//! paragraph in its place, and `#` stands for the page number. `--columns N` sets Page
+//! Setup's Number of Columns, `--wrap N` its Page Wrap Factor in points. With
 //! $WRITETHEN_LAB set, the heights the index blocks record come from the lab's screen font
 //! metrics; otherwise from a rough guess.
 
@@ -29,6 +30,7 @@ fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let mut format = CharFormat::default();
     let (mut header, mut footer) = (None, None);
+    let (mut columns, mut wrap) = (None, None);
     while args.len() > 2 && args[0].starts_with("--") {
         let value = args.remove(1);
         match args.remove(0).as_str() {
@@ -36,6 +38,8 @@ fn main() {
             "--size" => format.size = value.parse().unwrap_or(format.size),
             "--header" => header = Some(value),
             "--footer" => footer = Some(value),
+            "--columns" => columns = value.parse::<u8>().ok(),
+            "--wrap" => wrap = value.parse::<i32>().ok(),
             other => {
                 eprintln!("unknown option {other}");
                 std::process::exit(2);
@@ -43,7 +47,10 @@ fn main() {
         }
     }
     let [input, output] = args.as_slice() else {
-        eprintln!("usage: wnrewrite [--font NAME] [--size N] [--header TEXT] [--footer TEXT] IN OUT");
+        eprintln!(
+            "usage: wnrewrite [--font NAME] [--size N] [--header TEXT] [--footer TEXT] [--columns N] \
+             [--wrap N] IN OUT"
+        );
         std::process::exit(2);
     };
     let data = std::fs::read(input).unwrap_or_else(|e| {
@@ -141,6 +148,12 @@ fn main() {
     if let Some(text) = footer {
         doc.footers = vec![band(&text, false)];
         doc.headers.resize_with(1, || band("", true));
+    }
+    if let Some(columns) = columns {
+        doc.paper.columns = columns;
+    }
+    if let Some(wrap) = wrap {
+        doc.paper.wrap = writethen_core::units::Twips::points(wrap);
     }
     let lab = std::env::var("WRITETHEN_LAB").ok();
     let screen = lab

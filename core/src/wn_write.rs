@@ -756,8 +756,14 @@ fn root_tail(main_at: u32, end: usize, paper: &Paper) -> Vec<u8> {
     }
     set_u16(&mut t, 0x134, paper.wrap.as_points().round() as u16);
     set_u16(&mut t, 0x136, paper.height.as_points().round() as u16);
-    set_u16(&mut t, 0x168, 0x0100);
-    set_u16(&mut t, 0x16a, 612);
+    // Number of Columns and the column width; with two columns 0x16c held 306 as well, which
+    // is written for more columns too (unchecked).
+    let columns = paper.columns.max(1);
+    t[0x168] = columns;
+    set_u16(&mut t, 0x16a, 612 / u16::from(columns));
+    if columns > 1 {
+        set_u16(&mut t, 0x16c, 612 / u16::from(columns));
+    }
     set_u16(&mut t, 0x18a, 0x4000);
     // The selection's two ends: block, byte offset in it (header included), y, x, height.
     for at in [0x18e, 0x1a2] {

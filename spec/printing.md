@@ -134,9 +134,29 @@ Experiment P10 (each variant once) printed 100 lines of Geneva 12 with notes too
 
 With a note on every line, the last line on a page keeps its note back to the next page when it does not fit (lines 18 and 53). The grid moves up by each page's note lines as before: the third page's 40 lines are what the moved grid leaves room for. The page with the rest of a note prints the rule above it as above any note. The core's `print` tests get every line of P6's, P7's and P10's printouts: text, position and rule.
 
+## Columns (P12, P13)
+
+Experiment P12 (each variant once) set Number of Columns in Page Setup, which brought the alert about a narrower column width, and printed 100 one-line paragraphs and twelve paragraphs of 26 words; P13 (each once) printed documents written with the number of columns in the file.
+
+- Each column is the paper's width divided by the number of columns (306 points with two, 204 with three), and a paragraph's indents are measured within its column: with two columns, lines start at 72 and 378 points from the paper's left edge, and the 26-word paragraphs break into lines of at most 162 points.
+- Each column holds one window of the column of text, as a page does with one column (631 points with the default page): the text runs down the first column, then the second, then on to the next page. 100 lines in two columns gave 39 and 39 lines on the first page and 22 on the second; in three columns 39, 39 and 22 on one page.
+- All columns of a page start at the same height. The page's stretch, centred as before, is its tallest column's; the last column's stretch runs to its grid line, as a last page's does.
+- A column shorter than that is spread to the same height: the difference goes into the gaps between its lines, the same in each, and where it does not divide, one point more in the last gaps:
+
+| Document | Columns' lines (points short) | Gaps between lines |
+|---|---|---|
+| 50 lines, 2 columns | 39 (14), 11 | the last 14 of 38 one point more |
+| 100 lines, 3 columns | 39 (21), 39 (21), 22 | the last 21 of 38 one point more |
+| 50 lines, 2 columns, Page Wrap Factor 6 | 40 (18), 10 | the last 18 of 39 |
+| 30 lines of 24 point (28 tall), 2 columns | 22 (30), 8 | all 21 one point more, the last 9 two |
+| 200 lines, 2 columns, page 2 | 40, 39 (16) | the second column's last 16 of 38 |
+| 200 lines, 2 columns, page 3 | 40, 3 (6) | the last column's two gaps three points more each |
+
+The core's `print` tests get every line of P12's and P13's printouts, 30 printouts with P6, P7 and P10.
+
 ## Open questions
 
 - Whether another printer driver (ImageWriter, StyleWriter) changes the 7 points beyond the Page Wrap Factor; what the factor does on screen.
 - Widows, Keep with next and other rules that may move a line to the next page; a line taller than a page; a column break in a one-column document.
-- A note too long for a whole page; the Footnote Starting Number. Two columns; the line width on narrower paper.
+- A note too long for a whole page; the Footnote Starting Number. Footnotes, headers and page breaks with columns; Insert Column Break; the line width on narrower paper.
 - The Print dialog's own options: Reverse order, Odd Only, Even Only.

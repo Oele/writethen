@@ -586,10 +586,16 @@ impl<M: Metrics> Session<M> {
         let pages = PageView::of_layout(&self.story, &layout, &self.paper);
         let mut view = crate::view::view(&self.story, &layout, &self.selection);
         for line in &mut view.lines {
-            line.top = pages.to_view(line.top);
+            let (dx, y) = pages.place(line.top);
+            line.top = y;
+            for piece in &mut line.pieces {
+                piece.x += dx;
+            }
         }
         for rect in view.highlight.iter_mut().chain(view.caret.as_mut()) {
-            rect.y = pages.to_view(rect.y);
+            let (dx, y) = pages.place(rect.y);
+            rect.x += dx;
+            rect.y = y;
         }
         view.pages = pages
             .pages
@@ -605,7 +611,7 @@ impl<M: Metrics> Session<M> {
     }
 
     pub fn layout(&self) -> Layout {
-        Layout::new(&self.story, &self.metrics, self.paper.width)
+        Layout::new(&self.story, &self.metrics, self.paper.column_width())
     }
 
     fn caret(&mut self, at: Position) {
@@ -761,7 +767,7 @@ impl<M: Metrics> Session<M> {
 
     fn at(&self, x: i32, y: i32) -> (f64, f64) {
         let view = f64::from(y - CONTENT_TOP) + self.scroll;
-        (f64::from(x - SCREEN_X), self.page_view().to_column(view))
+        self.page_view().to_column(f64::from(x - SCREEN_X), view)
     }
 
     /// The page view of the main text as it is laid out now.

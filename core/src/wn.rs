@@ -355,6 +355,9 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     if let Some(wrap) = points(0x134) {
         doc.paper.wrap = wrap;
     }
+    if let Some(&columns) = root.get(0x168).filter(|&&n| n > 0) {
+        doc.paper.columns = columns;
+    }
     Ok(doc)
 }
 

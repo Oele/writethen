@@ -167,7 +167,7 @@ pub unsafe extern "C" fn wt_key(session: *mut WtSession, key: *const c_char) -> 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_click(session: *mut WtSession, x: f64, y: f64, count: u8) {
     if let Some(s) = unsafe { self::session(session) } {
-        let y = s.page_view().to_column(y);
+        let (x, y) = s.page_view().to_column(x, y);
         s.click_text(x, y, count);
     }
 }
@@ -179,7 +179,7 @@ pub unsafe extern "C" fn wt_click(session: *mut WtSession, x: f64, y: f64, count
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_extend(session: *mut WtSession, x: f64, y: f64) {
     if let Some(s) = unsafe { self::session(session) } {
-        let y = s.page_view().to_column(y);
+        let (x, y) = s.page_view().to_column(x, y);
         s.extend_text(x, y);
     }
 }
