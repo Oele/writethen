@@ -274,9 +274,8 @@ async function openFile() {
   $("file").value = "";
   $("file").click();
 }
-$("file").addEventListener("change", async (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
+$("file").addEventListener("change", (e) => e.target.files[0] && open(e.target.files[0]));
+async function open(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const next = Session.open(bytes);
   // WriteNow makes a new document of an old one, with this name (spec/file-format-2.md).
@@ -286,6 +285,10 @@ $("file").addEventListener("change", async (e) => {
   if (text === null) return alertBox(`“${file.name}” is not a WriteNow document or a text file.`, ["OK"]);
   const breaks = await askLineBreaks(file.name);
   if (breaks !== null) use(Session.openText(text, breaks), file.name.replace(/\.te?xt$/i, ""), false);
+}
+// A file that the computer opens with WriteThen, where it is installed as an application.
+window.launchQueue?.setConsumer(async ({ files }) => {
+  if (files.length && await leave()) open(await files[0].getFile());
 });
 
 /** A text file's text, in UTF-8 or else Mac OS Roman; null for a file with other bytes in it. */
@@ -532,6 +535,7 @@ TOOLS.forEach(([title, path], k) => {
   palette.append(button);
 });
 
+navigator.serviceWorker?.register("worker.js");
 window.addEventListener("beforeunload", (e) => session.call("changed") && e.preventDefault());
 resized.observe(desk);
 refresh();

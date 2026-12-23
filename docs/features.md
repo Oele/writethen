@@ -29,6 +29,8 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 | Merge Helper | yes | yes | |
 | Save As Default Document | yes | yes | With a button to go back to WriteThen's own, which WriteNow lacks. |
 | WriteNow Preferences… | part | part | It has the quotation marks and the ruler's unit. The others have rows under their subjects, or are for an old Mac. |
+| Opening a document from the desktop | yes | part | Web: when it is installed as an application, in Chrome or Edge. |
+| Working without a network | yes | yes | Web: after the first visit. |
 | About | yes | no | Web: nothing says what the page is or which version. |
 
 ## Edit

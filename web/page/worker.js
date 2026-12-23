@@ -1,0 +1,31 @@
+// Keeps WriteThen working without a network, and up to date with one: each file comes from the
+// network if that answers, and else as it came the last time.
+
+const KEPT = "writethen";
+
+self.addEventListener("install", (event) => event.waitUntil(keepAll().then(() => self.skipWaiting())));
+self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener("fetch", (event) => {
+  const { method, url } = event.request;
+  if (method === "GET" && url.startsWith(self.registration.scope)) event.respondWith(answer(event));
+});
+
+/** Every file of the page, also those it has not asked for yet: files.json is written by build.sh. */
+async function keepAll() {
+  const cache = await caches.open(KEPT);
+  const files = await (await fetch("files.json", { cache: "no-cache" })).json();
+  await cache.addAll(["./", ...files].map((file) => new Request(file, { cache: "no-cache" })));
+}
+
+async function answer(event) {
+  const { request } = event;
+  const cache = await caches.open(KEPT);
+  try {
+    // Asks the server whether its own copy is still good, so that no old file meets a new one.
+    const fresh = await fetch(request, { cache: "no-cache" });
+    if (fresh.ok) event.waitUntil(cache.put(request, fresh.clone()));
+    return fresh;
+  } catch {
+    return (await cache.match(request, { ignoreSearch: true })) ?? Response.error();
+  }
+}

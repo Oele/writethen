@@ -12,10 +12,11 @@ WriteThen is an open-source word processor that aims to behave like **WriteNow**
 
 ## Try it
 
-- **In the browser:** <https://oele.github.io/writethen/>. The page works in the browser alone: documents are opened from and saved to your computer, and nothing is sent anywhere.
+- **In the browser:** <https://oele.github.io/writethen/>. The page works in the browser alone: documents are opened from and saved to your computer, and nothing is sent anywhere. It also works without a network once it has been open.
+- **On Linux, Windows or a Chromebook:** open that page in Chrome or Edge and install it with the button in the address bar. It then has a window of its own and opens `.wn` files.
 - **On a Mac** (macOS 13 or later): [the preview release](https://github.com/Oele/writethen/releases/tag/preview). It has no Apple developer signature yet, so open it once and then choose Open Anyway in System Settings, Privacy & Security.
 
-Both follow every change that passes the tests. They are early versions: keep copies of documents you care about.
+All of them follow every change that passes the tests. They are early versions: keep copies of documents you care about.
 
 To build the page yourself, with Rust and its `wasm32-unknown-unknown` target installed:
 

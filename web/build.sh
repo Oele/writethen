@@ -8,4 +8,6 @@ cp web/page/* target/wasm32-unknown-unknown/release/writethen_web.wasm target/we
 cp mac/icon.svg target/web/
 mkdir -p target/web/words
 cp words/english.txt words/COPYRIGHT target/web/words/
+# What the page keeps for when there is no network (worker.js).
+(cd target/web && find . -type f ! -name 'files.json*' ! -name worker.js -printf '"%P"\n' | sort | paste -sd, | sed 's/.*/[&]/' > files.json.new && mv files.json.new files.json)
 echo "target/web: serve it over HTTP, for example with python3 -m http.server -d target/web"
