@@ -3,10 +3,9 @@
 # as WriteNow documents (WriteThen's writer, which F6 tests; WriteNow cannot import a text file
 # from the shared volume: "A nonexistent file path was specified") to the Mac's shared volume
 # ("Unix"), opens each in WriteNow with File > Open, changes the size of all text for some
-# variants, photographs page 2 (View > Go to Page) and saves the document as WriteNow to
-# $WRITETHEN_LAB/docs/P1/<variant>.wn, whose blocks and their heights show where the pages
-# are, if WriteNow stores them. Give variant names as arguments to run
-# only those.
+# variants, prints it to a PostScript file (harness/printps), which shows every page's lines,
+# and saves the document as WriteNow; both go to $WRITETHEN_LAB/docs/P1/<variant>.ps and
+# .wn. Give variant names as arguments to run only those.
 #
 #   lines100           100 one-line paragraphs "Line 001" to "Line 100" in the text's own font
 #   lines100-9 ... -24 the same, all text set to 9, 10, 14, 18 or 24 point
@@ -32,13 +31,12 @@ variant() {
   # WriteNow was gone (and left a Clipboard-1 file as after a crash). The document is never
   # closed; the next start throws the disk away.
   "$H/wn" stop > /dev/null; "$H/wn" start > /dev/null; m close
+  [ -e "$SHARED/$file" ] || { echo "$SHARED/$file is gone" >&2; exit 1; }
   "$H/opendoc" "Unix:P1:$file"
   sleep 4
   for c in "$@"; do eval "$c"; sleep 0.3; done
   m move 790 590; sleep 0.3; m shot "P1-$name" > /dev/null
-  k shift+alt+g; sleep 1.5; m shot "P1-$name-goto" > /dev/null
-  m type 2; k Return; sleep 2
-  m move 790 590; sleep 0.3; m shot "P1-$name-page2" > /dev/null
+  "$H/printps" "P1 $name.ps" "$OUT/$name.ps"
   "$H/savedoc" "P1 $name" "$OUT/$name.wn" > /dev/null
   echo "$name done"
 }
@@ -66,6 +64,7 @@ PYEOF
 for f in "$SHARED"/*.txt; do
   "$HERE/target/release/examples/wnrewrite" "$f" "${f%.txt}"; rm "$f"
 done
+ls -l "$SHARED"
 
 "$H/wn" stop > /dev/null; "$H/wn" start > /dev/null
 m close

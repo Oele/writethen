@@ -709,6 +709,109 @@ mod tests {
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
+    /// The text a PostScript file from LaserWriter 8 draws, page by page: each moveto with the
+    /// strings shown after it, joined. Enough for P2's files, which draw one line per moveto.
+    fn printed_lines(ps: &str) -> Vec<Vec<(f64, f64, String)>> {
+        let mut pages: Vec<Vec<(f64, f64, String)>> = Vec::new();
+        let Some(body) = ps.find("%%Page: 1 1") else { return pages };
+        for line in ps[body..].split(['\r', '\n']) {
+            if line.starts_with("%%Page:") {
+                pages.push(Vec::new());
+            } else if let Some(at) = line.strip_suffix(" :M") {
+                let xy: Vec<f64> = at.split(' ').filter_map(|v| v.parse().ok()).collect();
+                if let (Some(page), [x, y]) = (pages.last_mut(), xy.as_slice()) {
+                    page.push((*x, *y, String::new()));
+                }
+            } else if let (Some(open), Some(close)) = (line.find('('), line.rfind(')')) {
+                let mut text = Vec::new();
+                let mut chars = line[open + 1..close].bytes().peekable();
+                while let Some(c) = chars.next() {
+                    if c != b'\\' {
+                        text.push(c);
+                        continue;
+                    }
+                    let mut octal = 0u32;
+                    let mut digits = 0;
+                    while digits < 3 && chars.peek().is_some_and(|d| (b'0'..=b'7').contains(d)) {
+                        octal = octal * 8 + u32::from(chars.next().unwrap() - b'0');
+                        digits += 1;
+                    }
+                    if digits > 0 {
+                        text.push(octal as u8);
+                    } else if let Some(c) = chars.next() {
+                        text.push(c);
+                    }
+                }
+                if let Some(last) = pages.last_mut().and_then(|p| p.last_mut()) {
+                    last.2.push_str(&crate::mac_roman::decode(&text));
+                }
+            }
+        }
+        pages
+    }
+
+    /// P2: what WriteNow printed with LaserWriter 8 to PostScript. Every line starts at the
+    /// left margin (72 points from the paper's edge, 42 in the driver's coordinates, whose
+    /// origin is the imageable area's corner at 30, 31), holds the text of our line without
+    /// its trailing spaces, and lies as far below the page's first line as our layout says.
+    #[test]
+    fn lab_printed_lines_p2() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let Ok(entries) = std::fs::read_dir(lab.join("docs/P2")) else { return };
+        let mut failures = Vec::new();
+        let mut seen = 0;
+        for path in entries.flatten().map(|e| e.path()) {
+            if path.extension().is_none_or(|e| e != "ps") {
+                continue;
+            }
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
+            let doc = crate::wn::read(&data).unwrap();
+            let ps = crate::mac_roman::decode(&std::fs::read(&path).unwrap());
+            let printed: Vec<(f64, f64, String)> = printed_lines(&ps).into_iter().flatten().collect();
+            // Our lines: text without trailing spaces, and the baseline from the text's top.
+            let mut ours: Vec<(f64, String)> = Vec::new();
+            let mut top = 0.0;
+            for p in &doc.body.paragraphs {
+                for l in lay_out(p, &metrics, &Frame::new(&p.format, doc.paper.width)) {
+                    ours.push((
+                        top + l.top + l.baseline,
+                        p.text()[l.range.clone()].trim_end_matches(' ').to_owned(),
+                    ));
+                }
+                top += lay_out(p, &metrics, &Frame::new(&p.format, doc.paper.width))
+                    .iter()
+                    .map(|l| l.height)
+                    .sum::<f64>();
+            }
+            let texts = |v: &[(f64, f64, String)]| v.iter().map(|l| l.2.clone()).collect::<Vec<_>>();
+            let our_texts: Vec<String> = ours.iter().map(|l| l.1.clone()).collect();
+            if texts(&printed) != our_texts {
+                failures.push(format!("{name}: printed {:?}\n  ours {:?}", texts(&printed), our_texts));
+            }
+            if let Some(x) = printed.iter().map(|l| l.0).find(|&x| x != 42.0) {
+                failures.push(format!("{name}: a line at x {x}"));
+            }
+            // Within a page, the baselines lie as far apart as ours.
+            let mut i = 0;
+            for page in printed_lines(&ps) {
+                for (k, line) in page.iter().enumerate() {
+                    let (want, got) = (line.1 - page[0].1, ours[i].0 - ours[i - k].0);
+                    if want != got {
+                        failures.push(format!("{name}: line {i} {want} below the page's first, ours {got}"));
+                    }
+                    i += 1;
+                }
+            }
+            seen += 1;
+        }
+        eprintln!("compared {seen} P2 printouts");
+        assert!(failures.is_empty(), "{} differences:\n{}", failures.len(), failures.join("\n"));
+    }
+
     /// Lays out every document of an experiment with the lab's screen font widths and compares
     /// the lines with WriteNow's "Text with line breaks" export of it, which leaves out soft
     /// hyphens.
