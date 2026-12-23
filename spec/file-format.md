@@ -13,7 +13,7 @@ A WriteNow document is a small store of blocks with a root that says which block
 | Offset | Size | Meaning |
 |---|---|---|
 | 0x00 | 8 | the ASCII signature `WriteNow` |
-| 0x08 | 4 | `00 02 00 01`, presumably a format version |
+| 0x08 | 4 | `00 02 00 01`, presumably a format version: the documents of WriteNow 3 seen (type `nX^2`, 48 of them) have `00 02 00 00` and are otherwise read the same way |
 | 0x0c | 4 | 0 |
 | 0x10 | 16 | the **root pointer**: flags 0x40000000, the offset and the length of the current root block, 0 |
 | 0x20 | 16 | 0 |
@@ -84,7 +84,7 @@ The two "holds records" bits match the block's content in all 68 entries WriteNo
 
 Block type 3 (root slot 4) holds a table of settings blocks: a count (8, or more with pictures: see "Picture records"), 4 zero bytes, and as many entries of 12 bytes (flags, offset, length). In every document the first entry points at a block of type 15, the second at one of type 13, and the other six are unused (flags 0xc0000000, offset and length 0).
 
-The block of type 15 holds 8 bytes and then the Print Manager's print record (`TPrint`, 120 bytes, as Inside Macintosh describes it), as the LaserWriter 8 driver fills it in. Its first 8 bytes are 0 in a new document; after a save the 16-bit word at offset 2 differs from save to save, even between saves of unchanged documents (F5's three controls). Landscape orientation swaps the page and paper rectangles and changes `wDev` from 0x0347 to 0x0345; Reduce or Enlarge 75 % stores 75 where 100 was, at offset 0x3a of the block (in `prXInfo`). The block of type 13 holds 20 bytes, 12 at offsets 10 and 14 and zeros elsewhere, in every document; their meaning is *unknown*.
+The block of type 15 holds 8 bytes and then the Print Manager's print record (`TPrint`, 120 bytes, as Inside Macintosh describes it), as the LaserWriter 8 driver fills it in. Its first 8 bytes are 0 in a new document; after a save the 16-bit word at offset 2 differs from save to save, even between saves of unchanged documents (F5's three controls). Landscape orientation swaps the page and paper rectangles and changes `wDev` from 0x0347 to 0x0345; Reduce or Enlarge 75 % stores 75 where 100 was, at offset 0x3a of the block (in `prXInfo`). That holds for the LaserWriter's driver only, which has 3 in the byte at 0x20 of the block: documents made with an ImageWriter have 576, 640, 1440 or 1728 at 0x3a (WriteNow 3's samples and [older documents](file-format-2.md)). The block of type 13 holds 20 bytes, 12 at offsets 10 and 14 and zeros elsewhere, in every document; their meaning is *unknown*.
 
 ### The root's tail
 
@@ -168,12 +168,13 @@ The text is stored as Mac OS Roman characters, paragraphs ending in a carriage r
 | 0xf6 | a new footer starts here |
 | 0xf7 | end of a record |
 | 0xfa | start of a table record (below) |
+| 0xfb | a tab with a leader, in documents of WriteNow 3: one byte follows, the character that fills the tab's room (a full stop in a menu's dotted lines), then 0xf7. WriteNow 2.2 has 0xfa for it |
 | 0xfc | start of a paragraph format record |
 | 0xfd | start of a field record |
 | 0xfe | start of a picture record (below) |
 | 0xff | start of a character format record |
 
-Bytes 0xf1, 0xf2, 0xf8, 0xf9 and 0xfb have not been seen.
+Bytes 0xf1, 0xf2, 0xf8 and 0xf9 have not been seen.
 
 **Table records** (Format ▸ Insert Table; T1, T1c, each variant once, 20 documents) are 0xfa, 28 bytes or one, 0xf7. A table stands between two paragraphs of the main text and starts a new block (the block flag above); the text after it, up to the next break, follows in the same block. Insert Table with the insertion point in a paragraph splits it there; in an empty paragraph, that paragraph stays before the table and an empty paragraph in Body Style follows it. The block holds a table record (first byte 1), then for each cell a cell record (first byte 2) followed by the cell's paragraphs, each ended by a carriage return, and last an end record of the one byte 0. Cells come row by row, left to right. Format records carry on from the text before into the cells and from cell to cell, as from paragraph to paragraph; after a cell record or the end record WriteNow writes the character record before the paragraph record, also for an empty paragraph. In a new table the first cell's paragraph is in Table Style; the paragraph after the table gets records for Body Style.
 

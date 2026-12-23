@@ -88,7 +88,7 @@ Mac OS Roman, paragraphs ended by 0x0d, tabs 0x09, with the same special bytes a
 | 0xff, characters | font (2 bytes, the Mac OS's font family number), size (1), style (1) |
 | 0xf9, raised text | how far, in points (1 byte): 4 for Superscript, below 0 for Subscript |
 | 0xfc, paragraph | left margin, right margin, first line (2 bytes each), alignment (1), line spacing (1), tabs (2 bytes each) |
-| 0xfd, field | 0 the page number, 1 the date, 2 the time, 3 a footnote's number |
+| 0xfd, field | 0 the page number, 1 the date, 3 a footnote's number; @TIME@ |
 | 0xfe, picture | height, width (2 bytes each), then the picture as in a PICT file without its first 512 bytes |
 | 0xfa, tab with a leader | the character that fills the tab's room (1 byte): a full stop in the table of contents of one old document |
 
@@ -99,3 +99,28 @@ Mac OS Roman, paragraphs ended by 0x0d, tabs 0x09, with the same special bytes a
 - Formatting holds from a record to the next, also from block to block, and also from one header, footer or footnote to the next: thirteen of the fourteen headers of one old manual have no records of their own, and WriteNow 4 gives them all the ruler of the first.
 - Text before the first record is Geneva 12 in @DEFAULT@. For two columns of 234 points WriteNow 4 made that 14 points on both sides (O1 columns2, the only such document).
 
+## Saving as WriteNow 2.2 (O1)
+
+- *WriteNow 2.2* is in Save As…'s list between *Text with line breaks* and *RTF (Microsoft)*, and is a file of type `nX^d`. As with the text types only a copy is written: the window keeps its name, and ⌘S goes on with the document as it was.
+- WriteNow says nothing about what is lost: no alert came for any of the documents, those with colours, strike-through and a table among them.
+
+What a document loses or gets on the way, each seen once, in O1's variant:
+
+| In the document | In the 2.2 file |
+|---|---|
+| Geneva | font number 0, which is Chicago: WriteNow itself opens the file in Chicago (all variants) |
+| a colour (red); Strike Thru (strike) | left out |
+| double underline (underdouble) | plain underline |
+| Keep on Same Page (keep) | left out |
+| a column break (columnbreak) | a page break |
+| a soft hyphen in "bra-vo" (softhyphen) | the soft hyphen, and a space after it |
+| the date with an updating marker (datemarker) | kept |
+| the time with an updating marker (timemarker) | left out |
+| a new header or footer in the middle of a paragraph | the marker comes at the start of the paragraph |
+| a table (midtext) | the cells become paragraphs, with a date in the first and a page number before the paragraph after the table, which nobody put there |
+
+Kept are the fonts' other numbers, sizes and styles, rulers, tabs, alignment, line spacing, headers and footers with their pages, footnotes, page breaks, pictures at the size they were given, and of Page Setup the page's size, columns, binding margins, starting page and the footnotes' first number.
+
+## Opening
+
+@OPENING@

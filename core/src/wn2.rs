@@ -159,7 +159,7 @@ fn read_with(data: &[u8], header_at: usize) -> Result<Document, ReadError> {
     let mut texts =
         Texts { data, paper: paper(data, header), fonts: Vec::new(), pictures: Vec::new(), read: 0 };
 
-    let (page, column) = (texts.paper.width, texts.paper.column_width());
+    let (page, column) = (band_width(&texts.paper), texts.paper.column_width());
     let mut state = State::new(column);
     let mut blocks = Vec::new();
     for (flags, at) in entries(main).filter(|(flags, _)| flags & flag::ATTACHED == 0) {
@@ -265,9 +265,10 @@ impl Texts<'_> {
         let blocks: Vec<Block> =
             blocks.iter().map(|(brk, keep, text)| (*brk, *keep, text.as_slice())).collect();
         let picture = |n: u16| self.pictures.get(usize::from(n)).cloned().unwrap_or_default();
-        // Two columns of 234 points had 14 (O1 columns2, the only narrow ones); where that starts is
-        // not known.
-        let side = Twips::points(if self.paper.column_width() < Twips::points(270) { 14 } else { 90 });
+        // In narrow columns a sixteenth of them: 14 points of 234 (O1 columns2) and 17 of 274 (O2).
+        // Where that starts is not known, but one of 530 has 90.
+        let column = self.paper.column_width().0 / Twips::PER_POINT;
+        let side = Twips::points(if column < 288 { column / 16 } else { 90 });
         let ruler = ParaFormat {
             left_margin: side,
             first_line: side,
@@ -377,6 +378,13 @@ fn para_record(f: &[u8], width: Twips) -> Vec<u8> {
     out
 }
 
+/// What a header's or footer's right margin is measured in: the columns together, in whole points
+/// each. Three of 182 on 548 points are 546 (O2, 33_Labels).
+fn band_width(paper: &Paper) -> Twips {
+    let column = paper.column_width().0 / Twips::PER_POINT;
+    Twips::points(column.saturating_mul(paper.columns.max(1).into()))
+}
+
 fn paper(data: &[u8], header: &[u8]) -> Paper {
     let word = |at: usize| wn::u16_at(header, at).unwrap_or(0);
     let points = |at: usize, default: Twips| match word(at) {
@@ -444,7 +452,7 @@ pub fn write(doc: &Document) -> Option<Vec<u8>> {
     for (_, story) in &default {
         bands.push(match plain {
             true => (flag::IN_USE, out.block(b"\r\r\r\r")?),
-            false => out.story(story, doc.paper.width)?,
+            false => out.story(story, band_width(&doc.paper))?,
         });
     }
 
@@ -498,7 +506,7 @@ pub fn write(doc: &Document) -> Option<Vec<u8>> {
             }
             _ => continue,
         };
-        let width = if kind == flag::FOOTNOTE { doc.paper.column_width() } else { doc.paper.width };
+        let width = if kind == flag::FOOTNOTE { doc.paper.column_width() } else { band_width(&doc.paper) };
         let entry = out.story(story.unwrap_or(&Story::default()), width)?;
         let pages = match pages {
             Pages::Both => flag::BOTH_PAGES,
@@ -547,7 +555,10 @@ fn make_header(doc: &Document, pointers: [u32; 5], text: u32, end: u32) -> Vec<u
     let columns = paper.columns.max(1);
     let width = points(paper.column_width());
     // The last word is where the last column starts, as in all eleven old documents with more than one.
-    put(at::COLUMNS, &[u16::from_be_bytes([columns, 1]), width, width * u16::from(columns - 1)]);
+    put(
+        at::COLUMNS,
+        &[u16::from_be_bytes([columns, 1]), width, width.saturating_mul(u16::from(columns - 1))],
+    );
     for (at, margin) in [at::LEFT_BINDING, at::RIGHT_BINDING].into_iter().zip(paper.binding) {
         put(at, &[points(margin)]);
     }
@@ -878,6 +889,8 @@ mod tests {
         for (n, story) in stories.enumerate() {
             for p in &mut story.paragraphs {
                 p.mark = None;
+                // WriteNow gives some headers and footers without records the number of a style.
+                p.format.style = 0;
                 p.forget_held();
                 lines.push(format!("{n}: {p:?}"));
             }
