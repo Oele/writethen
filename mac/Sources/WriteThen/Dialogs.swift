@@ -101,8 +101,9 @@ enum Dialogs {
         sheet.run { answer in
             guard answer > 0 else { return }
             let (from, to) = range.chosen
-            // After the sheet is gone: the merge has dialogs of its own.
-            DispatchQueue.main.async { Merging.merge(controller, from: from, to: to, print: answer == 2) }
+            // After the sheet is gone: the merge has dialogs of its own. Not on the main queue, which would
+            // then stand still while they are open.
+            RunLoop.main.perform { Merging.merge(controller, from: from, to: to, print: answer == 2) }
         }
     }
 
