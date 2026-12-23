@@ -110,14 +110,16 @@ case $cmd in
     # pattern (half its pixels dark) shows where the window was.
     xdotool key --delay 80 alt+w
     "$PY" "$HERE/look" wait-dark 100 100 580 300 40000 10;;
-  discard) # File > Close and Don't Save, for a document with unsaved changes
+  discard) # File > Close and Don't Save, for a document with unsaved changes. The "Save
+    # changes?" dialog is recognised by its left frame (x 211-212, solid from y 180 to 312): the
+    # desktop's pattern, which shows when the window closes without asking, is only half dark.
     xdotool key --delay 80 alt+w
-    "$PY" "$HERE/look" wait-dark 290 275 370 292 200 10
+    "$PY" "$HERE/look" wait-dark 211 190 212 300 200 10
     sleep 0.2; xdotool mousemove 328 283; sleep 0.2; xdotool click 1
     "$PY" "$HERE/look" wait-dark 100 100 580 300 40000 10;;
   closeany) # File > Close; Don't Save if WriteNow asks
     xdotool key --delay 80 alt+w
-    if "$PY" "$HERE/look" wait-dark 290 275 370 292 200 2 2> /dev/null; then
+    if "$PY" "$HERE/look" wait-dark 211 190 212 300 200 2 2> /dev/null; then
       sleep 0.2; xdotool mousemove 328 283; sleep 0.2; xdotool click 1
     fi
     "$PY" "$HERE/look" wait-dark 100 100 580 300 40000 10;;
