@@ -43,6 +43,8 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - [x] Alignment of lines (centred, right, justified), from F2's and L2's screenshots.
 - [x] Writing WriteNow files (`core/src/wn_write.rs`), including page and column breaks, footnotes, headers and footers. WriteNow opens what it writes (F6) and saves it back unchanged; every lab document survives reading, writing and reading again.
 
+- [x] What a shell draws (`core/src/view.rs`: lines, pieces of text, highlight, insertion point) and a C interface for the shells (`ffi/`, header in `ffi/include/writethen.h`): sessions on new or opened documents, typing, keys, clicks, the view as JSON, saving. The shell measures text with its own fonts through callbacks. Checked from C on Linux.
+
 ## Phase 3: macOS application
 
 - A native AppKit shell (Swift) around the Rust core: real Mac menu bar, document windows, open and save, printing. The document view and ruler are drawn by WriteThen itself.

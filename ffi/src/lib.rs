@@ -1,0 +1,378 @@
+//! A C interface to WriteThen's core for the native shells (the macOS application first). A
+//! shell makes a session on a new or opened document, passes the user's typing, keys and
+//! clicks on, draws what [`wt_view_json`] describes and saves with [`wt_save`]. Text
+//! measurement comes from the shell, which knows the fonts it draws with: see [`WtMetrics`].
+//!
+//! Strings are UTF-8 and NUL-terminated. Strings and byte buffers this library returns belong
+//! to the caller, who gives them back with [`wt_string_free`] and [`wt_bytes_free`]. The
+//! interface is declared in `include/writethen.h`.
+
+use std::ffi::{CStr, CString, c_char, c_void};
+use writethen_core::format::{CharFormat, Underline, VerticalPosition};
+use writethen_core::layout::Metrics;
+use writethen_core::session::Session;
+use writethen_core::view::View;
+
+/// QuickDraw's style bits, as the shell's measuring functions get them.
+pub const WT_BOLD: u8 = 1;
+pub const WT_ITALIC: u8 = 2;
+pub const WT_UNDERLINE: u8 = 4;
+pub const WT_OUTLINE: u8 = 8;
+pub const WT_SHADOW: u8 = 16;
+pub const WT_CONDENSE: u8 = 32;
+pub const WT_EXTEND: u8 = 64;
+
+/// The shell's text measurement. `advance` gives the width of one character (a Unicode scalar
+/// value) in a font, size and style, in points; `vertical` how far the font reaches above and
+/// below the baseline. Both get `context` back as their first argument.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct WtMetrics {
+    pub context: *mut c_void,
+    pub advance:
+        extern "C" fn(context: *mut c_void, font: *const c_char, size: u16, style: u8, c: u32) -> f64,
+    pub vertical: extern "C" fn(
+        context: *mut c_void,
+        font: *const c_char,
+        size: u16,
+        style: u8,
+        ascent: *mut f64,
+        descent: *mut f64,
+    ),
+}
+
+fn style_bits(f: &CharFormat) -> u8 {
+    let mut bits = 0;
+    for (on, bit) in [
+        (f.bold, WT_BOLD),
+        (f.italic, WT_ITALIC),
+        (f.underline != Underline::None, WT_UNDERLINE),
+        (f.outline, WT_OUTLINE),
+        (f.shadow, WT_SHADOW),
+        (f.condense, WT_CONDENSE),
+        (f.extend, WT_EXTEND),
+    ] {
+        if on {
+            bits |= bit;
+        }
+    }
+    bits
+}
+
+struct ShellMetrics(WtMetrics);
+
+impl ShellMetrics {
+    fn font(f: &CharFormat) -> CString {
+        CString::new(f.font.replace('\0', "")).unwrap_or_default()
+    }
+}
+
+impl Metrics for ShellMetrics {
+    fn advance(&self, format: &CharFormat, c: char) -> f64 {
+        let font = Self::font(format);
+        (self.0.advance)(self.0.context, font.as_ptr(), format.size, style_bits(format), u32::from(c))
+    }
+
+    fn vertical(&self, format: &CharFormat) -> (f64, f64) {
+        let font = Self::font(format);
+        let (mut ascent, mut descent) = (0.0, 0.0);
+        (self.0.vertical)(
+            self.0.context,
+            font.as_ptr(),
+            format.size,
+            style_bits(format),
+            &mut ascent,
+            &mut descent,
+        );
+        (ascent, descent)
+    }
+}
+
+/// A session: one document being edited.
+pub struct WtSession(Session<ShellMetrics>);
+
+/// A new, empty document.
+#[unsafe(no_mangle)]
+pub extern "C" fn wt_session_new(metrics: WtMetrics) -> *mut WtSession {
+    Box::into_raw(Box::new(WtSession(Session::new(ShellMetrics(metrics)))))
+}
+
+/// Opens a WriteNow 4 document from its bytes (the data fork); null if it cannot be read.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_session_open(data: *const u8, len: usize, metrics: WtMetrics) -> *mut WtSession {
+    if data.is_null() {
+        return std::ptr::null_mut();
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(data, len) };
+    match writethen_core::wn::read(bytes) {
+        Ok(doc) => Box::into_raw(Box::new(WtSession(Session::open(doc, ShellMetrics(metrics))))),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+/// # Safety
+/// `session` must come from `wt_session_new` or `wt_session_open` and not be used afterwards.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_session_free(session: *mut WtSession) {
+    if !session.is_null() {
+        drop(unsafe { Box::from_raw(session) });
+    }
+}
+
+unsafe fn session<'a>(session: *mut WtSession) -> Option<&'a mut Session<ShellMetrics>> {
+    unsafe { session.as_mut() }.map(|s| &mut s.0)
+}
+
+unsafe fn text<'a>(s: *const c_char) -> Option<&'a str> {
+    if s.is_null() {
+        return None;
+    }
+    unsafe { CStr::from_ptr(s) }.to_str().ok()
+}
+
+/// Types text over the selection.
+///
+/// # Safety
+/// `session` must be a live session and `text` a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_type(session: *mut WtSession, text: *const c_char) {
+    if let (Some(s), Some(t)) = unsafe { (self::session(session), self::text(text)) } {
+        s.type_text(t);
+    }
+}
+
+/// A key with its modifiers, named as `harness/m` logs them: "Left", "shift+Right",
+/// "BackSpace", "Delete", "Return", "Tab", "alt+z" (⌘Z: `alt` is Command, `super` is
+/// Option). Returns 0, or -1 for a key the core does not know.
+///
+/// # Safety
+/// `session` must be a live session and `key` a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_key(session: *mut WtSession, key: *const c_char) -> i32 {
+    match unsafe { (self::session(session), self::text(key)) } {
+        (Some(s), Some(k)) => s.key(k).map_or(-1, |()| 0),
+        _ => -1,
+    }
+}
+
+/// A click, `count` in a row, at points from the paper's left edge and the top of the text.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_click(session: *mut WtSession, x: f64, y: f64, count: u8) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.click_text(x, y, count);
+    }
+}
+
+/// Shift-click, or the mouse moving while a button is down.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_extend(session: *mut WtSession, x: f64, y: f64) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.extend_text(x, y);
+    }
+}
+
+fn into_c(s: String) -> *mut c_char {
+    CString::new(s.replace('\0', "")).unwrap_or_default().into_raw()
+}
+
+/// What the first item of the Edit menu says: "Undo Typing", "Redo Cut", "Can't Undo"…
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_undo_item(session: *mut WtSession) -> *mut c_char {
+    unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| into_c(s.undo_item()))
+}
+
+/// The view as JSON: `{"lines":[{"top":…,"height":…,"baseline":…,"pieces":[{"x":…,
+/// "text":"…","font":"Geneva","size":12,"style":0,"color":[0,0,0],"vertical":0}]}],
+/// "highlight":[{"x":…,"y":…,"width":…,"height":…}],"caret":{…} or null}`. `style` holds the
+/// WT_ bits; `vertical` is 1 for superscript, -1 for subscript; colours are 16-bit RGB.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_view_json(session: *mut WtSession) -> *mut c_char {
+    unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| into_c(view_json(&s.view())))
+}
+
+/// Saves the document as WriteNow 4; returns the bytes and puts their number in `len`.
+///
+/// # Safety
+/// `session` must be a live session and `len` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_save(session: *mut WtSession, len: *mut usize) -> *mut u8 {
+    let Some(s) = (unsafe { self::session(session) }) else { return std::ptr::null_mut() };
+    let bytes = writethen_core::wn_write::write(&s.document(), s.metrics()).into_boxed_slice();
+    if let Some(len) = unsafe { len.as_mut() } {
+        *len = bytes.len();
+    }
+    Box::into_raw(bytes).cast()
+}
+
+/// # Safety
+/// `s` must come from this library and not be used afterwards.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_string_free(s: *mut c_char) {
+    if !s.is_null() {
+        drop(unsafe { CString::from_raw(s) });
+    }
+}
+
+/// # Safety
+/// `bytes` and `len` must come from `wt_save`, and `bytes` not be used afterwards.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_bytes_free(bytes: *mut u8, len: usize) {
+    if !bytes.is_null() {
+        drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(bytes, len)) });
+    }
+}
+
+fn json_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn view_json(view: &View) -> String {
+    let rect = |r: &writethen_core::view::Rect| {
+        format!(r#"{{"x":{},"y":{},"width":{},"height":{}}}"#, r.x, r.y, r.width, r.height)
+    };
+    let lines: Vec<String> = view
+        .lines
+        .iter()
+        .map(|l| {
+            let pieces: Vec<String> = l
+                .pieces
+                .iter()
+                .map(|p| {
+                    let f = &p.format;
+                    let vertical = match f.vertical {
+                        VerticalPosition::Superscript => 1,
+                        VerticalPosition::Subscript => -1,
+                        _ => 0,
+                    };
+                    format!(
+                        r#"{{"x":{},"text":{},"font":{},"size":{},"style":{},"color":[{},{},{}],"vertical":{}}}"#,
+                        p.x,
+                        json_string(&p.text),
+                        json_string(&f.font),
+                        f.size,
+                        style_bits(f),
+                        f.color.red,
+                        f.color.green,
+                        f.color.blue,
+                        vertical
+                    )
+                })
+                .collect();
+            format!(
+                r#"{{"top":{},"height":{},"baseline":{},"pieces":[{}]}}"#,
+                l.top,
+                l.height,
+                l.baseline,
+                pieces.join(",")
+            )
+        })
+        .collect();
+    let highlight: Vec<String> = view.highlight.iter().map(rect).collect();
+    let caret = view.caret.as_ref().map_or_else(|| "null".to_owned(), rect);
+    format!(r#"{{"lines":[{}],"highlight":[{}],"caret":{}}}"#, lines.join(","), highlight.join(","), caret)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    extern "C" fn advance(_: *mut c_void, _: *const c_char, _: u16, style: u8, _: u32) -> f64 {
+        if style & WT_BOLD != 0 { 8.0 } else { 7.0 }
+    }
+
+    extern "C" fn vertical(
+        _: *mut c_void,
+        _: *const c_char,
+        size: u16,
+        _: u8,
+        ascent: *mut f64,
+        descent: *mut f64,
+    ) {
+        unsafe {
+            *ascent = f64::from(size);
+            *descent = 3.0;
+        }
+    }
+
+    fn metrics() -> WtMetrics {
+        WtMetrics { context: std::ptr::null_mut(), advance, vertical }
+    }
+
+    fn take(s: *mut c_char) -> String {
+        let out = unsafe { CStr::from_ptr(s) }.to_str().unwrap().to_owned();
+        unsafe { wt_string_free(s) };
+        out
+    }
+
+    #[test]
+    fn type_view_save_open() {
+        let s = wt_session_new(metrics());
+        unsafe {
+            wt_type(s, c"Hello \"world\"".as_ptr());
+            assert_eq!(wt_key(s, c"shift+Left".as_ptr()), 0);
+            assert_eq!(wt_key(s, c"NoSuchKey".as_ptr()), -1);
+            assert_eq!(take(wt_undo_item(s)), "Undo Typing");
+            let json = take(wt_view_json(s));
+            assert!(json.starts_with(r#"{"lines":[{"top":0,"#), "{json}");
+            // Smart quotes turn the straight ones curly.
+            assert!(json.contains("Hello \u{201c}world\u{201d}"), "{json}");
+            assert!(json.contains(r#""caret":null"#), "{json}");
+            assert!(json.contains(r#""highlight":[{"x":"#), "{json}");
+            let mut len = 0;
+            let bytes = wt_save(s, &mut len);
+            assert!(len > 0 && len % 4096 == 0);
+            let reopened = wt_session_open(bytes, len, metrics());
+            assert!(!reopened.is_null());
+            let again = take(wt_view_json(reopened));
+            assert!(again.contains("Hello \u{201c}world\u{201d}"), "{again}");
+            wt_bytes_free(bytes, len);
+            wt_session_free(reopened);
+            wt_session_free(s);
+            assert!(wt_session_open(c"not a document".as_ptr().cast(), 14, metrics()).is_null());
+        }
+    }
+
+    #[test]
+    fn click_and_extend() {
+        let s = wt_session_new(metrics());
+        unsafe {
+            wt_type(s, c"abcdef".as_ptr());
+            let json = take(wt_view_json(s));
+            let x0: f64 = json.split(r#""x":"#).nth(1).unwrap().split(',').next().unwrap().parse().unwrap();
+            wt_click(s, x0 + 7.0, 5.0, 1);
+            wt_extend(s, x0 + 21.0, 5.0);
+            let json = take(wt_view_json(s));
+            assert!(
+                json.contains(&format!(r#""highlight":[{{"x":{},"y":0,"width":14,"#, x0 + 7.0)),
+                "{json}"
+            );
+            wt_session_free(s);
+        }
+    }
+}

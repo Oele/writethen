@@ -23,6 +23,24 @@ pub trait Metrics {
     }
 }
 
+impl<T: Metrics + ?Sized> Metrics for &T {
+    fn advance(&self, format: &CharFormat, c: char) -> f64 {
+        (**self).advance(format, c)
+    }
+    fn vertical(&self, format: &CharFormat) -> (f64, f64) {
+        (**self).vertical(format)
+    }
+}
+
+impl<T: Metrics + ?Sized> Metrics for Box<T> {
+    fn advance(&self, format: &CharFormat, c: char) -> f64 {
+        (**self).advance(format, c)
+    }
+    fn vertical(&self, format: &CharFormat) -> (f64, f64) {
+        (**self).vertical(format)
+    }
+}
+
 /// Pixels in a length (72 per inch).
 fn px(t: Twips) -> f64 {
     f64::from(t.0) / 20.0

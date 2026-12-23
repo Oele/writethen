@@ -1,0 +1,13 @@
+[package]
+name = "writethen-ffi"
+version = "0.1.0"
+description = "C interface to WriteThen's core, for the native application shells"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["staticlib", "cdylib", "lib"]
+
+[dependencies]
+writethen-core = { path = "../core" }

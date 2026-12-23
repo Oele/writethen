@@ -2,7 +2,7 @@
 //! uses, and the actions a user makes, as the lab's harness logs them (`harness/m` with
 //! `M_LOG`). The lab tests replay those logs and compare the text with WriteNow's.
 
-use crate::document::{Paper, Position, Story};
+use crate::document::{Document, Paper, Position, Story};
 use crate::find::{self, FindOptions};
 use crate::format::{Alignment, CharFormat, Underline, VerticalPosition};
 use crate::layout::Metrics;
@@ -13,7 +13,7 @@ use crate::navigate::{self, Click, Layout, Move, Selection, Unit};
 const SCREEN_X: i32 = 1;
 const SCREEN_Y: i32 = 64;
 
-pub struct Session<'m> {
+pub struct Session<M: Metrics> {
     pub story: Story,
     pub selection: Selection,
     click: Click,
@@ -21,7 +21,9 @@ pub struct Session<'m> {
     /// where it is (⌘B and the like); otherwise typing takes the format before the insertion
     /// point.
     typing: Option<CharFormat>,
-    metrics: &'m dyn Metrics,
+    metrics: M,
+    /// The rest of the document the story is the main text of: kept for saving.
+    rest: Document,
     paper: Paper,
     /// The paragraphs a ruler change applies to, while the ruler is active (spec/ruler.md).
     ruler: Option<std::ops::RangeInclusive<usize>>,
@@ -86,17 +88,27 @@ pub enum StyleCommand {
     Subscript,
 }
 
-impl<'m> Session<'m> {
+impl<M: Metrics> Session<M> {
     /// A new, empty document.
-    pub fn new(metrics: &'m dyn Metrics) -> Session<'m> {
+    pub fn new(metrics: M) -> Session<M> {
+        Session::open(Document { paper: Paper::LETTER, ..Document::default() }, metrics)
+    }
+
+    /// A session on a document, with the insertion point at the start of its main text.
+    pub fn open(mut document: Document, metrics: M) -> Session<M> {
         let start = Position::new(0, 0);
+        let mut story = std::mem::take(&mut document.body);
+        if story.paragraphs.is_empty() {
+            story = Story::default();
+        }
         Session {
-            story: Story::default(),
+            story,
             selection: Selection::caret(start),
             click: Click { unit: Unit::Char, from: start, to: start },
             typing: None,
+            paper: document.paper,
+            rest: document,
             metrics,
-            paper: Paper::LETTER,
             ruler: None,
             undo: None,
             typing_open: false,
@@ -390,8 +402,23 @@ impl<'m> Session<'m> {
         Ok(())
     }
 
-    fn layout(&self) -> Layout {
-        Layout::new(&self.story, self.metrics, self.paper.width)
+    /// The document as it is now, for saving.
+    pub fn document(&self) -> Document {
+        Document { body: self.story.clone(), ..self.rest.clone() }
+    }
+
+    /// The metrics the session lays out with.
+    pub fn metrics(&self) -> &M {
+        &self.metrics
+    }
+
+    /// What a shell draws (`view.rs`).
+    pub fn view(&self) -> crate::view::View {
+        crate::view::view(&self.story, &self.layout(), &self.selection)
+    }
+
+    pub fn layout(&self) -> Layout {
+        Layout::new(&self.story, &self.metrics, self.paper.width)
     }
 
     fn caret(&mut self, at: Position) {
@@ -548,6 +575,12 @@ impl<'m> Session<'m> {
             return;
         }
         let (x, y) = Self::at(x, y);
+        self.click_text(x, y, count);
+    }
+
+    /// A click (`count` in a row) in the text, at pixels from the paper's left edge and the
+    /// top of the first line.
+    pub fn click_text(&mut self, x: f64, y: f64, count: u8) {
         let layout = self.layout();
         let (selection, click) = navigate::click(&self.story, &layout, x, y, count);
         self.selection = selection;
@@ -559,6 +592,11 @@ impl<'m> Session<'m> {
     /// Shift-click, or the end of a drag, at screen coordinates.
     pub fn extend_to(&mut self, x: i32, y: i32) {
         let (x, y) = Self::at(x, y);
+        self.extend_text(x, y);
+    }
+
+    /// Shift-click, or where a drag is, in the text's coordinates (see `click_text`).
+    pub fn extend_text(&mut self, x: f64, y: f64) {
         let layout = self.layout();
         self.selection = navigate::extend(&self.story, &layout, &self.click, x, y);
         self.typing = None;
