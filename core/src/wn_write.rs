@@ -6,7 +6,7 @@
 //! Not written yet: page and column breaks, keep-together, styles other than the default ones,
 //! character styles, the paper size and Page Setup settings other than the defaults.
 
-use crate::document::{Break, Document, Paper, Paragraph, Story, special};
+use crate::document::{Break, Document, Pages, Paper, Paragraph, Story, special};
 use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind, Underline, VerticalPosition,
 };
@@ -30,6 +30,10 @@ const COLUMN_BREAK: u32 = 0x0800_0000;
 const ATTACHED_FOOTNOTE: u32 = 0xc000_0001;
 const ATTACHED_HEADER: u32 = 0xe000_0002;
 const ATTACHED_FOOTER: u32 = 0xe000_0003;
+/// An attached header's or footer's flags for odd pages only, and the bits that say "both"
+/// (V6); without either, even pages only.
+const PAGES_ODD: u32 = 0x0400_0000;
+const PAGES_BOTH: u32 = 0x2000_0000;
 /// The paragraph style numbers of a new document's style sheet.
 const BODY: u8 = 1;
 const HEADER_STYLE: u8 = 2;
@@ -109,11 +113,23 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
     // new header or footer marker brings in, in the order of the markers (F6: without these
     // entries WriteNow stopped the Mac on opening).
     let (mut footnotes, mut hfs) = (footnote_blocks.into_iter(), hf_blocks.into_iter().skip(2));
+    let (mut headers, mut footers) = (0, 0);
+    let pages = |flags: u32, pages: Pages| match pages {
+        Pages::Both => flags,
+        Pages::Odd => flags & !PAGES_BOTH | PAGES_ODD,
+        Pages::Even => flags & !PAGES_BOTH,
+    };
     for c in doc.body.text().chars() {
         let (flags, block) = match c {
             special::FOOTNOTE => (ATTACHED_FOOTNOTE, footnotes.next()),
-            special::HEADER => (ATTACHED_HEADER, hfs.next()),
-            special::FOOTER => (ATTACHED_FOOTER, hfs.next()),
+            special::HEADER => {
+                headers += 1;
+                (pages(ATTACHED_HEADER, doc.pages(false, headers)), hfs.next())
+            }
+            special::FOOTER => {
+                footers += 1;
+                (pages(ATTACHED_FOOTER, doc.pages(true, footers)), hfs.next())
+            }
             _ => continue,
         };
         if let Some(block) = block {
@@ -886,10 +902,16 @@ mod tests {
         for path in paths {
             let Ok(doc) = crate::wn::read(&std::fs::read(&path).unwrap()) else { continue };
             let back = round_trip(&doc);
+            let pages = |d: &Document, footer: bool| -> Vec<Pages> {
+                let n = if footer { d.footers.len() } else { d.headers.len() };
+                (0..n).map(|i| d.pages(footer, i)).collect()
+            };
             let same = back.body == doc.body
                 && back.footnotes == doc.footnotes
                 && back.headers == doc.headers
-                && back.footers == doc.footers;
+                && back.footers == doc.footers
+                && pages(&back, false) == pages(&doc, false)
+                && pages(&back, true) == pages(&doc, true);
             if !same {
                 failures.push(path.display().to_string());
             }
@@ -897,6 +919,28 @@ mod tests {
         }
         assert!(seen >= 100, "only {seen} documents");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// V6: the Even and Odd check boxes, read from WriteNow's documents.
+    #[test]
+    fn lab_v6_pages() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let dir = std::path::Path::new(&lab).join("docs/V6");
+        let read = |name: &str| {
+            std::fs::read(dir.join(format!("{name}.wn"))).ok().map(|d| crate::wn::read(&d).unwrap())
+        };
+        let cases: [(&str, bool, &[Pages]); 5] = [
+            ("both", false, &[Pages::Both, Pages::Both]),
+            ("oddonly", false, &[Pages::Both, Pages::Odd]),
+            ("evenonly", false, &[Pages::Both, Pages::Even]),
+            ("pair", false, &[Pages::Both, Pages::Odd, Pages::Even]),
+            ("footodd", true, &[Pages::Both, Pages::Odd]),
+        ];
+        for (name, footer, want) in cases {
+            let Some(doc) = read(name) else { continue };
+            let got: Vec<Pages> = (0..want.len()).map(|i| doc.pages(footer, i)).collect();
+            assert_eq!(got, want, "{name}");
+        }
     }
 
     /// libmwaw (`mwaw2text`, used as a black box) reads the same text from what the writer

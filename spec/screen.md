@@ -42,9 +42,9 @@ V2 (each variant once) opened a document with a header and footer and one with a
   - a header: its text on white, as tall as its lines (64 pixels for four empty lines of Geneva 12), a black line, a bar of 19 pixels, three black rows;
   - a footer: a black line, the bar, a black line, its text on white, three black rows;
   - six rows of grey between one and the next.
-  The bar holds an icon of a page with its header (or footer) marked and two check boxes, Even and Odd, both checked for a new header or footer. The text lies as on the page: "Head" in a new header's last line had its baseline 60 below the top.
+  The bar holds an icon of a page with its header (or footer) marked and two check boxes, Even and Odd, both checked for a new header or footer: Even from x 114 to 125, Odd from 172 to 183, 3 to 14 pixels below the bar's top. They choose the pages the header is for (spec/printing.md, V6). The text lies as on the page: "Head" in a new header's last line had its baseline 60 below the top.
 - Footnote View shows the footnotes one below the other from the top of the text area, each starting with its number, on white as tall as the notes (18 pixels for one line with its raised number), three black rows below them, grey below that.
-- Show Markers (⌘Y) shows each header and footer marker in the text as a small icon of a page; the item then reads Hide Markers. A footnote reference shows its number either way.
+- Header and footer markers take no room while hidden: with both after "Line two", the insertion point stood right after "two", and a footnote reference typed next followed "two" as it would without them. Show Markers (⌘Y) shows each marker as a small icon of a page, 11 pixels apart; the item then reads Hide Markers. A footnote reference shows its number either way.
 
 ## Print Preview (V2, V5)
 

@@ -7,7 +7,7 @@
 
 use std::fmt;
 
-use crate::document::{Break, Document, Position, Story, special};
+use crate::document::{Break, Document, Pages, Position, Story, special};
 use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Tab, TabKind, Underline, VerticalPosition,
 };
@@ -44,6 +44,7 @@ const HEADER: usize = 16;
 const SLOTS: usize = 0x14;
 /// An entry (in the root's slots and in index blocks) whose flags have this bit is unused.
 const UNUSED: u32 = 0x8000_0000;
+const IN_USE: u32 = 0x4000_0000;
 /// Index entry flags: the block starts a new page; with the column bit, a new column.
 const PAGE_BREAK: u32 = 0x1000_0000;
 const COLUMN_BREAK: u32 = 0x0800_0000;
@@ -336,6 +337,36 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
         };
         if let Some(s) = more.next() {
             list.push(s?);
+        }
+    }
+    // The main text's index also lists what each marker brings in; for a header or footer its
+    // flags say which pages it is for (V6): 0x20000000 both, else 0x04000000 odd, else even.
+    if let Some(index) = slot_block(data, root, slot::MAIN_TEXT, kind::INDEX)? {
+        let (mut headers, mut footers) = (0, 0);
+        for entry in index.as_chunks::<16>().0 {
+            let flags = u32_at(entry, 0)?;
+            if flags & (UNUSED | IN_USE) != UNUSED | IN_USE {
+                continue;
+            }
+            let pages = if flags & 0x2000_0000 != 0 {
+                Pages::Both
+            } else if flags & 0x0400_0000 != 0 {
+                Pages::Odd
+            } else {
+                Pages::Even
+            };
+            let (footer, n) = match flags & 0xff {
+                2 => (false, &mut headers),
+                3 => (true, &mut footers),
+                _ => continue,
+            };
+            *n += 1;
+            let i = *n;
+            let list = doc.pages_mut(footer);
+            if list.len() <= i {
+                list.resize(i + 1, Pages::Both);
+            }
+            list[i] = pages;
         }
     }
     doc.footnotes = blocks(slot::FOOTNOTES)?

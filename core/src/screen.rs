@@ -32,9 +32,9 @@ pub struct PageView {
     windows: Vec<Window>,
     /// How far apart the columns of a page lie on screen: a column's width (P12).
     column_pitch: f64,
-    /// The pages from which each header and each footer is in force.
-    header_from: Vec<usize>,
-    footer_from: Vec<usize>,
+    /// The page each header and footer marker lies on, and the story it brings in.
+    header_from: Vec<(usize, usize)>,
+    footer_from: Vec<(usize, usize)>,
 }
 
 /// Where one window of the column (a page's text, or one of its columns) is shown.
@@ -84,8 +84,8 @@ impl PageView {
             line_window,
             windows,
             column_pitch: paper.column_width().as_points(),
-            header_from: vec![0],
-            footer_from: vec![0],
+            header_from: Vec::new(),
+            footer_from: Vec::new(),
         }
     }
 
@@ -119,7 +119,8 @@ impl PageView {
         let mut view = PageView::new(&lines, notes, paper);
         for (line, c) in markers {
             let page = view.page_of_line(line);
-            if c == special::HEADER { view.header_from.push(page) } else { view.footer_from.push(page) }
+            let list = if c == special::HEADER { &mut view.header_from } else { &mut view.footer_from };
+            list.push((page, list.len() + 1));
         }
         view
     }
@@ -155,7 +156,6 @@ impl PageView {
     /// What the pages show besides the main text: each page's header and footer, and its
     /// footnotes with their rules, with page and note numbers filled in (V2).
     pub fn decorations(&self, doc: &Document, metrics: &dyn Metrics) -> (Vec<ViewLine>, Vec<Rect>) {
-        let in_force = |from: &[usize], page: usize| from.iter().rposition(|&p| p <= page).unwrap_or(0);
         let (header, footer) = (doc.paper.header.as_points(), doc.paper.footer.as_points());
         let mut lines = Vec::new();
         let mut rules = Vec::new();
@@ -163,13 +163,13 @@ impl PageView {
             let mut printed: Vec<(f64, PrintedLine)> = Vec::new();
             let mut add =
                 |shift: f64, out: Vec<PrintedLine>| printed.extend(out.into_iter().map(|l| (shift, l)));
-            let h = in_force(&self.header_from, k);
+            let h = print::in_force(doc, &self.header_from, false, k);
             if let Some(story) = doc.headers.get(h) {
                 let mut out = Vec::new();
                 print::band(&mut out, Part::Header(h), story, 0.0, header, doc, metrics);
                 add(0.0, out);
             }
-            let f = in_force(&self.footer_from, k);
+            let f = print::in_force(doc, &self.footer_from, true, k);
             if let Some(story) = doc.footers.get(f) {
                 // V2: the footer's lines lie one pixel lower than on paper.
                 let mut out = Vec::new();
@@ -274,7 +274,7 @@ pub fn stack(stories: &[(BlockKind, f64)], width: f64) -> Stack {
         out.black.push(rect(y, 1.0));
         y += 1.0;
         if kind == BlockKind::Footer {
-            out.bars.push(Bar { rect: rect(y, BAR), footer: true });
+            out.bars.push(Bar { rect: rect(y, BAR), footer: true, even: true, odd: true });
             out.black.push(rect(y + BAR, 1.0));
             y += BAR + 1.0;
         }
@@ -283,7 +283,7 @@ pub fn stack(stories: &[(BlockKind, f64)], width: f64) -> Stack {
         y += height;
         if kind == BlockKind::Header {
             out.black.push(rect(y, 1.0));
-            out.bars.push(Bar { rect: rect(y + 1.0, BAR), footer: false });
+            out.bars.push(Bar { rect: rect(y + 1.0, BAR), footer: false, even: true, odd: true });
             y += 1.0 + BAR;
         }
         out.black.push(rect(y, 3.0));

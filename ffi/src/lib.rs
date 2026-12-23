@@ -470,8 +470,13 @@ fn view_json(view: &View, scroll: f64, kind: &str, alert: Option<&str>) -> Strin
     let decorations: Vec<String> =
         view.decorations.iter().map(|l| line_json(l.top, l.height, l.baseline, &l.pieces)).collect();
     let rules: Vec<String> = view.rules.iter().map(rect).collect();
-    let bars: Vec<String> =
-        view.bars.iter().map(|b| format!(r#"{{"rect":{},"footer":{}}}"#, rect(&b.rect), b.footer)).collect();
+    let bars: Vec<String> = view
+        .bars
+        .iter()
+        .map(|b| {
+            format!(r#"{{"rect":{},"footer":{},"even":{},"odd":{}}}"#, rect(&b.rect), b.footer, b.even, b.odd)
+        })
+        .collect();
     let alert = alert.map_or_else(|| "null".to_owned(), json_string);
     format!(
         r#"{{"view":"{}","lines":[{}],"highlight":[{}],"caret":{},"pages":[{}],"decorations":[{}],"rules":[{}],"bars":[{}],"scroll":{},"alert":{}}}"#,

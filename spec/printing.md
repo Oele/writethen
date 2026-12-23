@@ -134,6 +134,15 @@ Experiment P10 (each variant once) printed 100 lines of Geneva 12 with notes too
 
 With a note on every line, the last line on a page keeps its note back to the next page when it does not fit (lines 18 and 53). The grid moves up by each page's note lines as before: the third page's 40 lines are what the moved grid leaves room for. The page with the rest of a note prints the rule above it as above any note. The core's `print` tests get every line of P6's, P7's and P10's printouts: text, position and rule.
 
+## Headers for odd and even pages (V6)
+
+Experiment V6 (each variant once) opened 100 lines, made a header (or footer) at the start of the text with Insert New Header, unchecked Even or Odd on its bar in Header/Footer View (spec/screen.md), printed the three pages and saved the document.
+
+- With Even unchecked, the header ("Head") was printed on pages 1 and 3 only; with Odd unchecked, on page 2 only; with both checked, on all three. A footer with Even unchecked was printed on pages 1 and 3.
+- Two headers made one after the other, the first with Even unchecked ("Odd head") and the second with Odd unchecked ("Even head"), gave "Odd head" on pages 1 and 3 and "Even head" on page 2.
+
+So odd and even pages each follow their own headers: a page shows the last header whose marker lies on or before it and that is for pages of its kind, or else the header the document starts with. Footers likewise. The core's `print` tests include all five printouts.
+
 ## Columns (P12, P13)
 
 Experiment P12 (each variant once) set Number of Columns in Page Setup, which brought the alert about a narrower column width, and printed 100 one-line paragraphs and twelve paragraphs of 26 words; P13 (each once) printed documents written with the number of columns in the file.

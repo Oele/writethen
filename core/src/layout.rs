@@ -150,6 +150,8 @@ pub fn lay_out(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame) -> Vec<Line>
                     }
                     None => 0.0,
                 },
+                // Header and footer markers take no room while Show Markers is off (V2c).
+                crate::document::special::HEADER | crate::document::special::FOOTER => 0.0,
                 _ => metrics.advance(format_of(p, at), c),
             };
             if c != ' ' && c != '\t' && x + w > frame.right {
@@ -502,6 +504,12 @@ pub(crate) mod tests {
 
     fn lines(text: &str, width: u32) -> Vec<String> {
         lines_with_tabs(text, width, &[])
+    }
+
+    /// Hidden header and footer markers take no room (V2c).
+    #[test]
+    fn markers_take_no_room() {
+        assert_eq!(lines("ab\u{e001}\u{e002}c de", 3), ["ab\u{e001}\u{e002}c ", "de"]);
     }
 
     #[test]

@@ -107,24 +107,24 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
     let windows = paginate(&column, &notes, &frame);
     // Which header and footer each page shows.
     let page_of = |line: usize| windows.iter().find(|w| w.lines.contains(&line)).map_or(0, |w| w.page);
-    let (mut header_from, mut footer_from) = (vec![0], vec![0]);
+    let (mut header_from, mut footer_from) = (Vec::new(), Vec::new());
     for (n, (i, line)) in body.iter().enumerate() {
         for c in doc.body.paragraphs[*i].text()[line.range.clone()].chars() {
             if c == special::HEADER {
-                header_from.push(page_of(n));
+                header_from.push((page_of(n), header_from.len() + 1));
             } else if c == special::FOOTER {
-                footer_from.push(page_of(n));
+                footer_from.push((page_of(n), footer_from.len() + 1));
             }
         }
     }
-    let in_force = |from: &[usize], page: usize| from.iter().rposition(|&p| p <= page).unwrap_or(0);
+    let in_force = |from: &[(usize, usize)], footer: bool, page: usize| in_force(doc, from, footer, page);
     let height = doc.paper.height.as_points();
     let column_width = doc.paper.column_width().as_points();
     let count = windows.last().map_or(0, |w| w.page + 1);
     (0..count)
         .map(|k| {
             let mut lines = Vec::new();
-            let header = in_force(&header_from, k);
+            let header = in_force(&header_from, false, k);
             if let Some(story) = doc.headers.get(header) {
                 band(
                     &mut lines,
@@ -174,7 +174,7 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
                     }
                 }
             }
-            let footer = in_force(&footer_from, k);
+            let footer = in_force(&footer_from, true, k);
             if let Some(story) = doc.footers.get(footer) {
                 let top = height - doc.paper.footer.as_points();
                 band(
@@ -194,6 +194,17 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
 
 /// A header or footer laid out from `top`: the lines that start within its height (P6: a
 /// sixth 16-point line in a 65-point header is left out, the fifth printed).
+/// The header (`footer` false) or footer page `page` (from 0) shows, given the pages the
+/// markers lie on and the stories they bring in: the last marker on or before the page whose
+/// story is for pages with its number, odd or even (V6), else the default one.
+pub(crate) fn in_force(doc: &Document, from: &[(usize, usize)], footer: bool, page: usize) -> usize {
+    from.iter()
+        .filter(|&&(p, i)| p <= page && doc.pages(footer, i).includes(page + 1))
+        .map(|&(_, i)| i)
+        .next_back()
+        .unwrap_or(0)
+}
+
 pub(crate) fn band(
     out: &mut Vec<PrintedLine>,
     part: Part,
@@ -300,7 +311,9 @@ mod tests {
                     ("P12", "text1", "text", 1),
                     ("P12", "text2", "text", 2),
                 ])
-                .chain(["c2n50", "c2n60", "c3n100", "c2w6n50", "c2s24", "c2n200"].map(|n| ("P13", n, n, 0)));
+                .chain(["c2n50", "c2n60", "c3n100", "c2w6n50", "c2s24", "c2n200"].map(|n| ("P13", n, n, 0)))
+                // The documents WriteNow saved after printing them (no source).
+                .chain(["both", "oddonly", "evenonly", "pair", "footodd"].map(|n| ("V6", n, "", 0)));
         // Each page's lines by where they start, in the driver's coordinates (30 points left
         // of the paper's and 31 above it): x, the baseline's y, the text. The driver prints the
         // columns' lines in turn, row by row.
@@ -315,7 +328,11 @@ mod tests {
             let Ok(ps) = std::fs::read(lab.join("docs").join(experiment).join(format!("{name}.ps"))) else {
                 continue;
             };
-            let source = lab.join("sources").join(experiment).join(source);
+            let source = if source.is_empty() {
+                lab.join("docs").join(experiment).join(format!("{name}.wn"))
+            } else {
+                lab.join("sources").join(experiment).join(source)
+            };
             let mut doc = crate::wn::read(&std::fs::read(source).unwrap()).unwrap();
             // 0: as the file says (P13).
             if columns > 0 {
@@ -375,7 +392,7 @@ mod tests {
             }
             seen += 1;
         }
-        eprintln!("compared {seen} P6, P7, P10, P12 and P13 printouts");
+        eprintln!("compared {seen} P6, P7, P10, P12, P13 and V6 printouts");
         assert!(failures.is_empty(), "{} differ:\n{}", failures.len(), failures.join("\n"));
     }
 }

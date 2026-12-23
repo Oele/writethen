@@ -60,6 +60,9 @@ pub struct View {
 pub struct Bar {
     pub rect: Rect,
     pub footer: bool,
+    /// Whether Even and Odd are checked.
+    pub even: bool,
+    pub odd: bool,
 }
 
 /// The view of a laid-out story with a selection. How WriteNow highlights a selection that

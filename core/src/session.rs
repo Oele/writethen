@@ -2,7 +2,7 @@
 //! uses, and the actions a user makes, as the lab's harness logs them (`harness/m` with
 //! `M_LOG`). The lab tests replay those logs and compare the text with WriteNow's.
 
-use crate::document::{Document, Paper, Position, Story, special};
+use crate::document::{Document, Pages, Paper, Position, Story, special};
 use crate::find::{self, FindOptions};
 use crate::format::{Alignment, CharFormat, ParaFormat, Rgb, Underline, VerticalPosition};
 use crate::layout::Metrics;
@@ -767,6 +767,9 @@ impl<M: Metrics> Session<M> {
         if stories.is_empty() {
             stories.push(Story::header_footer());
         }
+        let pages = self.rest.pages_mut(footer);
+        pages.insert(index.min(pages.len()), Pages::Both);
+        let stories = if footer { &mut self.rest.footers } else { &mut self.rest.headers };
         stories.insert(index.min(stories.len()), Story::header_footer());
         self.undo = None;
         self.main_selection = Selection::caret(after);
@@ -831,6 +834,10 @@ impl<M: Metrics> Session<M> {
         let (notes, headers, footers) =
             (before(special::FOOTNOTE), before(special::HEADER) + 1, before(special::FOOTER) + 1);
         let (n, h, f) = (within(special::FOOTNOTE), within(special::HEADER), within(special::FOOTER));
+        for (footer, from, count) in [(false, headers, h), (true, footers, f)] {
+            let pages = self.rest.pages_mut(footer);
+            pages.drain(from.min(pages.len())..(from + count).min(pages.len()));
+        }
         let rest = &mut self.rest;
         rest.footnotes.drain(notes.min(rest.footnotes.len())..(notes + n).min(rest.footnotes.len()));
         rest.headers.drain(headers.min(rest.headers.len())..(headers + h).min(rest.headers.len()));
@@ -1103,6 +1110,14 @@ impl<M: Metrics> Session<M> {
             rules: stack.black,
             bars: stack.bars,
         };
+        for (bar, &part) in out.bars.iter_mut().zip(&parts) {
+            let pages = match part {
+                Part::Header(i) => self.rest.pages(false, i),
+                Part::Footer(i) => self.rest.pages(true, i),
+                _ => Pages::Both,
+            };
+            (bar.even, bar.odd) = (pages != Pages::Odd, pages != Pages::Even);
+        }
         for (k, &part) in parts.iter().enumerate() {
             let story = self.story_of(part);
             let number = match part {
@@ -1130,6 +1145,36 @@ impl<M: Metrics> Session<M> {
             }
         }
         out
+    }
+
+    /// A click on the Even or Odd check box of a header's or footer's bar (V6: Even at screen x
+    /// 114 to 125, Odd at 172 to 183, 3 to 14 pixels below the bar's top). Unchecking the one
+    /// box still checked is refused (untested). Returns whether the click was on a box.
+    fn toggle_pages(&mut self, x: f64, y: f64) -> bool {
+        let (parts, stack) = self.stack();
+        for (bar, &part) in stack.bars.iter().zip(&parts) {
+            if !(bar.rect.y + 3.0..=bar.rect.y + 14.0).contains(&y) {
+                continue;
+            }
+            let even_box = (113.0..=124.0).contains(&x);
+            if !even_box && !(171.0..=182.0).contains(&x) {
+                return false;
+            }
+            let (footer, i) = match part {
+                Part::Header(i) => (false, i),
+                Part::Footer(i) => (true, i),
+                _ => return false,
+            };
+            let next = match (self.rest.pages(footer, i), even_box) {
+                (Pages::Both, true) => Pages::Odd,
+                (Pages::Both, false) => Pages::Even,
+                (Pages::Odd, true) | (Pages::Even, false) => Pages::Both,
+                _ => return true,
+            };
+            self.rest.pages_mut(footer)[i] = next;
+            return true;
+        }
+        false
     }
 
     /// In the Header/Footer or Footnote view, the story a point at the view's `y` is in, and
@@ -1170,6 +1215,9 @@ impl<M: Metrics> Session<M> {
     /// A click (`count` in a row) at the view's coordinates (`view`): in the page view, or in
     /// the Header/Footer or Footnote view in the story clicked.
     pub fn click_view(&mut self, x: f64, y: f64, count: u8) {
+        if self.view_kind == ViewKind::HeaderFooter && self.toggle_pages(x, y) {
+            return;
+        }
         if self.view_kind != ViewKind::Document {
             if let Some((part, y)) = self.stories_at(y) {
                 self.retarget(part);
@@ -1742,5 +1790,27 @@ mod tests {
         }
         eprintln!("replayed {seen} V4 logs");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// V6: clicks on a header's Even and Odd check boxes in Header/Footer View.
+    #[test]
+    fn even_and_odd_boxes() {
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text("Body");
+        s.key("shift+alt+h").unwrap();
+        let pages = |s: &Session<ScreenMetrics>| s.document().pages(false, 1);
+        assert_eq!(pages(&s), Pages::Both);
+        s.apply("click\t119 133").unwrap();
+        assert_eq!(pages(&s), Pages::Odd);
+        let bar = s.view().bars[0].clone();
+        assert_eq!((bar.even, bar.odd), (false, true));
+        // Unchecking the last box is refused; checking Even again gives both.
+        s.apply("click\t177 133").unwrap();
+        assert_eq!(pages(&s), Pages::Odd);
+        s.apply("click\t119 133").unwrap();
+        s.apply("click\t177 133").unwrap();
+        assert_eq!(pages(&s), Pages::Even);
+        // The text is untouched by the clicks.
+        assert_eq!(s.document().body.text(), "Body\u{e001}");
     }
 }

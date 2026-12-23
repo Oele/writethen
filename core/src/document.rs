@@ -325,6 +325,29 @@ impl Story {
     }
 }
 
+/// Which pages a header or footer that a marker brings in is for: the Even and Odd check boxes
+/// on its bar in Header/Footer View (V6).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pages {
+    #[default]
+    Both,
+    /// Odd pages only: Even unchecked.
+    Odd,
+    /// Even pages only: Odd unchecked.
+    Even,
+}
+
+impl Pages {
+    /// Whether a page with this number gets it.
+    pub fn includes(self, number: usize) -> bool {
+        match self {
+            Pages::Both => true,
+            Pages::Odd => !number.is_multiple_of(2),
+            Pages::Even => number.is_multiple_of(2),
+        }
+    }
+}
+
 /// A whole document. `headers[0]` and `footers[0]` apply from the first page; each
 /// [`special::HEADER`] or [`special::FOOTER`] in the body starts the next one in its list.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -335,6 +358,30 @@ pub struct Document {
     /// In the order of their references in the body.
     pub footnotes: Vec<Story>,
     pub paper: Paper,
+    /// The pages each header and footer is for, by index; missing ones are for both.
+    pub header_pages: Vec<Pages>,
+    pub footer_pages: Vec<Pages>,
+}
+
+impl Document {
+    /// The pages the header (`footer` false) or footer `i` is for.
+    pub fn pages(&self, footer: bool, i: usize) -> Pages {
+        let list = if footer { &self.footer_pages } else { &self.header_pages };
+        list.get(i).copied().unwrap_or_default()
+    }
+
+    /// The list of pages for the headers or footers, as long as their list.
+    pub fn pages_mut(&mut self, footer: bool) -> &mut Vec<Pages> {
+        let (list, len) = if footer {
+            (&mut self.footer_pages, self.footers.len())
+        } else {
+            (&mut self.header_pages, self.headers.len())
+        };
+        if list.len() < len {
+            list.resize(len, Pages::Both);
+        }
+        list
+    }
 }
 
 #[cfg(test)]
