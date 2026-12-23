@@ -227,12 +227,13 @@ The commands for styles are under Styles.
 | Print Preview, with Print and Done | yes | yes | |
 | Preview: one page or two | yes | yes | |
 | Preview: many pages | yes | yes | |
-| Preview: page numbers under many pages | no | no | Only the line by the arrows says which pages show. |
-| Preview: Facing | no | no | No spreads with the first page alone on the right. |
-| Preview: going to other pages | yes | yes | |
-| Preview: a click shows a page at full size | yes | yes | |
-| Preview: the hand | no | no | A page at full size moves with the scroll bars only. |
-| Preview: the third tool | no | no | Not there; what it does in WriteNow is not measured yet. |
+| Preview: page numbers under many pages | yes | yes | |
+| Preview: Facing, spreads with the first page alone on the right | yes | yes | |
+| Preview: opening at the insertion point's page, in the view it was left with | yes | yes | |
+| Preview: scrolling to other pages, a row at a time | yes | yes | |
+| Preview: the magnifier shows a page at full size, at the place clicked | yes | yes | |
+| Preview: the hand | yes | yes | |
+| Preview: the third tool, going to the page clicked in the document | yes | yes | |
 
 ## File formats
 
