@@ -38,7 +38,7 @@ fn main() {
             );
             let mut at = 0;
             for r in p.runs() {
-                let text: String = p.text()[at..at + r.len].chars().take(40).collect();
+                let text: String = p.text()[at..at + r.len].chars().take(80).collect();
                 let c = &r.format;
                 let mut style = Vec::new();
                 for (on, name) in [

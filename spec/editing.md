@@ -17,7 +17,7 @@ Typed text takes the format of the character before the insertion point, or at t
 
 ## Font, Size and Style menus
 
-Experiment E3 (each variant run once) types "Alpha bravo charlie.", double-clicks "bravo" and chooses one menu item or key, or types "Alpha ", chooses the item at the insertion point and types "bravo". It photographs the Edit menu and saves the document. The core's `session` tests replay all its logs and compare every run's full format and every ruler with the saved documents (E3 and E4: 26 logs agree).
+Experiment E3 (each variant run once) types "Alpha bravo charlie.", double-clicks "bravo" and chooses one menu item or key, or types "Alpha ", chooses the item at the insertion point and types "bravo". It photographs the Edit menu and saves the document. The core's `session` tests replay all its logs and compare every run's full format and every ruler with the saved documents (E3 and E4: 32 logs agree).
 
 | Variant | Command on "bravo" | Result | Edit menu |
 |---|---|---|---|
@@ -36,7 +36,21 @@ At an insertion point each of these sets the format of the text typed next (font
 
 ## Copy and paste of formats
 
-Experiment E4 (run once). Custom ▸ Copy Font-Size-Style (⌘3) on "bravo" in Times 18 bold, then Paste Font-Size-Style (⌘4) on a double-clicked "Alpha" made "Alpha" Times 18 bold; the Edit menu then offered "Undo Paste Font-Size-Style" (copyfss). Copy Ruler (⌘1) in a centred paragraph and Paste Ruler (⌘2) after a click in the next, left-aligned paragraph left that paragraph left-aligned, although the Edit menu offered "Undo Paste Ruler", and ⌘Z then "Redo Paste Ruler" (copyruler, rulerundo). Why is not yet known.
+Experiment E4, two runs of different variants, each variant once. Custom ▸ Copy Font-Size-Style (⌘3) on "bravo" in Times 18 bold, then Paste Font-Size-Style (⌘4) on a double-clicked "Alpha", made "Alpha" Times 18 bold; the Edit menu then offered "Undo Paste Font-Size-Style" (copyfss). At an insertion point, ⌘4 sets the format of the text typed next: "X" typed at the start of the paragraph after it was Times 18 bold (fsscaret2), and so was "charlie" typed after "bravo" (fsscaret).
+
+Copy Ruler (⌘1) and Paste Ruler (⌘2): "Alpha" was centred with the ruler, a click left the ruler, ⌘1 copied, a click went to the next paragraph, and ⌘2 pasted (copyruler, rulerundo, ruler4, ruler5). The Edit menu offered "Undo Paste Ruler", and after ⌘Z "Redo Paste Ruler". The ruler went to the first paragraph, not the second: leaving the ruler had scrolled the window to the top of the page (see "Leaving the ruler"), so that the clicks meant for the second paragraph fell above the text. After Paste Ruler the paragraph it went to is selected whole, its mark included: "#" typed next replaced "Alpha" and its mark, leaving "#Bravo". After ⌘1 the ruler was not active (ruler5's screen).
+
+## Change Case
+
+Edit ▸ Change Case… (⇧⌘W) offers Capitalize Words, Lowercase and Uppercase (the default button). E4 (each once) typed "alpha BRAVO charlie-delta o'neil 3d mcdonald" (Smart Quotes made the apostrophe ’), selected all and chose each:
+
+| Button | Result |
+|---|---|
+| Uppercase | ALPHA BRAVO CHARLIE-DELTA O’NEIL 3D MCDONALD |
+| Lowercase | alpha bravo charlie-delta o’neil 3d mcdonald |
+| Capitalize Words | Alpha BRAVO Charlie-Delta O’neil 3d Mcdonald |
+
+Capitalize Words makes the first letter of each word a capital and leaves the others as they were; a word starts after a hyphen, but not after an apostrophe, and "3d" keeps its small d. The Edit menu then offers "Undo Change Case".
 
 ## Paragraphs
 
@@ -46,7 +60,7 @@ Experiment E4 (run once). Custom ▸ Copy Font-Size-Style (⌘3) on "bravo" in T
 
 ## Leaving the ruler
 
-With the ruler active (spec/ruler.md), a click in the text makes the ruler inactive and does nothing else: the insertion point is then at the start of the paragraph the ruler applied to, not where the click was. A second click puts it where it was clicked. In the first run, three variants (joinback, joinfwd, split) relied on one click, and text typed next went to the start of the paragraph; in the second, ruler1 (one click, then "#") gives "#Alpha bravo." and ruler2 (two clicks) "Alpha bravo.#".
+With the ruler active (spec/ruler.md), a click in the text makes the ruler inactive and does nothing else: the insertion point is then at the start of the paragraph the ruler applied to, not where the click was. The window then shows the top of the page: in a new document the first line, which was 64 pixels from the screen's top, moves down to 149, below the 85 points of page above the text (E1 and E4 screens). A second click puts it where it was clicked. In the first run, three variants (joinback, joinfwd, split) relied on one click, and text typed next went to the start of the paragraph; in the second, ruler1 (one click, then "#") gives "#Alpha bravo." and ruler2 (two clicks) "Alpha bravo.#".
 
 ## Undo
 

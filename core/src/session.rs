@@ -9,9 +9,13 @@ use crate::layout::Metrics;
 use crate::navigate::{self, Click, Layout, Move, Selection, Unit};
 
 /// The lab's window: the paper's left edge is at screen x 1 and the first line's top at
-/// screen y 64 (spec/mouse.md).
+/// screen y 64 (spec/mouse.md), and the ruler above y 60.
 const SCREEN_X: i32 = 1;
 const SCREEN_Y: i32 = 64;
+const RULER_BOTTOM: i32 = SCREEN_Y - 4;
+/// Where the first line's top lies after the window scrolled to the top of the page, which
+/// leaving the ruler does (E1, E4): the 85 points of the page above the text come into view.
+const SCREEN_Y_PAGE_TOP: i32 = SCREEN_Y + 85;
 
 pub struct Session<M: Metrics> {
     pub story: Story,
@@ -36,6 +40,10 @@ pub struct Session<M: Metrics> {
     /// What Copy Font-Size-Style (⌘3) and Copy Ruler (⌘1) took.
     copied_chars: Option<CharFormat>,
     copied_ruler: Option<ParaFormat>,
+    /// The lab screen's y of the first line's top (replays only).
+    screen_top: i32,
+    /// The Change Case dialog is up (replays only).
+    change_case_dialog: bool,
     /// The Find/Replace window. Its fields and check boxes keep their state while WriteNow
     /// runs, also from one document to the next.
     pub find: FindWindow,
@@ -78,6 +86,16 @@ struct UndoStep {
     before: Snapshot,
     after: Snapshot,
     undone: bool,
+}
+
+/// Edit ▸ Change Case…: the dialog's three buttons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Case {
+    /// Capitalize Words.
+    Capitalize,
+    Lower,
+    /// The default button.
+    Upper,
 }
 
 /// A change of character format that a Style menu item makes. All of them are one "Style
@@ -131,6 +149,8 @@ impl<M: Metrics> Session<M> {
             clipboard: None,
             copied_chars: None,
             copied_ruler: None,
+            screen_top: SCREEN_Y,
+            change_case_dialog: false,
             find: FindWindow::default(),
             alert: None,
         }
@@ -370,6 +390,47 @@ impl<M: Metrics> Session<M> {
         });
     }
 
+    /// Edit ▸ Change Case…: the selected letters in capitals, in small letters, or with each
+    /// word's first letter a capital and the others as they were, as "Change Case" (E4: "alpha
+    /// BRAVO charlie-delta o'neil 3d" became "Alpha BRAVO Charlie-Delta O’neil 3d"). A word
+    /// starts after anything but a letter, a digit or an apostrophe. Formats stay. With an
+    /// insertion point, nothing happens (untested).
+    pub fn change_case(&mut self, case: Case) {
+        if self.selection.is_empty() {
+            return;
+        }
+        self.begin("Change Case");
+        let (start, end) = (self.selection.start(), self.selection.end());
+        let paragraphs = &mut self.story.paragraphs[start.paragraph..=end.paragraph];
+        for (k, paragraph) in paragraphs.iter_mut().enumerate() {
+            let p = start.paragraph + k;
+            let from = if p == start.paragraph { start.offset } else { 0 };
+            let to = if p == end.paragraph { end.offset } else { paragraph.text().len() };
+            let mut previous = paragraph.text()[..from].chars().next_back();
+            let chars: Vec<(usize, char)> = paragraph.text()[from..to].char_indices().collect();
+            for (i, c) in chars {
+                let at = from + i;
+                let starts_word = !previous.is_some_and(|p| p.is_alphanumeric() || p == '\'' || p == '’');
+                previous = Some(c);
+                let mapped: Vec<char> = match case {
+                    Case::Upper => c.to_uppercase().collect(),
+                    Case::Lower => c.to_lowercase().collect(),
+                    Case::Capitalize if starts_word => c.to_uppercase().collect(),
+                    Case::Capitalize => continue,
+                };
+                let [new] = mapped[..] else { continue };
+                if new == c || new.len_utf8() != c.len_utf8() || crate::mac_roman::encode_char(new).is_none()
+                {
+                    continue;
+                }
+                let format = paragraph.format_at(at).clone();
+                paragraph.delete(at..at + c.len_utf8());
+                paragraph.insert(at, &new.to_string(), &format);
+            }
+        }
+        self.finish();
+    }
+
     /// Custom ▸ Copy Font-Size-Style (⌘3): the format of the first selected character, or the
     /// one typing would use.
     pub fn copy_chars(&mut self) {
@@ -388,20 +449,25 @@ impl<M: Metrics> Session<M> {
 
     /// Custom ▸ Copy Ruler (⌘1): the ruler of the paragraph where the selection starts.
     pub fn copy_ruler(&mut self) {
-        let (start, end) = (self.selection.start().paragraph, self.selection.end().paragraph);
-        self.copied_ruler = Some(self.story.paragraphs[start].format.clone());
-        self.ruler = Some(start..=end);
+        self.copied_ruler = Some(self.story.paragraphs[self.selection.start().paragraph].format.clone());
     }
 
     /// Custom ▸ Paste Ruler (⌘2): the copied ruler on every paragraph the selection touches, as
-    /// "Paste Ruler". (E4 "copyruler" left a left-aligned paragraph as it was after a centred
-    /// ruler was pasted onto it; under study.)
+    /// "Paste Ruler". Those paragraphs are selected afterwards, their marks included (E4: "#"
+    /// typed next replaced the paragraph).
     pub fn paste_ruler(&mut self) {
         let Some(ruler) = self.copied_ruler.clone() else { return };
         self.begin("Paste Ruler");
-        for p in self.selection.start().paragraph..=self.selection.end().paragraph {
-            self.story.paragraphs[p].format = ruler.clone();
+        let (first, last) = (self.selection.start().paragraph, self.selection.end().paragraph);
+        for paragraph in &mut self.story.paragraphs[first..=last] {
+            paragraph.format = ruler.clone();
         }
+        let end = if last + 1 < self.story.paragraphs.len() {
+            Position::new(last + 1, 0)
+        } else {
+            Position::new(last, self.story.paragraphs[last].text().len())
+        };
+        self.selection = Selection { anchor: Position::new(first, 0), active: end, goal_x: None };
         self.finish();
     }
 
@@ -559,6 +625,18 @@ impl<M: Metrics> Session<M> {
             self.alert = None;
             return Ok(());
         }
+        if self.change_case_dialog {
+            if key != "Return" {
+                return Err(format!("key {key} in the Change Case dialog"));
+            }
+            self.change_case_dialog = false;
+            self.change_case(Case::Upper);
+            return Ok(());
+        }
+        if key == "shift+alt+w" {
+            self.change_case_dialog = true;
+            return Ok(());
+        }
         if key == "alt+f" {
             self.find.front = true;
             return Ok(());
@@ -645,8 +723,8 @@ impl<M: Metrics> Session<M> {
         Ok(())
     }
 
-    fn at(x: i32, y: i32) -> (f64, f64) {
-        (f64::from(x - SCREEN_X), f64::from(y - SCREEN_Y))
+    fn at(&self, x: i32, y: i32) -> (f64, f64) {
+        (f64::from(x - SCREEN_X), f64::from(y - self.screen_top))
     }
 
     /// A click (`count` in a row) at screen coordinates, in the text.
@@ -655,7 +733,7 @@ impl<M: Metrics> Session<M> {
             // The document's window comes to the front again; the click goes no further when it
             // was on its title bar, as the harness's are.
             self.find.front = false;
-            if y < SCREEN_Y - 4 {
+            if y < RULER_BOTTOM {
                 return;
             }
         }
@@ -663,9 +741,10 @@ impl<M: Metrics> Session<M> {
         // insertion point at the start of the paragraphs it applied to (E1).
         if let Some(paragraphs) = self.ruler.take() {
             self.caret(Position::new(*paragraphs.start(), 0));
+            self.screen_top = SCREEN_Y_PAGE_TOP;
             return;
         }
-        let (x, y) = Self::at(x, y);
+        let (x, y) = self.at(x, y);
         self.click_text(x, y, count);
     }
 
@@ -682,7 +761,7 @@ impl<M: Metrics> Session<M> {
 
     /// Shift-click, or the end of a drag, at screen coordinates.
     pub fn extend_to(&mut self, x: i32, y: i32) {
-        let (x, y) = Self::at(x, y);
+        let (x, y) = self.at(x, y);
         self.extend_text(x, y);
     }
 
@@ -746,6 +825,17 @@ impl<M: Metrics> Session<M> {
                     self.key(key)?;
                 }
             }
+            // The Change Case dialog's buttons (E4).
+            "click" if self.change_case_dialog => {
+                let case = match (n(0)?, n(1)?) {
+                    (380..=510, 206..=226) => Case::Capitalize,
+                    (380..=510, 240..=260) => Case::Lower,
+                    (380..=510, 272..=292) => Case::Upper,
+                    _ => return Err(format!("click outside the Change Case buttons: {line}")),
+                };
+                self.change_case_dialog = false;
+                self.change_case(case);
+            }
             "click"
                 if self.find.front
                     && n(1)? >= find_window::TOP
@@ -754,7 +844,7 @@ impl<M: Metrics> Session<M> {
                 self.find_window_click(n(0)?, n(1)?)
             }
             // Above the text: the ruler (from y 30 to 60 in the lab's window).
-            "click" if n(1)? < SCREEN_Y - 4 && !self.find.front => self.ruler_click(n(0)?, n(1)?)?,
+            "click" if n(1)? < RULER_BOTTOM && !self.find.front => self.ruler_click(n(0)?, n(1)?)?,
             "click" => self.click(n(0)?, n(1)?, 1),
             "dclick" => self.click(n(0)?, n(1)?, 2),
             "tclick" => self.click(n(0)?, n(1)?, 3),
