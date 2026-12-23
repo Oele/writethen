@@ -80,11 +80,12 @@ fn main() {
             let start = std::time::Instant::now();
             LATEST.lock().unwrap().replace((format!("{file} round {round}"), start));
             let outcome = panic::catch_unwind(panic::AssertUnwindSafe(|| {
-                let Ok(doc) = writethen_core::wn::read(&bad) else { return false };
+                let Ok(doc) = writethen_core::wn2::read_any(&bad) else { return false };
                 let session = Session::open(doc, &metrics);
                 let _ = session.view();
                 let _ = writethen_core::print::print(&session.document(), &metrics);
                 let _ = writethen_core::wn_write::write(&session.document(), &metrics);
+                let _ = writethen_core::wn2::write(&session.document());
                 true
             }));
             match outcome {

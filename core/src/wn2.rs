@@ -1,0 +1,773 @@
+//! Reading and writing documents of WriteNow 2.2 and older (spec/file-format-2.md).
+//!
+//! Such a file has a header, kept twice, that points at three indexes of text blocks: the main
+//! text, the headers and footers, and the footnotes. The texts are coded much like WriteNow 4's,
+//! with shorter records. So the reader rewrites them as WriteNow 4's and leaves the rest to its
+//! reader.
+
+use crate::document::{Break, Document, Numbering, Pages, Paper, Paragraph, Story, special};
+use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Underline};
+use crate::graphic::Graphic;
+use crate::style::style_bits;
+use crate::units::Twips;
+use crate::wn::{self, Block, ReadError, record};
+use crate::wn_write::{para_fields, print_record, put_text, record};
+
+/// The two copies of the header, and how long each is. The blocks follow them.
+const HEADERS: [usize; 2] = [0x008, 0x104];
+const HEADER_LEN: usize = 0xfc;
+const BLOCKS: usize = 0x200;
+
+/// Where the header has what (from its own start).
+mod at {
+    pub const MAIN_TEXT: usize = 0x00;
+    pub const BANDS: usize = 0x04;
+    pub const NOTES: usize = 0x08;
+    pub const PRINT_RECORD: usize = 0x10;
+    pub const FOOTER_HEIGHT: usize = 0x52;
+    pub const HEADER_HEIGHT: usize = 0x5c;
+    pub const COLUMNS: usize = 0x6e;
+    pub const FIRST_PAGE: usize = 0x78;
+    pub const WRAP: usize = 0x7a;
+    pub const HEIGHT: usize = 0x7c;
+    pub const WIDTH: usize = 0x7e;
+    /// How far the paper reaches around what the printer reaches: above, left, below, right.
+    pub const REACH: usize = 0x80;
+    pub const RULER: usize = 0x88;
+    pub const FIRST_NOTE: usize = 0x8a;
+}
+
+/// An index entry's flags, the top byte of its first word.
+mod flag {
+    /// The entry says what a marker in the main text brings in: 1 a footnote, 2 a header, 3 a
+    /// footer; the text itself is in the other index.
+    pub const ATTACHED: u8 = 0x80;
+    pub const PARA_RECORDS: u8 = 0x40;
+    pub const CHAR_RECORDS: u8 = 0x20;
+    pub const PAGE_BREAK: u8 = 0x10;
+    /// With a page break: the break is a column break.
+    pub const COLUMN_BREAK: u8 = 0x08;
+    pub const IN_USE: u8 = 0x04;
+    pub const KEEP: u8 = 0x01;
+    /// Of an attached entry: what it brings in, and on which pages.
+    pub const KIND: u8 = 0x03;
+    pub const FOOTNOTE: u8 = 1;
+    pub const HEADER: u8 = 2;
+    pub const FOOTER: u8 = 3;
+    pub const BOTH_PAGES: u8 = 0x20;
+    pub const ODD_PAGES: u8 = 0x04;
+}
+
+/// Records these versions have and WriteNow 4 has not, or has for something else.
+mod old {
+    /// A tab whose room is filled with a character, the record's one byte.
+    pub const LEADER: u8 = 0xfa;
+    /// How far the text is raised, in points; below 0 it is lowered.
+    pub const SHIFT: u8 = 0xf9;
+}
+
+/// Mac OS font family numbers, which is how these versions name a font.
+const FONTS: [(u8, &str); 24] = [
+    (3, "Geneva"),
+    (0, "Chicago"),
+    // The application font: Geneva on every Mac of the time.
+    (1, "Geneva"),
+    (2, "New York"),
+    (4, "Monaco"),
+    (5, "Venice"),
+    (6, "London"),
+    (7, "Athens"),
+    (8, "San Francisco"),
+    (9, "Toronto"),
+    (11, "Cairo"),
+    (12, "Los Angeles"),
+    (13, "Zapf Dingbats"),
+    (14, "Bookman"),
+    (15, "N Helvetica Narrow"),
+    (16, "Palatino"),
+    (18, "Zapf Chancery"),
+    (20, "Times"),
+    (21, "Helvetica"),
+    (22, "Courier"),
+    (23, "Symbol"),
+    (24, "Taliesin"),
+    (33, "Avant Garde"),
+    (34, "New Century Schlbk"),
+];
+
+/// Whether this looks like a document of WriteNow 2.2 or older. They have no signature: the
+/// first eight bytes are 0, and the header's pointers lead to blocks.
+pub fn is_old(data: &[u8]) -> bool {
+    data.starts_with(&[0; 8]) && HEADERS.iter().any(|&h| header(data, h).is_ok())
+}
+
+/// The header at `at`, if its indexes are there.
+fn header(data: &[u8], at: usize) -> Result<&[u8], ReadError> {
+    let header = data.get(at..at + HEADER_LEN).ok_or(ReadError::Truncated)?;
+    for index in [at::MAIN_TEXT, at::BANDS, at::NOTES] {
+        if !pointed(data, header, index)?.len().is_multiple_of(6) {
+            return Err(ReadError::Missing("index"));
+        }
+    }
+    match pointed(data, header, at::MAIN_TEXT)? {
+        [] => Err(ReadError::Missing("text")),
+        _ => Ok(header),
+    }
+}
+
+/// The content of the block that starts at `at` with its length.
+fn block(data: &[u8], at: usize) -> Result<&[u8], ReadError> {
+    if at < BLOCKS {
+        return Err(ReadError::Missing("block the index points at"));
+    }
+    let len = usize::from(wn::u16_at(data, at)?);
+    data.get(at + 2..at + 2 + len).ok_or(ReadError::Truncated)
+}
+
+/// The content of the block a header's pointer at `at` leads to: a byte of flags, then where the
+/// block is.
+fn pointed<'a>(data: &'a [u8], header: &[u8], at: usize) -> Result<&'a [u8], ReadError> {
+    block(data, wn::u32_at(header, at)? as usize & 0xff_ffff)
+}
+
+/// An index's entries of six bytes: flags, where the block is, and the text's height.
+fn entries(index: &[u8]) -> impl Iterator<Item = (u8, usize)> {
+    index.as_chunks::<6>().0.iter().map(|e| (e[0], u32::from_be_bytes([0, e[1], e[2], e[3]]) as usize))
+}
+
+/// Reads a WriteNow document of any version.
+pub fn read_any(data: &[u8]) -> Result<Document, ReadError> {
+    if is_old(data) { read(data) } else { wn::read(data) }
+}
+
+/// Reads a document of WriteNow 2.2 or older.
+pub fn read(data: &[u8]) -> Result<Document, ReadError> {
+    if !data.starts_with(&[0; 8]) {
+        return Err(ReadError::NotWriteNow);
+    }
+    // The second copy is the header of an earlier save, or the same.
+    read_with(data, HEADERS[0]).or_else(|e| read_with(data, HEADERS[1]).map_err(|_| e))
+}
+
+fn read_with(data: &[u8], header_at: usize) -> Result<Document, ReadError> {
+    let header = header(data, header_at)?;
+    let main = pointed(data, header, at::MAIN_TEXT)?;
+    let mut texts =
+        Texts { data, paper: paper(data, header), fonts: Vec::new(), pictures: Vec::new(), read: 0 };
+
+    let mut state = State::default();
+    let mut blocks = Vec::new();
+    for (flags, at) in entries(main).filter(|(flags, _)| flags & flag::ATTACHED == 0) {
+        let brk = match flags & (flag::PAGE_BREAK | flag::COLUMN_BREAK) {
+            f if f & flag::PAGE_BREAK == 0 => Break::None,
+            f if f & flag::COLUMN_BREAK == 0 => Break::Page,
+            _ => Break::Column,
+        };
+        blocks.push((brk, flags & flag::KEEP != 0, texts.translate(at, &mut state)?));
+    }
+    if blocks.is_empty() {
+        return Err(ReadError::Missing("text"));
+    }
+    let mut doc = Document { body: texts.story(&blocks, Alignment::Left)?, ..Document::default() };
+
+    let mut stories = |index: usize, start: Alignment| -> Result<Vec<Story>, ReadError> {
+        entries(pointed(data, header, index)?)
+            .filter(|(flags, _)| flags & flag::ATTACHED == 0)
+            .map(|(_, at)| {
+                let text = texts.translate(at, &mut State::default())?;
+                texts.story(&[(Break::None, false, text)], start)
+            })
+            .collect()
+    };
+    // The first header and footer, then what the main text's markers bring in, in their order.
+    let mut bands = stories(at::BANDS, Alignment::Center)?.into_iter();
+    doc.headers.extend(bands.next());
+    doc.footers.extend(bands.next());
+    for c in doc.body.markers() {
+        match c {
+            special::HEADER => doc.headers.extend(bands.next()),
+            special::FOOTER => doc.footers.extend(bands.next()),
+            _ => {}
+        }
+    }
+    doc.footnotes = stories(at::NOTES, Alignment::Left)?;
+    // Which pages each is for, in the same order.
+    let (mut headers, mut footers) = (0, 0);
+    for (flags, _) in entries(main).filter(|(flags, _)| flags & flag::ATTACHED != 0) {
+        let (footer, n) = match flags & flag::KIND {
+            flag::HEADER => (false, &mut headers),
+            flag::FOOTER => (true, &mut footers),
+            _ => continue,
+        };
+        *n += 1;
+        let pages = match flags & (flag::BOTH_PAGES | flag::ODD_PAGES) {
+            0 => Pages::Even,
+            flag::ODD_PAGES => Pages::Odd,
+            _ => Pages::Both,
+        };
+        if let Some(p) = doc.pages_mut(footer).get_mut(*n) {
+            *p = pages;
+        }
+    }
+    doc.paper = texts.paper;
+    doc.numbering = numbering(header);
+    Ok(doc)
+}
+
+/// The character formatting where the reader is: it holds from a record to the next, also from
+/// block to block.
+struct State {
+    font: u8,
+    size: u8,
+    style: u8,
+    shift: i8,
+    /// Not yet written as a WriteNow 4 record. Two such records in a row mean something (E6), and
+    /// here font and shift have one each.
+    changed: bool,
+}
+
+impl Default for State {
+    fn default() -> State {
+        State { font: FONTS[0].0, size: 12, style: 0, shift: 0, changed: false }
+    }
+}
+
+/// What is needed to turn the texts into WriteNow 4's.
+struct Texts<'a> {
+    data: &'a [u8],
+    paper: Paper,
+    fonts: Vec<String>,
+    pictures: Vec<Vec<u8>>,
+    /// How many bytes of text were read. No more than the file has: entries that all lead to one
+    /// long block would fill the memory.
+    read: usize,
+}
+
+impl Texts<'_> {
+    fn story(&self, blocks: &[(Break, bool, Vec<u8>)], alignment: Alignment) -> Result<Story, ReadError> {
+        let blocks: Vec<Block> =
+            blocks.iter().map(|(brk, keep, text)| (*brk, *keep, text.as_slice())).collect();
+        let picture = |n: u16| self.pictures.get(usize::from(n)).cloned().unwrap_or_default();
+        let side = Twips::points(90);
+        let ruler = ParaFormat {
+            left_margin: side,
+            first_line: side,
+            right_margin: side,
+            alignment,
+            tabs: Vec::new(),
+            ..ParaFormat::default()
+        };
+        wn::story(&blocks, &self.fonts, &[Rgb::BLACK], &picture, (ruler, CharFormat::default()))
+    }
+
+    /// The text of the block at `at` as WriteNow 4 would have it.
+    fn translate(&mut self, at: usize, state: &mut State) -> Result<Vec<u8>, ReadError> {
+        let text = block(self.data, at)?;
+        self.read += text.len();
+        if self.read > self.data.len() {
+            return Err(ReadError::Missing("text of its own for each index entry"));
+        }
+        let mut out = Vec::with_capacity(text.len());
+        let mut at = 0;
+        while let Some(&b) = text.get(at) {
+            if b < record::FIRST_START {
+                if state.changed {
+                    state.changed = false;
+                    self.char_record(&mut out, state);
+                }
+                out.push(b);
+                at += 1;
+                // An escaped character's second byte.
+                if b == record::ESCAPE {
+                    out.push(*text.get(at).ok_or(ReadError::Truncated)?);
+                    at += 1;
+                }
+                continue;
+            }
+            at += 1;
+            let mut fields = Vec::new();
+            while *text.get(at).ok_or(ReadError::Truncated)? != record::END {
+                fields.push(wn::next_byte(text, &mut at).ok_or(ReadError::Truncated)?);
+            }
+            at += 1;
+            match (b, fields.as_slice()) {
+                (record::CHAR, &[_, font, size, style, ..]) => {
+                    *state = State { font, size, style, changed: true, ..*state };
+                }
+                (old::SHIFT, &[shift, ..]) => {
+                    *state = State { shift: shift as i8, changed: true, ..*state };
+                }
+                (record::PARA, f) if f.len() >= 8 => self.para_record(&mut out, f),
+                (record::FIELD | record::GRAPHIC | old::LEADER, f) => {
+                    if std::mem::take(&mut state.changed) {
+                        self.char_record(&mut out, state);
+                    }
+                    match (b, f) {
+                        // What fills the tab's room is not in the model.
+                        (old::LEADER, _) => out.push(b'\t'),
+                        (record::GRAPHIC, &[h0, h1, w0, w1, ref pict @ ..]) => {
+                            let (height, width) =
+                                (u16::from_be_bytes([h0, h1]), u16::from_be_bytes([w0, w1]));
+                            let g = Graphic::new(width, height, Vec::new());
+                            record(&mut out, b, &g.to_record(self.pictures.len() as u16));
+                            self.pictures.push(pict.to_vec());
+                        }
+                        (record::GRAPHIC, _) => {}
+                        _ => record(&mut out, b, f),
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(out)
+    }
+
+    fn char_record(&mut self, out: &mut Vec<u8>, state: &State) {
+        let known = FONTS.iter().find(|(n, _)| *n == state.font);
+        let name = known.map_or_else(|| CharFormat::default().font, |(_, name)| (*name).to_owned());
+        let font = self.fonts.iter().position(|f| *f == name).unwrap_or_else(|| {
+            self.fonts.push(name);
+            self.fonts.len() - 1
+        });
+        let mut fields = [0; 14];
+        fields[1] = font as u8;
+        fields[3] = state.size;
+        fields[4] = state.style;
+        fields[8..10].copy_from_slice(&i16::from(state.shift).to_be_bytes());
+        record(out, record::CHAR, &fields);
+    }
+
+    /// Left margin, right margin from the page's left edge and first line, two bytes each, then
+    /// the alignment with 0x80 for a fixed line spacing, the spacing, and two bytes per tab.
+    fn para_record(&self, out: &mut Vec<u8>, f: &[u8]) {
+        let width = (self.paper.column_width().0 / Twips::PER_POINT) as u16;
+        let right = width.saturating_sub(u16::from_be_bytes([f[2], f[3]])).to_be_bytes();
+        let mut fields = [0; 18];
+        fields[2..8].copy_from_slice(&[f[0], f[1], right[0], right[1], f[4], f[5]]);
+        fields[9] = f[7];
+        fields[16] = f[6];
+        record(out, record::PARA, &[&fields, &f[8..]].concat());
+    }
+}
+
+fn paper(data: &[u8], header: &[u8]) -> Paper {
+    let word = |at: usize| wn::u16_at(header, at).unwrap_or(0);
+    let points = |at: usize, default: Twips| match word(at) {
+        0 => default,
+        n => Twips::points(n.into()),
+    };
+    let mut paper = Paper {
+        width: points(at::WIDTH, Paper::LETTER.width),
+        height: points(at::HEIGHT, Paper::LETTER.height),
+        wrap: points(at::WRAP, Paper::LETTER.wrap),
+        columns: header[at::COLUMNS].max(1),
+        ..Paper::LETTER
+    };
+    let reach: [i16; 4] = std::array::from_fn(|i| word(at::REACH + 2 * i) as i16);
+    if reach != [0; 4] {
+        paper.reach = reach;
+    }
+    if (10..=1000).contains(&word(at::RULER)) {
+        paper.ruler = word(at::RULER);
+    }
+    // Reduce or Enlarge is in the Print Manager's record, as in WriteNow 4's.
+    let print = pointed(data, header, at::PRINT_RECORD);
+    if let Some(scale) = print.ok().and_then(|r| wn::u16_at(r, 50).ok()).filter(|n| (25..=400).contains(n)) {
+        paper.scale = scale;
+    }
+    paper
+}
+
+fn numbering(header: &[u8]) -> Numbering {
+    let word = |at: usize| wn::u16_at(header, at).unwrap_or(0);
+    Numbering {
+        first_page: word(at::FIRST_PAGE),
+        first_note: word(at::FIRST_NOTE).saturating_add(1),
+        ..Numbering::default()
+    }
+}
+
+/// A new block of the main text starts after so many characters, as when WriteNow 4 cuts a long
+/// text (F9), or once its lines reach this height, in points: no block may be taller than 32767.
+const BLOCK_TEXT: usize = 500;
+const BLOCK_HEIGHT: f64 = 16384.0;
+
+/// Writes `doc` as WriteNow 2.2: its text, fonts, sizes, plain styles, rulers, breaks, headers,
+/// footers, footnotes and pictures. Colours, tables and named styles do not exist there: a
+/// table's cells come as paragraphs, as when WriteNow 4 writes this format. None if a paragraph
+/// or the whole is too long for the format's 16 and 24 bit lengths.
+pub fn write(doc: &Document) -> Option<Vec<u8>> {
+    let mut out = Out(vec![0; BLOCKS]);
+    let mut body = doc.body.clone();
+    body.flatten_tables(false);
+
+    let mut bands = Vec::new();
+    for story in [doc.headers.first(), doc.footers.first()] {
+        let story = story.cloned().unwrap_or_else(Story::header_footer);
+        bands.push(out.story(&story, &doc.paper)?);
+    }
+
+    let mut main = Vec::new();
+    let mut encoder = Encoder::new(&doc.paper);
+    let length: usize = body.paragraphs.iter().map(|p| p.text().len() + 1).sum();
+    // An index has room for some ten thousand blocks.
+    let most = BLOCK_TEXT.max(length / 5000);
+    let paragraphs = &body.paragraphs;
+    let mut from = 0;
+    while from < paragraphs.len() {
+        let (mut text, mut height) = (0, 0.0);
+        let to = (from..paragraphs.len())
+            .find(|&i| {
+                let p = &paragraphs[i];
+                let full = text >= most || height >= BLOCK_HEIGHT;
+                text += p.text().len() + 1;
+                height += rough_height(p, &doc.paper);
+                i > from && (full || p.break_before != Break::None || p.keep != paragraphs[from].keep)
+            })
+            .unwrap_or(paragraphs.len());
+        let first = &paragraphs[from];
+        let brk = match first.break_before {
+            Break::None => 0,
+            Break::Page => flag::PAGE_BREAK,
+            Break::Column => flag::PAGE_BREAK | flag::COLUMN_BREAK,
+        };
+        let keep = if first.keep { flag::KEEP } else { 0 };
+        let (flags, at) = out.text(&mut encoder, &paragraphs[from..to])?;
+        main.push((flags | brk | keep, at));
+        from = to;
+    }
+
+    // What the markers bring in: the text in its own index, and an entry in the main one too.
+    let mut notes = Vec::new();
+    let (mut headers, mut footers) = (0, 0);
+    let mut footnotes = doc.footnotes.iter();
+    for c in body.markers() {
+        let (kind, story, pages) = match c {
+            special::FOOTNOTE => (flag::FOOTNOTE, footnotes.next(), Pages::Even),
+            special::HEADER => {
+                headers += 1;
+                (flag::HEADER, doc.headers.get(headers), doc.pages(false, headers))
+            }
+            special::FOOTER => {
+                footers += 1;
+                (flag::FOOTER, doc.footers.get(footers), doc.pages(true, footers))
+            }
+            _ => continue,
+        };
+        let entry = out.story(story.unwrap_or(&Story::default()), &doc.paper)?;
+        let pages = match pages {
+            Pages::Both => flag::BOTH_PAGES | flag::ODD_PAGES,
+            Pages::Odd => flag::ODD_PAGES,
+            Pages::Even => 0,
+        };
+        main.push((flag::ATTACHED | kind | pages, entry.1));
+        if kind == flag::FOOTNOTE { &mut notes } else { &mut bands }.push(entry);
+    }
+
+    let pointers = [
+        out.index(&main)?,
+        out.index(&bands)?,
+        out.index(&notes)?,
+        // Four zero bytes and their length: words the spelling checker passed, perhaps.
+        out.block(&[0, 8, 0, 0, 0, 0])?,
+        out.block(&print_record(&doc.paper)[8..])?,
+    ];
+    let header = make_header(doc, pointers, main[0].1, out.0.len() as u32);
+    let mut data = out.0;
+    for at in HEADERS {
+        data[at..at + HEADER_LEN].copy_from_slice(&header);
+    }
+    Some(data)
+}
+
+/// The header of a document just saved. What is not known in it is as WriteNow 4 writes it.
+fn make_header(doc: &Document, pointers: [u32; 5], text: u32, end: u32) -> Vec<u8> {
+    let (paper, numbering) = (&doc.paper, &doc.numbering);
+    let points = |t: Twips| (t.0 / Twips::PER_POINT) as u16;
+    let mut h = vec![0; HEADER_LEN];
+    let mut put = |at: usize, words: &[u16]| {
+        for (i, w) in words.iter().enumerate() {
+            h[at + 2 * i..][..2].copy_from_slice(&w.to_be_bytes());
+        }
+    };
+    let long = |n: u32| [(n >> 16) as u16, n as u16];
+    for (i, at) in pointers.into_iter().enumerate() {
+        put(4 * i, &long(u32::from(flag::IN_USE) << 24 | at));
+    }
+    put(0x38, &[0x0900]);
+    // The window's place, perhaps.
+    put(0x46, &[86, 86, 349, 581]);
+    put(at::FOOTER_HEIGHT, &[points(paper.footer)]);
+    put(at::HEADER_HEIGHT, &[points(paper.header)]);
+    let columns = paper.columns.max(1);
+    put(at::COLUMNS, &[u16::from_be_bytes([columns, 1]), points(paper.column_width())]);
+    put(0x74, &[72, 72]);
+    put(
+        at::FIRST_PAGE,
+        &[numbering.first_page, points(paper.wrap), points(paper.height), points(paper.width)],
+    );
+    put(at::REACH, &paper.reach.map(|n| n as u16));
+    put(at::RULER, &[paper.ruler, numbering.first_note.saturating_sub(1)]);
+    // Both ends of the selection: a text block, and a place in it that is worked out later.
+    for at in [0x8e, 0x9a] {
+        put(at, &long(u32::from(flag::IN_USE) << 24 | text));
+        put(at + 4, &[8, 0x7fff]);
+    }
+    put(0xa6, &[0xffff]);
+    put(0xb0, &[0x00ff]);
+    for at in [0xb8, 0xbc, 0xc0, 0xc4] {
+        put(at, &long(end));
+    }
+    h
+}
+
+/// About how high a paragraph is, in points: a character is about half as wide as high.
+fn rough_height(p: &Paragraph, paper: &Paper) -> f64 {
+    let width = (paper.column_width().0 - p.format.left_margin.0 - p.format.right_margin.0) as f64 / 20.0;
+    let size = p.runs().iter().map(|r| r.format.size).max().unwrap_or(12) as f64;
+    let graphics: f64 = p.runs().iter().filter_map(|r| r.graphic.as_ref()).map(|g| g.ascent()).sum();
+    let (LineSpacing::Flexible(line) | LineSpacing::Fixed(line)) = p.format.line_spacing;
+    let lines = (p.text().chars().count() as f64 * size / 2.0 / width.max(size)).ceil().max(1.0);
+    lines * (size * 1.5).max(f64::from(line.0) / 20.0) + graphics
+}
+
+/// The file being written: room for the headers, then the blocks.
+struct Out(Vec<u8>);
+
+impl Out {
+    /// Adds a block; None if it is too long, or too far into the file, for the format.
+    fn block(&mut self, content: &[u8]) -> Option<u32> {
+        let at = u32::try_from(self.0.len()).ok().filter(|&at| at <= 0xff_ffff)?;
+        self.0.extend(u16::try_from(content.len()).ok()?.to_be_bytes());
+        self.0.extend(content);
+        Some(at)
+    }
+
+    fn text(&mut self, encoder: &mut Encoder, paragraphs: &[Paragraph]) -> Option<(u8, u32)> {
+        let (flags, text) = encoder.block(paragraphs);
+        Some((flags, self.block(&text)?))
+    }
+
+    fn story(&mut self, story: &Story, paper: &Paper) -> Option<(u8, u32)> {
+        // Four empty centred lines are the default: no records.
+        if *story == Story::header_footer() {
+            return Some((flag::IN_USE, self.block(b"\r\r\r\r")?));
+        }
+        self.text(&mut Encoder::new(paper), &story.paragraphs)
+    }
+
+    fn index(&mut self, entries: &[(u8, u32)]) -> Option<u32> {
+        let mut content = Vec::new();
+        for &(flags, at) in entries {
+            content.extend((u32::from(flags) << 24 | at).to_be_bytes());
+            // The text's height, which WriteNow 4 does not work out: 64 for each.
+            content.extend(if flags & flag::ATTACHED == 0 { [0, 64] } else { [0, 0] });
+        }
+        self.block(&content)
+    }
+}
+
+/// Writes paragraphs with records where the formatting changes, also from block to block.
+struct Encoder<'a> {
+    paper: &'a Paper,
+    para: Option<ParaFormat>,
+    chars: Option<[u8; 4]>,
+    shift: Option<i8>,
+}
+
+impl<'a> Encoder<'a> {
+    fn new(paper: &'a Paper) -> Encoder<'a> {
+        Encoder { paper, para: None, chars: None, shift: None }
+    }
+
+    fn block(&mut self, paragraphs: &[Paragraph]) -> (u8, Vec<u8>) {
+        let (mut flags, mut out) = (flag::IN_USE, Vec::new());
+        for p in paragraphs {
+            if self.para.as_ref() != Some(&p.format) {
+                self.para = Some(p.format.clone());
+                record(&mut out, record::PARA, &self.para_fields(&p.format));
+                flags |= flag::PARA_RECORDS;
+            }
+            let mut at = 0;
+            for run in p.runs() {
+                let text = &p.text()[at..at + run.len];
+                at += run.len;
+                flags |= self.chars(&mut out, &run.format);
+                match &run.graphic {
+                    None => put_text(&mut out, text),
+                    Some(g) => text.chars().for_each(|_| {
+                        let size =
+                            [g.ascent() + g.descent(), g.width()].map(|n| (n.round() as u16).to_be_bytes());
+                        record(&mut out, record::GRAPHIC, &[size.as_flattened(), g.pict()].concat());
+                    }),
+                }
+            }
+            if let Some(mark) = &p.mark {
+                flags |= self.chars(&mut out, mark);
+            }
+            out.push(b'\r');
+        }
+        (flags, out)
+    }
+
+    fn chars(&mut self, out: &mut Vec<u8>, f: &CharFormat) -> u8 {
+        let number = FONTS.iter().find(|(_, name)| *name == f.font).unwrap_or(&FONTS[0]).0;
+        // Every kind of underline becomes the plain one.
+        let underline = if f.underline == Underline::None { 0 } else { 0x04 };
+        let chars = [0, number, f.size.min(255) as u8, style_bits(f) | underline];
+        let shift = f.vertical.shift().clamp(-128, 127) as i8;
+        let mut flags = 0;
+        if self.chars != Some(chars) {
+            self.chars = Some(chars);
+            record(out, record::CHAR, &chars);
+            flags = flag::CHAR_RECORDS;
+        }
+        if self.shift != Some(shift) {
+            self.shift = Some(shift);
+            record(out, old::SHIFT, &[shift as u8]);
+            flags = flag::CHAR_RECORDS;
+        }
+        flags
+    }
+
+    fn para_fields(&self, p: &ParaFormat) -> Vec<u8> {
+        // WriteNow 4's fields: style, 0, left and right margin, first line, spacing, 6 zeros,
+        // alignment, 0, tabs.
+        let f = para_fields(p);
+        let points = |t: Twips| t.0 / Twips::PER_POINT;
+        let right = (points(self.paper.column_width()) - points(p.right_margin)) as u16;
+        let mut v = f[1..3].to_vec();
+        v.extend(right.to_be_bytes());
+        v.extend([f[5], f[6], f[15], if f[7] > 0 { 255 } else { f[8] }]);
+        v.extend(&f[17..]);
+        v
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::document::Position;
+    use crate::format::{Tab, TabKind, VerticalPosition};
+    use std::sync::Arc;
+
+    /// A document with something of everything the format has.
+    fn full() -> Document {
+        let plain = CharFormat::default();
+        let mut doc = Document::default();
+        let mut at = Position::new(0, 0);
+        for (text, format) in [
+            ("Alpha ", plain.clone()),
+            ("bravo", CharFormat { bold: true, underline: Underline::Single, ..plain.clone() }),
+            (
+                "2",
+                CharFormat {
+                    font: "Times".into(),
+                    size: 9,
+                    vertical: VerticalPosition::Superscript(4),
+                    ..plain.clone()
+                },
+            ),
+            ("\t\u{f8ff}˙é\u{ad}\r\rKept", plain.clone()),
+            ("\rA new page ", plain.clone()),
+            ("\u{e010}\u{e000}\u{e001}\u{e002}", plain.clone()),
+        ] {
+            at = doc.body.insert(at, text, &format);
+        }
+        let graphic = Graphic::new(100, 60, vec![0, 0xf7, 0xff, 0xf0, 7]);
+        doc.body.insert_graphic(Position::new(1, 0), Arc::new(graphic), &plain);
+        let p = &mut doc.body.paragraphs;
+        p[1].format = ParaFormat {
+            left_margin: Twips::points(100),
+            first_line: Twips::points(120),
+            right_margin: Twips::points(90),
+            alignment: Alignment::Right,
+            line_spacing: LineSpacing::Fixed(Twips::points(20)),
+            tabs: vec![Tab { position: Twips::points(150), kind: TabKind::Decimal }],
+            ..ParaFormat::default()
+        };
+        p[2].keep = true;
+        p[3].break_before = Break::Page;
+        let story = |text: &str| {
+            let mut s = Story::default();
+            s.insert(Position::new(0, 0), text, &CharFormat::default());
+            s
+        };
+        doc.headers = vec![story("First header"), story("Later header")];
+        doc.footers = vec![story("First footer"), story("Later footer")];
+        *doc.pages_mut(false) = vec![Pages::Both, Pages::Odd];
+        *doc.pages_mut(true) = vec![Pages::Both, Pages::Even];
+        doc.footnotes = vec![story("\u{e013}A note")];
+        doc.numbering = Numbering { first_page: 3, first_note: 5, ..Numbering::default() };
+        doc
+    }
+
+    #[test]
+    fn what_is_written_is_read_back() {
+        let doc = full();
+        let data = write(&doc).unwrap();
+        assert!(is_old(&data));
+        assert!(!is_old(&crate::wn_write::write(&doc, &crate::layout::ScreenMetrics::default())));
+        assert_eq!(read_any(&data).unwrap(), doc);
+        // An empty document's header and footer have no records.
+        let empty = Document {
+            headers: vec![Story::header_footer()],
+            footers: vec![Story::header_footer()],
+            ..Document::default()
+        };
+        let again = read(&write(&empty).unwrap()).unwrap();
+        assert_eq!((again.body, again.paper), (empty.body, empty.paper));
+        assert_eq!(again.headers[0].text(), "\r\r\r");
+    }
+
+    #[test]
+    fn a_long_text_comes_in_blocks() {
+        let mut doc = Document::default();
+        let line = "Forty characters of text, one after one. ".repeat(10);
+        let text = vec![line.as_str(); 200].join("\r");
+        doc.body.insert(Position::new(0, 0), &text, &CharFormat::default());
+        let data = write(&doc).unwrap();
+        let header = header(&data, HEADERS[0]).unwrap();
+        assert_eq!(entries(pointed(&data, header, at::MAIN_TEXT).unwrap()).count(), 100);
+        assert_eq!(read(&data).unwrap().body, doc.body);
+        // One paragraph too long for a block's length.
+        doc.body.insert(Position::new(0, 0), &"x".repeat(70_000), &CharFormat::default());
+        assert_eq!(write(&doc), None);
+    }
+
+    #[test]
+    fn damaged_files_are_refused_or_read() {
+        let data = write(&full()).unwrap();
+        for cut in 0..data.len() {
+            assert!(read(&data[..cut]).is_err() || cut > data.len() - 200, "cut at {cut}");
+        }
+        // Every byte changed in a few ways: an error or some document, never a panic.
+        for i in 0..data.len() {
+            for value in [0, 0xff, 0xf0, 0xf7, data[i] ^ 0x80, data[i] ^ 1] {
+                let mut bad = data.clone();
+                bad[i] = value;
+                // The second header would save the day.
+                if i < BLOCKS {
+                    bad.copy_within(HEADERS[0]..HEADERS[0] + HEADER_LEN, HEADERS[1]);
+                }
+                let _ = read_any(&bad);
+            }
+        }
+        // An index whose entries all lead to one block does not fill the memory.
+        let mut bomb = vec![0; BLOCKS];
+        for (content, pointer) in [
+            (vec![b'x'; 60_000], None),
+            (vec![4, 0, 2, 0, 0, 64].repeat(10_000), Some(8)),
+            (vec![], Some(12)),
+            (vec![], Some(16)),
+        ] {
+            let at = bomb.len() as u32;
+            bomb.extend((content.len() as u16).to_be_bytes());
+            bomb.extend(content);
+            if let Some(pointer) = pointer {
+                bomb[pointer..pointer + 4].copy_from_slice(&at.to_be_bytes());
+            }
+        }
+        assert!(matches!(read(&bomb), Err(ReadError::Missing(_))));
+    }
+}

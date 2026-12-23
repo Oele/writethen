@@ -450,7 +450,7 @@ fn char_fields(f: &CharFormat, tables: &mut Tables) -> Vec<u8> {
 }
 
 /// The fields of a paragraph format record after the style number: 16 bytes and the tab stops.
-fn para_fields(p: &ParaFormat) -> Vec<u8> {
+pub(crate) fn para_fields(p: &ParaFormat) -> Vec<u8> {
     let points = |t: Twips| (t.0 / Twips::PER_POINT) as u16;
     let mut v = vec![0];
     put_u16(&mut v, points(p.left_margin));
@@ -495,7 +495,7 @@ fn put_escaped(out: &mut Vec<u8>, bytes: &[u8]) {
     }
 }
 
-fn record(out: &mut Vec<u8>, start: u8, fields: &[u8]) {
+pub(crate) fn record(out: &mut Vec<u8>, start: u8, fields: &[u8]) {
     out.push(start);
     put_escaped(out, fields);
     out.push(0xf7);
@@ -684,7 +684,7 @@ fn cell_fields(kind: u8, f: &CellFormat, r: &CellRect, tables: &mut Tables) -> V
     v
 }
 
-fn put_text(out: &mut Vec<u8>, text: &str) {
+pub(crate) fn put_text(out: &mut Vec<u8>, text: &str) {
     for c in text.chars() {
         match c {
             '\u{ad}' => out.push(0xf3),
@@ -779,7 +779,7 @@ fn style_sheet(styles: &StyleSheet, tables: &mut Tables) -> Vec<u8> {
 
 /// The settings block of type 15: 8 zero bytes and a Print Manager print record (`TPrint`,
 /// 120 bytes) as LaserWriter 8 makes it for US Letter at 100 %, with the paper's rectangles.
-fn print_record(paper: &Paper) -> Vec<u8> {
+pub(crate) fn print_record(paper: &Paper) -> Vec<u8> {
     let mut v = vec![0; 8];
     let [top, left, bottom, right] = paper.reach;
     // Landscape changes a bit of wDev (F5).

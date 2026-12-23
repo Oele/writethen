@@ -3,7 +3,7 @@
 //! FILE...`.
 
 use writethen_core::document::Break;
-use writethen_core::{style::StyleSheet, wn};
+use writethen_core::{style::StyleSheet, wn, wn2};
 
 fn main() {
     for path in std::env::args().skip(1) {
@@ -15,11 +15,10 @@ fn main() {
                 continue;
             }
         };
-        match wn::main_text_heights(&data) {
-            Ok(h) => println!("   block heights {h:?}"),
-            Err(e) => println!("   block heights: {e:?}"),
+        if let Ok(h) = wn::main_text_heights(&data) {
+            println!("   block heights {h:?}");
         }
-        let doc = match wn::read(&data) {
+        let doc = match wn2::read_any(&data) {
             Ok(d) => d,
             Err(e) => {
                 println!("   cannot parse: {e:?}");

@@ -18,7 +18,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match writethen_core::wn::read(&data) {
+    match writethen_core::wn2::read_any(&data) {
         Ok(doc) if text => {
             for p in &doc.body.paragraphs {
                 println!("{}", p.text());

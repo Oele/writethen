@@ -83,11 +83,11 @@ mod slot {
     pub const FONTS: usize = 7;
 }
 
-fn u16_at(d: &[u8], at: usize) -> Result<u16, ReadError> {
+pub(crate) fn u16_at(d: &[u8], at: usize) -> Result<u16, ReadError> {
     d.get(at..at + 2).map(|b| u16::from_be_bytes([b[0], b[1]])).ok_or(ReadError::Truncated)
 }
 
-fn u32_at(d: &[u8], at: usize) -> Result<u32, ReadError> {
+pub(crate) fn u32_at(d: &[u8], at: usize) -> Result<u32, ReadError> {
     d.get(at..at + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]])).ok_or(ReadError::Truncated)
 }
 
@@ -275,7 +275,7 @@ fn styles(content: &[u8], fonts: &[String], colors: &[Rgb]) -> Result<StyleSheet
     Ok(StyleSheet(sheet))
 }
 
-mod record {
+pub(crate) mod record {
     pub const CHAR: u8 = 0xff;
     pub const PARA: u8 = 0xfc;
     pub const FIELD: u8 = 0xfd;
@@ -379,7 +379,7 @@ fn para_format(r: &[u8]) -> Option<ParaFormat> {
 }
 
 /// Reads one byte of text or record, undoing the escape for bytes 0xf0 to 0xff.
-fn next_byte(text: &[u8], at: &mut usize) -> Option<u8> {
+pub(crate) fn next_byte(text: &[u8], at: &mut usize) -> Option<u8> {
     let b = *text.get(*at)?;
     *at += 1;
     if b == record::ESCAPE {
@@ -411,7 +411,7 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     };
 
     let table = slot_block(data, root, slot::SETTINGS, kind::SETTINGS).ok().flatten();
-    let pictures = Pictures { data, table: table.unwrap_or_default() };
+    let pictures = |n| picture(data, table.unwrap_or_default(), n);
 
     // The main text may be split over several blocks, at page and column breaks.
     let main = blocks(slot::MAIN_TEXT)?;
@@ -557,11 +557,8 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     Ok(doc)
 }
 
-/// Reads a story's text blocks into a story. Formatting carries over from one block to the
-/// next; a block may start with a page or column break. Paragraphs before the first paragraph
-/// record have Body Style's ruler with the story's own alignment.
 /// A text block: the break before it, whether it is kept on one page, its bytes.
-type Block<'a> = (Break, bool, &'a [u8]);
+pub(crate) type Block<'a> = (Break, bool, &'a [u8]);
 
 /// A table or cell record's fields (T1): its kind, state, a zero, the fill's colour, four
 /// borders of two bytes, six zeros, the rectangle, two zeros.
@@ -616,28 +613,24 @@ fn hold_places(story: &mut Story, places: &mut Vec<(Position, CharFormat)>) {
     }
 }
 
-/// What the pictures' numbers stand for (G1, H2): the entries of the table in the settings block,
-/// whose first eight are other settings. A picture's block has eight bytes before the picture.
-struct Pictures<'a> {
-    data: &'a [u8],
-    table: &'a [u8],
+/// The picture with a number (G1, H2): the entries of the table in the settings block, whose first
+/// eight are other settings. A picture's block has eight bytes before the picture. Empty if there
+/// is none.
+fn picture(data: &[u8], table: &[u8], number: u16) -> Vec<u8> {
+    let entry = 8 + 12 * usize::from(number);
+    let at = u32_at(table, entry + 4).unwrap_or(0) as usize;
+    let content = block(data, at, kind::PICTURE).unwrap_or_default();
+    content.get(8..).unwrap_or_default().to_vec()
 }
 
-impl Pictures<'_> {
-    /// The picture with a number; empty if there is none.
-    fn get(&self, number: u16) -> Vec<u8> {
-        let entry = 8 + 12 * usize::from(number);
-        let at = u32_at(self.table, entry + 4).unwrap_or(0) as usize;
-        let content = block(self.data, at, kind::PICTURE).unwrap_or_default();
-        content.get(8..).unwrap_or_default().to_vec()
-    }
-}
-
-fn story(
+/// Reads a story's text blocks into a story. Formatting carries over from one block to the
+/// next; a block may start with a page or column break. Text before the first records has the
+/// ruler and the characters given last. `pictures` gives the picture with a number.
+pub(crate) fn story(
     blocks: &[Block],
     fonts: &[String],
     colors: &[Rgb],
-    pictures: &Pictures,
+    pictures: &dyn Fn(u16) -> Vec<u8>,
     (ruler, chars): (ParaFormat, CharFormat),
 ) -> Result<Story, ReadError> {
     let mut story = Story { paragraphs: vec![Paragraph::new("", chars.clone(), ruler)] };
@@ -733,7 +726,7 @@ fn story(
                         }
                     }
                     record::GRAPHIC => {
-                        if let Some(g) = Graphic::from_record(&fields, |n| pictures.get(n)) {
+                        if let Some(g) = Graphic::from_record(&fields, pictures) {
                             *p = s.insert_graphic(*p, Arc::new(g), &format);
                         }
                     }

@@ -15,13 +15,13 @@
 //! (V6). `--marks` gives text in `<bold italic 18|...>` that format. `--fractional` turns Page Setup's Fractional Widths on, `--columns N` sets Page
 //! Setup's Number of Columns, `--wrap N` its Page Wrap Factor in points. With
 //! $WRITETHEN_LAB set, the heights the index blocks record come from the lab's screen font
-//! metrics; otherwise from a rough guess.
+//! metrics; otherwise from a rough guess. `--older` writes WriteNow 2.2 instead of 4.
 
 use writethen_core::document::{Break, Document, Pages, Paragraph, Position, Story, special};
 use writethen_core::format::{Alignment, Tab, TabKind, Underline, VerticalPosition};
 use writethen_core::layout::{Metrics, ScreenMetrics};
 use writethen_core::units::Twips;
-use writethen_core::{format::CharFormat, wn, wn_write};
+use writethen_core::{format::CharFormat, wn, wn_write, wn2};
 
 /// Every character 7 pixels wide; heights from the size.
 struct Rough;
@@ -130,7 +130,7 @@ fn main() {
     let (mut columns, mut wrap) = (None, None);
     let mut odd_header = None;
     let mut flag = |name: &str| args.iter().position(|a| a == name).map(|at| args.remove(at)).is_some();
-    let (fractional, marks) = (flag("--fractional"), flag("--marks"));
+    let (fractional, marks, older) = (flag("--fractional"), flag("--marks"), flag("--older"));
     while args.len() > 2 && args[0].starts_with("--") {
         let value = args.remove(1);
         match args.remove(0).as_str() {
@@ -158,7 +158,7 @@ fn main() {
         eprintln!("cannot read {input}: {e}");
         std::process::exit(1);
     });
-    let doc = match wn::read(&data) {
+    let doc = match wn2::read_any(&data) {
         Ok(doc) => doc,
         Err(wn::ReadError::NotWriteNow) => {
             let text = String::from_utf8_lossy(&data);
@@ -293,7 +293,11 @@ fn main() {
         Some(m) => m,
         None => &Rough,
     };
-    if let Err(e) = std::fs::write(output, wn_write::write(&doc, metrics)) {
+    let bytes = match older {
+        true => wn2::write(&doc).expect("short enough for WriteNow 2.2"),
+        false => wn_write::write(&doc, metrics),
+    };
+    if let Err(e) = std::fs::write(output, bytes) {
         eprintln!("cannot write {output}: {e}");
         std::process::exit(1);
     }

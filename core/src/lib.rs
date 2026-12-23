@@ -26,4 +26,5 @@ pub mod table;
 pub mod units;
 pub mod view;
 pub mod wn;
+pub mod wn2;
 pub mod wn_write;
