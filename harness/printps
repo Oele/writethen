@@ -46,11 +46,13 @@ for try in $(seq 1 20); do
     if "$PY" "$HERE/getfile" "$path" "$out" 2> /dev/null && [ -s "$out" ]; then exit 0; fi
   done
   # A document opened from the shared volume makes the dialog start in its folder there.
-  found=$(find "$LAB/shared" -name "$name" -mmin -10 -size +0 2> /dev/null | head -1)
+  found=$(find "$LAB/shared" \( -name .finf -o -name .rsrc \) -prune -o \
+    -type f -name "$name" -mmin -10 -size +0 -print 2> /dev/null | head -1)
   if [ -n "$found" ]; then
     size=-1   # wait until the driver has stopped writing it
     while [ "$(stat -c %s "$found")" != "$size" ]; do size=$(stat -c %s "$found"); sleep 2; done
-    cp "$found" "$out"; rm -f "$found"; exit 0
+    cp "$found" "$out"
+    dir=$(dirname "$found"); rm -f "$found" "$dir/.finf/$name" "$dir/.rsrc/$name"; exit 0
   fi
 done
 echo "printps: $name did not appear" >&2

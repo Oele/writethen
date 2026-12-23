@@ -19,6 +19,7 @@ LAB=${WRITETHEN_LAB:?}
 PY=${WRITETHEN_PYTHON:-python3}
 OUT=$LAB/docs/P1
 SHARED=$LAB/shared/P1
+SOURCES=$LAB/sources/P1
 m() { "$H/m" "$@"; }
 k() { local key; for key in "$@"; do m key "$key"; sleep 0.25; done; }
 size() { k alt+a; m menu 293 9 320 "$1"; sleep 2; }   # all text to the Size menu item at row y
@@ -31,18 +32,23 @@ variant() {
   # WriteNow was gone (and left a Clipboard-1 file as after a crash). The document is never
   # closed; the next start throws the disk away.
   "$H/wn" stop > /dev/null; "$H/wn" start > /dev/null; m close
-  [ -e "$SHARED/$file" ] || { echo "$SHARED/$file is gone" >&2; exit 1; }
+  # WriteNow removed lines100 from the shared volume during the first variant (twice; not yet
+  # understood), so every variant starts from a fresh copy and the log lists the folder.
+  cp "$SOURCES/$file" "$SHARED/$file"; cp "$SOURCES/.finf/$file" "$SHARED/.finf/$file"
   "$H/opendoc" "Unix:P1:$file"
   sleep 4
+  echo "$name opened: $(cd "$SHARED" && ls -A | tr '\n' ' ')"
   for c in "$@"; do eval "$c"; sleep 0.3; done
   m move 790 590; sleep 0.3; m shot "P1-$name" > /dev/null
   "$H/printps" "P1 $name.ps" "$OUT/$name.ps"
+  echo "$name printed: $(cd "$SHARED" && ls -A | tr '\n' ' ')"
   "$H/savedoc" "P1 $name" "$OUT/$name.wn" > /dev/null
+  echo "$name saved: $(cd "$SHARED" && ls -A | tr '\n' ' ')"
   echo "$name done"
 }
 
-mkdir -p "$OUT" "$SHARED/.finf"
-"$PY" - "$SHARED" <<'PYEOF'
+mkdir -p "$OUT" "$SHARED/.finf" "$SOURCES/.finf"
+"$PY" - "$SOURCES" <<'PYEOF'
 import os, sys
 out = sys.argv[1]
 words = ('alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike '
@@ -61,10 +67,9 @@ for name, text in files.items():
     open(os.path.join(out, '.finf', name), 'wb').write(b'nX^2nX^n' + b'\x01\x00' + b'\0' * 22)
 PYEOF
 (cd "$HERE/core" && cargo build -q --release --example wnrewrite)
-for f in "$SHARED"/*.txt; do
+for f in "$SOURCES"/*.txt; do
   "$HERE/target/release/examples/wnrewrite" "$f" "${f%.txt}"; rm "$f"
 done
-ls -l "$SHARED"
 
 "$H/wn" stop > /dev/null; "$H/wn" start > /dev/null
 m close
