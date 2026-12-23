@@ -46,11 +46,23 @@ Experiment P4 (each variant once) printed the 100-line document with other heade
 
 So the grid's spacing is the paper's height less the header and footer heights less 31 points: 631 with the defaults, 588 with a 108-point header or footer, 701 with 30-point ones. Each page's stretch is centred on the middle of the room between header and footer, (792 + header − footer) / 2 from the paper's top, which with equal heights is the middle of the paper. The same document with the 108-point header but without the "Set Header/Footer Height" flag printed the same pages. Where the 31 points come from, and whether paper size and Reduce or Enlarge change them, is not yet known.
 
+Experiment P5 (each variant once) printed 100 lines of mixed sizes, and 100 lines of 12 point with page breaks (Format ▸ Insert Page Break, written by WriteThen's writer):
+
+| Document | Pages: lines (top of the text in points from the paper's top) |
+|---|---|
+| 12 and 24 point in turn (lines of 16 and 28) | 28 (88), 29 (80), 29 (74), 14 (80) |
+| 9, 18 and 36 point in turn (16, 22 and 45) | 23 (86), 23 (75), 22 (94), 23 (75), 9 (71) |
+| page break before line 11 | 10 (80), 39 (84), 39 (84), 12 (73) |
+| page breaks before lines 11 and 51 | 10 (80), 39 (84), 1 (77), 39 (84), 11 (77) |
+| page break before line 40 | 39 (80), 39 (84), 22 (77) |
+
+The model holds for mixed line heights unchanged. A page break starts the grid afresh at the line after it: the text after the break is paginated as a document of its own would be (the 90 lines after a break before line 11 as P3's lines90 would; 40 and 50 lines as lines40 and lines50), and the page before the break ends as a document's last page does, its stretch running to its grid line: 10 lines start at 80, as a single page does. A break where the page was full anyway (before line 40) adds no page, but its page starts at 80, not 84. All 41 printouts of P1 to P5 agree with the core's `paginate`.
+
 The clip rectangle is one point taller than the page's lines (625 for 39 lines of 16), except on a page with a single line, where it is as tall as the line (16).
 
 ## Open questions
 
 - The 31 points the grid lacks: other paper sizes, the printer, Reduce or Enlarge.
-- Lines of different heights on a page, widows, and Keep with next; a line taller than a page.
+- Widows, Keep with next and other rules that may move a line to the next page; a line taller than a page; a column break in a one-column document.
 - Headers, footers, footnotes and page numbers on paper; Page Setup's reduction, landscape, two columns.
 - The Print dialog's own options: Reverse order, Odd Only, Even Only.

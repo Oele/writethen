@@ -67,21 +67,48 @@ impl Page {
     }
 }
 
-/// Splits a column of lines, each a (top, height) in points with the first at 0, into pages. A line taller than the window
-/// starts a page, whose window then reaches to the next break of the grid below its bottom
-/// (untested in WriteNow). An empty column gives one empty page.
-pub fn paginate(lines: &[(f64, f64)], frame: &PageFrame) -> Vec<Page> {
+/// A line of the main text's column, for [`paginate`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ColumnLine {
+    pub top: f64,
+    pub height: f64,
+    /// The line starts its paragraph, which has a page break before it.
+    pub page_break: bool,
+}
+
+/// Splits a column of lines, with the first at 0, into pages. A page break starts the grid
+/// afresh at the line after it, and the page before it ends as a document's last page does
+/// (P5). A line taller than the window starts a page, whose window then reaches to the next
+/// break of the grid below its bottom (untested in WriteNow). An empty column gives one empty
+/// page.
+pub fn paginate(lines: &[ColumnLine], frame: &PageFrame) -> Vec<Page> {
+    let mut pages = Vec::new();
+    let mut from = 0;
+    loop {
+        let to = (from + 1..lines.len()).find(|&i| lines[i].page_break).unwrap_or(lines.len());
+        pages.extend(section(lines, from..to, frame));
+        if to >= lines.len() {
+            return pages;
+        }
+        from = to;
+    }
+}
+
+/// The pages of the lines from one page break to the next.
+fn section(lines: &[ColumnLine], range: Range<usize>, frame: &PageFrame) -> Vec<Page> {
     let window = frame.window();
-    let mut starts: Vec<(usize, f64)> = vec![(0, lines.first().map_or(0.0, |l| l.0))];
-    let mut boundary = window;
-    for (i, &(top, height)) in lines.iter().enumerate() {
-        if top + height <= boundary {
+    let origin = lines.get(range.start).map_or(0.0, |l| l.top);
+    let mut starts: Vec<(usize, f64)> = vec![(range.start, origin)];
+    let mut boundary = origin + window;
+    for i in range.clone() {
+        let bottom = lines[i].top + lines[i].height;
+        if bottom <= boundary {
             continue;
         }
         if starts.last().is_some_and(|s| s.0 < i) {
-            starts.push((i, top));
+            starts.push((i, lines[i].top));
         }
-        while top + height > boundary {
+        while bottom > boundary {
             boundary += window;
         }
     }
@@ -91,7 +118,7 @@ pub fn paginate(lines: &[(f64, f64)], frame: &PageFrame) -> Vec<Page> {
             let (first, start) = starts[k];
             let (end_line, end) = match starts.get(k + 1) {
                 Some(&(next, next_top)) => (next, next_top),
-                None => (lines.len(), window * count as f64),
+                None => (range.end, origin + window * count as f64),
             };
             Page { lines: first..end_line, start, top: (frame.middle() - (end - start) / 2.0).floor() }
         })
@@ -104,8 +131,8 @@ mod tests {
 
     const LETTER: PageFrame = PageFrame { paper_height: 792.0, header: 65.0, footer: 65.0 };
 
-    fn column(n: usize, h: f64) -> Vec<(f64, f64)> {
-        (0..n).map(|i| (i as f64 * h, h)).collect()
+    fn column(n: usize, h: f64) -> Vec<ColumnLine> {
+        (0..n).map(|i| ColumnLine { top: i as f64 * h, height: h, page_break: false }).collect()
     }
 
     fn summary(pages: &[Page]) -> Vec<(usize, f64)> {
@@ -130,13 +157,31 @@ mod tests {
     }
 
     #[test]
+    fn page_breaks() {
+        // P5 "breaks": page breaks before Line 011 and Line 051 of 100.
+        let mut lines = column(100, 16.0);
+        lines[10].page_break = true;
+        lines[50].page_break = true;
+        let pages = paginate(&lines, &LETTER);
+        assert_eq!(summary(&pages), [(10, 80.0), (39, 84.0), (1, 77.0), (39, 84.0), (11, 77.0)]);
+        assert_eq!(pages[1].paper_y(160.0), 84.0);
+        // A break before the first line changes nothing.
+        let mut lines = column(3, 16.0);
+        lines[0].page_break = true;
+        assert_eq!(summary(&paginate(&lines, &LETTER)), [(3, 80.0)]);
+    }
+
+    #[test]
     fn a_line_taller_than_the_window() {
-        let lines = [(0.0, 16.0), (16.0, 700.0), (716.0, 16.0), (732.0, 600.0)];
+        let lines: Vec<ColumnLine> = [(0.0, 16.0), (16.0, 700.0), (716.0, 16.0), (732.0, 600.0)]
+            .iter()
+            .map(|&(top, height)| ColumnLine { top, height, page_break: false })
+            .collect();
         let pages = paginate(&lines, &LETTER);
         assert_eq!(pages.iter().map(|p| p.lines.clone()).collect::<Vec<_>>(), [0..1, 1..3, 3..4]);
     }
 
-    /// Lays out the main text of every document printed in P1 to P4 and compares each page's
+    /// Lays out the main text of every document printed in P1 to P5 and compares each page's
     /// lines and its top with WriteNow's PostScript: the clip rectangle each page draws in
     /// starts at the top of its first line, in the driver's coordinates (31 points below the
     /// paper's top on the LaserWriter).
@@ -149,7 +194,7 @@ mod tests {
         let metrics = ScreenMetrics::parse(&metrics);
         let mut failures = Vec::new();
         let mut seen = 0;
-        for experiment in ["P1", "P2", "P3", "P4"] {
+        for experiment in ["P1", "P2", "P3", "P4", "P5"] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
             paths.sort();
@@ -164,8 +209,11 @@ mod tests {
                 let mut lines = Vec::new();
                 let mut y = 0.0;
                 for p in &doc.body.paragraphs {
-                    for l in lay_out(p, &metrics, &Frame::new(&p.format, doc.paper.width)) {
-                        lines.push((y, l.height));
+                    for (k, l) in
+                        lay_out(p, &metrics, &Frame::new(&p.format, doc.paper.width)).iter().enumerate()
+                    {
+                        let page_break = k == 0 && p.break_before != crate::document::Break::None;
+                        lines.push(ColumnLine { top: y, height: l.height, page_break });
                         y += l.height;
                     }
                 }
