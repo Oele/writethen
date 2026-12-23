@@ -39,6 +39,7 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - [x] The ruler ([spec/ruler.md](../spec/ruler.md), R1, R2): markers, tabs, snapping, line spacing, Undo; all 22 logs of R2 replay. Several paragraphs with rulers of their own (R3), the spacing buttons held down (R4), centimetres and Ruler Reduction (D3).
 - [x] Scrolling ([spec/screen.md](../spec/screen.md), [spec/keyboard.md](../spec/keyboard.md), K4, K5): how far keys, clicks and typing move the window, ⌘↑ and ⌘↓ in a long document, Go to Page… and Go to Selection. The session shows every line of the 283 pictures where WriteNow drew it.
 - [x] Saving as text and RTF ([spec/export.md](../spec/export.md), X1, X2): the core gives the same text as WriteNow, and Save As… in both shells saves a copy, as WriteNow does.
+- [x] Documents of WriteNow 2.2 and older ([spec/file-format-2.md](../spec/file-format-2.md), O1 to O3): both shells open them and save as WriteNow 2.2. The core (`core/src/wn2.rs`) reads what WriteNow 4 made of @N@ such files as WriteNow does, 27 of them written by WriteNow 1 or 2 themselves; 2.2 files it writes open in WriteNow with the same content.
 - What each command does.
 - Behaviour per area: typing and selection, keyboard navigation, ruler and paragraph formatting, character formatting, styles, undo, find and replace, views (document, page, header, footer, footnote), pagination, columns, footnotes, headers and footers, tables, graphics, spelling, printing.
 - The file format, from documents that differ in one property at a time, checked against libmwaw.

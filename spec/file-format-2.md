@@ -1,0 +1,101 @@
+# WriteNow 2.2 and older: file format, opening and saving
+
+WriteNow 4.0.2 opens documents of WriteNow 2.2 and older and can save as WriteNow 2.2 (*Save as type: WriteNow 2.2* in File ▸ Save As…). This page is about that format, and about what WriteNow does with such files. Where it comes from:
+
+- **O1**: documents of earlier experiments, which differ in one thing, saved by WriteNow 4 as WriteNow 2.2 and opened again (@O1@ variants, once each).
+- **O2**: @O2@ documents that WriteNow 1, 2 and 3 themselves wrote between 1986 and the 1990s, opened by WriteNow 4 and saved as WriteNow 4 (once each). They are public: shareware manuals, a magazine article and Apple's own label sheets, from disks and CD-ROMs of the time. None of them is in this repository.
+- **O3**: documents that WriteThen wrote as WriteNow 2.2, opened by WriteNow 4 (@O3@ variants, once each).
+
+No WriteNow 1 or 2 was run. What is said about those versions comes from their documents and from how WriteNow 4 reads them.
+
+## The file
+
+File type `nX^d`, creator `nX^n`, no resource fork and no signature. Numbers are big-endian; offsets count from the start of the data fork.
+
+| Offset | Size | Meaning |
+|---|---|---|
+| 0x000 | 8 | 0 |
+| 0x008 | 252 | the header |
+| 0x104 | 252 | the header again |
+| 0x200 | | the blocks, one after another to the end of the file |
+
+WriteNow 4 writes the same header twice. In six of the 27 old documents the second is another one, with an earlier end of the file and other places for the indexes: the header of the save before. The first is the newer one in all six. WriteThen reads the first, and the second if the first leads nowhere.
+
+A **block** is a length of two bytes and as many bytes of content, so at most 65 535. A **pointer** is a byte of flags and three bytes for the offset of a block, which leaves room for 16 MB.
+
+### The header
+
+Offsets from the start of the file, for the first copy. It is an earlier form of the tail of WriteNow 4's root ([file-format.md](file-format.md), "The root's tail").
+
+| Offset | Size | Meaning | What WriteNow 4 writes |
+|---|---|---|---|
+| 0x08 | 4 | pointer to the index of the main text | |
+| 0x0c | 4 | pointer to the index of the headers and footers | |
+| 0x10 | 4 | pointer to the index of the footnotes | |
+| 0x14 | 4 | pointer to a block of numbers of four bytes after its own length (2 bytes): *unknown*, perhaps words the spelling checker was to skip. 9 of the 27 old documents have 1 to 36 of them that look like chance numbers | 8 and one 0 |
+| 0x18 | 4 | pointer to the Print Manager's print record (`TPrint`, 120 bytes) | |
+| 0x40 | 2 | *unknown* | 0x0900, as in all old documents |
+| 0x4e | 8 | *unknown*, perhaps the window's place | 86, 86, 349, 581 |
+| 0x5a | 2 | the height of the default footer and 1: 65 for four lines of 16 | 66 |
+| 0x64 | 2 | the height of the header of the last page seen and 1, *likely* | 66 |
+| 0x6c | 2 | left binding margin | 0 |
+| 0x70 | 2 | right binding margin | 0 |
+| 0x76 | 1 | number of columns | 1 |
+| 0x77 | 1 | 1, 2 or 3 in the old documents, *unknown* | 1 |
+| 0x78 | 2 | column width | 612 |
+| 0x7a | 2 | where the last column starts: 0 with one, the column width with two, twice that with three | 0 |
+| 0x7c | 4 | 72 and 72, in two old documents 72 and 80: the resolution | 72, 72 |
+| 0x80 | 2 | Starting Page Number (O1 startpage5) | 1 |
+| 0x82 | 2 | Page Wrap Factor: 6 in Apple's label sheets, else 24 | 24 |
+| 0x84 | 2 | page height | 792 |
+| 0x86 | 2 | page width, less both binding margins | 612 |
+| 0x88 | 8 | how far the paper reaches around the printer's area, as in WriteNow 4 | 31, 30, 759, 582 |
+| 0x90 | 2 | Ruler Reduction in percent, *likely*: 100 in all | 100 |
+| 0x92 | 2 | the footnotes' Starting Number less 1, times 32 (O1 footstart3); the bits below: 1 in three old documents, *unknown* | 0 |
+| 0x96 | 12 | the start of the selection: pointer to the text block, the offset in it, and where it is on the page | the first block, 8, 32767 |
+| 0xa2 | 12 | the end of the selection | the same |
+| 0xb8 | 2 | 0, 0x00ff or 0xff00, *unknown* | 0x00ff |
+| 0xc0 | 16 | the length of the file, three times in old documents and then a number of its own | four times |
+
+The lengths are in points. The other words are 0 in what WriteNow 4 writes; in old documents some look like addresses in the Mac's memory (0x1c to 0x2f).
+
+Reduce or Enlarge is in the print record, the word at offset 50, but only if the LaserWriter's driver filled it in: the byte at 24 is 3 then. The ImageWriter's driver has 576, 640 or 1728 there. The same goes for WriteNow 4's documents: some that came with WriteNow 3 and 4 have such a record.
+
+### Index blocks
+
+Entries of six bytes: a pointer to a text block and the height of its text in pixels. WriteNow 4 writes 64 for every height, 10 for a footnote; WriteNow 4 reads it all the same. The pointer's flags:
+
+| Bit | Meaning |
+|---|---|
+| 0x80 | the entry stands for what a marker in the main text brings in; its text is in the index of the headers and footers or of the footnotes |
+| 0x40 | the block holds paragraph records |
+| 0x20 | the block holds character records |
+| 0x10 | the block starts on a new page |
+| 0x08 | @BIT08@ |
+| 0x04 | the entry is in use: set in all |
+| 0x01 | @BIT01@ |
+
+An attached entry has 0x84 and what it brings in: 1 a footnote, 2 a header, 3 a footer. For a header or footer 0x20 says that it is for all pages, 0x40 for odd pages only, and neither for even pages only (O1 evenonly, oddonly): 0xa6, 0xc6 and 0x86 for a header. These are the flags of WriteNow 4's entries, with 0x40 and 0x04 the other way round.
+
+The first two entries of the index of the headers and footers are the default header and footer; after them comes one for each marker in the main text, in the order of the markers, as in WriteNow 4. A new document's default ones are four carriage returns without a record.
+
+## Text
+
+Mac OS Roman, paragraphs ended by 0x0d, tabs 0x09, with the same special bytes as WriteNow 4 has: 0xf0 the escape for the bytes from 0xf0 up (F3 highchars), 0xf3 a soft hyphen, 0xf4 a footnote's reference, 0xf5 and 0xf6 where a new header and footer start, and records from a byte of 0xf8 or more to 0xf7.
+
+| Record | Fields |
+|---|---|
+| 0xff, characters | font (2 bytes, the Mac OS's font family number), size (1), style (1) |
+| 0xf9, raised text | how far, in points (1 byte): 4 for Superscript, below 0 for Subscript |
+| 0xfc, paragraph | left margin, right margin, first line (2 bytes each), alignment (1), line spacing (1), tabs (2 bytes each) |
+| 0xfd, field | 0 the page number, 1 the date, 2 the time, 3 a footnote's number |
+| 0xfe, picture | height, width (2 bytes each), then the picture as in a PICT file without its first 512 bytes |
+| 0xfa, tab with a leader | the character that fills the tab's room (1 byte): a full stop in the table of contents of one old document |
+
+- The style's bits are WriteNow 4's: 1 bold, 2 italic, 4 underline, 8 outline, 0x10 shadow, 0x20 condense, 0x40 extend.
+- The two character records are independent: text stays raised through a change of font.
+- The right margin counts from the left edge: 540 on a page of 612 points is one inch from the right. In the main text and the footnotes that is the column's left edge, in headers and footers the page's.
+- The alignment is 0 left, 1 justified, 2 centred, 3 right, and 0x80 more for fixed line spacing. A tab is four times its place in points and its kind in the lowest two bits, as in WriteNow 4.
+- Formatting holds from a record to the next, also from block to block, and also from one header, footer or footnote to the next: thirteen of the fourteen headers of one old manual have no records of their own, and WriteNow 4 gives them all the ruler of the first.
+- Text before the first record is Geneva 12 in @DEFAULT@. For two columns of 234 points WriteNow 4 made that 14 points on both sides (O1 columns2, the only such document).
+

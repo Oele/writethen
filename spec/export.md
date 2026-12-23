@@ -1,6 +1,6 @@
 # Saving as text and RTF
 
-What WriteNow 4.0.2 writes when File ▸ Save As… is set to Text, Text with line breaks or RTF (Microsoft). Experiment X1 (ten documents, each once) made a document with a table, a date and a time, a horizontal line, a page number, page and column breaks, soft hyphens and typed quotation marks, and saved it in each format. The plain documents of E1 and F1 to F3 were saved as RTF before (spec/editing.md, spec/file-format.md).
+What WriteNow 4.0.2 writes when File ▸ Save As… is set to Text, Text with line breaks or RTF (Microsoft). WriteNow 2.2 has a page of its own ([file-format-2.md](file-format-2.md)). Experiment X1 (ten documents, each once) made a document with a table, a date and a time, a horizontal line, a page number, page and column breaks, soft hyphens and typed quotation marks, and saved it in each format. The plain documents of E1 and F1 to F3 were saved as RTF before (spec/editing.md, spec/file-format.md).
 
 ## A copy
 

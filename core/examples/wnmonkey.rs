@@ -16,6 +16,7 @@ use writethen_core::session::{Case, Session, StyleCommand, TableItem, ViewKind};
 use writethen_core::spelling::Words;
 use writethen_core::table::line;
 use writethen_core::units::Twips;
+use writethen_core::wn2;
 
 static PLACE: Mutex<String> = Mutex::new(String::new());
 
@@ -421,7 +422,25 @@ fn round_trip(doc: &Document, metrics: &ScreenMetrics) -> Result<(), String> {
         let at = (0..256).find(differs).unwrap_or(0);
         return Err(format!("written and read: {:?} {:?}", doc.styles.0.get(at), back.styles.0.get(at)));
     }
-    differ(doc, &back).map_or(Ok(()), |d| Err(format!("written and read: {d}")))
+    if let Some(d) = differ(doc, &back) {
+        return Err(format!("written and read: {d}"));
+    }
+    // WriteNow 2.2 keeps less, but of what is left it loses nothing.
+    let older = |doc: &Document| {
+        let bytes = wn2::write(doc).ok_or("too long for WriteNow 2.2")?;
+        wn2::read(&bytes).map_err(|e| format!("not read back as WriteNow 2.2: {e:?}"))
+    };
+    let first = older(doc)?;
+    let texts = |doc: &Document| -> Vec<String> {
+        let mut body = doc.body.clone();
+        body.flatten_tables(false);
+        std::iter::once(&body).chain(&doc.footnotes).map(|s| s.text()).collect()
+    };
+    if texts(&first) != texts(doc) {
+        return Err(format!("as WriteNow 2.2: {:?} for {:?}", texts(&first), texts(doc)));
+    }
+    let second = older(&first)?;
+    differ(&first, &second).map_or(Ok(()), |d| Err(format!("as WriteNow 2.2 again: {d}")))
 }
 
 /// Whether the paragraphs of the tables' cells all name their style, as the file has it.

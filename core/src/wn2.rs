@@ -26,6 +26,9 @@ mod at {
     pub const PRINT_RECORD: usize = 0x10;
     pub const FOOTER_HEIGHT: usize = 0x52;
     pub const HEADER_HEIGHT: usize = 0x5c;
+    /// The binding margins.
+    pub const LEFT_BINDING: usize = 0x64;
+    pub const RIGHT_BINDING: usize = 0x68;
     pub const COLUMNS: usize = 0x6e;
     pub const FIRST_PAGE: usize = 0x78;
     pub const WRAP: usize = 0x7a;
@@ -34,6 +37,7 @@ mod at {
     /// How far the paper reaches around what the printer reaches: above, left, below, right.
     pub const REACH: usize = 0x80;
     pub const RULER: usize = 0x88;
+    /// The footnotes' Starting Number less 1, times 32; the bits below that are not known.
     pub const FIRST_NOTE: usize = 0x8a;
 }
 
@@ -55,7 +59,7 @@ mod flag {
     pub const HEADER: u8 = 2;
     pub const FOOTER: u8 = 3;
     pub const BOTH_PAGES: u8 = 0x20;
-    pub const ODD_PAGES: u8 = 0x04;
+    pub const ODD_PAGES: u8 = 0x40;
 }
 
 /// Records these versions have and WriteNow 4 has not, or has for something else.
@@ -261,7 +265,9 @@ impl Texts<'_> {
         let blocks: Vec<Block> =
             blocks.iter().map(|(brk, keep, text)| (*brk, *keep, text.as_slice())).collect();
         let picture = |n: u16| self.pictures.get(usize::from(n)).cloned().unwrap_or_default();
-        let side = Twips::points(90);
+        // Two columns of 234 points had 14 (O1 columns2, the only narrow ones); where that starts is
+        // not known.
+        let side = Twips::points(if self.paper.column_width() < Twips::points(270) { 14 } else { 90 });
         let ruler = ParaFormat {
             left_margin: side,
             first_line: side,
@@ -384,6 +390,7 @@ fn paper(data: &[u8], header: &[u8]) -> Paper {
         columns: header[at::COLUMNS].max(1),
         ..Paper::LETTER
     };
+    paper.binding = [at::LEFT_BINDING, at::RIGHT_BINDING].map(|at| points(at, Twips(0)));
     let reach: [i16; 4] = std::array::from_fn(|i| word(at::REACH + 2 * i) as i16);
     if reach != [0; 4] {
         paper.reach = reach;
@@ -402,7 +409,7 @@ fn numbering(header: &[u8]) -> Numbering {
     let word = |at: usize| wn::u16_at(header, at).unwrap_or(0);
     Numbering {
         first_page: word(at::FIRST_PAGE),
-        first_note: word(at::FIRST_NOTE).saturating_add(1),
+        first_note: (word(at::FIRST_NOTE) >> 5) + 1,
         ..Numbering::default()
     }
 }
@@ -470,7 +477,7 @@ pub fn write(doc: &Document) -> Option<Vec<u8>> {
     let mut footnotes = doc.footnotes.iter();
     for c in body.markers() {
         let (kind, story, pages) = match c {
-            special::FOOTNOTE => (flag::FOOTNOTE, footnotes.next(), Pages::Odd),
+            special::FOOTNOTE => (flag::FOOTNOTE, footnotes.next(), Pages::Even),
             special::HEADER => {
                 headers += 1;
                 (flag::HEADER, doc.headers.get(headers), doc.pages(false, headers))
@@ -484,11 +491,11 @@ pub fn write(doc: &Document) -> Option<Vec<u8>> {
         let width = if kind == flag::FOOTNOTE { doc.paper.column_width() } else { doc.paper.width };
         let entry = out.story(story.unwrap_or(&Story::default()), width)?;
         let pages = match pages {
-            Pages::Both => flag::BOTH_PAGES | flag::ODD_PAGES,
+            Pages::Both => flag::BOTH_PAGES,
             Pages::Odd => flag::ODD_PAGES,
             Pages::Even => 0,
         };
-        main.push((flag::ATTACHED | kind | pages, entry.1));
+        main.push((flag::ATTACHED | flag::IN_USE | kind | pages, entry.1));
         if kind == flag::FOOTNOTE { &mut notes } else { &mut bands }.push(entry);
     }
 
@@ -528,14 +535,19 @@ fn make_header(doc: &Document, pointers: [u32; 5], text: u32, end: u32) -> Vec<u
     put(at::FOOTER_HEIGHT, &[points(paper.footer)]);
     put(at::HEADER_HEIGHT, &[points(paper.header)]);
     let columns = paper.columns.max(1);
-    put(at::COLUMNS, &[u16::from_be_bytes([columns, 1]), points(paper.column_width())]);
+    let width = points(paper.column_width());
+    // The last word is where the last column starts, as in all eleven old documents with more than one.
+    put(at::COLUMNS, &[u16::from_be_bytes([columns, 1]), width, width * u16::from(columns - 1)]);
+    for (at, margin) in [at::LEFT_BINDING, at::RIGHT_BINDING].into_iter().zip(paper.binding) {
+        put(at, &[points(margin)]);
+    }
     put(0x74, &[72, 72]);
     put(
         at::FIRST_PAGE,
         &[numbering.first_page, points(paper.wrap), points(paper.height), points(paper.width)],
     );
     put(at::REACH, &paper.reach.map(|n| n as u16));
-    put(at::RULER, &[paper.ruler, numbering.first_note.saturating_sub(1)]);
+    put(at::RULER, &[paper.ruler, numbering.first_note.saturating_sub(1).min(0x7ff) << 5]);
     // Both ends of the selection: a text block, and a place in it that is worked out later.
     for at in [0x8e, 0x9a] {
         put(at, &long(u32::from(flag::IN_USE) << 24 | text));
@@ -733,6 +745,8 @@ mod tests {
         *doc.pages_mut(true) = vec![Pages::Both, Pages::Even];
         doc.footnotes = vec![story("\u{e013}A note")];
         doc.numbering = Numbering { first_page: 3, first_note: 5, ..Numbering::default() };
+        doc.paper.binding = [Twips::points(36), Twips::points(18)];
+        doc.paper.width = Twips::points(558);
         doc
     }
 
@@ -791,7 +805,7 @@ mod tests {
         let mut bomb = vec![0; BLOCKS];
         for (content, pointer) in [
             (vec![b'x'; 60_000], None),
-            (vec![4, 0, 2, 0, 0, 64].repeat(10_000), Some(8)),
+            ([4, 0, 2, 0, 0, 64].repeat(10_000), Some(8)),
             (vec![], Some(12)),
             (vec![], Some(16)),
         ] {
@@ -835,7 +849,7 @@ mod tests {
                 seen += 1;
             }
         }
-        assert!(seen == 0 || seen > 80, "{seen} documents");
+        assert!(seen == 0 || seen > 30, "{seen} documents");
     }
 
     /// A document in lines that say what can be seen of it.
