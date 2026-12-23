@@ -8,10 +8,11 @@
 //! interface is declared in `include/writethen.h`.
 
 use std::ffi::{CStr, CString, c_char, c_void};
-use writethen_core::format::{CharFormat, Underline, VerticalPosition};
+use writethen_core::format::{Alignment, CharFormat, LineSpacing, TabKind, Underline, VerticalPosition};
 use writethen_core::layout::Metrics;
 use writethen_core::print;
 use writethen_core::session::{Session, ViewKind};
+use writethen_core::units::Twips;
 use writethen_core::view::{Piece, View};
 
 /// QuickDraw's style bits, as the shell's measuring functions get them.
@@ -532,6 +533,135 @@ pub unsafe extern "C" fn wt_style(session: *mut WtSession, item: i32) -> i32 {
     0
 }
 
+/// What the menus' check marks and the ruler show, as JSON; free with wt_string_free:
+/// `{"font":"Geneva","size":12,"style":0,"underline":0,"strike":false,"vertical":0,
+/// "color":[0,0,0],"ruler":{"origin":0,"width":612,"left":72,"first":72,"right":540,
+/// "alignment":0,"spacing":16,"fixed":false,"tabs":[{"at":108,"kind":0},…]}}`, the first
+/// selected character's format (`style`, `underline` and `vertical` as in wt_view_json) and the
+/// first selected paragraph's ruler. Positions are points from `origin`, the ruler's 0 in the
+/// view; alignment is 0 left, 1 justified, 2 centred, 3 right, as the ruler's buttons are; a
+/// tab's kind 0 left, 1 centre, 2 right, 3 decimal, as its wells are.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_format_json(session: *mut WtSession) -> *mut c_char {
+    unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| {
+        let (f, r) = (s.current_format(), s.shown_ruler());
+        let (origin, width) = s.ruler_place();
+        let (spacing, fixed) = match r.line_spacing {
+            LineSpacing::Fixed(t) => (t, true),
+            LineSpacing::Flexible(t) => (t, false),
+        };
+        let tabs: Vec<String> = r
+            .tabs
+            .iter()
+            .map(|t| {
+                let kind = TAB_KINDS.iter().position(|&k| k == t.kind).unwrap_or(0);
+                format!(r#"{{"at":{},"kind":{kind}}}"#, t.position.as_points())
+            })
+            .collect();
+        into_c(format!(
+            r#"{{"font":{},"size":{},"style":{},"underline":{},"strike":{},"vertical":{},"color":[{},{},{}],"ruler":{{"origin":{origin},"width":{width},"left":{},"first":{},"right":{},"alignment":{},"spacing":{},"fixed":{fixed},"tabs":[{}]}}}}"#,
+            json_string(&f.font),
+            f.size,
+            style_bits(&f),
+            f.underline as u8,
+            f.strike,
+            vertical_number(f.vertical),
+            f.color.red,
+            f.color.green,
+            f.color.blue,
+            r.left_margin.as_points(),
+            r.first_line.as_points(),
+            width - r.right_margin.as_points(),
+            ALIGNMENTS.iter().position(|&a| a == r.alignment).unwrap_or(0),
+            spacing.as_points(),
+            tabs.join(",")
+        ))
+    })
+}
+
+/// The ruler's alignment buttons, from the left.
+const ALIGNMENTS: [Alignment; 4] = [Alignment::Left, Alignment::Justify, Alignment::Center, Alignment::Right];
+
+/// The ruler's tab wells, from the left.
+const TAB_KINDS: [TabKind; 4] = [TabKind::Left, TabKind::Center, TabKind::Right, TabKind::Decimal];
+
+/// 1 for superscript, -1 for subscript.
+fn vertical_number(v: VerticalPosition) -> i8 {
+    match v {
+        VerticalPosition::Superscript => 1,
+        VerticalPosition::Subscript => -1,
+        VerticalPosition::Normal => 0,
+    }
+}
+
+fn twips(points: f64) -> Twips {
+    Twips((points * 20.0).round() as i32)
+}
+
+/// The ruler's alignment buttons (0 to 3 as in wt_format_json), for the paragraphs the
+/// selection touches.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_ruler_align(session: *mut WtSession, alignment: u32) {
+    if let (Some(s), Some(&a)) = (unsafe { self::session(session) }, ALIGNMENTS.get(alignment as usize)) {
+        s.change_rulers(|r| r.alignment = a);
+    }
+}
+
+/// Drops a margin's marker at `to` (points as in wt_format_json): `marker` 0 for the left
+/// margin, which takes the first line's mark along, 1 for the first line, 2 for the right margin;
+/// `key` 1 with Shift held (only the paragraphs whose ruler is as the first one's change), 2 with
+/// Command (each moves by the same distance), else 0.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_ruler_marker(session: *mut WtSession, marker: u32, to: f64, key: u32) {
+    use writethen_core::ruler::{DragKey, Marker};
+    if let Some(s) = unsafe { self::session(session) } {
+        let (marker, to) = match marker {
+            0 => (Marker::LeftMargin, to),
+            1 => (Marker::FirstLine, to),
+            _ => (Marker::RightMargin, s.ruler_place().1 - to),
+        };
+        let key = [DragKey::None, DragKey::Shift, DragKey::Command][key.min(2) as usize];
+        s.drag_ruler_marker(marker, twips(to), key);
+    }
+}
+
+/// A tab dragged on the ruler from `from` to `to`: a negative `from` takes a new one of `kind`
+/// out of its well, a negative `to` drops it off the ruler, which removes it.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_ruler_tab(session: *mut WtSession, from: f64, to: f64, kind: u32) {
+    if let Some(s) = unsafe { self::session(session) } {
+        let kind = TAB_KINDS[kind.min(3) as usize];
+        let place = |points: f64| (points >= 0.0).then(|| twips(points));
+        s.change_rulers(|r| writethen_core::ruler::drag_tab(r, place(from), place(to), kind));
+    }
+}
+
+/// The ruler's line spacing, in points, fixed or flexible.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_ruler_spacing(session: *mut WtSession, points: f64, fixed: bool) {
+    if let Some(s) = unsafe { self::session(session) } {
+        let t = twips(points.clamp(1.0, 500.0));
+        s.change_rulers(|r| {
+            r.line_spacing = if fixed { LineSpacing::Fixed(t) } else { LineSpacing::Flexible(t) };
+        });
+    }
+}
+
 /// Style ▸ Color: a colour, 16 bits per component (the palette's are in the core's
 /// `session::PALETTE`).
 ///
@@ -562,11 +692,12 @@ pub unsafe extern "C" fn wt_undo_item(session: *mut WtSession) -> *mut c_char {
 }
 
 /// The view as JSON: `{"lines":[{"top":…,"height":…,"baseline":…,"pieces":[{"x":…,
-/// "text":"…","font":"Geneva","size":12,"style":0,"color":[0,0,0],"vertical":0}]}],
-/// "highlight":[{"x":…,"y":…,"width":…,"height":…}],"caret":{…} or null,
+/// "text":"…","font":"Geneva","size":12,"style":0,"color":[0,0,0],"vertical":0,"underline":0,
+/// "strike":false}]}],"highlight":[{"x":…,"y":…,"width":…,"height":…}],"caret":{…} or null,
 /// "pages":[{"x":0,"y":…,"width":…,"height":…}],"scroll":…}`, with "view", "decorations",
 /// "rules", "bars" and "alert" as writethen.h says. `style` holds the WT_ bits;
-/// `vertical` is 1 for superscript, -1 for subscript; colours are 16-bit RGB. Positions are
+/// `vertical` is 1 for superscript, -1 for subscript (4 points up or down); `underline` is 0
+/// for none, 1 to 7 for the Underline submenu's items; colours are 16-bit RGB. Positions are
 /// points in the page view: pages as large as the paper, one below the other with a grey
 /// band of 10 between them; `scroll` is how far down the window shows it.
 ///
@@ -701,7 +832,7 @@ pub unsafe extern "C" fn wt_insert_table(session: *mut WtSession, format: u8, co
 
 /// The table palette, shown while `wt_view_json`'s "palette" is true: tools 1 to 7 from the
 /// top (add columns, add rows, remove columns, remove rows, cut into rows, cut into columns,
-/// the dimmed one). Returns 0, or 1 for what WriteThen does not do yet. Alerts come up in
+/// join the chosen cells). Returns 0, or 1 for what WriteThen does not do yet. Alerts come up in
 /// the view's "alert".
 ///
 /// # Safety
@@ -802,13 +933,8 @@ fn pieces_json(pieces: &[Piece]) -> String {
         .iter()
         .map(|p| {
             let f = &p.format;
-            let vertical = match f.vertical {
-                VerticalPosition::Superscript => 1,
-                VerticalPosition::Subscript => -1,
-                _ => 0,
-            };
             format!(
-                r#"{{"x":{},"text":{},"font":{},"size":{},"style":{},"color":[{},{},{}],"vertical":{}}}"#,
+                r#"{{"x":{},"text":{},"font":{},"size":{},"style":{},"color":[{},{},{}],"vertical":{},"underline":{},"strike":{}}}"#,
                 p.x,
                 json_string(&p.text),
                 json_string(&f.font),
@@ -817,7 +943,9 @@ fn pieces_json(pieces: &[Piece]) -> String {
                 f.color.red,
                 f.color.green,
                 f.color.blue,
-                vertical
+                vertical_number(f.vertical),
+                f.underline as u8,
+                f.strike
             )
         })
         .collect();
@@ -1249,19 +1377,19 @@ mod tests {
             let highlight =
                 json.split(r#""highlight":["#).nth(1).unwrap().split(r#"],"caret""#).next().unwrap();
             assert_eq!(highlight.matches(r#"{"x""#).count(), 4, "{json}");
-            // Just inserted, the table is the tools' whole choice: two rows more.
-            assert_eq!(wt_table_tool(s, 2), 0);
-            // The new cells are chosen, so typing goes into the first of them.
-            wt_type(s, c"x".as_ptr());
+            // Every cell is chosen: without their rows nothing would be left.
             assert_eq!(wt_table_tool(s, 4), 0);
             let json = take(wt_view_json(s));
             assert!(json.contains(r#""alert":"This operation will delete the entire table"#), "{json}");
             assert_eq!(wt_key(s, c"alt+period".as_ptr()), 0);
+            // As many rows more as are chosen, the new ones chosen: typing goes into the first.
+            assert_eq!(wt_table_tool(s, 2), 0);
+            assert_eq!(wt_chosen_cells(s), 4);
+            wt_type(s, c"x".as_ptr());
             wt_table_fill(s, 0x4444, 0, 0);
             let json = take(wt_view_json(s));
             assert!(json.contains(r#""color":[17476,0,0]"#), "{json}");
-            // In a table just inserted the edges are the table's own: a double line on its left
-            // one goes to the chosen cell, the fifth, which is there.
+            // A double line on the left of the chosen cell, the fifth.
             assert_eq!(wt_chosen_cells(s), 1);
             wt_table_borders(s, [-1, -1, -1, 5, -1, -1].as_ptr());
             let json = take(wt_print_json(s));
@@ -1274,7 +1402,7 @@ mod tests {
             let doc = writethen_core::wn::read(&data).unwrap();
             let table = doc.body.paragraphs.iter().find_map(|p| p.table_before.as_deref()).unwrap();
             assert_eq!(table.cells.len(), 8);
-            assert_eq!(table.format.borders[3], [5, 0]);
+            assert_eq!(table.cells[4].format.borders[3], [5, 0]);
             wt_session_free(s);
         }
     }

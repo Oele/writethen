@@ -74,18 +74,19 @@ pub fn new_table(
                 4 => f.borders = [[0, 0]; 4],
                 _ => {}
             }
-            // Formats 7 and 8 leave the first column empty below the heading, but in a table
-            // of two columns, where 7 keeps it white and 8 makes it black (T1c g7, g8; T2
-            // f7big, f8big: 3 by 3).
+            let mut rect = rect(c, c + 1);
+            // In formats 7 and 8 the first column is one cell below the heading, black in 8 (T1c
+            // g7, g8; T2 f7big: 3 by 3).
             if matches!(format.0, 7 | 8) && c == 0 {
-                if columns > 2 {
+                if r > 1 {
                     continue;
                 }
+                rect.bottom = ((rows as i32 - 1) * (h - 1) + h) as i16;
                 if format.0 == 8 {
                     f.fill = Rgb::BLACK;
                 }
             }
-            cells.push(Cell { kind: 2, format: f, rect: rect(c, c + 1), story: story.clone() });
+            cells.push(Cell { kind: 2, format: f, rect, story: story.clone() });
         }
     }
     let right = cells.iter().map(|c| c.rect.right).max().unwrap_or(0);
@@ -100,77 +101,99 @@ pub fn new_table(
 /// A cell's text laid out in its box: positions from the box's top left corner, which lies
 /// [`INSET`] inside the cell.
 pub fn cell_layout(cell: &Cell, metrics: &dyn Metrics) -> Layout {
-    let width = f64::from(cell.rect.right - cell.rect.left) - 2.0 * INSET;
-    Layout::new(&cell.story, metrics, Twips((width * f64::from(Twips::PER_POINT)) as i32))
+    Layout::new(&cell.story, metrics, text_width(cell))
 }
 
-/// Sets the rows' heights from the cells' text: a row is as high as its tallest cell's text
-/// and 2·[`INSET`] (T1 cellret: 38 points for two 16-point lines), and the rows below move
-/// with it, each sharing its top line with the bottom line of the row above. A cell over
-/// several rows grows the last of them if its text needs more.
-pub fn refit(table: &mut Table, metrics: &dyn Metrics) {
-    // What the table record's rectangle has beyond the cells (after rows were added, T3c)
-    // stays. Records of the table's kind inside the table are left as they are.
-    let extra = (table.rect.bottom - cells_bottom(table)).max(0);
-    let rows: Vec<usize> = (0..table.cells.len()).filter(|&i| table.cells[i].kind == 2).collect();
-    let mut tops: Vec<i16> = rows.iter().map(|&i| table.cells[i].rect.top).collect();
-    tops.sort_unstable();
-    tops.dedup();
-    let row_of = |y: i16| tops.iter().position(|&t| t >= y).unwrap_or(tops.len());
-    // Each cell's first row and the row after its last.
-    let spans: Vec<(usize, usize)> = rows
-        .iter()
-        .map(|&i| table.cells[i].rect)
-        .map(|r| (row_of(r.top), row_of(r.bottom - 1).max(row_of(r.top) + 1)))
-        .collect();
-    let needs: Vec<i32> = rows
-        .iter()
-        .map(|&i| (cell_layout(&table.cells[i], metrics).height() + 2.0 * INSET).round() as i32)
-        .collect();
-    // Room between a row's cells and the next row stays (T3f twice: rows added a second time
-    // to a whole table went below its record's rectangle, past white space).
-    let mut gaps = vec![0; tops.len()];
-    for k in 0..tops.len().saturating_sub(1) {
-        let ending = rows.iter().zip(&spans).filter(|&(_, &(_, b))| b == k + 1);
-        if let Some(bottom) = ending.map(|(&i, _)| table.cells[i].rect.bottom).max() {
-            gaps[k] = i32::from(tops[k + 1] - (bottom - 1)).max(0);
-        }
+/// The width a cell's text is laid out in.
+pub fn text_width(cell: &Cell) -> Twips {
+    Twips::points(i32::from(cell.rect.right - cell.rect.left) - 2 * INSET as i32)
+}
+
+/// What each cell's text needs from the cell's top line to its bottom line: its own height and
+/// 2·[`INSET`], less the shared line (T1 cellret: a cell of two 16-point lines is 38 points high).
+pub fn needs(table: &Table, metrics: &dyn Metrics) -> Vec<i32> {
+    let need = |c: &Cell| (cell_layout(c, metrics).height() + 2.0 * INSET).round() as i32 - 1;
+    table.cells.iter().map(|c| if c.kind == 2 { need(c) } else { 0 }).collect()
+}
+
+/// Makes the rows as high as the cells' text needs. `before` is what the cells needed before an
+/// edit: the rows of those that need less now shrink too, as far as the other cells let them (T15
+/// fourback). Otherwise a row that is higher stays so (T10 add; T15 copied: an empty copy of a
+/// row of two lines kept its height, also when a letter was typed in it).
+///
+/// The table is cut into bands at every cell's top and bottom line; a cell over several bands
+/// that needs more or less height than they have shares the difference among them by their
+/// heights, from the top, the last taking what is left (T10 four, T14 tall, tall3cut, tallercut,
+/// T15 fourback). The cells below move along.
+pub fn refit(table: &mut Table, metrics: &dyn Metrics, before: &[i32]) {
+    let cells: Vec<usize> = (0..table.cells.len()).filter(|&i| table.cells[i].kind == 2).collect();
+    let lines_of = |i: usize| [table.cells[i].rect.top, table.cells[i].rect.bottom - 1];
+    let mut lines: Vec<i16> = cells.iter().flat_map(|&i| lines_of(i)).collect();
+    lines.sort_unstable();
+    lines.dedup();
+    let mut heights: Vec<i32> = lines.windows(2).map(|w| i32::from(w[1]) - i32::from(w[0])).collect();
+    if heights.is_empty() {
+        return;
     }
-    let mut heights = vec![0; tops.len()];
-    for (&(a, b), &need) in spans.iter().zip(&needs) {
-        if b == a + 1 {
-            heights[a] = heights[a].max(need);
-        }
+    // Each cell's bands, and what its text needs.
+    let needs = needs(table, metrics);
+    let shrinks = |i: usize| before.len() == needs.len() && needs[i] < before[i];
+    let mut spans: Vec<(usize, std::ops::Range<usize>, i32)> = Vec::with_capacity(cells.len());
+    for &i in &cells {
+        let [a, b] = lines_of(i).map(|y| lines.partition_point(|&l| l < y));
+        spans.push((i, a..b.max(a + 1).min(heights.len()), needs[i]));
     }
-    for (&(a, b), &need) in spans.iter().zip(&needs) {
-        if b > a + 1 {
-            let have: i32 =
-                heights[a..b].iter().sum::<i32>() - (b - a - 1) as i32 + gaps[a..b - 1].iter().sum::<i32>();
-            if have < need {
-                heights[b - 1] += need - have;
+    // Cells in one band first.
+    spans.sort_by_key(|(_, bands, _)| bands.len());
+    let mut least = vec![1; heights.len()];
+    for (_, bands, need) in spans.iter().filter(|(_, bands, _)| bands.len() == 1) {
+        least[bands.start] = least[bands.start].max(*need);
+    }
+    for (i, bands, need) in &spans {
+        let have: i32 = heights[bands.clone()].iter().sum();
+        if *need < have && !shrinks(*i) || *need == have {
+            continue;
+        }
+        share(&mut heights[bands.clone()], &least[bands.clone()], *need);
+        // A cell over several rows keeps the height it needs (T15 besidefull).
+        for (_, others, need) in spans.iter().filter(|_| *need < have) {
+            let missing = need - heights[others.clone()].iter().sum::<i32>();
+            if let Some(band) = bands.clone().rev().find(|b| others.contains(b)).filter(|_| missing > 0) {
+                heights[band] += missing;
             }
         }
     }
-    let mut new_tops = Vec::with_capacity(tops.len() + 1);
-    let mut y = 0;
-    for (h, gap) in heights.iter().zip(&gaps) {
-        new_tops.push(y);
-        y += h - 1 + gap;
+    let mut tops = vec![i32::from(lines[0])];
+    for h in &heights {
+        tops.push(tops[tops.len() - 1] + h);
     }
-    new_tops.push(y);
-    for (&i, &(a, b)) in rows.iter().zip(&spans) {
-        let cell = &mut table.cells[i];
-        cell.rect.top = new_tops[a] as i16;
-        cell.rect.bottom = (new_tops[b] + 1 - gaps[b - 1]) as i16;
+    for (i, bands, _) in spans {
+        let rect = &mut table.cells[i].rect;
+        (rect.top, rect.bottom) = (tops[bands.start] as i16, (tops[bands.end] + 1) as i16);
     }
-    table.rect.bottom = cells_bottom(table) + extra;
+    table.rect.bottom = cells_bottom(table);
 }
 
-/// The cells' state bytes as WriteNow saves them (T1 to T3c): 5 for every cell right after
-/// Insert Table, all chosen; 1 for each of them once a click outside the table ends that; 1
-/// for the cell the insertion point went to by typing, Tab or a click, 0 for the others.
+/// Shares `total`, or what the bands need `least` when that is more, among bands of these
+/// heights by them, the last taking what is left; then each gets at least its `least` (T15 four:
+/// 34 and 35 points became 21 and 22; shrinkpast: 54 and 31 became 37 and 22).
+fn share(heights: &mut [i32], least: &[i32], total: i32) {
+    let (mut total, mut have) = (total.max(least.iter().sum()), heights.iter().sum::<i32>());
+    let last = heights.len() - 1;
+    for (k, (h, least)) in heights.iter_mut().zip(least).enumerate() {
+        let part = if k == last { total } else { total * *h / have.max(1) };
+        have -= *h;
+        total -= part;
+        *h = part.max(*least);
+    }
+}
+
+/// The cells' state bytes as WriteNow saves them: 5 for each of several chosen cells while the
+/// insertion point is in the table, which shows them highlighted (T1: all of them after Insert
+/// Table; T8 bold: two that a drag chose), 1 once it has left the table (T1c); 1 for the cell
+/// the insertion point went to by typing, Tab or a click, 0 for the others.
 pub mod state {
-    pub const INSERTED: u8 = 5;
+    pub const SHOWN: u8 = 5;
     pub const CHOSEN: u8 = 1;
 }
 
@@ -180,6 +203,14 @@ pub fn choose(table: &mut Table, chosen: std::ops::Range<usize>) {
         if cell.kind == 2 {
             cell.format.state = if chosen.contains(&i) { state::CHOSEN } else { 0 };
         }
+    }
+}
+
+/// Sets the chosen cells' states for a table that has the insertion point: several are shown.
+pub fn show_chosen(table: &mut Table) {
+    let state = if chosen(table) > 1 { state::SHOWN } else { state::CHOSEN };
+    for cell in table.cells.iter_mut().filter(|c| c.is_chosen()) {
+        cell.format.state = state;
     }
 }
 
@@ -231,65 +262,49 @@ pub mod line {
 
 /// How many cells are chosen.
 pub fn chosen(table: &Table) -> usize {
-    table.cells.iter().filter(|c| c.kind == 2 && c.format.state != 0).count()
+    table.cells.iter().filter(|c| c.is_chosen()).count()
 }
 
 /// The Borders dialog's OK (T4b to T4g): gives the chosen cells' lines the styles picked for
 /// them: those of the top, right, bottom and left edges, and of the level and the upright
 /// lines inside; None leaves a line as it is. The edges are those round the chosen cells, and
 /// the cells next to them change along ([`line::shared`]); with several cells the table record
-/// keeps the lines inside (T4g upright). When the palette acts on the `whole` table (T4c
-/// fresh, neighbour), the edges are the table's own, which the table record keeps, and every
-/// other line of the chosen cells is one inside, also towards cells that are not chosen, which
-/// do not change (T4b fournone, T4c row, middle, T4d corner, T4g three, down, six).
-pub fn set_borders(table: &mut Table, styles: [Option<u8>; 6], whole: bool) {
-    let is_chosen = |c: &Cell| c.kind == 2 && c.format.state != 0;
-    if let Some(r) = chosen_span(table).filter(|_| !whole) {
-        let several = chosen(table) > 1;
-        for cell in table.cells.iter_mut().filter(|c| c.kind == 2) {
-            let n = cell.rect;
-            if is_chosen(cell) {
-                let edge = [n.top == r.top, n.right == r.right, n.bottom == r.bottom, n.left == r.left];
-                for (side, edge) in edge.into_iter().enumerate() {
-                    let style = if edge { styles[side] } else { styles[4 + side % 2].map(line::inside) };
-                    if let Some(style) = style {
-                        cell.format.borders[side] = [style, 0];
-                    }
-                }
-                continue;
-            }
-            let beside = n.top < r.bottom - 1 && n.bottom - 1 > r.top;
-            let over = n.left < r.right - 1 && n.right - 1 > r.left;
-            let touches = [
-                over && n.bottom - 1 == r.top,
-                beside && n.left == r.right - 1,
-                over && n.top == r.bottom - 1,
-                beside && n.right - 1 == r.left,
-            ];
-            for (side, touches) in touches.into_iter().enumerate() {
-                if let (true, Some(style)) = (touches, styles[side]) {
-                    cell.format.borders[(side + 2) % 4] = [line::shared(style), 0];
+/// keeps the lines inside (T4g upright).
+pub fn set_borders(table: &mut Table, styles: [Option<u8>; 6]) {
+    let Some(r) = chosen_span(table) else { return };
+    let several = chosen(table) > 1;
+    for cell in table.cells.iter_mut().filter(|c| c.kind == 2) {
+        let n = cell.rect;
+        if cell.format.state != 0 {
+            let edge = [n.top == r.top, n.right == r.right, n.bottom == r.bottom, n.left == r.left];
+            for (side, edge) in edge.into_iter().enumerate() {
+                let style = if edge { styles[side] } else { styles[4 + side % 2].map(line::inside) };
+                if let Some(style) = style {
+                    cell.format.borders[side] = [style, 0];
                 }
             }
+            continue;
         }
-        if several {
-            let [_, _, _, _, level, upright] = styles.map(|s| s.map(line::inside));
-            keep_borders(table, [level, upright, level, upright]);
+        let beside = n.top < r.bottom - 1 && n.bottom - 1 > r.top;
+        let over = n.left < r.right - 1 && n.right - 1 > r.left;
+        let touches = [
+            over && n.bottom - 1 == r.top,
+            beside && n.left == r.right - 1,
+            over && n.top == r.bottom - 1,
+            beside && n.right - 1 == r.left,
+        ];
+        for (side, touches) in touches.into_iter().enumerate() {
+            if let (true, Some(style)) = (touches, styles[side]) {
+                // What the cell draws further in stays (T4c neighbour: a thick line lost the
+                // pixel on the edge).
+                let own = &mut cell.format.borders[(side + 2) % 4];
+                *own = [line::shared(style) | own[0] & 6, 0];
+            }
         }
-        return;
     }
-    let [top, right, bottom, left, ..] = styles;
-    keep_borders(table, [top, right, bottom, left]);
-    let all = cells_span(table);
-    for cell in table.cells.iter_mut().filter(|c| is_chosen(c)) {
-        let r = cell.rect;
-        let outer = [r.top == all.top, r.right == all.right, r.bottom == all.bottom, r.left == all.left];
-        for (side, outer) in outer.into_iter().enumerate() {
-            let style = if outer { styles[side] } else { styles[4 + side % 2].map(line::inside) };
-            if let Some(style) = style {
-                cell.format.borders[side] = [style, 0];
-            }
-        }
+    if several {
+        let [_, _, _, _, level, upright] = styles.map(|s| s.map(line::inside));
+        keep_borders(table, [level, upright, level, upright]);
     }
 }
 
@@ -304,13 +319,11 @@ fn keep_borders(table: &mut Table, styles: [Option<u8>; 4]) {
 
 /// The rectangle the chosen cells span, if any are chosen.
 pub fn chosen_span(table: &Table) -> Option<CellRect> {
-    table.cells.iter().filter(|c| c.kind == 2 && c.format.state != 0).map(|c| c.rect).reduce(|a, b| {
-        CellRect {
-            top: a.top.min(b.top),
-            left: a.left.min(b.left),
-            bottom: a.bottom.max(b.bottom),
-            right: a.right.max(b.right),
-        }
+    table.cells.iter().filter(|c| c.is_chosen()).map(|c| c.rect).reduce(|a, b| CellRect {
+        top: a.top.min(b.top),
+        left: a.left.min(b.left),
+        bottom: a.bottom.max(b.bottom),
+        right: a.right.max(b.right),
     })
 }
 
@@ -318,13 +331,12 @@ pub fn chosen_span(table: &Table) -> Option<CellRect> {
 /// brings them back: all chosen, as in a new table (T5 cellcut).
 pub fn chosen_cells(table: &Table) -> Option<Table> {
     let span = chosen_span(table)?;
-    let mut cells: Vec<Cell> =
-        table.cells.iter().filter(|c| c.kind == 2 && c.format.state != 0).cloned().collect();
+    let mut cells: Vec<Cell> = table.cells.iter().filter(|c| c.is_chosen()).cloned().collect();
     for cell in &mut cells {
         let r = &mut cell.rect;
         (r.top, r.bottom) = (r.top - span.top, r.bottom - span.top);
         (r.left, r.right) = (r.left - span.left, r.right - span.left);
-        cell.format.state = state::INSERTED;
+        cell.format.state = state::SHOWN;
     }
     Some(Table {
         format: CellFormat { borders: [[0, 0]; 4], ..CellFormat::default() },
@@ -346,12 +358,26 @@ fn cells_span(table: &Table) -> CellRect {
         .unwrap_or_default()
 }
 
-/// Whether removing the chosen cells' rows or columns would remove the whole table: the
-/// chosen cells span a whole row or a whole column (T3e selrow: the second row chosen, tool 4
-/// brought the alert; one cell did not).
-pub fn removal_takes_all(table: &Table) -> bool {
+/// Whether removing the columns, or the rows, that the chosen cells span would leave nothing.
+/// (One whole row of three went without an alert: T14 rowcancel.)
+pub fn removal_takes_all(table: &Table, columns: bool) -> bool {
     let (all, Some(span)) = (cells_span(table), chosen_span(table)) else { return false };
-    (span.left, span.right) == (all.left, all.right) || (span.top, span.bottom) == (all.top, all.bottom)
+    if columns {
+        (span.left, span.right) == (all.left, all.right)
+    } else {
+        (span.top, span.bottom) == (all.top, all.bottom)
+    }
+}
+
+/// Chooses every cell in the columns the chosen cells span.
+pub fn choose_columns(table: &mut Table) {
+    let Some(span) = chosen_span(table) else { return };
+    for c in table.cells.iter_mut().filter(|c| c.kind == 2) {
+        if c.rect.left >= span.left && c.rect.right <= span.right {
+            c.format.state = state::CHOSEN;
+        }
+    }
+    show_chosen(table);
 }
 
 /// An empty cell like `c`, for a cell a tool adds: its first paragraph's formats, no text.
@@ -369,8 +395,8 @@ fn sort_cells(table: &mut Table) {
     }
 }
 
-/// The table palette's tool 4 (T3e delrow): the rows the chosen cells span go, the cells
-/// below move up, and every cell is chosen afterwards. Cells reaching into those rows from
+/// The table palette's tool 4 (T3 tool4): the rows the chosen cells span go and the cells
+/// below move up. Cells reaching into those rows from
 /// outside them shrink (untested).
 pub fn remove_rows(table: &mut Table) {
     let Some(span) = chosen_span(table) else { return };
@@ -383,13 +409,12 @@ pub fn remove_rows(table: &mut Table) {
         } else if c.rect.bottom > span.top + 1 {
             c.rect.bottom -= gone.min(c.rect.bottom - span.top - 1);
         }
-        c.format.state = state::CHOSEN;
     }
     table.rect.bottom -= gone;
 }
 
-/// The table palette's tool 3 (T3e delcol): the columns the chosen cells span go, the cells
-/// right of them move left, the table narrows, and every cell is chosen afterwards.
+/// The table palette's tool 3 (T3 tool3): the columns the chosen cells span go, the cells
+/// right of them move left, and the table narrows.
 pub fn remove_columns(table: &mut Table) {
     let Some(span) = chosen_span(table) else { return };
     let gone = span.right - 1 - span.left;
@@ -401,98 +426,88 @@ pub fn remove_columns(table: &mut Table) {
         } else if c.rect.right > span.left + 1 {
             c.rect.right -= gone.min(c.rect.right - span.left - 1);
         }
-        c.format.state = state::CHOSEN;
     }
     table.rect.right -= gone;
 }
 
-/// The table palette's tool 2 with chosen cells (T3e addrow: B2 chosen, one empty row below
-/// the second, chosen; T3c with the whole table: as many rows as it has, below it): as many
-/// rows as the chosen cells span go below them, copies of those rows emptied (T4f fill2: B2
-/// filled, the middle one of three new rows has its colour), and the cells below move down. The table record's rectangle grows by twice their height. The
-/// new cells are the chosen ones.
-pub fn add_rows_below(table: &mut Table, span: CellRect, metrics: &dyn Metrics) {
-    let mut tops: Vec<i16> = table
-        .cells
-        .iter()
-        .filter(|c| c.kind == 2 && c.rect.top >= span.top && c.rect.bottom <= span.bottom)
-        .map(|c| c.rect.top)
-        .collect();
-    tops.sort_unstable();
-    tops.dedup();
-    if tops.is_empty() {
-        return;
-    }
-    let row =
-        |&top: &i16| table.cells.iter().filter(|c| c.kind == 2 && c.rect.top == top).map(emptied).collect();
-    let rows: Vec<Vec<Cell>> = tops.iter().map(row).collect();
-    let (before, record) = (cells_bottom(table), table.rect.bottom);
-    let at = span.bottom - 1;
-    // Rows of one point first, at the place; the cells below move past them; refit gives every
-    // row its height.
-    let n = tops.len() as i16;
+/// The table palette's tool 1 where the table leaves room (T8 first, second): emptied copies
+/// of the cells `span` holds go right of it, chosen, and what stood there moves right. A cell
+/// that reaches over the place becomes wider (assumed).
+pub fn add_columns_right(table: &mut Table, span: CellRect) {
+    let width = span.right - 1 - span.left;
+    let inside = |c: &Cell| c.kind == 2 && c.rect.left >= span.left && c.rect.right <= span.right;
+    let mut new: Vec<Cell> = table.cells.iter().filter(|c| inside(c)).map(emptied).collect();
     for c in table.cells.iter_mut().filter(|c| c.kind == 2) {
         c.format.state = 0;
-        if c.rect.top >= at {
-            c.rect.top += n;
-            c.rect.bottom += n;
+        if c.rect.left >= span.right - 1 {
+            c.rect.left += width;
+            c.rect.right += width;
+        } else if c.rect.right > span.right {
+            c.rect.right += width;
         }
     }
-    for (top, row) in (at..).zip(rows) {
-        for mut cell in row {
-            cell.rect.top = top;
-            cell.rect.bottom = top + 2;
-            cell.format.state = state::CHOSEN;
-            table.cells.push(cell);
-        }
+    for cell in &mut new {
+        cell.rect.left += width;
+        cell.rect.right += width;
+        cell.format.state = state::SHOWN;
     }
+    table.cells.extend(new);
     sort_cells(table);
-    refit(table, metrics);
-    table.rect.bottom = record + 2 * (cells_bottom(table) - before);
+    table.rect.right += width;
 }
 
-/// The table palette's tool 5 (T3e cuth: B2 chosen): each chosen cell gets an empty cell
-/// below it, in a new row; the other cells of its row reach down over the new row, and the
-/// rows below move down. The cut cell and the new one are chosen.
-pub fn split_rows(table: &mut Table, metrics: &dyn Metrics) {
-    let mut bottoms: Vec<i16> =
-        table.cells.iter().filter(|c| c.kind == 2 && c.format.state != 0).map(|c| c.rect.bottom).collect();
-    bottoms.sort_unstable();
-    bottoms.dedup();
-    let extra = table.rect.bottom - cells_bottom(table);
-    // From the lowest, so that the places above stay put.
-    for &bottom in bottoms.iter().rev() {
-        let at = bottom - 1;
-        let mut new = Vec::new();
-        for c in table.cells.iter_mut().filter(|c| c.kind == 2) {
-            if c.rect.top >= at {
-                c.rect.top += 1;
-                c.rect.bottom += 1;
-            } else if c.rect.bottom == bottom {
-                if c.format.state != 0 {
-                    let mut cell = emptied(c);
-                    cell.rect.top = at;
-                    cell.rect.bottom = at + 2;
-                    new.push(cell);
-                }
-                c.rect.bottom += 1;
-                if c.format.state != 0 {
-                    c.rect.bottom = bottom;
-                }
-            }
+/// The table palette's tool 2 (T3c addrow, T4h pairadd): empty copies of the rows the chosen
+/// cells span go below them, as high as those (T10 add), and the cells below move down. The new
+/// cells are the chosen ones. A cell over one of the rows and one outside them is not copied but
+/// reaches down over the new rows (T15 addbeside, addbesidelow).
+pub fn add_rows_below(table: &mut Table, span: CellRect, metrics: &dyn Metrics) {
+    let (at, height) = (span.bottom - 1, span.bottom - 1 - span.top);
+    let mut new = Vec::new();
+    for c in table.cells.iter_mut().filter(|c| c.kind == 2) {
+        if c.rect.top >= span.top && c.rect.bottom <= span.bottom {
+            let mut cell = emptied(c);
+            cell.rect.top += height;
+            cell.rect.bottom += height;
+            cell.format.state = state::CHOSEN;
+            new.push(cell);
+        } else if c.rect.top >= at {
+            c.rect.top += height;
+            c.rect.bottom += height;
+        } else if c.rect.bottom > at {
+            c.rect.bottom += height;
         }
-        table.cells.extend(new);
+        c.format.state = 0;
     }
+    if new.is_empty() {
+        return;
+    }
+    table.cells.extend(new);
     sort_cells(table);
-    refit(table, metrics);
-    table.rect.bottom = cells_bottom(table) + extra.max(0);
+    refit(table, metrics, &[]);
+}
+
+/// The table palette's tool 5 (T3e cuth): each chosen cell is cut into two halves one above the
+/// other, sharing the line between them, the lower one empty; both are chosen. The rows then grow
+/// as the halves need (T14 tallcut, tall3cut, T15 cutshort).
+pub fn split_rows(table: &mut Table, metrics: &dyn Metrics) {
+    let mut new = Vec::new();
+    for c in table.cells.iter_mut().filter(|c| c.is_chosen()) {
+        let middle = c.rect.top + (c.rect.bottom - c.rect.top) / 2;
+        let mut cell = emptied(c);
+        cell.rect.top = middle;
+        c.rect.bottom = middle + 1;
+        new.push(cell);
+    }
+    table.cells.extend(new);
+    sort_cells(table);
+    refit(table, metrics, &[]);
 }
 
 /// The table palette's tool 6 (T3e cutv: B2 chosen): each chosen cell is cut into two halves
 /// side by side, sharing the line between them, the second empty; both are chosen.
 pub fn split_columns(table: &mut Table) {
     let mut new = Vec::new();
-    for c in table.cells.iter_mut().filter(|c| c.kind == 2 && c.format.state != 0) {
+    for c in table.cells.iter_mut().filter(|c| c.is_chosen()) {
         let middle = c.rect.left + (c.rect.right - c.rect.left) / 2;
         let mut cell = emptied(c);
         cell.rect.left = middle;
@@ -503,17 +518,42 @@ pub fn split_columns(table: &mut Table) {
     sort_cells(table);
 }
 
+/// The table palette's tool 7, the tape (T10, T13): the chosen cells become one, with the first
+/// one's formats and all their paragraphs, from left to right and row by row.
+pub fn join(table: &mut Table, metrics: &dyn Metrics) {
+    let Some(span) = chosen_span(table) else { return };
+    let (chosen, mut cells): (Vec<Cell>, Vec<Cell>) =
+        std::mem::take(&mut table.cells).into_iter().partition(|c| c.is_chosen());
+    // The right and the bottom line are the last one's (T10 filled).
+    let joined = chosen.into_iter().reduce(|mut first, next| {
+        let [_, right, bottom, _] = next.format.borders;
+        (first.format.borders[1], first.format.borders[2]) = (right, bottom);
+        first.story.append(next.story);
+        first
+    });
+    cells.extend(joined.map(|mut c| {
+        c.rect = span;
+        c.format.state = state::CHOSEN;
+        c
+    }));
+    table.cells = cells;
+    sort_cells(table);
+    refit(table, metrics, &[]);
+}
+
 /// The bottom of the table's lowest cell.
 fn cells_bottom(table: &Table) -> i16 {
     table.cells.iter().filter(|c| c.kind == 2).map(|c| c.rect.bottom).max().unwrap_or(0)
 }
 
-/// The table palette's tool 2 while the whole table is chosen for the tools, and Tab in the
-/// last cell (T3, T3b, T3c): as many rows as the table has go below it (see
-/// [`add_rows_below`]).
-pub fn add_rows(table: &mut Table, metrics: &dyn Metrics) {
-    let span = cells_span(table);
+/// Tab in the last cell (T3 tabend): an empty row like the last one goes below it; the number of
+/// its first cell.
+pub fn add_last_row(table: &mut Table, metrics: &dyn Metrics) -> usize {
+    let count = table.cells.len();
+    choose(table, count - 1..count);
+    let Some(span) = chosen_span(table) else { return 0 };
     add_rows_below(table, span, metrics);
+    table.cells.iter().position(Cell::is_chosen).unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -617,7 +657,7 @@ mod tests {
             c.rect.bottom = c.rect.top + 22;
         }
         ours.rect.bottom = ours.cells.iter().map(|c| c.rect.bottom).max().unwrap();
-        refit(&mut ours, &metrics);
+        refit(&mut ours, &metrics, &[]);
         assert_eq!(
             ours.cells.iter().map(|c| c.rect).collect::<Vec<_>>(),
             theirs.cells.iter().map(|c| c.rect).collect::<Vec<_>>()
@@ -630,9 +670,39 @@ mod tests {
         let mut t = new_table(2, 2, Format(1), 468, &empty(), &Fixed);
         let format = CharFormat::default();
         t.cells[0].story.insert(crate::document::Position::new(0, 0), "A1\rmore", &format);
-        refit(&mut t, &Fixed);
+        refit(&mut t, &Fixed, &[]);
         let rects: Vec<(i16, i16)> = t.cells.iter().map(|c| (c.rect.top, c.rect.bottom)).collect();
         assert_eq!(rects, [(0, 38), (0, 38), (37, 59), (37, 59)]);
         assert_eq!(t.rect.bottom, 59);
+    }
+
+    /// T15 fourback, copied: a cell over two rows of 34 and 35 points grows by a line and
+    /// shrinks again; a row that is higher than its text keeps that height.
+    #[test]
+    fn rows_share_what_a_cell_over_them_needs() {
+        let mut t = new_table(2, 3, Format(1), 468, &empty(), &Fixed);
+        t.cells.remove(2);
+        t.cells[0].rect.bottom = 43;
+        let format = CharFormat::default();
+        let blank = t.cells[0].story.clone();
+        let bottoms = |t: &Table| [t.cells[1].rect.bottom, t.cells[2].rect.bottom, t.rect.bottom];
+        let type_in = |t: &mut Table, text: &str| {
+            let before = needs(t, &Fixed);
+            t.cells[0].story = blank.clone();
+            t.cells[0].story.insert(crate::document::Position::new(0, 0), text, &format);
+            refit(t, &Fixed, &before);
+        };
+        type_in(&mut t, "1\r2\r3\r4");
+        assert_eq!(bottoms(&t), [35, 70, 91]);
+        type_in(&mut t, "1\r2\r3\r4\r5");
+        assert_eq!(bottoms(&t), [42, 86, 107]);
+        type_in(&mut t, "1\r2\r3\r4");
+        assert_eq!(bottoms(&t), [34, 70, 91]);
+        type_in(&mut t, "");
+        assert_eq!(bottoms(&t), [22, 44, 65]); // T15 four
+        t.cells[3].rect.bottom += 16;
+        t.cells[4].rect.bottom += 16;
+        refit(&mut t, &Fixed, &[]);
+        assert_eq!(bottoms(&t), [22, 44, 81]);
     }
 }

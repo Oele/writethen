@@ -14,10 +14,27 @@ Observed in WriteNow 4.0.2 on System 7.5.5, untitled document, default settings.
 - Inactive, the ruler is only its scale: a click at y 53, where the active ruler has its alignment buttons, falls on the window's title bar and does nothing (ST4 addruler, twice). The core takes clicks from y 41 down as the title bar's.
 - A selection that ends at a paragraph's start, as a triple-click's does, does not bring that paragraph under the ruler: after a triple-click in the first of two paragraphs, the right-alignment button changed only the first (ST4b addruler).
 
-## Markers
+- A click in the text makes the ruler inactive and puts the insertion point at the start of the first of its paragraphs. When that is the start of the text, the window scrolls to the top of the page (E1, E4); at the third paragraph it stayed (R2 paste). Typing does the same and goes in there; the paragraph shown as selected is not replaced (R2 typing).
+- Select All while the ruler is active selects everything, and the ruler then applies to it (R2 tabsetall).
 
-- Dragging the first-line-indent marker moves only that marker. (R1)
+## Markers and tabs
+
+What follows was measured in R2 (22 variants, once each: a new document of three paragraphs, the ruler active on the last), and the core replays all 22 to the same rulers.
+
+- Dragging the first-line-indent marker moves only that marker; it may go left of the left margin. (R1, R2 firstleft)
 - Dragging the left-margin marker moves the first-line-indent marker along with it. (R1)
+- What is dragged moves as far as the pointer, and lands on the nearest sixteenth of an inch, rounded down to a whole point: 111 points became 112, 182 became 180 and 39 became 40 (snap, tabmove, rightpast). With Option held it stays where it is let go, to the point (snapoption, tabmoveoption).
+- A margin dragged past the other one changes places with it: the left one let go at 558 points, past the right one at 540, left the margins at 540 and 558, the first line at 558, where the marker had taken it; the right one let go at 40, past the left one at 72, left them at 40 and 72, the first line still at 72 (leftpast, rightpast). The left margin can go to 0, the paper's edge (leftzero).
+- A tab is dragged out of its well onto the scale, along it, or off it. Dropped on another tab it does not replace it: both stay, at the same place (tabonto, tabnewonto). It may stand right of the right margin (tabpast).
+
+## Line spacing
+
+- The two buttons with lines take a point off the line spacing or add one (R2 lessspace, morespace: three clicks each).
+- A click on the value, 16 at first, opens a dialog, "Line spacing:" with the value selected, Cancel and OK (value; a double-click does the same). The Fixed/Flexible switch: F2.
+
+## Undo
+
+All changes made while the ruler is active are one step, "Undo Ruler Change": after an alignment and a line spacing, ⌘Z took back both (R2 undotwo), and made the ruler inactive. A tab and a margin are taken back alike (undotab, undoleft), and "Redo Ruler Change" puts them back (undo).
 
 ## Changing several paragraphs at once
 
@@ -38,12 +55,12 @@ Run five times (three times on the first lab image, twice after its printer chan
 ## Open questions
 
 - With Shift: does "identical" compare all paragraph properties (tabs, alignment, line spacing, first-line indent) or only the margin being dragged?
-- With Command: what happens when a relative move would push a paragraph past the other margin or off the page?
+- With Command: what happens when a relative move would push one paragraph past its other margin or off the page. (The core lets the margins change places, as for one paragraph.)
 - Shift and Command together.
-- Option ("continuous movements", per the quick reference card) and the snapping increments without it.
-- Undo after a multi-paragraph ruler change: one step or one per paragraph?
+- Undo after a change of several paragraphs' rulers: the core takes it as one step.
 - After the change in R1 the text is drawn about 80 px lower in the window than before. Why?
 
 ## Experiments
 
 - R1: [experiments/R1-ruler-modifiers.sh](../experiments/R1-ruler-modifiers.sh)
+- R2: [experiments/R2-ruler-more.sh](../experiments/R2-ruler-more.sh)

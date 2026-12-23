@@ -1,0 +1,8 @@
+#!/bin/bash
+# Builds the web page into target/web: the core as WebAssembly beside the files in page/.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+cargo build --release --target wasm32-unknown-unknown -p writethen-web
+mkdir -p target/web
+cp web/page/* target/wasm32-unknown-unknown/release/writethen_web.wasm target/web/
+echo "target/web: serve it over HTTP, for example with python3 -m http.server -d target/web"

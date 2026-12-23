@@ -40,6 +40,15 @@ Experiment E4, two runs of different variants, each variant once. Custom ▸ Cop
 
 Copy Ruler (⌘1) and Paste Ruler (⌘2): "Alpha" was centred with the ruler, a click left the ruler, ⌘1 copied, a click went to the next paragraph, and ⌘2 pasted (copyruler, rulerundo, ruler4, ruler5). The Edit menu offered "Undo Paste Ruler", and after ⌘Z "Redo Paste Ruler". The ruler went to the first paragraph, not the second: leaving the ruler had scrolled the window to the top of the page (see "Leaving the ruler"), so that the clicks meant for the second paragraph fell above the text. After Paste Ruler the paragraph it went to is selected whole, its mark included: "#" typed next replaced "Alpha" and its mark, leaving "#Bravo". After ⌘1 the ruler was not active (ruler5's screen).
 
+## Spaces round words
+
+E9 (20 variants, once each) typed "Alpha bravo charlie.", selected a word, cut, copied or deleted it, pasted it somewhere and typed "#". The core replays all of them. T11 double and T12 paste (tables) agree.
+
+- Words selected by a double click, or by a drag after one, count as words; the same letters selected by a drag do not, and are cut and pasted as they are (cutdragged, dragged, draggedspace, part).
+- Cut and Delete take the space before the words along: `Alpha# charlie.` and `Alpha bravo#.` (cut, delete, cutlast); at the start of the paragraph the one after them: `#bravo charlie.` (cutfirst). Typing over them takes none (E2 replace).
+- Paste puts a space before the words, unless there is one, or the paragraph starts there, or an opening bracket stands before it; and one after them when a letter follows. The insertion point then stands after that space: `bravo #Alpha bravo charlie.`, `Alpha bravo cha bravo #rlie.`, `Alpha bravo# bravo charlie.`, `Alpha bravo charlie. bravo#`, `… charlie. (bravo#`, `… charlie. x- bravo#` (before, middle, after, end, bracket, dash). Pasted over a double-clicked word it added none, both spaces being there (over).
+- Assumed: what counts as an opening bracket besides `(`, digits as letters, and the added space's format, that of the text before it.
+
 ## Change Case
 
 Edit ▸ Change Case… (⇧⌘W) offers Capitalize Words, Lowercase and Uppercase (the default button). E4 (each once) typed "alpha BRAVO charlie-delta o'neil 3d mcdonald" (Smart Quotes made the apostrophe ’), selected all and chose each:

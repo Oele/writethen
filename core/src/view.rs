@@ -2,7 +2,7 @@
 //! selection's highlight and the insertion point. Positions are in pixels (points) from the
 //! paper's left edge and from the top of the story's first line, as the layout gives them.
 
-use crate::document::{Paragraph, Position, Story};
+use crate::document::{Paragraph, Story};
 use crate::format::{CharFormat, Rgb};
 use crate::layout::Line;
 use crate::navigate::{Layout, Selection};
@@ -152,9 +152,70 @@ pub struct Bar {
     pub odd: bool,
 }
 
-/// The view of a laid-out story with a selection. How WriteNow highlights a selection that
-/// goes past the end of a line (to the line's end or to the margin) is not yet observed; this
-/// highlights to the end of the line's text.
+/// The selection's highlight, a rectangle for each line it touches (V7): from its start to the
+/// page's right edge, whole lines from edge to edge, and from the left edge to its end, also
+/// where that is a line's start (then only the margin). In a cell the edges are its box's (T11
+/// triple). A table in it shows as chosen cells do, highlighted beside it too (T11 all).
+fn highlight(story: &Story, layout: &Layout, selection: &Selection) -> Vec<Rect> {
+    let (start, end) = (selection.start(), selection.end());
+    let mut out = Vec::new();
+    if start == end {
+        return out;
+    }
+    let (first, last) = ((start.paragraph, layout.line_of(start)), (end.paragraph, layout.line_of(end)));
+    for p in start.paragraph..=end.paragraph {
+        if let Some(table) = story.paragraphs[p].table_before.as_deref().filter(|_| p > start.paragraph) {
+            let left = story.paragraphs[p].format.left_margin.as_points();
+            let (y, height) = (layout.tops[p] - table.height(), table.height());
+            let right = left + f64::from(table.rect.right);
+            out.push(Rect { x: 0.0, y, width: left, height });
+            out.push(Rect { x: right, y, width: layout.width - right, height });
+            out.extend(table.cells.iter().filter(|c| c.kind == 2).map(|c| cell_box(c, left, y)));
+        }
+        for (l, line) in layout.paragraphs[p].iter().enumerate() {
+            if (p, l) < first || (p, l) > last {
+                continue;
+            }
+            let from = if (p, l) == first { layout.x_of(start) } else { 0.0 };
+            let to = if (p, l) == last { layout.x_of(end) } else { layout.width };
+            if to > from {
+                out.push(Rect {
+                    x: from,
+                    y: layout.tops[p] + line.top,
+                    width: to - from,
+                    height: line.height,
+                });
+            }
+        }
+    }
+    out
+}
+
+impl View {
+    /// Highlights the mark of the paragraph the selection ends in too: up to the right edge,
+    /// also in an empty cell, where no insertion point shows then (T3 tabend, T11 triple).
+    pub fn take_mark(&mut self, layout: &Layout, selection: &Selection) {
+        let end = selection.end();
+        let line = &layout.paragraphs[end.paragraph][layout.line_of(end)];
+        let (x, y) = (layout.x_of(end), layout.tops[end.paragraph] + line.top);
+        self.highlight.push(Rect { x, y, width: layout.width - x, height: line.height });
+        self.caret = None;
+    }
+}
+
+/// The part of a cell that is highlighted when it is chosen: 3 pixels in from its edges (T3c),
+/// in a table whose top left corner is at `left`, `top`.
+pub fn cell_box(cell: &crate::document::Cell, left: f64, top: f64) -> Rect {
+    let (r, inset) = (cell.rect, crate::table::INSET);
+    Rect {
+        x: left + f64::from(r.left) + inset,
+        y: top + f64::from(r.top) + inset,
+        width: f64::from(r.right - r.left) - 2.0 * inset,
+        height: f64::from(r.bottom - r.top) - 2.0 * inset,
+    }
+}
+
+/// The view of a laid-out story with a selection.
 pub fn view(story: &Story, layout: &Layout, selection: &Selection) -> View {
     view_with(story, layout, selection, |_| false, false, |_, _, _| None, None)
 }
@@ -173,8 +234,6 @@ pub fn view_with(
     metrics: Option<&dyn crate::layout::Metrics>,
 ) -> View {
     let mut lines = Vec::new();
-    let (start, end) = (selection.start(), selection.end());
-    let mut highlight = Vec::new();
     let mut note = 0;
     let mut first_lines = Vec::new();
     for (p, paragraph) in story.paragraphs.iter().enumerate() {
@@ -183,7 +242,6 @@ pub fn view_with(
         let count = layout.paragraphs[p].len();
         for (l, line) in layout.paragraphs[p].iter().enumerate() {
             let top = layout.tops[p] + line.top;
-            let x_at = |i: usize| line.edges.iter().find(|(at, _)| *at == i).map(|(_, x)| *x);
             let n = lines.len();
             let pieces = pieces(paragraph, line, l + 1 == count, |c| {
                 let before = note;
@@ -191,23 +249,6 @@ pub fn view_with(
                 if Marker::of(c).is_some() && iconic(c) { Some(String::new()) } else { special(n, before, c) }
             });
             let icons = icons(paragraph, line, &iconic);
-            // The highlight on this line: from the selection's start or the line's, to its end
-            // or the line's.
-            let line_start = Position::new(p, line.range.start);
-            let line_end = Position::new(p, line.range.end);
-            if start < end
-                && start <= line_end
-                && end >= line_start
-                && !(end == line_start && line.range.start > 0)
-            {
-                let from = if start > line_start { start.offset } else { line.range.start };
-                let to = if end < line_end { end.offset } else { line.range.end };
-                if let (Some(a), Some(b)) = (x_at(from), x_at(to))
-                    && b > a
-                {
-                    highlight.push(Rect { x: a, y: top, width: b - a, height: line.height });
-                }
-            }
             let invisibles =
                 if show_invisibles { invisibles(paragraph, line, l + 1 == count) } else { Vec::new() };
             lines.push(ViewLine {
@@ -228,7 +269,7 @@ pub fn view_with(
     });
     let mut view = View {
         lines,
-        highlight,
+        highlight: highlight(story, layout, selection),
         caret,
         pages: Vec::new(),
         decorations: Vec::new(),
@@ -445,6 +486,7 @@ pub fn pieces(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::document::Position;
     use crate::layout::Metrics;
     use crate::units::Twips;
 
@@ -499,8 +541,9 @@ mod tests {
         let v = view(&story, &layout, &sel);
         assert_eq!(v.caret, None);
         assert_eq!(v.highlight.len(), 2);
-        assert_eq!(v.highlight[0].width, 14.0);
-        assert_eq!(v.highlight[1].width, 14.0);
+        let (left, right) = (v.lines[0].pieces[0].x, layout.width);
+        assert_eq!((v.highlight[0].x, v.highlight[0].x + v.highlight[0].width), (left + 7.0, right));
+        assert_eq!((v.highlight[1].x, v.highlight[1].width), (0.0, left + 14.0));
         assert_eq!(v.highlight[1].y, v.lines[1].top);
     }
 }

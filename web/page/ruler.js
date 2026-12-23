@@ -1,0 +1,127 @@
+// The ruler: a scale with the margins' markers and the tabs, and the buttons for alignment,
+// tabs and line spacing. Positions are points from the ruler's 0 (wt_format_json).
+
+const SVG = "http://www.w3.org/2000/svg";
+const SNAP = 4.5; // a sixteenth of an inch, then whole points, as WriteNow (spec/ruler.md)
+const svg = (tag, attributes, ...children) => {
+  const e = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attributes)) e.setAttribute(k, v);
+  e.append(...children);
+  return e;
+};
+const lines = (widths) => widths.map(([from, to], k) => `M${from} ${5 + 4 * k}H${to}`).join("");
+const ALIGN = [
+  ["Align left", lines([[3, 21], [3, 14], [3, 19], [3, 12]])],
+  ["Justify", lines([[3, 21], [3, 21], [3, 21], [3, 21]])],
+  ["Centre", lines([[3, 21], [7, 17], [4, 20], [8, 16]])],
+  ["Align right", lines([[3, 21], [10, 21], [5, 21], [12, 21]])],
+];
+// Drawn round 0, their point on the scale: left, centre, right, decimal.
+const TABS = [
+  ["Left tab", "M-1 0v9l6-4.5z"], ["Centre tab", "M0 0l4.5 4.5L0 9l-4.5-4.5z"],
+  ["Right tab", "M1 0v9l-6-4.5z"], ["Decimal tab", "M-4 1h8v8h-8zM-1.5 3.5v3h3v-3z"],
+];
+
+export function buildRuler(place, act) {
+  const buttons = document.createElement("div");
+  buttons.className = "buttons";
+  const scale = svg("svg", { class: "scale", height: 30 });
+  place.append(buttons, scale);
+  let shown; // the ruler drawn
+  let left = 0; // where the paper's left edge is in the window
+
+  const button = (title, path, press) => {
+    const b = document.createElement("button");
+    b.title = title;
+    b.setAttribute("aria-label", title);
+    b.append(svg("svg", { viewBox: "0 0 24 24" }, svg("path", { d: path })));
+    b.addEventListener("click", press);
+    buttons.append(b);
+    return b;
+  };
+  const gap = () => buttons.append(document.createElement("i"));
+  const align = ALIGN.map(([title, path], k) => button(title, path, () => act((s) => s.call("ruler_align", k))));
+  gap();
+  TABS.forEach(([title, path], k) => {
+    const b = button(`${title}: drag it onto the ruler`, "", () => {});
+    b.classList.add("well");
+    b.querySelector("path").setAttribute("d", path);
+    b.querySelector("path").setAttribute("transform", "translate(12 7)");
+    b.addEventListener("pointerdown", (e) => drag(e, (at) => at !== null && act((s) => s.call("ruler_tab", -1, at, k)), path));
+  });
+  gap();
+  const spacing = Object.assign(document.createElement("input"), { type: "number", min: 1, max: 500, title: "Line spacing in points" });
+  const kind = document.createElement("select");
+  kind.title = "Fixed spacing stays as it is; flexible spacing grows with larger type";
+  kind.append(new Option("Flexible", "0"), new Option("Fixed", "1"));
+  const space = () => act((s) => s.call("ruler_spacing", +spacing.value || 16, +kind.value));
+  spacing.addEventListener("change", space);
+  kind.addEventListener("change", space);
+  buttons.append(spacing, kind);
+
+  /** Follows the pointer with `path` and gives where it is let go, or null off the scale. */
+  function drag(e, done, path) {
+    e.preventDefault();
+    const target = e.currentTarget;
+    target.setPointerCapture(e.pointerId);
+    const ghost = svg("path", { d: path, class: "ghost" });
+    const at = (m) => {
+      const r = scale.getBoundingClientRect();
+      if (m.clientY < r.top - 12 || m.clientY > r.bottom + 12) return null;
+      const x = m.clientX - r.left - left - shown.origin;
+      return Math.min(Math.max(m.altKey ? Math.round(x) : Math.floor(Math.round(x / SNAP) * SNAP), 0), shown.width);
+    };
+    let moved = false;
+    const move = (m) => {
+      moved ||= Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) > 2;
+      const x = at(m);
+      if (!moved || x === null) return ghost.remove();
+      ghost.setAttribute("transform", `translate(${left + shown.origin + x} 17)`);
+      scale.append(ghost);
+    };
+    const up = (m) => {
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", up);
+      ghost.remove();
+      if (moved) done(at(m), m);
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", up);
+  }
+
+  const handle = (x, y, title, path, done) => {
+    const g = svg("g", { transform: `translate(${left + shown.origin + x} ${y})`, class: "handle" },
+      svg("title", {}, title), svg("rect", { x: -6, y: -1, width: 12, height: 11 }), svg("path", { d: path }));
+    g.addEventListener("pointerdown", (e) => drag(e, done, path));
+    return g;
+  };
+
+  return function show(format, paperLeft) {
+    shown = format.ruler;
+    left = paperLeft;
+    const zero = left + shown.origin;
+    const parts = [svg("rect", { x: zero, y: 0, width: shown.width, height: 16, class: "paper" })];
+    let ticks = "";
+    for (let k = 0; k * 9 <= shown.width; k++) {
+      const x = Math.round(zero + k * 9) + 0.5;
+      ticks += `M${x} 16v-${k % 8 === 0 ? 16 : k % 4 === 0 ? 7 : 4}`;
+      if (k % 8 === 0 && k * 9 < shown.width - 12) parts.push(svg("text", { x: x + 3, y: 10 }, String(k / 8)));
+    }
+    parts.push(svg("path", { d: ticks, class: "ticks" }));
+    const marker = (k) => (to, e) =>
+      to !== null && act((s) => s.call("ruler_marker", k, to, e.shiftKey ? 1 : e.metaKey || e.ctrlKey ? 2 : 0));
+    for (const t of shown.tabs) {
+      parts.push(handle(t.at, 17, TABS[t.kind][0], TABS[t.kind][1], (to) =>
+        act((s) => s.call("ruler_tab", t.at, to ?? -1, t.kind))));
+    }
+    parts.push(
+      handle(shown.right, 17, "Right margin", "M0 0l5 7h-10z", marker(2)),
+      handle(shown.left, 17, "Left margin", "M0 0l5 7h-10z", marker(0)),
+      handle(shown.first, 23, "First line", "M0 0a3 3 0 1 0 .1 0z", marker(1)),
+    );
+    scale.replaceChildren(...parts);
+    align.forEach((b, k) => b.classList.toggle("on", k === shown.alignment));
+    if (document.activeElement !== spacing) spacing.value = shown.spacing;
+    kind.value = shown.fixed ? "1" : "0";
+  };
+}

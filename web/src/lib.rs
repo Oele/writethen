@@ -1,0 +1,75 @@
+//! WriteThen's C interface for a web page. The page (`page/`) calls the `wt_` functions of the
+//! `writethen-ffi` crate, which this module re-exports, and gives strings and bytes through
+//! `web_alloc`; text is measured by two functions the page gives the module.
+#![cfg(target_arch = "wasm32")]
+
+use std::alloc::{Layout, alloc_zeroed, dealloc};
+use std::ffi::{CStr, c_char, c_void};
+
+use writethen_ffi::{WtMetrics, WtSession};
+
+#[link(wasm_import_module = "page")]
+unsafe extern "C" {
+    /// The width of a character in points; `font` is a UTF-8 string of `len` bytes.
+    fn measure(font: *const u8, len: usize, size: u32, style: u32, c: u32) -> f64;
+    /// How far the font reaches above (`below` 0) or below (1) the baseline, in points.
+    fn reach(font: *const u8, len: usize, size: u32, style: u32, below: u32) -> f64;
+}
+
+extern "C" fn advance(_: *mut c_void, font: *const c_char, size: u16, style: u8, c: u32) -> f64 {
+    let font = unsafe { CStr::from_ptr(font) }.to_bytes();
+    unsafe { measure(font.as_ptr(), font.len(), size.into(), style.into(), c) }
+}
+
+extern "C" fn vertical(
+    _: *mut c_void,
+    font: *const c_char,
+    size: u16,
+    style: u8,
+    ascent: *mut f64,
+    descent: *mut f64,
+) {
+    let font = unsafe { CStr::from_ptr(font) }.to_bytes();
+    unsafe {
+        *ascent = reach(font.as_ptr(), font.len(), size.into(), style.into(), 0);
+        *descent = reach(font.as_ptr(), font.len(), size.into(), style.into(), 1);
+    }
+}
+
+fn metrics() -> WtMetrics {
+    WtMetrics { context: std::ptr::null_mut(), advance, vertical }
+}
+
+/// A new, empty document.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_new() -> *mut WtSession {
+    writethen_ffi::wt_session_new(metrics())
+}
+
+/// Opens a WriteNow 4 document; null if it cannot be read.
+///
+/// # Safety
+/// `data` must point at `len` bytes from `web_alloc`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_open(data: *const u8, len: usize) -> *mut WtSession {
+    unsafe { writethen_ffi::wt_session_open(data, len, metrics()) }
+}
+
+fn layout(len: usize) -> Layout {
+    Layout::from_size_align(len.max(1), 8).expect("a size that fits in memory")
+}
+
+/// Room for `len` bytes that the page fills; give it back with `web_free`.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_alloc(len: usize) -> *mut u8 {
+    unsafe { alloc_zeroed(layout(len)) }
+}
+
+/// # Safety
+/// `data` must come from `web_alloc(len)`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_free(data: *mut u8, len: usize) {
+    if !data.is_null() {
+        unsafe { dealloc(data, layout(len)) };
+    }
+}

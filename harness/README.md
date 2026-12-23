@@ -13,6 +13,7 @@ Scripts to run the original WriteNow in an emulator and operate it from the host
 | `opendoc` | Opens a document with File > Open by keyboard only: `opendoc Unix:F4:control` (volume, folders, name). The shared volume opens slowly; it waits on the dialog's folder pop-up. |
 | `printps` | Prints the front document to a PostScript file with LaserWriter 8 (Destination: File) and copies it out: `printps NAME OUT`. |
 | `look` | Waits until a screen region turns dark or light, or a line of the screen reaches a position; scripts wait on the screen with it instead of on fixed pauses. |
+| `highlight` | Prints where a screenshot is black, row by row: `highlight V7-lines` gives y and the first and last pixel of each run, for measuring a selection's highlight. |
 | `fontmetrics` | Reads the System's fonts from a disk image and writes their widths (bitmap fonts, TrueType advances and hdmx tables) to `$WRITETHEN_LAB/metrics.txt` for the layout tests: `fontmetrics images/golden.dsk metrics.txt`. Lab data, never in this repository. |
 | `basilisk-prefs.in` | Basilisk II settings template. |
 
@@ -64,7 +65,7 @@ WriteNow is not a startup item: `wn start` opens it from the Finder once AgentBr
 - A document WriteNow opened from the shared volume was gone from it after the document was saved onto Macintosh HD with Save As (T3e, once). Copy a file in again before each time it is opened.
 - A long document opened from the shared volume (100 paragraphs, P1) disappeared from it when it was saved with Save As onto Macintosh HD; short ones (F6) stayed. Whether a real Mac would do the same is not known: experiments copy such a document onto the shared volume afresh before each run.
 - After a document was opened from the shared volume, the Print dialog's file dialog starts there, and the PostScript file lands on the shared volume (`printps` looks there too).
-- `m discard` expects the "Save changes?" dialog; after a save without later changes, use `m closeany`, or the click lands on the desktop and brings the Finder to the front.
+- `m discard` (or `m closeany`) closes the window and presses Don't Save if WriteNow asks; it waits until it has seen the "Save changes?" dialog or the desktop, so that no click lands on the desktop and brings the Finder to the front.
 - AgentBridge 1.0.1 does not implement `retrieve_file`, `open_document` or launching by creator, and `launch_app` with a path reports success but starts nothing here.
 - In Standard File dialogs the file list has the keyboard focus after you change folders. `savedoc` clicks into the name field and erases it instead of pressing Tab, which raced with the focus change.
 - Wait on the screen, not on fixed pauses. Typing right after File > New lost the first seven characters once (`m new` waits for the empty window); a menu released before WriteNow had drawn it chose nothing (`m menu` waits for the item's highlight); the first Save As after a boot is slow (`savedoc` waits for the dialog and each folder change).

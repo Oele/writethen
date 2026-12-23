@@ -443,7 +443,7 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     if let Some(footer) = next(true) {
         doc.footers.push(footer?);
     }
-    for c in doc.body.text().chars() {
+    for c in doc.body.markers() {
         let footer = match c {
             special::HEADER => false,
             special::FOOTER => true,

@@ -26,6 +26,15 @@ A triple click selects the whole paragraph, with its paragraph mark: typing then
 - Dragging selects the same as clicking at the start and Shift-clicking at the end.
 - After a double click, dragging and Shift-clicking extend by whole words: double click on "brown" and drag into "lazy" selects "brown fox jumps over the lazy".
 
+## Past the end of a line, a paragraph or a cell
+
+A drag past the end takes the line's last space, or the paragraph's mark, along (V7, 20 variants and four scans of 6 to 14 drags; T11 for cells):
+
+- On a line that wraps, with half the space passed: at 538 pixels, not at 537, where the last word ended at 536 (scanline). The selection then ends at the start of the next line.
+- At a paragraph's end, from 6 pixels past the text in Geneva 12 (at 116, not at 115, after a text up to 110: scan, scanend; alike in a table's cell, scancell) and 10 or 11 in Geneva 24 (at 124, not at 122, after 113: scanbig). What WriteNow measures there is not known; the core takes a third of the line's height.
+- A triple click takes the mark along too; ⇧⌘→ to the line's end does not (triple, shiftend).
+- The main text's last paragraph has no mark (last). A cell's last one has, though no text follows it ([tables.md](tables.md), "Typing in cells").
+
 ## Open questions
 
 - What ⌥-click does: in M2 something it did kept the document from being saved afterwards.

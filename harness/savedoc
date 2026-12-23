@@ -28,8 +28,11 @@ for try in 1 2 3; do
   m click 514 211                      # Desktop
   if look wait-left $POPUP 296 3; then break; fi   # the pop-up says "Desktop"
 done
-m dclick 272 157                       # Macintosh HD, the first entry on the desktop
-look wait-left $POPUP 278 5            # the pop-up says "Macintosh HD"
+for try in 1 2 3; do                   # a busy computer can miss a double-click
+  m dclick 272 157                     # Macintosh HD, the first entry on the desktop
+  if look wait-left $POPUP 278 5; then break; fi       # the pop-up says "Macintosh HD"
+  [ "$try" -lt 3 ]
+done
 sleep 0.3
 # Click into the name field and clear it. Tab would also reach it, but after a folder change
 # the dialog moves the focus itself, and a Tab that arrives before that ends up elsewhere.

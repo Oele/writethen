@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WriteThen</title>
+<link rel="stylesheet" href="style.css">
+<header>
+  <nav id="menus" role="menubar" aria-label="Menus"></nav>
+  <span id="name">Untitled</span>
+</header>
+<section id="ruler" aria-label="Ruler"></section>
+<main id="desk" tabindex="-1">
+  <div id="space"><canvas id="view"></canvas></div>
+</main>
+<div id="palette" role="toolbar" aria-label="Table tools" hidden></div>
+<textarea id="keys" aria-label="Document text" autocapitalize="off" autocomplete="off" spellcheck="false"></textarea>
+<dialog id="dialog"></dialog>
+<input id="file" type="file" hidden>
+<script type="module" src="writethen.js"></script>
+</html>

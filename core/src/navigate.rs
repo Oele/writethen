@@ -12,6 +12,8 @@ pub struct Layout {
     /// The top of each paragraph, from the top of the story's first line; a table before a
     /// paragraph lies between it and the paragraph before (T1).
     pub tops: Vec<f64>,
+    /// How wide the page, column or cell is that the story stands in, its margins included.
+    pub width: f64,
 }
 
 impl Layout {
@@ -29,7 +31,7 @@ impl Layout {
             tops.push(y);
             y += lines.iter().map(|l| l.height).sum::<f64>();
         }
-        Layout { paragraphs, tops }
+        Layout { paragraphs, tops, width: paper_width.as_points() }
     }
 
     /// The height of all the story's lines.
@@ -370,6 +372,13 @@ pub struct Click {
     pub to: Position,
 }
 
+impl Click {
+    /// Whether it was a double click, which selects words.
+    pub fn by_words(&self) -> bool {
+        self.unit == Unit::Word
+    }
+}
+
 /// Letters and digits make the words of a double click; a hyphen, an apostrophe, a full stop
 /// or a comma between two of them joins them into one word ("well-known", "Don't", "3.14",
 /// "12,345", "e-mail's"). Every other character is a word of its own, spaces one by one.
@@ -403,22 +412,27 @@ fn click_word(text: &str, at: usize) -> Option<std::ops::Range<usize>> {
     Some(chars[first].0..end_of(last + 1))
 }
 
-/// The range a click of `unit` at the character or edge `pos` selects.
-fn unit_range(story: &Story, unit: Unit, pos: Position) -> (Position, Position) {
+/// The end of a paragraph with its mark: the next one's start. The mark of the last one, and of
+/// one before a table, has no position of its own: then it is the text's end and `true`.
+fn paragraph_end(story: &Story, p: usize) -> (Position, bool) {
+    match story.paragraphs.get(p + 1) {
+        Some(next) if next.table_before.is_none() => (Position::new(p + 1, 0), false),
+        _ => (Position::new(p, story.paragraphs[p].text().len()), true),
+    }
+}
+
+/// The range a click of `unit` at the character or edge `pos` selects, and whether its end
+/// takes a paragraph's mark along (see [`paragraph_end`]).
+fn unit_range(story: &Story, unit: Unit, pos: Position) -> (Position, Position, bool) {
     match unit {
-        Unit::Char => (pos, pos),
+        Unit::Char => (pos, pos, false),
         Unit::Word => match click_word(story.paragraphs[pos.paragraph].text(), pos.offset) {
-            Some(r) => (Position::new(pos.paragraph, r.start), Position::new(pos.paragraph, r.end)),
-            None => (pos, pos),
+            Some(r) => (Position::new(pos.paragraph, r.start), Position::new(pos.paragraph, r.end), false),
+            None => (pos, pos, false),
         },
         Unit::Paragraph => {
-            let start = Position::new(pos.paragraph, 0);
-            let end = if pos.paragraph + 1 < story.paragraphs.len() {
-                Position::new(pos.paragraph + 1, 0) // with its paragraph mark
-            } else {
-                Position::new(pos.paragraph, story.paragraphs[pos.paragraph].text().len())
-            };
-            (start, end)
+            let (end, mark) = paragraph_end(story, pos.paragraph);
+            (Position::new(pos.paragraph, 0), end, mark)
         }
     }
 }
@@ -429,26 +443,50 @@ fn click_pos(layout: &Layout, unit: Unit, x: f64, y: f64) -> Position {
     if unit == Unit::Char { layout.hit(x, y) } else { layout.char_at(x, y) }
 }
 
-/// A click (`count` 1, 2 or 3 in a row) at `x`, `y`: the selection it makes, and what a drag
+/// A click (`count` 1, 2 or 3 in a row) at `x`, `y`: the selection it makes, whether its end
+/// takes a paragraph's mark along that has no position (see [`paragraph_end`]), and what a drag
 /// or a later Shift-click extends from.
-pub fn click(story: &Story, layout: &Layout, x: f64, y: f64, count: u8) -> (Selection, Click) {
+pub fn click(story: &Story, layout: &Layout, x: f64, y: f64, count: u8) -> (Selection, bool, Click) {
     let unit = match count {
         0 | 1 => Unit::Char,
         2 => Unit::Word,
         _ => Unit::Paragraph,
     };
-    let (from, to) = unit_range(story, unit, click_pos(layout, unit, x, y));
-    (Selection { anchor: from, active: to, goal_x: None }, Click { unit, from, to })
+    let (from, to, mark) = unit_range(story, unit, click_pos(layout, unit, x, y));
+    (Selection { anchor: from, active: to, goal_x: None }, mark, Click { unit, from, to })
 }
 
 /// Dragging to, or Shift-clicking at, `x`, `y`: the selection runs from the far end of what the
-/// first click selected to the far end of the same unit at the pointer.
-pub fn extend(story: &Story, layout: &Layout, start: &Click, x: f64, y: f64) -> Selection {
-    let (from, to) = unit_range(story, start.unit, click_pos(layout, start.unit, x, y));
-    if from < start.from {
-        Selection { anchor: start.to, active: from, goal_x: None }
+/// first click selected to the far end of the same unit at the pointer. Past a line's end it
+/// takes the line's last space or the paragraph's mark along (V7 scan, scanline).
+pub fn extend(story: &Story, layout: &Layout, start: &Click, x: f64, y: f64) -> (Selection, bool) {
+    let (from, to, mark) = if start.unit == Unit::Char {
+        let (p, l) = layout.line_at(y);
+        let lines = &layout.paragraphs[p];
+        let end = lines[l].edges.last().map_or(0.0, |e| e.1);
+        if l + 1 < lines.len() {
+            let last = lines[l].edges.len() - 1;
+            let before = lines[l].edges[last.saturating_sub(1)].1;
+            let past = x - before >= end - x;
+            let at = if past { Position::new(p, lines[l].range.end) } else { layout.hit(x, y) };
+            (at, at, false)
+        } else if x - end >= lines[l].height / 3.0 {
+            // The mark counts from 6 pixels past the text in Geneva 12, 10 or 11 in Geneva 24 (V7
+            // scan, scanend, scanbig); what WriteNow measures there is unknown, a third of the
+            // line's height fits both.
+            let (at, mark) = paragraph_end(story, p);
+            (at, at, mark)
+        } else {
+            let at = layout.hit(x, y);
+            (at, at, false)
+        }
     } else {
-        Selection { anchor: start.from, active: to.max(start.to), goal_x: None }
+        unit_range(story, start.unit, click_pos(layout, start.unit, x, y))
+    };
+    if from < start.from {
+        (Selection { anchor: start.to, active: from, goal_x: None }, false)
+    } else {
+        (Selection { anchor: start.from, active: to.max(start.to), goal_x: None }, mark)
     }
 }
 

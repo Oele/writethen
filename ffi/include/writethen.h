@@ -94,6 +94,24 @@ void wt_size(WtSession *session, uint16_t points);
 int32_t wt_style(WtSession *session, int32_t item);
 void wt_color(WtSession *session, uint16_t red, uint16_t green, uint16_t blue);
 
+/* What the menus' check marks and the ruler show: {"font":"Geneva","size":12,"style":0,
+   "underline":0,"strike":false,"vertical":0,"color":[0,0,0],"ruler":{"origin":0,"width":612,
+   "left":72,"first":72,"right":540,"alignment":0,"spacing":16,"fixed":false,
+   "tabs":[{"at":108,"kind":0},…]}}: the first selected character's format (as in
+   wt_view_json's pieces) and the first selected paragraph's ruler, in points from "origin", the
+   ruler's 0 in the view. alignment: 0 left, 1 justified, 2 centred, 3 right; a tab's kind: 0
+   left, 1 centre, 2 right, 3 decimal. Free with wt_string_free.
+   The other functions change the ruler of the paragraphs the selection touches. wt_ruler_marker
+   drops a margin's marker (0 the left margin, taking the first line's along, 1 the first line,
+   2 the right margin) at `to`; key 1 with Shift held, 2 with Command. wt_ruler_tab drags a tab
+   from `from` (negative: a new one of `kind` from its well) to `to` (negative: off the ruler,
+   which removes it). */
+char *wt_format_json(WtSession *session);
+void wt_ruler_align(WtSession *session, uint32_t alignment);
+void wt_ruler_marker(WtSession *session, uint32_t marker, double to, uint32_t key);
+void wt_ruler_tab(WtSession *session, double from, double to, uint32_t kind);
+void wt_ruler_spacing(WtSession *session, double points, bool fixed);
+
 /* The printed pages as JSON: {"paper":[w,h],"pages":[{"number":1,"rule":y or null,"lines":[...],
    "boxes":[...]}]}, lines as in wt_view_json, in points from the paper's top and left edges; free
    with wt_string_free. Date and time fields print the clock's time: call wt_set_clock first.
@@ -149,8 +167,8 @@ uint32_t wt_date_time(WtSession *session, int32_t action);
 /* Tables. wt_insert_table: Format ▸ Insert Table with the dialog's choices (format 1-8, the
    dialog's pictures row by row; columns; rows); a table too tall for a page brings the view's
    "alert" instead. wt_table_tool: the palette's tools 1-7 from the top (add columns, add rows,
-   remove columns, remove rows, cut cells into rows, into columns, the dimmed one); returns 1
-   for what WriteThen does not do yet, else 0. wt_table_fill: tool 8, a colour for the chosen
+   remove columns, remove rows, cut cells into rows, into columns, join the chosen cells);
+   returns 1 for what WriteThen does not do yet, else 0. wt_table_fill: tool 8, a colour for the chosen
    cells. wt_table_borders: tool 9, the Borders dialog's OK with six line styles, for the top,
    right, bottom and left edges and, with several cells chosen, the level and the upright lines
    inside: -1 to leave a line, 0 none, 225 a hairline, 1 a line, 3 thick, 5 double, 17 dotted.

@@ -1,0 +1,222 @@
+// WriteThen in a web page: menus, keys, mouse and dialogs round the core.
+
+import { loadCore } from "./core.js";
+import { caretSpan, drawView, viewSize } from "./draw.js";
+import { alertBox, bordersDialog, colourDialog, dateDialog, focusText, sizeDialog, tableDialog } from "./dialogs.js";
+import { buildMenus } from "./menus.js";
+import { buildRuler } from "./ruler.js";
+
+const $ = (id) => document.getElementById(id);
+const [desk, space, canvas, keys, palette] = ["desk", "space", "view", "keys", "palette"].map($);
+const Session = await loadCore("writethen_web.wasm");
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+
+let session = Session.create();
+let name = "Untitled";
+let view;
+let format;
+let caretOn = true;
+let blink;
+
+/** Asks the core what to show and shows it; with `follow`, the insertion point stays in view. */
+function refresh(follow = true) {
+  const now = new Date();
+  session.call("set_clock", now.getFullYear(), now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes());
+  view = session.json("view_json");
+  format = session.json("format_json");
+  const { width, height } = viewSize(view);
+  space.style.width = `${width}px`;
+  space.style.height = `${Math.max(height, desk.clientHeight)}px`;
+  if (follow) {
+    const caret = caretSpan(view);
+    if (caret.top < desk.scrollTop) desk.scrollTop = caret.top - 20;
+    else if (caret.bottom > desk.scrollTop + desk.clientHeight) desk.scrollTop = caret.bottom - desk.clientHeight + 20;
+  }
+  palette.hidden = !view.palette;
+  if (view.palette) palette.querySelector("[data-tool='7']").disabled = session.call("chosen_cells") < 2;
+  $("name").textContent = name;
+  document.title = `${name} – WriteThen`;
+  caretOn = true;
+  clearInterval(blink);
+  blink = setInterval(() => ((caretOn = !caretOn), draw()), 530);
+  draw();
+  showRuler(format, space.getBoundingClientRect().left);
+  if (view.alert) alertBox(view.alert, view.alert.includes("delete") ? ["OK", "Cancel"] : ["OK"]).then((answer) => {
+    session.say("key", answer === "OK" ? "Return" : "alt+period");
+    refresh();
+  });
+}
+
+function draw() {
+  drawView(canvas, view, desk.scrollTop, space.clientWidth, desk.clientHeight, caretOn && document.activeElement === keys);
+}
+
+/** Runs one of the core's commands and shows the result. */
+function act(f, follow = true) {
+  f(session);
+  refresh(follow);
+  focusText();
+}
+
+// The keys, with the names the core gives them: alt is Command, super Option.
+const NAMES = {
+  ArrowLeft: "Left", ArrowRight: "Right", ArrowUp: "Up", ArrowDown: "Down", Enter: "Return", Tab: "Tab",
+  Backspace: "BackSpace", Delete: "Delete", Home: "Home", ";": "semicolon", ".": "period", "-": "minus",
+};
+const PASSED_ON = new Set(["Left", "Right", "Up", "Down", "Return", "Tab", "BackSpace", "Delete"]);
+
+keys.addEventListener("keydown", (e) => {
+  if (e.isComposing) return;
+  const command = MAC ? e.metaKey : e.ctrlKey;
+  const key = NAMES[e.key] ?? (e.key.length === 1 ? e.key.toLowerCase() : null);
+  if (!key || (!command && !PASSED_ON.has(key))) return;
+  if (command && "cxv".includes(key) && !e.shiftKey) return; // The clipboard's own events follow.
+  const shortcut = `${command ? "alt+" : ""}${e.altKey ? "super+" : ""}${e.shiftKey ? "shift+" : ""}${key}`;
+  if (command && commands[shortcut]) {
+    e.preventDefault();
+    commands[shortcut]();
+    return;
+  }
+  e.preventDefault();
+  act((s) => s.say("key", shortcut));
+});
+keys.addEventListener("input", (e) => {
+  if (e.isComposing) return;
+  const text = keys.value;
+  keys.value = "";
+  if (text) act((s) => s.say("type", text.replaceAll("\n", "\r")));
+});
+keys.addEventListener("compositionend", () => {
+  const text = keys.value;
+  keys.value = "";
+  if (text) act((s) => s.say("type", text));
+});
+for (const [event, key] of [["copy", "alt+c"], ["cut", "alt+x"], ["paste", "alt+v"]]) {
+  keys.addEventListener(event, (e) => {
+    e.preventDefault();
+    act((s) => s.say("key", key));
+  });
+}
+
+// The mouse.
+const place = (e) => {
+  const r = canvas.getBoundingClientRect();
+  return [e.clientX - r.left, e.clientY - r.top + desk.scrollTop];
+};
+canvas.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  canvas.setPointerCapture(e.pointerId);
+  const [x, y] = place(e);
+  clicks = e.timeStamp - last.time < 400 && Math.hypot(x - last.x, y - last.y) < 5 ? clicks + 1 : 1;
+  last = { x, y, time: e.timeStamp };
+  act((s) => (e.shiftKey ? s.call("extend", x, y) : s.call("click", x, y, Math.min(clicks, 3))), false);
+});
+let clicks = 0;
+let last = { x: 0, y: 0, time: -1000 };
+canvas.addEventListener("pointermove", (e) => {
+  if (!canvas.hasPointerCapture(e.pointerId)) return;
+  const [x, y] = place(e);
+  if (Math.hypot(x - last.x, y - last.y) >= 2) act((s) => s.call("extend", x, y));
+});
+canvas.addEventListener("pointerup", () => session.call("release"));
+
+desk.addEventListener("scroll", () => {
+  draw();
+  showRuler(format, space.getBoundingClientRect().left);
+});
+// After the menus and the ruler are there.
+const resized = new ResizeObserver(() => {
+  session.call("set_window_height", desk.clientHeight);
+  refresh(false);
+});
+keys.addEventListener("focus", draw);
+keys.addEventListener("blur", draw);
+
+// Documents.
+function use(next, title) {
+  session.close();
+  [session, name] = [next, title];
+  session.call("set_window_height", desk.clientHeight);
+  desk.scrollTop = 0;
+  refresh(false);
+  focusText();
+}
+async function openFile() {
+  $("file").value = "";
+  $("file").click();
+}
+$("file").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const next = Session.open(new Uint8Array(await file.arrayBuffer()));
+  if (next) use(next, file.name);
+  else alertBox(`“${file.name}” is not a WriteNow 4 document.`, ["OK"]);
+});
+function save() {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([session.save()], { type: "application/octet-stream" }));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+}
+
+const commands = {
+  new: () => use(Session.create(), "Untitled"),
+  open: openFile,
+  save,
+  "alt+o": openFile,
+  "alt+s": save,
+  key: (k) => act((s) => s.say("key", k)),
+  call: (f, ...args) => act((s) => s.call(f, ...args)),
+  font: (f) => act((s) => s.say("font", f)),
+  table: () => tableDialog().then((t) => t && act((s) => s.call("insert_table", t.format, t.columns, t.rows))),
+  "alt+shift+t": () => commands.table(),
+  size: () => sizeDialog().then((n) => n && act((s) => s.call("size", n))),
+  colour: () => colourDialog().then((c) => c && act((s) => s.call("color", ...c))),
+  date: () => dateDialog().then((d) => d && act((s) => {
+    s.call("insert", 4);
+    s.call("date_time", d.time ? 2 : 1);
+    s.call("date_time", d.marker ? 4 : 3);
+    s.call("date_time", 5);
+  })),
+};
+buildMenus($("menus"), () => session, commands, MAC);
+const showRuler = buildRuler($("ruler"), act);
+
+// The table palette.
+const TOOLS = [
+  ["Add columns", "M4 5v14h7V5zM4 10h7M4 14h7M17 9v6M14 12h6"],
+  ["Add rows", "M5 4h14v7H5zM10 4v7M14 4v7M12 14v6M9 17h6"],
+  ["Remove columns", "M4 5v14h7V5zM4 10h7M4 14h7M14 12h6"],
+  ["Remove rows", "M5 4h14v7H5zM10 4v7M14 4v7M9 17h6"],
+  ["Split cells into rows", "M5 5h14v14H5zM2 12h20"],
+  ["Split cells into columns", "M5 5h14v14H5zM12 2v20"],
+  ["Join cells", "M3 7h18v10H3zM8 12h8M10 9.5 7.5 12l2.5 2.5M14 9.5l2.5 2.5-2.5 2.5"],
+  ["Cell colour", "M5 5h14v14H5zM5 19 19 5M5 12l7-7M12 19l7-7"],
+  ["Cell borders", "M4 4h16v16H4zM12 4v16M4 12h16"],
+];
+TOOLS.forEach(([title, path], k) => {
+  const button = document.createElement("button");
+  button.title = title;
+  button.dataset.tool = k + 1;
+  button.setAttribute("aria-label", title);
+  button.innerHTML = `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>`;
+  button.addEventListener("click", async () => {
+    if (k < 7) return act((s) => s.call("table_tool", k + 1));
+    if (k === 7) {
+      const c = await colourDialog();
+      if (c) act((s) => s.call("table_fill", ...c));
+      return;
+    }
+    const styles = await bordersDialog(session.call("chosen_cells") > 1);
+    if (styles) act((s) => s.borders(styles));
+  });
+  palette.append(button);
+});
+
+window.addEventListener("beforeunload", (e) => session.text("undo_item") !== "Can't Undo" && e.preventDefault());
+resized.observe(desk);
+refresh(false);
+focusText();
+window.writethen = { get session() { return session; }, get view() { return view; }, act };

@@ -46,6 +46,13 @@ V2 (each variant once) opened a document with a header and footer and one with a
 - Footnote View shows the footnotes one below the other from the top of the text area, each starting with its number, on white as tall as the notes (18 pixels for one line with its raised number), three black rows below them, grey below that.
 - Header and footer markers take no room while hidden: with both after "Line two", the insertion point stood right after "two", and a footnote reference typed next followed "two" as it would without them. Show Markers (⌘Y) shows each marker as a small icon of a page, 11 pixels apart; the item then reads Hide Markers. The footnote reference then shows as an icon too, raised (V2c, MK1).
 
+## The highlight (V7)
+
+- Selected text shows white on black. In a line the black runs from the first selected character to the last one's right edge, as high as the line.
+- When the selection goes on past the line, it runs to the window's right edge, over the margin, and the lines between the first and the last are black from the left edge of the window to the right one; the last line is black from the window's left edge to the selection's end. A selection that ends at the start of a line leaves the left margin of that line black, up to the text (lines, lineend, pasttext, empty, shiftdown).
+- A table within the selection shows black beside it and between its lines (T11 all).
+- In a cell the same goes within its box, 3 pixels inside its lines (cell, scancell).
+
 ## Show Markers (MK1)
 
 MK1 (each of twelve variants once, Geneva 12) made a document with one marker or insert, photographed the window with markers hidden and, after View ▸ Show Markers (⌘Y), shown, then typed "#" and saved the document. A new window starts with markers hidden; the View menu's item then reads Hide Markers.

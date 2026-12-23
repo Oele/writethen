@@ -27,6 +27,11 @@
 #   shiftin    a click in B2, a Shift-click in B2's text; None
 #   click2add  a click in A1, a click in B2, tool 2: one row or three?
 #   pairsplit  a drag from A1 to B1, tool 5: the two cells cut, or the table record?
+#   arrow2     a click in B2, Left, Left; None
+#   arrowadd   a click in B2, Left; tool 2
+#   typed      a click in B2, "x" typed; None
+#   shiftleft  a click in B2, Shift-Left; None
+#   bold       a click in B2, Bold; None
 # Give variant names to run only those.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -75,4 +80,9 @@ variant textdrag 'm drag 236 112 250 112' "$NONE"
 variant shiftin 'm click 300 112' 'm sclick 237 112' "$NONE"
 variant click2add 'm click 120 91' 'm click 300 112' "$ADD"
 variant pairsplit 'm drag 120 91 300 91' 'step chosen; m click 471 193; sleep 1'
+variant arrow2 'm click 300 112' 'm key Left' 'm key Left' "$NONE"
+variant arrowadd 'm click 300 112' 'm key Left' "$ADD"
+variant typed 'm click 300 112' 'm type x' "$NONE"
+variant shiftleft 'm click 300 112' 'm key shift+Left' "$NONE"
+variant bold 'm click 300 112' 'm key alt+b' "$NONE"
 "$H/wn" stop > /dev/null

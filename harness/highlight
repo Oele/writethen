@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""highlight NAME: where the window's text area is black in the screenshot NAME, row by row:
+"y x0 x1 x0 x1 …", each pair a run of at least 3 black pixels from x0 up to x1, on an 800 by 600
+screen with WriteNow's window in its first place (x 1 to 613, y 60 to 580). The first rows of a
+line of text hold no letters, so they show the selection's highlight alone."""
+import os
+import sys
+
+from PIL import Image
+
+image = Image.open(os.path.join(os.environ["WRITETHEN_LAB"], "shots", sys.argv[1] + ".png")).convert("L")
+pixels = image.load()
+for y in range(60, 580):
+    runs, start = [], None
+    for x in range(1, 614):
+        dark = x < 613 and pixels[x, y] < 64
+        if dark and start is None:
+            start = x
+        elif not dark and start is not None:
+            if x - start >= 3:
+                runs += [start, x]
+            start = None
+    if runs:
+        print(y, *runs)

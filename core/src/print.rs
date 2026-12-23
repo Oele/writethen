@@ -279,12 +279,21 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
     let page_of = |line: usize| windows.iter().find(|w| w.lines.contains(&line)).map_or(0, |w| w.page);
     let (mut header_from, mut footer_from) = (Vec::new(), Vec::new());
     for (n, item) in body.iter().enumerate() {
-        let Item::Line(i, line) = item else { continue };
-        for c in doc.body.paragraphs[*i].text()[line.range.clone()].chars() {
-            if c == special::HEADER {
-                header_from.push((page_of(n), header_from.len() + 1));
-            } else if c == special::FOOTER {
-                footer_from.push((page_of(n), footer_from.len() + 1));
+        // A marker in a table's cell counts too (T6 header).
+        let marks = match item {
+            Item::Line(i, line) => {
+                let p = &doc.body.paragraphs[*i];
+                let (before, to) = (p.marks_to(line.range.start), p.marks_to(line.range.end));
+                (to.headers - before.headers, to.footers - before.footers)
+            }
+            Item::Table(p) => {
+                let marks = doc.body.paragraphs[*p].table_before.as_ref().expect("a table").marks();
+                (marks.headers, marks.footers)
+            }
+        };
+        for (from, count) in [(&mut header_from, marks.0), (&mut footer_from, marks.1)] {
+            for _ in 0..count {
+                from.push((page_of(n), from.len() + 1));
             }
         }
     }

@@ -115,6 +115,9 @@ impl PageView {
             if let Some(t) = &paragraph.table_before {
                 let range = note.min(notes.len())..(note + t.notes()).min(notes.len());
                 note += t.notes();
+                let marks = t.marks();
+                markers.extend(std::iter::repeat_n((lines.len(), special::HEADER), marks.headers));
+                markers.extend(std::iter::repeat_n((lines.len(), special::FOOTER), marks.footers));
                 lines.push(ColumnLine {
                     top: layout.tops[p] - t.height(),
                     height: t.height(),

@@ -1,0 +1,117 @@
+// The menu bar, with WriteNow's menus and items.
+
+const LINE = null;
+const key = (label, k) => ({ label, key: k, run: (c) => c.key(k) });
+const call = (label, f, ...args) => ({ label, run: (c) => c.call(f, ...args) });
+const named = (label, command, k) => ({ label, key: k, run: (c) => c[command]() });
+const style = (label, item, k) => ({ label, key: k, run: (c) => c.call("style", item) });
+const FONTS = ["Chicago", "Courier", "Geneva", "Helvetica", "Monaco", "New York", "Palatino", "Symbol", "Times"];
+
+const MENUS = {
+  File: () => [named("New", "new"), named("Open…", "open", "alt+o"), LINE, named("Save", "save", "alt+s")],
+  Edit: (s) => {
+    const undo = s.text("undo_item");
+    return [
+      { ...key(undo, "alt+z"), off: undo === "Can't Undo" }, LINE,
+      key("Cut", "alt+x"), key("Copy", "alt+c"), key("Paste", "alt+v"), LINE, key("Select All", "alt+a"),
+    ];
+  },
+  Format: () => [
+    key("Insert New Header", "alt+shift+h"), key("Insert New Footer", "alt+shift+f"),
+    key("Insert New Footnote", "alt+shift+n"), LINE, named("Insert Table…", "table", "alt+shift+t"), LINE,
+    call("Insert Page #", "insert", 0), named("Insert Date/Time…", "date"),
+    { ...call("Insert Soft Hyphen", "insert", 1), key: "alt+minus" }, LINE,
+    { ...call("Page Break", "insert", 2), key: "alt+shift+b" }, call("Column Break", "insert", 3),
+    key("Keep on Same Page", "alt+shift+k"), key("Allow to Cross Page", "alt+shift+a"),
+  ],
+  Custom: (s) => {
+    const styles = s.json("styles_json");
+    return [
+      key("Copy Ruler", "alt+1"), key("Paste Ruler", "alt+2"), LINE,
+      key("Copy Font-Size-Style", "alt+3"), key("Paste Font-Size-Style", "alt+4"), LINE,
+      { heading: "Paragraph Styles" },
+      ...styles.paragraph.map((p) => ({
+        label: `${"\u2003".repeat(p.depth)}${p.name}`, checked: p.checked, run: (c) => c.call("paragraph_style", p.number),
+      })), LINE,
+      { heading: "Character Styles" },
+      ...styles.character.map((p) => ({
+        label: p.name, checked: p.checked, run: (c) => c.call("character_style", p.number),
+      })),
+    ];
+  },
+  Font: (s) => {
+    const { font } = s.json("format_json");
+    return [...new Set([...FONTS, font])].map((f) => ({ label: f, checked: f === font, run: (c) => c.font(f) }));
+  },
+  Size: (s) => {
+    const { size } = s.json("format_json");
+    return [
+      ...[9, 10, 12, 14, 18, 24, 36, 48, 60, 72].map((n) => ({ ...call(`${n} Point`, "size", n), checked: n === size })),
+      LINE, named("Other…", "size"), LINE, key("Smaller", "alt+j"), key("Larger", "alt+k"),
+    ];
+  },
+  Style: (s) => {
+    const f = s.json("format_json");
+    const bit = (label, item, b, k) => ({ ...style(label, item, k), checked: !!(f.style & b) });
+    const line = (label, k, shortcut) => ({ ...style(label, 19 + k, shortcut), checked: f.underline === k });
+    return [
+      { ...style("Plain Text", 0, "alt+t"), checked: !f.style && !f.strike },
+      bit("Bold", 1, 1, "alt+b"), bit("Italic", 2, 2, "alt+i"), bit("Outline", 4, 8), bit("Shadow", 5, 16),
+      bit("Condense", 6, 32), bit("Extend", 7, 64), { ...style("Strike Thru", 8), checked: f.strike }, LINE,
+      { heading: "Underline" }, line("Single", 1, "alt+u"),
+      ...["Double", "Thick", "Gray", "Charcoal", "Dashed", "Dotted"].map((u, k) => line(u, 2 + k)), LINE,
+      named("Color…", "colour"), LINE,
+      { ...style("Superscript", 9, "alt+h"), checked: f.vertical === 1 },
+      { ...style("Subscript", 10, "alt+l"), checked: f.vertical === -1 },
+    ];
+  },
+  View: (s) => [
+    { ...call("Document View", "show_view", 0), key: "alt+d" }, call("Header/Footer View", "show_view", 1),
+    call("Footnote View", "show_view", 2), LINE,
+    { ...call(s.call("markers", 1) ? "Hide Markers" : "Show Markers", "markers", 0), key: "alt+y" },
+    { ...call(s.call("invisibles", 1) ? "Hide Invisibles" : "Show Invisibles", "invisibles", 0), key: "alt+;" },
+  ],
+};
+
+export function buildMenus(bar, session, commands, mac) {
+  const shown = (k) => {
+    const parts = k.split("+");
+    const last = { minus: "-" }[parts.at(-1)] ?? parts.at(-1).toUpperCase();
+    const shift = parts.includes("shift");
+    return mac ? `${shift ? "⇧" : ""}⌘${last}` : `Ctrl+${shift ? "Shift+" : ""}${last}`;
+  };
+  const close = () => bar.querySelectorAll(".open").forEach((m) => m.classList.remove("open"));
+  const open = (menu, items) => {
+    close();
+    const list = menu.querySelector(".items");
+    list.replaceChildren(...items(session()).map((item) => {
+      if (item === LINE) return document.createElement("hr");
+      if (item.heading) return Object.assign(document.createElement("h2"), { textContent: item.heading });
+      const button = Object.assign(document.createElement("button"), { textContent: item.label, disabled: !!item.off });
+      button.setAttribute("role", "menuitem");
+      button.classList.toggle("checked", !!item.checked);
+      if (item.key) button.append(Object.assign(document.createElement("kbd"), { textContent: shown(item.key) }));
+      button.addEventListener("click", () => {
+        close();
+        item.run(commands);
+      });
+      return button;
+    }));
+    menu.classList.add("open");
+  };
+  for (const [title, items] of Object.entries(MENUS)) {
+    const menu = Object.assign(document.createElement("div"), { className: "menu" });
+    const button = Object.assign(document.createElement("button"), { textContent: title });
+    button.setAttribute("role", "menuitem");
+    const list = Object.assign(document.createElement("div"), { className: "items" });
+    list.setAttribute("role", "menu");
+    menu.append(button, list);
+    // The text keeps the keyboard while a menu is used with the mouse.
+    menu.addEventListener("pointerdown", (e) => e.preventDefault());
+    button.addEventListener("click", () => (menu.classList.contains("open") ? close() : open(menu, items)));
+    button.addEventListener("pointerenter", () => bar.querySelector(".open") && open(menu, items));
+    bar.append(menu);
+  }
+  document.addEventListener("pointerdown", (e) => bar.contains(e.target) || close());
+  document.addEventListener("keydown", (e) => e.key === "Escape" && close());
+}

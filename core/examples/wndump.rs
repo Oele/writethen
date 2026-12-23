@@ -57,13 +57,17 @@ fn story(indent: &str, s: &writethen_core::document::Story) {
             }
             let f = &p.format;
             println!(
-                "{indent}   ¶{i} {:?} spacing {:?} left {:?} first {:?} right {:?} tabs {}",
+                "{indent}   ¶{i} {:?} spacing {:?} left {:?} first {:?} right {:?} tabs [{}]",
                 f.alignment,
                 f.line_spacing,
                 f.left_margin,
                 f.first_line,
                 f.right_margin,
-                f.tabs.len()
+                f.tabs
+                    .iter()
+                    .map(|t| format!("{} {:?}", t.position.0, t.kind))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             );
             let mut at = 0;
             for r in p.runs() {

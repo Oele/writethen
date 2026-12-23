@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["core", "ffi"]
+members = ["core", "ffi", "web"]
+default-members = ["core", "ffi"]
 
 [workspace.package]
 edition = "2024"

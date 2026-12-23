@@ -71,6 +71,13 @@ pub struct Cell {
     pub story: Story,
 }
 
+impl Cell {
+    /// Whether the cell is one of those chosen, on which the palette's tools act.
+    pub fn is_chosen(&self) -> bool {
+        self.kind == 2 && self.format.state != 0
+    }
+}
+
 /// A rectangle in points from the table's top left corner, as QuickDraw orders one. Next cells
 /// overlap by a point: they share the line between them (T1).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -99,9 +106,15 @@ pub struct CellFormat {
 }
 
 impl Table {
-    /// How many footnote references its cells hold (E5 cellnote: a cell may have them).
+    /// The markers its cells hold: footnote references (E5 cellnote) and header and footer
+    /// markers (T6 header).
+    pub fn marks(&self) -> Marks {
+        self.cells.iter().map(|c| c.story.marks()).sum()
+    }
+
+    /// How many footnote references its cells hold.
     pub fn notes(&self) -> usize {
-        self.cells.iter().map(|c| c.story.notes()).sum()
+        self.marks().notes
     }
 
     /// The table's height in points: its rectangle's bottom.
@@ -138,14 +151,28 @@ impl Paragraph {
         &self.runs
     }
 
-    /// How many footnote references the text up to `at` holds.
-    pub fn notes_to(&self, at: usize) -> usize {
-        self.text[..at].chars().filter(|&c| c == special::FOOTNOTE).count()
+    /// The markers the text up to `at` holds.
+    pub fn marks_to(&self, at: usize) -> Marks {
+        let mut marks = Marks::default();
+        for c in self.text[..at].chars() {
+            match c {
+                special::HEADER => marks.headers += 1,
+                special::FOOTER => marks.footers += 1,
+                special::FOOTNOTE => marks.notes += 1,
+                _ => {}
+            }
+        }
+        marks
     }
 
-    /// How many footnote references the text holds.
-    pub fn notes(&self) -> usize {
-        self.notes_to(self.text.len())
+    /// How many footnote references the text up to `at` holds.
+    pub fn notes_to(&self, at: usize) -> usize {
+        self.marks_to(at).notes
+    }
+
+    /// The markers the text holds.
+    pub fn marks(&self) -> Marks {
+        self.marks_to(self.text.len())
     }
 
     /// The format of the character before `at`, or of the first character when `at` is 0: what
@@ -284,6 +311,12 @@ impl Paragraph {
         tail.normalize();
         self.mark = Some(self.runs[self.runs.len() - 1].format.clone());
         tail
+    }
+
+    /// Another paragraph now follows this one, a story's last: it gets a mark, in the format of
+    /// its end.
+    pub fn end_with_mark(&mut self) {
+        self.mark.get_or_insert_with(|| self.runs[self.runs.len() - 1].format.clone());
     }
 
     /// Appends `other`'s text, runs and mark; this paragraph's ruler stays.
@@ -457,19 +490,33 @@ impl Story {
         story
     }
 
-    /// How many footnote references the story holds, its tables' cells included.
-    pub fn notes(&self) -> usize {
-        self.paragraphs.iter().map(|p| p.table_before.as_ref().map_or(0, |t| t.notes()) + p.notes()).sum()
+    /// The markers the story holds, its tables' cells included.
+    pub fn marks(&self) -> Marks {
+        self.paragraphs.iter().map(Story::marks_with_table).sum()
     }
 
-    /// How many footnote references come before the text of a paragraph, or before that of a
-    /// cell of the table in front of it: the number, from 0, of the note its first one has.
-    pub fn notes_before(&self, paragraph: usize, cell: Option<usize>) -> usize {
-        let before = self.paragraphs[..paragraph].iter();
+    fn marks_with_table(p: &Paragraph) -> Marks {
+        p.table_before.as_ref().map_or(Marks::default(), |t| t.marks()) + p.marks()
+    }
+
+    /// How many footnote references the story holds, its tables' cells included.
+    pub fn notes(&self) -> usize {
+        self.marks().notes
+    }
+
+    /// The markers before the text of a paragraph, or before that of a cell of the table in
+    /// front of it.
+    pub fn marks_before(&self, paragraph: usize, cell: Option<usize>) -> Marks {
+        let before: Marks = self.paragraphs[..paragraph].iter().map(Story::marks_with_table).sum();
         let table = self.paragraphs[paragraph].table_before.as_deref();
-        before.map(|p| p.table_before.as_ref().map_or(0, |t| t.notes()) + p.notes()).sum::<usize>()
-            + table
-                .map_or(0, |t| t.cells[..cell.unwrap_or(t.cells.len())].iter().map(|c| c.story.notes()).sum())
+        let cells = table.map_or(&[][..], |t| &t.cells[..cell.unwrap_or(t.cells.len())]);
+        before + cells.iter().map(|c| c.story.marks()).sum()
+    }
+
+    /// How many footnote references come before a place (see `marks_before`): the number, from
+    /// 0, of the note its first one has.
+    pub fn notes_before(&self, paragraph: usize, cell: Option<usize>) -> usize {
+        self.marks_before(paragraph, cell).notes
     }
 
     /// The markers in the story's text and its tables' cells, in order.
@@ -490,6 +537,14 @@ impl Story {
         parts.join("\r")
     }
 
+    /// Puts the paragraphs of `other` after this story's.
+    pub fn append(&mut self, other: Story) {
+        if let Some(last) = self.paragraphs.last_mut() {
+            last.end_with_mark();
+        }
+        self.paragraphs.extend(other.paragraphs);
+    }
+
     /// Puts the cells' paragraphs in the place of the story's tables, for pasting into a cell;
     /// with `cells` the story is a table alone, and the empty paragraphs around it go too (T5
     /// cellcopy: "A1", "B1", "A2" and "B2" came as four paragraphs).
@@ -503,6 +558,8 @@ impl Story {
                 flat.push(p);
             }
         }
+        let last = flat.len().saturating_sub(1);
+        flat[..last].iter_mut().for_each(Paragraph::end_with_mark);
         self.paragraphs = flat;
     }
 
@@ -591,6 +648,48 @@ pub struct Document {
     pub styles: crate::style::StyleSheet,
 }
 
+/// How many markers of each kind a text holds, or how many come before a place in it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Marks {
+    pub headers: usize,
+    pub footers: usize,
+    pub notes: usize,
+}
+
+impl std::ops::Add for Marks {
+    type Output = Marks;
+
+    fn add(self, other: Marks) -> Marks {
+        Marks {
+            headers: self.headers + other.headers,
+            footers: self.footers + other.footers,
+            notes: self.notes + other.notes,
+        }
+    }
+}
+
+impl std::iter::Sum for Marks {
+    fn sum<I: Iterator<Item = Marks>>(marks: I) -> Marks {
+        marks.fold(Marks::default(), std::ops::Add::add)
+    }
+}
+
+/// The stories that markers bring in, in the order of the markers.
+#[derive(Clone, Default)]
+pub struct Attached {
+    pub headers: Vec<(Story, Pages)>,
+    pub footers: Vec<(Story, Pages)>,
+    pub notes: Vec<Story>,
+}
+
+impl Attached {
+    pub fn append(&mut self, mut more: Attached) {
+        self.headers.append(&mut more.headers);
+        self.footers.append(&mut more.footers);
+        self.notes.append(&mut more.notes);
+    }
+}
+
 /// How pages and footnotes are numbered (Page Setup: Starting Page Number, Auto-Number
 /// Footnotes and its Starting Number).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -611,6 +710,62 @@ impl Document {
     pub fn pages(&self, footer: bool, i: usize) -> Pages {
         let list = if footer { &self.footer_pages } else { &self.header_pages };
         list.get(i).copied().unwrap_or_default()
+    }
+
+    /// Where the headers, footers and notes are that the main text's markers from `from` to
+    /// `to` bring in. The first header and footer are the default ones, which no marker brings
+    /// in.
+    fn attached_ranges(&self, from: Marks, to: Marks) -> [std::ops::Range<usize>; 3] {
+        let range = |from: usize, to: usize, len: usize| from.min(len)..to.min(len);
+        [
+            range(from.headers + 1, to.headers + 1, self.headers.len()),
+            range(from.footers + 1, to.footers + 1, self.footers.len()),
+            range(from.notes, to.notes, self.footnotes.len()),
+        ]
+    }
+
+    /// Copies of the stories that the main text's markers from `from` to `to` bring in.
+    pub fn attached(&self, from: Marks, to: Marks) -> Attached {
+        let [headers, footers, notes] = self.attached_ranges(from, to);
+        Attached {
+            headers: headers.map(|i| (self.headers[i].clone(), self.pages(false, i))).collect(),
+            footers: footers.map(|i| (self.footers[i].clone(), self.pages(true, i))).collect(),
+            notes: self.footnotes[notes].to_vec(),
+        }
+    }
+
+    /// Takes them out.
+    pub fn detach(&mut self, from: Marks, to: Marks) -> Attached {
+        let attached = self.attached(from, to);
+        let [headers, footers, notes] = self.attached_ranges(from, to);
+        self.pages_mut(false).drain(headers.clone());
+        self.pages_mut(true).drain(footers.clone());
+        self.headers.drain(headers);
+        self.footers.drain(footers);
+        self.footnotes.drain(notes);
+        attached
+    }
+
+    /// Puts stories in for markers that come after those `at` counts.
+    pub fn attach(&mut self, at: Marks, attached: Attached) {
+        for (footer, at, list) in
+            [(false, at.headers, attached.headers), (true, at.footers, attached.footers)]
+        {
+            if list.is_empty() {
+                continue;
+            }
+            let stories = if footer { &mut self.footers } else { &mut self.headers };
+            // The default one comes first.
+            if stories.is_empty() {
+                stories.push(Story::header_footer());
+            }
+            let at = (at + 1).min(stories.len());
+            self.pages_mut(footer).splice(at..at, list.iter().map(|(_, pages)| *pages));
+            let stories = if footer { &mut self.footers } else { &mut self.headers };
+            stories.splice(at..at, list.into_iter().map(|(story, _)| story));
+        }
+        let at = at.notes.min(self.footnotes.len());
+        self.footnotes.splice(at..at, attached.notes);
     }
 
     /// The list of pages for the headers or footers, as long as their list.
