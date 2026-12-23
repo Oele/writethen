@@ -206,6 +206,14 @@ final class SelfTest {
         Kept.preferences = kept
         expect(controller.format.ruler.ticks == (kept.centimetres ? 5 : 8), "and as it was")
         controller.act { $0.key("Left") }
+        controller.act { $0.setColour(Colour(red: 0xaaaa, green: 0, blue: 0)) }
+        let swatches = Swatches(controller.session.palette())
+        expect(swatches.told.name == "Dark Red", "the palette shows the colour there is: \(swatches.told.name)")
+        swatches.point(at: NSPoint(x: swatches.place(11).midX, y: swatches.place(11).midY))
+        expect(swatches.told.name == "Red", "and the one under the pointer: \(swatches.told.name)")
+        swatches.point(at: nil)
+        expect(swatches.told.name == "Dark Red", "while it is there")
+        controller.act { $0.key("alt+z") }
         for (n, (menu, title)) in sheets.enumerated() {
             choose(menu, title, in: controller)
             wait()

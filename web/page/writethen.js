@@ -490,7 +490,7 @@ const commands = {
     lineDialog(Session.line, { line: now & 255, fill: now >> 8 }).then((l) => l && act((s) => s.call("insert_line", l.line, l.fill)));
   },
   size: () => sizeDialog().then((n) => n && act((s) => s.call("size", n))),
-  colour: () => colourDialog().then((c) => c && act((s) => s.call("color", ...c))),
+  colour: () => colourDialog(session.json("palette_json", false)).then((c) => c && act((s) => s.call("color", ...c))),
   date: () => dateDialog().then((d) => d && act((s) => {
     s.call("insert", 4);
     s.call("date_time", d.time ? 2 : 1);
@@ -527,7 +527,7 @@ TOOLS.forEach(([title, path], k) => {
   button.addEventListener("click", async () => {
     if (k < 7) return act((s) => s.call("table_tool", k + 1));
     if (k === 7) {
-      const c = await colourDialog();
+      const c = await colourDialog(session.json("palette_json", true));
       if (c) act((s) => s.call("table_fill", ...c));
       return;
     }

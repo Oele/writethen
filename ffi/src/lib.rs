@@ -865,8 +865,27 @@ pub unsafe extern "C" fn wt_ruler_fixed(session: *mut WtSession, fixed: bool, ke
     }
 }
 
-/// Style ▸ Color: a colour, 16 bits per component (the palette's are in the core's
-/// `session::PALETTE`).
+/// What the Color palette shows, of the text or, with `cells`, of the chosen cells (tool 8), as JSON;
+/// free with wt_string_free: its colours, a row of eight after the other, and the present one with its
+/// name, which need not be one of them:
+/// `{"colors":[{"color":[0,0,0],"name":"Black"},…],"now":{"color":[0,0,0],"name":"Black"}}`.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_palette_json(session: *mut WtSession, cells: bool) -> *mut c_char {
+    let Some(s) = (unsafe { self::session(session) }) else { return std::ptr::null_mut() };
+    let told = |c: writethen_core::format::Rgb| {
+        let name = json_string(&writethen_core::definition::color_name(c));
+        format!(r#"{{"color":[{},{},{}],"name":{name}}}"#, c.red, c.green, c.blue)
+    };
+    let all = (0..11)
+        .flat_map(|row| (0..8).filter_map(move |column| writethen_core::session::palette(row, column)));
+    let now = if cells { s.cells_fill() } else { None }.unwrap_or_else(|| s.current_format().color);
+    into_c(format!(r#"{{"colors":[{}],"now":{}}}"#, all.map(told).collect::<Vec<_>>().join(","), told(now)))
+}
+
+/// Style ▸ Color: a colour, 16 bits per component (wt_palette_json has the palette's).
 ///
 /// # Safety
 /// `session` must be a live session.
@@ -2693,6 +2712,12 @@ mod tests {
             wt_table_fill(s, 0x4444, 0, 0);
             let json = take(wt_view_json(s));
             assert!(json.contains(r#""color":[17476,0,0]"#), "{json}");
+            let palette = |cells| take(wt_palette_json(s, cells));
+            assert!(
+                palette(true).starts_with(r#"{"colors":[{"color":[0,0,0],"name":"Black"},{"color":[65535,"#)
+            );
+            assert!(palette(true).ends_with(r#""now":{"color":[17476,0,0],"name":"Darkest Red"}}"#));
+            assert!(palette(false).ends_with(r#""now":{"color":[0,0,0],"name":"Black"}}"#));
             // A double line on the left of the chosen cell, the fifth.
             assert_eq!(wt_chosen_cells(s), 1);
             wt_table_borders(s, [-1, -1, -1, 5, -1, -1].as_ptr());

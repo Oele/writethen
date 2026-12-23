@@ -3415,6 +3415,13 @@ impl<M: Metrics> Session<M> {
         self.palette_click(tool)
     }
 
+    /// The colour tool 8's palette shows as the present one: the first chosen cell's.
+    pub fn cells_fill(&self) -> Option<Rgb> {
+        let Part::Cell(p, _) = self.target else { return None };
+        let table = self.rest.body.paragraphs[p].table_before.as_deref()?;
+        table.cells.iter().find(|c| c.is_chosen()).map(|c| c.format.fill)
+    }
+
     /// Tool 8's colour for the chosen cells (see `palette_fill`).
     pub fn fill_cells(&mut self, rgb: crate::format::Rgb) {
         if !self.palette_shown() {

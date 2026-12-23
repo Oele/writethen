@@ -27,6 +27,19 @@ public struct Colour: Decodable, Equatable {
     }
 }
 
+/// The Color palette (`wt_palette_json`): its colours in rows of eight, and the present one, which need
+/// not be among them.
+public struct Palette: Decodable {
+    public struct Entry: Decodable {
+        public let color: Colour
+        public let name: String
+    }
+
+    public static let columns = 8
+    public let colors: [Entry]
+    public let now: Entry
+}
+
 public struct Piece: Decodable {
     public struct Graphic: Decodable {
         public let id: Int

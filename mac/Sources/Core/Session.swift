@@ -308,6 +308,8 @@ public final class Session {
 
     public var view: View { decoded(wt_view_json(session)) }
     public var format: Format { decoded(wt_format_json(session)) }
+    /// What the Color palette shows, of the text or of the chosen cells.
+    public func palette(cells: Bool = false) -> Palette { decoded(wt_palette_json(session, cells)) }
     public var printed: Printed { decoded(wt_print_json(session)) }
     public var styles: Styles { decoded(wt_styles_json(session)) }
 

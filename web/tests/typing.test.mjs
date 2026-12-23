@@ -85,6 +85,28 @@ pageTest("Undo from another view goes back to the step's", async (tab) => {
   assert.deepEqual([(await tab.view()).view, await tab.lines()], ["document", ["Alpha1"]]);
 });
 
+pageTest("the Color palette shows the colour there is, and the one under the pointer", async (tab) => {
+  const told = () => tab.dialog.locator(".now").innerText();
+  const marked = () => tab.dialog.locator(".swatches [aria-current]").evaluateAll((all) => all.map((b) => b.ariaLabel));
+  await tab.type("Alpha ");
+  await tab.menu("Style", "Color…");
+  assert.deepEqual([(await told()).trim(), await marked()], ["Black", ["Black"]]);
+  await tab.dialog.getByRole("button", { name: "Teal", exact: true }).hover();
+  await becomes("under the pointer", async () => (await told()).trim(), "Teal");
+  await tab.dialog.locator(".now").hover();
+  await becomes("beside the colours", async () => (await told()).trim(), "Black");
+  await tab.dialog.getByRole("button", { name: "Dark Red", exact: true }).click();
+  await tab.type("bravo");
+  await becomes("red", () => tab.pieces((piece) => piece.color), [[0, 0, 0], [43690, 0, 0]]);
+  await tab.menu("Style", "Color…");
+  assert.deepEqual([(await told()).trim(), await marked()], ["Dark Red", ["Dark Red"]]);
+  await tab.answer("Cancel");
+  // Of a selection the first character counts.
+  await tab.press("⌘a");
+  await tab.menu("Style", "Color…");
+  assert.deepEqual(await marked(), ["Black"]);
+});
+
 pageTest("a table, with Tab from cell to cell and its palette", async (tab) => {
   const palette = tab.page.locator("#palette");
   assert.equal(await palette.isVisible(), false);
@@ -112,4 +134,11 @@ pageTest("a table, with Tab from cell to cell and its palette", async (tab) => {
   await tab.press("Tab", "Tab", "Tab", "Tab", "Tab", "Tab");
   await tab.type("A3");
   await tab.shows("above\na1\tB1\tC1\nA2\t\t\nA3\t\t\n");
+  const fill = async () => {
+    await tab.page.getByTitle("Cell colour").click();
+    return tab.dialog.locator(".swatches [aria-current]").getAttribute("aria-label");
+  };
+  assert.equal(await fill(), "White");
+  await tab.dialog.getByRole("button", { name: "Light Yellow", exact: true }).click();
+  assert.equal(await fill(), "Light Yellow");
 });

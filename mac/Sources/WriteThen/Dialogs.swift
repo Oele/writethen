@@ -156,11 +156,11 @@ enum Dialogs {
 
     /// Style ▸ Color…, or a table's fill: WriteNow's palette (spec/menus.md).
     static func colour(
-        _ controller: DocumentWindowController, title: String = "Color",
+        _ controller: DocumentWindowController, title: String = "Color", cells: Bool = false,
         _ use: @escaping (Session, Colour) -> Void = { $0.setColour($1) }
     ) {
         guard let window = controller.window else { return }
-        let palette = Palette()
+        let palette = Swatches(controller.session.palette(cells: cells))
         let sheet = Sheet(title, on: window, [palette], buttons: ["Cancel"])
         palette.choose = { colour in
             sheet.close(with: 0)
@@ -466,57 +466,72 @@ final class TableFormats: NSView {
     }
 }
 
-final class Palette: NSView {
+/// The Color palette: the present colour is framed, and shows below with its name, or the one under the
+/// pointer does (PC1).
+final class Swatches: NSView {
     var choose: ((Colour) -> Void)?
-    private static let side = 18.0
-    private static let columns = 16
-    private static let colours: [UInt32] = [
-        0x000000, 0xffffff, 0x222222, 0x555555, 0x888888, 0xbbbbbb, 0xdddddd, 0xeeeeee,
-        0x440000, 0x770000, 0xaa0000, 0xff0000, 0xff3333, 0xff6666, 0xff9999, 0xffcccc,
-        0x663300, 0x993300, 0xcc3300, 0xff3300, 0xff6600, 0xff6633, 0xff9966, 0xffcc99,
-        0x996600, 0xcc9900, 0xffcc00, 0xffff00, 0xffff33, 0xffff66, 0xffff99, 0xffffcc,
-        0x004400, 0x006600, 0x00bb00, 0x00ff00, 0x66ff66, 0x99ff66, 0x99ff99, 0xccffcc,
-        0x003333, 0x336666, 0x006666, 0x009999, 0x00cccc, 0x66cccc, 0x66ffcc, 0x99ffcc,
-        0x0033ff, 0x0066ff, 0x00ccff, 0x00ffff, 0x33ffff, 0x66ffff, 0x99ffff, 0xccffff,
-        0x000055, 0x000077, 0x0000aa, 0x0000ff, 0x3366ff, 0x3399ff, 0x66ccff, 0x99ccff,
-        0x330066, 0x660099, 0x663399, 0x9900cc, 0x9933ff, 0x9966ff, 0x9999ff, 0xccccff,
-        0x660066, 0x990066, 0xcc0099, 0xff00ff, 0xff33cc, 0xff66ff, 0xff99ff, 0xffccff,
-        0x550000, 0x990000, 0x663333, 0x666633, 0x996633, 0xcc9933, 0xff9900, 0xcc9966,
-    ]
+    private let palette: Palette
+    private var over: Int? { didSet { if over != oldValue { needsDisplay = true } } }
+    private static let side = 20.0
+    private static let width = side * Double(Palette.columns)
+    private var rows: Double { (Double(palette.colors.count) / Double(Palette.columns)).rounded(.up) }
 
-    init() {
+    init(_ palette: Palette) {
+        self.palette = palette
         super.init(frame: .zero)
-        let rows = (Self.colours.count + Self.columns - 1) / Self.columns
-        widthAnchor.constraint(equalToConstant: Self.side * Double(Self.columns)).isActive = true
-        heightAnchor.constraint(equalToConstant: Self.side * Double(rows)).isActive = true
+        widthAnchor.constraint(equalToConstant: Self.width).isActive = true
+        heightAnchor.constraint(equalToConstant: Self.side * rows + 62).isActive = true
+        addTrackingArea(
+            NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
 
     required init?(coder: NSCoder) { fatalError("made in code") }
 
     override var isFlipped: Bool { true }
 
-    private static func colour(_ hex: UInt32) -> Colour {
-        let part = { (shift: UInt32) in UInt16((hex >> shift) & 0xff) * 257 }
-        return Colour(red: part(16), green: part(8), blue: part(0))
+    /// The colour shown below the others.
+    var told: Palette.Entry { over.map { palette.colors[$0] } ?? palette.now }
+
+    func place(_ n: Int) -> CGRect {
+        let (row, column) = n.quotientAndRemainder(dividingBy: Palette.columns)
+        return CGRect(x: Double(column) * Self.side, y: Double(row) * Self.side, width: Self.side - 1, height: Self.side - 1)
     }
 
     override func draw(_ dirty: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        for (n, hex) in Self.colours.enumerated() {
-            let place = CGRect(
-                x: Double(n % Self.columns) * Self.side, y: Double(n / Self.columns) * Self.side, width: Self.side - 1,
-                height: Self.side - 1)
-            context.setFillColor(Self.colour(hex).cg)
+        let fill = { (colour: Colour, place: CGRect) in
+            context.setFillColor(colour.cg)
             context.fill(place)
             context.setStrokeColor(CGColor(gray: 0.6, alpha: 1))
             context.stroke(place.insetBy(dx: 0.5, dy: 0.5), width: 1)
         }
+        for (n, entry) in palette.colors.enumerated() {
+            fill(entry.color, place(n))
+            guard entry.color == palette.now.color else { continue }
+            context.setStrokeColor(.white)
+            context.stroke(place(n).insetBy(dx: 3, dy: 3), width: 1)
+            context.setStrokeColor(NSColor.controlAccentColor.cgColor)
+            context.stroke(place(n).insetBy(dx: 1, dy: 1), width: 3)
+        }
+        let top = Self.side * rows + 8
+        fill(told.color, CGRect(x: Self.width / 4, y: top, width: Self.width / 2, height: 34))
+        let name = NSAttributedString(
+            string: told.name,
+            attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.labelColor])
+        name.draw(at: NSPoint(x: (Self.width - name.size().width) / 2, y: top + 38))
     }
 
+    /// The pointer is at a place, or gone.
+    func point(at p: NSPoint?) {
+        over = p.flatMap { p in palette.colors.indices.first { place($0).contains(p) } }
+    }
+
+    override func mouseMoved(with event: NSEvent) { point(at: convert(event.locationInWindow, from: nil)) }
+    override func mouseExited(with event: NSEvent) { point(at: nil) }
+
     override func mouseDown(with event: NSEvent) {
-        let p = convert(event.locationInWindow, from: nil)
-        let n = Int(p.y / Self.side) * Self.columns + Int(p.x / Self.side)
-        if bounds.contains(p), Self.colours.indices.contains(n) { choose?(Self.colour(Self.colours[n])) }
+        point(at: convert(event.locationInWindow, from: nil))
+        if let over { choose?(palette.colors[over].color) }
     }
 }
 

@@ -287,29 +287,29 @@ export async function lineDialog(picture, now) {
   return (await shown) === "OK" ? chosen : null;
 }
 
-// WriteNow's Color palette, row by row (spec/menus.md).
-const COLOURS = `000000 ffffff 222222 555555 888888 bbbbbb dddddd eeeeee
-440000 770000 aa0000 ff0000 ff3333 ff6666 ff9999 ffcccc 663300 993300 cc3300 ff3300 ff6600 ff6633 ff9966 ffcc99
-996600 cc9900 ffcc00 ffff00 ffff33 ffff66 ffff99 ffffcc 004400 006600 00bb00 00ff00 66ff66 99ff66 99ff99 ccffcc
-003333 336666 006666 009999 00cccc 66cccc 66ffcc 99ffcc 0033ff 0066ff 00ccff 00ffff 33ffff 66ffff 99ffff ccffff
-000055 000077 0000aa 0000ff 3366ff 3399ff 66ccff 99ccff 330066 660099 663399 9900cc 9933ff 9966ff 9999ff ccccff
-660066 990066 cc0099 ff00ff ff33cc ff66ff ff99ff ffccff 550000 990000 663333 666633 996633 cc9933 ff9900 cc9966`.split(/\s+/);
-
-/** A colour as the core takes it: 16 bits a component. */
-export function colourDialog() {
+/** The Color palette, as wt_palette_json tells of it: the present colour is marked, and shows below
+    with its name, or the one under the pointer does. Resolves to a colour as the core takes it. */
+export function colourDialog({ colors, now }) {
   return new Promise((resolve) => {
     let chosen = null;
+    const css = (c) => `rgb(${c.map((part) => part >> 8).join()})`;
+    const [swatch, name] = [element("div"), element("div")];
+    const tell = (entry) => ([swatch.style.background, name.textContent] = [css(entry.color), entry.name]);
     const grid = element("div", { className: "swatches" });
-    for (const hex of COLOURS) {
-      const button = element("button", { type: "button", title: `#${hex}`, ariaLabel: `#${hex}` });
-      button.style.background = `#${hex}`;
+    for (const entry of colors) {
+      const button = element("button", { type: "button", ariaLabel: entry.name });
+      button.style.background = css(entry.color);
+      if (`${entry.color}` === `${now.color}`) button.setAttribute("aria-current", "true");
       button.onclick = () => {
-        chosen = [0, 2, 4].map((k) => parseInt(hex.slice(k, k + 2), 16) * 257);
+        chosen = entry.color;
         box.close();
       };
+      button.onpointerenter = button.onfocus = () => tell(entry);
       grid.append(button);
     }
-    show([grid], ["Cancel"]).then(() => resolve(chosen));
+    grid.onpointerleave = () => tell(now);
+    tell(now);
+    show([grid, element("div", { className: "now" }, swatch, name)], ["Cancel"]).then(() => resolve(chosen));
   });
 }
 

@@ -116,6 +116,12 @@ void wt_size(WtSession *session, uint16_t points);
 int32_t wt_style(WtSession *session, int32_t item);
 void wt_color(WtSession *session, uint16_t red, uint16_t green, uint16_t blue);
 
+/* What the Color palette shows, of the text or, with `cells`, of the chosen cells (wt_table_fill): its
+   colours, a row of eight after the other, and the present one, which need not be one of them:
+   {"colors":[{"color":[0,0,0],"name":"Black"},…],"now":{"color":[0,0,0],"name":"Black"}}. Free
+   with wt_string_free. */
+char *wt_palette_json(WtSession *session, bool cells);
+
 /* What the menus' check marks and the ruler show: {"font":"Geneva","size":12,"style":0,
    "underline":0,"strike":false,"vertical":0,"color":[0,0,0],"ruler":{"origin":0,"width":612,
    "left":72,"first":72,"right":540,"alignment":0,"spacing":16,"fixed":false,

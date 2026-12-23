@@ -17,8 +17,9 @@
 #   m osubmenu X Y X2 Y2 X3 Y3  the same with Option held
 #   m color ROW COL          Style > Color, the palette's swatch in row ROW and column COL (from 0;
 #                            8 columns, 11 rows)
-#   m hold X Y NAME [X2 Y2]  press on a menu title, optionally glide to X2,Y2 (to open a submenu),
-#                            take screenshot NAME, glide back and release on the title: nothing is chosen
+#   m hold X Y NAME [X2 Y2]...  press on a menu title, optionally glide to X2,Y2 (to open a submenu)
+#                            and on to more places, take screenshot NAME, glide back the same way and
+#                            release on the title: nothing is chosen
 #   m popup X Y NAME         press on a pop-up menu in a dialog, take screenshot NAME while it is
 #                            open, and release where pressed: the chosen item stays
 #   m pick X Y X2 Y2         press on a pop-up menu in a dialog, glide to the item at X2,Y2, release
@@ -123,10 +124,11 @@ case $cmd in
     mv "$1" "$2"; sleep 0.3; xdotool mousedown 1; sleep 0.8
     glide "$1" "$2" "$3" "$4"; sleep 0.5; xdotool mouseup 1;;
   hold)
-    press_title "$1" "$2"; sleep 0.4
-    if [ -n "${4:-}" ]; then glide "$1" "$2" "$4" "$5"; sleep 0.8; fi
-    mkdir -p "$LAB/shots"; import -window root "$LAB/shots/$3.png"; echo "$LAB/shots/$3.png"
-    if [ -n "${4:-}" ]; then glide "$4" "$5" "$1" "$2"; sleep 0.3; fi
+    path=("$1 $2"); name=$3; shift 3
+    press_title ${path[0]}; sleep 0.4
+    while [ $# -ge 2 ]; do glide ${path[-1]} "$1" "$2"; path+=("$1 $2"); shift 2; sleep 0.8; done
+    mkdir -p "$LAB/shots"; import -window root "$LAB/shots/$name.png"; echo "$LAB/shots/$name.png"
+    for (( i = ${#path[@]} - 1; i > 0; i-- )); do glide ${path[i]} ${path[i-1]}; sleep 0.3; done
     xdotool mouseup 1;;
   key) # F1 to F12 go by the numbers of their keys: by their names xdotool holds the Command key with
     # them (Key Caps showed it).

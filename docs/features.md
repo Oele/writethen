@@ -81,7 +81,7 @@ The commands for styles are under Styles.
 | Condense and Extend | yes | yes | |
 | Strike Thru | yes | yes | |
 | Color, with WriteNow's 88 colours | yes | yes | |
-| The current colour and its name in the palette | no | no | The palette shows only the colours to choose. |
+| The current colour and its name in the palette | yes | yes | The names are WriteThen's own. |
 | Superscript, Subscript and None in the menu | yes | yes | |
 | Raising and lowering by a point with ⌘H and ⌘L | yes | yes | |
 | Check marks for the selected text's format | yes | yes | |

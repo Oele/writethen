@@ -557,7 +557,7 @@ final class TablePalette: ToolPanel {
 
     @objc private func fillCells(_ sender: Any?) {
         guard let front else { return }
-        Dialogs.colour(front, title: "Fill") { session, colour in session.fillCells(colour) }
+        Dialogs.colour(front, title: "Fill", cells: true) { session, colour in session.fillCells(colour) }
     }
 
     @objc private func drawBorders(_ sender: Any?) {
