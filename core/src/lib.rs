@@ -8,6 +8,7 @@ pub mod layout;
 pub mod mac_roman;
 pub mod navigate;
 pub mod paginate;
+pub mod print;
 pub mod rtf;
 pub mod ruler;
 pub mod session;
