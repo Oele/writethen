@@ -2,8 +2,12 @@
 //! selection's highlight and the insertion point. Positions are in pixels (points) from the
 //! paper's left edge and from the top of the story's first line, as the layout gives them.
 
+use std::sync::Arc;
+
 use crate::document::{Paragraph, Story};
 use crate::format::{CharFormat, Rgb};
+use crate::graphic::Graphic;
+use crate::graphic::Handle;
 use crate::layout::Line;
 use crate::navigate::{Layout, Selection};
 
@@ -14,6 +18,8 @@ pub struct Piece {
     pub x: f64,
     pub text: String,
     pub format: CharFormat,
+    /// A picture instead of text, its lower left corner at `x` on the baseline.
+    pub graphic: Option<Arc<Graphic>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -139,6 +145,46 @@ pub struct View {
     pub fills: Vec<(Rect, Rgb)>,
     /// Table cells' dotted lines, a pixel wide, every other pixel black, from the first (T4b).
     pub dotted: Vec<Rect>,
+    /// A picture chosen with a double click, shown with a dotted frame and handles instead of
+    /// a highlight.
+    pub chosen: Option<Chosen>,
+}
+
+/// A chosen picture's frame, a line of dotted pixels just inside this rectangle, and its handles;
+/// during a drag the frame it will get, without handles.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Chosen {
+    pub frame: Rect,
+    pub handles: Vec<(Handle, Rect)>,
+}
+
+impl Chosen {
+    /// The handles lie inside the frame: a black square of 8 pixels in its lower right corner,
+    /// and boxes of 8 by 9 with an arrow in the middle of its right side and of its bottom (G3).
+    /// A horizontal line, 9 pixels high, has none at its right side; that this goes for every
+    /// picture too small to have it beside the corner's is assumed.
+    pub fn new(frame: Rect) -> Chosen {
+        let (right, bottom) = (frame.x + frame.width, frame.y + frame.height);
+        let (across, down) = ((frame.width / 2.0).floor(), (frame.height / 2.0).floor());
+        let corner = Rect { x: right - 8.0, y: bottom - 8.0, width: 8.0, height: 8.0 };
+        let side = Rect { x: right - 8.0, y: frame.y + down - 4.0, width: 8.0, height: 9.0 };
+        let below = Rect { x: frame.x + across - 4.0, y: bottom - 8.0, width: 9.0, height: 8.0 };
+        let mut handles = vec![(Handle::Corner, corner)];
+        if side.y + side.height <= corner.y {
+            handles.push((Handle::Right, side));
+        }
+        if below.x + below.width <= corner.x {
+            handles.push((Handle::Bottom, below));
+        }
+        Chosen { frame, handles }
+    }
+
+    /// What a press at `x`, `y` takes hold of: a handle, or inside the frame the picture itself.
+    pub fn handle_at(&self, x: f64, y: f64) -> Option<Handle> {
+        let within = |r: &Rect| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+        let handle = self.handles.iter().find(|(_, r)| within(r)).map(|(h, _)| *h);
+        handle.or(within(&self.frame).then_some(Handle::Inside))
+    }
 }
 
 /// A header's or footer's bar in Header/Footer View: an icon of a page with its header (or
@@ -277,6 +323,7 @@ pub fn view_with(
         bars: Vec::new(),
         fills: Vec::new(),
         dotted: Vec::new(),
+        chosen: None,
     };
     tables(&mut view, story, layout, metrics, |p, note, c| {
         if Marker::of(c).is_some() && iconic(c) {
@@ -430,11 +477,7 @@ pub fn icons(paragraph: &Paragraph, line: &Line, iconic: impl Fn(char) -> bool) 
         if !iconic(c) {
             continue;
         }
-        let rise = match paragraph.format_at(line.range.start + i + c.len_utf8()).vertical {
-            crate::format::VerticalPosition::Superscript => 4.0,
-            crate::format::VerticalPosition::Normal => 0.0,
-            crate::format::VerticalPosition::Subscript => -4.0,
-        };
+        let rise = f64::from(paragraph.format_at(line.range.start + i + c.len_utf8()).vertical.shift());
         let rect = Rect { x: x + 1.0, y: line.baseline - rise - 9.0, width: 9.0, height: 9.0 };
         icons.push(Icon { marker, rect });
     }
@@ -458,6 +501,13 @@ pub fn pieces(
         let i = i + line.range.start;
         // `format_at` gives the format before an offset: this character's is the one after it.
         let format = paragraph.format_at(i + c.len_utf8());
+        if let Some(graphic) = paragraph.graphic_at(i) {
+            pieces.extend(open.take());
+            let x = x_at(i).unwrap_or(0.0);
+            let (format, graphic) = (format.clone(), Some(graphic.clone()));
+            pieces.push(Piece { x, text: String::new(), format, graphic });
+            continue;
+        }
         let shown = match special(c) {
             Some(s) => s,
             None => match c {
@@ -475,7 +525,8 @@ pub fn pieces(
             Some(o) if &o.format == format => o.text.push_str(&shown),
             _ => {
                 pieces.extend(open.take());
-                open = Some(Piece { x: x_at(i).unwrap_or(0.0), text: shown, format: format.clone() });
+                let x = x_at(i).unwrap_or(0.0);
+                open = Some(Piece { x, text: shown, format: format.clone(), graphic: None });
             }
         }
     }

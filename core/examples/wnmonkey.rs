@@ -1,5 +1,5 @@
 //! wnmonkey SEEDS STEPS [FIRST]: does random things in sessions, as a shell would: typing,
-//! keys, clicks, drags, styles, breaks, notes, headers and tables. After every step the view
+//! keys, clicks, drags, styles, breaks, notes, headers, tables, pictures and horizontal lines. After every step the view
 //! is made; every few steps the document must be the same after being written and read, and
 //! after Undo and Redo. Says what went wrong with which seed and the steps before it; run
 //! that seed again with `wnmonkey 1 STEPS SEED`.
@@ -9,6 +9,7 @@ use std::sync::Mutex;
 
 use writethen_core::document::{Break, Document};
 use writethen_core::format::Rgb;
+use writethen_core::graphic::{Graphic, HorizontalLine};
 use writethen_core::layout::ScreenMetrics;
 use writethen_core::session::{Case, Session, StyleCommand, TableItem, ViewKind};
 use writethen_core::table::line;
@@ -31,7 +32,7 @@ impl Numbers {
     }
 }
 
-const KEYS: [&str; 33] = [
+const KEYS: [&str; 35] = [
     "Return",
     "BackSpace",
     "Delete",
@@ -60,6 +61,8 @@ const KEYS: [&str; 33] = [
     "super+BackSpace",
     "alt+a",
     "alt+b",
+    "alt+h",
+    "alt+l",
     "alt+x",
     "alt+c",
     "alt+v",
@@ -80,7 +83,7 @@ const WORDS: [&str; 9] = [
 
 fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
     let (x, y) = (n.next(620) as f64, n.next(900) as f64);
-    match n.next(42) {
+    match n.next(46) {
         0..=9 => {
             let word = n.of(&WORDS);
             s.type_text(word);
@@ -106,7 +109,13 @@ fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
             format!("extend {x} {y} {up}")
         }
         25 => {
-            let command = n.of(&[StyleCommand::Plain, StyleCommand::Bold, StyleCommand::Superscript]);
+            let command = n.of(&[
+                StyleCommand::Plain,
+                StyleCommand::Bold,
+                StyleCommand::Superscript,
+                StyleCommand::Subscript,
+                StyleCommand::NoScript,
+            ]);
             s.style(command);
             format!("style {command:?}")
         }
@@ -172,6 +181,46 @@ fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
         40 => {
             s.clear();
             "clear".to_owned()
+        }
+        41 => {
+            let (width, height) = (1 + n.next(700), 1 + n.next(120));
+            let rgba = vec![90; 4 * width * height];
+            let points = (width as u16, height as u16);
+            s.insert_graphic(Graphic::from_rgba(width, height, &rgba, points).expect("a picture"));
+            format!("picture {width} {height}")
+        }
+        42 => {
+            s.line = HorizontalLine {
+                line: n.next(usize::from(HorizontalLine::LINES)) as u8,
+                fill: n.next(usize::from(HorizontalLine::FILLS)) as u8,
+            };
+            s.insert_horizontal_line();
+            format!("line {:?}", s.line)
+        }
+        43 | 44 => {
+            // A double click on a picture, and a drag of one of its handles.
+            let view = s.view();
+            let pictures: Vec<(f64, f64)> = view
+                .lines
+                .iter()
+                .flat_map(|l| l.pieces.iter().map(move |p| (l, p)))
+                .filter(|(_, p)| p.graphic.is_some())
+                .map(|(l, p)| (p.x + 1.0, l.top + l.baseline - 2.0))
+                .collect();
+            if pictures.is_empty() {
+                return "no picture".to_owned();
+            }
+            let (x, y) = n.of(&pictures);
+            s.click_view(x, y, 2);
+            s.release();
+            let Some(chosen) = s.view().chosen else { return format!("double click {x} {y}") };
+            let (handle, at) = chosen.handles[n.next(chosen.handles.len())];
+            let (x, y) = if n.next(4) == 0 { (x, y) } else { (at.x + 4.0, at.y + 4.0) };
+            let (dx, dy) = (n.next(300) as f64 - 150.0, n.next(300) as f64 - 150.0);
+            s.click_view(x, y, 1);
+            s.extend_view(x + dx, y + dy);
+            s.release();
+            format!("scale {handle:?} from {x} {y} by {dx} {dy}")
         }
         _ => {
             s.undo();

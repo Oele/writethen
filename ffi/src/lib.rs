@@ -8,7 +8,9 @@
 //! interface is declared in `include/writethen.h`.
 
 use std::ffi::{CStr, CString, c_char, c_void};
+use std::sync::Arc;
 use writethen_core::format::{Alignment, CharFormat, LineSpacing, TabKind, Underline, VerticalPosition};
+use writethen_core::graphic::{Graphic, Handle, HorizontalLine};
 use writethen_core::layout::Metrics;
 use writethen_core::print;
 use writethen_core::session::{Session, TableItem, ViewKind};
@@ -91,12 +93,28 @@ impl Metrics for ShellMetrics {
 }
 
 /// A session: one document being edited.
-pub struct WtSession(Session<ShellMetrics>);
+pub struct WtSession(Session<ShellMetrics>, Pictures);
+
+/// The pictures the shell was told of, each under its number for as long as the session lives.
+#[derive(Default)]
+struct Pictures(Vec<Arc<[u8]>>);
+
+impl Pictures {
+    /// The number of a picture's data, from 1.
+    fn id(&mut self, graphic: &Graphic) -> usize {
+        let pict = graphic.shared_pict();
+        let known = self.0.iter().position(|p| Arc::ptr_eq(p, &pict));
+        known.unwrap_or_else(|| {
+            self.0.push(pict);
+            self.0.len() - 1
+        }) + 1
+    }
+}
 
 /// A new, empty document.
 #[unsafe(no_mangle)]
 pub extern "C" fn wt_session_new(metrics: WtMetrics) -> *mut WtSession {
-    Box::into_raw(Box::new(WtSession(Session::new(ShellMetrics(metrics)))))
+    Box::into_raw(Box::new(WtSession(Session::new(ShellMetrics(metrics)), Pictures::default())))
 }
 
 /// Opens a WriteNow 4 document from its bytes (the data fork); null if it cannot be read.
@@ -110,7 +128,9 @@ pub unsafe extern "C" fn wt_session_open(data: *const u8, len: usize, metrics: W
     }
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
     match writethen_core::wn::read(bytes) {
-        Ok(doc) => Box::into_raw(Box::new(WtSession(Session::open(doc, ShellMetrics(metrics))))),
+        Ok(doc) => {
+            Box::into_raw(Box::new(WtSession(Session::open(doc, ShellMetrics(metrics)), Pictures::default())))
+        }
         Err(_) => std::ptr::null_mut(),
     }
 }
@@ -495,7 +515,7 @@ pub unsafe extern "C" fn wt_size(session: *mut WtSession, points: u16) {
 }
 
 /// Style ▸ an item: 0 Plain Text, 1 Bold, 2 Italic, 3 Underline (single), 4 Outline,
-/// 5 Shadow, 6 Condense, 7 Extend, 8 Strike Thru, 9 Superscript, 10 Subscript; 20 to 26 the
+/// 5 Shadow, 6 Condense, 7 Extend, 8 Strike Thru, 9 Superscript, 10 Subscript, 11 None (neither); 20 to 26 the
 /// Underline submenu's Single, Double, Thick, Gray, Charcoal, Dashed, Dotted. Returns 0, or
 /// -1 for an unknown item.
 ///
@@ -526,6 +546,7 @@ pub unsafe extern "C" fn wt_style(session: *mut WtSession, item: i32) -> i32 {
         8 => S::Strike,
         9 => S::Superscript,
         10 => S::Subscript,
+        11 => S::NoScript,
         20..=26 => S::UnderlineAs(kinds[(item - 20) as usize]),
         _ => return -1,
     };
@@ -588,13 +609,9 @@ const ALIGNMENTS: [Alignment; 4] = [Alignment::Left, Alignment::Justify, Alignme
 /// The ruler's tab wells, from the left.
 const TAB_KINDS: [TabKind; 4] = [TabKind::Left, TabKind::Center, TabKind::Right, TabKind::Decimal];
 
-/// 1 for superscript, -1 for subscript.
-fn vertical_number(v: VerticalPosition) -> i8 {
-    match v {
-        VerticalPosition::Superscript => 1,
-        VerticalPosition::Subscript => -1,
-        VerticalPosition::Normal => 0,
-    }
+/// How many points up superscript is moved; negative for subscript.
+fn vertical_number(v: VerticalPosition) -> i16 {
+    v.shift()
 }
 
 fn twips(points: f64) -> Twips {
@@ -729,8 +746,7 @@ pub unsafe extern "C" fn wt_undo_item(session: *mut WtSession) -> *mut c_char {
 /// "strike":false}]}],"highlight":[{"x":…,"y":…,"width":…,"height":…}],"caret":{…} or null,
 /// "pages":[{"x":0,"y":…,"width":…,"height":…}],"scroll":…}`, with "view", "decorations",
 /// "rules", "bars" and "alert" as writethen.h says. `style` holds the WT_ bits;
-/// `vertical` is 1 for superscript, -1 for subscript (4 points up or down); `underline` is 0
-/// for none, 1 to 7 for the Underline submenu's items; colours are 16-bit RGB. Positions are
+/// `vertical` is how many points up the text is, negative for down; `underline` is 0 for none, 1 to 7 for the Underline submenu's items; colours are 16-bit RGB. Positions are
 /// points in the page view: pages as large as the paper, one below the other with a grey
 /// band of 10 between them; `scroll` is how far down the window shows it.
 ///
@@ -738,13 +754,13 @@ pub unsafe extern "C" fn wt_undo_item(session: *mut WtSession) -> *mut c_char {
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_view_json(session: *mut WtSession) -> *mut c_char {
-    unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| {
+    unsafe { session.as_mut() }.map_or(std::ptr::null_mut(), |WtSession(s, pictures)| {
         let kind = match s.view_kind {
             ViewKind::Document => "document",
             ViewKind::HeaderFooter => "headerfooter",
             ViewKind::Footnotes => "footnotes",
         };
-        into_c(view_json(&s.view(), s.scroll, kind, s.alert.as_deref(), s.palette_shown()))
+        into_c(view_json(&s.view(), s.scroll, kind, s.alert.as_deref(), s.palette_shown(), pictures))
     })
 }
 
@@ -776,6 +792,143 @@ pub unsafe extern "C" fn wt_invisibles(session: *mut WtSession, query: i32) -> b
         }
         s.show_invisibles
     })
+}
+
+/// View ▸ Hide Graphics / Show Graphics: returns whether pictures are now hidden: the shell draws
+/// a grey box in the place of each. With `query` nonzero it only tells.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_graphics_hidden(session: *mut WtSession, query: i32) -> bool {
+    unsafe { self::session(session) }.is_some_and(|s| {
+        if query == 0 {
+            s.hide_graphics = !s.hide_graphics;
+        }
+        s.hide_graphics
+    })
+}
+
+/// Gives an image's pixels to the caller, or null without one.
+///
+/// # Safety
+/// `width` and `height` must be writable or null.
+unsafe fn give_pixels(
+    image: Option<writethen_core::pict::Image>,
+    width: *mut u32,
+    height: *mut u32,
+) -> *mut u8 {
+    let Some(image) = image else { return std::ptr::null_mut() };
+    for (to, n) in [(width, image.width), (height, image.height)] {
+        if let Some(to) = unsafe { to.as_mut() } {
+            *to = n as u32;
+        }
+    }
+    Box::into_raw(image.rgba.into_boxed_slice()).cast()
+}
+
+/// The pixels of the picture with this `id` in wt_view_json's or wt_print_json's pieces: four
+/// bytes each, red, green, blue and alpha, row by row from the top; `width` times `height` of
+/// them, one a point of the picture as it was made. Give them back with wt_bytes_free, whose
+/// `len` is 4 × width × height. Null for a picture WriteThen cannot draw.
+///
+/// # Safety
+/// `session` must be a live session, `width` and `height` writable or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_graphic(
+    session: *mut WtSession,
+    id: usize,
+    width: *mut u32,
+    height: *mut u32,
+) -> *mut u8 {
+    let pict = unsafe { session.as_ref() }.and_then(|s| s.1.0.get(id.checked_sub(1)?));
+    unsafe { give_pixels(pict.and_then(|p| writethen_core::pict::draw(p)), width, height) }
+}
+
+/// File ▸ Insert Document/Graphic… with a PICT file (with the 512 bytes such a file starts with,
+/// or without): 0, or -1 if it is none that WriteThen can draw.
+///
+/// # Safety
+/// `session` must be a live session and `data` point at `len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_insert_pict(session: *mut WtSession, data: *const u8, len: usize) -> i32 {
+    let Some(s) = (unsafe { self::session(session) }) else { return -1 };
+    if data.is_null() {
+        return -1;
+    }
+    let data = unsafe { std::slice::from_raw_parts(data, len) };
+    let pict = data.get(512..).into_iter().chain([data]).find_map(|p| {
+        writethen_core::pict::draw(p)?;
+        Some((p, writethen_core::pict::size(p)?))
+    });
+    let Some((pict, (width, height))) = pict else { return -1 };
+    let (Ok(width), Ok(height)) = (u16::try_from(width), u16::try_from(height)) else { return -1 };
+    s.insert_graphic(Graphic::new(width, height, pict.to_vec()));
+    0
+}
+
+/// The same with an image of `width` by `height` pixels, as wt_graphic gives them, to show at
+/// `across` by `down` points: 0, or -1 if it is too large (4000 pixels either way).
+///
+/// # Safety
+/// `session` must be a live session and `rgba` point at 4 × width × height bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_insert_image(
+    session: *mut WtSession,
+    rgba: *const u8,
+    width: u32,
+    height: u32,
+    across: u16,
+    down: u16,
+) -> i32 {
+    let Some(s) = (unsafe { self::session(session) }) else { return -1 };
+    if rgba.is_null() || !(1..=4000).contains(&width) || !(1..=4000).contains(&height) {
+        return -1;
+    }
+    let (width, height) = (width as usize, height as usize);
+    let rgba = unsafe { std::slice::from_raw_parts(rgba, 4 * width * height) };
+    match Graphic::from_rgba(width, height, rgba, (across.max(1), down.max(1))) {
+        Some(graphic) => s.insert_graphic(graphic),
+        None => return -1,
+    }
+    0
+}
+
+/// Format ▸ Insert Horizontal Line… with the dialog's choices: `line` 0 to 23 and `fill` 0 to 20,
+/// the items of its pop-ups from the top. Returns the choices, `line` + 256 × `fill`, which the
+/// dialog shows the next time; with a negative `line` it only tells.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_insert_line(session: *mut WtSession, line: i32, fill: i32) -> i32 {
+    unsafe { self::session(session) }.map_or(0, |s| {
+        if line >= 0 {
+            let item = |n: i32, count: u8| n.clamp(0, i32::from(count) - 1) as u8;
+            s.line = HorizontalLine {
+                line: item(line, HorizontalLine::LINES),
+                fill: item(fill, HorizontalLine::FILLS),
+            };
+            s.insert_horizontal_line();
+        }
+        i32::from(s.line.line) + 256 * i32::from(s.line.fill)
+    })
+}
+
+/// How such a line looks, `across` points wide, for the dialog: pixels as wt_graphic gives them.
+///
+/// # Safety
+/// `width` and `height` must be writable or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_line_image(
+    line: u8,
+    fill: u8,
+    across: u16,
+    width: *mut u32,
+    height: *mut u32,
+) -> *mut u8 {
+    let graphic = HorizontalLine { line, fill }.graphic(across.clamp(1, 2000));
+    unsafe { give_pixels(writethen_core::pict::draw(graphic.pict()), width, height) }
 }
 
 /// Sets how tall the window shows the document, in points: headers, footers and notes are
@@ -999,13 +1152,22 @@ fn json_string(s: &str) -> String {
     out
 }
 
-fn pieces_json(pieces: &[Piece]) -> String {
+/// The pieces of a line `height` tall with its text on `baseline`: nothing of a picture shows
+/// outside its line.
+fn pieces_json(height: f64, baseline: f64, pieces: &[Piece], pictures: &mut Pictures) -> String {
     let pieces: Vec<String> = pieces
         .iter()
         .map(|p| {
             let f = &p.format;
+            let graphic = p.graphic.as_deref().map_or(String::new(), |g| {
+                let raised = f64::from(p.format.vertical.shift());
+                let [top, left, bottom, right] = g.frame();
+                let (top, bottom) = (top.max(raised - baseline), bottom.min(height - baseline + raised));
+                let frame = [top, left, bottom, right];
+                format!(r#","graphic":{{"id":{},"frame":{frame:?},"picture":{:?}}}"#, pictures.id(g), g.picture())
+            });
             format!(
-                r#"{{"x":{},"text":{},"font":{},"size":{},"style":{},"color":[{},{},{}],"vertical":{},"underline":{},"strike":{}}}"#,
+                r#"{{"x":{},"text":{},"font":{},"size":{},"style":{},"color":[{},{},{}],"vertical":{},"underline":{},"strike":{}{graphic}}}"#,
                 p.x,
                 json_string(&p.text),
                 json_string(&f.font),
@@ -1023,19 +1185,19 @@ fn pieces_json(pieces: &[Piece]) -> String {
     format!("[{}]", pieces.join(","))
 }
 
-fn line_json(top: f64, height: f64, baseline: f64, pieces: &[Piece]) -> String {
+fn line_json(top: f64, height: f64, baseline: f64, pieces: &[Piece], pictures: &mut Pictures) -> String {
     format!(
         r#"{{"top":{},"height":{},"baseline":{},"pieces":{}}}"#,
         top,
         height,
         baseline,
-        pieces_json(pieces)
+        pieces_json(height, baseline, pieces, pictures)
     )
 }
 
 /// A view line with its markers' icons: `"icons":[{"marker":"header","x":…,"y":…}]`, each 9
 /// points square, `y` from the line's top.
-fn view_line_json(l: &writethen_core::view::ViewLine) -> String {
+fn view_line_json(l: &writethen_core::view::ViewLine, pictures: &mut Pictures) -> String {
     use writethen_core::view::Marker;
     let icons: Vec<String> = l
         .icons
@@ -1071,7 +1233,7 @@ fn view_line_json(l: &writethen_core::view::ViewLine) -> String {
             )
         })
         .collect();
-    let line = line_json(l.top, l.height, l.baseline, &l.pieces);
+    let line = line_json(l.top, l.height, l.baseline, &l.pieces, pictures);
     format!(
         r#"{},"icons":[{}],"invisibles":[{}]}}"#,
         &line[..line.len() - 1],
@@ -1160,7 +1322,7 @@ fn cell_box_json(b: &print::CellBox) -> String {
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_print_json(session: *mut WtSession) -> *mut c_char {
-    let Some(s) = (unsafe { self::session(session) }) else { return std::ptr::null_mut() };
+    let Some(WtSession(s, pictures)) = (unsafe { session.as_mut() }) else { return std::ptr::null_mut() };
     let doc = s.document();
     // Date and time fields print the time of printing (P16).
     let (date, time) = (s.clock.date_text(), s.clock.time_text());
@@ -1171,7 +1333,10 @@ pub unsafe extern "C" fn wt_print_json(session: *mut WtSession) -> *mut c_char {
             let lines: Vec<String> = page
                 .lines
                 .iter()
-                .map(|l| line_json(l.top, l.height, l.baseline, &print::pieces(&doc, page, l, &metrics)))
+                .map(|l| {
+                    let pieces = print::pieces(&doc, page, l, &metrics);
+                    line_json(l.top, l.height, l.baseline, &pieces, pictures)
+                })
                 .collect();
             let rule = page.rule.map_or("null".to_owned(), |y| y.to_string());
             let boxes: Vec<String> = page.boxes.iter().map(cell_box_json).collect();
@@ -1192,15 +1357,22 @@ pub unsafe extern "C" fn wt_print_json(session: *mut WtSession) -> *mut c_char {
     ))
 }
 
-fn view_json(view: &View, scroll: f64, kind: &str, alert: Option<&str>, palette: bool) -> String {
+fn view_json(
+    view: &View,
+    scroll: f64,
+    kind: &str,
+    alert: Option<&str>,
+    palette: bool,
+    pictures: &mut Pictures,
+) -> String {
     let rect = |r: &writethen_core::view::Rect| {
         format!(r#"{{"x":{},"y":{},"width":{},"height":{}}}"#, r.x, r.y, r.width, r.height)
     };
-    let lines: Vec<String> = view.lines.iter().map(view_line_json).collect();
+    let lines: Vec<String> = view.lines.iter().map(|l| view_line_json(l, pictures)).collect();
     let highlight: Vec<String> = view.highlight.iter().map(rect).collect();
     let caret = view.caret.as_ref().map_or_else(|| "null".to_owned(), rect);
     let pages: Vec<String> = view.pages.iter().map(rect).collect();
-    let decorations: Vec<String> = view.decorations.iter().map(view_line_json).collect();
+    let decorations: Vec<String> = view.decorations.iter().map(|l| view_line_json(l, pictures)).collect();
     let rules: Vec<String> = view.rules.iter().map(rect).collect();
     let dotted: Vec<String> = view.dotted.iter().map(rect).collect();
     let fills: Vec<String> = view
@@ -1216,8 +1388,23 @@ fn view_json(view: &View, scroll: f64, kind: &str, alert: Option<&str>, palette:
         })
         .collect();
     let alert = alert.map_or_else(|| "null".to_owned(), json_string);
+    let chosen = view.chosen.as_ref().map_or_else(
+        || "null".to_owned(),
+        |c| {
+            let handles = c.handles.iter().map(|(kind, r)| {
+                let kind = match kind {
+                    Handle::Right => "right",
+                    Handle::Bottom => "bottom",
+                    Handle::Corner => "corner",
+                    Handle::Inside => "inside",
+                };
+                format!(r#"{{"kind":"{kind}","rect":{}}}"#, rect(r))
+            });
+            format!(r#"{{"frame":{},"handles":[{}]}}"#, rect(&c.frame), handles.collect::<Vec<_>>().join(","))
+        },
+    );
     format!(
-        r#"{{"view":"{}","lines":[{}],"highlight":[{}],"caret":{},"pages":[{}],"decorations":[{}],"rules":[{}],"dotted":[{}],"bars":[{}],"fills":[{}],"scroll":{},"alert":{},"palette":{}}}"#,
+        r#"{{"view":"{}","lines":[{}],"highlight":[{}],"caret":{},"pages":[{}],"decorations":[{}],"rules":[{}],"dotted":[{}],"bars":[{}],"fills":[{}],"chosen":{},"scroll":{},"alert":{},"palette":{}}}"#,
         kind,
         lines.join(","),
         highlight.join(","),
@@ -1228,6 +1415,7 @@ fn view_json(view: &View, scroll: f64, kind: &str, alert: Option<&str>, palette:
         dotted.join(","),
         bars.join(","),
         fills.join(","),
+        chosen,
         scroll,
         alert,
         palette
@@ -1383,7 +1571,7 @@ mod tests {
             // The first line lies the header (65) and the Page Wrap Factor (24) down the page.
             assert!(json.starts_with(r#"{"view":"document","lines":[{"top":89,"#), "{json}");
             assert!(
-                json.ends_with(r#""pages":[{"x":0,"y":0,"width":612,"height":792}],"decorations":[],"rules":[],"dotted":[],"bars":[],"fills":[],"scroll":85,"alert":null,"palette":false}"#),
+                json.ends_with(r#""pages":[{"x":0,"y":0,"width":612,"height":792}],"decorations":[],"rules":[],"dotted":[],"bars":[],"fills":[],"chosen":null,"scroll":85,"alert":null,"palette":false}"#),
                 "{json}"
             );
             // Smart quotes turn the straight ones curly.
@@ -1514,6 +1702,70 @@ mod tests {
             let table = doc.body.paragraphs.iter().find_map(|p| p.table_before.as_deref()).unwrap();
             assert_eq!(table.cells.len(), 8);
             assert_eq!(table.cells[4].format.borders[3], [5, 0]);
+            wt_session_free(s);
+        }
+    }
+
+    #[test]
+    fn pictures_and_lines() {
+        unsafe {
+            let s = wt_session_new(metrics());
+            wt_type(s, c"Alpha ".as_ptr());
+            let rgba: Vec<u8> = (0..4 * 20 * 10).map(|i| if i % 4 == 3 { 255 } else { 40 }).collect();
+            assert_eq!(wt_insert_image(s, rgba.as_ptr(), 20, 10, 100, 50), 0);
+            assert_eq!(wt_insert_image(s, rgba.as_ptr(), 0, 10, 100, 50), -1);
+            assert_eq!(wt_insert_pict(s, rgba.as_ptr(), rgba.len()), -1);
+            let view = take(wt_view_json(s));
+            let graphic =
+                r#""graphic":{"id":1,"frame":[-50.0, 0.0, 0.0, 100.0],"picture":[-50.0, 0.0, 0.0, 100.0]}"#;
+            assert!(view.contains(graphic), "{view}");
+            assert!(view.contains(r#""chosen":null"#));
+            let (mut width, mut height) = (0, 0);
+            let pixels = wt_graphic(s, 1, &mut width, &mut height);
+            assert_eq!((width, height), (100, 50));
+            assert_eq!(std::slice::from_raw_parts(pixels, 4), [40, 40, 40, 255]);
+            wt_bytes_free(pixels, 4 * 100 * 50);
+            assert!(wt_graphic(s, 2, &mut width, &mut height).is_null());
+
+            // A double click chooses it, and its corner makes it half as large.
+            let x = 72.0 + 6.0 * 7.0;
+            wt_click(s, x + 30.0, 65.0 + 30.0, 2);
+            let view = take(wt_view_json(s));
+            assert!(view.contains(r#"{"kind":"corner","rect":"#), "{view}");
+            let at = view.find(r#""chosen":{"frame":{"x":"#).unwrap();
+            let frame: Vec<f64> = view[at + 19..]
+                .split([',', '}'])
+                .take(4)
+                .map(|f| f.rsplit(':').next().unwrap().parse().unwrap())
+                .collect();
+            assert_eq!((frame[0], frame[2], frame[3]), (x, 100.0, 50.0));
+            let corner = (frame[0] + 96.0, frame[1] + 46.0);
+            wt_click(s, corner.0, corner.1, 1);
+            wt_extend(s, corner.0 - 50.0, corner.1 - 25.0);
+            // During the drag only the frame changes, and the handles are gone.
+            let view = take(wt_view_json(s));
+            assert!(view.contains(r#""id":1,"frame":[-50.0, 0.0, 0.0, 100.0]"#), "{view}");
+            assert!(view.contains(r#""width":50,"height":25},"handles":[]}"#), "{view}");
+            wt_release(s);
+            let view = take(wt_view_json(s));
+            assert!(view.contains(r#""id":1,"frame":[-25.0, 0.0, 0.0, 50.0]"#), "{view}");
+            assert_eq!(take(wt_undo_item(s)), "Undo Scaling");
+            // Its middle, now at another height: the picture moves within its frame.
+            let frame = &view[view.find(r#""chosen":{"frame":{"x":"#).unwrap()..];
+            let y: f64 = frame.split(r#""y":"#).nth(1).unwrap().split(',').next().unwrap().parse().unwrap();
+            wt_click(s, x + 5.0, y + 5.0, 1);
+            wt_extend(s, x + 15.0, y + 5.0);
+            wt_release(s);
+            assert_eq!(take(wt_undo_item(s)), "Undo Picture Positioning");
+
+            assert_eq!(wt_insert_line(s, -1, 0), 1);
+            wt_key(s, c"Right".as_ptr());
+            assert_eq!(wt_insert_line(s, 7, 3), 7 + 3 * 256);
+            assert!(take(wt_view_json(s)).contains(r#""id":2,"frame":[-"#));
+            let line = wt_line_image(7, 3, 60, &mut width, &mut height);
+            assert_eq!(width, 60);
+            wt_bytes_free(line, (4 * width * height) as usize);
+            assert!(!wt_graphics_hidden(s, 1) && wt_graphics_hidden(s, 0) && wt_graphics_hidden(s, 1));
             wt_session_free(s);
         }
     }

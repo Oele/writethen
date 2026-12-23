@@ -7,8 +7,8 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use crate::document::Paragraph;
-use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, TabKind, VerticalPosition};
+use crate::document::{Paragraph, special};
+use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, TabKind};
 use crate::units::Twips;
 
 /// How wide and tall characters are.
@@ -25,6 +25,11 @@ pub trait Metrics {
     /// gives it; none: nothing.
     fn field(&self, _c: char) -> Option<String> {
         None
+    }
+
+    /// Whether a character is hidden so that not even its height counts.
+    fn hides(&self, _c: char) -> bool {
+        false
     }
 
     /// How far text in `format` reaches above and below its baseline, in pixels.
@@ -47,6 +52,9 @@ impl<T: Metrics + ?Sized> Metrics for &T {
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
         (**self).vertical(format)
     }
+    fn hides(&self, c: char) -> bool {
+        (**self).hides(c)
+    }
 }
 
 impl<T: Metrics + ?Sized> Metrics for Box<T> {
@@ -62,19 +70,25 @@ impl<T: Metrics + ?Sized> Metrics for Box<T> {
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
         (**self).vertical(format)
     }
+    fn hides(&self, c: char) -> bool {
+        (**self).hides(c)
+    }
 }
 
 /// Metrics for a document without Auto-Number Footnotes: footnote references and the notes'
-/// number fields show nothing and take no room; their heights still count (P14).
+/// number fields show nothing and take no room. A reference does not make its line taller either;
+/// the height of a note's number still counts (P14).
 pub struct Unnumbered<'a>(pub &'a dyn Metrics);
 
 impl Metrics for Unnumbered<'_> {
     fn advance(&self, format: &CharFormat, c: char) -> f64 {
-        use crate::document::special;
         if c == special::FOOTNOTE || c == special::FOOTNOTE_NUMBER { 0.0 } else { self.0.advance(format, c) }
     }
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
         self.0.vertical(format)
+    }
+    fn hides(&self, c: char) -> bool {
+        c == special::FOOTNOTE || self.0.hides(c)
     }
     fn shows_markers(&self) -> bool {
         self.0.shows_markers()
@@ -104,7 +118,6 @@ pub struct Shown<'a> {
 
 impl Metrics for Shown<'_> {
     fn advance(&self, format: &CharFormat, c: char) -> f64 {
-        use crate::document::special;
         match c {
             special::DATE => self.date.chars().map(|c| self.metrics.advance(format, c)).sum(),
             special::TIME => self.time.chars().map(|c| self.metrics.advance(format, c)).sum(),
@@ -115,11 +128,13 @@ impl Metrics for Shown<'_> {
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
         self.metrics.vertical(format)
     }
+    fn hides(&self, c: char) -> bool {
+        self.metrics.hides(c)
+    }
     fn shows_markers(&self) -> bool {
         self.markers
     }
     fn field(&self, c: char) -> Option<String> {
-        use crate::document::special;
         match c {
             special::DATE => Some(self.date.to_owned()),
             special::TIME => Some(self.time.to_owned()),
@@ -234,7 +249,7 @@ pub fn lay_out(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame) -> Vec<Line>
                     hyphen_fits = x + metrics.advance(format_of(p, at), '-') <= frame.right;
                     if metrics.shows_markers() { MARKER_ADVANCE } else { 0.0 }
                 }
-                c if metrics.shows_markers() && crate::document::special::is_marker(c) => MARKER_ADVANCE,
+                c if metrics.shows_markers() && special::is_marker(c) => MARKER_ADVANCE,
                 '\t' => match frame.next_stop(x) {
                     Some((stop, kind)) => tab_target(p, metrics, at + 1, stop, kind).max(x) - x,
                     None if at > start => {
@@ -244,15 +259,19 @@ pub fn lay_out(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame) -> Vec<Line>
                     None => 0.0,
                 },
                 // Header and footer markers take no room while Show Markers is off (V2c).
-                crate::document::special::HEADER | crate::document::special::FOOTER => 0.0,
-                _ => metrics.advance(format_of(p, at), c),
+                special::HEADER | special::FOOTER => 0.0,
+                _ => char_width(p, metrics, at, c),
             };
             if c != ' ' && c != '\t' && x + w > frame.right {
                 end = match last_break {
                     Some(b) => b,
                     // Nothing to break at: break inside the word, keeping at least one character.
                     None if at > start => at,
-                    None => at + c.len_utf8(),
+                    // The spaces after it stay on its line (G1 wide).
+                    None => {
+                        let after = &text[at + c.len_utf8()..];
+                        text.len() - after.trim_start_matches(' ').len()
+                    }
                 };
                 if end > at {
                     edges.push((end, x + w));
@@ -282,6 +301,14 @@ fn format_of(p: &Paragraph, at: usize) -> &CharFormat {
     p.format_at(at + len)
 }
 
+/// How wide the character that starts at byte `at` is; a picture is as wide as it is (G1).
+fn char_width(p: &Paragraph, metrics: &dyn Metrics, at: usize, c: char) -> f64 {
+    match c {
+        special::GRAPHIC => p.graphic_at(at).map_or(0.0, |g| g.width()),
+        c => metrics.advance(format_of(p, at), c),
+    }
+}
+
 /// Where the text after a tab starts, for a stop at `stop` (spec/layout.md, L7): a left stop
 /// starts it there, a right stop ends it there and a centre stop centres it there (rounding
 /// the start down); a decimal stop puts the first full stop there, or acts as a right stop
@@ -290,8 +317,7 @@ fn format_of(p: &Paragraph, at: usize) -> &CharFormat {
 fn tab_target(p: &Paragraph, metrics: &dyn Metrics, from: usize, stop: f64, kind: TabKind) -> f64 {
     let text = p.text();
     let segment = &text[from..from + text[from..].find('\t').unwrap_or(text.len() - from)];
-    let width =
-        |s: &str| -> f64 { s.char_indices().map(|(i, c)| metrics.advance(format_of(p, from + i), c)).sum() };
+    let width = |s: &str| -> f64 { s.char_indices().map(|(i, c)| char_width(p, metrics, from + i, c)).sum() };
     match kind {
         TabKind::Left => stop,
         TabKind::Right => stop - width(segment),
@@ -346,59 +372,72 @@ fn align(text: &str, edges: &mut [(usize, f64)], right: f64, alignment: Alignmen
     }
 }
 
-/// How far superscript and subscript text is moved up or down, in pixels.
-const SCRIPT_SHIFT: f64 = 4.0;
-
 /// The height of the line holding `range` of a paragraph, and its baseline from its top.
 ///
 /// With flexible spacing, a line of S points centres the ascent and descent of the font of its
 /// first character in S, the odd pixel going below: the baseline is (S + ascent − descent) / 2
 /// below the top, rounded down (L5, L6: ten fonts and sizes, spacings of 14 to 40 points; in
 /// L6's line of Times 12 then Geneva 12 the Times centring held). Text reaching further,
-/// because it is larger or raised or lowered (superscript 4 pixels up, subscript 4 down), makes
-/// the line taller; the centring ignores the raising or lowering. With fixed spacing every line
-/// is S tall with its baseline at four fifths of S, rounded down, whatever the font (L4 to L6:
-/// 10 to 30 points). (L1 to L6, F1 to F3: the recorded height of every document.)
+/// because it is larger or raised or lowered (superscript, subscript), makes the line taller; the
+/// centring ignores the raising or lowering. With fixed spacing every line is S tall with its
+/// baseline at four fifths of S, rounded down, whatever the font (L4 to L6: 10 to 30 points).
+/// (L1 to L10, F1 to F3: the recorded height of every document.)
+///
+/// A picture's height is centred in S by itself, with nothing below the baseline, and the line
+/// is as tall as the text's part and the pictures' need together (G1, G2, H2: heights of 9 to 60
+/// points). A line of only a picture that ends its paragraph has its mark's part too; without
+/// text or a mark (G2 two) it is as tall as the picture.
 fn line_height(p: &Paragraph, metrics: &dyn Metrics, range: Range<usize>) -> (f64, f64) {
     let (mut ascent, mut descent) = (0.0f64, 0.0f64);
     let mut measure = |f: &CharFormat| {
         let (a, d) = metrics.vertical(f);
-        let shift = match f.vertical {
-            VerticalPosition::Superscript => SCRIPT_SHIFT,
-            VerticalPosition::Normal => 0.0,
-            VerticalPosition::Subscript => -SCRIPT_SHIFT,
-        };
+        let shift = f64::from(f.vertical.shift());
         ascent = ascent.max(a + shift);
         descent = descent.max(d - shift);
     };
-    // The format of the line's first character: format_at gives that of the character before
-    // an offset.
-    let after_first = match p.text()[range.clone()].chars().next() {
-        Some(c) => range.start + c.len_utf8(),
-        None => range.start,
-    };
     // An empty paragraph's line is as high as its mark, whatever is chosen for typing there
     // (E6 sizeleave: 18 points chosen, and the line stayed 16 pixels high).
-    let empty = p.mark.as_ref().filter(|_| p.text().is_empty());
-    let (font_ascent, font_descent) = metrics.vertical(empty.unwrap_or_else(|| p.format_at(after_first)));
-    if range.is_empty() {
-        measure(empty.unwrap_or_else(|| p.format_at(range.start)));
-    }
+    let mark = p.mark.as_ref().unwrap_or_else(|| p.format_at(range.start));
+    let mut first = None;
+    let mut pictures = Vec::new();
     let mut at = 0;
     for run in p.runs() {
         let run_range = at..at + run.len;
         if run_range.start < range.end && range.start < run_range.end {
-            measure(&run.format);
+            match &run.graphic {
+                Some(g) => {
+                    let shift = f64::from(run.format.vertical.shift());
+                    pictures.push((g.ascent() + shift, g.descent() - shift));
+                }
+                None if p.text()[run_range].chars().all(|c| metrics.hides(c)) => {}
+                None => {
+                    measure(&run.format);
+                    first.get_or_insert(&run.format);
+                }
+            }
         }
         at += run.len;
+    }
+    if range.end == p.text().len() {
+        measure(mark);
+        first.get_or_insert(mark);
     }
     match p.format.line_spacing {
         LineSpacing::Flexible(s) => {
             let spacing = px(s);
-            let above = ((spacing + font_ascent - font_descent) / 2.0).floor();
-            let below = spacing - above;
-            let ascent = ascent.max(above);
-            (ascent + descent.max(below), ascent)
+            // What the first text reaches where it is not raised only centres it (L8 tight:
+            // Subscript in lines of 10 points, 16 tall); a picture counts whole.
+            for (a, d) in pictures {
+                let above = ((spacing + a - d) / 2.0).floor();
+                ascent = ascent.max(above).max(a);
+                descent = descent.max(spacing - above).max(d);
+            }
+            if let Some((a, d)) = first.map(|f| metrics.vertical(f)) {
+                let above = ((spacing + a - d) / 2.0).floor();
+                ascent = ascent.max(above);
+                descent = descent.max(spacing - above);
+            }
+            (ascent + descent, ascent)
         }
         LineSpacing::Fixed(s) => {
             let spacing = px(s);
@@ -796,7 +835,7 @@ pub(crate) mod tests {
     }
 
     /// The text heights recorded in the F1 to F3 documents (character and paragraph formats,
-    /// breaks, headers and footers) against the heights of our lines.
+    /// breaks, headers and footers), and in those with pictures and horizontal lines, against the heights of our lines.
     #[test]
     fn lab_heights_f() {
         let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
@@ -805,7 +844,7 @@ pub(crate) mod tests {
         let metrics = ScreenMetrics::parse(&metrics);
         let mut failures = Vec::new();
         let mut seen = 0;
-        for experiment in ["F1", "F2", "F3", "L5", "L6"] {
+        for experiment in ["F1", "F2", "F3", "L5", "L6", "L8", "L9", "L10", "G1", "G2", "G3", "H1", "H2"] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             for path in entries.flatten().map(|e| e.path()) {
                 if path.extension().is_none_or(|e| e != "wn") {
@@ -814,13 +853,16 @@ pub(crate) mod tests {
                 let data = std::fs::read(&path).unwrap();
                 let doc = crate::wn::read(&data).unwrap();
                 let recorded: u32 = crate::wn::main_text_heights(&data).unwrap().iter().sum();
-                let ours: f64 = doc
-                    .body
-                    .paragraphs
-                    .iter()
-                    .flat_map(|p| lay_out(p, &metrics, &Frame::new(&p.format, doc.paper.width)))
-                    .map(|l| l.height)
-                    .sum();
+                let tables = doc.body.paragraphs.iter().filter_map(|p| p.table_before.as_ref());
+                let tables: f64 = tables.map(|t| t.height()).sum();
+                let ours: f64 = tables
+                    + doc
+                        .body
+                        .paragraphs
+                        .iter()
+                        .flat_map(|p| lay_out(p, &metrics, &Frame::new(&p.format, doc.paper.width)))
+                        .map(|l| l.height)
+                        .sum::<f64>();
                 if ours != f64::from(recorded) {
                     let name = path.file_stem().unwrap().to_string_lossy();
                     failures.push(format!("{experiment} {name}: text height {recorded}, ours {ours}"));

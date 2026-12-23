@@ -31,13 +31,34 @@ pub enum Underline {
     Dotted,
 }
 
-/// Superscript, normal or subscript: one of the three is always chosen.
+/// Superscript, normal or subscript: one of the three is always chosen. Raised or lowered text
+/// keeps how far, in points, from when it was made so (L8: 4 for Geneva 12, 8 for Geneva 24).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum VerticalPosition {
-    Superscript,
+    Superscript(u8),
     #[default]
     Normal,
-    Subscript,
+    Subscript(u8),
+}
+
+impl VerticalPosition {
+    /// How far up the text is moved: negative for subscript.
+    pub fn shift(self) -> i16 {
+        match self {
+            VerticalPosition::Superscript(n) => i16::from(n),
+            VerticalPosition::Normal => 0,
+            VerticalPosition::Subscript(n) => -i16::from(n),
+        }
+    }
+
+    pub fn from_shift(shift: i16) -> VerticalPosition {
+        let distance = shift.unsigned_abs().min(255) as u8;
+        match shift {
+            0 => VerticalPosition::Normal,
+            1.. => VerticalPosition::Superscript(distance),
+            _ => VerticalPosition::Subscript(distance),
+        }
+    }
 }
 
 /// How a run of characters looks.

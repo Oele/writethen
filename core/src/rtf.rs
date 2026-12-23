@@ -167,8 +167,8 @@ fn char_format(out: &mut String, f: &CharFormat, fonts: &[&str], colors: &[Rgb])
     });
     match f.vertical {
         VerticalPosition::Normal => {}
-        VerticalPosition::Superscript => out.push_str("\\super"),
-        VerticalPosition::Subscript => out.push_str("\\sub"),
+        VerticalPosition::Superscript(n) => out.push_str(&format!("\\up{}", 2 * u16::from(n))),
+        VerticalPosition::Subscript(n) => out.push_str(&format!("\\dn{}", 2 * u16::from(n))),
     }
     if f.color != Rgb::BLACK {
         let index = colors.iter().position(|c| *c == f.color).unwrap_or(0);

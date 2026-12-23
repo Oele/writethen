@@ -82,7 +82,7 @@ The two "holds records" bits match the block's content in all 68 entries WriteNo
 
 **Footnotes** (root slot 2): one block per footnote, in the order of their references in the main text. A footnote's text starts with the footnote number field in Footnote Number Style, then the note in Footnote Style.
 
-Block type 3 (root slot 4) holds a table of settings blocks: a count (always 8), 4 zero bytes, and 8 entries of 12 bytes (flags, offset, length). In every document the first entry points at a block of type 15, the second at one of type 13, and the other six are unused (flags 0xc0000000, offset and length 0).
+Block type 3 (root slot 4) holds a table of settings blocks: a count (8, or more with pictures: see "Picture records"), 4 zero bytes, and as many entries of 12 bytes (flags, offset, length). In every document the first entry points at a block of type 15, the second at one of type 13, and the other six are unused (flags 0xc0000000, offset and length 0).
 
 The block of type 15 holds 8 bytes and then the Print Manager's print record (`TPrint`, 120 bytes, as Inside Macintosh describes it), as the LaserWriter 8 driver fills it in. Its first 8 bytes are 0 in a new document; after a save the 16-bit word at offset 2 differs from save to save, even between saves of unchanged documents (F5's three controls). Landscape orientation swaps the page and paper rectangles and changes `wDev` from 0x0347 to 0x0345; Reduce or Enlarge 75 % stores 75 where 100 was, at offset 0x3a of the block (in `prXInfo`). The block of type 13 holds 20 bytes, 12 at offsets 10 and 14 and zeros elsewhere, in every document; their meaning is *unknown*.
 
@@ -150,6 +150,7 @@ The F5 Page Setup dialog refused a Page Wrap Factor of 36 or 12 and a Ruler Redu
 | 5 | style sheet: paragraph and character styles; contains the style names and ruler settings | partly |
 | 6 | font table (below) | certain |
 | 7 | *unknown* | — |
+| 14 | a picture (PICT; "Picture records") | certain |
 | 13, 15 | document settings | partly |
 
 ## Text (block type 2)
@@ -167,9 +168,10 @@ The text is stored as Mac OS Roman characters, paragraphs ending in a carriage r
 | 0xfa | start of a table record (below) |
 | 0xfc | start of a paragraph format record |
 | 0xfd | start of a field record |
+| 0xfe | start of a picture record (below) |
 | 0xff | start of a character format record |
 
-Bytes 0xf1, 0xf2, 0xf8, 0xf9, 0xfb and 0xfe have not been seen.
+Bytes 0xf1, 0xf2, 0xf8, 0xf9 and 0xfb have not been seen.
 
 **Table records** (Format ▸ Insert Table; T1, T1c, each variant once, 20 documents) are 0xfa, 28 bytes or one, 0xf7. A table stands between two paragraphs of the main text and starts a new block (the block flag above); the text after it, up to the next break, follows in the same block. Insert Table with the insertion point in a paragraph splits it there; in an empty paragraph, that paragraph stays before the table and an empty paragraph in Body Style follows it. The block holds a table record (first byte 1), then for each cell a cell record (first byte 2) followed by the cell's paragraphs, each ended by a carriage return, and last an end record of the one byte 0. Cells come row by row, left to right. Format records carry on from the text before into the cells and from cell to cell, as from paragraph to paragraph; after a cell record or the end record WriteNow writes the character record before the paragraph record, also for an empty paragraph. In a new table the first cell's paragraph is in Table Style; the paragraph after the table gets records for Body Style.
 
@@ -193,6 +195,23 @@ Next cells overlap by a point, sharing the line between them: in a 2 by 2 table 
 The cells the dialog's eight formats make are in [tables.md](tables.md). Cells need not cover the table: formats 7 and 8 leave the first column below the heading without cells in a table of three columns (T2 f7big, f8big).
 
 **Field records** are 0xfd, one byte, 0xf7. The byte says what the field shows: 0 the page number (Format ▸ Insert Page #), 1 the date and 2 the time (Insert Date/Time… as Updating Marker; MK1, one document each), 3 the footnote number (at the start of a footnote). A date or time inserted as Fixed Text is plain text.
+
+**Picture records** (Insert Document/Graphic… and Insert Horizontal Line…, [pictures.md](pictures.md); G1 to G3, H1, H2, each variant once) are 0xfe, 54 bytes, 0xf7, where the picture stands in the text:
+
+| Offset | Size | Meaning |
+|---|---|---|
+| 0 | 4 | 0 |
+| 4 | 2 | the picture's own height in points |
+| 6 | 2 | its own width |
+| 8 | 8 | where it is drawn, scaled to fit: top, left, bottom and right in points from where the picture stands on the baseline; −60, 0, 0, 100 for a picture of 100 by 60 just inserted |
+| 16 | 8 | its frame, the part that shows and takes room on the line, in the same way |
+| 24, 28, 48 | 2 each | 1 in every record seen, *unknown* |
+| 50 | 2 | 14, the type of the picture's block |
+| 52 | 2 | the picture's number: its entry in the settings table (below) |
+
+The other bytes are 0. The corner handle changes both rectangles, the right and bottom ones the frame, and a drag of the picture itself the first rectangle (G3).
+
+The settings table (block type 3) has, after its 8 entries, one more for each picture, and its count says 8 plus the pictures; the first picture's number is 8. An entry points at a block of type 14: 4 bytes that look like an address in the Mac's memory, 4 zero bytes, and then the picture as in a PICT file without the 512 bytes such a file starts with. Copies made with Copy and Paste share a number (G2 copy); the same file inserted twice gives two (G2 two). A picture deleted from the text kept its entry in a document saved in the same session.
 
 ### Character format records
 
@@ -220,7 +239,7 @@ The fourteen bytes of a format record:
 | 5 | 1 | 0x80 strike thru | |
 | 6 | 1 | underline kind other than single: 0x02 double, 0x04 thick, 0x08 gray, 0x10 charcoal, 0x20 dashed, 0x40 dotted | each alone |
 | 7 | 1 | colour: index into the colour table | 0, 3, 8 |
-| 8 | 2 | baseline shift in points, signed: +4 superscript, −4 subscript, 0 normal | |
+| 8 | 2 | baseline shift in points, signed: up is positive ([pictures.md](pictures.md), "Raised and lowered text") | −27 to 27 |
 | 10 | 1 | footnote character style, 0 for none | 0; 6 on a footnote reference, 5 on a footnote number |
 | 11 | 1 | character style made with New…, 0 for none | 8 on text in Character Style-1 (CS1) |
 | 12 | 1 | the paragraph style of the text | 1 Body, 2 Header, 4 Footnote |
@@ -355,6 +374,8 @@ What it needs:
 
 Other readers may need more. libmwaw (used as a black box) did not read the writer's files ("Parse Exception") until the root's second header field held the root's own offset, as in the root of a document WriteNow has saved; that one field was enough. With it, libmwaw reads the same text from the writer's version of each of the 72 F1, F2, F3 and F5 documents as from WriteNow's (the core's `lab_libmwaw_reads_written` test). Setting every block's second field to its offset plus 0x10000 did not help.
 
+Experiment F7 (19 variants, each once) did the same with pictures, horizontal lines and raised text: eleven documents of G1 to G3, H2, L10 and MK4 read and written again, and eight made by WriteThen from the keys and clicks of G2, G3, H2 and L10. WriteNow opened every one and saved the same main text, pictures and frames included (`lab_f7_pictures_opened_in_writenow`), and printed the pictures at the same places.
+
 What it does not need: the print record (all zeros opened), the heights in the index blocks (zeros opened), the six bytes after a paragraph style's character fields (zeros opened), and the header fields and padding F4 tested. With the scroll position at 0, the window opened at the top of the page instead of at the text.
 
 ## Cross-check
@@ -365,8 +386,9 @@ The text that `core/examples/wn2rtf --text` reads from each of the 41 F1 and F2 
 
 - The meaning of the block header's second and third fields (WriteNow does not need them, F4), block type 7, root slots 3 and 9.
 - What *Compact* changes: presumably it rewrites the file without the old blocks.
-- Whether a long text without breaks is split over several blocks.
+- When a long text without breaks is split over several blocks. H2's document of 24 horizontal lines, two pages long, had its main text in two, the second one's entry without the break bit.
 - Paragraph format record bytes 10 to 15 and 17: always 0 so far.
 - Why a new footer's block has no records at all while a new header's keeps the default header's. Its paragraphs follow Footer Style: WriteNow printed such a footer centred (P6, wnfooter, once).
 - The style sheet's bit masks, and the record of a style made with Paragraph Styles ▸ New….
-- Tables, pictures, horizontal lines, date and time fields, columns, long texts.
+- The picture record's three words of 1; the first four bytes of a picture's block.
+- Long texts.

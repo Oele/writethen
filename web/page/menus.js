@@ -14,7 +14,10 @@ const tableItems = (item) => [
 ];
 
 const MENUS = {
-  File: () => [named("New", "new"), named("Open…", "open", "alt+o"), LINE, named("Save", "save", "alt+s")],
+  File: () => [
+    named("New", "new"), named("Open…", "open", "alt+o"), named("Insert Graphic…", "graphic"), LINE,
+    named("Save", "save", "alt+s"),
+  ],
   Edit: (s) => {
     const undo = s.text("undo_item");
     return [
@@ -29,6 +32,7 @@ const MENUS = {
     ...tableItems(s.call("table_item")), LINE,
     call("Insert Page #", "insert", 0), named("Insert Date/Time…", "date"),
     { ...call("Insert Soft Hyphen", "insert", 1), key: "alt+minus" }, LINE,
+    named("Insert Horizontal Line…", "line"), LINE,
     { ...call("Page Break", "insert", 2), key: "alt+shift+b" }, call("Column Break", "insert", 3),
     key("Keep on Same Page", "alt+shift+k"), key("Allow to Cross Page", "alt+shift+a"),
   ],
@@ -69,8 +73,9 @@ const MENUS = {
       { heading: "Underline" }, line("Single", 1, "alt+u"),
       ...["Double", "Thick", "Gray", "Charcoal", "Dashed", "Dotted"].map((u, k) => line(u, 2 + k)), LINE,
       named("Color…", "colour"), LINE,
-      { ...style("Superscript", 9, "alt+h"), checked: f.vertical === 1 },
-      { ...style("Subscript", 10, "alt+l"), checked: f.vertical === -1 },
+      { ...style("Superscript", 9, "alt+h"), checked: f.vertical > 0 },
+      { ...style("None", 11), checked: !f.vertical },
+      { ...style("Subscript", 10, "alt+l"), checked: f.vertical < 0 },
     ];
   },
   View: (s) => [
@@ -78,6 +83,7 @@ const MENUS = {
     call("Footnote View", "show_view", 2), LINE,
     { ...call(s.call("markers", 1) ? "Hide Markers" : "Show Markers", "markers", 0), key: "alt+y" },
     { ...call(s.call("invisibles", 1) ? "Hide Invisibles" : "Show Invisibles", "invisibles", 0), key: "alt+;" },
+    call(s.call("graphics_hidden", 1) ? "Show Graphics" : "Hide Graphics", "graphics_hidden", 0),
   ],
 };
 

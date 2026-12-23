@@ -21,24 +21,8 @@ SHARED=$LAB/shared/G1
 m() { "$H/m" "$@"; }
 step() { m move 790 590; sleep 0.5; m shot "G1-$name-$1" > /dev/null; }
 ONLY=" $* "
-mkdir -p "$OUT" "$SHARED/.finf"
-"$PY" - "$SHARED" <<'PYEOF'
-import os, struct, sys
-out = sys.argv[1]
-rect = lambda t, l, b, r: struct.pack('>4h', t, l, b, r)
-def pict(name, h, w):
-    ops = b'\x11\x01' + b'\x01' + struct.pack('>H', 10) + rect(0, 0, h, w)          # version, clip
-    ops += b'\x30' + rect(0, 0, h, w)                                             # a frame
-    ops += b'\x0a' + b'\xaa\x55' * 4 + b'\x34' + rect(0, 0, h // 2, w // 2)          # a grey quarter
-    ops += b'\x20' + struct.pack('>4h', h // 2, w // 2, h - 1, w - 1)              # a line
-    ops += b'\xff'
-    body = rect(0, 0, h, w) + ops
-    data = bytes(512) + struct.pack('>H', len(body) + 2) + body
-    open(os.path.join(out, name), 'wb').write(data)
-    open(os.path.join(out, '.finf', name), 'wb').write(b'PICTttxt' + bytes(24))
-pict('box', 60, 100)
-pict('wide', 40, 600)
-PYEOF
+mkdir -p "$OUT"
+"$PY" "$H/testpict" "$SHARED"
 insert() { # insert NAME: the picture from the shared volume, in the Insert dialog
   (unset M_LOG; OPENDOC_MENU="53 9 80 59" "$H/opendoc" "Unix:G1:$1" > /dev/null)
   printf 'insert\t%s\n' "$1" >> "$M_LOG"; sleep 2; step inserted

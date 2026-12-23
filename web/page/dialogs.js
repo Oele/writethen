@@ -118,6 +118,30 @@ export async function dateDialog() {
   return (await show(content)) === "OK" ? { time: time.checked, marker: marker.checked } : null;
 }
 
+/** Insert Horizontal Line…: `picture(line, fill, across)` draws one; `now` is the last choice. */
+export async function lineDialog(picture, now) {
+  const chosen = { ...now };
+  const preview = element("div", { className: "preview" });
+  const list = (what, count, make) => {
+    const buttons = Array.from({ length: count }, (_, n) => {
+      const button = element("button", { type: "button", ariaLabel: `${what} ${n + 1}`, ariaPressed: n === chosen[what] }, make(n));
+      button.onclick = () => {
+        chosen[what] = n;
+        buttons.forEach((b, k) => (b.ariaPressed = k === n));
+        preview.replaceChildren(picture(chosen.line, chosen.fill, 260));
+      };
+      return button;
+    });
+    return element("div", { className: "lines" }, ...buttons);
+  };
+  const lists = element("div", { className: "columns" },
+    list("line", 24, (n) => picture(n, 0, 110)), list("fill", 21, (n) => picture(8, n, 110)));
+  preview.append(picture(chosen.line, chosen.fill, 260));
+  const shown = show([lists, preview]);
+  for (const b of lists.querySelectorAll("[aria-pressed=true]")) b.scrollIntoView({ block: "center" });
+  return (await shown) === "OK" ? chosen : null;
+}
+
 // WriteNow's Color palette, row by row (spec/menus.md).
 const COLOURS = `000000 ffffff 222222 555555 888888 bbbbbb dddddd eeeeee
 440000 770000 aa0000 ff0000 ff3333 ff6666 ff9999 ffcccc 663300 993300 cc3300 ff3300 ff6600 ff6633 ff9966 ffcc99

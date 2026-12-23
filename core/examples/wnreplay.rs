@@ -1,55 +1,34 @@
-//! Replays a harness log (the actions `harness/m` writes with M_LOG set) in a new WriteThen
-//! session and writes the document as a WriteNow file: `cargo run --example wnreplay LOG OUT`,
-//! or in a session on a WriteNow file: `wnreplay --open FILE LOG OUT`.
-//! Needs $WRITETHEN_LAB for the lab's screen font metrics, which place the clicks.
+//! Replays a harness log (harness/m's M_LOG) in WriteThen and writes the document as a WriteNow
+//! file: `cargo run --example wnreplay LOG OUT`. A line `insert NAME` (with a tab) puts the
+//! picture NAME from the lab's shared folder G1 in the text, a PICT file as experiment G1 makes
+//! them. Text is measured with the lab's screen fonts ($WRITETHEN_LAB/metrics.txt).
 
+use writethen_core::graphic::Graphic;
 use writethen_core::layout::ScreenMetrics;
-use writethen_core::session::Session;
-use writethen_core::wn_write;
+use writethen_core::{pict, session::Session, wn_write};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (source, args) = match args.as_slice() {
-        [flag, file, rest @ ..] if flag == "--open" => (Some(file), rest),
-        all => (None, all),
-    };
-    let [log, output] = args else {
-        eprintln!("usage: wnreplay [--open FILE] LOG OUT");
+    let [log, out] = args.as_slice() else {
+        eprintln!("usage: wnreplay LOG OUT");
         std::process::exit(2);
     };
-    let Some(metrics) = std::env::var("WRITETHEN_LAB")
-        .ok()
-        .and_then(|lab| std::fs::read_to_string(std::path::Path::new(&lab).join("metrics.txt")).ok())
-        .map(|text| ScreenMetrics::parse(&text))
-    else {
-        eprintln!("wnreplay needs $WRITETHEN_LAB with metrics.txt");
-        std::process::exit(2);
-    };
-    let log = std::fs::read_to_string(log).unwrap_or_else(|e| {
-        eprintln!("cannot read {log}: {e}");
-        std::process::exit(1);
-    });
-    let mut session = match source {
-        None => Session::new(&metrics),
-        Some(file) => {
-            let data = std::fs::read(file).map_err(|e| e.to_string());
-            match data.and_then(|d| writethen_core::wn::read(&d).map_err(|e| format!("{e:?}"))) {
-                Ok(doc) => Session::open(doc, &metrics),
-                Err(e) => {
-                    eprintln!("cannot read {file}: {e}");
-                    std::process::exit(1);
-                }
-            }
-        }
-    };
-    for line in log.lines().filter(|l| !l.is_empty()) {
-        if let Err(e) = session.apply(line) {
-            eprintln!("{line}: {e}");
+    let lab = std::path::PathBuf::from(std::env::var("WRITETHEN_LAB").expect("WRITETHEN_LAB"));
+    let metrics = std::fs::read_to_string(lab.join("metrics.txt")).expect("the lab's metrics.txt");
+    let mut session = Session::new(ScreenMetrics::parse(&metrics));
+    for line in std::fs::read_to_string(log).expect("the log").lines() {
+        if let Some(name) = line.strip_prefix("insert\t") {
+            // A PICT file starts with 512 bytes that are not part of the picture.
+            let file = std::fs::read(lab.join("shared/G1").join(name)).expect("the picture");
+            let picture = file[512..].to_vec();
+            let (width, height) = pict::size(&picture).expect("a PICT");
+            session.insert_graphic(Graphic::new(width as u16, height as u16, picture));
+        } else if let Err(e) = session.apply(line) {
+            eprintln!("cannot replay {line}: {e}");
             std::process::exit(1);
         }
     }
-    if let Err(e) = std::fs::write(output, wn_write::write(&session.document(), &metrics)) {
-        eprintln!("cannot write {output}: {e}");
-        std::process::exit(1);
-    }
+    session.release();
+    let document = session.document();
+    std::fs::write(out, wn_write::write(&document, session.metrics())).expect("written");
 }

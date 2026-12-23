@@ -331,7 +331,7 @@ impl Default for StyleSheet {
             next: 0,
             key: 0,
             byte4: 0,
-            chars: CharFormat { vertical: VerticalPosition::Superscript, ..sized(size) },
+            chars: CharFormat { vertical: VerticalPosition::Superscript(4), ..sized(size) },
             para: None,
             char_sets: 0x50,
             char_defines: 0x50,

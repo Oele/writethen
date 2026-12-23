@@ -176,7 +176,7 @@ Experiment P14 (each variant once) printed 100 lines written by WriteThen's writ
 - Starting Page Number 5 (0x130) numbered the three pages 5, 6 and 7 in the header's page number field.
 - A header for odd pages only, with Starting Page Number 2, was printed on the second sheet only, numbered 3: odd and even are the pages' numbers, not their places.
 - The footnotes' Starting Number 5 (0x144 holds 4) numbered the two notes and their references 5 and 6.
-- With Auto-Number Footnotes off (0x8000 of 0x132 cleared), neither the references nor the notes showed a number, on paper or on screen, and the notes' text started at the left margin: the hidden numbers take no room. Their lines kept their height (18 points with the raised number, as with it shown).
+- With Auto-Number Footnotes off (0x8000 of 0x132 cleared), neither the references nor the notes showed a number, on paper or on screen, and the notes' text started at the left margin: the hidden numbers take no room. The references' lines in the text then kept the height of 16 points of a line without a reference; the notes' lines were 18 points high, as with the raised number shown (two runs).
 
 The core's `print` tests include all four printouts.
 

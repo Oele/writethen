@@ -2,8 +2,10 @@
 //! paragraphs with their text, runs of character formatting and ruler.
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use crate::format::{CharFormat, ParaFormat, Rgb};
+use crate::graphic::Graphic;
 use crate::units::Twips;
 
 /// A stretch of text with one character format. `len` counts bytes of the paragraph's UTF-8 text.
@@ -11,6 +13,14 @@ use crate::units::Twips;
 pub struct Run {
     pub len: usize,
     pub format: CharFormat,
+    /// The picture its characters, each a `special::GRAPHIC`, stand for.
+    pub graphic: Option<Arc<Graphic>>,
+}
+
+impl Run {
+    fn text(len: usize, format: CharFormat) -> Run {
+        Run { len, format, graphic: None }
+    }
 }
 
 /// What makes a paragraph start a new page or column (Format ▸ Page Break and Column Break,
@@ -133,7 +143,7 @@ impl Paragraph {
     pub fn new(text: &str, chars: CharFormat, format: ParaFormat) -> Paragraph {
         Paragraph {
             text: text.to_owned(),
-            runs: vec![Run { len: text.len(), format: chars }],
+            runs: vec![Run::text(text.len(), chars)],
             mark: None,
             held: Vec::new(),
             format,
@@ -189,12 +199,48 @@ impl Paragraph {
     }
 
     pub fn insert(&mut self, at: usize, s: &str, format: &CharFormat) {
+        self.insert_run(at, s, Run::text(s.len(), format.clone()));
+    }
+
+    /// Puts a picture at `at`.
+    pub fn insert_graphic(&mut self, at: usize, graphic: Arc<Graphic>, format: &CharFormat) {
+        let s = special::GRAPHIC.to_string();
+        let run = Run { graphic: Some(graphic), ..Run::text(s.len(), format.clone()) };
+        self.insert_run(at, &s, run);
+    }
+
+    /// Puts another picture in the place of the one that starts at `at`.
+    pub fn set_graphic(&mut self, at: usize, graphic: Arc<Graphic>) {
+        let mut end = 0;
+        for run in &mut self.runs {
+            if end == at && run.graphic.is_some() {
+                run.graphic = Some(graphic);
+                return;
+            }
+            end += run.len;
+        }
+    }
+
+    /// The picture that starts at `at`.
+    pub fn graphic_at(&self, at: usize) -> Option<&Arc<Graphic>> {
+        let mut end = 0;
+        self.runs
+            .iter()
+            .find(|run| {
+                end += run.len;
+                at < end
+            })?
+            .graphic
+            .as_ref()
+    }
+
+    fn insert_run(&mut self, at: usize, s: &str, run: Run) {
         assert!(self.text.is_char_boundary(at), "insert inside a character");
         self.held.retain(|(h, _)| *h != at);
         self.held.iter_mut().filter(|(h, _)| *h > at).for_each(|(h, _)| *h += s.len());
         self.text.insert_str(at, s);
         let index = self.split_runs_at(at);
-        self.runs.insert(index, Run { len: s.len(), format: format.clone() });
+        self.runs.insert(index, run);
         self.normalize();
     }
 
@@ -235,7 +281,7 @@ impl Paragraph {
     /// The format typing in an empty paragraph gets; a paragraph with text keeps its runs.
     pub fn set_empty_format(&mut self, format: &CharFormat) {
         if self.text.is_empty() {
-            self.runs = vec![Run { len: 0, format: format.clone() }];
+            self.runs = vec![Run::text(0, format.clone())];
         }
     }
 
@@ -249,7 +295,7 @@ impl Paragraph {
         let last = self.split_runs_at(range.end);
         self.runs.drain(first..last);
         if self.text.is_empty() {
-            self.runs = vec![Run { len: 0, format: keep }];
+            self.runs = vec![Run::text(0, keep)];
         }
         self.normalize();
     }
@@ -282,20 +328,22 @@ impl Paragraph {
 
     /// Splits the paragraph at `at`: the text after it becomes a new paragraph with the same
     /// ruler and no break before it, which is returned. The mark goes with it; this paragraph's
-    /// new one gets the format of the text before it.
+    /// new one gets the format of the text before it. An empty one is not kept on one page as
+    /// this one may be (MK4 end, twice), one with text is (middle, start).
     pub fn split_off(&mut self, at: usize) -> Paragraph {
         let carry = self.format_at(at).clone();
         let after = self.held.iter().filter(|(h, _)| *h > at);
         let tail_held = after.map(|(h, f)| (h - at, f.clone())).collect();
         self.held.retain(|(h, _)| *h < at);
         let tail_text = self.text.split_off(at);
+        let empty = tail_text.is_empty();
         let index = self.split_runs_at(at);
         let mut tail_runs = self.runs.split_off(index);
         if self.runs.is_empty() {
-            self.runs.push(Run { len: 0, format: carry.clone() });
+            self.runs.push(Run::text(0, carry.clone()));
         }
         if tail_runs.is_empty() {
-            tail_runs.push(Run { len: 0, format: carry });
+            tail_runs.push(Run::text(0, carry));
         }
         self.normalize();
         let mut tail = Paragraph {
@@ -305,7 +353,7 @@ impl Paragraph {
             held: tail_held,
             format: self.format.clone(),
             break_before: Break::None,
-            keep: self.keep,
+            keep: self.keep && !empty,
             table_before: None,
         };
         tail.normalize();
@@ -360,9 +408,9 @@ impl Paragraph {
             }
             if at < start + len {
                 let head = at - start;
-                let format = self.runs[i].format.clone();
+                let tail = Run { len: len - head, ..self.runs[i].clone() };
                 self.runs[i].len = head;
-                self.runs.insert(i + 1, Run { len: len - head, format });
+                self.runs.insert(i + 1, tail);
                 return i + 1;
             }
             start += len;
@@ -376,7 +424,7 @@ impl Paragraph {
         if self.text.is_empty() {
             self.held.clear();
             let keep = self.runs.iter().find(|r| r.len == 0).or(self.runs.first()).cloned();
-            self.runs = vec![Run { len: 0, ..keep.expect("a paragraph always has a run") }];
+            self.runs = vec![Run::text(0, keep.expect("a paragraph always has a run").format)];
             return;
         }
         let mut merged: Vec<Run> = Vec::with_capacity(self.runs.len());
@@ -385,7 +433,7 @@ impl Paragraph {
                 continue;
             }
             match merged.last_mut() {
-                Some(last) if last.format == run.format => last.len += run.len,
+                Some(last) if last.format == run.format && last.graphic == run.graphic => last.len += run.len,
                 _ => merged.push(run),
             }
         }
@@ -461,6 +509,8 @@ pub mod special {
     pub const HEADER: char = '\u{e001}';
     /// From the page this is on, the next footer applies.
     pub const FOOTER: char = '\u{e002}';
+    /// A picture; its run says which.
+    pub const GRAPHIC: char = '\u{e003}';
     /// Fields, by WriteNow's field number: 0 the page number, 3 the footnote number.
     pub const FIELD_BASE: u32 = 0xe010;
     pub const PAGE_NUMBER: char = '\u{e010}';
@@ -598,6 +648,12 @@ impl Story {
             }
         }
         pos
+    }
+
+    /// Puts a picture at `at`; returns the position after it.
+    pub fn insert_graphic(&mut self, at: Position, graphic: Arc<Graphic>, format: &CharFormat) -> Position {
+        self.paragraphs[at.paragraph].insert_graphic(at.offset, graphic, format);
+        Position::new(at.paragraph, at.offset + special::GRAPHIC.len_utf8())
     }
 
     /// Deletes from `from` to `to`, joining paragraphs when the range spans paragraph marks.

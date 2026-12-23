@@ -14,6 +14,7 @@ Scripts to run the original WriteNow in an emulator and operate it from the host
 | `printps` | Prints the front document to a PostScript file with LaserWriter 8 (Destination: File) and copies it out: `printps NAME OUT`. |
 | `look` | Waits until a screen region turns dark or light, or a line of the screen reaches a position; scripts wait on the screen with it instead of on fixed pauses. |
 | `highlight` | Prints where a screenshot is black, row by row: `highlight V7-lines` gives y and the first and last pixel of each run, for measuring a selection's highlight. |
+| `testpict` | Writes the project's own two test pictures (PICT files) into a folder of the shared volume. |
 | `fontmetrics` | Reads the System's fonts from a disk image and writes their widths (bitmap fonts, TrueType advances and hdmx tables) to `$WRITETHEN_LAB/metrics.txt` for the layout tests: `fontmetrics images/golden.dsk metrics.txt`. Lab data, never in this repository. |
 | `basilisk-prefs.in` | Basilisk II settings template. |
 

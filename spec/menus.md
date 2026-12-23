@@ -168,7 +168,7 @@ The sizes are drawn outlined when the current font has a bitmap in that size (th
 | ✓ None | |
 | Subscript | ⌘L |
 
-Each style item is drawn in its own style. Superscript, None and Subscript are a group of three of which one is checked.
+Each style item is drawn in its own style. Superscript, None and Subscript are a group of three of which one is checked. Superscript and Subscript add to how far the text is raised or lowered already; ⌘H and ⌘L move selected text by one point, unlike the menu items they stand beside ([pictures.md](pictures.md), "Raised and lowered text").
 
 **Underline ▸**: Single (⌘U), Double, Thick, Gray, Charcoal, Dashed, Dotted, each drawn with its own kind of underline.
 
@@ -202,7 +202,7 @@ The colours, as WriteNow stores them in a document (experiment E3, run once: eac
 | — | |
 | Show Markers *(Hide Markers while shown)* | ⌘Y |
 | Show Invisibles *(Hide Invisibles while shown)* | ⌘; |
-| Hide Graphics | |
+| Hide Graphics *(Show Graphics while hidden)* | |
 | — | |
 | Go to Selection | |
 | Go to Page… | ⇧⌘G |

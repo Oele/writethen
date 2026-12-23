@@ -8,6 +8,7 @@
 //! Where the spec is still a guess, so is this code; such places say so.
 
 use std::fmt;
+use std::sync::Arc;
 
 use crate::document::{
     Break, Cell, CellFormat, CellRect, Document, Pages, Paragraph, Position, Story, Table, special,
@@ -15,6 +16,7 @@ use crate::document::{
 use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Tab, TabKind, Underline, VerticalPosition,
 };
+use crate::graphic::Graphic;
 use crate::mac_roman;
 use crate::style::{self, Style, StyleKind, StyleSheet};
 use crate::units::Twips;
@@ -62,9 +64,11 @@ mod kind {
     pub const ROOT: u16 = 0;
     pub const INDEX: u16 = 1;
     pub const TEXT: u16 = 2;
+    pub const SETTINGS: u16 = 3;
     pub const COLORS: u16 = 4;
     pub const STYLES: u16 = 5;
     pub const FONTS: u16 = 6;
+    pub const PICTURE: u16 = 14;
 }
 
 /// What each slot of the root points at.
@@ -72,6 +76,7 @@ mod slot {
     pub const MAIN_TEXT: usize = 0;
     pub const HEADERS_FOOTERS: usize = 1;
     pub const FOOTNOTES: usize = 2;
+    pub const SETTINGS: usize = 4;
     pub const COLORS: usize = 5;
     pub const STYLES: usize = 6;
     pub const FONTS: usize = 7;
@@ -275,6 +280,7 @@ mod record {
     pub const FIELD: u8 = 0xfd;
     /// A table's start (1), a cell's (2) or the table's end (0) (T1).
     pub const TABLE: u8 = 0xfa;
+    pub const GRAPHIC: u8 = 0xfe;
     /// Bytes from here up start a record.
     pub const FIRST_START: u8 = 0xf8;
     /// Single bytes that mark a place in the text: 0xf3 a soft hyphen, 0xf4 a footnote
@@ -324,11 +330,7 @@ fn char_format(r: &[u8], fonts: &[String], colors: &[Rgb]) -> Option<CharFormat>
         extend: style & 0x40 != 0,
         strike: r[5] & 0x80 != 0,
         color: colors.get(usize::from(r[7])).copied().unwrap_or(Rgb::BLACK),
-        vertical: match shift {
-            s if s > 0 => VerticalPosition::Superscript,
-            s if s < 0 => VerticalPosition::Subscript,
-            _ => VerticalPosition::Normal,
-        },
+        vertical: VerticalPosition::from_shift(shift),
     })
 }
 
@@ -407,6 +409,9 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
         }
     };
 
+    let table = slot_block(data, root, slot::SETTINGS, kind::SETTINGS).ok().flatten();
+    let pictures = Pictures { data, table: table.unwrap_or_default() };
+
     // The main text may be split over several blocks, at page and column breaks.
     let main = blocks(slot::MAIN_TEXT)?;
     if main.is_empty() {
@@ -424,8 +429,10 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
         let s = sheet.get(number).or(defaults.get(number)).expect("WriteNow's own styles");
         (s.para.clone().unwrap_or_default(), s.chars.clone())
     };
-    let mut doc =
-        Document { body: story(&main, &fonts, &colors, start(style::BODY))?, ..Document::default() };
+    let mut doc = Document {
+        body: story(&main, &fonts, &colors, &pictures, start(style::BODY))?,
+        ..Document::default()
+    };
 
     // Headers and footers: first the ones from the first page, then one for each marker in the
     // main text, in the order of the markers (an assumption: only one marker of each kind has
@@ -435,7 +442,7 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     let mut more = blocks(slot::HEADERS_FOOTERS)?.into_iter();
     let mut next = |footer: bool| {
         let s = if footer { style::FOOTER } else { style::HEADER };
-        more.next().map(|b| story(&[b], &fonts, &colors, start(s)))
+        more.next().map(|b| story(&[b], &fonts, &colors, &pictures, start(s)))
     };
     if let Some(header) = next(false) {
         doc.headers.push(header?);
@@ -485,7 +492,7 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     }
     doc.footnotes = blocks(slot::FOOTNOTES)?
         .into_iter()
-        .map(|b| story(&[b], &fonts, &colors, start(style::FOOTNOTE)))
+        .map(|b| story(&[b], &fonts, &colors, &pictures, start(style::FOOTNOTE)))
         .collect::<Result<_, _>>()?;
     doc.styles = sheet;
     // A ruler names its paragraph style; the model keeps 0 for the story's own.
@@ -590,10 +597,28 @@ fn hold_places(story: &mut Story, places: &mut Vec<(Position, CharFormat)>) {
     }
 }
 
+/// What the pictures' numbers stand for (G1, H2): the entries of the table in the settings block,
+/// whose first eight are other settings. A picture's block has eight bytes before the picture.
+struct Pictures<'a> {
+    data: &'a [u8],
+    table: &'a [u8],
+}
+
+impl Pictures<'_> {
+    /// The picture with a number; empty if there is none.
+    fn get(&self, number: u16) -> Vec<u8> {
+        let entry = 8 + 12 * usize::from(number);
+        let at = u32_at(self.table, entry + 4).unwrap_or(0) as usize;
+        let content = block(self.data, at, kind::PICTURE).unwrap_or_default();
+        content.get(8..).unwrap_or_default().to_vec()
+    }
+}
+
 fn story(
     blocks: &[Block],
     fonts: &[String],
     colors: &[Rgb],
+    pictures: &Pictures,
     (ruler, chars): (ParaFormat, CharFormat),
 ) -> Result<Story, ReadError> {
     let mut story = Story { paragraphs: vec![Paragraph::new("", chars.clone(), ruler)] };
@@ -686,6 +711,11 @@ fn story(
                     record::FIELD => {
                         if let Some(&n) = fields.first() {
                             *p = s.insert(*p, special::field(n).encode_utf8(&mut [0; 4]), &format);
+                        }
+                    }
+                    record::GRAPHIC => {
+                        if let Some(g) = Graphic::from_record(&fields, |n| pictures.get(n)) {
+                            *p = s.insert_graphic(*p, Arc::new(g), &format);
                         }
                     }
                     record::TABLE => match (fields.first(), cell_record(&fields, colors)) {
@@ -812,8 +842,8 @@ mod tests {
                 "condense" => expect(b.condense),
                 "extend" => expect(b.extend),
                 "strike" => expect(b.strike),
-                "super" => expect(b.vertical == VerticalPosition::Superscript),
-                "sub" => expect(b.vertical == VerticalPosition::Subscript),
+                "super" => expect(b.vertical == VerticalPosition::Superscript(4)),
+                "sub" => expect(b.vertical == VerticalPosition::Subscript(4)),
                 "times" => expect(b.font == "Times"),
                 "courier" => expect(b.font == "Courier"),
                 "twofonts" => expect(b.font == "Times" && p.format_at(14).font == "Courier"),

@@ -57,7 +57,10 @@ pub fn count<'a>(pieces: impl IntoIterator<Item = (&'a str, bool)>) -> Count {
 }
 
 fn uncounted(c: char) -> bool {
-    matches!(c, special::FOOTNOTE | special::HEADER | special::FOOTER | special::SOFT_HYPHEN)
+    matches!(
+        c,
+        special::FOOTNOTE | special::HEADER | special::FOOTER | special::SOFT_HYPHEN | special::GRAPHIC
+    )
 }
 
 /// Letters and digits, an apostrophe between two of them, and a full stop or comma between two

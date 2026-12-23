@@ -78,9 +78,43 @@ export async function loadCore(url) {
     return s;
   };
 
+  /** Pixels the core gives, as a canvas; `f` gets where to write their width and height. */
+  const picture = (f) => {
+    const size = wasm.web_alloc(8);
+    const at = f(size, size + 4);
+    const [width, height] = [0, 4].map((k) => new DataView(wasm.memory.buffer).getUint32(size + k, true));
+    wasm.web_free(size, 8);
+    if (!at) return null;
+    const length = 4 * width * height;
+    const pixels = new Uint8ClampedArray(new Uint8Array(wasm.memory.buffer, at, length));
+    wasm.wt_bytes_free(at, length);
+    const canvas = Object.assign(document.createElement("canvas"), { width, height });
+    if (length) canvas.getContext("2d").putImageData(new ImageData(pixels, width, height), 0, 0);
+    return canvas;
+  };
+
   class Session {
+    pictures = new Map();
     constructor(at) {
       this.at = at;
+    }
+    /** The picture with a piece's `graphic.id`; null for one the core cannot draw. */
+    picture(id) {
+      let made = this.pictures.get(id);
+      if (made === undefined) this.pictures.set(id, (made = picture((w, h) => wasm.wt_graphic(this.at, id, w, h))));
+      return made;
+    }
+    /** How a line of Insert Horizontal Line… looks, `across` points wide. */
+    static line(line, fill, across) {
+      return picture((w, h) => wasm.wt_line_image(line, fill, across, w, h));
+    }
+    /** File ▸ Insert Document/Graphic… with a PICT file's bytes: whether it was one. */
+    insertPict(bytes) {
+      return withBytes(bytes, (p, n) => wasm.wt_insert_pict(this.at, p, n)) === 0;
+    }
+    /** The same with an image's pixels (ImageData), to show at `across` by `down` points. */
+    insertImage({ data, width, height }, across, down) {
+      return withBytes(data, (p) => wasm.wt_insert_image(this.at, p, width, height, across, down)) === 0;
     }
     static create() {
       return new Session(wasm.web_new());

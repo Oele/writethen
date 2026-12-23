@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""testpict DIR: writes the test pictures of the experiments into DIR, a folder of the shared
+volume: "box", 100 by 60 points, and "wide", 600 by 40, larger than a page's text. Each is a PICT
+file of version 1 with a frame, a grey upper left quarter and a line from the middle to the lower
+right corner. Their type and creator go into DIR/.finf, where Basilisk II looks for them."""
+import os
+import struct
+import sys
+
+out = sys.argv[1]
+os.makedirs(os.path.join(out, '.finf'), exist_ok=True)
+
+
+def rect(top, left, bottom, right):
+    return struct.pack('>4h', top, left, bottom, right)
+
+
+def pict(name, height, width):
+    frame = rect(0, 0, height, width)
+    ops = b'\x11\x01' + b'\x01' + struct.pack('>H', 10) + frame  # version, clip
+    ops += b'\x30' + frame
+    ops += b'\x0a' + b'\xaa\x55' * 4 + b'\x34' + rect(0, 0, height // 2, width // 2)
+    ops += b'\x20' + rect(height // 2, width // 2, height - 1, width - 1)
+    body = frame + ops + b'\xff'
+    data = bytes(512) + struct.pack('>H', len(body) + 2) + body
+    with open(os.path.join(out, name), 'wb') as f:
+        f.write(data)
+    with open(os.path.join(out, '.finf', name), 'wb') as f:
+        f.write(b'PICTttxt' + bytes(24))
+
+
+pict('box', 60, 100)
+pict('wide', 40, 600)

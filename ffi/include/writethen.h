@@ -87,7 +87,7 @@ void wt_release(WtSession *session);
 
 /* Font, Size and Style menus, on the selection or for the text typed next. wt_style items:
    0 Plain Text, 1 Bold, 2 Italic, 3 Underline, 4 Outline, 5 Shadow, 6 Condense, 7 Extend,
-   8 Strike Thru, 9 Superscript, 10 Subscript, 20-26 Underline submenu (Single, Double, Thick,
+   8 Strike Thru, 9 Superscript, 10 Subscript, 11 None, 20-26 Underline submenu (Single, Double, Thick,
    Gray, Charcoal, Dashed, Dotted); 0, or -1 for an unknown item. */
 void wt_font(WtSession *session, const char *name);
 void wt_size(WtSession *session, uint16_t points);
@@ -167,6 +167,32 @@ void wt_set_window_height(WtSession *session, double height);
 void wt_set_clock(WtSession *session, uint16_t year, uint8_t month, uint8_t day, uint8_t hour,
                   uint8_t minute);
 void wt_insert(WtSession *session, int32_t what);
+
+/* Pictures. A piece in wt_view_json's and wt_print_json's lines that is a picture has an empty
+   "text" and "graphic":{"id":1,"frame":[top,left,bottom,right],"picture":[…]}: rectangles in
+   points from where the picture stands, the piece's x on the baseline (raised by "vertical").
+   Draw the picture into "picture", as much of it as lies in "frame" (and in the line). wt_graphic gives its pixels
+   (RGBA, rows from the top, one a point of the picture as it was made; 4 × width × height bytes
+   for wt_bytes_free), or null for one WriteThen cannot draw; an id stays the same picture's.
+   wt_graphics_hidden: View ▸ Hide Graphics, toggles (query 0) or only tells whether the shell is to
+   draw a grey box in each picture's place. "chosen" in the view is null or a picture chosen with
+   a double click: {"frame":{…},"handles":[{"kind":"right" | "bottom" | "corner","rect":{…}}]}, a
+   frame of dotted lines just inside its rectangle and the handles in it; presses and drags on
+   them go through wt_click, wt_extend and wt_release as others do. During a drag it is the
+   frame the picture will get, without handles.
+   wt_insert_pict: File ▸ Insert Document/Graphic… with a PICT file; wt_insert_image with an image
+   of width by height pixels, to show at across by down points. Both 0, or -1 if they cannot.
+   wt_insert_line: Format ▸ Insert Horizontal Line… with the dialog's choices, line 0-23 and fill
+   0-20; returns them as line + 256 × fill for the next time, and with a negative line only tells.
+   wt_line_image: how such a line looks, for the dialog. */
+uint8_t *wt_graphic(WtSession *session, size_t id, uint32_t *width, uint32_t *height);
+bool wt_graphics_hidden(WtSession *session, int32_t query);
+int32_t wt_insert_pict(WtSession *session, const uint8_t *data, size_t len);
+int32_t wt_insert_image(WtSession *session, const uint8_t *rgba, uint32_t width, uint32_t height,
+                        uint16_t across, uint16_t down);
+int32_t wt_insert_line(WtSession *session, int32_t line, int32_t fill);
+uint8_t *wt_line_image(uint8_t line, uint8_t fill, uint16_t across, uint32_t *width, uint32_t *height);
+
 uint32_t wt_date_time(WtSession *session, int32_t action);
 
 /* Tables. wt_insert_table: Format ▸ Insert Table with the dialog's choices (format 1-8, the

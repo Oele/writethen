@@ -30,6 +30,7 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - [x] Font, Size and Style menus, Copy/Paste Ruler and Font-Size-Style, Change Case (E3, E4): the session replays all 32 logs. E6: a format given at an insertion point stays there, also in an empty line (23 logs).
 - [x] Typing, cutting, pasting and Undo over text with footnotes and headers, footnotes in table cells (E5: the session replays all 12 logs).
 - [x] Tables ([spec/tables.md](../spec/tables.md), T1 to T15, measured again without the emulator's JIT): the file format, new tables in the eight formats, cells on screen and on paper, choosing cells, all nine tools of the palette, the rows' heights, the Borders dialog and the line styles, Tab and arrows between cells, and every command on several cells: 239 of 239 logs replay to the tables WriteNow saved.
+- [x] Pictures, horizontal lines, raised and lowered text, Keep on Same Page while typing ([spec/pictures.md](../spec/pictures.md), G1 to G3, H1, H2, L8 to L10, MK4): inserting, choosing and resizing, on screen, on paper and in the file. The session replays all 83 logs; WriteNow opens and prints what WriteThen writes (F7). Still to do: inserting documents, and other graphic formats.
 - [x] The ruler ([spec/ruler.md](../spec/ruler.md), R1, R2): markers, tabs, snapping, line spacing, Undo; all 22 logs of R2 replay.
 - What each command does.
 - Behaviour per area: typing and selection, keyboard navigation, ruler and paragraph formatting, character formatting, styles, undo, find and replace, views (document, page, header, footer, footnote), pagination, columns, footnotes, headers and footers, tables, graphics, spelling, printing.
@@ -59,7 +60,7 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 ## Phase 4: fidelity, then other platforms
 
 - Close the gaps until the scenarios pass.
-- [ ] Web (WebAssembly), started early because it is a quick way to try the core with a real mouse and keyboard: `web/` builds the core and a page around it, with menus, styles, tables and their palette, the ruler, opening and saving. Missing: Find/Replace, Page Setup, Print and Print Preview, making and changing styles.
+- [ ] Web (WebAssembly), started early because it is a quick way to try the core with a real mouse and keyboard: `web/` builds the core and a page around it, with menus, styles, tables and their palette, pictures and horizontal lines, the ruler, opening and saving. Missing: Find/Replace, Page Setup, Print and Print Preview, making and changing styles.
 - Linux next; Windows last. Whether a cross-platform toolkit fits better for those is decided when we get there.
 
 ## Open questions

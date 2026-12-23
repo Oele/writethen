@@ -568,6 +568,84 @@ mod tests {
         eprintln!("{seen} printed tables");
     }
 
+    /// G1 to G3, H1, H2 and F7: where WriteNow lets each picture show on paper, page by page.
+    #[test]
+    fn lab_pictures_printed() {
+        use crate::layout::ScreenMetrics;
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let mut failures = Vec::new();
+        let mut seen = 0;
+        for experiment in ["G1", "G2", "G3", "H1", "H2", "F7"] {
+            let Ok(dir) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
+            for path in dir.map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "ps")) {
+                let Ok(doc) = std::fs::read(path.with_extension("wn")) else { continue };
+                let doc = crate::wn::read(&doc).unwrap();
+                let ps = crate::mac_roman::decode(&std::fs::read(&path).unwrap());
+                // "81 49 100 60 rC" clips to a picture, from (30, 31) on the paper, the first one
+                // on a line without the "gS" before it; a page's and a line's clips start at 0.
+                let cells: Vec<[f64; 4]> = print(&doc, &metrics)
+                    .iter()
+                    .flat_map(|page| &page.boxes)
+                    .map(|b| [b.x - 30.0, b.y - 31.0, b.width, b.height])
+                    .flat_map(|[x, y, w, h]| [[x, y, w, h], [x + 3.0, y + 3.0, w - 6.0, h - 6.0]])
+                    .collect();
+                let theirs: Vec<Vec<[f64; 4]>> = ps
+                    .split("%%Page:")
+                    .skip(1)
+                    .map(|page| {
+                        page.split(['\r', '\n'])
+                            .filter_map(|l| {
+                                let l = l.strip_suffix(" rC")?.trim_start_matches("gS ");
+                                let numbers: Vec<f64> = l.split(' ').map_while(|n| n.parse().ok()).collect();
+                                let clip: [f64; 4] = numbers.try_into().ok()?;
+                                (clip[0] != 0.0 && !cells.contains(&clip)).then_some(clip)
+                            })
+                            .collect()
+                    })
+                    .collect();
+                let ours: Vec<Vec<[f64; 4]>> = print(&doc, &metrics)
+                    .iter()
+                    .map(|page| {
+                        let mut clips = Vec::new();
+                        for l in &page.lines {
+                            for p in pieces(&doc, page, l, &metrics) {
+                                let Some(g) = &p.graphic else { continue };
+                                let baseline = l.top + l.baseline - f64::from(p.format.vertical.shift());
+                                let [top, left, bottom, right] = picture_shows(g);
+                                let top = (baseline + top).max(l.top);
+                                let bottom = (baseline + bottom).min(l.top + l.height);
+                                // Nothing shows beyond the paper's printed part, 552 points
+                                // wide, or within 3 points of a cell's edges.
+                                let end = match l.part {
+                                    Part::Cell(_, cell) => page.boxes[cell].x + page.boxes[cell].width - 3.0,
+                                    _ => 582.0,
+                                };
+                                let (left, right) = (p.x + left, (p.x + right).min(end));
+                                clips.push([left - 30.0, top - 31.0, right - left, bottom - top]);
+                            }
+                        }
+                        clips
+                    })
+                    .collect();
+                if ours != theirs {
+                    failures.push(format!("{}\n  WriteNow {theirs:?}\n  ours     {ours:?}", path.display()));
+                }
+                seen += 1;
+            }
+        }
+        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+        eprintln!("{seen} printouts");
+    }
+
+    /// The part of a picture's frame that the picture covers: top, left, bottom, right.
+    fn picture_shows(g: &crate::graphic::Graphic) -> [f64; 4] {
+        let (f, p) = (g.frame(), g.picture());
+        [f[0].max(p[0]), f[1].max(p[1]), f[2].min(p[2]), f[3].min(p[3])]
+    }
+
     /// P6 and P7: every line WriteNow drew, page by page, against ours: the text and the
     /// baseline in the driver's coordinates (31 points below the paper's top).
     #[test]
@@ -653,8 +731,7 @@ mod tests {
                                 }
                                 // The driver moves to a raised first piece's baseline.
                                 let first = pieces.iter().find(|p| !p.text.is_empty())?;
-                                let raised =
-                                    first.format.vertical == crate::format::VerticalPosition::Superscript;
+                                let raised = first.format.vertical.shift() > 0;
                                 let lift = if raised && matches!(l.part, Part::Footnote(_) | Part::Body) {
                                     4.0
                                 } else {

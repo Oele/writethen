@@ -2,7 +2,9 @@
 
 import { loadCore } from "./core.js";
 import { caretSpan, drawView, viewSize } from "./draw.js";
-import { alertBox, bordersDialog, colourDialog, countDialog, dateDialog, focusText, sizeDialog, tableDialog } from "./dialogs.js";
+import {
+  alertBox, bordersDialog, colourDialog, countDialog, dateDialog, focusText, lineDialog, sizeDialog, tableDialog,
+} from "./dialogs.js";
 import { buildMenus } from "./menus.js";
 import { buildRuler } from "./ruler.js";
 
@@ -48,7 +50,9 @@ function refresh(follow = true) {
 }
 
 function draw() {
-  drawView(canvas, view, desk.scrollTop, space.clientWidth, desk.clientHeight, caretOn && document.activeElement === keys);
+  const pictures = session.call("graphics_hidden", 1) ? null : (id) => session.picture(id);
+  const focused = caretOn && document.activeElement === keys;
+  drawView(canvas, view, desk.scrollTop, space.clientWidth, desk.clientHeight, focused, pictures);
 }
 
 /** Runs one of the core's commands and shows the result. */
@@ -114,12 +118,19 @@ canvas.addEventListener("pointerdown", (e) => {
 });
 let clicks = 0;
 let last = { x: 0, y: 0, time: -1000 };
+const CURSORS = { right: "ew-resize", bottom: "ns-resize", corner: "nwse-resize", inside: "move" };
 canvas.addEventListener("pointermove", (e) => {
-  if (!canvas.hasPointerCapture(e.pointerId)) return;
   const [x, y] = place(e);
+  if (!canvas.hasPointerCapture(e.pointerId)) {
+    const within = (r) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+    const { chosen } = view;
+    const handle = chosen && (chosen.handles.find((h) => within(h.rect))?.kind ?? (within(chosen.frame) && "inside"));
+    canvas.style.cursor = CURSORS[handle] ?? "";
+    return;
+  }
   if (Math.hypot(x - last.x, y - last.y) >= 2) act((s) => s.call("extend", x, y));
 });
-canvas.addEventListener("pointerup", () => session.call("release"));
+canvas.addEventListener("pointerup", () => act((s) => s.call("release"), false));
 
 desk.addEventListener("scroll", () => {
   draw();
@@ -153,6 +164,29 @@ $("file").addEventListener("change", async (e) => {
   if (next) use(next, file.name);
   else alertBox(`“${file.name}” is not a WriteNow 4 document.`, ["OK"]);
 });
+
+/** An image file goes in as large as it is, or as wide as an empty page's text if it is wider. */
+async function insertGraphic(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let done = session.insertPict(bytes);
+  if (!done) {
+    const image = await createImageBitmap(new Blob([bytes])).catch(() => null);
+    if (image) {
+      const [most, room] = [2000, 468];
+      const kept = Math.min(1, most / Math.max(image.width, image.height));
+      const [width, height] = [image.width, image.height].map((n) => Math.max(1, Math.round(n * kept)));
+      const c = Object.assign(document.createElement("canvas"), { width, height }).getContext("2d");
+      c.drawImage(image, 0, 0, width, height);
+      const points = Math.min(1, room / image.width);
+      const [across, down] = [image.width, image.height].map((n) => Math.max(1, Math.round(n * points)));
+      done = session.insertImage(c.getImageData(0, 0, width, height), across, down);
+    }
+  }
+  refresh();
+  if (!done) alertBox(`“${file.name}” is not a picture WriteThen can read.`, ["OK"]);
+}
+$("graphic").addEventListener("change", (e) => e.target.files[0] && insertGraphic(e.target.files[0]));
+
 function save() {
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([session.save()], { type: "application/octet-stream" }));
@@ -180,6 +214,14 @@ const commands = {
   },
   "alt+shift+t": () => commands.table(),
   count: () => countDialog(session.json("count_json")),
+  graphic: () => {
+    $("graphic").value = "";
+    $("graphic").click();
+  },
+  line: () => {
+    const now = session.call("insert_line", -1, 0);
+    lineDialog(Session.line, { line: now & 255, fill: now >> 8 }).then((l) => l && act((s) => s.call("insert_line", l.line, l.fill)));
+  },
   size: () => sizeDialog().then((n) => n && act((s) => s.call("size", n))),
   colour: () => colourDialog().then((c) => c && act((s) => s.call("color", ...c))),
   date: () => dateDialog().then((d) => d && act((s) => {

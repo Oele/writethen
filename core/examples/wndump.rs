@@ -97,6 +97,10 @@ fn story(indent: &str, s: &writethen_core::document::Story) {
                     c.vertical,
                     c.color
                 );
+                if let Some(g) = &r.graphic {
+                    let (n, shown) = (g.pict().len(), writethen_core::pict::size(g.pict()));
+                    println!("{indent}      picture {} by {}, {n} bytes, {shown:?}", g.width(), g.ascent());
+                }
                 at += r.len;
             }
         }

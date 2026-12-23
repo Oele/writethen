@@ -1,0 +1,752 @@
+//! Draws QuickDraw pictures (PICT, versions 1 and 2) into pixels, a pixel per point, for shells:
+//! no system draws them any more. The format is Apple's, published in Inside Macintosh: Imaging
+//! With QuickDraw, appendix A.
+//!
+//! Drawn: lines, rectangles, rounded rectangles, ovals, arcs, polygons and regions, with patterns
+//! and colours, and bitmaps and pixel maps in every depth, packed or not. Not drawn: text (it
+//! needs the fonts) and QuickTime images. A picture that breaks off shows what came before.
+
+/// A drawn picture: red, green, blue and alpha for each pixel, row by row; alpha is 0 where
+/// nothing was drawn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Image {
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Vec<u8>,
+}
+
+/// Larger pictures are not drawn: a damaged file may claim any size.
+const MOST_PIXELS: usize = 1 << 24;
+
+type Color = [u8; 3];
+const BLACK: Color = [0; 3];
+const WHITE: Color = [255; 3];
+
+/// A rectangle as QuickDraw keeps it: from `left`, `top` up to, not including, `right`, `bottom`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Rect {
+    top: i32,
+    left: i32,
+    bottom: i32,
+    right: i32,
+}
+
+impl Rect {
+    fn width(self) -> i32 {
+        self.right - self.left
+    }
+    fn height(self) -> i32 {
+        self.bottom - self.top
+    }
+    fn contains(self, x: i32, y: i32) -> bool {
+        (self.left..self.right).contains(&x) && (self.top..self.bottom).contains(&y)
+    }
+    fn inset(self, dx: i32, dy: i32) -> Rect {
+        Rect { top: self.top + dy, left: self.left + dx, bottom: self.bottom - dy, right: self.right - dx }
+    }
+}
+
+struct Reader<'a> {
+    data: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        let bytes = self.data.get(self.at..self.at.checked_add(n)?)?;
+        self.at += n;
+        Some(bytes)
+    }
+    fn u8(&mut self) -> Option<u8> {
+        self.take(1).map(|b| b[0])
+    }
+    fn u16(&mut self) -> Option<u16> {
+        self.take(2).map(|b| u16::from_be_bytes([b[0], b[1]]))
+    }
+    fn u32(&mut self) -> Option<u32> {
+        self.take(4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+    }
+    fn i8(&mut self) -> Option<i32> {
+        self.u8().map(|b| i32::from(b as i8))
+    }
+    fn i16(&mut self) -> Option<i32> {
+        self.u16().map(|n| i32::from(n as i16))
+    }
+    fn rect(&mut self) -> Option<Rect> {
+        Some(Rect { top: self.i16()?, left: self.i16()?, bottom: self.i16()?, right: self.i16()? })
+    }
+    /// A point, vertical first as the Mac keeps it: returned as x, y.
+    fn point(&mut self) -> Option<(i32, i32)> {
+        let y = self.i16()?;
+        Some((self.i16()?, y))
+    }
+    fn color(&mut self) -> Option<Color> {
+        Some([self.u16()?, self.u16()?, self.u16()?].map(|c| (c >> 8) as u8))
+    }
+    fn pattern(&mut self) -> Option<Pattern> {
+        Some(Pattern::Bits(self.take(8)?.try_into().ok()?))
+    }
+    /// A region or polygon: its size, which counts itself, and its data.
+    fn sized(&mut self) -> Option<Reader<'a>> {
+        let size = usize::from(self.u16()?);
+        Some(Reader { data: self.take(size.max(2) - 2)?, at: 0 })
+    }
+}
+
+/// An 8 by 8 pattern: in the pen's two colours, or in its own.
+#[derive(Clone, Debug, PartialEq)]
+enum Pattern {
+    Bits([u8; 8]),
+    Color(Color),
+}
+
+const SOLID: Pattern = Pattern::Bits([0xff; 8]);
+const EMPTY: Pattern = Pattern::Bits([0; 8]);
+
+/// What a region covers: for each row where that changes, the columns where it switches.
+struct Region {
+    bounds: Rect,
+    switches: Vec<(i32, Vec<i32>)>,
+}
+
+impl Region {
+    fn read(r: &mut Reader) -> Option<Region> {
+        let mut r = r.sized()?;
+        let bounds = r.rect()?;
+        let mut switches = Vec::new();
+        while let Some(y) = r.i16() {
+            if y == 0x7fff {
+                break;
+            }
+            let mut row = Vec::new();
+            while let Some(x) = r.i16().filter(|&x| x != 0x7fff) {
+                row.push(x);
+            }
+            switches.push((y, row));
+        }
+        Some(Region { bounds, switches })
+    }
+
+    fn contains(&self, x: i32, y: i32) -> bool {
+        if !self.bounds.contains(x, y) || self.switches.is_empty() {
+            return self.bounds.contains(x, y);
+        }
+        let rows = self.switches.iter().take_while(|(row, _)| *row <= y);
+        rows.flat_map(|(_, xs)| xs).filter(|&&at| at <= x).count() % 2 == 1
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Verb {
+    Frame,
+    Paint,
+    Erase,
+    Invert,
+    Fill,
+}
+
+impl Verb {
+    fn of(code: u16) -> Option<Verb> {
+        [Verb::Frame, Verb::Paint, Verb::Erase, Verb::Invert, Verb::Fill].get(usize::from(code & 7)).copied()
+    }
+}
+
+struct Drawing {
+    image: Image,
+    /// The picture's frame: pixel 0, 0 of the image is its top left corner.
+    frame: Rect,
+    origin: (i32, i32),
+    clip: Option<Region>,
+    pen: (i32, i32),
+    pen_size: (i32, i32),
+    pen_mode: u16,
+    pen_pattern: Pattern,
+    fill_pattern: Pattern,
+    back_pattern: Pattern,
+    fore: Color,
+    back: Color,
+    oval: (i32, i32),
+    rects: [Rect; 4],
+    polygon: Vec<(i32, i32)>,
+    region: Option<Region>,
+}
+
+impl Drawing {
+    fn pixel(&mut self, x: i32, y: i32) -> Option<&mut [u8]> {
+        if self.clip.as_ref().is_some_and(|c| !c.contains(x, y)) {
+            return None;
+        }
+        let (x, y) = (x - self.frame.left - self.origin.0, y - self.frame.top - self.origin.1);
+        let (x, y) = (usize::try_from(x).ok()?, usize::try_from(y).ok()?);
+        let inside = x < self.image.width && y < self.image.height;
+        let at = 4 * (y * self.image.width + x);
+        inside.then(|| &mut self.image.rgba[at..at + 4])
+    }
+
+    fn put(&mut self, x: i32, y: i32, [r, g, b]: Color) {
+        if let Some(p) = self.pixel(x, y) {
+            p.copy_from_slice(&[r, g, b, 255]);
+        }
+    }
+
+    fn invert(&mut self, x: i32, y: i32) {
+        if let Some(p) = self.pixel(x, y) {
+            // What was not drawn on is the paper's white.
+            let clear = p[3] == 0;
+            p.iter_mut().take(3).for_each(|c| *c = if clear { 0 } else { 255 - *c });
+            p[3] = 255;
+        }
+    }
+
+    /// One source pixel, black (`on`) or white, in a transfer mode (`srcCopy` 0, `srcOr` 1,
+    /// `srcXor` 2, `srcBic` 3, the inverted ones 4 to 7, the pattern modes 8 above).
+    fn mix(&mut self, x: i32, y: i32, on: bool, mode: u16) {
+        let on = on != (mode & 4 != 0);
+        match (mode & 3, on) {
+            (0, _) => self.put(x, y, if on { self.fore } else { self.back }),
+            (1, true) => self.put(x, y, self.fore),
+            (2, true) => self.invert(x, y),
+            (3, true) => self.put(x, y, self.back),
+            _ => {}
+        }
+    }
+
+    fn stamp(&mut self, x: i32, y: i32, pattern: &Pattern, mode: u16) {
+        match pattern {
+            Pattern::Color(c) => self.put(x, y, *c),
+            Pattern::Bits(rows) => {
+                let row = rows[y.rem_euclid(8) as usize];
+                self.mix(x, y, row & 0x80 >> x.rem_euclid(8) != 0, mode);
+            }
+        }
+    }
+
+    /// Does `verb` to the pixels `inside` holds for, within `bounds`; a frame goes along the
+    /// inside of the shape, as wide as the pen: the pixels that are not in `core`.
+    fn shape(
+        &mut self,
+        verb: Verb,
+        bounds: Rect,
+        inside: impl Fn(i32, i32) -> bool,
+        core: impl Fn(i32, i32) -> bool,
+    ) {
+        let f = self.frame;
+        let (dx, dy) = self.origin;
+        let (pattern, mode) = match verb {
+            Verb::Frame | Verb::Paint => (self.pen_pattern.clone(), self.pen_mode),
+            Verb::Fill => (self.fill_pattern.clone(), 8),
+            Verb::Erase => (self.back_pattern.clone(), 8),
+            Verb::Invert => (SOLID, 10),
+        };
+        for y in bounds.top.max(f.top + dy)..bounds.bottom.min(f.bottom + dy) {
+            for x in bounds.left.max(f.left + dx)..bounds.right.min(f.right + dx) {
+                if inside(x, y) && !(verb == Verb::Frame && core(x, y)) {
+                    self.stamp(x, y, &pattern, mode);
+                }
+            }
+        }
+    }
+
+    /// A shape with a rectangle: 0x30 a rectangle, 0x40 a rounded one, 0x50 an oval.
+    fn in_rect(&mut self, family: u16, verb: Verb, r: Rect) {
+        let (w, h) = self.pen_size;
+        let core = r.inset(w, h);
+        let corner = |r: Rect, (w, h): (i32, i32)| match family {
+            0x30 => (0, 0),
+            0x40 => (w.min(r.width()), h.min(r.height())),
+            _ => (r.width(), r.height()),
+        };
+        let (outer, inner) = (corner(r, self.oval), corner(core, (self.oval.0 - 2 * w, self.oval.1 - 2 * h)));
+        self.shape(verb, r, |x, y| in_round(r, outer, x, y), |x, y| in_round(core, inner, x, y));
+    }
+
+    fn arc(&mut self, verb: Verb, r: Rect, start: i32, angle: i32) {
+        // Clockwise from twelve o'clock, on a circle stretched to the rectangle.
+        let (from, sweep) = if angle < 0 { (start + angle, -angle) } else { (start, angle) };
+        let (cx, cy) = (f64::from(r.left + r.right) / 2.0, f64::from(r.top + r.bottom) / 2.0);
+        let (rx, ry) = (f64::from(r.width().max(1)) / 2.0, f64::from(r.height().max(1)) / 2.0);
+        let in_wedge = |x: i32, y: i32| {
+            let (dx, dy) = ((f64::from(x) + 0.5 - cx) / rx, (f64::from(y) + 0.5 - cy) / ry);
+            let degrees = dx.atan2(-dy).to_degrees();
+            (degrees - f64::from(from)).rem_euclid(360.0) <= f64::from(sweep)
+        };
+        let (size, core) = ((r.width(), r.height()), r.inset(self.pen_size.0, self.pen_size.1));
+        let core_size = (core.width(), core.height());
+        let inside = |x, y| in_round(r, size, x, y) && in_wedge(x, y);
+        self.shape(verb, r, inside, |x, y| in_round(core, core_size, x, y));
+    }
+
+    fn polygon(&mut self, verb: Verb) {
+        let points = self.polygon.clone();
+        if verb == Verb::Frame {
+            points.windows(2).for_each(|w| self.line(w[0], w[1]));
+            return;
+        }
+        let (xs, ys) = (points.iter().map(|p| p.0), points.iter().map(|p| p.1));
+        let (Some(left), Some(top)) = (xs.clone().min(), ys.clone().min()) else { return };
+        let bounds = Rect { left, top, right: xs.max().unwrap_or(left), bottom: ys.max().unwrap_or(top) };
+        let inside = |x: i32, y: i32| {
+            let (px, py) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+            let mut odd = false;
+            for i in 0..points.len() {
+                let ((x1, y1), (x2, y2)) = (points[i], points[(i + 1) % points.len()]);
+                let (x1, y1, x2, y2) = (f64::from(x1), f64::from(y1), f64::from(x2), f64::from(y2));
+                if (y1 > py) != (y2 > py) && px < (x2 - x1) * (py - y1) / (y2 - y1) + x1 {
+                    odd = !odd;
+                }
+            }
+            odd
+        };
+        self.shape(verb, bounds, inside, |_, _| false);
+    }
+
+    fn region(&mut self, verb: Verb) {
+        let Some(region) = self.region.take() else { return };
+        let (w, h) = self.pen_size;
+        let core =
+            |x, y| [(-w, 0), (w, 0), (0, -h), (0, h)].iter().all(|(dx, dy)| region.contains(x + dx, y + dy));
+        self.shape(verb, region.bounds, |x, y| region.contains(x, y), core);
+        self.region = Some(region);
+    }
+
+    /// A line of the pen's size, which hangs below and to the right of its points; the pen is at
+    /// its end afterwards.
+    fn line(&mut self, from: (i32, i32), to: (i32, i32)) {
+        self.pen = to;
+        let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+        let steps = dx.abs().max(dy.abs());
+        let (w, h) = self.pen_size;
+        let pattern = self.pen_pattern.clone();
+        // An exclusive-or line touches each pixel once.
+        let mut seen = std::collections::HashSet::new();
+        for i in 0..=steps {
+            let along = |d: i32| if steps == 0 { 0 } else { (2 * d * i + d.signum() * steps) / (2 * steps) };
+            let (x, y) = (from.0 + along(dx), from.1 + along(dy));
+            for (x, y) in (0..h).flat_map(|b| (0..w).map(move |a| (x + a, y + b))) {
+                if seen.insert((x, y)) {
+                    self.stamp(x, y, &pattern, self.pen_mode);
+                }
+            }
+        }
+    }
+
+    /// BitsRect and its kin: a bitmap or pixel map, copied from one rectangle to another.
+    fn bits(&mut self, r: &mut Reader, code: u16) -> Option<()> {
+        let (packed, masked, direct) = (code & 8 != 0, code & 1 != 0, code & 2 != 0);
+        if direct {
+            r.u32()?; // the address of the pixels, meaningless here
+        }
+        let row_word = r.u16()?;
+        let (row_bytes, is_map) = (usize::from(row_word & 0x3fff), row_word & 0x8000 != 0);
+        let bounds = r.rect()?;
+        let (mut depth, mut packing) = (1, 0);
+        let mut colors = Vec::new();
+        if is_map || direct {
+            r.u16()?; // version
+            packing = r.u16()?;
+            r.take(4 + 8 + 2)?; // the packed size, the resolution, the pixel type
+            depth = r.u16()?;
+            r.take(2 + 2 + 4 + 4 + 4)?; // components, their size, planes, the table, reserved
+        }
+        if is_map && !direct {
+            r.u32()?;
+            let flags = r.u16()?;
+            for i in 0..=r.u16()? {
+                let (value, color) = (r.u16()?, r.color()?);
+                // A device's table is in order; its values mean nothing.
+                let index = usize::from(if flags & 0x8000 != 0 { i } else { value });
+                if index < 256 {
+                    colors.resize(colors.len().max(index + 1), BLACK);
+                    colors[index] = color;
+                }
+            }
+        }
+        let (source, target, mode) = (r.rect()?, r.rect()?, r.u16()?);
+        let mask = if masked { Some(Region::read(r)?) } else { None };
+        let (width, height) = (usize::try_from(bounds.width()).ok()?, usize::try_from(bounds.height()).ok()?);
+        if width.checked_mul(height)? > MOST_PIXELS || !matches!(depth, 1 | 2 | 4 | 8 | 16 | 32) {
+            return None;
+        }
+        let mut rows = Vec::with_capacity(height.min(1 << 14));
+        for _ in 0..height {
+            rows.push(self::row(r, row_bytes, packed, depth, packing)?);
+        }
+        let planar = depth == 32 && packing == 4 && row_bytes >= 8;
+        let color_at = |x: usize, y: usize| -> Option<(bool, Color)> {
+            let row: &[u8] = &rows[y];
+            Some(match depth {
+                16 => {
+                    let n = u16::from_be_bytes([*row.get(2 * x)?, *row.get(2 * x + 1)?]);
+                    let five = |n: u16| ((n & 31) * 255 / 31) as u8;
+                    (true, [five(n >> 10), five(n >> 5), five(n)])
+                }
+                32 if planar => {
+                    // The planes, one after the other: a fourth, alpha, would come first.
+                    let first = (row.len() / width.max(1)).saturating_sub(3) * width;
+                    let of = |plane: usize| row.get(first + plane * width + x).copied();
+                    (true, [of(0)?, of(1)?, of(2)?])
+                }
+                32 if packing == 2 => (true, row.get(3 * x..3 * x + 3)?.try_into().ok()?),
+                32 => (true, row.get(4 * x + 1..4 * x + 4)?.try_into().ok()?),
+                _ => {
+                    let depth = usize::from(depth);
+                    let shift = 8 - depth - x * depth % 8;
+                    let index = usize::from(*row.get(x * depth / 8)? >> shift) & ((1 << depth) - 1);
+                    match colors.get(index) {
+                        Some(c) => (*c != WHITE, *c),
+                        None => (index != 0, if index != 0 { self.fore } else { self.back }),
+                    }
+                }
+            })
+        };
+        let mut pixels = Vec::new();
+        let (f, (dx, dy)) = (self.frame, self.origin);
+        for y in target.top.max(f.top + dy)..target.bottom.min(f.bottom + dy) {
+            for x in target.left.max(f.left + dx)..target.right.min(f.right + dx) {
+                let from = |at: i32, start: i32, len: i32, source: i32, source_len: i32, bound: i32| {
+                    let to = i64::from(at - start) * i64::from(source_len) / i64::from(len.max(1));
+                    usize::try_from(to + i64::from(source - bound)).ok()
+                };
+                let sx = from(x, target.left, target.width(), source.left, source.width(), bounds.left);
+                let sy = from(y, target.top, target.height(), source.top, source.height(), bounds.top);
+                let (Some(sx), Some(sy)) = (sx, sy) else { continue };
+                if sx < width && sy < height && mask.as_ref().is_none_or(|m| m.contains(x, y)) {
+                    pixels.extend(color_at(sx, sy).map(|c| (x, y, c)));
+                }
+            }
+        }
+        let colored = depth > 1 || !colors.is_empty();
+        for (x, y, (on, color)) in pixels {
+            match mode {
+                // Colours are copied as they are; the modes that leave white out do so.
+                m if colored && (m & 7 != 1 && m & 7 != 36 & 7 || on) => self.put(x, y, color),
+                _ if colored => {}
+                m => self.mix(x, y, on, m),
+            }
+        }
+        Some(())
+    }
+
+    /// Does the operation `code`; none when the picture breaks off, false at its end.
+    fn step(&mut self, r: &mut Reader, code: u16) -> Option<bool> {
+        match code {
+            0x01 => self.clip = Some(Region::read(r)?),
+            0x02 => self.back_pattern = r.pattern()?,
+            0x07 => self.pen_size = r.point()?,
+            0x08 => self.pen_mode = r.u16()?,
+            0x09 => self.pen_pattern = r.pattern()?,
+            0x0a => self.fill_pattern = r.pattern()?,
+            0x0b => self.oval = r.point()?,
+            0x0c => {
+                let (dx, dy) = (r.i16()?, r.i16()?);
+                self.origin = (self.origin.0 + dx, self.origin.1 + dy);
+            }
+            0x0e => self.fore = classic(r.u32()?),
+            0x0f => self.back = classic(r.u32()?),
+            0x12..=0x14 => {
+                let pattern = pixel_pattern(r)?;
+                match code {
+                    0x12 => self.back_pattern = pattern,
+                    0x13 => self.pen_pattern = pattern,
+                    _ => self.fill_pattern = pattern,
+                }
+            }
+            0x1a => self.fore = r.color()?,
+            0x1b => self.back = r.color()?,
+            0x20 => {
+                let (from, to) = (r.point()?, r.point()?);
+                self.line(from, to);
+            }
+            0x21 => {
+                let to = r.point()?;
+                self.line(self.pen, to);
+            }
+            0x22 => {
+                let (from, dx, dy) = (r.point()?, r.i8()?, r.i8()?);
+                self.line(from, (from.0 + dx, from.1 + dy));
+            }
+            0x23 => {
+                let (dx, dy) = (r.i8()?, r.i8()?);
+                self.line(self.pen, (self.pen.0 + dx, self.pen.1 + dy));
+            }
+            0x30..=0x5f => {
+                let family = code & 0x70;
+                let slot = usize::from((family >> 4) - 3);
+                if code & 8 == 0 {
+                    self.rects[slot] = r.rect()?;
+                }
+                if let Some(verb) = Verb::of(code) {
+                    self.in_rect(family, verb, self.rects[slot]);
+                }
+            }
+            0x60..=0x6f => {
+                if code & 8 == 0 {
+                    self.rects[3] = r.rect()?;
+                }
+                let (start, angle) = (r.i16()?, r.i16()?);
+                if let Some(verb) = Verb::of(code) {
+                    self.arc(verb, self.rects[3], start, angle);
+                }
+            }
+            0x70..=0x7f => {
+                if code & 8 == 0 {
+                    let mut points = r.sized()?;
+                    points.rect()?;
+                    self.polygon = std::iter::from_fn(|| points.point()).collect();
+                }
+                if let Some(verb) = Verb::of(code) {
+                    self.polygon(verb);
+                }
+            }
+            0x80..=0x8f => {
+                if code & 8 == 0 {
+                    self.region = Some(Region::read(r)?);
+                }
+                if let Some(verb) = Verb::of(code) {
+                    self.region(verb);
+                }
+            }
+            0x90 | 0x91 | 0x98..=0x9b => self.bits(r, code)?,
+            0xff => return Some(false),
+            _ => skip(r, code)?,
+        }
+        Some(true)
+    }
+}
+
+/// Passes over the data of an operation that draws nothing here.
+fn skip(r: &mut Reader, code: u16) -> Option<()> {
+    let n = match code {
+        0x00 | 0x17..=0x19 | 0x1c | 0x1e | 0xb0..=0xcf | 0x8000..=0x80ff => 0,
+        0x04 | 0x11 => 1,
+        0x03 | 0x05 | 0x0d | 0x15 | 0x16 | 0xa0 => 2,
+        0x06 => 4,
+        0x10 => 8,
+        0x1d | 0x1f => 6,
+        // Text: where, or how far from the last, then its length and characters.
+        0x28 => 4 + text_len(r, 4)?,
+        0x29 | 0x2a => 1 + text_len(r, 1)?,
+        0x2b => 2 + text_len(r, 2)?,
+        0xa1 => {
+            r.u16()?;
+            usize::from(r.u16()?)
+        }
+        0x24..=0x27 | 0x2c..=0x2f | 0x92..=0x97 | 0x9c..=0x9f | 0xa2..=0xaf => usize::from(r.u16()?),
+        0xd0..=0xfe | 0x8100.. => r.u32()? as usize,
+        0x0100..=0x7fff => usize::from(code >> 8) * 2,
+        _ => 0,
+    };
+    r.take(n).map(|_| ())
+}
+
+/// The length of a text whose length byte is `at` bytes on, that byte included.
+fn text_len(r: &Reader, at: usize) -> Option<usize> {
+    r.data.get(r.at + at).map(|&n| usize::from(n) + 1)
+}
+
+/// One row of a bitmap's data, unpacked.
+fn row(r: &mut Reader, row_bytes: usize, packed: bool, depth: u16, packing: u16) -> Option<Vec<u8>> {
+    if row_bytes < 8 || !packed || (depth >= 16 && packing == 1) {
+        return r.take(row_bytes).map(<[u8]>::to_vec);
+    }
+    if depth == 32 && packing == 2 {
+        return r.take(row_bytes / 4 * 3).map(<[u8]>::to_vec);
+    }
+    let len = if row_bytes > 250 { usize::from(r.u16()?) } else { usize::from(r.u8()?) };
+    let mut data = Reader { data: r.take(len)?, at: 0 };
+    // Sixteen-bit pixels are packed as whole words.
+    let unit = if depth == 16 { 2 } else { 1 };
+    let mut out = Vec::with_capacity(row_bytes);
+    while let Some(n) = data.i8() {
+        match n {
+            0.. => out.extend(data.take((n as usize + 1) * unit)?),
+            -128 => {}
+            _ => {
+                let one = data.take(unit)?;
+                (0..1 - n).for_each(|_| out.extend(one));
+            }
+        }
+        if out.len() > 4 * row_bytes {
+            return None;
+        }
+    }
+    Some(out)
+}
+
+/// A colour of the eight QuickDraw had before Color QuickDraw.
+fn classic(n: u32) -> Color {
+    match n {
+        30 => WHITE,
+        69 => [255, 255, 0],
+        137 => [255, 0, 255],
+        205 => [221, 8, 6],
+        273 => [2, 171, 234],
+        341 => [0, 128, 17],
+        409 => [0, 0, 212],
+        _ => BLACK,
+    }
+}
+
+/// A pattern of colours: one made of a colour (type 2), or else its black and white stand-in.
+fn pixel_pattern(r: &mut Reader) -> Option<Pattern> {
+    let kind = r.u16()?;
+    let bits = r.pattern()?;
+    if kind == 2 {
+        return r.color().map(Pattern::Color);
+    }
+    let row_bytes = usize::from(r.u16()? & 0x3fff);
+    let bounds = r.rect()?;
+    r.u16()?;
+    let packing = r.u16()?;
+    r.take(4 + 8 + 2)?;
+    let depth = r.u16()?;
+    r.take(2 + 2 + 4 + 4 + 4)?;
+    r.take(6)?;
+    let entries = usize::from(r.u16()?) + 1;
+    r.take(8 * entries)?;
+    for _ in 0..bounds.height().max(0) {
+        row(r, row_bytes, true, depth, packing)?;
+    }
+    Some(bits)
+}
+
+/// Whether a pixel is in a rectangle with corners of the oval `size`; with an oval as large as
+/// the rectangle, in that oval.
+fn in_round(r: Rect, size: (i32, i32), x: i32, y: i32) -> bool {
+    if !r.contains(x, y) {
+        return false;
+    }
+    let (rx, ry) = (f64::from(size.0) / 2.0, f64::from(size.1) / 2.0);
+    if rx <= 0.0 || ry <= 0.0 {
+        return true;
+    }
+    // How far the pixel's middle is into a corner, across and down.
+    let into = |at: i32, low: i32, high: i32, radius: f64| {
+        let at = f64::from(at) + 0.5;
+        (f64::from(low) + radius - at).max(at - (f64::from(high) - radius)).max(0.0) / radius
+    };
+    let (a, b) = (into(x, r.left, r.right, rx), into(y, r.top, r.bottom, ry));
+    a * a + b * b <= 1.0
+}
+
+/// The size of a picture in points, from its frame.
+pub fn size(pict: &[u8]) -> Option<(usize, usize)> {
+    let mut r = Reader { data: pict, at: 2 };
+    let frame = r.rect()?;
+    // Version 1 starts with the operation 0x11 and the byte 1, version 2 with the words 0x0011
+    // and 0x02ff.
+    let operations = pict.get(r.at..)?;
+    if !operations.starts_with(&[0x11, 1]) && !operations.starts_with(&[0, 0x11, 2, 0xff]) {
+        return None;
+    }
+    Some((usize::try_from(frame.width()).ok()?, usize::try_from(frame.height()).ok()?))
+}
+
+/// Draws a picture: `pict` as in a PICT file, without its first 512 bytes. None if it is none.
+pub fn draw(pict: &[u8]) -> Option<Image> {
+    let (width, height) = size(pict)?;
+    if width.checked_mul(height)? > MOST_PIXELS {
+        return None;
+    }
+    let mut r = Reader { data: pict, at: 2 };
+    let frame = r.rect()?;
+    let mut drawing = Drawing {
+        image: Image { width, height, rgba: vec![0; 4 * width * height] },
+        frame,
+        origin: (0, 0),
+        clip: None,
+        pen: (0, 0),
+        pen_size: (1, 1),
+        pen_mode: 8,
+        pen_pattern: SOLID,
+        fill_pattern: SOLID,
+        back_pattern: EMPTY,
+        fore: BLACK,
+        back: WHITE,
+        oval: (0, 0),
+        rects: [Rect::default(); 4],
+        polygon: Vec::new(),
+        region: None,
+    };
+    // Version 2's operations are words, on even places.
+    let wide = r.data.get(r.at..)?.starts_with(&[0, 0x11]);
+    loop {
+        let code = if wide {
+            r.at += r.at % 2;
+            r.u16()
+        } else {
+            r.u8().map(u16::from)
+        };
+        let Some(code) = code else { break };
+        // The version word of version 2 is data of the operation 0x11.
+        if wide && code == 0x11 {
+            r.at += 2;
+            continue;
+        }
+        if drawing.step(&mut r, code) != Some(true) {
+            break;
+        }
+    }
+    Some(drawing.image)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(words: &[u16]) -> Vec<u8> {
+        words.iter().flat_map(|w| w.to_be_bytes()).collect()
+    }
+
+    /// The picture as text: # black, . white, a space where nothing was drawn, + a colour.
+    fn show(pict: &[u8]) -> Vec<String> {
+        let image = draw(pict).expect("a picture");
+        let rows = image.rgba.chunks(4 * image.width);
+        let of = |p: &[u8]| match p {
+            [_, _, _, 0] => ' ',
+            [0, 0, 0, _] => '#',
+            [255, 255, 255, _] => '.',
+            _ => '+',
+        };
+        rows.map(|row| row.chunks(4).map(of).collect()).collect()
+    }
+
+    /// A version 1 picture of 8 by 5: a frame, a grey rectangle and a line.
+    #[test]
+    fn version_1() {
+        let mut p = words(&[0, 0, 0, 5, 8]);
+        p.extend([0x11, 1, 0x30, 0, 0, 0, 0, 0, 5, 0, 8]);
+        p.extend([0x0a, 0xaa, 0x55, 0xaa, 0x55, 0xaa, 0x55, 0xaa, 0x55, 0x34, 0, 1, 0, 1, 0, 3, 0, 4]);
+        p.extend([0x20, 0, 1, 0, 6, 0, 3, 0, 4, 0xff]);
+        assert_eq!(show(&p), ["########", "##.#  ##", "#.#. # #", "#   #  #", "########"]);
+    }
+
+    /// Version 2: a packed bitmap in black and white, stretched to twice its size, and an oval in
+    /// a colour.
+    #[test]
+    fn version_2() {
+        let mut p = words(&[0, 0, 0, 6, 16, 0x0011, 0x02ff, 0x0c00]);
+        p.extend([0; 24]);
+        // PackBitsRect: 8 bytes to a row, 1 row of 64 pixels, its first 8 onto 16.
+        p.extend(words(&[0x0098, 8, 0, 0, 1, 64, 0, 0, 1, 8, 0, 0, 2, 16, 0]));
+        p.extend([4, 0, 0b1010_0000, 0xfa, 0]);
+        p.push(0); // to an even place
+        p.extend(words(&[0x001a, 0xffff, 0, 0, 0x0051, 2, 0, 6, 4, 0x00ff]));
+        let rows = show(&p);
+        assert_eq!(rows[..2], ["##..##..........", "##..##.........."]);
+        assert_eq!(
+            rows[2..],
+            [" ++             ", "++++            ", "++++            ", " ++             "]
+        );
+    }
+
+    /// Damaged pictures draw what came before, or nothing, and never fail.
+    #[test]
+    fn damaged() {
+        assert_eq!(draw(&[]), None);
+        assert_eq!(draw(&words(&[0, 0, 0, 0x7fff, 0x7fff])), None);
+        let mut p = words(&[0, 0, 0, 5, 8]);
+        p.extend([0x11, 1, 0x31, 0, 0, 0, 0, 0, 1, 0, 2, 0x99, 0x80]);
+        assert_eq!(show(&p)[0], "##      ");
+    }
+}

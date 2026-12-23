@@ -123,13 +123,16 @@ fn main() {
             for (p, note) in notes {
                 let end = doc.body.paragraphs[p].text().len();
                 let reference =
-                    CharFormat { size: 10, vertical: VerticalPosition::Superscript, ..format.clone() };
+                    CharFormat { size: 10, vertical: VerticalPosition::Superscript(4), ..format.clone() };
                 doc.body.paragraphs[p].insert(end, &special::FOOTNOTE.to_string(), &reference);
                 let mut story = Story::default();
                 let text = CharFormat { size: 10, ..CharFormat::default() };
                 story.insert(Position::new(0, 0), &note.replace('|', "\n"), &text);
-                let number =
-                    CharFormat { size: 9, vertical: VerticalPosition::Superscript, ..CharFormat::default() };
+                let number = CharFormat {
+                    size: 9,
+                    vertical: VerticalPosition::Superscript(4),
+                    ..CharFormat::default()
+                };
                 story.paragraphs[0].insert(0, &special::FOOTNOTE_NUMBER.to_string(), &number);
                 doc.footnotes.push(story);
             }

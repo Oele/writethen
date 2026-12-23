@@ -18,8 +18,9 @@ export function viewSize(view) {
   return { width, height };
 }
 
-/** Draws the part of the view from `top`, `height` tall, into the canvas. */
-export function drawView(canvas, view, top, width, height, caretOn) {
+/** Draws the part of the view from `top`, `height` tall, into the canvas. `pictures` gives a
+    picture's canvas by its number, or null while pictures are hidden. */
+export function drawView(canvas, view, top, width, height, caretOn, pictures) {
   const scale = window.devicePixelRatio || 1;
   const [w, h] = [Math.round(width * scale), Math.round(height * scale)];
   if (canvas.width !== w || canvas.height !== h) {
@@ -47,16 +48,79 @@ export function drawView(canvas, view, top, width, height, caretOn) {
   c.fillStyle = "#b3d0f7";
   view.highlight.forEach(fill);
   for (const line of [...view.lines, ...view.decorations]) {
-    if (visible({ y: line.top - 8, height: line.height + 16 })) drawLine(c, line);
+    if (visible({ y: line.top - 8, height: line.height + 16 })) drawLine(c, line, pictures);
   }
+  shadeSelected(c, view);
   c.fillStyle = "#000";
   view.rules.forEach(fill);
   for (const r of view.dotted) if (visible(r)) drawDotted(c, r);
+  if (view.chosen) drawChosen(c, view.chosen);
   if (view.caret && caretOn) fill(view.caret);
 }
 
-function drawLine(c, line) {
-  for (const p of line.pieces) drawPiece(c, p, line.top + line.baseline - 4 * p.vertical);
+/** Where a picture shows: `rect` is its frame or the whole picture, from where it stands. */
+const placed = ([top, left, bottom, right], x, y) => ({ x: x + left, y: y + top, width: right - left, height: bottom - top });
+
+function drawPicture(c, p, y, pictures) {
+  const frame = placed(p.graphic.frame, p.x, y);
+  const image = pictures?.(p.graphic.id);
+  if (!image) {
+    c.fillStyle = "#c4c4c4";
+    c.fillRect(frame.x, frame.y, frame.width, frame.height);
+    return;
+  }
+  const whole = placed(p.graphic.picture, p.x, y);
+  c.save();
+  c.beginPath();
+  c.rect(frame.x, frame.y, frame.width, frame.height);
+  c.clip();
+  c.imageSmoothingEnabled = whole.width !== image.width || whole.height !== image.height;
+  c.drawImage(image, whole.x, whole.y, whole.width, whole.height);
+  c.restore();
+}
+
+/** Selected pictures hide the highlight behind them: they get it over them, half through. */
+function shadeSelected(c, view) {
+  c.fillStyle = "rgb(120 170 240 / 45%)";
+  for (const line of view.lines) {
+    for (const p of line.pieces) {
+      if (!p.graphic) continue;
+      const r = placed(p.graphic.frame, p.x, line.top + line.baseline - p.vertical);
+      const selected = view.highlight.some((h) =>
+        h.x <= r.x && h.x + h.width >= r.x + r.width && h.y < r.y + r.height && h.y + h.height > r.y);
+      if (selected) c.fillRect(r.x, r.y, r.width, r.height);
+    }
+  }
+}
+
+/** A chosen picture's dotted frame and handles. */
+function drawChosen(c, { frame, handles }) {
+  c.fillStyle = "#000";
+  const { x, y, width, height } = frame;
+  for (const top of [y, y + height - 1]) drawDotted(c, { x, y: top, width, height: 1 });
+  for (const left of [x, x + width - 1]) drawDotted(c, { x: left, y, width: 1, height });
+  for (const { kind, rect: r } of handles) {
+    c.fillStyle = "#000";
+    c.fillRect(r.x, r.y, r.width, r.height);
+    if (kind === "corner") continue;
+    c.fillStyle = "#fff";
+    c.fillRect(r.x + 1, r.y + 1, r.width - 2, r.height - 2);
+    // An arrow the way the handle goes.
+    c.fillStyle = "#000";
+    const [mx, my] = [r.x + r.width / 2, r.y + r.height / 2];
+    c.beginPath();
+    if (kind === "right") [[-2, -2.5], [2.5, 0], [-2, 2.5]].forEach(([a, b]) => c.lineTo(mx + a, my + b));
+    else [[-2.5, -2], [0, 2.5], [2.5, -2]].forEach(([a, b]) => c.lineTo(mx + a, my + b));
+    c.fill();
+  }
+}
+
+function drawLine(c, line, pictures) {
+  for (const p of line.pieces) {
+    const y = line.top + line.baseline - p.vertical;
+    if (p.graphic) drawPicture(c, p, y, pictures);
+    else drawPiece(c, p, y);
+  }
   c.strokeStyle = c.fillStyle = "#8a8a8a";
   c.lineWidth = 1;
   for (const i of line.invisibles) {

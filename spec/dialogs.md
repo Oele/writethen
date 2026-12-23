@@ -74,7 +74,7 @@ Curly quotes are on by default, so typing a straight quote is expected to give a
 
 **Insert Date/Time…** *Insert:* Date / Time; *As:* Fixed Text / Updating Marker; Cancel and OK. A new session opens it with Date and Fixed Text; it keeps the last choices (MK1: after a date was inserted as Updating Marker it opened with Updating Marker chosen). On the 800 by 600 screen the radio buttons lie at x 363 and y 186 (Date), 203 (Time), 227 (Fixed Text) and 244 (Updating Marker); Cancel at 390,278 and OK at 465,278.
 
-**Insert Horizontal Line…** *Line:* and *Fill:* pop-up menus with a preview of the line below them; Cancel and OK.
+**Insert Horizontal Line…** *Line:* and *Fill:* pop-up menus with a preview of the line below them; Cancel and OK. Return is OK and ⌘. Cancel (H1). It opens with the second Line, 1 point, and black, and later with the last choices. Each pop-up opens with the current item under the mouse, 16 pixels an item (H2). On the 800 by 600 screen the pop-ups lie at x 393, y 207 (Line) and 234 (Fill), OK at 481,294. What the items are: [pictures.md](pictures.md).
 
 ## Custom
 
@@ -129,4 +129,4 @@ The first-line indent is given as a position from the paper edge, like the left 
 - Where the 0.81 in. and 0.9 in. header/footer heights come from.
 - Why About WriteNow… opens a new document.
 - The full lists of document types for Open and Insert.
-- The pop-up menus in Insert Horizontal Line, Merge Helper and the style dialogs.
+- The pop-up menus in Merge Helper and the style dialogs.
