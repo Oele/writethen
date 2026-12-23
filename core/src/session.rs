@@ -192,6 +192,9 @@ pub struct Session<M: Metrics> {
     /// centimetres (D3). They are the shell's to keep, and the same for every document.
     pub straight_quotes: bool,
     pub centimetres: bool,
+    /// Another one, "Preserve … after Editing Custom Style" turned off: when a style is edited, its
+    /// text loses what was changed by hand (PR1).
+    pub drop_changes: bool,
     /// The date and time Insert Date/Time… uses; the shell keeps it current.
     pub clock: crate::clock::Clock,
     /// The Insert Date/Time… dialog's choices: open while `date_time_open`, and kept for the
@@ -420,8 +423,8 @@ struct Snapshot {
     view: ViewKind,
     /// The main text's selection, part and scroll while another view shows.
     main: (Selection, Part, f64),
-    /// For a step that changes the styles.
-    styles: Option<StyleSheet>,
+    /// For a step that changes the styles: them, and how high they make the header and the footer.
+    styles: Option<(StyleSheet, [Twips; 2])>,
     /// For a step that changes Page Setup too: Revert does.
     setup: Option<(Paper, Numbering)>,
 }
@@ -555,6 +558,7 @@ impl<M: Metrics> Session<M> {
             show_invisibles: false,
             hide_graphics: false,
             straight_quotes: false,
+            drop_changes: false,
             centimetres: false,
             clock: crate::clock::Clock::default(),
             date_time: DateTimeChoice::default(),
@@ -1011,7 +1015,7 @@ impl<M: Metrics> Session<M> {
     fn begin_styles(&mut self, name: &'static str) {
         self.begin(name);
         if let Some(step) = &mut self.undo {
-            step.other.styles = Some(self.rest.styles.clone());
+            step.other.styles = Some((self.rest.styles.clone(), [self.paper.header, self.paper.footer]));
         }
     }
 
@@ -1046,7 +1050,8 @@ impl<M: Metrics> Session<M> {
         let Some(mut step) = self.undo.take() else { return };
         (self.alert, self.pending) = (None, None);
         let mut now = self.snapshot();
-        now.styles = step.other.styles.is_some().then(|| self.rest.styles.clone());
+        let bands = [self.paper.header, self.paper.footer];
+        now.styles = step.other.styles.is_some().then(|| (self.rest.styles.clone(), bands));
         now.setup = step.other.setup.is_some().then_some((self.paper, self.rest.numbering));
         let then = std::mem::replace(&mut step.other, now);
         step.undone = !step.undone;
@@ -1069,9 +1074,9 @@ impl<M: Metrics> Session<M> {
         self.clicked = None;
         self.typing = None;
         self.typing_open = false;
-        if let Some(styles) = then.styles {
+        if let Some((styles, bands)) = then.styles {
             self.rest.styles = styles;
-            self.fit_bands(); // ST9 undobody
+            [self.paper.header, self.paper.footer] = bands; // ST9 undobody, PR1 undo
         }
     }
 
@@ -2186,12 +2191,13 @@ impl<M: Metrics> Session<M> {
             }
             false
         };
-        let below = old.numbers().filter(|&n| n != number && descends(n)).count();
+        let family: Vec<u8> = old.numbers().filter(|&n| n == number || descends(n)).collect();
+        let below = family.len() - 1;
         // Two after a character style based on none (ST4 addchar, ST7 edit).
         let character = usize::from(old.get(number).is_some_and(|s| s.kind == StyleKind::Character));
         self.rest.styles.reserve(1 + bases + below + character);
         self.redefine_style(number, chars, para);
-        self.follow_styles(&old);
+        self.follow_styles(&old, if self.drop_changes { &family } else { &[] });
     }
 
     /// Gives style `number` a new definition; the styles based on it, and on those, follow
@@ -2233,16 +2239,20 @@ impl<M: Metrics> Session<M> {
     }
 
     /// All text follows its styles' new definitions where it had their `old` values, keeping
-    /// what was changed by hand (ES1).
-    fn follow_styles(&mut self, old: &StyleSheet) {
+    /// what was changed by hand (ES1), but in the styles `anew`, whose text becomes as they are (PR1).
+    fn follow_styles(&mut self, old: &StyleSheet, anew: &[u8]) {
         self.for_each_story(|story, own, sheet| {
             for p in &mut story.paragraphs {
                 let n = if p.format.style == 0 { own } else { p.format.style };
                 let (Some(was), Some(now)) = (old.get(n), sheet.get(n)) else { continue };
                 if let (Some(w), Some(nw)) = (&was.para, &now.para) {
-                    p.format = follow_para(&p.format, w, nw);
+                    p.format = if anew.contains(&n) {
+                        ParaFormat { style: p.format.style, ..nw.clone() }
+                    } else {
+                        follow_para(&p.format, w, nw)
+                    };
                 }
-                follow_text(p, (old, was), (sheet, now), |n| n);
+                follow_text(p, (old, was), (sheet, now), |n| n, |s| anew.contains(&n) || anew.contains(&s));
             }
         });
     }
@@ -2297,7 +2307,7 @@ impl<M: Metrics> Session<M> {
             .collect();
         self.rest.styles.0.extend(mapped.into_iter().map(Some));
         self.rest.styles.0.extend(std::iter::repeat_n(None, merged));
-        self.follow_styles(&old);
+        self.follow_styles(&old, &[]);
         self.finish();
     }
 
@@ -4489,7 +4499,7 @@ impl<M: Metrics> Session<M> {
         let fit = |p: &mut Paragraph, to: &ParaFormat| {
             let style = |f: &ParaFormat| sheet.get(if f.style == 0 { own } else { f.style });
             if let (Some(was), Some(now)) = (style(&p.format), style(to)) {
-                follow_text(p, (sheet, was), (sheet, now), |n| n);
+                follow_text(p, (sheet, was), (sheet, now), |n| n, |_| false);
             }
             p.format = to.clone();
         };
@@ -5748,15 +5758,19 @@ fn follow_chars(f: &CharFormat, was: &CharFormat, now: &CharFormat) -> CharForma
 
 /// A paragraph's characters when its style changes from `was` in the sheet `old` to `now` in
 /// `new`: each attribute they had as their paragraph and character styles had it follows.
-/// `number` gives a character style's number in the new sheet.
+/// `number` gives a character style's number in the new sheet, and `anew` says for which character
+/// style, 0 for none, the text takes the new format as it is.
 fn follow_text(
     p: &mut Paragraph,
     (old, was): (&StyleSheet, &Style),
     (new, now): (&StyleSheet, &Style),
     number: impl Fn(u8) -> u8,
+    anew: impl Fn(u8) -> bool,
 ) {
     let follow = |f: &CharFormat, style: u8| {
         let f = match (old.get(style), new.get(number(style))) {
+            _ if style == 0 && anew(0) => CharFormat { style: f.style, ..now.chars.clone() },
+            (_, Some(b)) if anew(style) => CharFormat { style: f.style, ..b.over(&now.chars) },
             _ if style == 0 => follow_chars(f, &was.chars, &now.chars),
             (Some(a), Some(b)) => follow_chars(f, &a.over(&was.chars), &b.over(&now.chars)),
             _ => f.clone(),
@@ -5799,7 +5813,7 @@ fn adopt_story(
         let theirs = if p.format.style == 0 { from.1 } else { p.format.style };
         let ours = number(theirs);
         if let (Some(was), Some(now)) = (from.0.get(theirs), to.0.get(ours)) {
-            follow_text(p, (from.0, was), (to.0, now), number);
+            follow_text(p, (from.0, was), (to.0, now), number, |_| false);
             if let (Some(w), Some(n)) = (&was.para, &now.para) {
                 p.format = follow_para(&p.format, w, n);
             }
@@ -6351,7 +6365,7 @@ mod tests {
         let mut seen = 0;
         for experiment in [
             "ST1", "ST2", "CS1", "ES1", "ES2", "ES3", "ES4", "ST4", "ST4b", "ST4c", "ST5", "ST7", "ST8",
-            "ST10", "ST12", "M3", "D2", "K6",
+            "ST10", "ST12", "M3", "D2", "K6", "PR1",
         ] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
@@ -6365,6 +6379,7 @@ mod tests {
                 let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
                 let want = crate::wn::read(&data).unwrap();
                 let mut session = Session::new(&metrics);
+                session.drop_changes = experiment == "PR1" && name != "PR1 on";
                 let log = std::fs::read_to_string(path).unwrap();
                 if let Err(e) = log.lines().try_for_each(|line| session.apply(line)) {
                     failures.push(format!("{name}: cannot replay {e}"));
@@ -7988,6 +8003,64 @@ mod tests {
         let mut setup = s.page_setup();
         setup.paper.ruler = 24;
         assert!(!s.set_page_setup(setup));
+    }
+
+    /// PR1: with "Preserve … after Editing Custom Style" off, an edited style takes back what was changed
+    /// by hand in its text and in that of the styles based on it, and nowhere else.
+    #[test]
+    fn an_edited_style_takes_its_text_back() {
+        let bold = |f: &CharFormat| CharFormat { bold: true, ..f.clone() };
+        for (drop, edited, want) in [
+            (false, style::BODY, [true, true]),
+            (true, style::BODY, [false, false]),
+            (true, style::HEADER, [false, true]),
+        ] {
+            let mut s = Session::new(ScreenMetrics::default());
+            s.drop_changes = drop;
+            s.type_text("Alpha\rBravo");
+            s.story.paragraphs[0].format.style = style::HEADER;
+            for p in &mut s.story.paragraphs {
+                p.change_format(1..3, bold);
+                p.format.left_margin = Twips(2000);
+            }
+            s.open_style(edited);
+            s.make_style();
+            let paragraphs = s.document().body.paragraphs;
+            let kept = [0, 1]
+                .map(|i| (paragraphs[i].format_at(2).bold, paragraphs[i].format.left_margin == Twips(2000)));
+            assert_eq!(kept, want.map(|k| (k, k)), "{drop} {edited}");
+            assert_eq!(paragraphs[0].format.style, style::HEADER);
+            s.undo();
+            assert!(s.document().body.paragraphs.iter().all(|p| p.format_at(2).bold), "{drop} {edited}");
+        }
+    }
+
+    /// PR1 undo: Undo of an edited style also puts back the height its text gave the header of a new
+    /// document, which has none of its own.
+    #[test]
+    fn undo_of_a_style_puts_the_headers_height_back() {
+        /// Letters as high as their size.
+        struct Tall;
+        impl Metrics for Tall {
+            fn advance(&self, _: &CharFormat, _: char) -> f64 {
+                6.0
+            }
+            fn vertical(&self, format: &CharFormat) -> (f64, f64) {
+                (f64::from(format.size), 4.0)
+            }
+        }
+        let mut s = Session::new(Tall);
+        s.type_text("Alpha");
+        let before = (s.paper.header, s.paper.footer);
+        s.open_style(style::BODY);
+        s.size(24);
+        s.make_style();
+        let after = (s.paper.header, s.paper.footer);
+        assert!(after.0 > before.0 && after.1 > before.1);
+        s.undo();
+        assert_eq!((s.paper.header, s.paper.footer), before);
+        s.undo();
+        assert_eq!((s.paper.header, s.paper.footer), after);
     }
 
     /// D3 straight: straight quotation marks, once chosen, are typed as they are.

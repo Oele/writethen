@@ -29,6 +29,7 @@ button { font: inherit; color: inherit; background: none; border: 0; }
 #desk { overflow: auto; background: #8b8b87; outline: 0; }
 #space { position: relative; margin: 0 auto; }
 #view { position: sticky; top: 0; display: block; cursor: text; touch-action: pan-y; }
+.thick-pointer #view { cursor: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='20' fill='none'><path d='M3 2.5h3l2 1.5 2-1.5h3M8 4v12M3 17.5h3l2-1.5 2 1.5h3' stroke='%23fff' stroke-width='5'/><path d='M3 2.5h3l2 1.5 2-1.5h3M8 4v12M3 17.5h3l2-1.5 2 1.5h3' stroke='%23000' stroke-width='3'/></svg>") 8 10, text; }
 #keys { position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; resize: none; }
 #palette { position: fixed; right: 1.4rem; top: 4rem; display: grid; background: #fff; border: 1px solid var(--line);
   border-radius: 6px; box-shadow: 0 3px 10px #0003; overflow: hidden; }

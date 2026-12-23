@@ -189,6 +189,7 @@ final class SelfTest {
         dialogs(controller)
         classic(controller)
         try windows(controller)
+        try preferences()
         try justified()
         try merging()
         controller.comeToFront()
@@ -508,6 +509,26 @@ final class SelfTest {
         let frames = Windows.all.map(\.frame)
         expect(Windows.all.first === window && frames.count == before.count, "the same window is in front")
         expect(frames[0].maxX <= frames[1].minX && frames[0].width == frames[1].width, "beside each other: \(frames.prefix(2))")
+        document.close()
+    }
+
+    /// The preferences about changes by hand and the pointer.
+    private func preferences() throws {
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
+        let before = (Kept.preferences, Kept.thickPointer)
+        choose("Style", "Bold", in: controller)
+        type("Alpha", in: controller)
+        for drops in [false, true] {
+            Kept.thickPointer = drops
+            Kept.preferences.dropsChanges = drops
+            choose("Custom", "Edit/Delete Style…", in: controller)
+            controller.act { $0.styleList(.edit) }
+            controller.act { $0.key("Return") }
+            let bold = controller.shown.lines[0].pieces[0].style == .bold
+            expect(!Panels.style.isOpen && bold != drops, "an edited style \(drops ? "takes back" : "leaves") what was changed by hand")
+        }
+        (Kept.thickPointer, Kept.preferences) = (before.1, before.0)
         document.close()
     }
 

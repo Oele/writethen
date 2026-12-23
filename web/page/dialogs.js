@@ -225,10 +225,13 @@ export async function preferencesDialog(now) {
   const marks = popup(["Curly: “ ”", 'Straight: " "'], now.straight);
   const increments = popup(["Inches", "Centimeters"], now.centimetres);
   const looks = popup(["Modern", "Classic"], now.classic);
+  const pointer = popup(["Thin", "Thick"], now.thick);
+  const keep = element("input", { type: "checkbox", checked: !now.drop });
   const answer = await show([element("p", { textContent: "WriteThen Preferences" }),
-    field("Quotation marks", marks), field("Ruler increments", increments), field("Appearance", looks)]);
-  const [straight, centimetres, classic] = [marks, increments, looks].map((select) => select.value === "1");
-  return answer === "OK" ? { straight, centimetres, classic } : null;
+    field("Quotation marks", marks), field("Ruler increments", increments), field("Appearance", looks),
+    field("Text pointer", pointer), element("label", {}, keep, element("span", { textContent: "Keep changes by hand when a style is edited" }))]);
+  const [straight, centimetres, classic, thick] = [marks, increments, looks, pointer].map((select) => select.value === "1");
+  return answer === "OK" ? { straight, centimetres, classic, thick, drop: !keep.checked } : null;
 }
 
 /** Change Case…: 0 Capitalize Words, 1 Lowercase, 2 Uppercase. */

@@ -52,6 +52,17 @@ pageTest("Classic is chosen in the preferences and kept; Modern comes back as it
   assert.ok(before.equals(after), "the menus and the ruler look as before");
 });
 
+pageTest("a thick pointer over the text", async (tab) => {
+  const pointer = async () => (await colour(tab, "#view", "cursor")).replace(/^url\(.*\)/, "a picture");
+  assert.equal(await pointer(), "text");
+  await tab.menu("File", "WriteThen Preferences…");
+  await tab.field("Text pointer").selectOption({ label: "Thick" });
+  await tab.answer("OK");
+  await becomes("the pointer", pointer, "a picture 8 10, text");
+  await tab.reload();
+  assert.equal(await pointer(), "a picture 8 10, text", "after a reload");
+});
+
 pageTest("a page is the same in both, but for the selection, which Classic inverts", async (tab) => {
   await tab.type("Alpha beta gamma. ");
   await tab.press("⌘b");

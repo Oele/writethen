@@ -53,12 +53,12 @@ The lengths, header, footer and binding margins, are in the ruler's unit. With c
 | Ruler Increments | Inches / Centimeters |
 | Scrolling Speed | Normal / Fast / Fastest |
 | Actual Fonts in Font Menu | on |
-| Preserve (paragraph)/(character) after Editing Custom Style | on |
+| Preserve (paragraph)/(character) after Editing Custom Style, the two in small pictures | on |
 | Save Window Locations | on |
 | Optimize for PowerBook | off |
 | Text Cursor | thin I-beam / thick I-beam |
 
-Straight quotation marks, once chosen, are what is typed from then on, also in a new document; the curly ones already in the text stay (D3 straight, once: "a" 'b' typed before and "c" 'd' after). What centimetres change is in [ruler.md](ruler.md) and under Page Setup… above. Not measured: Scrolling Speed, Actual Fonts in Font Menu, Preserve … after Editing Custom Style, Save Window Locations, Optimize for PowerBook and Text Cursor.
+Straight quotation marks, once chosen, are what is typed from then on, also in a new document; the curly ones already in the text stay (D3 straight, once: "a" 'b' typed before and "c" 'd' after). What centimetres change is in [ruler.md](ruler.md) and under Page Setup… above, and what Preserve … does in [editing.md](editing.md) (PR1). Not measured: Scrolling Speed, Actual Fonts in Font Menu, Save Window Locations, Optimize for PowerBook and Text Cursor.
 
 ## Edit
 

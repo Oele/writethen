@@ -18,9 +18,11 @@ public struct Preferences: Equatable {
     public var straightQuotes: Bool
     /// The ruler and Page Setup are in centimetres instead of inches.
     public var centimetres: Bool
+    /// When a style is edited its text loses what was changed in it by hand.
+    public var dropsChanges: Bool
 
-    public init(straightQuotes: Bool = false, centimetres: Bool = false) {
-        (self.straightQuotes, self.centimetres) = (straightQuotes, centimetres)
+    public init(straightQuotes: Bool = false, centimetres: Bool = false, dropsChanges: Bool = false) {
+        (self.straightQuotes, self.centimetres, self.dropsChanges) = (straightQuotes, centimetres, dropsChanges)
     }
 }
 

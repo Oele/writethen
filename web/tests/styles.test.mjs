@@ -86,6 +86,31 @@ pageTest("the list of styles, and a transparent character style", async (tab) =>
   assert.deepEqual(await tab.pieces((p) => p.style), [0, 0]);
 });
 
+pageTest("an edited style leaves or takes back what was changed by hand, as the preferences say", async (tab) => {
+  const styles = () => tab.pieces((p) => [p.text, p.size, p.style]);
+  const edit = async (size) => {
+    await tab.press("⇧⌘e");
+    await tab.page.locator("#styles .list button", { hasText: "Body Style" }).dblclick();
+    await tab.page.locator("#styles h2", { hasText: "Paragraph Style" }).waitFor();
+    await tab.menu("Size", size);
+    await ok(tab);
+    await tab.page.locator("#styles").waitFor({ state: "hidden" });
+  };
+  await tab.type("Alpha ");
+  await tab.press("⌘b");
+  await tab.type("bravo");
+  await edit("18 Point");
+  await becomes("the bold word stays bold", styles, [["Alpha ", 18, 0], ["bravo", 18, 1]]);
+  await tab.menu("File", "WriteThen Preferences…");
+  assert.equal(await tab.field("Keep changes by hand").isChecked(), true);
+  await tab.field("Keep changes by hand").uncheck();
+  await tab.answer("OK");
+  await edit("24 Point");
+  await becomes("it becomes as the style is", styles, [["Alpha bravo", 24, 0]]);
+  await tab.press("⌘z");
+  await becomes("Undo", styles, [["Alpha ", 18, 0], ["bravo", 18, 1]]);
+});
+
 pageTest("the styles at the bottom of the window", async (tab) => {
   const bar = tab.page.locator("#style-bar");
   const shown = () => tab.page.locator("#style-bar select").evaluateAll((all) => all.map((s) => s.selectedOptions[0]?.textContent.trim() ?? ""));

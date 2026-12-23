@@ -28,7 +28,7 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 | Merge… | yes | part | Web: a page cannot look for the data document, so it asks for each document that the letter names; the letters take the letter's place, as the page has one document. |
 | Merge Helper | yes | yes | |
 | Save As Default Document | yes | yes | With a button to go back to WriteThen's own, which WriteNow lacks. |
-| WriteNow Preferences… | part | part | It has the quotation marks, the ruler's unit and the appearance. The others have rows under their subjects, or are for an old Mac. |
+| WriteNow Preferences… | part | part | It has the quotation marks, the ruler's unit, the pointer, what happens to changes by hand, and the appearance. The others have rows under their subjects, or are for an old Mac. |
 | Opening a document from the desktop | yes | part | Web: when it is installed as an application, in Chrome or Edge. |
 | Working without a network | yes | yes | Web: after the first visit. |
 | About | yes | yes | Web: in the File menu, with the day and the commit it was made from. |
@@ -190,7 +190,7 @@ The commands for styles are under Styles.
 | Add to Style, and Remove what was changed by hand | yes | yes | |
 | Import Styles… | yes | yes | |
 | The current styles at the bottom of the window | yes | yes | |
-| Dropping changes by hand when a style is edited (a preference) | no | no | They are always kept, WriteNow's default. |
+| Dropping changes by hand when a style is edited (a preference) | yes | yes | |
 
 ## Find/Replace
 
@@ -257,4 +257,4 @@ The commands for styles are under Styles.
 | Feature | Mac | Web | Note |
 |---|---|---|---|
 | The choice between a Modern and a Classic look | yes | yes | Mac: the menus, the panels to open, save and print, and a window's title, buttons and corners are macOS's in both. |
-| A thick text cursor (a preference) | no | no | The pointer over the text is the system's thin one. |
+| A thick text cursor (a preference) | yes | yes | |

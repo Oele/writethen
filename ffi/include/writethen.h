@@ -289,9 +289,10 @@ char *wt_find_json(WtSession *session);
 void wt_change_case(WtSession *session, int32_t choice);
 
 /* File ▸ WriteNow Preferences…, the settings the core knows: quotation marks typed as they are
-   instead of curly, and a ruler in centimetres instead of inches. The shell keeps them and tells
-   every session. */
-void wt_set_preferences(WtSession *session, bool straight_quotes, bool centimetres);
+   instead of curly, a ruler in centimetres instead of inches, and whether the text of a style loses
+   what was changed in it by hand when the style is edited. The shell keeps them and tells every
+   session. */
+void wt_set_preferences(WtSession *session, bool straight_quotes, bool centimetres, bool drop_changes);
 
 /* View > Go to Page...: scrolls to the top of a page, counted from 1. With 0 it stays and gives the
    number the dialog proposes, that of the next page. */

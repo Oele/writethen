@@ -1327,8 +1327,9 @@ pub unsafe extern "C" fn wt_set_page_setup(session: *mut WtSession, setup: *cons
 }
 
 /// File ▸ WriteNow Preferences…, the settings that the core knows: quotation marks typed as they
-/// are instead of curly, and a ruler in centimetres instead of inches. The shell keeps them and
-/// tells every session.
+/// are instead of curly, a ruler in centimetres instead of inches, and whether the text of a style
+/// loses what was changed in it by hand when the style is edited. The shell keeps them and tells
+/// every session.
 ///
 /// # Safety
 /// `session` must be a live session.
@@ -1337,9 +1338,10 @@ pub unsafe extern "C" fn wt_set_preferences(
     session: *mut WtSession,
     straight_quotes: bool,
     centimetres: bool,
+    drop_changes: bool,
 ) {
     if let Some(s) = unsafe { self::session(session) } {
-        (s.straight_quotes, s.centimetres) = (straight_quotes, centimetres);
+        (s.straight_quotes, s.centimetres, s.drop_changes) = (straight_quotes, centimetres, drop_changes);
     }
 }
 

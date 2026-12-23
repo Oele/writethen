@@ -10,6 +10,26 @@ extension NSView {
     }
 }
 
+extension NSCursor {
+    /// The preferences' thick pointer over text: black, with a white edge.
+    static let thickIBeam = NSCursor(
+        image: NSImage(size: NSSize(width: 16, height: 20), flipped: true) { _ in
+            let beam = NSBezierPath()
+            for (end, bend) in [(2.5, 4.0), (17.5, 16.0)] {
+                beam.move(to: NSPoint(x: 3, y: end))
+                for (x, y) in [(6.0, end), (8.0, bend), (10.0, end), (13.0, end)] { beam.line(to: NSPoint(x: x, y: y)) }
+            }
+            beam.move(to: NSPoint(x: 8, y: 4))
+            beam.line(to: NSPoint(x: 8, y: 16))
+            for (colour, width) in [(NSColor.white, 5.0), (NSColor.black, 3.0)] {
+                colour.setStroke()
+                beam.lineWidth = width
+                beam.stroke()
+            }
+            return true
+        }, hotSpot: NSPoint(x: 8, y: 10))
+}
+
 /// The text of a document's window: draws the core's view, and passes it keys and the mouse.
 final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     weak var controller: DocumentWindowController?
@@ -154,7 +174,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         guard let shown = controller?.shown else { return }
         let left = paperLeft
         for page in shown.pages {
-            addCursor(.iBeam, over: page.cg.offsetBy(dx: left, dy: 0))
+            addCursor(Kept.thickPointer ? .thickIBeam : .iBeam, over: page.cg.offsetBy(dx: left, dy: 0))
         }
         guard let chosen = shown.chosen else { return }
         addCursor(.arrow, over: chosen.frame.cg.offsetBy(dx: left, dy: 0))

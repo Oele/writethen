@@ -294,15 +294,21 @@ enum Dialogs {
         let increments = choices(["Inches", "Centimeters"])
         marks.selectItem(at: now.straightQuotes ? 1 : 0)
         increments.selectItem(at: now.centimetres ? 1 : 0)
+        let pointer = choices(["Thin", "Thick"])
+        pointer.selectItem(at: Kept.thickPointer ? 1 : 0)
         let looks = choices(["Modern", "Classic"])
         looks.selectItem(at: Kept.classic ? 1 : 0)
-        let rows = [
+        let keeps = check("Keep changes by hand when a style is edited", !now.dropsChanges)
+        let rows: [NSView] = [
             labelled("Quotation marks:", marks), labelled("Ruler increments:", increments), labelled("Appearance:", looks),
+            labelled("Text pointer:", pointer), keeps,
         ]
         Sheet("WriteThen Preferences", on: window, rows).run {
             guard $0 == 1 else { return }
+            Kept.thickPointer = pointer.indexOfSelectedItem == 1
             Kept.preferences = Preferences(
-                straightQuotes: marks.indexOfSelectedItem == 1, centimetres: increments.indexOfSelectedItem == 1)
+                straightQuotes: marks.indexOfSelectedItem == 1, centimetres: increments.indexOfSelectedItem == 1,
+                dropsChanges: keeps.state == .off)
             // After the sheet: it changes the window that the sheet is on.
             RunLoop.main.perform { Kept.classic = looks.indexOfSelectedItem == 1 }
         }
