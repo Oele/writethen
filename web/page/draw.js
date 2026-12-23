@@ -231,8 +231,26 @@ function drawBar(c, bar) {
   c.fillStyle = "#1c1c1a";
   c.letterSpacing = "0px";
   c.font = "12px system-ui, sans-serif";
-  const pages = bar.even && bar.odd ? "all pages" : bar.even ? "even pages" : bar.odd ? "odd pages" : "no pages";
-  c.fillText(`${bar.footer ? "Footer" : "Header"}, ${pages}`, r.x + 8, r.y + r.height / 2 + 4);
+  const y = r.y + r.height / 2 + 4;
+  c.fillText(bar.footer ? "Footer" : "Header", r.x + 8, y);
+  // The check boxes stand where the core takes their clicks (V6).
+  for (const [x, name, checked] of [[113, "Even", bar.even], [171, "Odd", bar.odd]]) {
+    const top = r.y + 3;
+    c.fillStyle = "#fff";
+    c.fillRect(x, top, 12, 12);
+    c.strokeStyle = c.fillStyle = "#1c1c1a";
+    c.lineWidth = 1;
+    c.beginPath();
+    c.rect(x + 0.5, top + 0.5, 11, 11);
+    if (checked) {
+      c.moveTo(x, top);
+      c.lineTo(x + 12, top + 12);
+      c.moveTo(x + 12, top);
+      c.lineTo(x, top + 12);
+    }
+    c.stroke();
+    c.fillText(name, x + 17, y);
+  }
 }
 
 /** Where the insertion point or the selection's end is, to keep it in the window. */

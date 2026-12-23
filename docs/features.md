@@ -167,7 +167,7 @@ The commands for styles are under Styles.
 |---|---|---|---|
 | Insert New Header and Insert New Footer | yes | yes | |
 | Insert New Footnote | yes | yes | |
-| Headers and footers for even or odd pages | part | part | The bar says which pages, but its two check boxes are not drawn; a click where they belong works. |
+| Headers and footers for even or odd pages | yes | yes | |
 | Heights that follow the text or are set in Page Setup | yes | yes | |
 | Numbering of footnotes, with a starting number, or none | yes | yes | |
 | Long footnotes that go on on the next page | yes | yes | |

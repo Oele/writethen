@@ -158,11 +158,25 @@ struct Drawing {
     private func draw(_ bar: View.Bar) {
         context.setFillColor(CGColor(gray: 0.86, alpha: 1))
         context.fill(bar.rect.cg)
-        let pages =
-            bar.even && bar.odd ? "all pages" : bar.even ? "even pages" : bar.odd ? "odd pages" : "no pages"
-        label(
-            "\(bar.footer ? "Footer" : "Header"), \(pages)", NSFont.systemFont(ofSize: 12), Self.black,
-            at: CGPoint(x: bar.rect.x + 8, y: bar.rect.y + bar.rect.height / 2 + 4))
+        let font = NSFont.systemFont(ofSize: 12)
+        let y = bar.rect.y + bar.rect.height / 2 + 4
+        label(bar.footer ? "Footer" : "Header", font, Self.black, at: CGPoint(x: bar.rect.x + 8, y: y))
+        // The check boxes stand where the core takes their clicks (V6).
+        for (x, name, checked) in [(113.0, "Even", bar.even), (171.0, "Odd", bar.odd)] {
+            let box = CGRect(x: x, y: bar.rect.y + 3, width: 12, height: 12)
+            context.setFillColor(Self.white)
+            context.fill(box)
+            context.setStrokeColor(Self.black)
+            context.setLineWidth(1)
+            context.stroke(box.insetBy(dx: 0.5, dy: 0.5))
+            if checked {
+                context.strokeLineSegments(between: [
+                    CGPoint(x: box.minX, y: box.minY), CGPoint(x: box.maxX, y: box.maxY),
+                    CGPoint(x: box.maxX, y: box.minY), CGPoint(x: box.minX, y: box.maxY),
+                ])
+            }
+            label(name, font, Self.black, at: CGPoint(x: x + 17, y: y))
+        }
     }
 
     /// A word of the window's own, not of the document.
