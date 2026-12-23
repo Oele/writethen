@@ -2,7 +2,11 @@
 
 WriteThen is an open-source word processor that aims to behave like **WriteNow**, the fast, compact word processor for the classic Macintosh (T/Maker, 1980s–1990s). The goal is a faithful re-creation of how WriteNow worked: editing, selection, the ruler, styles, pagination, footnotes, headers and footers, and its file format. It runs on modern systems, macOS first, with Linux, Windows and the web to follow.
 
-**Status:** research. Nothing usable yet. We are building the tools to observe the original program precisely, and writing down what it does, one verified behaviour at a time.
+**Status:** research and core. There is no application to use yet. What exists:
+
+- a specification of WriteNow's behaviour in [`spec/`](spec/): menus, dialogs, the file format, line breaking, keyboard and mouse, editing and undo, find and replace, printing, each backed by experiments;
+- a Rust core in [`core/`](core/) that reads and writes WriteNow 4 documents (WriteNow opens what it writes, and so does libmwaw), breaks lines as WriteNow does, and replays the lab's recorded keyboard, mouse and editing sessions with WriteNow's results;
+- a C interface for the native application shells in [`ffi/`](ffi/); the macOS application comes next.
 
 ## How it works
 
