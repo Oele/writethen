@@ -1,6 +1,7 @@
 //! Reads a WriteNow file and writes what WriteThen read from it as a new WriteNow file:
 //! `cargo run --example wnrewrite IN OUT`. An input that is not a WriteNow file is taken as
-//! UTF-8 text, one paragraph per line, in Geneva 12 with the default ruler. With
+//! UTF-8 text, one paragraph per line, in Geneva 12 with the default ruler, or in the font and
+//! size given with `--font NAME` and `--size N` before IN and OUT. With
 //! $WRITETHEN_LAB set, the heights the index blocks record come from the lab's screen font
 //! metrics; otherwise from a rough guess.
 
@@ -18,9 +19,21 @@ impl Metrics for Rough {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let mut format = CharFormat::default();
+    while args.len() > 2 && args[0].starts_with("--") {
+        let value = args.remove(1);
+        match args.remove(0).as_str() {
+            "--font" => format.font = value,
+            "--size" => format.size = value.parse().unwrap_or(format.size),
+            other => {
+                eprintln!("unknown option {other}");
+                std::process::exit(2);
+            }
+        }
+    }
     let [input, output] = args.as_slice() else {
-        eprintln!("usage: wnrewrite IN OUT");
+        eprintln!("usage: wnrewrite [--font NAME] [--size N] IN OUT");
         std::process::exit(2);
     };
     let data = std::fs::read(input).unwrap_or_else(|e| {
@@ -33,7 +46,7 @@ fn main() {
             let text = String::from_utf8_lossy(&data);
             let mut doc = Document::default();
             let text = text.strip_suffix('\n').unwrap_or(&text).replace("\r\n", "\n");
-            doc.body.insert(Position::new(0, 0), &text, &CharFormat::default());
+            doc.body.insert(Position::new(0, 0), &text, &format);
             doc
         }
         Err(e) => {

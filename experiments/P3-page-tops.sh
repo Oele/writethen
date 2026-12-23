@@ -5,7 +5,8 @@
 # 12, written by WriteThen's writer onto the shared volume, opened in a fresh WriteNow and
 # printed to PostScript ($WRITETHEN_LAB/docs/P3/lines<N>.ps), which gives every page's lines.
 # The document is not saved (Save As removed long documents from the shared volume, P1).
-# Give the numbers of lines to run only those.
+# Give the numbers of lines to run only those; N@S sets all text to S point (lines<N>s<S>),
+# which shows how much text a page holds.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 H=$HERE/harness
@@ -19,18 +20,21 @@ m() { "$H/m" "$@"; }
 COUNTS=${*:-1 8 20 21 22 30 38 39 40 41 50 60 61 77 78 79 80}
 mkdir -p "$OUT" "$SHARED/.finf" "$SOURCES/.finf"
 (cd "$HERE/core" && cargo build -q --release --example wnrewrite)
-for n in $COUNTS; do
-  "$PY" - "$SOURCES" "$n" <<'PYEOF'
+name_of() { if [[ $1 == *@* ]]; then echo "lines${1%@*}s${1#*@}"; else echo "lines$1"; fi; }
+for v in $COUNTS; do
+  n=${v%@*} name=$(name_of "$v") size=()
+  if [[ $v == *@* ]]; then size=(--size "${v#*@}"); fi
+  "$PY" - "$SOURCES" "$n" "$name" <<'PYEOF'
 import os, sys
-out, n = sys.argv[1], int(sys.argv[2])
-open(os.path.join(out, 'lines%d.txt' % n), 'w').write('\n'.join('Line %03d' % i for i in range(1, n + 1)))
-open(os.path.join(out, '.finf', 'lines%d' % n), 'wb').write(b'nX^2nX^n' + b'\x01\x00' + b'\0' * 22)
+out, n, name = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+open(os.path.join(out, name + '.txt'), 'w').write('\n'.join('Line %03d' % i for i in range(1, n + 1)))
+open(os.path.join(out, '.finf', name), 'wb').write(b'nX^2nX^n' + b'\x01\x00' + b'\0' * 22)
 PYEOF
-  "$HERE/target/release/examples/wnrewrite" "$SOURCES/lines$n.txt" "$SOURCES/lines$n"; rm "$SOURCES/lines$n.txt"
+  "$HERE/target/release/examples/wnrewrite" "${size[@]}" "$SOURCES/$name.txt" "$SOURCES/$name"; rm "$SOURCES/$name.txt"
 done
 
-for n in $COUNTS; do
-  name=lines$n
+for v in $COUNTS; do
+  name=$(name_of "$v")
   "$H/wn" stop > /dev/null; "$H/wn" start > /dev/null; m close
   cp "$SOURCES/$name" "$SHARED/$name"; cp "$SOURCES/.finf/$name" "$SHARED/.finf/$name"
   "$H/opendoc" "Unix:P3:$name"
