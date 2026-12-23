@@ -35,7 +35,7 @@ Offsets from the start of the file, for the first copy. It is an earlier form of
 | 0x14 | 4 | pointer to a block of numbers of four bytes after its own length (2 bytes): *unknown*, perhaps words the spelling checker was to skip. 9 of the 27 old documents have 1 to 36 of them that look like chance numbers | 8 and one 0 |
 | 0x18 | 4 | pointer to the Print Manager's print record (`TPrint`, 120 bytes) | |
 | 0x40 | 2 | *unknown* | 0x0900, as in all old documents |
-| 0x4e | 8 | *unknown*, perhaps the window's place | 86, 86, 349, 581 |
+| 0x4e | 8 | the part of the document that the window showed: top, left, bottom and right in points, from the document's start; of a place past 65535 the low 16 bits. BatchPrint_Manual has 2576 at the top, 53 points into its fourth page of 841, and that is what WriteNow 4 shows on opening it (O2) | 86, 86, 349, 581 |
 | 0x5a | 2 | the height of the default footer and 1: 65 for four lines of 16 | 66 |
 | 0x64 | 2 | the height of the header of the last page seen and 1, *likely* | 66 |
 | 0x6b | 1 | 0xff for Fractional Character Widths: in the five of O2's documents that have it in WriteNow 4, and in no other | 0 |
@@ -98,7 +98,7 @@ Mac OS Roman, paragraphs ended by 0x0d, tabs 0x09, with the same special bytes a
 - The right margin counts from the left edge: 540 on a page of 612 points is one inch from the right. In the main text and the footnotes that is the column's left edge. In headers and footers it is the first column's, and the width is that of all columns together, in whole points each: three of 182 on a page of 548 are 546 (O2, 33_Labels).
 - The alignment is 0 left, 1 justified, 2 centred, 3 right, and 0x80 more for fixed line spacing. A tab is four times its place in points and its kind in the lowest two bits, as in WriteNow 4.
 - Formatting holds from a record to the next, also from block to block, and also from one header, footer or footnote to the next. The heights in the indexes show the latter: in one old manual (O2, BatchPrint_Manual) a footnote of two lines without a ruler is 24 high after one whose line spacing is 12, and one of one line is 10 high after a spacing of 10.
-- Text before the first record is Geneva 12 with a line spacing of 16 and margins of 1 1/4 inch: 90 points, or 100 on the page of 80 dots per inch. The main text has tabs at 1 1/2 and 5 1/2 inch, headers and footers are centred and have none (O2, Example_1 and Example_2). In narrow columns the margins of headers and footers are a sixteenth of the column, rounded down: 14 for 234 points (O1 columns2), 17 for 274 and 11 for 182 (O2, label sheets). Columns of 530 and more have the 90.
+- Text before the first record is Geneva 12 with a line spacing of 16 and margins of 1 1/4 inch: 90 points, or 100 on the page of 80 dots per inch. The main text has tabs at 1 1/2 and 5 1/2 inch, headers and footers are centred and have none (O2, Example_1 and Example_2). In a document with more columns the margins of headers and footers are a sixteenth of the column, rounded down: 14 for 234 points (O1 columns2), 17 for 274 and 11 for 182 (O2, label sheets), 19 for 306 (O3 columns2).
 
 ## Saving as WriteNow 2.2 (O1)
 
@@ -124,4 +124,31 @@ Kept are the fonts' other numbers, sizes and styles, rulers, tabs, alignment, li
 
 ## Opening
 
-@OPENING@
+WriteNow 4 opens a document of WriteNow 2.2 or older by making a new one of it (O2, O4: each variant once):
+
+- It writes a document of WriteNow 4 beside the old one, called like it with " (WN4)" after the name: "letter" gives "letter (WN4)", type `nX^2`. If there is one with that name already, the next is "letter (WN4)-1" (O4 twice). The old document is left as it was. On a disk where WriteNow cannot make files the document does not open.
+- The window has the new name, and the document counts as changed: closing it at once brings the question whether to save the changes to "letter (WN4)" (O4 close). ⌘S brings the Save As dialog, with "letter (WN4)" as the name and WriteNow as the type (O4 save, typed).
+- "letter (WN4)" stays on the disk whatever the answer is, also after Don't Save (O4 dont).
+- The window shows the part that it showed when the old document was saved, not the start (O2, the label sheets and BatchPrint_Manual).
+- Auto-Number Footnotes is on if the document has footnotes, else off (O1, O2).
+- Nothing is said about any of this, and no alert came for any of the documents.
+
+A document of WriteNow 3 (type `nX^2`) opens as itself: the window has its name and closing it asks nothing. Yet WriteNow wrote in the file: it was 24576 bytes long before and 23172 after closing (O4 three).
+
+## What WriteThen does
+
+`core/src/wn2.rs` reads and writes the format. Both shells open an old document as WriteNow does, as a new one with " (WN4)" after its name that has yet to be saved; they do not put a file beside the old one, as that happens when the user saves. Save As… has the type WriteNow 2.2 between Text with line breaks and RTF, saves a copy, and says the same as WriteNow about a paragraph or picture that is too large.
+
+What it writes differs from what WriteNow writes where that loses something the format can hold: @DIFFERS@
+
+@CHECKED@
+
+## Open questions
+
+- What WriteNow 2.2 itself makes of these files. Only documents that it wrote were at hand, not the program.
+- The words marked *unknown* above, the flag 0x08 of index entries before all.
+- What a column break was in WriteNow 2.2, if it had one: no old document has shown one.
+- Whether it is the number of columns or their width that gives headers without a ruler a margin of a sixteenth of the column: the documents with one column all had one of 530 points or more, those with more columns had 306 or less.
+- The tab with a leader (0xfa here, 0xfb in WriteNow 3 and 4): WriteNow 4 draws it, in its own sample documents too. WriteThen reads it as a plain tab and loses the leader. How WriteNow 4 makes one is not known.
+- Whether WriteNow 4 takes an old document as the data document of a merge or for Insert Document/Graphic…; WriteThen does.
+

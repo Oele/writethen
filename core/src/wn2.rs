@@ -277,11 +277,11 @@ impl Texts<'_> {
             blocks.iter().map(|(brk, keep, text)| (*brk, *keep, text.as_slice())).collect();
         let picture = |n: u16| self.pictures.get(usize::from(n)).cloned().unwrap_or_default();
         // Five quarters of an inch, in the document's own dots: 90, or 100 where 80 go in an inch.
-        // In narrow columns a sixteenth of them: 14 points of 234 (O1 columns2) and 17 of 274 (O2).
-        // Where that starts is not known, but one of 530 has 90.
+        // With more columns a sixteenth of one: 14 points of 234 (O1 columns2), 17 of 274 (O2) and
+        // 19 of 306 (O3 columns2).
         let column = self.paper.column_width().0 / Twips::PER_POINT;
         let quarters = |n: i32| Twips::points(self.across * n / 4);
-        let side = if column < 288 { Twips::points(column / 16) } else { quarters(5) };
+        let side = if self.paper.columns > 1 { Twips::points(column / 16) } else { quarters(5) };
         // The main text also has tabs at 1 1/2 and 5 1/2 inch (O2, Example_1 and Example_2).
         let tabs = match alignment {
             Alignment::Center => Vec::new(),
@@ -571,10 +571,20 @@ fn make_header(doc: &Document, pointers: [u32; 5], text: u32, end: u32) -> Vec<u
         put(4 * i, &long(u32::from(flag::IN_USE) << 24 | at));
     }
     put(0x38, &[0x0900]);
-    // The window's place, perhaps.
+    // The part of the document the window shows.
     put(0x46, &[86, 86, 349, 581]);
-    put(at::FOOTER_HEIGHT, &[points(paper.footer)]);
-    put(at::HEADER_HEIGHT, &[points(paper.header)]);
+    // Fixed heights do not exist here: a header is as high as its text (O3, hfheight).
+    let high = |set: Twips, stories: &[Story]| match stories {
+        _ if !paper.fixed_bands => points(set),
+        [] => 66,
+        [story] if is_default(story) => 66,
+        _ => {
+            let high = |s: &Story| s.paragraphs.iter().map(|p| rough_height(p, paper)).sum::<f64>();
+            stories.iter().map(high).fold(65.0, f64::max) as u16 + 1
+        }
+    };
+    put(at::FOOTER_HEIGHT, &[high(paper.footer, &doc.footers)]);
+    put(at::HEADER_HEIGHT, &[high(paper.header, &doc.headers)]);
     let columns = paper.columns.max(1);
     let width = points(paper.column_width());
     // The last word is where the last column starts, as in all eleven old documents with more than one.
