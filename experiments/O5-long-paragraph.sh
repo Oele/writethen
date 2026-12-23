@@ -11,11 +11,11 @@ PY=${WRITETHEN_PYTHON:-python3}
 OUT=$LAB/docs/O5
 m() { "$H/m" "$@"; }
 mkdir -p "$OUT"
-export WRITETHEN_DISK=$LAB/run/disk.dsk
+export WRITETHEN_SECOND_DISK=$LAB/run/disk.dsk
 "$H/wn" stop > /dev/null
 for n in ${*:-16000 32000 32700 32760 32800 40000}; do
   "$PY" -c "import sys; n = int(sys.argv[1]); print(''.join('%05d words ' % i for i in range(n // 12 + 1))[:n], end='\r')" "$n" > "$LAB/run/long.txt"
-  "$PY" "$H/mkdisk" "$WRITETHEN_DISK" "$LAB/run/long.txt=source:TEXT"
+  "$PY" "$H/mkdisk" "$WRITETHEN_SECOND_DISK" "$LAB/run/long.txt=source:TEXT"
   "$H/wn" start > /dev/null; m close
   "$H/opendoc" Work:source
   sleep 2; m key Return; sleep 4   # no line breaks inserted: a carriage return ends a paragraph

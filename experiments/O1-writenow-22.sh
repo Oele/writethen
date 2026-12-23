@@ -15,7 +15,7 @@ PY=${WRITETHEN_PYTHON:-python3}
 OUT=$LAB/docs/O1
 m() { "$H/m" "$@"; }
 mkdir -p "$OUT"
-export WRITETHEN_DISK=$LAB/run/disk.dsk
+export WRITETHEN_SECOND_DISK=$LAB/run/disk.dsk
 
 ALL="F1/plain F1/bold F1/italic F1/underline F1/outline F1/shadow F1/condense F1/extend F1/strike
 F1/bolditalic F1/super F1/sub F1/times F1/courier F1/twofonts F1/size24 F1/size9 F1/red F1/blue
@@ -36,7 +36,7 @@ F8/paras K4/start"
 for v in ${*:-$ALL}; do
   name=${v/\//-}
   [ -f "$LAB/docs/$v.wn" ] || { echo "$name: no such document"; continue; }
-  "$PY" "$H/mkdisk" "$WRITETHEN_DISK" "$LAB/docs/$v.wn=source"
+  "$PY" "$H/mkdisk" "$WRITETHEN_SECOND_DISK" "$LAB/docs/$v.wn=source"
   "$H/wn" start > /dev/null; m close
   if "$H/opendoc" Work:source; then
     sleep 1

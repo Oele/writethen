@@ -13,7 +13,7 @@ PY=${WRITETHEN_PYTHON:-python3}
 OUT=$LAB/docs/O2
 m() { "$H/m" "$@"; }
 mkdir -p "$OUT"
-export WRITETHEN_DISK=$LAB/run/disk.dsk
+export WRITETHEN_SECOND_DISK=$LAB/run/disk.dsk
 ONLY=" $* "
 "$H/wn" stop > /dev/null
 for kind in old three; do
@@ -21,11 +21,11 @@ for kind in old three; do
   for f in "$LAB/samples/$kind"/*; do
     name=$(basename "$f")
     if [ "$ONLY" != "  " ] && [[ "$ONLY" != *" $name "* ]]; then continue; fi
-    "$PY" "$H/mkdisk" "$WRITETHEN_DISK" "$f=source:$type"
+    "$PY" "$H/mkdisk" "$WRITETHEN_SECOND_DISK" "$f=source:$type"
     "$H/wn" start > /dev/null; m close
     if "$H/opendoc" Work:source; then
       sleep 4; m move 790 590; sleep 0.5; m shot "O2-$name" > /dev/null
-      "$PY" - "$WRITETHEN_DISK" > "$OUT/$name.files" <<'PYEOF'
+      "$PY" - "$WRITETHEN_SECOND_DISK" > "$OUT/$name.files" <<'PYEOF'
 import sys, machfs
 v = machfs.Volume(); v.read(open(sys.argv[1], 'rb').read())
 for name, f in v.items():

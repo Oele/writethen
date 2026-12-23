@@ -6,7 +6,7 @@
 Writes an 8 MB HFS image, a volume called "Work" (after Macintosh HD, which savedoc expects to
 come first), with a copy of each FILE. NAME is its name there (else the file's own), TYPE its file
 type (else nX^2, a WriteNow 3 or 4 document; nX^d is one of WriteNow 2.2 or older); the creator is
-WriteNow's. `wn start` puts the image beside Macintosh HD when WRITETHEN_DISK names it. Unlike the
+WriteNow's. `wn start` puts the image beside Macintosh HD when WRITETHEN_SECOND_DISK names it. Unlike the
 shared volume "Unix" it is a disk WriteNow can also write on, which it does when it converts a
 document. Needs machfs (run it with WRITETHEN_PYTHON).
 """

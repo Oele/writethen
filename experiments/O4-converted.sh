@@ -17,10 +17,10 @@ PY=${WRITETHEN_PYTHON:-python3}
 OUT=$LAB/docs/O4
 m() { "$H/m" "$@"; }
 mkdir -p "$OUT"
-export WRITETHEN_DISK=$LAB/run/disk.dsk
+export WRITETHEN_SECOND_DISK=$LAB/run/disk.dsk
 step() { # step WHAT: a picture and the disk's files
   n=$((n + 1)); sleep 3; m move 790 590; sleep 0.3; m shot "O4-$v-$n" > /dev/null
-  { echo "$n $1:"; "$PY" - "$WRITETHEN_DISK" << 'PYEOF'
+  { echo "$n $1:"; "$PY" - "$WRITETHEN_SECOND_DISK" << 'PYEOF'
 import sys, machfs
 v = machfs.Volume(); v.read(open(sys.argv[1], 'rb').read())
 for name, f in v.items():
@@ -31,7 +31,7 @@ PYEOF
 "$H/wn" stop > /dev/null
 for v in ${*:-close save typed dont twice three}; do
   if [ $v = three ]; then file="$LAB/samples/three/Shatterball_0.29_WN3=letter:nX^2"; else file="$LAB/samples/old/Paleo_WriteNow_2.2=letter:nX^d"; fi
-  "$PY" "$H/mkdisk" "$WRITETHEN_DISK" "$file"
+  "$PY" "$H/mkdisk" "$WRITETHEN_SECOND_DISK" "$file"
   "$H/wn" start > /dev/null; m close
   n=0; : > "$OUT/$v.log"
   "$H/opendoc" Work:letter; step opened

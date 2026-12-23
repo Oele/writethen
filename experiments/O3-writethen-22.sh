@@ -14,7 +14,7 @@ REWRITE=${WNREWRITE:-$HERE/target/release/examples/wnrewrite}
 OUT=$LAB/docs/O3
 m() { "$H/m" "$@"; }
 mkdir -p "$OUT"
-export WRITETHEN_DISK=$LAB/run/disk.dsk
+export WRITETHEN_SECOND_DISK=$LAB/run/disk.dsk
 
 ALL="F1/bolditalic F1/super F1/twofonts F2/right700 F2/tabdecimal300 F2/fixed F3/twopara F3/header
 F3/footer F3/twonotes F3/pagebreak F3/columnbreak F3/keep F3/pagenum F3/softhyphen F3/highchars
@@ -27,7 +27,7 @@ for v in ${*:-$ALL}; do
   name=${v/\//-}
   case $v in old/*) from=$LAB/samples/$v;; *) from=$LAB/docs/$v.wn;; esac
   "$REWRITE" --older "$from" "$OUT/$name.wn2"
-  "$PY" "$H/mkdisk" "$WRITETHEN_DISK" "$OUT/$name.wn2=source:nX^d"
+  "$PY" "$H/mkdisk" "$WRITETHEN_SECOND_DISK" "$OUT/$name.wn2=source:nX^d"
   "$H/wn" start > /dev/null; m close
   if "$H/opendoc" Work:source; then
     sleep 3; m move 790 590; sleep 0.5; m shot "O3-$name" > /dev/null
