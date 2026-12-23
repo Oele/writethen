@@ -895,7 +895,8 @@ fn root_tail(ends: [(u32, u32); 2], end: usize, paper: &Paper, numbering: &Numbe
     set_u32(&mut t, 0xbc, 0xff80_7ef0);
     set_u16(&mut t, 0xc0, 0xf380);
     set_u16(&mut t, 0xec, 0x0900);
-    set_u16(&mut t, 0xfa, 0xff00);
+    // 0xfa and 0x1c2 stay 0. A new document has 0xff00 there, and with that at 0xfa WriteNow deletes the
+    // file when the document is closed: it takes it for one that nobody has saved (MG5).
     // The window's vertical scroll position in points (the top of the main text, which starts
     // at the header height plus 24, less 4) and two sizes, as in documents WriteNow saved: with
     // these the window opens on the text, as WriteNow's own documents do (F6 "scroll").
@@ -947,7 +948,6 @@ fn root_tail(ends: [(u32, u32); 2], end: usize, paper: &Paper, numbering: &Numbe
     }
     set_u16(&mut t, 0x19e, 0x4000);
     set_u16(&mut t, 0x1b6, 0x0300);
-    set_u16(&mut t, 0x1c2, 0xff00);
     // The end of the chain, three times.
     for at in [0x1ca, 0x1ce, 0x1d2] {
         set_u32(&mut t, at, end as u32);
@@ -974,6 +974,30 @@ mod tests {
 
     fn round_trip(doc: &Document) -> Document {
         crate::wn::read(&write(doc, &Mono)).expect("our own file reads back")
+    }
+
+    /// MG5: with 0xff00 at 0xfa, as in a new document, WriteNow deletes the file when it is closed. A new
+    /// document, an opened one and one that came with 0xff00 are all written as a saved one.
+    #[test]
+    fn the_file_counts_as_saved() {
+        let u32_at = |data: &[u8], i: usize| u32::from_be_bytes(data[i..i + 4].try_into().unwrap()) as usize;
+        let flags = |data: &[u8]| -> [[u8; 2]; 2] {
+            let root = u32_at(data, 0x14) + HEADER;
+            [0xfa, 0x1c2].map(|at| [data[root + at], data[root + at + 1]])
+        };
+        let new = write(&Document::default(), &Mono);
+        let text = write(&Document::from_text("Alpha", false), &Mono);
+        let opened = write(&crate::wn::read(&text).unwrap(), &Mono);
+        let mut old = text.clone();
+        let root = u32_at(&old, 0x14) + HEADER;
+        for at in [0xfa, 0x1c2] {
+            old[root + at] = 0xff;
+        }
+        assert_eq!(flags(&old), [[0xff, 0]; 2]);
+        let cured = write(&crate::wn::read(&old).unwrap(), &Mono);
+        for data in [&new, &text, &opened, &cured] {
+            assert_eq!(flags(data), [[0, 0]; 2]);
+        }
     }
 
     /// DD1: the selection's place, in every paragraph of a text with styles, breaks and pictures.
