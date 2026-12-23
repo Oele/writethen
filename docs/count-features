@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""count-features [--nl]: how much of docs/features.md is done, as plain text for a chat message.
+
+Prints for each platform the percentage that is done, how many features are wholly there and how
+many partly, and below that every feature that is not yet everywhere, with its note. A `yes`
+counts as 1 and a `part` as one half in the percentage; a `-` does not apply and is not counted.
+With --nl the words around the features are Dutch; the features and notes stay English.
+
+The platforms are the columns between Feature and Note. A row with another number of columns, an
+unknown status or a missing note ends it with a message and status 1.
+"""
+import argparse
+import collections
+import pathlib
+import sys
+
+FILE = pathlib.Path(__file__).resolve().parent / "features.md"
+STATUSES = ("yes", "part", "no", "-")
+WORDS = {
+    "en": {
+        "title": "WriteThen: features done", "platform": "Platform", "done": "Done", "whole": "Complete",
+        "partly": "Partly", "of": "of", "missing": "Not everywhere yet:", "part": "partly", "no": "no",
+    },
+    "nl": {
+        "title": "WriteThen: functies klaar", "platform": "Platform", "done": "Klaar", "whole": "Helemaal",
+        "partly": "Deels", "of": "van", "missing": "Nog niet overal:", "part": "deels", "no": "nee",
+    },
+}
+
+
+def read(file):
+    """The platforms, and for each feature its subject, name, statuses and note."""
+    platforms, rows, subject, before = None, [], "", ""
+    for number, line in enumerate(file.read_text(encoding="utf-8").splitlines(), 1):
+        def wrong(what):
+            sys.exit(f"{file.name}, line {number}: {what}\n  {line}")
+
+        first = not before.startswith("|")
+        before = line
+        if line.startswith("## "):
+            subject = line[3:].strip()
+        if not line.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in line.strip().removeprefix("|").removesuffix("|").split("|")]
+        if first:
+            if len(cells) < 3 or cells[0] != "Feature" or cells[-1] != "Note":
+                wrong("a table starts with Feature, the platforms and Note")
+            if platforms not in (None, cells[1:-1]):
+                wrong(f"the platforms are not those of the first table, {', '.join(platforms)}")
+            platforms = cells[1:-1]
+            continue
+        if len(cells) != len(platforms) + 2:
+            wrong(f"{len(cells)} columns instead of {len(platforms) + 2}")
+        if all(cell and not cell.strip("-:") for cell in cells):
+            continue  # the line under the heading
+        feature, statuses, note = cells[0], cells[1:-1], cells[-1]
+        for platform, status in zip(platforms, statuses):
+            if status not in STATUSES:
+                wrong(f'unknown status "{status}" for {platform}; it is one of {", ".join(STATUSES)}')
+        if not feature:
+            wrong("a row without a feature")
+        if not note and set(statuses) != {"yes"}:
+            wrong("a status other than yes needs a note")
+        rows.append((subject, feature, statuses, note))
+    if not rows:
+        sys.exit(f"{file.name}: no features found")
+    return platforms, rows
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Counts the features in docs/features.md.")
+    parser.add_argument("--nl", action="store_true", help="in Dutch")
+    words = WORDS["nl" if parser.parse_args().nl else "en"]
+    platforms, rows = read(FILE)
+
+    table = [[words["platform"], words["done"], words["whole"], words["partly"]]]
+    for k, platform in enumerate(platforms):
+        count = collections.Counter(statuses[k] for _, _, statuses, _ in rows)
+        total = count["yes"] + count["part"] + count["no"]
+        # Rounded down, so that 100% means that nothing is missing.
+        percent = 50 * (2 * count["yes"] + count["part"]) // total if total else 0
+        table.append([platform, f"{percent}%", f"{count['yes']} {words['of']} {total}", str(count["part"])])
+    widths = [max(len(row[k]) for row in table) for k in range(4)]
+    print(words["title"] + "\n")
+    for name, *numbers in table:
+        print("  ".join([name.ljust(widths[0])] + [n.rjust(w) for n, w in zip(numbers, widths[1:])]))
+
+    print("\n" + words["missing"])
+    shown = None
+    for subject, feature, statuses, note in rows:
+        missing = [f"{p} {words[s]}" for p, s in zip(platforms, statuses) if s in ("part", "no")]
+        if not missing:
+            continue
+        if len(missing) == 1:
+            note = note.removeprefix(missing[0].split()[0] + ": ")
+        if subject != shown:
+            print(f"\n{subject}")
+            shown = subject
+        print(f"- {feature} ({', '.join(missing)}): {note}")
+
+
+if __name__ == "__main__":
+    main()
