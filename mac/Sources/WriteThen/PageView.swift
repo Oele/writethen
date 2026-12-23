@@ -176,10 +176,8 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
             name = Self.signs[sign] ?? sign
         }
         guard let name else { return nil }
-        // Shift with these is a slip while typing capitals.
-        let shift = held.contains(.shift) && !["Return", "BackSpace", "Delete"].contains(name)
         return (held.contains(.command) ? "alt+" : "") + (held.contains(.option) ? "super+" : "")
-            + (shift ? "shift+" : "") + name
+            + (held.contains(.shift) ? "shift+" : "") + name
     }
 
     override func keyDown(with event: NSEvent) {

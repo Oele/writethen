@@ -4665,7 +4665,8 @@ impl<M: Metrics> Session<M> {
             }
             // Deleting belongs to the Typing step (E2). Deleting a marker asks first (V3).
             // ⌥Delete deletes forward, like ⌦ (K1, K2).
-            ("BackSpace", false, _, false) | ("Delete", false, false, false) => {
+            // Shift changes nothing for the keys that type or delete (K6).
+            ("BackSpace", false, _, _) | ("Delete", false, false, _) => {
                 let forward = name == "Delete" || option;
                 if self.chosen_cells() > 1 {
                     // The chosen cells are emptied, and the first one stays chosen (T5 cellbs).
@@ -4704,7 +4705,9 @@ impl<M: Metrics> Session<M> {
             ("x", true, false, false) => self.cut(),
             ("c", true, false, false) => self.copy(),
             ("v", true, false, false) => self.paste(),
-            ("Return", false, false, false) => self.type_text("\r"),
+            // ⇧, ⌥ or neither: the same (K6). With ⌘ Return does nothing, nor does Enter ever.
+            ("Return", false, _, _) => self.type_text("\r"),
+            ("Return", true, ..) | ("KP_Enter", ..) => {}
             ("b", true, false, false) => self.style(StyleCommand::Bold),
             ("i", true, false, false) => self.style(StyleCommand::Italic),
             ("u", true, false, false) => self.style(StyleCommand::Underline),
@@ -4718,7 +4721,7 @@ impl<M: Metrics> Session<M> {
             ("4", true, false, false) => self.paste_chars(),
             ("j", true, false, false) => self.grow(-1),
             ("l", true, false, false) => self.shift_by_key(false),
-            ("Tab", false, false, false) => self.type_text("\t"),
+            ("Tab", false, _, _) => self.type_text("\t"),
             ("a", true, false, false) => {
                 // In a cell too it selects the whole main text, the table with it (T11 all).
                 if matches!(self.target, Part::Cell(..)) {
@@ -5970,7 +5973,7 @@ mod tests {
         let mut seen = 0;
         for experiment in [
             "ST1", "ST2", "CS1", "ES1", "ES2", "ES3", "ES4", "ST4", "ST4b", "ST4c", "ST5", "ST7", "ST8",
-            "ST10", "M3",
+            "ST10", "M3", "D2", "K6",
         ] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();

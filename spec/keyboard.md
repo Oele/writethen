@@ -96,3 +96,7 @@ With a selection, ← puts the insertion point at its start and → at its end (
 | ⌥Delete in `The qui\|ck` | `The qui\|k` |
 
 ⌥Delete deletes forward, one character, like ⌦.
+
+## Return, Tab and Delete with another key held (K6)
+
+Typed between words in a new document, once each: ⇧Return and ⌥Return end the paragraph as Return does, ⇧Tab and ⌥Tab put in a tab, and ⇧Delete deletes backwards. There is no way to start a line without a new paragraph. The keypad's Enter does nothing, nor do ⌘Return and ⌘Enter. (In a table's cell Tab and ⇧Tab go to the next cell and the one before.) ⇧ with ⌦ and ⌥Delete is untested; the core lets it change nothing.
