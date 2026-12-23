@@ -1,4 +1,5 @@
-# The tests that need no private lab: those skip themselves without WRITETHEN_LAB.
+# The tests that need no private lab: those skip themselves without WRITETHEN_LAB. What passes on
+# main can be tried at once: the web page on GitHub Pages, the macOS application as a download.
 name: check
 on:
   push:
@@ -8,13 +9,9 @@ permissions:
   contents: read
 jobs:
   core:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
-    steps:
+    steps: &core
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -23,6 +20,15 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
       - run: bash web/build.sh
+      - if: runner.os == 'Linux' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: target/web
+  # The same on an Apple processor. Nothing waits for it: its runners are often not to be had.
+  core-mac:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps: *core
   # The macOS application, which tries itself out and leaves pictures of what it shows.
   mac:
     runs-on: macos-15-intel
@@ -31,9 +37,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: rustup toolchain install stable --profile minimal --target x86_64-apple-darwin,aarch64-apple-darwin && rustup default stable
       - run: swift --version && sw_vers
       - run: bash mac/build.sh test
+        env:
+          UNIVERSAL: 1
+          BUILD: ${{ github.run_number }}
       - run: target/mac/WriteThen.app/Contents/MacOS/WriteThen --selftest target/mac/selftest
         timeout-minutes: 5
       - uses: actions/upload-artifact@v7
@@ -44,3 +53,57 @@ jobs:
             target/mac/selftest
           if-no-files-found: ignore
           retention-days: 5
+      - run: lipo -archs target/mac/WriteThen.app/Contents/MacOS/WriteThen && ditto -c -k --keepParent target/mac/WriteThen.app target/mac/WriteThen.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app
+          path: target/mac/WriteThen.zip
+          retention-days: 5
+  publish-web:
+    needs: [core]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: publish-web
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5
+  # One release, "preview", that always has the application of the newest commit that passed.
+  publish-mac:
+    needs: [core, mac]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: publish-mac
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: app
+      - run: |
+          if [ "$(gh api "repos/$GH_REPO/commits/main" -q .sha)" != "$GITHUB_SHA" ]; then
+            echo "main has moved on; its own run publishes"; exit 0
+          fi
+          cat > notes.md <<END
+          The macOS application as of commit $GITHUB_SHA (build $GITHUB_RUN_NUMBER), for macOS 13 and later on Intel and Apple processors. It is replaced whenever a change passes the tests.
+
+          It is not signed with an Apple developer certificate yet, so macOS refuses it the first time: open it once, then choose **Open Anyway** in System Settings, Privacy & Security.
+          END
+          title="WriteThen for macOS, preview (build $GITHUB_RUN_NUMBER)"
+          if gh release view preview > /dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/preview" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+            gh release edit preview --title "$title" --notes-file notes.md --prerelease
+          else
+            gh release create preview --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --prerelease
+          fi
+          gh release upload preview WriteThen.zip --clobber

@@ -2,24 +2,29 @@
 
 WriteThen is an open-source word processor that aims to behave like **WriteNow**, the fast, compact word processor for the classic Macintosh (T/Maker, 1980s–1990s). The goal is a faithful re-creation of how WriteNow worked: editing, selection, the ruler, styles, pagination, footnotes, headers and footers, and its file format. It runs on modern systems, macOS first, with Linux, Windows and the web to follow.
 
-**Status:** a core and a web page to try it in; the macOS application is being built. What exists:
+**Status:** a macOS application and a web page that can be tried, both unfinished: [docs/features.md](docs/features.md) lists what each has. What exists:
 
 - a specification of WriteNow's behaviour in [`spec/`](spec/): menus, dialogs, the file format, line breaking, keyboard and mouse, editing and undo, find and replace, printing, each backed by experiments;
 - a Rust core in [`core/`](core/) that reads and writes WriteNow 4 documents (WriteNow opens what it writes, and so does libmwaw), breaks lines as WriteNow does, and replays the lab's recorded keyboard, mouse and editing sessions with WriteNow's results;
 - a C interface for the native application shells in [`ffi/`](ffi/);
 - a web page in [`web/`](web/) with the core as WebAssembly: writing, styles, tables, pictures, the ruler, notes, headers and footers, find and replace, spelling, page setup, print preview and printing, opening and saving WriteNow 4 documents;
-- the beginnings of the macOS application in [`mac/`](mac/), in Swift with AppKit.
+- the macOS application in [`mac/`](mac/), in Swift with AppKit.
 
 ## Try it
 
-With Rust and its `wasm32-unknown-unknown` target installed:
+- **In the browser:** <https://oele.github.io/writethen/>. The page works in the browser alone: documents are opened from and saved to your computer, and nothing is sent anywhere.
+- **On a Mac** (macOS 13 or later): [the preview release](https://github.com/Oele/writethen/releases/tag/preview). It has no Apple developer signature yet, so open it once and then choose Open Anyway in System Settings, Privacy & Security.
+
+Both follow every change that passes the tests. They are early versions: keep copies of documents you care about.
+
+To build the page yourself, with Rust and its `wasm32-unknown-unknown` target installed:
 
 ```
 web/build.sh
 python3 -m http.server -d target/web
 ```
 
-Then open <http://localhost:8000>. The page works in the browser alone: documents are opened from and saved to your computer, and nothing is sent anywhere.
+Then open <http://localhost:8000>. The macOS application is built on a Mac with `mac/build.sh`.
 
 ## How it works
 
