@@ -268,6 +268,15 @@ impl Style {
         }
     }
 
+    /// The tail's first byte follows the style bits, but in the footnote character styles,
+    /// whose tail is zeros (ST4 addchar, ST5 pfollow: Body Style and the styles based on it
+    /// made bold held fe).
+    pub fn refresh_tail(&mut self) {
+        if self.tail[1..3] == [0x80, 0x7e] {
+            self.tail[0] = !style_bits(&self.chars);
+        }
+    }
+
     /// Whether the Character Styles submenu lists it: the footnote styles are not (CS1).
     pub fn listed_character(&self) -> bool {
         self.kind == StyleKind::Character && self.code != 0x10

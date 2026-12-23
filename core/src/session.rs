@@ -152,6 +152,8 @@ pub struct StyleDialog {
     pub key: u8,
     /// The Next paragraph use pop-up: a paragraph style's number, 0 for This Style.
     pub next: u8,
+    /// The Base this style on pop-up: a style's number, 0 for None.
+    pub based_on: u8,
 }
 
 /// The Find/Replace window (spec/dialogs.md, spec/find.md).
@@ -745,6 +747,7 @@ impl<M: Metrics> Session<M> {
             para,
             key: 0,
             next: 0,
+            based_on: 0,
         });
     }
 
@@ -763,6 +766,7 @@ impl<M: Metrics> Session<M> {
             para: None,
             key: 0,
             next: 0,
+            based_on: 0,
         });
     }
 
@@ -787,6 +791,11 @@ impl<M: Metrics> Session<M> {
             StyleKind::Character => Style::character(&dialog.name, &dialog.chars),
         };
         (style.key, style.next) = (dialog.key, dialog.next);
+        style.refresh_tail();
+        // A style based on another holds 0 where one based on none holds 1 (ST5).
+        if let Some((c, p)) = dialog.affects.filter(|_| dialog.based_on != 0) {
+            (style.based_on, style.char_sets, style.para_sets, style.origin) = (dialog.based_on, c, p, 0);
+        }
         let number = self.rest.styles.add(style);
         match dialog.kind {
             StyleKind::Paragraph => self.apply_paragraph_style(number),
@@ -797,11 +806,33 @@ impl<M: Metrics> Session<M> {
     /// A choice from one of the style dialog's pop-ups, pressed at `x`,`y` and released at
     /// `y2` (ST4a: the chosen item opens where the pop-up is, the others 16 pixels apart, a
     /// line taking a place): ⌘ Key at 265,229 and, in the Paragraph Style dialog, Next
-    /// paragraph use at 383,251.
+    /// paragraph use at 383,251 and Base this style on at 383,272; in the Character Style
+    /// dialog Base this style on at 347,251.
     fn style_dialog_pick(&mut self, x: i32, y: i32, y2: i32) -> Result<(), String> {
         let menu: Vec<u8> = self.rest.styles.paragraph_menu().into_iter().map(|(n, _)| n).collect();
-        let Some(d) = self.style_dialog.as_mut() else { return Err("no style dialog".into()) };
+        let characters = self.rest.styles.character_menu();
         let steps = (y2 - y + 8).div_euclid(16);
+        let base_pick = match (self.style_dialog.as_ref().map(|d| d.kind), x, y) {
+            (Some(StyleKind::Paragraph), 318..=448, 263..=281) => Some(&menu),
+            (Some(StyleKind::Character), 318..=378, 242..=260) => Some(&characters),
+            _ => None,
+        };
+        if let Some(list) = base_pick {
+            // None, a line, then the styles as their submenu lists them.
+            let d = self.style_dialog.as_ref().expect("a style dialog");
+            let current = match list.iter().position(|&n| n == d.based_on) {
+                Some(i) if d.based_on != 0 => i + 2,
+                _ => 0,
+            };
+            let base = match current as i32 + steps {
+                0 => 0,
+                1 => return Ok(()),
+                i => *list.get(i as usize - 2).ok_or_else(|| format!("no style at {y2}"))?,
+            };
+            self.choose_base(base);
+            return Ok(());
+        }
+        let Some(d) = self.style_dialog.as_mut() else { return Err("no style dialog".into()) };
         match (x, y) {
             (250..=300, 220..=238) => {
                 let current = style::KEYS.iter().position(|k| *k == Some(d.key)).unwrap_or(0);
@@ -827,6 +858,25 @@ impl<M: Metrics> Session<M> {
             _ => return Err(format!("pop-up at {x},{y}")),
         }
         Ok(())
+    }
+
+    /// Base this style on in a new style's dialog: with a base, the Affects boxes appear,
+    /// checked for what the definition so far has otherwise than the base, and the definition
+    /// stays (ST5 pheader: a left-aligned paragraph's style based on Header Style had
+    /// Alignment checked, "Alignment = Left"; pbody: based on Body Style, none checked, and
+    /// Size ▸ 18 then changed nothing; cbase: a plain 12-point word's style based on a bold
+    /// 18-point one had Size and Style checked). None takes the boxes away.
+    fn choose_base(&mut self, base: u8) {
+        let base_style = self.rest.styles.get(base).cloned();
+        let Some(d) = self.style_dialog.as_mut() else { return };
+        d.based_on = base;
+        d.affects = base_style.map(|b| {
+            let para = match (&d.para, &b.para) {
+                (Some(p), Some(bp)) => style::differing_para(p, bp),
+                _ => 0,
+            };
+            (style::differing_chars(&d.chars, &b.chars), para)
+        });
     }
 
     /// A key that applies a style: the ⌘ Key a style was given (ST4 cmdkey: ⌘5 gave the
@@ -865,13 +915,7 @@ impl<M: Metrics> Session<M> {
     /// Super/Sub, 5 to 10 Left Margin, First Line Indent, Right Margin, Alignment, Line Spacing
     /// and Tabs (ES3, ES4). A cleared box gives the attribute back to the base style.
     pub fn toggle_affects(&mut self, index: usize) {
-        let base = self
-            .style_dialog
-            .as_ref()
-            .and_then(|d| d.editing)
-            .and_then(|n| self.rest.styles.get(n))
-            .and_then(|s| self.rest.styles.get(s.based_on))
-            .cloned();
+        let base = self.style_dialog.as_ref().and_then(|d| self.rest.styles.get(d.based_on)).cloned();
         let Some(d) = self.style_dialog.as_mut() else { return };
         let Some((char_sets, para_sets)) = d.affects.as_mut() else { return };
         match index {
@@ -990,6 +1034,7 @@ impl<M: Metrics> Session<M> {
             para: s.para.clone(),
             key: s.key,
             next: s.next,
+            based_on: s.based_on,
         });
     }
 
@@ -1049,10 +1094,8 @@ impl<M: Metrics> Session<M> {
         let old = self.rest.styles.clone();
         let Some(s) = self.rest.styles.get_mut(number) else { return };
         s.name_last = false;
-        if s.kind == StyleKind::Character && s.code == 0x20 {
-            s.tail[0] = !style::style_bits(&chars);
-        }
         s.chars = CharFormat { style: 0, ..chars };
+        s.refresh_tail();
         s.para = para.map(|p| ParaFormat { style: 0, ..p });
         let mut changed = vec![number];
         while let Some(base) = changed.pop() {
@@ -1069,6 +1112,7 @@ impl<M: Metrics> Session<M> {
                 if let Some(child) = self.rest.styles.get_mut(n) {
                     child.name_last = false;
                     child.chars = follow_chars(&child.chars, &was.chars, &now.chars);
+                    child.refresh_tail();
                     if let (Some(p), Some(w), Some(nw)) = (&child.para, &was.para, &now.para) {
                         child.para = Some(follow_para(p, w, nw));
                     }
@@ -1311,6 +1355,11 @@ impl<M: Metrics> Session<M> {
         match key {
             "Return" | "KP_Enter" => self.make_style(),
             "alt+period" | "Escape" => self.style_dialog = None,
+            // The Style menu's keys work in the dialog as the menu does (ST5 cbase: ⌘I).
+            "alt+b" => self.style(StyleCommand::Bold),
+            "alt+i" => self.style(StyleCommand::Italic),
+            "alt+u" => self.style(StyleCommand::Underline),
+            "alt+t" => self.style(StyleCommand::Plain),
             "BackSpace" => {
                 if let Some(d) = self.style_dialog.as_mut().filter(|d| d.editing.is_none()) {
                     if d.all {
@@ -2857,7 +2906,7 @@ mod tests {
         let metrics = ScreenMetrics::parse(&metrics);
         let mut failures = Vec::new();
         let mut seen = 0;
-        for experiment in ["ST1", "ST2", "CS1", "ES1", "ES2", "ES3", "ES4", "ST4", "ST4b", "ST4c"] {
+        for experiment in ["ST1", "ST2", "CS1", "ES1", "ES2", "ES3", "ES4", "ST4", "ST4b", "ST4c", "ST5"] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
             paths.sort();
