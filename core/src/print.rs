@@ -239,15 +239,13 @@ pub(crate) fn band(
 }
 
 /// A printed line's pieces of text: the page number field shows the page's number, a
-/// footnote reference and a footnote's number field the note's number, and header and footer
-/// markers nothing (P6, P7). Pieces keep the positions the layout gave the field characters.
-pub fn pieces(doc: &Document, page: &PrintedPage, line: &PrintedLine) -> Vec<Piece> {
-    pieces_with(doc, page, line, false)
-}
-
-/// The same, on a page in the window: with `markers` (Show Markers) the markers show nothing,
-/// as their icons stand in their place (MK3: a header's page number).
-pub fn pieces_with(doc: &Document, page: &PrintedPage, line: &PrintedLine, markers: bool) -> Vec<Piece> {
+/// footnote reference and a footnote's number field the note's number, header and footer
+/// markers nothing (P6, P7), and date and time fields what `metrics` gives them, on paper the
+/// time of printing (P16). Pieces keep the positions the layout gave the field characters.
+/// On a page in the window, with `metrics` showing markers (Show Markers), the markers show
+/// nothing, as their icons stand in their place (MK3: a header's page number).
+pub fn pieces(doc: &Document, page: &PrintedPage, line: &PrintedLine, metrics: &dyn Metrics) -> Vec<Piece> {
+    let markers = metrics.shows_markers();
     let story = match line.part {
         Part::Header(i) => &doc.headers[i],
         Part::Body => &doc.body,
@@ -289,13 +287,14 @@ pub fn pieces_with(doc: &Document, page: &PrintedPage, line: &PrintedLine, marke
             _ => Some(String::new()),
         },
         special::HEADER | special::FOOTER => Some(String::new()),
+        special::DATE | special::TIME => Some(metrics.field(c).unwrap_or_default()),
         _ => None,
     })
 }
 
 /// A printed line's text, as [`pieces`] shows it.
-pub fn line_text(doc: &Document, page: &PrintedPage, line: &PrintedLine) -> String {
-    pieces(doc, page, line).into_iter().map(|p| p.text).collect()
+pub fn line_text(doc: &Document, page: &PrintedPage, line: &PrintedLine, metrics: &dyn Metrics) -> String {
+    pieces(doc, page, line, metrics).into_iter().map(|p| p.text).collect()
 }
 
 #[cfg(test)]
@@ -332,7 +331,8 @@ mod tests {
                 .chain(["c2n50", "c2n60", "c3n100", "c2w6n50", "c2s24", "c2n200"].map(|n| ("P13", n, n, 0)))
                 // The documents WriteNow saved after printing them (no source).
                 .chain(["both", "oddonly", "evenonly", "pair", "footodd"].map(|n| ("V6", n, "", 0)))
-                .chain(["start5", "start2odd", "notes5", "noauto"].map(|n| ("P14", n, n, 0)));
+                .chain(["start5", "start2odd", "notes5", "noauto"].map(|n| ("P14", n, n, 0)))
+                .chain(["body", "header", "shown"].map(|n| ("P16", n, "", 0)));
         // Each page's lines by where they start, in the driver's coordinates (30 points left
         // of the paper's and 31 above it): x, the baseline's y, the text. The driver prints the
         // columns' lines in turn, row by row.
@@ -358,16 +358,28 @@ mod tests {
                 doc.paper.columns = columns;
             }
             let ps = crate::mac_roman::decode(&ps);
+            // Date and time fields print the time of printing, which the job's header gives
+            // (P16): "/CreationDate(8:02 AM Wednesday, December 23, 2026)".
+            let clock = creation_date(&ps).unwrap_or_default();
+            let (date, time) = (clock.date_text(), clock.time_text());
+            let printing = crate::layout::Shown {
+                metrics: &metrics,
+                markers: false,
+                page_icons: false,
+                date: &date,
+                time: &time,
+            };
+            let metrics = &printing;
             let theirs = sorted(printed_lines(&ps));
             let ours = sorted(
-                print(&doc, &metrics)
+                print(&doc, metrics)
                     .iter()
                     .map(|page| {
                         page.lines
                             .iter()
                             .filter_map(|l| {
-                                let pieces = pieces(&doc, page, l);
-                                let text = line_text(&doc, page, l).trim_end().to_owned();
+                                let pieces = pieces(&doc, page, l, metrics);
+                                let text = line_text(&doc, page, l, metrics).trim_end().to_owned();
                                 if text.is_empty() {
                                     return None;
                                 }
@@ -399,13 +411,33 @@ mod tests {
                 })
                 .collect();
             let our_rules: Vec<Option<f64>> =
-                print(&doc, &metrics).iter().map(|p| p.rule.map(|y| y - 31.0)).collect();
+                print(&doc, metrics).iter().map(|p| p.rule.map(|y| y - 31.0)).collect();
             if rules != our_rules {
                 failures.push(format!("{name} rules:\n  WriteNow {rules:?}\n  ours     {our_rules:?}"));
             }
             seen += 1;
         }
-        eprintln!("compared {seen} P6, P7, P10, P12, P13, P14 and V6 printouts");
+        eprintln!("compared {seen} P6, P7, P10, P12, P13, P14, P16 and V6 printouts");
         assert!(failures.is_empty(), "{} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// The time a LaserWriter 8 job was made, from its header: "/CreationDate(8:02 AM
+    /// Wednesday, December 23, 2026)".
+    fn creation_date(ps: &str) -> Option<crate::clock::Clock> {
+        let start = ps.find("/CreationDate(")? + "/CreationDate(".len();
+        let text = &ps[start..start + ps[start..].find(')')?];
+        let words: Vec<&str> = text.split([' ', ',', ':']).filter(|w| !w.is_empty()).collect();
+        let [hour, minute, half, _, month, day, year] = words.as_slice() else { return None };
+        let hour: u8 = hour.parse().ok()?;
+        let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+            .iter()
+            .position(|m| month.starts_with(m))?;
+        Some(crate::clock::Clock {
+            year: year.parse().ok()?,
+            month: month as u8 + 1,
+            day: day.parse().ok()?,
+            hour: hour % 12 + if *half == "PM" { 12 } else { 0 },
+            minute: minute.parse().ok()?,
+        })
     }
 }

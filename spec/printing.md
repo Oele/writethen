@@ -92,6 +92,18 @@ The model holds for mixed line heights unchanged. A page break starts the grid a
 
 The clip rectangle is one point taller than the page's lines (625 for 39 lines of 16), except on a page with a single line, where it is as tall as the line (16).
 
+### Date and time fields (P16)
+
+P16 (each variant once) inserted date and time fields (Insert Date/Time… as Updating Marker) in a new document, waited until the clock had moved on two minutes, and printed:
+
+| Document | Printed |
+|---|---|
+| "On ", date field; "At ", time field; "Fixed ", fixed date | "On Wed, Dec 23, 2026", "At 8:02 AM", "Fixed Wed, Dec 23, 2026": the time of printing, not the 8:00 of the insertion |
+| a header "Date ", date field, " time ", time field | "Date Wed, Dec 23, 2026 time 8:05 AM", centred as the text is |
+| as the first, Show Markers on | the same text: markers never print |
+
+Fields print the date and time of printing (the job's CreationDate gave the same minute each time), in the screen's forms, and take the width of their text. The core prints them from the session's clock (`wt_set_clock` before `wt_print_json`), and all three printouts match it.
+
 ### Keep on Same Page (P15)
 
 P15 (each variant once; the last after a first run that did not print) printed 100 one-line paragraphs of Geneva 12 with some kept (Format ▸ Keep on Same Page, written by WriteThen's writer):
@@ -195,4 +207,3 @@ The core's `print` tests get every line of P12's and P13's printouts, 30 printou
 - A note too long for a whole page. Footnotes, headers and page breaks with columns; Insert Column Break; the line width on narrower paper.
 - The Print dialog's own options: Reverse order, Odd Only, Even Only.
 - After a kept run longer than a page, how the following pages are cut (P15 keeplong, once).
-- Date and time fields (Insert Date/Time… as Updating Marker, MK1) on paper: which date and time they print. The core shows them on screen from the shell's clock but does not print them yet.

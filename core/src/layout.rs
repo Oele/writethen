@@ -21,6 +21,12 @@ pub trait Metrics {
         false
     }
 
+    /// The text a date or time field shows (`special::DATE`, `special::TIME`), as the clock
+    /// gives it; none: nothing.
+    fn field(&self, _c: char) -> Option<String> {
+        None
+    }
+
     /// How far text in `format` reaches above and below its baseline, in pixels.
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
         let size = f64::from(format.size);
@@ -35,6 +41,9 @@ impl<T: Metrics + ?Sized> Metrics for &T {
     fn shows_markers(&self) -> bool {
         (**self).shows_markers()
     }
+    fn field(&self, c: char) -> Option<String> {
+        (**self).field(c)
+    }
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
         (**self).vertical(format)
     }
@@ -46,6 +55,9 @@ impl<T: Metrics + ?Sized> Metrics for Box<T> {
     }
     fn shows_markers(&self) -> bool {
         (**self).shows_markers()
+    }
+    fn field(&self, c: char) -> Option<String> {
+        (**self).field(c)
     }
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
         (**self).vertical(format)
@@ -67,6 +79,9 @@ impl Metrics for Unnumbered<'_> {
     fn shows_markers(&self) -> bool {
         self.0.shows_markers()
     }
+    fn field(&self, c: char) -> Option<String> {
+        self.0.field(c)
+    }
 }
 
 /// The room a marker takes while Show Markers is on: its icon, 9 pixels square, and a pixel
@@ -75,7 +90,8 @@ impl Metrics for Unnumbered<'_> {
 pub const MARKER_ADVANCE: f64 = 11.0;
 
 /// Metrics as the window lays text out: the date and time fields as wide as the text they
-/// show, and markers as icons while Show Markers is on (MK1).
+/// show, and markers as icons while Show Markers is on (MK1). Printing lays text out the same
+/// way, markers hidden, the fields showing the time of printing (P16).
 pub struct Shown<'a> {
     pub metrics: &'a dyn Metrics,
     pub markers: bool,
@@ -101,6 +117,14 @@ impl Metrics for Shown<'_> {
     }
     fn shows_markers(&self) -> bool {
         self.markers
+    }
+    fn field(&self, c: char) -> Option<String> {
+        use crate::document::special;
+        match c {
+            special::DATE => Some(self.date.to_owned()),
+            special::TIME => Some(self.time.to_owned()),
+            _ => None,
+        }
     }
 }
 

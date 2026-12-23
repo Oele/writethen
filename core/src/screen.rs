@@ -255,7 +255,7 @@ impl PageView {
                 lines: printed.iter().map(|(_, l)| l.clone()).collect(),
             };
             for ((shift, _), line) in printed.iter().zip(&page.lines) {
-                let mut pieces = print::pieces_with(doc, &page, line, markers);
+                let mut pieces = print::pieces(doc, &page, line, metrics);
                 for piece in &mut pieces {
                     piece.x += shift;
                 }

@@ -723,7 +723,8 @@ pub unsafe extern "C" fn wt_preview_json(session: *mut WtSession, view: i32, fir
     use writethen_core::preview::{self, PreviewView};
     unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| {
         let doc = s.document();
-        let count = print::print(&doc, s.metrics()).len();
+        let (date, time) = (s.clock.date_text(), s.clock.time_text());
+        let count = print::print(&doc, &printing(s.metrics(), &date, &time)).len();
         let view = match view {
             1 => PreviewView::Two,
             2 => PreviewView::Many,
@@ -744,6 +745,16 @@ pub unsafe extern "C" fn wt_preview_json(session: *mut WtSession, view: i32, fir
     })
 }
 
+/// The metrics text is printed with: markers hidden, date and time fields as the clock gives
+/// them.
+fn printing<'a>(
+    metrics: &'a dyn writethen_core::layout::Metrics,
+    date: &'a str,
+    time: &'a str,
+) -> writethen_core::layout::Shown<'a> {
+    writethen_core::layout::Shown { metrics, markers: false, page_icons: false, date, time }
+}
+
 /// The printed pages as JSON: `{"paper":[width,height],"pages":[{"number":1,"rule":y or null,
 /// "lines":[…]}]}`, lines as in `wt_view_json` with `top` in points from the paper's top edge
 /// and x from its left edge. The rule is the footnote rule's top: half a point thick, from
@@ -755,13 +766,16 @@ pub unsafe extern "C" fn wt_preview_json(session: *mut WtSession, view: i32, fir
 pub unsafe extern "C" fn wt_print_json(session: *mut WtSession) -> *mut c_char {
     let Some(s) = (unsafe { self::session(session) }) else { return std::ptr::null_mut() };
     let doc = s.document();
-    let pages: Vec<String> = print::print(&doc, s.metrics())
+    // Date and time fields print the time of printing (P16).
+    let (date, time) = (s.clock.date_text(), s.clock.time_text());
+    let metrics = printing(s.metrics(), &date, &time);
+    let pages: Vec<String> = print::print(&doc, &metrics)
         .iter()
         .map(|page| {
             let lines: Vec<String> = page
                 .lines
                 .iter()
-                .map(|l| line_json(l.top, l.height, l.baseline, &print::pieces(&doc, page, l)))
+                .map(|l| line_json(l.top, l.height, l.baseline, &print::pieces(&doc, page, l, &metrics)))
                 .collect();
             let rule = page.rule.map_or("null".to_owned(), |y| y.to_string());
             format!(r#"{{"number":{},"rule":{},"lines":[{}]}}"#, page.number, rule, lines.join(","))

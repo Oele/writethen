@@ -83,7 +83,7 @@ void wt_color(WtSession *session, uint16_t red, uint16_t green, uint16_t blue);
 
 /* The printed pages as JSON: {"paper":[w,h],"pages":[{"number":1,"rule":y or null,"lines":[...]}]},
    lines as in wt_view_json, in points from the paper's top and left edges; free with
-   wt_string_free. */
+   wt_string_free. Date and time fields print the clock's time: call wt_set_clock first. */
 char *wt_print_json(WtSession *session);
 /* Print Preview's pages for view 0 (one page), 1 (two) or 2 (many) from page `first`:
    {"pages":[{"page":0,"rect":{"x":…,"y":…,"width":…,"height":…},"label":{…} or null}]},
