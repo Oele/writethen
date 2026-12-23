@@ -64,6 +64,15 @@ pub unsafe extern "C" fn web_open_text(text: *const c_char, line_breaks: i32) ->
     unsafe { writethen_ffi::wt_session_open_text(text, line_breaks, metrics()) }
 }
 
+/// What Show Clipboard shows: see `wt_clipboard_session`.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_clipboard(session: *mut WtSession) -> *mut WtSession {
+    unsafe { writethen_ffi::wt_clipboard_session(session, metrics()) }
+}
+
 /// Starts a merge: see `wt_merge_new`.
 ///
 /// # Safety

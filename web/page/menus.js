@@ -35,7 +35,8 @@ const MENUS = {
       named("Find/Replace…", "find", "alt+f"), named("Find Again", "findAgain", "alt+g"), LINE,
       named("Check Spelling…", "spelling", "alt+e"),
       named(entire ? "Count…" : "Count Selection…", "count"),
-      { ...named("Change Case…", "changeCase", "alt+shift+w"), off: entire },
+      { ...named("Change Case…", "changeCase", "alt+shift+w"), off: entire }, LINE,
+      named(document.getElementById("clipboard").hidden ? "Show Clipboard" : "Hide Clipboard", "clipboard"),
     ];
   },
   Format: (s) => [

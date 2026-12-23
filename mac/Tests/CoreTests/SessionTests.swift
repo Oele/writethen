@@ -61,6 +61,9 @@ final class SessionTests: XCTestCase {
         other.key("alt+v")
         XCTAssertEqual(other.view.lines[0].pieces.map(\.style), [.italic])
         XCTAssertFalse(other.setClipboard(Data([0, 1, 2])))
+        let shown = try XCTUnwrap(other.clipboardSession(measurer: Even())).view.lines
+        XCTAssertEqual(shown.map { $0.pieces.map(\.text) }, [["copied"]])
+        XCTAssertNil(Session(measurer: Even()).clipboardSession(measurer: Even()))
     }
 
     func testEverythingTheCoreSaysCanBeRead() {

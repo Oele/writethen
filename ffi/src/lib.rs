@@ -1734,6 +1734,17 @@ pub unsafe extern "C" fn wt_export(session: *mut WtSession, kind: i32) -> *mut c
         .map_or(std::ptr::null_mut(), into_c)
 }
 
+/// What a paste would put in as a document of its own, for Edit ▸ Show Clipboard; null if nothing
+/// was copied. Free with wt_session_free.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_clipboard_session(session: *mut WtSession, metrics: WtMetrics) -> *mut WtSession {
+    let clip = unsafe { self::session(session) }.and_then(|s| s.clipboard_document());
+    clip.map_or(std::ptr::null_mut(), |doc| start(Session::open(doc, ShellMetrics(metrics))))
+}
+
 /// What the session copied or cut last, for the system's clipboard: 0 as text (UTF-8), 1 as RTF.
 /// Null if there is nothing. Free with wt_string_free.
 ///

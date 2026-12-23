@@ -366,6 +366,12 @@ public final class Session {
 
     public func setClipboard(text: String) { wt_set_clipboard_text(session, text) }
 
+    /// What Paste would put in, as a document of its own, for Show Clipboard.
+    public func clipboardSession(measurer: TextMeasurer) -> Session? {
+        let measured = MeasuredText(measurer)
+        return wt_clipboard_session(session, measured.functions).map { Session($0, measured) }
+    }
+
     // MARK: Merging
 
     /// File ▸ Merge…: the document as a letter, with the records `from` to `to` of its data

@@ -70,7 +70,14 @@ Straight quotation marks, once chosen, are what is typed from then on, also in a
 
 **Change Case…** (needs a selection) *Change case of selected text to:* with the buttons Capitalize Words, Lowercase, Uppercase (default) and Cancel.
 
-**Show Clipboard** opens a window *Clipboard* at the bottom left of the screen.
+**Show Clipboard** opens a window *Clipboard* at the bottom left of the screen, with scroll bars, a zoom box and a close box (CB1, seven variants, once each).
+
+- It shows what was copied or cut last with its formats, laid out as on a page: a centred paragraph stands where it stands in the document (ruler). It opens scrolled past the page's margins, 14 points before the text's left margin. With nothing copied it is empty (empty).
+- It follows: while it lies beside the document, the next copy or cut shows in it at once (live).
+- It is an ordinary window: a click in the document puts that in front of it (text). While it is in front the item reads *Hide Clipboard*, the Format, Custom, Font, Size and Style menus are off, and so are Cut, Copy, Paste and Clear.
+- Nothing in it can be selected: a double click does nothing, and Select All selects the document's text. Typing brings *Click in the current document before typing.* (select). ⌘W closes it (empty).
+
+WriteThen's stays in front of the document and leaves the document the keyboard, so nothing has to be clicked before typing.
 
 ## Format
 

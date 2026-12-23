@@ -144,6 +144,12 @@ final class MainMenu: NSObject, NSMenuDelegate {
             },
             CommandItem("Change Case…", "w", shift: true, state: { .init(enabled: $0.hasSelection) }) {
                 Dialogs.changeCase($0)
+            }, line,
+            CommandItem(
+                "Show Clipboard",
+                state: { _ in .init(title: Panels.clipboard.isOpen ? "Hide Clipboard" : "Show Clipboard") }
+            ) { _ in
+                if Panels.clipboard.isOpen { Panels.clipboard.panel.orderOut(nil) } else { Panels.clipboard.open() }
             },
         ])
     }

@@ -6,6 +6,7 @@ import {
   alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, focusText, lineDialog, pageDialog, pageSetupDialog,
   preferencesDialog, saveDialog, sizeDialog, tableDialog,
 } from "./dialogs.js";
+import { buildClipboard } from "./clipboard.js";
 import { buildFind } from "./find.js";
 import { buildMenus } from "./menus.js";
 import { buildMerging } from "./merge.js";
@@ -127,25 +128,53 @@ const base64 = (bytes) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).
 let copied = {}; // what this document put on the system's clipboard
 let latest = {}; // what a document in any of WriteThen's tabs put there last
 const tabs = new BroadcastChannel("writethen");
-tabs.onmessage = ({ data }) => (data === "latest?" ? latest.all && tabs.postMessage(latest) : (latest = data));
+tabs.onmessage = ({ data }) => (data === "latest?" ? latest.all && tabs.postMessage(latest) : isLatest(data));
+/** Now this is on the system's clipboard. */
+function isLatest(put) {
+  latest = put;
+  clipboard.refresh(put);
+}
 tabs.postMessage("latest?");
 function copy(key) {
   const some = view.highlight.length > 0 || view.chosen;
   act((s) => s.say("key", key));
   const bytes = some && session.bytes("clipboard");
   if (!bytes) return null;
-  latest = copied = { all: base64(bytes), text: session.text("clipboard_text", 0) };
-  tabs.postMessage(latest);
+  copied = { all: base64(bytes), text: session.text("clipboard_text", 0) };
+  isLatest(copied);
+  tabs.postMessage(copied);
   return copied;
 }
+const bytesOf = (all) => Uint8Array.from(atob(all), (c) => c.charCodeAt(0));
 function paste(all, text) {
-  if (all && all !== copied.all && session.setClipboard(Uint8Array.from(atob(all), (c) => c.charCodeAt(0)))) copied = {};
+  if (all && all !== copied.all && session.setClipboard(bytesOf(all))) copied = {};
   else if (!all && text && text !== copied.text) {
     session.say("set_clipboard_text", text);
     copied = {};
   }
   act((s) => s.say("key", "alt+v"));
 }
+/** What is on the system's clipboard, for `paste`. A page may read its text only; the formats come
+    from the tab that copied it. */
+async function onClipboard() {
+  const text = await navigator.clipboard?.readText().catch(() => "");
+  return [!text || text === latest.text ? latest.all : null, text];
+}
+const clipboard = buildClipboard($("clipboard"), async (known) => {
+  const [all, text] = known ? [known.all] : await onClipboard();
+  const holder = Session.create();
+  if (all) holder.setClipboard(bytesOf(all));
+  else if (text) holder.say("set_clipboard_text", text);
+  const clip = holder.clip();
+  holder.close();
+  return clip;
+}, focusText);
+// Something may have been copied in another program; looking must not make the browser ask.
+window.addEventListener("focus", async () => {
+  if ($("clipboard").hidden) return;
+  const allowed = await navigator.permissions?.query({ name: "clipboard-read" }).catch(() => null);
+  if (allowed?.state === "granted") clipboard.refresh();
+});
 /** Copy and Cut from the menu: the browser sends the event the keys send. */
 function clip(event, key) {
   focusText();
@@ -423,11 +452,8 @@ const commands = {
   "alt+s": save,
   cut: () => clip("cut", "alt+x"),
   copy: () => clip("copy", "alt+c"),
-  // A page may read the clipboard's text only; the formats come from the tab that copied it.
-  paste: async () => {
-    const text = await navigator.clipboard?.readText().catch(() => "");
-    paste(!text || text === latest.text ? latest.all : null, text);
-  },
+  paste: async () => paste(...(await onClipboard())),
+  clipboard: clipboard.toggle,
   key: (k) => act((s) => s.say("key", k)),
   call: (f, ...args) => act((s) => s.call(f, ...args)),
   font: (f) => act((s) => s.say("font", f)),
@@ -510,4 +536,4 @@ window.addEventListener("beforeunload", (e) => session.call("changed") && e.prev
 resized.observe(desk);
 refresh();
 focusText();
-window.writethen = { get session() { return session; }, get view() { return view; }, act };
+window.writethen = { get session() { return session; }, get view() { return view; }, act, clipboard };

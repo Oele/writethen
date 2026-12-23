@@ -55,3 +55,29 @@ pageTest("Cut, Copy and Paste from the menu, also to another tab", async (tab, o
   await other.menu("Edit", "Paste");
   await becomes("the text cut elsewhere", () => other.text(), "-a\nb");
 });
+
+pageTest("Show Clipboard", async (tab, open) => {
+  const shown = (t = tab) => t.page.evaluate(() =>
+    (window.writethen.clipboard.view?.lines ?? []).map((l) => l.pieces.map((p) => `${p.text}/${p.style}`).join(" ")));
+  const panel = tab.page.locator("#clipboard");
+  await write(tab, "from elsewhere\nsecond");
+  await tab.menu("Edit", "Show Clipboard");
+  await becomes("the Clipboard window", () => shown(), ["from elsewhere/0", "second/0"]);
+  await tab.type("Alpha ");
+  await tab.press("⌘b");
+  await tab.type("bravo");
+  assert.deepEqual(await tab.text(), "Alpha bravo", "the document keeps the keyboard");
+  await tab.press("⌘a", "⌘c");
+  await becomes("what was copied here", () => shown(), ["Alpha /0 bravo/1"]);
+  const other = await open();
+  await other.type("Charlie");
+  await other.press("⌘a", "⌘x");
+  await becomes("what was cut in another tab", () => shown(), ["Charlie/0"]);
+  await tab.page.bringToFront();
+  await tab.menu("Edit", "Hide Clipboard");
+  assert.equal(await panel.isVisible(), false);
+  await tab.menu("Edit", "Show Clipboard");
+  await becomes("the Clipboard window", () => shown(), ["Charlie/0"]);
+  await panel.locator(".close").click();
+  assert.equal(await panel.isVisible(), false);
+});

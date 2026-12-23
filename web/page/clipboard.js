@@ -1,0 +1,42 @@
+// Edit ▸ Show Clipboard (spec/dialogs.md): a small window with what was copied last.
+
+import { drawView, viewSize } from "./draw.js";
+
+/** `read` gives what Paste would put in, as a session of its own, or null; it gets what `refresh`
+    was told is there, if anything. */
+export function buildClipboard(panel, read, focusText) {
+  panel.innerHTML = `<h2>Clipboard</h2><button class="close" title="Close" aria-label="Close">×</button>
+    <div class="clip" tabindex="0"><div><canvas></canvas></div></div>`;
+  const [scroller, space, canvas] = [".clip", ".clip > div", "canvas"].map((s) => panel.querySelector(s));
+  let clip = null;
+  let view = null;
+
+  const draw = () => {
+    canvas.hidden = !view;
+    if (view) drawView(canvas, view, scroller.scrollTop, space.clientWidth, scroller.clientHeight, false, (id) => clip.picture(id));
+  };
+  async function refresh(known) {
+    if (panel.hidden) return;
+    const next = await read(known);
+    clip?.close();
+    clip = next;
+    view = clip?.json("view_json") ?? null;
+    const { width, height } = view ? viewSize(view) : { width: 1, height: 1 };
+    space.style.width = `${width}px`;
+    space.style.height = `${height}px`;
+    // The margins are less interesting than the text.
+    const left = Math.min(...(view?.lines ?? []).flatMap((l) => l.pieces.slice(0, 1).map((p) => p.x)));
+    scroller.scrollTo(Math.max(Number.isFinite(left) ? left - 14 : 0, 0), Math.max((view?.lines[0]?.top ?? 0) - 4, 0));
+    draw();
+  }
+  function toggle() {
+    panel.hidden = !panel.hidden;
+    if (panel.hidden) focusText();
+    return refresh();
+  }
+  scroller.addEventListener("scroll", draw);
+  new ResizeObserver(draw).observe(scroller);
+  panel.querySelector(".close").addEventListener("click", toggle);
+  panel.addEventListener("keydown", (e) => e.key === "Escape" && toggle());
+  return { toggle, refresh, get view() { return view; } };
+}

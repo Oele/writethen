@@ -388,11 +388,13 @@ char *wt_field_names_text(const char *text, int32_t line_breaks);
    (kind 0 text, 1 RTF; wt_string_free) and wt_clipboard (for other documents of WriteThen;
    wt_bytes_free) give; null if nothing was copied. Before a paste, if the system's clipboard has
    changed since, it gives the session what is there with wt_set_clipboard (false: not from
-   WriteThen) or wt_set_clipboard_text. */
+   WriteThen) or wt_set_clipboard_text. wt_clipboard_session gives what a paste would put in as a
+   document of its own, for Edit > Show Clipboard (null: nothing; wt_session_free). */
 char *wt_clipboard_text(WtSession *session, int32_t kind);
 uint8_t *wt_clipboard(WtSession *session, size_t *len);
 bool wt_set_clipboard(WtSession *session, const uint8_t *data, size_t len);
 void wt_set_clipboard_text(WtSession *session, const char *text);
+WtSession *wt_clipboard_session(WtSession *session, WtMetrics metrics);
 void wt_bytes_free(uint8_t *bytes, size_t len);
 
 #ifdef __cplusplus

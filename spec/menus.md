@@ -51,7 +51,7 @@ The first item is "About WriteNow…". The rest is the system's Apple menu.
 | Count…; Count Selection… with text selected (T9) | |
 | Change Case… *(off)* | ⇧⌘W |
 | — | |
-| Show Clipboard | |
+| Show Clipboard *(Hide Clipboard while its window is in front)* | |
 
 Find Again: [find.md](find.md).
 

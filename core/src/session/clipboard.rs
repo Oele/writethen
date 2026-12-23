@@ -68,6 +68,11 @@ impl<M: Metrics> Session<M> {
         Some(bytes)
     }
 
+    /// The clipboard as a document, for Edit ▸ Show Clipboard.
+    pub fn clipboard_document(&self) -> Option<Document> {
+        self.clipboard.as_ref().map(|clip| self.clip_document(clip))
+    }
+
     /// The clipboard as RTF.
     pub fn clipboard_rtf(&self) -> Option<String> {
         self.clipboard.as_ref().map(|clip| rtf::to_rtf(&self.clip_document(clip)))

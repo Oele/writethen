@@ -1,0 +1,93 @@
+import AppKit
+import Core
+
+/// Edit ▸ Show Clipboard (spec/dialogs.md): a small window with what was copied last, in WriteThen
+/// or in another program.
+final class ClipboardWindow: ToolPanel {
+    private let clip = ClipView()
+    /// The pasteboard's count when the window looked last.
+    private var count = -1
+    private var looking: Timer?
+
+    init() {
+        let scroll = NSScrollView()
+        scroll.documentView = clip
+        (scroll.hasVerticalScroller, scroll.hasHorizontalScroller) = (true, true)
+        scroll.backgroundColor = .white
+        super.init("Clipboard", scroll, size: NSSize(width: 476, height: 130))
+    }
+
+    override func place(at document: NSRect) {
+        panel.setFrameOrigin(NSPoint(x: document.minX + 14, y: document.minY + 14))
+    }
+
+    override func open() {
+        look()
+        super.open()
+        // Nothing tells that something was copied in another program.
+        looking?.invalidate()
+        looking = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
+            if let self, self.isOpen { self.look() } else { timer.invalidate() }
+        }
+    }
+
+    /// The lines it shows (for SelfTest).
+    var lines: [String] { (clip.shown?.lines ?? []).map { $0.pieces.map(\.text).joined() } }
+
+    func look() {
+        let board = NSPasteboard.general
+        guard board.changeCount != count else { return }
+        count = board.changeCount
+        let holder = Session(measurer: Fonts.shared)
+        if let clipping = board.data(forType: .writeThen), holder.setClipboard(clipping) {
+        } else if let text = board.string(forType: .string) {
+            holder.setClipboard(text: text)
+        }
+        let copied = holder.clipboardSession(measurer: Fonts.shared)
+        clip.show(copied, copied == nil ? NSImage(pasteboard: board) : nil)
+    }
+}
+
+/// The document made of what was copied, or a picture of another program.
+private final class ClipView: NSView {
+    private(set) var shown: View?
+    private var clip: Session?
+    private var image: NSImage?
+    private var pictures: [Int: CGImage] = [:]
+
+    override var isFlipped: Bool { true }
+
+    func show(_ clip: Session?, _ image: NSImage?) {
+        (self.clip, self.image, pictures) = (clip, image, [:])
+        shown = clip?.view
+        if let shown {
+            setFrameSize(NSSize(width: shown.size.width, height: shown.size.height))
+            // The margins are less interesting than the text.
+            let left = shown.lines.compactMap { $0.pieces.first?.x }.min() ?? 0
+            scroll(NSPoint(x: max(left - 14, 0), y: max((shown.lines.first?.top ?? 0) - 4, 0)))
+        } else {
+            setFrameSize(image?.size ?? NSSize(width: 1, height: 1))
+            scroll(NSPoint.zero)
+        }
+        needsDisplay = true
+    }
+
+    override func draw(_ dirty: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        if let shown {
+            let drawing = Drawing(context: context) { [weak self] in self?.picture($0) }
+            drawing.draw(shown, in: dirty, highlight: CGColor(gray: 0.8, alpha: 1), caret: false)
+        } else if let image {
+            image.draw(
+                in: bounds, from: NSRect.zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+    }
+
+    private func picture(_ id: Int) -> CGImage? {
+        if let made = pictures[id] { return made }
+        guard let (pixels, width, height) = clip?.picture(id) else { return nil }
+        let image = CGImage.of(pixels, width: width, height: height)
+        pictures[id] = image
+        return image
+    }
+}

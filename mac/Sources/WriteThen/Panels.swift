@@ -12,10 +12,11 @@ class ToolPanel: NSObject, NSWindowDelegate {
     /// The front document's window; AppKit's main window is never one of the panels.
     var front: DocumentWindowController? { DocumentWindowController.front }
 
-    init(_ title: String, _ content: NSView, closable: Bool = true) {
-        panel = Window(
-            contentRect: .zero, styleMask: closable ? [.titled, .closable, .utilityWindow] : [.titled, .utilityWindow],
-            backing: .buffered, defer: true)
+    /// With a `size` it can be made larger and smaller; otherwise it is as large as its content.
+    init(_ title: String, _ content: NSView, closable: Bool = true, size: NSSize? = nil) {
+        var style: NSWindow.StyleMask = closable ? [.titled, .closable, .utilityWindow] : [.titled, .utilityWindow]
+        if size != nil { style.insert(.resizable) }
+        panel = Window(contentRect: .zero, styleMask: style, backing: .buffered, defer: true)
         super.init()
         panel.title = title
         panel.isFloatingPanel = true
@@ -23,19 +24,20 @@ class ToolPanel: NSObject, NSWindowDelegate {
         panel.isReleasedWhenClosed = false
         panel.delegate = self
         panel.contentView = content
-        panel.setContentSize(content.fittingSize)
+        panel.setContentSize(size ?? content.fittingSize)
         panel.setFrameAutosaveName(title)
     }
 
     var isOpen: Bool { panel.isVisible }
 
-    /// Puts it below the top right corner of the document, unless it has been moved before.
     func open() {
-        if !panel.setFrameUsingName(panel.title), let window = front?.window {
-            let frame = window.frame
-            panel.setFrameTopLeftPoint(NSPoint(x: frame.maxX - 40, y: frame.maxY - 90))
-        }
+        if !panel.setFrameUsingName(panel.title), let window = front?.window { place(at: window.frame) }
         panel.orderFront(nil)
+    }
+
+    /// Where it opens unless it has been moved before: below the top right corner of the document.
+    func place(at document: NSRect) {
+        panel.setFrameTopLeftPoint(NSPoint(x: document.maxX - 40, y: document.maxY - 90))
     }
 
     /// Shows what the front document has now.
@@ -49,6 +51,7 @@ enum Panels {
     static let style = StylePanel()
     static let table = TablePalette()
     static let merge = MergeHelper()
+    static let clipboard = ClipboardWindow()
 
     /// Something changed in `controller`'s document, or it came to the front.
     static func update(_ controller: DocumentWindowController) {

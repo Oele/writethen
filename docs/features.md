@@ -41,7 +41,7 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 | Copying with formats to other programs | yes | part | Web: RTF, as far as the browser passes it on. |
 | Pasting text from other programs | yes | yes | |
 | Clear and Select All | yes | yes | |
-| Show Clipboard | no | no | No window that shows what was copied. |
+| Show Clipboard | yes | yes | It stays in front of the document. Web: what another program copied shows when the browser lets the page look. |
 | Count… and Count Selection… | yes | yes | |
 | Change Case… | yes | yes | |
 

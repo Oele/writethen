@@ -260,6 +260,11 @@ export async function loadCore(url) {
       wasm.web_free(size, 4);
       return bytes;
     }
+    /** What Paste would put in, as a document of its own; null if there is nothing. */
+    clip() {
+      const at = wasm.web_clipboard(this.at);
+      return at ? new Session(at) : null;
+    }
     /** What Paste is to put in, from another document's `bytes("clipboard")`: whether it was that. */
     setClipboard(bytes) {
       return !!withBytes(bytes, (p, n) => wasm.wt_set_clipboard(this.at, p, n));
