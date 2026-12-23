@@ -4131,6 +4131,34 @@ impl<M: Metrics> Session<M> {
         self.typing = None;
     }
 
+    /// The Merge Helper's Insert Command and Insert Fieldname: a text in the place of the
+    /// selection, with the insertion point behind it (MG4 selected, within). Undo calls it
+    /// "Replace" (undo).
+    pub fn insert_merge_text(&mut self, text: &str) {
+        self.replace_selection(text);
+        self.caret(self.selection.end());
+    }
+
+    /// The name in the letter's DATA command: the Merge Helper asks for no document then (MG4
+    /// named).
+    pub fn data_command(&self) -> Option<String> {
+        crate::merge::data_command(self.main_story()).map(|(_, _, name)| name)
+    }
+
+    /// The Merge Helper's data document: the command that names it goes in the place of the one
+    /// the letter has (MG4 dataagain), or to the start of the main text (fields). Without a
+    /// name, for Cancel, the insertion point goes to the start all the same (cancel).
+    pub fn insert_data_command(&mut self, name: Option<&str>) {
+        self.show(ViewKind::Document);
+        self.retarget(Part::Body);
+        self.caret(Position::new(0, 0));
+        let Some(name) = name else { return };
+        if let Some((start, end, _)) = crate::merge::data_command(&self.story) {
+            self.selection = Selection { anchor: start, active: end, goal_x: None };
+        }
+        self.insert_merge_text(&format!("«DATA {name}»"));
+    }
+
     /// Types text over the selection. Straight quotes become curly ones, as WriteNow's Smart
     /// Quotes (on in a new document) makes them.
     pub fn type_text(&mut self, text: &str) {

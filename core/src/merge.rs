@@ -15,6 +15,11 @@ pub struct Data {
 }
 
 impl Data {
+    /// In lower case, as the Merge Helper puts them into the text (MG4).
+    pub fn names(&self) -> &[String] {
+        &self.names
+    }
+
     /// Reads the main text: a record to a paragraph, the first with the fields' names; `None` when
     /// it holds no names. Tabs and commas part the fields, also both in one record, and the
     /// spaces around a field do not count. A field in quotation marks, straight or curly, may hold
@@ -61,7 +66,8 @@ impl Data {
             records.push(record);
         }
         let mut records = records.into_iter();
-        Some(Data { names: records.next()?, records: records.collect() })
+        let names = records.next()?.iter().map(|name| name.to_lowercase()).collect();
+        Some(Data { names, records: records.collect() })
     }
 }
 
@@ -128,8 +134,11 @@ pub struct Merge {
     /// What the shell found for the names in DATA and INCLUDE.
     documents: Vec<(String, Option<Document>)>,
     answer: Option<String>,
+    /// The last step was a question.
+    asked: bool,
     /// The letters so far.
     merged: Option<Document>,
+    done: bool,
     copy: Copy,
 }
 
@@ -204,13 +213,16 @@ impl Merge {
             set: Vec::new(),
             documents: Vec::new(),
             answer: None,
+            asked: false,
             merged: None,
+            done: false,
         }
     }
 
     /// Goes on until the merge is done or needs something.
     pub fn step(&mut self, metrics: &impl Metrics) -> Step {
-        loop {
+        self.asked = false;
+        while !self.done {
             let Some(tag) = self.copy.next_tag() else {
                 if let Some(step) = self.end_part(metrics) {
                     return step;
@@ -221,6 +233,7 @@ impl Merge {
                 return step;
             }
         }
+        Step::Done
     }
 
     /// The document a step asked for, or `None` if there is none.
@@ -233,8 +246,16 @@ impl Merge {
         self.answer = Some(text.to_owned());
     }
 
-    /// The letters made so far, as a new document.
-    pub fn finish(self) -> Document {
+    /// The letters made so far, as a new document: when the merge was stopped, the one it stopped
+    /// in too, with its commands from there on (MG2 stop), or as an empty page when that was at a
+    /// question (askstop).
+    pub fn finish(mut self) -> Document {
+        if !self.done {
+            if self.asked {
+                self.copy.empty();
+            }
+            self.keep(Copy::of(&Document::default()));
+        }
         self.merged.unwrap_or_default()
     }
 
@@ -245,7 +266,7 @@ impl Merge {
             return Some(value.to_owned());
         }
         let data = self.data.as_ref()?;
-        let i = data.names.iter().position(|n| n.to_lowercase() == name)?;
+        let i = data.names.iter().position(|n| *n == name)?;
         Some(data.records.get(self.record).and_then(|r| r.get(i)).cloned().unwrap_or_default())
     }
 
@@ -256,7 +277,9 @@ impl Merge {
             Value::Asked(message) => message,
         };
         let name = field.trim_matches(' ').to_lowercase();
-        self.answer.take().ok_or_else(|| Step::Ask {
+        let answer = self.answer.take();
+        self.asked = answer.is_none();
+        answer.ok_or_else(|| Step::Ask {
             message: if message.is_empty() { format!("What is the value of {name}?") } else { message },
             before: self.kept(&name).unwrap_or_default().to_owned(),
         })
@@ -312,7 +335,8 @@ impl Merge {
         // Styles that came with an included document stay.
         self.letter.styles = self.copy.document.styles.clone();
         self.keep(Copy::of(&self.letter));
-        (self.record >= self.end()).then_some(Step::Done)
+        self.done = self.record >= self.end();
+        None
     }
 
     /// Puts the letter that is ready behind the others and goes on with another.
@@ -407,10 +431,14 @@ impl Merge {
             }
             Command::Omit => {
                 self.record += 1;
-                self.letter.styles = std::mem::take(&mut self.copy.document.styles);
-                self.copy = Copy::of(&self.letter);
-                if self.record >= self.end() {
-                    return Some(Step::Done);
+                self.letter.styles = self.copy.document.styles.clone();
+                if self.record < self.end() {
+                    self.copy = Copy::of(&self.letter);
+                } else {
+                    // The page begun for the letter stays (MG2 omitlast).
+                    self.copy.empty();
+                    self.keep(Copy::of(&self.letter));
+                    self.done = true;
                 }
             }
             Command::Next => {
@@ -474,28 +502,8 @@ impl Copy {
         }
     }
 
-    /// The next command or field from `from` on; without a », it runs to the end of the story.
     fn tag_from(&mut self, from: Position) -> Option<Tag> {
-        let end = self.end();
-        let paragraphs = &self.story().paragraphs;
-        let start = (from.paragraph..paragraphs.len()).find_map(|p| {
-            let skip = if p == from.paragraph { from.offset } else { 0 };
-            Some(Position::new(p, skip + paragraphs[p].text()[skip..].find('«')?))
-        })?;
-        let mut text = String::new();
-        let mut skip = start.offset + '«'.len_utf8();
-        for (p, paragraph) in paragraphs.iter().enumerate().skip(start.paragraph) {
-            let rest = &paragraph.text()[skip..];
-            if let Some(at) = rest.find('»') {
-                text.push_str(&rest[..at]);
-                return Some(Tag { start, end: Position::new(p, skip + at + '»'.len_utf8()), text });
-            }
-            text.push_str(rest);
-            text.push('\r');
-            skip = 0;
-        }
-        text.pop();
-        Some(Tag { start, end, text })
+        tag_from(self.story(), from)
     }
 
     fn next_tag(&mut self) -> Option<Tag> {
@@ -598,6 +606,13 @@ impl Copy {
         self.replace(tag, "");
     }
 
+    /// Leaves an empty letter.
+    fn empty(&mut self) {
+        self.part = Part::Body;
+        let end = self.end();
+        self.cut(Position::new(0, 0), end);
+    }
+
     /// Takes out a tag and the rest of the story, for a NEXT without a next record.
     fn cut_off(&mut self, tag: &Tag) {
         let end = self.end();
@@ -605,6 +620,69 @@ impl Copy {
         self.go_to(tag.start);
         self.open = 0;
     }
+}
+
+/// The next command or field from `from` on: up to », or without one up to and with the
+/// paragraph's end (MG2 lines). A value in quotation marks may hold both (setparas,
+/// quotedend), and goes on to the story's end when the second mark is missing (openquote).
+fn tag_from(story: &Story, from: Position) -> Option<Tag> {
+    let paragraphs = &story.paragraphs;
+    let start = (from.paragraph..paragraphs.len()).find_map(|p| {
+        let skip = if p == from.paragraph { from.offset } else { 0 };
+        Some(Position::new(p, skip + paragraphs[p].text()[skip..].find('«')?))
+    })?;
+    let first = start.offset + '«'.len_utf8();
+    let mut text = paragraphs[start.paragraph].text()[first..].to_owned();
+    let mut ends = tag_end(&text);
+    for p in &paragraphs[start.paragraph + 1..] {
+        if ends.is_some() {
+            break;
+        }
+        text.push('\r');
+        text.push_str(p.text());
+        ends = tag_end(&text);
+    }
+    let at = ends.unwrap_or(text.len());
+    let mark = text[at..].chars().next().map_or(0, char::len_utf8);
+    let last = paragraphs.len() - 1;
+    let end = if at == text.len() {
+        Position::new(last, paragraphs[last].text().len())
+    } else {
+        after(start, &text[..at + mark], '«'.len_utf8())
+    };
+    text.truncate(at);
+    Some(Tag { start, end, text })
+}
+
+/// Where a letter's first DATA command stands, and the name in it.
+pub(crate) fn data_command(story: &Story) -> Option<(Position, Position, String)> {
+    let mut at = Position::new(0, 0);
+    while let Some(tag) = tag_from(story, at) {
+        if let Command::Data(name) = Command::read(&tag.text) {
+            return Some((tag.start, tag.end, name));
+        }
+        at = tag.end;
+    }
+    None
+}
+
+/// Where the text of a tag ends in `text`, which starts with it; `None` if that goes on in the
+/// next paragraph, or does not come at all.
+fn tag_end(text: &str) -> Option<usize> {
+    let (mut quoted, mut value) = (false, false);
+    for (at, c) in text.char_indices() {
+        match c {
+            _ if quoted => quoted = !is_quote(c),
+            '»' | '\r' => return Some(at),
+            '=' | '≠' | '<' | '>' | '≤' | '≥' => value = true,
+            ' ' => {}
+            _ => {
+                quoted = value && is_quote(c);
+                value = false;
+            }
+        }
+    }
+    None
 }
 
 /// The place behind the first `skip` bytes at `start` and then `text`.
@@ -772,7 +850,7 @@ mod tests {
         assert_eq!(read(""), None);
         let (names, records) =
             read("Name, City\tAge\r\rAnn ,\t30\r\t\rBob\r\"a, \"\"b\"\"\rc\",“d”,e\"f,").unwrap();
-        assert_eq!(names, strings(&["Name", "City", "Age"]));
+        assert_eq!(names, strings(&["name", "city", "age"]));
         let want = [&["Ann", "", "30"][..], &["", ""], &["Bob"], &["a, \"b\"\rc", "d", "e\"f", ""]];
         assert_eq!(records, want.map(strings));
     }
@@ -789,6 +867,8 @@ mod tests {
         assert_eq!(ranged(Some(3), Some(9)), "Carla");
         assert_eq!(merged("«Name» «NEXT»«Name»", CITIES), "Ann Bob|Carla ");
         assert_eq!(merged("«Name»«IF City = Rome»«OMIT»«ENDIF»", CITIES), "Ann|Carla");
+        assert_eq!(merged("«Name»\r«IF City = Oslo»«OMIT»«ENDIF»", CITIES), "Ann/|Bob/|");
+        assert_eq!(merged("«Name\rfrom «City», «Age", "Name,City,Age\rAnn,Paris,30"), "Annfrom Paris, 30");
         assert_eq!(merged("«Name»", "Name\r\"Ann\rBell\""), "Ann/Bell");
     }
 
@@ -808,6 +888,8 @@ mod tests {
 
     #[test]
     fn values_asked_for() {
+        assert_eq!(merged("«SET a = \"1\r»\"»«a»", "Name\rAnn"), "1/»");
+        assert_eq!(merged("«Name»«SET a = \"1»«a»\r«Name»", "Name\rAnn"), "Ann");
         assert_eq!(merged("«SET Word = \"Hello\"»«Word» «Name»", CITIES), "Hello Ann|Hello Bob|Hello Carla");
         let ask = |message: &str, before: &str| Step::Ask { message: message.into(), before: before.into() };
         let (steps, out) = run("«SET Word =?»«word»", CITIES, [None, None], &["Hi"]);
@@ -836,6 +918,15 @@ mod tests {
             wrong("«INCLUDE more»-«INCLUDE more»", Problem::NoDocument),
             "some Ann/more-«INCLUDE more#»"
         );
+        // Stopped at a problem, the letter keeps the commands behind it.
+        let mut merge = Merge::new(text("«Name»«IF City»."), None, None);
+        assert_eq!(merge.step(&ScreenMetrics::default()), Step::Problem(Problem::NoField));
+        assert_eq!(merge.finish().body.text(), format!("«Name{}»«IF City».", note(Problem::NoField)));
+        // Stopped at a question, it is an empty page.
+        let mut merge = Merge::new(text("Dear «ASK Word =?»you."), None, None);
+        let ask = Step::Ask { message: "What is the value of word?".into(), before: String::new() };
+        assert_eq!(merge.step(&ScreenMetrics::default()), ask);
+        assert_eq!(merge.finish().body.text(), "");
         let mut merge = Merge::new(text("«DATA people»«Name»"), None, None);
         let step = merge.step(&ScreenMetrics::default());
         assert_eq!(step, Step::Document { name: "people".into(), data: true });
@@ -886,6 +977,7 @@ mod tests {
                 };
                 let mut answers = match name {
                     "ask" => ["One", "Two", "Three"].iter(),
+                    "askname" | "askcancel" | "askstop" => ["One"].iter(),
                     _ => ["Hi all"].iter(),
                 };
                 let mut merge = Merge::new(read(".letter.wn").unwrap(), range[0], range[1]);
@@ -896,7 +988,13 @@ mod tests {
                             let document = read(&format!(".{name}.wn"));
                             merge.provide(&name, document);
                         }
+                        Step::Ask { .. }
+                            if ["askcancel", "askstop"].contains(&name) && answers.len() == 0 =>
+                        {
+                            break;
+                        }
                         Step::Ask { .. } => merge.answer(answers.next().unwrap_or(&"")),
+                        Step::Problem(_) if name.starts_with("stop") => break,
                         Step::Problem(_) => {}
                     }
                 }

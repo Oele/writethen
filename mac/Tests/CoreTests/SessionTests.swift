@@ -185,6 +185,29 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(session.undoItem.prefix(4), "Undo")
     }
 
+    func testMerging() {
+        let letter = Session(text: "«ASK Word =?Which»«Word» «Name»«Street»", lineBreaks: false, measurer: Even())
+        letter.insertDataCommand("people")
+        letter.insertMergeText("«NEXT»")
+        letter.insertDataCommand("others")
+        XCTAssertTrue(letter.text(lineBreaks: false).hasPrefix("«DATA others»«NEXT»«ASK"))
+        XCTAssertEqual(letter.dataCommand, "others")
+        letter.key("alt+z")
+        let people = MergeSource.text("Name\tCity\nAnn\tParis\nBob\tRome\nCarla\tOslo", lineBreaks: false)
+        XCTAssertEqual(people.fieldNames, ["name", "city"])
+        XCTAssertNil(MergeSource.document(Data([1, 2])).fieldNames)
+        let merge = letter.merge(from: 2, to: nil)
+        XCTAssertEqual(merge.step(), .document(name: "people", data: true))
+        merge.provide(people)
+        XCTAssertEqual(merge.step(), .ask(message: "Which", before: ""))
+        merge.answer("Dear")
+        XCTAssertEqual(merge.step(), .problem("Merge error:  Unrecognized field name.  It may be misspelled."))
+        XCTAssertEqual(merge.step(), .done)
+        let merged = merge.finish()
+        XCTAssertEqual(merged.text(lineBreaks: false).prefix(17), "Dear Carla«Street")
+        XCTAssertTrue(merged.changed)
+    }
+
     func testAHorizontalLine() throws {
         let session = Session(measurer: Even())
         session.insertLine(7, fill: 3)

@@ -97,6 +97,33 @@ export async function loadCore(url) {
     return canvas;
   };
 
+  /** A merge under way; `finish` or `close` ends it. */
+  class Merge {
+    constructor(at) {
+      this.at = at;
+    }
+    /** What it needs to go on: see wt_merge_step. */
+    step() {
+      return JSON.parse(take(wasm.wt_merge_step(this.at)));
+    }
+    /** The document a step asked for, as `Session.fieldNames` takes it; null if there is none. */
+    provide(document) {
+      if (document?.text !== undefined) withString(document.text, (p) => wasm.wt_merge_text(this.at, p, document.breaks ? 1 : 0));
+      else if (document) withBytes(document.bytes, (p, n) => wasm.wt_merge_document(this.at, p, n));
+      else wasm.wt_merge_document(this.at, 0, 0);
+    }
+    answer(text) {
+      withString(text, (p) => wasm.wt_merge_answer(this.at, p));
+    }
+    /** The letters made so far, as a new document's session. */
+    finish() {
+      return new Session(wasm.wt_merge_finish(this.at));
+    }
+    close() {
+      wasm.wt_merge_free(this.at);
+    }
+  }
+
   class Session {
     pictures = new Map();
     constructor(at) {
@@ -149,6 +176,16 @@ export async function loadCore(url) {
     }
     close() {
       wasm.wt_session_free(this.at);
+    }
+    /** File ▸ Merge…: the document as a letter, with the records `from` to `to` (-1: not given). */
+    merge(from, to) {
+      return new Merge(wasm.web_merge(this.at, from, to));
+    }
+    /** The field names of a data document, a WriteNow 4 document's bytes or a text file's text and
+        whether its lines were broken by hand; null if it cannot be read. */
+    static fieldNames({ bytes, text, breaks }) {
+      return JSON.parse(take(bytes ? withBytes(bytes, (p, n) => wasm.wt_field_names(p, n))
+        : withString(text, (p) => wasm.wt_field_names_text(p, breaks ? 1 : 0))));
     }
     /** Calls one of the core's functions that take numbers. */
     call(name, ...args) {

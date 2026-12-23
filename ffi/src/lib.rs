@@ -7,6 +7,9 @@
 //! to the caller, who gives them back with [`wt_string_free`] and [`wt_bytes_free`]. The
 //! interface is declared in `include/writethen.h`.
 
+mod merge;
+pub use merge::*;
+
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::sync::Arc;
 use writethen_core::document::{Document, Numbering, Paper};
@@ -2500,6 +2503,49 @@ mod tests {
             assert_eq!(table.cells.len(), 8);
             assert_eq!(table.cells[4].format.borders[3], [5, 0]);
             wt_session_free(s);
+        }
+    }
+
+    #[test]
+    fn merging() {
+        unsafe {
+            let letter = wt_session_open_text(
+                c"«DATA people»«ASK Word =?Which»«Word» «Name»«Street»".as_ptr(),
+                0,
+                metrics(),
+            );
+            let data = wt_session_open_text(c"Name\tCity\nAnn\tParis\nBob\tRome".as_ptr(), 0, metrics());
+            let mut len = 0;
+            let bytes = wt_save(data, &mut len);
+            assert_eq!(take(wt_field_names(bytes, len)), r#"["name","city"]"#);
+            assert_eq!(take(wt_field_names_text(c"\"A \"\"b\"\"\",c".as_ptr(), 0)), r#"["a \"b\"","c"]"#);
+            assert!(wt_field_names([1, 2, 3].as_ptr(), 3).is_null());
+            let merge = wt_merge_new(letter, 2, -1, metrics());
+            assert_eq!(take(wt_merge_step(merge)), r#"{"kind":"document","name":"people","data":true}"#);
+            assert!(wt_merge_document(merge, bytes, len));
+            assert_eq!(take(wt_merge_step(merge)), r#"{"kind":"ask","message":"Which","before":""}"#);
+            wt_merge_answer(merge, c"Dear".as_ptr());
+            let problem = r#"{"kind":"problem","message":"Merge error:  Unrecognized field name.  It may be misspelled."}"#;
+            assert_eq!(take(wt_merge_step(merge)), problem);
+            assert_eq!(take(wt_merge_step(merge)), r#"{"kind":"done"}"#);
+            let merged = wt_merge_finish(merge);
+            assert!(wt_changed(merged));
+            let want =
+                "Dear Bob«Street *** Merge error:  Unrecognized field name.  It may be misspelled. *** »";
+            assert_eq!(take(wt_export(merged, 0)), want);
+            let merge = wt_merge_new(letter, -1, -1, metrics());
+            take(wt_merge_step(merge));
+            wt_merge_text(merge, c"Name\nCy".as_ptr(), 0);
+            wt_insert_data_command(data, c"more".as_ptr());
+            wt_insert_merge_text(data, c"«name»".as_ptr());
+            wt_insert_data_command(data, c"others".as_ptr());
+            assert!(take(wt_export(data, 0)).starts_with("«DATA others»«name»Name\tCity"));
+            assert_eq!(take(wt_undo_item(data)), "Undo Replace");
+            assert_eq!(take(wt_data_command(data)), "others");
+            assert!(wt_data_command(merged).is_null());
+            wt_merge_free(merge);
+            wt_bytes_free(bytes, len);
+            [letter, data, merged].into_iter().for_each(|s| wt_session_free(s));
         }
     }
 

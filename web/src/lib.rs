@@ -6,7 +6,7 @@
 use std::alloc::{Layout, alloc_zeroed, dealloc};
 use std::ffi::{CStr, c_char, c_void};
 
-use writethen_ffi::{WtMetrics, WtSession};
+use writethen_ffi::{WtMerge, WtMetrics, WtSession};
 
 #[link(wasm_import_module = "page")]
 unsafe extern "C" {
@@ -62,6 +62,15 @@ pub unsafe extern "C" fn web_open(data: *const u8, len: usize) -> *mut WtSession
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_open_text(text: *const c_char, line_breaks: i32) -> *mut WtSession {
     unsafe { writethen_ffi::wt_session_open_text(text, line_breaks, metrics()) }
+}
+
+/// Starts a merge: see `wt_merge_new`.
+///
+/// # Safety
+/// `letter` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_merge(letter: *mut WtSession, from: i32, to: i32) -> *mut WtMerge {
+    unsafe { writethen_ffi::wt_merge_new(letter, from, to, metrics()) }
 }
 
 fn layout(len: usize) -> Layout {

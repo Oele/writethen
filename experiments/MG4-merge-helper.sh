@@ -26,24 +26,32 @@ shot() { m move 790 590; sleep 0.3; m shot "MG4-$name-$1" > /dev/null; }
 helper() { m key alt+m; look wait-dark 236 170 237 300 100 15; sleep 1; }
 choose() { m type data; sleep 0.8; m key Return; look wait-light 236 170 237 300 90 20; sleep 2; }
 names() { m popup 478 581 "MG4-$name-$1" > /dev/null; sleep 1; } # it leaves the title chosen
-fieldname() { m pick 478 581 478 "$1"; sleep 1; }
+fieldname() { m pick 478 581 445 "$1"; sleep 1; } # three names: 555, 571, 587
+shut() { m key alt+w; sleep 1; } # else Save As… is dimmed
 command() { m pick 320 581 320 "$1"; sleep 1; }
 
 variant fields 'Dear , bye' "$CITIES" 'm click 102 82; sleep 0.8' helper 'shot dialog' choose 'shot open' 'names names' 'shot after'
 variant names 'Dear ' '"First, second"\tName\tName\t\tA very long field name that goes on and on\tx\nAnn\tB\tC\tD\tE\tF' \
   'm click 300 82; sleep 0.8' helper choose 'names names' 'shot after'
-variant selected 'Dear friend, bye' "$CITIES" 'm dclick 120 82; sleep 0.8' helper choose 'shot open' 'fieldname 565; shot one' 'command 437; shot two'
-variant within 'Dear friend, bye' "$CITIES" 'm click 118 82; sleep 0.8' helper choose 'fieldname 565; shot one' 'm type x' 'command 533; m type y'
-LETTER_OPTIONS=--marks variant format '<bold|Dear> friend' "$CITIES" 'm click 98 82; sleep 0.8' helper choose 'fieldname 565'
-variant dataagain '«DATA old»Dear friend' "$CITIES" 'm click 300 82; sleep 0.8' helper choose 'command 549; shot dialog; choose; shot after' 'm type x'
-variant named '«DATA data»Dear friend' "$CITIES" 'm click 300 82; sleep 0.8' 'm key alt+m; sleep 3; shot open' 'names names'
-variant cancel 'Dear ' "$CITIES" 'm click 300 82; sleep 0.8' helper 'm click 514 272; sleep 1.5; shot open' 'names names' 'command 565; command 581' 'm type z'
+# Opening the helper puts «DATA data» before the text: places in "friend" are those after that.
+# The document's window covers the helper once it is clicked: ⌘M brings that back.
+variant selected 'Dear friend, bye' "$CITIES" helper choose 'm click 300 82; sleep 0.5; m dclick 199 82; sleep 0.8; m key alt+m; sleep 2; shot open' \
+  'fieldname 571; shot one' 'command 437; shot two' shut
+variant within 'Dear friend, bye' "$CITIES" helper choose 'm click 300 82; sleep 0.5; m click 199 82; sleep 0.8; m key alt+m; sleep 2' \
+  'fieldname 571; shot one' 'm type x' 'command 533; m type y' shut
+LETTER_OPTIONS=--marks variant format '<bold|Dear friend>, bye' "$CITIES" helper choose 'm click 300 82; sleep 0.5; m click 199 82; sleep 0.8; m key alt+m; sleep 2' \
+  'fieldname 571' 'command 437' shut
+variant dataagain '«DATA old»Dear friend' "$CITIES" 'm click 300 82; sleep 0.8' helper choose 'command 549; shot dialog; choose; shot after' 'm type x' shut
+variant datalater 'Dear «DATA old» friend «DATA older»' "$CITIES" 'm click 300 82; sleep 0.8' helper choose 'shot open' 'm type x' \
+  'm hold 90 9 MG4-datalater-edit > /dev/null'
+variant named '«DATA data»Dear friend' "$CITIES" 'm click 300 82; sleep 0.8' 'm key alt+m; sleep 3; shot open' 'names names' shut
+variant cancel 'Dear ' "$CITIES" 'm click 300 82; sleep 0.8' helper 'm click 514 272; sleep 1.5; shot open' 'names names' 'command 565; command 581' 'm type z' shut
 variant menu 'Dear ' "$CITIES" 'm click 300 82; sleep 0.8' helper choose 'm hold 53 9 MG4-menu-file > /dev/null' 'm key alt+m; sleep 2; shot again' \
   'm click 255 554; sleep 1; shot closed' 'm key alt+m; sleep 2; shot reopened' 'names names'
 variant text 'Dear ' 'txt:Name\tCity\nAnn\tParis\n' 'm click 300 82; sleep 0.8' helper choose 'shot question; m key Return; sleep 2' 'names names'
 variant onlynames 'Dear ' 'Name\tCity' 'm click 300 82; sleep 0.8' helper choose 'shot open; names names'
 variant nodata 'Dear ' ' ' 'm click 300 82; sleep 0.8' helper choose 'shot open' 'if dialog_up; then m key Return; sleep 1; fi; names names'
-variant undo 'Dear friend' "$CITIES" 'm click 300 82; sleep 0.8' helper choose 'fieldname 565' 'm hold 90 9 MG4-undo-edit > /dev/null' 'm key alt+z; sleep 1'
+variant undo 'Dear friend' "$CITIES" 'm click 300 82; sleep 0.8' helper choose 'fieldname 571' 'm hold 90 9 MG4-undo-edit > /dev/null' 'm key alt+z; sleep 1' shut
 
 printer() { m menu 53 9 80 219; sleep 1.5; m key Return; sleep 4; }
 variant cancelled '«DATA data»Dear «Name»' "$CITIES" 'm menu 53 9 80 219; sleep 1.5; m click 377 295; sleep 2'

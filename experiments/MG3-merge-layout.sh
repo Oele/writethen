@@ -30,6 +30,7 @@ variant breakfirst '\f«DATA data»Dear «Name»\nBye' "$CITIES"
 variant endempty '«DATA data»Dear «Name»\n\n' "$CITIES"
 variant kept '«DATA data»~Dear «Name»\n~Kept «City»\nBye' "$CITIES"
 LETTER_OPTIONS='--columns 2 --wrap 30 --fractional' variant setup '«DATA data»Dear «Name»' "$CITIES"
+variant closing '«DATA data»Dear «Name»' "$CITIES" merge 'm key alt+w; sleep 2' 'm shot MG3-closing-a > /dev/null; m key alt+period; sleep 1'
 variant onlydata '«DATA data»' "$CITIES"
 LQ='m key super+backslash' RQ='m key super+shift+backslash'
 variant table '«DATA data»Dear «Name»' "$CITIES" 'm click 560 300; sleep 1' 'm key alt+shift+t; sleep 1; m key Return; sleep 2' \

@@ -62,7 +62,7 @@ EXTRA='Included one' variant includename '«DATA data»A«INCLUDE File»B «Name
 # The document to include comes from WriteNow: opened from the disk and saved over itself.
 EXTRA='Included one' variant includesaved '«DATA data»A«INCLUDE extra»B «Name»' "$CITIES" \
   'm key alt+o; look wait-dark 236 170 237 300 100 15; sleep 1; m type extra; sleep 0.8; m key Return; sleep 3' \
-  'm type New; sleep 0.5; m key alt+s; sleep 2; m key Return; sleep 2; m shot MG2-includesaved-a; m key Return; sleep 3; m key alt+w; sleep 2' merge
+  'm type New; sleep 0.5; m key alt+s; sleep 2; m key Return; sleep 3; m key alt+w; sleep 2' merge
 EXTRA='Included one' variant includetwice '«DATA data»A«INCLUDE extra»B«INCLUDE extra»C' 'Name\nAnn'
 
 # --- OMIT and NEXT
@@ -74,6 +74,17 @@ variant next '«DATA data»«Name»\n«NEXT»«Name»\nEnd' 'Name\nAnn\nBob\nCy\
 variant nextend '«DATA data»«Name»\n«NEXT»«Name»\nEnd «IF Name = ""»none«ENDIF»' 'Name\nAnn\nBob\nCy'
 variant nextif '«DATA data»«Name» «IF City = "Rome"»«NEXT»then «Name»«ENDIF»' "$CITIES"
 variant nextlines '«DATA data»«Name»\n«NEXT»\n«Name»\n«NEXT»\n«Name»' 'Name\nAnn\nBob\nCy\nDan'
+# Where a tag ends when a quoted value holds its end mark, or its quotation mark is not closed.
+variant quotedend '«DATA data»«SET Word = "a » b"»[«Word»]«IF City = "Ro»me"»x«ENDIF»' "$CITIES"
+variant openquote '«DATA data»«SET Word = "One»[«Word»] «Name»\nBye «Name»' "$CITIES"
+variant quotename '«DATA data»[«"Name"»] [«IF "City" = Rome»x«ENDIF»] [«INCLUDE "extra"»]' "$CITIES"
+variant onlyomit '«DATA data»Dear «Name»\nBye«OMIT»' "$CITIES"
+variant askstop '«DATA data»Dear «Name», «ASK Word =?Which word»[«Word»] «City»\nBye' "$CITIES" merge 'm type One; m key Return; sleep 3' \
+  'm shot MG2-askstop-a > /dev/null; m click 411 283; sleep 3'
+# Stop Merge in an error's alert, in the second letter; its place as the picture shows it.
+STOP='m shot MG2-$name-a > /dev/null; m click 406 286; sleep 3'
+variant stop '«DATA data»One «Name» «IF Name = Bob»«Street» «ENDIF»two «City»' "$CITIES" merge "$STOP"
+variant stopfirst '«DATA data»One «Name» «Street» two «City»' "$CITIES" merge "$STOP"
 variant omitnext '«DATA data»«Name» «IF Name = "Bob"»«OMIT»«ENDIF»«NEXT»«Name»' 'Name\nAnn\nBob\nCy\nDan\nEve'
 variant lines '«DATA data»[«Name\nBye»] «City\n» end' "$CITIES"
 variant setparas '«DATA data»«SET Word = "One\ntwo"»[«Word»]«IF Age > 40\n»old«ENDIF»' "$CITIES"

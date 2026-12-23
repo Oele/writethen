@@ -3,11 +3,11 @@ import Foundation
 
 /// One document being edited: the Rust core's session.
 public final class Session {
-    private let session: OpaquePointer
+    let session: OpaquePointer
     /// The core's measuring functions point at it.
-    private let measured: MeasuredText
+    let measured: MeasuredText
 
-    private init(_ session: OpaquePointer, _ measured: MeasuredText) {
+    init(_ session: OpaquePointer, _ measured: MeasuredText) {
         (self.session, self.measured) = (session, measured)
     }
 
@@ -350,6 +350,22 @@ public final class Session {
 
     public func setClipboard(text: String) { wt_set_clipboard_text(session, text) }
 
+    // MARK: Merging
+
+    /// File ▸ Merge…: the document as a letter, with the records `from` to `to` of its data
+    /// document, counted from 1; nil: the first, the last.
+    public func merge(from: Int?, to: Int?) -> Merge { Merge(self, from: from, to: to) }
+
+    /// The Merge Helper: a command or field name in the place of the selection.
+    public func insertMergeText(_ text: String) { wt_insert_merge_text(session, text) }
+
+    /// The name in the letter's DATA command.
+    public var dataCommand: String? { taken(wt_data_command(session)) }
+
+    /// The command that names the data document, for the letter's own or at its start; nil when
+    /// none was chosen.
+    public func insertDataCommand(_ name: String?) { wt_insert_data_command(session, name) }
+
     // MARK: From C
 
     private func bytes(
@@ -361,21 +377,23 @@ public final class Session {
         return Data(bytes: bytes, count: count)
     }
 
-    private func taken(_ text: UnsafeMutablePointer<CChar>?) -> String? {
-        guard let text else { return nil }
-        defer { wt_string_free(text) }
-        return String(cString: text)
-    }
+}
 
-    /// The core's JSON; the header and `Shown.swift` say the same, or this stops the program.
-    private func decoded<Value: Decodable>(_ text: UnsafeMutablePointer<CChar>?) -> Value {
-        guard let text else { fatalError("the core gave no \(Value.self)") }
-        defer { wt_string_free(text) }
-        do {
-            let json = Data(bytesNoCopy: text, count: strlen(text), deallocator: .none)
-            return try JSONDecoder().decode(Value.self, from: json)
-        } catch {
-            fatalError("the core gave a \(Value.self) that cannot be read: \(error)")
-        }
+/// A string the core gives away.
+func taken(_ text: UnsafeMutablePointer<CChar>?) -> String? {
+    guard let text else { return nil }
+    defer { wt_string_free(text) }
+    return String(cString: text)
+}
+
+/// The core's JSON; the header and `Shown.swift` say the same, or this stops the program.
+func decoded<Value: Decodable>(_ text: UnsafeMutablePointer<CChar>?) -> Value {
+    guard let text else { fatalError("the core gave no \(Value.self)") }
+    defer { wt_string_free(text) }
+    do {
+        let json = Data(bytesNoCopy: text, count: strlen(text), deallocator: .none)
+        return try JSONDecoder().decode(Value.self, from: json)
+    } catch {
+        fatalError("the core gave a \(Value.self) that cannot be read: \(error)")
     }
 }

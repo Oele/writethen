@@ -8,6 +8,7 @@ import {
 } from "./dialogs.js";
 import { buildFind } from "./find.js";
 import { buildMenus } from "./menus.js";
+import { buildMerging } from "./merge.js";
 import { applyPreferences, keepPreferences, preferences } from "./preferences.js";
 import { preview, printDocument } from "./print.js";
 import { buildRuler } from "./ruler.js";
@@ -220,6 +221,7 @@ async function use(next, title, own) {
   session.close();
   [session, name, named, copied] = [next, title, own, {}];
   spelling.ready(session);
+  merging.ready();
   applyPreferences(session);
   session.call("set_window_height", desk.clientHeight);
   desk.scrollTop = scrolled = 0;
@@ -353,6 +355,21 @@ const showFind = buildFind($("find"), (...args) => {
 const spelling = buildSpelling($("spelling"), Session, act, focusText);
 spelling.ready(session);
 
+/** A file as a document to merge; an alert, and null, if it is none. */
+async function readToMerge(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const known = Session.open(bytes);
+  if (known) {
+    known.close();
+    return { bytes };
+  }
+  const text = textOf(bytes);
+  if (text === null) await alertBox(`“${file.name}” is not a WriteNow 4 document or a text file.`, ["OK"]);
+  const breaks = text === null ? null : await askLineBreaks(file.name);
+  return breaks === null ? null : { text, breaks };
+}
+const merging = buildMerging($("merge"), { Session, session: () => session, act, read: readToMerge, focusText });
+
 const print = () => printDocument(session).then(focusText);
 const commands = {
   pageSetup,
@@ -365,6 +382,9 @@ const commands = {
     focusText();
   }),
   "alt+shift+p": () => commands.preview(),
+  merge: () => merging.merge((merged) => use(merged, "Untitled", false), printDocument),
+  mergeHelper: merging.helper,
+  "alt+m": merging.helper,
   find: () => showFind(session.json("find_json")),
   "alt+f": () => commands.find(),
   // With nothing looked for yet it opens the panel, as WriteNow does.

@@ -59,6 +59,41 @@ export async function alertBox(message, buttons) {
   return show([element("p", { textContent: message })], [...buttons].reverse());
 }
 
+/** Merge…: the records, as numbers from 1 or -1 where none is given, and whether the letters go to
+    the printer. */
+export async function mergeDialog() {
+  const [from, to] = [1, 2].map(() => Object.assign(number("", 1, 65535), { required: false }));
+  const [all, some] = [option("records", "All", true), option("records", "From", false)];
+  from.oninput = to.oninput = () => (some.querySelector("input").checked = true);
+  some.append(from, element("span", { textContent: "To" }), to);
+  const answer = await show([
+    element("p", { textContent: "Range of records to merge:" }), all, some,
+    element("p", { textContent: "Send merged documents to:" }),
+  ], ["Cancel", "New Document", "Printer"]);
+  if (answer === "Cancel") return null;
+  const given = (input) => (some.querySelector("input").checked && input.value ? +input.value : -1);
+  return { from: given(from), to: given(to), printer: answer === "Printer" };
+}
+
+/** A question an ASK or SET command puts while a letter is merged, with the answer before; null for
+    Stop Merge. */
+export async function askDialog(message, before) {
+  const answer = element("input", { type: "text", value: before, autocomplete: "off" });
+  const shown = show([element("p", { textContent: message }), field("", answer)], ["Stop Merge", "Continue"]);
+  answer.select();
+  return (await shown) === "Continue" ? answer.value : null;
+}
+
+/** Asks for a file with a button that opens the browser's own dialog: a page may do that only when
+    something is clicked. */
+export async function chooseDialog(heading, message) {
+  const file = element("input", { type: "file" });
+  const answer = await show([
+    element("p", { textContent: heading }), ...(message ? [element("p", { textContent: message })] : []), file,
+  ], ["Cancel", "Open"]);
+  return answer === "Open" ? file.files[0] ?? null : null;
+}
+
 /** Insert Table: the eight formats as small pictures of a 3 by 3 table; Text to Table (`text`) has them alone. */
 export async function tableDialog(text = false) {
   let format = 1;

@@ -1,4 +1,4 @@
-/* C interface to WriteThen's core (ffi/src/lib.rs holds the documentation). */
+/* C interface to WriteThen's core (ffi/src holds the documentation). */
 #ifndef WRITETHEN_H
 #define WRITETHEN_H
 
@@ -336,6 +336,36 @@ void wt_saved(WtSession *session);
    after each line, 2 RTF. WriteNow saves these as copies: the document keeps its name and stays
    as changed as it was. */
 char *wt_export(WtSession *session, int32_t kind);
+
+/* File ▸ Merge… (spec/merge.md): merges the letter in a session with the records from to to of the
+   data document it names, counted from 1 (-1: none given). wt_merge_step goes on until something
+   is needed (wt_string_free): {"kind":"document","name":"…","data":true} the document a DATA
+   command names, or with false an INCLUDE command, to give with wt_merge_document (bytes of a
+   WriteNow 4 document, false if they are none; NULL: not found) or wt_merge_text (see
+   wt_session_open_text); {"kind":"ask","message":"…","before":"…"} an answer, shown the one
+   before it, to give with wt_merge_answer; {"kind":"problem","message":"…"} tells of an error in
+   the letter: WriteNow asks whether to stop or continue; {"kind":"done"}. wt_merge_finish frees
+   the merge and gives the letters made as a new document, also of a merge that was stopped;
+   wt_merge_free only frees it.
+   For the Merge Helper: wt_insert_merge_text puts a command or a field name in the place of
+   the selection, wt_insert_data_command «DATA name» in the place of the text's DATA command or at
+   its start (with NULL, when no document was chosen, only the insertion point goes there);
+   wt_data_command gives the name in that command (wt_string_free), or NULL;
+   wt_field_names and wt_field_names_text give the field names of a data document, as a JSON list,
+   NULL if it cannot be read. */
+typedef struct WtMerge WtMerge;
+WtMerge *wt_merge_new(WtSession *letter, int32_t from, int32_t to, WtMetrics metrics);
+char *wt_merge_step(WtMerge *merge);
+bool wt_merge_document(WtMerge *merge, const uint8_t *data, size_t len);
+void wt_merge_text(WtMerge *merge, const char *text, int32_t line_breaks);
+void wt_merge_answer(WtMerge *merge, const char *answer);
+WtSession *wt_merge_finish(WtMerge *merge);
+void wt_merge_free(WtMerge *merge);
+void wt_insert_merge_text(WtSession *session, const char *text);
+char *wt_data_command(WtSession *session);
+void wt_insert_data_command(WtSession *session, const char *name);
+char *wt_field_names(const uint8_t *data, size_t len);
+char *wt_field_names_text(const char *text, int32_t line_breaks);
 
 /* The system's clipboard. Sessions cut, copy and paste by themselves (wt_key "alt+x", "alt+c" and
    "alt+v"). After a cut or a copy the shell puts on the system's clipboard what wt_clipboard_text
