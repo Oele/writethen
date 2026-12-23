@@ -9,6 +9,7 @@ import {
 import { buildClipboard } from "./clipboard.js";
 import { newDocument, saveAsDefault } from "./default.js";
 import { buildFind } from "./find.js";
+import { findOthers } from "./fonts.js";
 import { buildMenus } from "./menus.js";
 import { buildMerging } from "./merge.js";
 import { applyPreferences, keepPreferences, preferences } from "./preferences.js";
@@ -479,6 +480,11 @@ const commands = {
   count: () => countDialog(session.json("count_json")),
   importStyles: () => {
     $("styles-file").value = "";
+  findFonts: async () => {
+    const some = await findOthers();
+    if (!some) alertBox("The browser does not let WriteThen see this computer’s fonts. Its settings for this page say whether it may.", ["OK"]);
+    return some;
+  },
     $("styles-file").click();
   },
   insertFile: () => {

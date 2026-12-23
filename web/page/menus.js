@@ -1,5 +1,6 @@
 // The menu bar, with WriteNow's menus and items.
 
+import { CLASSIC, more, others } from "./fonts.js";
 import { keyLabel } from "./styles.js";
 
 const LINE = null;
@@ -9,7 +10,6 @@ const call = (label, f, ...args) => ({ label, run: (c) => c.call(f, ...args) });
 const styled = (f, number) => (c, e) => (e.altKey ? c.call("style_list", 4, number) : c.call(f, number));
 const named = (label, command, k) => ({ label, key: k, run: (c) => c[command]() });
 const style = (label, item, k) => ({ label, key: k, run: (c) => c.call("style", item) });
-const FONTS = ["Chicago", "Courier", "Geneva", "Helvetica", "Monaco", "New York", "Palatino", "Symbol", "Times"];
 
 // Insert Table, or Text to Table while text is selected; Table to Text while in a table.
 const tableItems = (item) => [
@@ -71,7 +71,12 @@ const MENUS = {
   },
   Font: (s) => {
     const { font } = s.json("format_json");
-    return [...new Set([...FONTS, font])].map((f) => ({ label: f, checked: f === font, run: (c) => c.font(f) }));
+    const choose = (f) => ({ label: f, checked: f === font, run: (c) => c.font(f) });
+    const own = CLASSIC.includes(font) || others().includes(font) ? [] : [font];
+    return [
+      ...[...CLASSIC, ...own].map(choose), ...(others().length ? [LINE, ...others().map(choose)] : []),
+      ...(more() ? [LINE, { label: "This Computer’s Fonts…", run: (c, e, again) => c.findFonts().then((some) => some && again()) }] : []),
+    ];
   },
   Size: (s) => {
     const { size } = s.json("format_json");
@@ -136,7 +141,7 @@ export function buildMenus(bar, session, commands, mac) {
       if (shortcut) button.append(Object.assign(document.createElement("kbd"), { textContent: shortcut }));
       button.addEventListener("click", (e) => {
         close();
-        item.run(commands, e);
+        item.run(commands, e, () => open(menu, items));
       });
       return button;
     }));

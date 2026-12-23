@@ -71,7 +71,7 @@ The commands for styles are under Styles.
 | Feature | Mac | Web | Note |
 |---|---|---|---|
 | Font menu with the fonts of WriteNow's time | yes | yes | |
-| The computer's other fonts in the Font menu | yes | no | Web: only the nine classic fonts and the one the text has. |
+| The computer's other fonts in the Font menu | yes | part | Web: in Chrome and Edge on a computer, once the user allows it. Other browsers do not tell a page which fonts there are. |
 | The classic fonts themselves | part | part | The computer's own stand in for those it lacks, so lines can break elsewhere than in WriteNow. |
 | Sizes from 9 to 72 point, and Other… | yes | yes | |
 | Smaller and Larger | yes | yes | |
