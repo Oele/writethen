@@ -243,9 +243,11 @@ $("file").addEventListener("change", async (e) => {
   if (!file) return;
   const bytes = new Uint8Array(await file.arrayBuffer());
   const next = Session.open(bytes);
+  // WriteNow makes a new document of an old one, with this name (spec/file-format-2.md).
+  if (next && Session.older(bytes)) return use(next, `${file.name.replace(/\.wn$/i, "")} (WN4)`, false);
   if (next) return use(next, file.name, true);
   const text = textOf(bytes);
-  if (text === null) return alertBox(`“${file.name}” is not a WriteNow 4 document or a text file.`, ["OK"]);
+  if (text === null) return alertBox(`“${file.name}” is not a WriteNow document or a text file.`, ["OK"]);
   const breaks = await askLineBreaks(file.name);
   if (breaks !== null) use(Session.openText(text, breaks), file.name.replace(/\.te?xt$/i, ""), false);
 });
@@ -318,7 +320,7 @@ async function save() {
   return true;
 }
 
-/** As text and RTF it saves a copy: the document keeps its name and its changes (spec/export.md). */
+/** In another format it saves a copy: the document keeps its name and its changes (spec/export.md). */
 async function saveAs() {
   const chosen = await saveDialog(name);
   if (!chosen?.name) return false;
@@ -327,9 +329,15 @@ async function saveAs() {
     refresh();
     return save();
   }
-  const [end, type] = chosen.type === 3 ? [".rtf", "application/rtf"] : [".txt", "text/plain;charset=utf-8"];
-  const title = /\.\w+$/.test(chosen.name) ? chosen.name : chosen.name + end;
-  download(session.text("export", chosen.type - 1), title, type);
+  const [end, type, content] = [
+    [".txt", "text/plain;charset=utf-8", () => session.text("export", 0)],
+    [".txt", "text/plain;charset=utf-8", () => session.text("export", 1)],
+    [".wn", "application/octet-stream", () => session.saveOlder()],
+    [".rtf", "application/rtf", () => session.text("export", 2)],
+  ][chosen.type - 1];
+  const saved = content();
+  if (saved) download(saved, /\.\w+$/.test(chosen.name) ? chosen.name : chosen.name + end, type);
+  else alertBox("The document is too long for WriteNow 2.2.", ["OK"]);
   return false;
 }
 

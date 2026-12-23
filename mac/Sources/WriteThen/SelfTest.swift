@@ -122,6 +122,17 @@ final class SelfTest {
         expect(other.shown.lines[0].pieces.map(\.text).joined().hasPrefix("X"), "typed at the start")
         expect(words(other.shown)[0].contains("Dear"), "pasted from another document: \(words(other.shown)[0])")
 
+        let old = folder.appendingPathComponent("old letter.wn")
+        try document.data(ofType: Document.Format.older.rawValue).write(to: old)
+        let renewed = try Document(contentsOf: old, ofType: Document.writeNow)
+        renewed.makeWindowControllers()
+        expect(
+            renewed.fileURL == nil && renewed.displayName == "old letter (WN4)",
+            "a WriteNow 2.2 document opens as a new one: \(renewed.displayName ?? "")")
+        if let window = renewed.windowControllers.first as? DocumentWindowController {
+            expect(words(window.shown) == words(controller.shown), "with the same text")
+        }
+
         let question = TextFile.askLineBreaks
         TextFile.askLineBreaks = { _ in false }
         let opened = try Document(contentsOf: copy, ofType: Document.Format.text.rawValue)

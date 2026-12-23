@@ -171,6 +171,10 @@ export async function loadCore(url) {
       const at = withBytes(bytes, (p, n) => wasm.web_open(p, n));
       return at ? new Session(at) : null;
     }
+    /** Whether the bytes are a document of WriteNow 2.2 or older, which opens as a new one. */
+    static older(bytes) {
+      return withBytes(bytes, (p, n) => wasm.wt_is_older(p, n)) !== 0;
+    }
     static openText(text, breaks) {
       return new Session(withString(text, (p) => wasm.web_open_text(p, breaks ? 1 : 0)));
     }
@@ -241,6 +245,10 @@ export async function loadCore(url) {
     }
     save() {
       return this.bytes("save");
+    }
+    /** As WriteNow 2.2; null if it is too long for that. */
+    saveOlder() {
+      return this.bytes("save_older");
     }
     /** Calls one that gives bytes; null if it has none. */
     bytes(name) {

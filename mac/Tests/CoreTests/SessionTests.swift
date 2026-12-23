@@ -37,6 +37,16 @@ final class SessionTests: XCTestCase {
         XCTAssertNil(Session(document: Data("no document".utf8), measurer: Even()))
     }
 
+    func testAnOlderFileIsReadBack() throws {
+        let session = Session(measurer: Even())
+        session.type("One\rTwo")
+        XCTAssertFalse(Session.isOlder(session.file))
+        let older = try XCTUnwrap(session.olderFile)
+        XCTAssertTrue(Session.isOlder(older))
+        let again = try XCTUnwrap(Session(document: older, measurer: Even()))
+        XCTAssertEqual(again.view.lines.map { $0.pieces.map(\.text).joined() }, ["One", "Two"])
+    }
+
     func testPastingInAnotherDocument() throws {
         let (one, other) = (Session(measurer: Even()), Session(measurer: Even()))
         XCTAssertNil(one.clipboard)

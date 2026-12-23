@@ -152,10 +152,20 @@ pub unsafe extern "C" fn wt_session_open(data: *const u8, len: usize, metrics: W
         return std::ptr::null_mut();
     }
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
-    match writethen_core::wn::read(bytes) {
+    match writethen_core::wn2::read_any(bytes) {
         Ok(doc) => start(Session::open(doc, ShellMetrics(metrics))),
         Err(_) => std::ptr::null_mut(),
     }
+}
+
+/// Whether bytes that wt_session_open takes are a document of WriteNow 2.2 or older. It opens as a
+/// new document then (spec/file-format-2.md).
+///
+/// # Safety
+/// `data` must point at `len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_is_older(data: *const u8, len: usize) -> bool {
+    !data.is_null() && writethen_core::wn2::is_old(unsafe { std::slice::from_raw_parts(data, len) })
 }
 
 /// Opens a text file, given as UTF-8, as a new document. Each line is a paragraph, or, with
@@ -1293,7 +1303,7 @@ pub unsafe extern "C" fn wt_graphic(
     unsafe { give_pixels(pict.and_then(|p| writethen_core::pict::draw(p)), width, height) }
 }
 
-/// File ▸ Insert Document/Graphic… with a WriteNow 4 document's bytes: 0, or -1 if they are none.
+/// File ▸ Insert Document/Graphic… with a WriteNow document's bytes: 0, or -1 if they are none.
 ///
 /// # Safety
 /// `session` must be a live session and `data` point at `len` bytes.
@@ -1303,7 +1313,7 @@ pub unsafe extern "C" fn wt_insert_document(session: *mut WtSession, data: *cons
     if data.is_null() {
         return -1;
     }
-    match writethen_core::wn::read(unsafe { std::slice::from_raw_parts(data, len) }) {
+    match writethen_core::wn2::read_any(unsafe { std::slice::from_raw_parts(data, len) }) {
         Ok(doc) => s.insert_document(doc),
         Err(_) => return -1,
     }
@@ -1595,6 +1605,14 @@ pub unsafe extern "C" fn wt_chosen_cells(session: *mut WtSession) -> usize {
     unsafe { self::session(session) }.map_or(0, |s| s.chosen_cells())
 }
 
+/// Bytes for the shell, which gives them back with wt_bytes_free, and their number in `len`.
+unsafe fn give_bytes(bytes: Vec<u8>, len: *mut usize) -> *mut u8 {
+    if let Some(len) = unsafe { len.as_mut() } {
+        *len = bytes.len();
+    }
+    Box::into_raw(bytes.into_boxed_slice()).cast()
+}
+
 /// Saves the document as WriteNow 4; returns the bytes and puts their number in `len`.
 ///
 /// # Safety
@@ -1602,11 +1620,17 @@ pub unsafe extern "C" fn wt_chosen_cells(session: *mut WtSession) -> usize {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_save(session: *mut WtSession, len: *mut usize) -> *mut u8 {
     let Some(s) = (unsafe { self::session(session) }) else { return std::ptr::null_mut() };
-    let bytes = writethen_core::wn_write::write(&s.document(), s.metrics()).into_boxed_slice();
-    if let Some(len) = unsafe { len.as_mut() } {
-        *len = bytes.len();
-    }
-    Box::into_raw(bytes).cast()
+    unsafe { give_bytes(writethen_core::wn_write::write(&s.document(), s.metrics()), len) }
+}
+
+/// The same as WriteNow 2.2, which keeps less (spec/file-format-2.md); null if it is too long for that.
+///
+/// # Safety
+/// `session` must be a live session and `len` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_save_older(session: *mut WtSession, len: *mut usize) -> *mut u8 {
+    let older = unsafe { self::session(session) }.and_then(|s| writethen_core::wn2::write(&s.document()));
+    older.map_or(std::ptr::null_mut(), |bytes| unsafe { give_bytes(bytes, len) })
 }
 
 /// Whether the document is another than when it was made, opened or last given to `wt_saved`.
@@ -1663,11 +1687,7 @@ pub unsafe extern "C" fn wt_clipboard(session: *mut WtSession, len: *mut usize) 
     let Some(bytes) = unsafe { self::session(session) }.and_then(|s| s.clipboard()) else {
         return std::ptr::null_mut();
     };
-    let bytes = bytes.into_boxed_slice();
-    if let Some(len) = unsafe { len.as_mut() } {
-        *len = bytes.len();
-    }
-    Box::into_raw(bytes).cast()
+    unsafe { give_bytes(bytes, len) }
 }
 
 /// Gives Paste what `wt_clipboard` of another session gave. False if it is not that.

@@ -26,6 +26,13 @@
 			<key>NSDocumentClass</key><string>WTDocument</string>
 		</dict>
 		<dict>
+			<key>CFBundleTypeName</key><string>WriteNow 2.2 document</string>
+			<key>CFBundleTypeRole</key><string>Editor</string>
+			<key>LSHandlerRank</key><string>Default</string>
+			<key>LSItemContentTypes</key><array><string>org.writethen.writenow2</string></array>
+			<key>NSDocumentClass</key><string>WTDocument</string>
+		</dict>
+		<dict>
 			<key>CFBundleTypeName</key><string>Text or old WriteNow document</string>
 			<key>CFBundleTypeRole</key><string>Viewer</string>
 			<key>LSHandlerRank</key><string>Alternate</string>
@@ -45,6 +52,13 @@
 				<key>public.filename-extension</key><array><string>wn</string></array>
 				<key>com.apple.ostype</key><array><string>nX^2</string></array>
 			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key><string>org.writethen.writenow2</string>
+			<key>UTTypeDescription</key><string>WriteNow 2.2 document</string>
+			<key>UTTypeConformsTo</key><array><string>public.data</string><string>public.content</string></array>
+			<key>UTTypeTagSpecification</key>
+			<dict><key>com.apple.ostype</key><array><string>nX^d</string></array></dict>
 		</dict>
 	</array>
 </dict>

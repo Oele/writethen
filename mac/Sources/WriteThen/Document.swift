@@ -2,7 +2,7 @@ import AppKit
 import Core
 import UniformTypeIdentifiers
 
-/// A WriteNow 4 document, or a text file opened as one. (The name for Info.plist.)
+/// A WriteNow 4 document, or an older one or a text file opened as one. (The name for Info.plist.)
 @objc(WTDocument)
 final class Document: NSDocument {
     static let writeNow = Format.writeNow.rawValue
@@ -40,18 +40,18 @@ final class Document: NSDocument {
         windowControllers.first as? DocumentWindowController
     }
 
-    /// The name of the text file this was made from. It is a new document then, a WriteNow one, and
-    /// the text file stays as it was: Save asks where to put the document.
-    private var textName: String?
+    /// The name of a document made from a text file or from a document of WriteNow 2.2 or older. It
+    /// is a new document then, and the file stays as it was: Save asks where to put the document.
+    private var madeName: String?
 
     override var displayName: String! {
-        get { fileURL == nil ? textName ?? super.displayName : super.displayName }
+        get { fileURL == nil ? madeName ?? super.displayName : super.displayName }
         set { super.displayName = newValue }
     }
 
     override func makeWindowControllers() {
-        if textName != nil, let text = fileURL {
-            NSDocumentController.shared.noteNewRecentDocumentURL(text)
+        if madeName != nil, let source = fileURL {
+            NSDocumentController.shared.noteNewRecentDocumentURL(source)
             (fileURL, fileType, fileModificationDate) = (nil, Self.writeNow, nil)
         }
         addWindowController(DocumentWindowController(session: session))
@@ -64,6 +64,8 @@ final class Document: NSDocument {
         switch Format(rawValue: typeName) {
         case .text: Data(session.text(lineBreaks: false).utf8)
         case .lines: Data(session.text(lineBreaks: true).utf8)
+        case .older:
+            if let older = session.olderFile { older } else { throw Self.tooLong }
         case .rtf: Data(session.rtf.utf8)
         case .writeNow, nil: session.file
         }
@@ -71,11 +73,15 @@ final class Document: NSDocument {
 
     // MARK: Saving
 
+    private static let tooLong = CocoaError(
+        .fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "The document is too long for WriteNow 2.2."])
+
     /// WriteNow's types in Save As…, by the names `data(ofType:)` gets.
     enum Format: String, CaseIterable {
         case writeNow = "org.writethen.writenow4"
         case text = "public.plain-text"
         case lines = "org.writethen.text-with-line-breaks"
+        case older = "org.writethen.writenow2"
         case rtf = "public.rtf"
 
         var title: String {
@@ -83,13 +89,15 @@ final class Document: NSDocument {
             case .writeNow: "WriteNow"
             case .text: "Text"
             case .lines: "Text with line breaks"
+            case .older: "WriteNow 2.2"
             case .rtf: "RTF"
             }
         }
 
         var type: UTType {
             switch self {
-            case .writeNow: UTType(exportedAs: rawValue)
+            // A document's bytes tell its version, so an old one has the same extension.
+            case .writeNow, .older: UTType(exportedAs: Self.writeNow.rawValue)
             case .text, .lines: .plainText
             case .rtf: .rtf
             }
@@ -148,11 +156,16 @@ final class Document: NSDocument {
     override func read(from data: Data, ofType typeName: String) throws {
         if let opened = Session(document: data, measurer: Fonts.shared) {
             session = opened
+            if Session.isOlder(data) {
+                let name = fileURL?.lastPathComponent ?? displayName ?? "Document"
+                // What WriteNow calls it (spec/file-format-2.md).
+                madeName = (name.hasSuffix(".wn") ? String(name.dropLast(3)) : name) + " (WN4)"
+            }
         } else if let text = TextFile.text(data), typeName != Self.writeNow || fileURL == nil {
             let name = fileURL?.lastPathComponent ?? displayName ?? "Text"
             guard let breaks = TextFile.askLineBreaks(name) else { throw CocoaError(.userCancelled) }
             session = Session(text: text, lineBreaks: breaks, measurer: Fonts.shared)
-            textName = (name as NSString).deletingPathExtension
+            madeName = (name as NSString).deletingPathExtension
         } else {
             throw CocoaError(.fileReadCorruptFile)
         }

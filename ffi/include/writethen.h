@@ -37,8 +37,10 @@ typedef struct WtMetrics {
 typedef struct WtSession WtSession;
 
 WtSession *wt_session_new(WtMetrics metrics);
-/* NULL if the bytes are not a WriteNow 4 document. */
+/* NULL if the bytes are not a WriteNow document. wt_is_older: whether they are one of WriteNow 2.2
+   or older, which opens as a new document (spec/file-format-2.md). */
 WtSession *wt_session_open(const uint8_t *data, size_t len, WtMetrics metrics);
+bool wt_is_older(const uint8_t *data, size_t len);
 /* A text file, as UTF-8. Each line is a paragraph; with line_breaks not 0 its lines were broken by
    hand, and only an empty line parts paragraphs. WriteNow asks which it is. */
 WtSession *wt_session_open_text(const char *text, int32_t line_breaks, WtMetrics metrics);
@@ -326,9 +328,11 @@ void wt_table_borders(WtSession *session, const int32_t styles[6]);
 size_t wt_chosen_cells(WtSession *session);
 void wt_string_free(char *s);
 
-/* The document as WriteNow 4 bytes; give them back with wt_bytes_free. wt_changed: whether the
-   document is another than when it was made, opened or last given to wt_saved. */
+/* The document as WriteNow 4 bytes, or as WriteNow 2.2 ones, which keep less (NULL if it is too
+   long for those); give them back with wt_bytes_free. wt_changed: whether the document is another than when it was made, opened or last
+   given to wt_saved. */
 uint8_t *wt_save(WtSession *session, size_t *len);
+uint8_t *wt_save_older(WtSession *session, size_t *len);
 bool wt_changed(WtSession *session);
 void wt_saved(WtSession *session);
 

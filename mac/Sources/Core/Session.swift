@@ -27,6 +27,11 @@ public final class Session {
         self.init(session, measured)
     }
 
+    /// Whether a document is one of WriteNow 2.2 or older, which opens as a new document.
+    public static func isOlder(_ document: Data) -> Bool {
+        document.withUnsafeBytes { wt_is_older($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+    }
+
     /// Opens a text file; with `lineBreaks` its lines were broken by hand.
     public convenience init(text: String, lineBreaks: Bool, measurer: TextMeasurer) {
         let measured = MeasuredText(measurer)
@@ -329,6 +334,8 @@ public final class Session {
 
     /// The document as a WriteNow 4 file.
     public var file: Data { bytes(wt_save) ?? Data() }
+    /// The same as WriteNow 2.2; nil if it is too long for that.
+    public var olderFile: Data? { bytes(wt_save_older) }
     public var changed: Bool { wt_changed(session) }
     public func markSaved() { wt_saved(session) }
 

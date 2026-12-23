@@ -245,7 +245,7 @@ export async function pageDialog(next) {
 /** Save As…: the name to save under and as what (0 to 3), WriteNow's order of types. */
 export async function saveDialog(name) {
   const input = element("input", { value: name, required: true });
-  const types = ["WriteNow", "Text", "Text with line breaks", "RTF"].map((t, n) => option("type", t, n === 0));
+  const types = ["WriteNow", "Text", "Text with line breaks", "WriteNow 2.2", "RTF"].map((t, n) => option("type", t, n === 0));
   const content = [field("Save this document as", input), element("p", { textContent: "Save as type" }), ...types];
   if ((await show(content, ["Cancel", "Save"])) !== "Save") return null;
   return { name: input.value.trim(), type: types.findIndex((t) => t.firstChild.checked) };
