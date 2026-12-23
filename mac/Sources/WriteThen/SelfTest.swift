@@ -22,6 +22,8 @@ final class SelfTest {
             // Not the one of whoever runs this, and none left by a run before.
             DefaultDocument.file = folder.appendingPathComponent("default/WriteThen Default Document.wn")
             try? DefaultDocument.restore()
+            // Here alone; what whoever runs this has chosen stays.
+            Look.isClassic = false
             widths()
             try letter()
         } catch {
@@ -183,6 +185,7 @@ final class SelfTest {
         opened.close()
 
         dialogs(controller)
+        classic(controller)
         try justified()
         try merging()
         controller.comeToFront()
@@ -199,10 +202,6 @@ final class SelfTest {
     /// The sheets and the panels, each opened from its menu item, with a picture.
     private func dialogs(_ controller: DocumentWindowController) {
         controller.comeToFront()
-        let sheets = [
-            ("File", "Page Setup…"), ("File", "WriteThen Preferences…"), ("Edit", "Count…"),
-            ("Format", "Insert Date/Time…"), ("Format", "Insert Horizontal Line…"), ("Size", "Other…"), ("Style", "Color…"),
-        ]
         let kept = Kept.preferences
         Kept.preferences = Preferences(straightQuotes: true, centimetres: true)
         expect(controller.format.ruler.ticks == 5, "a ruler in centimetres")
@@ -218,17 +217,7 @@ final class SelfTest {
         swatches.point(at: nil)
         expect(swatches.told.name == "Dark Red", "while it is there")
         controller.act { $0.key("alt+z") }
-        for (n, (menu, title)) in sheets.enumerated() {
-            choose(menu, title, in: controller)
-            wait()
-            guard let window = controller.window, let sheet = window.attachedSheet else {
-                expect(false, "\(title) opens a sheet")
-                continue
-            }
-            picture(sheet.contentView, "4-sheet\(n + 1)")
-            window.endSheet(sheet, returnCode: NSApplication.ModalResponse(0))
-            wait()
-        }
+        sheets(controller, "4-sheet")
 
         choose("Edit", "Find/Replace…", in: controller)
         expect(Panels.find.isOpen, "the Find/Replace window")
@@ -281,6 +270,189 @@ final class SelfTest {
         wait()
         picture(Preview.content, "8-preview")
         preview(controller)
+    }
+
+    private func sheets(_ controller: DocumentWindowController, _ name: String) {
+        let sheets = [
+            ("File", "Page Setup…"), ("File", "WriteThen Preferences…"), ("Edit", "Count…"),
+            ("Format", "Insert Date/Time…"), ("Format", "Insert Horizontal Line…"), ("Size", "Other…"), ("Style", "Color…"),
+        ]
+        for (n, (menu, title)) in sheets.enumerated() {
+            choose(menu, title, in: controller)
+            wait()
+            guard let window = controller.window, let sheet = window.attachedSheet else {
+                expect(false, "\(title) opens a sheet")
+                continue
+            }
+            picture(sheet.contentView, "\(name)\(n + 1)")
+            window.endSheet(sheet, returnCode: NSApplication.ModalResponse(0))
+            wait()
+        }
+    }
+
+    /// Appearance ▸ Classic in all that is open, and Modern again as it was.
+    private func classic(_ controller: DocumentWindowController) {
+        let (kept, inFront) = (Kept.classic, Look.isInFront)
+        // No window comes to the front where nobody sits.
+        Look.isInFront = { _ in true }
+        defer { Look.isInFront = inFront }
+        let whole = { (window: NSWindow?) in window?.contentView?.superview }
+        let look = {
+            controller.window?.makeKeyAndOrderFront(nil)
+            let line = controller.shown.lines[0]
+            self.click(x: line.pieces[0].x + 4, y: line.top + 8, count: 2, in: controller)
+            self.wait()
+            controller.act { _ in }
+        }
+        Panels.find.open()
+        look()
+        let before = pixels(controller.window?.contentView)
+        let text = words(controller.shown)
+        Look.isClassic = true
+        look()
+        expect(words(controller.shown) == text, "Classic has the same lines")
+        expect(Panels.find.isOpen, "and the panel is still open")
+        picture(whole(controller.window), "classic-1-letter")
+        shot(controller.window, "classic-shot-letter")
+        shot(Panels.find.panel, "classic-shot-find")
+        scrollBar(controller)
+        fields()
+        controller.act { $0.key("Left") }
+        choose("Format", "Insert New Header", in: controller)
+        picture(whole(controller.window), "classic-1-header")
+        controller.act { $0.key("alt+z") }
+        choose("View", "Document View", in: controller)
+        sheets(controller, "classic-2-sheet")
+        choose("File", "Save As Default Document", in: controller)
+        wait()
+        if let window = controller.window, let sheet = window.attachedSheet {
+            picture(sheet.contentView, "classic-2-question")
+            shot(sheet, "classic-shot-question")
+            window.endSheet(sheet, returnCode: NSApplication.ModalResponse(1))
+            wait()
+        } else {
+            expect(false, "a question in Classic")
+        }
+
+        picture(whole(Panels.find.panel), "classic-3-find")
+        Panels.find.panel.close()
+        choose("Edit", "Show Clipboard", in: controller)
+        picture(whole(Panels.clipboard.panel), "classic-3-clipboard")
+        choose("Edit", "Hide Clipboard", in: controller)
+        choose("Edit", "Check Spelling…", in: controller)
+        Panels.spelling.run(.check)
+        picture(whole(Panels.spelling.panel), "classic-3-spelling")
+        Panels.spelling.panel.close()
+        controller.act { $0.newParagraphStyle() }
+        picture(whole(Panels.style.panel), "classic-3-style")
+        controller.act { $0.key("alt+period") }
+        choose("Custom", "Edit/Delete Style…", in: controller)
+        wait()
+        picture(whole(Panels.style.panel), "classic-3-styles")
+        controller.act { $0.styleList(.cancel) }
+        controller.act { $0.insertTable(format: 1, columns: 2, rows: 2) }
+        expect(Panels.table.isOpen, "the table palette in Classic")
+        picture(whole(Panels.table.panel), "classic-3-palette")
+        controller.act { $0.key("alt+z") }
+
+        choose("File", "Print Preview", in: controller)
+        wait()
+        picture(Preview.content?.superview, "classic-4-preview")
+        shot(Preview.content?.window, "classic-shot-preview")
+        if let sheets = Preview.sheets {
+            (sheets.view, sheets.facing) = (.many, true)
+            sheets.lay()
+            picture(Preview.content?.superview, "classic-4-spreads")
+        }
+        Look.isClassic = false
+        wait()
+        picture(Preview.content, "classic-5-modern-preview")
+        Preview.end()
+        Panels.find.open()
+        look()
+        expect(pixels(controller.window?.contentView) == before, "Modern is as it was")
+        picture(controller, "classic-5-modern")
+        Panels.find.panel.close()
+        expect(Kept.classic == kept, "the setting itself has not been touched")
+    }
+
+    /// Classic's scroll bar moves the window by itself: its arrows, the box and the room beside that.
+    private func scrollBar(_ controller: DocumentWindowController) {
+        guard let bar = controller.page.enclosingScrollView?.verticalScroller else { return }
+        /// The mouse button goes down at the first place, and up at the last.
+        func press(_ places: Double...) {
+            let event = { (kind: NSEvent.EventType, y: Double) in
+                NSEvent.mouseEvent(
+                    with: kind, location: bar.convert(NSPoint(x: 8, y: y), to: nil), modifierFlags: [], timestamp: 0,
+                    windowNumber: bar.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            }
+            for y in places.dropFirst() { NSApp.postEvent(event(.leftMouseDragged, y), atStart: false) }
+            NSApp.postEvent(event(.leftMouseUp, places.last!), atStart: false)
+            bar.mouseDown(with: event(.leftMouseDown, places[0]))
+        }
+        let (start, end) = (controller.top, Double(bar.bounds.height))
+        controller.scroll(to: 0)
+        press(end - 8)
+        expect(controller.top == 10, "an arrow: \(controller.top)")
+        press(8)
+        expect(controller.top == 0, "and back: \(controller.top)")
+        press(24, end * 2)
+        let window = controller.page.enclosingScrollView?.contentView.bounds.height ?? 0
+        let most = Double(controller.page.frame.height - window)
+        expect(most > 0 && abs(controller.top - most) < 1, "the box, to the end of \(most): \(controller.top)")
+        press(18)
+        expect(controller.top < most, "the room above it: \(controller.top)")
+        controller.scroll(to: start)
+    }
+
+    /// The words in a field of Classic stay where they are when it gets the keyboard.
+    private func fields() {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 200, height: 60), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        for alignment in [NSTextAlignment.left, .right] {
+            let field = Look.field("Ag 12")
+            field.alignment = alignment
+            field.frame = NSRect(x: 20, y: 20, width: 100, height: 22)
+            window.contentView?.addSubview(field)
+            let before = ink(field)
+            window.makeFirstResponder(field)
+            let editor = field.currentEditor() as? NSTextView
+            expect(editor?.selectedTextAttributes[.backgroundColor] as? NSColor == .black, "a black selection")
+            editor?.selectedRange = NSRange(location: 0, length: 0)
+            editor?.insertionPointColor = .white
+            expect(before.contains(true) && ink(field) == before, "the words of a field stay: \(alignment.rawValue)")
+            field.removeFromSuperview()
+        }
+    }
+
+    /// Where a view is dark, without its edge: a field's frame is thicker while it is typed in.
+    private func ink(_ view: NSView) -> [Bool] {
+        guard let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return [] }
+        view.cacheDisplay(in: view.bounds, to: image)
+        let edge = 2 * image.pixelsHigh / Int(view.bounds.height)
+        return (edge..<image.pixelsHigh - edge).flatMap { y in
+            (edge..<image.pixelsWide - edge).map { x in
+                (image.colorAt(x: x, y: y)?.usingColorSpace(.deviceGray)?.whiteComponent ?? 1) < 0.5
+            }
+        }
+    }
+
+    /// A window as the screen has it, where the system lets a program take that.
+    private func shot(_ window: NSWindow?, _ name: String) {
+        guard let window else { return }
+        let file = folder.appendingPathComponent("\(name).png").path
+        let take = try? Process.run(
+            URL(fileURLWithPath: "/usr/sbin/screencapture"), arguments: ["-x", "-o", "-l\(window.windowNumber)", file])
+        wait { take?.isRunning != true }
+    }
+
+    /// What a view shows, to compare.
+    private func pixels(_ view: NSView?) -> Data? {
+        guard let view, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.layoutSubtreeIfNeeded()
+        view.cacheDisplay(in: view.bounds, to: image)
+        return image.tiffRepresentation
     }
 
     /// The words of a justified line stand apart until the right margin, on the screen itself.
