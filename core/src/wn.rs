@@ -418,7 +418,7 @@ pub fn place(data: &[u8]) -> Option<Selection> {
     let index = slot_block(data, root, slot::MAIN_TEXT, kind::INDEX).ok()??;
     let main = indexed(data, index, kind::TEXT).ok()?;
     let settings = slot_block(data, root, slot::SETTINGS, kind::SETTINGS).ok().flatten();
-    let pictures = Pictures { data, table: settings.unwrap_or_default() };
+    let pictures = |n| picture(data, settings.unwrap_or_default(), n);
     // The text up to there is read, with a character after it that no text has.
     let end = |at: usize| -> Option<Position> {
         let (in_block, offset) = (u32_at(root, at).ok()? as usize, u32_at(root, at + 4).ok()? as usize);
@@ -427,7 +427,7 @@ pub fn place(data: &[u8]) -> Option<Selection> {
         let text = [main[k].2.get(..offset.checked_sub(HEADER)?)?, &[1]].concat();
         let mut before = main[..k].to_vec();
         before.push((main[k].0, main[k].1, &text));
-        let story = story(&before, &[], &[], &pictures, Default::default()).ok()?;
+        let story = story(&before, &[], &[], &pictures, Default::default(), &mut Held::default()).ok()?;
         let last = story.paragraphs.last()?.text().strip_suffix('\u{1}')?.len();
         Some(Position::new(story.paragraphs.len() - 1, last))
     };
