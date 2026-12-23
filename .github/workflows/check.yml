@@ -43,8 +43,10 @@ jobs:
   # The macOS application, which tries itself out and leaves pictures of what it shows.
   mac:
     runs-on: macos-15-intel
-    # One at a time: of the runs that wait, only the newest stays.
-    concurrency: mac-${{ github.ref }}
+    # One at a time: of the runs that wait, only the newest stays, and on a trial it does not wait.
+    concurrency:
+      group: mac-${{ github.ref }}
+      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
