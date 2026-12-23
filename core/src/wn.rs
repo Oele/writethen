@@ -8,7 +8,7 @@
 
 use std::fmt;
 
-use crate::document::{Break, Document, Pages, Position, Story, special};
+use crate::document::{Break, Document, Pages, Paragraph, Position, Story, special};
 use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Tab, TabKind, Underline, VerticalPosition,
 };
@@ -153,7 +153,8 @@ fn table_entries(content: &[u8]) -> Result<Vec<usize>, ReadError> {
         .map(|i| {
             let entry = 8 + 8 * i;
             let at = entry + u32_at(content, entry + 4)? as usize;
-            if at >= content.len() { Err(ReadError::Truncated) } else { Ok(at) }
+            // A deleted style's entry points just past the end (ES1).
+            if at > content.len() { Err(ReadError::Truncated) } else { Ok(at) }
         })
         .collect()
 }
@@ -188,8 +189,13 @@ fn styles(content: &[u8], fonts: &[String], colors: &[Rgb]) -> Result<StyleSheet
     let defaults = StyleSheet::default();
     let mut sheet = Vec::new();
     for (i, &at) in starts.iter().enumerate().skip(1) {
-        let r = &content[at..];
         let flags = u32_at(content, 8 + 8 * i)?;
+        // A deleted style leaves its number unused (ES1).
+        if flags & UNUSED != 0 {
+            sheet.push(None);
+            continue;
+        }
+        let r = &content[at..];
         let field = |offset: usize| u16_at(r, offset).map(usize::from);
         let number = *r.get(3).ok_or(ReadError::Truncated)?;
         let (name_at, char_at, para_at) = (field(0x1c)?, field(0x1e)?, field(0x20)?);
@@ -210,12 +216,13 @@ fn styles(content: &[u8], fonts: &[String], colors: &[Rgb]) -> Result<StyleSheet
         };
         let chars = CharFormat { style: 0, ..chars };
         let tail = r.get(char_at + 10..char_at + 16).ok_or(ReadError::Truncated)?;
-        sheet.push(Style {
+        sheet.push(Some(Style {
             kind: if para_at != 0 { StyleKind::Paragraph } else { StyleKind::Character },
             code: r[0],
             tail: tail.try_into().expect("six bytes"),
             name,
             stored_name: name_at != 0,
+            name_last: name_at > char_at,
             based_on: r[2],
             next: *r.get(4).ok_or(ReadError::Truncated)?,
             chars,
@@ -226,7 +233,7 @@ fn styles(content: &[u8], fonts: &[String], colors: &[Rgb]) -> Result<StyleSheet
             para_defines: u16_at(r, 0x16)?,
             origin,
             flags,
-        });
+        }));
     }
     debug_assert!(count == 0 || sheet.len() + 1 == count);
     Ok(StyleSheet(sheet))
@@ -373,29 +380,45 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     if main.is_empty() {
         return Err(ReadError::Missing("text"));
     }
-    let mut doc = Document { body: story(&main, &fonts, &colors, Alignment::Left)?, ..Document::default() };
+    // Text before a story's first record has the story's paragraph style: its ruler and its
+    // characters as the style sheet says (ES1: Body Style edited to 18 points made such text
+    // 18 points).
+    let sheet = match slot_block(data, root, slot::STYLES, kind::STYLES)? {
+        Some(b) => styles(b, &fonts, &colors)?,
+        None => StyleSheet::default(),
+    };
+    let start = |number: u8| -> (ParaFormat, CharFormat) {
+        let defaults = StyleSheet::default();
+        let s = sheet.get(number).or(defaults.get(number)).expect("WriteNow's own styles");
+        (s.para.clone().unwrap_or_default(), s.chars.clone())
+    };
+    let mut doc =
+        Document { body: story(&main, &fonts, &colors, start(style::BODY))?, ..Document::default() };
 
     // Headers and footers: first the ones from the first page, then one for each marker in the
     // main text, in the order of the markers (an assumption: only one marker of each kind has
     // been seen in one document). A paragraph there without a record follows Header or Footer
     // Style, which centres: a new footer's block has no records, and WriteNow prints it centred
     // (P6, wnfooter).
-    let mut more =
-        blocks(slot::HEADERS_FOOTERS)?.into_iter().map(|b| story(&[b], &fonts, &colors, Alignment::Center));
-    if let Some(header) = more.next() {
+    let mut more = blocks(slot::HEADERS_FOOTERS)?.into_iter();
+    let mut next = |footer: bool| {
+        let s = if footer { style::FOOTER } else { style::HEADER };
+        more.next().map(|b| story(&[b], &fonts, &colors, start(s)))
+    };
+    if let Some(header) = next(false) {
         doc.headers.push(header?);
     }
-    if let Some(footer) = more.next() {
+    if let Some(footer) = next(true) {
         doc.footers.push(footer?);
     }
     for c in doc.body.text().chars() {
-        let list = match c {
-            special::HEADER => &mut doc.headers,
-            special::FOOTER => &mut doc.footers,
+        let footer = match c {
+            special::HEADER => false,
+            special::FOOTER => true,
             _ => continue,
         };
-        if let Some(s) = more.next() {
-            list.push(s?);
+        if let Some(s) = next(footer) {
+            if footer { &mut doc.footers } else { &mut doc.headers }.push(s?);
         }
     }
     // The main text's index also lists what each marker brings in; for a header or footer its
@@ -430,11 +453,9 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     }
     doc.footnotes = blocks(slot::FOOTNOTES)?
         .into_iter()
-        .map(|b| story(&[b], &fonts, &colors, Alignment::Left))
+        .map(|b| story(&[b], &fonts, &colors, start(style::FOOTNOTE)))
         .collect::<Result<_, _>>()?;
-    if let Some(b) = slot_block(data, root, slot::STYLES, kind::STYLES)? {
-        doc.styles = styles(b, &fonts, &colors)?;
-    }
+    doc.styles = sheet;
     // A ruler names its paragraph style; the model keeps 0 for the story's own.
     let own = |stories: &mut Vec<Story>, style: u8| {
         for p in stories.iter_mut().flat_map(|s| s.paragraphs.iter_mut()) {
@@ -485,11 +506,10 @@ fn story(
     blocks: &[(Break, &[u8])],
     fonts: &[String],
     colors: &[Rgb],
-    alignment: Alignment,
+    (ruler, chars): (ParaFormat, CharFormat),
 ) -> Result<Story, ReadError> {
-    let mut story = Story::default();
-    story.paragraphs[0].format.alignment = alignment;
-    let mut format = CharFormat::default();
+    let mut story = Story { paragraphs: vec![Paragraph::new("", chars.clone(), ruler)] };
+    let mut format = chars;
     let mut pos = Position::new(0, 0);
     let mut pending: Vec<u8> = Vec::new();
     let flush = |story: &mut Story, pos: &mut Position, pending: &mut Vec<u8>, format: &CharFormat| {

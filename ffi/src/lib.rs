@@ -202,10 +202,14 @@ pub unsafe extern "C" fn wt_paragraph_style(session: *mut WtSession, number: u8)
 /// The styles as JSON: `{"paragraph":[{"number":1,"name":"Body Style","depth":0,
 /// "checked":true}, …],"character":[{"number":0,"name":"No Character Style","checked":true},
 /// …],"bar":null or {"paragraph":"…","character":"…"},"dialog":null or {"kind":"paragraph" or
-/// "character","name":"…","selected":true}}`. "paragraph" and "character" list the Paragraph
-/// and Character Styles submenus after New… and Remove, in their order; "bar" is what the
-/// window's style pop-ups show (null: no pop-ups), "dialog" the open style dialog's name
-/// field.
+/// "character","name":"…","selected":true,"editing":false,"affects":null or [true, …]},
+/// "list":null or {"rows":[{"number":1,"name":"Body Style","depth":0}, null, …],"selected":1,
+/// "deletable":false}}`. "paragraph" and "character" list the Paragraph and Character Styles
+/// submenus after New… and Remove, in their order; "bar" is what the window's style pop-ups
+/// show (null: no pop-ups); "dialog" the open style dialog: its name field, whether it edits a
+/// style (its name then fixed) and, for a style based on another, its eleven Affects boxes
+/// (wt_style_affects); "list" the open Edit/Delete Style dialog: its rows (null a dotted
+/// line), the selected style and whether Delete works.
 ///
 /// # Safety
 /// `session` must be a live session.
@@ -243,14 +247,94 @@ fn styles_json(s: &Session<ShellMetrics>) -> String {
                 writethen_core::style::StyleKind::Paragraph => "paragraph",
                 writethen_core::style::StyleKind::Character => "character",
             };
-            format!(r#"{{"kind":"{kind}","name":{},"selected":{}}}"#, json_string(&d.name), d.all)
+            let affects = d.affects.map_or_else(
+                || "null".to_owned(),
+                |(c, p)| {
+                    let boxes = writethen_core::style::affects::CHAR_BOXES
+                        .iter()
+                        .map(|&bit| c & bit == bit)
+                        .chain(writethen_core::style::affects::PARA_BOXES.iter().map(|&bit| p & bit == bit));
+                    format!("[{}]", boxes.map(|b| b.to_string()).collect::<Vec<_>>().join(","))
+                },
+            );
+            format!(
+                r#"{{"kind":"{kind}","name":{},"selected":{},"editing":{},"affects":{affects}}}"#,
+                json_string(&d.name),
+                d.all,
+                d.editing.is_some()
+            )
+        },
+    );
+    let list = s.style_list.map_or_else(
+        || "null".to_owned(),
+        |selected| {
+            let depths = s.paragraph_styles_menu();
+            let rows: Vec<String> = s
+                .style_list_rows()
+                .iter()
+                .map(|row| match row {
+                    None => "null".to_owned(),
+                    Some(n) => {
+                        let depth = depths.iter().find(|d| d.0 == *n).map_or(0, |d| d.2);
+                        let name = s.styles().get(*n).map(|st| st.name.clone()).unwrap_or_default();
+                        format!(r#"{{"number":{n},"name":{},"depth":{depth}}}"#, json_string(&name))
+                    }
+                })
+                .collect();
+            format!(
+                r#"{{"rows":[{}],"selected":{selected},"deletable":{}}}"#,
+                rows.join(","),
+                s.listed_style_deletable()
+            )
         },
     );
     format!(
-        r#"{{"paragraph":[{}],"character":[{}],"bar":{bar},"dialog":{dialog}}}"#,
+        r#"{{"paragraph":[{}],"character":[{}],"bar":{bar},"dialog":{dialog},"list":{list}}}"#,
         menu.join(","),
         characters.join(",")
     )
+}
+
+/// Custom ▸ Edit/Delete Style… (⇧⌘E): opens its dialog, listed in wt_styles_json's "list".
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_edit_delete_style(session: *mut WtSession) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.edit_delete_style();
+    }
+}
+
+/// The Edit/Delete Style dialog: 0 selects style `number` in the list, 1 is Delete, 2 Edit…
+/// (which opens the style's own dialog), 3 Cancel.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_style_list(session: *mut WtSession, action: i32, number: u8) {
+    if let Some(s) = unsafe { self::session(session) } {
+        match action {
+            0 => s.select_listed_style(number),
+            1 => s.delete_listed_style(),
+            2 => s.edit_listed_style(),
+            3 => s.cancel_style_list(),
+            _ => {}
+        }
+    }
+}
+
+/// An Affects box clicked in the dialog of a style based on another: 0 to 4 Font, Size,
+/// Style, Color, Super/Sub; 5 to 10 Left Margin, First Line Indent, Right Margin, Alignment,
+/// Line Spacing, Tabs.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_style_affects(session: *mut WtSession, index: i32) {
+    if let (Some(s), Ok(index)) = (unsafe { self::session(session) }, usize::try_from(index)) {
+        s.toggle_affects(index);
+    }
 }
 
 /// Custom ▸ Character Styles: -1 is New…, which opens the Character Style dialog (as for
@@ -615,7 +699,7 @@ mod tests {
         assert!(json.starts_with(r#"{"paragraph":[{"number":1,"name":"Body Style","depth":0,"checked":true},{"number":3,"name":"Footer Style","depth":1,"checked":false}"#), "{json}");
         assert!(
             json.ends_with(
-                r#""character":[{"number":0,"name":"No Character Style","checked":true}],"bar":null,"dialog":null}"#
+                r#""character":[{"number":0,"name":"No Character Style","checked":true}],"bar":null,"dialog":null,"list":null}"#
             ),
             "{json}"
         );
@@ -631,7 +715,10 @@ mod tests {
             json.starts_with(r#"{"paragraph":[{"number":8,"name":"Aardvark","depth":0,"checked":true}"#),
             "{json}"
         );
-        assert!(json.ends_with(r#""bar":{"paragraph":"Aardvark","character":""},"dialog":null}"#), "{json}");
+        assert!(
+            json.ends_with(r#""bar":{"paragraph":"Aardvark","character":""},"dialog":null,"list":null}"#),
+            "{json}"
+        );
         unsafe {
             wt_character_style(s, -1);
             let key = CString::new("Return").unwrap();
@@ -641,10 +728,30 @@ mod tests {
         assert!(json.contains(r#"{"number":9,"name":"Character Style-1","checked":true}"#), "{json}");
         assert!(
             json.ends_with(
-                r#""bar":{"paragraph":"Aardvark","character":"Character Style-1"},"dialog":null}"#
+                r#""bar":{"paragraph":"Aardvark","character":"Character Style-1"},"dialog":null,"list":null}"#
             ),
             "{json}"
         );
+        // Edit/Delete Style…: Header Style's dialog, its Size box checked, Size ▸ 18 (ES4 size18).
+        unsafe { wt_edit_delete_style(s) };
+        let json = unsafe { CString::from_raw(wt_styles_json(s)) }.into_string().unwrap();
+        assert!(json.contains(r#""list":{"rows":[{"number":8,"name":"Aardvark","depth":0},{"number":1,"name":"Body Style","depth":0},{"number":3,"name":"Footer Style","depth":1}"#), "{json}");
+        assert!(
+            json.contains(r#"null,{"number":9,"name":"Character Style-1","depth":0},null,{"number":5"#),
+            "{json}"
+        );
+        assert!(json.ends_with(r#""selected":8,"deletable":true}}"#), "{json}");
+        unsafe {
+            wt_style_list(s, 0, 2);
+            wt_style_list(s, 2, 0);
+        }
+        let json = unsafe { CString::from_raw(wt_styles_json(s)) }.into_string().unwrap();
+        assert!(json.contains(r#""dialog":{"kind":"paragraph","name":"Header Style","selected":false,"editing":true,"affects":[false,false,false,false,false,false,false,false,true,false,false]},"list":null"#), "{json}");
+        unsafe {
+            wt_style_affects(s, 1);
+            let key = CString::new("Return").unwrap();
+            wt_key(s, key.as_ptr());
+        }
         unsafe { wt_session_free(s) };
     }
 

@@ -13,9 +13,64 @@ pub const FOOTNOTE_NUMBER: u8 = 5;
 pub const FOOTNOTE_REFERENCE: u8 = 6;
 pub const TABLE: u8 = 7;
 
-/// Bit masks of the attributes a style sets or defines (*likely*; spec/file-format.md).
+/// Bit masks of the attributes a style sets or defines (spec/file-format.md).
 pub const ALL_CHAR: u32 = 0xff80_7ef0;
 pub const ALL_PARA: u16 = 0xf380;
+
+/// The bit each Affects check box stands for in a style's masks (ES4).
+pub mod affects {
+    pub const FONT: u32 = 0x80;
+    pub const SIZE: u32 = 0x40;
+    pub const STYLE: u32 = 0xff80_7e00;
+    pub const COLOR: u32 = 0x20;
+    pub const SUPER_SUB: u32 = 0x10;
+    pub const LEFT_MARGIN: u16 = 0x8000;
+    pub const FIRST_LINE: u16 = 0x2000;
+    pub const RIGHT_MARGIN: u16 = 0x4000;
+    pub const ALIGNMENT: u16 = 0x0100;
+    pub const LINE_SPACING: u16 = 0x1200;
+    pub const TABS: u16 = 0x0080;
+    /// The boxes as the dialog shows them: the character ones in the left column, from the
+    /// top, then the paragraph ones in the right (ES3).
+    pub const CHAR_BOXES: [u32; 5] = [FONT, SIZE, STYLE, COLOR, SUPER_SUB];
+    pub const PARA_BOXES: [u16; 6] = [LEFT_MARGIN, FIRST_LINE, RIGHT_MARGIN, ALIGNMENT, LINE_SPACING, TABS];
+}
+
+/// `new` where `sets` covers an attribute, `old` elsewhere.
+pub fn masked_chars(new: &CharFormat, old: &CharFormat, sets: u32) -> CharFormat {
+    let on = |bit: u32| sets & bit == bit;
+    let pick = |bit: u32| if on(bit) { new } else { old };
+    let styled = pick(affects::STYLE);
+    CharFormat {
+        font: pick(affects::FONT).font.clone(),
+        size: pick(affects::SIZE).size,
+        bold: styled.bold,
+        italic: styled.italic,
+        underline: styled.underline,
+        outline: styled.outline,
+        shadow: styled.shadow,
+        condense: styled.condense,
+        extend: styled.extend,
+        strike: styled.strike,
+        color: pick(affects::COLOR).color,
+        vertical: pick(affects::SUPER_SUB).vertical,
+        style: new.style,
+    }
+}
+
+/// The same for a ruler.
+pub fn masked_para(new: &ParaFormat, old: &ParaFormat, sets: u16) -> ParaFormat {
+    let pick = |bit: u16| if sets & bit == bit { new } else { old };
+    ParaFormat {
+        style: new.style,
+        left_margin: pick(affects::LEFT_MARGIN).left_margin,
+        first_line: pick(affects::FIRST_LINE).first_line,
+        right_margin: pick(affects::RIGHT_MARGIN).right_margin,
+        alignment: pick(affects::ALIGNMENT).alignment,
+        line_spacing: pick(affects::LINE_SPACING).line_spacing,
+        tabs: pick(affects::TABS).tabs.clone(),
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StyleKind {
@@ -31,6 +86,10 @@ pub struct Style {
     /// Whether the file holds the name: WriteNow's own styles go by fixed names, except Table
     /// Style.
     pub stored_name: bool,
+    /// Whether a stored name comes after the record's other parts, as in a new document's
+    /// Table Style, rather than first. A record WriteNow writes anew, for a new style or an
+    /// edited one, has it first (ES1, ES3).
+    pub name_last: bool,
     /// The style it is based on; 0 for none.
     pub based_on: u8,
     /// The style a new paragraph after one in this style gets; 0 for this style.
@@ -69,6 +128,7 @@ impl Style {
             kind: StyleKind::Paragraph,
             name: name.to_owned(),
             stored_name: true,
+            name_last: false,
             based_on: 0,
             next: 0,
             chars: chars.clone(),
@@ -91,6 +151,7 @@ impl Style {
             kind: StyleKind::Character,
             name: name.to_owned(),
             stored_name: true,
+            name_last: false,
             based_on: 0,
             next: 0,
             chars: CharFormat { style: 0, ..chars.clone() },
@@ -112,9 +173,10 @@ impl Style {
     }
 }
 
-/// The styles of a document, numbered from 1.
+/// The styles of a document, numbered from 1. A deleted style leaves its number unused
+/// (`None`), and editing a style left five unused numbers after the others (ES1).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StyleSheet(pub Vec<Style>);
+pub struct StyleSheet(pub Vec<Option<Style>>);
 
 impl Default for StyleSheet {
     /// The style sheet of a new document (F1, F2: the same in all 41 documents).
@@ -134,6 +196,7 @@ impl Default for StyleSheet {
             kind: StyleKind::Paragraph,
             name: name.to_owned(),
             stored_name: false,
+            name_last: false,
             based_on,
             next: 0,
             chars: sized(size),
@@ -151,6 +214,7 @@ impl Default for StyleSheet {
             kind: StyleKind::Character,
             name: name.to_owned(),
             stored_name: false,
+            name_last: false,
             based_on: 0,
             next: 0,
             chars: CharFormat { vertical: VerticalPosition::Superscript, ..sized(size) },
@@ -164,33 +228,49 @@ impl Default for StyleSheet {
             code: 0x10,
             tail: [0; 6],
         };
-        StyleSheet(vec![
-            para("Body Style", 0, ALL_CHAR, ALL_PARA, 12, &body),
-            para("Header Style", BODY, 0, 0x0100, 12, &centred),
-            para("Footer Style", BODY, 0, 0x0100, 12, &centred),
-            para("Footnote Style", BODY, 0x40, 0, 10, &body),
-            character("Footnote Number Style", 9),
-            character("Footnote Reference Style", 10),
-            Style {
-                next: TABLE,
-                stored_name: true,
-                flags: 0x0400_0000,
-                ..para("Table Style", BODY, 0, 0xe080, 12, &table)
-            },
-        ])
+        StyleSheet(
+            [
+                para("Body Style", 0, ALL_CHAR, ALL_PARA, 12, &body),
+                para("Header Style", BODY, 0, 0x0100, 12, &centred),
+                para("Footer Style", BODY, 0, 0x0100, 12, &centred),
+                para("Footnote Style", BODY, 0x40, 0, 10, &body),
+                character("Footnote Number Style", 9),
+                character("Footnote Reference Style", 10),
+                Style {
+                    next: TABLE,
+                    stored_name: true,
+                    name_last: true,
+                    flags: 0x0400_0000,
+                    ..para("Table Style", BODY, 0, 0xe080, 12, &table)
+                },
+            ]
+            .into_iter()
+            .map(Some)
+            .collect(),
+        )
     }
 }
 
 impl StyleSheet {
     /// Style `number`, from 1.
     pub fn get(&self, number: u8) -> Option<&Style> {
-        usize::from(number).checked_sub(1).and_then(|i| self.0.get(i))
+        usize::from(number).checked_sub(1).and_then(|i| self.0.get(i)).and_then(Option::as_ref)
+    }
+
+    /// Style `number` to change.
+    pub fn get_mut(&mut self, number: u8) -> Option<&mut Style> {
+        usize::from(number).checked_sub(1).and_then(|i| self.0.get_mut(i)).and_then(Option::as_mut)
+    }
+
+    /// The numbers of the styles in use.
+    pub fn numbers(&self) -> impl Iterator<Item = u8> + '_ {
+        (1..=self.0.len() as u8).filter(|&n| self.get(n).is_some())
     }
 
     /// Whether the document has a style of its own, beyond those of a new document: its window
-    /// then shows the style pop-ups (ST1, ST2).
+    /// then shows the style pop-ups (ST1, ST2; not after a style was edited, ES1).
     pub fn has_own(&self) -> bool {
-        self.0.len() > StyleSheet::default().0.len()
+        self.0.iter().skip(StyleSheet::default().0.len()).any(Option::is_some)
     }
 
     /// The paragraph styles as the Paragraph Styles submenu lists them (ST1b, ST2): those based
@@ -203,7 +283,8 @@ impl StyleSheet {
     }
 
     fn add_children(&self, base: u8, depth: usize, out: &mut Vec<(u8, usize)>) {
-        let mut children: Vec<(u8, &Style)> = (1..=self.0.len() as u8)
+        let mut children: Vec<(u8, &Style)> = self
+            .numbers()
             .filter_map(|n| self.get(n).map(|s| (n, s)))
             .filter(|(_, s)| s.kind == StyleKind::Paragraph && s.based_on == base)
             .collect();
@@ -230,14 +311,15 @@ impl StyleSheet {
     fn free_name(&self, stem: &str) -> String {
         (1..)
             .map(|k| format!("{stem}-{k}"))
-            .find(|name| self.0.iter().all(|s| &s.name != name))
+            .find(|name| self.0.iter().flatten().all(|s| &s.name != name))
             .expect("a free name")
     }
 
     /// The Character Styles submenu's styles after No Character Style, in alphabetical order
     /// (CS1: the footnote styles are not listed).
     pub fn character_menu(&self) -> Vec<u8> {
-        let mut out: Vec<(u8, String)> = (1..=self.0.len() as u8)
+        let mut out: Vec<(u8, String)> = self
+            .numbers()
             .filter_map(|n| self.get(n).filter(|s| s.listed_character()).map(|s| (n, s.name.to_lowercase())))
             .collect();
         out.sort_by(|a, b| a.1.cmp(&b.1));
@@ -246,7 +328,7 @@ impl StyleSheet {
 
     /// Adds a style at the end and gives its number.
     pub fn add(&mut self, style: Style) -> u8 {
-        self.0.push(style);
+        self.0.push(Some(style));
         self.0.len() as u8
     }
 }

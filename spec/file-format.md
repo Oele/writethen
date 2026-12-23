@@ -244,11 +244,11 @@ The names come from WriteNow's menus and RTF export; only Table Style's name is 
 | 0x02 | 1 | number of the style it is based on (0 = none) |
 | 0x03 | 1 | the style's own number |
 | 0x04 | 1 | 7 for Table Style, 0 for the others; perhaps the style that follows on Return |
-| 0x0c | 4 | character attributes the style sets itself (bit mask, *likely*) |
+| 0x0c | 4 | character attributes the style sets itself (bit mask, below) |
 | 0x10 | 4 | character attributes the style defines (bit mask, *likely*) |
-| 0x14 | 2 | paragraph attributes the style sets itself (bit mask, *likely*) |
+| 0x14 | 2 | paragraph attributes the style sets itself (bit mask, below) |
 | 0x16 | 2 | paragraph attributes the style defines (bit mask, *likely*) |
-| 0x1c | 2 | offset of the name in the record, 0 when the name is not stored |
+| 0x1c | 2 | offset of the name in the record, 0 when the name is not stored (WriteNow's own styles but Table Style) |
 | 0x1e | 2 | offset of the character part (0x24; after the name in a style made with New…) |
 | 0x20 | 2 | offset of the paragraph part (0x34; after the character part in a style made with New…), 0 for a character style |
 
@@ -257,6 +257,28 @@ The character part has the fields of a character format record from font to base
 A style made with Paragraph Styles ▸ New… (ST1, ST2: four documents) has its name first, at 0x24, as a Pascal string; the character part follows at the next multiple of 4 (0x38 for the 17 characters of "Paragraph Style-1"), and the two bytes before it held 0x20 0x90 in every such style, left over from memory. Its masks are those of Body Style (it sets and defines everything), it is based on no style, the byte at 0x04 is 0 ("Next paragraph use: This Style"), and the paragraph part's byte where a paragraph record holds the style number is 1 where WriteNow's own styles have 0. The core writes all records like these, with zeros for the two left-over bytes, and gives back the style sheets of the ST1 and ST2 documents otherwise byte for byte.
 
 A character style made with Character Styles ▸ New… (CS1, five documents) starts with 0x20 where the paragraph styles have 0x30 and the footnote character styles 0x10. Like a new paragraph style it has its name first, at 0x24, and the two left-over bytes after it; its character part follows at 0x38, the paragraph part's offset is 0, and both character masks are 0xff807ef0 (it sets everything), the paragraph masks 0. The six bytes after its character fields are fe 80 7e 00 00 00, where a paragraph style's are ff 80 7e 00 00 00 and the footnote styles' zeros.
+
+The "sets itself" masks are the dialog's Affects check boxes (ES4: Header Style's dialog with one box clicked, then OK; each of the eleven boxes once, in its own document). Header Style sets only Alignment (0x0100); clicking a box added its bits, and clicking Alignment cleared 0x0100:
+
+| Box | Mask | Bits |
+|---|---|---|
+| Font | character | 0x00000080 |
+| Size | character | 0x00000040 |
+| Style | character | 0xff807e00 |
+| Color | character | 0x00000020 |
+| Super/Sub | character | 0x00000010 |
+| Left Margin | paragraph | 0x8000 |
+| First Line Indent | paragraph | 0x2000 |
+| Right Margin | paragraph | 0x4000 |
+| Alignment | paragraph | 0x0100 |
+| Line Spacing | paragraph | 0x1200 |
+| Tabs | paragraph | 0x0080 |
+
+Together they make Body Style's masks, 0xff807ef0 and 0xf380. A twelfth document checked Size and then chose Size ▸ 18 in the dialog: Header Style's size became 18 (ES4 size18).
+
+A deleted style leaves its number unused: the entry's flags are 0x80000000 and its offset points just past the table's last record (ES1, ES2). Editing a style with Edit… and OK also leaves unused numbers after the others: five after Body Style, on which four styles are based (five documents), and two after Header Style or Table Style, each based on Body Style (seventeen), none after Cancel. The core adds one for the style, one for each style it is based on and one for each based on it, which fits all 22.
+
+An edit writes the records of the edited style and of the styles based on it anew, and such a record has its stored name first, as a new style's: Table Style's name moved from the end of its record to 0x24 when Body Style or Table Style itself was edited, and stayed at the end when Header Style was (ES1, ES2, ES3). After an edit the last two of the six bytes after a paragraph style's character fields, and the two bytes at the end of its paragraph part, held left-over values (03 e6, 2f f0, 01 46) where they were zeros before. With those bytes masked, the core writes the style sheets of all 26 ES1-ES4 documents back byte for byte.
 
 A paragraph in a style has a paragraph format record with the style's number, and its character format record holds the number at offset 12 too (ST1: 8 for Paragraph Style-1). When a style is chosen from the menu, every paragraph it changed starts with both records, also where the one before has the same (ST1 papply).
 

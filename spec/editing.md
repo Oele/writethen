@@ -71,6 +71,15 @@ Experiment CS1 (two runs; each variant once) made and applied character styles f
 - Text typed after text in a character style has that style and its format (ctype: "X" typed after "bravo").
 - A paragraph style chosen afterwards leaves the text in a character style as it is: under Header Style, "bravo" kept Geneva 18 bold and Character Style-1, while the rest of the paragraph became plain Geneva 12 (cthenpara).
 
+## Editing and deleting styles
+
+Experiments ES1 (three variants), ES2 (seven), ES3 (four) and ES4 (twelve), each variant once, used Custom ▸ Edit/Delete Style… (spec/dialogs.md) and saved the documents. All logged their actions: the core's session replays them to the same text, formats and style sheet (ES2 editheader aside, below).
+
+- Editing a style changes all text in it at once: Body Style made 18 point made the whole text 18 point, Body Style made Times made it Times, and the ruler's centre button in Body Style's dialog centred every paragraph (ES1, ES2). What was changed by hand stays: a bold word stayed bold, and a word made 14 point stayed 14 point while the rest became 18 (editlocal).
+- The styles based on the edited one follow it in what they do not set themselves: with Body Style made 18 point, text in Header Style became 18 point too (ES1 editbase).
+- A style based on another changes only in the attributes its Affects boxes check (ES3): Header Style kept 12 points after Size ▸ 18 in its dialog (ES2 editheader, ES3 hsize, hsizetwice), and so did Table Style (tsize); Header Style became right-aligned with the ruler (hright). Checking the Size box first let Size ▸ 18 change it (ES4 size18), and clearing Alignment gave Header Style Body Style's left alignment (ES4 align).
+- Deleting a paragraph style gives its paragraphs their story's own style, ruler and characters: a centred 14-point paragraph became left-aligned Geneva 12 in Body Style (ES2 del14). Deleting a character style gives its text the paragraph style's characters: a word in Geneva 18 bold became Geneva 12 (delchar).
+
 ## Clicks above the text and in a selection
 
 Experiments C1 (four variants) and C1b (three runs, sixteen positions) clicked above the main text after leaving the ruler had scrolled the window to the top of the page, each case once; ST3 (six variants, once each) clicked inside a selection. All logged their actions: the core's session replays the 26 logs to the same text.

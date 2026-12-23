@@ -51,12 +51,24 @@ void wt_show_view(WtSession *session, int32_t kind);
    wt_styles_json: {"paragraph":[{"number":1,"name":"Body Style","depth":0,"checked":true},…],
    "character":[{"number":0,"name":"No Character Style","checked":true},…],
    "bar":null or {"paragraph":"…","character":"…"},
-   "dialog":null or {"kind":"paragraph" or "character","name":"…","selected":true}}:
-   the submenus' styles in their order, the window's style pop-ups (null: none shown) and the
-   open dialog's name; free with wt_string_free. */
+   "dialog":null or {"kind":"paragraph" or "character","name":"…","selected":true,
+   "editing":false,"affects":null or [11 booleans]},
+   "list":null or {"rows":[{"number":1,"name":"Body Style","depth":0} or null,…],"selected":1,
+   "deletable":false}}:
+   the submenus' styles in their order, the window's style pop-ups (null: none shown), the open
+   style dialog (its name, whether it edits a style, the Affects boxes of a style based on
+   another) and the open Edit/Delete Style dialog (null rows are dotted lines); free with
+   wt_string_free.
+   wt_edit_delete_style opens Custom ▸ Edit/Delete Style…; wt_style_list acts in it: 0 selects
+   style `number`, 1 Delete, 2 Edit… (the style's own dialog), 3 Cancel. wt_style_affects
+   clicks an Affects box: 0-4 Font, Size, Style, Color, Super/Sub; 5-10 Left Margin, First Line
+   Indent, Right Margin, Alignment, Line Spacing, Tabs. */
 void wt_paragraph_style(WtSession *session, uint8_t number);
 void wt_character_style(WtSession *session, int32_t number);
 char *wt_styles_json(WtSession *session);
+void wt_edit_delete_style(WtSession *session);
+void wt_style_list(WtSession *session, int32_t action, uint8_t number);
+void wt_style_affects(WtSession *session, int32_t index);
 void wt_extend(WtSession *session, double x, double y);
 
 /* Font, Size and Style menus, on the selection or for the text typed next. wt_style items:

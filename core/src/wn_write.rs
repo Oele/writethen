@@ -53,7 +53,7 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
     // The main text, one block from each page or column break to the next.
     let mut main_index = Vec::new();
     let mut main_at = None;
-    let mut encoder = Encoder::new(BODY);
+    let mut encoder = Encoder::new(BODY, &doc.styles);
     let paragraphs = &doc.body.paragraphs;
     let mut from = 0;
     while from < paragraphs.len() {
@@ -97,7 +97,7 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
     let mut hf_index = Vec::new();
     let mut hf_blocks = Vec::new();
     for (story, style) in &hf_stories {
-        let b = story_block(story, *style, &mut tables);
+        let b = story_block(story, *style, &doc.styles, &mut tables);
         let at = out.block(kind::TEXT, &b.bytes);
         hf_index.push(b.entry(at, story_height(story, doc, metrics)));
         hf_blocks.push(at);
@@ -105,7 +105,7 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
     let mut footnote_index = Vec::new();
     let mut footnote_blocks = Vec::new();
     for story in &doc.footnotes {
-        let b = story_block(story, FOOTNOTE_STYLE, &mut tables);
+        let b = story_block(story, FOOTNOTE_STYLE, &doc.styles, &mut tables);
         let at = out.block(kind::TEXT, &b.bytes);
         footnote_index.push(b.entry(at, story_height(story, doc, metrics)));
         footnote_blocks.push(at);
@@ -355,12 +355,17 @@ fn pascal(s: &str) -> Vec<u8> {
 /// A table block (fonts, colours, styles): the number of entries, 4 zero bytes, per entry its
 /// flags and the offset of its record from the entry itself, then the records, each padded to
 /// a multiple of 4 bytes. Entries with the same record share it when `records` repeats one.
+/// An entry without a record (a deleted style) points at the end of the block (ES1).
 fn table(records: impl Iterator<Item = (u32, Vec<u8>)>) -> Vec<u8> {
     let records: Vec<(u32, Vec<u8>)> = records.collect();
     let mut body: Vec<u8> = Vec::new();
     let mut starts = Vec::new();
     let mut stored: Vec<(Vec<u8>, usize)> = Vec::new();
     for (_, r) in &records {
+        if r.is_empty() {
+            starts.push(usize::MAX);
+            continue;
+        }
         let start = match stored.iter().find(|(s, _)| s == r) {
             Some(&(_, at)) => at,
             None => {
@@ -374,6 +379,7 @@ fn table(records: impl Iterator<Item = (u32, Vec<u8>)>) -> Vec<u8> {
         starts.push(start);
     }
     let index_len = 8 + 8 * records.len();
+    let starts: Vec<usize> = starts.into_iter().map(|s| s.min(body.len())).collect();
     let mut out = Vec::new();
     put_u32(&mut out, records.len() as u32);
     put_u32(&mut out, 0);
@@ -503,8 +509,8 @@ impl TextBlock {
 /// Encodes a story. Text in a header, footer or footnote starts with a paragraph format record
 /// and a character format record that name its paragraph style, as in a new document's default
 /// header and footer; the main text has records only where the format differs from Body Style.
-fn story_block(story: &Story, style: u8, tables: &mut Tables) -> TextBlock {
-    Encoder::new(style).block(&story.paragraphs, tables)
+fn story_block(story: &Story, style: u8, sheet: &StyleSheet, tables: &mut Tables) -> TextBlock {
+    Encoder::new(style, sheet).block(&story.paragraphs, tables)
 }
 
 /// Encodes the paragraphs of one story, block by block: a format record holds until the next
@@ -518,8 +524,13 @@ struct Encoder {
 }
 
 impl Encoder {
-    fn new(style: u8) -> Encoder {
-        Encoder { style, para: ParaFormat::default(), chars: (CharFormat::default(), 0, style), first: true }
+    /// Text before the first record has the story's style (ES1), so records are needed only
+    /// where the text differs from it.
+    fn new(style: u8, sheet: &StyleSheet) -> Encoder {
+        let defaults = StyleSheet::default();
+        let s = sheet.get(style).or(defaults.get(style)).expect("WriteNow's own styles");
+        let para = s.para.clone().unwrap_or_default();
+        Encoder { style, para, chars: (s.chars.clone(), 0, style), first: true }
     }
 
     fn block(&mut self, paragraphs: &[Paragraph], tables: &mut Tables) -> TextBlock {
@@ -619,6 +630,8 @@ fn style_sheet(styles: &StyleSheet, tables: &mut Tables) -> Vec<u8> {
         .enumerate()
         .map(|(i, s)| {
             let number = (i + 1) as u8;
+            // An unused number's entry has flags 0x80000000 and no record (ES1).
+            let Some(s) = s else { return (0x8000_0000, Vec::new()) };
             let mut r = vec![s.code, 0, s.based_on, number, s.next, 0, 0, 0, 0, 0, 0, 0];
             put_u32(&mut r, s.char_sets);
             put_u32(&mut r, s.char_defines);
@@ -635,7 +648,7 @@ fn style_sheet(styles: &StyleSheet, tables: &mut Tables) -> Vec<u8> {
             let mut char_part = char_fields(&s.chars, tables);
             char_part.extend(s.tail);
             let name = s.stored_name.then(|| pascal(&s.name));
-            let name_first = name.is_some() && number > style::TABLE;
+            let name_first = !s.name_last;
             let (name_at, char_at) = match &name {
                 Some(n) if name_first => (0x24, 0x24 + n.len().next_multiple_of(4)),
                 Some(_) => (0x24 + char_part.len() + para_part.len(), 0x24),
@@ -913,7 +926,7 @@ mod tests {
                 continue;
             };
             let doc = crate::wn::read(&data).unwrap();
-            let names: Vec<&str> = doc.styles.0[7..].iter().map(|s| s.name.as_str()).collect();
+            let names: Vec<&str> = doc.styles.0[7..].iter().flatten().map(|s| s.name.as_str()).collect();
             assert_eq!(names, own, "{name}");
             let styles: Vec<u8> = doc.body.paragraphs.iter().map(|p| p.format.style).collect();
             assert_eq!(styles, body, "{name}");
@@ -930,6 +943,7 @@ mod tests {
             };
             let (mut theirs, ours) = (sheet(&data), sheet(&write(&doc, &metrics)));
             for (i, s) in doc.styles.0.iter().enumerate().skip(7) {
+                let Some(s) = s else { continue };
                 // The entry of style i + 1 is entry i + 1 of the table.
                 let at = 8 + 8 * (i + 1);
                 let start = at + u32::from_be_bytes(theirs[at + 4..at + 8].try_into().unwrap()) as usize;
@@ -940,6 +954,70 @@ mod tests {
             seen += 1;
         }
         eprintln!("checked {seen} ST1, ST2 and CS1 documents");
+    }
+
+    /// ES1-ES4: documents whose styles were edited or deleted are written back with the same
+    /// style sheet, holes included.
+    #[test]
+    fn lab_es_styles() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = crate::layout::ScreenMetrics::parse(&metrics);
+        let sheet = |data: &[u8]| {
+            let u32_at = |at: usize| u32::from_be_bytes(data[at..at + 4].try_into().unwrap());
+            let root = u32_at(0x14) as usize;
+            let at = u32_at(root + 16 + 0x14 + 12 * 6 + 4) as usize;
+            data[at + 16..at + u32_at(at) as usize].to_vec()
+        };
+        let mut seen = 0;
+        for experiment in ["ES1", "ES2", "ES3", "ES4"] {
+            let Ok(dir) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
+            let mut paths: Vec<_> = dir
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|e| e == "wn"))
+                .collect();
+            paths.sort();
+            for path in paths {
+                let name = path.display().to_string();
+                let data = std::fs::read(&path).unwrap();
+                let doc = crate::wn::read(&data).unwrap();
+                let written = write(&doc, &metrics);
+                let back = crate::wn::read(&written).unwrap();
+                assert_eq!(back.styles, doc.styles, "{name}");
+                assert_eq!(back.body, doc.body, "{name}");
+                // An edit leaves two bytes from memory at the end of a paragraph style's ruler
+                // part (ES1-ES4); they do not count.
+                let masked = |mut c: Vec<u8>| {
+                    let u32_at =
+                        |c: &[u8], at: usize| u32::from_be_bytes(c[at..at + 4].try_into().unwrap()) as usize;
+                    let u16_at =
+                        |c: &[u8], at: usize| u16::from_be_bytes(c[at..at + 2].try_into().unwrap()) as usize;
+                    let mut starts: Vec<usize> = (0..u32_at(&c, 0))
+                        .map(|i| 8 + 8 * i)
+                        .filter(|&at| u32_at(&c, at) & 0x8000_0000 == 0)
+                        .map(|at| at + u32_at(&c, at + 4))
+                        .collect();
+                    starts.sort_unstable();
+                    starts.dedup();
+                    for (k, &start) in starts.iter().enumerate() {
+                        let end = starts.get(k + 1).copied().unwrap_or(c.len()) - start;
+                        let (name_at, para_at) = (u16_at(&c, start + 0x1c), u16_at(&c, start + 0x20));
+                        if c[start] != 0x30 || para_at == 0 {
+                            continue;
+                        }
+                        let para_end = if name_at > para_at { name_at } else { end };
+                        c[start + para_end - 2..start + para_end].fill(0);
+                    }
+                    c
+                };
+                let (theirs, ours) = (masked(sheet(&data)), masked(sheet(&written)));
+                assert_eq!(ours, theirs, "{name}");
+                seen += 1;
+            }
+        }
+        eprintln!("checked {seen} ES documents");
     }
 
     /// V6: the Even and Odd check boxes, read from WriteNow's documents.
