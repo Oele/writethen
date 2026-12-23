@@ -111,12 +111,102 @@ public final class Session {
     /// Edit ▸ Change Case…: 0 Capitalize Words, 1 Lowercase, 2 Uppercase.
     public func changeCase(_ choice: Int) { wt_change_case(session, Int32(choice)) }
 
+    /// Format ▸ Insert Horizontal Line…, with its dialog's choices, both from 0.
+    public func insertLine(_ line: Int, fill: Int) { _ = wt_insert_line(session, Int32(line), Int32(fill)) }
+
+    /// The choices made last time.
+    public var lastLine: (line: Int, fill: Int) {
+        let both = Int(wt_insert_line(session, -1, 0))
+        return (both % 256, both / 256)
+    }
+
+    public static let lines = 24, fills = 21
+
+    /// How such a line looks, RGBA from the top.
+    public static func picture(ofLine line: Int, fill: Int, across: Int) -> (pixels: Data, width: Int, height: Int)? {
+        var (width, height): (UInt32, UInt32) = (0, 0)
+        let bytes = wt_line_image(UInt8(clamping: line), UInt8(clamping: fill), UInt16(clamping: across), &width, &height)
+        guard let bytes else { return nil }
+        let count = 4 * Int(width) * Int(height)
+        defer { wt_bytes_free(bytes, count) }
+        return (Data(bytes: bytes, count: count), Int(width), Int(height))
+    }
+
+    // MARK: Find/Replace
+
+    public enum FindAction: Int32 { case none, find, replace, replaceThenFind, replaceAll }
+
+    /// Does what a button of the Find/Replace window does; nil leaves a field, or the options,
+    /// as they were.
+    public func find(_ text: String?, replacement: String?, options: FindOptions?, _ action: FindAction) {
+        wt_find(session, text, replacement, options.map { Int32($0.rawValue) } ?? -1, action.rawValue)
+    }
+
+    public var findState: FindState { decoded(wt_find_json(session)) }
+
+    // MARK: Check Spelling
+
+    public enum SpellingAction: Int32 { case open, check, ignore, learn, forget, checkAfterReplace, close }
+
+    public func setWords(_ words: Words) { wt_set_words(session, words.words) }
+    public func spelling(_ action: SpellingAction) { wt_spelling(session, action.rawValue) }
+    public func useGuess(_ index: Int) { wt_use_guess(session, UInt32(clamping: index)) }
+    public var spellingState: SpellingState { decoded(wt_spelling_json(session)) }
+    /// The words Learn has added, a line each.
+    public var learnedWords: String {
+        get { taken(wt_learned_words(session)) ?? "" }
+        set { wt_set_learned_words(session, newValue) }
+    }
+
+    // MARK: Page Setup
+
+    public var pageSetup: PageSetup {
+        var setup = WtPageSetup()
+        wt_page_setup(session, &setup)
+        return PageSetup(setup)
+    }
+
+    /// OK in the dialog; false if a setting cannot be, and nothing changes then.
+    public func setPageSetup(_ setup: PageSetup) -> Bool {
+        var setup = setup.c
+        return wt_set_page_setup(session, &setup) == 0
+    }
+
     // MARK: Styles
 
     public func setParagraphStyle(_ number: Int) { wt_paragraph_style(session, UInt8(clamping: number)) }
     public func setCharacterStyle(_ number: Int) { wt_character_style(session, Int32(number)) }
     public func addToStyle() { wt_add_to_style(session) }
     public func removeChanges(fromCharacters: Bool) { wt_style_remove(session, fromCharacters) }
+
+    /// New… in the Paragraph Styles and Character Styles submenus. While a style's dialog is open
+    /// the Font, Size and Style menus and the ruler change the style; the key "Return" is its OK
+    /// and "alt+period" its Cancel.
+    public func newParagraphStyle() { wt_paragraph_style(session, 0) }
+    public func newCharacterStyle() { wt_character_style(session, -1) }
+    public func nameStyle(_ name: String) { wt_style_dialog_name(session, name) }
+    /// The ⌘ Key, the style of the next paragraph (0: this one) and the one it is based on (0: none).
+    public func chooseInStyle(key: Int? = nil, next: Int? = nil, base: Int? = nil) {
+        wt_style_dialog_choose(session, Int32(key ?? -1), Int32(next ?? -1), Int32(base ?? -1))
+    }
+    /// Clicks an Affects box, from 0 for Font to 10 for Tabs.
+    public func toggleAffects(_ index: Int) { wt_style_affects(session, Int32(index)) }
+    public func setTransparent(_ transparent: Bool) { wt_style_transparent(session, transparent) }
+
+    /// Custom ▸ Edit/Delete Style…
+    public func openStyleList() { wt_edit_delete_style(session) }
+    public enum ListAction: Int32 { case select, delete, edit, cancel }
+    public func styleList(_ action: ListAction, _ number: Int = 0) {
+        wt_style_list(session, action.rawValue, UInt8(clamping: number))
+    }
+
+    /// Custom ▸ Import Styles… from a WriteNow 4 document; false if it cannot be read.
+    public func importStyles(from document: Data) -> Bool {
+        document.withUnsafeBytes { wt_import_styles(session, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+    }
+
+    /// What the ⌘ Key pop-up offers; nil for a line.
+    public var styleKeys: [Styles.Key?] { decoded(wt_style_keys_json()) }
 
     // MARK: Tables
 
@@ -127,6 +217,26 @@ public final class Session {
     }
     public func textToTable(format: Int) { wt_text_to_table(session, UInt8(format)) }
     public func tableToText() { wt_table_to_text(session) }
+
+    /// The palette's tools that change the cells at once.
+    public enum TableTool: Int32 {
+        case addColumns = 1, addRows, removeColumns, removeRows, cutIntoRows, cutIntoColumns, join
+    }
+    public func use(_ tool: TableTool) { _ = wt_table_tool(session, tool.rawValue) }
+    public func fillCells(_ c: Colour) { wt_table_fill(session, c.red, c.green, c.blue) }
+    /// How many cells are chosen, 0 outside a table.
+    public var chosenCells: Int { wt_chosen_cells(session) }
+
+    /// A line round or between cells, as the core numbers them.
+    public enum Border: Int32, CaseIterable {
+        case unchanged = -1, none = 0, hairline = 225, single = 1, thick = 3, double = 5, dotted = 17
+    }
+    /// The Borders dialog's OK: top, right, bottom, left, and between cells the level and the
+    /// upright lines.
+    public func setBorders(_ borders: [Border]) {
+        let all = (0..<6).map { borders.indices.contains($0) ? borders[$0].rawValue : -1 }
+        wt_table_borders(session, all)
+    }
 
     // MARK: Views
 

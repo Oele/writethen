@@ -223,3 +223,30 @@ public struct Count: Decodable {
     public let words, characters, paragraphs: Int
     public let characters_per_word, words_per_paragraph: String
 }
+
+/// The Find/Replace window's check boxes.
+public struct FindOptions: OptionSet, Decodable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+
+    public static let backward = FindOptions(rawValue: 1)
+    public static let wrapAround = FindOptions(rawValue: 2)
+    public static let wholeWord = FindOptions(rawValue: 4)
+    public static let matchCase = FindOptions(rawValue: 8)
+}
+
+/// What the Find/Replace window has (`wt_find_json`).
+public struct FindState: Decodable {
+    public let find, replace: String
+    public let options: FindOptions
+}
+
+/// What the Check Spelling window shows (`wt_spelling_json`).
+public struct SpellingState: Decodable {
+    public let open, check_after_replace: Bool
+    public let guesses: [String]
+    /// The guesses are dimmed.
+    public let used: Bool
+    /// Stands in the guesses' place.
+    public let message: String?
+}

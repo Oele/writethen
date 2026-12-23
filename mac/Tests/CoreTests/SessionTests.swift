@@ -81,4 +81,89 @@ final class SessionTests: XCTestCase {
         let picture = try XCTUnwrap(session.picture(graphic.id))
         XCTAssertEqual([picture.width, picture.height, picture.pixels.count], [3, 2, 24])
     }
+
+    func testFindingAndReplacing() {
+        let session = Session(measurer: Even())
+        session.type("one two one")
+        session.find("one", replacement: "1", options: [.wrapAround, .matchCase], .replaceAll)
+        XCTAssertEqual(session.view.lines[0].pieces.map(\.text).joined(), "1 two 1")
+        let state = session.findState
+        XCTAssertEqual([state.find, state.replace], ["one", "1"])
+        XCTAssertEqual(state.options, [.wrapAround, .matchCase])
+        session.find(nil, replacement: nil, options: nil, .find)
+        XCTAssertEqual(session.view.alert, "Text not found.")
+    }
+
+    func testCheckingSpelling() {
+        let session = Session(measurer: Even())
+        session.setWords(Words("the\nquick\nfox\n"))
+        session.type("the quick fxo ")
+        session.key("Home")
+        session.key("alt+Up")
+        session.spelling(.open)
+        session.spelling(.check)
+        XCTAssertTrue(session.spellingState.open)
+        XCTAssertEqual(session.spellingState.guesses, ["fox"])
+        session.useGuess(0)
+        XCTAssertEqual(session.view.lines[0].pieces.map(\.text).joined(), "the quick fox ")
+        session.learnedWords = "fxo\n"
+        XCTAssertEqual(session.learnedWords.split(separator: "\n"), ["fxo"])
+    }
+
+    func testPageSetup() {
+        let session = Session(measurer: Even())
+        var setup = session.pageSetup
+        XCTAssertEqual([setup.paperWidth, setup.paperHeight], [612, 792])
+        (setup.paperWidth, setup.paperHeight, setup.columns, setup.alternate) = (595, 842, 2, true)
+        XCTAssertTrue(session.setPageSetup(setup))
+        XCTAssertEqual(session.pageSetup, setup)
+        XCTAssertEqual(session.printed.paper, [595, 842])
+        setup.bindingLeft = 700
+        XCTAssertFalse(session.setPageSetup(setup))
+    }
+
+    func testDefiningAStyle() {
+        let session = Session(measurer: Even())
+        session.newParagraphStyle()
+        XCTAssertEqual(session.styles.dialog?.kind, .paragraph)
+        session.nameStyle("Quote")
+        session.setStyle(.italic)
+        session.chooseInStyle(key: session.styleKeys.compactMap { $0 }.last?.key)
+        XCTAssertEqual(session.format.style, .italic)
+        session.key("Return")
+        XCTAssertNil(session.styles.dialog)
+        let made = session.styles.paragraph.first { $0.name == "Quote" }
+        XCTAssertNotNil(made?.key)
+        session.openStyleList()
+        session.styleList(.select, made?.number ?? 0)
+        XCTAssertEqual(session.styles.list?.deletable, true)
+        session.styleList(.cancel)
+        let other = Session(measurer: Even())
+        XCTAssertTrue(other.importStyles(from: session.file))
+        XCTAssertTrue(other.styles.paragraph.contains { $0.name == "Quote" })
+        XCTAssertFalse(other.importStyles(from: Data([1, 2])))
+    }
+
+    func testTheTablePalette() {
+        let session = Session(measurer: Even())
+        session.insertTable(format: 1, columns: 2, rows: 2)
+        // A new table's cells are all chosen.
+        XCTAssertEqual(session.chosenCells, 4)
+        session.fillCells(Colour(red: 65535, green: 0, blue: 0))
+        XCTAssertEqual(session.view.fills.map(\.color), Array(repeating: Colour(red: 65535, green: 0, blue: 0), count: 4))
+        session.use(.addRows)
+        session.setBorders([.thick, .unchanged, .none])
+        XCTAssertEqual(session.undoItem.prefix(4), "Undo")
+    }
+
+    func testAHorizontalLine() throws {
+        let session = Session(measurer: Even())
+        session.insertLine(7, fill: 3)
+        XCTAssertEqual(session.lastLine.line, 7)
+        XCTAssertEqual(session.lastLine.fill, 3)
+        let id = try XCTUnwrap(session.view.lines.flatMap(\.pieces).compactMap(\.graphic).first?.id)
+        XCTAssertNotNil(session.picture(id))
+        for line in 0..<Session.lines { XCTAssertNotNil(Session.picture(ofLine: line, fill: 0, across: 100)) }
+        for fill in 0..<Session.fills { XCTAssertNotNil(Session.picture(ofLine: 8, fill: fill, across: 100)) }
+    }
 }

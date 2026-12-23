@@ -1,0 +1,481 @@
+import AppKit
+import Core
+
+/// A small window that stays over the documents and works on the one in front.
+class ToolPanel: NSObject, NSWindowDelegate {
+    private final class Window: NSPanel {
+        override func cancelOperation(_ sender: Any?) { performClose(sender) }
+    }
+
+    let panel: NSPanel
+
+    /// The front document's window; AppKit's main window is never one of the panels.
+    var front: DocumentWindowController? { DocumentWindowController.front }
+
+    init(_ title: String, _ content: NSView, closable: Bool = true) {
+        panel = Window(
+            contentRect: .zero, styleMask: closable ? [.titled, .closable, .utilityWindow] : [.titled, .utilityWindow],
+            backing: .buffered, defer: true)
+        super.init()
+        panel.title = title
+        panel.isFloatingPanel = true
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.isReleasedWhenClosed = false
+        panel.delegate = self
+        panel.contentView = content
+        panel.setContentSize(content.fittingSize)
+        panel.setFrameAutosaveName(title)
+    }
+
+    var isOpen: Bool { panel.isVisible }
+
+    /// Puts it below the top right corner of the document, unless it has been moved before.
+    func open() {
+        if !panel.setFrameUsingName(panel.title), let window = front?.window {
+            let frame = window.frame
+            panel.setFrameTopLeftPoint(NSPoint(x: frame.maxX - 40, y: frame.maxY - 90))
+        }
+        panel.orderFront(nil)
+    }
+
+    /// Shows what the front document has now.
+    func update() {}
+}
+
+/// The panels there are; they follow the front document.
+enum Panels {
+    static let find = FindPanel()
+    static let spelling = SpellingPanel()
+    static let style = StylePanel()
+    static let table = TablePalette()
+
+    /// Something changed in `controller`'s document, or it came to the front.
+    static func update(_ controller: DocumentWindowController) {
+        guard controller === DocumentWindowController.front else { return }
+        style.update()
+        table.update()
+        if spelling.isOpen { spelling.update() }
+    }
+}
+
+private func stack(_ views: [NSView], across: Bool = false, spacing: Double = 8) -> NSStackView {
+    let stack = NSStackView(views: views)
+    stack.orientation = across ? .horizontal : .vertical
+    stack.alignment = across ? .centerY : .leading
+    stack.spacing = spacing
+    return stack
+}
+
+private func framed(_ stack: NSStackView, by edge: Double = 14) -> NSStackView {
+    stack.edgeInsets = NSEdgeInsets(top: edge, left: edge, bottom: edge, right: edge)
+    return stack
+}
+
+private func label(_ text: String, width: Double? = nil) -> NSTextField {
+    let label = NSTextField(labelWithString: text)
+    if let width {
+        label.alignment = .right
+        label.widthAnchor.constraint(equalToConstant: width).isActive = true
+    }
+    return label
+}
+
+// MARK: Find/Replace
+
+/// Edit ▸ Find/Replace… One for all documents, as in WriteNow: what is looked for in one can be
+/// looked for in the next.
+final class FindPanel: ToolPanel {
+    private let text = NSTextField(string: "")
+    private let replacement = NSTextField(string: "")
+    private let boxes = ["Find Backward", "Wrap Around", "Whole Word", "Match Case"].map {
+        NSButton(checkboxWithTitle: $0, target: nil, action: nil)
+    }
+
+    init() {
+        let titles = ["Find", "Replace", "Replace, then Find", "Replace All"]
+        let buttons = titles.map { NSButton(title: $0, target: nil, action: nil) }
+        for field in [text, replacement] { field.widthAnchor.constraint(equalToConstant: 330).isActive = true }
+        text.setAccessibilityLabel("Find text")
+        replacement.setAccessibilityLabel("Replace with")
+        let rows = [
+            stack([label("Find text:", width: 90), text], across: true),
+            stack([label("Replace with:", width: 90), replacement], across: true),
+            stack(boxes, across: true, spacing: 14), stack(buttons, across: true),
+        ]
+        super.init("Find/Replace", framed(stack(rows, spacing: 12)))
+        for (n, button) in buttons.enumerated() {
+            (button.tag, button.target, button.action) = (n + 1, self, #selector(press))
+        }
+        buttons[0].keyEquivalent = "\r"
+        panel.initialFirstResponder = text
+    }
+
+    override func open() {
+        super.open()
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(text)
+        text.selectText(nil)
+    }
+
+    @objc private func press(_ sender: NSButton) { run(Session.FindAction(rawValue: Int32(sender.tag)) ?? .find) }
+
+    /// Edit ▸ Find Again; with nothing looked for yet it opens the window, as in WriteNow.
+    func again() {
+        if text.stringValue.isEmpty { open() } else { run(.find) }
+    }
+
+    private func run(_ action: Session.FindAction) {
+        guard let front else { return NSSound.beep() }
+        let bits = boxes.enumerated().reduce(0) { $0 + ($1.element.state == .on ? 1 << $1.offset : 0) }
+        front.act {
+            $0.find(
+                text.stringValue, replacement: replacement.stringValue, options: FindOptions(rawValue: bits), action)
+        }
+    }
+
+    /// For the self-test: fills the fields and presses a button.
+    func fill(_ find: String, _ replace: String, _ action: Session.FindAction) {
+        (text.stringValue, replacement.stringValue) = (find, replace)
+        run(action)
+    }
+}
+
+// MARK: Check Spelling
+
+/// Edit ▸ Check Spelling… The wrong word is the selection in the document, which keeps the keys.
+final class SpellingPanel: ToolPanel {
+    private static let kept = "LearnedWords"
+    /// The word list, read when it is first needed.
+    static let words: Words? = {
+        let file = Bundle.main.url(forResource: "english", withExtension: "txt")
+        return file.flatMap { try? String(contentsOf: $0, encoding: .utf8) }.map { Words($0) }
+    }()
+
+    private let guesses = stack([], spacing: 4)
+    private let message = label("")
+    private let after = NSButton(checkboxWithTitle: "Check after replace", target: nil, action: nil)
+
+    init() {
+        let buttons = ["Check", "Ignore", "Learn", "Forget"].map { NSButton(title: $0, target: nil, action: nil) }
+        guesses.widthAnchor.constraint(equalToConstant: 190).isActive = true
+        guesses.heightAnchor.constraint(equalToConstant: 170).isActive = true
+        let left = stack(buttons)
+        for button in buttons { button.widthAnchor.constraint(equalToConstant: 90).isActive = true }
+        let columns = stack([left, guesses], across: true, spacing: 14)
+        columns.alignment = .top
+        super.init("Check Spelling", framed(stack([columns, message, after], spacing: 10)))
+        for (n, button) in buttons.enumerated() {
+            (button.tag, button.target, button.action) = (n + 1, self, #selector(press))
+        }
+        buttons[0].keyEquivalent = "\r"
+        (after.target, after.action, after.tag) = (self, #selector(press), 5)
+    }
+
+    /// Gives a document the words before it is checked.
+    private func prepare(_ controller: DocumentWindowController) -> Bool {
+        guard let words = Self.words else { return false }
+        controller.session.setWords(words)
+        controller.session.learnedWords = UserDefaults.standard.string(forKey: Self.kept) ?? ""
+        return true
+    }
+
+    override func open() {
+        guard let front, prepare(front) else { return NSSound.beep() }
+        front.act { $0.spelling(.open) }
+        super.open()
+        update()
+    }
+
+    @objc private func press(_ sender: NSButton) {
+        run(Session.SpellingAction(rawValue: Int32(sender.tag)) ?? .check)
+    }
+
+    func run(_ action: Session.SpellingAction) {
+        guard let front, front.session.spellingState.open || prepare(front) else { return NSSound.beep() }
+        front.act { $0.spelling(action) }
+        if action == .learn || action == .forget {
+            UserDefaults.standard.set(front.session.learnedWords, forKey: Self.kept)
+        }
+        update()
+    }
+
+    @objc private func use(_ sender: NSButton) {
+        front?.act { $0.useGuess(sender.tag) }
+        update()
+    }
+
+    override func update() {
+        guard let state = front?.session.spellingState else { return }
+        after.state = state.check_after_replace ? .on : .off
+        message.stringValue = state.message ?? ""
+        guesses.views.forEach { $0.removeFromSuperview() }
+        for (n, guess) in state.guesses.enumerated() {
+            let button = NSButton(title: guess, target: self, action: #selector(use))
+            (button.tag, button.isEnabled) = (n, !state.used)
+            guesses.addView(button, in: .top)
+        }
+    }
+
+    @objc func windowWillClose(_ notification: Notification) { front?.act { $0.spelling(.close) } }
+}
+
+// MARK: The styles' dialogs
+
+/// The Paragraph Style, Character Style and Edit/Delete Style dialogs: open as long as the core
+/// says so. The Font, Size and Style menus and the ruler define the style meanwhile.
+final class StylePanel: ToolPanel {
+    private static let affects = [
+        "Font", "Size", "Style", "Color", "Super/Sub", "Left Margin", "First Line Indent", "Right Margin", "Alignment",
+        "Line Spacing", "Tabs",
+    ]
+    private let name = NSTextField(string: "")
+    private let key = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let next = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let base = NSPopUpButton(frame: .zero, pullsDown: false)
+    private var boxes: [NSButton] = []
+    private let definition = NSTextField(wrappingLabelWithString: "")
+    private let list = NSTableView()
+    private let deleting = NSButton(title: "Delete", target: nil, action: nil)
+    private var rows: [Styles.List.Row?] = []
+    /// What it was made for: with another kind of dialog it is made anew.
+    private var made = ""
+    private var updating = false
+
+    init() {
+        super.init("Style", NSView(), closable: false)
+        for popup in [key, next, base] {
+            (popup.target, popup.action) = (self, #selector(choose))
+            popup.widthAnchor.constraint(equalToConstant: 200).isActive = true
+        }
+        name.delegate = self
+        name.widthAnchor.constraint(equalToConstant: 200).isActive = true
+        definition.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        definition.preferredMaxLayoutWidth = 320
+        definition.widthAnchor.constraint(equalToConstant: 320).isActive = true
+        boxes = Self.affects.enumerated().map { n, title in
+            let box = NSButton(checkboxWithTitle: title, target: self, action: #selector(toggle))
+            box.tag = n
+            return box
+        }
+        (deleting.target, deleting.action, deleting.tag) = (self, #selector(listPress), 1)
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("name"))
+        column.width = 300
+        list.addTableColumn(column)
+        list.headerView = nil
+        list.setAccessibilityLabel("Styles")
+        (list.dataSource, list.delegate) = (self, self)
+        (list.target, list.doubleAction) = (self, #selector(edit))
+    }
+
+    /// The document whose dialog shows: closing one style's dialog is not for another document.
+    private var styles: Styles? { front?.session.styles }
+
+    override func update() {
+        guard let styles, styles.dialog != nil || styles.list != nil else {
+            made = ""
+            if isOpen { panel.orderOut(nil) }
+            return
+        }
+        updating = true
+        defer { updating = false }
+        let kind = styles.dialog.map { "\($0.kind) \($0.editing) \($0.marker) \($0.affects != nil)" } ?? "list"
+        let new = kind != made
+        if new { layOut(styles) }
+        made = kind
+        if let dialog = styles.dialog { fill(dialog, styles) } else if let list = styles.list { fill(list) }
+        panel.contentView.map { panel.setContentSize($0.fittingSize) }
+        guard new else { return }
+        open()
+        if styles.dialog?.editing == false {
+            panel.makeKeyAndOrderFront(nil)
+            panel.makeFirstResponder(name)
+            name.selectText(nil)
+        }
+    }
+
+    private func layOut(_ styles: Styles) {
+        let row = { (title: String, view: NSView) in stack([label(title, width: 130), view], across: true) }
+        var views: [NSView] = []
+        var buttons = [NSButton(title: "Cancel", target: self, action: #selector(press))]
+        buttons[0].keyEquivalent = "\u{1b}"
+        if let dialog = styles.dialog {
+            panel.title =
+                dialog.marker ? "Footnote Style" : dialog.kind == .paragraph ? "Paragraph Style" : "Character Style"
+            views = [row("Name:", name)]
+            if !dialog.marker {
+                views.append(row("⌘ Key:", key))
+                if dialog.kind == .paragraph { views.append(row("Next paragraph use:", next)) }
+                views.append(row("Base this style on:", base))
+            }
+            if let affects = dialog.affects {
+                let shown = Array(boxes.prefix(affects.count))
+                let columns = stride(from: 0, to: shown.count, by: 4).map {
+                    stack(Array(shown[$0..<min($0 + 4, shown.count)]), spacing: 4)
+                }
+                let table = stack(columns, across: true, spacing: 16)
+                table.alignment = .top
+                views += [label("Affects:"), table]
+            }
+            views.append(definition)
+            buttons.append(NSButton(title: "OK", target: self, action: #selector(press)))
+        } else {
+            panel.title = "Edit/Delete Style"
+            let scroll = NSScrollView()
+            scroll.documentView = list
+            scroll.hasVerticalScroller = true
+            scroll.borderType = .bezelBorder
+            scroll.widthAnchor.constraint(equalToConstant: 320).isActive = true
+            scroll.heightAnchor.constraint(equalToConstant: 200).isActive = true
+            views = [scroll, definition]
+            buttons += [deleting, NSButton(title: "Edit…", target: self, action: #selector(edit))]
+        }
+        buttons[buttons.count - 1].keyEquivalent = "\r"
+        if styles.dialog != nil { buttons[1].tag = 1 }
+        views.append(stack(buttons, across: true))
+        panel.contentView = framed(stack(views, spacing: 10))
+    }
+
+    private func fill(_ dialog: Styles.Dialog, _ styles: Styles) {
+        if name.stringValue != dialog.name { name.stringValue = dialog.name }
+        name.isEnabled = !dialog.editing
+        base.isEnabled = !dialog.editing
+        let same = dialog.kind == .paragraph ? styles.paragraph : styles.character.filter { $0.number != 0 }
+        let listed: [(String, Int)?] = [nil] + same.map { (String(repeating: "    ", count: $0.depth ?? 0) + $0.name, $0.number) }
+        fill(key, front?.session.styleKeys.map { $0.map { ($0.label, $0.key) } } ?? [], dialog.key)
+        fill(next, [("This Style", 0)] + listed, dialog.next)
+        fill(base, [("None", 0)] + listed, dialog.based_on)
+        for (box, on) in zip(boxes, dialog.affects ?? []) { box.state = on ? .on : .off }
+        definition.stringValue = words(dialog.definition)
+    }
+
+    private func fill(_ popup: NSPopUpButton, _ items: [(String, Int)?], _ chosen: Int) {
+        popup.menu?.items = items.map { item in
+            guard let item else { return .separator() }
+            let made = NSMenuItem(title: item.0, action: nil, keyEquivalent: "")
+            made.tag = item.1
+            return made
+        }
+        if popup.menu?.items.contains(where: { !$0.isSeparatorItem && $0.tag == chosen }) == true {
+            popup.select(popup.menu?.items.first { !$0.isSeparatorItem && $0.tag == chosen })
+        }
+    }
+
+    private func fill(_ now: Styles.List) {
+        rows = now.rows
+        list.reloadData()
+        if let row = rows.firstIndex(where: { $0?.number == now.selected }) {
+            list.selectRowIndexes([row], byExtendingSelection: false)
+            list.scrollRowToVisible(row)
+        }
+        deleting.isEnabled = now.deletable
+        definition.stringValue = words(now.definition)
+    }
+
+    /// The style in words; the dotted lines between its parts are empty lines here.
+    private func words(_ definition: [String?]) -> String { definition.map { $0 ?? "" }.joined(separator: "\n") }
+
+    // MARK: Its controls
+
+    private func act(_ change: (Session) -> Void) { front?.act(change) }
+
+    @objc private func choose(_ sender: NSPopUpButton) {
+        let tag = sender.selectedItem?.tag ?? 0
+        act {
+            if sender === key {
+                $0.chooseInStyle(key: tag)
+            } else if sender === next {
+                $0.chooseInStyle(next: tag)
+            } else {
+                $0.chooseInStyle(base: tag)
+            }
+        }
+    }
+
+    @objc private func toggle(_ sender: NSButton) { act { $0.toggleAffects(sender.tag) } }
+
+    /// Cancel, or OK with 1.
+    @objc private func press(_ sender: NSButton) {
+        let list = styles?.list != nil
+        act {
+            if list { $0.styleList(.cancel) } else { $0.key(sender.tag == 1 ? "Return" : "alt+period") }
+        }
+    }
+
+    @objc private func listPress(_ sender: NSButton) { act { $0.styleList(.delete) } }
+    @objc private func edit(_ sender: Any?) { act { $0.styleList(.edit) } }
+}
+
+extension StylePanel: NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
+    func controlTextDidChange(_ notification: Notification) { front?.session.nameStyle(name.stringValue) }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+
+    func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
+        guard let style = rows[row] else {
+            let line = NSBox()
+            line.boxType = .separator
+            return line
+        }
+        return label(String(repeating: "    ", count: style.depth) + style.name)
+    }
+
+    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { rows[row] != nil }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        guard !updating, rows.indices.contains(list.selectedRow), let style = rows[list.selectedRow] else { return }
+        front?.act { $0.styleList(.select, style.number) }
+    }
+}
+
+// MARK: The table palette
+
+/// The tools for the chosen cells of a table, there while the insertion point is in one.
+final class TablePalette: ToolPanel {
+    private let join: NSButton
+
+    init() {
+        let tools: [(String, Session.TableTool)] = [
+            ("Add Columns", .addColumns), ("Add Rows", .addRows), ("Remove Columns", .removeColumns),
+            ("Remove Rows", .removeRows), ("Cut Cells into Rows", .cutIntoRows),
+            ("Cut Cells into Columns", .cutIntoColumns), ("Join Cells", .join),
+        ]
+        let buttons = tools.map { title, tool in
+            let button = NSButton(title: title, target: nil, action: #selector(use))
+            button.tag = Int(tool.rawValue)
+            return button
+        }
+        let (fill, borders) = (
+            NSButton(title: "Fill…", target: nil, action: #selector(fillCells)),
+            NSButton(title: "Borders…", target: nil, action: #selector(drawBorders))
+        )
+        join = buttons[6]
+        for button in buttons + [fill, borders] {
+            button.controlSize = .small
+            button.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            button.widthAnchor.constraint(equalToConstant: 150).isActive = true
+        }
+        super.init("Table", framed(stack(buttons + [fill, borders], spacing: 6), by: 10), closable: false)
+        for button in buttons + [fill, borders] { button.target = self }
+    }
+
+    override func update() {
+        let wanted = front?.shown.palette == true
+        if wanted != isOpen { if wanted { open() } else { panel.orderOut(nil) } }
+        if wanted { join.isEnabled = (front?.session.chosenCells ?? 0) > 1 }
+    }
+
+    @objc private func use(_ sender: NSButton) {
+        guard let tool = Session.TableTool(rawValue: Int32(sender.tag)) else { return }
+        front?.act { $0.use(tool) }
+    }
+
+    @objc private func fillCells(_ sender: Any?) {
+        guard let front else { return }
+        Dialogs.colour(front, title: "Fill") { session, colour in session.fillCells(colour) }
+    }
+
+    @objc private func drawBorders(_ sender: Any?) {
+        guard let front else { return }
+        Dialogs.borders(front)
+    }
+}

@@ -59,7 +59,7 @@ enum Dialogs {
         field.alignment = .right
         field.widthAnchor.constraint(equalToConstant: 60).isActive = true
         let name = NSTextField(labelWithString: label)
-        name.widthAnchor.constraint(equalToConstant: 110).isActive = true
+        name.widthAnchor.constraint(equalToConstant: 160).isActive = true
         name.alignment = .right
         field.setAccessibilityLabel(label)
         return (NSStackView(views: [name, field]), field)
@@ -131,16 +131,226 @@ enum Dialogs {
             .run { _ in }
     }
 
-    /// Style ▸ Color…: WriteNow's palette (spec/menus.md).
-    static func colour(_ controller: DocumentWindowController) {
+    /// Style ▸ Color…, or a table's fill: WriteNow's palette (spec/menus.md).
+    static func colour(
+        _ controller: DocumentWindowController, title: String = "Color",
+        _ use: @escaping (Session, Colour) -> Void = { $0.setColour($1) }
+    ) {
         guard let window = controller.window else { return }
         let palette = Palette()
-        let sheet = Sheet("Color", on: window, [palette], buttons: ["Cancel"])
+        let sheet = Sheet(title, on: window, [palette], buttons: ["Cancel"])
         palette.choose = { colour in
             sheet.close(with: 0)
-            controller.act { $0.setColour(colour) }
+            controller.act { use($0, colour) }
         }
         sheet.run { _ in }
+    }
+
+    /// The table palette's Borders.
+    static func borders(_ controller: DocumentWindowController) {
+        guard let window = controller.window else { return }
+        let names: [Session.Border: String] = [
+            .unchanged: "Leave as it is", .none: "None", .hairline: "Hairline", .single: "Line", .thick: "Thick",
+            .double: "Double", .dotted: "Dotted",
+        ]
+        let several = controller.session.chosenCells > 1
+        let sides = ["Top:", "Right:", "Bottom:", "Left:"] + (several ? ["Level lines inside:", "Upright lines inside:"] : [])
+        let lines = sides.map { _ in choices(Session.Border.allCases.map { names[$0] ?? "" }) }
+        let rows = zip(sides, lines).map { labelled($0, $1) }
+        Sheet("Borders", on: window, rows).run {
+            guard $0 == 1 else { return }
+            let chosen = lines.map { Session.Border.allCases[max(0, $0.indexOfSelectedItem)] }
+            controller.act { $0.setBorders(chosen) }
+        }
+    }
+
+    private static func labelled(_ label: String, _ view: NSView, _ width: Double = 160) -> NSStackView {
+        let name = NSTextField(labelWithString: label)
+        name.alignment = .right
+        name.widthAnchor.constraint(equalToConstant: width).isActive = true
+        view.setAccessibilityLabel(label)
+        return NSStackView(views: [name, view])
+    }
+
+    /// Format ▸ Insert Horizontal Line…: its Line and Fill pop-ups, and how it will look.
+    static func line(_ controller: DocumentWindowController) {
+        guard let window = controller.window else { return }
+        let picture = { (line: Int, fill: Int, across: Int) -> NSImage in
+            guard let (pixels, width, height) = Session.picture(ofLine: line, fill: fill, across: across),
+                let image = CGImage.of(pixels, width: width, height: height)
+            else { return NSImage(size: NSSize(width: across, height: 1)) }
+            return NSImage(cgImage: image, size: NSSize(width: width, height: height))
+        }
+        let popup = { (count: Int, chosen: Int, look: (Int) -> NSImage) -> NSPopUpButton in
+            let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+            popup.menu?.items = (0..<count).map { n in
+                let item = NSMenuItem(title: "\(n + 1)", action: nil, keyEquivalent: "")
+                item.image = look(n)
+                return item
+            }
+            popup.selectItem(at: chosen)
+            popup.widthAnchor.constraint(equalToConstant: 200).isActive = true
+            return popup
+        }
+        let last = controller.session.lastLine
+        let lines = popup(Session.lines, last.line) { picture($0, 0, 110) }
+        let fills = popup(Session.fills, last.fill) { picture(8, $0, 110) }
+        let view = NSImageView()
+        view.widthAnchor.constraint(equalToConstant: 300).isActive = true
+        view.heightAnchor.constraint(equalToConstant: 30).isActive = true
+        let show = { view.image = picture(lines.indexOfSelectedItem, fills.indexOfSelectedItem, 290) }
+        show()
+        let watcher = ActionWatcher(show)
+        for popup in [lines, fills] { (popup.target, popup.action) = (watcher, #selector(ActionWatcher.fire)) }
+        let sheet = Sheet("Insert Horizontal Line", on: window, [labelled("Line:", lines, 60), labelled("Fill:", fills, 60), view])
+        sheet.run {
+            _ = watcher
+            guard $0 == 1 else { return }
+            controller.act { $0.insertLine(lines.indexOfSelectedItem, fill: fills.indexOfSelectedItem) }
+        }
+    }
+
+    // MARK: Page Setup
+
+    private static let papers: [(name: String, width: Double, height: Double)] = [
+        ("US Letter", 612, 792), ("US Legal", 612, 1008), ("A4", 595, 842), ("B5", 499, 708),
+    ]
+
+    private static func check(_ title: String, _ on: Bool) -> NSButton {
+        let box = NSButton(checkboxWithTitle: title, target: nil, action: nil)
+        box.state = on ? .on : .off
+        return box
+    }
+
+    /// A length, shown in inches. One left as it was stays exact.
+    private final class Inches {
+        let field = NSTextField(string: "")
+        private let before: Double
+        private let shown: String
+
+        init(_ points: Double) {
+            before = points
+            let format = NumberFormatter()
+            (format.minimumFractionDigits, format.maximumFractionDigits) = (0, 2)
+            (format.minimum, format.maximum) = (0, 20)
+            format.numberStyle = .decimal
+            field.formatter = format
+            field.doubleValue = points / 72
+            field.alignment = .right
+            field.widthAnchor.constraint(equalToConstant: 60).isActive = true
+            shown = field.stringValue
+        }
+
+        var points: Double { field.stringValue == shown ? before : (field.doubleValue * 72).rounded() }
+    }
+
+    /// File ▸ Page Setup…
+    static func pageSetup(_ controller: DocumentWindowController) {
+        guard let window = controller.window else { return }
+        let now = controller.session.pageSetup
+        let upright = [now.paperWidth, now.paperHeight].sorted()
+        var papers = Self.papers
+        if !papers.contains(where: { $0.width == upright[0] && $0.height == upright[1] }) {
+            let inches = upright.map { String(format: "%.2f", $0 / 72) }
+            papers.append(("\(inches[0]) × \(inches[1]) in.", upright[0], upright[1]))
+        }
+        let paper = choices(papers.map(\.name))
+        paper.selectItem(at: papers.firstIndex { $0.width == upright[0] && $0.height == upright[1] } ?? 0)
+        let landscape = check("Landscape", now.paperWidth > now.paperHeight)
+        let scale = field("Reduce or enlarge, %:", now.scale, 25...400)
+        let columns = field("Number of columns:", now.columns, 1...10)
+        let wrap = field("Page wrap factor, pts.:", Int(now.wrap), 6...64)
+        let fractional = check("Fractional Widths", now.fractional)
+        let firstPage = field("Starting page number:", now.firstPage, 0...65535)
+        let autoNotes = check("Auto-Number Footnotes", now.autoNotes)
+        let firstNote = field("Starting number:", now.firstNote, 1...65535)
+        let (left, right) = (Inches(now.bindingLeft), Inches(now.bindingRight))
+        let alternate = check("Alternate", now.alternate)
+        let bands = check("Set Header/Footer Height", now.fixedBands)
+        let (header, footer) = (Inches(now.header), Inches(now.footer))
+        let dim = {
+            for band in [header, footer] { band.field.isEnabled = bands.state == .on }
+            firstNote.field.isEnabled = autoNotes.state == .on
+        }
+        dim()
+        let watcher = ActionWatcher(dim)
+        for box in [bands, autoNotes] { (box.target, box.action) = (watcher, #selector(ActionWatcher.fire)) }
+        let grid = NSGridView(views: [
+            [labelled("Paper:", paper), columns.row], [landscape, wrap.row], [scale.row, fractional],
+            [firstPage.row, labelled("Binding margin left, in.:", left.field)],
+            [autoNotes, labelled("Right, in.:", right.field)], [firstNote.row, alternate],
+            [bands, labelled("Header, in.:", header.field)], [NSView(), labelled("Footer, in.:", footer.field)],
+        ])
+        grid.columnSpacing = 24
+        for column in 0..<2 { grid.column(at: column).xPlacement = .leading }
+        Sheet("Page Setup", on: window, [grid]).run {
+            _ = watcher
+            guard $0 == 1 else { return }
+            let sheet = papers[max(0, paper.indexOfSelectedItem)]
+            let across = landscape.state == .on
+            var setup = now
+            (setup.paperWidth, setup.paperHeight) = across ? (sheet.height, sheet.width) : (sheet.width, sheet.height)
+            (setup.header, setup.footer) = (header.points, footer.points)
+            (setup.bindingLeft, setup.bindingRight) = (left.points, right.points)
+            (setup.scale, setup.columns) = (scale.field.integerValue, columns.field.integerValue)
+            if wrap.field.integerValue != Int(now.wrap) { setup.wrap = Double(wrap.field.integerValue) }
+            (setup.firstPage, setup.firstNote) = (firstPage.field.integerValue, firstNote.field.integerValue)
+            (setup.autoNotes, setup.fixedBands) = (autoNotes.state == .on, bands.state == .on)
+            (setup.alternate, setup.fractional) = (alternate.state == .on, fractional.state == .on)
+            take(setup, instead: now, controller)
+        }
+    }
+
+    /// WriteNow asks first when the wrap factor changes.
+    private static func take(_ setup: PageSetup, instead now: PageSetup, _ controller: DocumentWindowController) {
+        let set = {
+            var taken = false
+            controller.act { taken = $0.setPageSetup(setup) }
+            if !taken { tell("The page cannot be set up that way.", controller) }
+        }
+        guard setup.wrap != now.wrap, let window = controller.window else { return set() }
+        let alert = NSAlert()
+        alert.messageText = "Are you sure you want to change the page wrap factor?"
+        for title in ["OK", "Cancel"] { alert.addButton(withTitle: title) }
+        alert.beginSheetModal(for: window) { if $0 == .alertFirstButtonReturn { set() } }
+    }
+
+    private static func tell(_ message: String, _ controller: DocumentWindowController) {
+        guard let window = controller.window else { return }
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.beginSheetModal(for: window)
+    }
+
+    /// Custom ▸ Import Styles…
+    static func importStyles(_ controller: DocumentWindowController) {
+        guard let window = controller.window else { return }
+        let panel = NSOpenPanel()
+        panel.prompt = "Import"
+        panel.beginSheetModal(for: window) {
+            guard $0 == .OK, let url = panel.url else { return }
+            var done = false
+            if let data = try? Data(contentsOf: url) { controller.act { done = $0.importStyles(from: data) } }
+            if !done { tell("The styles of “\(url.lastPathComponent)” cannot be read.", controller) }
+        }
+    }
+}
+
+/// Calls a function when a control is used.
+final class ActionWatcher: NSObject {
+    private let action: () -> Void
+    init(_ action: @escaping () -> Void) { self.action = action }
+    @objc func fire(_ sender: Any?) { action() }
+}
+
+extension CGImage {
+    /// The core's pixels, RGBA from the top, as an image.
+    static func of(_ pixels: Data, width: Int, height: Int) -> CGImage? {
+        guard width > 0, height > 0, let provider = CGDataProvider(data: pixels as CFData) else { return nil }
+        return CGImage(
+            width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 4 * width,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 }
 

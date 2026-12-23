@@ -102,6 +102,8 @@ final class SelfTest {
         expect(other.shown.lines[0].pieces.map(\.text).joined().hasPrefix("X"), "typed at the start")
         expect(words(other.shown)[0].contains("Dear"), "pasted from another document: \(words(other.shown)[0])")
 
+        dialogs(controller)
+
         let pdf = folder.appendingPathComponent("letter.pdf")
         let settings: [NSPrintInfo.AttributeKey: Any] = [.jobDisposition: NSPrintInfo.JobDisposition.save, .jobSavingURL: pdf]
         let operation = try document.printOperation(withSettings: settings)
@@ -110,6 +112,69 @@ final class SelfTest {
         expect(FileManager.default.fileExists(atPath: pdf.path), "a PDF")
         try menus()
     }
+
+    /// The sheets and the panels, each opened from its menu item, with a picture.
+    private func dialogs(_ controller: DocumentWindowController) {
+        controller.comeToFront()
+        let sheets = [
+            ("File", "Page Setup…"), ("Edit", "Count…"), ("Format", "Insert Date/Time…"),
+            ("Format", "Insert Horizontal Line…"), ("Size", "Other…"), ("Style", "Color…"),
+        ]
+        controller.act { $0.key("Home") }
+        for (n, (menu, title)) in sheets.enumerated() {
+            choose(menu, title, in: controller)
+            wait()
+            guard let window = controller.window, let sheet = window.attachedSheet else {
+                expect(false, "\(title) opens a sheet")
+                continue
+            }
+            picture(sheet.contentView, "4-sheet\(n + 1)")
+            window.endSheet(sheet, returnCode: NSApplication.ModalResponse(0))
+            wait()
+        }
+
+        choose("Edit", "Find/Replace…", in: controller)
+        expect(Panels.find.isOpen, "the Find/Replace window")
+        Panels.find.fill("reader", "friend", .replaceAll)
+        expect(words(controller.shown).first?.hasPrefix("Dear friend") == true, "replaced: \(words(controller.shown)[0])")
+        picture(Panels.find.panel.contentView, "5-find")
+        if controller.window?.attachedSheet != nil { expect(false, "no alert after Replace All") }
+
+        controller.act { $0.key("Home") }
+        choose("Edit", "Check Spelling…", in: controller)
+        expect(Panels.spelling.isOpen, "the Check Spelling window")
+        Panels.spelling.run(.check)
+        let spelling = controller.session.spellingState
+        expect(!spelling.guesses.isEmpty || spelling.message?.isEmpty == false, "a word checked: \(spelling)")
+        picture(Panels.spelling.panel.contentView, "5-spelling")
+        Panels.spelling.panel.close()
+
+        controller.act { $0.newParagraphStyle() }
+        expect(Panels.style.isOpen, "the Paragraph Style dialog")
+        choose("Style", "Italic", in: controller)
+        controller.act { $0.nameStyle("Quotation") }
+        picture(Panels.style.panel.contentView, "6-style")
+        controller.act { $0.key("Return") }
+        expect(!Panels.style.isOpen, "the style is defined")
+        expect(controller.session.styles.paragraph.contains { $0.name == "Quotation" }, "and in the list")
+        choose("Custom", "Edit/Delete Style…", in: controller)
+        expect(Panels.style.isOpen, "the list of styles")
+        picture(Panels.style.panel.contentView, "6-styles")
+        controller.act { $0.styleList(.cancel) }
+
+        controller.act { $0.insertTable(format: 1, columns: 2, rows: 2) }
+        expect(Panels.table.isOpen, "the table palette")
+        picture(Panels.table.panel.contentView, "7-palette")
+        controller.act { $0.key("alt+z") }
+
+        choose("File", "Print Preview", in: controller)
+        wait()
+        picture(Preview.content, "8-preview")
+        Preview.end()
+    }
+
+    /// Lets the windows do what they do in time of their own.
+    private func wait() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5)) }
 
     /// Every menu, as text: what is in it and what is off.
     private func menus() throws {
@@ -174,8 +239,11 @@ final class SelfTest {
     }
 
     private func picture(_ controller: DocumentWindowController, _ name: String) {
-        guard let content = controller.window?.contentView,
-            let image = content.bitmapImageRepForCachingDisplay(in: content.bounds)
+        picture(controller.window?.contentView, name)
+    }
+
+    private func picture(_ content: NSView?, _ name: String) {
+        guard let content, let image = content.bitmapImageRepForCachingDisplay(in: content.bounds)
         else { return expect(false, "a picture of \(name)") }
         content.layoutSubtreeIfNeeded()
         content.cacheDisplay(in: content.bounds, to: image)

@@ -59,7 +59,7 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 ## Phase 3: macOS application
 
 - A native AppKit shell (Swift) around the Rust core: real Mac menu bar, document windows, open and save, printing. The document view and ruler are drawn by WriteThen itself.
-- [ ] The application in `mac/`: document windows, the ruler, WriteNow's menus and keys, opening, saving, printing. It is built on GitHub's Macs, where it tries itself out (`WriteThen --selftest`) and leaves pictures. Not in it yet: Find/Replace, Page Setup, Print Preview, spelling, horizontal lines, the style dialogs, the table palette.
+- [ ] The application in `mac/`: document windows, the ruler, WriteNow's menus and keys, opening, saving, printing. It is built on GitHub's Macs, where it tries itself out (`WriteThen --selftest`) and leaves pictures.
 - Milestone: write a letter, format it, save it as a WriteNow file and print it.
 
 ## Phase 4: fidelity, then other platforms

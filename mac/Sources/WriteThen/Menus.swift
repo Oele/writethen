@@ -26,6 +26,13 @@ final class CommandItem: NSMenuItem {
     required init(coder: NSCoder) { fatalError("made in code") }
 
     func state(for controller: DocumentWindowController) -> State { look(controller) }
+
+    /// Whether it defines the style while a style's dialog is open: the Font, Size and Style menus.
+    var definesStyles: Bool {
+        var top = menu
+        while let above = top?.supermenu, above.supermenu != nil { top = above }
+        return ["Font", "Size", "Style"].contains(top?.title)
+    }
 }
 
 /// The menu bar: WriteNow's menus and keys (spec/menus.md), with the Mac's own around them.
@@ -109,6 +116,8 @@ final class MainMenu: NSObject, NSMenuDelegate {
             usual("Save", #selector(NSDocument.save(_:)), "s"),
             usual("Save As…", #selector(NSDocument.saveAs)),
             usual("Revert to Saved", #selector(NSDocument.revertToSaved)), line,
+            CommandItem("Page Setup…", "u", shift: true) { Dialogs.pageSetup($0) },
+            CommandItem("Print Preview", "p", shift: true) { Preview.show($0) },
             usual("Print…", #selector(NSDocument.printDocument), "p"),
         ])
     }
@@ -119,6 +128,9 @@ final class MainMenu: NSObject, NSMenuDelegate {
             usual("Cut", #selector(NSText.cut), "x"), usual("Copy", #selector(NSText.copy(_:)), "c"),
             usual("Paste", #selector(NSText.paste), "v"), usual("Clear", #selector(NSText.delete)),
             usual("Select All", #selector(NSResponder.selectAll), "a"), line,
+            CommandItem("Find/Replace…", "f") { _ in Panels.find.open() },
+            CommandItem("Find Again", "g") { _ in Panels.find.again() }, line,
+            CommandItem("Check Spelling…", "e") { _ in Panels.spelling.open() },
             CommandItem("Count…", state: { .init(title: $0.hasSelection ? "Count Selection…" : "Count…") }) {
                 Dialogs.count($0)
             },
@@ -146,6 +158,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
             item("Insert Page #") { $0.insert(.pageNumber) },
             CommandItem("Insert Date/Time…") { Dialogs.date($0) },
             item("Insert Soft Hyphen", "-") { $0.insert(.softHyphen) }, line,
+            CommandItem("Insert Horizontal Line…") { Dialogs.line($0) }, line,
             item("Page Break", "b", shift: true) { $0.insert(.pageBreak) },
             item("Column Break") { $0.insert(.columnBreak) },
             pressing("Keep on Same Page", "alt+shift+k", "k", shift: true),
@@ -158,7 +171,9 @@ final class MainMenu: NSObject, NSMenuDelegate {
             pressing("Copy Ruler", "alt+1", "1"), pressing("Paste Ruler", "alt+2", "2"), line,
             pressing("Copy Font-Size-Style", "alt+3", "3"), pressing("Paste Font-Size-Style", "alt+4", "4"), line,
             holding(paragraphStyles), holding(characterStyles), line,
+            item("Edit/Delete Style…", "e", shift: true) { $0.openStyleList() },
             item("Add to Style", "z", shift: true) { $0.addToStyle() },
+            CommandItem("Import Styles…") { Dialogs.importStyles($0) },
         ])
     }
 
@@ -182,6 +197,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
             item(kind.0, n == 0 ? "u" : "", checked: { $0.format.underline == n + 1 }) { $0.setStyle(kind.1) }
         }
         return menu("Style", [
+            opacity("Opaque", false), opacity("Transparent", true), line,
             item("Plain Text", "t", checked: { $0.format.style.isEmpty && !$0.format.strike }) { $0.setStyle(.plain) },
             item("Bold", "b", checked: has(.bold)) { $0.setStyle(.bold) },
             item("Italic", "i", checked: has(.italic)) { $0.setStyle(.italic) },
@@ -196,6 +212,15 @@ final class MainMenu: NSObject, NSMenuDelegate {
             item("None", checked: { $0.format.vertical == 0 }) { $0.setStyle(.noScript) },
             pressing("Subscript", "alt+l", "l"),
         ])
+    }
+
+    /// These two show for a character style being defined only.
+    private func opacity(_ title: String, _ transparent: Bool) -> NSMenuItem {
+        CommandItem(title, state: {
+            let dialog = $0.session.styles.dialog
+            let shown = dialog?.kind == .character && dialog?.marker == false
+            return .init(enabled: shown, checked: shown && dialog?.transparent == transparent)
+        }) { $0.act { $0.setTransparent(transparent) } }
     }
 
     private var view: NSMenu {
@@ -260,10 +285,18 @@ final class MainMenu: NSObject, NSMenuDelegate {
                 }
             }
             item.indentationLevel = style.depth ?? 0
+            // Shown only: the text's own keys apply the style.
+            if let sign = style.key?.label.last, style.key?.label.contains("⌘") == true {
+                item.keyEquivalent = sign.lowercased()
+                item.keyEquivalentModifierMask = style.key?.label.hasPrefix("⇧") == true ? [.command, .shift] : .command
+            }
             return item
         }
-        menu.items =
-            [CommandItem("Remove Changes") { $0.act { $0.removeChanges(fromCharacters: !paragraphs) } }, line] + items
+        let new = CommandItem("New…", paragraphs ? "y" : "", shift: true) {
+            $0.act { if paragraphs { $0.newParagraphStyle() } else { $0.newCharacterStyle() } }
+        }
+        let remove = CommandItem("Remove Changes") { $0.act { $0.removeChanges(fromCharacters: !paragraphs) } }
+        menu.items = [new, remove, line] + items
     }
 
     /// Without this the styles' menus would be filled for every key pressed.

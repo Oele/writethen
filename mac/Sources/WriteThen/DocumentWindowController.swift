@@ -103,8 +103,13 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         }
         showRuler()
         (document as? NSDocument)?.updateChangeCount(session.changed ? .changeDone : .changeCleared)
+        styling = session.styles.dialog != nil || session.styles.list != nil
+        Panels.update(self)
         if let alert = shown.alert { answer(alert) }
     }
+
+    /// A style's dialog or the list of styles is open: only the menus that define a style work.
+    private var styling = false
 
     private func showRuler() {
         ruler.show(format.ruler, paperLeft: page.paperLeft - scrollView.contentView.bounds.minX)
@@ -155,14 +160,8 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
 
     func picture(_ id: Int) -> CGImage? {
         if let made = pictures[id] { return made }
-        guard let (pixels, width, height) = session.picture(id), width > 0, height > 0 else { return nil }
-        let image = CGDataProvider(data: pixels as CFData).flatMap {
-            CGImage(
-                width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 4 * width,
-                space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue), provider: $0, decode: nil,
-                shouldInterpolate: true, intent: .defaultIntent)
-        }
+        guard let (pixels, width, height) = session.picture(id) else { return nil }
+        let image = CGImage.of(pixels, width: width, height: height)
         pictures[id] = image
         return image
     }
@@ -182,6 +181,23 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
 
     func windowDidBecomeKey(_ notification: Notification) { page.keyboardChanged() }
     func windowDidResignKey(_ notification: Notification) { page.keyboardChanged() }
+
+    /// The document the panels work on: the last one that was in front.
+    private(set) static weak var front: DocumentWindowController?
+
+    func windowDidBecomeMain(_ notification: Notification) { comeToFront() }
+
+    func comeToFront() {
+        Self.front = self
+        Panels.update(self)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard Self.front === self else { return }
+        // Its panels go with it; the next document's come when it is in front.
+        Self.front = nil
+        for panel in [Panels.style, Panels.table] as [ToolPanel] { panel.update() }
+    }
 
     // MARK: The clipboard
 
@@ -278,6 +294,6 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         let state = item.state(for: self)
         item.state = state.checked ? .on : .off
         if let title = state.title { item.title = title }
-        return state.enabled
+        return state.enabled && (!styling || item.definesStyles)
     }
 }
