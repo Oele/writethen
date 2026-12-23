@@ -9,5 +9,5 @@ cp mac/icon.svg font/classic.ttf target/web/
 mkdir -p target/web/words
 cp words/english.txt words/COPYRIGHT target/web/words/
 # What the page keeps for when there is no network (worker.js).
-(cd target/web && find . -type f ! -name 'files.json*' ! -name worker.js -printf '"%P"\n' | sort | paste -sd, | sed 's/.*/[&]/' > files.json.new && mv files.json.new files.json)
+(cd target/web && find . -type f ! -name 'files.json*' ! -name worker.js | sort | sed 's|^\./\(.*\)$|"\1"|' | paste -sd, - | sed 's/.*/[&]/' > files.json.new && mv files.json.new files.json)
 echo "target/web: serve it over HTTP, for example with python3 -m http.server -d target/web"
