@@ -18,6 +18,10 @@
 #   click      "Alpha bravo", a click at the line's start, then Command-Z
 #   return     "Alpha", Return, "bravo"
 #   twice      "Alpha", a click at its start, "X", Command-Z twice
+#   clickredo  "Alpha bravo", a click at its start, Command-Z twice: where Redo puts the
+#              insertion point, after the typing or where the click had put it
+#   undomove   "Alpha bravo", a click at its start, "X", Command-Z, a click at the end,
+#              Command-Z twice: the same question for the second Undo
 #
 # Geneva 12 on line 1 (y 72): "Alpha" spans x 73-108, "bravo" 112-146.
 set -euo pipefail
@@ -66,4 +70,6 @@ variant replace "m type 'Alpha bravo charlie.'" 'm dclick 129 72' 'm type Z' und
 variant click "m type 'Alpha bravo'" 'm click 73 72' undo
 variant return "m type Alpha" 'k Return' 'm type bravo' undo
 variant twice "m type Alpha" 'm click 73 72' 'm type X' 'k alt+z' undo
+variant clickredo "m type 'Alpha bravo'" 'm click 73 72' 'k alt+z' undo
+variant undomove "m type 'Alpha bravo'" 'm click 73 72' 'm type X' 'k alt+z' 'm click 200 72' 'k alt+z' undo
 "$H/wn" stop > /dev/null

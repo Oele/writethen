@@ -142,7 +142,6 @@ Format ▸ Table to Text is dimmed unless the insertion point or the choice is i
 ## Open questions
 
 - Text to Table with a table in the selection (the item is not dimmed, T9 across; the core does nothing), and with footnotes or breaks in it (the core keeps the notes in the cells and drops the breaks).
-- What Undo does after Tab past the last cell has added a row (the core then has nothing to undo).
 - ↑, ↓ and ⇧Tab with several cells chosen (the core takes ↑ as ←, ↓ as →, and goes to the cell before the first).
 - What tool 2 does when the rows' upper edge crosses a cell.
 - Whether a dotted line's black pixels go by the place in the table or in the window.

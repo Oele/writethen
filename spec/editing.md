@@ -122,7 +122,7 @@ Experiments C1 (four variants) and C1b (three runs, sixteen positions) clicked a
 
 ## Undo
 
-Experiment E2 (each variant run once) makes a small edit, photographs the Edit menu, presses ⌘Z, saves the text, then types "#" to show where the insertion point or selection was, and saves again. The core replays all 12 logs and gets WriteNow's text.
+Experiment E2 (each variant run once) makes a small edit, photographs the Edit menu, presses ⌘Z, saves the text, then types "#" to show where the insertion point or selection was, and saves again. The core replays the first 12 logs and gets WriteNow's text.
 
 Undo has one level. Its menu item names the last step ("Undo Typing", "Undo Style Change", "Undo Cut", "Undo Paste"); after ⌘Z it reads "Redo …", and ⌘Z again puts the step back.
 
@@ -140,9 +140,16 @@ Undo has one level. Its menu item names the last step ("Undo Typing", "Undo Styl
 | cut | "bravo" double-clicked and cut | `Alpha bravo charlie.` | `Alpha # charlie.`: "bravo" selected |
 | replace | "bravo" double-clicked, "Z" typed | `Alpha bravo charlie.` | `Alpha # charlie.`: "bravo" selected |
 | paste | "Alpha" copied, pasted at the end | `Alpha bravo.` | `Alpha bravo.#` |
+| clickredo | "Alpha bravo", a click at its start, ⌘Z | `Alpha bravo` (redone) | `#Alpha bravo` |
+| undomove | "Alpha bravo", a click at its start, "X", ⌘Z, a click at the end, ⌘Z | `Alpha bravo` | `Alpha bravo#` |
 
 - Typed characters, Return, Delete and forward delete make one Typing step, until the insertion point is moved (by a key or a click) or another command runs; the next character typed then starts a new step. Moving the insertion point does not take the step away: ⌘Z after a click still undoes the typing before it.
-- Undo puts back the text and the selection as they were before the step: the insertion point where the typing started, the cut or replaced text selected, the selection a Style command applied to. Redo puts back the text and selection as they were after it: the insertion point after the typing.
+- Undo puts back the text and the selection as they were before the step: the insertion point where the typing started, the cut or replaced text selected, the selection a Style command applied to.
+- ⌘Z exchanges what there is now, text and selection, with what the step keeps. So Redo puts the selection back where it was when Undo was chosen, which is after the typing only if nothing moved it since (redo, clickredo; tabtwice below), and a second Undo where it was when Redo was chosen (undomove).
+- Moving to another table cell, by Tab, ⇧Tab, an arrow key or a click, or between a cell and the main text keeps the step as well, and ⌘Z goes back to the cell or the text it was made in (T17, each variant once: "z" typed after "A1", Tab, ⌘Z took the z away and put the insertion point after "A1"; ⌘Z again put it back, with B1's text selected, as Tab had left it). Text typed in the next cell is a step of its own (tabtype).
+- Tab in the last cell, which adds a row, is the step "Undo Duplicate Row", also right after typing: ⌘Z takes the row away, and once more brings it back with its first cell selected (T17 tabend, typeend, endtwice). The z typed in C3 before it stayed.
+- So does a change of view: "One" typed in a note or "Head" in a header, Document View, ⌘Z shows the note or the header again, without the text, and after "Beta" typed in the main text and Footnote View ⌘Z goes back to Document View (E11 notedoc, headdoc, docnote, docheaddoc, each once).
+- Insert New Footnote and Insert New Header are steps too, "Undo Insert": ⌘Z shows the main text, without the reference or marker and with its insertion point, also after a change to Document View in between (E11 noteins, headins, noteinsdoc).
 
 ## Headers, footers and footnotes
 
