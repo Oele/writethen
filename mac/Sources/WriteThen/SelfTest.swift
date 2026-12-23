@@ -188,6 +188,7 @@ final class SelfTest {
 
         dialogs(controller)
         classic(controller)
+        try windows(controller)
         try justified()
         try merging()
         controller.comeToFront()
@@ -478,6 +479,36 @@ final class SelfTest {
         expect(WordLists.name == "words.txt", "a list of the user's: \(WordLists.name ?? "none")")
         expect(unknown() != "Zork", "which has it: \(unknown())")
         controller.act { $0.key("alt+z") }
+    }
+
+    /// Clean Up Windows… and Send Window Behind, with one more document.
+    private func windows(_ controller: DocumentWindowController) throws {
+        controller.window?.makeKeyAndOrderFront(nil)
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        guard let front = document.windowControllers.first as? DocumentWindowController, let window = front.window else { return }
+        wait()
+        let before = Windows.all
+        expect(before.count > 1 && before.first === window, "the new window is in front of \(before.count - 1) others")
+        choose("Window", "Send Window Behind", in: front)
+        wait()
+        expect(Windows.all.last === window && Windows.all.first === before[1], "Send Window Behind")
+        window.makeKeyAndOrderFront(nil)
+        choose("Window", "Clean Up Windows…", in: front)
+        wait { window.attachedSheet != nil }
+        wait()
+        picture(window.attachedSheet?.contentView, "9-windows")
+        func press(_ name: String, in view: NSView?) {
+            for view in view?.subviews ?? [] {
+                if let button = view as? NSButton, button.toolTip == name { button.performClick(nil) } else { press(name, in: view) }
+            }
+        }
+        press("Beside each other", in: window.attachedSheet?.contentView)
+        wait { window.attachedSheet == nil }
+        wait()
+        let frames = Windows.all.map(\.frame)
+        expect(Windows.all.first === window && frames.count == before.count, "the same window is in front")
+        expect(frames[0].maxX <= frames[1].minX && frames[0].width == frames[1].width, "beside each other: \(frames.prefix(2))")
+        document.close()
     }
 
     /// The words of a justified line stand apart until the right margin, on the screen itself.

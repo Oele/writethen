@@ -146,7 +146,7 @@ Tabs = 1.5 in. Left
 
 **Go to Page…** *Go to page:* with an empty field; Cancel and OK. In a 100-line document opened at its start the field held 2, selected (once); OK then scrolled the window to the second page's top.
 
-**Clean Up Windows…** A row of five pictures of window arrangements to click, and Cancel.
+**Clean Up Windows…** A row of five pictures of window arrangements to click, and Cancel. What they do is in [screen.md](screen.md) (CW1).
 
 ## Apple
 

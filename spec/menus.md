@@ -212,7 +212,7 @@ The colours, as WriteNow stores them in a document (experiment E3, run once: eac
 | Go to Page… | ⇧⌘G |
 | — | |
 | Clean Up Windows… | |
-| Send Window Behind *(off)* | ⌘= |
+| Send Window Behind *(off with one window)* | ⌘= |
 | — | |
 | ✓ Untitled-1 | |
 

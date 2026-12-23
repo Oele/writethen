@@ -277,6 +277,10 @@ final class MainMenu: NSObject, NSMenuDelegate {
         let made = menu("Window", [
             usual("Minimize", #selector(NSWindow.performMiniaturize)),
             usual("Zoom", #selector(NSWindow.performZoom)), line,
+            CommandItem("Clean Up Windows…") { Windows.ask($0) },
+            CommandItem("Send Window Behind", "=", state: { _ in .init(enabled: Windows.all.count > 1) }) {
+                Windows.sendBehind($0)
+            }, line,
             usual("Bring All to Front", #selector(NSApplication.arrangeInFront)),
         ])
         NSApp.windowsMenu = made

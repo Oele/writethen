@@ -156,6 +156,22 @@ WriteThen does the same, but for the window's size and place, which it leaves to
 
 The core's `screen` module places lines and pages this way, and its session maps the lab's clicks through it: all keyboard, mouse and editing logs still replay to WriteNow's documents.
 
+## The documents' windows (CW1)
+
+Each variant once, with one to five new documents on a screen of 800 by 600, each opened in front of those before it. View ▸ Clean Up Windows… shows a row of five pictures; a click on one arranges the windows at once, the one in front first and the others in their order from front to back (order). Together they take 740 pixels of the screen's width, which leaves the disks and the Trash in sight, and what is below the ruler of its height.
+
+1. On one place, as wide as the paper (630 with the scroll bar), each window's title 10 pixels below the one behind it; all end at the bottom of the screen. That is also how new windows open.
+2. On one place, all the same.
+3. Above each other, as wide as the paper, each its share of the height.
+4. Beside each other, each its share of the width and as high as the screen; one alone is no wider than the paper.
+5. As small as a window goes, 184 by 137 pixels, in rows of four.
+
+No window gets smaller than that: with five in the third or fourth arrangement four have a place of their own, and the last is behind the first, which is 10 pixels lower to show its title (five).
+
+View ▸ Send Window Behind (⌘=) puts the front window behind all others, where it is, and the next one is in front; after three times with three windows the first is back (behind). With one window it is dimmed (single). The View menu lists the windows in the order they were made, whichever is in front.
+
+WriteThen: the Mac application has both, with the smallest size its windows have and whole titles in sight, and in the Window menu, where its list of the windows is.
+
 ## Scrolling (K4, K5)
 
 K5 (each of its variants once, 283 pictures) opened K4's document of 80 numbered lines, each 16 pixels high, pressed keys, clicked and used the scroll bar, and photographed the window after each step; three variants typed lines in a new document. K4 (spec/keyboard.md) saved where the insertion point went. The window is 521 pixels high, from screen y 60 to 581. In what follows a place in the window is counted from its top.
