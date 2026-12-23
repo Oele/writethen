@@ -289,6 +289,8 @@ What it needs:
 - The main text's index entries for footnotes, headers and footers (see "Attached stories"); without them WriteNow stopped the Mac.
 - The root's tail: with all of it set to zeros except the end of the chain, WriteNow said "Unexpected error #-21 occurred while reading or writing the disk" and opened nothing, also when the selection was kept. Zeros in one part at a time (each once): 0xbc to 0x10f opened, and so did 0x18a; 0x11e to 0x16d (the page fields) and 0x1b4 to 0x1c9 with 0x1d6 to 0x1d9 both gave error −21. Smaller parts of those two are being tried.
 
+Other readers may need more. libmwaw (used as a black box) did not read the writer's files ("Parse Exception") until the root's second header field held the root's own offset, as in the root of a document WriteNow has saved; that one field was enough. With it, libmwaw reads the same text from the writer's version of each of the 72 F1, F2, F3 and F5 documents as from WriteNow's (the core's `lab_libmwaw_reads_written` test). Setting every block's second field to its offset plus 0x10000 did not help.
+
 What it does not need: the print record (all zeros opened), the heights in the index blocks (zeros opened), the six bytes after a paragraph style's character fields (zeros opened), and the header fields and padding F4 tested. With the scroll position at 0, the window opened at the top of the page instead of at the text.
 
 ## Cross-check

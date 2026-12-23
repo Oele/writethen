@@ -168,6 +168,10 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
     let root_at = out.block(kind::ROOT, &root);
 
     let mut data = out.data;
+    // The root's second header field holds its own offset, as in a root WriteNow writes when it
+    // saves. WriteNow does not need it (F4), but libmwaw (used as a black box) does not read
+    // the file without it.
+    set_u32(&mut data, root_at.0 as usize + 4, root_at.0);
     data[0x10..0x20].copy_from_slice(&[entry(USED, root_at), vec![0; 4]].concat());
     // WriteNow's files are a whole number of 4096-byte pieces, zeros after the chain.
     data.resize(data.len().div_ceil(4096) * 4096, 0);
@@ -886,6 +890,40 @@ mod tests {
         }
         assert!(seen >= 100, "only {seen} documents");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// libmwaw (`mwaw2text`, used as a black box) reads the same text from what the writer
+    /// makes of each lab document as from WriteNow's original. Skipped without libmwaw.
+    #[test]
+    fn lab_libmwaw_reads_written() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = crate::layout::ScreenMetrics::parse(&metrics);
+        let text = |path: &std::path::Path| {
+            std::process::Command::new("mwaw2text").arg(path).output().ok().map(|o| o.stdout)
+        };
+        let temp = std::env::temp_dir().join(format!("writethen-mwaw-{}.wn", std::process::id()));
+        let mut failures = Vec::new();
+        let mut seen = 0;
+        for experiment in ["F1", "F2", "F3", "F5"] {
+            let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
+            for path in entries.flatten().map(|e| e.path()) {
+                if path.extension().is_none_or(|e| e != "wn") {
+                    continue;
+                }
+                let Some(want) = text(&path) else { return };
+                let doc = crate::wn::read(&std::fs::read(&path).unwrap()).unwrap();
+                std::fs::write(&temp, write(&doc, &metrics)).unwrap();
+                if text(&temp) != Some(want) {
+                    failures.push(format!("{experiment} {}", path.file_stem().unwrap().to_string_lossy()));
+                }
+                seen += 1;
+            }
+        }
+        let _ = std::fs::remove_file(&temp);
+        eprintln!("libmwaw read {seen} written documents");
+        assert!(failures.is_empty(), "libmwaw reads differently: {failures:?}");
     }
 
     /// F6: WriteNow opened what the writer made of earlier experiments' documents and saved it;
