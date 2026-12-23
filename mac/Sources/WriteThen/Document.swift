@@ -74,7 +74,7 @@ final class Document: NSDocument {
     // MARK: Saving
 
     private static let tooLong = CocoaError(
-        .fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "The document is too long for WriteNow 2.2."])
+        .fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "WriteNow 2.2 cannot hold this document: a paragraph or picture in it is too large."])
 
     /// WriteNow's types in Save As…, by the names `data(ofType:)` gets.
     enum Format: String, CaseIterable {

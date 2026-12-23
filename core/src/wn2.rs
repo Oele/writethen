@@ -383,7 +383,14 @@ fn paper(data: &[u8], header: &[u8]) -> Paper {
         0 => default,
         n => Twips::points(n.into()),
     };
+    // WriteNow 4 writes 66 whatever the heights are, and gives the document 65 once it is shown.
+    let band = |at: usize| match word(at) {
+        0 | 66 => Paper::LETTER.header,
+        n => Twips::points(n.into()),
+    };
     let mut paper = Paper {
+        header: band(at::HEADER_HEIGHT),
+        footer: band(at::FOOTER_HEIGHT),
         width: points(at::WIDTH, Paper::LETTER.width),
         height: points(at::HEIGHT, Paper::LETTER.height),
         wrap: points(at::WRAP, Paper::LETTER.wrap),
@@ -421,8 +428,8 @@ const BLOCK_HEIGHT: f64 = 16384.0;
 
 /// Writes `doc` as WriteNow 2.2: its text, fonts, sizes, plain styles, rulers, breaks, headers,
 /// footers, footnotes and pictures. Colours, tables and named styles do not exist there: a
-/// table's cells come as paragraphs, as when WriteNow 4 writes this format. None if a paragraph
-/// or the whole is too long for the format's 16 and 24 bit lengths.
+/// table's cells come as paragraphs, as when WriteNow 4 writes this format. None if a paragraph,
+/// with the pictures in it, or the whole is too long for the format's 16 and 24 bit lengths.
 pub fn write(doc: &Document) -> Option<Vec<u8>> {
     let mut out = Out(vec![0; BLOCKS]);
     let mut body = doc.body.clone();
@@ -446,30 +453,33 @@ pub fn write(doc: &Document) -> Option<Vec<u8>> {
     let length: usize = body.paragraphs.iter().map(|p| p.text().len() + 1).sum();
     // An index has room for some ten thousand blocks.
     let most = BLOCK_TEXT.max(length / 5000);
-    let paragraphs = &body.paragraphs;
-    let mut from = 0;
-    while from < paragraphs.len() {
-        let (mut text, mut height) = (0, 0.0);
-        let to = (from..paragraphs.len())
-            .find(|&i| {
-                let p = &paragraphs[i];
-                let full = text >= most || height >= BLOCK_HEIGHT;
-                text += p.text().len() + 1;
-                height += rough_height(p, &doc.paper);
-                i > from && (full || p.break_before != Break::None || p.keep != paragraphs[from].keep)
-            })
-            .unwrap_or(paragraphs.len());
-        let first = &paragraphs[from];
-        let brk = match first.break_before {
-            Break::None => 0,
-            Break::Page => flag::PAGE_BREAK,
-            Break::Column => flag::PAGE_BREAK | flag::COLUMN_BREAK,
-        };
-        let keep = if first.keep { flag::KEEP } else { 0 };
-        let (flags, at) = out.text(&mut encoder, &paragraphs[from..to])?;
-        main.push((flags | brk | keep, at));
-        from = to;
+    // The block being filled: its flags, its bytes, how many of them are text, how high it is.
+    let mut now = (0, Vec::new(), 0, 0.0);
+    let mut kept = false;
+    for (i, p) in body.paragraphs.iter().enumerate() {
+        let (flags, bytes) = encoder.paragraph(p);
+        let (_, filled, text, height) = &now;
+        let full =
+            *text >= most || *height >= BLOCK_HEIGHT || filled.len() + bytes.len() > usize::from(u16::MAX);
+        if i > 0 && (full || p.break_before != Break::None || p.keep != kept) {
+            let (flags, filled, ..) = std::mem::replace(&mut now, (0, Vec::new(), 0, 0.0));
+            main.push((flags, out.block(&filled)?));
+        }
+        if now.1.is_empty() {
+            let brk = match p.break_before {
+                Break::None => 0,
+                Break::Page => flag::PAGE_BREAK,
+                Break::Column => flag::PAGE_BREAK | flag::COLUMN_BREAK,
+            };
+            now.0 = brk | if p.keep { flag::KEEP } else { 0 };
+            kept = p.keep;
+        }
+        now.0 |= flags;
+        now.1.extend(bytes);
+        now.2 += p.text().len() + 1;
+        now.3 += rough_height(p, &doc.paper);
     }
+    main.push((now.0, out.block(&now.1)?));
 
     // What the markers bring in: the text in its own index, and an entry in the main one too.
     let mut notes = Vec::new();
@@ -592,13 +602,11 @@ impl Out {
         Some(at)
     }
 
-    fn text(&mut self, encoder: &mut Encoder, paragraphs: &[Paragraph]) -> Option<(u8, u32)> {
-        let (flags, text) = encoder.block(paragraphs);
-        Some((flags, self.block(&text)?))
-    }
-
     fn story(&mut self, story: &Story, width: Twips) -> Option<(u8, u32)> {
-        self.text(&mut Encoder::new(width), &story.paragraphs)
+        let mut encoder = Encoder::new(width);
+        let (flags, texts): (Vec<u8>, Vec<Vec<u8>>) =
+            story.paragraphs.iter().map(|p| encoder.paragraph(p)).unzip();
+        Some((flags.iter().fold(0, |all, f| all | f), self.block(&texts.concat())?))
     }
 
     fn index(&mut self, entries: &[(u8, u32)]) -> Option<u32> {
@@ -626,33 +634,32 @@ impl Encoder {
         Encoder { width, para: None, chars: None, shift: None }
     }
 
-    fn block(&mut self, paragraphs: &[Paragraph]) -> (u8, Vec<u8>) {
+    /// A paragraph's bytes, and the flags of an entry whose block has them.
+    fn paragraph(&mut self, p: &Paragraph) -> (u8, Vec<u8>) {
         let (mut flags, mut out) = (flag::IN_USE, Vec::new());
-        for p in paragraphs {
-            if self.para.as_ref() != Some(&p.format) {
-                self.para = Some(p.format.clone());
-                record(&mut out, record::PARA, &self.para_fields(&p.format));
-                flags |= flag::PARA_RECORDS;
-            }
-            let mut at = 0;
-            for run in p.runs() {
-                let text = &p.text()[at..at + run.len];
-                at += run.len;
-                flags |= self.chars(&mut out, &run.format);
-                match &run.graphic {
-                    None => put_text(&mut out, text),
-                    Some(g) => text.chars().for_each(|_| {
-                        let size =
-                            [g.ascent() + g.descent(), g.width()].map(|n| (n.round() as u16).to_be_bytes());
-                        record(&mut out, record::GRAPHIC, &[size.as_flattened(), g.pict()].concat());
-                    }),
-                }
-            }
-            if let Some(mark) = &p.mark {
-                flags |= self.chars(&mut out, mark);
-            }
-            out.push(b'\r');
+        if self.para.as_ref() != Some(&p.format) {
+            self.para = Some(p.format.clone());
+            record(&mut out, record::PARA, &self.para_fields(&p.format));
+            flags |= flag::PARA_RECORDS;
         }
+        let mut at = 0;
+        for run in p.runs() {
+            let text = &p.text()[at..at + run.len];
+            at += run.len;
+            flags |= self.chars(&mut out, &run.format);
+            match &run.graphic {
+                None => put_text(&mut out, text),
+                Some(g) => text.chars().for_each(|_| {
+                    let size =
+                        [g.ascent() + g.descent(), g.width()].map(|n| (n.round() as u16).to_be_bytes());
+                    record(&mut out, record::GRAPHIC, &[size.as_flattened(), g.pict()].concat());
+                }),
+            }
+        }
+        if let Some(mark) = &p.mark {
+            flags |= self.chars(&mut out, mark);
+        }
+        out.push(b'\r');
         (flags, out)
     }
 
@@ -778,6 +785,15 @@ mod tests {
         let header = header(&data, HEADERS[0]).unwrap();
         assert_eq!(entries(pointed(&data, header, at::MAIN_TEXT).unwrap()).count(), 100);
         assert_eq!(read(&data).unwrap().body, doc.body);
+        // Pictures that do not fit in one block together, and then one that does not fit in any.
+        for (size, fits) in [(40_000, true), (70_000, false)] {
+            let mut doc = full();
+            for n in 0..3 {
+                let graphic = Arc::new(Graphic::new(9, 9, vec![7; size]));
+                doc.body.insert_graphic(Position::new(n, 0), graphic, &CharFormat::default());
+            }
+            assert_eq!(write(&doc).map(|data| read(&data).unwrap() == doc), fits.then_some(true));
+        }
         // One paragraph too long for a block's length.
         doc.body.insert(Position::new(0, 0), &"x".repeat(70_000), &CharFormat::default());
         assert_eq!(write(&doc), None);
@@ -869,6 +885,10 @@ mod tests {
         // Auto-Number Footnotes is off in what WriteNow 4 makes of a document without footnotes,
         // which would leave new ones without a number. WriteThen keeps it on.
         doc.numbering.auto_notes |= doc.footnotes.is_empty();
+        // As the reader has it: 66 is 65 as soon as WriteNow has laid the page out.
+        for band in [&mut doc.paper.header, &mut doc.paper.footer] {
+            *band = if *band == Twips::points(66) { Twips::points(65) } else { *band };
+        }
         lines.push(format!("{:?} {:?}", doc.paper, doc.numbering));
         for footer in [false, true] {
             lines.push(format!("{:?}", doc.pages_mut(footer)));

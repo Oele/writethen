@@ -337,7 +337,7 @@ async function saveAs() {
   ][chosen.type - 1];
   const saved = content();
   if (saved) download(saved, /\.\w+$/.test(chosen.name) ? chosen.name : chosen.name + end, type);
-  else alertBox("The document is too long for WriteNow 2.2.", ["OK"]);
+  else alertBox("WriteNow 2.2 cannot hold this document: a paragraph or picture in it is too large.", ["OK"]);
   return false;
 }
 
