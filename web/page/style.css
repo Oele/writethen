@@ -70,3 +70,4 @@ dialog .buttons button.default { background: var(--choice); border-color: var(--
 #ruler .handle path, #ruler .ghost { fill: var(--ink); fill-rule: evenodd; }
 #ruler .ghost { opacity: .5; }
 #ruler .handle:hover path { fill: var(--choice); }
+dialog th { text-align: left; font-weight: normal; padding: 2px 24px 2px 0; }

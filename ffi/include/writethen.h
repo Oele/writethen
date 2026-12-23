@@ -146,6 +146,11 @@ char *wt_preview_json(WtSession *session, int32_t view, size_t first);
    "y":…,"width":…,"height":…}]: a space's one-pixel dot, a tab's bracket open at the top (in
    50 % grey), a paragraph end's bent arrow pointing left (9 by 8). */
 char *wt_undo_item(WtSession *session);
+/* wt_clear: Edit ▸ Clear. wt_count_json: what Edit ▸ Count… shows, {"entire","words","characters",
+   "paragraphs","characters_per_word","words_per_paragraph"}, the last two as text ("4.33",
+   "n/a"); "entire" is false when the selection was counted. */
+void wt_clear(WtSession *session);
+char *wt_count_json(WtSession *session);
 char *wt_view_json(WtSession *session);
 
 /* wt_set_window_height: how tall the window shows the document, in points; headers, footers

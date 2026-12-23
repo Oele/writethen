@@ -148,12 +148,13 @@ case $cmd in
       sleep 0.2
     done
     "$PY" "$HERE/look" wait-dark 100 100 580 300 40000 10;;
-  type) # in pieces of 32 characters with a short pause after each: typed fast and long, the
-    # Mac sometimes loses keys (twice in about 150 experiment runs)
+  type) # in pieces of 16 characters, fewer than the 20 events the Mac keeps waiting, with a pause
+    # after each: typed fast and long, it sometimes loses keys (twice in about 150 runs, often
+    # when the host's disk is busy)
     text="$*"
     while [ -n "$text" ]; do
-      xdotool type --delay 60 "${text:0:32}"; text=${text:32}
-      if [ -n "$text" ]; then sleep 0.25; fi
+      xdotool type --delay 60 -- "${text:0:16}"; text=${text:16}
+      if [ -n "$text" ]; then sleep 0.3; fi
     done;;
   *) echo "unknown command $cmd" >&2; exit 2;;
 esac

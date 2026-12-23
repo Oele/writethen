@@ -682,6 +682,39 @@ fn into_c(s: String) -> *mut c_char {
     CString::new(s.replace('\0', "")).unwrap_or_default().into_raw()
 }
 
+/// Edit ▸ Clear: deletes the selection, or empties the chosen cells.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_clear(session: *mut WtSession) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.clear();
+    }
+}
+
+/// Edit ▸ Count…, what its dialog shows: {"entire", "words", "characters", "paragraphs"} and, as
+/// text ("4.33", "n/a"), "characters_per_word" and "words_per_paragraph". `entire` is false when
+/// the selection was counted.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_count_json(session: *mut WtSession) -> *mut c_char {
+    unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| {
+        let c = s.count();
+        into_c(format!(
+            r#"{{"entire":{},"words":{},"characters":{},"paragraphs":{},"characters_per_word":"{}","words_per_paragraph":"{}"}}"#,
+            c.entire,
+            c.words,
+            c.characters,
+            c.paragraphs,
+            c.characters_per_word(),
+            c.words_per_paragraph()
+        ))
+    })
+}
+
 /// What the first item of the Edit menu says: "Undo Typing", "Redo Cut", "Can't Undo"…
 ///
 /// # Safety
@@ -1399,6 +1432,27 @@ mod tests {
                 json.contains(&format!(r#""highlight":[{{"x":{},"y":89,"width":14,"#, x0 + 7.0)),
                 "{json}"
             );
+            wt_session_free(s);
+        }
+    }
+
+    /// Count… for the document and for a selection, and Clear.
+    #[test]
+    fn counting() {
+        let s = wt_session_new(metrics());
+        unsafe {
+            wt_type(s, c"well-known fact".as_ptr());
+            assert_eq!(
+                take(wt_count_json(s)),
+                r#"{"entire":true,"words":3,"characters":16,"paragraphs":1,"characters_per_word":"4.33","words_per_paragraph":"3"}"#
+            );
+            assert_eq!(wt_key(s, c"shift+Left".as_ptr()), 0);
+            assert_eq!(
+                take(wt_count_json(s)),
+                r#"{"entire":false,"words":1,"characters":1,"paragraphs":0,"characters_per_word":"1","words_per_paragraph":"n/a"}"#
+            );
+            wt_clear(s);
+            assert!(take(wt_count_json(s)).contains(r#""characters":15"#));
             wt_session_free(s);
         }
     }

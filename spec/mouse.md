@@ -1,6 +1,6 @@
 # Mouse: clicking and selecting
 
-Observed in WriteNow 4.0.2 on System 7.5.5, untitled document, Geneva 12. Experiment M1 types K2's text (a paragraph that wraps over seven lines, then "Golf hotel india."), uses the mouse, types "#" and saves the text with WriteNow's line breaks, so the result shows what was selected or where the insertion point was. M2 does the same with a third paragraph, "Don't stop: it's 3.14 or 2,5 and e-mail's fine;  two  spaces." (the apostrophes typed as curly ones). Each of the 31 M1 and 18 M2 variants ran once. WriteThen's `core/src/navigate.rs` replays all of them but one (Option-click, below) and gives the same text.
+Observed in WriteNow 4.0.2 on System 7.5.5, untitled document, Geneva 12. Experiment M1 types K2's text (a paragraph that wraps over seven lines, then "Golf hotel india."), uses the mouse, types "#" and saves the text with WriteNow's line breaks, so the result shows what was selected or where the insertion point was. M2 does the same with a third paragraph, "Don't stop: it's 3.14 or 2,5 and e-mail's fine;  two  spaces." (the apostrophes typed as curly ones). Each of the 31 M1 and 18 M2 variants ran once. WriteThen's `core/src/navigate.rs` replays all of them and gives the same text.
 
 In the lab the paper's left edge is at screen x 1, so text with the default 1" margin starts at x 73, and the lines are 16 pixels apart: the first line's letters run from y 67 to 78, its baseline is at 76.
 
@@ -12,7 +12,7 @@ A click puts the insertion point at the character edge nearest to the pointer; e
 - Left of the text, it goes to the start of the line (x 30 on the second line).
 - Right of the last line, and anywhere below the text, it goes to the end of the text.
 - Lines: a click belongs to the line whose area holds it, from the line's top to the next line's top. The first line runs from y 64 to 79: clicks at y 78 and 79 went to it, at 80, 81 and 82 to the second line. (With the baseline at 76, this is the line top and height of spec/layout.md.)
-- A click with ⌘ held does the same as a click.
+- A click with ⌘ or ⌥ held does the same as a click (M2 cmdclick, optclick).
 
 ## Double and triple clicks
 
@@ -37,7 +37,7 @@ A drag past the end takes the line's last space, or the paragraph's mark, along 
 
 ## Open questions
 
-- What ⌥-click does: in M2 something it did kept the document from being saved afterwards.
+- What a drag with ⌥ held does.
 - Whether a full stop or comma joins letters too ("e.g"), and other joining characters.
 - A triple click followed by a drag; Shift-click after a triple click.
 - Clicks in lines of other heights, and in the spare space of a line taller than its text.

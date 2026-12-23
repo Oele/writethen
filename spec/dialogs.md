@@ -62,7 +62,7 @@ Curly quotes are on by default, so typing a straight quote is expected to give a
 
 **Check Spelling…** A window at the top of the screen: buttons Check, Ignore, Learn, Forget, Load…; a check box *Check after replace* (on); below them room for the word and the suggestions.
 
-**Count…** A dialog with only OK, titled *Counting words in entire document…*: Words, Characters, Paragraphs, Characters per word, Words per paragraph. For the 26 typed characters "The quick brown fox jumps." it said: 5 words, 27 characters, 1 paragraph, 4.2 characters per word, 5 words per paragraph. So characters per word counts letters only (21 / 5), and the character count is one more than what was typed. See the open questions.
+**Count…** A dialog with only OK, titled *Counting words in entire document…*: Words, Characters, Paragraphs, Characters per word, Words per paragraph. For the 26 typed characters "The quick brown fox jumps." it said: 5 words, 27 characters, 1 paragraph, 4.2 characters per word, 5 words per paragraph. What it counts: [count.md](count.md).
 
 **Change Case…** (needs a selection) *Change case of selected text to:* with the buttons Capitalize Words, Lowercase, Uppercase (default) and Cancel.
 
@@ -126,7 +126,6 @@ The first-line indent is given as a position from the paper edge, like the left 
 
 ## Open questions
 
-- What the Count dialog counts as a character (27 for 26 typed) and as a word.
 - Where the 0.81 in. and 0.9 in. header/footer heights come from.
 - Why About WriteNow… opens a new document.
 - The full lists of document types for Open and Insert.

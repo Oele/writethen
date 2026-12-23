@@ -91,6 +91,18 @@ export async function tableDialog(text = false) {
   return answer === "OK" ? { format, columns: +columns.value, rows: +rows.value } : null;
 }
 
+/** Count…: what the core counted. */
+export async function countDialog(count) {
+  const rows = [
+    ["Words", count.words], ["Characters", count.characters], ["Paragraphs", count.paragraphs],
+    ["Characters per word", count.characters_per_word], ["Words per paragraph", count.words_per_paragraph],
+  ];
+  const table = element("table", {}, ...rows.map(([label, n]) =>
+    element("tr", {}, element("th", { scope: "row", textContent: `${label}:` }), element("td", { textContent: n }))));
+  const title = `Counting words in ${count.entire ? "entire document" : "selected text"}…`;
+  await show([element("p", { textContent: title }), table], ["OK"]);
+}
+
 export async function sizeDialog() {
   const size = number(12, 1, 500);
   return (await show([field("Size in points", size)])) === "OK" ? +size.value : null;

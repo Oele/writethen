@@ -2532,6 +2532,47 @@ impl<M: Metrics> Session<M> {
         self.finish();
     }
 
+    /// Edit ▸ Count…: the selected text, or without a selection the whole main text; notes,
+    /// headers and footers are left out (N1 note). The paragraphs in a table's cells count like
+    /// others (N1 table); of several chosen cells, theirs (assumed).
+    pub fn count(&self) -> crate::count::Count {
+        let whole = |story: &Story| -> Vec<(String, bool)> {
+            let mut pieces = Vec::new();
+            for p in &story.paragraphs {
+                let cells = p.table_before.iter().flat_map(|t| &t.cells);
+                pieces.extend(cells.flat_map(|c| &c.story.paragraphs).map(|q| (q.text().to_owned(), true)));
+                pieces.push((p.text().to_owned(), true));
+            }
+            pieces
+        };
+        let several = self.chosen_cells() > 1;
+        let entire = !several && self.selection.is_empty();
+        let pieces = if entire {
+            whole(&self.main_now())
+        } else {
+            let story = match self.selected_cells() {
+                Some(clip) => Story {
+                    paragraphs: clip
+                        .story
+                        .paragraphs
+                        .iter()
+                        .filter(|p| p.table_before.is_some())
+                        .cloned()
+                        .collect(),
+                },
+                None => self.selected().story,
+            };
+            let mut pieces = whole(&story);
+            // The selection's end is no paragraph's.
+            if let Some(last) = pieces.last_mut() {
+                last.1 = false;
+            }
+            pieces
+        };
+        let count = crate::count::count(pieces.iter().map(|(t, end)| (t.as_str(), *end)));
+        crate::count::Count { entire, ..count }
+    }
+
     /// How many cells are chosen in the table the insertion point is in; 0 outside a table.
     pub fn chosen_cells(&self) -> usize {
         let Part::Cell(p, _) = self.target else { return 0 };
@@ -4237,9 +4278,10 @@ impl<M: Metrics> Session<M> {
                 self.ruler_drag((n(0)?, n(1)?), (n(2)?, n(3)?), key)?;
             }
             "drag" | "ddrag" | "drag2" => {
-                // A drag with ⌘ held is a plain drag (M2); with other keys held, untested.
+                // A drag with ⌘ held is a plain drag, and so is a click with ⌥ (M2 optclick; a real
+                // drag with ⌥ untested); with other keys held, untested.
                 let modifier = args.split(' ').nth(4).filter(|_| command != "drag2").unwrap_or("");
-                if !modifier.is_empty() && modifier != "alt" {
+                if !["", "alt", "super"].contains(&modifier) {
                     return Err(format!("drag with {modifier}"));
                 }
                 self.click(n(0)?, n(1)?, if command == "ddrag" { 2 } else { 1 });

@@ -48,7 +48,7 @@ The first item is "About WriteNow…". The rest is the system's Apple menu.
 | Find Again | ⌘G |
 | — | |
 | Check Spelling… | ⌘E |
-| Count… | |
+| Count…; Count Selection… with text selected (T9) | |
 | Change Case… *(off)* | ⇧⌘W |
 | — | |
 | Show Clipboard | |

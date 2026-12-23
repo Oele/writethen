@@ -19,7 +19,8 @@ const MENUS = {
     const undo = s.text("undo_item");
     return [
       { ...key(undo, "alt+z"), off: undo === "Can't Undo" }, LINE,
-      key("Cut", "alt+x"), key("Copy", "alt+c"), key("Paste", "alt+v"), LINE, key("Select All", "alt+a"),
+      key("Cut", "alt+x"), key("Copy", "alt+c"), key("Paste", "alt+v"), call("Clear", "clear"), key("Select All", "alt+a"), LINE,
+      named(s.json("count_json").entire ? "Count…" : "Count Selection…", "count"),
     ];
   },
   Format: (s) => [

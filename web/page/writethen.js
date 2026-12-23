@@ -2,7 +2,7 @@
 
 import { loadCore } from "./core.js";
 import { caretSpan, drawView, viewSize } from "./draw.js";
-import { alertBox, bordersDialog, colourDialog, dateDialog, focusText, sizeDialog, tableDialog } from "./dialogs.js";
+import { alertBox, bordersDialog, colourDialog, countDialog, dateDialog, focusText, sizeDialog, tableDialog } from "./dialogs.js";
 import { buildMenus } from "./menus.js";
 import { buildRuler } from "./ruler.js";
 
@@ -179,6 +179,7 @@ const commands = {
     }
   },
   "alt+shift+t": () => commands.table(),
+  count: () => countDialog(session.json("count_json")),
   size: () => sizeDialog().then((n) => n && act((s) => s.call("size", n))),
   colour: () => colourDialog().then((c) => c && act((s) => s.call("color", ...c))),
   date: () => dateDialog().then((d) => d && act((s) => {
