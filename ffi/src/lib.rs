@@ -1331,6 +1331,18 @@ pub unsafe extern "C" fn wt_set_window_height(session: *mut WtSession, height: f
     }
 }
 
+/// Tells how far the window is scrolled: the y in the view's coordinates at its top. The core
+/// moves it too, for Home and for another view: wt_view_json's "scroll" is where it stands.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_set_scroll(session: *mut WtSession, y: f64) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.scroll = y.max(0.0);
+    }
+}
+
 /// Sets the clock that Insert Date/Time… and its markers use, in local time: month 1 to 12,
 /// hour 0 to 23. The shell keeps it current.
 ///
@@ -1844,6 +1856,33 @@ mod tests {
         let out = unsafe { CStr::from_ptr(s) }.to_str().unwrap().to_owned();
         unsafe { wt_string_free(s) };
         out
+    }
+
+    /// Headers show on the pages in the window, wherever it is scrolled; Home goes to the top.
+    #[test]
+    fn scrolling() {
+        let s = wt_session_new(metrics());
+        let key = |k: &str| unsafe { wt_key(s, CString::new(k).unwrap().as_ptr()) };
+        let headers = || {
+            let json = take(unsafe { wt_view_json(s) });
+            json.split(r#""decorations":["#).nth(1).unwrap().matches("Top of page").count()
+        };
+        unsafe {
+            key("alt+shift+h");
+            wt_type(s, CString::new("Top of page").unwrap().as_ptr());
+            wt_show_view(s, 0);
+            for _ in 0..4 {
+                wt_insert(s, 2);
+            }
+            wt_set_window_height(s, 400.0);
+            wt_set_scroll(s, 0.0);
+            assert_eq!(headers(), 1);
+            wt_set_scroll(s, 802.0 * 3.0 - 200.0);
+            assert_eq!(headers(), 2);
+            key("Home");
+            assert!(take(wt_view_json(s)).contains(r#""scroll":0,"#));
+            wt_session_free(s);
+        }
     }
 
     #[test]

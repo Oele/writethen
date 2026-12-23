@@ -189,8 +189,10 @@ void wt_set_learned_words(WtSession *session, const char *words);
 
 char *wt_view_json(WtSession *session);
 
-/* wt_set_window_height: how tall the window shows the document, in points; headers, footers
-   and notes are laid out only for the pages in view. */
+/* wt_set_window_height: how tall the window shows the document, in points; wt_set_scroll: how far
+   down it is scrolled. Headers, footers and notes are laid out only for the pages in view, so
+   ask for the view again when other pages come into it. The core scrolls too (the Home key,
+   another view): the view's "scroll" then differs from what was set. */
 /* View ▸ Show Markers / Hide Markers (and wt_invisibles: Show Invisibles): toggles (query 0)
    or only tells (query nonzero) whether markers show. wt_set_clock gives the local date and time for Insert Date/Time… (month 1-12,
    hour 0-23). wt_insert: Format ▸ Insert Page # (0), Insert Soft Hyphen (1), Page Break (2),
@@ -200,6 +202,7 @@ char *wt_view_json(WtSession *session);
 bool wt_markers(WtSession *session, int32_t query);
 bool wt_invisibles(WtSession *session, int32_t query);
 void wt_set_window_height(WtSession *session, double height);
+void wt_set_scroll(WtSession *session, double y);
 void wt_set_clock(WtSession *session, uint16_t year, uint8_t month, uint8_t day, uint8_t hour,
                   uint8_t minute);
 void wt_insert(WtSession *session, int32_t what);

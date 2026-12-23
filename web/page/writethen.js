@@ -22,6 +22,7 @@ let session = Session.create();
 let name = "Untitled";
 let view;
 let format;
+let scrolled = 0; // how far the core knows the window to be scrolled
 let caretOn = true;
 let blink;
 
@@ -34,7 +35,10 @@ function refresh(follow = true) {
   const { width, height } = viewSize(view);
   space.style.width = `${width}px`;
   space.style.height = `${Math.max(height, desk.clientHeight)}px`;
-  if (follow) {
+  if (view.scroll !== scrolled) {
+    // Home, or another view: the core says where to.
+    desk.scrollTop = scrolled = view.scroll;
+  } else if (follow) {
     const caret = caretSpan(view);
     if (caret.top < desk.scrollTop) desk.scrollTop = caret.top - 20;
     else if (caret.bottom > desk.scrollTop + desk.clientHeight) desk.scrollTop = caret.bottom - desk.clientHeight + 20;
@@ -73,7 +77,7 @@ const NAMES = {
   ArrowLeft: "Left", ArrowRight: "Right", ArrowUp: "Up", ArrowDown: "Down", Enter: "Return", Tab: "Tab",
   Backspace: "BackSpace", Delete: "Delete", Home: "Home", ";": "semicolon", ".": "period", "-": "minus",
 };
-const PASSED_ON = new Set(["Left", "Right", "Up", "Down", "Return", "Tab", "BackSpace", "Delete"]);
+const PASSED_ON = new Set(["Left", "Right", "Up", "Down", "Return", "Tab", "BackSpace", "Delete", "Home"]);
 
 keys.addEventListener("keydown", (e) => {
   if (e.isComposing) return;
@@ -139,7 +143,14 @@ canvas.addEventListener("pointermove", (e) => {
 });
 canvas.addEventListener("pointerup", () => act((s) => s.call("release"), false));
 
+/** The pages the window shows: the core lays out their headers, footers and notes only. */
+const pagesShown = (top) =>
+  view.pages.flatMap((p, k) => (p.y < top + desk.clientHeight && p.y + p.height > top ? [k] : [])).join();
 desk.addEventListener("scroll", () => {
+  const before = pagesShown(scrolled);
+  scrolled = desk.scrollTop;
+  session.call("set_scroll", scrolled);
+  if (pagesShown(scrolled) !== before) view = session.json("view_json");
   draw();
   showRuler(format, space.getBoundingClientRect().left);
 });
@@ -157,7 +168,7 @@ function use(next, title) {
   [session, name] = [next, title];
   spelling.ready(session);
   session.call("set_window_height", desk.clientHeight);
-  desk.scrollTop = 0;
+  desk.scrollTop = scrolled = 0;
   refresh(false);
   focusText();
 }
