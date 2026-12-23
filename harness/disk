@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""disk OUT FOLDER...: a copy of the golden disk image with more documents beside WriteNow.
+
+    disk run/own.dsk shared/MG1/basic
+
+Every file in the FOLDERs is put into the folder WriteNow is in ("WriteNow 4.0 Folder"), under
+its own name, with the type and creator in FOLDER/.finf/NAME, as the shared volume keeps them;
+without such a file it is a WriteNow 4 document. Boot the copy with `WRITETHEN_DISK=OUT wn start`.
+
+Merging needs this: WriteNow looks for the data document a form letter names only in its own
+folder and in the System Folder. Needs machfs (run it with WRITETHEN_PYTHON).
+"""
+import os
+import sys
+
+import machfs
+
+
+def main(argv):
+    if len(argv) < 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    lab = os.environ.get("WRITETHEN_LAB") or sys.exit("set WRITETHEN_LAB")
+    golden = os.path.join(lab, "images", "golden.dsk")
+    vol = machfs.Volume()
+    with open(golden, "rb") as f:
+        vol.read(f.read())
+    home = vol["WriteNow 4.0 Folder"]
+    for folder in argv[1:]:
+        for name in sorted(os.listdir(folder)):
+            path = os.path.join(folder, name)
+            if name.startswith(".") or not os.path.isfile(path):
+                continue
+            item = machfs.File()
+            with open(path, "rb") as f:
+                item.data = f.read()
+            info = os.path.join(folder, ".finf", name)
+            kind = b"nX^2nX^n"
+            if os.path.exists(info):
+                with open(info, "rb") as f:
+                    kind = f.read(8)
+            item.type, item.creator = kind[:4], kind[4:8]
+            home[name] = item
+    vol.name = "Macintosh HD"
+    raw = vol.write(size=os.path.getsize(golden), align=512, desktopdb=False, bootable=True)
+    with open(argv[0] + ".new", "wb") as f:
+        f.write(raw)
+    os.replace(argv[0] + ".new", argv[0])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

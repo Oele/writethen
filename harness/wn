@@ -3,7 +3,8 @@
 #
 # Runs the reference WriteNow 4.0.2 in Basilisk II on a private Xvfb display.
 # Every start begins from a fresh copy of $WRITETHEN_LAB/images/golden.dsk, so
-# experiments never influence each other. See harness/README.md for the lab layout.
+# experiments never influence each other; or from $WRITETHEN_DISK, a copy with more documents on it
+# (see disk). See harness/README.md for the lab layout.
 set -euo pipefail
 if [ -n "${WRITETHEN_DRYRUN:-}" ]; then exit 0; fi   # see m
 LAB=${WRITETHEN_LAB:?set WRITETHEN_LAB to the private lab directory}
@@ -24,7 +25,7 @@ boot() {
     setsid Xvfb "$DISP" -screen 0 800x600x24 -nolisten tcp > "$LAB/logs/xvfb.log" 2>&1 < /dev/null &
     echo $! > "$RUN/xvfb.pid"; sleep 1.5
   fi
-  cp --reflink=auto "$LAB/images/golden.dsk" "$RUN/run.dsk"; chmod u+w "$RUN/run.dsk"
+  cp --reflink=auto "${WRITETHEN_DISK:-$LAB/images/golden.dsk}" "$RUN/run.dsk"; chmod u+w "$RUN/run.dsk"
   sed -e "s|@LAB@|$LAB|g" "$HERE/basilisk-prefs.in" > "$RUN/prefs"
   find "$AB/inbox" "$AB/outbox" -maxdepth 1 -type f -name '*.msg' -delete
   rm -f "$AB/heartbeat" "$AB/.seq"

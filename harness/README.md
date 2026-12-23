@@ -6,6 +6,7 @@ Scripts to run the original WriteNow in an emulator and operate it from the host
 |---|---|
 | `wn` | `start` boots a fresh copy of the golden disk image in Basilisk II on a private Xvfb display, opens WriteNow 4.0.2 from the Finder and waits until it is in front (about 20 s); `stop`, `stop-all`, `status`. |
 | `m` | Mouse, keyboard and screenshots through xdotool. `alt` is the Command key, `super` the Option key. `m hold` keeps a menu open for a screenshot without choosing anything; `m dragshot` photographs a drag before its release. |
+| `disk` | Makes a copy of the golden disk image with more documents in WriteNow's own folder, which is where merging looks for a data document: `disk OUT FOLDER...`, then `WRITETHEN_DISK=OUT wn start`. |
 | `getfile` | Copies a file out of the running Mac: reads a snapshot of the emulator's disk image with machfs. Use it after saving a document onto Macintosh HD. |
 | `ab` | Minimal client for AgentBridge, a helper application inside the Mac that executes commands it finds in a shared folder. |
 | `textx` | Finds the text lines in a screenshot and prints their left edge, for measuring indents. |
