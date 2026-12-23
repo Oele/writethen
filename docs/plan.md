@@ -37,7 +37,7 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - [x] Inserting documents and text files ([spec/editing.md](../spec/editing.md), I1): the session replays all 41 logs to the same text, formats, styles, notes and headers.
 - [x] The ruler ([spec/ruler.md](../spec/ruler.md), R1, R2): markers, tabs, snapping, line spacing, Undo; all 22 logs of R2 replay.
 - [x] Scrolling ([spec/screen.md](../spec/screen.md), [spec/keyboard.md](../spec/keyboard.md), K4, K5): how far keys, clicks and typing move the window, ⌘↑ and ⌘↓ in a long document, Go to Page… and Go to Selection. The session shows every line of the 283 pictures where WriteNow drew it.
-- [ ] Saving as text and RTF ([spec/export.md](../spec/export.md), X1): the core gives the same text as WriteNow; the shells do not offer it yet.
+- [x] Saving as text and RTF ([spec/export.md](../spec/export.md), X1, X2): the core gives the same text as WriteNow, and Save As… in both shells saves a copy, as WriteNow does.
 - What each command does.
 - Behaviour per area: typing and selection, keyboard navigation, ruler and paragraph formatting, character formatting, styles, undo, find and replace, views (document, page, header, footer, footnote), pagination, columns, footnotes, headers and footers, tables, graphics, spelling, printing.
 - The file format, from documents that differ in one property at a time, checked against libmwaw.

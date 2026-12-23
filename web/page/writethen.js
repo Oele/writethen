@@ -4,7 +4,7 @@ import { loadCore } from "./core.js";
 import { caretSpan, drawView, viewSize } from "./draw.js";
 import {
   alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, focusText, lineDialog, pageDialog, pageSetupDialog,
-  sizeDialog, tableDialog,
+  saveDialog, sizeDialog, tableDialog,
 } from "./dialogs.js";
 import { buildFind } from "./find.js";
 import { buildMenus } from "./menus.js";
@@ -275,12 +275,27 @@ $("styles-file").addEventListener("change", async (e) => {
   if (!done) alertBox(`“${file.name}” is not a WriteNow 4 document.`, ["OK"]);
 });
 
-function save() {
+function download(content, title, type) {
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([session.save()], { type: "application/octet-stream" }));
-  link.download = name;
+  link.href = URL.createObjectURL(new Blob([content], { type }));
+  link.download = title;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+}
+const save = () => download(session.save(), name, "application/octet-stream");
+
+/** As text and RTF it saves a copy: the document keeps its name (spec/export.md). */
+async function saveAs() {
+  const chosen = await saveDialog(name);
+  if (!chosen?.name) return;
+  if (chosen.type === 0) {
+    name = chosen.name;
+    save();
+    return refresh();
+  }
+  const [end, type] = chosen.type === 3 ? [".rtf", "application/rtf"] : [".txt", "text/plain;charset=utf-8"];
+  const title = /\.\w+$/.test(chosen.name) ? chosen.name : chosen.name + end;
+  download(session.text("export", chosen.type - 1), title, type);
 }
 
 /** Asks for the settings until the core takes them or it is cancelled. */
@@ -330,6 +345,7 @@ const commands = {
   new: () => use(Session.create(), "Untitled"),
   open: openFile,
   save,
+  saveAs,
   "alt+o": openFile,
   "alt+s": save,
   // From the menu; without the system's clipboard, Paste has this document's own.

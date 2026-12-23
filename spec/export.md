@@ -2,6 +2,14 @@
 
 What WriteNow 4.0.2 writes when File ▸ Save As… is set to Text, Text with line breaks or RTF (Microsoft). Experiment X1 (seven documents, each once) made a document with a table, a date and a time, a horizontal line, a page number, page and column breaks, soft hyphens and typed quotation marks, and saved it in each format. The plain documents of E1 and F1 to F3 were saved as RTF before (spec/editing.md, spec/file-format.md).
 
+## A copy
+
+Experiment X2 (five variants, once each) typed "Bold and plain" with a bold first word, saved it in one of the formats, typed " more" and pressed ⌘S.
+
+- Saved as WriteNow, the window takes the file's name, Save in the File menu is off until something changes, and ⌘S writes the file without a question. Revert to Saved now reads Revert to Backup.
+- Saved as Text, Text with line breaks or RTF, only a copy is written. The window is still called Untitled-1, Save stays on, and ⌘S brings the Save As dialog with "Untitled-1" and WriteNow chosen. Nothing warned that the bold is lost in the text.
+- Saving a document as Text under the name it already has is refused: *That document is currently in use. Save with a different name.*
+
 ## Text
 
 - The text is in Mac OS Roman, paragraphs ended by a carriage return, with none after the last.
@@ -26,4 +34,5 @@ WriteThen writes the same text. The core gives it as Unicode with line feeds, fo
 
 ## Open questions
 
+- What Revert to Backup goes back to.
 - What is written for footnotes, headers and footers in the text formats (F1's RTF has them).

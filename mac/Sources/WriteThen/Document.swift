@@ -1,10 +1,11 @@
 import AppKit
 import Core
+import UniformTypeIdentifiers
 
 /// A WriteNow 4 document, or a text file opened as one. (The name for Info.plist.)
 @objc(WTDocument)
 final class Document: NSDocument {
-    static let writeNow = "org.writethen.writenow4"
+    static let writeNow = Format.writeNow.rawValue
 
     private(set) var session: Session
 
@@ -26,7 +27,90 @@ final class Document: NSDocument {
     /// Nothing is saved before the user says so, as in WriteNow.
     override class var autosavesInPlace: Bool { false }
 
-    override func data(ofType typeName: String) throws -> Data { session.file }
+    override func data(ofType typeName: String) throws -> Data {
+        switch Format(rawValue: typeName) {
+        case .text: Data(session.text(lineBreaks: false).utf8)
+        case .lines: Data(session.text(lineBreaks: true).utf8)
+        case .rtf: Data(session.rtf.utf8)
+        case .writeNow, nil: session.file
+        }
+    }
+
+    // MARK: Saving
+
+    /// WriteNow's types in Save As…, by the names `data(ofType:)` gets.
+    enum Format: String, CaseIterable {
+        case writeNow = "org.writethen.writenow4"
+        case text = "public.plain-text"
+        case lines = "org.writethen.text-with-line-breaks"
+        case rtf = "public.rtf"
+
+        var title: String {
+            switch self {
+            case .writeNow: "WriteNow"
+            case .text: "Text"
+            case .lines: "Text with line breaks"
+            case .rtf: "RTF"
+            }
+        }
+
+        var type: UTType {
+            switch self {
+            case .writeNow: UTType(exportedAs: rawValue)
+            case .text, .lines: .plainText
+            case .rtf: .rtf
+            }
+        }
+    }
+
+    private var format = Format.writeNow
+    private weak var savePanel: NSSavePanel?
+
+    override var shouldRunSavePanelWithAccessoryView: Bool { false }
+    override var fileTypeFromLastRunSavePanel: String? { format.rawValue }
+
+    override func prepareSavePanel(_ panel: NSSavePanel) -> Bool {
+        format = .writeNow
+        let types = NSPopUpButton(frame: .zero, pullsDown: false)
+        types.addItems(withTitles: Format.allCases.map(\.title))
+        (types.target, types.action) = (self, #selector(chooseFormat))
+        savePanel = panel
+        let row = NSStackView(views: [NSTextField(labelWithString: "Save as type:"), types])
+        row.edgeInsets = NSEdgeInsets(top: 10, left: 20, bottom: 10, right: 20)
+        row.setFrameSize(row.fittingSize)
+        panel.accessoryView = row
+        panel.allowedContentTypes = [format.type]
+        return true
+    }
+
+    @objc private func chooseFormat(_ types: NSPopUpButton) {
+        format = Format.allCases[types.indexOfSelectedItem]
+        savePanel?.allowedContentTypes = [format.type]
+    }
+
+    /// In another format it saves a copy, as WriteNow does (X2): the document keeps its name and
+    /// its changes stay unsaved.
+    override func save(
+        to url: URL, ofType typeName: String, for operation: NSDocument.SaveOperationType,
+        completionHandler: @escaping (Error?) -> Void
+    ) {
+        let copy = Format(rawValue: typeName).map { $0 != .writeNow } ?? false
+        if copy, url.standardizedFileURL == fileURL?.standardizedFileURL {
+            let message = "That document is currently in use. Save with a different name."
+            return completionHandler(CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: message]))
+        }
+        super.save(
+            to: url, ofType: typeName, for: copy ? .saveToOperation : operation, completionHandler: completionHandler)
+    }
+
+    override func fileNameExtension(
+        forType typeName: String, saveOperation: NSDocument.SaveOperationType
+    ) -> String? {
+        Format(rawValue: typeName)?.type.preferredFilenameExtension
+    }
+
+    override class var writableTypes: [String] { Format.allCases.map(\.rawValue) }
+    override func writableTypes(for operation: NSDocument.SaveOperationType) -> [String] { Self.writableTypes }
 
     override func read(from data: Data, ofType typeName: String) throws {
         if let opened = Session(document: data, measurer: Fonts.shared) {

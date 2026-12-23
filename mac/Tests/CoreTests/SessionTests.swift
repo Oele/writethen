@@ -44,6 +44,8 @@ final class SessionTests: XCTestCase {
         one.type("copied")
         XCTAssertTrue(one.key("alt+a") && one.key("alt+c"))
         XCTAssertEqual(one.clipboardText, "copied")
+        XCTAssertTrue(one.text(lineBreaks: true).contains("copied"))
+        XCTAssertTrue(one.rtf.hasPrefix("{\\rtf1"))
         XCTAssertTrue(other.setClipboard(try XCTUnwrap(one.clipboard)))
         other.key("alt+v")
         XCTAssertEqual(other.view.lines[0].pieces.map(\.style), [.italic])

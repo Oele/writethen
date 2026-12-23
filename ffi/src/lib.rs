@@ -1569,6 +1569,18 @@ pub unsafe extern "C" fn wt_saved(session: *mut WtSession) {
     }
 }
 
+/// The document in another format, in UTF-8: 0 as text, 1 as text with a line feed after each
+/// line, 2 as RTF. Free with wt_string_free.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_export(session: *mut WtSession, kind: i32) -> *mut c_char {
+    unsafe { self::session(session) }
+        .map(|s| if kind == 2 { s.export_rtf() } else { s.export_text(kind == 1) })
+        .map_or(std::ptr::null_mut(), into_c)
+}
+
 /// What the session copied or cut last, for the system's clipboard: 0 as text (UTF-8), 1 as RTF.
 /// Null if there is nothing. Free with wt_string_free.
 ///
@@ -1974,6 +1986,8 @@ mod tests {
             wt_saved(a);
             assert!(!wt_changed(a));
             assert_eq!(take(wt_clipboard_text(a, 0)), "One\nTwo");
+            assert_eq!(take(wt_export(a, 0)), "One\nTwo");
+            assert!(take(wt_export(a, 2)).starts_with("{\\rtf1"));
             assert!(take(wt_clipboard_text(a, 1)).starts_with("{\\rtf1"));
             let mut len = 0;
             let bytes = wt_clipboard(a, &mut len);

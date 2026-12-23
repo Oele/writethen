@@ -307,6 +307,11 @@ uint8_t *wt_save(WtSession *session, size_t *len);
 bool wt_changed(WtSession *session);
 void wt_saved(WtSession *session);
 
+/* The document in another format (wt_string_free), in UTF-8: kind 0 text, 1 text with a line feed
+   after each line, 2 RTF. WriteNow saves these as copies: the document keeps its name and stays
+   as changed as it was. */
+char *wt_export(WtSession *session, int32_t kind);
+
 /* The system's clipboard. Sessions cut, copy and paste by themselves (wt_key "alt+x", "alt+c" and
    "alt+v"). After a cut or a copy the shell puts on the system's clipboard what wt_clipboard_text
    (kind 0 text, 1 RTF; wt_string_free) and wt_clipboard (for other documents of WriteThen;

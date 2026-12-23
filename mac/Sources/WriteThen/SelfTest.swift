@@ -87,6 +87,20 @@ final class SelfTest {
         expect(NSPasteboard.general.string(forType: .string) == "Dear", "copied a word")
         picture(controller, "3-selected")
 
+        let copy = folder.appendingPathComponent("letter.txt")
+        var saved = false
+        document.save(to: copy, ofType: Document.Format.text.rawValue, for: .saveAsOperation) { error in
+            self.expect(error == nil, "saved as text: \(error?.localizedDescription ?? "")")
+            saved = true
+        }
+        let limit = Date(timeIntervalSinceNow: 10)
+        while !saved, Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
+        let text = (try? String(contentsOf: copy, encoding: .utf8)) ?? ""
+        expect(text.hasPrefix("Dear reader,\n"), "the text: \(text.prefix(40))")
+        expect(document.fileURL == nil && document.isDocumentEdited, "a copy as text leaves the document unsaved")
+        let panel = NSSavePanel()
+        expect(document.prepareSavePanel(panel) && panel.accessoryView != nil, "the save panel has the types")
+
         let file = folder.appendingPathComponent("letter.wn")
         try document.data(ofType: Document.writeNow).write(to: file)
         let again = try Document(contentsOf: file, ofType: Document.writeNow)

@@ -297,6 +297,10 @@ public final class Session {
     public func markSaved() { wt_saved(session) }
 
     /// What was copied or cut last, for other programs and for other documents of WriteThen.
+    /// The document as text, with a line feed after each paragraph or each line.
+    public func text(lineBreaks: Bool) -> String { taken(wt_export(session, lineBreaks ? 1 : 0)) ?? "" }
+    public var rtf: String { taken(wt_export(session, 2)) ?? "" }
+
     public var clipboardText: String? { taken(wt_clipboard_text(session, 0)) }
     public var clipboardRTF: String? { taken(wt_clipboard_text(session, 1)) }
     public var clipboard: Data? { bytes(wt_clipboard) }
