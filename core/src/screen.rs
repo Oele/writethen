@@ -1,15 +1,20 @@
-//! The document window's page view: where the main text's lines and the pages lie in the
-//! window's scrollable area (spec/screen.md, experiment V1).
+//! The document window's page view: where the main text's lines, the pages and what they
+//! show besides the text lie in the window's scrollable area (spec/screen.md, V1, V2, P12).
 //!
 //! Each page is as tall as the paper, and a grey band of `BAND` pixels lies between one page
 //! and the next. A page's window of the column (`paginate`) starts the header's height and
 //! the Page Wrap Factor below the page's top edge, so a page's first line, which may start a
-//! little above its grid line, lies that little higher. Footnotes take no room here (not yet
-//! observed on screen).
+//! little above its grid line, lies that little higher. Columns stand side by side. A page
+//! shows its header from its top and its footer one pixel lower than on paper, and its
+//! footnotes, with their rule, 6 points below its text's stretch, as on paper but not
+//! centred.
 
-use crate::document::{Break, Paper, Story};
+use crate::document::{Break, Document, Paper, Story, special};
+use crate::layout::Metrics;
 use crate::navigate::Layout;
-use crate::paginate::{ColumnLine, PageFrame, paginate};
+use crate::paginate::{ColumnLine, NotePart, PageFrame, RULE_ABOVE_NOTES, paginate};
+use crate::print::{self, Part, PrintedLine, PrintedPage};
+use crate::view::{Rect, ViewLine};
 
 /// The grey band between pages: a black line, eight rows of pattern, a black line (V1).
 pub const BAND: f64 = 10.0;
@@ -27,35 +32,45 @@ pub struct PageView {
     windows: Vec<Window>,
     /// How far apart the columns of a page lie on screen: a column's width (P12).
     column_pitch: f64,
+    /// The pages from which each header and each footer is in force.
+    header_from: Vec<usize>,
+    footer_from: Vec<usize>,
 }
 
 /// Where one window of the column (a page's text, or one of its columns) is shown.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Window {
     page: usize,
     column: usize,
     /// Where the window starts in the column, and where that lies in the view.
     grid: f64,
     origin: f64,
+    /// The window's footnotes and where they start in the view.
+    notes: Vec<NotePart>,
+    notes_top: Option<f64>,
 }
 
 impl PageView {
-    /// The page view of lines laid out in one column.
-    pub fn new(lines: &[ColumnLine], paper: &Paper) -> PageView {
+    /// The page view of lines laid out in one column, with the footnotes' line heights.
+    pub fn new(lines: &[ColumnLine], notes: &[Vec<f64>], paper: &Paper) -> PageView {
         let frame = PageFrame::of(paper);
-        let plain: Vec<ColumnLine> =
-            lines.iter().map(|l| ColumnLine::plain(l.top, l.height, l.page_break)).collect();
         let pitch = frame.paper_height + BAND;
         let text = frame.header + frame.wrap;
-        let placed = paginate(&plain, &[], &frame);
+        let placed = paginate(lines, notes, &frame);
         let mut line_window = vec![0; lines.len()];
         let mut windows = Vec::new();
         for (w, window) in placed.iter().enumerate() {
+            let origin = window.page as f64 * pitch + text;
+            // On paper the notes follow the text's stretch and 6 points (`paginate`).
+            let notes_top =
+                window.notes_top.map(|y| origin + (window.start - window.grid) + (y - window.top));
             windows.push(Window {
                 page: window.page,
                 column: window.column,
                 grid: window.grid,
-                origin: window.page as f64 * pitch + text,
+                origin,
+                notes: window.notes.clone(),
+                notes_top,
             });
             for i in window.lines.clone() {
                 line_window[i] = w;
@@ -69,19 +84,49 @@ impl PageView {
             line_window,
             windows,
             column_pitch: paper.column_width().as_points(),
+            header_from: vec![0],
+            footer_from: vec![0],
         }
     }
 
-    /// The page view of a story's lines as the session lays them out.
-    pub fn of_layout(story: &Story, layout: &Layout, paper: &Paper) -> PageView {
+    /// The page view of a story's lines as the session lays them out, with the footnotes'
+    /// line heights.
+    pub fn of_layout(story: &Story, layout: &Layout, paper: &Paper, notes: &[Vec<f64>]) -> PageView {
         let mut lines = Vec::new();
+        let mut markers = Vec::new();
+        let mut note = 0;
         for (p, paragraph) in story.paragraphs.iter().enumerate() {
             for (k, line) in layout.paragraphs[p].iter().enumerate() {
                 let page_break = k == 0 && paragraph.break_before != Break::None;
-                lines.push(ColumnLine::plain(layout.tops[p] + line.top, line.height, page_break));
+                let mut refs = 0;
+                for c in paragraph.text()[line.range.clone()].chars() {
+                    match c {
+                        special::FOOTNOTE => refs += 1,
+                        special::HEADER | special::FOOTER => markers.push((lines.len(), c)),
+                        _ => {}
+                    }
+                }
+                let range = note.min(notes.len())..(note + refs).min(notes.len());
+                note += refs;
+                lines.push(ColumnLine {
+                    top: layout.tops[p] + line.top,
+                    height: line.height,
+                    page_break,
+                    notes: range,
+                });
             }
         }
-        PageView::new(&lines, paper)
+        let mut view = PageView::new(&lines, notes, paper);
+        for (line, c) in markers {
+            let page = view.page_of_line(line);
+            if c == special::HEADER { view.header_from.push(page) } else { view.footer_from.push(page) }
+        }
+        view
+    }
+
+    /// The page the n-th line is on, counted from 0.
+    pub fn page_of_line(&self, n: usize) -> usize {
+        self.line_window.get(n).and_then(|&w| self.windows.get(w)).map_or(0, |w| w.page)
     }
 
     /// Where a point `y` of the column lies in the view, on the line that holds it: how far
@@ -105,6 +150,88 @@ impl PageView {
             return (x, y);
         };
         (x - w.column as f64 * self.column_pitch, w.grid + (y - w.origin))
+    }
+
+    /// What the pages show besides the main text: each page's header and footer, and its
+    /// footnotes with their rules, with page and note numbers filled in (V2).
+    pub fn decorations(&self, doc: &Document, metrics: &dyn Metrics) -> (Vec<ViewLine>, Vec<Rect>) {
+        let in_force = |from: &[usize], page: usize| from.iter().rposition(|&p| p <= page).unwrap_or(0);
+        let (header, footer) = (doc.paper.header.as_points(), doc.paper.footer.as_points());
+        let mut lines = Vec::new();
+        let mut rules = Vec::new();
+        for (k, &top) in self.pages.iter().enumerate() {
+            let mut printed: Vec<(f64, PrintedLine)> = Vec::new();
+            let mut add =
+                |shift: f64, out: Vec<PrintedLine>| printed.extend(out.into_iter().map(|l| (shift, l)));
+            let h = in_force(&self.header_from, k);
+            if let Some(story) = doc.headers.get(h) {
+                let mut out = Vec::new();
+                print::band(&mut out, Part::Header(h), story, 0.0, header, doc, metrics);
+                add(0.0, out);
+            }
+            let f = in_force(&self.footer_from, k);
+            if let Some(story) = doc.footers.get(f) {
+                // V2: the footer's lines lie one pixel lower than on paper.
+                let mut out = Vec::new();
+                print::band(
+                    &mut out,
+                    Part::Footer(f),
+                    story,
+                    self.page_height - footer + 1.0,
+                    footer,
+                    doc,
+                    metrics,
+                );
+                add(0.0, out);
+            }
+            for w in self.windows.iter().filter(|w| w.page == k) {
+                let Some(notes_top) = w.notes_top else { continue };
+                let shift = w.column as f64 * self.column_pitch;
+                rules.push(Rect {
+                    x: 72.0 + shift,
+                    y: notes_top - RULE_ABOVE_NOTES,
+                    width: 118.0,
+                    height: 1.0,
+                });
+                let mut y = notes_top - top;
+                for part in &w.notes {
+                    let story = print::story_lines(&doc.footnotes[part.note], doc, metrics);
+                    let mut out = Vec::new();
+                    for (paragraph, last, line) in story.skip(part.lines.start).take(part.lines.len()) {
+                        out.push(PrintedLine {
+                            part: Part::Footnote(part.note),
+                            paragraph,
+                            range: line.range.clone(),
+                            edges: line.edges.clone(),
+                            last,
+                            top: y,
+                            height: line.height,
+                            baseline: line.baseline,
+                        });
+                        y += line.height;
+                    }
+                    add(shift, out);
+                }
+            }
+            let page = PrintedPage {
+                number: k + 1,
+                rule: None,
+                lines: printed.iter().map(|(_, l)| l.clone()).collect(),
+            };
+            for ((shift, _), line) in printed.iter().zip(&page.lines) {
+                let mut pieces = print::pieces(doc, &page, line);
+                for piece in &mut pieces {
+                    piece.x += shift;
+                }
+                lines.push(ViewLine {
+                    top: top + line.top,
+                    height: line.height,
+                    baseline: line.baseline,
+                    pieces,
+                });
+            }
+        }
+        (lines, rules)
     }
 }
 
@@ -138,7 +265,7 @@ mod tests {
                 wrap: Twips::points(wrap),
                 ..Paper::LETTER
             };
-            let view = PageView::new(&column(100), &paper);
+            let view = PageView::new(&column(100), &[], &paper);
             let tops: Vec<f64> = view.column.iter().map(|&y| view.place(y).1).collect();
             assert_eq!(tops[0], first, "{header} {footer} {wrap}");
             let page_two = view.pages[1];
@@ -158,12 +285,50 @@ mod tests {
         for (columns, starts) in
             [(2, vec![(0.0, 89.0), (306.0, 82.0)]), (3, vec![(0.0, 89.0), (204.0, 82.0), (408.0, 75.0)])]
         {
-            let view = PageView::new(&column(100), &Paper { columns, ..Paper::LETTER });
+            let view = PageView::new(&column(100), &[], &Paper { columns, ..Paper::LETTER });
             assert_eq!(view.pages.len(), if columns == 2 { 2 } else { 1 });
             let found: Vec<(f64, f64)> =
                 [0, 39, 78].iter().take(columns as usize).map(|&i| view.place(view.column[i])).collect();
             assert_eq!(found, starts);
             assert_eq!(view.to_column(starts[1].0 + 80.0, starts[1].1 + 1.0), (80.0, view.column[39] + 1.0));
+        }
+    }
+
+    /// V2 and V2b, measured on screen: the header "Page #" shows "Page 2" with its baseline 60
+    /// below the second page's top; the footer "- 1 -" has its baseline at 740 on the first
+    /// page; a note on Line 010 shows below Line 038 with its rule at 701 and its baseline at
+    /// 719; the reference shows "1".
+    #[test]
+    fn lab_decorations_v2() {
+        use crate::layout::ScreenMetrics;
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let open = |name: &str| {
+            let data = std::fs::read(lab.join("sources/V2b").join(name)).ok()?;
+            Some(crate::session::Session::open(crate::wn::read(&data).ok()?, ScreenMetrics::parse(&metrics)))
+        };
+        let text = |l: &ViewLine| l.pieces.iter().map(|p| p.text.as_str()).collect::<String>();
+        if let Some(session) = open("hfpage") {
+            let view = session.view();
+            let page_two = view.pages[1].y;
+            let found: Vec<(String, f64)> = view
+                .decorations
+                .iter()
+                .filter(|l| !text(l).is_empty())
+                .map(|l| (text(l), l.top + l.baseline))
+                .collect();
+            assert!(found.contains(&("Page 2".to_owned(), page_two + 60.0)), "{found:?}");
+            assert!(found.contains(&("- 1 -".to_owned(), 740.0)), "{found:?}");
+        }
+        if let Some(session) = open("note10") {
+            let view = session.view();
+            // From 73 to 190 on screen, the view's 72 to 190.
+            assert_eq!(view.rules.first(), Some(&Rect { x: 72.0, y: 701.0, width: 118.0, height: 1.0 }));
+            let note = view.decorations.iter().find(|l| text(l).contains("Note one.")).unwrap();
+            assert_eq!(note.top + note.baseline, 719.0);
+            let reference = view.lines.iter().find(|l| text(l).starts_with("Line 010")).unwrap();
+            assert_eq!(text(reference), "Line 0101");
         }
     }
 }

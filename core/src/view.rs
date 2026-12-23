@@ -44,12 +44,28 @@ pub struct View {
     /// The pages, each as large as the paper, with a grey band between them (`screen.rs`);
     /// empty in a view of the column alone.
     pub pages: Vec<Rect>,
+    /// What the pages show besides the main text: headers, footers and footnotes, with page
+    /// and note numbers filled in.
+    pub decorations: Vec<ViewLine>,
+    /// The footnote rules, one pixel tall.
+    pub rules: Vec<Rect>,
 }
 
 /// The view of a laid-out story with a selection. How WriteNow highlights a selection that
 /// goes past the end of a line (to the line's end or to the margin) is not yet observed; this
 /// highlights to the end of the line's text.
 pub fn view(story: &Story, layout: &Layout, selection: &Selection) -> View {
+    view_with(story, layout, selection, |_, _| None)
+}
+
+/// The view, with `special` giving what a character on the n-th line shows instead of itself
+/// (a page number, a footnote reference's number).
+pub fn view_with(
+    story: &Story,
+    layout: &Layout,
+    selection: &Selection,
+    mut special: impl FnMut(usize, char) -> Option<String>,
+) -> View {
     let mut lines = Vec::new();
     let (start, end) = (selection.start(), selection.end());
     let mut highlight = Vec::new();
@@ -58,7 +74,8 @@ pub fn view(story: &Story, layout: &Layout, selection: &Selection) -> View {
         for (l, line) in layout.paragraphs[p].iter().enumerate() {
             let top = layout.tops[p] + line.top;
             let x_at = |i: usize| line.edges.iter().find(|(at, _)| *at == i).map(|(_, x)| *x);
-            let pieces = pieces(paragraph, line, l + 1 == count, |_| None);
+            let n = lines.len();
+            let pieces = pieces(paragraph, line, l + 1 == count, |c| special(n, c));
             // The highlight on this line: from the selection's start or the line's, to its end
             // or the line's.
             let line_start = Position::new(p, line.range.start);
@@ -85,7 +102,7 @@ pub fn view(story: &Story, layout: &Layout, selection: &Selection) -> View {
         let line = &layout.paragraphs[at.paragraph][l];
         Rect { x: layout.x_of(at), y: layout.tops[at.paragraph] + line.top, width: 1.0, height: line.height }
     });
-    View { lines, highlight, caret, pages: Vec::new() }
+    View { lines, highlight, caret, pages: Vec::new(), decorations: Vec::new(), rules: Vec::new() }
 }
 
 /// A line's pieces of text. `special` may give what a character shows instead of itself

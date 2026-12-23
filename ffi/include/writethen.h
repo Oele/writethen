@@ -60,7 +60,9 @@ char *wt_print_json(WtSession *session);
 
 /* Strings for the caller; give them back with wt_string_free. wt_view_json gives the lines,
    highlight, insertion point and pages in the page view (pages as large as the paper, one
-   below the other with a 10-point grey band between them) and how far it is scrolled. */
+   below the other with a 10-point grey band between them), the "decorations" (headers,
+   footers and footnotes, as lines) and footnote "rules" the pages show, and how far it is
+   scrolled. */
 char *wt_undo_item(WtSession *session);
 char *wt_view_json(WtSession *session);
 void wt_string_free(char *s);

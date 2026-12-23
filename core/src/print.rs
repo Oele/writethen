@@ -78,16 +78,16 @@ pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
             body.push((i, line));
         }
     }
-    let notes = doc
-        .footnotes
-        .iter()
-        .map(|story| story_lines(story, doc, metrics).map(|l| l.2.height).collect())
-        .collect();
-    Column { lines, body, notes }
+    Column { lines, body, notes: note_heights(doc, metrics) }
+}
+
+/// The footnotes' line heights, in order.
+pub fn note_heights(doc: &Document, metrics: &dyn Metrics) -> Vec<Vec<f64>> {
+    doc.footnotes.iter().map(|story| story_lines(story, doc, metrics).map(|l| l.2.height).collect()).collect()
 }
 
 /// A story's lines: each with its paragraph and whether it is the paragraph's last.
-fn story_lines<'a>(
+pub(crate) fn story_lines<'a>(
     story: &'a Story,
     doc: &'a Document,
     metrics: &'a dyn Metrics,
@@ -194,7 +194,7 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
 
 /// A header or footer laid out from `top`: the lines that start within its height (P6: a
 /// sixth 16-point line in a 65-point header is left out, the fifth printed).
-fn band(
+pub(crate) fn band(
     out: &mut Vec<PrintedLine>,
     part: Part,
     story: &Story,

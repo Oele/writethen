@@ -7,7 +7,9 @@
 //! after it is the note, `|` starting another of its paragraphs. `--header TEXT` and `--footer TEXT` give the document a
 //! header and a footer from the first page, of four centred paragraphs as WriteNow makes them:
 //! the header's text in the last, the footer's in the first; each `|` in TEXT starts another
-//! paragraph in its place, and `#` stands for the page number. `--columns N` sets Page
+//! paragraph in its place, and `#` stands for the page number. These are the default header
+//! and footer, which no marker brings in, so WriteNow prints them but its Header/Footer View
+//! stays disabled (V2). `--columns N` sets Page
 //! Setup's Number of Columns, `--wrap N` its Page Wrap Factor in points. With
 //! $WRITETHEN_LAB set, the heights the index blocks record come from the lab's screen font
 //! metrics; otherwise from a rough guess.

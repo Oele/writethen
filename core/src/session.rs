@@ -583,8 +583,18 @@ impl<M: Metrics> Session<M> {
     /// What a shell draws (`view.rs`), in the page view's coordinates (`screen.rs`).
     pub fn view(&self) -> crate::view::View {
         let layout = self.layout();
-        let pages = PageView::of_layout(&self.story, &layout, &self.paper);
-        let mut view = crate::view::view(&self.story, &layout, &self.selection);
+        let pages = self.page_view();
+        // Footnote references show their notes' numbers, and the page number field its page's
+        // (V2).
+        let mut note = 0;
+        let mut view = crate::view::view_with(&self.story, &layout, &self.selection, |line, c| match c {
+            crate::document::special::FOOTNOTE => {
+                note += 1;
+                Some(note.to_string())
+            }
+            crate::document::special::PAGE_NUMBER => Some((pages.page_of_line(line) + 1).to_string()),
+            _ => None,
+        });
         for line in &mut view.lines {
             let (dx, y) = pages.place(line.top);
             line.top = y;
@@ -597,6 +607,7 @@ impl<M: Metrics> Session<M> {
             rect.x += dx;
             rect.y = y;
         }
+        (view.decorations, view.rules) = pages.decorations(&self.document(), &self.metrics);
         view.pages = pages
             .pages
             .iter()
@@ -772,7 +783,8 @@ impl<M: Metrics> Session<M> {
 
     /// The page view of the main text as it is laid out now.
     pub fn page_view(&self) -> PageView {
-        PageView::of_layout(&self.story, &self.layout(), &self.paper)
+        let notes = crate::print::note_heights(&self.rest, &self.metrics);
+        PageView::of_layout(&self.story, &self.layout(), &self.paper, &notes)
     }
 
     /// A click (`count` in a row) at screen coordinates, in the text.

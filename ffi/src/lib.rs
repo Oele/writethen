@@ -413,12 +413,17 @@ fn view_json(view: &View, scroll: f64) -> String {
     let highlight: Vec<String> = view.highlight.iter().map(rect).collect();
     let caret = view.caret.as_ref().map_or_else(|| "null".to_owned(), rect);
     let pages: Vec<String> = view.pages.iter().map(rect).collect();
+    let decorations: Vec<String> =
+        view.decorations.iter().map(|l| line_json(l.top, l.height, l.baseline, &l.pieces)).collect();
+    let rules: Vec<String> = view.rules.iter().map(rect).collect();
     format!(
-        r#"{{"lines":[{}],"highlight":[{}],"caret":{},"pages":[{}],"scroll":{}}}"#,
+        r#"{{"lines":[{}],"highlight":[{}],"caret":{},"pages":[{}],"decorations":[{}],"rules":[{}],"scroll":{}}}"#,
         lines.join(","),
         highlight.join(","),
         caret,
         pages.join(","),
+        decorations.join(","),
+        rules.join(","),
         scroll
     )
 }
@@ -467,7 +472,7 @@ mod tests {
             // The first line lies the header (65) and the Page Wrap Factor (24) down the page.
             assert!(json.starts_with(r#"{"lines":[{"top":89,"#), "{json}");
             assert!(
-                json.ends_with(r#""pages":[{"x":0,"y":0,"width":612,"height":792}],"scroll":85}"#),
+                json.ends_with(r#""pages":[{"x":0,"y":0,"width":612,"height":792}],"decorations":[],"rules":[],"scroll":85}"#),
                 "{json}"
             );
             // Smart quotes turn the straight ones curly.
