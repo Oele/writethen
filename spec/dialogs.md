@@ -29,6 +29,10 @@ Modal dialogs close with Command-period (Cancel). Find/Replace, Check Spelling, 
 
 While Page Setup is open the whole text of the document is shown selected (seen twice); after Cancel the insertion point is back where it was. This fits the ruler, which also selects what a change would affect.
 
+OK with a changed Page Wrap Factor asks *Are you sure you want to change the page wrap factor?* with Cancel and OK (default); Command-period cancels it back to Page Setup. The field takes 6 to 64; with 0 to 5 or 66 and more OK leaves the dialog open with the field selected (P9, by hand, once each). A click in a number field puts the insertion point between its digits; a double-click selects the number.
+
+OK after choosing narrower paper (A4, B5) is followed by an alert: *The column width is narrower than it used to be. You may want to reduce your left and right ruler margins.* with OK (P8).
+
 **Print Preview** is not a dialog but a mode: the window shows a whole page; a panel on the right has *Views:* (one page, two pages, many pages), a check box *Facing*, *Tools:* (three tools, shown as icons), and the buttons Print and Done. Command-period leaves it.
 
 **Print…** The printer driver's dialog. Below a dotted line: *Direction:* Forward / Reverse, and *Pages:* Odd and Even / Odd Only / Even Only.
@@ -106,7 +110,7 @@ The first-line indent is given as a position from the paper edge, like the left 
 
 **Size ▸ Other…** *Font size:* with the current size (12) selected; Cancel and OK.
 
-**Go to Page…** *Go to page:* with an empty field; Cancel and OK.
+**Go to Page…** *Go to page:* with an empty field; Cancel and OK. In a 100-line document opened at its start the field held 2, selected (once); OK then scrolled the window to the second page's top.
 
 **Clean Up Windows…** A row of five pictures of window arrangements to click, and Cancel.
 

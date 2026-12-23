@@ -40,7 +40,7 @@ void wt_type(WtSession *session, const char *text);
 /* Key names as the lab harness logs them: "Left", "shift+Right", "alt+z" (alt = Command,
    super = Option). 0, or -1 for a key the core does not know. */
 int32_t wt_key(WtSession *session, const char *key);
-/* Points from the paper's left edge and from the top of the text. */
+/* Points from the paper's left edge and from the top of the page view (see wt_view_json). */
 void wt_click(WtSession *session, double x, double y, uint8_t count);
 void wt_extend(WtSession *session, double x, double y);
 
@@ -58,7 +58,9 @@ void wt_color(WtSession *session, uint16_t red, uint16_t green, uint16_t blue);
    wt_string_free. */
 char *wt_print_json(WtSession *session);
 
-/* Strings for the caller; give them back with wt_string_free. */
+/* Strings for the caller; give them back with wt_string_free. wt_view_json gives the lines,
+   highlight, insertion point and pages in the page view (pages as large as the paper, one
+   below the other with a 10-point grey band between them) and how far it is scrolled. */
 char *wt_undo_item(WtSession *session);
 char *wt_view_json(WtSession *session);
 void wt_string_free(char *s);

@@ -41,6 +41,9 @@ pub struct View {
     pub highlight: Vec<Rect>,
     /// The insertion point, one pixel wide and as high as its line; None for a selection.
     pub caret: Option<Rect>,
+    /// The pages, each as large as the paper, with a grey band between them (`screen.rs`);
+    /// empty in a view of the column alone.
+    pub pages: Vec<Rect>,
 }
 
 /// The view of a laid-out story with a selection. How WriteNow highlights a selection that
@@ -82,7 +85,7 @@ pub fn view(story: &Story, layout: &Layout, selection: &Selection) -> View {
         let line = &layout.paragraphs[at.paragraph][l];
         Rect { x: layout.x_of(at), y: layout.tops[at.paragraph] + line.top, width: 1.0, height: line.height }
     });
-    View { lines, highlight, caret }
+    View { lines, highlight, caret, pages: Vec::new() }
 }
 
 /// A line's pieces of text. `special` may give what a character shows instead of itself

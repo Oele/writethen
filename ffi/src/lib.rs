@@ -159,13 +159,15 @@ pub unsafe extern "C" fn wt_key(session: *mut WtSession, key: *const c_char) -> 
     }
 }
 
-/// A click, `count` in a row, at points from the paper's left edge and the top of the text.
+/// A click, `count` in a row, at points from the paper's left edge and from the top of the
+/// page view, as `wt_view_json` places what it draws.
 ///
 /// # Safety
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_click(session: *mut WtSession, x: f64, y: f64, count: u8) {
     if let Some(s) = unsafe { self::session(session) } {
+        let y = s.page_view().to_column(y);
         s.click_text(x, y, count);
     }
 }
@@ -177,6 +179,7 @@ pub unsafe extern "C" fn wt_click(session: *mut WtSession, x: f64, y: f64, count
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_extend(session: *mut WtSession, x: f64, y: f64) {
     if let Some(s) = unsafe { self::session(session) } {
+        let y = s.page_view().to_column(y);
         s.extend_text(x, y);
     }
 }
@@ -273,14 +276,17 @@ pub unsafe extern "C" fn wt_undo_item(session: *mut WtSession) -> *mut c_char {
 
 /// The view as JSON: `{"lines":[{"top":…,"height":…,"baseline":…,"pieces":[{"x":…,
 /// "text":"…","font":"Geneva","size":12,"style":0,"color":[0,0,0],"vertical":0}]}],
-/// "highlight":[{"x":…,"y":…,"width":…,"height":…}],"caret":{…} or null}`. `style` holds the
-/// WT_ bits; `vertical` is 1 for superscript, -1 for subscript; colours are 16-bit RGB.
+/// "highlight":[{"x":…,"y":…,"width":…,"height":…}],"caret":{…} or null,
+/// "pages":[{"x":0,"y":…,"width":…,"height":…}],"scroll":…}`. `style` holds the WT_ bits;
+/// `vertical` is 1 for superscript, -1 for subscript; colours are 16-bit RGB. Positions are
+/// points in the page view: pages as large as the paper, one below the other with a grey
+/// band of 10 between them; `scroll` is how far down the window shows it.
 ///
 /// # Safety
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_view_json(session: *mut WtSession) -> *mut c_char {
-    unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| into_c(view_json(&s.view())))
+    unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| into_c(view_json(&s.view(), s.scroll)))
 }
 
 /// Saves the document as WriteNow 4; returns the bytes and puts their number in `len`.
@@ -398,7 +404,7 @@ pub unsafe extern "C" fn wt_print_json(session: *mut WtSession) -> *mut c_char {
     ))
 }
 
-fn view_json(view: &View) -> String {
+fn view_json(view: &View, scroll: f64) -> String {
     let rect = |r: &writethen_core::view::Rect| {
         format!(r#"{{"x":{},"y":{},"width":{},"height":{}}}"#, r.x, r.y, r.width, r.height)
     };
@@ -406,7 +412,15 @@ fn view_json(view: &View) -> String {
         view.lines.iter().map(|l| line_json(l.top, l.height, l.baseline, &l.pieces)).collect();
     let highlight: Vec<String> = view.highlight.iter().map(rect).collect();
     let caret = view.caret.as_ref().map_or_else(|| "null".to_owned(), rect);
-    format!(r#"{{"lines":[{}],"highlight":[{}],"caret":{}}}"#, lines.join(","), highlight.join(","), caret)
+    let pages: Vec<String> = view.pages.iter().map(rect).collect();
+    format!(
+        r#"{{"lines":[{}],"highlight":[{}],"caret":{},"pages":[{}],"scroll":{}}}"#,
+        lines.join(","),
+        highlight.join(","),
+        caret,
+        pages.join(","),
+        scroll
+    )
 }
 
 #[cfg(test)]
@@ -450,7 +464,12 @@ mod tests {
             assert_eq!(wt_key(s, c"NoSuchKey".as_ptr()), -1);
             assert_eq!(take(wt_undo_item(s)), "Undo Typing");
             let json = take(wt_view_json(s));
-            assert!(json.starts_with(r#"{"lines":[{"top":0,"#), "{json}");
+            // The first line lies the header (65) and the Page Wrap Factor (24) down the page.
+            assert!(json.starts_with(r#"{"lines":[{"top":89,"#), "{json}");
+            assert!(
+                json.ends_with(r#""pages":[{"x":0,"y":0,"width":612,"height":792}],"scroll":85}"#),
+                "{json}"
+            );
             // Smart quotes turn the straight ones curly.
             assert!(json.contains("Hello \u{201c}world\u{201d}"), "{json}");
             assert!(json.contains(r#""caret":null"#), "{json}");
@@ -490,11 +509,11 @@ mod tests {
             wt_type(s, c"abcdef".as_ptr());
             let json = take(wt_view_json(s));
             let x0: f64 = json.split(r#""x":"#).nth(1).unwrap().split(',').next().unwrap().parse().unwrap();
-            wt_click(s, x0 + 7.0, 5.0, 1);
-            wt_extend(s, x0 + 21.0, 5.0);
+            wt_click(s, x0 + 7.0, 89.0 + 5.0, 1);
+            wt_extend(s, x0 + 21.0, 89.0 + 5.0);
             let json = take(wt_view_json(s));
             assert!(
-                json.contains(&format!(r#""highlight":[{{"x":{},"y":0,"width":14,"#, x0 + 7.0)),
+                json.contains(&format!(r#""highlight":[{{"x":{},"y":89,"width":14,"#, x0 + 7.0)),
                 "{json}"
             );
             wt_session_free(s);

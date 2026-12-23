@@ -11,6 +11,7 @@ pub mod paginate;
 pub mod print;
 pub mod rtf;
 pub mod ruler;
+pub mod screen;
 pub mod session;
 pub mod units;
 pub mod view;

@@ -74,6 +74,9 @@ pub struct Page {
     pub notes: Vec<NotePart>,
     /// Where the page's stretch of the column starts in the column's own coordinates.
     pub start: f64,
+    /// Where the page's window starts in the column: the grid line above its first line, which
+    /// may start a little above it; on a section's first page, its first line's top.
+    pub grid: f64,
     /// The paper's top edge to the top of the stretch, in points.
     pub top: f64,
     /// The paper's top edge to the top of the first footnote, when the page has notes.
@@ -137,6 +140,7 @@ pub fn paginate(lines: &[ColumnLine], notes: &[Vec<f64>], frame: &PageFrame) -> 
 struct Open {
     first: usize,
     start: f64,
+    grid: f64,
     notes: Vec<NotePart>,
     /// The height of the notes on the page.
     used: f64,
@@ -144,8 +148,8 @@ struct Open {
 }
 
 impl Open {
-    fn new(first: usize, start: f64) -> Open {
-        Open { first, start, notes: Vec::new(), used: 0.0, references: false }
+    fn new(first: usize, start: f64, grid: f64) -> Open {
+        Open { first, start, grid, notes: Vec::new(), used: 0.0, references: false }
     }
 
     /// Puts the lines of `note` from `from` on the page as long as they fit above `limit`,
@@ -184,7 +188,7 @@ fn section(
     let window = frame.window();
     let origin = lines.get(range.start).map_or(0.0, |l| l.top);
     let mut boundary = origin + window;
-    let mut page = Open::new(range.start, origin);
+    let mut page = Open::new(range.start, origin, origin);
     // Notes, or their ends, waiting for the next page: the note and its first line left.
     let mut pending: Vec<(usize, usize)> = Vec::new();
     let finish = |page: &Open, last: usize, end: f64, out: &mut Vec<Page>| {
@@ -196,6 +200,7 @@ fn section(
             lines: page.first..last,
             notes: page.notes.clone(),
             start: page.start,
+            grid: page.grid,
             top,
             notes_top,
         });
@@ -205,8 +210,9 @@ fn section(
         let bottom = line.top + line.height;
         if bottom > boundary - page.used && i > page.first {
             finish(&page, i, line.top, out);
+            let grid = boundary - page.used;
             boundary += window - page.used;
-            page = Open::new(i, line.top);
+            page = Open::new(i, line.top, grid);
             // What waits goes first, as far as it fits below the page's first line.
             while let Some(&(n, from)) = pending.first() {
                 let to = page.place(n, from, &heights[n], boundary - bottom);

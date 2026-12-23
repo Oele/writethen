@@ -7,15 +7,30 @@ use crate::find::{self, FindOptions};
 use crate::format::{Alignment, CharFormat, ParaFormat, Rgb, Underline, VerticalPosition};
 use crate::layout::Metrics;
 use crate::navigate::{self, Click, Layout, Move, Selection, Unit};
+use crate::screen::PageView;
 
-/// The lab's window: the paper's left edge is at screen x 1 and the first line's top at
-/// screen y 64 (spec/mouse.md), and the ruler above y 60.
+/// The lab's window: the paper's left edge is at screen x 1, and the page view (`screen.rs`)
+/// starts at screen y 60, below the ruler (spec/mouse.md, spec/screen.md).
 const SCREEN_X: i32 = 1;
-const SCREEN_Y: i32 = 64;
-const RULER_BOTTOM: i32 = SCREEN_Y - 4;
-/// Where the first line's top lies after the window scrolled to the top of the page, which
-/// leaving the ruler does (E1, E4): the 85 points of the page above the text come into view.
-const SCREEN_Y_PAGE_TOP: i32 = SCREEN_Y + 85;
+const CONTENT_TOP: i32 = 60;
+const RULER_BOTTOM: i32 = CONTENT_TOP;
+/// How far a document opens scrolled down: a new document's first line then lies at screen
+/// y 64 (V1).
+const OPENING_SCROLL: f64 = 85.0;
+/// What one click on a scroll arrow scrolls (V1).
+pub const SCROLL_STEP: f64 = 16.0;
+
+/// Where a document opens scrolled: 85 points down, less whole steps until its first line's
+/// top is in the window (V1: 69 with a Page Wrap Factor of 6, 53 with header and footer of
+/// 30 points).
+pub fn opening_scroll(paper: &Paper) -> f64 {
+    let first = paper.header.as_points() + paper.wrap.as_points();
+    let mut scroll = OPENING_SCROLL;
+    while scroll > first && scroll >= SCROLL_STEP {
+        scroll -= SCROLL_STEP;
+    }
+    scroll
+}
 
 pub struct Session<M: Metrics> {
     pub story: Story,
@@ -40,8 +55,8 @@ pub struct Session<M: Metrics> {
     /// What Copy Font-Size-Style (⌘3) and Copy Ruler (⌘1) took.
     copied_chars: Option<CharFormat>,
     copied_ruler: Option<ParaFormat>,
-    /// The lab screen's y of the first line's top (replays only).
-    screen_top: i32,
+    /// How far the window is scrolled: the page view's y at the window's top.
+    pub scroll: f64,
     /// The Change Case dialog is up (replays only).
     change_case_dialog: bool,
     /// The Find/Replace window. Its fields and check boxes keep their state while WriteNow
@@ -135,12 +150,13 @@ impl<M: Metrics> Session<M> {
         if story.paragraphs.is_empty() {
             story = Story::default();
         }
+        let paper = document.paper;
         Session {
             story,
             selection: Selection::caret(start),
             click: Click { unit: Unit::Char, from: start, to: start },
             typing: None,
-            paper: document.paper,
+            paper,
             rest: document,
             metrics,
             ruler: None,
@@ -149,7 +165,7 @@ impl<M: Metrics> Session<M> {
             clipboard: None,
             copied_chars: None,
             copied_ruler: None,
-            screen_top: SCREEN_Y,
+            scroll: opening_scroll(&paper),
             change_case_dialog: false,
             find: FindWindow::default(),
             alert: None,
@@ -564,8 +580,28 @@ impl<M: Metrics> Session<M> {
     }
 
     /// What a shell draws (`view.rs`).
+    /// What a shell draws (`view.rs`), in the page view's coordinates (`screen.rs`).
     pub fn view(&self) -> crate::view::View {
-        crate::view::view(&self.story, &self.layout(), &self.selection)
+        let layout = self.layout();
+        let pages = PageView::of_layout(&self.story, &layout, &self.paper);
+        let mut view = crate::view::view(&self.story, &layout, &self.selection);
+        for line in &mut view.lines {
+            line.top = pages.to_view(line.top);
+        }
+        for rect in view.highlight.iter_mut().chain(view.caret.as_mut()) {
+            rect.y = pages.to_view(rect.y);
+        }
+        view.pages = pages
+            .pages
+            .iter()
+            .map(|&y| crate::view::Rect {
+                x: 0.0,
+                y,
+                width: self.paper.width.as_points(),
+                height: pages.page_height,
+            })
+            .collect();
+        view
     }
 
     pub fn layout(&self) -> Layout {
@@ -724,7 +760,13 @@ impl<M: Metrics> Session<M> {
     }
 
     fn at(&self, x: i32, y: i32) -> (f64, f64) {
-        (f64::from(x - SCREEN_X), f64::from(y - self.screen_top))
+        let view = f64::from(y - CONTENT_TOP) + self.scroll;
+        (f64::from(x - SCREEN_X), self.page_view().to_column(view))
+    }
+
+    /// The page view of the main text as it is laid out now.
+    pub fn page_view(&self) -> PageView {
+        PageView::of_layout(&self.story, &self.layout(), &self.paper)
     }
 
     /// A click (`count` in a row) at screen coordinates, in the text.
@@ -741,7 +783,8 @@ impl<M: Metrics> Session<M> {
         // insertion point at the start of the paragraphs it applied to (E1).
         if let Some(paragraphs) = self.ruler.take() {
             self.caret(Position::new(*paragraphs.start(), 0));
-            self.screen_top = SCREEN_Y_PAGE_TOP;
+            // The window scrolls to the top of the page (E1, E4).
+            self.scroll = 0.0;
             return;
         }
         let (x, y) = self.at(x, y);
