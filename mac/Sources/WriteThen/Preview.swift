@@ -148,7 +148,7 @@ final class PreviewSheets: NSView {
     }
     /// The page shown at full size.
     private(set) var whole: Int?
-    private(set) var shown: PreviewLayout?
+    private(set) var shown: PreviewPages?
     private var first: Int
     private var laying = false
     var changed: (() -> Void)?
@@ -174,7 +174,7 @@ final class PreviewSheets: NSView {
     private var clip: NSClipView? { enclosingScrollView?.contentView }
 
     var places: String {
-        let pages = whole.map { [$0] } ?? shown?.pages.map(\.page) ?? []
+        let pages = whole.map { [$0] } ?? shown?.pages.map { $0.page } ?? []
         guard let from = pages.first, let to = pages.last else { return "" }
         let (a, b) = (printed.pages[from].number, printed.pages[to].number)
         return (a == b ? "Page \(a)" : "Pages \(a)–\(b)") + " of \(printed.pages.count)"

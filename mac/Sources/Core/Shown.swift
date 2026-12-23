@@ -175,7 +175,7 @@ public struct Printed: Decodable {
 }
 
 /// Where Print Preview's pages lie (`wt_preview_json`), in pixels of the room asked for.
-public struct PreviewLayout: Decodable {
+public struct PreviewPages: Decodable {
     public struct Page: Decodable {
         /// Counted from 0.
         public let page: Int

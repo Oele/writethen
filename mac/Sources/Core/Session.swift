@@ -290,7 +290,7 @@ public final class Session {
     /// is on first, moved on by `turn` rows.
     public func preview(
         width: Double, height: Double, count: Int, view: PreviewView, facing: Bool, page: Int, turn: Int = 0
-    ) -> PreviewLayout {
+    ) -> PreviewPages {
         let turn = Int32(clamping: turn)
         return decoded(
             wt_preview_json(session, width, height, UInt32(count), view.rawValue, facing, UInt32(max(page, 0)), turn))
