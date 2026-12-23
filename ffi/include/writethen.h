@@ -59,6 +59,11 @@ void wt_color(WtSession *session, uint16_t red, uint16_t green, uint16_t blue);
    lines as in wt_view_json, in points from the paper's top and left edges; free with
    wt_string_free. */
 char *wt_print_json(WtSession *session);
+/* Print Preview's pages for view 0 (one page), 1 (two) or 2 (many) from page `first`:
+   {"pages":[{"page":0,"rect":{"x":…,"y":…,"width":…,"height":…},"label":{…} or null}]},
+   in pixels of the preview's window; draw wt_print_json's pages reduced into them. Give the
+   string back with wt_string_free. */
+char *wt_preview_json(WtSession *session, int32_t view, size_t first);
 
 /* Strings for the caller; give them back with wt_string_free. wt_view_json gives the lines,
    highlight, insertion point and pages in the page view (pages as large as the paper, one

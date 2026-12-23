@@ -394,6 +394,39 @@ fn line_json(top: f64, height: f64, baseline: f64, pieces: &[Piece]) -> String {
     )
 }
 
+/// Print Preview's pages as JSON, for view 0 (one page), 1 (two) or 2 (many) from page
+/// `first` (counted from 0): `{"pages":[{"page":0,"rect":{…},"label":{…} or null}]}`, in
+/// pixels of the preview's window (`writethen_core::preview`). Draw `wt_print_json`'s pages
+/// reduced into the rectangles.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_preview_json(session: *mut WtSession, view: i32, first: usize) -> *mut c_char {
+    use writethen_core::preview::{self, PreviewView};
+    unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| {
+        let doc = s.document();
+        let count = print::print(&doc, s.metrics()).len();
+        let view = match view {
+            1 => PreviewView::Two,
+            2 => PreviewView::Many,
+            _ => PreviewView::One,
+        };
+        let paper = (doc.paper.width.as_points(), doc.paper.height.as_points());
+        let rect = |r: &writethen_core::view::Rect| {
+            format!(r#"{{"x":{},"y":{},"width":{},"height":{}}}"#, r.x, r.y, r.width, r.height)
+        };
+        let pages: Vec<String> = preview::layout(paper, count, first, view)
+            .iter()
+            .map(|p| {
+                let label = p.label.as_ref().map_or_else(|| "null".to_owned(), rect);
+                format!(r#"{{"page":{},"rect":{},"label":{}}}"#, p.page, rect(&p.rect), label)
+            })
+            .collect();
+        into_c(format!(r#"{{"pages":[{}]}}"#, pages.join(",")))
+    })
+}
+
 /// The printed pages as JSON: `{"paper":[width,height],"pages":[{"number":1,"rule":y or null,
 /// "lines":[…]}]}`, lines as in `wt_view_json` with `top` in points from the paper's top edge
 /// and x from its left edge. The rule is the footnote rule's top: half a point thick, from

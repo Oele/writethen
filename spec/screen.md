@@ -46,7 +46,17 @@ V2 (each variant once) opened a document with a header and footer and one with a
 - Footnote View shows the footnotes one below the other from the top of the text area, each starting with its number, on white as tall as the notes (18 pixels for one line with its raised number), three black rows below them, grey below that.
 - Show Markers (⌘Y) shows each header and footer marker in the text as a small icon of a page; the item then reads Hide Markers. A footnote reference shows its number either way.
 
-Print Preview (⇧⌘P, V2) shows the first page reduced to 414 by 537 pixels (about 68 percent), from x 139 and y 33, on grey; the panel of spec/dialogs.md is at the right. Command-period goes back to the window as it was.
+## Print Preview (V2, V5)
+
+V5 (once) opened a three-page document with a header and footer, chose File ▸ Print Preview (⇧⌘P) and photographed it after each click on the panel's controls (spec/dialogs.md).
+
+- The pages lie on grey in an area 692 pixels wide from the screen's left edge and 563 tall from y 20, left of the scroll bar and the panel. They keep 13 pixels from the area's edges and 6 from each other, are reduced as far as the tighter of height and width needs (rounded down to whole pixels) and are centred. Each casts a black shadow three pixels wide along its right and bottom edges.
+- It opens with one page, the first: 414 by 537 pixels (537/792 of the paper) from x 139, y 33. The Views' second icon shows two pages side by side, 330 by 427 from x 13 and 349, y 88; the third shows all three pages in a row, 218 by 282 from x 13, 237 and 461, y 154, each with its number in a white box 11 pixels square below its shadow.
+- Facing, with the many-pages view, put the first page alone on the right and the second and third side by side below it, as a spread; with one page, the first page on the right half of a spread.
+- A click on the page with the magnifier, the tool chosen at first, shows it at full size, centred across (from x 40) with its top at y 38; the magnifier then shows a minus and the Views' icons are dimmed. Another click goes back to the reduced page. The hand is dimmed while the page is reduced.
+- Command-period goes back to the window as it was (V2).
+
+The core's `preview` module places the pages this way, and the FFI's `wt_preview_json` gives a shell the rectangles to draw `wt_print_json`'s pages into.
 
 ## Columns
 
@@ -62,4 +72,4 @@ The core's `screen` module places lines and pages this way, and its session maps
 
 - Clicking into headers, footers and footnotes on the pages; what the Even and Odd check boxes do; the icon's exact pixels; several notes and long notes in Footnote View.
 - How far the window scrolls when typing reaches its bottom, and with the scroll bar's grey area.
-- Print Preview's page images.
+- Print Preview: the third tool, the scroll bar, Done, more pages in the many-pages view.
