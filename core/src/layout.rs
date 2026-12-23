@@ -481,7 +481,7 @@ impl Metrics for ScreenMetrics {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::format::ParaFormat;
 
@@ -729,7 +729,7 @@ mod tests {
 
     /// The text a PostScript file from LaserWriter 8 draws, page by page: each moveto with the
     /// strings shown after it, joined. Enough for P2's files, which draw one line per moveto.
-    fn printed_lines(ps: &str) -> Vec<Vec<(f64, f64, String)>> {
+    pub(crate) fn printed_lines(ps: &str) -> Vec<Vec<(f64, f64, String)>> {
         let mut pages: Vec<Vec<(f64, f64, String)>> = Vec::new();
         let Some(body) = ps.find("%%Page: 1 1") else { return pages };
         for line in ps[body..].split(['\r', '\n']) {

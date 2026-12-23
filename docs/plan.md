@@ -24,7 +24,8 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - [x] Page Setup settings and the rest of the root block, what WriteNow checks when it opens a file (F4, F5).
 - [x] Find/Replace ([spec/find.md](../spec/find.md), S1): the core's session replays all 18 logs.
 - [x] Printing to PostScript (P2, [spec/printing.md](../spec/printing.md)): lines on paper are the screen's lines; the core's layout matches all four printouts.
-- Pagination (P1, now printing each document): where pages end, and the top of the text per page.
+- [x] Pagination of plain text (P1, P3, [spec/printing.md](../spec/printing.md)): page breaks on a fixed 631-point grid, each page centred on the paper; the core's `paginate` reproduces all 31 printouts. Next: what sets the grid (P4, header and footer heights), mixed line heights, Keep with next.
+- [x] Font, Size and Style menus, Copy/Paste Ruler and Font-Size-Style (E3, E4): the session replays all 26 logs; Change Case and the Paste Ruler puzzle are being rerun (E4b).
 - What each command does.
 - Behaviour per area: typing and selection, keyboard navigation, ruler and paragraph formatting, character formatting, styles, undo, find and replace, views (document, page, header, footer, footnote), pagination, columns, footnotes, headers and footers, tables, graphics, spelling, printing.
 - The file format, from documents that differ in one property at a time, checked against libmwaw.
