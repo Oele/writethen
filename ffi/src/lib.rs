@@ -569,7 +569,7 @@ pub unsafe extern "C" fn wt_view_json(session: *mut WtSession) -> *mut c_char {
             ViewKind::HeaderFooter => "headerfooter",
             ViewKind::Footnotes => "footnotes",
         };
-        into_c(view_json(&s.view(), s.scroll, kind, s.alert.as_deref()))
+        into_c(view_json(&s.view(), s.scroll, kind, s.alert.as_deref(), s.palette_shown()))
     })
 }
 
@@ -674,6 +674,41 @@ pub unsafe extern "C" fn wt_date_time(session: *mut WtSession, action: i32) -> u
         }
         u32::from(s.date_time_open) | u32::from(s.date_time.time) << 1 | u32::from(s.date_time.marker) << 2
     })
+}
+
+/// Format ▸ Insert Table with the dialog's choices: `format` 1 to 8 (the dialog's pictures,
+/// row by row), `columns` and `rows`. A table too tall for a page brings an alert instead.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_insert_table(session: *mut WtSession, format: u8, columns: u32, rows: u32) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.insert_table_with(format, columns as usize, rows as usize);
+    }
+}
+
+/// The table palette, shown while `wt_view_json`'s "palette" is true: tools 1 to 7 from the
+/// top (add columns, add rows, remove columns, remove rows, cut into rows, cut into columns,
+/// the dimmed one). Returns 0, or 1 for what WriteThen does not do yet. Alerts come up in
+/// the view's "alert".
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_table_tool(session: *mut WtSession, tool: i32) -> i32 {
+    unsafe { self::session(session) }.map_or(0, |s| i32::from(s.table_tool(tool).is_err()))
+}
+
+/// The table palette's tool 8: fills the chosen cells with a colour (16 bits a component).
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_table_fill(session: *mut WtSession, red: u16, green: u16, blue: u16) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.fill_cells(writethen_core::format::Rgb { red, green, blue });
+    }
 }
 
 /// Saves the document as WriteNow 4; returns the bytes and puts their number in `len`.
@@ -903,7 +938,7 @@ pub unsafe extern "C" fn wt_print_json(session: *mut WtSession) -> *mut c_char {
     ))
 }
 
-fn view_json(view: &View, scroll: f64, kind: &str, alert: Option<&str>) -> String {
+fn view_json(view: &View, scroll: f64, kind: &str, alert: Option<&str>, palette: bool) -> String {
     let rect = |r: &writethen_core::view::Rect| {
         format!(r#"{{"x":{},"y":{},"width":{},"height":{}}}"#, r.x, r.y, r.width, r.height)
     };
@@ -927,7 +962,7 @@ fn view_json(view: &View, scroll: f64, kind: &str, alert: Option<&str>) -> Strin
         .collect();
     let alert = alert.map_or_else(|| "null".to_owned(), json_string);
     format!(
-        r#"{{"view":"{}","lines":[{}],"highlight":[{}],"caret":{},"pages":[{}],"decorations":[{}],"rules":[{}],"bars":[{}],"fills":[{}],"scroll":{},"alert":{}}}"#,
+        r#"{{"view":"{}","lines":[{}],"highlight":[{}],"caret":{},"pages":[{}],"decorations":[{}],"rules":[{}],"bars":[{}],"fills":[{}],"scroll":{},"alert":{},"palette":{}}}"#,
         kind,
         lines.join(","),
         highlight.join(","),
@@ -938,7 +973,8 @@ fn view_json(view: &View, scroll: f64, kind: &str, alert: Option<&str>) -> Strin
         bars.join(","),
         fills.join(","),
         scroll,
-        alert
+        alert,
+        palette
     )
 }
 
@@ -1091,7 +1127,7 @@ mod tests {
             // The first line lies the header (65) and the Page Wrap Factor (24) down the page.
             assert!(json.starts_with(r#"{"view":"document","lines":[{"top":89,"#), "{json}");
             assert!(
-                json.ends_with(r#""pages":[{"x":0,"y":0,"width":612,"height":792}],"decorations":[],"rules":[],"bars":[],"fills":[],"scroll":85,"alert":null}"#),
+                json.ends_with(r#""pages":[{"x":0,"y":0,"width":612,"height":792}],"decorations":[],"rules":[],"bars":[],"fills":[],"scroll":85,"alert":null,"palette":false}"#),
                 "{json}"
             );
             // Smart quotes turn the straight ones curly.
@@ -1140,6 +1176,39 @@ mod tests {
                 json.contains(&format!(r#""highlight":[{{"x":{},"y":89,"width":14,"#, x0 + 7.0)),
                 "{json}"
             );
+            wt_session_free(s);
+        }
+    }
+
+    /// A table through the FFI: inserted, the palette shown and every cell drawn chosen; a
+    /// row added; the removal of a whole row asking first; the colour on the chosen cells.
+    #[test]
+    fn tables() {
+        let s = wt_session_new(metrics());
+        unsafe {
+            wt_insert_table(s, 1, 2, 2);
+            let json = take(wt_view_json(s));
+            assert!(json.ends_with(r#""palette":true}"#), "{json}");
+            let highlight =
+                json.split(r#""highlight":["#).nth(1).unwrap().split(r#"],"caret""#).next().unwrap();
+            assert_eq!(highlight.matches(r#"{"x""#).count(), 4, "{json}");
+            // Just inserted, the table is the tools' whole choice: two rows more.
+            assert_eq!(wt_table_tool(s, 2), 0);
+            wt_type(s, c"x".as_ptr());
+            assert_eq!(wt_table_tool(s, 4), 0);
+            let json = take(wt_view_json(s));
+            assert!(json.contains(r#""alert":"This operation will delete the entire table"#), "{json}");
+            assert_eq!(wt_key(s, c"alt+period".as_ptr()), 0);
+            wt_table_fill(s, 0x4444, 0, 0);
+            let json = take(wt_view_json(s));
+            assert!(json.contains(r#""color":[17476,0,0]"#), "{json}");
+            let mut len = 0;
+            let bytes = wt_save(s, &mut len);
+            let data = std::slice::from_raw_parts(bytes, len).to_vec();
+            wt_bytes_free(bytes, len);
+            let doc = writethen_core::wn::read(&data).unwrap();
+            let table = doc.body.paragraphs.iter().find_map(|p| p.table_before.as_deref()).unwrap();
+            assert_eq!(table.cells.len(), 8);
             wt_session_free(s);
         }
     }

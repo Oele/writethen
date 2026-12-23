@@ -1829,14 +1829,37 @@ impl<M: Metrics> Session<M> {
         self.target = Part::Cell(p, c);
     }
 
-    /// Tool 8's pop-up, the Color palette's swatches 9 pixels apart from 485,265 (T3b): the
-    /// colour fills the chosen cells, also in a table just inserted, and the table record
-    /// keeps it too (T3b fill8: A1 clicked; T3e fill4: four cells dragged across).
-    fn palette_fill(&mut self, x: i32, y: i32) -> Result<(), String> {
-        let rgb = palette((y - 265).div_euclid(9), (x - 485).div_euclid(9))
-            .ok_or_else(|| format!("no swatch at {x},{y}"))?;
-        if !matches!(self.target, Part::Cell(..)) {
+    /// Insert Table's OK with these choices (the dialog's format 1 to 8, columns and rows),
+    /// without the dialog: for a shell that draws its own.
+    pub fn insert_table_with(&mut self, format: u8, columns: usize, rows: usize) {
+        self.table_dialog = Some(TableDialog {
+            format: format.clamp(1, 8),
+            columns: columns.to_string(),
+            rows: rows.to_string(),
+            rows_field: false,
+            all: false,
+        });
+        self.insert_table();
+    }
+
+    /// Whether the table palette shows: while the insertion point is in a table (T3c).
+    pub fn palette_shown(&self) -> bool {
+        matches!(self.target, Part::Cell(..)) && self.view_kind == ViewKind::Document
+    }
+
+    /// A tool of the table palette, 1 to 7 (see `palette_click`): Err for what is not
+    /// modelled. Alerts come up in `alert`.
+    pub fn table_tool(&mut self, tool: i32) -> Result<(), String> {
+        if !self.palette_shown() {
             return Ok(());
+        }
+        self.palette_click(tool)
+    }
+
+    /// Tool 8's colour for the chosen cells (see `palette_fill`).
+    pub fn fill_cells(&mut self, rgb: crate::format::Rgb) {
+        if !self.palette_shown() {
+            return;
         }
         self.begin("Fill");
         self.edit_table(|t, _| {
@@ -1846,6 +1869,15 @@ impl<M: Metrics> Session<M> {
             t.format.fill = rgb;
         });
         self.finish();
+    }
+
+    /// Tool 8's pop-up, the Color palette's swatches 9 pixels apart from 485,265 (T3b): the
+    /// colour fills the chosen cells, also in a table just inserted, and the table record
+    /// keeps it too (T3b fill8: A1 clicked; T3e fill4: four cells dragged across).
+    fn palette_fill(&mut self, x: i32, y: i32) -> Result<(), String> {
+        let rgb = palette((y - 265).div_euclid(9), (x - 485).div_euclid(9))
+            .ok_or_else(|| format!("no swatch at {x},{y}"))?;
+        self.fill_cells(rgb);
         Ok(())
     }
 

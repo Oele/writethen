@@ -1,6 +1,6 @@
 # Tables
 
-Experiments T1 (14 variants), T1c (13), T2 (7), T3 (10), T3b (9), T3c (11), T3d (8), T3e (8) and T3f (4), each variant once after a fresh boot in a new document (T3e: in one WriteThen made, opened), logged, photographed, saved and (T1c, T2) printed to PostScript. T1 first ran all its variants in one boot; the Mac froze after format 6's OK there, and the variants from format 5 on were run again, one boot each. The file format is in [file-format.md](file-format.md) ("Table records").
+Experiments T1 (14 variants), T1c (13), T2 (7), T3 (10), T3b (9), T3c (11), T3d (8), T3e (8), T3f (4) and T4 (8), each variant once after a fresh boot in a new document (T3e: in one WriteThen made, opened), logged, photographed, saved and (T1c, T2) printed to PostScript. T1 first ran all its variants in one boot; the Mac froze after format 6's OK there, and the variants from format 5 on were run again, one boot each. The file format is in [file-format.md](file-format.md) ("Table records").
 
 ## Insert Table
 
@@ -46,7 +46,7 @@ What they do to the chosen cells, in a 3 by 3 table that WriteThen made and Writ
 | 6 | a cell and scissors | each chosen cell is cut into two halves side by side sharing a line, the right one empty, both chosen (B2, 155–311: 155–234 and 233–311) |
 | 7 | (dimmed) | nothing |
 | 8 | a palette | a pop-up of the Color palette's 88 swatches, 8 across and 11 down, in the same order (from x 480 to 564, y 260 to 366; each 8 pixels square inside 1-pixel lines, column k's middle at x 490 + 9k and row r's at y 270 + 9r); the colour fills the chosen cells: the first swatch of the second row filled the four cells a drag from A1 to B2 chose (T3e fill4) dark red (0x4444, 0, 0), saved as a new colour, index 8, in the cells' and the table record's fill |
-| 9 | a grid | on release, a dialog "Borders:" with a sample of text, two ▼ above it, two ▶ left of it, a button showing lines, Cancel and OK (T3b) |
+| 9 | a grid | on release, the Borders dialog (below) (T3b, T4) |
 
 With a whole row or a whole column chosen, tools 3 and 4 give the alert "This operation will delete the entire table, because an entire row or column is selected." (Cancel, OK) (T3e selrow: the second row chosen by a drag, tool 4); its OK removes the table (T3c delrow, delcol).
 
@@ -58,6 +58,16 @@ With a whole row or a whole column chosen, tools 3 and 4 give the alert "This op
 - The state lasted through Save As onto another disk and through a second document opened and closed (T3f saved, window); opening the document again ended it (T3e).
 
 Adding rows makes the table record's rectangle grow by twice the rows' height, also in an opened table (T3e addrow: one row of 21 points, 64 to 106, the cells ending at 85): two rows took a 2 by 2 table's from 43 to 127 (T3, T3b tool 2 and tabend), three a 3 by 3 table's from 64 to 190 (T3c). The text after the table starts at the record's bottom, so white shows below the cells (T3b, the empty paragraph's insertion point at y 207 against the last line at 164). Removing rows takes off only their height (T3e delrow: 64 to 43), and tool 5 adds only the new row's (T3e cuth: 64 to 85).
+
+## The Borders dialog
+
+Tool 9 opens a dialog headed "Borders:" (T4, in an opened 3 by 3 table; T3b). In an 800 by 600 screen its frame runs from x 284 to 514; Cancel is at 396,322 and OK, the default, at 468,322.
+
+- A picture of the chosen cells stands in the middle, from x 322 to 443 and y 196 to 283, with a sample of text (four grey lines) in each cell, and their lines drawn as the cells have them: one chosen cell with lines all round showed a box (T4 open); four cells, A1 to B2, a box cut into four (T4 four). With the whole table chosen for the tools (a table just inserted, T3b), it showed no lines: the table record has none.
+- Marks point at the edges: ▼ above the picture at each vertical edge (x 321 and 442; with two columns also at the middle, 381), ▶ left of it at each horizontal edge (y 195 and 282; with two rows also 238).
+- A click near an edge chooses it: its mark turns hollow (a click at 381,195 the top one, at 321,238 the left one); a second click undoes that; a click in the middle of a cell chose nothing (T4 top, left, twice, inside). With four cells chosen, the middle marks were hollow from the start (T4 four).
+- The button right of the picture (x 468 to 498, y 214 to 244), showing lines, pops up six styles, each 16 pixels high from y 215 (middles 222, 238 … 302), left edge at x 497: None, Hairline, a line, a thick line, a double line, a dotted line (T4 button).
+- Choosing edges and pressing OK, or Cancel, changed nothing in the cells' lines (T4 top, left, inside, twice, cancel: all lines still [1, 0]). T4b chooses the styles.
 
 ## Typing in cells
 
@@ -80,7 +90,7 @@ Adding rows makes the table record's rectangle grow by twice the rows' height, a
 - Deleting, cutting and pasting a table; Undo of the tools; shift-clicks across cells.
 - What ends the whole-table state of a table just inserted, other than opening the document again.
 - Adding columns to a table narrower than the column.
-- The Borders dialog.
+- What each line style saves, and which edges a style goes to (T4b).
 - How many rows fit on a page before the alert.
 - Where the table goes when the paragraph has other margins (the core puts its left edge at the left margin of the paragraph after it).
 - What the table record's fields mean; they vary from run to run.
