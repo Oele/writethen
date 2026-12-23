@@ -65,9 +65,26 @@ Tool 9 opens a dialog headed "Borders:" (T4, in an opened 3 by 3 table; T3b). In
 
 - A picture of the chosen cells stands in the middle, from x 322 to 443 and y 196 to 283, with a sample of text (four grey lines) in each cell, and their lines drawn as the cells have them: one chosen cell with lines all round showed a box (T4 open); four cells, A1 to B2, a box cut into four (T4 four). With the whole table chosen for the tools (a table just inserted, T3b), it showed no lines: the table record has none.
 - Marks point at the edges: ▼ above the picture at each vertical edge (x 321 and 442; with two columns also at the middle, 381), ▶ left of it at each horizontal edge (y 195 and 282; with two rows also 238).
-- A click near an edge chooses it: its mark turns hollow (a click at 381,195 the top one, at 321,238 the left one); a second click undoes that; a click in the middle of a cell chose nothing (T4 top, left, twice, inside). With four cells chosen, the middle marks were hollow from the start (T4 four).
+- A solid mark means that the edge takes the style chosen next, a hollow one that it does not. The outer edges start solid, the middle ones, with several cells, hollow (T4 open, four). A click near an edge turns its mark over (at 381,195 the top one, at 321,238 the left one), a second click turns it back; a click in the middle of a cell did nothing (T4 top, left, twice, inside). T4b s1 showed which is which: after a click on the top edge, None took away B2's other three lines.
+- With **one cell** chosen the edges are the cell's. The cells next to it change with it, but keep only the line on the edge itself: beside B2's new lines, A2's right, C2's left and B3's top were gone after None, a hairline after Hairline, dotted after the dotted line, and still a plain line after the thick and the double one (T4b s1 to s6).
+- With **several cells** chosen the outer marks are the *table's* edges, not those of the cells chosen, and the middle marks every other line of the chosen cells. The thick line on the outer marks changed the left line of A2 and the right one of C2 with row 2 chosen (T4c row), all the way round with the whole table (nine), and None only the top and left lines of A1 to B2 (T4b fournone), though the picture showed all four gone. With the upright middle mark solid too, the thick line went to the right and left lines of A and B, also to B's right, towards C (T4c middle). Cells not chosen did not change: C1's left line stayed plain. The table record keeps the outer marks' styles in its own lines.
+- The styles picked are the only change: B2 had thick lines, then A1 to B2 were chosen and OK pressed without a style, and all lines stayed (T4c mixed). Cancel after picking a style changed nothing (T4c again).
+- With the whole of the opened table chosen, the picture had no top and left lines at first, though the cells had them (T4c nine); with a row or four cells it had all. Why is *unknown*.
 - The button right of the picture (x 468 to 498, y 214 to 244), showing lines, pops up six styles, each 16 pixels high from y 215 (middles 222, 238 … 302), left edge at x 497: None, Hairline, a line, a thick line, a double line, a dotted line (T4 button).
-- Choosing edges and pressing OK, or Cancel, changed nothing in the cells' lines (T4 top, left, inside, twice, cancel: all lines still [1, 0]). T4b chooses the styles.
+- Turning marks over and pressing OK, or Cancel, without a style changed nothing in the cells' lines (T4 top, left, inside, twice, cancel: all lines still [1, 0]).
+
+Each variant of T4 to T4c ran once.
+
+| Style | Saved (first byte) | Beside it | On the screen, from the cell's edge inward |
+|---|---|---|---|
+| None | 0 | 0 | nothing |
+| Hairline | 0xe1 | 0x21 | one pixel, as a line |
+| a line | 1 | 1 | one pixel |
+| thick | 3 (inside a table, several cells chosen: 0x83) | 1 | two pixels |
+| double | 5 | 1 | a pixel, a white one, a pixel |
+| dotted | 0x11 | 0x11 | one pixel, every other one black: B2's at x 229, 231 … along its bottom and at y 103, 105 … down its sides |
+
+The three low bits are the pixels drawn: 1 the one on the edge, 2 the next one in, 4 the third. Where two lines meet in a corner, the inner pixels stop at the other line's: thick lines all round make a frame, double lines one frame in another; the white of a double line cuts a plain line across its end (B2's double left line leaves the plain top line white at x 229). Between two chosen cells each draws its own, so that a thick line inside is three pixels wide (T4c middle). The core draws all seven of T4b's tables as WriteNow did, 7 by 7 pixels around each of B2's corners.
 
 ## Typing in cells
 
@@ -84,13 +101,16 @@ Tool 9 opens a dialog headed "Borders:" (T4, in an opened 3 by 3 table; T3b). In
 - A drag across cells selects the rectangle of cells between them, drawn inverted inside their lines, their text white, and saves each with state 1: A1 to B2 chose four, A2 to C2 the second row (T3c drag, dragrow; T3d selrow).
 - Tool 2 saves the rows it added with state 1 and the others with 0; Tab past the last cell saves the first cell with 1 (T3, T3c).
 - Tool 8's colour fills the chosen cells only: after a click in A1, A1 alone (T3b fill8).
+- In an opened document the choice is saved only with an edit: B2 clicked, the Borders dialog opened and cancelled, and C3 was still the cell with state 1, as in the file opened (T4 cancel, once); after the dialog's OK, even without a style, it was B2 (T4 top).
 
 ## Open questions
 
 - Deleting, cutting and pasting a table; Undo of the tools; shift-clicks across cells.
 - What ends the whole-table state of a table just inserted, other than opening the document again.
 - Adding columns to a table narrower than the column.
-- What each line style saves, and which edges a style goes to (T4b).
+- The line styles on paper, and on the lines inside a table other than the thick one; how near a line of the dialog's picture a click must be (T4d, T4e); the dialog in a table just inserted, and Undo after it (T4c).
+- Whether a dotted line's black pixels go by the place in the table or in the window.
+- What the higher bits of a line style mean (0x80 on a hairline and on a thick line inside a table; 0x20 and 0x40 on a hairline).
 - How many rows fit on a page before the alert.
 - Where the table goes when the paragraph has other margins (the core puts its left edge at the left margin of the paragraph after it).
 - What the table record's fields mean; they vary from run to run.

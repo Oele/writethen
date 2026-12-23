@@ -134,8 +134,11 @@ pub struct View {
     pub rules: Vec<Rect>,
     /// The bars below a header and above a footer in Header/Footer View.
     pub bars: Vec<Bar>,
-    /// Table cells' fills, drawn before the rest; their lines are among `rules` (T1c).
+    /// Table cells' fills, drawn before the rest; their lines are among `rules` (T1c) and
+    /// `dotted`.
     pub fills: Vec<(Rect, Rgb)>,
+    /// Table cells' dotted lines, a pixel wide, every other pixel black, from the first (T4b).
+    pub dotted: Vec<Rect>,
 }
 
 /// A header's or footer's bar in Header/Footer View: an icon of a page with its header (or
@@ -225,9 +228,72 @@ pub fn view_with(
         rules: Vec::new(),
         bars: Vec::new(),
         fills: Vec::new(),
+        dotted: Vec::new(),
     };
     tables(&mut view, story, layout, metrics);
     view
+}
+
+/// What a cell's line is drawn with: black, every other pixel black, or the white between
+/// the two lines of a double one, which also cuts a line it crosses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ink {
+    Black,
+    Dotted,
+    White,
+}
+
+/// A cell's lines on the screen, in the order drawn, from the first bytes of its borders
+/// (top, right, bottom, left). A style's bits are lines a pixel wide, from the cell's edge
+/// inward; at a corner each stops short of the lines the other edge has further out, so that
+/// two double lines meet like frames (T4b: B2's thick, double and dotted lines next to a
+/// plain one, and thick lines all round).
+fn cell_lines(cell: Rect, styles: [u8; 4]) -> Vec<(Rect, Ink)> {
+    use crate::table::line;
+    let mut lines = Vec::new();
+    for (side, &style) in styles.iter().enumerate() {
+        // The edges at this one's start and end: the left and right ones for the top and
+        // bottom, the top and bottom ones for the sides.
+        let (start, end) = if side % 2 == 0 { (styles[3], styles[1]) } else { (styles[0], styles[2]) };
+        for k in 0..line::depth(style) {
+            let ink = match style & 1 << k {
+                0 => Ink::White,
+                _ if style & 0x10 != 0 => Ink::Dotted,
+                _ => Ink::Black,
+            };
+            let short = |other: u8| f64::from(k.min(line::depth(other).saturating_sub(1)));
+            let (from, to, k) = (short(start), short(end), f64::from(k));
+            let along = Rect { x: cell.x + from, width: cell.width - from - to, height: 1.0, ..cell };
+            let down = Rect { y: cell.y + from, height: cell.height - from - to, width: 1.0, ..cell };
+            let rect = match side {
+                0 => Rect { y: cell.y + k, ..along },
+                1 => Rect { x: cell.x + cell.width - 1.0 - k, ..down },
+                2 => Rect { y: cell.y + cell.height - 1.0 - k, ..along },
+                _ => Rect { x: cell.x + k, ..down },
+            };
+            lines.push((rect, ink));
+        }
+    }
+    lines
+}
+
+/// What is left of a rectangle with another cut out of it.
+fn without(r: Rect, hole: Rect) -> Vec<Rect> {
+    let (right, bottom) = (r.x + r.width, r.y + r.height);
+    let (x0, x1) = (hole.x.max(r.x), (hole.x + hole.width).min(right));
+    let (y0, y1) = (hole.y.max(r.y), (hole.y + hole.height).min(bottom));
+    if x0 >= x1 || y0 >= y1 {
+        return vec![r];
+    }
+    [
+        Rect { height: y0 - r.y, ..r },
+        Rect { y: y0, height: y1 - y0, width: x0 - r.x, ..r },
+        Rect { x: x1, y: y0, width: right - x1, height: y1 - y0 },
+        Rect { y: y1, height: bottom - y1, ..r },
+    ]
+    .into_iter()
+    .filter(|p| p.width > 0.0 && p.height > 0.0)
+    .collect()
 }
 
 /// The story's tables: each cell's fill, its lines a pixel wide inside its edges, and its
@@ -241,17 +307,30 @@ fn tables(view: &mut View, story: &Story, layout: &Layout, metrics: Option<&dyn 
         let mut lines = Vec::new();
         let mut boxes = Vec::new();
         crate::print::table_cells(&mut lines, &mut boxes, p, table, (x, y), metrics);
+        let first = view.rules.len();
         for b in &boxes {
             let rect = Rect { x: b.x, y: b.y, width: b.width, height: b.height };
             view.fills.push((rect, b.fill));
-            let [top, right, bottom, left] = b.lines;
-            let edges = [
-                (top, Rect { height: 1.0, ..rect }),
-                (right, Rect { x: b.x + b.width - 1.0, width: 1.0, ..rect }),
-                (bottom, Rect { y: b.y + b.height - 1.0, height: 1.0, ..rect }),
-                (left, Rect { width: 1.0, ..rect }),
-            ];
-            view.rules.extend(edges.into_iter().filter(|e| e.0).map(|e| e.1));
+            for (line, ink) in cell_lines(rect, b.lines) {
+                match ink {
+                    Ink::Black => view.rules.push(line),
+                    // Which pixels are black goes by the place in the table, not in the cell:
+                    // every other column from the table's left edge, and every other row from
+                    // the second (T4b s6, B2's lines; one table, so perhaps by the window).
+                    Ink::Dotted if line.height == 1.0 => {
+                        let skip = (line.x - x).rem_euclid(2.0);
+                        view.dotted.push(Rect { x: line.x + skip, width: line.width - skip, ..line });
+                    }
+                    Ink::Dotted => {
+                        let skip = (line.y - y + 1.0).rem_euclid(2.0);
+                        view.dotted.push(Rect { y: line.y + skip, height: line.height - skip, ..line });
+                    }
+                    Ink::White => {
+                        let drawn = view.rules.split_off(first);
+                        view.rules.extend(drawn.into_iter().flat_map(|r| without(r, line)));
+                    }
+                }
+            }
         }
         for l in lines {
             let crate::print::Part::Cell(_, c) = l.part else { continue };

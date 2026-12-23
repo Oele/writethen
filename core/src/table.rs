@@ -183,6 +183,94 @@ pub fn choose(table: &mut Table, chosen: std::ops::Range<usize>) {
     }
 }
 
+/// The Borders dialog's line styles, as a cell's record keeps them in the first of an edge's
+/// two bytes (T4b). The low bits are the lines drawn, from the cell's edge inward: 1 on the
+/// edge, 2 a pixel further in, 4 two pixels in.
+pub mod line {
+    pub const NONE: u8 = 0;
+    pub const HAIRLINE: u8 = 0xe1;
+    pub const SINGLE: u8 = 0x01;
+    pub const THICK: u8 = 0x03;
+    pub const DOUBLE: u8 = 0x05;
+    pub const DOTTED: u8 = 0x11;
+
+    /// The dialog's pop-up, from the top.
+    pub const STYLES: [u8; 6] = [NONE, HAIRLINE, SINGLE, THICK, DOUBLE, DOTTED];
+
+    /// What the cell on the other side of the edge keeps of a style: the line on the edge
+    /// itself (T4b: thick and double left the neighbours a plain line, a hairline 0x21, None
+    /// and dotted the same as the cell).
+    pub fn shared(style: u8) -> u8 {
+        style & 0x31
+    }
+
+    /// What a cell keeps of a style for a line inside the table, set with several cells
+    /// chosen (T4c middle: thick 0x83).
+    pub fn inside(style: u8) -> u8 {
+        if style == THICK { style | 0x80 } else { style }
+    }
+
+    /// How many pixels deep a style is.
+    pub fn depth(style: u8) -> u8 {
+        8 - (style & 0x07).leading_zeros() as u8
+    }
+}
+
+/// How many cells are chosen.
+pub fn chosen(table: &Table) -> usize {
+    table.cells.iter().filter(|c| c.kind == 2 && c.format.state != 0).count()
+}
+
+/// The Borders dialog's OK (T4b to T4e): gives the chosen cells' lines the styles picked for
+/// them: those of the top, right, bottom and left edges, and of the level and the upright
+/// lines inside; None leaves a line as it is. With one cell chosen the edges are the cell's,
+/// and the cells next to it change with it ([`line::shared`]). With several they are the
+/// table's own, which the table record keeps too, and every other line of the chosen cells
+/// is one inside, also towards cells that are not chosen, which do not change (T4b fournone,
+/// T4c row, middle).
+pub fn set_borders(table: &mut Table, styles: [Option<u8>; 6]) {
+    let is_chosen = |c: &Cell| c.kind == 2 && c.format.state != 0;
+    if chosen(table) == 1 {
+        let Some(at) = table.cells.iter().position(is_chosen) else { return };
+        let r = table.cells[at].rect;
+        for (side, style) in styles.into_iter().take(4).enumerate() {
+            let Some(style) = style else { continue };
+            table.cells[at].format.borders[side] = [style, 0];
+            for (_, next) in table.cells.iter_mut().enumerate().filter(|(i, c)| *i != at && c.kind == 2) {
+                let n = next.rect;
+                let beside = n.top < r.bottom - 1 && n.bottom - 1 > r.top;
+                let over = n.left < r.right - 1 && n.right - 1 > r.left;
+                let touches = match side {
+                    0 => over && n.bottom - 1 == r.top,
+                    1 => beside && n.left == r.right - 1,
+                    2 => over && n.top == r.bottom - 1,
+                    _ => beside && n.right - 1 == r.left,
+                };
+                if touches {
+                    next.format.borders[(side + 2) % 4] = [line::shared(style), 0];
+                }
+            }
+        }
+        return;
+    }
+    let all = cells_span(table);
+    for (side, style) in styles.into_iter().take(4).enumerate() {
+        if let Some(style) = style {
+            table.format.borders[side] = [style, 0];
+        }
+    }
+    for cell in table.cells.iter_mut().filter(|c| is_chosen(c)) {
+        let r = cell.rect;
+        let outer = [r.top == all.top, r.right == all.right, r.bottom == all.bottom, r.left == all.left];
+        for (side, outer) in outer.into_iter().enumerate() {
+            let style = if outer { styles[side] } else { styles[4 + side % 2].map(line::inside) };
+            if let Some(style) = style {
+                cell.format.borders[side] = [style, 0];
+            }
+        }
+    }
+}
+
 /// The rectangle the chosen cells span, if any are chosen.
 pub fn chosen_span(table: &Table) -> Option<CellRect> {
     table.cells.iter().filter(|c| c.kind == 2 && c.format.state != 0).map(|c| c.rect).reduce(|a, b| {

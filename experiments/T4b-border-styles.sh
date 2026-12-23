@@ -1,16 +1,17 @@
 #!/bin/bash
 # T4b: line styles in the table palette's Borders dialog (tool 9, at 471,297). T4 found that
-# a click near an edge of the dialog's picture of the chosen cells chooses that edge (its mark
-# turns hollow; a second click undoes that) and that the button showing lines (483,229) pops
+# a click near an edge of the dialog's picture of the chosen cells turns that edge's mark from
+# solid to hollow or back (hollow: the edge does not take the style, as s1 showed; the outer
+# edges start solid) and that the button showing lines (483,229) pops
 # up six styles, 16 pixels apart from y 222: None, Hairline, a line, a thick line, a double
 # line, a dotted line. In a 3 by 3 table that WriteThen makes and WriteNow opens (as T3e and
 # T4), after a fresh boot; each variant logged (docs/T4b/<v>.log), photographed after each
 # step (T4b-<v>-<step>) and at the end after a click far below the text (T4b-<v>), and saved
 # (<v>.wn). OK at 468,322. Cell middles: A 120, B 300, C 420 across, rows 91, 112, 133 down.
-#   s1 … s6    B2, tool 9, the top edge chosen (381,195), style 1 to 6, then OK
-#   nosel      B2, tool 9, no edge chosen, the thick line (4), then OK
-#   all        B2, tool 9, all four edges chosen (top 381,195; left 321,238; bottom 381,283;
-#              right 443,238), the double line (5), then OK
+#   s1 … s6    B2, tool 9, the top edge's mark made hollow (381,195), style 1 to 6, then OK
+#   nosel      B2, tool 9, the marks as they are (all solid), the thick line (4), then OK
+#   all        B2, tool 9, all four marks made hollow (top 381,195; left 321,238; bottom
+#              381,283; right 443,238), the double line (5), then OK
 #   fournone   a drag from A1 to B2, tool 9 (its middle marks are hollow from the start),
 #              None (1), then OK
 # Give variant names to run only those.

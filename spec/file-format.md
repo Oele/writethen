@@ -179,7 +179,7 @@ Bytes 0xf1, 0xf2, 0xf8, 0xf9, 0xfb and 0xfe have not been seen.
 | 1 | 1 | a cell's: 5 in a table just inserted, whose cells are then all chosen; 1 once a click elsewhere took that away (T1c), and in the cells chosen (spec/tables.md, "Choosing cells"); 0 in the others; the table record had 5, 1 or 0, and 2 inside a table (below) | 0, 1, 2, 5 |
 | 2 | 1 | 0 | |
 | 3 | 1 | the fill, a colour table index: 7 white, 0 black (the heading cells of formats 6 and 8); a colour from the table palette's tool 8 is added to the colour table (T3b: index 8) | 0, 7, 8 |
-| 4 | 8 | the lines along the cell's top, right, bottom and left edges, two bytes each: 1 a line, 0 none, then 0 | |
+| 4 | 8 | the lines along the cell's top, right, bottom and left edges, two bytes each: the style (0 none, 1 a line, 3 thick, 5 double, 0x11 dotted, 0xe1 a hairline; spec/tables.md, "The Borders dialog"), then 0 | 0, 1, 3, 5, 0x11, 0x21, 0x83, 0xe1 |
 | 12 | 6 | 0 | |
 | 18 | 8 | the cell's rectangle in points from the table's top left corner: top, left, bottom, right | |
 | 26 | 2 | 0 | |

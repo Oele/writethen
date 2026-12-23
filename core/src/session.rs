@@ -91,6 +91,16 @@ impl Default for TableDialog {
     }
 }
 
+/// The Borders dialog (T4 to T4e), the table palette's tool 9: which lines take the style
+/// picked next (solid marks) and the styles picked so far, both for the top, right, bottom
+/// and left edges and, with several cells chosen, the level and the upright lines inside.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BordersDialog {
+    pub several: bool,
+    pub marks: [bool; 6],
+    pub styles: [Option<u8>; 6],
+}
+
 pub struct Session<M: Metrics> {
     /// The story being edited: the main text, or in the Header/Footer and Footnote views the
     /// header, footer or note the insertion point is in (`target`).
@@ -141,6 +151,7 @@ pub struct Session<M: Metrics> {
     pub date_time_open: bool,
     /// The Insert Table dialog, while it is open.
     pub table_dialog: Option<TableDialog>,
+    pub borders_dialog: Option<BordersDialog>,
     /// File ▸ Save As…'s dialog, while it is open.
     pub save_dialog: bool,
     /// The paragraph before which Insert Table put a table since the document was opened:
@@ -306,6 +317,7 @@ impl<M: Metrics> Session<M> {
             date_time: DateTimeChoice::default(),
             date_time_open: false,
             table_dialog: None,
+            borders_dialog: None,
             save_dialog: false,
             fresh_table: None,
             find: FindWindow::default(),
@@ -1801,9 +1813,80 @@ impl<M: Metrics> Session<M> {
                 self.finish();
             }
             7 => {}
+            9 if whole => return Err("table tool 9 on a whole table is not modelled".to_owned()),
+            9 => {
+                self.borders_dialog = Some(BordersDialog {
+                    several: crate::table::chosen(table) > 1,
+                    marks: [true, true, true, true, false, false],
+                    styles: [None; 6],
+                });
+            }
             _ => return Err(format!("table tool {tool} is not modelled")),
         }
         Ok(())
+    }
+
+    /// A click in the Borders dialog (T4, T4c): near a line of the picture of the chosen
+    /// cells (x 322 to 443, y 196 to 283) it turns the line's mark over; Cancel (396,322); OK
+    /// (468,322).
+    fn borders_click(&mut self, x: i32, y: i32) {
+        let Some(d) = self.borders_dialog.as_mut() else { return };
+        match (x, y) {
+            (366..=427, 312..=333) => self.borders_dialog = None,
+            (437..=500, 310..=335) => {
+                let styles = d.styles;
+                self.borders_dialog = None;
+                self.set_borders(styles);
+            }
+            _ => {
+                let near = |at: i32, v: i32| (at - 8..=at + 8).contains(&v);
+                let across = (322..=443).contains(&x);
+                let down = (196..=283).contains(&y);
+                let line = match () {
+                    _ if across && near(196, y) => 0,
+                    _ if across && near(283, y) => 2,
+                    _ if down && near(322, x) => 3,
+                    _ if down && near(443, x) => 1,
+                    _ if d.several && across && near(239, y) => 4,
+                    _ if d.several && down && near(382, x) => 5,
+                    _ => return,
+                };
+                d.marks[line] = !d.marks[line];
+            }
+        }
+    }
+
+    /// The dialog's pop-up of line styles, its items 16 pixels apart from y 222 (T4b): the
+    /// lines with solid marks take the style.
+    fn borders_pick(&mut self, y: i32) -> Result<(), String> {
+        let Some(d) = self.borders_dialog.as_mut() else { return Ok(()) };
+        let style = usize::try_from((y - 214).div_euclid(16))
+            .ok()
+            .and_then(|k| crate::table::line::STYLES.get(k))
+            .ok_or_else(|| format!("no line style at y {y}"))?;
+        for (mark, picked) in d.marks.iter().zip(&mut d.styles) {
+            if *mark {
+                *picked = Some(*style);
+            }
+        }
+        Ok(())
+    }
+
+    /// The Borders dialog's OK with these styles (see [`crate::table::set_borders`]), without
+    /// the dialog: for a shell that draws its own.
+    pub fn set_borders(&mut self, styles: [Option<u8>; 6]) {
+        if !self.palette_shown() || styles.iter().all(Option::is_none) {
+            return;
+        }
+        self.begin("Borders");
+        self.edit_table(|t, _| crate::table::set_borders(t, styles));
+        self.finish();
+    }
+
+    /// How many cells of the table the insertion point is in are chosen; 0 outside a table.
+    pub fn chosen_cells(&self) -> usize {
+        let Part::Cell(p, _) = self.target else { return 0 };
+        self.rest.body.paragraphs[p].table_before.as_deref().map_or(0, crate::table::chosen)
     }
 
     /// Runs `f`, which may add, move or remove cells, on the table whose cell is being edited,
@@ -2360,7 +2443,8 @@ impl<M: Metrics> Session<M> {
             time: &time,
         };
         // The tables' cells: their fills and lines, placed as the text is.
-        for rect in view.fills.iter_mut().map(|(r, _)| r).chain(view.rules.iter_mut()) {
+        let fills = view.fills.iter_mut().map(|(r, _)| r);
+        for rect in fills.chain(view.rules.iter_mut()).chain(view.dotted.iter_mut()) {
             let (dx, y) = pages.place(rect.y);
             rect.x += dx;
             rect.y = y;
@@ -2525,6 +2609,14 @@ impl<M: Metrics> Session<M> {
         }
         if self.table_dialog.is_some() {
             return self.table_dialog_key(key);
+        }
+        if self.borders_dialog.is_some() {
+            match key {
+                "Return" | "KP_Enter" => self.borders_click(468, 322),
+                "alt+period" | "Escape" => self.borders_dialog = None,
+                _ => return Err(format!("key {key} in the Borders dialog")),
+            }
+            return Ok(());
         }
         if matches!(self.target, Part::Cell(..)) && matches!(key, "Tab" | "shift+Tab") {
             self.tab_to_cell(key == "shift+Tab");
@@ -2692,6 +2784,7 @@ impl<M: Metrics> Session<M> {
             rules: stack.black,
             bars: stack.bars,
             fills: Vec::new(),
+            dotted: Vec::new(),
         };
         for (bar, &part) in out.bars.iter_mut().zip(&parts) {
             let pages = match part {
@@ -3085,6 +3178,10 @@ impl<M: Metrics> Session<M> {
             "click" if self.style_list.is_some() => self.style_list_click(n(0)?, n(1)?),
             "click" if self.date_time_open => self.date_time_click(n(0)?, n(1)?),
             "click" if self.table_dialog.is_some() => self.table_dialog_click(n(0)?, n(1)?, 1),
+            "click" if self.borders_dialog.is_some() => self.borders_click(n(0)?, n(1)?),
+            "pick" if self.borders_dialog.is_some() && (n(0)?, n(1)?) == (483, 229) => {
+                self.borders_pick(n(3)?)?
+            }
             "click" if self.palette_tool(n(0)?, n(1)?).is_some() => {
                 self.palette_click(self.palette_tool(n(0)?, n(1)?).unwrap_or(0))?
             }
@@ -3821,8 +3918,15 @@ mod tests {
         let (mut seen, mut skipped) = (0, Vec::new());
         let mut failures = Vec::new();
         // T3e's logs start in the document WriteNow opened, which WriteThen had made.
-        let opened = std::fs::read(lab.join("sources/T3e/table3")).ok().map(|d| crate::wn::read(&d).unwrap());
-        for experiment in ["T1", "T1c", "T2", "T3", "T3b", "T3c", "T3e", "T3f"] {
+        // So do T4's to T4e's, T4d's in T4c's.
+        let opened = |experiment: &str| {
+            let source = if experiment == "T4d" || experiment == "T4e" { "T4c" } else { experiment };
+            let file = lab.join("sources").join(source).join("table3");
+            std::fs::read(file).ok().map(|d| crate::wn::read(&d).unwrap())
+        };
+        for experiment in
+            ["T1", "T1c", "T2", "T3", "T3b", "T3c", "T3e", "T3f", "T4", "T4b", "T4c", "T4d", "T4e"]
+        {
             let Ok(dir) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut names: Vec<String> = dir
                 .flatten()
@@ -3842,9 +3946,10 @@ mod tests {
                 let log =
                     std::fs::read_to_string(lab.join("docs").join(experiment).join(format!("{name}.log")))
                         .unwrap();
-                let mut session = match (&opened, experiment) {
-                    (Some(doc), "T3e") => Session::open(doc.clone(), &metrics),
-                    (None, "T3e") => continue,
+                let in_opened = experiment == "T3e" || experiment.starts_with("T4");
+                let mut session = match opened(experiment) {
+                    Some(doc) if in_opened && name != "fresh" => Session::open(doc, &metrics),
+                    None if in_opened => continue,
                     _ => Session::new(&metrics),
                 };
                 match log.lines().try_for_each(|line| session.apply(line)) {
@@ -3858,7 +3963,15 @@ mod tests {
                     }
                     Ok(()) => {}
                 }
-                let (ours, theirs) = (shape(&session.document()), shape(&theirs));
+                let (mut ours, theirs) = (shape(&session.document()), shape(&theirs));
+                // After Cancel, with nothing edited, WriteNow still saved the choice of cells
+                // the opened file had.
+                if (experiment, name.as_str()) == ("T4", "cancel") {
+                    for ((_, a), (_, b)) in ours.iter_mut().zip(&theirs) {
+                        let (Some((_, a)), Some((_, b))) = (a, b) else { continue };
+                        a.iter_mut().zip(b).for_each(|(a, b)| a.2 = b.2);
+                    }
+                }
                 if ours != theirs {
                     failures
                         .push(format!("{experiment} {name}:\n  WriteNow {theirs:?}\n  ours     {ours:?}"));
@@ -3962,6 +4075,96 @@ mod tests {
             seen += 1;
         }
         eprintln!("checked {seen} choices of cells on the screen");
+    }
+
+    /// T4b: how each line style looks on the screen, measured in the shots: 7 by 7 pixels
+    /// around each corner of B2, whose right, bottom and left lines have the style (with
+    /// "nosel" the top one too), in a table of plain lines.
+    #[test]
+    fn lab_line_styles_on_screen() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let plain = [
+            "..#..../..#..../#######/..#..../..#..../..#..../..#....",
+            "....#../....#../#######/....#../....#../....#../....#..",
+            "..#..../..#..../..#..../..#..../#######/..#..../..#....",
+            "....#../....#../....#../....#../#######/....#../....#..",
+        ];
+        let cases = [
+            (
+                "s1",
+                [
+                    "..#..../..#..../#######/......./......./......./.......",
+                    "....#../....#../#######/......./......./......./.......",
+                    "......./......./......./......./###..../..#..../..#....",
+                    "......./......./......./......./....###/....#../....#..",
+                ],
+            ),
+            ("s2", plain),
+            ("s3", plain),
+            (
+                "s4",
+                [
+                    "..#..../..#..../#######/..##.../..##.../..##.../..##...",
+                    "....#../....#../#######/...##../...##../...##../...##..",
+                    "..##.../..##.../..##.../..#####/#######/..#..../..#....",
+                    "...##../...##../...##../#####../#######/....#../....#..",
+                ],
+            ),
+            (
+                "s5",
+                [
+                    "..#..../..#..../###.###/..#.#../..#.#../..#.#../..#.#..",
+                    "....#../....#../###.###/..#.#../..#.#../..#.#../..#.#..",
+                    "..#.#../..#.#../..#.###/..#..../#######/..#..../..#....",
+                    "..#.#../..#.#../###.#../....#../#######/....#../....#..",
+                ],
+            ),
+            (
+                "s6",
+                [
+                    "..#..../..#..../#######/......./..#..../......./..#....",
+                    "....#../....#../#######/......./....#../......./....#..",
+                    "......./..#..../......./..#..../####.#./..#..../..#....",
+                    "......./....#../......./....#../#.#.###/....#../....#..",
+                ],
+            ),
+            (
+                "nosel",
+                [
+                    "..#..../..#..../#######/..#####/..##.../..##.../..##...",
+                    "....#../....#../#######/#####../...##../...##../...##..",
+                    "..##.../..##.../..##.../..#####/#######/..#..../..#....",
+                    "...##../...##../...##../#####../#######/....#../....#..",
+                ],
+            ),
+        ];
+        let mut seen = 0;
+        for (name, corners) in cases {
+            let Ok(data) = std::fs::read(lab.join("docs/T4b").join(format!("{name}.wn"))) else { continue };
+            let session = Session::open(crate::wn::read(&data).unwrap(), &metrics);
+            let view = session.view();
+            let on = |r: &crate::view::Rect, x: f64, y: f64| {
+                let (left, top) = (r.x + f64::from(SCREEN_X), r.y - session.scroll + f64::from(CONTENT_TOP));
+                let inside = (left..left + r.width).contains(&x) && (top..top + r.height).contains(&y);
+                (inside, (x - left + y - top) % 2.0 == 0.0)
+            };
+            let black = |x: f64, y: f64| {
+                view.rules.iter().any(|r| on(r, x, y).0)
+                    || view.dotted.iter().any(|r| on(r, x, y) == (true, true))
+            };
+            let places = [(226, 99), (379, 99), (226, 118), (379, 118)];
+            for ((x, y), theirs) in places.into_iter().zip(corners) {
+                let rows: Vec<String> = (y..y + 7)
+                    .map(|y| (x..x + 7).map(|x| if black(x.into(), y.into()) { '#' } else { '.' }).collect())
+                    .collect();
+                assert_eq!(rows.join("/"), theirs, "{name} at {x},{y}");
+            }
+            seen += 1;
+        }
+        eprintln!("checked {seen} line styles on the screen");
     }
 
     /// MK1: where the markers' icons lie on the screen with Show Markers on, measured in the

@@ -31,7 +31,9 @@ pub struct CellBox {
     pub width: f64,
     pub height: f64,
     pub fill: Rgb,
-    pub lines: [bool; 4],
+    /// The style of the line along the top, right, bottom and left edge
+    /// ([`crate::table::line`]).
+    pub lines: [u8; 4],
 }
 
 /// One line on a printed page.
@@ -99,7 +101,7 @@ pub fn table_cells(
             width: f64::from(r.right - r.left),
             height: f64::from(r.bottom - r.top),
             fill: cell.format.fill,
-            lines: cell.format.borders.map(|b| b[0] != 0),
+            lines: cell.format.borders.map(|b| b[0]),
         });
         let layout = crate::table::cell_layout(cell, metrics);
         let (dx, dy) = (left + crate::table::INSET, top + crate::table::INSET);
@@ -454,7 +456,8 @@ mod tests {
             let ours: Vec<(f64, f64, f64, f64, bool)> =
                 pages[0].boxes.iter().map(|b| (b.x, b.y, b.width, b.height, b.fill == Rgb::WHITE)).collect();
             assert_eq!(ours, theirs, "{experiment} {name}");
-            let drawn: usize = pages[0].boxes.iter().map(|b| b.lines.iter().filter(|&&l| l).count()).sum();
+            let drawn: usize =
+                pages[0].boxes.iter().map(|b| b.lines.iter().filter(|&&l| l != 0).count()).sum();
             assert_eq!(drawn, lines, "{experiment} {name}");
             seen += 1;
         }

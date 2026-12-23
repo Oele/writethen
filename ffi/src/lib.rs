@@ -711,6 +711,34 @@ pub unsafe extern "C" fn wt_table_fill(session: *mut WtSession, red: u16, green:
     }
 }
 
+/// The table palette's tool 9, the Borders dialog's OK: six line styles for the chosen cells,
+/// for the top, right, bottom and left edges and the level and the upright lines inside; -1
+/// leaves a line as it is. The styles are those of `wt_print_json`'s boxes, 0 for none.
+///
+/// # Safety
+/// `session` must be a live session and `styles` point to six numbers.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_table_borders(session: *mut WtSession, styles: *const i32) {
+    let Some(s) = (unsafe { self::session(session) }) else { return };
+    if styles.is_null() {
+        return;
+    }
+    let styles = unsafe { std::slice::from_raw_parts(styles, 6) };
+    let style =
+        |k: usize| u8::try_from(styles[k]).ok().filter(|s| writethen_core::table::line::STYLES.contains(s));
+    s.set_borders(std::array::from_fn(style));
+}
+
+/// How many cells are chosen in the table the insertion point is in: 0 outside a table. With
+/// more than one, the Borders dialog also offers the lines inside.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_chosen_cells(session: *mut WtSession) -> usize {
+    unsafe { self::session(session) }.map_or(0, |s| s.chosen_cells())
+}
+
 /// Saves the document as WriteNow 4; returns the bytes and puts their number in `len`.
 ///
 /// # Safety
@@ -900,7 +928,8 @@ fn cell_box_json(b: &print::CellBox) -> String {
 /// paper's top edge and x from its left edge. The rule is the footnote rule's top: half a
 /// point thick, from x 72 for 117.5 points. The boxes are table cells,
 /// `{"x":…,"y":…,"width":…,"height":…,"fill":[r,g,b],"lines":[top,right,bottom,left]}`: fill
-/// the rectangle, then draw a line a point wide inside each edge whose flag is true.
+/// the rectangle, then draw a line inside each edge whose number, its style, is not 0
+/// ([`writethen_core::table::line`]).
 ///
 /// # Safety
 /// `session` must be a live session.
@@ -948,6 +977,7 @@ fn view_json(view: &View, scroll: f64, kind: &str, alert: Option<&str>, palette:
     let pages: Vec<String> = view.pages.iter().map(rect).collect();
     let decorations: Vec<String> = view.decorations.iter().map(view_line_json).collect();
     let rules: Vec<String> = view.rules.iter().map(rect).collect();
+    let dotted: Vec<String> = view.dotted.iter().map(rect).collect();
     let fills: Vec<String> = view
         .fills
         .iter()
@@ -962,7 +992,7 @@ fn view_json(view: &View, scroll: f64, kind: &str, alert: Option<&str>, palette:
         .collect();
     let alert = alert.map_or_else(|| "null".to_owned(), json_string);
     format!(
-        r#"{{"view":"{}","lines":[{}],"highlight":[{}],"caret":{},"pages":[{}],"decorations":[{}],"rules":[{}],"bars":[{}],"fills":[{}],"scroll":{},"alert":{},"palette":{}}}"#,
+        r#"{{"view":"{}","lines":[{}],"highlight":[{}],"caret":{},"pages":[{}],"decorations":[{}],"rules":[{}],"dotted":[{}],"bars":[{}],"fills":[{}],"scroll":{},"alert":{},"palette":{}}}"#,
         kind,
         lines.join(","),
         highlight.join(","),
@@ -970,6 +1000,7 @@ fn view_json(view: &View, scroll: f64, kind: &str, alert: Option<&str>, palette:
         pages.join(","),
         decorations.join(","),
         rules.join(","),
+        dotted.join(","),
         bars.join(","),
         fills.join(","),
         scroll,
@@ -1127,7 +1158,7 @@ mod tests {
             // The first line lies the header (65) and the Page Wrap Factor (24) down the page.
             assert!(json.starts_with(r#"{"view":"document","lines":[{"top":89,"#), "{json}");
             assert!(
-                json.ends_with(r#""pages":[{"x":0,"y":0,"width":612,"height":792}],"decorations":[],"rules":[],"bars":[],"fills":[],"scroll":85,"alert":null,"palette":false}"#),
+                json.ends_with(r#""pages":[{"x":0,"y":0,"width":612,"height":792}],"decorations":[],"rules":[],"dotted":[],"bars":[],"fills":[],"scroll":85,"alert":null,"palette":false}"#),
                 "{json}"
             );
             // Smart quotes turn the straight ones curly.
@@ -1202,6 +1233,11 @@ mod tests {
             wt_table_fill(s, 0x4444, 0, 0);
             let json = take(wt_view_json(s));
             assert!(json.contains(r#""color":[17476,0,0]"#), "{json}");
+            // One cell chosen: a double line on its left edge.
+            assert_eq!(wt_chosen_cells(s), 1);
+            wt_table_borders(s, [-1, -1, -1, 5, -1, -1].as_ptr());
+            let json = take(wt_print_json(s));
+            assert!(json.contains(r#""lines":[1,1,1,5]"#), "{json}");
             let mut len = 0;
             let bytes = wt_save(s, &mut len);
             let data = std::slice::from_raw_parts(bytes, len).to_vec();
