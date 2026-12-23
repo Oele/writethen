@@ -80,9 +80,9 @@ The commands for styles are under Styles.
 | Strike Thru | yes | yes | |
 | Color, with WriteNow's 88 colours | yes | yes | |
 | The current colour and its name in the palette | no | no | The palette shows only the colours to choose. |
-| Superscript, Subscript and None in the menu | part | yes | Mac: selected text moves by one point, as with the keys, not by the menu's larger step. |
+| Superscript, Subscript and None in the menu | yes | yes | |
 | Raising and lowering by a point with ⌘H and ⌘L | yes | yes | |
-| Check marks for the selected text's format | part | yes | Mac: Superscript and Subscript are never checked. |
+| Check marks for the selected text's format | yes | yes | |
 | Fonts and styles in the menus shown as they look | no | no | The menus show every name in the system's font. |
 
 ## View

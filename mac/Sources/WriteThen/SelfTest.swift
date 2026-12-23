@@ -86,6 +86,12 @@ final class SelfTest {
         controller.copy(with: "alt+c")
         expect(NSPasteboard.general.string(forType: .string) == "Dear", "copied a word")
         picture(controller, "3-selected")
+        let raised = { controller.shown.lines[0].pieces[0].vertical }
+        choose("Style", "Superscript", in: controller)
+        expect(raised() > 1, "Superscript from the menu: \(raised()) points up")
+        expect(controller.format.vertical > 0, "and checked in the menu")
+        choose("Style", "None", in: controller)
+        expect(raised() == 0, "None puts it back")
 
         let copy = folder.appendingPathComponent("letter.txt")
         var saved = false

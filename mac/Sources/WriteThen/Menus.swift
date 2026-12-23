@@ -208,10 +208,22 @@ final class MainMenu: NSObject, NSMenuDelegate {
             item("Extend", checked: has(.extend)) { $0.setStyle(.extend) },
             item("Strike Thru", checked: { $0.format.strike }) { $0.setStyle(.strike) }, line,
             CommandItem("Color…") { Dialogs.colour($0) }, line,
-            pressing("Superscript", "alt+h", "h"),
+            raising("Superscript", "h", .superscript) { $0.format.vertical > 0 },
             item("None", checked: { $0.format.vertical == 0 }) { $0.setStyle(.noScript) },
-            pressing("Subscript", "alt+l", "l"),
+            raising("Subscript", "l", .subscript) { $0.format.vertical < 0 },
         ])
+    }
+
+    /// Superscript or Subscript. Their keys move selected text by a point, the menu by three eighths of
+    /// the font's height (spec/pictures.md).
+    private func raising(
+        _ title: String, _ key: String, _ kind: Session.StyleItem, checked: @escaping (DocumentWindowController) -> Bool
+    ) -> NSMenuItem {
+        CommandItem(title, key, state: { .init(checked: checked($0)) }) { controller in
+            let event = NSApp.currentEvent
+            let pressed = event?.type == .keyDown && event?.charactersIgnoringModifiers?.lowercased() == key
+            controller.act { if pressed { $0.key("alt+\(key)") } else { $0.setStyle(kind) } }
+        }
     }
 
     /// These two show for a character style being defined only.
