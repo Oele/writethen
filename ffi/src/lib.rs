@@ -1233,7 +1233,8 @@ mod tests {
             wt_table_fill(s, 0x4444, 0, 0);
             let json = take(wt_view_json(s));
             assert!(json.contains(r#""color":[17476,0,0]"#), "{json}");
-            // One cell chosen: a double line on its left edge.
+            // In a table just inserted the edges are the table's own: a double line on its left
+            // one goes to the first cell, which is there.
             assert_eq!(wt_chosen_cells(s), 1);
             wt_table_borders(s, [-1, -1, -1, 5, -1, -1].as_ptr());
             let json = take(wt_print_json(s));
@@ -1245,6 +1246,7 @@ mod tests {
             let doc = writethen_core::wn::read(&data).unwrap();
             let table = doc.body.paragraphs.iter().find_map(|p| p.table_before.as_deref()).unwrap();
             assert_eq!(table.cells.len(), 8);
+            assert_eq!(table.format.borders[3], [5, 0]);
             wt_session_free(s);
         }
     }

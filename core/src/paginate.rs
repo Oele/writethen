@@ -42,9 +42,11 @@ impl PageFrame {
     }
 
     /// How far apart the page breaks lie: 631 points on US Letter with 65-point header and
-    /// footer and the factor 24.
+    /// footer and the factor 24. Where header and footer leave no room (a header of many
+    /// lines, a damaged file) half an inch, so that every page takes at least a line; what
+    /// WriteNow does then is unknown.
     pub fn window(&self) -> f64 {
-        self.paper_height - self.header - self.footer - self.wrap - BEYOND_WRAP
+        (self.paper_height - self.header - self.footer - self.wrap - BEYOND_WRAP).max(36.0)
     }
 
     /// The middle of the room between header and footer, from the paper's top: where each
@@ -353,6 +355,14 @@ mod tests {
         assert_eq!(summary(&pages[25..]), [(15, 73.0)]);
         assert_eq!(pages[2].paper_y(pages[2].start + 16.0), 92.0);
         assert_eq!(summary(&paginate(&[], &[], &LETTER)), [(0, 80.0)]);
+    }
+
+    /// A header taller than the paper: a page for every two lines, and an end to it.
+    #[test]
+    fn no_room() {
+        let frame = PageFrame { header: 900.0, ..LETTER };
+        assert_eq!(paginate_plain(&column(10, 16.0), &frame).len(), 5);
+        assert_eq!(paginate_plain(&column(3, 100.0), &frame).len(), 3);
     }
 
     #[test]

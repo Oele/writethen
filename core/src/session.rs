@@ -152,13 +152,15 @@ pub struct Session<M: Metrics> {
     /// The Insert Table dialog, while it is open.
     pub table_dialog: Option<TableDialog>,
     pub borders_dialog: Option<BordersDialog>,
+    /// The marks the Borders dialog had at its last OK, which it opens with (T4c mixed).
+    border_marks: [bool; 6],
     /// File ▸ Save As…'s dialog, while it is open.
     pub save_dialog: bool,
-    /// The paragraph before which Insert Table put a table since the document was opened:
-    /// the palette's tools then act on the whole table, whatever cells are chosen (T3c; in a
-    /// table WriteNow opened they act on the chosen cells, T3e). What ends this other than
-    /// opening the document again is not known yet (T3f).
-    fresh_table: Option<usize>,
+    /// The paragraph after a table inserted or edited since the document was opened: the
+    /// palette's tools then act on the whole table, whatever cells are chosen (T3c; T4f type2:
+    /// a letter typed in a cell is enough). Only the first tool used in a table just opened
+    /// goes by the chosen cells (T3e). It lasts until the document is opened again (T3f).
+    whole_table: Option<usize>,
     /// The Find/Replace window. Its fields and check boxes keep their state while WriteNow
     /// runs, also from one document to the next.
     pub find: FindWindow,
@@ -234,6 +236,8 @@ mod find_window {
 struct Snapshot {
     story: Story,
     selection: Selection,
+    /// In a table cell, which one, and the table (the cell's own text is in `story`).
+    table: Option<(usize, usize, Box<crate::document::Table>)>,
 }
 
 struct UndoStep {
@@ -318,8 +322,9 @@ impl<M: Metrics> Session<M> {
             date_time_open: false,
             table_dialog: None,
             borders_dialog: None,
+            border_marks: [true, true, true, true, false, false],
             save_dialog: false,
-            fresh_table: None,
+            whole_table: None,
             find: FindWindow::default(),
             alert: None,
             pending: None,
@@ -428,7 +433,11 @@ impl<M: Metrics> Session<M> {
     }
 
     fn snapshot(&self) -> Snapshot {
-        Snapshot { story: self.story.clone(), selection: self.selection }
+        let table = match self.target {
+            Part::Cell(p, c) => self.rest.body.paragraphs[p].table_before.clone().map(|t| (p, c, t)),
+            _ => None,
+        };
+        Snapshot { story: self.story.clone(), selection: self.selection, table }
     }
 
     /// Starts an undoable step with what is there now as the state Undo goes back to.
@@ -440,6 +449,9 @@ impl<M: Metrics> Session<M> {
 
     /// Records the state after the step, which Redo puts back.
     fn finish(&mut self) {
+        if let Part::Cell(p, _) = self.target {
+            self.whole_table = Some(p);
+        }
         self.grow_band();
         let after = self.snapshot();
         if let Some(step) = &mut self.undo {
@@ -471,6 +483,11 @@ impl<M: Metrics> Session<M> {
         let Some(step) = &mut self.undo else { return };
         let state = if step.undone { step.after.clone() } else { step.before.clone() };
         step.undone = !step.undone;
+        // What the palette's tools did to a table goes back with its text (T4c undo).
+        if let Some((p, c, table)) = state.table {
+            self.rest.body.paragraphs[p].table_before = Some(table);
+            self.target = Part::Cell(p, c);
+        }
         self.story = state.story;
         self.selection = state.selection;
         self.typing = None;
@@ -1725,7 +1742,7 @@ impl<M: Metrics> Session<M> {
         tail.table_before = Some(Box::new(table));
         self.story.paragraphs.insert(at.paragraph + 1, tail);
         self.finish();
-        self.fresh_table = Some(at.paragraph + 1);
+        self.whole_table = Some(at.paragraph + 1);
         self.retarget(Part::Cell(at.paragraph + 1, 0));
         self.caret(Position::new(0, 0));
     }
@@ -1736,8 +1753,8 @@ impl<M: Metrics> Session<M> {
         self.retarget(Part::Body);
         self.begin("Clear");
         self.story.paragraphs[p].table_before = None;
-        if self.fresh_table == Some(p) {
-            self.fresh_table = None;
+        if self.whole_table == Some(p) {
+            self.whole_table = None;
         }
         self.caret(Position::new(p, 0));
         self.finish();
@@ -1769,12 +1786,12 @@ impl<M: Metrics> Session<M> {
     }
 
     /// A click on the table palette's tool (T3 to T3e). The tools act on the chosen cells
-    /// (T3e), but in a table inserted since the document was opened or made, on the whole
-    /// table (T3c; see `fresh_table`). Tool 7 is dimmed; tool 9's Borders dialog, and the
-    /// scissors on a whole table, are not modelled.
+    /// (T3e), but in a table inserted or edited since the document was opened, on the whole
+    /// table (T3c, T4f; see `whole_table`). Tool 7 is dimmed; tool 9 opens the Borders dialog. The
+    /// scissors on a whole table are not modelled.
     fn palette_click(&mut self, tool: i32) -> Result<(), String> {
         let Part::Cell(p, _) = self.target else { return Ok(()) };
-        let whole = self.fresh_table == Some(p);
+        let whole = self.whole_table == Some(p);
         let Some(table) = self.rest.body.paragraphs[p].table_before.as_deref() else { return Ok(()) };
         let span = crate::table::chosen_span(table).filter(|_| !whole).unwrap_or(table.rect);
         match tool {
@@ -1813,11 +1830,10 @@ impl<M: Metrics> Session<M> {
                 self.finish();
             }
             7 => {}
-            9 if whole => return Err("table tool 9 on a whole table is not modelled".to_owned()),
             9 => {
                 self.borders_dialog = Some(BordersDialog {
                     several: crate::table::chosen(table) > 1,
-                    marks: [true, true, true, true, false, false],
+                    marks: self.border_marks,
                     styles: [None; 6],
                 });
             }
@@ -1835,6 +1851,7 @@ impl<M: Metrics> Session<M> {
             (366..=427, 312..=333) => self.borders_dialog = None,
             (437..=500, 310..=335) => {
                 let styles = d.styles;
+                self.border_marks = d.marks;
                 self.borders_dialog = None;
                 self.set_borders(styles);
             }
@@ -1873,17 +1890,36 @@ impl<M: Metrics> Session<M> {
     }
 
     /// The Borders dialog's OK with these styles (see [`crate::table::set_borders`]), without
-    /// the dialog: for a shell that draws its own.
+    /// the dialog: for a shell that draws its own. It is an edit also when no style was
+    /// picked (T4f ok2). In a table just inserted they go to the
+    /// table record alone, whose lines do not show (T4c fresh).
     pub fn set_borders(&mut self, styles: [Option<u8>; 6]) {
-        if !self.palette_shown() || styles.iter().all(Option::is_none) {
+        if !self.palette_shown() {
             return;
         }
-        self.begin("Borders");
-        self.edit_table(|t, _| crate::table::set_borders(t, styles));
+        let Part::Cell(p, _) = self.target else { return };
+        self.begin("Set Cell Border");
+        let whole = self.whole_table == Some(p);
+        self.edit_table(|t, _| crate::table::set_borders(t, styles, whole));
+        if self.chosen_cells() == 1 {
+            if whole {
+                // The insertion point goes to the first cell (T4c fresh, B2 clicked; T4c
+                // neighbour, A2 clicked).
+                let step = self.undo.take();
+                self.retarget(Part::Cell(p, 0));
+                self.undo = step;
+                self.caret(Position::new(0, 0));
+                self.choose_cell();
+            } else {
+                // The cell's text is selected (T4 top, T4b s3, T4c undo).
+                self.select_cell_text();
+            }
+        }
+        // From now on the dialog is about the whole table (T4c again, neighbour).
         self.finish();
     }
 
-    /// How many cells of the table the insertion point is in are chosen; 0 outside a table.
+    /// How many cells are chosen in the table the insertion point is in; 0 outside a table.
     pub fn chosen_cells(&self) -> usize {
         let Part::Cell(p, _) = self.target else { return 0 };
         self.rest.body.paragraphs[p].table_before.as_deref().map_or(0, crate::table::chosen)
@@ -1984,10 +2020,15 @@ impl<M: Metrics> Session<M> {
         let Some(next) = next else { return };
         self.retarget(Part::Cell(p, next));
         self.choose_cell();
+        self.select_cell_text();
+        self.typing = None;
+    }
+
+    /// Selects all the text of the cell being edited.
+    fn select_cell_text(&mut self) {
         let last = self.story.paragraphs.len() - 1;
         let end = Position::new(last, self.story.paragraphs[last].text().len());
         self.selection = Selection { anchor: Position::new(0, 0), active: end, goal_x: None };
-        self.typing = None;
     }
 
     fn layout_of(&self, part: Part) -> Layout {
@@ -3920,12 +3961,12 @@ mod tests {
         // T3e's logs start in the document WriteNow opened, which WriteThen had made.
         // So do T4's to T4e's, T4d's in T4c's.
         let opened = |experiment: &str| {
-            let source = if experiment == "T4d" || experiment == "T4e" { "T4c" } else { experiment };
+            let source = if ["T4d", "T4e", "T4f"].contains(&experiment) { "T4c" } else { experiment };
             let file = lab.join("sources").join(source).join("table3");
             std::fs::read(file).ok().map(|d| crate::wn::read(&d).unwrap())
         };
         for experiment in
-            ["T1", "T1c", "T2", "T3", "T3b", "T3c", "T3e", "T3f", "T4", "T4b", "T4c", "T4d", "T4e"]
+            ["T1", "T1c", "T2", "T3", "T3b", "T3c", "T3e", "T3f", "T4", "T4b", "T4c", "T4d", "T4e", "T4f"]
         {
             let Ok(dir) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut names: Vec<String> = dir
@@ -3964,9 +4005,9 @@ mod tests {
                     Ok(()) => {}
                 }
                 let (mut ours, theirs) = (shape(&session.document()), shape(&theirs));
-                // After Cancel, with nothing edited, WriteNow still saved the choice of cells
+                // With nothing edited, or that undone, WriteNow still saved the choice of cells
                 // the opened file had.
-                if (experiment, name.as_str()) == ("T4", "cancel") {
+                if matches!((experiment, name.as_str()), ("T4", "cancel") | ("T4c", "undo")) {
                     for ((_, a), (_, b)) in ours.iter_mut().zip(&theirs) {
                         let (Some((_, a)), Some((_, b))) = (a, b) else { continue };
                         a.iter_mut().zip(b).for_each(|(a, b)| a.2 = b.2);

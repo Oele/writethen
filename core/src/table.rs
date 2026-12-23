@@ -224,13 +224,13 @@ pub fn chosen(table: &Table) -> usize {
 /// The Borders dialog's OK (T4b to T4e): gives the chosen cells' lines the styles picked for
 /// them: those of the top, right, bottom and left edges, and of the level and the upright
 /// lines inside; None leaves a line as it is. With one cell chosen the edges are the cell's,
-/// and the cells next to it change with it ([`line::shared`]). With several they are the
-/// table's own, which the table record keeps too, and every other line of the chosen cells
-/// is one inside, also towards cells that are not chosen, which do not change (T4b fournone,
-/// T4c row, middle).
-pub fn set_borders(table: &mut Table, styles: [Option<u8>; 6]) {
+/// and the cells next to it change with it ([`line::shared`]). With several, or when the
+/// palette acts on the `whole` table (T4c fresh, neighbour), they are the table's own, which
+/// the table record keeps too, and every other line of the chosen cells is one inside, also
+/// towards cells that are not chosen, which do not change (T4b fournone, T4c row, middle).
+pub fn set_borders(table: &mut Table, styles: [Option<u8>; 6], whole: bool) {
     let is_chosen = |c: &Cell| c.kind == 2 && c.format.state != 0;
-    if chosen(table) == 1 {
+    if chosen(table) == 1 && !whole {
         let Some(at) = table.cells.iter().position(is_chosen) else { return };
         let r = table.cells[at].rect;
         for (side, style) in styles.into_iter().take(4).enumerate() {
@@ -358,8 +358,8 @@ pub fn remove_columns(table: &mut Table) {
 
 /// The table palette's tool 2 with chosen cells (T3e addrow: B2 chosen, one empty row below
 /// the second, chosen; T3c with the whole table: as many rows as it has, below it): as many
-/// rows as the chosen cells span go below them, copies of the last of those rows emptied, and
-/// the cells below move down. The table record's rectangle grows by twice their height. The
+/// rows as the chosen cells span go below them, copies of those rows emptied (T4f fill2: B2
+/// filled, the middle one of three new rows has its colour), and the cells below move down. The table record's rectangle grows by twice their height. The
 /// new cells are the chosen ones.
 pub fn add_rows_below(table: &mut Table, span: CellRect, metrics: &dyn Metrics) {
     let mut tops: Vec<i16> = table
@@ -370,9 +370,12 @@ pub fn add_rows_below(table: &mut Table, span: CellRect, metrics: &dyn Metrics) 
         .collect();
     tops.sort_unstable();
     tops.dedup();
-    let Some(&last) = tops.last() else { return };
-    let row: Vec<Cell> =
-        table.cells.iter().filter(|c| c.kind == 2 && c.rect.top == last).map(emptied).collect();
+    if tops.is_empty() {
+        return;
+    }
+    let row =
+        |&top: &i16| table.cells.iter().filter(|c| c.kind == 2 && c.rect.top == top).map(emptied).collect();
+    let rows: Vec<Vec<Cell>> = tops.iter().map(row).collect();
     let (before, record) = (cells_bottom(table), table.rect.bottom);
     let at = span.bottom - 1;
     // Rows of one point first, at the place; the cells below move past them; refit gives every
@@ -385,9 +388,8 @@ pub fn add_rows_below(table: &mut Table, span: CellRect, metrics: &dyn Metrics) 
             c.rect.bottom += n;
         }
     }
-    for top in at..at + n {
-        for c in &row {
-            let mut cell = c.clone();
+    for (top, row) in (at..).zip(rows) {
+        for mut cell in row {
             cell.rect.top = top;
             cell.rect.bottom = top + 2;
             cell.format.state = state::CHOSEN;
