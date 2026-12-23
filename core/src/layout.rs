@@ -377,9 +377,12 @@ fn line_height(p: &Paragraph, metrics: &dyn Metrics, range: Range<usize>) -> (f6
         Some(c) => range.start + c.len_utf8(),
         None => range.start,
     };
-    let (font_ascent, font_descent) = metrics.vertical(p.format_at(after_first));
+    // An empty paragraph's line is as high as its mark, whatever is chosen for typing there
+    // (E6 sizeleave: 18 points chosen, and the line stayed 16 pixels high).
+    let empty = p.mark.as_ref().filter(|_| p.text().is_empty());
+    let (font_ascent, font_descent) = metrics.vertical(empty.unwrap_or_else(|| p.format_at(after_first)));
     if range.is_empty() {
-        measure(p.format_at(range.start));
+        measure(empty.unwrap_or_else(|| p.format_at(range.start)));
     }
     let mut at = 0;
     for run in p.runs() {

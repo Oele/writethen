@@ -97,8 +97,13 @@ fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
             format!("click {x} {y} {count}")
         }
         23..=24 => {
+            // A drag, or with the button up a Shift-click.
+            let up = n.next(2) == 0;
+            if up {
+                s.release();
+            }
             s.extend_view(x, y);
-            format!("extend {x} {y}")
+            format!("extend {x} {y} {up}")
         }
         25 => {
             let command = n.of(&[StyleCommand::Plain, StyleCommand::Bold, StyleCommand::Superscript]);
@@ -167,6 +172,17 @@ fn round_trip(doc: &Document, metrics: &ScreenMetrics) -> Result<(), String> {
     differ(doc, &back).map_or(Ok(()), |d| Err(format!("written and read: {d}")))
 }
 
+/// Whether the selection's ends lie in the text being edited.
+fn selection_in_text(s: &Session<&ScreenMetrics>) -> Result<(), String> {
+    for at in [s.selection.anchor, s.selection.active] {
+        let text = s.story.paragraphs.get(at.paragraph).map(|p| p.text());
+        if text.is_none_or(|t| !t.is_char_boundary(at.offset)) {
+            return Err(format!("the selection ends outside the text, at {at:?}: {text:?}"));
+        }
+    }
+    Ok(())
+}
+
 /// The document without which cells are chosen, which Undo need not put back.
 fn unchosen(mut doc: Document) -> Document {
     for table in doc.body.paragraphs.iter_mut().filter_map(|p| p.table_before.as_deref_mut()) {
@@ -192,6 +208,8 @@ fn main() {
         std::fs::read_to_string(std::path::Path::new(&lab).join("metrics.txt")).expect("metrics.txt");
     let metrics = ScreenMetrics::parse(&metrics);
     panic::set_hook(Box::new(|info| *PLACE.lock().unwrap() = info.to_string().replace('\n', " ")));
+    // What each step did, for a session that went wrong.
+    let trace = std::env::var_os("WNMONKEY_TRACE").is_some();
     let mut wrong = 0;
     for seed in first..first + seeds {
         let mut numbers = Numbers((seed as u64 * 0x9e37_79b9_7f4a_7c15) | 1);
@@ -202,13 +220,26 @@ fn main() {
                 log.push("?".to_owned());
                 let done = step(&mut session, &mut numbers);
                 *log.last_mut().unwrap() = done;
+                if trace {
+                    let (a, b) = (session.selection.anchor, session.selection.active);
+                    let ends = format!("{}:{} to {}:{}", a.paragraph, a.offset, b.paragraph, b.offset);
+                    let last = log.last().unwrap();
+                    println!("{k:4} {last}  [{ends}, {}, {:?}]", session.undo_item(), session.alert);
+                }
+                selection_in_text(&session)?;
                 let _ = session.view();
                 if k % 10 == 9 {
                     let doc = session.document();
+                    if doc.body.notes() != doc.footnotes.len() {
+                        let (refs, notes) = (doc.body.notes(), doc.footnotes.len());
+                        return Err(format!("references and notes: {refs} and {notes}"));
+                    }
                     round_trip(&doc, &metrics)?;
                     log.push("undo, redo".to_owned());
                     session.undo();
+                    selection_in_text(&session)?;
                     session.undo();
+                    selection_in_text(&session)?;
                     if let Some(d) = differ(&unchosen(doc), &unchosen(session.document())) {
                         return Err(format!("Undo and Redo: {d}"));
                     }
@@ -225,7 +256,7 @@ fn main() {
         println!(
             "seed {seed}, step {}: {what}\n    after: {}",
             log.len(),
-            log[log.len().saturating_sub(40)..].join(" | ")
+            log[log.len().saturating_sub(60)..].join(" | ")
         );
     }
     println!("{seeds} sessions of {steps} steps, {wrong} went wrong");

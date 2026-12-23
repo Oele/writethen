@@ -569,6 +569,25 @@ fn drop_last_mark(story: &mut Story) {
     if story.paragraphs.len() > 1 && story.paragraphs.last().is_some_and(|p| p.text().is_empty()) {
         story.paragraphs.pop();
     }
+    // A record before it is not the mark's then, but what typing at the end gets (E6 last).
+    if let Some(last) = story.paragraphs.last_mut()
+        && let Some(mark) = last.mark.take()
+        && !last.text().is_empty()
+    {
+        last.hold(last.text().len(), &mark);
+    }
+}
+
+/// Gives the places in a story, now read, the formats that typing there gets.
+fn hold_places(story: &mut Story, places: &mut Vec<(Position, CharFormat)>) {
+    for (at, format) in places.drain(..) {
+        if let Some(p) = story.paragraphs.get_mut(at.paragraph)
+            && !p.text().is_empty()
+            && p.text().is_char_boundary(at.offset)
+        {
+            p.hold(at.offset, &format);
+        }
+    }
 }
 
 fn story(
@@ -583,6 +602,8 @@ fn story(
     // A table being read, with the position in its last cell (T1).
     let mut table: Option<(Table, Position)> = None;
     let mut pending: Vec<u8> = Vec::new();
+    // Places where typing has a format of its own, in the main text and in the last cell.
+    let (mut places, mut cell_places) = (Vec::new(), Vec::new());
     let flush = |story: &mut Story, pos: &mut Position, pending: &mut Vec<u8>, format: &CharFormat| {
         if !pending.is_empty() {
             *pos = story.insert(*pos, &mac_roman::decode(pending), format);
@@ -602,10 +623,14 @@ fn story(
             open = Some(pos.paragraph);
         }
         let mut at = 0;
+        // Whether the last thing read was a character record; the format of the first of several.
+        let mut named = false;
+        let mut first = None;
         while at < text.len() {
             let start = text[at];
             if record::MARKERS.contains(&start) {
                 at += 1;
+                named = false;
                 let c = match start {
                     // Mac OS Roman has no soft hyphen; Unicode's is U+00AD.
                     record::SOFT_HYPHEN => '\u{ad}',
@@ -629,7 +654,9 @@ fn story(
                         Some(_) => fields.push(next_byte(text, &mut at).ok_or(ReadError::Truncated)?),
                     }
                 }
+                let in_table = table.is_some();
                 let (s, p) = target(&mut story, &mut pos, &mut table);
+                named &= pending.is_empty() && start == record::CHAR;
                 flush(s, p, &mut pending, &format);
                 // The ruler the text has here: a record holds until the next one, also from
                 // cell to cell and past a table's end.
@@ -637,10 +664,18 @@ fn story(
                 match start {
                     record::CHAR => {
                         format = char_format(&fields, fonts, colors).unwrap_or(format);
-                        // An empty paragraph keeps the format typing there gets (T1 f8: white
-                        // text records, then a black one, in a black cell; ST1 pnewcenter: a
-                        // record right before a paragraph's mark).
-                        s.paragraphs[p.paragraph].set_empty_format(&format);
+                        // An empty paragraph keeps the format typing there gets. Where its mark
+                        // has another one, a second record gives that (E6 leave, back: a line
+                        // made bold and left; the text typed there later was bold).
+                        // The same goes for a place in the text (E6 word).
+                        if !named {
+                            s.paragraphs[p.paragraph].set_empty_format(&format);
+                            first = Some(format.clone());
+                        } else if let Some(f) = first.take() {
+                            let places = if in_table { &mut cell_places } else { &mut places };
+                            places.push((*p, f));
+                        }
+                        named = true;
                     }
                     record::PARA => {
                         // Story::insert gives each new paragraph the ruler of the one before.
@@ -658,6 +693,7 @@ fn story(
                             if let Some((t, at)) = table.as_mut() {
                                 if let Some(last) = t.cells.last_mut() {
                                     drop_last_mark(&mut last.story);
+                                    hold_places(&mut last.story, &mut cell_places);
                                 }
                                 let paragraph = Paragraph::new("", format.clone(), ruler);
                                 t.cells.push(Cell {
@@ -681,6 +717,7 @@ fn story(
                             if let Some((mut t, _)) = table.take() {
                                 if let Some(last) = t.cells.last_mut() {
                                     drop_last_mark(&mut last.story);
+                                    hold_places(&mut last.story, &mut cell_places);
                                 }
                                 let after = &mut story.paragraphs[pos.paragraph];
                                 after.table_before = Some(Box::new(t));
@@ -712,6 +749,7 @@ fn story(
     if story.paragraphs.last().is_none_or(|p| p.table_before.is_none()) {
         drop_last_mark(&mut story);
     }
+    hold_places(&mut story, &mut places);
     Ok(story)
 }
 

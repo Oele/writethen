@@ -100,7 +100,7 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
         (doc.footers.first().cloned().unwrap_or_else(default_footer), FOOTER_STYLE),
     ];
     let (mut headers, mut footers) = (doc.headers.iter().skip(1), doc.footers.iter().skip(1));
-    for c in doc.body.text().chars() {
+    for c in doc.body.markers() {
         match c {
             special::HEADER => {
                 hf_stories.push((headers.next().cloned().unwrap_or_else(default_header), HEADER_STYLE))
@@ -137,7 +137,7 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
         Pages::Odd => flags & !PAGES_BOTH | PAGES_ODD,
         Pages::Even => flags & !PAGES_BOTH,
     };
-    for c in doc.body.text().chars() {
+    for c in doc.body.markers() {
         let (flags, block) = match c {
             special::FOOTNOTE => (ATTACHED_FOOTNOTE, footnotes.next()),
             special::HEADER => {
@@ -569,6 +569,14 @@ impl Encoder {
         self.after_table = true;
     }
 
+    fn char_record(&mut self, b: &mut TextBlock, t: &mut Tables, f: &CharFormat, char_style: u8, para: u8) {
+        let mut fields = char_fields(f, t);
+        fields.extend([char_style, f.style, para, 0]);
+        record(&mut b.bytes, 0xff, &fields);
+        b.char_records = true;
+        self.chars = (f.clone(), char_style, para);
+    }
+
     fn paragraph(&mut self, p: &Paragraph, b: &mut TextBlock, tables: &mut Tables) {
         let style = self.style;
         {
@@ -576,14 +584,10 @@ impl Encoder {
             // The paragraph's style: 0 in the model stands for the story's own.
             let para_style = if wanted.style == 0 { style } else { wanted.style };
             if std::mem::take(&mut self.after_table) {
-                let first = &p.runs()[0].format;
+                let first = p.held_at(0).unwrap_or(&p.runs()[0].format);
                 let state = (first.clone(), 0, para_style);
                 if state != self.chars {
-                    let mut fields = char_fields(first, tables);
-                    fields.extend([0, first.style, para_style, 0]);
-                    record(&mut b.bytes, 0xff, &fields);
-                    b.char_records = true;
-                    self.chars = state;
+                    self.char_record(b, tables, first, 0, para_style);
                 }
             }
             if (self.first && style != BODY) || *wanted != self.para {
@@ -594,43 +598,52 @@ impl Encoder {
                 self.para = wanted.clone();
             }
             let mut at = 0;
+            // Places where typing gets a format of its own have a record before the text's (E6).
+            let mut held = p.held().iter().peekable();
             for run in p.runs() {
-                let text = &p.text()[at..at + run.len];
-                at += run.len;
-                if text.is_empty() {
-                    continue;
+                let end = at + run.len;
+                while at < end {
+                    while let Some((_, f)) = held.next_if(|(h, _)| *h == at) {
+                        self.char_record(b, tables, f, 0, para_style);
+                    }
+                    let stop = held.peek().map_or(end, |(h, _)| *h).min(end);
+                    let text = &p.text()[at..stop];
+                    // WriteNow gives a footnote reference the Footnote Reference Style and a
+                    // footnote's number the Footnote Number Style (F3); the document model keeps
+                    // no character styles, so the writer recognises the two.
+                    let char_style = match text {
+                        t if t == special::FOOTNOTE.to_string() => FOOTNOTE_REFERENCE_STYLE,
+                        t if t == special::FOOTNOTE_NUMBER.to_string() => FOOTNOTE_NUMBER_STYLE,
+                        _ => 0,
+                    };
+                    let state = (run.format.clone(), char_style, para_style);
+                    if (self.first && style != BODY) || state != self.chars {
+                        self.char_record(b, tables, &run.format, char_style, para_style);
+                    }
+                    self.first = false;
+                    put_text(&mut b.bytes, text);
+                    at = stop;
                 }
-                // WriteNow gives a footnote reference the Footnote Reference Style and a footnote's
-                // number the Footnote Number Style (F3); the document model keeps no character
-                // styles, so the writer recognises the two.
-                let char_style = match text {
-                    t if t == special::FOOTNOTE.to_string() => FOOTNOTE_REFERENCE_STYLE,
-                    t if t == special::FOOTNOTE_NUMBER.to_string() => FOOTNOTE_NUMBER_STYLE,
-                    _ => 0,
-                };
-                let state = (run.format.clone(), char_style, para_style);
-                if (self.first && style != BODY) || state != self.chars {
-                    let mut fields = char_fields(&run.format, tables);
-                    fields.extend([char_style, run.format.style, para_style, 0]);
-                    record(&mut b.bytes, 0xff, &fields);
-                    b.char_records = true;
-                    self.chars = state;
+            }
+            for (_, f) in held {
+                self.char_record(b, tables, f, 0, para_style);
+            }
+            // An empty paragraph has the format typing there gets before its mark's (E6
+            // leave); a first one still names its style.
+            if p.text().is_empty() {
+                let empty = &p.runs()[0].format;
+                // Also where the text before has the same format: with one record, the mark's
+                // would be the one for typing.
+                let marked = p.mark.as_ref().is_some_and(|m| m != empty);
+                if (self.first && style != BODY) || marked || *empty != self.chars.0 {
+                    self.char_record(b, tables, empty, 0, para_style);
                 }
-                self.first = false;
-                put_text(&mut b.bytes, text);
+                if style != BODY {
+                    self.first = false;
+                }
             }
-            // An empty paragraph has the format typing there gets, on its mark; a first one
-            // still names its style.
-            let empty = &p.runs()[0].format;
-            if p.text().is_empty() && ((self.first && style != BODY) || *empty != self.chars.0) {
-                let mut fields = char_fields(empty, tables);
-                fields.extend([0, empty.style, para_style, 0]);
-                record(&mut b.bytes, 0xff, &fields);
-                b.char_records = true;
-                self.chars = (empty.clone(), 0, para_style);
-            }
-            if p.text().is_empty() && style != BODY {
-                self.first = false;
+            if let Some(mark) = p.mark.as_ref().filter(|m| **m != self.chars.0) {
+                self.char_record(b, tables, mark, 0, para_style);
             }
             b.bytes.push(0x0d);
         }

@@ -14,6 +14,24 @@
 #   emptied    "Alpha", Return, Bold, "b", Delete, Return, "z"
 #   first      a new document: Bold, Return, Bold, "z"
 #   selected   three lines; Select All, Bold; a click in line 2, "z"
+#   menu       three lines; a click in line 2, Bold; the Edit menu photographed (E6-menu-edit:
+#              what Undo names, if anything), a click at the end of line 3, the menu again
+#              (E6-menu-after)
+#   undo       three lines; a click in line 2, Bold, Undo, "z"
+#   undoaway   the same with a click at the end of line 3 before Undo, then a click in line 2
+#   word       "Alpha bravo", a click between the words, Bold, a click at the end, a click
+#              between the words again, "z": is it kept there too?
+#   sameprev   Bold, "Alpha", Return, Bold (off), Return, "Charlie", a click in line 2, Bold: typing
+#              there is bold as in line 1, its mark plain. Is there a record for both?
+#   samestay   the same without the last Bold, a click in line 2, "z"
+#   wordleave  "Alpha bravo", a click between the words, Bold, a click at the end: the record alone
+#   wordbs     the same, a click back, Delete (takes the space), away and back, "z"
+#   wordtwice  the same with Italic at the place after coming back, a click at the end
+#   wordspan   the same, then Select All and Italic, a click between the words, "z"
+#   wordend    "Alpha", Return, "bravo", a click at the end of line 1, Bold, a click in line 2,
+#              a click at the end of line 1, "z"
+#   wordstart  the same at the start of line 2
+#   plainafter "Alpha bravo", a click between the words, Bold, Bold, a click at the end, saved
 # Give variant names to run only those.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -50,4 +68,22 @@ variant last 'm type Alpha' "$RETURN" "$BOLD"
 variant emptied 'm type Alpha' "$RETURN" "$BOLD" 'm type b' 'm key BackSpace' "$RETURN" 'm type z'
 variant first "$BOLD" "$RETURN" "$BOLD" 'm type z'
 variant selected "$THREE" 'm key alt+a' "$BOLD" "$LINE2" 'm type z'
+EDIT='m hold 97 9 "E6-$name-edit" > /dev/null'
+variant menu "$THREE" "$LINE2" "$BOLD" "$EDIT" 'm click 300 100' 'm hold 97 9 "E6-$name-after" > /dev/null'
+variant undo "$THREE" "$LINE2" "$BOLD" 'm key alt+z' 'm type z'
+variant undoaway "$THREE" "$LINE2" "$BOLD" 'm click 300 100' 'm key alt+z' "$LINE2" 'm type z'
+variant word "m type 'Alpha bravo'" 'm click 112 68' "$BOLD" 'm click 300 68' 'm click 112 68' 'm type z'
+ITALIC='m key alt+i'
+WORD="m type 'Alpha bravo'"
+BETWEEN='m click 112 68'
+END='m click 300 68'
+variant sameprev "$BOLD" 'm type Alpha' "$RETURN" "$BOLD" "$RETURN" 'm type Charlie' "$LINE2" "$BOLD" 'm click 300 100'
+variant samestay "$BOLD" 'm type Alpha' "$RETURN" "$BOLD" "$RETURN" 'm type Charlie' "$LINE2" 'm type z'
+variant wordleave "$WORD" "$BETWEEN" "$BOLD" "$END"
+variant wordbs "$WORD" "$BETWEEN" "$BOLD" "$END" "$BETWEEN" 'm key BackSpace' "$END" "$BETWEEN" 'm type z'
+variant wordtwice "$WORD" "$BETWEEN" "$BOLD" "$END" "$BETWEEN" "$ITALIC" "$END"
+variant wordspan "$WORD" "$BETWEEN" "$BOLD" "$END" 'm key alt+a' "$ITALIC" "$BETWEEN" 'm type z'
+variant wordend 'm type Alpha' "$RETURN" 'm type bravo' "$END" "$BOLD" 'm click 300 84' "$END" 'm type z'
+variant wordstart 'm type Alpha' "$RETURN" 'm type bravo' 'm click 62 84' "$BOLD" 'm click 300 84' 'm click 62 84' 'm type z'
+variant plainafter "$WORD" "$BETWEEN" "$BOLD" "$BOLD" "$END"
 "$H/wn" stop > /dev/null

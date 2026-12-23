@@ -156,32 +156,39 @@ pub struct Bar {
 /// goes past the end of a line (to the line's end or to the margin) is not yet observed; this
 /// highlights to the end of the line's text.
 pub fn view(story: &Story, layout: &Layout, selection: &Selection) -> View {
-    view_with(story, layout, selection, |_| false, false, |_, _| None, None)
+    view_with(story, layout, selection, |_| false, false, |_, _, _| None, None)
 }
 
-/// The view, with `special` giving what a character on the n-th line shows instead of itself
-/// (a page number, a footnote reference's number), and the markers for which `iconic` holds
-/// as icons.
+/// The view, with `special` giving what a character shows instead of itself (a page number, a
+/// footnote reference's number), and the markers for which `iconic` holds as icons. It gets
+/// the number of the line the character is on (in a table's cell, that of the first line after
+/// the table) and how many footnote references come before it.
 pub fn view_with(
     story: &Story,
     layout: &Layout,
     selection: &Selection,
     iconic: impl Fn(char) -> bool,
     show_invisibles: bool,
-    mut special: impl FnMut(usize, char) -> Option<String>,
+    mut special: impl FnMut(usize, usize, char) -> Option<String>,
     metrics: Option<&dyn crate::layout::Metrics>,
 ) -> View {
     let mut lines = Vec::new();
     let (start, end) = (selection.start(), selection.end());
     let mut highlight = Vec::new();
+    let mut note = 0;
+    let mut first_lines = Vec::new();
     for (p, paragraph) in story.paragraphs.iter().enumerate() {
+        note += paragraph.table_before.as_ref().map_or(0, |t| t.notes());
+        first_lines.push(lines.len());
         let count = layout.paragraphs[p].len();
         for (l, line) in layout.paragraphs[p].iter().enumerate() {
             let top = layout.tops[p] + line.top;
             let x_at = |i: usize| line.edges.iter().find(|(at, _)| *at == i).map(|(_, x)| *x);
             let n = lines.len();
             let pieces = pieces(paragraph, line, l + 1 == count, |c| {
-                if Marker::of(c).is_some() && iconic(c) { Some(String::new()) } else { special(n, c) }
+                let before = note;
+                note += usize::from(c == crate::document::special::FOOTNOTE);
+                if Marker::of(c).is_some() && iconic(c) { Some(String::new()) } else { special(n, before, c) }
             });
             let icons = icons(paragraph, line, &iconic);
             // The highlight on this line: from the selection's start or the line's, to its end
@@ -230,7 +237,13 @@ pub fn view_with(
         fills: Vec::new(),
         dotted: Vec::new(),
     };
-    tables(&mut view, story, layout, metrics);
+    tables(&mut view, story, layout, metrics, |p, note, c| {
+        if Marker::of(c).is_some() && iconic(c) {
+            Some(String::new())
+        } else {
+            special(first_lines[p], note, c)
+        }
+    });
     view
 }
 
@@ -261,7 +274,12 @@ fn cell_lines(cell: Rect, styles: [u8; 4]) -> Vec<(Rect, Ink)> {
                 _ if style & 0x10 != 0 => Ink::Dotted,
                 _ => Ink::Black,
             };
-            let short = |other: u8| f64::from(k.min(line::depth(other).saturating_sub(1)));
+            let double = |style: u8| style & 0x07 == line::DOUBLE;
+            let short = |other: u8| match k.min(line::depth(other).saturating_sub(1)) {
+                // As on paper: the white of a double line is not crossed (T4b s5, T4e in5).
+                _ if double(other) && (k > 0 || !double(style)) => 2.0,
+                k => f64::from(k),
+            };
             let (from, to, k) = (short(start), short(end), f64::from(k));
             let along = Rect { x: cell.x + from, width: cell.width - from - to, height: 1.0, ..cell };
             let down = Rect { y: cell.y + from, height: cell.height - from - to, width: 1.0, ..cell };
@@ -299,7 +317,14 @@ fn without(r: Rect, hole: Rect) -> Vec<Rect> {
 /// The story's tables: each cell's fill, its lines a pixel wide inside its edges, and its
 /// text, as lines after the story's own (T1c: in a 2 by 2 table the lines lie on the cells'
 /// first and last rows and columns, which the next cells share).
-fn tables(view: &mut View, story: &Story, layout: &Layout, metrics: Option<&dyn crate::layout::Metrics>) {
+/// `special` is `view_with`'s, with the paragraph after the table instead of a line.
+fn tables(
+    view: &mut View,
+    story: &Story,
+    layout: &Layout,
+    metrics: Option<&dyn crate::layout::Metrics>,
+    mut special: impl FnMut(usize, usize, char) -> Option<String>,
+) {
     let Some(metrics) = metrics else { return };
     for (p, paragraph) in story.paragraphs.iter().enumerate() {
         let Some(table) = &paragraph.table_before else { continue };
@@ -332,12 +357,17 @@ fn tables(view: &mut View, story: &Story, layout: &Layout, metrics: Option<&dyn 
                 }
             }
         }
+        let mut note = story.notes_before(p, Some(0));
         for l in lines {
             let crate::print::Part::Cell(_, c) = l.part else { continue };
             let cell = &table.cells[c];
             let laid =
                 Line { range: l.range, edges: l.edges, top: 0.0, height: l.height, baseline: l.baseline };
-            let pieces = pieces(&cell.story.paragraphs[l.paragraph], &laid, l.last, |_| None);
+            let pieces = pieces(&cell.story.paragraphs[l.paragraph], &laid, l.last, |c| {
+                let before = note;
+                note += usize::from(c == crate::document::special::FOOTNOTE);
+                special(p, before, c)
+            });
             view.lines.push(ViewLine {
                 top: l.top,
                 height: l.height,

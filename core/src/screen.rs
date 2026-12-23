@@ -113,12 +113,14 @@ impl PageView {
         for (p, paragraph) in story.paragraphs.iter().enumerate() {
             // A table is one line of the column: it goes on a page whole (T2 long).
             if let Some(t) = &paragraph.table_before {
+                let range = note.min(notes.len())..(note + t.notes()).min(notes.len());
+                note += t.notes();
                 lines.push(ColumnLine {
                     top: layout.tops[p] - t.height(),
                     height: t.height(),
                     page_break: paragraph.break_before != Break::None,
                     kept: false,
-                    notes: 0..0,
+                    notes: range,
                 });
             }
             for (k, line) in layout.paragraphs[p].iter().enumerate() {

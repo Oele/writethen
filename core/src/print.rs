@@ -36,6 +36,79 @@ pub struct CellBox {
     pub lines: [u8; 4],
 }
 
+/// A piece of a cell's line on paper, in points from the paper's top left corner.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stroke {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    /// Black for a point, white for a point and so on, from its start.
+    pub dotted: bool,
+}
+
+impl Stroke {
+    /// Cuts a dotted line's white point off its start, if it has one: black are the points
+    /// whose place, from the corner of the area the printer reaches (30, 31), is even.
+    fn start_black(&mut self) {
+        if self.width > self.height {
+            let skip = (self.x - 30.0).rem_euclid(2.0);
+            (self.x, self.width) = (self.x + skip, self.width - skip);
+        } else {
+            let skip = (self.y - 31.0).rem_euclid(2.0);
+            (self.y, self.height) = (self.y + skip, self.height - skip);
+        }
+    }
+}
+
+impl CellBox {
+    /// The cell's lines as WriteNow draws them, after the cell's fill (T4d print-s2 to
+    /// print-s6): a style's bits are lines a point wide, from the edge inward; a hairline is a
+    /// quarter of a point wide and a dotted line half a point, at the top or left of where the
+    /// line would be. Next to a double line a single one, and a double one's inner line, start
+    /// two points in, so that the double line's white is not crossed. A dotted line starts a
+    /// point in next to a line that is not dotted; its dots go by the place on the page.
+    pub fn strokes(&self) -> Vec<Stroke> {
+        use crate::table::line;
+        let mut strokes = Vec::new();
+        for (side, &style) in self.lines.iter().enumerate() {
+            let dotted = line::is_dotted(style);
+            let pen = match () {
+                _ if line::is_hairline(style) => 0.25,
+                _ if dotted => 0.5,
+                _ => 1.0,
+            };
+            let (start, end) = if side % 2 == 0 { (3, 1) } else { (0, 2) };
+            let double = |side: usize| self.lines[side] & 0x07 == line::DOUBLE;
+            for k in (0..3u8).filter(|k| style & 1 << k != 0) {
+                let short = |other: usize| match self.lines[other] {
+                    _ if double(other) && (k > 0 || !double(side)) => 2.0,
+                    next if dotted && next & 0x07 != 0 && !line::is_dotted(next) => 1.0,
+                    _ => 0.0,
+                };
+                let (from, to, k) = (short(start), short(end), f64::from(k));
+                // A line reaches from the first point's edge over the last one by the pen's width.
+                let length = |whole: f64| whole - 1.0 - from - to + pen;
+                let level =
+                    |y: f64| Stroke { x: self.x + from, y, width: length(self.width), height: pen, dotted };
+                let upright =
+                    |x: f64| Stroke { x, y: self.y + from, width: pen, height: length(self.height), dotted };
+                let mut stroke = match side {
+                    0 => level(self.y + k),
+                    1 => upright(self.x + self.width - 1.0 - k),
+                    2 => level(self.y + self.height - 1.0 - k),
+                    _ => upright(self.x + k),
+                };
+                if dotted {
+                    stroke.start_black();
+                }
+                strokes.push(stroke);
+            }
+        }
+        strokes
+    }
+}
+
 /// One line on a printed page.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PrintedLine {
@@ -144,12 +217,14 @@ pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
     let mut note = 0;
     for (i, p) in doc.body.paragraphs.iter().enumerate() {
         if let Some(t) = &p.table_before {
+            let notes = note.min(doc.footnotes.len())..(note + t.notes()).min(doc.footnotes.len());
+            note += t.notes();
             lines.push(ColumnLine {
                 top: y,
                 height: t.height(),
                 page_break: p.break_before != Break::None,
                 kept: false,
-                notes: 0..0,
+                notes,
             });
             y += t.height();
             body.push(Item::Table(i));
@@ -361,14 +436,10 @@ pub fn pieces(doc: &Document, page: &PrintedPage, line: &PrintedLine, metrics: &
     let paragraph = &story.paragraphs[line.paragraph];
     let first_note = usize::from(doc.numbering.first_note.max(1));
     let mut note = first_note - 1
+        + paragraph.notes_to(line.range.start)
         + match line.part {
-            Part::Body => {
-                let before = doc.body.paragraphs[..line.paragraph]
-                    .iter()
-                    .map(|p| p.text())
-                    .chain([&paragraph.text()[..line.range.start]]);
-                before.map(|t| t.chars().filter(|&c| c == special::FOOTNOTE).count()).sum::<usize>()
-            }
+            Part::Body => doc.body.notes_before(line.paragraph, None),
+            Part::Cell(p, c) => doc.body.notes_before(p, Some(c)) + story.notes_before(line.paragraph, None),
             _ => 0,
         };
     let laid = Line {
@@ -407,8 +478,8 @@ pub fn line_text(doc: &Document, page: &PrintedPage, line: &PrintedLine, metrics
 mod tests {
     use super::*;
 
-    /// T1c and T2: the cells WriteNow printed, against ours: each filled rectangle, in the
-    /// driver's coordinates, and the number of lines drawn along their edges.
+    /// T1c, T2 and T4d: the cells WriteNow printed, against ours: each filled rectangle and each
+    /// line, in the order drawn.
     #[test]
     fn lab_table_boxes() {
         use crate::layout::ScreenMetrics;
@@ -418,14 +489,18 @@ mod tests {
         let metrics = ScreenMetrics::parse(&metrics);
         let printouts = (1..=8)
             .map(|k| ("T1c", format!("g{k}")))
-            .chain(["text", "heading", "tabend", "shifttab", "f7big", "f8big"].map(|n| ("T2", n.to_owned())));
+            .chain(["text", "heading", "tabend", "shifttab", "f7big", "f8big"].map(|n| ("T2", n.to_owned())))
+            .chain(["s2", "s4", "s5", "s6"].map(|s| ("T4d", format!("print-{s}"))));
         let mut seen = 0;
         for (experiment, name) in printouts {
             let dir = lab.join("docs").join(experiment);
-            let (Ok(ps), Ok(wn)) = (
-                std::fs::read(dir.join(format!("{name}.ps"))),
-                std::fs::read(dir.join(format!("{name}.wn"))),
-            ) else {
+            // T4d printed what T4b had saved.
+            let file = match name.strip_prefix("print-") {
+                Some(style) => lab.join("docs/T4b").join(format!("{style}.wn")),
+                None => dir.join(format!("{name}.wn")),
+            };
+            let (Ok(ps), Ok(wn)) = (std::fs::read(dir.join(format!("{name}.ps"))), std::fs::read(file))
+            else {
                 continue;
             };
             let ps = crate::mac_roman::decode(&ps).replace('\r', "\n");
@@ -450,15 +525,35 @@ mod tests {
                     }
                 }
             }
-            let lines = page.lines().filter(|l| l.ends_with("@a") || l.ends_with("@b")).count();
+            // "42 66 -1 1 198 65 1 42 65 @a": the level line from 42,65 to 198,66;
+            // "-1 -1 198 87 1 1 197 65 @b": the upright one from 197,65 to 198,87.
+            // Dotted ones have a pen of half a point, and a pattern of rows or columns.
+            let lines: Vec<Stroke> = page
+                .lines()
+                .filter(|l| l.ends_with("@a") || l.ends_with("@b"))
+                .map(|l| {
+                    let n: Vec<f64> = l.split(' ').filter_map(|w| w.parse().ok()).collect();
+                    let [x0, y0, x1, y1] =
+                        if n.len() == 9 { [n[7], n[8], n[4], n[1]] } else { [n[6], n[7], n[2], n[3]] };
+                    let (width, height) = (x1 - x0, y1 - y0);
+                    let dotted = width.min(height) == 0.5;
+                    let mut line = Stroke { x: x0 + 30.0, y: y0 + 31.0, width, height, dotted };
+                    if dotted {
+                        line.start_black();
+                    }
+                    line
+                })
+                .collect();
             let doc = crate::wn::read(&wn).unwrap();
             let pages = print(&doc, &metrics);
             let ours: Vec<(f64, f64, f64, f64, bool)> =
                 pages[0].boxes.iter().map(|b| (b.x, b.y, b.width, b.height, b.fill == Rgb::WHITE)).collect();
             assert_eq!(ours, theirs, "{experiment} {name}");
-            let drawn: usize =
-                pages[0].boxes.iter().map(|b| b.lines.iter().filter(|&&l| l != 0).count()).sum();
-            assert_eq!(drawn, lines, "{experiment} {name}");
+            let drawn: Vec<Stroke> = pages[0].boxes.iter().flat_map(CellBox::strokes).collect();
+            for (k, (ours, theirs)) in drawn.iter().zip(&lines).enumerate() {
+                assert_eq!(ours, theirs, "{experiment} {name}: line {k}");
+            }
+            assert_eq!(drawn.len(), lines.len(), "{experiment} {name}");
             seen += 1;
         }
         eprintln!("{seen} printed tables");

@@ -10,9 +10,13 @@
 #   retover    Select All, Return; Return
 #   cut        Select All, Cut; Return; Paste; Footnote View
 #   undocut    Select All, Cut; Return; Undo; Footnote View
+#   cutundo    Select All, Cut, Undo; Footnote View (Cut turned out not to ask, so undocut's
+#              Return made a paragraph, and its Undo took that back)
 #   undodel    the reference selected (from before "Alpha", Right five times, ⇧Right), Delete;
 #              Return; the Edit menu; Undo; Footnote View
 #   copy       Select All, Copy, a click below the text, Paste; Footnote View
+#   copysteps  the same, photographed after Copy, the click and Paste
+#   pasteover  Select All, Copy, Paste over the selection; Return
 #   undonote   after the document, the Edit menu; Undo
 #   pastehead  another document: "Body", Insert New Header (⇧⌘H), "Head", Document View;
 #              Select All, Copy, a click below, Paste; Header/Footer View
@@ -32,7 +36,7 @@ variant() {
   if [ "$ONLY" != "  " ] && [[ "$ONLY" != *" $name "* ]]; then return; fi
   "$H/wn" stop > /dev/null; "$H/wn" start > /dev/null; m close; m new
   export M_LOG=$OUT/$name.log; : > "$M_LOG"
-  for c in "$@"; do eval "$c"; sleep 0.5; done
+  for c in "$@"; do eval "$c" || { echo "$name: stopped at: $c"; break; }; sleep 0.5; done
   unset M_LOG
   shot end
   "$H/savedoc" "E5 $name" "$OUT/$name.wn" > /dev/null || echo "$name: not saved"
@@ -51,9 +55,12 @@ variant typeover "$DOC" 'm key alt+a' 'm type x' "$ASK"
 variant retover "$DOC" 'm key alt+a' 'm key Return' "$ASK"
 variant cut "$DOC" 'm key alt+a' 'm key alt+x' "$ASK" 'm key alt+v' 'sleep 1' 'shot pasted' "$NOTES" 'shot notes' "$BACK"
 variant undocut "$DOC" 'm key alt+a' 'm key alt+x' "$ASK" 'm key alt+z' 'sleep 1' 'shot undone' "$NOTES" 'shot notes' "$BACK"
+variant cutundo "$DOC" 'm key alt+a' 'm key alt+x' 'sleep 1' 'm key alt+z' 'sleep 1' 'shot undone' "$NOTES" 'shot notes' "$BACK"
 variant undodel "$DOC" 'm click 60 68' 'm key Right Right Right Right Right' 'm key shift+Right' \
   'm key BackSpace' "$ASK" "$MENU" 'm key alt+z' 'sleep 1' 'shot undone' "$NOTES" 'shot notes' "$BACK"
 variant copy "$DOC" 'm key alt+a' 'm key alt+c' "$BELOW" 'm key alt+v' 'sleep 1' 'shot pasted' "$NOTES" 'shot notes' "$BACK"
+variant copysteps "$DOC" 'm key alt+a' 'm key alt+c' 'sleep 1' 'shot copied' "$BELOW" 'sleep 1' 'shot clicked' 'm key alt+v' 'sleep 2' 'shot pasted'
+variant pasteover "$DOC" 'm key alt+a' 'm key alt+c' 'm key alt+v' "$ASK"
 variant undonote "$DOC" "$MENU" 'm key alt+z' 'sleep 1'
 variant pastehead 'm type Body' 'm key shift+alt+h; sleep 2' 'm type Head' "$BACK" 'm key alt+a' 'm key alt+c' \
   "$BELOW" 'm key alt+v' 'sleep 1' 'shot pasted' "$HEADERS" 'shot headers' "$BACK"

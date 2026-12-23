@@ -31,6 +31,14 @@ pub enum Break {
 pub struct Paragraph {
     text: String,
     runs: Vec<Run>,
+    /// The paragraph mark's own format: that of the Return that was typed. An empty line is as
+    /// high as its mark, and keeps the mark's format when another one is chosen for typing
+    /// there (E6). None for a story's last paragraph, which has no mark.
+    pub mark: Option<CharFormat>,
+    /// Places in the text where typing gets a format of its own, in order: a Style, Size or
+    /// Font command with an insertion point leaves one behind (E6 word: bold chosen between two
+    /// words, a click elsewhere and back, and what was typed was bold).
+    held: Vec<(usize, CharFormat)>,
     pub format: ParaFormat,
     /// A page or column break before the paragraph (main text only).
     pub break_before: Break,
@@ -91,6 +99,11 @@ pub struct CellFormat {
 }
 
 impl Table {
+    /// How many footnote references its cells hold (E5 cellnote: a cell may have them).
+    pub fn notes(&self) -> usize {
+        self.cells.iter().map(|c| c.story.notes()).sum()
+    }
+
     /// The table's height in points: its rectangle's bottom.
     pub fn height(&self) -> f64 {
         f64::from(self.rect.bottom)
@@ -108,6 +121,8 @@ impl Paragraph {
         Paragraph {
             text: text.to_owned(),
             runs: vec![Run { len: text.len(), format: chars }],
+            mark: None,
+            held: Vec::new(),
             format,
             break_before: Break::None,
             keep: false,
@@ -121,6 +136,16 @@ impl Paragraph {
 
     pub fn runs(&self) -> &[Run] {
         &self.runs
+    }
+
+    /// How many footnote references the text up to `at` holds.
+    pub fn notes_to(&self, at: usize) -> usize {
+        self.text[..at].chars().filter(|&c| c == special::FOOTNOTE).count()
+    }
+
+    /// How many footnote references the text holds.
+    pub fn notes(&self) -> usize {
+        self.notes_to(self.text.len())
     }
 
     /// The format of the character before `at`, or of the first character when `at` is 0: what
@@ -138,10 +163,46 @@ impl Paragraph {
 
     pub fn insert(&mut self, at: usize, s: &str, format: &CharFormat) {
         assert!(self.text.is_char_boundary(at), "insert inside a character");
+        self.held.retain(|(h, _)| *h != at);
+        self.held.iter_mut().filter(|(h, _)| *h > at).for_each(|(h, _)| *h += s.len());
         self.text.insert_str(at, s);
         let index = self.split_runs_at(at);
         self.runs.insert(index, Run { len: s.len(), format: format.clone() });
         self.normalize();
+    }
+
+    /// Makes typing at `at` get `format`, also after the insertion point has left.
+    pub fn hold(&mut self, at: usize, format: &CharFormat) {
+        self.set_empty_format(format);
+        self.held.retain(|(h, _)| *h != at);
+        if !self.text.is_empty() {
+            let index = self.held.partition_point(|(h, _)| *h < at);
+            self.held.insert(index, (at, format.clone()));
+        }
+        self.tidy_held();
+    }
+
+    /// The format [`Self::hold`] left for typing at `at`.
+    pub fn held_at(&self, at: usize) -> Option<&CharFormat> {
+        self.held.iter().find(|(h, _)| *h == at).map(|(_, f)| f)
+    }
+
+    pub fn held(&self) -> &[(usize, CharFormat)] {
+        &self.held
+    }
+
+    /// Drops held formats that are no different from the text's before or after them, which
+    /// the file could not tell from it.
+    fn tidy_held(&mut self) {
+        let held = std::mem::take(&mut self.held);
+        let after = |at: usize| match self.text[at..].chars().next() {
+            Some(c) => Some(self.format_at(at + c.len_utf8())),
+            None => self.mark.as_ref(),
+        };
+        let kept = held
+            .into_iter()
+            .filter(|(at, f)| !self.text.is_empty() && f != self.format_at(*at) && Some(f) != after(*at));
+        self.held = kept.collect();
     }
 
     /// The format typing in an empty paragraph gets; a paragraph with text keeps its runs.
@@ -154,6 +215,8 @@ impl Paragraph {
     pub fn delete(&mut self, range: Range<usize>) {
         assert!(self.text.is_char_boundary(range.start) && self.text.is_char_boundary(range.end));
         let keep = self.format_at(range.start).clone();
+        self.held.retain(|(h, _)| *h < range.start || *h > range.end);
+        self.held.iter_mut().filter(|(h, _)| *h > range.end).for_each(|(h, _)| *h -= range.len());
         self.text.replace_range(range.clone(), "");
         let first = self.split_runs_at(range.start);
         let last = self.split_runs_at(range.end);
@@ -171,13 +234,33 @@ impl Paragraph {
         for run in &mut self.runs[first..last] {
             run.format = change(&run.format);
         }
+        // A place inside gets no format of its own any more (E6 wordspan: after Select All and
+        // Italic, "z" typed where bold had been chosen was italic only).
+        self.held.retain(|(h, _)| *h <= range.start || *h >= range.end);
         self.normalize();
     }
 
+    /// Changes the format of the text from `from` on and of the paragraph mark, as when a
+    /// selection goes on into the next paragraph; in an empty paragraph also that of what is
+    /// typed there (E6 selected).
+    pub fn change_format_on(&mut self, from: usize, change: impl Fn(&CharFormat) -> CharFormat) {
+        if self.text.is_empty() {
+            self.runs[0].format = change(&self.runs[0].format);
+        } else {
+            self.change_format(from..self.text.len(), &change);
+        }
+        self.mark = self.mark.as_ref().map(change);
+        self.tidy_held();
+    }
+
     /// Splits the paragraph at `at`: the text after it becomes a new paragraph with the same
-    /// ruler and no break before it, which is returned.
+    /// ruler and no break before it, which is returned. The mark goes with it; this paragraph's
+    /// new one gets the format of the text before it.
     pub fn split_off(&mut self, at: usize) -> Paragraph {
         let carry = self.format_at(at).clone();
+        let after = self.held.iter().filter(|(h, _)| *h > at);
+        let tail_held = after.map(|(h, f)| (h - at, f.clone())).collect();
+        self.held.retain(|(h, _)| *h < at);
         let tail_text = self.text.split_off(at);
         let index = self.split_runs_at(at);
         let mut tail_runs = self.runs.split_off(index);
@@ -191,23 +274,29 @@ impl Paragraph {
         let mut tail = Paragraph {
             text: tail_text,
             runs: tail_runs,
+            mark: self.mark.take(),
+            held: tail_held,
             format: self.format.clone(),
             break_before: Break::None,
             keep: self.keep,
             table_before: None,
         };
         tail.normalize();
+        self.mark = Some(self.runs[self.runs.len() - 1].format.clone());
         tail
     }
 
-    /// Appends `other`'s text and runs; this paragraph's ruler stays.
+    /// Appends `other`'s text, runs and mark; this paragraph's ruler stays.
     pub fn join(&mut self, other: Paragraph) {
+        self.mark = other.mark;
         if other.text.is_empty() {
+            self.tidy_held();
             return;
         }
         if self.text.is_empty() {
             self.runs.clear();
         }
+        self.held.extend(other.held.into_iter().map(|(h, f)| (self.text.len() + h, f)));
         self.text.push_str(&other.text);
         self.runs.extend(other.runs);
         self.normalize();
@@ -238,6 +327,7 @@ impl Paragraph {
     /// formats.
     fn normalize(&mut self) {
         if self.text.is_empty() {
+            self.held.clear();
             let keep = self.runs.iter().find(|r| r.len == 0).or(self.runs.first()).cloned();
             self.runs = vec![Run { len: 0, ..keep.expect("a paragraph always has a run") }];
             return;
@@ -254,6 +344,7 @@ impl Paragraph {
         }
         self.runs = merged;
         debug_assert_eq!(self.runs.iter().map(|r| r.len).sum::<usize>(), self.text.len());
+        self.tidy_held();
     }
 }
 
@@ -361,15 +452,58 @@ impl Story {
     /// F3).
     pub fn header_footer() -> Story {
         let format = ParaFormat { alignment: crate::format::Alignment::Center, ..ParaFormat::default() };
-        Story {
-            paragraphs: (0..4).map(|_| Paragraph::new("", CharFormat::default(), format.clone())).collect(),
+        let mut story = Story { paragraphs: vec![Paragraph::new("", CharFormat::default(), format)] };
+        story.insert(Position::new(0, 0), "\r\r\r", &CharFormat::default());
+        story
+    }
+
+    /// How many footnote references the story holds, its tables' cells included.
+    pub fn notes(&self) -> usize {
+        self.paragraphs.iter().map(|p| p.table_before.as_ref().map_or(0, |t| t.notes()) + p.notes()).sum()
+    }
+
+    /// How many footnote references come before the text of a paragraph, or before that of a
+    /// cell of the table in front of it: the number, from 0, of the note its first one has.
+    pub fn notes_before(&self, paragraph: usize, cell: Option<usize>) -> usize {
+        let before = self.paragraphs[..paragraph].iter();
+        let table = self.paragraphs[paragraph].table_before.as_deref();
+        before.map(|p| p.table_before.as_ref().map_or(0, |t| t.notes()) + p.notes()).sum::<usize>()
+            + table
+                .map_or(0, |t| t.cells[..cell.unwrap_or(t.cells.len())].iter().map(|c| c.story.notes()).sum())
+    }
+
+    /// The markers in the story's text and its tables' cells, in order.
+    pub fn markers(&self) -> Vec<char> {
+        let mut out = Vec::new();
+        for p in &self.paragraphs {
+            for cell in p.table_before.iter().flat_map(|t| &t.cells) {
+                out.extend(cell.story.markers());
+            }
+            out.extend(p.text.chars().filter(|&c| special::is_marker(c)));
         }
+        out
     }
 
     /// The text with a carriage return between paragraphs, as the Mac writes it.
     pub fn text(&self) -> String {
         let parts: Vec<&str> = self.paragraphs.iter().map(Paragraph::text).collect();
         parts.join("\r")
+    }
+
+    /// Puts the cells' paragraphs in the place of the story's tables, for pasting into a cell;
+    /// with `cells` the story is a table alone, and the empty paragraphs around it go too (T5
+    /// cellcopy: "A1", "B1", "A2" and "B2" came as four paragraphs).
+    pub fn flatten_tables(&mut self, cells: bool) {
+        let mut flat = Vec::new();
+        for mut p in std::mem::take(&mut self.paragraphs) {
+            if let Some(table) = p.table_before.take() {
+                flat.extend(table.cells.into_iter().flat_map(|c| c.story.paragraphs));
+            }
+            if !cells {
+                flat.push(p);
+            }
+        }
+        self.paragraphs = flat;
     }
 
     /// Inserts `s` at `at` in `format`. A carriage return or line feed in `s` ends a paragraph:
@@ -379,7 +513,11 @@ impl Story {
         let mut pos = at;
         for (i, piece) in s.split(['\r', '\n']).enumerate() {
             if i > 0 {
-                let tail = self.paragraphs[pos.paragraph].split_off(pos.offset);
+                let head = &mut self.paragraphs[pos.paragraph];
+                let mut tail = head.split_off(pos.offset);
+                // The Return's format goes on after it.
+                head.mark = Some(format.clone());
+                tail.set_empty_format(format);
                 self.paragraphs.insert(pos.paragraph + 1, tail);
                 pos = Position::new(pos.paragraph + 1, 0);
             }

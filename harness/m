@@ -9,6 +9,8 @@
 #   m sclick X Y             click with Shift held
 #   m ddrag X1 Y1 X2 Y2      double click at X1,Y1 and drag to X2,Y2 with the second click held
 #   m drag X1 Y1 X2 Y2 [MOD] drag with the button down, MOD held throughout (shift, alt = Command)
+#   m drag2 X1 Y1 X2 Y2 X3 Y3  drag to X2,Y2 and on to X3,Y3 without letting go
+#   m jump X1 Y1 X2 Y2       press at X1,Y1 and move to X2,Y2 at once, without the places between
 #   m menu X Y X2 Y2         press on a menu title at X,Y, drag to the item at X2,Y2 and release
 #   m submenu X Y X2 Y2 X3 Y3  press on a menu title, glide to the item at X2,Y2 that opens a submenu,
 #                            then sideways to the submenu item at X3,Y3 and release
@@ -41,7 +43,7 @@ PY=${WRITETHEN_PYTHON:-python3}
 cmd=$1; shift
 if [ -n "${M_LOG:-}" ]; then
   case $cmd in
-    type|key|click|dclick|tclick|sclick|drag|ddrag|menu|submenu|color|pick) printf '%s\t%s\n' "$cmd" "$*" >> "$M_LOG";;
+    type|key|click|dclick|tclick|sclick|drag|drag2|jump|ddrag|menu|submenu|color|pick) printf '%s\t%s\n' "$cmd" "$*" >> "$M_LOG";;
     dragshot) printf 'drag\t%s %s %s %s\n' "$1" "$2" "$3" "$4" >> "$M_LOG";;
   esac
 fi
@@ -85,6 +87,12 @@ case $cmd in
     glide "$1" "$2" "$3" "$4"; sleep 0.3
     xdotool mouseup 1
     if [ -n "${5:-}" ]; then xdotool keyup "$5"; fi;;
+  drag2)
+    mv "$1" "$2"; sleep 0.2; xdotool mousedown 1; sleep 0.3
+    glide "$1" "$2" "$3" "$4"; sleep 0.3; glide "$3" "$4" "$5" "$6"; sleep 0.3; xdotool mouseup 1;;
+  jump)
+    mv "$1" "$2"; sleep 0.2; xdotool mousedown 1; sleep 0.3
+    mv "$3" "$4"; sleep 0.5; xdotool mouseup 1;;
   dragshot) # dragshot X1 Y1 X2 Y2 NAME: press at X1,Y1, glide to X2,Y2, photograph, release
     mv "$1" "$2"; sleep 0.2
     xdotool mousedown 1; sleep 0.3

@@ -83,6 +83,7 @@ void wt_add_to_style(WtSession *session);
 void wt_style_remove(WtSession *session, bool character);
 bool wt_import_styles(WtSession *session, const uint8_t *data, size_t len);
 void wt_extend(WtSession *session, double x, double y);
+void wt_release(WtSession *session);
 
 /* Font, Size and Style menus, on the selection or for the text typed next. wt_style items:
    0 Plain Text, 1 Bold, 2 Italic, 3 Underline, 4 Outline, 5 Shadow, 6 Condense, 7 Extend,
@@ -96,9 +97,10 @@ void wt_color(WtSession *session, uint16_t red, uint16_t green, uint16_t blue);
 /* The printed pages as JSON: {"paper":[w,h],"pages":[{"number":1,"rule":y or null,"lines":[...],
    "boxes":[...]}]}, lines as in wt_view_json, in points from the paper's top and left edges; free
    with wt_string_free. Date and time fields print the clock's time: call wt_set_clock first.
-   Boxes are table cells, {"x","y","width","height","fill":[r,g,b],"lines":[top,right,bottom,left]}:
-   fill the rectangle, then draw a line inside each edge whose number, its style, is not 0:
-   1 a 1-point line, 225 a hairline, 3 a thick, 5 a double and 17 a dotted one. */
+   Boxes are table cells, {"x","y","width","height","fill":[r,g,b],"rules":[...],"dotted":[...]}:
+   cell by cell, fill the rectangle, then draw its lines, {"x","y","width","height"} each: the
+   rules black, the dotted ones black for a point, white for a point and so on, from their
+   start. */
 char *wt_print_json(WtSession *session);
 /* Print Preview's pages for view 0 (one page), 1 (two) or 2 (many) from page `first`:
    {"pages":[{"page":0,"rect":{"x":…,"y":…,"width":…,"height":…},"label":{…} or null}]},
@@ -152,8 +154,9 @@ uint32_t wt_date_time(WtSession *session, int32_t action);
    cells. wt_table_borders: tool 9, the Borders dialog's OK with six line styles, for the top,
    right, bottom and left edges and, with several cells chosen, the level and the upright lines
    inside: -1 to leave a line, 0 none, 225 a hairline, 1 a line, 3 thick, 5 double, 17 dotted.
-   wt_chosen_cells: how many cells are chosen, 0 outside a table. Clicks in cells (wt_click) and drags across them (wt_extend) choose cells; Tab and
-   shift+Tab (wt_key) move between them. */
+   wt_chosen_cells: how many cells are chosen, 0 outside a table. Clicks in cells (wt_click)
+   and drags across them (wt_extend) choose cells; Tab and shift+Tab (wt_key) move between
+   them. */
 void wt_insert_table(WtSession *session, uint8_t format, uint32_t columns, uint32_t rows);
 int32_t wt_table_tool(WtSession *session, int32_t tool);
 void wt_table_fill(WtSession *session, uint16_t red, uint16_t green, uint16_t blue);

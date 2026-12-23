@@ -57,6 +57,10 @@ pub enum ViewKind {
 enum Pending {
     /// Delete (forward or not) with the selection as it is.
     Delete { forward: bool },
+    /// Type this over the selection (E5 typeover, retover).
+    Type(char),
+    /// Put a page or column break in its place (untested: as Return).
+    Break(Break),
     /// Remove the table before this paragraph (T3c delrow, delcol).
     DeleteTable(usize),
 }
@@ -168,6 +172,15 @@ pub struct Session<M: Metrics> {
     /// a letter typed in a cell is enough). Only the first tool used in a table just opened
     /// goes by the chosen cells (T3e). It lasts until the document is opened again (T3f).
     whole_table: Option<usize>,
+    /// How often the choice of cells has changed since the first press of the mouse in the
+    /// table; none before it. From the second change on, and from a second press, also with
+    /// Shift, the palette acts on the whole table, as after an edit: drags that passed another
+    /// choice on their way did so in T4b to T4h, those that went to their last one at once did
+    /// not (T4h jump); a click in one cell and then in another did (T4h click2, sclick).
+    choice_changes: Option<u32>,
+    /// The mouse button is down: what [`Self::extend_view`] does then is a drag, else a
+    /// Shift-click.
+    pressed: bool,
     /// The Find/Replace window. Its fields and check boxes keep their state while WriteNow
     /// runs, also from one document to the next.
     pub find: FindWindow,
@@ -246,6 +259,9 @@ mod find_window {
 struct Clip {
     story: Story,
     attached: Attached,
+    /// Cells of a table, copied or cut with several chosen: `story` is an empty paragraph, a
+    /// table of the cells and the paragraph after it.
+    cells: bool,
 }
 
 /// The headers, footers and notes that markers in a stretch of the main text bring in.
@@ -272,7 +288,7 @@ struct Snapshot {
     selection: Selection,
     /// In a table cell, which one, and the table (the cell's own text is in `story`).
     table: Option<(usize, usize, Box<crate::document::Table>)>,
-    /// In the main text, the other stories, which deleting markers deletes.
+    /// In the main text or a table's cell, the other stories, which deleting markers deletes.
     stories: Option<Stories>,
 }
 
@@ -362,6 +378,8 @@ impl<M: Metrics> Session<M> {
             border_marks: [true, true, true, true, false, false],
             save_dialog: false,
             whole_table: None,
+            choice_changes: None,
+            pressed: false,
             find: FindWindow::default(),
             alert: None,
             pending: None,
@@ -476,7 +494,7 @@ impl<M: Metrics> Session<M> {
             _ => None,
         };
         let rest = &self.rest;
-        let stories = (self.target == Part::Body).then(|| Stories {
+        let stories = matches!(self.target, Part::Body | Part::Cell(..)).then(|| Stories {
             headers: rest.headers.clone(),
             footers: rest.footers.clone(),
             footnotes: rest.footnotes.clone(),
@@ -557,7 +575,71 @@ impl<M: Metrics> Session<M> {
         let last = paragraphs.len() - 1;
         paragraphs[last].split_off(end.offset);
         paragraphs[0].delete(0..start.offset);
-        Clip { story: Story { paragraphs }, attached: self.attached(start, end) }
+        // A table before the first one is not in the selection.
+        paragraphs[0].table_before = None;
+        Clip { story: Story { paragraphs }, attached: self.attached(start, end), cells: false }
+    }
+
+    /// The chosen cells, if there are several, for the clipboard (T5 cellcut, cellcopy).
+    fn selected_cells(&self) -> Option<Clip> {
+        let Part::Cell(p, _) = self.target else { return None };
+        if self.chosen_cells() < 2 {
+            return None;
+        }
+        let main = self.main_now();
+        let table = main.paragraphs[p].table_before.as_deref()?;
+        let mut notes = Vec::new();
+        for (i, cell) in table.cells.iter().enumerate() {
+            if cell.kind == 2 && cell.format.state != 0 {
+                let first = main.notes_before(p, Some(i)).min(self.rest.footnotes.len());
+                let end = (first + cell.story.notes()).min(self.rest.footnotes.len());
+                notes.extend_from_slice(&self.rest.footnotes[first..end]);
+            }
+        }
+        let empty = self.table_paragraph();
+        let mut after = empty.clone();
+        after.table_before = Some(Box::new(crate::table::chosen_cells(table)?));
+        let attached = Attached { notes, ..Attached::default() };
+        Some(Clip { story: Story { paragraphs: vec![empty, after] }, attached, cells: true })
+    }
+
+    /// Empties the chosen cells, their notes going with the text (T5 cellbs, celltype).
+    fn clear_cells(&mut self) {
+        let Part::Cell(p, _) = self.target else { return };
+        let gone: Vec<(usize, usize)> = {
+            let main = self.main_now();
+            let Some(table) = main.paragraphs[p].table_before.as_deref() else { return };
+            let chosen = table.cells.iter().enumerate().filter(|(_, c)| c.kind == 2 && c.format.state != 0);
+            chosen.map(|(i, c)| (main.notes_before(p, Some(i)), c.story.notes())).collect()
+        };
+        for (first, count) in gone.into_iter().rev() {
+            let len = self.rest.footnotes.len();
+            self.rest.footnotes.drain(first.min(len)..(first + count).min(len));
+        }
+        self.edit_table(|t, m| {
+            for cell in t.cells.iter_mut().filter(|c| c.kind == 2 && c.format.state != 0) {
+                let last = cell.story.paragraphs.len() - 1;
+                let end = Position::new(last, cell.story.paragraphs[last].text().len());
+                cell.story.delete(Position::new(0, 0), end);
+            }
+            crate::table::refit(t, m);
+        });
+        self.caret(Position::new(0, 0));
+    }
+
+    /// Puts the insertion point into the first chosen cell, which is then the only one.
+    fn go_to_first_chosen(&mut self) {
+        let Part::Cell(p, _) = self.target else { return };
+        let table = self.rest.body.paragraphs[p].table_before.as_deref();
+        let Some(first) = table.and_then(|t| t.cells.iter().position(|c| c.format.state != 0)) else {
+            return;
+        };
+        // The step begun goes on in the other cell.
+        let step = self.undo.take();
+        self.retarget(Part::Cell(p, first));
+        self.undo = step;
+        self.choose_cell();
+        self.caret(Position::new(0, 0));
     }
 
     /// Deletes the selection, with the headers, footers and notes whose markers it holds.
@@ -570,13 +652,24 @@ impl<M: Metrics> Session<M> {
 
     /// ⌘C.
     pub fn copy(&mut self) {
-        if !self.selection.is_empty() {
+        if let Some(cells) = self.selected_cells() {
+            self.clipboard = Some(cells);
+        } else if !self.selection.is_empty() {
             self.clipboard = Some(self.selected());
         }
     }
 
     /// ⌘X.
     pub fn cut(&mut self) {
+        // Several cells are emptied and stay chosen. (WriteNow lost the record of the first
+        // one, whose text then stood before the table: T5 cellcut. That is not copied.)
+        if let Some(cells) = self.selected_cells() {
+            self.clipboard = Some(cells);
+            self.begin("Cut");
+            self.clear_cells();
+            self.finish();
+            return;
+        }
         if self.selection.is_empty() {
             return;
         }
@@ -591,17 +684,42 @@ impl<M: Metrics> Session<M> {
     /// pasted paragraphs are untested, and so are markers in it: their headers, footers and
     /// notes are pasted with them, but only into the main text.)
     pub fn paste(&mut self) {
-        let Some(clip) = self.clipboard.clone() else { return };
+        let Some(mut clip) = self.clipboard.clone() else { return };
         self.begin("Paste");
+        if self.chosen_cells() > 1 {
+            // As typing does (assumed).
+            self.clear_cells();
+            self.go_to_first_chosen();
+        }
+        if matches!(self.target, Part::Cell(..)) {
+            clip.story.flatten_tables(clip.cells);
+        }
         let mut at = self.selection.start();
         self.delete_selected();
+        // Notes also into a table's cell (assumed; E5 cellnote inserts one there).
         let body = self.target == Part::Body;
-        if body {
-            self.attach(at, clip.attached);
+        let cell = matches!(self.target, Part::Cell(..));
+        if body || cell {
+            let mut attached = clip.attached;
+            if cell {
+                (attached.headers, attached.footers) = (Vec::new(), Vec::new());
+            }
+            self.attach(at, attached);
         }
         for (i, p) in clip.story.paragraphs.iter().enumerate() {
             if i > 0 {
                 at = self.story.insert(at, "\r", p.format_at(0));
+                if body && p.table_before.is_some() {
+                    let after = &mut self.story.paragraphs[at.paragraph];
+                    after.table_before = p.table_before.clone();
+                    // The file has no place for Keep on Same Page after a table.
+                    after.keep = false;
+                    // The paragraph after pasted cells is in Table Style (T5 cellcut).
+                    if clip.cells {
+                        after.format = p.format.clone();
+                        self.whole_table = Some(at.paragraph);
+                    }
+                }
             }
             let mut offset = 0;
             for run in p.runs() {
@@ -610,7 +728,8 @@ impl<M: Metrics> Session<M> {
                 if body {
                     at = self.story.insert(at, text, &run.format);
                 } else {
-                    let text: String = text.chars().filter(|&c| !is_marker(c)).collect();
+                    let kept = |&c: &char| !is_marker(c) || cell && c == special::FOOTNOTE;
+                    let text: String = text.chars().filter(kept).collect();
                     at = self.story.insert(at, &text, &run.format);
                 }
             }
@@ -822,6 +941,7 @@ impl<M: Metrics> Session<M> {
             let empty = self.styled_format(&style, '\r', old.format_at(0));
             let mut p = Paragraph::new("", empty, format.clone());
             (p.break_before, p.table_before) = (old.break_before, old.table_before.clone());
+            p.mark = old.mark.as_ref().map(|m| self.styled_format(&style, '\r', m));
             for ((_, c), f) in old.text().char_indices().zip(&chars) {
                 let len = p.text().len();
                 p.insert(len, c.encode_utf8(&mut [0; 4]), f);
@@ -867,7 +987,9 @@ impl<M: Metrics> Session<M> {
             let from = if i == start.paragraph { start.offset } else { 0 };
             let to = if i == end.paragraph { end.offset } else { paragraph.text().len() };
             let f = per_paragraph[i].clone();
-            if from < to {
+            if i < end.paragraph {
+                paragraph.change_format_on(from, |_| f.clone());
+            } else if from < to {
                 paragraph.change_format(from..to, |_| f.clone());
             }
         }
@@ -1278,8 +1400,7 @@ impl<M: Metrics> Session<M> {
                 if let (Some(w), Some(nw)) = (&was.para, &now.para) {
                     p.format = follow_para(&p.format, w, nw);
                 }
-                let len = p.text().len();
-                p.change_format(0..len, |f| {
+                p.change_format_on(0, |f| {
                     let (w, nw) = match f.style {
                         0 => (&was.chars, &now.chars),
                         c => match (old.get(c), sheet.get(c)) {
@@ -1373,6 +1494,7 @@ impl<M: Metrics> Session<M> {
                 let f = self.styled_format(&style, c, old.format_at(at + c.len_utf8()));
                 p.change_format(at..at + c.len_utf8(), |_| f.clone());
             }
+            p.mark = old.mark.as_ref().map(|m| self.styled_format(&style, '\r', m));
             self.story.paragraphs[i] = p;
         }
         let end = if last + 1 < self.story.paragraphs.len() {
@@ -1405,11 +1527,14 @@ impl<M: Metrics> Session<M> {
             let chars = styles
                 .get(n)
                 .map_or_else(CharFormat::default, |s| CharFormat { style: 0, ..s.chars.clone() });
-            if from < to {
-                paragraph.change_format(from..to, |f| match styles.get(f.style).filter(|_| f.style != 0) {
-                    Some(c) => CharFormat { style: f.style, ..c.chars.clone() },
-                    None => chars.clone(),
-                });
+            let plain = |f: &CharFormat| match styles.get(f.style).filter(|_| f.style != 0) {
+                Some(c) => CharFormat { style: f.style, ..c.chars.clone() },
+                None => chars.clone(),
+            };
+            if i < end.paragraph {
+                paragraph.change_format_on(from, plain);
+            } else if from < to {
+                paragraph.change_format(from..to, plain);
             }
         }
         self.finish();
@@ -1480,18 +1605,11 @@ impl<M: Metrics> Session<M> {
             for p in &mut story.paragraphs {
                 if p.format.style == number {
                     p.format = ParaFormat { style: 0, ..own_style.para.clone().unwrap_or_default() };
-                    let len = p.text().len();
-                    p.change_format(
-                        0..len,
-                        |f| {
-                            if f.style == 0 { own_style.chars.clone() } else { f.clone() }
-                        },
-                    );
+                    p.change_format_on(0, |f| if f.style == 0 { own_style.chars.clone() } else { f.clone() });
                 }
                 let n = if p.format.style == 0 { own } else { p.format.style };
                 let chars = sheet.get(n).map_or_else(CharFormat::default, |s| s.chars.clone());
-                let len = p.text().len();
-                p.change_format(0..len, |f| if f.style == number { chars.clone() } else { f.clone() });
+                p.change_format_on(0, |f| if f.style == number { chars.clone() } else { f.clone() });
             }
         });
     }
@@ -1582,7 +1700,14 @@ impl<M: Metrics> Session<M> {
             f
         };
         if self.selection.is_empty() {
-            self.typing = Some(apply(&self.typing_format()));
+            let format = apply(&self.typing_format());
+            // The place keeps it when the insertion point leaves, and it is a step of its own,
+            // "Undo Style Change" (E6 leave, back, word, menu, undo, undoaway).
+            let at = self.selection.start();
+            self.begin(name);
+            self.story.paragraphs[at.paragraph].hold(at.offset, &format);
+            self.finish();
+            self.typing = Some(format);
             return;
         }
         self.begin(name);
@@ -1592,7 +1717,9 @@ impl<M: Metrics> Session<M> {
         for (i, paragraph) in paragraphs.iter_mut().enumerate() {
             let from = if i == 0 { start.offset } else { 0 };
             let to = if i == count - 1 { end.offset } else { paragraph.text().len() };
-            if from < to {
+            if i < count - 1 {
+                paragraph.change_format_on(from, apply);
+            } else if from < to {
                 paragraph.change_format(from..to, apply);
             }
         }
@@ -1782,12 +1909,7 @@ impl<M: Metrics> Session<M> {
         if columns == 0 || rows == 0 || self.target != Part::Body {
             return;
         }
-        let sheet = &self.rest.styles;
-        let defaults = style::StyleSheet::default();
-        let table_style =
-            sheet.get(style::TABLE).or(defaults.get(style::TABLE)).expect("Table Style").clone();
-        let ruler = ParaFormat { style: style::TABLE, ..table_style.para.clone().unwrap_or_default() };
-        let empty = Paragraph::new("", CharFormat { style: 0, ..table_style.chars.clone() }, ruler);
+        let empty = self.table_paragraph();
         let at = self.selection.start();
         let frame =
             crate::layout::Frame::new(&self.story.paragraphs[at.paragraph].format, self.width_of(Part::Body));
@@ -1813,22 +1935,36 @@ impl<M: Metrics> Session<M> {
         tail.table_before = Some(Box::new(table));
         tail.keep = false;
         self.story.paragraphs.insert(at.paragraph + 1, tail);
+        self.caret(Position::new(at.paragraph + 1, 0));
         self.finish();
         self.whole_table = Some(at.paragraph + 1);
         self.retarget(Part::Cell(at.paragraph + 1, 0));
         self.caret(Position::new(0, 0));
     }
 
+    /// An empty paragraph in Table Style, as a new table's cells have.
+    fn table_paragraph(&self) -> Paragraph {
+        let defaults = style::StyleSheet::default();
+        let sheet = &self.rest.styles;
+        let table_style = sheet.get(style::TABLE).or(defaults.get(style::TABLE)).expect("Table Style");
+        let ruler = ParaFormat { style: style::TABLE, ..table_style.para.clone().unwrap_or_default() };
+        Paragraph::new("", CharFormat { style: 0, ..table_style.chars.clone() }, ruler)
+    }
+
     /// Removes the table before paragraph `p`; the insertion point goes to the start of that
     /// paragraph (T3c delrow: the document then empty).
     fn delete_table(&mut self, p: usize) {
         self.retarget(Part::Body);
+        self.caret(Position::new(p, 0));
         self.begin("Clear");
-        self.story.paragraphs[p].table_before = None;
+        if let Some(table) = self.story.paragraphs[p].table_before.take() {
+            // The notes of its cells go with it (assumed).
+            let (end, len) = (self.story.notes_before(p, None) + table.notes(), self.rest.footnotes.len());
+            self.rest.footnotes.drain((end - table.notes()).min(len)..end.min(len));
+        }
         if self.whole_table == Some(p) {
             self.whole_table = None;
         }
-        self.caret(Position::new(p, 0));
         self.finish();
     }
 
@@ -1863,7 +1999,11 @@ impl<M: Metrics> Session<M> {
     /// scissors on a whole table are not modelled.
     fn palette_click(&mut self, tool: i32) -> Result<(), String> {
         let Part::Cell(p, _) = self.target else { return Ok(()) };
-        let whole = self.whole_table == Some(p);
+        // Tools 1 to 6 go by the chosen cells only with one cell clicked, once (T3e): with two
+        // chosen by a drag tool 2 already added three rows (T4h pairadd), and tool 3 gave the
+        // alert (pairdel). The Borders dialog goes by the pair (T4d pair).
+        let dragged = (1..=6).contains(&tool) && self.choice_changes.is_some_and(|n| n > 0);
+        let whole = self.whole_table == Some(p) || dragged;
         let Some(table) = self.rest.body.paragraphs[p].table_before.as_deref() else { return Ok(()) };
         let span = crate::table::chosen_span(table).filter(|_| !whole).unwrap_or(table.rect);
         match tool {
@@ -1931,7 +2071,7 @@ impl<M: Metrics> Session<M> {
                 self.apply_borders(styles, whole);
             }
             _ => {
-                let near = |at: i32, v: i32| (at - 8..=at + 8).contains(&v);
+                let near = |at: i32, v: i32| (at - 5..=at + 5).contains(&v);
                 let across = (322..=443).contains(&x);
                 let down = (196..=283).contains(&y);
                 let line = match () {
@@ -2008,11 +2148,33 @@ impl<M: Metrics> Session<M> {
     /// and goes on editing that cell where it went, or the first cell if it went.
     fn restructure(&mut self, f: impl FnOnce(&mut crate::document::Table, &dyn Metrics)) {
         let Part::Cell(p, c) = self.target else { return };
+        let first_note = self.rest.body.notes_before(p, Some(0));
         let Some(table) = self.rest.body.paragraphs[p].table_before.as_deref_mut() else { return };
         table.cells[c].story = std::mem::take(&mut self.story);
         let corner = (table.cells[c].rect.top, table.cells[c].rect.left);
         let count = table.cells.len();
+        // The notes of the cells go where these go, or away with them (assumed): meanwhile the
+        // cells carry their old number in the record's spare bytes.
+        let mut notes: Vec<Vec<Story>> = Vec::new();
+        let spare: Vec<[u8; 8]> = table.cells.iter().map(|c| c.format.rest).collect();
+        for (i, cell) in table.cells.iter_mut().enumerate() {
+            cell.format.rest = (i as u64).to_le_bytes();
+            let left = first_note.min(self.rest.footnotes.len());
+            let n = cell.story.notes().min(self.rest.footnotes.len() - left);
+            notes.push(self.rest.footnotes.drain(left..left + n).collect());
+        }
         f(table, &self.metrics);
+        let mut at = first_note.min(self.rest.footnotes.len());
+        for cell in &mut table.cells {
+            let old = u64::from_le_bytes(cell.format.rest) as usize;
+            cell.format.rest = spare[old];
+            if cell.story.notes() > 0 {
+                let own = std::mem::take(&mut notes[old]);
+                let n = own.len();
+                self.rest.footnotes.splice(at..at, own);
+                at += n;
+            }
+        }
         let same = table.cells.len() >= count;
         let c = table
             .cells
@@ -2106,6 +2268,7 @@ impl<M: Metrics> Session<M> {
         let Some(next) = next else { return };
         self.retarget(Part::Cell(p, next));
         self.choose_cell();
+        self.press_in_table(p);
         self.select_cell_text();
         self.typing = None;
     }
@@ -2149,7 +2312,16 @@ impl<M: Metrics> Session<M> {
         if self.target != Part::Body {
             return;
         }
-        self.type_text("\r");
+        if !self.selection.is_empty() && self.deletes_marker(false) {
+            self.alert = Some(DELETE_MARKER_ALERT.to_owned());
+            self.pending = Some(Pending::Break(kind));
+            return;
+        }
+        self.type_break(kind);
+    }
+
+    fn type_break(&mut self, kind: Break) {
+        self.insert_typed("\r");
         let p = self.selection.start().paragraph;
         self.story.paragraphs[p].break_before = kind;
         self.finish();
@@ -2222,6 +2394,8 @@ impl<M: Metrics> Session<M> {
         if to == self.target {
             return;
         }
+        // An alert still unanswered was about the story left.
+        (self.alert, self.pending) = (None, None);
         let current = std::mem::take(&mut self.story);
         *slot(&mut self.rest, self.target) = current;
         // A cell left behind sets its row's height (T1 cellret). Left for the main text, a
@@ -2321,25 +2495,33 @@ impl<M: Metrics> Session<M> {
     /// 10 point, and a note that starts with its number, raised and in 9 point, where typing
     /// goes on in 10 point (V3, F3); the window shows the notes.
     pub fn insert_footnote(&mut self) -> Result<(), String> {
-        if self.target != Part::Body || self.view_kind != ViewKind::Document || !self.selection.is_empty() {
+        if !matches!(self.target, Part::Body | Part::Cell(..))
+            || self.view_kind != ViewKind::Document
+            || !self.selection.is_empty()
+        {
             return Err("Insert New Footnote outside the main text's insertion point".to_owned());
         }
         let at = self.selection.start();
-        let format = CharFormat { size: 10, vertical: VerticalPosition::Superscript, ..self.typing_format() };
-        let index = count_before(&self.story, at, special::FOOTNOTE);
+        let text = self.typing_format();
+        let format = CharFormat { size: 10, vertical: VerticalPosition::Superscript, ..text.clone() };
+        let index = self.notes_to(at);
         let after = self.story.insert(at, &special::FOOTNOTE.to_string(), &format);
+        // Typing after the reference goes on as before it (E5 undonote: a record there).
+        self.story.paragraphs[after.paragraph].hold(after.offset, &text);
         let mut note = Story::default();
         let number = CharFormat { size: 9, vertical: VerticalPosition::Superscript, ..CharFormat::default() };
         note.paragraphs[0].insert(0, &special::FOOTNOTE_NUMBER.to_string(), &number);
+        let typed = CharFormat { size: 10, ..CharFormat::default() };
+        note.paragraphs[0].hold(special::FOOTNOTE_NUMBER.len_utf8(), &typed);
         self.rest.footnotes.insert(index, note);
         self.undo = None;
         self.main_selection = Selection::caret(after);
-        self.main_part = Part::Body;
+        self.main_part = self.target;
         self.main_scroll = self.scroll;
         self.view_kind = ViewKind::Footnotes;
         self.retarget(Part::Footnote(index));
         self.selection = Selection::caret(Position::new(0, special::FOOTNOTE_NUMBER.len_utf8()));
-        self.typing = Some(CharFormat { size: 10, ..CharFormat::default() });
+        self.typing = Some(typed);
         self.scroll = 0.0;
         Ok(())
     }
@@ -2376,18 +2558,28 @@ impl<M: Metrics> Session<M> {
         Ok(())
     }
 
+    /// Whether a table lies right before the insertion point, or after it (`forward`).
+    fn meets_table(&self, forward: bool) -> bool {
+        let at = self.selection.active;
+        let paragraphs = &self.story.paragraphs;
+        self.selection.is_empty()
+            && if forward {
+                at.offset == paragraphs[at.paragraph].text().len()
+                    && paragraphs.get(at.paragraph + 1).is_some_and(|p| p.table_before.is_some())
+            } else {
+                at.offset == 0 && paragraphs[at.paragraph].table_before.is_some()
+            }
+    }
+
     /// Whether deleting (forward or not) now would delete a header or footer marker or a
     /// footnote reference from the main text.
     fn deletes_marker(&self, forward: bool) -> bool {
-        if self.target != Part::Body {
+        if !matches!(self.target, Part::Body | Part::Cell(..)) {
             return false;
         }
         let (from, to) = self.delete_range(forward);
-        let mut found = false;
-        for_each_char(&self.story, from, to, |c| {
-            found |= is_marker(c);
-        });
-        found
+        let (headers, footers, notes) = self.marked(from, to);
+        !(headers.is_empty() && footers.is_empty() && notes.is_empty())
     }
 
     /// What deleting would take: the selection, or the character before (after) the insertion
@@ -2421,7 +2613,7 @@ impl<M: Metrics> Session<M> {
 
     /// Deletes the headers, footers and notes whose markers deleting would take with it.
     fn drop_marked_stories(&mut self, forward: bool) {
-        if self.target != Part::Body {
+        if !matches!(self.target, Part::Body | Part::Cell(..)) {
             return;
         }
         let (from, to) = self.delete_range(forward);
@@ -2435,7 +2627,8 @@ impl<M: Metrics> Session<M> {
     }
 
     /// Which headers, footers and notes the markers from `from` to `to` in the main text bring
-    /// in. The first header and footer are the default ones, which no marker brings in.
+    /// in. The first header and footer are the default ones, which no marker brings in. In a
+    /// table's cell, only notes; in the main text, those of the tables between too.
     fn marked(&self, from: Position, to: Position) -> (Range<usize>, Range<usize>, Range<usize>) {
         let start = Position::new(0, 0);
         let range = |c, first: usize, len: usize| {
@@ -2443,16 +2636,29 @@ impl<M: Metrics> Session<M> {
             at.min(len)..(at + count_between(&self.story, from, to, c)).min(len)
         };
         let rest = &self.rest;
-        (
-            range(special::HEADER, 1, rest.headers.len()),
-            range(special::FOOTER, 1, rest.footers.len()),
-            range(special::FOOTNOTE, 0, rest.footnotes.len()),
-        )
+        let len = rest.footnotes.len();
+        let notes = self.notes_to(from).min(len)..self.notes_to(to).min(len);
+        if let Part::Cell(..) = self.target {
+            return (0..0, 0..0, notes);
+        }
+        (range(special::HEADER, 1, rest.headers.len()), range(special::FOOTER, 1, rest.footers.len()), notes)
+    }
+
+    /// How many footnote references come before a place in the main text, or in the cell being
+    /// edited: the number of the note one there would have.
+    fn notes_to(&self, at: Position) -> usize {
+        let before = match self.target {
+            Part::Cell(p, c) => self.rest.body.notes_before(p, Some(c)),
+            _ => 0,
+        };
+        before
+            + self.story.notes_before(at.paragraph, None)
+            + self.story.paragraphs[at.paragraph].notes_to(at.offset)
     }
 
     /// Copies of them.
     fn attached(&self, from: Position, to: Position) -> Attached {
-        if self.target != Part::Body {
+        if !matches!(self.target, Part::Body | Part::Cell(..)) {
             return Attached::default();
         }
         let (headers, footers, notes) = self.marked(from, to);
@@ -2490,6 +2696,7 @@ impl<M: Metrics> Session<M> {
     /// Deletes (forward or not), as Delete and ⌦ do.
     fn delete(&mut self, forward: bool) {
         self.begin_typing();
+        self.drop_marked_stories(forward);
         let at = navigate::delete(&mut self.story, self.selection, forward);
         self.caret(at);
         self.finish();
@@ -2531,7 +2738,7 @@ impl<M: Metrics> Session<M> {
         // Footnote references show their notes' numbers, and the page number field its page's
         // (V2).
         let numbering = self.rest.numbering;
-        let mut note = usize::from(numbering.first_note.max(1)) - 1;
+        let first_note = usize::from(numbering.first_note.max(1));
         let (date, time) = (self.clock.date_text(), self.clock.time_text());
         let markers = self.show_markers;
         let mut view = crate::view::view_with(
@@ -2540,12 +2747,9 @@ impl<M: Metrics> Session<M> {
             &selection,
             |_| markers,
             self.show_invisibles,
-            |line, c| match c {
+            |line, note, c| match c {
                 crate::document::special::FOOTNOTE if !numbering.auto_notes => Some(String::new()),
-                crate::document::special::FOOTNOTE => {
-                    note += 1;
-                    Some(note.to_string())
-                }
+                crate::document::special::FOOTNOTE => Some((first_note + note).to_string()),
                 crate::document::special::PAGE_NUMBER => {
                     Some((pages.page_of_line(line) + usize::from(numbering.first_page)).to_string())
                 }
@@ -2692,8 +2896,30 @@ impl<M: Metrics> Session<M> {
             }
             return;
         }
+        if self.alert.is_some() {
+            return;
+        }
+        // Typing over a marker or a footnote reference asks first, as deleting it does, Return
+        // too; OK types the character (E5 typeover, retover). Cut does not ask (E5 cut).
+        if let Some(c) = text.chars().next()
+            && !self.selection.is_empty()
+            && self.deletes_marker(false)
+        {
+            self.alert = Some(DELETE_MARKER_ALERT.to_owned());
+            self.pending = Some(Pending::Type(c));
+            return;
+        }
+        self.insert_typed(text);
+    }
+
+    fn insert_typed(&mut self, text: &str) {
         self.begin_typing();
         if matches!(self.target, Part::Cell(..)) {
+            // With several cells chosen it goes in the first, and all are emptied (T5 celltype).
+            if self.chosen_cells() > 1 {
+                self.clear_cells();
+                self.go_to_first_chosen();
+            }
             self.choose_cell();
         }
         for c in text.chars() {
@@ -2754,6 +2980,9 @@ impl<M: Metrics> Session<M> {
         }
         let at = self.selection.start();
         let paragraph = &self.story.paragraphs[at.paragraph];
+        if let Some(f) = paragraph.held_at(at.offset) {
+            return f.clone();
+        }
         let mut offset = at.offset;
         while offset > 0 && paragraph.text()[..offset].ends_with(special::FOOTNOTE) {
             offset -= special::FOOTNOTE.len_utf8();
@@ -2775,10 +3004,9 @@ impl<M: Metrics> Session<M> {
                 "Return" => {
                     self.alert = None;
                     match self.pending.take() {
-                        Some(Pending::Delete { forward }) => {
-                            self.drop_marked_stories(forward);
-                            self.delete(forward);
-                        }
+                        Some(Pending::Delete { forward }) => self.delete(forward),
+                        Some(Pending::Type(c)) => self.insert_typed(c.encode_utf8(&mut [0; 4])),
+                        Some(Pending::Break(kind)) => self.type_break(kind),
                         Some(Pending::DeleteTable(p)) => self.delete_table(p),
                         None => {}
                     }
@@ -2873,7 +3101,7 @@ impl<M: Metrics> Session<M> {
             _ => None,
         };
         if let Some(mv) = mv {
-            if self.cross_story(mv, shift) {
+            if self.cross_story(mv, shift) || self.cross_table(mv, shift) {
                 return Ok(());
             }
             let layout = self.layout();
@@ -2906,7 +3134,16 @@ impl<M: Metrics> Session<M> {
             // ⌥Delete deletes forward, like ⌦ (K1, K2).
             ("BackSpace", false, _, false) | ("Delete", false, false, false) => {
                 let forward = name == "Delete" || option;
-                if self.deletes_marker(forward) {
+                if self.chosen_cells() > 1 {
+                    // The chosen cells are emptied, and the first one stays chosen (T5 cellbs).
+                    self.begin_typing();
+                    self.clear_cells();
+                    self.go_to_first_chosen();
+                    self.finish();
+                    self.typing_open = true;
+                } else if self.meets_table(forward) {
+                    // A table is not deleted that way, nor the text around it joined (T5).
+                } else if self.deletes_marker(forward) {
                     self.alert = Some(DELETE_MARKER_ALERT.to_owned());
                     self.pending = Some(Pending::Delete { forward });
                 } else {
@@ -3000,7 +3237,7 @@ impl<M: Metrics> Session<M> {
                 selection,
                 iconic,
                 self.show_invisibles,
-                |_, c| match c {
+                |_, _, c| match c {
                     special::FOOTNOTE_NUMBER if !auto => Some(String::new()),
                     special::FOOTNOTE_NUMBER => Some(number.clone()),
                     special::DATE => Some(date.clone()),
@@ -3094,6 +3331,7 @@ impl<M: Metrics> Session<M> {
     /// A click (`count` in a row) at the view's coordinates (`view`): in the page view, or in
     /// the Header/Footer or Footnote view in the story clicked.
     pub fn click_view(&mut self, x: f64, y: f64, count: u8) {
+        self.pressed = true;
         if self.view_kind == ViewKind::HeaderFooter && self.toggle_pages(x, y) {
             return;
         }
@@ -3119,6 +3357,7 @@ impl<M: Metrics> Session<M> {
             Some((p, c, x, y)) => {
                 self.retarget(Part::Cell(p, c));
                 self.choose_cell();
+                self.press_in_table(p);
                 self.click_text(x, y, count);
             }
             None => {
@@ -3165,6 +3404,19 @@ impl<M: Metrics> Session<M> {
         self.typing_open = false;
     }
 
+    /// The mouse button goes down in the table before paragraph `p`, or Tab goes to another of
+    /// its cells (T4h keys); see `choice_changes`.
+    fn press_in_table(&mut self, p: usize) {
+        if self.choice_changes.replace(0).is_some() {
+            self.whole_table = Some(p);
+        }
+    }
+
+    /// The mouse button goes up: `extend_to` is a Shift-click from here on, no longer a drag.
+    pub fn release(&mut self) {
+        self.pressed = false;
+    }
+
     /// Shift-click, or the end of a drag, at screen coordinates.
     pub fn extend_to(&mut self, x: i32, y: i32) {
         self.extend_view(f64::from(x - SCREEN_X), f64::from(y - CONTENT_TOP) + self.scroll);
@@ -3185,10 +3437,15 @@ impl<M: Metrics> Session<M> {
         // cells of the rectangle they span, drawn inverted (T3c drag, dragrow); the text
         // selection stays (not modelled). Out of the table, untested.
         if let Part::Cell(p, c) = self.target {
-            match self.cell_at(x, y) {
+            let cell = self.cell_at(x, y);
+            if !self.pressed && cell.is_some_and(|(q, ..)| q == p) {
+                self.press_in_table(p);
+            }
+            match cell {
                 Some((q, d, x, y)) if (q, d) == (p, c) => self.extend_text(x, y),
-                Some((q, d, _, _)) if q == p => self
-                    .edit_table(|t, _| {
+                Some((q, d, _, _)) if q == p => {
+                    let changed = self.edit_table(|t, _| {
+                        let mut changed = false;
                         let (a, b) = (t.cells[c].rect, t.cells[d].rect);
                         let span = crate::document::CellRect {
                             top: a.top.min(b.top),
@@ -3202,10 +3459,20 @@ impl<M: Metrics> Session<M> {
                                 && r.left >= span.left
                                 && r.bottom <= span.bottom
                                 && r.right <= span.right;
-                            cell.format.state = if inside { crate::table::state::CHOSEN } else { 0 };
+                            let state = if inside { crate::table::state::CHOSEN } else { 0 };
+                            changed |= (cell.format.state != 0) != inside;
+                            cell.format.state = state;
                         }
-                    })
-                    .unwrap_or(()),
+                        changed
+                    });
+                    if changed == Some(true) {
+                        let changes = self.choice_changes.unwrap_or(0) + 1;
+                        self.choice_changes = Some(changes);
+                        if changes > 1 {
+                            self.whole_table = Some(p);
+                        }
+                    }
+                }
                 _ => {}
             }
             return;
@@ -3252,6 +3519,104 @@ impl<M: Metrics> Session<M> {
         let l = if dir < 0 { layout.paragraphs[p].len() - 1 } else { 0 };
         let at = layout.nearest(p, l, x);
         self.selection = Selection { anchor: at, active: at, goal_x: Some(x) };
+        true
+    }
+
+    /// An arrow at the edge of the text before or after a table goes into the table, one at the
+    /// edge of a cell to the next cell, and out of the last one into the text: → and ← in the
+    /// cells' order, ↓ and ↑ to the cell below or above at the same horizontal position (T5
+    /// right, down). With Shift, ⌥ or ⌘, untested. Returns whether it did.
+    fn cross_table(&mut self, mv: Move, shift: bool) -> bool {
+        let (level, back) = match mv {
+            Move::Left => (true, true),
+            Move::Right => (true, false),
+            Move::Up => (false, true),
+            Move::Down => (false, false),
+            _ => return false,
+        };
+        if self.view_kind != ViewKind::Document || shift || !self.selection.is_empty() {
+            return false;
+        }
+        let layout = self.layout();
+        let from = self.selection.active;
+        let last_line = layout.paragraphs[from.paragraph].len() - 1;
+        let at_edge = match (level, back) {
+            (true, true) => from.offset == 0,
+            (true, false) => from.offset == self.story.paragraphs[from.paragraph].text().len(),
+            (false, true) => layout.line_of(from) == 0,
+            (false, false) => layout.line_of(from) == last_line,
+        };
+        // The table, by the paragraph after it, and the cell left.
+        let (p, c) = match self.target {
+            Part::Body if back => (from.paragraph, None),
+            Part::Body => (from.paragraph + 1, None),
+            Part::Cell(p, c) if back && from.paragraph == 0 => (p, Some(c)),
+            Part::Cell(p, c) if !back && from.paragraph + 1 == self.story.paragraphs.len() => (p, Some(c)),
+            _ => return false,
+        };
+        let main = self.main_now();
+        let Some(after) = main.paragraphs.get(p).filter(|_| at_edge) else { return false };
+        let Some(table) = after.table_before.as_deref() else { return false };
+        let inset = crate::table::INSET;
+        let table_left = after.format.left_margin.as_points();
+        // Where a cell's text starts, from the paper's left edge.
+        let left = |c: usize| table_left + f64::from(table.cells[c].rect.left) + inset;
+        let x = self.selection.goal_x.unwrap_or_else(|| layout.x_of(from)) + c.map_or(0.0, left);
+        let cells = table.cells.iter().enumerate().filter(|(_, cell)| cell.kind == 2);
+        let next = if level {
+            let mut cells = cells.map(|(i, _)| i);
+            match (c, back) {
+                (None, true) => cells.next_back(),
+                (None, false) => cells.next(),
+                (Some(c), true) => cells.rfind(|&i| i < c),
+                (Some(c), false) => cells.find(|&i| i > c),
+            }
+        } else {
+            let across = (x - table_left).clamp(0.0, f64::from(table.rect.right) - 1.0);
+            let from = c.map(|c| table.cells[c].rect);
+            let there = cells.filter(|(_, cell)| {
+                let r = cell.rect;
+                (f64::from(r.left)..f64::from(r.right)).contains(&across)
+                    && from.is_none_or(|f| if back { r.bottom <= f.top + 1 } else { r.top >= f.bottom - 1 })
+            });
+            // Lines shared by two cells belong to the right one.
+            if back {
+                there.max_by_key(|(i, cell)| (cell.rect.bottom, *i)).map(|(i, _)| i)
+            } else {
+                there.min_by_key(|(i, cell)| (cell.rect.top, usize::MAX - i)).map(|(i, _)| i)
+            }
+        };
+        let (to, x) = match next {
+            Some(next) => (Part::Cell(p, next), x - left(next)),
+            None => (Part::Body, x),
+        };
+        // Out of the table: to the end of the text before it, or the start of that after it.
+        if to == Part::Body && back && p == 0 {
+            return true;
+        }
+        drop(main);
+        self.retarget(to);
+        if to != Part::Body {
+            self.choose_cell();
+            self.press_in_table(p);
+        }
+        let paragraph = match (to, back) {
+            (Part::Body, true) => p - 1,
+            (Part::Body, false) => p,
+            (_, true) => self.story.paragraphs.len() - 1,
+            (_, false) => 0,
+        };
+        self.selection = if level {
+            let end = self.story.paragraphs[paragraph].text().len();
+            Selection::caret(Position::new(paragraph, if back { end } else { 0 }))
+        } else {
+            let layout = self.layout();
+            let line = if back { layout.paragraphs[paragraph].len() - 1 } else { 0 };
+            let at = layout.nearest(paragraph, line, x);
+            Selection { anchor: at, active: at, goal_x: Some(x) }
+        };
+        self.typing = None;
+        self.typing_open = false;
         true
     }
 
@@ -3325,6 +3690,7 @@ impl<M: Metrics> Session<M> {
 
     /// One line of a harness log: a command, a tab, its arguments.
     pub fn apply(&mut self, line: &str) -> Result<(), String> {
+        self.release();
         let (command, args) = line.split_once('\t').unwrap_or((line, ""));
         let numbers: Vec<i32> = args.split(' ').filter_map(|a| a.parse().ok()).collect();
         let n = |i: usize| numbers.get(i).copied().ok_or_else(|| format!("bad line {line}"));
@@ -3443,15 +3809,34 @@ impl<M: Metrics> Session<M> {
                 let rgb = palette(n(0)?, n(1)?).ok_or_else(|| format!("no colour for {line}"))?;
                 self.style(StyleCommand::Color(rgb));
             }
-            "drag" | "ddrag" => {
+            // Press, move there at once, release.
+            "jump" => {
+                self.click(n(0)?, n(1)?, 1);
+                self.extend_to(n(2)?, n(3)?);
+            }
+            "drag" | "ddrag" | "drag2" => {
                 // A drag with ⌘ held is a plain drag (M2); with other keys held, untested.
-                let modifier = args.split(' ').nth(4).unwrap_or("");
+                let modifier = args.split(' ').nth(4).filter(|_| command != "drag2").unwrap_or("");
                 if !modifier.is_empty() && modifier != "alt" {
                     return Err(format!("drag with {modifier}"));
                 }
                 self.click(n(0)?, n(1)?, if command == "ddrag" { 2 } else { 1 });
-                if (n(0)?, n(1)?) != (n(2)?, n(3)?) {
-                    self.extend_to(n(2)?, n(3)?);
+                // The harness moves the mouse in ten steps, drag2 on to a third place.
+                let mut from = (n(0)?, n(1)?);
+                let mut stops = vec![(n(2)?, n(3)?)];
+                if command == "drag2" {
+                    stops.push((n(4)?, n(5)?));
+                }
+                for to in stops {
+                    if from != to {
+                        for i in 1..=10 {
+                            self.extend_to(
+                                from.0 + (to.0 - from.0) * i / 10,
+                                from.1 + (to.1 - from.1) * i / 10,
+                            );
+                        }
+                    }
+                    from = to;
                 }
             }
             _ => return Err(format!("{command} {args}")),
@@ -3642,6 +4027,75 @@ mod tests {
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
+    /// Replays E5's logs (typing, cutting and pasting over text with footnotes and headers) and
+    /// compares every story of the document with the one WriteNow saved: text, formats, rulers.
+    #[test]
+    fn lab_replay_notes() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let Ok(entries) = std::fs::read_dir(lab.join("docs/E5")) else { return };
+        let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+        paths.sort();
+        let (mut seen, mut failures) = (0, Vec::new());
+        for path in paths.iter().filter(|p| p.extension().is_some_and(|e| e == "log")) {
+            let name = path.file_stem().unwrap().to_string_lossy();
+            let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
+            let want = crate::wn::read(&data).unwrap();
+            let mut session = Session::new(&metrics);
+            let log = std::fs::read_to_string(path).unwrap();
+            if let Err(e) = log.lines().try_for_each(|line| session.apply(line)) {
+                failures.push(format!("{name}: cannot replay {e}"));
+                continue;
+            }
+            let got = session.document();
+            // A header or footer that nobody touched has no story in a session.
+            let stories = |d: &Document| -> Vec<(String, Story)> {
+                let mut out = vec![("body".to_owned(), d.body.clone())];
+                for (name, list) in
+                    [("header", &d.headers), ("footer", &d.footers), ("footnote", &d.footnotes)]
+                {
+                    let mut list = list.clone();
+                    if list.is_empty() && name != "footnote" {
+                        list.push(Story::header_footer());
+                    }
+                    out.extend(list.into_iter().enumerate().map(|(i, s)| (format!("{name} {i}"), s)));
+                }
+                out
+            };
+            let chars = |f: &CharFormat| {
+                let CharFormat { font, size, bold, vertical, style, .. } = f;
+                format!("{font} {size}{} {vertical:?} {style}", if *bold { " bold" } else { "" })
+            };
+            // Each paragraph as text: its runs, the places with a format of their own, its mark.
+            let shown = |s: &Story| -> Vec<String> {
+                let paragraph = |p: &Paragraph| {
+                    let runs: Vec<String> =
+                        p.runs().iter().map(|r| format!("{}: {}", r.len, chars(&r.format))).collect();
+                    let held: Vec<String> =
+                        p.held().iter().map(|(at, f)| format!("{at}: {}", chars(f))).collect();
+                    let (mark, table) = (p.mark.as_ref().map(chars), p.table_before.is_some());
+                    format!("{:?} {runs:?} held {held:?} mark {mark:?} table {table}", p.text())
+                };
+                s.paragraphs.iter().map(paragraph).collect()
+            };
+            let (want, got) = (stories(&want), stories(&got));
+            for i in 0..want.len().max(got.len()) {
+                let (w, g) = (want.get(i), got.get(i));
+                if w != g {
+                    let shown = |s: Option<&(String, Story)>| {
+                        s.map(|(n, s)| format!("{n} {}", shown(s).join("\n            ")))
+                    };
+                    let (w, g) = (shown(w).unwrap_or_default(), shown(g).unwrap_or_default());
+                    failures.push(format!("{name}:\n  WriteNow {w}\n  ours     {g}"));
+                }
+            }
+            seen += 1;
+        }
+        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
     /// Replays E3's, E4's and E6's logs (Font, Size and Style menus, keys; empty lines) and
     /// compares every run's full character format with the document WriteNow saved.
     #[test]
@@ -3681,7 +4135,7 @@ mod tests {
                                 _ => out.push((text, r.format.clone())),
                             }
                         }
-                        out.push(("\r".to_owned(), CharFormat::default()));
+                        out.push(("\r".to_owned(), p.mark.clone().unwrap_or_default()));
                     }
                     out.into_iter().filter(|(t, _)| !t.is_empty()).collect()
                 };
@@ -4124,7 +4578,7 @@ mod tests {
         // So do T4's to T5's: T4d's to T4f's in T4c's, T4g's in larger and smaller tables.
         let opened = |experiment: &str, name: &str| {
             let (source, file) = match experiment {
-                "T4d" | "T4e" | "T4f" => ("T4c", "table3"),
+                "T4d" | "T4e" | "T4f" | "T4h" => ("T4c", "table3"),
                 "T4g" if name.ends_with('2') => ("T4g", "table2"),
                 "T4g" => ("T4g", "table4"),
                 _ => (experiment, "table3"),
@@ -4153,7 +4607,7 @@ mod tests {
         };
         for experiment in [
             "T1", "T1c", "T2", "T3", "T3b", "T3c", "T3e", "T3f", "T4", "T4b", "T4c", "T4d", "T4e", "T4f",
-            "T4g", "T5",
+            "T4g", "T4h", "T5",
         ] {
             let Ok(dir) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut names: Vec<String> = dir
@@ -4162,8 +4616,9 @@ mod tests {
                 .collect();
             names.sort();
             for name in names {
-                // T1 f5: the run in which the Mac began to fail; WriteNow saved no table.
-                if (experiment, name.as_str()) == ("T1", "f5") {
+                // T1 f5: the run in which the Mac began to fail; WriteNow saved no table. T5
+                // cellcut: WriteNow lost a cell (see `Session::cut`).
+                if [("T1", "f5"), ("T5", "cellcut")].contains(&(experiment, name.as_str())) {
                     continue;
                 }
                 let Ok(data) = std::fs::read(lab.join("docs").join(experiment).join(format!("{name}.wn")))
@@ -4196,7 +4651,12 @@ mod tests {
                 // the opened file had.
                 if matches!(
                     (experiment, name.as_str()),
-                    ("T4", "cancel") | ("T4c", "undo") | ("T4d", "reach" | "reach2") | ("T4f", "marks")
+                    ("T4", "cancel")
+                        | ("T4c", "undo")
+                        | ("T4d", "reach" | "reach2")
+                        | ("T4f", "marks")
+                        | ("T4h", "pairdel")
+                        | ("T5", "sclick")
                 ) {
                     for ((_, a), (_, b)) in ours.iter_mut().zip(&theirs) {
                         let (Some((_, a)), Some((_, b))) = (a, b) else { continue };
@@ -4307,6 +4767,113 @@ mod tests {
         eprintln!("checked {seen} choices of cells on the screen");
     }
 
+    /// The table lines the session draws in `size` by `size` pixels of the lab's screen, a
+    /// row of `#` and `.` for each, parted by slashes.
+    fn drawn_lines(session: &Session<&ScreenMetrics>, x: i32, y: i32, size: i32) -> String {
+        let view = session.view();
+        let on = |r: &crate::view::Rect, x: f64, y: f64| {
+            let (left, top) = (r.x + f64::from(SCREEN_X), r.y - session.scroll + f64::from(CONTENT_TOP));
+            let inside = (left..left + r.width).contains(&x) && (top..top + r.height).contains(&y);
+            (inside, (x - left + y - top) % 2.0 == 0.0)
+        };
+        let black = |x: f64, y: f64| {
+            view.rules.iter().any(|r| on(r, x, y).0)
+                || view.dotted.iter().any(|r| on(r, x, y) == (true, true))
+        };
+        let row = |y: i32| -> String {
+            (x..x + size).map(|x| if black(x.into(), y.into()) { '#' } else { '.' }).collect()
+        };
+        (y..y + size).map(row).collect::<Vec<_>>().join("/")
+    }
+
+    /// T4e: how each line style looks on the lines inside a table, measured in the shots: 5 by 5
+    /// pixels where the lines of A1 to B2 meet, in a table whose top and left lines have the
+    /// style too.
+    #[test]
+    fn lab_inner_line_styles_on_screen() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let places = [(226, 78), (226, 99), (381, 99), (226, 120), (381, 120)];
+        let cases = [
+            (
+                "in1",
+                [
+                    "...../...../...../...../.....",
+                    "...../...../...../...../.....",
+                    "..#../..#../..###/..#../..#..",
+                    "...../...../#####/..#../..#..",
+                    "..#../..#../#####/..#../..#..",
+                ],
+            ),
+            (
+                "in2",
+                [
+                    "...../...../#####/..#../..#..",
+                    "..#../..#../#####/..#../..#..",
+                    "..#../..#../#####/..#../..#..",
+                    "..#../..#../#####/..#../..#..",
+                    "..#../..#../#####/..#../..#..",
+                ],
+            ),
+            (
+                "in3",
+                [
+                    "...../...../#####/..#../..#..",
+                    "..#../..#../#####/..#../..#..",
+                    "..#../..#../#####/..#../..#..",
+                    "..#../..#../#####/..#../..#..",
+                    "..#../..#../#####/..#../..#..",
+                ],
+            ),
+            (
+                "in4",
+                [
+                    "...../...../#####/#####/.###.",
+                    ".###./#####/#####/#####/.###.",
+                    ".##../###../#####/###../.##..",
+                    ".###./#####/#####/..#../..#..",
+                    ".##../###../#####/..#../..#..",
+                ],
+            ),
+            (
+                "in5",
+                [
+                    "...../...../#####/...../##.##",
+                    ".#.#./##.##/...../##.##/.#.#.",
+                    ".##../###../..###/###../.##..",
+                    ".#.#./##.##/#####/..#../..#..",
+                    ".##../###../#####/..#../..#..",
+                ],
+            ),
+            (
+                "in6",
+                [
+                    "...../...../.#.#./..#../.....",
+                    "..#../...../.###./...../..#..",
+                    "..#../..#../#.###/..#../..#..",
+                    "...../..#../#####/..#../..#..",
+                    "..#../..#../#####/..#../..#..",
+                ],
+            ),
+        ];
+        let (mut seen, mut failures) = (0, Vec::new());
+        for (name, corners) in cases {
+            let Ok(data) = std::fs::read(lab.join("docs/T4e").join(format!("{name}.wn"))) else { continue };
+            let session = Session::open(crate::wn::read(&data).unwrap(), &metrics);
+            for ((x, y), theirs) in places.into_iter().zip(corners) {
+                let ours = drawn_lines(&session, x, y, 5);
+                if ours != theirs {
+                    failures.push(format!("{name} at {x},{y}: WriteNow {theirs} ours {ours}"));
+                }
+            }
+            seen += 1;
+        }
+        assert!(failures.is_empty(), "{} of {seen}:\n{}", failures.len(), failures.join("\n"));
+        eprintln!("checked {seen} inner line styles on the screen");
+    }
+
     /// T4b: how each line style looks on the screen, measured in the shots: 7 by 7 pixels
     /// around each corner of B2, whose right, bottom and left lines have the style (with
     /// "nosel" the top one too), in a table of plain lines.
@@ -4375,22 +4942,9 @@ mod tests {
         for (name, corners) in cases {
             let Ok(data) = std::fs::read(lab.join("docs/T4b").join(format!("{name}.wn"))) else { continue };
             let session = Session::open(crate::wn::read(&data).unwrap(), &metrics);
-            let view = session.view();
-            let on = |r: &crate::view::Rect, x: f64, y: f64| {
-                let (left, top) = (r.x + f64::from(SCREEN_X), r.y - session.scroll + f64::from(CONTENT_TOP));
-                let inside = (left..left + r.width).contains(&x) && (top..top + r.height).contains(&y);
-                (inside, (x - left + y - top) % 2.0 == 0.0)
-            };
-            let black = |x: f64, y: f64| {
-                view.rules.iter().any(|r| on(r, x, y).0)
-                    || view.dotted.iter().any(|r| on(r, x, y) == (true, true))
-            };
             let places = [(226, 99), (379, 99), (226, 118), (379, 118)];
             for ((x, y), theirs) in places.into_iter().zip(corners) {
-                let rows: Vec<String> = (y..y + 7)
-                    .map(|y| (x..x + 7).map(|x| if black(x.into(), y.into()) { '#' } else { '.' }).collect())
-                    .collect();
-                assert_eq!(rows.join("/"), theirs, "{name} at {x},{y}");
+                assert_eq!(drawn_lines(&session, x, y, 7), theirs, "{name} at {x},{y}");
             }
             seen += 1;
         }

@@ -123,6 +123,16 @@ Experiments V2c, V2d, V3 and V4 (each variant once) made headers, footers and fo
 - Document View brings back the main text with the insertion point after the marker or reference just made. Text typed there takes the format of the text before the reference, not the reference's raised 10 point (four V4 variants).
 - Deleting a marker or a footnote reference from the main text first asks, with a stop alert, "This operation will delete a header, footer, or footnote marker." (Cancel and OK, OK the default). OK deletes it with its header, footer or note; the following notes are numbered one lower. Cancel (⌘.) leaves everything as it was. Select All and Delete over a header marker deleted the header with the text (V4 hfdelete).
 
+- Typing or Return over a selection with a marker or reference asks the same first; OK then deletes it and types the character (E5 typeover, retover). Cut does not ask, nor does Paste over such a selection (E5 cut, pasteover).
+- Cut and copied text takes its notes and headers along: pasted, "Alpha¹ bravo" brought a second note with the same text, numbered in the order of the references (E5 cut, copysteps), and a header marker its header (pastehead). Undo after a cut or a deletion brings text, references and notes back, the text selected (cutundo, undodel).
+- A table's cell may hold a footnote reference (E5 cellnote). Page Break in a cell does nothing (cellbreak).
+
+E5 (12 variants, each once) logged its actions; the core's session replays them to the same main text, headers, footers and notes, in every format.
+
+## Formats at an insertion point
+
+A Style or Size command at an insertion point changes nothing on the screen but is a step of its own, "Undo Style Change", also after a click elsewhere (E6 menu). The place keeps the format: after a click elsewhere and back, "z" was bold, in an empty line and between two words (E6 back, word). Undo takes it back (undo, undoaway). Select All and Bold also makes the empty lines bold (selected). A second command there works on the first one's format: Bold, a click away and back, Italic gave bold italic (wordtwice). A command on a selection around the place, or deleting the character before it, takes it away (wordspan, wordbs). An empty line's height does not follow until something is typed there. How the file keeps this is in [file-format.md](file-format.md). E6 (23 variants, each once) is replayed by the core.
+
 ## Paragraph styles
 
 Experiments ST1 (seven variants, then an eighth), ST1b (once, step by step in pictures) and ST2 (five variants) applied and made paragraph styles from Custom ▸ Paragraph Styles and saved the documents. ST1 and ST2 logged their actions: the core's session replays them to the same text, formats, rulers and style sheet (but for ST1 pnewcenter, below).
@@ -146,6 +156,14 @@ Experiments ST4 (nine variants), ST4b (ten), ST4c (three) and ST5 (four), each v
 - A new style based on another (ST5; spec/dialogs.md) follows its base in what its Affects boxes leave unchecked: a style based on Body Style with none checked became bold when Body Style was made bold with Add to Style (ST5 pfollow), as did WriteNow's own styles based on Body Style.
 - Import Styles… opens a file dialog (spec/dialogs.md); the chosen document's styles come in without a question. A style whose name the document has replaces that style's definition, and the text in it follows (ST4b importclash: "Imported" of 14 points became the source's 18 points, and so did "Alpha" in it); WriteNow's own styles, the same in both documents, were rewritten likewise. The others are added (ST4 import: Imported and Character Style-1, listed in their submenus). See spec/file-format.md for the numbers.
 
+## Around a table
+
+Experiment T5 (each variant once, in an opened document of "above", a 3 by 3 table and "below"):
+
+- Backspace before "below" and ⌦ after "above" do nothing: the table stays, and so do the two paragraphs (bsafter, delbefore).
+- A selection from "above" into "below" takes the table along: "x" typed over it left "abxlow" in one paragraph, and Select All and Backspace left nothing (across, all).
+- Cut and Paste, or Copy and Paste, of such a selection brings the table back, with its text on both sides (cutpaste, twice in a row; copypaste).
+
 ## Breaks and inserts
 
 MK1 (each variant once, logged; the core's session replays the eleven logs to the same paragraphs, breaks and text) used the Format menu's inserts:
@@ -160,8 +178,7 @@ MK1 (each variant once, logged; the core's session replays the eleven logs to th
 ## Open questions
 
 - Which ruler stays when a selection from the start of a filled paragraph into the next one is deleted (the core keeps the last paragraph's, as for an empty first paragraph).
-- Formats of pasted text, and of text typed after a Style command at an insertion point that then moves.
-- What typing over, cutting, copying, pasting and undoing text with markers or footnote references does with their headers, footers and notes, and whether the alert comes then too (E5). The core cuts and copies them along and pastes them into the main text only, and Undo brings them back.
+- Whether a header marker can stand in a table's cell, and what becomes of the notes of cells that are removed (T6). The core lets them go with their cells and pastes notes, not headers, into cells.
 - Where a Shift-click after typing starts the selection (the core: at the insertion point typing left).
 - Keep on Same Page for the paragraph after a table: the file has no place for it, and the core leaves the paragraph as it is.
 - Which other commands are steps (ruler changes, Font and Size, Clear, Find/Replace), whether Copy or a Style command at an insertion point ends a Typing step, and what Undo says after Select All.

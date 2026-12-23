@@ -196,7 +196,17 @@ The cells the dialog's eight formats make are in [tables.md](tables.md). Cells n
 
 ### Character format records
 
-Where the character formatting changes, a character format record is inserted: 0xff, fourteen bytes, 0xf7. It applies to the text after it, up to the next one. Text before the first record has the document's default format (Geneva 12, plain). A record can also stand right before a paragraph's end, without text of its own: in an empty paragraph in a new style (ST1 pnewcenter), after a footnote reference at a paragraph's end (V2c, V3, V4) and in empty table cells (T1). The core reads it as the format that typing there gets, and writes one for every empty paragraph whose format differs from the text before it; whether WriteNow does that for a format given in an empty line of the main text is open (E6).
+Where the character formatting changes, a character format record is inserted: 0xff, fourteen bytes, 0xf7. It applies to the text after it, up to the next one. Text before the first record has the document's default format (Geneva 12, plain). A record can also stand right before a paragraph's end, without text of its own: in an empty paragraph in a new style (ST1 pnewcenter), after a footnote reference at a paragraph's end (V2c, V3, V4) and in empty table cells (T1).
+
+The paragraph mark has a format of its own, that of the Return that was typed. Where typing at some place gets another format than what follows, two records stand there in a row, the first for what is typed and the second for what follows (E6, each variant once; `<bold>` a record, ¶ a paragraph mark):
+
+- An empty line made bold, and left: `Alpha¶<bold><plain>¶Charlie¶`; "z" typed there later: `Alpha¶<bold>z<plain>¶Charlie¶` (leave, back). The same with 18 points (sizeleave, sizeback).
+- Bold chosen between two words, a click elsewhere and back, "z": `Alpha <bold>z<plain>bravo¶` (word).
+- Both records stand there also where the first is no different from the text before: `<bold>Alpha¶<bold><plain>¶Charlie¶` for an empty line made bold again after a bold one (sameprev). With one record alone, typing takes its format (samestay).
+- Return typed in bold: `Alpha¶<bold>¶z¶` (return); then bold switched off and "z": `Alpha¶<bold>¶¶<plain>z¶` (returns).
+- After a footnote reference at the end of the text the record gives the text's format back (E5 undonote), and after the number of a new note the 10 points typing there gets (E5 cellnote).
+
+An empty line is as high as its mark, not as what would be typed there: 16 pixels with 18 points chosen (sizeleave), more only once "z" was typed. The core keeps both formats and writes both records.
 
 Inside a record, a byte from 0xf0 to 0xff appears to be written as two bytes: 0xf0, then the low four bits. That is the simplest reading of the one example so far: the subscript shift of −4, `ff fc`, is stored as `f0 0f f0 0c`. Whether text characters from 0xf0 to 0xff (such as ˇ, the Apple logo) are escaped the same way is not yet tested.
 

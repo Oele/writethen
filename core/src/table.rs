@@ -205,9 +205,22 @@ pub mod line {
     }
 
     /// What a cell keeps of a style for a line inside the table, set with several cells
-    /// chosen (T4c middle: thick 0x83).
+    /// chosen (T4c middle, T4e): None 0x80, a hairline 0xa1, thick 0x83; of a double line the
+    /// pixel next to the edge, 0x82, so that with the cell on the other side it shows two lines
+    /// and white on the edge between them.
     pub fn inside(style: u8) -> u8 {
-        if style == THICK { style | 0x80 } else { style }
+        if style == DOUBLE { 0x82 } else { style & !0x40 | 0x80 }
+    }
+
+    /// Whether a style is a hairline, a quarter of a point on paper; also what a neighbour keeps
+    /// of one.
+    pub fn is_hairline(style: u8) -> bool {
+        style & 0x20 != 0
+    }
+
+    /// Whether a style is drawn dotted.
+    pub fn is_dotted(style: u8) -> bool {
+        style & 0x30 == 0x10
     }
 
     /// How many pixels deep a style is.
@@ -223,16 +236,15 @@ pub fn chosen(table: &Table) -> usize {
 
 /// The Borders dialog's OK (T4b to T4g): gives the chosen cells' lines the styles picked for
 /// them: those of the top, right, bottom and left edges, and of the level and the upright
-/// lines inside; None leaves a line as it is. With one or two cells chosen the edges are those
-/// round them (T4d pair, column), and the cells next to them change along ([`line::shared`]).
-/// With more, or when the palette acts on the `whole` table (T4c fresh, neighbour), they are
-/// the table's own, which the table record keeps too, and every other line of the chosen cells
-/// is one inside, also towards cells that are not chosen, which do not change (T4b fournone,
-/// T4c row, middle, T4d corner).
+/// lines inside; None leaves a line as it is. The edges are those round the chosen cells, and
+/// the cells next to them change along ([`line::shared`]); with several cells the table record
+/// keeps the lines inside (T4g upright). When the palette acts on the `whole` table (T4c
+/// fresh, neighbour), the edges are the table's own, which the table record keeps, and every
+/// other line of the chosen cells is one inside, also towards cells that are not chosen, which
+/// do not change (T4b fournone, T4c row, middle, T4d corner, T4g three, down, six).
 pub fn set_borders(table: &mut Table, styles: [Option<u8>; 6], whole: bool) {
     let is_chosen = |c: &Cell| c.kind == 2 && c.format.state != 0;
-    let few = chosen(table) <= 2 && !whole;
-    if let Some(r) = chosen_span(table).filter(|_| few) {
+    if let Some(r) = chosen_span(table).filter(|_| !whole) {
         let several = chosen(table) > 1;
         for cell in table.cells.iter_mut().filter(|c| c.kind == 2) {
             let n = cell.rect;
@@ -260,13 +272,14 @@ pub fn set_borders(table: &mut Table, styles: [Option<u8>; 6], whole: bool) {
                 }
             }
         }
-        // With two cells the table record keeps the styles as well, with one it does not.
         if several {
-            keep_borders(table, styles);
+            let [_, _, _, _, level, upright] = styles.map(|s| s.map(line::inside));
+            keep_borders(table, [level, upright, level, upright]);
         }
         return;
     }
-    keep_borders(table, styles);
+    let [top, right, bottom, left, ..] = styles;
+    keep_borders(table, [top, right, bottom, left]);
     let all = cells_span(table);
     for cell in table.cells.iter_mut().filter(|c| is_chosen(c)) {
         let r = cell.rect;
@@ -280,8 +293,8 @@ pub fn set_borders(table: &mut Table, styles: [Option<u8>; 6], whole: bool) {
     }
 }
 
-/// The table record's own lines take the styles of the edges.
-fn keep_borders(table: &mut Table, styles: [Option<u8>; 6]) {
+/// Gives the table record's own lines these styles.
+fn keep_borders(table: &mut Table, styles: [Option<u8>; 4]) {
     for (line, style) in table.format.borders.iter_mut().zip(styles) {
         if let Some(style) = style {
             *line = [style, 0];
@@ -298,6 +311,25 @@ pub fn chosen_span(table: &Table) -> Option<CellRect> {
             bottom: a.bottom.max(b.bottom),
             right: a.right.max(b.right),
         }
+    })
+}
+
+/// The chosen cells as a table of their own, as Copy puts them on the clipboard and Paste
+/// brings them back: all chosen, as in a new table (T5 cellcut).
+pub fn chosen_cells(table: &Table) -> Option<Table> {
+    let span = chosen_span(table)?;
+    let mut cells: Vec<Cell> =
+        table.cells.iter().filter(|c| c.kind == 2 && c.format.state != 0).cloned().collect();
+    for cell in &mut cells {
+        let r = &mut cell.rect;
+        (r.top, r.bottom) = (r.top - span.top, r.bottom - span.top);
+        (r.left, r.right) = (r.left - span.left, r.right - span.left);
+        cell.format.state = state::INSERTED;
+    }
+    Some(Table {
+        format: CellFormat { borders: [[0, 0]; 4], ..CellFormat::default() },
+        rect: CellRect { top: 0, left: 0, bottom: span.bottom - span.top, right: span.right - span.left },
+        cells,
     })
 }
 

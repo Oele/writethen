@@ -460,6 +460,17 @@ pub unsafe extern "C" fn wt_extend(session: *mut WtSession, x: f64, y: f64) {
     }
 }
 
+/// The mouse button goes up after `wt_click` and the `wt_extend`s of a drag.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_release(session: *mut WtSession) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.release();
+    }
+}
+
 /// Font ▸ a font, by name, on the selection or for the text typed next.
 ///
 /// # Safety
@@ -713,7 +724,7 @@ pub unsafe extern "C" fn wt_table_fill(session: *mut WtSession, red: u16, green:
 
 /// The table palette's tool 9, the Borders dialog's OK: six line styles for the chosen cells,
 /// for the top, right, bottom and left edges and the level and the upright lines inside; -1
-/// leaves a line as it is. The styles are those of `wt_print_json`'s boxes, 0 for none.
+/// leaves a line as it is. The styles are those of [`writethen_core::table::line`], 0 for none.
 ///
 /// # Safety
 /// `session` must be a live session and `styles` point to six numbers.
@@ -916,10 +927,24 @@ fn printing<'a>(
 
 /// A table cell as JSON (see `wt_print_json`).
 fn cell_box_json(b: &print::CellBox) -> String {
-    let [t, r, bottom, l] = b.lines;
+    let strokes = b.strokes();
+    let rects = |dotted: bool| {
+        let rects = strokes.iter().filter(|s| s.dotted == dotted);
+        let rects = rects
+            .map(|s| format!(r#"{{"x":{},"y":{},"width":{},"height":{}}}"#, s.x, s.y, s.width, s.height));
+        rects.collect::<Vec<_>>().join(",")
+    };
     format!(
-        r#"{{"x":{},"y":{},"width":{},"height":{},"fill":[{},{},{}],"lines":[{t},{r},{bottom},{l}]}}"#,
-        b.x, b.y, b.width, b.height, b.fill.red, b.fill.green, b.fill.blue
+        r#"{{"x":{},"y":{},"width":{},"height":{},"fill":[{},{},{}],"rules":[{}],"dotted":[{}]}}"#,
+        b.x,
+        b.y,
+        b.width,
+        b.height,
+        b.fill.red,
+        b.fill.green,
+        b.fill.blue,
+        rects(false),
+        rects(true)
     )
 }
 
@@ -927,9 +952,10 @@ fn cell_box_json(b: &print::CellBox) -> String {
 /// "lines":[…],"boxes":[…]}]}`, lines as in `wt_view_json` with `top` in points from the
 /// paper's top edge and x from its left edge. The rule is the footnote rule's top: half a
 /// point thick, from x 72 for 117.5 points. The boxes are table cells,
-/// `{"x":…,"y":…,"width":…,"height":…,"fill":[r,g,b],"lines":[top,right,bottom,left]}`: fill
-/// the rectangle, then draw a line inside each edge whose number, its style, is not 0
-/// ([`writethen_core::table::line`]).
+/// `{"x":…,"y":…,"width":…,"height":…,"fill":[r,g,b],"rules":[…],"dotted":[…]}`: cell by cell,
+/// fill the rectangle, then draw its lines, rectangles as in `wt_view_json`: the rules black,
+/// the dotted ones black for a point, white for a point and so on, from their start
+/// ([`print::CellBox::strokes`]).
 ///
 /// # Safety
 /// `session` must be a live session.
@@ -1225,6 +1251,7 @@ mod tests {
             assert_eq!(highlight.matches(r#"{"x""#).count(), 4, "{json}");
             // Just inserted, the table is the tools' whole choice: two rows more.
             assert_eq!(wt_table_tool(s, 2), 0);
+            // The new cells are chosen, so typing goes into the first of them.
             wt_type(s, c"x".as_ptr());
             assert_eq!(wt_table_tool(s, 4), 0);
             let json = take(wt_view_json(s));
@@ -1234,11 +1261,12 @@ mod tests {
             let json = take(wt_view_json(s));
             assert!(json.contains(r#""color":[17476,0,0]"#), "{json}");
             // In a table just inserted the edges are the table's own: a double line on its left
-            // one goes to the first cell, which is there.
+            // one goes to the chosen cell, the fifth, which is there.
             assert_eq!(wt_chosen_cells(s), 1);
             wt_table_borders(s, [-1, -1, -1, 5, -1, -1].as_ptr());
             let json = take(wt_print_json(s));
-            assert!(json.contains(r#""lines":[1,1,1,5]"#), "{json}");
+            let fifth = json.split(r#""rules":["#).nth(5).unwrap().split(']').next().unwrap();
+            assert_eq!(fifth.matches(r#"{"x""#).count(), 5, "{json}");
             let mut len = 0;
             let bytes = wt_save(s, &mut len);
             let data = std::slice::from_raw_parts(bytes, len).to_vec();

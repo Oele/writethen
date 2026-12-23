@@ -74,6 +74,8 @@ impl Writer<'_> {
     /// Writes a story's paragraphs. `next_note` counts the footnote references written so far.
     fn story(&self, out: &mut String, story: &Story, next_note: &mut usize) {
         for p in &story.paragraphs {
+            // Tables have no RTF form here yet, so their notes go too.
+            *next_note += p.table_before.as_ref().map_or(0, |t| t.notes());
             out.push_str("\\pard");
             paragraph_format(out, &p.format);
             let mut offset = 0;
