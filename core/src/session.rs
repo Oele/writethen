@@ -60,6 +60,27 @@ enum Pending {
 /// The alert that deleting a marker brings (V3).
 pub const DELETE_MARKER_ALERT: &str = "This operation will delete a header, footer, or footnote marker.";
 
+/// The alert for a table taller than a page (T2 long).
+pub const TABLE_TOO_TALL: &str =
+    "This operation cannot be completed, because it would make the table too tall to fit on the page.";
+
+/// The Insert Table dialog (D1, T1): the format picked, 1 to 8, and the two fields, one of
+/// which takes typing; `all` while its text is selected, so that typing replaces it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TableDialog {
+    pub format: u8,
+    pub columns: String,
+    pub rows: String,
+    pub rows_field: bool,
+    pub all: bool,
+}
+
+impl Default for TableDialog {
+    fn default() -> Self {
+        TableDialog { format: 1, columns: "5".into(), rows: "3".into(), rows_field: false, all: true }
+    }
+}
+
 pub struct Session<M: Metrics> {
     /// The story being edited: the main text, or in the Header/Footer and Footnote views the
     /// header, footer or note the insertion point is in (`target`).
@@ -108,6 +129,8 @@ pub struct Session<M: Metrics> {
     /// next time (MK1: it opened with Updating Marker chosen after a marker was inserted).
     pub date_time: DateTimeChoice,
     pub date_time_open: bool,
+    /// The Insert Table dialog, while it is open.
+    pub table_dialog: Option<TableDialog>,
     /// The Find/Replace window. Its fields and check boxes keep their state while WriteNow
     /// runs, also from one document to the next.
     pub find: FindWindow,
@@ -265,6 +288,7 @@ impl<M: Metrics> Session<M> {
             clock: crate::clock::Clock::default(),
             date_time: DateTimeChoice::default(),
             date_time_open: false,
+            table_dialog: None,
             find: FindWindow::default(),
             alert: None,
             pending: None,
@@ -1518,6 +1542,11 @@ impl<M: Metrics> Session<M> {
     pub fn document(&self) -> Document {
         let mut doc = Document { paper: self.paper, ..self.rest.clone() };
         *slot(&mut doc, self.target) = self.story.clone();
+        if let Part::Cell(p, _) = self.target
+            && let Some(t) = doc.body.paragraphs[p].table_before.as_deref_mut()
+        {
+            crate::table::refit(t, &self.metrics);
+        }
         doc
     }
 
@@ -1543,13 +1572,149 @@ impl<M: Metrics> Session<M> {
         }
     }
 
-    /// The width a story is laid out in: the main text a column's, the others the paper's.
+    /// The width a story is laid out in: the main text a column's, a cell its box's, the
+    /// others the paper's.
     fn width_of(&self, part: Part) -> Twips {
-        if part == Part::Body { self.paper.column_width() } else { self.paper.width }
+        match part {
+            Part::Body => self.paper.column_width(),
+            Part::Cell(p, c) => {
+                let body = if self.target == Part::Body { &self.story } else { &self.rest.body };
+                let r = body.paragraphs[p].table_before.as_ref().expect("a table").cells[c].rect;
+                Twips::points(i32::from(r.right - r.left) - 2 * crate::table::INSET as i32)
+            }
+            _ => self.paper.width,
+        }
+    }
+
+    /// The main text with the cell being edited in its place, its table's rows fitted to it.
+    fn main_now(&self) -> std::borrow::Cow<'_, Story> {
+        let Part::Cell(p, c) = self.target else { return std::borrow::Cow::Borrowed(self.main_story()) };
+        let mut body = self.rest.body.clone();
+        if let Some(t) = body.paragraphs[p].table_before.as_deref_mut() {
+            t.cells[c].story = self.story.clone();
+            crate::table::refit(t, &self.metrics);
+        }
+        std::borrow::Cow::Owned(body)
+    }
+
+    /// Format ▸ Insert Table (⇧⌘T): opens its dialog with the first format, 5 columns and 3
+    /// rows, Columns selected (D1, T1).
+    pub fn open_table_dialog(&mut self) {
+        if self.target == Part::Body && self.view_kind == ViewKind::Document {
+            self.table_dialog = Some(TableDialog::default());
+        }
+    }
+
+    /// A click in the Insert Table dialog (T1): a format's picture (two rows of four at x
+    /// 315, 375, 435, 495 and y 175, 203), a field (Columns at 368,331, Rows at 505,331),
+    /// Cancel (418,365) or OK (494,365).
+    fn table_dialog_click(&mut self, x: i32, y: i32, clicks: u8) {
+        let Some(d) = self.table_dialog.as_mut() else { return };
+        let near = |at: i32, r: i32, v: i32| (at - r..=at + r).contains(&v);
+        if let Some(k) = [315, 375, 435, 495].iter().position(|&cx| near(cx, 28, x))
+            && let Some(row) = [175, 203].iter().position(|&cy| near(cy, 12, y))
+        {
+            d.format = (row * 4 + k + 1) as u8;
+            return;
+        }
+        match (x, y) {
+            (350..=386, 320..=342) => (d.rows_field, d.all) = (false, clicks >= 2),
+            (487..=524, 320..=342) => (d.rows_field, d.all) = (true, clicks >= 2),
+            (388..=449, 355..=376) => self.table_dialog = None,
+            (463..=528, 355..=376) => self.insert_table(),
+            _ => {}
+        }
+    }
+
+    fn table_dialog_key(&mut self, key: &str) -> Result<(), String> {
+        let Some(d) = self.table_dialog.as_mut() else { return Ok(()) };
+        match key {
+            "Return" | "KP_Enter" => self.insert_table(),
+            "alt+period" | "Escape" => self.table_dialog = None,
+            "Tab" | "shift+Tab" => (d.rows_field, d.all) = (!d.rows_field, true),
+            "BackSpace" => {
+                let field = if d.rows_field { &mut d.rows } else { &mut d.columns };
+                if d.all {
+                    field.clear();
+                } else {
+                    field.pop();
+                }
+                d.all = false;
+            }
+            _ => return Err(format!("key {key} in the Insert Table dialog")),
+        }
+        Ok(())
+    }
+
+    /// The Insert Table dialog's OK: the table goes in at the insertion point, which splits
+    /// its paragraph, the table standing before the second half (T1 midtext; in an empty
+    /// paragraph an empty one follows the table). Its columns share the paragraph's width
+    /// (T1c). A table taller than a page is refused with an alert (T2 long). Afterwards
+    /// typing goes to the first cell (T1 cells), where the core puts the insertion point;
+    /// WriteNow selects all the cells.
+    fn insert_table(&mut self) {
+        let Some(d) = self.table_dialog.take() else { return };
+        let (Ok(columns), Ok(rows)) = (d.columns.trim().parse::<usize>(), d.rows.trim().parse::<usize>())
+        else {
+            return;
+        };
+        if columns == 0 || rows == 0 || self.target != Part::Body {
+            return;
+        }
+        let sheet = &self.rest.styles;
+        let defaults = style::StyleSheet::default();
+        let table_style =
+            sheet.get(style::TABLE).or(defaults.get(style::TABLE)).expect("Table Style").clone();
+        let ruler = ParaFormat { style: style::TABLE, ..table_style.para.clone().unwrap_or_default() };
+        let empty = Paragraph::new("", CharFormat { style: 0, ..table_style.chars.clone() }, ruler);
+        let at = self.selection.start();
+        let frame =
+            crate::layout::Frame::new(&self.story.paragraphs[at.paragraph].format, self.width_of(Part::Body));
+        let width = (frame.right - frame.left).round() as i32;
+        let table = crate::table::new_table(
+            columns,
+            rows,
+            crate::table::Format(d.format),
+            width,
+            &empty,
+            &self.metrics,
+        );
+        if table.height() > crate::paginate::PageFrame::of(&self.paper).window() {
+            self.alert = Some(TABLE_TOO_TALL.to_owned());
+            return;
+        }
+        self.begin("Insert Table");
+        if !self.selection.is_empty() {
+            self.story.delete(self.selection.start(), self.selection.end());
+        }
+        let mut tail = self.story.paragraphs[at.paragraph].split_off(at.offset);
+        tail.table_before = Some(Box::new(table));
+        self.story.paragraphs.insert(at.paragraph + 1, tail);
+        self.finish();
+        self.retarget(Part::Cell(at.paragraph + 1, 0));
+        self.caret(Position::new(0, 0));
+    }
+
+    /// Tab and ⇧Tab in a cell: the next cell or the one before, in rows from left to right,
+    /// with its text selected (T1 cells, T2 shifttab: "<" typed after ⇧Tab replaced "A1").
+    /// Past the last cell or before the first nothing happens yet (T2 tabend is not
+    /// understood).
+    fn tab_to_cell(&mut self, back: bool) {
+        let Part::Cell(p, c) = self.target else { return };
+        let count = self.rest.body.paragraphs[p].table_before.as_ref().map_or(0, |t| t.cells.len());
+        let next = if back { c.checked_sub(1) } else { Some(c + 1).filter(|&n| n < count) };
+        let Some(next) = next else { return };
+        self.retarget(Part::Cell(p, next));
+        let last = self.story.paragraphs.len() - 1;
+        let end = Position::new(last, self.story.paragraphs[last].text().len());
+        self.selection = Selection { anchor: Position::new(0, 0), active: end, goal_x: None };
+        self.typing = None;
     }
 
     fn layout_of(&self, part: Part) -> Layout {
-        let (story, width) = (self.story_of(part), self.width_of(part));
+        let main = (part == Part::Body).then(|| self.main_now());
+        let story = main.as_deref().unwrap_or_else(|| self.story_of(part));
+        let width = self.width_of(part);
         let unnumbered = crate::layout::Unnumbered(&self.metrics);
         let metrics: &dyn Metrics = if self.rest.numbering.auto_notes { &self.metrics } else { &unnumbered };
         let (date, time) = (self.clock.date_text(), self.clock.time_text());
@@ -1650,6 +1815,13 @@ impl<M: Metrics> Session<M> {
         }
         let current = std::mem::take(&mut self.story);
         *slot(&mut self.rest, self.target) = current;
+        // A cell left behind sets its row's height (T1 cellret).
+        if let Part::Cell(p, _) = self.target {
+            let body = if to == Part::Body { &mut self.rest.body } else { slot(&mut self.rest, Part::Body) };
+            if let Some(t) = body.paragraphs[p].table_before.as_deref_mut() {
+                crate::table::refit(t, &self.metrics);
+            }
+        }
         self.story = std::mem::take(slot(&mut self.rest, to));
         self.target = to;
         self.undo = None;
@@ -1878,8 +2050,12 @@ impl<M: Metrics> Session<M> {
         if self.view_kind != ViewKind::Document {
             return self.stories_view();
         }
-        let layout = self.layout();
+        let main = self.main_now();
+        let layout = self.layout_of(Part::Body);
         let pages = self.page_view();
+        // In a cell the selection is drawn in the cell (below); the main text shows none.
+        let in_cell = matches!(self.target, Part::Cell(..));
+        let selection = if in_cell { Selection::caret(Position::new(0, 0)) } else { self.selection };
         // Footnote references show their notes' numbers, and the page number field its page's
         // (V2).
         let numbering = self.rest.numbering;
@@ -1887,9 +2063,9 @@ impl<M: Metrics> Session<M> {
         let (date, time) = (self.clock.date_text(), self.clock.time_text());
         let markers = self.show_markers;
         let mut view = crate::view::view_with(
-            &self.story,
+            &main,
             &layout,
-            &self.selection,
+            &selection,
             |_| markers,
             self.show_invisibles,
             |line, c| match c {
@@ -1926,6 +2102,22 @@ impl<M: Metrics> Session<M> {
                     }
                 }
             }
+        }
+        if let Part::Cell(p, c) = self.target {
+            let table = main.paragraphs[p].table_before.as_deref().expect("a table");
+            let cell = &table.cells[c];
+            let x = main.paragraphs[p].format.left_margin.as_points()
+                + f64::from(cell.rect.left)
+                + crate::table::INSET;
+            let y = layout.tops[p] - table.height() + f64::from(cell.rect.top) + crate::table::INSET;
+            let inner = crate::view::view(
+                &cell.story,
+                &crate::table::cell_layout(cell, &self.metrics),
+                &self.selection,
+            );
+            let moved = |r: crate::view::Rect| crate::view::Rect { x: r.x + x, y: r.y + y, ..r };
+            view.caret = inner.caret.map(moved);
+            view.highlight = inner.highlight.into_iter().map(moved).collect();
         }
         for rect in view.highlight.iter_mut().chain(view.caret.as_mut()) {
             let (dx, y) = pages.place(rect.y);
@@ -1977,6 +2169,15 @@ impl<M: Metrics> Session<M> {
     pub fn type_text(&mut self, text: &str) {
         if self.find.front {
             self.find_field().push_str(text);
+            return;
+        }
+        if let Some(d) = &mut self.table_dialog {
+            let field = if d.rows_field { &mut d.rows } else { &mut d.columns };
+            if d.all {
+                field.clear();
+                d.all = false;
+            }
+            field.push_str(text);
             return;
         }
         if let Some(d) = &mut self.style_dialog {
@@ -2086,6 +2287,17 @@ impl<M: Metrics> Session<M> {
         }
         if self.style_dialog.is_some() {
             return self.style_dialog_key(key);
+        }
+        if self.table_dialog.is_some() {
+            return self.table_dialog_key(key);
+        }
+        if matches!(self.target, Part::Cell(..)) && matches!(key, "Tab" | "shift+Tab") {
+            self.tab_to_cell(key == "shift+Tab");
+            return Ok(());
+        }
+        if key == "alt+shift+t" {
+            self.open_table_dialog();
+            return Ok(());
         }
         if self.style_list.is_some() {
             // Edit… is the default button.
@@ -2340,7 +2552,7 @@ impl<M: Metrics> Session<M> {
     /// The page view of the main text as it is laid out now.
     pub fn page_view(&self) -> PageView {
         let notes = crate::print::note_heights(&self.document(), &self.metrics);
-        PageView::of_layout(self.main_story(), &self.layout_of(Part::Body), &self.paper, &notes)
+        PageView::of_layout(&self.main_now(), &self.layout_of(Part::Body), &self.paper, &notes)
     }
 
     /// A click (`count` in a row) at screen coordinates, in the text.
@@ -2387,7 +2599,37 @@ impl<M: Metrics> Session<M> {
             None => {}
         }
         let (x, y) = view.to_column(x, y);
-        self.click_text(x, y, count);
+        // In a table's cell the click goes to the cell's text; elsewhere to the main text.
+        let main = self.main_now();
+        let layout = self.layout_of(Part::Body);
+        let hit = main.paragraphs.iter().enumerate().find_map(|(p, paragraph)| {
+            let table = paragraph.table_before.as_deref()?;
+            let (left, top) = (paragraph.format.left_margin.as_points(), layout.tops[p] - table.height());
+            table
+                .cells
+                .iter()
+                .position(|c| {
+                    let r = c.rect;
+                    (left + f64::from(r.left)..left + f64::from(r.right)).contains(&x)
+                        && (top + f64::from(r.top)..top + f64::from(r.bottom)).contains(&y)
+                })
+                .map(|c| {
+                    let r = table.cells[c].rect;
+                    let inset = crate::table::INSET;
+                    (p, c, x - left - f64::from(r.left) - inset, y - top - f64::from(r.top) - inset)
+                })
+        });
+        drop(main);
+        match hit {
+            Some((p, c, x, y)) => {
+                self.retarget(Part::Cell(p, c));
+                self.click_text(x, y, count);
+            }
+            None => {
+                self.retarget(Part::Body);
+                self.click_text(x, y, count);
+            }
+        }
     }
 
     /// A click (`count` in a row) in the text, at pixels from the paper's left edge and the
@@ -2505,6 +2747,7 @@ impl<M: Metrics> Session<M> {
                 _ => return Err(unknown()),
             },
             135 => match y {
+                91 => self.open_table_dialog(),
                 139 => self.insert_special(special::PAGE_NUMBER),
                 155 => self.open_date_time(),
                 171 => self.insert_special(special::SOFT_HYPHEN),
@@ -2560,6 +2803,8 @@ impl<M: Metrics> Session<M> {
             // Above the text: the ruler (from y 30 to 60 in the lab's window).
             "click" if self.style_list.is_some() => self.style_list_click(n(0)?, n(1)?),
             "click" if self.date_time_open => self.date_time_click(n(0)?, n(1)?),
+            "click" if self.table_dialog.is_some() => self.table_dialog_click(n(0)?, n(1)?, 1),
+            "dclick" if self.table_dialog.is_some() => self.table_dialog_click(n(0)?, n(1)?, 2),
             "click"
                 if self.style_dialog.as_ref().is_some_and(|d| d.affects.is_some())
                     && n(1)? >= RULER_BOTTOM =>
@@ -3256,6 +3501,71 @@ mod tests {
             seen += 1;
         }
         eprintln!("checked the invisibles of {seen} documents");
+    }
+
+    /// T1, T1c and T2: replaying Insert Table and the typing in the cells gives the tables
+    /// WriteNow saved: the main text's paragraphs, and each cell's text, rectangle, fill and
+    /// lines (not the state bytes).
+    #[test]
+    fn lab_replay_tables() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        type Cells = Vec<(String, crate::document::CellRect, crate::format::Rgb, [[u8; 2]; 4])>;
+        let shape = |doc: &Document| -> Vec<(String, Option<Cells>)> {
+            doc.body
+                .paragraphs
+                .iter()
+                .map(|p| {
+                    let cells = p.table_before.as_ref().map(|t| {
+                        t.cells
+                            .iter()
+                            .map(|c| (c.story.text(), c.rect, c.format.fill, c.format.borders))
+                            .collect()
+                    });
+                    (p.text().to_owned(), cells)
+                })
+                .collect()
+        };
+        let mut seen = 0;
+        let mut failures = Vec::new();
+        for experiment in ["T1", "T1c", "T2"] {
+            let Ok(dir) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
+            let mut names: Vec<String> = dir
+                .flatten()
+                .filter_map(|e| e.file_name().to_str()?.strip_suffix(".log").map(str::to_owned))
+                .collect();
+            names.sort();
+            for name in names {
+                // T2 tabend: Tab past the last cell is not understood yet. T1 f5: the run in
+                // which the Mac began to fail; WriteNow saved no table.
+                if name == "tabend" || (experiment, name.as_str()) == ("T1", "f5") {
+                    continue;
+                }
+                let Ok(data) = std::fs::read(lab.join("docs").join(experiment).join(format!("{name}.wn")))
+                else {
+                    continue;
+                };
+                let theirs = crate::wn::read(&data).unwrap();
+                let log =
+                    std::fs::read_to_string(lab.join("docs").join(experiment).join(format!("{name}.log")))
+                        .unwrap();
+                let mut session = Session::new(&metrics);
+                if let Err(e) = log.lines().try_for_each(|line| session.apply(line)) {
+                    failures.push(format!("{experiment} {name}: {e}"));
+                    continue;
+                }
+                let (ours, theirs) = (shape(&session.document()), shape(&theirs));
+                if ours != theirs {
+                    failures
+                        .push(format!("{experiment} {name}:\n  WriteNow {theirs:?}\n  ours     {ours:?}"));
+                }
+                seen += 1;
+            }
+        }
+        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+        eprintln!("replayed {seen} table logs");
     }
 
     /// T1c and T1: a table on the screen where WriteNow drew it, measured in the shots: its
