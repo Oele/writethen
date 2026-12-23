@@ -5,6 +5,8 @@ WriteNow 4.0.2 opens documents of WriteNow 2.2 and older and can save as WriteNo
 - **O1**: documents of earlier experiments, which differ in one thing, saved by WriteNow 4 as WriteNow 2.2 and opened again (@O1@ variants, once each).
 - **O2**: @O2@ documents that WriteNow 1, 2 and 3 themselves wrote between 1986 and the 1990s, opened by WriteNow 4 and saved as WriteNow 4 (once each). They are public: shareware manuals, a magazine article and Apple's own label sheets, from disks and CD-ROMs of the time. None of them is in this repository.
 - **O3**: documents that WriteThen wrote as WriteNow 2.2, opened by WriteNow 4 (@O3@ variants, once each).
+- **O4**: what opening an old document does to its name, its file and the question before closing (six variants, once each).
+- **O5**: how long a paragraph may be in a 2.2 file (@O5@ lengths, once each).
 
 No WriteNow 1 or 2 was run. What is said about those versions comes from their documents and from how WriteNow 4 reads them.
 
@@ -60,7 +62,9 @@ Offsets from the start of the file, for the first copy. It is an earlier form of
 | 0xb8 | 2 | 0, 0x00ff or 0xff00, *unknown* | 0x00ff |
 | 0xc0 | 16 | the length of the file, three times in old documents and then a number of its own | four times |
 
-The lengths are in points. The other words are 0 in what WriteNow 4 writes; in old documents some look like addresses in the Mac's memory (0x1c to 0x2f).
+The lengths are in points. WriteNow 4 writes 66 for the header's and footer's height however high they are, and works the height out from the text when it opens such a file: a header with a picture of 128 points came back as high as it was (O1 G2 header).
+
+The other words are 0 in what WriteNow 4 writes; in old documents some look like addresses in the Mac's memory (0x1c to 0x2f).
 
 Reduce or Enlarge is in the print record, the word at offset 50, but only if the LaserWriter's driver filled it in: the byte at 24 is 3 then. The ImageWriter's driver has 576, 640 or 1728 there. The same goes for WriteNow 4's documents: some that came with WriteNow 3 and 4 have such a record.
 
@@ -80,7 +84,9 @@ Entries of six bytes: a pointer to a text block and the height of its text in pi
 
 An attached entry has 0x84 and what it brings in: 1 a footnote, 2 a header, 3 a footer. For a header or footer 0x20 says that it is for all pages, 0x40 for odd pages only, and neither for even pages only (O1 evenonly, oddonly): 0xa6, 0xc6 and 0x86 for a header. These are the flags of WriteNow 4's entries, with 0x40 and 0x04 the other way round.
 
-The first two entries of the index of the headers and footers are the default header and footer; after them comes one for each marker in the main text, in the order of the markers, as in WriteNow 4. A new document's default ones are four carriage returns without a record.
+The first two entries of the index of the headers and footers are the default header and footer; after them comes one for each marker in the main text, in the order of the markers, as in WriteNow 4. In the index of the main text what a marker brings in comes right after the text block with the marker. At the end of the index, after a block without one, WriteNow 4 finds the text but takes a header for odd or even pages to be for all (O3 oddonly, evenonly, once each).
+
+A new document's default ones are four carriage returns without a record.
 
 ## Text
 
@@ -91,7 +97,7 @@ Mac OS Roman, paragraphs ended by 0x0d, tabs 0x09, with the same special bytes a
 | 0xff, characters | font (2 bytes, the Mac OS's font family number), size (1), style (1) |
 | 0xf9, raised text | how far, in points (1 byte): 4 for Superscript, below 0 for Subscript |
 | 0xfc, paragraph | left margin, right margin, first line (2 bytes each), alignment (1), line spacing (1), tabs (2 bytes each) |
-| 0xfd, field | 0 the page number, 1 the date, 3 a footnote's number; @TIME@ |
+| 0xfd, field | 0 the page number, 1 the date, 3 a footnote's number (all O1), 2 the time, which WriteNow 4 leaves out when it saves (O1 timemarker) but reads (O3 timemarker) |
 | 0xfe, picture | height, width (2 bytes each), then the picture as in a PICT file without its first 512 bytes |
 | 0xfa, tab with a leader | the character that fills the tab's room (1 byte): a full stop in the table of contents of one old document |
 
@@ -141,7 +147,7 @@ A document of WriteNow 3 (type `nX^2`) opens as itself: the window has its name 
 
 `core/src/wn2.rs` reads and writes the format. Both shells open an old document as WriteNow does, as a new one with " (WN4)" after its name that has yet to be saved; they do not put a file beside the old one, as that happens when the user saves. Save As… has the type WriteNow 2.2 between Text with line breaks and RTF, saves a copy, and says the same as WriteNow about a paragraph or picture that is too large.
 
-What it writes differs from what WriteNow writes where that loses something the format can hold: @DIFFERS@
+What it writes differs from what WriteNow writes where that loses something the format can hold, and WriteNow 4 reads all of it back (O3): Geneva's own number 3, Keep on Same Page, the time that updates, a soft hyphen without a space after it, a header's or footer's marker in the middle of a paragraph, a table's text without the stray fields, and Auto-Number Footnotes for a document without footnotes.
 
 @CHECKED@
 
