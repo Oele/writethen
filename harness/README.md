@@ -12,6 +12,7 @@ Scripts to run the original WriteNow in an emulator and operate it from the host
 | `textx` | Finds the text lines in a screenshot and prints their left edge, for measuring indents. |
 | `savedoc` | Saves the front document under a name and file type through Save As and copies it out with `getfile`. |
 | `opendoc` | Opens a document with File > Open by keyboard only: `opendoc Unix:F4:control` (volume, folders, name). The shared volume opens slowly; it waits on the dialog's folder pop-up. |
+| `mkdisk` | Makes a small Macintosh disk with files on it, each with a name and file type: `mkdisk IMAGE FILE[=NAME[:TYPE]]...`. With `WRITETHEN_DISK=IMAGE`, `wn start` gives it to the Mac as a second disk, "Work". |
 | `printps` | Prints the front document to a PostScript file with LaserWriter 8 (Destination: File) and copies it out: `printps NAME OUT`. |
 | `look` | Waits until a screen region turns dark or light, or a line of the screen reaches a position; scripts wait on the screen with it instead of on fixed pauses. |
 | `highlight` | Prints where a screenshot is black, row by row: `highlight V7-lines` gives y and the first and last pixel of each run, for measuring a selection's highlight. |
@@ -64,6 +65,7 @@ WriteNow is not a startup item: `wn start` opens it from the Finder once AgentBr
 - `wn stop` waits until the emulator has exited. Otherwise the dying instance keeps writing AgentBridge's heartbeat and the next start believes WriteNow is already up.
 - Without `DBUS_SESSION_BUS_ADDRESS=disabled:`, SDL starts a desktop portal process on the private display.
 - WriteNow cannot save onto the shared "Unix" volume: it reports "A nonexistent file path was specified". Save onto Macintosh HD and copy the file out with `getfile`.
+- For the same reason WriteNow cannot open a WriteNow 2.2 document from the shared volume: it writes the converted document beside it. Put such files on a disk made with `mkdisk`.
 - A document WriteNow opened from the shared volume was gone from it after the document was saved onto Macintosh HD with Save As (T3e, once). Copy a file in again before each time it is opened.
 - A long document opened from the shared volume (100 paragraphs, P1) disappeared from it when it was saved with Save As onto Macintosh HD; short ones (F6) stayed. Whether a real Mac would do the same is not known: experiments copy such a document onto the shared volume afresh before each run.
 - After a document was opened from the shared volume, the Print dialog's file dialog starts there, and the PostScript file lands on the shared volume (`printps` looks there too).

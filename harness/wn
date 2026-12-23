@@ -27,6 +27,8 @@ boot() {
   fi
   cp --reflink=auto "${WRITETHEN_DISK:-$LAB/images/golden.dsk}" "$RUN/run.dsk"; chmod u+w "$RUN/run.dsk"
   sed -e "s|@LAB@|$LAB|g" "$HERE/basilisk-prefs.in" > "$RUN/prefs"
+  # A second disk, made by mkdisk.
+  if [ -n "${WRITETHEN_DISK:-}" ]; then sed -i "/^disk /a disk $WRITETHEN_DISK" "$RUN/prefs"; fi
   find "$AB/inbox" "$AB/outbox" -maxdepth 1 -type f -name '*.msg' -delete
   rm -f "$AB/heartbeat" "$AB/.seq"
   # No session bus: otherwise SDL starts a desktop portal on the private display.
