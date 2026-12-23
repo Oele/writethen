@@ -71,6 +71,20 @@ pageTest("Undo and Redo", async (tab) => {
   await tab.shows("Alpha");
 });
 
+pageTest("Undo from another view goes back to the step's", async (tab) => {
+  await tab.type("Alpha");
+  await tab.menu("Format", "Insert New Footnote");
+  assert.equal(await tab.undoes(), "Undo Insert");
+  await tab.type("One");
+  await tab.menu("View", "Document View");
+  assert.deepEqual(await tab.lines(), ["Alpha1"]);
+  await tab.press("⌘z");
+  assert.equal((await tab.view()).view, "footnotes");
+  assert.equal((await tab.lines()).join().includes("One"), false);
+  await tab.press("⌘z");
+  assert.deepEqual([(await tab.view()).view, await tab.lines()], ["document", ["Alpha1"]]);
+});
+
 pageTest("a table, with Tab from cell to cell and its palette", async (tab) => {
   const palette = tab.page.locator("#palette");
   assert.equal(await palette.isVisible(), false);

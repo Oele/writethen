@@ -254,6 +254,7 @@ final class SelfTest {
         picture(Panels.style.panel.contentView, "6-styles")
         controller.act { $0.styleList(.cancel) }
         styleKeys(controller)
+        undoElsewhere(controller)
 
         controller.act { $0.insertTable(format: 1, columns: 2, rows: 2) }
         expect(Panels.table.isOpen, "the table palette")
@@ -511,6 +512,19 @@ final class SelfTest {
         press("F1", .f1, in: controller)
         expect(controller.styleBar.titles == ["Body Style", ""], "F1 undoes it: \(controller.styleBar.titles)")
         press("F5", .f5, in: controller)
+    }
+
+    /// ⌘Z goes back to the view a step was made in, and once more to the one it was chosen in.
+    private func undoElsewhere(_ controller: DocumentWindowController) {
+        let text = words(controller.shown)
+        choose("Format", "Insert New Footnote", in: controller)
+        expect(controller.session.undoItem == "Undo Insert", "a new footnote is a step")
+        expect(controller.shown.view == .footnotes, "and shows")
+        controller.act { $0.key("alt+z") }
+        expect(controller.shown.view == .document && words(controller.shown) == text, "⌘Z: the main text without it")
+        controller.act { $0.key("alt+z") }
+        expect(controller.shown.view == .footnotes, "⌘Z again: the note")
+        controller.act { $0.key("alt+z") }
     }
 
     private func type(_ text: String, in controller: DocumentWindowController) {

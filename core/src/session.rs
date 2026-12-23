@@ -6,7 +6,9 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use crate::definition::Definition;
-use crate::document::{Attached, Break, Document, Marks, Pages, Paper, Paragraph, Position, Story, special};
+use crate::document::{
+    Attached, Break, Document, Marks, Numbering, Pages, Paper, Paragraph, Position, Story, special,
+};
 use crate::find::{self, FindOptions, Place};
 use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind, Underline, VerticalPosition,
@@ -405,17 +407,22 @@ impl Stories {
     }
 }
 
-#[derive(Clone)]
+/// All of the document that a step may change, and where the insertion point is: a step undone from
+/// another story or view goes back to its own (T17, E11).
 struct Snapshot {
     story: Story,
     selection: Selection,
     target: Part,
-    /// In a table cell, the main text (the cell's own text is in `story`).
-    body: Option<Story>,
-    /// In the main text or a table's cell, the other stories, which deleting markers deletes.
-    stories: Option<Stories>,
-    /// For a step that changes the styles, which all the document's text follows, all of it.
-    whole: Option<Document>,
+    /// The stories besides the one in `story`.
+    body: Story,
+    stories: Stories,
+    view: ViewKind,
+    /// The main text's selection, part and scroll while another view shows.
+    main: (Selection, Part, f64),
+    /// For a step that changes the styles.
+    styles: Option<StyleSheet>,
+    /// For a step that changes Page Setup too: Revert does.
+    setup: Option<(Paper, Numbering)>,
 }
 
 /// What the lines of a paragraph depend on besides the paragraph and the width.
@@ -444,14 +451,13 @@ const LAID: usize = 20_000;
 struct UndoStep {
     /// What the Edit menu calls it: "Typing", "Style Change", "Cut", "Paste".
     name: &'static str,
-    before: Snapshot,
-    after: Snapshot,
+    /// What ⌘Z exchanges the present state with: the one before the step, or, once undone, the one
+    /// it was undone in (E2 clickredo, undomove).
+    other: Snapshot,
     undone: bool,
     /// How far the window was scrolled when the step started, or when it was undone or redone
     /// last: ⌘Z scrolls back there (K5 undo, undostay, redo).
     scroll: f64,
-    /// Whether the step changed Page Setup too: Revert does.
-    setup: bool,
 }
 
 /// Edit ▸ Change Case…: the dialog's three buttons.
@@ -751,9 +757,6 @@ impl<M: Metrics> Session<M> {
         };
         self.begin("Replace");
         let mut doc = self.document();
-        if let Some(step) = &mut self.undo {
-            step.before.stories = Some(Stories::of(&doc));
-        }
         let text = self.find.replace_text.clone();
         let mut end = None;
         // From the last to the first, so that the places of those still to do stay right.
@@ -777,17 +780,11 @@ impl<M: Metrics> Session<M> {
         }
         self.story = std::mem::take(slot(&mut doc, self.target));
         self.rest = doc;
-        let step = self.undo.take();
         self.caret(Position::new(0, 0));
         self.retarget(last);
-        self.undo = step;
         self.caret(end.expect("a match"));
         self.note_needs();
         self.finish();
-        let stories = Stories::of(&self.document());
-        if let Some(step) = &mut self.undo {
-            step.after.stories = Some(stories);
-        }
         self.alert = Some(format!("{} occurrences were replaced.", hits.len()));
     }
 
@@ -972,26 +969,29 @@ impl<M: Metrics> Session<M> {
     }
 
     fn snapshot(&self) -> Snapshot {
-        let rest = &self.rest;
-        let body = matches!(self.target, Part::Cell(..)).then(|| rest.body.clone());
-        let stories = matches!(self.target, Part::Body | Part::Cell(..)).then(|| Stories::of(rest));
-        let (story, selection, target) = (self.story.clone(), self.selection, self.target);
-        Snapshot { story, selection, target, body, stories, whole: None }
+        Snapshot {
+            story: self.story.clone(),
+            selection: self.selection,
+            target: self.target,
+            body: self.rest.body.clone(),
+            stories: Stories::of(&self.rest),
+            view: self.view_kind,
+            main: (self.main_selection, self.main_part, self.main_scroll),
+            styles: None,
+            setup: None,
+        }
     }
 
     /// Starts an undoable step with what is there now as the state Undo goes back to.
     fn begin(&mut self, name: &'static str) {
         // An alert still unanswered was about what the text was before.
         (self.alert, self.pending) = (None, None);
-        let before = self.snapshot();
-        let scroll = self.scroll;
-        self.undo =
-            Some(UndoStep { name, after: before.clone(), before, undone: false, scroll, setup: false });
+        self.undo = Some(UndoStep { name, other: self.snapshot(), undone: false, scroll: self.scroll });
         self.typing_open = false;
         self.note_needs();
     }
 
-    /// Records the state after the step, which Redo puts back.
+    /// The end of a step: tables, headers and the window follow what it did.
     fn finish(&mut self) {
         if matches!(self.target, Part::Cell(..)) {
             let before = std::mem::take(&mut self.needs);
@@ -1002,12 +1002,6 @@ impl<M: Metrics> Session<M> {
         }
         self.grow_band();
         self.clicked = None;
-        let mut after = self.snapshot();
-        let styles = self.undo.as_ref().is_some_and(|step| step.before.whole.is_some());
-        after.whole = styles.then(|| self.document());
-        if let Some(step) = &mut self.undo {
-            step.after = after;
-        }
         self.reveal(self.selection.start());
     }
 
@@ -1015,9 +1009,8 @@ impl<M: Metrics> Session<M> {
     /// again, and gives an edited or deleted one and the text in it back).
     fn begin_styles(&mut self, name: &'static str) {
         self.begin(name);
-        let whole = self.document();
         if let Some(step) = &mut self.undo {
-            step.before.whole = Some(whole);
+            step.other.styles = Some(self.rest.styles.clone());
         }
     }
 
@@ -1044,53 +1037,40 @@ impl<M: Metrics> Session<M> {
         }
     }
 
-    /// ⌘Z: takes the last step back, or puts it back after it was undone. Either way the text
-    /// and the selection become what they were (E2): undoing typing leaves the insertion point
-    /// where the typing started, undoing a cut or a replacement selects the text again, redoing
-    /// typing puts the insertion point after it.
+    /// ⌘Z: takes the last step back, or puts it back after it was undone. What there is now and what
+    /// was then change places, the selection, the story and the view too: undoing typing leaves the
+    /// insertion point where the typing started, undoing a cut or a replacement selects the text
+    /// again, and redoing puts back the selection there was when it was undone (E2, T17, E11).
     pub fn undo(&mut self) {
-        // A Revert changed all of the document, and is undone in its main text.
-        let (setup, view) = (self.undo.as_ref().is_some_and(|step| step.setup), self.view_kind);
-        if setup {
-            self.show_within_step(ViewKind::Document);
-        }
-        let Some(step) = &mut self.undo else { return };
+        let Some(mut step) = self.undo.take() else { return };
         (self.alert, self.pending) = (None, None);
-        let state = if step.undone { step.after.clone() } else { step.before.clone() };
+        let mut now = self.snapshot();
+        now.styles = step.other.styles.is_some().then(|| self.rest.styles.clone());
+        now.setup = step.other.setup.is_some().then_some((self.paper, self.rest.numbering));
+        let then = std::mem::replace(&mut step.other, now);
         step.undone = !step.undone;
         std::mem::swap(&mut self.scroll, &mut step.scroll);
+        self.undo = Some(step);
         self.low = false;
-        let mut restyled = false;
+        (self.story, self.selection, self.target) = (then.story, then.selection, then.target);
         // What the palette's tools did to a table goes back with its text (T4c undo), and a
         // table inserted goes (T5 undoinsert).
-        if matches!(self.target, Part::Body | Part::Cell(..)) {
-            self.rest.body = state.body.unwrap_or_default();
+        self.rest.body = then.body;
+        let (rest, s) = (&mut self.rest, then.stories);
+        (rest.headers, rest.footers, rest.footnotes) = (s.headers, s.footers, s.footnotes);
+        (rest.header_pages, rest.footer_pages) = (s.header_pages, s.footer_pages);
+        self.view_kind = then.view;
+        (self.main_selection, self.main_part, self.main_scroll) = then.main;
+        if let Some((paper, numbering)) = then.setup {
+            (self.paper, self.metrics.fractional, self.rest.numbering) = (paper, paper.fractional, numbering);
         }
-        self.target = state.target;
-        if let Some(whole) = state.whole {
-            let numbering = if setup { whole.numbering } else { self.rest.numbering };
-            if setup {
-                (self.paper, self.metrics.fractional) = (whole.paper, whole.paper.fractional);
-            }
-            self.rest = Document { numbering, ..whole };
-            restyled = true;
-        }
-        if let Some(s) = state.stories {
-            let rest = &mut self.rest;
-            (rest.headers, rest.footers, rest.footnotes) = (s.headers, s.footers, s.footnotes);
-            (rest.header_pages, rest.footer_pages) = (s.header_pages, s.footer_pages);
-        }
-        self.story = state.story;
-        self.selection = state.selection;
         self.ruler = None; // R2 undotwo
         self.clicked = None;
         self.typing = None;
         self.typing_open = false;
-        if restyled {
+        if let Some(styles) = then.styles {
+            self.rest.styles = styles;
             self.fit_bands(); // ST9 undobody
-        }
-        if setup {
-            self.show_within_step(view);
         }
     }
 
@@ -1119,12 +1099,12 @@ impl<M: Metrics> Session<M> {
     /// File ▸ Revert to Saved or Revert to Backup, as one step (B1): the document `to` that was saved,
     /// with the selection `at` it had then. The view stays, if the document has one like it (B1 header).
     pub fn revert(&mut self, to: Document, at: Selection) {
-        let view = self.view_kind;
-        self.show(ViewKind::Document);
         self.begin_styles("Revert");
         if let Some(step) = &mut self.undo {
-            step.setup = true;
+            step.other.setup = Some((self.paper, self.rest.numbering));
         }
+        let view = self.view_kind;
+        self.show(ViewKind::Document);
         self.style_dialog = None;
         self.style_list = None;
         (self.paper, self.metrics.fractional) = (to.paper, to.paper.fractional);
@@ -1134,14 +1114,7 @@ impl<M: Metrics> Session<M> {
         self.selection = at;
         (self.typing, self.ruler) = (None, None);
         self.finish();
-        self.show_within_step(view);
-    }
-
-    /// Another view shows, but Undo still reaches back over the change.
-    fn show_within_step(&mut self, view: ViewKind) {
-        let step = self.undo.take();
         self.show(view);
-        self.undo = step;
     }
 
     /// The selection as a story of its own, for the clipboard.
@@ -1250,10 +1223,7 @@ impl<M: Metrics> Session<M> {
         let Some(first) = table.and_then(|t| t.cells.iter().position(|c| c.format.state != 0)) else {
             return;
         };
-        // The step begun goes on in the other cell.
-        let step = self.undo.take();
         self.retarget(Part::Cell(p, first));
-        self.undo = step;
         self.choose_cell();
         self.caret(Position::new(0, 0));
     }
@@ -3073,9 +3043,7 @@ impl<M: Metrics> Session<M> {
         paragraph.table_before = Some(Box::new(table));
         paragraph.keep = false;
         self.caret(Position::new(p, 0));
-        let step = self.undo.take();
         self.retarget(Part::Cell(p, 0));
-        self.undo = step;
         self.caret(Position::new(0, 0));
         self.finish();
     }
@@ -3113,9 +3081,7 @@ impl<M: Metrics> Session<M> {
             return;
         }
         self.begin("Table to Text");
-        let step = self.undo.take();
         self.retarget(Part::Body);
-        self.undo = step;
         let Some(table) = self.story.paragraphs[p].table_before.take() else { return };
         let body = self.rest.styles.get(style::BODY).and_then(|s| s.para.clone());
         let ruler = ParaFormat { style: 0, ..body.unwrap_or_default() };
@@ -3490,10 +3456,9 @@ impl<M: Metrics> Session<M> {
         let Part::Cell(p, c) = self.target else { return };
         let count = self.rest.body.paragraphs[p].table_before.as_ref().map_or(0, |t| t.cells.len());
         if !back && c + 1 == count {
+            self.begin("Duplicate Row"); // T17 tabend, typeend, endtwice
             let first = self.edit_table(crate::table::add_last_row).unwrap_or(0);
             self.retarget(Part::Cell(p, first));
-            // What Undo does then is untested.
-            self.undo = None;
             self.choose_cell();
             self.select_cell_text();
             return;
@@ -3640,8 +3605,8 @@ impl<M: Metrics> Session<M> {
         }
     }
 
-    /// Makes another of the document's stories the one being edited. Undo does not reach
-    /// back over the change (untested).
+    /// Makes another of the document's stories the one being edited. The step to undo stays: ⌘Z goes
+    /// back to its story (T17, E11).
     fn retarget(&mut self, to: Part) {
         if to == self.target {
             return;
@@ -3663,7 +3628,6 @@ impl<M: Metrics> Session<M> {
         }
         self.story = std::mem::take(slot(&mut self.rest, to));
         self.target = to;
-        self.undo = None;
         self.typing = None;
         self.typing_open = false;
         self.ruler = None;
@@ -3761,6 +3725,7 @@ impl<M: Metrics> Session<M> {
         let text = self.typing_format();
         let format = CharFormat { size: 10, vertical: VerticalPosition::Superscript(4), ..text.clone() };
         let index = self.marks_to(at).notes;
+        self.begin("Insert"); // E11 noteins, noteinsdoc
         let after = self.story.insert(at, &special::FOOTNOTE.to_string(), &format);
         // Typing after the reference goes on as before it (E5 undonote: a record there).
         self.story.paragraphs[after.paragraph].hold(after.offset, &text);
@@ -3771,7 +3736,6 @@ impl<M: Metrics> Session<M> {
         let typed = CharFormat { size: 10, ..CharFormat::default() };
         note.paragraphs[0].hold(special::FOOTNOTE_NUMBER.len_utf8(), &typed);
         self.rest.footnotes.insert(index, note);
-        self.undo = None;
         self.main_selection = Selection::caret(after);
         self.main_part = self.target;
         self.main_scroll = self.scroll;
@@ -3799,6 +3763,7 @@ impl<M: Metrics> Session<M> {
         let marks = self.marks_to(at);
         let index = if footer { marks.footers } else { marks.headers } + 1;
         let format = self.typing_format();
+        self.begin("Insert"); // E11 headins
         let after = self.story.insert(at, &marker.to_string(), &format);
         let own = vec![(self.new_band(footer), Pages::Both)];
         let attached = if footer {
@@ -3807,7 +3772,6 @@ impl<M: Metrics> Session<M> {
             Attached { headers: own, ..Attached::default() }
         };
         self.rest.attach(marks, attached);
-        self.undo = None;
         self.main_selection = Selection::caret(after);
         self.main_part = self.target;
         self.main_scroll = self.scroll;
@@ -5018,6 +4982,18 @@ impl<M: Metrics> Session<M> {
                 _ => return true,
             };
             self.rest.pages_mut(footer)[i] = next;
+            // No step of its own, so ⌘Z for the one before leaves the box as it is now.
+            let pages = self.rest.pages_mut(footer).clone();
+            if let Some(UndoStep { other: Snapshot { stories, .. }, .. }) = &mut self.undo {
+                let (list, kept) = if footer {
+                    (&stories.footers, &mut stories.footer_pages)
+                } else {
+                    (&stories.headers, &mut stories.header_pages)
+                };
+                if list.len() == pages.len() {
+                    *kept = pages;
+                }
+            }
             return true;
         }
         false
@@ -5955,6 +5931,49 @@ mod tests {
         }
     }
 
+    /// T17, E11, E2 clickredo: ⌘Z from another cell, view or place goes back to the step's, and once
+    /// more to where it was chosen.
+    #[test]
+    fn undo_from_elsewhere() {
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text("Alpha");
+        s.insert_footnote().unwrap();
+        s.type_text("One");
+        s.show(ViewKind::Document);
+        let (there, selection) = (s.document(), s.selection);
+        s.undo();
+        assert_eq!((s.view_kind, s.undo_item()), (ViewKind::Footnotes, "Redo Typing".to_owned()));
+        assert!(!s.story.text().contains("One"));
+        s.undo();
+        assert_eq!((s.view_kind, s.selection, s.document()), (ViewKind::Document, selection, there));
+
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text("Alpha");
+        s.insert_header_footer(true).unwrap();
+        assert_eq!(s.undo_item(), "Undo Insert");
+        s.show(ViewKind::Document);
+        s.undo();
+        assert_eq!((s.view_kind, s.story.text()), (ViewKind::Document, "Alpha".to_owned()));
+        assert_eq!(s.document().footers.len(), Document::default().footers.len());
+
+        let mut s = Session::new(ScreenMetrics::default());
+        s.insert_table_with(1, 2, 1);
+        s.type_text("a");
+        s.key("Tab").unwrap();
+        s.type_text("b");
+        s.undo();
+        let cells = |s: &Session<ScreenMetrics>| -> Vec<String> {
+            let doc = s.document();
+            let tables = doc.body.paragraphs.iter().filter_map(|p| p.table_before.as_ref());
+            tables.flat_map(|t| &t.cells).map(|c| c.story.text()).collect()
+        };
+        assert_eq!(cells(&s), ["a", ""], "what was typed in the next cell is a step of its own");
+        s.key("Tab").unwrap();
+        assert_eq!((cells(&s).len(), s.undo_item()), (4, "Undo Duplicate Row".to_owned()));
+        s.undo();
+        assert_eq!(cells(&s), ["a", ""]);
+    }
+
     /// B1 header: Revert to Saved in Header/Footer View, and Undo there.
     #[test]
     fn revert_in_a_header() {
@@ -5974,7 +5993,7 @@ mod tests {
         s.revert(new.clone(), Selection::caret(Position::new(0, 0)));
         assert_eq!((s.view_kind, s.document()), (ViewKind::Document, new));
         s.undo();
-        assert_eq!((s.view_kind, s.document()), (ViewKind::Document, changed));
+        assert_eq!((s.view_kind, s.document()), (ViewKind::HeaderFooter, changed));
     }
 
     #[test]
@@ -6041,8 +6060,8 @@ mod tests {
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
-    /// Replays E5's logs (typing, cutting and pasting over text with footnotes and headers) and
-    /// T6's (footnotes in a table's cells) and compares every story of the document with the one
+    /// Replays E5's logs (typing, cutting and pasting over text with footnotes and headers), T6's
+    /// (footnotes in a table's cells) and E11's (Undo from another story or view) and compares every story of the document with the one
     /// WriteNow saved: text, formats, rulers.
     #[test]
     fn lab_replay_notes() {
@@ -6051,7 +6070,7 @@ mod tests {
         let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
         let metrics = ScreenMetrics::parse(&metrics);
         let mut paths: Vec<_> = Vec::new();
-        for experiment in ["E5", "T6"] {
+        for experiment in ["E5", "T6", "E11"] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             paths.extend(entries.flatten().map(|e| e.path()));
         }
@@ -6067,6 +6086,13 @@ mod tests {
                 failures.push(format!("{name}: cannot replay {e}"));
                 continue;
             }
+            // E11's pictures: ⌘Z shows the story of the step, and here that is the notes or headers.
+            let view = match &*name {
+                "notedoc" => ViewKind::Footnotes,
+                "headdoc" => ViewKind::HeaderFooter,
+                _ => session.view_kind,
+            };
+            assert_eq!(session.view_kind, view, "{name}");
             let got = session.document();
             for w in &mut want.body.paragraphs {
                 // The paragraph after a removed table was left with Keep on Same Page set: not
@@ -6712,7 +6738,7 @@ mod tests {
             }
         }
         eprintln!("replayed {seen} action logs");
-        assert!(seen >= 134, "only {seen} logs replayed");
+        assert!(seen >= 159, "only {seen} logs replayed");
         assert!(unsupported.is_empty(), "not replayable:\n{}", unsupported.join("\n"));
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
@@ -7259,6 +7285,7 @@ mod tests {
                 "T8" if ["whole", "again"].contains(&name) => ("T8", "one"),
                 "T8" => ("T8", "two"),
                 "T9" if name == "rulers" => ("T9", "rulers"),
+                "T17" => ("T11", "table3"),
                 _ => (experiment, "table3"),
             };
             let file = lab.join("sources").join(source).join(file);
@@ -7285,7 +7312,7 @@ mod tests {
         };
         for experiment in [
             "T1", "T1c", "T2", "T3", "T3b", "T3c", "T3e", "T3f", "T4", "T4b", "T4c", "T4d", "T4e", "T4f",
-            "T4g", "T4h", "T5", "T8", "T9", "T10", "T11", "T12", "T13", "T14", "T15", "T16", "ST9",
+            "T4g", "T4h", "T5", "T8", "T9", "T10", "T11", "T12", "T13", "T14", "T15", "T16", "T17", "ST9",
         ] {
             let Ok(dir) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut names: Vec<String> = dir
@@ -7306,7 +7333,7 @@ mod tests {
                 let log =
                     std::fs::read_to_string(lab.join("docs").join(experiment).join(format!("{name}.log")))
                         .unwrap();
-                let in_opened = ["T3e", "T5", "T8", "T9", "T10", "T11", "T12", "T14", "T15", "ST9"]
+                let in_opened = ["T3e", "T5", "T8", "T9", "T10", "T11", "T12", "T14", "T15", "T17", "ST9"]
                     .contains(&experiment)
                     || experiment.starts_with("T4");
                 let mut session = match opened(experiment, &name) {
@@ -7364,6 +7391,7 @@ mod tests {
                         | ("T4f", "marks")
                         | ("T4h", "pairdel")
                         | ("T5", "sclick")
+                        | ("T17", "cellmain" | "click" | "down" | "tab" | "type")
                 ) || ["T5", "T8", "T9", "T10"].contains(&experiment)
                     && name.starts_with("undo")
                     && name != "undoinsert"
@@ -7912,5 +7940,12 @@ mod tests {
         assert_eq!(pages(&s), Pages::Even);
         // The text is untouched by the clicks.
         assert_eq!(s.document().body.text(), "Body\u{e001}");
+        // They are no step: ⌘Z for typing before one leaves the box.
+        s.type_text("Head");
+        assert!(s.document().headers[1].text().contains("Head"));
+        s.apply("click\t177 133").unwrap();
+        s.undo();
+        assert!(!s.document().headers[1].text().contains("Head"));
+        assert_eq!(pages(&s), Pages::Both);
     }
 }

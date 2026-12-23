@@ -122,7 +122,7 @@ Experiments C1 (four variants) and C1b (three runs, sixteen positions) clicked a
 
 ## Undo
 
-Experiment E2 (each variant run once) makes a small edit, photographs the Edit menu, presses ⌘Z, saves the text, then types "#" to show where the insertion point or selection was, and saves again. The core replays the first 12 logs and gets WriteNow's text.
+Experiment E2 (each variant run once) makes a small edit, photographs the Edit menu, presses ⌘Z, saves the text, then types "#" to show where the insertion point or selection was, and saves again. The core replays all these logs, and those of T17 and E11 below, and gets WriteNow's text.
 
 Undo has one level. Its menu item names the last step ("Undo Typing", "Undo Style Change", "Undo Cut", "Undo Paste"); after ⌘Z it reads "Redo …", and ⌘Z again puts the step back.
 
