@@ -178,3 +178,36 @@ pageTest("Revert to Saved, and without changes Revert to Backup", async (tab) =>
   await tab.shows("One Two");
   assert.deepEqual(await item(), ["Revert to Backup", true]);
 });
+
+pageTest("Save As Default Document", async (tab) => {
+  const question = (name) => `Replace existing WriteThen Default Document with “${name}”?`;
+  await tab.press("⌘b");
+  await tab.type("Dear ,\nYours");
+  await tab.press("ArrowUp", "End", "ArrowLeft");
+  await tab.menu("File", "Save As Default Document");
+  await tab.asked(question("Untitled"));
+  await tab.answer("Cancel");
+  await tab.menu("File", "New");
+  await tab.answer("Don’t Save");
+  await tab.shows("");
+
+  await tab.press("⌘b");
+  await tab.type("Dear ,\nYours");
+  await tab.press("ArrowUp", "End", "ArrowLeft");
+  await tab.menu("File", "Save As Default Document");
+  await tab.answer("Replace");
+  await tab.reload();
+  await tab.shows("Dear ,\nYours");
+  assert.equal(await tab.title(), "Untitled – WriteThen");
+  // Nothing has changed, so nothing is asked; the insertion point is where it was.
+  await tab.menu("File", "New");
+  await tab.type("Ann");
+  await tab.shows("Dear Ann,\nYours");
+  assert.deepEqual(await tab.pieces((p) => p.style), [1, 1]);
+
+  await tab.menu("File", "Save As Default Document");
+  await tab.answer("Restore Original");
+  await tab.menu("File", "New");
+  await tab.answer("Don’t Save");
+  await tab.shows("");
+});

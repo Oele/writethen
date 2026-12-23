@@ -1094,7 +1094,19 @@ impl<M: Metrics> Session<M> {
         }
     }
 
-    /// The selection in the main text, for [`Self::revert`]: its start while the insertion point is
+    /// A new document made after a default one, with the selection `at` it had when it was saved (DD1).
+    pub fn open_at(document: Document, metrics: M, at: Selection) -> Session<M> {
+        let mut session = Session::open(document, metrics);
+        let there = |p: Position| {
+            session.story.paragraphs.get(p.paragraph).is_some_and(|q| q.text().is_char_boundary(p.offset))
+        };
+        if there(at.anchor) && there(at.active) {
+            session.selection = at;
+        }
+        session
+    }
+
+    /// The selection in the main text, for [`Self::revert`] and the default document: its start while the insertion point is
     /// in a table's cell.
     pub fn place(&self) -> Selection {
         let (part, selection) = match self.view_kind {

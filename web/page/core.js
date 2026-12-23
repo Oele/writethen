@@ -31,6 +31,10 @@ export function extraWidth(style) {
   return (style & OUTLINE ? 1 : 0) + (style & SHADOW ? 1 : 0) + (style & EXTEND ? 1 : 0) - (style & CONDENSE ? 1 : 0);
 }
 
+/** Bytes as text and back, for what the browser keeps or sends as text only. */
+export const base64 = (bytes) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
+export const bytesOf = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+
 export async function loadCore(url) {
   const ruler = document.createElement("canvas").getContext("2d");
   const widths = new Map();
@@ -174,6 +178,12 @@ export async function loadCore(url) {
     /** Whether the bytes are a document of WriteNow 2.2 or older, which opens as a new one. */
     static older(bytes) {
       return withBytes(bytes, (p, n) => wasm.wt_is_older(p, n)) !== 0;
+    }
+    /** A new document that starts with what another's `bytes("default_document")` was; null if it was
+        not that. */
+    static startingWith(bytes) {
+      const at = withBytes(bytes, (p, n) => wasm.web_new_from(p, n));
+      return at ? new Session(at) : null;
     }
     static openText(text, breaks) {
       return new Session(withString(text, (p) => wasm.web_open_text(p, breaks ? 1 : 0)));

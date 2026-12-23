@@ -16,10 +16,17 @@ final class Document: NSDocument {
         hasUndoManager = false
     }
 
+    /// File ▸ New.
+    convenience init(type typeName: String) throws {
+        self.init()
+        fileType = typeName
+        session = DefaultDocument.session()
+    }
+
     /// A new document with the letters of a merge.
     convenience init(_ letters: Session) throws {
-        try self.init(type: Self.writeNow)
-        session = letters
+        self.init()
+        (fileType, session) = (Self.writeNow, letters)
     }
 
     /// Puts such a document in a window of its own.

@@ -24,7 +24,7 @@ const MENUS = {
     { ...call(s.call("revert_item") === 2 ? "Revert to Backup" : "Revert to Saved", "revert"), off: !s.call("revert_item") }, LINE,
     named("Page Setup…", "pageSetup", "alt+shift+u"), named("Print Preview", "preview", "alt+shift+p"),
     named("Print…", "print", "alt+p"), named("Merge…", "merge"), named("Merge Helper", "mergeHelper", "alt+m"), LINE,
-    named("WriteThen Preferences…", "preferences"),
+    named("Save As Default Document", "saveAsDefault"), named("WriteThen Preferences…", "preferences"),
   ],
   Edit: (s) => {
     const undo = s.text("undo_item");

@@ -21,6 +21,17 @@ One item of the File menu. Experiment B1 (sixteen variants, once each) typed "On
 
 WriteThen does the same with two differences. After Revert to Backup the document is a changed one, and the newer stays in the file until it is saved: Revert to Saved brings it back also when Undo no longer can. And WriteThen writes no backup in its files, as nobody who sends one would expect the text they took out to be still in it; it has one as long as the document is open, and it finds the backup in a file of WriteNow.
 
+## Save As Default Document
+
+Experiment DD1 (ten variants, once each) made a document, chose the command and then New.
+
+- It asks *Replace existing WriteNow Default Document with "Untitled-1"?* with the buttons Cancel (Return) and Replace, also when there is none yet. After Cancel a new document is what it was before (cancel).
+- After Replace a new document has everything the default one had: its text with its formats (text), its styles with their keys (styles), Page Setup (setup), and the selection, so that typing goes on where it stood (text, ruler) or replaces what was selected (where). It is called Untitled-1 and belongs to no file. The window WriteNow opens with has it too, also after the Mac was started again (restart).
+- The document it was made of stays as it was: a saved one keeps its name, its changes stay unsaved, and Save stays on (saved).
+- The default document is a WriteNow document of its own, *WriteNow Default Document* beside the preferences in the System Folder; that file was the only new one on the disk, apart from its alias in the Apple menu (text). The disk the experiments start from has none, so without it a new document is WriteNow's own. No command that brings that back was found: a default made of a document emptied by hand comes nearest (again).
+
+WriteThen keeps it with its own files on the Mac and in the browser on the web. Its question has a third button once there is a default document, Restore Original, for new documents as WriteThen makes them.
+
 ## Text
 
 - The text is in Mac OS Roman, paragraphs ended by a carriage return, with none after the last.
@@ -43,3 +54,7 @@ The same, with a carriage return after every line as well. A line keeps the spac
 - A horizontal line is a picture, `\pict\macpict`.
 
 WriteThen writes the same text. The core gives it as Unicode with line feeds, for the shell to save as UTF-8, since nothing today expects Mac OS Roman. Its RTF differs on purpose where WriteNow loses something: tables are written as RTF tables, with their widths, borders, merged cells and fills.
+
+## Open questions
+
+- Whether a new document takes Show Invisibles from the default document: it showed them after a default document that did (DD1 view), but that may be a setting that lasts for every window. WriteThen's new documents do not show them.

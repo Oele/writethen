@@ -55,6 +55,15 @@ pub unsafe extern "C" fn web_open(data: *const u8, len: usize) -> *mut WtSession
     unsafe { writethen_ffi::wt_session_open(data, len, metrics()) }
 }
 
+/// A new document after the default one: see `wt_session_new_from`.
+///
+/// # Safety
+/// `data` must point at `len` bytes from `web_alloc`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_new_from(data: *const u8, len: usize) -> *mut WtSession {
+    unsafe { writethen_ffi::wt_session_new_from(data, len, metrics()) }
+}
+
 /// Opens a text file: see `wt_session_open_text`.
 ///
 /// # Safety

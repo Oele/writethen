@@ -27,7 +27,7 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 | Revert to Backup | yes | yes | To the document as it was saved the time before. WriteThen keeps that while the document is open, not in the file. |
 | Merge… | yes | part | Web: a page cannot look for the data document, so it asks for each document that the letter names; the letters take the letter's place, as the page has one document. |
 | Merge Helper | yes | yes | |
-| Save As Default Document | no | no | A new document always has WriteNow's own defaults. |
+| Save As Default Document | yes | yes | With a button to go back to WriteThen's own, which WriteNow lacks. |
 | WriteNow Preferences… | part | part | It has the quotation marks and the ruler's unit. The others have rows under their subjects, or are for an old Mac. |
 | About | yes | no | Web: nothing says what the page is or which version. |
 

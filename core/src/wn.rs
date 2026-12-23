@@ -18,6 +18,7 @@ use crate::format::{
 };
 use crate::graphic::Graphic;
 use crate::mac_roman;
+use crate::navigate::Selection;
 use crate::style::{self, Style, StyleKind, StyleSheet};
 use crate::units::Twips;
 
@@ -49,6 +50,8 @@ const ROOT_POINTER: usize = 0x10;
 const HEADER: usize = 16;
 /// Where the root's table of ten slots starts in its content.
 const SLOTS: usize = 0x14;
+/// Where the root keeps the start and the end of the selection.
+const SELECTION: [usize; 2] = [0x18e, 0x1a2];
 /// An entry (in the root's slots and in index blocks) whose flags have this bit is unused.
 const UNUSED: u32 = 0x8000_0000;
 const IN_USE: u32 = 0x4000_0000;
@@ -406,6 +409,29 @@ pub fn backup(data: &[u8]) -> Option<Document> {
         0 => None,
         previous => read_root(data, previous as usize).ok(),
     }
+}
+
+/// Where the selection was in the main text when the document was saved: a new document starts there
+/// when it is made after the default document (DD1). None if it was elsewhere.
+pub fn place(data: &[u8]) -> Option<Selection> {
+    let root = block(data, root_offset(data).ok()?, kind::ROOT).ok()?;
+    let index = slot_block(data, root, slot::MAIN_TEXT, kind::INDEX).ok()??;
+    let main = indexed(data, index, kind::TEXT).ok()?;
+    let settings = slot_block(data, root, slot::SETTINGS, kind::SETTINGS).ok().flatten();
+    let pictures = Pictures { data, table: settings.unwrap_or_default() };
+    // The text up to there is read, with a character after it that no text has.
+    let end = |at: usize| -> Option<Position> {
+        let (in_block, offset) = (u32_at(root, at).ok()? as usize, u32_at(root, at + 4).ok()? as usize);
+        let k =
+            main.iter().position(|b| b.2.as_ptr() as usize == data.as_ptr() as usize + in_block + HEADER)?;
+        let text = [main[k].2.get(..offset.checked_sub(HEADER)?)?, &[1]].concat();
+        let mut before = main[..k].to_vec();
+        before.push((main[k].0, main[k].1, &text));
+        let story = story(&before, &[], &[], &pictures, Default::default()).ok()?;
+        let last = story.paragraphs.last()?.text().strip_suffix('\u{1}')?.len();
+        Some(Position::new(story.paragraphs.len() - 1, last))
+    };
+    Some(Selection { anchor: end(SELECTION[0])?, active: end(SELECTION[1])?, goal_x: None })
 }
 
 fn root_offset(data: &[u8]) -> Result<usize, ReadError> {
@@ -891,6 +917,17 @@ mod tests {
         ] {
             let Some(found) = texts(name) else { continue };
             assert_eq!(found, (now.to_owned(), before.map(str::to_owned)), "{name}");
+        }
+    }
+
+    /// DD1: the selection's place in documents saved right after something was typed there.
+    #[test]
+    fn lab_place() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        for (name, paragraph, offset) in [("text.wn", 0, 17), ("ruler.wn", 1, 1), ("where.wn", 0, 7)] {
+            let path = std::path::Path::new(&lab).join("docs/DD1").join(name);
+            let Ok(data) = std::fs::read(path) else { continue };
+            assert_eq!(place(&data), Some(Selection::caret(Position::new(paragraph, offset))), "{name}");
         }
     }
 

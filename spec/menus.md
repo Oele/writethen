@@ -27,7 +27,7 @@ The first item is "About WriteNow…". The rest is the system's Apple menu.
 | Merge… | |
 | Merge Helper | ⌘M |
 | — | |
-| Save As Default Document | |
+| Save As Default Document (spec/export.md) | |
 | WriteNow Preferences… | |
 | — | |
 | Quit | ⌘Q |

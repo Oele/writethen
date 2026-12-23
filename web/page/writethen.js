@@ -1,12 +1,13 @@
 // WriteThen in a web page: menus, keys, mouse and dialogs round the core.
 
-import { loadCore } from "./core.js";
+import { base64, bytesOf, loadCore } from "./core.js";
 import { caretSpan, drawView, viewSize } from "./draw.js";
 import {
   alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, focusText, lineDialog, pageDialog, pageSetupDialog,
   preferencesDialog, saveDialog, sizeDialog, tableDialog,
 } from "./dialogs.js";
 import { buildClipboard } from "./clipboard.js";
+import { newDocument, saveAsDefault } from "./default.js";
 import { buildFind } from "./find.js";
 import { buildMenus } from "./menus.js";
 import { buildMerging } from "./merge.js";
@@ -21,7 +22,7 @@ const [desk, space, canvas, keys, palette] = ["desk", "space", "view", "keys", "
 const Session = await loadCore("writethen_web.wasm");
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
-let session = Session.create();
+let session = newDocument(Session);
 applyPreferences(session);
 let name = "Untitled";
 let named = false; // whether Save knows what to call it
@@ -124,7 +125,6 @@ keys.addEventListener("compositionend", () => {
 // The clipboard: this document keeps what it copied itself, and gives the system's clipboard
 // text, RTF and, for other documents of WriteThen, everything.
 const CLIP = "application/x-writethen";
-const base64 = (bytes) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
 let copied = {}; // what this document put on the system's clipboard
 let latest = {}; // what a document in any of WriteThen's tabs put there last
 const tabs = new BroadcastChannel("writethen");
@@ -145,7 +145,6 @@ function copy(key) {
   tabs.postMessage(copied);
   return copied;
 }
-const bytesOf = (all) => Uint8Array.from(atob(all), (c) => c.charCodeAt(0));
 function paste(all, text) {
   if (all && all !== copied.all && session.setClipboard(bytesOf(all))) copied = {};
   else if (!all && text && text !== copied.text) {
@@ -444,7 +443,8 @@ const commands = {
   "alt+shift+w": () => commands.changeCase(),
   goToPage: () => pageDialog(session.call("go_to_page", 0)).then((n) => n && act((s) => s.call("go_to_page", n))),
   "alt+shift+g": () => commands.goToPage(),
-  new: () => use(Session.create(), "Untitled", false),
+  new: () => use(newDocument(Session), "Untitled", false),
+  saveAsDefault: () => saveAsDefault(session, name),
   open: openFile,
   save,
   saveAs,

@@ -41,6 +41,8 @@ WtSession *wt_session_new(WtMetrics metrics);
    or older, which opens as a new document that nobody has saved yet (spec/file-format-2.md). */
 WtSession *wt_session_open(const uint8_t *data, size_t len, WtMetrics metrics);
 bool wt_is_older(const uint8_t *data, size_t len);
+/* A new document after the default one, from wt_default_document's bytes; NULL as above. */
+WtSession *wt_session_new_from(const uint8_t *data, size_t len, WtMetrics metrics);
 /* A text file, as UTF-8. Each line is a paragraph; with line_breaks not 0 its lines were broken by
    hand, and only an empty line parts paragraphs. WriteNow asks which it is. */
 WtSession *wt_session_open_text(const char *text, int32_t line_breaks, WtMetrics metrics);
@@ -335,9 +337,13 @@ void wt_string_free(char *s);
 
 /* The document as WriteNow 4 bytes, or as WriteNow 2.2 ones, which keep less (NULL if it is too
    long for those); give them back with wt_bytes_free. wt_changed: whether the document is another
-   than when it was made, opened or last given to wt_saved. */
+   than when it was made, opened or last given to wt_saved.
+   wt_default_document: the WriteNow 4 bytes with the place of the selection, for File > Save As
+   Default Document; the shell keeps them and gives them to wt_session_new_from for every new
+   document. */
 uint8_t *wt_save(WtSession *session, size_t *len);
 uint8_t *wt_save_older(WtSession *session, size_t *len);
+uint8_t *wt_default_document(WtSession *session, size_t *len);
 bool wt_changed(WtSession *session);
 void wt_saved(WtSession *session);
 /* File ▸ Revert to Saved (1) or, for a document without changes, Revert to Backup (2), the document

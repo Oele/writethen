@@ -66,6 +66,17 @@ final class SessionTests: XCTestCase {
         XCTAssertNil(Session(measurer: Even()).clipboardSession(measurer: Even()))
     }
 
+    func testANewDocumentAfterTheDefault() throws {
+        let one = Session(measurer: Even())
+        one.type("ab")
+        one.key("Left")
+        let made = try XCTUnwrap(Session(startingWith: one.defaultDocument, measurer: Even()))
+        XCTAssertFalse(made.changed)
+        made.type("X")
+        XCTAssertEqual(made.text(lineBreaks: false).trimmingCharacters(in: .newlines), "aXb")
+        XCTAssertNil(Session(startingWith: Data([1, 2]), measurer: Even()))
+    }
+
     func testEverythingTheCoreSaysCanBeRead() {
         let session = Session(measurer: Even())
         session.setClock(Date(timeIntervalSince1970: 0), calendar: Calendar(identifier: .gregorian))

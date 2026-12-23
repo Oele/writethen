@@ -19,6 +19,9 @@ final class SelfTest {
         NSApp.activate(ignoringOtherApps: true)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            // Not the one of whoever runs this, and none left by a run before.
+            DefaultDocument.file = folder.appendingPathComponent("default/WriteThen Default Document.wn")
+            try? DefaultDocument.restore()
             widths()
             try letter()
         } catch {
@@ -150,6 +153,7 @@ final class SelfTest {
         }
 
         goingBack(again, other, file)
+        try startingWith(other)
 
         let question = TextFile.askLineBreaks
         TextFile.askLineBreaks = { _ in false }
@@ -452,6 +456,36 @@ final class SelfTest {
         expect(words(controller.shown)[0].hasPrefix("Once more: "), "and back: \(words(controller.shown)[0])")
         expect(!document.isDocumentEdited, "which is what was saved")
         expect(controller.session.revertItem == .backup, "the backup is still there")
+    }
+
+    /// File ▸ Save As Default Document, a new document after it, and the way back.
+    private func startingWith(_ controller: DocumentWindowController) throws {
+        func made() throws -> [String] {
+            let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+            defer { document.close() }
+            guard let window = document.windowControllers.first as? DocumentWindowController else { return [] }
+            expect(!document.isDocumentEdited && document.fileURL == nil, "a new document has no changes and no file")
+            type("X", in: window)
+            return words(window.shown)
+        }
+        func answer(_ code: NSApplication.ModalResponse) {
+            choose("File", "Save As Default Document", in: controller)
+            wait()
+            guard let window = controller.window, let sheet = window.attachedSheet else {
+                return expect(false, "Save As Default Document asks")
+            }
+            window.endSheet(sheet, returnCode: code)
+            wait()
+        }
+        controller.act { $0.key("Home") }
+        let text = words(controller.shown)
+        answer(.alertFirstButtonReturn)
+        expect(try made() == ["X"], "Cancel keeps no default document")
+        answer(.alertSecondButtonReturn)
+        let after = try made()
+        expect(after.first == "X" + text[0] && after.count == text.count, "a new document after it: \(after)")
+        answer(.alertThirdButtonReturn)
+        expect(try made() == ["X"], "Restore Original")
     }
 
     private func save(_ document: Document, to file: URL) {

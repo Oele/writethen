@@ -9,12 +9,14 @@
 use std::sync::Arc;
 
 use crate::document::{
-    Break, CellFormat, CellRect, Document, Numbering, Pages, Paper, Paragraph, Story, Table, special,
+    Break, CellFormat, CellRect, Document, Numbering, Pages, Paper, Paragraph, Position, Story, Table,
+    special,
 };
 use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind};
 use crate::graphic::Graphic;
 use crate::layout::{Frame, Metrics, Widths, lay_out};
 use crate::mac_roman;
+use crate::navigate::Selection;
 use crate::style::{self, StyleSheet};
 use crate::units::Twips;
 
@@ -52,6 +54,12 @@ const FOOTNOTE_REFERENCE_STYLE: u8 = style::FOOTNOTE_REFERENCE;
 /// Writes `doc` as a WriteNow 4 document. `metrics` gives the heights of the text that the
 /// index blocks record (WriteNow's own screen fonts make these match what it would write).
 pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
+    write_at(doc, metrics, &Selection::caret(Position::new(0, 0)))
+}
+
+/// The same with the selection somewhere in the main text, where `wn::place` finds it again: a new
+/// document made after the default one starts there (DD1).
+pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &Selection) -> Vec<u8> {
     let metrics = &Widths { metrics, fractional: doc.paper.fractional };
     let mut tables = Tables::new();
     let mut out = Out::new();
@@ -61,7 +69,8 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
     // run of kept paragraphs (MK2). A long text is cut between paragraphs: WriteNow does not
     // open a block taller than 32767 pixels, and cuts its own texts long before that (F9).
     let mut main_index = Vec::new();
-    let mut main_at = None;
+    // The selection's two ends: the block and the offset in it.
+    let mut ends = [None; 2];
     let mut encoder = Encoder::new(BODY, &doc.styles);
     let paragraphs = &doc.body.paragraphs;
     let heights: Vec<f64> = paragraphs.iter().map(|p| paragraph_height(p, doc, metrics)).collect();
@@ -78,9 +87,15 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
             })
             .unwrap_or(paragraphs.len());
         let group = &paragraphs[from..to];
+        let before = [place.anchor.min(place.active), place.anchor.max(place.active)].map(|p| {
+            let here = (from..to).contains(&p.paragraph);
+            here.then(|| encoder.length_to(group, Position::new(p.paragraph - from, p.offset), &tables))
+        });
         let b = encoder.block(group, &mut tables);
         let at = out.block(kind::TEXT, &b.bytes);
-        main_at.get_or_insert(at.0);
+        for (end, before) in ends.iter_mut().zip(before) {
+            *end = end.or(before.map(|n| (at.0, (HEADER + n) as u32)));
+        }
         let mut e = b.entry(at, heights[from..to].iter().sum::<f64>() as u32);
         let brk = match group[0].break_before {
             Break::None => 0,
@@ -98,7 +113,7 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
         main_index.push(e);
         from = to;
     }
-    let main_at = main_at.expect("a story has a paragraph");
+    let ends = ends.map(|end| end.expect("the selection is in the text"));
 
     let default_header = || header_footer_default(HEADER_STYLE);
     let default_footer = || header_footer_default(FOOTER_STYLE);
@@ -210,7 +225,7 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
     }
     let root_len = HEADER + root.len() + ROOT_TAIL;
     let end = out.data.len() + root_len;
-    root.extend(root_tail(main_at, end, &doc.paper, &doc.numbering));
+    root.extend(root_tail(ends, end, &doc.paper, &doc.numbering));
     let root_at = out.block(kind::ROOT, &root);
 
     let mut data = out.data;
@@ -288,6 +303,7 @@ impl Out {
 }
 
 /// The fonts and colours the texts use, in the order of their first use, and their pictures.
+#[derive(Clone)]
 struct Tables {
     fonts: Vec<String>,
     colors: Vec<Rgb>,
@@ -533,6 +549,7 @@ fn story_block(story: &Story, style: u8, sheet: &StyleSheet, tables: &mut Tables
 
 /// Encodes the paragraphs of one story, block by block: a format record holds until the next
 /// one, also in the next block, so the state carries over.
+#[derive(Clone)]
 struct Encoder {
     style: u8,
     para: ParaFormat,
@@ -552,6 +569,17 @@ impl Encoder {
         let s = sheet.get(style).or(defaults.get(style)).expect("WriteNow's own styles");
         let para = s.para.clone().unwrap_or_default();
         Encoder { style, para, chars: (s.chars.clone(), 0, style), first: true, after_table: false }
+    }
+
+    /// How many bytes of the block of these paragraphs come before a place in them.
+    fn length_to(&self, paragraphs: &[Paragraph], at: Position, tables: &Tables) -> usize {
+        if at == Position::new(0, 0) {
+            return 0;
+        }
+        let mut before = paragraphs[..=at.paragraph].to_vec();
+        before[at.paragraph].split_off(at.offset);
+        before[at.paragraph].mark = None;
+        self.clone().block(&before, &mut tables.clone()).bytes.len() - 1
     }
 
     fn block(&mut self, paragraphs: &[Paragraph], tables: &mut Tables) -> TextBlock {
@@ -859,9 +887,9 @@ fn settings_13() -> Vec<u8> {
 const ROOT_TAIL: usize = 334;
 
 /// The root's content after the slots, as a new document has it (spec/file-format.md, "The
-/// root's tail"), with the insertion point at the start of the main text (`main_at`) and `end`,
-/// the end of the chain. Offsets below count from the start of the root's content.
-fn root_tail(main_at: u32, end: usize, paper: &Paper, numbering: &Numbering) -> Vec<u8> {
+/// root's tail"), with the selection's `ends` (a text block and an offset in it) and `end`, the end
+/// of the chain. Offsets below count from the start of the root's content.
+fn root_tail(ends: [(u32, u32); 2], end: usize, paper: &Paper, numbering: &Numbering) -> Vec<u8> {
     const START: usize = 0x8c;
     let mut t = vec![0u8; START + ROOT_TAIL];
     set_u32(&mut t, 0xbc, 0xff80_7ef0);
@@ -910,9 +938,9 @@ fn root_tail(main_at: u32, end: usize, paper: &Paper, numbering: &Numbering) -> 
     }
     set_u16(&mut t, 0x18a, 0x4000);
     // The selection's two ends: block, byte offset in it (header included), y, x, height.
-    for at in [0x18e, 0x1a2] {
-        set_u32(&mut t, at, main_at);
-        set_u32(&mut t, at + 4, HEADER as u32);
+    for (at, (block, offset)) in [0x18e, 0x1a2].into_iter().zip(ends) {
+        set_u32(&mut t, at, block);
+        set_u32(&mut t, at + 4, offset);
         set_u16(&mut t, at + 8, 0x59);
         set_u16(&mut t, at + 10, 0x59);
         set_u16(&mut t, at + 14, 16);
@@ -946,6 +974,31 @@ mod tests {
 
     fn round_trip(doc: &Document) -> Document {
         crate::wn::read(&write(doc, &Mono)).expect("our own file reads back")
+    }
+
+    /// DD1: the selection's place, in every paragraph of a text with styles, breaks and pictures.
+    #[test]
+    fn the_selection_is_found_again() {
+        let mut doc = Document::from_text("Alpha caf\u{e9}\r\rbravo \u{fb01}ne\rcharlie", false);
+        let bold = CharFormat { bold: true, ..CharFormat::default() };
+        doc.body.paragraphs[0].change_format(2..7, |_| bold.clone());
+        doc.body.paragraphs[2].break_before = Break::Page;
+        doc.body.paragraphs[2].mark = Some(bold.clone());
+        doc.body.paragraphs[3].format.alignment = Alignment::Center;
+        doc.body.paragraphs[3].hold(3, &bold);
+        let mut places = Vec::new();
+        for (k, p) in doc.body.paragraphs.iter().enumerate() {
+            let ends = p.text().char_indices().map(|(at, _)| at).chain([p.text().len()]);
+            places.extend(ends.map(|at| Position::new(k, at)));
+        }
+        for &anchor in &places {
+            for &active in places.iter().filter(|p| **p >= anchor) {
+                let place = Selection { anchor, active, goal_x: None };
+                let data = write_at(&doc, &Mono, &place);
+                assert_eq!(crate::wn::place(&data), Some(place));
+                assert_eq!(crate::wn::read(&data).unwrap(), round_trip(&doc));
+            }
+        }
     }
 
     #[test]

@@ -191,6 +191,27 @@ pub unsafe extern "C" fn wt_is_older(data: *const u8, len: usize) -> bool {
     !data.is_null() && writethen_core::wn2::is_old(unsafe { std::slice::from_raw_parts(data, len) })
 }
 
+/// A new document made after the default one, from the bytes `wt_default_document` gave; null if they
+/// cannot be read.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_session_new_from(
+    data: *const u8,
+    len: usize,
+    metrics: WtMetrics,
+) -> *mut WtSession {
+    if data.is_null() {
+        return std::ptr::null_mut();
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(data, len) };
+    writethen_core::wn::read(bytes).map_or(std::ptr::null_mut(), |doc| {
+        let at = writethen_core::wn::place(bytes).unwrap_or(Selection::caret(Position::new(0, 0)));
+        start(Session::open_at(doc, ShellMetrics(metrics), at))
+    })
+}
+
 /// Opens a text file, given as UTF-8, as a new document. Each line is a paragraph, or, with
 /// `line_breaks` not 0, only an empty line parts paragraphs (WriteNow asks which).
 ///
@@ -1666,6 +1687,17 @@ pub unsafe extern "C" fn wt_save_older(session: *mut WtSession, len: *mut usize)
     older.map_or(std::ptr::null_mut(), |bytes| unsafe { give_bytes(bytes, len) })
 }
 
+/// File ▸ Save As Default Document: the document as `wt_save` gives it, with the place of the
+/// selection, for `wt_session_new_from`. It does not count as saved.
+///
+/// # Safety
+/// `session` must be a live session and `len` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_default_document(session: *mut WtSession, len: *mut usize) -> *mut u8 {
+    let Some(s) = (unsafe { self::session(session) }) else { return std::ptr::null_mut() };
+    unsafe { give_bytes(writethen_core::wn_write::write_at(&s.document(), s.metrics(), &s.place()), len) }
+}
+
 /// Whether the document is another than when it was made, opened or last given to `wt_saved`.
 ///
 /// # Safety
@@ -2183,6 +2215,36 @@ mod tests {
     }
 
     /// Revert to Saved while there are changes, then to the document as it was saved before (B1).
+    #[test]
+    fn a_new_document_after_the_default() {
+        let c = |s: &str| CString::new(s).unwrap();
+        let a = wt_session_new(metrics());
+        unsafe {
+            wt_type(a, c("Dear ,\rYours").as_ptr());
+            for key in ["Up", "Home", "alt+Right"] {
+                wt_key(a, c(key).as_ptr());
+            }
+            let mut len = 0;
+            let bytes = wt_default_document(a, &mut len);
+            assert!(wt_changed(a));
+            let b = wt_session_new_from(bytes, len, metrics());
+            assert_eq!((wt_changed(b), wt_revert_item(b)), (false, 0));
+            wt_type(b, c("X").as_ptr());
+            wt_type(a, c("X").as_ptr());
+            let text = take(wt_export(b, 0));
+            assert_eq!(text, take(wt_export(a, 0)), "typed where the insertion point was");
+            assert!(!text.starts_with('X') && !text.ends_with('X'), "{text}");
+            wt_saved(b);
+            assert_eq!(wt_revert_item(b), 2);
+            wt_revert(b);
+            assert_eq!(take(wt_export(b, 0)), "Dear ,\nYours");
+            assert!(wt_session_new_from(bytes, 20, metrics()).is_null());
+            wt_bytes_free(bytes, len);
+            wt_session_free(a);
+            wt_session_free(b);
+        }
+    }
+
     #[test]
     fn revert_goes_back_a_step() {
         let c = |s: &str| CString::new(s).unwrap();

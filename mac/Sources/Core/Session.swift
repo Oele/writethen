@@ -32,6 +32,16 @@ public final class Session {
         document.withUnsafeBytes { wt_is_older($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
     }
 
+    /// A new document that starts with what another's `defaultDocument` was; nil if it was not that.
+    public convenience init?(startingWith document: Data, measurer: TextMeasurer) {
+        let measured = MeasuredText(measurer)
+        let session = document.withUnsafeBytes {
+            wt_session_new_from($0.bindMemory(to: UInt8.self).baseAddress, $0.count, measured.functions)
+        }
+        guard let session else { return nil }
+        self.init(session, measured)
+    }
+
     /// Opens a text file; with `lineBreaks` its lines were broken by hand.
     public convenience init(text: String, lineBreaks: Bool, measurer: TextMeasurer) {
         let measured = MeasuredText(measurer)
@@ -338,6 +348,8 @@ public final class Session {
     public var file: Data { bytes(wt_save) ?? Data() }
     /// The same as WriteNow 2.2; nil if it is too long for that.
     public var olderFile: Data? { bytes(wt_save_older) }
+    /// The same with the place of the selection, for new documents to start with.
+    public var defaultDocument: Data { bytes(wt_default_document) ?? Data() }
     public var changed: Bool { wt_changed(session) }
     public func markSaved() { wt_saved(session) }
 
