@@ -1,5 +1,6 @@
 // Draws what the core says a view shows (wt_view_json), in points; one point is one CSS pixel.
 
+import { look } from "./appearance.js";
 import { cssFont, extraWidth } from "./core.js";
 
 const UNDERLINE = 4, OUTLINE = 8, SHADOW = 16;
@@ -39,6 +40,11 @@ export function drawView(canvas, view, top, width, height, caretOn, pictures) {
   const visible = (r) => r.y < shown.bottom && r.y + r.height > shown.top;
   const fill = (r) => visible(r) && c.fillRect(r.x, r.y, r.width, r.height);
 
+  const { edge, selection, pictures: shade } = look();
+  if (edge) {
+    c.fillStyle = edge;
+    for (const p of view.pages) fill({ x: p.x - 1, y: p.y - 1, width: p.width + 2, height: p.height + 2 });
+  }
   c.fillStyle = "#fff";
   view.pages.forEach(fill);
   for (const { rect, color } of view.fills) {
@@ -46,15 +52,16 @@ export function drawView(canvas, view, top, width, height, caretOn, pictures) {
     fill(rect);
   }
   for (const bar of view.bars) drawBar(c, bar);
-  c.fillStyle = "#b3d0f7";
-  view.highlight.forEach(fill);
+  c.fillStyle = selection;
+  if (selection) view.highlight.forEach(fill);
   for (const line of [...view.lines, ...view.decorations]) {
     if (visible({ y: line.top - 8, height: line.height + 16 })) drawLine(c, line, pictures);
   }
-  shadeSelected(c, view);
+  if (shade) shadeSelected(c, view, shade);
   c.fillStyle = "#000";
   view.rules.forEach(fill);
   for (const r of view.dotted) if (visible(r)) drawDotted(c, r);
+  if (!selection) invert(c, view.highlight.filter(visible));
   if (view.chosen) drawChosen(c, view.chosen);
   if (view.caret && caretOn) fill(view.caret);
 }
@@ -81,8 +88,8 @@ function drawPicture(c, p, y, pictures) {
 }
 
 /** Selected pictures hide the highlight behind them: they get it over them, half through. */
-function shadeSelected(c, view) {
-  c.fillStyle = "rgb(120 170 240 / 45%)";
+function shadeSelected(c, view, colour) {
+  c.fillStyle = colour;
   for (const line of view.lines) {
     for (const p of line.pieces) {
       if (!p.graphic) continue;
@@ -92,6 +99,17 @@ function shadeSelected(c, view) {
       if (selected) c.fillRect(r.x, r.y, r.width, r.height);
     }
   }
+}
+
+/** White becomes black and black white, once where the rectangles overlap. */
+function invert(c, rects) {
+  c.save();
+  c.globalCompositeOperation = "difference";
+  c.fillStyle = "#fff";
+  c.beginPath();
+  for (const r of rects) c.rect(r.x, r.y, r.width, r.height);
+  c.fill();
+  c.restore();
 }
 
 /** A chosen picture's dotted frame and handles. */
@@ -214,7 +232,7 @@ function drawReturn(c, r) {
 function drawIcon(c, marker, x, y) {
   const letter = { header: "H", footer: "F", footnote: "n", page: "#", date: "D", time: "T", hyphen: "-" }[marker];
   c.save();
-  c.fillStyle = "#2456a6";
+  c.fillStyle = look().marker;
   c.fillRect(x, y, 9, 9);
   c.fillStyle = "#fff";
   c.letterSpacing = "0px";
@@ -226,11 +244,12 @@ function drawIcon(c, marker, x, y) {
 
 function drawBar(c, bar) {
   const r = bar.rect;
-  c.fillStyle = "#dcdcd7";
+  const { bar: ground, ink, font } = look();
+  c.fillStyle = ground;
   c.fillRect(r.x, r.y, r.width, r.height);
-  c.fillStyle = "#1c1c1a";
+  c.fillStyle = ink;
   c.letterSpacing = "0px";
-  c.font = "12px system-ui, sans-serif";
+  c.font = font;
   const y = r.y + r.height / 2 + 4;
   c.fillText(bar.footer ? "Footer" : "Header", r.x + 8, y);
   // The check boxes stand where the core takes their clicks (V6).
@@ -238,7 +257,7 @@ function drawBar(c, bar) {
     const top = r.y + 3;
     c.fillStyle = "#fff";
     c.fillRect(x, top, 12, 12);
-    c.strokeStyle = c.fillStyle = "#1c1c1a";
+    c.strokeStyle = c.fillStyle = ink;
     c.lineWidth = 1;
     c.beginPath();
     c.rect(x + 0.5, top + 0.5, 11, 11);

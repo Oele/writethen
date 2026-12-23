@@ -14,7 +14,7 @@ const PATIENCE = 20_000;
 const SITE = fileURLToPath(new URL("../../target/web/", import.meta.url));
 const TYPES = {
   html: "text/html; charset=utf-8", js: "text/javascript", css: "text/css", wasm: "application/wasm", svg: "image/svg+xml",
-  txt: "text/plain; charset=utf-8",
+  txt: "text/plain; charset=utf-8", ttf: "font/ttf",
 };
 
 // Playwright from WRITETHEN_PLAYWRIGHT, the folder of the package, or as any module; the browser from

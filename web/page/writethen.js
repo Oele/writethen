@@ -41,6 +41,7 @@ function refresh(follow = false) {
   format = session.json("format_json");
   const { width, height } = viewSize(view);
   space.style.width = `${width}px`;
+  document.documentElement.style.setProperty("--paper", space.style.width);
   space.style.height = `${Math.max(height, desk.clientHeight)}px`;
   if (view.scroll !== scrolled) {
     desk.scrollTop = scrolled = view.scroll;
@@ -247,6 +248,7 @@ const resized = new ResizeObserver(() => {
   session.call("set_window_height", desk.clientHeight);
   refresh();
 });
+document.fonts.addEventListener("loadingdone", draw);
 keys.addEventListener("focus", draw);
 keys.addEventListener("blur", draw);
 

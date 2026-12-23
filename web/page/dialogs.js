@@ -207,9 +207,11 @@ export async function preferencesDialog(now) {
     element("select", {}, ...names.map((textContent, k) => element("option", { textContent, value: k, selected: second === !!k })));
   const marks = popup(["Curly: “ ”", 'Straight: " "'], now.straight);
   const increments = popup(["Inches", "Centimeters"], now.centimetres);
+  const looks = popup(["Modern", "Classic"], now.classic);
   const answer = await show([element("p", { textContent: "WriteThen Preferences" }),
-    field("Quotation marks", marks), field("Ruler increments", increments)]);
-  return answer === "OK" ? { straight: marks.value === "1", centimetres: increments.value === "1" } : null;
+    field("Quotation marks", marks), field("Ruler increments", increments), field("Appearance", looks)]);
+  const [straight, centimetres, classic] = [marks, increments, looks].map((select) => select.value === "1");
+  return answer === "OK" ? { straight, centimetres, classic } : null;
 }
 
 /** Change Case…: 0 Capitalize Words, 1 Lowercase, 2 Uppercase. */

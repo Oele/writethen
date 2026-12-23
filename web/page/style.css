@@ -10,6 +10,7 @@
 body { margin: 0; height: 100dvh; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; color: var(--ink); }
 header { display: flex; align-items: center; gap: 1rem; background: var(--bar); border-bottom: 1px solid var(--line); }
 #menus { display: flex; flex-wrap: wrap; }
+#title { display: contents; }
 #name { margin-left: auto; padding: 0 1rem; color: #5c5c57; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .menu { position: relative; }
 .menu > button { padding: .45rem .7rem; }

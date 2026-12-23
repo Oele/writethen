@@ -77,4 +77,4 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 ## Open questions
 
 - Fonts: WriteNow documents name classic Mac fonts (Geneva, New York, Times, ...). Comparing line breaks exactly needs their metrics; which free fonts to ship is open.
-- Look: decided 2026-12-23. A setting *Appearance* offers *Modern* (the default, finished first) and *Classic*, freshly drawn; Classic comes after Modern's last parts.
+- [ ] Look: decided 2026-12-23. A setting *Appearance* offers *Modern*, the default, and *Classic*, freshly drawn. The web page has it (`web/page/classic.css`, with letters of its own in `font/`); the Mac application is next.

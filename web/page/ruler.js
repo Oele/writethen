@@ -31,7 +31,7 @@ export function buildRuler(place, act) {
   const scale = svg("svg", { class: "scale", height: 30 });
   place.append(buttons, scale);
   let shown; // the ruler drawn
-  let left = 0; // where the paper's left edge is in the window
+  let left = 0; // where the paper's left edge is on the scale
 
   const button = (title, path, press) => {
     const b = document.createElement("button");
@@ -129,7 +129,7 @@ export function buildRuler(place, act) {
 
   return function show(format, paperLeft) {
     shown = format.ruler;
-    left = paperLeft;
+    left = paperLeft - place.offsetLeft - place.clientLeft;
     const zero = left + shown.origin;
     const parts = [svg("rect", { x: zero, y: 0, width: shown.width, height: 16, class: "paper" })];
     let ticks = "";
