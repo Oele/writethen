@@ -294,8 +294,22 @@ void wt_table_borders(WtSession *session, const int32_t styles[6]);
 size_t wt_chosen_cells(WtSession *session);
 void wt_string_free(char *s);
 
-/* The document as WriteNow 4 bytes; give them back with wt_bytes_free. */
+/* The document as WriteNow 4 bytes; give them back with wt_bytes_free. wt_changed: whether the
+   document is another than when it was made, opened or last given to wt_saved. */
 uint8_t *wt_save(WtSession *session, size_t *len);
+bool wt_changed(WtSession *session);
+void wt_saved(WtSession *session);
+
+/* The system's clipboard. Sessions cut, copy and paste by themselves (wt_key "alt+x", "alt+c" and
+   "alt+v"). After a cut or a copy the shell puts on the system's clipboard what wt_clipboard_text
+   (kind 0 text, 1 RTF; wt_string_free) and wt_clipboard (for other documents of WriteThen;
+   wt_bytes_free) give; null if nothing was copied. Before a paste, if the system's clipboard has
+   changed since, it gives the session what is there with wt_set_clipboard (false: not from
+   WriteThen) or wt_set_clipboard_text. */
+char *wt_clipboard_text(WtSession *session, int32_t kind);
+uint8_t *wt_clipboard(WtSession *session, size_t *len);
+bool wt_set_clipboard(WtSession *session, const uint8_t *data, size_t len);
+void wt_set_clipboard_text(WtSession *session, const char *text);
 void wt_bytes_free(uint8_t *bytes, size_t len);
 
 #ifdef __cplusplus

@@ -201,13 +201,21 @@ export async function loadCore(url) {
       wasm.web_free(at, 24);
     }
     save() {
+      return this.bytes("save");
+    }
+    /** Calls one that gives bytes; null if it has none. */
+    bytes(name) {
       const size = wasm.web_alloc(4);
-      const at = wasm.wt_save(this.at, size);
+      const at = wasm[`wt_${name}`](this.at, size);
       const length = new DataView(wasm.memory.buffer).getUint32(size, true);
-      const bytes = new Uint8Array(wasm.memory.buffer).slice(at, at + length);
+      const bytes = at ? new Uint8Array(wasm.memory.buffer).slice(at, at + length) : null;
       wasm.wt_bytes_free(at, length);
       wasm.web_free(size, 4);
       return bytes;
+    }
+    /** What Paste is to put in, from another document's `bytes("clipboard")`: whether it was that. */
+    setClipboard(bytes) {
+      return !!withBytes(bytes, (p, n) => wasm.wt_set_clipboard(this.at, p, n));
     }
   }
   return Session;

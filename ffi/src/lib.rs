@@ -107,8 +107,14 @@ impl Metrics for ShellMetrics {
     }
 }
 
-/// A session: one document being edited.
-pub struct WtSession(Session<ShellMetrics>, Pictures);
+/// A session: one document being edited, the pictures the shell knows, and the document as it was
+/// saved last.
+pub struct WtSession(Session<ShellMetrics>, Pictures, Document);
+
+fn start(session: Session<ShellMetrics>) -> *mut WtSession {
+    let saved = session.document();
+    Box::into_raw(Box::new(WtSession(session, Pictures::default(), saved)))
+}
 
 /// The pictures the shell was told of, each under its number for as long as the session lives.
 #[derive(Default)]
@@ -129,7 +135,7 @@ impl Pictures {
 /// A new, empty document.
 #[unsafe(no_mangle)]
 pub extern "C" fn wt_session_new(metrics: WtMetrics) -> *mut WtSession {
-    Box::into_raw(Box::new(WtSession(Session::new(ShellMetrics(metrics)), Pictures::default())))
+    start(Session::new(ShellMetrics(metrics)))
 }
 
 /// Opens a WriteNow 4 document from its bytes (the data fork); null if it cannot be read.
@@ -143,9 +149,7 @@ pub unsafe extern "C" fn wt_session_open(data: *const u8, len: usize, metrics: W
     }
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
     match writethen_core::wn::read(bytes) {
-        Ok(doc) => {
-            Box::into_raw(Box::new(WtSession(Session::open(doc, ShellMetrics(metrics)), Pictures::default())))
-        }
+        Ok(doc) => start(Session::open(doc, ShellMetrics(metrics))),
         Err(_) => std::ptr::null_mut(),
     }
 }
@@ -162,7 +166,7 @@ pub unsafe extern "C" fn wt_session_open_text(
     metrics: WtMetrics,
 ) -> *mut WtSession {
     let Some(doc) = (unsafe { text_document(text, line_breaks) }) else { return std::ptr::null_mut() };
-    Box::into_raw(Box::new(WtSession(Session::open(doc, ShellMetrics(metrics)), Pictures::default())))
+    start(Session::open(doc, ShellMetrics(metrics)))
 }
 
 unsafe fn text_document(text: *const c_char, line_breaks: i32) -> Option<Document> {
@@ -944,7 +948,7 @@ pub unsafe extern "C" fn wt_undo_item(session: *mut WtSession) -> *mut c_char {
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_view_json(session: *mut WtSession) -> *mut c_char {
-    unsafe { session.as_mut() }.map_or(std::ptr::null_mut(), |WtSession(s, pictures)| {
+    unsafe { session.as_mut() }.map_or(std::ptr::null_mut(), |WtSession(s, pictures, _)| {
         let kind = match s.view_kind {
             ViewKind::Document => "document",
             ViewKind::HeaderFooter => "headerfooter",
@@ -1519,6 +1523,78 @@ pub unsafe extern "C" fn wt_save(session: *mut WtSession, len: *mut usize) -> *m
     Box::into_raw(bytes).cast()
 }
 
+/// Whether the document is another than when it was made, opened or last given to `wt_saved`.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_changed(session: *mut WtSession) -> bool {
+    unsafe { session.as_ref() }.is_some_and(|WtSession(s, _, saved)| s.document() != *saved)
+}
+
+/// Tells that the document has been saved as it is now.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_saved(session: *mut WtSession) {
+    if let Some(WtSession(s, _, saved)) = unsafe { session.as_mut() } {
+        *saved = s.document();
+    }
+}
+
+/// What the session copied or cut last, for the system's clipboard: 0 as text (UTF-8), 1 as RTF.
+/// Null if there is nothing. Free with wt_string_free.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_clipboard_text(session: *mut WtSession, kind: i32) -> *mut c_char {
+    unsafe { self::session(session) }
+        .and_then(|s| if kind == 1 { s.clipboard_rtf() } else { s.clipboard_text() })
+        .map_or(std::ptr::null_mut(), into_c)
+}
+
+/// The same with everything it has, for `wt_set_clipboard` of another session. Null if there is
+/// nothing. Free with wt_bytes_free.
+///
+/// # Safety
+/// `session` must be a live session and `len` valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_clipboard(session: *mut WtSession, len: *mut usize) -> *mut u8 {
+    let Some(bytes) = unsafe { self::session(session) }.and_then(|s| s.clipboard()) else {
+        return std::ptr::null_mut();
+    };
+    let bytes = bytes.into_boxed_slice();
+    if let Some(len) = unsafe { len.as_mut() } {
+        *len = bytes.len();
+    }
+    Box::into_raw(bytes).cast()
+}
+
+/// Gives Paste what `wt_clipboard` of another session gave. False if it is not that.
+///
+/// # Safety
+/// `session` must be a live session and `data` point at `len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_set_clipboard(session: *mut WtSession, data: *const u8, len: usize) -> bool {
+    match unsafe { self::session(session) } {
+        Some(s) if !data.is_null() => s.set_clipboard(unsafe { std::slice::from_raw_parts(data, len) }),
+        _ => false,
+    }
+}
+
+/// Gives Paste another program's text, as UTF-8 with any kind of line ends.
+///
+/// # Safety
+/// `session` must be a live session and `text` a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_set_clipboard_text(session: *mut WtSession, text: *const c_char) {
+    if let (Some(s), false) = (unsafe { self::session(session) }, text.is_null()) {
+        s.set_clipboard_text(&unsafe { CStr::from_ptr(text) }.to_string_lossy());
+    }
+}
+
 /// # Safety
 /// `s` must come from this library and not be used afterwards.
 #[unsafe(no_mangle)]
@@ -1529,7 +1605,7 @@ pub unsafe extern "C" fn wt_string_free(s: *mut c_char) {
 }
 
 /// # Safety
-/// `bytes` and `len` must come from `wt_save`, and `bytes` not be used afterwards.
+/// `bytes` and `len` must come from this library, and `bytes` not be used afterwards.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_bytes_free(bytes: *mut u8, len: usize) {
     if !bytes.is_null() {
@@ -1723,7 +1799,7 @@ fn cell_box_json(b: &print::CellBox) -> String {
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_print_json(session: *mut WtSession) -> *mut c_char {
-    let Some(WtSession(s, pictures)) = (unsafe { session.as_mut() }) else { return std::ptr::null_mut() };
+    let Some(WtSession(s, pictures, _)) = (unsafe { session.as_mut() }) else { return std::ptr::null_mut() };
     let doc = s.document();
     // Date and time fields print the time of printing (P16).
     let (date, time) = (s.clock.date_text(), s.clock.time_text());
@@ -1856,6 +1932,41 @@ mod tests {
         let out = unsafe { CStr::from_ptr(s) }.to_str().unwrap().to_owned();
         unsafe { wt_string_free(s) };
         out
+    }
+
+    #[test]
+    fn copying_to_another_document() {
+        let c = |s: &str| CString::new(s).unwrap();
+        let (a, b) = (wt_session_new(metrics()), wt_session_new(metrics()));
+        unsafe {
+            assert!(!wt_changed(a) && wt_clipboard_text(a, 0).is_null());
+            wt_type(a, c("One\rTwo").as_ptr());
+            wt_key(a, c("alt+a").as_ptr());
+            wt_style(a, 1);
+            wt_key(a, c("alt+c").as_ptr());
+            assert!(wt_changed(a));
+            wt_saved(a);
+            assert!(!wt_changed(a));
+            assert_eq!(take(wt_clipboard_text(a, 0)), "One\nTwo");
+            assert!(take(wt_clipboard_text(a, 1)).starts_with("{\\rtf1"));
+            let mut len = 0;
+            let bytes = wt_clipboard(a, &mut len);
+            assert!(!wt_set_clipboard(b, bytes, 3));
+            assert!(wt_set_clipboard(b, bytes, len));
+            wt_bytes_free(bytes, len);
+            wt_key(b, c("alt+v").as_ptr());
+            let view = take(wt_view_json(b));
+            assert!(view.contains(r#""text":"One","font":"Geneva","size":12,"style":1,"#), "{view}");
+            assert_eq!(take(wt_undo_item(b)), "Undo Paste");
+            // Text alone takes the format it comes in.
+            wt_set_clipboard_text(a, c("x\r\ny\u{e001}\u{7}").as_ptr());
+            wt_key(a, c("alt+v").as_ptr());
+            let view = take(wt_view_json(a));
+            assert!(view.contains(r#""text":"x","font":"Geneva","size":12,"style":1,"#), "{view}");
+            assert!(view.contains(r#""text":"y","#), "{view}");
+            wt_session_free(a);
+            wt_session_free(b);
+        }
     }
 
     /// Headers show on the pages in the window, wherever it is scrolled; Home goes to the top.

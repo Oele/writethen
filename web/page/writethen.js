@@ -105,12 +105,42 @@ keys.addEventListener("compositionend", () => {
   keys.value = "";
   if (text) act((s) => s.say("type", text));
 });
-for (const [event, key] of [["copy", "alt+c"], ["cut", "alt+x"], ["paste", "alt+v"]]) {
+// The clipboard: this document keeps what it copied itself, and gives the system's clipboard
+// text, RTF and, for other documents of WriteThen, everything.
+const CLIP = "application/x-writethen";
+const base64 = (bytes) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
+let copied = {}; // what this document put on the system's clipboard
+function copy(key) {
+  const some = view.highlight.length > 0 || view.chosen;
+  act((s) => s.say("key", key));
+  const bytes = some && session.bytes("clipboard");
+  if (!bytes) return null;
+  return (copied = { all: base64(bytes), text: session.text("clipboard_text", 0) });
+}
+function paste(all, text) {
+  if (all && all !== copied.all && session.setClipboard(Uint8Array.from(atob(all), (c) => c.charCodeAt(0)))) copied = {};
+  else if (!all && text && text !== copied.text) {
+    session.say("set_clipboard_text", text);
+    copied = {};
+  }
+  act((s) => s.say("key", "alt+v"));
+}
+/** Puts it on the system's clipboard from a menu, where the browser may refuse. */
+const share = (put) => put && navigator.clipboard?.writeText(put.text).catch(() => {});
+for (const [event, key] of [["copy", "alt+c"], ["cut", "alt+x"]]) {
   keys.addEventListener(event, (e) => {
     e.preventDefault();
-    act((s) => s.say("key", key));
+    const put = copy(key);
+    if (!put) return;
+    e.clipboardData.setData("text/plain", put.text);
+    e.clipboardData.setData("text/rtf", session.text("clipboard_text", 1));
+    e.clipboardData.setData(CLIP, put.all);
   });
 }
+keys.addEventListener("paste", (e) => {
+  e.preventDefault();
+  paste(e.clipboardData.getData(CLIP), e.clipboardData.getData("text/plain"));
+});
 
 // The mouse.
 const place = (e) => {
@@ -165,7 +195,7 @@ keys.addEventListener("blur", draw);
 // Documents.
 function use(next, title) {
   session.close();
-  [session, name] = [next, title];
+  [session, name, copied] = [next, title, {}];
   spelling.ready(session);
   session.call("set_window_height", desk.clientHeight);
   desk.scrollTop = scrolled = 0;
@@ -296,6 +326,10 @@ const commands = {
   save,
   "alt+o": openFile,
   "alt+s": save,
+  // From the menu; without the system's clipboard, Paste has this document's own.
+  cut: () => share(copy("alt+x")),
+  copy: () => share(copy("alt+c")),
+  paste: async () => paste(null, await navigator.clipboard?.readText().catch(() => "")),
   key: (k) => act((s) => s.say("key", k)),
   call: (f, ...args) => act((s) => s.call(f, ...args)),
   font: (f) => act((s) => s.say("font", f)),

@@ -20,6 +20,8 @@ use crate::spelling::{self, Words};
 use crate::style::{self, Style, StyleKind, StyleSheet};
 use crate::units::Twips;
 
+mod clipboard;
+
 /// The lab's window: the paper's left edge is at screen x 1, and the page view (`screen.rs`)
 /// starts at screen y 60, below the ruler (spec/mouse.md, spec/screen.md).
 const SCREEN_X: i32 = 1;
@@ -364,6 +366,7 @@ struct Clip {
     cells: bool,
     /// Words selected by a double click, which get spaces round them when pasted (E9).
     words: bool,
+    source: clipboard::Source,
 }
 
 /// The document's stories besides the main text.
@@ -1001,7 +1004,8 @@ impl<M: Metrics> Session<M> {
             paragraphs.push(Paragraph::new("", format, ruler));
         }
         let attached = self.attached(start, end);
-        Clip { story: Story { paragraphs }, attached, cells: false, words: self.takes_words() }
+        let (words, source) = (self.takes_words(), clipboard::Source::Here);
+        Clip { story: Story { paragraphs }, attached, cells: false, words, source }
     }
 
     /// Whether the selection takes a paragraph's mark along (see `marked`). The main text's last
@@ -1033,7 +1037,8 @@ impl<M: Metrics> Session<M> {
         let empty = self.table_paragraph();
         let mut after = empty.clone();
         after.table_before = Some(Box::new(crate::table::chosen_cells(table)?));
-        Some(Clip { story: Story { paragraphs: vec![empty, after] }, attached, cells: true, words: false })
+        let (story, source) = (Story { paragraphs: vec![empty, after] }, clipboard::Source::Here);
+        Some(Clip { story, attached, cells: true, words: false, source })
     }
 
     /// Empties the chosen cells, the stories their markers bring in going with the text (T5
@@ -1167,7 +1172,11 @@ impl<M: Metrics> Session<M> {
     /// notes are pasted with them, but only into the main text.)
     pub fn paste(&mut self) {
         let Some(mut clip) = self.clipboard.clone() else { return };
-        self.begin("Paste");
+        if clip.brings_styles() {
+            self.begin_styles("Paste");
+        } else {
+            self.begin("Paste");
+        }
         // Over several cells it empties them all and goes in the first; they stay chosen (T12
         // paste).
         let chosen = self.chosen_cells() > 1;
@@ -1184,14 +1193,15 @@ impl<M: Metrics> Session<M> {
         // Markers also into a table's cell (T6 copy; a header's or footer's assumed).
         let body = self.target == Part::Body;
         let cell = matches!(self.target, Part::Cell(..));
-        if body || cell {
-            self.rest.attach(self.marks_to(at), clip.attached);
-        }
         // Words get a space before them after anything but a space or an opening bracket, and
         // one after them before a letter (E9).
         let paragraph = &self.story.paragraphs[at.paragraph];
         let format = format_typed_at(paragraph, at.offset);
         let before = paragraph.text()[..at.offset].chars().next_back();
+        self.own_clip(&mut clip, &format);
+        if body || cell {
+            self.rest.attach(self.marks_to(at), std::mem::take(&mut clip.attached));
+        }
         if clip.words && before.is_some_and(|c| !c.is_whitespace() && !opens(c)) {
             at = self.story.insert(at, " ", &format);
         }
@@ -4148,12 +4158,7 @@ impl<M: Metrics> Session<M> {
             + source.body.paragraphs[last].marks_to(source.body.paragraphs[last].text().len());
         let mut attached = source.attached(Marks::default(), marks);
         let sheet = self.rest.styles.clone();
-        for (story, own) in (attached.headers.iter_mut().map(|(s, _)| (s, style::HEADER)))
-            .chain(attached.footers.iter_mut().map(|(s, _)| (s, style::FOOTER)))
-            .chain(attached.notes.iter_mut().map(|s| (s, style::FOOTNOTE)))
-        {
-            adopt_story(story, (&from, own), (&sheet, own), &number);
-        }
+        adopt_attached(&mut attached, &from, &sheet, &number);
         let mut body = source.body;
         if !in_body {
             body.flatten_tables(false);
@@ -5452,6 +5457,16 @@ fn adopt_story(
         for cell in p.table_before.as_deref_mut().into_iter().flat_map(|t| &mut t.cells) {
             adopt_story(&mut cell.story, (from.0, style::TABLE), (to.0, 0), number);
         }
+    }
+}
+
+/// The same for the headers, footers and notes that come with it.
+fn adopt_attached(attached: &mut Attached, from: &StyleSheet, to: &StyleSheet, number: &impl Fn(u8) -> u8) {
+    for (story, own) in (attached.headers.iter_mut().map(|(s, _)| (s, style::HEADER)))
+        .chain(attached.footers.iter_mut().map(|(s, _)| (s, style::FOOTER)))
+        .chain(attached.notes.iter_mut().map(|s| (s, style::FOOTNOTE)))
+    {
+        adopt_story(story, (from, own), (to, own), number);
     }
 }
 

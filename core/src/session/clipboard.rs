@@ -1,0 +1,188 @@
+//! The clipboard and the world outside: other documents, and other programs. A session copies
+//! and pastes by itself; these functions give what it copied to the shell, for the system's
+//! clipboard, and take what came from there.
+
+use std::collections::BTreeSet;
+
+use super::{Clip, Session, adopt_attached, adopt_story};
+use crate::document::{Attached, Document, Marks, Paragraph, Story, special};
+use crate::format::{CharFormat, ParaFormat};
+use crate::layout::Metrics;
+use crate::style::{self, StyleSheet};
+use crate::{rtf, wn, wn_write};
+
+/// The first byte of `Session::clipboard`: what a WriteNow document cannot tell of a clip.
+const CELLS: u8 = 1;
+const WORDS: u8 = 2;
+
+/// Where a clip's text comes from.
+#[derive(Clone, Default)]
+pub(super) enum Source {
+    /// This document.
+    #[default]
+    Here,
+    /// Another document, with these styles.
+    Document(StyleSheet),
+    /// Another program, as text alone: it takes the format and the ruler it is pasted in.
+    Text,
+}
+
+impl Clip {
+    /// Whether pasting it may give the document new styles.
+    pub(super) fn brings_styles(&self) -> bool {
+        matches!(self.source, Source::Document(_))
+    }
+}
+
+impl<M: Metrics> Session<M> {
+    /// What was copied or cut, as a document with this one's styles.
+    fn clip_document(&self, clip: &Clip) -> Document {
+        let Attached { headers, footers, notes } = clip.attached.clone();
+        // The first header and footer are the ones that apply before any marker.
+        let first = (Story::header_footer(), Default::default());
+        let (headers, header_pages) = std::iter::once(first.clone()).chain(headers).unzip();
+        let (footers, footer_pages) = std::iter::once(first).chain(footers).unzip();
+        let styles = match &clip.source {
+            Source::Document(styles) => styles.clone(),
+            _ => self.rest.styles.clone(),
+        };
+        let body = clip.story.clone();
+        Document {
+            body,
+            headers,
+            footers,
+            footnotes: notes,
+            header_pages,
+            footer_pages,
+            styles,
+            ..Document::default()
+        }
+    }
+
+    /// The clipboard for `set_clipboard` of another document; None if there is nothing on it.
+    pub fn clipboard(&self) -> Option<Vec<u8>> {
+        let clip = self.clipboard.as_ref()?;
+        let mut bytes = vec![u8::from(clip.cells) * CELLS + u8::from(clip.words) * WORDS];
+        bytes.extend(wn_write::write(&self.clip_document(clip), &self.metrics));
+        Some(bytes)
+    }
+
+    /// The clipboard as RTF.
+    pub fn clipboard_rtf(&self) -> Option<String> {
+        self.clipboard.as_ref().map(|clip| rtf::to_rtf(&self.clip_document(clip)))
+    }
+
+    /// The clipboard as text, a line for each paragraph; a table's cells each have their own.
+    pub fn clipboard_text(&self) -> Option<String> {
+        let clip = self.clipboard.as_ref()?;
+        let mut story = clip.story.clone();
+        story.flatten_tables(clip.cells);
+        let lines: Vec<String> = story
+            .paragraphs
+            .iter()
+            .map(|p| p.text().chars().filter(|&c| !special::is_marker(c) && !private(c)).collect())
+            .collect();
+        Some(lines.join("\n"))
+    }
+
+    /// Puts on the clipboard what `clipboard` of another document gave. Whether it could.
+    pub fn set_clipboard(&mut self, bytes: &[u8]) -> bool {
+        let Some((&flags, bytes)) = bytes.split_first() else { return false };
+        let Ok(doc) = wn::read(bytes) else { return false };
+        let marks = doc.body.marks();
+        let attached = doc.attached(Marks::default(), marks);
+        self.clipboard = Some(Clip {
+            story: doc.body,
+            attached,
+            cells: flags & CELLS != 0,
+            words: flags & WORDS != 0,
+            source: Source::Document(doc.styles),
+        });
+        true
+    }
+
+    /// Puts another program's text on the clipboard, with any kind of line ends.
+    pub fn set_clipboard_text(&mut self, text: &str) {
+        let text = text.replace("\r\n", "\n");
+        let paragraphs = text
+            .split(['\n', '\r', '\u{2028}', '\u{2029}'])
+            .map(|line| {
+                let line: String =
+                    line.chars().filter(|&c| c == '\t' || !(c.is_control() || private(c))).collect();
+                Paragraph::new(&line, CharFormat::default(), ParaFormat::default())
+            })
+            .collect();
+        self.clipboard = Some(Clip {
+            story: Story { paragraphs },
+            attached: Attached::default(),
+            cells: false,
+            words: false,
+            source: Source::Text,
+        });
+    }
+
+    /// A clip as this document's own: its styles are this document's of the same name or new
+    /// ones, as for Insert Document/Graphic…, and text alone gets `format`.
+    pub(super) fn own_clip(&mut self, clip: &mut Clip, format: &CharFormat) {
+        match std::mem::take(&mut clip.source) {
+            Source::Here => {}
+            Source::Document(from) => {
+                let used = used_styles(clip, &from);
+                let mut taken = from.clone();
+                for (n, style) in taken.0.iter_mut().enumerate() {
+                    if !used.contains(&(n as u8)) {
+                        *style = None;
+                    }
+                }
+                let numbers = self.adopt_styles(&taken);
+                let number = |n: u8| numbers[usize::from(n)];
+                let sheet = &self.rest.styles;
+                adopt_attached(&mut clip.attached, &from, sheet, &number);
+                let own = if self.own_style() == style::TABLE { 0 } else { self.own_style() };
+                adopt_story(&mut clip.story, (&from, style::BODY), (sheet, own), &number);
+            }
+            Source::Text => {
+                for p in &mut clip.story.paragraphs {
+                    let len = p.text().len();
+                    p.change_format(0..len, |_| format.clone());
+                    p.set_empty_format(format);
+                }
+            }
+        }
+    }
+}
+
+/// A character of the ones WriteThen keeps markers, fields and pictures as.
+fn private(c: char) -> bool {
+    ('\u{e000}'..='\u{e0ff}').contains(&c)
+}
+
+/// The styles a clip's text has, those they are based on and those that follow them included.
+fn used_styles(clip: &Clip, styles: &StyleSheet) -> BTreeSet<u8> {
+    fn collect(story: &Story, used: &mut BTreeSet<u8>) {
+        for p in &story.paragraphs {
+            used.insert(p.format.style);
+            used.extend(p.runs().iter().map(|r| r.format.style));
+            for cell in p.table_before.iter().flat_map(|t| &t.cells) {
+                collect(&cell.story, used);
+            }
+        }
+    }
+    let mut used = BTreeSet::new();
+    collect(&clip.story, &mut used);
+    let own = &clip.attached;
+    own.headers.iter().chain(&own.footers).map(|(s, _)| s).chain(&own.notes).for_each(|s| {
+        collect(s, &mut used);
+    });
+    // Text that names no style has its story's.
+    used.extend(1..=style::TABLE);
+    loop {
+        let more: BTreeSet<u8> =
+            used.iter().filter_map(|&n| styles.get(n)).flat_map(|s| [s.based_on, s.next]).collect();
+        let before = used.len();
+        used.extend(more);
+        if used.len() == before {
+            return used;
+        }
+    }
+}
