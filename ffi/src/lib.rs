@@ -223,9 +223,11 @@ fn styles_json(s: &Session<ShellMetrics>) -> String {
         .paragraph_styles_menu()
         .iter()
         .map(|(number, name, depth, checked)| {
+            let key = s.styles().get(*number).map_or(0, |st| st.key);
             format!(
-                r#"{{"number":{number},"name":{},"depth":{depth},"checked":{checked}}}"#,
-                json_string(name)
+                r#"{{"number":{number},"name":{},"depth":{depth},"checked":{checked},"key":{}}}"#,
+                json_string(name),
+                key_json(key)
             )
         })
         .collect();
@@ -237,7 +239,12 @@ fn styles_json(s: &Session<ShellMetrics>) -> String {
         .character_styles_menu()
         .iter()
         .map(|(number, name, checked)| {
-            format!(r#"{{"number":{number},"name":{},"checked":{checked}}}"#, json_string(name))
+            let key = s.styles().get(*number).map_or(0, |st| st.key);
+            format!(
+                r#"{{"number":{number},"name":{},"checked":{checked},"key":{}}}"#,
+                json_string(name),
+                key_json(key)
+            )
         })
         .collect();
     let dialog = s.style_dialog.as_ref().map_or_else(
@@ -258,10 +265,12 @@ fn styles_json(s: &Session<ShellMetrics>) -> String {
                 },
             );
             format!(
-                r#"{{"kind":"{kind}","name":{},"selected":{},"editing":{},"affects":{affects}}}"#,
+                r#"{{"kind":"{kind}","name":{},"selected":{},"editing":{},"affects":{affects},"key":{},"next":{}}}"#,
                 json_string(&d.name),
                 d.all,
-                d.editing.is_some()
+                d.editing.is_some(),
+                d.key,
+                d.next
             )
         },
     );
@@ -321,6 +330,93 @@ pub unsafe extern "C" fn wt_style_list(session: *mut WtSession, action: i32, num
             3 => s.cancel_style_list(),
             _ => {}
         }
+    }
+}
+
+/// A style key as JSON: null for none, else {"key":byte,"label":"⌘5"}.
+fn key_json(key: u8) -> String {
+    if key == 0 {
+        return "null".to_owned();
+    }
+    format!(r#"{{"key":{key},"label":{}}}"#, json_string(&writethen_core::style::key_label(key)))
+}
+
+/// The ⌘ Key pop-up's items as JSON, for the style dialogs: [{"key":0,"label":"None"}, null
+/// (a line), {"key":53,"label":"⌘5"}, …]. Free with wt_string_free.
+#[unsafe(no_mangle)]
+pub extern "C" fn wt_style_keys_json() -> *mut c_char {
+    let items: Vec<String> = writethen_core::style::KEYS
+        .iter()
+        .map(|k| match k {
+            None => "null".to_owned(),
+            Some(k) => {
+                format!(r#"{{"key":{k},"label":{}}}"#, json_string(&writethen_core::style::key_label(*k)))
+            }
+        })
+        .collect();
+    into_c(format!("[{}]", items.join(",")))
+}
+
+/// The open style dialog's pop-ups: `key` a byte from wt_style_keys_json (⌘ Key), `next` a
+/// paragraph style's number or 0 for This Style (Next paragraph use); -1 leaves either as it
+/// is.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_style_dialog_choose(session: *mut WtSession, key: i32, next: i32) {
+    let Some(d) = (unsafe { self::session(session) }).and_then(|s| s.style_dialog.as_mut()) else { return };
+    if let Ok(k) = u8::try_from(key) {
+        d.key = k;
+    }
+    if let Ok(n) = u8::try_from(next) {
+        d.next = n;
+    }
+}
+
+/// Custom ▸ Add to Style (⇧⌘Z, also through wt_key).
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_add_to_style(session: *mut WtSession) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.add_to_style();
+    }
+}
+
+/// Remove in Custom ▸ Paragraph Styles (`character` false) or Character Styles (true).
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_style_remove(session: *mut WtSession, character: bool) {
+    if let Some(s) = unsafe { self::session(session) } {
+        if character {
+            s.remove_character_changes();
+        } else {
+            s.remove_paragraph_changes();
+        }
+    }
+}
+
+/// Custom ▸ Import Styles… from the WriteNow document in `data`: false if it cannot be read.
+///
+/// # Safety
+/// `session` must be a live session; `data` must point to `len` readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_import_styles(session: *mut WtSession, data: *const u8, len: usize) -> bool {
+    let Some(s) = (unsafe { self::session(session) }) else { return false };
+    if data.is_null() {
+        return false;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(data, len) };
+    match writethen_core::wn::read(bytes) {
+        Ok(doc) => {
+            s.import_styles(&doc.styles);
+            true
+        }
+        Err(_) => false,
     }
 }
 
@@ -892,23 +988,28 @@ mod tests {
     fn styles_json_lists_the_submenu() {
         let s = wt_session_new(metrics());
         let json = unsafe { CString::from_raw(wt_styles_json(s)) }.into_string().unwrap();
-        assert!(json.starts_with(r#"{"paragraph":[{"number":1,"name":"Body Style","depth":0,"checked":true},{"number":3,"name":"Footer Style","depth":1,"checked":false}"#), "{json}");
+        assert!(json.starts_with(r#"{"paragraph":[{"number":1,"name":"Body Style","depth":0,"checked":true,"key":null},{"number":3,"name":"Footer Style","depth":1,"checked":false,"key":null}"#), "{json}");
         assert!(
             json.ends_with(
-                r#""character":[{"number":0,"name":"No Character Style","checked":true}],"bar":null,"dialog":null,"list":null}"#
+                r#""character":[{"number":0,"name":"No Character Style","checked":true,"key":null}],"bar":null,"dialog":null,"list":null}"#
             ),
             "{json}"
         );
+        let keys = unsafe { CString::from_raw(wt_style_keys_json()) }.into_string().unwrap();
+        assert!(keys.starts_with(r#"[{"key":0,"label":"None"},null,{"key":53,"label":"⌘5"}"#), "{keys}");
         unsafe {
             wt_paragraph_style(s, 0);
             let name = CString::new("Aardvark").unwrap();
             wt_type(s, name.as_ptr());
+            wt_style_dialog_choose(s, 53, -1);
             let key = CString::new("Return").unwrap();
             wt_key(s, key.as_ptr());
         }
         let json = unsafe { CString::from_raw(wt_styles_json(s)) }.into_string().unwrap();
         assert!(
-            json.starts_with(r#"{"paragraph":[{"number":8,"name":"Aardvark","depth":0,"checked":true}"#),
+            json.starts_with(
+                r#"{"paragraph":[{"number":8,"name":"Aardvark","depth":0,"checked":true,"key":{"key":53,"label":"⌘5"}}"#
+            ),
             "{json}"
         );
         assert!(
@@ -921,7 +1022,10 @@ mod tests {
             wt_key(s, key.as_ptr());
         }
         let json = unsafe { CString::from_raw(wt_styles_json(s)) }.into_string().unwrap();
-        assert!(json.contains(r#"{"number":9,"name":"Character Style-1","checked":true}"#), "{json}");
+        assert!(
+            json.contains(r#"{"number":9,"name":"Character Style-1","checked":true,"key":null}"#),
+            "{json}"
+        );
         assert!(
             json.ends_with(
                 r#""bar":{"paragraph":"Aardvark","character":"Character Style-1"},"dialog":null,"list":null}"#
@@ -942,7 +1046,7 @@ mod tests {
             wt_style_list(s, 2, 0);
         }
         let json = unsafe { CString::from_raw(wt_styles_json(s)) }.into_string().unwrap();
-        assert!(json.contains(r#""dialog":{"kind":"paragraph","name":"Header Style","selected":false,"editing":true,"affects":[false,false,false,false,false,false,false,false,true,false,false]},"list":null"#), "{json}");
+        assert!(json.contains(r#""dialog":{"kind":"paragraph","name":"Header Style","selected":false,"editing":true,"affects":[false,false,false,false,false,false,false,false,true,false,false],"key":0,"next":0},"list":null"#), "{json}");
         unsafe {
             wt_style_affects(s, 1);
             let key = CString::new("Return").unwrap();

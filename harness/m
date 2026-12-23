@@ -16,6 +16,9 @@
 #                            8 columns, 11 rows)
 #   m hold X Y NAME [X2 Y2]  press on a menu title, optionally glide to X2,Y2 (to open a submenu),
 #                            take screenshot NAME, glide back and release on the title: nothing is chosen
+#   m popup X Y NAME         press on a pop-up menu in a dialog, take screenshot NAME while it is
+#                            open, and release where pressed: the chosen item stays
+#   m pick X Y X2 Y2         press on a pop-up menu in a dialog, glide to the item at X2,Y2, release
 #   m key KEY...             xdotool key names; alt = Command, e.g. alt+a is Command-A
 #   m type TEXT              type text
 #   m new                    File > New, waiting until the empty window is drawn (no window open before)
@@ -38,7 +41,7 @@ PY=${WRITETHEN_PYTHON:-python3}
 cmd=$1; shift
 if [ -n "${M_LOG:-}" ]; then
   case $cmd in
-    type|key|click|dclick|tclick|sclick|drag|ddrag|menu|submenu|color) printf '%s\t%s\n' "$cmd" "$*" >> "$M_LOG";;
+    type|key|click|dclick|tclick|sclick|drag|ddrag|menu|submenu|color|pick) printf '%s\t%s\n' "$cmd" "$*" >> "$M_LOG";;
   esac
 fi
 if [ -n "${WRITETHEN_DRYRUN:-}" ]; then exit 0; fi
@@ -95,6 +98,13 @@ case $cmd in
     glide 380 187 435 189; sleep 0.3
     glide 435 189 $(( 435 + 9 * $2 )) $(( 189 + 9 * $1 )); sleep 0.3
     xdotool mouseup 1;;
+  popup)
+    mv "$1" "$2"; sleep 0.3; xdotool mousedown 1; sleep 1.2
+    mkdir -p "$LAB/shots"; import -window root "$LAB/shots/$3.png"; echo "$LAB/shots/$3.png"
+    xdotool mouseup 1;;
+  pick)
+    mv "$1" "$2"; sleep 0.3; xdotool mousedown 1; sleep 0.8
+    glide "$1" "$2" "$3" "$4"; sleep 0.5; xdotool mouseup 1;;
   hold)
     press_title "$1" "$2"; sleep 0.4
     if [ -n "${4:-}" ]; then glide "$1" "$2" "$4" "$5"; sleep 0.8; fi

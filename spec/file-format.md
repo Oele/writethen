@@ -241,9 +241,10 @@ The names come from WriteNow's menus and RTF export; only Table Style's name is 
 | Offset | Size | Meaning |
 |---|---|---|
 | 0x00 | 1 | 0x30 paragraph style, 0x10 character style |
+| 0x01 | 1 | the ⌘ Key: 0 for None, the digit for ⌘5 to ⌘0 ("5", ST4 cmdkey), the capital letter for ⇧⌘M, ⇧⌘Q, ⇧⌘S, ⇧⌘U ("M", ST4b keyshift), 0xe5 for F5 (ST4b keyf5; the other function keys likely 0xe0 and their number) |
 | 0x02 | 1 | number of the style it is based on (0 = none) |
-| 0x03 | 1 | the style's own number |
-| 0x04 | 1 | 7 for Table Style, 0 for the others; perhaps the style that follows on Return |
+| 0x03 | 1 | the style for the next paragraph ("Next paragraph use"); the style's own number for This Style (ST4 nextuse: Header Style's 2; the style's own number in every other record seen). The style's own number is its place in the table |
+| 0x04 | 1 | 7 for Table Style, 0 for the others; meaning *unknown* |
 | 0x0c | 4 | character attributes the style sets itself (bit mask, below) |
 | 0x10 | 4 | character attributes the style defines (bit mask, *likely*) |
 | 0x14 | 2 | paragraph attributes the style sets itself (bit mask, below) |
@@ -257,6 +258,8 @@ The character part has the fields of a character format record from font to base
 A style made with Paragraph Styles ▸ New… (ST1, ST2: four documents) has its name first, at 0x24, as a Pascal string; the character part follows at the next multiple of 4 (0x38 for the 17 characters of "Paragraph Style-1"), and the two bytes before it held 0x20 0x90 in every such style, left over from memory. Its masks are those of Body Style (it sets and defines everything), it is based on no style, the byte at 0x04 is 0 ("Next paragraph use: This Style"), and the paragraph part's byte where a paragraph record holds the style number is 1 where WriteNow's own styles have 0. The core writes all records like these, with zeros for the two left-over bytes, and gives back the style sheets of the ST1 and ST2 documents otherwise byte for byte.
 
 A character style made with Character Styles ▸ New… (CS1, five documents) starts with 0x20 where the paragraph styles have 0x30 and the footnote character styles 0x10. Like a new paragraph style it has its name first, at 0x24, and the two left-over bytes after it; its character part follows at 0x38, the paragraph part's offset is 0, and both character masks are 0xff807ef0 (it sets everything), the paragraph masks 0. The six bytes after its character fields are fe 80 7e 00 00 00, where a paragraph style's are ff 80 7e 00 00 00 and the footnote styles' zeros.
+
+Add to Style and Import Styles… leave unused numbers too (ST4, ST4b). Add to Style leaves as many as Edit… for a paragraph style (two for Header Style, ST4 addsize) and two for Character Style-1, based on none (ST4 addchar). Import Styles… gives every style of the source document a number after the document's own: the styles it adds take the first of them (ST4 import: Character Style-1 8, Imported 9; added in their names' order, or the reverse of the source's), and each style that replaced one of the same name leaves its number unused (seven for WriteNow's own styles in ST4 import, eight with "Imported" in ST4b importclash). A record rewritten so has its name first (Table Style). In a character style made with New…, the first byte after the character part's fields is the complement of its style bits: fe for bold (CS1), fc for bold italic (ST4 addchar).
 
 The "sets itself" masks are the dialog's Affects check boxes (ES4: Header Style's dialog with one box clicked, then OK; each of the eleven boxes once, in its own document). Header Style sets only Alignment (0x0100); clicking a box added its bits, and clicking Alignment cleared 0x0100:
 

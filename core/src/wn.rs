@@ -199,7 +199,9 @@ fn styles(content: &[u8], fonts: &[String], colors: &[Rgb]) -> Result<StyleSheet
         }
         let r = &content[at..];
         let field = |offset: usize| u16_at(r, offset).map(usize::from);
-        let number = *r.get(3).ok_or(ReadError::Truncated)?;
+        // Entry i holds style number i; the record's fourth byte is the next style (ST4).
+        let number = i as u8;
+        r.get(4).ok_or(ReadError::Truncated)?;
         let (name_at, char_at, para_at) = (field(0x1c)?, field(0x1e)?, field(0x20)?);
         let name = if name_at != 0 {
             pascal_at(r, name_at)?.0
@@ -226,7 +228,9 @@ fn styles(content: &[u8], fonts: &[String], colors: &[Rgb]) -> Result<StyleSheet
             stored_name: name_at != 0,
             name_last: name_at > char_at,
             based_on: r[2],
-            next: *r.get(4).ok_or(ReadError::Truncated)?,
+            next: if r[3] == number { 0 } else { r[3] },
+            key: r[1],
+            byte4: *r.get(4).ok_or(ReadError::Truncated)?,
             chars,
             para,
             char_sets: u32_at(r, 0x0c)?,

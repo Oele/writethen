@@ -11,6 +11,8 @@ Observed in WriteNow 4.0.2 on System 7.5.5, untitled document, default settings.
 
 - The first click on the ruler does not change anything: it activates the ruler and selects the paragraphs a ruler change would affect (with a caret in a paragraph: that paragraph). The ruler then grows a second row with the alignment buttons, the four tab wells, the line-spacing buttons, the line-spacing value and the Fixed/Flexible switch, and the Format, Custom, Font, Size and Style menus are disabled. (R1)
 - A drag only changes the ruler once it is active. (R1)
+- Inactive, the ruler is only its scale: a click at y 53, where the active ruler has its alignment buttons, falls on the window's title bar and does nothing (ST4 addruler, twice). The core takes clicks from y 41 down as the title bar's.
+- A selection that ends at a paragraph's start, as a triple-click's does, does not bring that paragraph under the ruler: after a triple-click in the first of two paragraphs, the right-alignment button changed only the first (ST4b addruler).
 
 ## Markers
 

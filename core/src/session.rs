@@ -17,6 +17,8 @@ use crate::units::Twips;
 const SCREEN_X: i32 = 1;
 const CONTENT_TOP: i32 = 60;
 const RULER_BOTTOM: i32 = CONTENT_TOP;
+/// Where the window's title bar starts, below the inactive ruler's scale.
+const TITLE_BAR_TOP: i32 = 41;
 /// How far a document opens scrolled down: a new document's first line then lies at screen
 /// y 64 (V1).
 const OPENING_SCROLL: f64 = 85.0;
@@ -146,6 +148,10 @@ pub struct StyleDialog {
     /// dialog is open (D1).
     pub chars: CharFormat,
     pub para: Option<ParaFormat>,
+    /// The ⌘ Key pop-up: the key as a style record holds it (see [`style::KEYS`]), 0 for None.
+    pub key: u8,
+    /// The Next paragraph use pop-up: a paragraph style's number, 0 for This Style.
+    pub next: u8,
 }
 
 /// The Find/Replace window (spec/dialogs.md, spec/find.md).
@@ -737,6 +743,8 @@ impl<M: Metrics> Session<M> {
             affects: None,
             chars,
             para,
+            key: 0,
+            next: 0,
         });
     }
 
@@ -753,6 +761,8 @@ impl<M: Metrics> Session<M> {
             affects: None,
             chars,
             para: None,
+            key: 0,
+            next: 0,
         });
     }
 
@@ -762,22 +772,77 @@ impl<M: Metrics> Session<M> {
     fn make_style(&mut self) {
         let Some(dialog) = self.style_dialog.take() else { return };
         if let Some(number) = dialog.editing {
-            if let (Some((c, p)), Some(s)) = (dialog.affects, self.rest.styles.get_mut(number)) {
-                (s.char_sets, s.para_sets) = (c, p);
+            if let Some(s) = self.rest.styles.get_mut(number) {
+                if let Some((c, p)) = dialog.affects {
+                    (s.char_sets, s.para_sets) = (c, p);
+                }
+                (s.key, s.next) = (dialog.key, dialog.next);
             }
             return self.edit_style(number, dialog.chars, dialog.para);
         }
-        match dialog.kind {
+        let mut style = match dialog.kind {
             StyleKind::Paragraph => {
-                let para = dialog.para.unwrap_or_default();
-                let number = self.rest.styles.add(Style::paragraph(&dialog.name, &dialog.chars, &para));
-                self.apply_paragraph_style(number);
+                Style::paragraph(&dialog.name, &dialog.chars, &dialog.para.unwrap_or_default())
             }
-            StyleKind::Character => {
-                let number = self.rest.styles.add(Style::character(&dialog.name, &dialog.chars));
-                self.apply_character_style(number);
-            }
+            StyleKind::Character => Style::character(&dialog.name, &dialog.chars),
+        };
+        (style.key, style.next) = (dialog.key, dialog.next);
+        let number = self.rest.styles.add(style);
+        match dialog.kind {
+            StyleKind::Paragraph => self.apply_paragraph_style(number),
+            StyleKind::Character => self.apply_character_style(number),
         }
+    }
+
+    /// A choice from one of the style dialog's pop-ups, pressed at `x`,`y` and released at
+    /// `y2` (ST4a: the chosen item opens where the pop-up is, the others 16 pixels apart, a
+    /// line taking a place): ⌘ Key at 265,229 and, in the Paragraph Style dialog, Next
+    /// paragraph use at 383,251.
+    fn style_dialog_pick(&mut self, x: i32, y: i32, y2: i32) -> Result<(), String> {
+        let menu: Vec<u8> = self.rest.styles.paragraph_menu().into_iter().map(|(n, _)| n).collect();
+        let Some(d) = self.style_dialog.as_mut() else { return Err("no style dialog".into()) };
+        let steps = (y2 - y + 8).div_euclid(16);
+        match (x, y) {
+            (250..=300, 220..=238) => {
+                let current = style::KEYS.iter().position(|k| *k == Some(d.key)).unwrap_or(0);
+                let chosen = usize::try_from(current as i32 + steps).ok().and_then(|i| style::KEYS.get(i));
+                match chosen {
+                    Some(Some(key)) => d.key = *key,
+                    Some(None) => {}
+                    None => return Err(format!("no ⌘ Key item at {y2}")),
+                }
+            }
+            (318..=448, 242..=260) if d.kind == StyleKind::Paragraph => {
+                // This Style, a line, then the paragraph styles as their submenu lists them.
+                let current = match menu.iter().position(|&n| n == d.next) {
+                    Some(i) if d.next != 0 => i + 2,
+                    _ => 0,
+                };
+                match current as i32 + steps {
+                    0 => d.next = 0,
+                    1 => {}
+                    i => d.next = *menu.get(i as usize - 2).ok_or_else(|| format!("no style at {y2}"))?,
+                }
+            }
+            _ => return Err(format!("pop-up at {x},{y}")),
+        }
+        Ok(())
+    }
+
+    /// A key that applies a style: the ⌘ Key a style was given (ST4 cmdkey: ⌘5 gave the
+    /// paragraph with the insertion point Paragraph Style-1). Returns whether a style has it.
+    fn style_key(&mut self, key: u8) -> bool {
+        let Some(number) =
+            self.rest.styles.numbers().find(|&n| self.rest.styles.get(n).is_some_and(|s| s.key == key))
+        else {
+            return false;
+        };
+        match self.rest.styles.get(number).map(|s| s.kind) {
+            Some(StyleKind::Paragraph) => self.apply_paragraph_style(number),
+            Some(StyleKind::Character) => self.apply_character_style(number),
+            None => return false,
+        }
+        true
     }
 
     /// A click in the dialog of a style based on another: on an Affects box (ES3, ES4), which
@@ -923,6 +988,8 @@ impl<M: Metrics> Session<M> {
             affects: (s.based_on != 0).then_some((s.char_sets, s.para_sets)),
             chars: s.chars.clone(),
             para: s.para.clone(),
+            key: s.key,
+            next: s.next,
         });
     }
 
@@ -972,11 +1039,21 @@ impl<M: Metrics> Session<M> {
         };
         let below = old.numbers().filter(|&n| n != number && descends(n)).count();
         self.rest.styles.0.extend(std::iter::repeat_n(None, 1 + bases + below));
+        self.redefine_style(number, chars, para);
+        self.follow_styles(&old);
+    }
+
+    /// Gives style `number` a new definition; the styles based on it, and on those, follow
+    /// where they had its old values (ES1).
+    fn redefine_style(&mut self, number: u8, chars: CharFormat, para: Option<ParaFormat>) {
+        let old = self.rest.styles.clone();
         let Some(s) = self.rest.styles.get_mut(number) else { return };
         s.name_last = false;
+        if s.kind == StyleKind::Character && s.code == 0x20 {
+            s.tail[0] = !style::style_bits(&chars);
+        }
         s.chars = CharFormat { style: 0, ..chars };
         s.para = para.map(|p| ParaFormat { style: 0, ..p });
-        // The styles based on it, and on those, follow.
         let mut changed = vec![number];
         while let Some(base) = changed.pop() {
             let (Some(was), Some(now)) = (old.get(base).cloned(), self.rest.styles.get(base).cloned()) else {
@@ -999,6 +1076,11 @@ impl<M: Metrics> Session<M> {
                 }
             }
         }
+    }
+
+    /// All text follows its styles' new definitions where it had their `old` values, keeping
+    /// what was changed by hand (ES1).
+    fn follow_styles(&mut self, old: &crate::style::StyleSheet) {
         self.for_each_story(|story, own, sheet| {
             for p in &mut story.paragraphs {
                 let n = if p.format.style == 0 { own } else { p.format.style };
@@ -1019,6 +1101,175 @@ impl<M: Metrics> Session<M> {
                 });
             }
         });
+    }
+
+    /// Custom ▸ Import Styles… from a document with the style sheet `source` (ST4, ST4b). Each
+    /// of its styles takes a new number at the end of the table: a style whose name the
+    /// document already has gives that style its definition and leaves its own number unused
+    /// (ST4b importclash: "Imported" of 14 points became the imported 18 points, and the text
+    /// in it followed; WriteNow's own styles too, alike or not); the others are added, before
+    /// the unused numbers (ST4 import: Character Style-1 and Imported, then seven unused). The
+    /// order of the added ones is taken as their names' (one document: Character Style-1
+    /// before Imported, the reverse of the source's).
+    pub fn import_styles(&mut self, source: &crate::style::StyleSheet) {
+        let old = self.rest.styles.clone();
+        let named = |sheet: &crate::style::StyleSheet, name: &str| {
+            sheet.numbers().find(|&n| sheet.get(n).is_some_and(|s| s.name == name))
+        };
+        self.begin("Import Styles");
+        let mut merged = 0;
+        let mut added: Vec<(u8, Style)> = Vec::new();
+        for n in source.numbers() {
+            let Some(s) = source.get(n) else { continue };
+            match named(&old, &s.name) {
+                Some(here) => {
+                    merged += 1;
+                    if let Some(t) = self.rest.styles.get_mut(here) {
+                        (t.char_sets, t.para_sets, t.key) = (s.char_sets, s.para_sets, s.key);
+                    }
+                    self.redefine_style(here, s.chars.clone(), s.para.clone());
+                }
+                None => added.push((n, s.clone())),
+            }
+        }
+        added.sort_by(|a, b| a.1.name.cmp(&b.1.name));
+        // Numbers in the source become numbers here: by name.
+        let first = self.rest.styles.0.len() as u8 + 1;
+        let number_of = |n: u8, sheet: &crate::style::StyleSheet| -> u8 {
+            if let Some(i) = added.iter().position(|(m, _)| *m == n) {
+                return first + i as u8;
+            }
+            source.get(n).and_then(|s| named(sheet, &s.name)).unwrap_or(0)
+        };
+        let mapped: Vec<Style> = added
+            .iter()
+            .map(|(_, s)| {
+                let mut s = s.clone();
+                s.based_on = if s.based_on == 0 { 0 } else { number_of(s.based_on, &old) };
+                s.next = if s.next == 0 { 0 } else { number_of(s.next, &old) };
+                s
+            })
+            .collect();
+        self.rest.styles.0.extend(mapped.into_iter().map(Some));
+        self.rest.styles.0.extend(std::iter::repeat_n(None, merged));
+        self.follow_styles(&old);
+        self.finish();
+    }
+
+    /// Custom ▸ Paragraph Styles ▸ Remove: the paragraphs the selection touches lose what was
+    /// changed by hand, their characters going back to their paragraph style's, or to their
+    /// character style's (ST4 premovelocal, ST4b removesize: an 18-point word in Header Style
+    /// became 12 points; premovechar: an italic word in Character Style-1 lost its italic and
+    /// kept the style). Then the paragraphs are selected with their paragraph marks, but for
+    /// the story's last (the saved selections of ST4 premove and ST4b premovechar). Whether
+    /// the ruler goes back too is not yet seen; the core takes the style's ruler.
+    pub fn remove_paragraph_changes(&mut self) {
+        let (first, last) = (self.selection.start().paragraph, self.selection.end().paragraph);
+        let own = self.own_style();
+        self.begin("Remove");
+        for i in first..=last {
+            let n = match self.story.paragraphs[i].format.style {
+                0 => own,
+                n => n,
+            };
+            let Some(style) = self.rest.styles.get(n).cloned() else { continue };
+            if let Some(para) = &style.para {
+                self.story.paragraphs[i].format =
+                    ParaFormat { style: self.story.paragraphs[i].format.style, ..para.clone() };
+            }
+            let old = self.story.paragraphs[i].clone();
+            let mut p = old.clone();
+            for (at, c) in old.text().char_indices() {
+                let f = self.styled_format(&style, c, old.format_at(at + c.len_utf8()));
+                p.change_format(at..at + c.len_utf8(), |_| f.clone());
+            }
+            self.story.paragraphs[i] = p;
+        }
+        let end = if last + 1 < self.story.paragraphs.len() {
+            Position::new(last + 1, 0)
+        } else {
+            Position::new(last, self.story.paragraphs[last].text().len())
+        };
+        self.selection = Selection { anchor: Position::new(first, 0), active: end, goal_x: None };
+        self.typing = None;
+        self.finish();
+    }
+
+    /// Custom ▸ Character Styles ▸ Remove: the selected characters lose what was changed by
+    /// hand: those in a character style go back to its format (ST4b cremovelocal: an italic
+    /// word in Character Style-1 lost its italic), the others to their paragraph style's
+    /// (ST4c cremoveplain: a bold word became plain). The selection stays.
+    pub fn remove_character_changes(&mut self) {
+        if self.selection.is_empty() {
+            return;
+        }
+        let styles = self.rest.styles.clone();
+        let own = self.own_style();
+        let (start, end) = (self.selection.start(), self.selection.end());
+        self.begin("Remove");
+        let count = end.paragraph - start.paragraph + 1;
+        for (i, paragraph) in self.story.paragraphs.iter_mut().enumerate().skip(start.paragraph).take(count) {
+            let from = if i == start.paragraph { start.offset } else { 0 };
+            let to = if i == end.paragraph { end.offset } else { paragraph.text().len() };
+            let n = if paragraph.format.style == 0 { own } else { paragraph.format.style };
+            let chars = styles
+                .get(n)
+                .map_or_else(CharFormat::default, |s| CharFormat { style: 0, ..s.chars.clone() });
+            if from < to {
+                paragraph.change_format(from..to, |f| match styles.get(f.style).filter(|_| f.style != 0) {
+                    Some(c) => CharFormat { style: f.style, ..c.chars.clone() },
+                    None => chars.clone(),
+                });
+            }
+        }
+        self.finish();
+    }
+
+    /// Whether the active ruler disables the Format, Custom, Font, Size and Style menus: outside
+    /// a style dialog, where the ruler and those menus define the style (ST4b).
+    fn ruler_blocks_menus(&self) -> bool {
+        self.ruler.is_some() && self.style_dialog.is_none()
+    }
+
+    /// Custom ▸ Add to Style (⇧⌘Z): the style of the selection takes the selection's format,
+    /// and the text in the style follows as after Edit… (ST4: Header Style took the 18 points
+    /// a triple-clicked paragraph had been given, and the other paragraph in it became 18
+    /// points too; Character Style-1 took the italic added to a word in it, and another word
+    /// in it became italic). With the first selected character in a character style, that
+    /// style takes its format; otherwise the first selected paragraph's style takes its ruler
+    /// and the character format. A style based on another then also sets what differs from
+    /// its base (ST4: Header Style's Affects gained Size).
+    pub fn add_to_style(&mut self) {
+        // ST4b addruler: ⇧⌘Z with the ruler active did nothing.
+        if self.ruler_blocks_menus() {
+            return;
+        }
+        let chars = self.typing_format_for_selection();
+        let p = &self.story.paragraphs[self.selection.start().paragraph];
+        let (number, para) = match chars.style {
+            0 => {
+                (if p.format.style == 0 { self.own_style() } else { p.format.style }, Some(p.format.clone()))
+            }
+            n => (n, None),
+        };
+        let Some(style) = self.rest.styles.get(number).cloned() else { return };
+        let para = if style.para.is_some() { para } else { None };
+        let chars = CharFormat { style: 0, ..chars };
+        if let Some(base) = self.rest.styles.get(style.based_on).cloned()
+            && let Some(s) = self.rest.styles.get_mut(number)
+        {
+            s.char_sets |= style::differing_chars(&chars, &base.chars);
+            if let (Some(p), Some(b)) = (&para, &base.para) {
+                s.para_sets |= style::differing_para(p, b);
+            }
+        }
+        self.begin("Add to Style");
+        // A character style leaves one more unused number than Edit… (ST4 addchar: two).
+        if style.kind == StyleKind::Character {
+            self.rest.styles.0.push(None);
+        }
+        self.edit_style(number, chars, para);
+        self.finish();
     }
 
     /// Delete in the Edit/Delete Style dialog: the style's number becomes unused (ES1). Text in
@@ -1176,7 +1427,20 @@ impl<M: Metrics> Session<M> {
         // With a paragraph style's dialog open the ruler is active and defines the style (D1).
         let in_dialog = self.style_dialog.as_ref().is_some_and(|d| d.para.is_some());
         let Some(paragraphs) = self.ruler.clone().or(in_dialog.then_some(0..=0)) else {
-            self.ruler = Some(self.selection.start().paragraph..=self.selection.end().paragraph);
+            // Inactive, the ruler shows only its scale; below it is the window's title bar,
+            // where a click does nothing (ST4 addruler: two clicks at y 53 changed nothing).
+            if y < TITLE_BAR_TOP {
+                // A selection that ends at a paragraph's start, as a triple-click's does, does
+                // not reach into that paragraph (ST4b addruler: only the clicked paragraph
+                // became right-aligned).
+                let (start, end) = (self.selection.start(), self.selection.end());
+                let last = if end.offset == 0 && end.paragraph > start.paragraph {
+                    end.paragraph - 1
+                } else {
+                    end.paragraph
+                };
+                self.ruler = Some(start.paragraph..=last);
+            }
             return Ok(());
         };
         // The buttons on the second row: left, justify, centre, right (F2).
@@ -1677,9 +1941,42 @@ impl<M: Metrics> Session<M> {
             at = self.story.insert(at, c.encode_utf8(&mut [0; 4]), &format);
             self.selection = Selection::caret(at);
             self.typing = Some(format);
+            if c == '\r' {
+                self.next_paragraph_style(at.paragraph);
+            }
         }
         self.finish();
         self.typing_open = true;
+    }
+
+    /// After Return at the end of a paragraph whose style names another for the next
+    /// paragraph ("Next paragraph use"), the new paragraph `p` takes that style: its ruler, and
+    /// its characters for what is typed (ST4 nextuse: after a paragraph in a style of 18 points
+    /// with Header Style next, "Bravo" was centred Geneva 12 in Header Style).
+    fn next_paragraph_style(&mut self, p: usize) {
+        if p == 0 || !self.story.paragraphs[p].text().is_empty() {
+            return;
+        }
+        let own = self.own_style();
+        let before = match self.story.paragraphs[p - 1].format.style {
+            0 => own,
+            n => n,
+        };
+        let next = self.rest.styles.get(before).map_or(0, |s| s.next);
+        let Some(style) = self.rest.styles.get(next).filter(|_| next != 0 && next != before).cloned() else {
+            return;
+        };
+        let Some(para) = style.para.clone() else { return };
+        let chars = CharFormat { style: 0, ..style.chars.clone() };
+        let old = &self.story.paragraphs[p];
+        let mut paragraph = Paragraph::new(
+            "",
+            chars.clone(),
+            ParaFormat { style: if next == own { 0 } else { next }, ..para },
+        );
+        (paragraph.break_before, paragraph.keep) = (old.break_before, old.keep);
+        self.story.paragraphs[p] = paragraph;
+        self.typing = Some(chars);
     }
 
     /// The format typed text gets: the one chosen at the insertion point, or the format before
@@ -1796,11 +2093,26 @@ impl<M: Metrics> Session<M> {
             self.typing_open = false;
             return Ok(());
         }
+        // A style's ⌘ Key (ST4 cmdkey: ⌘5; ST4b keyshift: ⇧⌘M).
+        if command && !option {
+            let key = match (name.as_bytes(), shift) {
+                ([digit @ (b'0' | b'5'..=b'9')], false) => Some(*digit),
+                ([letter @ (b'm' | b'q' | b's' | b'u')], true) => Some(letter.to_ascii_uppercase()),
+                _ => None,
+            };
+            if key.is_some_and(|k| self.style_key(k)) {
+                return Ok(());
+            }
+        }
         match (name, command, option, shift) {
             // Home, End and Page Up do not move the insertion point (K1, K2). Home scrolls to
             // the top of the first page (MK3: its header showed).
             ("Home", false, false, false) if self.view_kind == ViewKind::Document => self.scroll = 0.0,
             ("Home" | "End" | "Prior" | "Next", false, false, false) => {}
+            // ST4b keyf5: F5, given to a style as its ⌘ Key, did nothing in the lab (the
+            // emulator may not pass function keys on).
+            (f, false, false, false) if f.len() > 1 && f.starts_with('F') && f[1..].parse::<u8>().is_ok() => {
+            }
             // Deleting belongs to the Typing step (E2). Deleting a marker asks first (V3).
             // ⌥Delete deletes forward, like ⌦ (K1, K2).
             ("BackSpace", false, _, false) | ("Delete", false, false, false) => {
@@ -1818,6 +2130,7 @@ impl<M: Metrics> Session<M> {
             ("n", true, false, true) => self.insert_footnote()?,
             ("y", true, false, true) => self.new_paragraph_style(),
             ("e", true, false, true) => self.edit_delete_style(),
+            ("z", true, false, true) => self.add_to_style(),
             ("y", true, false, false) => self.toggle_markers(),
             ("semicolon", true, false, false) => self.show_invisibles = !self.show_invisibles,
             ("b", true, false, true) => self.insert_break(Break::Page),
@@ -2120,6 +2433,12 @@ impl<M: Metrics> Session<M> {
                 139 => self.show_invisibles = !self.show_invisibles,
                 _ => return Err(unknown()),
             },
+            // Custom: Edit/Delete Style… at 171, Add to Style at 187 (ST4).
+            200 => match y {
+                171 => self.edit_delete_style(),
+                187 => self.add_to_style(),
+                _ => return Err(unknown()),
+            },
             135 => match y {
                 139 => self.insert_special(special::PAGE_NUMBER),
                 155 => self.open_date_time(),
@@ -2140,6 +2459,14 @@ impl<M: Metrics> Session<M> {
         let (command, args) = line.split_once('\t').unwrap_or((line, ""));
         let numbers: Vec<i32> = args.split(' ').filter_map(|a| a.parse().ok()).collect();
         let n = |i: usize| numbers.get(i).copied().ok_or_else(|| format!("bad line {line}"));
+        // While the ruler is active, the Format, Custom, Font, Size and Style menus are disabled
+        // (ST4b removeruler: Paragraph Styles ▸ Remove did nothing, the menu titles grey).
+        if matches!(command, "menu" | "submenu" | "color")
+            && self.ruler_blocks_menus()
+            && matches!(numbers.first(), Some(135 | 200 | 252 | 293 | 336))
+        {
+            return Ok(());
+        }
         match command {
             "type" => self.type_text(args),
             "key" => {
@@ -2179,6 +2506,7 @@ impl<M: Metrics> Session<M> {
             "dclick" => self.click(n(0)?, n(1)?, 2),
             "tclick" => self.click(n(0)?, n(1)?, 3),
             "sclick" => self.extend_to(n(0)?, n(1)?),
+            "pick" => self.style_dialog_pick(n(0)?, n(1)?, n(3)?)?,
             "menu" => self.menu(n(0)?, n(2)?, n(3)?)?,
             // Custom ▸ Paragraph Styles: New… at y 123, Remove at 139, then the styles from 171,
             // 16 apart, in the menu's order (ST1b, ST2).
@@ -2186,6 +2514,7 @@ impl<M: Metrics> Session<M> {
             // 187, then the document's own from 203 (CS1).
             "submenu" if (n(0)?, n(3)?) == (200, 139) => match n(5)? {
                 139 => self.new_character_style(),
+                155 => self.remove_character_changes(),
                 y if y >= 187 && (y - 187) % 16 == 0 => {
                     let menu = self.character_styles_menu();
                     let (number, _, _) = menu
@@ -2198,6 +2527,7 @@ impl<M: Metrics> Session<M> {
             },
             "submenu" if (n(0)?, n(3)?) == (200, 123) => match n(5)? {
                 123 => self.new_paragraph_style(),
+                139 => self.remove_paragraph_changes(),
                 y if y >= 171 && (y - 171) % 16 == 0 => {
                     let menu = self.rest.styles.paragraph_menu();
                     let (number, _) = menu
@@ -2527,12 +2857,16 @@ mod tests {
         let metrics = ScreenMetrics::parse(&metrics);
         let mut failures = Vec::new();
         let mut seen = 0;
-        for experiment in ["ST1", "ST2", "CS1", "ES1", "ES2", "ES3", "ES4"] {
+        for experiment in ["ST1", "ST2", "CS1", "ES1", "ES2", "ES3", "ES4", "ST4", "ST4b", "ST4c"] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
             paths.sort();
             for path in paths.iter().filter(|p| p.extension().is_some_and(|e| e == "log")) {
                 let name = format!("{experiment} {}", path.file_stem().unwrap().to_string_lossy());
+                // Import Styles… reads another document: not replayed.
+                if name.contains("import") {
+                    continue;
+                }
                 let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
                 let want = crate::wn::read(&data).unwrap();
                 let mut session = Session::new(&metrics);
@@ -2556,10 +2890,11 @@ mod tests {
                                     let text = &p.text()[at..at + r.len];
                                     at += r.len;
                                     format!(
-                                        "{text:?} {} {}{} style {}",
+                                        "{text:?} {} {}{}{} style {}",
                                         r.format.font,
                                         r.format.size,
                                         if r.format.bold { " bold" } else { "" },
+                                        if r.format.italic { " italic" } else { "" },
                                         r.format.style
                                     )
                                 })
@@ -2600,8 +2935,61 @@ mod tests {
                 seen += 1;
             }
         }
-        eprintln!("replayed {seen} ST1, ST2, CS1 and ES1-ES4 logs");
+        eprintln!("replayed {seen} ST1, ST2, CS1, ES1-ES4 and ST4 logs");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// ST4 import and ST4b importclash: the log from "Alpha" on (the source document's steps
+    /// before it), then Import Styles… from the source WriteNow saved; the text's formats and
+    /// the style sheet as WriteNow saved the document (the tails' left-over bytes aside).
+    #[test]
+    fn lab_import_styles() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let mut seen = 0;
+        for (experiment, name) in [("ST4", "import"), ("ST4b", "importclash")] {
+            let dir = lab.join("docs").join(experiment);
+            let (Ok(log), Ok(want), Ok(source)) = (
+                std::fs::read_to_string(dir.join(format!("{name}.log"))),
+                std::fs::read(dir.join(format!("{name}.wn"))),
+                std::fs::read(dir.join("source.wn")),
+            ) else {
+                continue;
+            };
+            let (want, source) = (crate::wn::read(&want).unwrap(), crate::wn::read(&source).unwrap());
+            let lines: Vec<&str> = log.lines().collect();
+            let from = lines.iter().position(|l| *l == "type\tAlpha").expect("the target's text");
+            // Custom ▸ Import Styles… (logged by the harness that opens its dialog).
+            let import = lines.iter().position(|l| *l == "menu\t200 9 240 203").expect("Import Styles…");
+            let mut session = Session::new(&metrics);
+            lines[from..import].iter().try_for_each(|line| session.apply(line)).unwrap();
+            // What follows is the dialog's way to the source document.
+            session.import_styles(&source.styles);
+            let got = session.document();
+            let formats = |story: &Story| -> Vec<(ParaFormat, Vec<CharFormat>)> {
+                story
+                    .paragraphs
+                    .iter()
+                    .map(|p| (p.format.clone(), p.runs().iter().map(|r| r.format.clone()).collect()))
+                    .collect()
+            };
+            assert_eq!(formats(&got.body), formats(&want.body), "{experiment} {name}");
+            let masked = |sheet: &crate::style::StyleSheet| {
+                let mut sheet = sheet.clone();
+                for s in sheet.0.iter_mut().flatten() {
+                    s.tail[4..].fill(0);
+                }
+                sheet
+            };
+            let (w, g) = (masked(&want.styles), masked(&got.styles));
+            for i in 0..w.0.len().max(g.0.len()) {
+                assert_eq!(g.0.get(i), w.0.get(i), "{experiment} {name}: style {}", i + 1);
+            }
+            seen += 1;
+        }
+        eprintln!("imported styles in {seen} documents");
     }
 
     /// Replays S1's logs in the order they ran, two runs of WriteNow, with the Find/Replace

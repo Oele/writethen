@@ -80,7 +80,9 @@ Curly quotes are on by default, so typing a straight quote is expected to give a
 
 **Paragraph Styles ▸ New…** A movable dialog *Paragraph Style*: *Name:* (Paragraph Style-1), *⌘ Key:* pop-up (None), *Next paragraph use:* pop-up (This Style), *Base this style on:* pop-up (None), and on the right a scrolling *definition* of the style in words. While it is open the ruler is active and the Font, Size and Style menus work, so the style is defined by using them. It opens with the name selected and with the definition of the paragraph that holds the insertion point (ST1b); OK (Return) makes the style (spec/editing.md, "Paragraph styles").
 
-**Character Styles ▸ New…** A movable dialog *Character Style*: *Name:* (Character Style-1), *⌘ Key:* (None), *Base this style on:* (None), *Affects:* Font, Size, Style, Color, Super/Sub (all on), and the definition on the right. Font, Size and Style menus work while it is open.
+Its pop-ups (ST4a, once, held open): *⌘ Key:* lists None, a line, then ⌘5 to ⌘9, ⌘0, ⇧⌘M, ⇧⌘Q, ⇧⌘S, ⇧⌘U and F5 to F15 (the list reached the screen's bottom; there may be more); on the 800 by 600 screen the pop-up is at 265,229 and opens with None at y 228, ⌘5 at 260 and 16 pixels between items. *Next paragraph use:* (at 383,251) lists This Style, a line, then the paragraph styles as the submenu does, indented below Body Style (Body 282, Footer 298, Footnote 314, Header 330, Table 346). *Base this style on:* (at 383,272) lists None, a line, then the same styles (Body Style at 304).
+
+**Character Styles ▸ New…** A movable dialog *Character Style*: *Name:* (Character Style-1), *⌘ Key:* (None, at 265,229 as in the Paragraph Style dialog), *Base this style on:* (None, at 347,251), *Affects:* Font, Size, Style, Color, Super/Sub (all on), and the definition on the right; Cancel at 520,352 and OK at 592,352 (ST4a). Font, Size and Style menus work while it is open.
 
 **Edit/Delete Style…** *Custom Style:* a list of all styles with Cancel, Delete and Edit… (default), and the *Definition:* of the selected style. Paragraph styles come first, those based on another style indented below it; a dotted line; then the character styles. A new document has Body Style with Footer, Footnote, Header and Table Style below it, and the character styles Footnote Number Style and Footnote Reference Style. Edit… opens the same dialog as New…, with the name fixed.
 
@@ -108,7 +110,7 @@ Tabs = 1.5 in. Left
 
 The first-line indent is given as a position from the paper edge, like the left margin, not as an offset from it.
 
-**Import Styles…** An open dialog headed *Import styles from:*.
+**Import Styles…** An open dialog headed *Import styles from:* (ST4a, once): the file list, Eject, Desktop, Cancel and Open, and below it *Type of document to insert:* with All Types, WriteNow, Text, Text with line breaks and more, as the Insert dialog has. It opened in the WriteNow 4.0 Folder; ⌘. closes it.
 
 ## Size and View
 

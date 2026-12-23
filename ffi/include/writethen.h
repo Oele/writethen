@@ -70,6 +70,18 @@ char *wt_styles_json(WtSession *session);
 void wt_edit_delete_style(WtSession *session);
 void wt_style_list(WtSession *session, int32_t action, uint8_t number);
 void wt_style_affects(WtSession *session, int32_t index);
+/* The style dialogs' pop-ups: wt_style_keys_json lists the ⌘ Key items, [{"key":0,"label":
+   "None"}, null (a line), {"key":53,"label":"⌘5"}, …]; the submenus' styles carry "key" (null
+   or {"key":…,"label":…}) and the open dialog "key" and "next" (a paragraph style, 0 for This
+   Style). wt_style_dialog_choose sets them (-1 leaves one as it is). wt_add_to_style is
+   Custom ▸ Add to Style (⇧⌘Z); wt_style_remove the Paragraph (false) or Character (true)
+   Styles submenu's Remove; wt_import_styles Import Styles… from a WriteNow document's bytes
+   (false if unreadable). */
+char *wt_style_keys_json(void);
+void wt_style_dialog_choose(WtSession *session, int32_t key, int32_t next);
+void wt_add_to_style(WtSession *session);
+void wt_style_remove(WtSession *session, bool character);
+bool wt_import_styles(WtSession *session, const uint8_t *data, size_t len);
 void wt_extend(WtSession *session, double x, double y);
 
 /* Font, Size and Style menus, on the selection or for the text typed next. wt_style items:

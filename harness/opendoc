@@ -16,7 +16,9 @@ look() { "$PY" "$HERE/look" "$@"; }
 POPUP="240 146 460 163"     # the folder pop-up above the file list
 FRAME="236 170 237 300"     # the file list's left frame: a solid line while the dialog is up
 IFS=: read -ra parts <<< "$1"
-m key alt+o
+# OPENDOC_MENU="X Y X2 Y2" opens the dialog with that menu item instead of File > Open: the
+# Import Styles… dialog (Custom, 200 9 240 203) has the same frame and pop-up.
+if [ -n "${OPENDOC_MENU:-}" ]; then m menu $OPENDOC_MENU; else m key alt+o; fi
 look wait-dark $FRAME 100 15
 sleep 0.3
 h=$(look hash $POPUP)

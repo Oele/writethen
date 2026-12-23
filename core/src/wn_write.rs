@@ -401,21 +401,7 @@ fn char_fields(f: &CharFormat, tables: &mut Tables) -> Vec<u8> {
     let mut v = Vec::new();
     put_u16(&mut v, tables.font(&f.font));
     put_u16(&mut v, f.size);
-    let mut style = 0u8;
-    for (on, bit) in [
-        (f.bold, 0x01),
-        (f.italic, 0x02),
-        (f.underline == Underline::Single, 0x04),
-        (f.outline, 0x08),
-        (f.shadow, 0x10),
-        (f.condense, 0x20),
-        (f.extend, 0x40),
-    ] {
-        if on {
-            style |= bit;
-        }
-    }
-    v.push(style);
+    v.push(crate::style::style_bits(f));
     v.push(if f.strike { 0x80 } else { 0 });
     v.push(match f.underline {
         Underline::Double => 0x02,
@@ -637,7 +623,8 @@ fn style_sheet(styles: &StyleSheet, tables: &mut Tables) -> Vec<u8> {
             let number = (i + 1) as u8;
             // An unused number's entry has flags 0x80000000 and no record (ES1).
             let Some(s) = s else { return (0x8000_0000, Vec::new()) };
-            let mut r = vec![s.code, 0, s.based_on, number, s.next, 0, 0, 0, 0, 0, 0, 0];
+            let next = if s.next == 0 { number } else { s.next };
+            let mut r = vec![s.code, s.key, s.based_on, next, s.byte4, 0, 0, 0, 0, 0, 0, 0];
             put_u32(&mut r, s.char_sets);
             put_u32(&mut r, s.char_defines);
             put_u16(&mut r, s.para_sets);

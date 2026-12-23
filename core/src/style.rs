@@ -72,6 +72,95 @@ pub fn masked_para(new: &ParaFormat, old: &ParaFormat, sets: u16) -> ParaFormat 
     }
 }
 
+/// The ⌘ Key pop-up's items in order, as a style record holds each key (ST4a, ST4, ST4b):
+/// None (0), a line (`None`), ⌘5 to ⌘9 and ⌘0 (their digits; ⌘5 seen), ⇧⌘M, ⇧⌘Q, ⇧⌘S and
+/// ⇧⌘U (their capital letters; ⇧⌘M seen), then F5 to F15 (0xe0 and the number, *likely*:
+/// F5's 0xe5 seen).
+pub const KEYS: [Option<u8>; 23] = [
+    Some(0),
+    None,
+    Some(b'5'),
+    Some(b'6'),
+    Some(b'7'),
+    Some(b'8'),
+    Some(b'9'),
+    Some(b'0'),
+    Some(b'M'),
+    Some(b'Q'),
+    Some(b'S'),
+    Some(b'U'),
+    Some(0xe5),
+    Some(0xe6),
+    Some(0xe7),
+    Some(0xe8),
+    Some(0xe9),
+    Some(0xea),
+    Some(0xeb),
+    Some(0xec),
+    Some(0xed),
+    Some(0xee),
+    Some(0xef),
+];
+
+/// How the ⌘ Key pop-up and the style submenus show a key: "⌘5", "⇧⌘M", "F5"; "None" for 0.
+pub fn key_label(key: u8) -> String {
+    match key {
+        0 => "None".to_owned(),
+        b'0'..=b'9' => format!("⌘{}", key as char),
+        b'A'..=b'Z' => format!("⇧⌘{}", key as char),
+        0xe1..=0xef => format!("F{}", key - 0xe0),
+        _ => format!("key {key}"),
+    }
+}
+
+/// The style bits of a character format as records hold them: bold 0x01, italic 0x02,
+/// underline 0x04, outline 0x08, shadow 0x10, condense 0x20, extend 0x40.
+pub fn style_bits(f: &CharFormat) -> u8 {
+    [
+        (f.bold, 0x01),
+        (f.italic, 0x02),
+        (f.underline == crate::format::Underline::Single, 0x04),
+        (f.outline, 0x08),
+        (f.shadow, 0x10),
+        (f.condense, 0x20),
+        (f.extend, 0x40),
+    ]
+    .into_iter()
+    .filter(|(on, _)| *on)
+    .fold(0, |bits, (_, bit)| bits | bit)
+}
+
+/// The Affects boxes whose attributes differ between two character formats.
+pub fn differing_chars(a: &CharFormat, b: &CharFormat) -> u32 {
+    let styled =
+        |f: &CharFormat| (f.bold, f.italic, f.underline, f.outline, f.shadow, f.condense, f.extend, f.strike);
+    [
+        (a.font != b.font, affects::FONT),
+        (a.size != b.size, affects::SIZE),
+        (styled(a) != styled(b), affects::STYLE),
+        (a.color != b.color, affects::COLOR),
+        (a.vertical != b.vertical, affects::SUPER_SUB),
+    ]
+    .into_iter()
+    .filter(|(differs, _)| *differs)
+    .fold(0, |mask, (_, bit)| mask | bit)
+}
+
+/// The same for two rulers.
+pub fn differing_para(a: &ParaFormat, b: &ParaFormat) -> u16 {
+    [
+        (a.left_margin != b.left_margin, affects::LEFT_MARGIN),
+        (a.first_line != b.first_line, affects::FIRST_LINE),
+        (a.right_margin != b.right_margin, affects::RIGHT_MARGIN),
+        (a.alignment != b.alignment, affects::ALIGNMENT),
+        (a.line_spacing != b.line_spacing, affects::LINE_SPACING),
+        (a.tabs != b.tabs, affects::TABS),
+    ]
+    .into_iter()
+    .filter(|(differs, _)| *differs)
+    .fold(0, |mask, (_, bit)| mask | bit)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StyleKind {
     Paragraph,
@@ -92,8 +181,15 @@ pub struct Style {
     pub name_last: bool,
     /// The style it is based on; 0 for none.
     pub based_on: u8,
-    /// The style a new paragraph after one in this style gets; 0 for this style.
+    /// The style a new paragraph after one in this style gets ("Next paragraph use"); 0 for
+    /// this style. The record holds the style's own number for that (ST4 nextuse).
     pub next: u8,
+    /// The key that applies the style (the dialog's ⌘ Key), as the record's second byte holds
+    /// it: the character, b'5' for ⌘5 (ST4 cmdkey); 0 for none.
+    pub key: u8,
+    /// The record's fifth byte: 7, its own number, in Table Style, 0 in the others. Meaning
+    /// *unknown*.
+    pub byte4: u8,
     /// The character format of a paragraph style, or what a character style changes.
     pub chars: CharFormat,
     /// A paragraph style's ruler; `style` is 0.
@@ -112,8 +208,9 @@ pub struct Style {
     /// character styles, 0x20 for a character style made with New… (CS1).
     pub code: u8,
     /// The six bytes after the character part's fields: ff 80 7e 00 00 00 in a paragraph
-    /// style, fe 80 7e 00 00 00 in one character style made with New…, zeros in the footnote
-    /// character styles. Meaning *unknown*.
+    /// style, zeros in the footnote character styles. In a character style made with New… the
+    /// first is the complement of its style bits: fe for bold (CS1), fc for bold italic after
+    /// Add to Style (ST4 addchar). Meaning otherwise *unknown*.
     pub tail: [u8; 6],
 }
 
@@ -131,6 +228,8 @@ impl Style {
             name_last: false,
             based_on: 0,
             next: 0,
+            key: 0,
+            byte4: 0,
             chars: chars.clone(),
             para: Some(ParaFormat { style: 0, ..para.clone() }),
             char_sets: ALL_CHAR,
@@ -154,6 +253,8 @@ impl Style {
             name_last: false,
             based_on: 0,
             next: 0,
+            key: 0,
+            byte4: 0,
             chars: CharFormat { style: 0, ..chars.clone() },
             para: None,
             char_sets: ALL_CHAR,
@@ -163,7 +264,7 @@ impl Style {
             origin: 0,
             flags: 0,
             code: 0x20,
-            tail: [0xfe, 0x80, 0x7e, 0, 0, 0],
+            tail: [!style_bits(chars), 0x80, 0x7e, 0, 0, 0],
         }
     }
 
@@ -199,6 +300,8 @@ impl Default for StyleSheet {
             name_last: false,
             based_on,
             next: 0,
+            key: 0,
+            byte4: 0,
             chars: sized(size),
             para: Some(para.clone()),
             char_sets,
@@ -217,6 +320,8 @@ impl Default for StyleSheet {
             name_last: false,
             based_on: 0,
             next: 0,
+            key: 0,
+            byte4: 0,
             chars: CharFormat { vertical: VerticalPosition::Superscript, ..sized(size) },
             para: None,
             char_sets: 0x50,
@@ -237,7 +342,7 @@ impl Default for StyleSheet {
                 character("Footnote Number Style", 9),
                 character("Footnote Reference Style", 10),
                 Style {
-                    next: TABLE,
+                    byte4: TABLE,
                     stored_name: true,
                     name_last: true,
                     flags: 0x0400_0000,

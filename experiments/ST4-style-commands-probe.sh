@@ -19,9 +19,9 @@ m type Alpha; sleep 0.5
 m hold 200 9 ST4a-custom > /dev/null; sleep 0.5
 pstyle 123
 m shot ST4a-pdialog > /dev/null
-m hold 265 229 ST4a-pkey > /dev/null; sleep 0.5
-m hold 383 251 ST4a-pnext > /dev/null; sleep 0.5
-m hold 383 272 ST4a-pbase > /dev/null; sleep 0.5
+m popup 265 229 ST4a-pkey > /dev/null; sleep 0.5
+m popup 383 251 ST4a-pnext > /dev/null; sleep 0.5
+m popup 383 272 ST4a-pbase > /dev/null; sleep 0.5
 m shot ST4a-pafter > /dev/null
 m click 520 374; sleep 1
 cstyle 139

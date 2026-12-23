@@ -94,14 +94,14 @@ The Undo item names what it would undo; "Can't Undo" is its text when there is n
 | Add (paragraph icon)/(character icon) to Style | ⇧⌘Z |
 | Import Styles… | |
 
-"Add … to Style" shows two small icons in its text, one for paragraph styles and one for character styles, instead of words.
+"Add … to Style" shows two small icons in its text, one for paragraph styles and one for character styles, instead of words; so does Remove in Paragraph Styles, while Remove in Character Styles shows the character icon only (ST4). A style with a ⌘ Key shows it after its name, "Paragraph Style-1 ⌘5" (ST4 cmdkey). While the ruler is active the Format, Custom, Font, Size and Style menus are disabled (R1, ST4b).
 
 **Paragraph Styles ▸**
 
 | Item | Key |
 |---|---|
 | New… | ⇧⌘Y |
-| Remove (paragraph icon) | |
+| Remove (paragraph icon)/(character icon) | |
 | — | |
 | ✓ Body Style | |
 | Footer Style | |
