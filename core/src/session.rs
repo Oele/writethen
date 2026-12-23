@@ -640,7 +640,12 @@ impl<M: Metrics> Session<M> {
     }
 
     fn layout_of(&self, part: Part) -> Layout {
-        Layout::new(self.story_of(part), &self.metrics, self.width_of(part))
+        let (story, width) = (self.story_of(part), self.width_of(part));
+        if self.rest.numbering.auto_notes {
+            Layout::new(story, &self.metrics, width)
+        } else {
+            Layout::new(story, &crate::layout::Unnumbered(&self.metrics), width)
+        }
     }
 
     /// Makes another of the document's stories the one being edited. Undo does not reach
@@ -883,13 +888,17 @@ impl<M: Metrics> Session<M> {
         let pages = self.page_view();
         // Footnote references show their notes' numbers, and the page number field its page's
         // (V2).
-        let mut note = 0;
+        let numbering = self.rest.numbering;
+        let mut note = usize::from(numbering.first_note.max(1)) - 1;
         let mut view = crate::view::view_with(&self.story, &layout, &self.selection, |line, c| match c {
+            crate::document::special::FOOTNOTE if !numbering.auto_notes => Some(String::new()),
             crate::document::special::FOOTNOTE => {
                 note += 1;
                 Some(note.to_string())
             }
-            crate::document::special::PAGE_NUMBER => Some((pages.page_of_line(line) + 1).to_string()),
+            crate::document::special::PAGE_NUMBER => {
+                Some((pages.page_of_line(line) + usize::from(numbering.first_page)).to_string())
+            }
             // Markers show nothing unless Show Markers is on (V2c).
             special::HEADER | special::FOOTER => Some(String::new()),
             _ => None,
@@ -1121,12 +1130,14 @@ impl<M: Metrics> Session<M> {
         for (k, &part) in parts.iter().enumerate() {
             let story = self.story_of(part);
             let number = match part {
-                Part::Footnote(i) => (i + 1).to_string(),
+                Part::Footnote(i) => (i + usize::from(self.rest.numbering.first_note)).to_string(),
                 _ => String::new(),
             };
             let none = Selection::caret(Position::new(0, 0));
             let selection = if part == self.target { &self.selection } else { &none };
+            let auto = self.rest.numbering.auto_notes;
             let mut view = crate::view::view_with(story, &self.layout_of(part), selection, |_, c| match c {
+                special::FOOTNOTE_NUMBER if !auto => Some(String::new()),
                 special::FOOTNOTE_NUMBER => Some(number.clone()),
                 special::HEADER | special::FOOTER => Some(String::new()),
                 _ => None,

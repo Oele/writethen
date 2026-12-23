@@ -214,7 +214,7 @@ impl PageView {
                 }
             }
             let page = PrintedPage {
-                number: k + 1,
+                number: k + usize::from(doc.numbering.first_page),
                 rule: None,
                 lines: printed.iter().map(|(_, l)| l.clone()).collect(),
             };

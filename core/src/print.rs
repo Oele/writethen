@@ -4,7 +4,7 @@
 use std::ops::Range;
 
 use crate::document::{Break, Document, Story, special};
-use crate::layout::{Frame, Line, Metrics, lay_out};
+use crate::layout::{Frame, Line, Metrics, lay_out_in};
 use crate::paginate::{ColumnLine, PageFrame, RULE_ABOVE_NOTES, paginate};
 use crate::view::{self, Piece};
 
@@ -63,7 +63,9 @@ pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
     let mut note = 0;
     for (i, p) in doc.body.paragraphs.iter().enumerate() {
         for (k, line) in
-            lay_out(p, metrics, &Frame::new(&p.format, doc.paper.column_width())).into_iter().enumerate()
+            lay_out_in(p, metrics, &Frame::new(&p.format, doc.paper.column_width()), doc.numbering.auto_notes)
+                .into_iter()
+                .enumerate()
         {
             let refs = p.text()[line.range.clone()].chars().filter(|&c| c == special::FOOTNOTE).count();
             let notes = note.min(doc.footnotes.len())..(note + refs).min(doc.footnotes.len());
@@ -93,7 +95,7 @@ pub(crate) fn story_lines<'a>(
     metrics: &'a dyn Metrics,
 ) -> impl Iterator<Item = (usize, bool, Line)> + 'a {
     story.paragraphs.iter().enumerate().flat_map(move |(i, p)| {
-        let laid = lay_out(p, metrics, &Frame::new(&p.format, doc.paper.width));
+        let laid = lay_out_in(p, metrics, &Frame::new(&p.format, doc.paper.width), doc.numbering.auto_notes);
         let count = laid.len();
         laid.into_iter().enumerate().map(move |(k, line)| (i, k + 1 == count, line))
     })
@@ -187,7 +189,7 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
                     metrics,
                 );
             }
-            PrintedPage { number: k + 1, rule, lines }
+            PrintedPage { number: k + usize::from(doc.numbering.first_page), rule, lines }
         })
         .collect()
 }
@@ -196,10 +198,13 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
 /// sixth 16-point line in a 65-point header is left out, the fifth printed).
 /// The header (`footer` false) or footer page `page` (from 0) shows, given the pages the
 /// markers lie on and the stories they bring in: the last marker on or before the page whose
-/// story is for pages with its number, odd or even (V6), else the default one.
+/// story is for pages with its number, odd or even (V6; the number, counted from the Starting
+/// Page Number, not the place: P14), else the default one.
 pub(crate) fn in_force(doc: &Document, from: &[(usize, usize)], footer: bool, page: usize) -> usize {
     from.iter()
-        .filter(|&&(p, i)| p <= page && doc.pages(footer, i).includes(page + 1))
+        .filter(|&&(p, i)| {
+            p <= page && doc.pages(footer, i).includes(page + usize::from(doc.numbering.first_page))
+        })
         .map(|&(_, i)| i)
         .next_back()
         .unwrap_or(0)
@@ -243,16 +248,18 @@ pub fn pieces(doc: &Document, page: &PrintedPage, line: &PrintedLine) -> Vec<Pie
         Part::Footnote(i) => &doc.footnotes[i],
     };
     let paragraph = &story.paragraphs[line.paragraph];
-    let mut note = match line.part {
-        Part::Body => {
-            let before = doc.body.paragraphs[..line.paragraph]
-                .iter()
-                .map(|p| p.text())
-                .chain([&paragraph.text()[..line.range.start]]);
-            before.map(|t| t.chars().filter(|&c| c == special::FOOTNOTE).count()).sum::<usize>()
-        }
-        _ => 0,
-    };
+    let first_note = usize::from(doc.numbering.first_note.max(1));
+    let mut note = first_note - 1
+        + match line.part {
+            Part::Body => {
+                let before = doc.body.paragraphs[..line.paragraph]
+                    .iter()
+                    .map(|p| p.text())
+                    .chain([&paragraph.text()[..line.range.start]]);
+                before.map(|t| t.chars().filter(|&c| c == special::FOOTNOTE).count()).sum::<usize>()
+            }
+            _ => 0,
+        };
     let laid = Line {
         range: line.range.clone(),
         edges: line.edges.clone(),
@@ -260,14 +267,17 @@ pub fn pieces(doc: &Document, page: &PrintedPage, line: &PrintedLine) -> Vec<Pie
         height: line.height,
         baseline: line.baseline,
     };
+    let auto = doc.numbering.auto_notes;
     view::pieces(paragraph, &laid, line.last, |c| match c {
         special::PAGE_NUMBER => Some(page.number.to_string()),
+        // Without Auto-Number Footnotes, references and notes show no number (P14).
+        special::FOOTNOTE | special::FOOTNOTE_NUMBER if !auto => Some(String::new()),
         special::FOOTNOTE => {
             note += 1;
             Some(note.to_string())
         }
         special::FOOTNOTE_NUMBER => match line.part {
-            Part::Footnote(n) => Some((n + 1).to_string()),
+            Part::Footnote(n) => Some((n + first_note).to_string()),
             _ => Some(String::new()),
         },
         special::HEADER | special::FOOTER => Some(String::new()),
@@ -313,7 +323,8 @@ mod tests {
                 ])
                 .chain(["c2n50", "c2n60", "c3n100", "c2w6n50", "c2s24", "c2n200"].map(|n| ("P13", n, n, 0)))
                 // The documents WriteNow saved after printing them (no source).
-                .chain(["both", "oddonly", "evenonly", "pair", "footodd"].map(|n| ("V6", n, "", 0)));
+                .chain(["both", "oddonly", "evenonly", "pair", "footodd"].map(|n| ("V6", n, "", 0)))
+                .chain(["start5", "start2odd", "notes5", "noauto"].map(|n| ("P14", n, n, 0)));
         // Each page's lines by where they start, in the driver's coordinates (30 points left
         // of the paper's and 31 above it): x, the baseline's y, the text. The driver prints the
         // columns' lines in turn, row by row.
@@ -352,22 +363,16 @@ mod tests {
                                 if text.is_empty() {
                                     return None;
                                 }
-                                // The driver moves to a raised first character's baseline.
-                                let raised = |story: &Story| {
-                                    let f = story.paragraphs[l.paragraph].format_at(l.range.start);
-                                    if f.vertical == crate::format::VerticalPosition::Superscript {
-                                        4.0
-                                    } else {
-                                        0.0
-                                    }
+                                // The driver moves to a raised first piece's baseline.
+                                let first = pieces.iter().find(|p| !p.text.is_empty())?;
+                                let raised =
+                                    first.format.vertical == crate::format::VerticalPosition::Superscript;
+                                let lift = if raised && matches!(l.part, Part::Footnote(_) | Part::Body) {
+                                    4.0
+                                } else {
+                                    0.0
                                 };
-                                let lift = match l.part {
-                                    Part::Footnote(n) => raised(&doc.footnotes[n]),
-                                    Part::Body => raised(&doc.body),
-                                    _ => 0.0,
-                                };
-                                let x = pieces.iter().find(|p| !p.text.is_empty())?.x - 30.0;
-                                Some((x, l.top + l.baseline - 31.0 - lift, text))
+                                Some((first.x - 30.0, l.top + l.baseline - 31.0 - lift, text))
                             })
                             .collect()
                     })
@@ -392,7 +397,7 @@ mod tests {
             }
             seen += 1;
         }
-        eprintln!("compared {seen} P6, P7, P10, P12, P13 and V6 printouts");
+        eprintln!("compared {seen} P6, P7, P10, P12, P13, P14 and V6 printouts");
         assert!(failures.is_empty(), "{} differ:\n{}", failures.len(), failures.join("\n"));
     }
 }

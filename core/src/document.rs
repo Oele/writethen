@@ -361,6 +361,22 @@ pub struct Document {
     /// The pages each header and footer is for, by index; missing ones are for both.
     pub header_pages: Vec<Pages>,
     pub footer_pages: Vec<Pages>,
+    pub numbering: Numbering,
+}
+
+/// How pages and footnotes are numbered (Page Setup: Starting Page Number, Auto-Number
+/// Footnotes and its Starting Number).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Numbering {
+    pub first_page: u16,
+    pub auto_notes: bool,
+    pub first_note: u16,
+}
+
+impl Default for Numbering {
+    fn default() -> Self {
+        Numbering { first_page: 1, auto_notes: true, first_note: 1 }
+    }
 }
 
 impl Document {

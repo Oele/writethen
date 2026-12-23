@@ -41,6 +41,25 @@ impl<T: Metrics + ?Sized> Metrics for Box<T> {
     }
 }
 
+/// Metrics for a document without Auto-Number Footnotes: footnote references and the notes'
+/// number fields show nothing and take no room; their heights still count (P14).
+pub struct Unnumbered<'a>(pub &'a dyn Metrics);
+
+impl Metrics for Unnumbered<'_> {
+    fn advance(&self, format: &CharFormat, c: char) -> f64 {
+        use crate::document::special;
+        if c == special::FOOTNOTE || c == special::FOOTNOTE_NUMBER { 0.0 } else { self.0.advance(format, c) }
+    }
+    fn vertical(&self, format: &CharFormat) -> (f64, f64) {
+        self.0.vertical(format)
+    }
+}
+
+/// The metrics a document is laid out with: without Auto-Number Footnotes, `Unnumbered`.
+pub fn lay_out_in(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame, auto_notes: bool) -> Vec<Line> {
+    if auto_notes { lay_out(p, metrics, frame) } else { lay_out(p, &Unnumbered(metrics), frame) }
+}
+
 /// Pixels in a length (72 per inch).
 fn px(t: Twips) -> f64 {
     f64::from(t.0) / 20.0

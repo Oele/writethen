@@ -107,14 +107,14 @@ The root's 334 bytes after the slots hold Page Setup settings, the selection and
 | 0x11e | 2 | footer height in points (Set Header/Footer Height); WriteNow paginates by it and by 0x120 also when the flag at 0x132 is not set (P4) | 65 |
 | 0x120 | 2 | header height in points | 65 |
 | 0x12c | 4 | 72 and 72, presumably the resolution | 72, 72 |
-| 0x130 | 2 | Starting Page Number | 1 |
+| 0x130 | 2 | Starting Page Number: 5 here numbered the pages from 5 (P14) | 1 |
 | 0x132 | 2 | flags: 0x8000 Auto-Number Footnotes, 0x4000 Fractional Widths, 0x1000 Alternate (binding margins), 0x0400 Set Header/Footer Height | 0x8000 |
 | 0x134 | 2 | Page Wrap Factor in points: with 6, 48 or 64 put here, Page Setup showed that factor and WriteNow paginated as with it set in the dialog (P11, once each) | 24 |
 | 0x136 | 2 | page height in points, divided by the Reduce or Enlarge factor: 792 for US Letter, 1056 at 75 %, 612 in landscape | 792 |
 | 0x138 | 2 | page width in points less both binding margins, divided by the factor: 612, 816 at 75 %, 558 with binding margins of 36 and 18 points, 792 in landscape | 612 |
 | 0x13a | 8 | the paper rectangle around the page, divided by the factor: how far the paper reaches above and left of the page (31 and 30 points for US Letter on the LaserWriter), and where it ends below and right (761, 582); the print record's `rPaper` with the first two negated | 31, 30, 761, 582 |
 | 0x142 | 2 | 100, presumably the Ruler Reduction in percent | 100 |
-| 0x144 | 2 | the footnotes' Starting Number less 1 | 0 |
+| 0x144 | 2 | the footnotes' Starting Number less 1: 4 here numbered the notes from 5 (P14) | 0 |
 | 0x146 | 2 | left binding margin in points | 0 |
 | 0x14a | 2 | right binding margin in points | 0 |
 | 0x14e, 0x152 | 2 each | footer and header height again; 0 in a new document, the same as 0x11e and 0x120 after a save | 0 |

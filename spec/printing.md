@@ -143,6 +143,17 @@ Experiment V6 (each variant once) opened 100 lines, made a header (or footer) at
 
 So odd and even pages each follow their own headers: a page shows the last header whose marker lies on or before it and that is for pages of its kind, or else the header the document starts with. Footers likewise. The core's `print` tests include all five printouts.
 
+## Numbering (P14)
+
+Experiment P14 (each variant once) printed 100 lines written by WriteThen's writer with Page Setup's numbering fields put into the file's root tail (spec/file-format.md):
+
+- Starting Page Number 5 (0x130) numbered the three pages 5, 6 and 7 in the header's page number field.
+- A header for odd pages only, with Starting Page Number 2, was printed on the second sheet only, numbered 3: odd and even are the pages' numbers, not their places.
+- The footnotes' Starting Number 5 (0x144 holds 4) numbered the two notes and their references 5 and 6.
+- With Auto-Number Footnotes off (0x8000 of 0x132 cleared), neither the references nor the notes showed a number, on paper or on screen, and the notes' text started at the left margin: the hidden numbers take no room. Their lines kept their height (18 points with the raised number, as with it shown).
+
+The core's `print` tests include all four printouts.
+
 ## Columns (P12, P13)
 
 Experiment P12 (each variant once) set Number of Columns in Page Setup, which brought the alert about a narrower column width, and printed 100 one-line paragraphs and twelve paragraphs of 26 words; P13 (each once) printed documents written with the number of columns in the file.
@@ -167,5 +178,5 @@ The core's `print` tests get every line of P12's and P13's printouts, 30 printou
 
 - Whether another printer driver (ImageWriter, StyleWriter) changes the 7 points beyond the Page Wrap Factor; what the factor does on screen.
 - Widows, Keep with next and other rules that may move a line to the next page; a line taller than a page; a column break in a one-column document.
-- A note too long for a whole page; the Footnote Starting Number. Footnotes, headers and page breaks with columns; Insert Column Break; the line width on narrower paper.
+- A note too long for a whole page. Footnotes, headers and page breaks with columns; Insert Column Break; the line width on narrower paper.
 - The Print dialog's own options: Reverse order, Odd Only, Even Only.

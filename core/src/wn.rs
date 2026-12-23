@@ -389,6 +389,16 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     if let Some(&columns) = root.get(0x168).filter(|&&n| n > 0) {
         doc.paper.columns = columns;
     }
+    // Starting Page Number, Auto-Number Footnotes and the notes' Starting Number less 1.
+    if let Ok(first) = u16_at(root, 0x130) {
+        doc.numbering.first_page = first;
+    }
+    if let Ok(flags) = u16_at(root, 0x132) {
+        doc.numbering.auto_notes = flags & 0x8000 != 0;
+    }
+    if let Ok(first) = u16_at(root, 0x144) {
+        doc.numbering.first_note = first.saturating_add(1);
+    }
     Ok(doc)
 }
 

@@ -9,12 +9,14 @@
 //! the header's text in the last, the footer's in the first; each `|` in TEXT starts another
 //! paragraph in its place, and `#` stands for the page number. These are the default header
 //! and footer, which no marker brings in, so WriteNow prints them but its Header/Footer View
-//! stays disabled (V2). `--columns N` sets Page
+//! stays disabled (V2). `--odd-header TEXT` adds a header for odd pages only, brought in by a
+//! marker at the start of the text, as Insert New Header there with Even unchecked makes it
+//! (V6). `--columns N` sets Page
 //! Setup's Number of Columns, `--wrap N` its Page Wrap Factor in points. With
 //! $WRITETHEN_LAB set, the heights the index blocks record come from the lab's screen font
 //! metrics; otherwise from a rough guess.
 
-use writethen_core::document::{Break, Document, Position, Story, special};
+use writethen_core::document::{Break, Document, Pages, Position, Story, special};
 use writethen_core::format::{Alignment, VerticalPosition};
 use writethen_core::layout::{Metrics, ScreenMetrics};
 use writethen_core::{format::CharFormat, wn, wn_write};
@@ -33,6 +35,7 @@ fn main() {
     let mut format = CharFormat::default();
     let (mut header, mut footer) = (None, None);
     let (mut columns, mut wrap) = (None, None);
+    let mut odd_header = None;
     while args.len() > 2 && args[0].starts_with("--") {
         let value = args.remove(1);
         match args.remove(0).as_str() {
@@ -40,6 +43,7 @@ fn main() {
             "--size" => format.size = value.parse().unwrap_or(format.size),
             "--header" => header = Some(value),
             "--footer" => footer = Some(value),
+            "--odd-header" => odd_header = Some(value),
             "--columns" => columns = value.parse::<u8>().ok(),
             "--wrap" => wrap = value.parse::<i32>().ok(),
             other => {
@@ -50,8 +54,8 @@ fn main() {
     }
     let [input, output] = args.as_slice() else {
         eprintln!(
-            "usage: wnrewrite [--font NAME] [--size N] [--header TEXT] [--footer TEXT] [--columns N] \
-             [--wrap N] IN OUT"
+            "usage: wnrewrite [--font NAME] [--size N] [--header TEXT] [--footer TEXT] [--odd-header TEXT] \
+             [--columns N] [--wrap N] IN OUT"
         );
         std::process::exit(2);
     };
@@ -150,6 +154,14 @@ fn main() {
     if let Some(text) = footer {
         doc.footers = vec![band(&text, false)];
         doc.headers.resize_with(1, || band("", true));
+    }
+    if let Some(text) = odd_header {
+        // As Insert New Header at the start of the text makes one, with Even unchecked (V6).
+        doc.headers.resize_with(1, || band("", true));
+        doc.footers.resize_with(1, || band("", false));
+        doc.body.paragraphs[0].insert(0, &special::HEADER.to_string(), &format);
+        doc.headers.push(band(&text, true));
+        *doc.pages_mut(false) = vec![Pages::Both, Pages::Odd];
     }
     if let Some(columns) = columns {
         doc.paper.columns = columns;

@@ -142,7 +142,8 @@ pub fn pieces(
     let mut open: Option<Piece> = None;
     for (i, c) in text[line.range.clone()].char_indices() {
         let i = i + line.range.start;
-        let format = paragraph.format_at(i);
+        // `format_at` gives the format before an offset: this character's is the one after it.
+        let format = paragraph.format_at(i + c.len_utf8());
         let shown = match special(c) {
             Some(s) => s,
             None => match c {
@@ -187,6 +188,21 @@ mod tests {
         story.insert(Position::new(0, 0), text, &CharFormat::default());
         let layout = Layout::new(&story, &Rough, Twips::inches(17) / 2);
         (story, layout)
+    }
+
+    /// Each piece has its own characters' format, also the first one after a change.
+    #[test]
+    fn pieces_take_their_characters_format() {
+        let mut story = Story::default();
+        let bold = CharFormat { bold: true, ..CharFormat::default() };
+        let at = story.insert(Position::new(0, 0), "Alpha ", &CharFormat::default());
+        let at = story.insert(at, "bravo", &bold);
+        story.insert(at, " c", &CharFormat::default());
+        let layout = Layout::new(&story, &Rough, Twips::inches(17) / 2);
+        let v = view(&story, &layout, &Selection::caret(Position::new(0, 0)));
+        let pieces: Vec<(&str, bool)> =
+            v.lines[0].pieces.iter().map(|p| (p.text.as_str(), p.format.bold)).collect();
+        assert_eq!(pieces, [("Alpha ", false), ("bravo", true), (" c", false)]);
     }
 
     #[test]
