@@ -2,8 +2,9 @@
 //! selection's highlight and the insertion point. Positions are in pixels (points) from the
 //! paper's left edge and from the top of the story's first line, as the layout gives them.
 
-use crate::document::{Position, Story};
+use crate::document::{Paragraph, Position, Story};
 use crate::format::CharFormat;
+use crate::layout::Line;
 use crate::navigate::{Layout, Selection};
 
 /// A piece of a line in one format, drawn from `x` on the line's baseline. Tabs are not in
@@ -50,45 +51,11 @@ pub fn view(story: &Story, layout: &Layout, selection: &Selection) -> View {
     let (start, end) = (selection.start(), selection.end());
     let mut highlight = Vec::new();
     for (p, paragraph) in story.paragraphs.iter().enumerate() {
-        let text = paragraph.text();
-        // The format of each byte's character, from the paragraph's runs.
-        let mut formats: Vec<(usize, &CharFormat)> = Vec::new();
-        let mut at = 0;
-        for run in paragraph.runs() {
-            formats.push((at, &run.format));
-            at += run.len;
-        }
-        let format_at = |i: usize| formats.iter().rev().find(|(s, _)| *s <= i).map(|(_, f)| *f);
         let count = layout.paragraphs[p].len();
         for (l, line) in layout.paragraphs[p].iter().enumerate() {
             let top = layout.tops[p] + line.top;
             let x_at = |i: usize| line.edges.iter().find(|(at, _)| *at == i).map(|(_, x)| *x);
-            let mut pieces: Vec<Piece> = Vec::new();
-            let mut open: Option<Piece> = None;
-            for (i, c) in text[line.range.clone()].char_indices() {
-                let i = i + line.range.start;
-                let format = format_at(i);
-                let last_of_line = i + c.len_utf8() == line.range.end && l + 1 < count;
-                let shown = match c {
-                    '\t' => None,
-                    // A soft hyphen shows only where it ends a line (spec/layout.md).
-                    '\u{ad}' if last_of_line => Some('-'),
-                    '\u{ad}' => None,
-                    c => Some(c),
-                };
-                let same = open.as_ref().is_some_and(|o| Some(&o.format) == format);
-                match (shown, format) {
-                    (Some(c), Some(_)) if same => open.as_mut().unwrap().text.push(c),
-                    (Some(c), Some(format)) => {
-                        pieces.extend(open.take());
-                        let x = x_at(i).unwrap_or(0.0);
-                        open = Some(Piece { x, text: c.to_string(), format: format.clone() });
-                    }
-                    _ => pieces.extend(open.take()),
-                }
-            }
-            pieces.extend(open.take());
-            pieces.retain(|p| !p.text.is_empty());
+            let pieces = pieces(paragraph, line, l + 1 == count, |_| None);
             // The highlight on this line: from the selection's start or the line's, to its end
             // or the line's.
             let line_start = Position::new(p, line.range.start);
@@ -116,6 +83,47 @@ pub fn view(story: &Story, layout: &Layout, selection: &Selection) -> View {
         Rect { x: layout.x_of(at), y: layout.tops[at.paragraph] + line.top, width: 1.0, height: line.height }
     });
     View { lines, highlight, caret }
+}
+
+/// A line's pieces of text. `special` may give what a character shows instead of itself
+/// (a field's value when printing); otherwise a tab shows nothing, and a soft hyphen a hyphen
+/// where it ends a line that is not its paragraph's last (spec/layout.md).
+pub fn pieces(
+    paragraph: &Paragraph,
+    line: &Line,
+    last_line: bool,
+    mut special: impl FnMut(char) -> Option<String>,
+) -> Vec<Piece> {
+    let text = paragraph.text();
+    let x_at = |i: usize| line.edges.iter().find(|(at, _)| *at == i).map(|(_, x)| *x);
+    let mut pieces: Vec<Piece> = Vec::new();
+    let mut open: Option<Piece> = None;
+    for (i, c) in text[line.range.clone()].char_indices() {
+        let i = i + line.range.start;
+        let format = paragraph.format_at(i);
+        let shown = match special(c) {
+            Some(s) => s,
+            None => match c {
+                '\t' => String::new(),
+                '\u{ad}' if i + c.len_utf8() == line.range.end && !last_line => "-".to_owned(),
+                '\u{ad}' => String::new(),
+                c => c.to_string(),
+            },
+        };
+        if shown.is_empty() || c == '\t' {
+            pieces.extend(open.take());
+            continue;
+        }
+        match open.as_mut() {
+            Some(o) if &o.format == format => o.text.push_str(&shown),
+            _ => {
+                pieces.extend(open.take());
+                open = Some(Piece { x: x_at(i).unwrap_or(0.0), text: shown, format: format.clone() });
+            }
+        }
+    }
+    pieces.extend(open.take());
+    pieces
 }
 
 #[cfg(test)]

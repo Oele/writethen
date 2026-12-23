@@ -10,8 +10,9 @@
 use std::ffi::{CStr, CString, c_char, c_void};
 use writethen_core::format::{CharFormat, Underline, VerticalPosition};
 use writethen_core::layout::Metrics;
+use writethen_core::print;
 use writethen_core::session::Session;
-use writethen_core::view::View;
+use writethen_core::view::{Piece, View};
 
 /// QuickDraw's style bits, as the shell's measuring functions get them.
 pub const WT_BOLD: u8 = 1;
@@ -329,47 +330,80 @@ fn json_string(s: &str) -> String {
     out
 }
 
+fn pieces_json(pieces: &[Piece]) -> String {
+    let pieces: Vec<String> = pieces
+        .iter()
+        .map(|p| {
+            let f = &p.format;
+            let vertical = match f.vertical {
+                VerticalPosition::Superscript => 1,
+                VerticalPosition::Subscript => -1,
+                _ => 0,
+            };
+            format!(
+                r#"{{"x":{},"text":{},"font":{},"size":{},"style":{},"color":[{},{},{}],"vertical":{}}}"#,
+                p.x,
+                json_string(&p.text),
+                json_string(&f.font),
+                f.size,
+                style_bits(f),
+                f.color.red,
+                f.color.green,
+                f.color.blue,
+                vertical
+            )
+        })
+        .collect();
+    format!("[{}]", pieces.join(","))
+}
+
+fn line_json(top: f64, height: f64, baseline: f64, pieces: &[Piece]) -> String {
+    format!(
+        r#"{{"top":{},"height":{},"baseline":{},"pieces":{}}}"#,
+        top,
+        height,
+        baseline,
+        pieces_json(pieces)
+    )
+}
+
+/// The printed pages as JSON: `{"paper":[width,height],"pages":[{"number":1,"rule":y or null,
+/// "lines":[…]}]}`, lines as in `wt_view_json` with `top` in points from the paper's top edge
+/// and x from its left edge. The rule is the footnote rule's top: half a point thick, from
+/// x 72 for 117.5 points.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_print_json(session: *mut WtSession) -> *mut c_char {
+    let Some(s) = (unsafe { self::session(session) }) else { return std::ptr::null_mut() };
+    let doc = s.document();
+    let pages: Vec<String> = print::print(&doc, s.metrics())
+        .iter()
+        .map(|page| {
+            let lines: Vec<String> = page
+                .lines
+                .iter()
+                .map(|l| line_json(l.top, l.height, l.baseline, &print::pieces(&doc, page, l)))
+                .collect();
+            let rule = page.rule.map_or("null".to_owned(), |y| y.to_string());
+            format!(r#"{{"number":{},"rule":{},"lines":[{}]}}"#, page.number, rule, lines.join(","))
+        })
+        .collect();
+    into_c(format!(
+        r#"{{"paper":[{},{}],"pages":[{}]}}"#,
+        doc.paper.width.as_points(),
+        doc.paper.height.as_points(),
+        pages.join(",")
+    ))
+}
+
 fn view_json(view: &View) -> String {
     let rect = |r: &writethen_core::view::Rect| {
         format!(r#"{{"x":{},"y":{},"width":{},"height":{}}}"#, r.x, r.y, r.width, r.height)
     };
-    let lines: Vec<String> = view
-        .lines
-        .iter()
-        .map(|l| {
-            let pieces: Vec<String> = l
-                .pieces
-                .iter()
-                .map(|p| {
-                    let f = &p.format;
-                    let vertical = match f.vertical {
-                        VerticalPosition::Superscript => 1,
-                        VerticalPosition::Subscript => -1,
-                        _ => 0,
-                    };
-                    format!(
-                        r#"{{"x":{},"text":{},"font":{},"size":{},"style":{},"color":[{},{},{}],"vertical":{}}}"#,
-                        p.x,
-                        json_string(&p.text),
-                        json_string(&f.font),
-                        f.size,
-                        style_bits(f),
-                        f.color.red,
-                        f.color.green,
-                        f.color.blue,
-                        vertical
-                    )
-                })
-                .collect();
-            format!(
-                r#"{{"top":{},"height":{},"baseline":{},"pieces":[{}]}}"#,
-                l.top,
-                l.height,
-                l.baseline,
-                pieces.join(",")
-            )
-        })
-        .collect();
+    let lines: Vec<String> =
+        view.lines.iter().map(|l| line_json(l.top, l.height, l.baseline, &l.pieces)).collect();
     let highlight: Vec<String> = view.highlight.iter().map(rect).collect();
     let caret = view.caret.as_ref().map_or_else(|| "null".to_owned(), rect);
     format!(r#"{{"lines":[{}],"highlight":[{}],"caret":{}}}"#, lines.join(","), highlight.join(","), caret)
@@ -430,6 +464,11 @@ mod tests {
             let json = take(wt_view_json(s));
             assert!(json.contains(r#""font":"Times","size":18,"style":1,"color":[43690,0,0]"#), "{json}");
             assert_eq!(take(wt_undo_item(s)), "Undo Style Change");
+            let printed = take(wt_print_json(s));
+            assert!(
+                printed.starts_with(r#"{"paper":[612,792],"pages":[{"number":1,"rule":null,"lines":["#),
+                "{printed}"
+            );
             let mut len = 0;
             let bytes = wt_save(s, &mut len);
             assert!(len > 0 && len % 4096 == 0);

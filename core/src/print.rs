@@ -6,6 +6,7 @@ use std::ops::Range;
 use crate::document::{Break, Document, Story, special};
 use crate::layout::{Frame, Line, Metrics, lay_out};
 use crate::paginate::{ColumnLine, PageFrame, RULE_ABOVE_NOTES, paginate};
+use crate::view::{self, Piece};
 
 /// Which story a printed line belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +26,10 @@ pub struct PrintedLine {
     pub paragraph: usize,
     /// The line's bytes in its paragraph's text.
     pub range: Range<usize>,
+    /// Each character edge's byte offset and its position from the paper's left edge.
+    pub edges: Vec<(usize, f64)>,
+    /// The line is its paragraph's last.
+    pub last: bool,
     /// Points from the paper's top edge.
     pub top: f64,
     pub height: f64,
@@ -128,6 +133,8 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
                     part: Part::Body,
                     paragraph: *paragraph,
                     range: line.range.clone(),
+                    edges: line.edges.clone(),
+                    last: body.get(n + 1).is_none_or(|next| next.0 != *paragraph),
                     top: page.paper_y(column[n].top),
                     height: line.height,
                     baseline: line.baseline,
@@ -170,12 +177,16 @@ fn band(
 ) {
     let mut y = 0.0;
     for (i, p) in story.paragraphs.iter().enumerate() {
-        for line in lay_out(p, metrics, &Frame::new(&p.format, doc.paper.width)) {
+        let laid = lay_out(p, metrics, &Frame::new(&p.format, doc.paper.width));
+        let count = laid.len();
+        for (k, line) in laid.into_iter().enumerate() {
             if y < height {
                 out.push(PrintedLine {
                     part,
                     paragraph: i,
                     range: line.range.clone(),
+                    edges: line.edges.clone(),
+                    last: k + 1 == count,
                     top: top + y,
                     height: line.height,
                     baseline: line.baseline,
@@ -186,45 +197,52 @@ fn band(
     }
 }
 
-/// A printed line's text: the page number field shows the page's number, a footnote
-/// reference and a footnote's number field the note's number, and header and footer markers
-/// nothing (P6, P7).
-pub fn line_text(doc: &Document, page: &PrintedPage, line: &PrintedLine) -> String {
+/// A printed line's pieces of text: the page number field shows the page's number, a
+/// footnote reference and a footnote's number field the note's number, and header and footer
+/// markers nothing (P6, P7). Pieces keep the positions the layout gave the field characters.
+pub fn pieces(doc: &Document, page: &PrintedPage, line: &PrintedLine) -> Vec<Piece> {
     let story = match line.part {
         Part::Header(i) => &doc.headers[i],
         Part::Body => &doc.body,
         Part::Footer(i) => &doc.footers[i],
         Part::Footnote(i) => &doc.footnotes[i],
     };
-    let paragraph = story.paragraphs[line.paragraph].text();
+    let paragraph = &story.paragraphs[line.paragraph];
     let mut note = match line.part {
         Part::Body => {
             let before = doc.body.paragraphs[..line.paragraph]
                 .iter()
                 .map(|p| p.text())
-                .chain([&paragraph[..line.range.start]]);
+                .chain([&paragraph.text()[..line.range.start]]);
             before.map(|t| t.chars().filter(|&c| c == special::FOOTNOTE).count()).sum::<usize>()
         }
         _ => 0,
     };
-    let mut out = String::new();
-    for c in paragraph[line.range.clone()].chars() {
-        match c {
-            special::PAGE_NUMBER => out.push_str(&page.number.to_string()),
-            special::FOOTNOTE => {
-                note += 1;
-                out.push_str(&note.to_string());
-            }
-            special::FOOTNOTE_NUMBER => {
-                if let Part::Footnote(n) = line.part {
-                    out.push_str(&(n + 1).to_string());
-                }
-            }
-            special::HEADER | special::FOOTER => {}
-            c => out.push(c),
+    let laid = Line {
+        range: line.range.clone(),
+        edges: line.edges.clone(),
+        top: 0.0,
+        height: line.height,
+        baseline: line.baseline,
+    };
+    view::pieces(paragraph, &laid, line.last, |c| match c {
+        special::PAGE_NUMBER => Some(page.number.to_string()),
+        special::FOOTNOTE => {
+            note += 1;
+            Some(note.to_string())
         }
-    }
-    out
+        special::FOOTNOTE_NUMBER => match line.part {
+            Part::Footnote(n) => Some((n + 1).to_string()),
+            _ => Some(String::new()),
+        },
+        special::HEADER | special::FOOTER => Some(String::new()),
+        _ => None,
+    })
+}
+
+/// A printed line's text, as [`pieces`] shows it.
+pub fn line_text(doc: &Document, page: &PrintedPage, line: &PrintedLine) -> String {
+    pieces(doc, page, line).into_iter().map(|p| p.text).collect()
 }
 
 #[cfg(test)]

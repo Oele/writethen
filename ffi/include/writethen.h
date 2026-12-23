@@ -53,6 +53,11 @@ void wt_size(WtSession *session, uint16_t points);
 int32_t wt_style(WtSession *session, int32_t item);
 void wt_color(WtSession *session, uint16_t red, uint16_t green, uint16_t blue);
 
+/* The printed pages as JSON: {"paper":[w,h],"pages":[{"number":1,"rule":y or null,"lines":[...]}]},
+   lines as in wt_view_json, in points from the paper's top and left edges; free with
+   wt_string_free. */
+char *wt_print_json(WtSession *session);
+
 /* Strings for the caller; give them back with wt_string_free. */
 char *wt_undo_item(WtSession *session);
 char *wt_view_json(WtSession *session);
