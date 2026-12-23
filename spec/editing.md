@@ -86,6 +86,17 @@ Undo has one level. Its menu item names the last step ("Undo Typing", "Undo Styl
 - Typed characters, Return, Delete and forward delete make one Typing step, until the insertion point is moved (by a key or a click) or another command runs; the next character typed then starts a new step. Moving the insertion point does not take the step away: ⌘Z after a click still undoes the typing before it.
 - Undo puts back the text and the selection as they were before the step: the insertion point where the typing started, the cut or replaced text selected, the selection a Style command applied to. Redo puts back the text and selection as they were after it: the insertion point after the typing.
 
+## Headers, footers and footnotes
+
+Experiments V2c, V2d, V3 and V4 (each variant once) made headers, footers and footnotes with the Format menu, edited them in the Header/Footer and Footnote views (spec/screen.md) and saved the documents. V4 logged its actions: the core's session replays all nine of its logs to the same stories, formats and header heights.
+
+- Insert New Header (⇧⌘H) and Insert New Footer (⇧⌘F) put a marker at the insertion point in the main text and add a header (or footer) of four empty paragraphs in Header (or Footer) Style; the window switches to Header/Footer View with the insertion point in the new header's last paragraph, or the new footer's first.
+- Insert New Footnote (⇧⌘N) puts a reference at the insertion point, raised and in 10 point (Geneva 10 Superscript in V3, after Geneva 12 text), and adds a note of one paragraph: its number, raised and in 9 point, then the insertion point, where typed text is 10 point and not raised. The window switches to Footnote View.
+- In those views the stories shown one below the other are one text to the arrow keys: ↑ on a note's line went to the line above it in the note before, at the same horizontal position, and ↑ from a footer's first line to its header's last. ↑ on the view's first line goes to the start of the first story, as in the main text (spec/keyboard.md), before a note's number. A click puts the insertion point in the story clicked.
+- A header grows to hold its text: with six lines of Geneva 12 (96 points) the header height (0x120) became 97 points, one more than the lines, as the default 65 is for four, and the main text moved down on every page by as much. Set Header/Footer Height (Page Setup, 0x132) was off, as in a new document. Whether a header also shrinks, and how the footer grows, is not yet tested.
+- Document View brings back the main text with the insertion point after the marker or reference just made. Text typed there takes the format of the text before the reference, not the reference's raised 10 point (four V4 variants).
+- Deleting a marker or a footnote reference from the main text first asks, with a stop alert, "This operation will delete a header, footer, or footnote marker." (Cancel and OK, OK the default). OK deletes it with its header, footer or note; the following notes are numbered one lower. Cancel (⌘.) leaves everything as it was. Select All and Delete over a header marker deleted the header with the text (V4 hfdelete).
+
 ## Open questions
 
 - Which ruler stays when a selection from the start of a filled paragraph into the next one is deleted (the core keeps the last paragraph's, as for an empty first paragraph).

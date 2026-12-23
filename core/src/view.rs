@@ -47,8 +47,19 @@ pub struct View {
     /// What the pages show besides the main text: headers, footers and footnotes, with page
     /// and note numbers filled in.
     pub decorations: Vec<ViewLine>,
-    /// The footnote rules, one pixel tall.
+    /// Black rectangles: the footnote rules, one pixel tall, and the lines around the stories
+    /// of the Header/Footer and Footnote views.
     pub rules: Vec<Rect>,
+    /// The bars below a header and above a footer in Header/Footer View.
+    pub bars: Vec<Bar>,
+}
+
+/// A header's or footer's bar in Header/Footer View: an icon of a page with its header (or
+/// footer) marked, and the check boxes Even and Odd (V2c).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bar {
+    pub rect: Rect,
+    pub footer: bool,
 }
 
 /// The view of a laid-out story with a selection. How WriteNow highlights a selection that
@@ -102,7 +113,15 @@ pub fn view_with(
         let line = &layout.paragraphs[at.paragraph][l];
         Rect { x: layout.x_of(at), y: layout.tops[at.paragraph] + line.top, width: 1.0, height: line.height }
     });
-    View { lines, highlight, caret, pages: Vec::new(), decorations: Vec::new(), rules: Vec::new() }
+    View {
+        lines,
+        highlight,
+        caret,
+        pages: Vec::new(),
+        decorations: Vec::new(),
+        rules: Vec::new(),
+        bars: Vec::new(),
+    }
 }
 
 /// A line's pieces of text. `special` may give what a character shows instead of itself

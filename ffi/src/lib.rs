@@ -11,7 +11,7 @@ use std::ffi::{CStr, CString, c_char, c_void};
 use writethen_core::format::{CharFormat, Underline, VerticalPosition};
 use writethen_core::layout::Metrics;
 use writethen_core::print;
-use writethen_core::session::Session;
+use writethen_core::session::{Session, ViewKind};
 use writethen_core::view::{Piece, View};
 
 /// QuickDraw's style bits, as the shell's measuring functions get them.
@@ -160,15 +160,29 @@ pub unsafe extern "C" fn wt_key(session: *mut WtSession, key: *const c_char) -> 
 }
 
 /// A click, `count` in a row, at points from the paper's left edge and from the top of the
-/// page view, as `wt_view_json` places what it draws.
+/// view, as `wt_view_json` places what it draws.
 ///
 /// # Safety
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_click(session: *mut WtSession, x: f64, y: f64, count: u8) {
     if let Some(s) = unsafe { self::session(session) } {
-        let (x, y) = s.page_view().to_column(x, y);
-        s.click_text(x, y, count);
+        s.click_view(x, y, count);
+    }
+}
+
+/// View ▸ Document View (0), Header/Footer View (1) or Footnote View (2).
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_show_view(session: *mut WtSession, kind: i32) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.show(match kind {
+            1 => ViewKind::HeaderFooter,
+            2 => ViewKind::Footnotes,
+            _ => ViewKind::Document,
+        });
     }
 }
 
@@ -179,8 +193,7 @@ pub unsafe extern "C" fn wt_click(session: *mut WtSession, x: f64, y: f64, count
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_extend(session: *mut WtSession, x: f64, y: f64) {
     if let Some(s) = unsafe { self::session(session) } {
-        let (x, y) = s.page_view().to_column(x, y);
-        s.extend_text(x, y);
+        s.extend_view(x, y);
     }
 }
 
@@ -277,7 +290,8 @@ pub unsafe extern "C" fn wt_undo_item(session: *mut WtSession) -> *mut c_char {
 /// The view as JSON: `{"lines":[{"top":…,"height":…,"baseline":…,"pieces":[{"x":…,
 /// "text":"…","font":"Geneva","size":12,"style":0,"color":[0,0,0],"vertical":0}]}],
 /// "highlight":[{"x":…,"y":…,"width":…,"height":…}],"caret":{…} or null,
-/// "pages":[{"x":0,"y":…,"width":…,"height":…}],"scroll":…}`. `style` holds the WT_ bits;
+/// "pages":[{"x":0,"y":…,"width":…,"height":…}],"scroll":…}`, with "view", "decorations",
+/// "rules", "bars" and "alert" as writethen.h says. `style` holds the WT_ bits;
 /// `vertical` is 1 for superscript, -1 for subscript; colours are 16-bit RGB. Positions are
 /// points in the page view: pages as large as the paper, one below the other with a grey
 /// band of 10 between them; `scroll` is how far down the window shows it.
@@ -286,7 +300,14 @@ pub unsafe extern "C" fn wt_undo_item(session: *mut WtSession) -> *mut c_char {
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_view_json(session: *mut WtSession) -> *mut c_char {
-    unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| into_c(view_json(&s.view(), s.scroll)))
+    unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| {
+        let kind = match s.view_kind {
+            ViewKind::Document => "document",
+            ViewKind::HeaderFooter => "headerfooter",
+            ViewKind::Footnotes => "footnotes",
+        };
+        into_c(view_json(&s.view(), s.scroll, kind, s.alert.as_deref()))
+    })
 }
 
 /// Saves the document as WriteNow 4; returns the bytes and puts their number in `len`.
@@ -404,7 +425,7 @@ pub unsafe extern "C" fn wt_print_json(session: *mut WtSession) -> *mut c_char {
     ))
 }
 
-fn view_json(view: &View, scroll: f64) -> String {
+fn view_json(view: &View, scroll: f64, kind: &str, alert: Option<&str>) -> String {
     let rect = |r: &writethen_core::view::Rect| {
         format!(r#"{{"x":{},"y":{},"width":{},"height":{}}}"#, r.x, r.y, r.width, r.height)
     };
@@ -416,15 +437,21 @@ fn view_json(view: &View, scroll: f64) -> String {
     let decorations: Vec<String> =
         view.decorations.iter().map(|l| line_json(l.top, l.height, l.baseline, &l.pieces)).collect();
     let rules: Vec<String> = view.rules.iter().map(rect).collect();
+    let bars: Vec<String> =
+        view.bars.iter().map(|b| format!(r#"{{"rect":{},"footer":{}}}"#, rect(&b.rect), b.footer)).collect();
+    let alert = alert.map_or_else(|| "null".to_owned(), json_string);
     format!(
-        r#"{{"lines":[{}],"highlight":[{}],"caret":{},"pages":[{}],"decorations":[{}],"rules":[{}],"scroll":{}}}"#,
+        r#"{{"view":"{}","lines":[{}],"highlight":[{}],"caret":{},"pages":[{}],"decorations":[{}],"rules":[{}],"bars":[{}],"scroll":{},"alert":{}}}"#,
+        kind,
         lines.join(","),
         highlight.join(","),
         caret,
         pages.join(","),
         decorations.join(","),
         rules.join(","),
-        scroll
+        bars.join(","),
+        scroll,
+        alert
     )
 }
 
@@ -470,9 +497,9 @@ mod tests {
             assert_eq!(take(wt_undo_item(s)), "Undo Typing");
             let json = take(wt_view_json(s));
             // The first line lies the header (65) and the Page Wrap Factor (24) down the page.
-            assert!(json.starts_with(r#"{"lines":[{"top":89,"#), "{json}");
+            assert!(json.starts_with(r#"{"view":"document","lines":[{"top":89,"#), "{json}");
             assert!(
-                json.ends_with(r#""pages":[{"x":0,"y":0,"width":612,"height":792}],"decorations":[],"rules":[],"scroll":85}"#),
+                json.ends_with(r#""pages":[{"x":0,"y":0,"width":612,"height":792}],"decorations":[],"rules":[],"bars":[],"scroll":85,"alert":null}"#),
                 "{json}"
             );
             // Smart quotes turn the straight ones curly.

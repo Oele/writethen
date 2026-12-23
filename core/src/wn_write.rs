@@ -571,8 +571,7 @@ fn put_text(out: &mut Vec<u8>, text: &str) {
 
 /// A new document's default header or footer: four empty paragraphs in its style, centred.
 fn header_footer_default(_style: u8) -> Story {
-    let format = ParaFormat { alignment: Alignment::Center, ..ParaFormat::default() };
-    Story { paragraphs: (0..4).map(|_| Paragraph::new("", CharFormat::default(), format.clone())).collect() }
+    Story::header_footer()
 }
 
 /// The height of a story's lines in pixels, as the index blocks record it.

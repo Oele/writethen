@@ -14,7 +14,7 @@ use crate::layout::Metrics;
 use crate::navigate::Layout;
 use crate::paginate::{ColumnLine, NotePart, PageFrame, RULE_ABOVE_NOTES, paginate};
 use crate::print::{self, Part, PrintedLine, PrintedPage};
-use crate::view::{Rect, ViewLine};
+use crate::view::{Bar, Rect, ViewLine};
 
 /// The grey band between pages: a black line, eight rows of pattern, a black line (V1).
 pub const BAND: f64 = 10.0;
@@ -235,6 +235,65 @@ impl PageView {
     }
 }
 
+/// How a story shows in the Header/Footer or Footnote view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockKind {
+    Header,
+    Footer,
+    Note,
+}
+
+/// The bar of a header or footer in Header/Footer View, in pixels (V2c).
+pub const BAR: f64 = 19.0;
+/// Grey between one story and the next in those views (V2c, V3).
+pub const BLOCK_GAP: f64 = 6.0;
+
+/// The Header/Footer or Footnote view: its stories one below the other.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Stack {
+    /// Each story's text's top, from the top of the window's text area.
+    pub tops: Vec<f64>,
+    /// Each story's area, from its black line above it to the three black rows below it.
+    pub spans: Vec<(f64, f64)>,
+    pub white: Vec<Rect>,
+    pub black: Vec<Rect>,
+    pub bars: Vec<Bar>,
+}
+
+/// Stacks the stories of a Header/Footer or Footnote view, given each one's kind and the
+/// height of its lines (V2c, V3): a black line above each; a header's text, a black line and
+/// its bar; a footer's bar, a black line and its text; a note's text; three black rows below
+/// each, and six rows of grey before the next. The first black line lies just above the text
+/// area.
+pub fn stack(stories: &[(BlockKind, f64)], width: f64) -> Stack {
+    let mut out = Stack::default();
+    let rect = |y: f64, height: f64| Rect { x: 0.0, y, width, height };
+    let mut y = -1.0;
+    for &(kind, height) in stories {
+        let start = y;
+        out.black.push(rect(y, 1.0));
+        y += 1.0;
+        if kind == BlockKind::Footer {
+            out.bars.push(Bar { rect: rect(y, BAR), footer: true });
+            out.black.push(rect(y + BAR, 1.0));
+            y += BAR + 1.0;
+        }
+        out.tops.push(y);
+        out.white.push(rect(y, height));
+        y += height;
+        if kind == BlockKind::Header {
+            out.black.push(rect(y, 1.0));
+            out.bars.push(Bar { rect: rect(y + 1.0, BAR), footer: false });
+            y += 1.0 + BAR;
+        }
+        out.black.push(rect(y, 3.0));
+        y += 3.0;
+        out.spans.push((start, y));
+        y += BLOCK_GAP;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -330,5 +389,21 @@ mod tests {
             let reference = view.lines.iter().find(|l| text(l).starts_with("Line 010")).unwrap();
             assert_eq!(text(reference), "Line 0101");
         }
+    }
+
+    /// V2c and V3, measured from the top of the text area (screen y 60): a header of four
+    /// lines and a footer; two notes of one line each.
+    #[test]
+    fn stacked_views() {
+        let hf = stack(&[(BlockKind::Header, 64.0), (BlockKind::Footer, 64.0)], 612.0);
+        assert_eq!(hf.tops, [0.0, 114.0]);
+        let black: Vec<(f64, f64)> = hf.black.iter().map(|r| (r.y, r.height)).collect();
+        assert_eq!(black, [(-1.0, 1.0), (64.0, 1.0), (84.0, 3.0), (93.0, 1.0), (113.0, 1.0), (178.0, 3.0)]);
+        let bars: Vec<f64> = hf.bars.iter().map(|b| b.rect.y).collect();
+        assert_eq!(bars, [65.0, 94.0]);
+        let notes = stack(&[(BlockKind::Note, 18.0), (BlockKind::Note, 18.0)], 612.0);
+        assert_eq!(notes.tops, [0.0, 28.0]);
+        let black: Vec<(f64, f64)> = notes.black.iter().map(|r| (r.y, r.height)).collect();
+        assert_eq!(black, [(-1.0, 1.0), (18.0, 3.0), (27.0, 1.0), (46.0, 3.0)]);
     }
 }

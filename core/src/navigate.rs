@@ -80,7 +80,7 @@ impl Layout {
     /// The edge on a line nearest to `x`; a tie goes to the right (M2: a click exactly halfway
     /// across a character goes after it). On every line but a paragraph's last, the edge at the
     /// very end (the start of the next line) is left out.
-    fn nearest(&self, paragraph: usize, line: usize, x: f64) -> Position {
+    pub(crate) fn nearest(&self, paragraph: usize, line: usize, x: f64) -> Position {
         let lines = &self.paragraphs[paragraph];
         let edges = &lines[line].edges;
         let usable = if line + 1 < lines.len() { &edges[..edges.len() - 1] } else { &edges[..] };
@@ -94,7 +94,7 @@ impl Layout {
     }
 
     /// The line before (`-1`) or after (`1`) a line, across paragraphs.
-    fn step(&self, paragraph: usize, line: usize, dir: i32) -> Option<(usize, usize)> {
+    pub(crate) fn step(&self, paragraph: usize, line: usize, dir: i32) -> Option<(usize, usize)> {
         if dir < 0 {
             if line > 0 {
                 Some((paragraph, line - 1))

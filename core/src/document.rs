@@ -269,6 +269,15 @@ impl Default for Story {
 }
 
 impl Story {
+    /// A new header or footer, as WriteNow makes one: four empty centred paragraphs (V2d,
+    /// F3).
+    pub fn header_footer() -> Story {
+        let format = ParaFormat { alignment: crate::format::Alignment::Center, ..ParaFormat::default() };
+        Story {
+            paragraphs: (0..4).map(|_| Paragraph::new("", CharFormat::default(), format.clone())).collect(),
+        }
+    }
+
     /// The text with a carriage return between paragraphs, as the Mac writes it.
     pub fn text(&self) -> String {
         let parts: Vec<&str> = self.paragraphs.iter().map(Paragraph::text).collect();

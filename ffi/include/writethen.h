@@ -40,8 +40,10 @@ void wt_type(WtSession *session, const char *text);
 /* Key names as the lab harness logs them: "Left", "shift+Right", "alt+z" (alt = Command,
    super = Option). 0, or -1 for a key the core does not know. */
 int32_t wt_key(WtSession *session, const char *key);
-/* Points from the paper's left edge and from the top of the page view (see wt_view_json). */
+/* Points from the paper's left edge and from the top of the view (see wt_view_json). */
 void wt_click(WtSession *session, double x, double y, uint8_t count);
+/* View > Document View (0), Header/Footer View (1), Footnote View (2). */
+void wt_show_view(WtSession *session, int32_t kind);
 void wt_extend(WtSession *session, double x, double y);
 
 /* Font, Size and Style menus, on the selection or for the text typed next. wt_style items:
@@ -62,7 +64,10 @@ char *wt_print_json(WtSession *session);
    highlight, insertion point and pages in the page view (pages as large as the paper, one
    below the other with a 10-point grey band between them), the "decorations" (headers,
    footers and footnotes, as lines) and footnote "rules" the pages show, and how far it is
-   scrolled. */
+   scrolled. In the Header/Footer and Footnote views ("view" says which) the "pages" are the
+   stories' white areas, the "rules" black lines and rows around them, and "bars" the headers'
+   and footers' bars, from the top of the window's text area. "alert" is the message of an
+   alert waiting for "Return" (OK) or "alt+period" (Cancel) through wt_key, or null. */
 char *wt_undo_item(WtSession *session);
 char *wt_view_json(WtSession *session);
 void wt_string_free(char *s);

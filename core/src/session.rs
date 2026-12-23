@@ -2,12 +2,14 @@
 //! uses, and the actions a user makes, as the lab's harness logs them (`harness/m` with
 //! `M_LOG`). The lab tests replay those logs and compare the text with WriteNow's.
 
-use crate::document::{Document, Paper, Position, Story};
+use crate::document::{Document, Paper, Position, Story, special};
 use crate::find::{self, FindOptions};
 use crate::format::{Alignment, CharFormat, ParaFormat, Rgb, Underline, VerticalPosition};
 use crate::layout::Metrics;
 use crate::navigate::{self, Click, Layout, Move, Selection, Unit};
-use crate::screen::PageView;
+use crate::print::Part;
+use crate::screen::{self, BlockKind, PageView, Stack};
+use crate::units::Twips;
 
 /// The lab's window: the paper's left edge is at screen x 1, and the page view (`screen.rs`)
 /// starts at screen y 60, below the ruler (spec/mouse.md, spec/screen.md).
@@ -32,7 +34,29 @@ pub fn opening_scroll(paper: &Paper) -> f64 {
     scroll
 }
 
+/// What the document window shows (the View menu): the pages, or the headers and footers that
+/// markers bring in, or the footnotes (spec/screen.md, V2c).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ViewKind {
+    #[default]
+    Document,
+    HeaderFooter,
+    Footnotes,
+}
+
+/// What waits for an alert's OK.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pending {
+    /// Delete (forward or not) with the selection as it is.
+    Delete { forward: bool },
+}
+
+/// The alert that deleting a marker brings (V3).
+pub const DELETE_MARKER_ALERT: &str = "This operation will delete a header, footer, or footnote marker.";
+
 pub struct Session<M: Metrics> {
+    /// The story being edited: the main text, or in the Header/Footer and Footnote views the
+    /// header, footer or note the insertion point is in (`target`).
     pub story: Story,
     pub selection: Selection,
     click: Click,
@@ -64,6 +88,15 @@ pub struct Session<M: Metrics> {
     pub find: FindWindow,
     /// The message of an alert that waits for its OK button.
     pub alert: Option<String>,
+    /// What the alert's OK does.
+    pending: Option<Pending>,
+    pub view_kind: ViewKind,
+    /// Which of the document's stories `story` is; its slot in `rest` holds an empty story
+    /// meanwhile.
+    target: Part,
+    /// The main text's selection and scroll while another view shows.
+    main_selection: Selection,
+    main_scroll: f64,
 }
 
 /// The Find/Replace window (spec/dialogs.md, spec/find.md).
@@ -169,6 +202,11 @@ impl<M: Metrics> Session<M> {
             change_case_dialog: false,
             find: FindWindow::default(),
             alert: None,
+            pending: None,
+            view_kind: ViewKind::Document,
+            target: Part::Body,
+            main_selection: Selection::caret(start),
+            main_scroll: opening_scroll(&paper),
         }
     }
 
@@ -282,6 +320,7 @@ impl<M: Metrics> Session<M> {
 
     /// Records the state after the step, which Redo puts back.
     fn finish(&mut self) {
+        self.grow_band();
         let after = self.snapshot();
         if let Some(step) = &mut self.undo {
             step.after = after;
@@ -571,7 +610,255 @@ impl<M: Metrics> Session<M> {
 
     /// The document as it is now, for saving.
     pub fn document(&self) -> Document {
-        Document { body: self.story.clone(), ..self.rest.clone() }
+        let mut doc = Document { paper: self.paper, ..self.rest.clone() };
+        *slot(&mut doc, self.target) = self.story.clone();
+        doc
+    }
+
+    /// The main text.
+    fn main_story(&self) -> &Story {
+        if self.target == Part::Body { &self.story } else { &self.rest.body }
+    }
+
+    /// One of the document's stories as it is now.
+    fn story_of(&self, part: Part) -> &Story {
+        if part == self.target {
+            &self.story
+        } else {
+            match part {
+                Part::Body => &self.rest.body,
+                Part::Header(i) => &self.rest.headers[i],
+                Part::Footer(i) => &self.rest.footers[i],
+                Part::Footnote(i) => &self.rest.footnotes[i],
+            }
+        }
+    }
+
+    /// The width a story is laid out in: the main text a column's, the others the paper's.
+    fn width_of(&self, part: Part) -> Twips {
+        if part == Part::Body { self.paper.column_width() } else { self.paper.width }
+    }
+
+    fn layout_of(&self, part: Part) -> Layout {
+        Layout::new(self.story_of(part), &self.metrics, self.width_of(part))
+    }
+
+    /// Makes another of the document's stories the one being edited. Undo does not reach
+    /// back over the change (untested).
+    fn retarget(&mut self, to: Part) {
+        if to == self.target {
+            return;
+        }
+        let current = std::mem::take(&mut self.story);
+        *slot(&mut self.rest, self.target) = current;
+        self.story = std::mem::take(slot(&mut self.rest, to));
+        self.target = to;
+        self.undo = None;
+        self.typing = None;
+        self.typing_open = false;
+        self.ruler = None;
+    }
+
+    /// The stories the current view shows, in order: in Header/Footer View the headers and
+    /// footers that markers bring in, in the order of the markers; in Footnote View the notes.
+    fn view_parts(&self) -> Vec<Part> {
+        match self.view_kind {
+            ViewKind::Document => vec![Part::Body],
+            ViewKind::HeaderFooter => {
+                let (mut headers, mut footers) = (0, 0);
+                let mut parts = Vec::new();
+                for c in self.main_story().paragraphs.iter().flat_map(|p| p.text().chars()) {
+                    if c == special::HEADER {
+                        headers += 1;
+                        parts.push(Part::Header(headers));
+                    } else if c == special::FOOTER {
+                        footers += 1;
+                        parts.push(Part::Footer(footers));
+                    }
+                }
+                parts
+            }
+            ViewKind::Footnotes => (0..self.rest.footnotes.len()).map(Part::Footnote).collect(),
+        }
+    }
+
+    /// The current view's stories and where they lie (`screen::stack`).
+    fn stack(&self) -> (Vec<Part>, Stack) {
+        let parts = self.view_parts();
+        let stories: Vec<(BlockKind, f64)> = parts
+            .iter()
+            .map(|&part| {
+                let kind = match part {
+                    Part::Header(_) => BlockKind::Header,
+                    Part::Footer(_) => BlockKind::Footer,
+                    _ => BlockKind::Note,
+                };
+                (kind, height(&self.layout_of(part)))
+            })
+            .collect();
+        let stack = screen::stack(&stories, self.paper.width.as_points());
+        (parts, stack)
+    }
+
+    /// View ▸ Document View, Header/Footer View or Footnote View. The main text's selection
+    /// and scroll come back with Document View (V2); another view opens with the insertion
+    /// point at the start of its first story (untested).
+    pub fn show(&mut self, kind: ViewKind) {
+        if kind == self.view_kind {
+            return;
+        }
+        if self.view_kind == ViewKind::Document {
+            self.main_selection = self.selection;
+            self.main_scroll = self.scroll;
+        }
+        self.view_kind = kind;
+        if kind == ViewKind::Document {
+            self.retarget(Part::Body);
+            self.selection = self.main_selection;
+            self.scroll = self.main_scroll;
+            return;
+        }
+        if let Some(&first) = self.view_parts().first() {
+            self.retarget(first);
+            self.caret(Position::new(0, 0));
+        }
+        self.scroll = 0.0;
+    }
+
+    /// Format ▸ Insert New Footnote (⇧⌘N): a reference at the insertion point, raised and in
+    /// 10 point, and a note that starts with its number, raised and in 9 point, where typing
+    /// goes on in 10 point (V3, F3); the window shows the notes.
+    pub fn insert_footnote(&mut self) -> Result<(), String> {
+        if self.view_kind != ViewKind::Document || !self.selection.is_empty() {
+            return Err("Insert New Footnote outside the main text's insertion point".to_owned());
+        }
+        let at = self.selection.start();
+        let format = CharFormat { size: 10, vertical: VerticalPosition::Superscript, ..self.typing_format() };
+        let index = count_before(&self.story, at, special::FOOTNOTE);
+        let after = self.story.insert(at, &special::FOOTNOTE.to_string(), &format);
+        let mut note = Story::default();
+        let number = CharFormat { size: 9, vertical: VerticalPosition::Superscript, ..CharFormat::default() };
+        note.paragraphs[0].insert(0, &special::FOOTNOTE_NUMBER.to_string(), &number);
+        self.rest.footnotes.insert(index, note);
+        self.undo = None;
+        self.main_selection = Selection::caret(after);
+        self.main_scroll = self.scroll;
+        self.view_kind = ViewKind::Footnotes;
+        self.retarget(Part::Footnote(index));
+        self.selection = Selection::caret(Position::new(0, special::FOOTNOTE_NUMBER.len_utf8()));
+        self.typing = Some(CharFormat { size: 10, ..CharFormat::default() });
+        self.scroll = 0.0;
+        Ok(())
+    }
+
+    /// Format ▸ Insert New Header (⇧⌘H) or Insert New Footer (⇧⌘F): a marker at the insertion
+    /// point and a header (footer) of four empty centred paragraphs, with the insertion point
+    /// in its last (first) paragraph, in Header/Footer View (V2c, V2d).
+    pub fn insert_header_footer(&mut self, footer: bool) -> Result<(), String> {
+        if self.view_kind != ViewKind::Document || !self.selection.is_empty() {
+            return Err("Insert New Header or Footer outside the main text's insertion point".to_owned());
+        }
+        let marker = if footer { special::FOOTER } else { special::HEADER };
+        let at = self.selection.start();
+        let index = count_before(&self.story, at, marker) + 1;
+        let format = self.typing_format();
+        let after = self.story.insert(at, &marker.to_string(), &format);
+        let stories = if footer { &mut self.rest.footers } else { &mut self.rest.headers };
+        if stories.is_empty() {
+            stories.push(Story::header_footer());
+        }
+        stories.insert(index.min(stories.len()), Story::header_footer());
+        self.undo = None;
+        self.main_selection = Selection::caret(after);
+        self.main_scroll = self.scroll;
+        self.view_kind = ViewKind::HeaderFooter;
+        self.retarget(if footer { Part::Footer(index) } else { Part::Header(index) });
+        let paragraph = if footer { 0 } else { self.story.paragraphs.len() - 1 };
+        self.caret(Position::new(paragraph, 0));
+        self.scroll = 0.0;
+        Ok(())
+    }
+
+    /// Whether deleting (forward or not) now would delete a header or footer marker or a
+    /// footnote reference from the main text.
+    fn deletes_marker(&self, forward: bool) -> bool {
+        if self.target != Part::Body {
+            return false;
+        }
+        let (from, to) = self.delete_range(forward);
+        let mut found = false;
+        for_each_char(&self.story, from, to, |c| {
+            found |= matches!(c, special::FOOTNOTE | special::HEADER | special::FOOTER);
+        });
+        found
+    }
+
+    /// What deleting would take: the selection, or the character before (after) the insertion
+    /// point.
+    fn delete_range(&self, forward: bool) -> (Position, Position) {
+        let (start, end) = (self.selection.start(), self.selection.end());
+        if start != end {
+            return (start, end);
+        }
+        let story = &self.story;
+        if forward {
+            let p = &story.paragraphs[start.paragraph];
+            match p.text()[start.offset..].chars().next() {
+                Some(c) => (start, Position::new(start.paragraph, start.offset + c.len_utf8())),
+                None if start.paragraph + 1 < story.paragraphs.len() => {
+                    (start, Position::new(start.paragraph + 1, 0))
+                }
+                None => (start, start),
+            }
+        } else if start.offset > 0 {
+            let p = &story.paragraphs[start.paragraph];
+            let c = p.text()[..start.offset].chars().next_back().map_or(1, char::len_utf8);
+            (Position::new(start.paragraph, start.offset - c), start)
+        } else if start.paragraph > 0 {
+            let prev = start.paragraph - 1;
+            (Position::new(prev, story.paragraphs[prev].text().len()), start)
+        } else {
+            (start, start)
+        }
+    }
+
+    /// Deletes the headers, footers and notes whose markers deleting would take with it.
+    fn drop_marked_stories(&mut self, forward: bool) {
+        let (from, to) = self.delete_range(forward);
+        let start = Position::new(0, 0);
+        let before = |c| count_between(&self.story, start, from, c);
+        let within = |c| count_between(&self.story, from, to, c);
+        let (notes, headers, footers) =
+            (before(special::FOOTNOTE), before(special::HEADER) + 1, before(special::FOOTER) + 1);
+        let (n, h, f) = (within(special::FOOTNOTE), within(special::HEADER), within(special::FOOTER));
+        let rest = &mut self.rest;
+        rest.footnotes.drain(notes.min(rest.footnotes.len())..(notes + n).min(rest.footnotes.len()));
+        rest.headers.drain(headers.min(rest.headers.len())..(headers + h).min(rest.headers.len()));
+        rest.footers.drain(footers.min(rest.footers.len())..(footers + f).min(rest.footers.len()));
+    }
+
+    /// Deletes (forward or not), as Delete and ⌦ do.
+    fn delete(&mut self, forward: bool) {
+        self.begin_typing();
+        let at = navigate::delete(&mut self.story, self.selection, forward);
+        self.caret(at);
+        self.finish();
+        self.typing_open = true;
+    }
+
+    /// A header or footer grows to hold its lines, one point more than they are tall (V3: six
+    /// lines of Geneva 12 made the header 97 points). For footers, by analogy (untested).
+    fn grow_band(&mut self) {
+        let footer = match self.target {
+            Part::Header(_) => false,
+            Part::Footer(_) => true,
+            _ => return,
+        };
+        let needed = Twips((height(&self.layout()) + 1.0).round() as i32 * 20);
+        let band = if footer { &mut self.paper.footer } else { &mut self.paper.header };
+        if needed > *band {
+            *band = needed;
+        }
     }
 
     /// The metrics the session lays out with.
@@ -579,9 +866,12 @@ impl<M: Metrics> Session<M> {
         &self.metrics
     }
 
-    /// What a shell draws (`view.rs`).
-    /// What a shell draws (`view.rs`), in the page view's coordinates (`screen.rs`).
+    /// What a shell draws (`view.rs`), in the page view's coordinates (`screen.rs`), or in
+    /// the Header/Footer and Footnote views from the top of the window's text area.
     pub fn view(&self) -> crate::view::View {
+        if self.view_kind != ViewKind::Document {
+            return self.stories_view();
+        }
         let layout = self.layout();
         let pages = self.page_view();
         // Footnote references show their notes' numbers, and the page number field its page's
@@ -593,6 +883,8 @@ impl<M: Metrics> Session<M> {
                 Some(note.to_string())
             }
             crate::document::special::PAGE_NUMBER => Some((pages.page_of_line(line) + 1).to_string()),
+            // Markers show nothing unless Show Markers is on (V2c).
+            special::HEADER | special::FOOTER => Some(String::new()),
             _ => None,
         });
         for line in &mut view.lines {
@@ -621,8 +913,9 @@ impl<M: Metrics> Session<M> {
         view
     }
 
+    /// The layout of the story being edited.
     pub fn layout(&self) -> Layout {
-        Layout::new(&self.story, &self.metrics, self.paper.column_width())
+        self.layout_of(self.target)
     }
 
     fn caret(&mut self, at: Position) {
@@ -655,12 +948,20 @@ impl<M: Metrics> Session<M> {
         self.typing_open = true;
     }
 
+    /// The format typed text gets: the one chosen at the insertion point, or the format before
+    /// it, skipping footnote references (V4: text typed right after a reference took the
+    /// format of the text before it, in four variants).
     fn typing_format(&self) -> CharFormat {
         if let Some(f) = &self.typing {
             return f.clone();
         }
         let at = self.selection.start();
-        self.story.paragraphs[at.paragraph].format_at(at.offset).clone()
+        let paragraph = &self.story.paragraphs[at.paragraph];
+        let mut offset = at.offset;
+        while offset > 0 && paragraph.text()[..offset].ends_with(special::FOOTNOTE) {
+            offset -= special::FOOTNOTE.len_utf8();
+        }
+        paragraph.format_at(if offset > 0 { offset } else { at.offset }).clone()
     }
 
     /// One key as xdotool names it, with modifiers: `alt` is ⌘, `super` is ⌥. Returns an
@@ -671,11 +972,22 @@ impl<M: Metrics> Session<M> {
         let has = |m: &str| parts.contains(&m);
         let (shift, command, option) = (has("shift"), has("alt"), has("super"));
         if self.alert.is_some() {
-            // Return is the alert's OK; other keys are not modelled while it is up.
-            if key != "Return" {
-                return Err(format!("key {key} over an alert"));
+            // Return is the alert's OK, ⌘. its Cancel; other keys are not modelled while it is
+            // up.
+            match key {
+                "Return" => {
+                    self.alert = None;
+                    if let Some(Pending::Delete { forward }) = self.pending.take() {
+                        self.drop_marked_stories(forward);
+                        self.delete(forward);
+                    }
+                }
+                "alt+period" => {
+                    self.alert = None;
+                    self.pending = None;
+                }
+                _ => return Err(format!("key {key} over an alert")),
             }
-            self.alert = None;
             return Ok(());
         }
         if self.change_case_dialog {
@@ -721,6 +1033,9 @@ impl<M: Metrics> Session<M> {
             _ => None,
         };
         if let Some(mv) = mv {
+            if self.cross_story(mv, shift) {
+                return Ok(());
+            }
             let layout = self.layout();
             self.selection = navigate::move_selection(&self.story, &layout, self.selection, mv, shift);
             self.typing = None;
@@ -730,22 +1045,21 @@ impl<M: Metrics> Session<M> {
         match (name, command, option, shift) {
             // Home, End and Page Up do not move the insertion point (K1, K2).
             ("Home" | "End" | "Prior" | "Next", false, false, false) => {}
-            // Deleting belongs to the Typing step (E2).
-            ("BackSpace", false, false, false) => {
-                self.begin_typing();
-                let at = navigate::delete(&mut self.story, self.selection, false);
-                self.caret(at);
-                self.finish();
-                self.typing_open = true;
-            }
+            // Deleting belongs to the Typing step (E2). Deleting a marker asks first (V3).
             // ⌥Delete deletes forward, like ⌦ (K1, K2).
-            ("BackSpace", false, true, false) | ("Delete", false, false, false) => {
-                self.begin_typing();
-                let at = navigate::delete(&mut self.story, self.selection, true);
-                self.caret(at);
-                self.finish();
-                self.typing_open = true;
+            ("BackSpace", false, _, false) | ("Delete", false, false, false) => {
+                let forward = name == "Delete" || option;
+                if self.deletes_marker(forward) {
+                    self.alert = Some(DELETE_MARKER_ALERT.to_owned());
+                    self.pending = Some(Pending::Delete { forward });
+                } else {
+                    self.delete(forward);
+                }
             }
+            ("d", true, false, false) => self.show(ViewKind::Document),
+            ("h", true, false, true) => self.insert_header_footer(false)?,
+            ("f", true, false, true) => self.insert_header_footer(true)?,
+            ("n", true, false, true) => self.insert_footnote()?,
             ("z", true, false, false) => self.undo(),
             ("x", true, false, false) => self.cut(),
             ("c", true, false, false) => self.copy(),
@@ -776,15 +1090,60 @@ impl<M: Metrics> Session<M> {
         Ok(())
     }
 
-    fn at(&self, x: i32, y: i32) -> (f64, f64) {
-        let view = f64::from(y - CONTENT_TOP) + self.scroll;
-        self.page_view().to_column(f64::from(x - SCREEN_X), view)
+    /// The Header/Footer or Footnote view: its stories one below the other, the insertion
+    /// point or highlight in the one being edited.
+    fn stories_view(&self) -> crate::view::View {
+        let (parts, stack) = self.stack();
+        let mut out = crate::view::View {
+            lines: Vec::new(),
+            highlight: Vec::new(),
+            caret: None,
+            pages: stack.white,
+            decorations: Vec::new(),
+            rules: stack.black,
+            bars: stack.bars,
+        };
+        for (k, &part) in parts.iter().enumerate() {
+            let story = self.story_of(part);
+            let number = match part {
+                Part::Footnote(i) => (i + 1).to_string(),
+                _ => String::new(),
+            };
+            let none = Selection::caret(Position::new(0, 0));
+            let selection = if part == self.target { &self.selection } else { &none };
+            let mut view = crate::view::view_with(story, &self.layout_of(part), selection, |_, c| match c {
+                special::FOOTNOTE_NUMBER => Some(number.clone()),
+                special::HEADER | special::FOOTER => Some(String::new()),
+                _ => None,
+            });
+            let top = stack.tops[k];
+            for line in &mut view.lines {
+                line.top += top;
+            }
+            out.lines.append(&mut view.lines);
+            if part == self.target {
+                for rect in view.highlight.iter_mut().chain(view.caret.as_mut()) {
+                    rect.y += top;
+                }
+                out.highlight = view.highlight;
+                out.caret = view.caret;
+            }
+        }
+        out
+    }
+
+    /// In the Header/Footer or Footnote view, the story a point at the view's `y` is in, and
+    /// the point's place from the story's top.
+    fn stories_at(&self, y: f64) -> Option<(Part, f64)> {
+        let (parts, stack) = self.stack();
+        let k = stack.spans.iter().rposition(|&(top, _)| top <= y).unwrap_or(0);
+        Some((*parts.get(k)?, y - stack.tops.get(k)?))
     }
 
     /// The page view of the main text as it is laid out now.
     pub fn page_view(&self) -> PageView {
-        let notes = crate::print::note_heights(&self.rest, &self.metrics);
-        PageView::of_layout(&self.story, &self.layout(), &self.paper, &notes)
+        let notes = crate::print::note_heights(&self.document(), &self.metrics);
+        PageView::of_layout(self.main_story(), &self.layout_of(Part::Body), &self.paper, &notes)
     }
 
     /// A click (`count` in a row) at screen coordinates, in the text.
@@ -805,7 +1164,20 @@ impl<M: Metrics> Session<M> {
             self.scroll = 0.0;
             return;
         }
-        let (x, y) = self.at(x, y);
+        self.click_view(f64::from(x - SCREEN_X), f64::from(y - CONTENT_TOP) + self.scroll, count);
+    }
+
+    /// A click (`count` in a row) at the view's coordinates (`view`): in the page view, or in
+    /// the Header/Footer or Footnote view in the story clicked.
+    pub fn click_view(&mut self, x: f64, y: f64, count: u8) {
+        if self.view_kind != ViewKind::Document {
+            if let Some((part, y)) = self.stories_at(y) {
+                self.retarget(part);
+                self.click_text(x, y, count);
+            }
+            return;
+        }
+        let (x, y) = self.page_view().to_column(x, y);
         self.click_text(x, y, count);
     }
 
@@ -822,7 +1194,20 @@ impl<M: Metrics> Session<M> {
 
     /// Shift-click, or the end of a drag, at screen coordinates.
     pub fn extend_to(&mut self, x: i32, y: i32) {
-        let (x, y) = self.at(x, y);
+        self.extend_view(f64::from(x - SCREEN_X), f64::from(y - CONTENT_TOP) + self.scroll);
+    }
+
+    /// Shift-click, or where a drag is, at the view's coordinates (see `click_view`).
+    pub fn extend_view(&mut self, x: f64, y: f64) {
+        if self.view_kind != ViewKind::Document {
+            // Within the story being edited (across stories untested).
+            let (parts, stack) = self.stack();
+            if let Some(k) = parts.iter().position(|&p| p == self.target) {
+                self.extend_text(x, y - stack.tops[k]);
+            }
+            return;
+        }
+        let (x, y) = self.page_view().to_column(x, y);
         self.extend_text(x, y);
     }
 
@@ -832,6 +1217,33 @@ impl<M: Metrics> Session<M> {
         self.selection = navigate::extend(&self.story, &layout, &self.click, x, y);
         self.typing = None;
         self.typing_open = false;
+    }
+
+    /// ↑ or ↓ from the first or last line of a story in the Header/Footer or Footnote view goes
+    /// to the story above or below, keeping the horizontal position (V3). Returns whether it
+    /// did.
+    fn cross_story(&mut self, mv: Move, shift: bool) -> bool {
+        if self.view_kind == ViewKind::Document || shift || !matches!(mv, Move::Up | Move::Down) {
+            return false;
+        }
+        let layout = self.layout();
+        let from = self.selection.active;
+        let dir = if mv == Move::Up { -1 } else { 1 };
+        if layout.step(from.paragraph, layout.line_of(from), dir).is_some() {
+            return false;
+        }
+        let parts = self.view_parts();
+        let Some(k) = parts.iter().position(|&p| p == self.target) else { return false };
+        let next = if dir < 0 { k.checked_sub(1) } else { Some(k + 1).filter(|&j| j < parts.len()) };
+        let Some(next) = next else { return false };
+        let x = self.selection.goal_x.unwrap_or_else(|| layout.x_of(from));
+        self.retarget(parts[next]);
+        let layout = self.layout();
+        let p = if dir < 0 { layout.paragraphs.len() - 1 } else { 0 };
+        let l = if dir < 0 { layout.paragraphs[p].len() - 1 } else { 0 };
+        let at = layout.nearest(p, l, x);
+        self.selection = Selection { anchor: at, active: at, goal_x: Some(x) };
+        true
     }
 
     /// A menu item chosen in the lab: the menu title's x, and the item's x and y on the 800 by
@@ -869,6 +1281,12 @@ impl<M: Metrics> Session<M> {
                 };
                 self.style(command);
             }
+            382 => match y {
+                27 => self.show(ViewKind::Document),
+                43 => self.show(ViewKind::HeaderFooter),
+                59 => self.show(ViewKind::Footnotes),
+                _ => return Err(unknown()),
+            },
             _ => return Err(unknown()),
         }
         Ok(())
@@ -944,6 +1362,46 @@ impl<M: Metrics> Session<M> {
         }
         Ok(())
     }
+}
+
+/// A story's slot in a document.
+fn slot(doc: &mut Document, part: Part) -> &mut Story {
+    match part {
+        Part::Body => &mut doc.body,
+        Part::Header(i) => &mut doc.headers[i],
+        Part::Footer(i) => &mut doc.footers[i],
+        Part::Footnote(i) => &mut doc.footnotes[i],
+    }
+}
+
+/// The height of a laid-out story's lines.
+fn height(layout: &Layout) -> f64 {
+    layout.paragraphs.iter().flatten().map(|l| l.height).sum()
+}
+
+/// Calls `f` with each character from `from` to `to`, a paragraph break as '\r'.
+fn for_each_char(story: &Story, from: Position, to: Position, mut f: impl FnMut(char)) {
+    for (p, paragraph) in story.paragraphs.iter().enumerate().take(to.paragraph + 1).skip(from.paragraph) {
+        let text = paragraph.text();
+        let start = if p == from.paragraph { from.offset } else { 0 };
+        let end = if p == to.paragraph { to.offset } else { text.len() };
+        text[start.min(end)..end].chars().for_each(&mut f);
+        if p < to.paragraph {
+            f('\r');
+        }
+    }
+}
+
+/// How often `c` occurs from `from` to `to`.
+fn count_between(story: &Story, from: Position, to: Position, c: char) -> usize {
+    let mut n = 0;
+    for_each_char(story, from, to, |d| n += usize::from(d == c));
+    n
+}
+
+/// How often `c` occurs before `at`.
+fn count_before(story: &Story, at: Position, c: char) -> usize {
+    count_between(story, Position::new(0, 0), at, c)
 }
 
 /// The entry of a menu whose items are 16 pixels apart from `first`, at `y`.
@@ -1203,6 +1661,86 @@ mod tests {
         eprintln!("replayed {seen} action logs");
         assert!(seen >= 134, "only {seen} logs replayed");
         assert!(unsupported.is_empty(), "not replayable:\n{}", unsupported.join("\n"));
+        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// Replays V4's logs (headers, footers and footnotes made and edited in their views) and
+    /// compares every story's text, its runs' sizes and raising, and the header and footer
+    /// heights with the documents WriteNow saved.
+    #[test]
+    fn lab_replay_views() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let Ok(entries) = std::fs::read_dir(lab.join("docs/V4")) else { return };
+        let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+        paths.sort();
+        let describe = |doc: &Document| -> Vec<String> {
+            let story = |name: String, story: &Story| -> String {
+                let paragraphs: Vec<String> = story
+                    .paragraphs
+                    .iter()
+                    .map(|p| {
+                        let mut at = 0;
+                        let runs: Vec<String> = p
+                            .runs()
+                            .iter()
+                            .map(|r| {
+                                let text = &p.text()[at..at + r.len];
+                                at += r.len;
+                                format!("{text:?} {} {:?}", r.format.size, r.format.vertical)
+                            })
+                            .collect();
+                        format!("{:?} [{}]", p.format.alignment, runs.join(", "))
+                    })
+                    .collect();
+                format!("{name}: {}", paragraphs.join(" | "))
+            };
+            let mut out = vec![story("body".into(), &doc.body)];
+            out.extend(doc.headers.iter().enumerate().map(|(i, s)| story(format!("header {i}"), s)));
+            out.extend(doc.footers.iter().enumerate().map(|(i, s)| story(format!("footer {i}"), s)));
+            out.extend(doc.footnotes.iter().enumerate().map(|(i, s)| story(format!("note {i}"), s)));
+            out.push(format!(
+                "header {} footer {}",
+                doc.paper.header.as_points(),
+                doc.paper.footer.as_points()
+            ));
+            out
+        };
+        let mut failures = Vec::new();
+        let mut seen = 0;
+        for path in paths.iter().filter(|p| p.extension().is_some_and(|e| e == "log")) {
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
+            let want = crate::wn::read(&data).unwrap();
+            let mut session = Session::new(&metrics);
+            let log = std::fs::read_to_string(path).unwrap();
+            if let Err(e) = log.lines().try_for_each(|line| session.apply(line)) {
+                failures.push(format!("V4 {name}: cannot replay {e}"));
+                continue;
+            }
+            // A new session has no default header and footer yet; the writer adds them.
+            let mut got = session.document();
+            if got.headers.is_empty() {
+                got.headers.push(Story::header_footer());
+            }
+            if got.footers.is_empty() {
+                got.footers.push(Story::header_footer());
+            }
+            let (w, g) = (describe(&want), describe(&got));
+            if w != g {
+                let diff: Vec<String> = w
+                    .iter()
+                    .zip(g.iter().chain(std::iter::repeat(&String::new())))
+                    .filter(|(a, b)| a != b)
+                    .map(|(a, b)| format!("  WriteNow {a}\n  ours     {b}"))
+                    .collect();
+                failures.push(format!("V4 {name} ({} vs {} parts):\n{}", w.len(), g.len(), diff.join("\n")));
+            }
+            seen += 1;
+        }
+        eprintln!("replayed {seen} V4 logs");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 }
