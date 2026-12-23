@@ -27,11 +27,16 @@ jobs:
   # The same on an Apple processor. Nothing waits for it: its runners are often not to be had.
   core-mac:
     runs-on: macos-latest
+    concurrency:
+      group: core-mac-${{ github.ref }}
+      cancel-in-progress: true
     timeout-minutes: 20
     steps: *core
   # The macOS application, which tries itself out and leaves pictures of what it shows.
   mac:
     runs-on: macos-15-intel
+    # One at a time: of the runs that wait, only the newest stays.
+    concurrency: mac-${{ github.ref }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -91,8 +96,10 @@ jobs:
         with:
           name: app
       - run: |
-          if [ "$(gh api "repos/$GH_REPO/commits/main" -q .sha)" != "$GITHUB_SHA" ]; then
-            echo "main has moved on; its own run publishes"; exit 0
+          # The title holds the build that is there; an older run that ends later leaves it alone.
+          there=$(gh release view preview --json name -q .name 2> /dev/null | grep -o '[0-9]*)$' | tr -d ')' || true)
+          if [ "${there:-0}" -gt "$GITHUB_RUN_NUMBER" ]; then
+            echo "build $there is newer"; exit 0
           fi
           cat > notes.md <<END
           The macOS application as of commit $GITHUB_SHA (build $GITHUB_RUN_NUMBER), for macOS 13 and later on Intel and Apple processors. It is replaced whenever a change passes the tests.

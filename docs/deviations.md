@@ -9,3 +9,4 @@ WriteThen copies what WriteNow 4.0.2 does, also where that is unusual. The cases
 | After its table is removed, the paragraph below it has Keep on Same Page set, though nobody chose it (T6 row, once). | The paragraph stays as it was. |
 | All changes made while the ruler is active are one step for Undo (R2 undotwo). | In a shell whose ruler is always active, such as the web page, each change is a step of its own. |
 | Insert Horizontal Line… has ornaments among its fills, from the 22nd on (H2). | They are WriteNow's artwork, so the dialog has the 21 plain patterns before them. A document that has such a line keeps and shows it. |
+| The arrow keys do nothing in Print Preview (V8). | They turn a row of pages, as Page Up and Page Down do; so does the scroll wheel, which the computers of WriteNow's time did not have. |
