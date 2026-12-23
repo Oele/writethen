@@ -13,7 +13,7 @@ use crate::document::{
 };
 use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind};
 use crate::graphic::Graphic;
-use crate::layout::{Frame, Metrics, lay_out};
+use crate::layout::{Frame, Metrics, Widths, lay_out};
 use crate::mac_roman;
 use crate::style::{self, StyleSheet};
 use crate::units::Twips;
@@ -52,21 +52,27 @@ const FOOTNOTE_REFERENCE_STYLE: u8 = style::FOOTNOTE_REFERENCE;
 /// Writes `doc` as a WriteNow 4 document. `metrics` gives the heights of the text that the
 /// index blocks record (WriteNow's own screen fonts make these match what it would write).
 pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
+    let metrics = &Widths { metrics, fractional: doc.paper.fractional };
     let mut tables = Tables::new();
     let mut out = Out::new();
 
     // The texts first, then the blocks that point at them.
     // The main text, one block from each page or column break to the next, and one for each
-    // run of kept paragraphs (MK2).
+    // run of kept paragraphs (MK2). A long text is cut between paragraphs: WriteNow does not
+    // open a block taller than 32767 pixels, and cuts its own texts long before that (F9).
     let mut main_index = Vec::new();
     let mut main_at = None;
     let mut encoder = Encoder::new(BODY, &doc.styles);
     let paragraphs = &doc.body.paragraphs;
+    let heights: Vec<f64> = paragraphs.iter().map(|p| paragraph_height(p, doc, metrics)).collect();
     let mut from = 0;
     while from < paragraphs.len() {
+        let mut height = heights[from];
         let to = (from + 1..paragraphs.len())
             .find(|&i| {
-                paragraphs[i].break_before != Break::None
+                height += heights[i];
+                height > BLOCK_HEIGHT
+                    || paragraphs[i].break_before != Break::None
                     || paragraphs[i].keep != paragraphs[from].keep
                     || paragraphs[i].table_before.is_some()
             })
@@ -75,7 +81,7 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
         let b = encoder.block(group, &mut tables);
         let at = out.block(kind::TEXT, &b.bytes);
         main_at.get_or_insert(at.0);
-        let mut e = b.entry(at, paragraphs_height(group, doc, metrics));
+        let mut e = b.entry(at, heights[from..to].iter().sum::<f64>() as u32);
         let brk = match group[0].break_before {
             Break::None => 0,
             Break::Page => PAGE_BREAK,
@@ -700,21 +706,20 @@ fn header_footer_default(_style: u8) -> Story {
     Story::header_footer()
 }
 
+/// How tall a block of the main text gets at most, in pixels: half of what WriteNow opens (F9),
+/// so that text can be added to it, and fonts that are taller there do no harm.
+const BLOCK_HEIGHT: f64 = 16384.0;
+
 /// The height of a story's lines in pixels, as the index blocks record it.
 fn story_height(story: &Story, doc: &Document, metrics: &dyn Metrics) -> u32 {
-    paragraphs_height(&story.paragraphs, doc, metrics)
+    story.paragraphs.iter().map(|p| paragraph_height(p, doc, metrics)).sum::<f64>() as u32
 }
 
 /// A table counts with its height in points (T1: 43 for two rows of one line).
-fn paragraphs_height(paragraphs: &[Paragraph], doc: &Document, metrics: &dyn Metrics) -> u32 {
-    let tables: i32 =
-        paragraphs.iter().filter_map(|p| p.table_before.as_ref()).map(|t| i32::from(t.rect.bottom)).sum();
-    let lines = paragraphs
-        .iter()
-        .flat_map(|p| lay_out(p, metrics, &Frame::new(&p.format, doc.paper.width)))
-        .map(|l| l.height)
-        .sum::<f64>() as u32;
-    lines + tables.max(0) as u32
+fn paragraph_height(p: &Paragraph, doc: &Document, metrics: &dyn Metrics) -> f64 {
+    let table = p.table_before.as_ref().map_or(0, |t| t.rect.bottom.max(0));
+    let lines = lay_out(p, metrics, &Frame::new(&p.format, doc.paper.width));
+    f64::from(table) + lines.iter().map(|l| l.height).sum::<f64>()
 }
 
 /// The style sheet (spec/file-format.md): entries 0 and 1 both Body Style's record, then one
@@ -919,7 +924,9 @@ fn root_tail(main_at: u32, end: usize, paper: &Paper, numbering: &Numbering) -> 
     for at in [0x1ca, 0x1ce, 0x1d2] {
         set_u32(&mut t, at, end as u32);
     }
-    set_u32(&mut t, 0x1d6, 0x8000);
+    // The room for the chain, in pieces of 32 KB: WriteNow does not open a file whose chain
+    // reaches past it (F8).
+    set_u32(&mut t, 0x1d6, (end as u32 / 0x8000 + 1) * 0x8000);
     t.split_off(START)
 }
 
@@ -949,6 +956,34 @@ mod tests {
         assert_eq!(back.body, doc.body);
         assert_eq!(back.headers.len(), 1);
         assert_eq!(back.footers.len(), 1);
+    }
+
+    /// F8 and F9: a long text comes in blocks WriteNow opens, and the file says how much room
+    /// its chain needs.
+    #[test]
+    fn long_texts_come_in_blocks() {
+        let mut doc = Document::default();
+        let line =
+            |i: usize| Paragraph::new(&format!("{i:04}"), CharFormat::default(), ParaFormat::default());
+        doc.body.paragraphs = (0..8000).map(line).collect();
+        // Read back, every paragraph but the last has its mark's format.
+        for p in &mut doc.body.paragraphs[..7999] {
+            p.mark = Some(CharFormat::default());
+        }
+        let data = write(&doc, &Mono);
+        let blocks = crate::wn::main_text_blocks(&data).unwrap();
+        assert!(blocks.len() > 1);
+        assert!(blocks.iter().all(|b| b.0 == 0x4000_0000 && b.1 <= 16384), "{blocks:?}");
+        let back = crate::wn::read(&data).unwrap().body;
+        for (i, (ours, read)) in doc.body.paragraphs.iter().zip(&back.paragraphs).enumerate() {
+            assert_eq!(ours, read, "{i}");
+        }
+        assert_eq!(back.paragraphs.len(), 8000);
+        let u32_at = |at: usize| u32::from_be_bytes(data[at..at + 4].try_into().unwrap());
+        let root = u32_at(0x14) as usize;
+        let (end, room) = (u32_at(root + 0x10 + 0x1d2), u32_at(root + 0x10 + 0x1d6));
+        assert!(end > 0x8000, "{end:#x}");
+        assert_eq!((room % 0x8000, room / 0x8000), (0, end / 0x8000 + 1));
     }
 
     #[test]

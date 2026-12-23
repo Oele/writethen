@@ -70,10 +70,10 @@ Experiment P17 (each variant once) opened a document of 40 paragraphs of 26 word
 - With two columns the text's width is divided: columns of 279 points, the first from 36 and the second from 315 points.
 - **Landscape**: the page is 792 by 612 points, and the lines break at the same distance from its right edge as on upright paper; the pages held 28, 28 and 24 lines.
 - **Set Header/Footer Height** with a header of 1.5 and a footer of 0.5 inch: header 108 and footer 36 points, and the pages follow the model above with those. Turned off again, both go back to 65. A header of eight lines does not make a fixed height grow, as it does otherwise (V3): the lines that start within 108 points are drawn and cut off there, on screen too.
-- **Fractional Widths** changed no line break in Geneva 12; in Times 12 lines broke elsewhere (the second page started one word earlier). The widths it uses are not measured yet.
+- **Fractional Widths** changed no line break in Geneva 12; in Times 12 lines broke elsewhere (the second page started one word earlier). The widths it uses are in [layout.md](layout.md) (L11 to L14).
 - After changing to **A4** WriteNow showed the alert about the narrower column and stopped responding after its OK, with a watch for a pointer (this document, twice); P8's and F5's shorter documents went to A4 without trouble.
 
-The core's `print` tests compare nine of the printouts, line by line.
+The core's `print` tests compare eleven of the printouts, line by line.
 
 ## Page Wrap Factor (P9)
 
@@ -219,6 +219,6 @@ The core's `print` tests get every line of P12's and P13's printouts, 30 printou
 - Whether another printer driver (ImageWriter, StyleWriter) changes the 7 points beyond the Page Wrap Factor; what the factor does on screen.
 - Widows, Keep with next and other rules that may move a line to the next page; a line taller than a page; a column break in a one-column document.
 - A note too long for a whole page. Footnotes, headers and page breaks with columns; Insert Column Break.
-- The widths Fractional Widths lays text out with; what Undo does after Page Setup.
+- What Undo does after Page Setup.
 - The Print dialog's own options: Reverse order, Odd Only, Even Only.
 - After a kept run longer than a page, how the following pages are cut (P15 keeplong, once).

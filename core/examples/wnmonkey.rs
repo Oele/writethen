@@ -34,7 +34,7 @@ impl Numbers {
     }
 }
 
-const KEYS: [&str; 35] = [
+const KEYS: [&str; 36] = [
     "Return",
     "BackSpace",
     "Delete",
@@ -63,6 +63,7 @@ const KEYS: [&str; 35] = [
     "super+BackSpace",
     "alt+a",
     "alt+b",
+    "alt+i",
     "alt+h",
     "alt+l",
     "alt+x",
@@ -251,6 +252,7 @@ fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
             paper.width = Twips(paper.width.0 - paper.binding[0].0 - paper.binding[1].0);
             paper.alternate = n.next(2) == 0;
             paper.fixed_bands = n.next(3) == 0;
+            paper.fractional = n.next(2) == 0;
             if paper.fixed_bands {
                 (paper.header, paper.footer) =
                     (Twips::points(n.of(&[20, 108])), Twips::points(n.of(&[0, 36])));

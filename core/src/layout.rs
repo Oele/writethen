@@ -16,6 +16,11 @@ pub trait Metrics {
     /// The advance width of `c` in `format`, in pixels.
     fn advance(&self, format: &CharFormat, c: char) -> f64;
 
+    /// The advance width of `c` with Page Setup's Fractional Widths on.
+    fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
+        self.advance(format, c)
+    }
+
     /// Whether markers show as icons (View ▸ Show Markers), each taking `MARKER_ADVANCE`.
     fn shows_markers(&self) -> bool {
         false
@@ -43,6 +48,9 @@ impl<T: Metrics + ?Sized> Metrics for &T {
     fn advance(&self, format: &CharFormat, c: char) -> f64 {
         (**self).advance(format, c)
     }
+    fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
+        (**self).fractional_advance(format, c)
+    }
     fn shows_markers(&self) -> bool {
         (**self).shows_markers()
     }
@@ -61,6 +69,9 @@ impl<T: Metrics + ?Sized> Metrics for Box<T> {
     fn advance(&self, format: &CharFormat, c: char) -> f64 {
         (**self).advance(format, c)
     }
+    fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
+        (**self).fractional_advance(format, c)
+    }
     fn shows_markers(&self) -> bool {
         (**self).shows_markers()
     }
@@ -75,6 +86,39 @@ impl<T: Metrics + ?Sized> Metrics for Box<T> {
     }
 }
 
+/// The metrics of a document: with Page Setup's Fractional Widths on, `metrics`' fractional
+/// advances take the place of the others.
+#[derive(Clone, Copy, Debug)]
+pub struct Widths<M> {
+    pub metrics: M,
+    pub fractional: bool,
+}
+
+impl<M: Metrics> Metrics for Widths<M> {
+    fn advance(&self, format: &CharFormat, c: char) -> f64 {
+        if self.fractional {
+            self.metrics.fractional_advance(format, c)
+        } else {
+            self.metrics.advance(format, c)
+        }
+    }
+    fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
+        self.metrics.fractional_advance(format, c)
+    }
+    fn shows_markers(&self) -> bool {
+        self.metrics.shows_markers()
+    }
+    fn field(&self, c: char) -> Option<String> {
+        self.metrics.field(c)
+    }
+    fn vertical(&self, format: &CharFormat) -> (f64, f64) {
+        self.metrics.vertical(format)
+    }
+    fn hides(&self, c: char) -> bool {
+        self.metrics.hides(c)
+    }
+}
+
 /// Metrics for a document without Auto-Number Footnotes: footnote references and the notes'
 /// number fields show nothing and take no room. A reference does not make its line taller either;
 /// the height of a note's number still counts (P14).
@@ -83,6 +127,13 @@ pub struct Unnumbered<'a>(pub &'a dyn Metrics);
 impl Metrics for Unnumbered<'_> {
     fn advance(&self, format: &CharFormat, c: char) -> f64 {
         if c == special::FOOTNOTE || c == special::FOOTNOTE_NUMBER { 0.0 } else { self.0.advance(format, c) }
+    }
+    fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
+        if c == special::FOOTNOTE || c == special::FOOTNOTE_NUMBER {
+            0.0
+        } else {
+            self.0.fractional_advance(format, c)
+        }
     }
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
         self.0.vertical(format)
@@ -116,14 +167,24 @@ pub struct Shown<'a> {
     pub time: &'a str,
 }
 
+impl Shown<'_> {
+    /// How wide `c` shows when `advance` gives the characters' widths.
+    fn wide(&self, c: char, advance: impl Fn(char) -> f64) -> f64 {
+        match c {
+            special::DATE => self.date.chars().map(advance).sum(),
+            special::TIME => self.time.chars().map(advance).sum(),
+            special::PAGE_NUMBER if self.page_icons => MARKER_ADVANCE,
+            c => advance(c),
+        }
+    }
+}
+
 impl Metrics for Shown<'_> {
     fn advance(&self, format: &CharFormat, c: char) -> f64 {
-        match c {
-            special::DATE => self.date.chars().map(|c| self.metrics.advance(format, c)).sum(),
-            special::TIME => self.time.chars().map(|c| self.metrics.advance(format, c)).sum(),
-            special::PAGE_NUMBER if self.page_icons => MARKER_ADVANCE,
-            c => self.metrics.advance(format, c),
-        }
+        self.wide(c, |c| self.metrics.advance(format, c))
+    }
+    fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
+        self.wide(c, |c| self.metrics.fractional_advance(format, c))
     }
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
         self.metrics.vertical(format)
@@ -205,11 +266,88 @@ pub struct Line {
     pub height: f64,
     /// The baseline, from the top of the line.
     pub baseline: f64,
+    /// The edges in and at the end of italic text.
+    pub slants: Vec<Slant>,
+}
+
+/// A character edge after an italic character, in byte `at`: the insertion point and the ends of
+/// a selection show `caret` pixels right of it (half the overhang between italic characters, all
+/// of it after the last: L15, L16), and clicks count from `click` pixels left of it, where the
+/// text would end without the overhang (L16).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Slant {
+    pub at: usize,
+    pub caret: f64,
+    pub click: f64,
+}
+
+impl Line {
+    fn slant(&self, at: usize) -> Option<&Slant> {
+        self.slants.iter().find(|s| s.at == at)
+    }
+
+    /// Where the insertion point shows at byte `at`.
+    pub fn caret(&self, at: usize) -> Option<f64> {
+        let x = self.edges.iter().find(|e| e.0 == at)?.1;
+        Some(x + self.slant(at).map_or(0.0, |s| s.caret))
+    }
+
+    /// Edge `i` as clicks count it.
+    pub fn click_edge(&self, i: usize) -> (usize, f64) {
+        let (at, x) = self.edges[i];
+        (at, x - self.slant(at).map_or(0.0, |s| s.click))
+    }
 }
 
 /// Breaks a paragraph into lines; returns the byte range of each line in the paragraph's text.
 pub fn break_lines(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame) -> Vec<Range<usize>> {
     lay_out(p, metrics, frame).into_iter().map(|l| l.range).collect()
+}
+
+/// How far the slant of italic text makes it reach past its last character's advance: half its
+/// ascent, rounded down (L12, L13). Plain text after it starts that much further, and a line
+/// must have the room too when it ends in italic text; from one italic text to another none
+/// is kept, whatever their fonts and sizes.
+fn overhang(metrics: &dyn Metrics, format: &CharFormat) -> f64 {
+    if format.italic { (metrics.vertical(format).0 / 2.0).floor() } else { 0.0 }
+}
+
+/// Where the text being measured has got to. The width of a run of characters of one format
+/// counts as whole pixels, the nearest (it matters with Fractional Widths: L11 to L14).
+struct Pen<'a> {
+    metrics: &'a dyn Metrics,
+    /// Where the run starts, and how wide it is so far.
+    start: f64,
+    run: f64,
+    format: Option<&'a CharFormat>,
+}
+
+impl<'a> Pen<'a> {
+    fn new(metrics: &'a dyn Metrics, x: f64) -> Pen<'a> {
+        Pen { metrics, start: x, run: 0.0, format: None }
+    }
+
+    /// Goes on in `format`; returns where its text starts.
+    fn change(&mut self, format: &'a CharFormat) -> f64 {
+        if let Some(before) = self.format
+            && !std::ptr::eq(before, format)
+        {
+            let hang = if format.italic { 0.0 } else { overhang(self.metrics, before) };
+            *self = Pen::new(self.metrics, self.end() + hang);
+        }
+        self.format = Some(format);
+        self.start + self.run
+    }
+
+    fn end(&self) -> f64 {
+        self.start + (self.run + 0.5).floor()
+    }
+
+    /// How far the text reaches if `w` more in the same format is its last.
+    fn reach(&self, w: f64) -> f64 {
+        let hang = self.format.map_or(0.0, |f| overhang(self.metrics, f));
+        self.start + (self.run + w + 0.5).floor() + hang
+    }
 }
 
 /// Breaks a paragraph into lines (spec/layout.md).
@@ -227,7 +365,7 @@ pub fn lay_out(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame) -> Vec<Line>
     let mut start = 0;
     loop {
         let x0 = if lines.is_empty() { frame.first } else { frame.left };
-        let mut x = x0;
+        let mut pen = Pen::new(metrics, x0);
         let mut edges = vec![(start, x0)];
         // The end of the line if it is broken at the last opportunity seen so far.
         let mut last_break: Option<usize> = None;
@@ -244,14 +382,24 @@ pub fn lay_out(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame) -> Vec<Line>
             {
                 last_break = Some(at);
             }
+            let format = format_of(p, at);
+            let x = pen.change(format);
+            if let Some(edge) = edges.last_mut() {
+                edge.1 = x;
+            }
             let w = match c {
                 '\u{ad}' => {
-                    hyphen_fits = x + metrics.advance(format_of(p, at), '-') <= frame.right;
+                    hyphen_fits = pen.reach(metrics.advance(format, '-')) <= frame.right;
                     if metrics.shows_markers() { MARKER_ADVANCE } else { 0.0 }
                 }
                 c if metrics.shows_markers() && special::is_marker(c) => MARKER_ADVANCE,
                 '\t' => match frame.next_stop(x) {
-                    Some((stop, kind)) => tab_target(p, metrics, at + 1, stop, kind).max(x) - x,
+                    // The text after it is measured from there.
+                    Some((stop, kind)) => {
+                        let to = tab_target(p, metrics, at + 1, stop, kind).max(x);
+                        pen = Pen::new(metrics, to);
+                        0.0
+                    }
                     None if at > start => {
                         end = at;
                         break;
@@ -262,7 +410,7 @@ pub fn lay_out(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame) -> Vec<Line>
                 special::HEADER | special::FOOTER => 0.0,
                 _ => char_width(p, metrics, at, c),
             };
-            if c != ' ' && c != '\t' && x + w > frame.right {
+            if c != ' ' && c != '\t' && pen.reach(w) > frame.right {
                 end = match last_break {
                     Some(b) => b,
                     // Nothing to break at: break inside the word, keeping at least one character.
@@ -278,21 +426,47 @@ pub fn lay_out(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame) -> Vec<Line>
                 }
                 break;
             }
-            x += w;
-            edges.push((at + c.len_utf8(), x));
+            pen.run += w;
+            edges.push((at + c.len_utf8(), pen.start + pen.run));
             prev = Some(c);
         }
         edges.retain(|&(o, _)| o <= end);
-        align(text, &mut edges, frame.right, p.format.alignment, end >= text.len());
+        // The line's last italic character needs its room in the frame as well (L13 places).
+        let shown = text[start..end].trim_end_matches(' ');
+        let hang = match shown.chars().next_back() {
+            Some(c) if c != '\t' => overhang(metrics, format_of(p, start + shown.len() - c.len_utf8())),
+            _ => 0.0,
+        };
+        align(text, &mut edges, frame.right - hang, p.format.alignment, end >= text.len());
         let top = lines.last().map_or(0.0, |l: &Line| l.top + l.height);
         let (height, baseline) = line_height(p, metrics, start..end);
-        lines.push(Line { range: start..end, edges, top, height, baseline });
+        let slants = slants(p, metrics, &edges);
+        lines.push(Line { range: start..end, edges, top, height, baseline, slants });
         if end >= text.len() {
             break;
         }
         start = end;
     }
     lines
+}
+
+/// The edges after italic characters among a line's.
+fn slants(p: &Paragraph, metrics: &dyn Metrics, edges: &[(usize, f64)]) -> Vec<Slant> {
+    let mut out = Vec::new();
+    for (i, &(at, _)) in edges.iter().enumerate().skip(1) {
+        let before = edges[i - 1].0;
+        let hang = overhang(metrics, format_of(p, before));
+        if hang == 0.0 || p.text()[before..].starts_with('\t') {
+            continue;
+        }
+        let (caret, click) = match edges.get(i + 1) {
+            None => (hang, 0.0),
+            Some(_) if format_of(p, at).italic => ((hang / 2.0).floor(), 0.0),
+            Some(_) => (0.0, hang),
+        };
+        out.push(Slant { at, caret, click });
+    }
+    out
 }
 
 /// The format of the character that starts at byte `at`.
@@ -317,7 +491,14 @@ fn char_width(p: &Paragraph, metrics: &dyn Metrics, at: usize, c: char) -> f64 {
 fn tab_target(p: &Paragraph, metrics: &dyn Metrics, from: usize, stop: f64, kind: TabKind) -> f64 {
     let text = p.text();
     let segment = &text[from..from + text[from..].find('\t').unwrap_or(text.len() - from)];
-    let width = |s: &str| -> f64 { s.char_indices().map(|(i, c)| char_width(p, metrics, from + i, c)).sum() };
+    let width = |s: &str| -> f64 {
+        let mut pen = Pen::new(metrics, 0.0);
+        for (i, c) in s.char_indices() {
+            pen.change(format_of(p, from + i));
+            pen.run += char_width(p, metrics, from + i, c);
+        }
+        pen.reach(0.0)
+    };
     match kind {
         TabKind::Left => stop,
         TabKind::Right => stop - width(segment),
@@ -479,9 +660,13 @@ fn width_styles(f: &CharFormat) -> u8 {
 ///
 /// A size with a bitmap font is measured with the bitmap; other sizes with the TrueType font,
 /// by its hdmx table where it has the size and otherwise by its advance widths scaled to the
-/// size and rounded. A style the font has no bitmap or outline for is drawn from the plain one
-/// and made wider: bold, outline and extend by a pixel, shadow by two, condense a pixel
-/// narrower (QuickDraw's defaults, which L1 confirmed for bold).
+/// size and rounded. Styles the font has no bitmap or outline for are drawn from the nearest one
+/// it has (a part of the styles) and make it wider or narrower: by whole pixels for some
+/// families, by a part of the size for others, as the family record's flags say (L11, L14).
+///
+/// With Fractional Widths, a size with a bitmap font takes the family record's width tables,
+/// if the family has them and its flags allow it, and otherwise the bitmap's whole widths;
+/// other sizes take the TrueType font's advance widths unrounded (L11, L12, L14).
 #[derive(Default)]
 pub struct ScreenMetrics {
     families: HashMap<String, i32>,
@@ -495,7 +680,21 @@ pub struct ScreenMetrics {
     outline_vertical: HashMap<(i32, u8), (f64, i32, i32)>,
     /// (family, style, size) to the width of each code from 0.
     hdmx: HashMap<(i32, u8, u16), Vec<i32>>,
+    /// A family record's flags, and how much wider each style makes its characters at a size of
+    /// one point, in 4096ths of a point: plain, bold, italic, underline, outline, shadow,
+    /// condense, extend.
+    flags: HashMap<i32, i32>,
+    extras: HashMap<i32, Vec<i32>>,
+    /// (family, style) to the first code and the widths from there, in 4096ths of a point at a
+    /// size of one point.
+    family_widths: HashMap<(i32, u8), (u32, Vec<i32>)>,
 }
+
+/// A family record's flags: its styles' extra widths are whole pixels; they come from the record
+/// also without Fractional Widths; its width tables are not used.
+const WHOLE_EXTRAS: i32 = 0x2000;
+const OWN_EXTRAS: i32 = 0x1000;
+const NO_TABLES: i32 = 0x4000;
 
 impl ScreenMetrics {
     pub fn parse(text: &str) -> ScreenMetrics {
@@ -507,6 +706,15 @@ impl ScreenMetrics {
             match f.first() {
                 Some(&"family") if f.len() > 2 => {
                     m.families.insert(f[1].replace('_', " "), n(2));
+                    // A negative one may be stored as a sign bit and an amount (Palatino's).
+                    let signed = |v: i32| if v < -0x4000 { -(v & 0x7fff) } else { v };
+                    m.extras.insert(n(2), f[3..].iter().map(|v| signed(v.parse().unwrap_or(0))).collect());
+                }
+                Some(&"flags") if f.len() > 2 => {
+                    m.flags.insert(n(1), n(2));
+                }
+                Some(&"glyphwidths") if f.len() > 4 => {
+                    m.family_widths.insert((n(1), n(2) as u8), (n(3) as u32, list(4)));
                 }
                 Some(&"bitmap") if f.len() > 8 => {
                     let key = (n(1), n(2) as u16, n(3) as u8);
@@ -528,45 +736,84 @@ impl ScreenMetrics {
         m
     }
 
-    /// The width of a code in the font of exactly this style, if there is one at this size.
-    fn width(&self, family: i32, size: u16, style: u8, code: u32) -> Option<i32> {
-        // Missing characters draw the font's missing-glyph shape; in a bitmap font it follows
-        // the last code. (For outlines, unconfirmed.)
-        let pick = |widths: &[i32], i: Option<u32>| -> i32 {
-            let w = i.and_then(|i| widths.get(i as usize)).copied().unwrap_or(-1);
-            if w < 0 { widths.last().copied().unwrap_or(0).max(0) } else { w }
+    /// The styles `wanted` is drawn from: those of the bitmap font of this size that has the
+    /// most of them and no others, or of the outline font if there is no bitmap of this size.
+    /// And whether it is a bitmap font.
+    fn drawn(&self, family: i32, size: u16, wanted: u8) -> (u8, bool) {
+        let nearest = |styles: &mut dyn Iterator<Item = u8>| {
+            styles
+                .filter(|s| s & !wanted == 0)
+                .max_by_key(|s| (s.count_ones(), std::cmp::Reverse(*s)))
+                .unwrap_or(0)
         };
-        if let Some((first, widths)) = self.bitmaps.get(&(family, size, style)) {
-            return Some(pick(widths, code.checked_sub(*first)));
+        let mut bitmaps =
+            self.bitmaps.keys().filter(|k| (k.0, k.1) == (family, size)).map(|k| k.2).peekable();
+        if bitmaps.peek().is_some() {
+            return (nearest(&mut bitmaps), true);
         }
-        if self.bitmaps.keys().any(|&(f, s, _)| f == family && s == size) {
-            return None; // a bitmap of another style at this size wins over outlines
-        }
-        if let Some(widths) = self.hdmx.get(&(family, style, size)) {
-            return Some(pick(widths, Some(code)));
-        }
-        let (upem, advances) = self.outlines.get(&(family, style))?;
-        let a = advances.get(code as usize).copied().unwrap_or(-1).max(0);
-        Some((f64::from(a) * f64::from(size) / upem).round() as i32)
+        (nearest(&mut self.outlines.keys().filter(|k| k.0 == family).map(|k| k.1)), false)
     }
-}
 
-impl ScreenMetrics {
+    /// The width of a code in the font of exactly this style at this size.
+    fn width(&self, family: i32, size: u16, (style, bitmap): (u8, bool), code: u32, fractional: bool) -> f64 {
+        if bitmap {
+            return self.bitmaps.get(&(family, size, style)).map_or(0.0, |(first, w)| {
+                let w = pick(w, code.checked_sub(*first));
+                f64::from(w)
+            });
+        }
+        if !fractional && let Some(widths) = self.hdmx.get(&(family, style, size)) {
+            return f64::from(pick(widths, Some(code)));
+        }
+        let Some((upem, advances)) = self.outlines.get(&(family, style)) else { return 0.0 };
+        let a = advances.get(code as usize).copied().unwrap_or(-1).max(0);
+        let w = f64::from(a) * f64::from(size) / upem;
+        if fractional { w } else { w.round() }
+    }
+
+    /// How much wider the styles `added` make a character than the family record says.
+    fn own_extra(&self, family: i32, size: u16, added: u8) -> f64 {
+        let Some(extras) = self.extras.get(&family) else { return 0.0 };
+        let sum: i32 = (0..7).filter(|b| added & (1 << b) != 0).filter_map(|b| extras.get(b + 1)).sum();
+        f64::from(sum) * f64::from(size) / 4096.0
+    }
+
     /// Ascent and descent of the font of exactly this style at this size, like `width`.
-    fn font_vertical(&self, family: i32, size: u16, style: u8) -> Option<(i32, i32)> {
-        if let Some(&v) = self.bitmap_vertical.get(&(family, size, style)) {
-            return Some(v);
+    fn font_vertical(&self, family: i32, size: u16, (style, bitmap): (u8, bool)) -> (i32, i32) {
+        if bitmap {
+            return self.bitmap_vertical.get(&(family, size, style)).copied().unwrap_or_default();
         }
-        if self.bitmaps.keys().any(|&(f, s, _)| f == family && s == size) {
-            return None;
-        }
-        let &(upem, ascender, descender) = self.outline_vertical.get(&(family, style))?;
+        let Some(&(upem, ascender, descender)) = self.outline_vertical.get(&(family, style)) else {
+            return (0, 0);
+        };
         // The hhea ascender and (negative) descender are scaled and rounded half up, the
         // descender before its sign is dropped: Geneva 30 (30, -7.5) has lines of 37, Times 30
         // (22.5, -7.5) of 30, Helvetica 30 (23.1, -6.9) of 30, Palatino 30 (24.7, -8.3) of 33.
         let rounded = |v: i32| (f64::from(v) * f64::from(size) / upem + 0.5).floor() as i32;
-        Some((rounded(ascender), -rounded(descender)))
+        (rounded(ascender), -rounded(descender))
     }
+
+    /// The family's number and the character's code.
+    fn family_and_code(&self, format: &CharFormat, c: char) -> Option<(i32, u32)> {
+        let family = *self.families.get(&format.font)?;
+        Some((family, crate::mac_roman::encode_char(c).map_or(u32::from(b'?'), u32::from)))
+    }
+}
+
+/// The width at `i`. Missing characters draw the font's missing-glyph shape; in a bitmap font it
+/// follows the last code. (For outlines, unconfirmed.)
+fn pick(widths: &[i32], i: Option<u32>) -> i32 {
+    let w = i.and_then(|i| widths.get(i as usize)).copied().unwrap_or(-1);
+    if w < 0 { widths.last().copied().unwrap_or(0).max(0) } else { w }
+}
+
+/// How many pixels wider the styles `added` make a character, whatever its size.
+fn whole_extra(added: u8) -> f64 {
+    [(style::BOLD, 1), (style::OUTLINE, 1), (style::SHADOW, 2), (style::CONDENSE, -1), (style::EXTEND, 1)]
+        .iter()
+        .filter(|(bit, _)| added & bit != 0)
+        .map(|&(_, e)| f64::from(e))
+        .sum()
 }
 
 impl Metrics for ScreenMetrics {
@@ -576,12 +823,9 @@ impl Metrics for ScreenMetrics {
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
         let Some(&family) = self.families.get(&format.font) else { return (0.0, 0.0) };
         let wanted = width_styles(format);
-        let (v, drawn) = match self.font_vertical(family, format.size, wanted) {
-            Some(v) => (v, wanted),
-            None => (self.font_vertical(family, format.size, 0).unwrap_or((0, 0)), 0),
-        };
-        let added = wanted & !drawn;
-        let (mut ascent, mut descent) = v;
+        let drawn = self.drawn(family, format.size, wanted);
+        let added = wanted & !drawn.0;
+        let (mut ascent, mut descent) = self.font_vertical(family, format.size, drawn);
         if added & style::OUTLINE != 0 {
             ascent += 1;
             descent += 1;
@@ -594,26 +838,45 @@ impl Metrics for ScreenMetrics {
     }
 
     fn advance(&self, format: &CharFormat, c: char) -> f64 {
-        let Some(&family) = self.families.get(&format.font) else { return 0.0 };
-        let code = crate::mac_roman::encode_char(c).map_or(u32::from(b'?'), u32::from);
+        let Some((family, code)) = self.family_and_code(format, c) else { return 0.0 };
         let wanted = width_styles(format);
-        let (w, drawn) = match self.width(family, format.size, wanted, code) {
-            Some(w) => (w, wanted),
-            None => (self.width(family, format.size, 0, code).unwrap_or(0), 0),
+        let drawn = self.drawn(family, format.size, wanted);
+        let added = wanted & !drawn.0;
+        let flags = self.flags.get(&family).copied().unwrap_or(WHOLE_EXTRAS);
+        let extra = if flags & WHOLE_EXTRAS == 0 && flags & OWN_EXTRAS != 0 {
+            (self.own_extra(family, format.size, added) + 0.5).floor()
+        } else {
+            whole_extra(added)
         };
-        let added = wanted & !drawn;
-        let extra = [
-            (style::BOLD, 1),
-            (style::OUTLINE, 1),
-            (style::SHADOW, 2),
-            (style::CONDENSE, -1),
-            (style::EXTEND, 1),
-        ]
-        .iter()
-        .filter(|(bit, _)| added & bit != 0)
-        .map(|(_, e)| e)
-        .sum::<i32>();
-        f64::from(w + extra)
+        self.width(family, format.size, drawn, code, false) + extra
+    }
+
+    fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
+        let Some((family, code)) = self.family_and_code(format, c) else { return 0.0 };
+        let wanted = width_styles(format);
+        let flags = self.flags.get(&family).copied().unwrap_or(WHOLE_EXTRAS);
+        let drawn = self.drawn(family, format.size, wanted);
+        let tables = |s: u8| self.family_widths.get(&(family, s));
+        let own = |added: u8| self.own_extra(family, format.size, added);
+        let nearest = (0..=wanted)
+            .rev()
+            .filter(|s| s & !wanted == 0 && tables(*s).is_some())
+            .max_by_key(|s| s.count_ones());
+        let w = match nearest.filter(|_| drawn.1 && flags & NO_TABLES == 0) {
+            Some(style) => {
+                let (first, widths) = tables(style).expect("just found");
+                let w = pick(widths, code.checked_sub(*first));
+                f64::from(w) * f64::from(format.size) / 4096.0 + own(wanted & !style)
+            }
+            None => {
+                let added = wanted & !drawn.0;
+                let extra = if flags & WHOLE_EXTRAS == 0 { own(added) } else { whole_extra(added) };
+                self.width(family, format.size, drawn, code, true) + extra
+            }
+        };
+        // Widths count in 256ths of a pixel: with finer or coarser ones some of L11's and L12's
+        // 130 formats break their lines elsewhere.
+        (w * 256.0).floor() / 256.0
     }
 }
 
@@ -748,6 +1011,100 @@ pub(crate) mod tests {
         }
     }
 
+    /// L12, L13, L15, L16: italic text keeps half its ascent, 6 pixels in Geneva 12, where plain
+    /// text follows and at the line's end; the insertion point and clicks go by their own places.
+    #[test]
+    fn italic_text_keeps_room() {
+        let plain = CharFormat { font: "Geneva".into(), size: 12, ..CharFormat::default() };
+        let italic = |f: &CharFormat| CharFormat { italic: true, ..f.clone() };
+        let lines = |text: &str, slanted: Range<usize>, alignment, right: f64| {
+            let format = ParaFormat { alignment, ..ParaFormat::default() };
+            let mut p = Paragraph::new(text, plain.clone(), format);
+            p.change_format(slanted, italic);
+            lay_out(&p, &Fonts, &Frame { first: 0.0, left: 0.0, right, tabs: Vec::new() })
+        };
+        let line = &lines("aaa bbb ccc", 4..7, Alignment::Left, 100.0)[0];
+        let x = |at: usize| (line.edges[at].1, line.caret(at).unwrap(), line.click_edge(at).1);
+        assert_eq!(x(4), (4.0, 4.0, 4.0));
+        assert_eq!(x(5), (5.0, 8.0, 5.0));
+        assert_eq!(x(7), (13.0, 13.0, 7.0));
+        assert_eq!(x(8), (14.0, 14.0, 14.0));
+        // 11 characters and 6 pixels fit in 17, not in 16; the same at the line's end.
+        let count =
+            |slanted: Range<usize>, right: f64| lines("aaa bbb ccc", slanted, Alignment::Left, right).len();
+        assert_eq!((count(4..7, 17.0), count(4..7, 16.0)), (1, 2));
+        assert_eq!((count(8..11, 17.0), count(8..11, 16.0)), (1, 2));
+        assert_eq!((count(0..0, 11.0), count(0..0, 10.0)), (1, 2));
+        let last = &lines("aaa bbb", 4..7, Alignment::Right, 100.0)[0];
+        assert_eq!((last.edges[0].1, last.edges[7].1, last.caret(7)), (87.0, 94.0, Some(100.0)));
+    }
+
+    /// With Fractional Widths each run counts as whole pixels (L11 to L14).
+    #[test]
+    fn fractional_runs_count_as_whole_pixels() {
+        struct Parts;
+        impl Metrics for Parts {
+            fn advance(&self, _: &CharFormat, _: char) -> f64 {
+                1.0
+            }
+            fn fractional_advance(&self, _: &CharFormat, _: char) -> f64 {
+                0.75
+            }
+        }
+        let mut p = Paragraph::new("aaaaa", CharFormat::default(), ParaFormat::default());
+        let x = |p: &Paragraph, fractional: bool| {
+            let frame = Frame { first: 0.0, left: 0.0, right: 100.0, tabs: Vec::new() };
+            let line = lay_out(p, &Widths { metrics: Parts, fractional }, &frame).remove(0);
+            line.edges.iter().map(|e| e.1).collect::<Vec<_>>()
+        };
+        assert_eq!(x(&p, false), [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]);
+        assert_eq!(x(&p, true), [0.0, 0.75, 1.5, 2.25, 3.0, 3.75]);
+        p.change_format(3..5, |f| CharFormat { bold: true, ..f.clone() });
+        assert_eq!(x(&p, true), [0.0, 0.75, 1.5, 2.0, 2.75, 3.5]);
+    }
+
+    /// L15 and L16: where the insertion point stood after each Right key through four lines with
+    /// italic words, and where clicks put it, in screen pixels (the paper starts at 1, the
+    /// insertion point stands a pixel left of the text).
+    #[test]
+    fn lab_italic_carets_l15() {
+        use crate::document::Position;
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let Ok(data) = std::fs::read(lab.join("sources/L15/lines")) else { return };
+        let doc = crate::wn::read(&data).unwrap();
+        let layout = crate::navigate::Layout::new(&doc.body, &metrics, doc.paper.width);
+        let x = |p: usize| -> Vec<f64> {
+            let len = doc.body.paragraphs[p].text().len();
+            (0..=len).map(|at| layout.x_of(Position::new(p, at))).collect()
+        };
+        assert_eq!(x(0), [72, 80, 85, 93, 97, 108, 113, 124, 128, 136, 141, 149].map(f64::from));
+        assert_eq!(x(1), [72, 80, 85, 93, 97, 108, 113, 124].map(f64::from));
+        assert_eq!(x(2), [72, 85, 91, 104, 109, 125, 131, 148, 153, 166, 172, 185].map(f64::from));
+        assert_eq!(x(3)[..6], [72, 85, 91, 104, 109, 125].map(f64::from));
+        // Clicks: the first and last pixel seen for each place.
+        for (p, y, from, to, at) in [
+            (0, 8.0, 94, 95, 3),
+            (0, 8.0, 96, 97, 4),
+            (0, 8.0, 102, 107, 5),
+            (0, 8.0, 110, 114, 6),
+            (0, 8.0, 115, 119, 7),
+            (0, 8.0, 124, 130, 8),
+            (2, 42.0, 106, 107, 3),
+            (2, 42.0, 108, 116, 4),
+            (2, 42.0, 118, 125, 5),
+            (2, 42.0, 126, 135, 6),
+            (2, 42.0, 136, 147, 7),
+            (2, 42.0, 148, 155, 8),
+        ] {
+            for screen in from..=to {
+                assert_eq!(layout.hit(f64::from(screen - 1), y), Position::new(p, at), "{p} {screen}");
+            }
+        }
+    }
+
     #[test]
     fn baselines_measured_in_l5() {
         let line = |font: &str, size: u16, spacing: LineSpacing| {
@@ -832,6 +1189,60 @@ pub(crate) mod tests {
     #[test]
     fn lab_corpus_l4() {
         lab_corpus("L4", 26);
+    }
+
+    /// L11 to L14: where WriteNow broke the lines of 626 paragraphs in all fonts, many sizes and
+    /// all styles, with Fractional Widths and without: a text of ours it opened and saved with
+    /// its line breaks.
+    #[test]
+    fn lab_widths_l11() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let mut failures = Vec::new();
+        let (mut documents, mut seen) = (0, 0);
+        for experiment in ["L11", "L12", "L13", "L14"] {
+            let Ok(dir) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
+            for path in dir.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "txt"))
+            {
+                let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+                let source = lab.join("sources").join(experiment).join(&name);
+                let doc = crate::wn::read(&std::fs::read(source).unwrap()).unwrap();
+                let metrics = Widths { metrics: &metrics, fractional: doc.paper.fractional };
+                let text = crate::mac_roman::decode(&std::fs::read(&path).unwrap()).replace('\n', "\r");
+                let mut theirs = text.split('\r').map(str::trim_end);
+                documents += 1;
+                for (i, p) in doc.body.paragraphs.iter().enumerate() {
+                    let ours: Vec<&str> = break_lines(p, &metrics, &Frame::new(&p.format, doc.paper.width))
+                        .into_iter()
+                        .map(|r| p.text()[r].trim_end())
+                        .collect();
+                    // Theirs up to the same amount of text.
+                    let letters = |s: &str| s.chars().filter(|c| !c.is_whitespace()).count();
+                    let (mut lines, mut left) = (Vec::new(), letters(p.text()));
+                    while left > 0 {
+                        let Some(line) = theirs.next() else { break };
+                        left = left.saturating_sub(letters(line));
+                        lines.push(line);
+                    }
+                    seen += 1;
+                    if ours != lines {
+                        let at = ours.iter().zip(&lines).position(|(a, b)| a != b).unwrap_or(0);
+                        let f = p.format_at(1);
+                        failures.push(format!(
+                            "{experiment} {name} {i}, {} {}: line {at}: WriteNow {:?}, ours {:?}",
+                            f.font,
+                            f.size,
+                            lines.get(at),
+                            ours.get(at)
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(documents == 0 || (documents, seen) == (22, 626), "{documents} documents, {seen} paragraphs");
+        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
     /// The text heights recorded in the F1 to F3 documents (character and paragraph formats,

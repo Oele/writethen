@@ -2,7 +2,8 @@
 //! `cargo run --example wnrewrite IN OUT`. An input that is not a WriteNow file is taken as
 //! UTF-8 text, one paragraph per line, in Geneva 12 with the default ruler, or in the font and
 //! size given with `--font NAME` and `--size N` before IN and OUT. In text, a line may start
-//! with a size and a bar ("24|Line 002") to set that paragraph's size, with a form feed to
+//! with a size and a bar ("24|Line 002") to set that paragraph's size, or a font, a size and
+//! styles ("New York 17 bold italic|Line 002"), or an alignment (right, center, justify), with a form feed to
 //! put a page break before it, and with a tilde, after those, to keep it on the same page. A `^` in a line ends it with a footnote reference; the text
 //! after it is the note, `|` starting another of its paragraphs. `--header TEXT` and `--footer TEXT` give the document a
 //! header and a footer from the first page, of four centred paragraphs as WriteNow makes them:
@@ -11,13 +12,13 @@
 //! and footer, which no marker brings in, so WriteNow prints them but its Header/Footer View
 //! stays disabled (V2). `--odd-header TEXT` adds a header for odd pages only, brought in by a
 //! marker at the start of the text, as Insert New Header there with Even unchecked makes it
-//! (V6). `--columns N` sets Page
+//! (V6). `--marks` gives text in `<bold italic 18|...>` that format. `--fractional` turns Page Setup's Fractional Widths on, `--columns N` sets Page
 //! Setup's Number of Columns, `--wrap N` its Page Wrap Factor in points. With
 //! $WRITETHEN_LAB set, the heights the index blocks record come from the lab's screen font
 //! metrics; otherwise from a rough guess.
 
-use writethen_core::document::{Break, Document, Pages, Position, Story, special};
-use writethen_core::format::{Alignment, VerticalPosition};
+use writethen_core::document::{Break, Document, Pages, Paragraph, Position, Story, special};
+use writethen_core::format::{Alignment, Tab, TabKind, Underline, VerticalPosition};
 use writethen_core::layout::{Metrics, ScreenMetrics};
 use writethen_core::{format::CharFormat, wn, wn_write};
 
@@ -30,12 +31,76 @@ impl Metrics for Rough {
     }
 }
 
+/// "24", "Times 17 bold italic", "italic": `base` with that font, size and styles.
+fn format_named(name: &str, base: &CharFormat) -> Option<CharFormat> {
+    let mut f = base.clone();
+    let mut font = Vec::new();
+    for word in name.split(' ').filter(|w| !ruler_word(w)) {
+        match word {
+            "bold" => f.bold = true,
+            "italic" => f.italic = true,
+            "outline" => f.outline = true,
+            "shadow" => f.shadow = true,
+            "condense" => f.condense = true,
+            "extend" => f.extend = true,
+            "underline" => f.underline = Underline::Single,
+            "raised" => f.vertical = VerticalPosition::Superscript(4),
+            _ => match word.parse() {
+                Ok(size) => f.size = size,
+                Err(_) => font.push(word),
+            },
+        }
+    }
+    if !font.is_empty() {
+        f.font = font.join(" ");
+    }
+    let fonts =
+        ["Chicago", "Courier", "Geneva", "Helvetica", "Monaco", "New York", "Palatino", "Symbol", "Times"];
+    (!name.is_empty() && (font.is_empty() || fonts.contains(&f.font.as_str()))).then_some(f)
+}
+
+/// Words of a line's format that are its paragraph's: an alignment, and `rtab` for a ruler with
+/// one tab stop, a right one at 4 inches from the paper's edge.
+fn ruler_word(word: &str) -> bool {
+    matches!(word, "right" | "center" | "justify" | "rtab")
+}
+
+fn set_ruler(p: &mut Paragraph, name: &str) {
+    for word in name.split(' ') {
+        match word {
+            "right" => p.format.alignment = Alignment::Right,
+            "center" => p.format.alignment = Alignment::Center,
+            "justify" => p.format.alignment = Alignment::Justify,
+            "rtab" => {
+                let position = writethen_core::units::Twips::points(288);
+                p.format.tabs = vec![Tab { position, kind: TabKind::Right }];
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Text in `<bold italic 18|...>` gets that font, size and styles, the marks go.
+fn format_marks(p: &mut Paragraph) {
+    while let Some(from) = p.text().find('<') {
+        let Some((name, rest)) = p.text()[from + 1..].split_once('|') else { return };
+        let Some(len) = rest.find('>') else { return };
+        let Some(format) = format_named(name, p.format_at(from + 1)) else { return };
+        let start = from + 1 + name.len() + 1;
+        p.delete(start + len..start + len + 1);
+        p.change_format(start..start + len, |_| format.clone());
+        p.delete(from..start);
+    }
+}
+
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let mut format = CharFormat::default();
     let (mut header, mut footer) = (None, None);
     let (mut columns, mut wrap) = (None, None);
     let mut odd_header = None;
+    let mut flag = |name: &str| args.iter().position(|a| a == name).map(|at| args.remove(at)).is_some();
+    let (fractional, marks) = (flag("--fractional"), flag("--marks"));
     while args.len() > 2 && args[0].starts_with("--") {
         let value = args.remove(1);
         match args.remove(0).as_str() {
@@ -69,7 +134,7 @@ fn main() {
             let text = String::from_utf8_lossy(&data);
             let mut doc = Document::default();
             let text = text.strip_suffix('\n').unwrap_or(&text).replace("\r\n", "\n");
-            let mut sizes = Vec::new();
+            let mut formats = Vec::new();
             let mut breaks = Vec::new();
             let mut kept = Vec::new();
             let mut notes: Vec<(usize, String)> = Vec::new();
@@ -78,39 +143,45 @@ fn main() {
                 .map(|line| {
                     let line = match line.strip_prefix('\x0c') {
                         Some(rest) => {
-                            breaks.push(sizes.len());
+                            breaks.push(formats.len());
                             rest
                         }
                         None => line,
                     };
-                    let (size, line) = match line.split_once('|') {
-                        Some((n, rest)) if n.parse::<u16>().is_ok() => (n.parse().ok(), rest),
+                    let (own, line) = match line.split_once('|') {
+                        Some((f, rest)) if !f.contains('<') && format_named(f, &format).is_some() => {
+                            (format_named(f, &format).map(|own| (own, f.to_owned())), rest)
+                        }
                         _ => (None, line),
                     };
                     let line = match line.strip_prefix('~') {
                         Some(rest) => {
-                            kept.push(sizes.len());
+                            kept.push(formats.len());
                             rest
                         }
                         None => line,
                     };
                     let line = match line.split_once('^') {
                         Some((line, note)) => {
-                            notes.push((sizes.len(), note.to_owned()));
+                            notes.push((formats.len(), note.to_owned()));
                             line
                         }
                         None => line,
                     };
-                    sizes.push(size);
+                    formats.push(own);
                     line.to_owned()
                 })
                 .collect();
             doc.body.insert(Position::new(0, 0), &lines.join("\n"), &format);
-            for (p, size) in doc.body.paragraphs.iter_mut().zip(sizes) {
-                if let Some(size) = size {
+            for (p, own) in doc.body.paragraphs.iter_mut().zip(formats) {
+                if let Some((own, name)) = own {
+                    set_ruler(p, &name);
                     let len = p.text().len();
-                    p.change_format(0..len, |f| CharFormat { size, ..f.clone() });
+                    p.change_format(0..len, |_| own.clone());
                 }
+            }
+            if marks {
+                doc.body.paragraphs.iter_mut().for_each(format_marks);
             }
             for p in breaks {
                 doc.body.paragraphs[p].break_before = Break::Page;
@@ -144,6 +215,7 @@ fn main() {
         }
     };
     let mut doc = doc;
+    doc.paper.fractional |= fractional;
     let band = |text: &str, at_end: bool| -> Story {
         let mut lines: Vec<String> =
             text.split('|').map(|l| l.replace('#', &special::PAGE_NUMBER.to_string())).collect();

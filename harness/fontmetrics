@@ -8,7 +8,8 @@ advance width in pixels of each character code. Also writes each family's style 
 fonts, so it never goes into the repository. Needs machfs (run it with WRITETHEN_PYTHON).
 
 Also writes, per TrueType font (sfnt resource), the advance width of each character in font
-units and, for each size its hdmx table has, the width in pixels it gives at that size.
+units and, for each size its hdmx table has, the width in pixels it gives at that size; and
+per family the widths its record gives each style for a size of one point, if it has any.
 
 Output, one record per line, fields separated by spaces:
     family NAME-WITH-UNDERSCORES ID PLAIN BOLD ITALIC UNDERLINE OUTLINE SHADOW CONDENSE EXTEND
@@ -16,6 +17,8 @@ Output, one record per line, fields separated by spaces:
     outline FAMILY-ID STYLE UNITS-PER-EM FIRST ADVANCE...
     vertical FAMILY-ID STYLE UNITS-PER-EM ASCENDER DESCENDER LINE-GAP   (hhea, font units)
     hdmx FAMILY-ID STYLE SIZE FIRST WIDTH...
+    flags FAMILY-ID FLAGS   (the family record's flags, a number)
+    glyphwidths FAMILY-ID STYLE FIRST WIDTH...   (4096 is one point at one point)
 WIDTH and ADVANCE are -1 for a character the font lacks; codes run from FIRST (always 0 for
 outline and hdmx records) upward.
 """
@@ -124,6 +127,21 @@ def outline(data):
     return upem, advances, sizes, vertical
 
 
+def family_widths(d):
+    """(style, first code, widths) for each glyph-width table of a FOND resource."""
+    first, last = struct.unpack('>hh', d[4:8])
+    at = struct.unpack('>I', d[16:20])[0]
+    if at == 0:
+        return []
+    n = last - first + 1
+    out = []
+    for k in range(struct.unpack('>h', d[at:at + 2])[0] + 1):
+        entry = at + 2 + k * (2 + 2 * (n + 2))
+        style = struct.unpack('>h', d[entry:entry + 2])[0]
+        out.append((style, first, list(struct.unpack(f'>{n + 2}h', d[entry + 2:entry + 2 + 2 * (n + 2)]))))
+    return out
+
+
 def main(argv):
     if len(argv) != 2:
         print(__doc__, file=sys.stderr)
@@ -140,6 +158,9 @@ def main(argv):
             fam = struct.unpack('>h', d[2:4])[0]
             props = struct.unpack('>9h', d[28:46])[:8]
             lines.append(' '.join(['family', fname.replace(' ', '_'), str(fam)] + [str(p) for p in props]))
+            lines.append(f"flags {fam} {struct.unpack('>H', d[0:2])[0]}")
+            for style, first, widths in family_widths(d):
+                lines.append(' '.join(str(x) for x in ['glyphwidths', fam, style, first] + widths))
             count = struct.unpack('>h', d[52:54])[0] + 1
             for k in range(count):
                 size, style, fid = struct.unpack('>hhh', d[54 + 6 * k:60 + 6 * k])

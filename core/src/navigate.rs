@@ -68,11 +68,11 @@ impl Layout {
     /// the first left of the line, the last right of it (its last space for a wrapped line).
     pub fn char_at(&self, x: f64, y: f64) -> Position {
         let (p, l) = self.line_at(y);
-        let edges = &self.paragraphs[p][l].edges;
-        let at = edges
-            .windows(2)
-            .find(|w| x < w[1].1)
-            .map_or_else(|| edges[edges.len().saturating_sub(2)].0, |w| w[0].0);
+        let line = &self.paragraphs[p][l];
+        let edges = &line.edges;
+        let at = (1..edges.len())
+            .find(|&i| x < line.click_edge(i).1)
+            .map_or_else(|| edges[edges.len().saturating_sub(2)].0, |i| edges[i - 1].0);
         Position::new(p, at)
     }
 
@@ -86,7 +86,7 @@ impl Layout {
     /// The horizontal position of the insertion point at `pos`.
     pub fn x_of(&self, pos: Position) -> f64 {
         let line = &self.paragraphs[pos.paragraph][self.line_of(pos)];
-        line.edges.iter().find(|(at, _)| *at == pos.offset).map_or(0.0, |(_, x)| *x)
+        line.caret(pos.offset).unwrap_or(0.0)
     }
 
     /// The edge on a line nearest to `x`; a tie goes to the right (M2: a click exactly halfway
@@ -94,10 +94,10 @@ impl Layout {
     /// very end (the start of the next line) is left out.
     pub(crate) fn nearest(&self, paragraph: usize, line: usize, x: f64) -> Position {
         let lines = &self.paragraphs[paragraph];
-        let edges = &lines[line].edges;
-        let usable = if line + 1 < lines.len() { &edges[..edges.len() - 1] } else { &edges[..] };
-        let mut best = usable[0];
-        for &e in usable {
+        let edges = lines[line].edges.len();
+        let usable = if line + 1 < lines.len() { edges - 1 } else { edges };
+        let mut best = lines[line].click_edge(0);
+        for e in (0..usable).map(|i| lines[line].click_edge(i)) {
             if (e.1 - x).abs() <= (best.1 - x).abs() {
                 best = e;
             }

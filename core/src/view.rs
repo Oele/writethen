@@ -449,8 +449,14 @@ fn tables(
         for l in lines {
             let crate::print::Part::Cell(_, c) = l.part else { continue };
             let cell = &table.cells[c];
-            let laid =
-                Line { range: l.range, edges: l.edges, top: 0.0, height: l.height, baseline: l.baseline };
+            let laid = Line {
+                range: l.range,
+                edges: l.edges,
+                top: 0.0,
+                height: l.height,
+                baseline: l.baseline,
+                slants: Vec::new(),
+            };
             let pieces = pieces(&cell.story.paragraphs[l.paragraph], &laid, l.last, |c| {
                 let before = note;
                 note += usize::from(c == crate::document::special::FOOTNOTE);

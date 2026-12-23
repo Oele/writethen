@@ -11,7 +11,7 @@ use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind, Underline, VerticalPosition,
 };
 use crate::graphic::{Graphic, Handle, HorizontalLine};
-use crate::layout::Metrics;
+use crate::layout::{Metrics, Widths};
 use crate::navigate::{self, Click, Layout, Move, Selection, Unit};
 use crate::print::Part;
 use crate::screen::{self, BlockKind, PageView, Stack};
@@ -137,7 +137,7 @@ pub struct Session<M: Metrics> {
     /// where it is (⌘B and the like); otherwise typing takes the format before the insertion
     /// point.
     typing: Option<CharFormat>,
-    metrics: M,
+    metrics: Widths<M>,
     /// The rest of the document the story is the main text of: kept for saving.
     rest: Document,
     paper: Paper,
@@ -305,6 +305,20 @@ mod find_window {
     pub const BOXES: std::ops::RangeInclusive<i32> = 585..=600;
 }
 
+/// Takes a style's number from a story's text, whose format stays.
+fn forget_style(story: &mut Story, number: u8) {
+    for p in &mut story.paragraphs {
+        if p.format.style == number {
+            p.format.style = 0;
+        }
+        p.change_format_on(0, |f| {
+            if f.style == number { CharFormat { style: 0, ..f.clone() } } else { f.clone() }
+        });
+        let cells = p.table_before.as_deref_mut().into_iter().flat_map(|t| &mut t.cells);
+        cells.for_each(|c| forget_style(&mut c.story, number));
+    }
+}
+
 /// Cut or copied text, with what its markers bring in.
 #[derive(Clone)]
 struct Clip {
@@ -420,7 +434,7 @@ impl<M: Metrics> Session<M> {
             typing: None,
             paper,
             rest: document,
-            metrics,
+            metrics: Widths { metrics, fractional: paper.fractional },
             ruler: None,
             spacing_dialog: None,
             undo: None,
@@ -487,6 +501,7 @@ impl<M: Metrics> Session<M> {
             };
         }
         (self.paper, self.rest.numbering) = (setup.paper, setup.numbering);
+        self.metrics.fractional = self.paper.fractional;
         if !setup.paper.fixed_bands {
             let doc = self.document();
             let tall = |stories: &[Story]| -> f64 {
@@ -2042,6 +2057,19 @@ impl<M: Metrics> Session<M> {
     /// Geneva 18 bold went back to Geneva 12).
     fn delete_style(&mut self, number: u8) {
         let Some(gone) = self.rest.styles.get(number).cloned() else { return };
+        // What was copied keeps its look but not the number, which a new style may get (what
+        // WriteNow does with it is not known).
+        if let Some(clip) = &mut self.clipboard {
+            let Attached { headers, footers, notes, .. } = &mut clip.attached;
+            let stories = headers.iter_mut().chain(footers).map(|(s, _)| s).chain(notes);
+            stories.chain([&mut clip.story]).for_each(|s| forget_style(s, number));
+        }
+        if let Some(f) = self.copied_chars.as_mut().filter(|f| f.style == number) {
+            f.style = 0;
+        }
+        if let Some(f) = self.copied_ruler.as_mut().filter(|f| f.style == number) {
+            f.style = 0;
+        }
         self.rest.styles.0[usize::from(number) - 1] = None;
         for n in self.rest.styles.numbers().collect::<Vec<_>>() {
             if let Some(s) = self.rest.styles.get_mut(n).filter(|s| s.based_on == number) {
@@ -3591,7 +3619,7 @@ impl<M: Metrics> Session<M> {
     }
 
     /// The metrics the session lays out with.
-    pub fn metrics(&self) -> &M {
+    pub fn metrics(&self) -> &Widths<M> {
         &self.metrics
     }
 
@@ -5117,6 +5145,31 @@ mod tests {
     use super::*;
     use crate::document::Story;
     use crate::layout::ScreenMetrics;
+
+    /// A copied text does not take a style made after its own was deleted, whose number the new
+    /// one gets (found by the fuzzer).
+    #[test]
+    fn copied_text_forgets_a_deleted_style() {
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text("alpha bravo");
+        s.key("alt+a").unwrap();
+        s.new_character_style();
+        s.key("Return").unwrap();
+        let made = s.typing_format().style;
+        assert_ne!(made, 0);
+        s.key("alt+c").unwrap();
+        s.edit_delete_style();
+        s.select_listed_style(made);
+        s.delete_listed_style();
+        s.key("Return").unwrap();
+        s.key("Right").unwrap();
+        s.new_paragraph_style();
+        s.key("Return").unwrap();
+        s.key("alt+v").unwrap();
+        for p in &s.document().body.paragraphs {
+            assert!(p.runs().iter().all(|r| r.format.style != made), "{p:?}");
+        }
+    }
 
     #[test]
     fn smart_quotes() {

@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use crate::document::{Break, Document, Story, Table, special};
 use crate::format::Rgb;
-use crate::layout::{Frame, Line, Metrics, lay_out_in};
+use crate::layout::{Frame, Line, Metrics, Widths, lay_out_in};
 use crate::paginate::{ColumnLine, PageFrame, RULE_ABOVE_NOTES, paginate};
 use crate::view::{self, Piece};
 
@@ -214,6 +214,7 @@ pub struct Column {
 }
 
 pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
+    let metrics = &Widths { metrics, fractional: doc.paper.fractional };
     let mut lines = Vec::new();
     let mut body = Vec::new();
     let mut y = 0.0;
@@ -256,6 +257,7 @@ pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
 
 /// The footnotes' line heights, in order.
 pub fn note_heights(doc: &Document, metrics: &dyn Metrics) -> Vec<Vec<f64>> {
+    let metrics = &Widths { metrics, fractional: doc.paper.fractional };
     doc.footnotes.iter().map(|story| story_lines(story, doc, metrics).map(|l| l.2.height).collect()).collect()
 }
 
@@ -275,6 +277,7 @@ pub(crate) fn story_lines<'a>(
 /// The pages of a document. Headers and footers apply from the first page; a header or footer
 /// marker in the main text makes the next one apply from the page the marker is on.
 pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
+    let metrics = &Widths { metrics, fractional: doc.paper.fractional };
     let frame = PageFrame::of(&doc.paper);
     let Column { lines: column, body, notes } = column(doc, metrics);
     let windows = paginate(&column, &notes, &frame);
@@ -468,6 +471,7 @@ pub fn pieces(doc: &Document, page: &PrintedPage, line: &PrintedLine, metrics: &
         top: 0.0,
         height: line.height,
         baseline: line.baseline,
+        slants: Vec::new(),
     };
     let auto = doc.numbering.auto_notes;
     view::pieces(paragraph, &laid, line.last, |c| match c {
@@ -689,9 +693,10 @@ mod tests {
                 .chain(["both", "oddonly", "evenonly", "pair", "footodd"].map(|n| ("V6", n, "", 0)))
                 .chain(["start5", "start2odd", "notes5", "noauto"].map(|n| ("P14", n, n, 0)))
                 .chain(["body", "header", "shown"].map(|n| ("P16", n, "", 0)))
-                // Fractional Widths needs other metrics than the screen's (fractimes).
                 .chain(
                     [
+                        "frac",
+                        "fractimes",
                         "bind",
                         "alternate",
                         "bindcols",

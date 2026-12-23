@@ -30,13 +30,14 @@ pub const WT_EXTEND: u8 = 64;
 
 /// The shell's text measurement. `advance` gives the width of one character (a Unicode scalar
 /// value) in a font, size and style, in points; `vertical` how far the font reaches above and
-/// below the baseline. Both get `context` back as their first argument.
+/// below the baseline; `fractional_advance` the width of a character in a document with Page
+/// Setup's Fractional Widths on (null: `advance`'s). All get `context` back as their first
+/// argument.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct WtMetrics {
     pub context: *mut c_void,
-    pub advance:
-        extern "C" fn(context: *mut c_void, font: *const c_char, size: u16, style: u8, c: u32) -> f64,
+    pub advance: WtAdvance,
     pub vertical: extern "C" fn(
         context: *mut c_void,
         font: *const c_char,
@@ -45,7 +46,12 @@ pub struct WtMetrics {
         ascent: *mut f64,
         descent: *mut f64,
     ),
+    pub fractional_advance: Option<WtAdvance>,
 }
+
+/// A function that gives a character's width.
+pub type WtAdvance =
+    extern "C" fn(context: *mut c_void, font: *const c_char, size: u16, style: u8, c: u32) -> f64;
 
 fn style_bits(f: &CharFormat) -> u8 {
     let mut bits = 0;
@@ -77,6 +83,12 @@ impl Metrics for ShellMetrics {
     fn advance(&self, format: &CharFormat, c: char) -> f64 {
         let font = Self::font(format);
         (self.0.advance)(self.0.context, font.as_ptr(), format.size, style_bits(format), u32::from(c))
+    }
+
+    fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
+        let Some(advance) = self.0.fractional_advance else { return self.advance(format, c) };
+        let font = Self::font(format);
+        advance(self.0.context, font.as_ptr(), format.size, style_bits(format), u32::from(c))
     }
 
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
@@ -1662,7 +1674,7 @@ mod tests {
     }
 
     fn metrics() -> WtMetrics {
-        WtMetrics { context: std::ptr::null_mut(), advance, vertical }
+        WtMetrics { context: std::ptr::null_mut(), advance, vertical, fractional_advance: None }
     }
 
     fn take(s: *mut c_char) -> String {

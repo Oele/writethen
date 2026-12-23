@@ -28,6 +28,10 @@ typedef struct WtMetrics {
     /* How far the font reaches above and below the baseline, in points. */
     void (*vertical)(void *context, const char *font, uint16_t size, uint8_t style,
                      double *ascent, double *descent);
+    /* The width of one character in a document with Page Setup's Fractional Widths on; NULL:
+       the same as advance's. */
+    double (*fractional_advance)(void *context, const char *font, uint16_t size, uint8_t style,
+                                 uint32_t c);
 } WtMetrics;
 
 typedef struct WtSession WtSession;

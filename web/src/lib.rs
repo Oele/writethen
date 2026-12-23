@@ -37,7 +37,7 @@ extern "C" fn vertical(
 }
 
 fn metrics() -> WtMetrics {
-    WtMetrics { context: std::ptr::null_mut(), advance, vertical }
+    WtMetrics { context: std::ptr::null_mut(), advance, vertical, fractional_advance: None }
 }
 
 /// A new, empty document.

@@ -307,6 +307,7 @@ impl PageView {
                         top: 0.0,
                         height: line.height,
                         baseline: line.baseline,
+                        slants: Vec::new(),
                     };
                     icons = crate::view::icons(&story.paragraphs[line.paragraph], &laid, |_| true);
                     for icon in &mut icons {

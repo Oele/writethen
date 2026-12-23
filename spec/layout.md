@@ -6,6 +6,7 @@ Observed in WriteNow 4.0.2 on System 7.5.5, untitled document, default ruler (te
 - L2: 14 documents for soft hyphens, tabs, justified text, sizes without a bitmap font, the other styles, and bold in fonts that have a TrueType bold.
 - L3: 10 texts made, from the fonts' widths, so that one question decides where the first line ends.
 - L4: line heights and baselines (below).
+- L11 to L14: 626 paragraphs that WriteThen wrote, in nine fonts, sizes from 9 to 36 points and all styles, with and without Fractional Widths, opened by WriteNow and saved with its line breaks (22 documents, each once). L15 and L16: the insertion point and clicks in italic text.
 
 WriteThen's line breaker (`core/src/layout.rs`) lays out each of these documents with the lab's font widths and is tested against WriteNow's lines: all agree.
 
@@ -16,7 +17,29 @@ On screen, WriteNow measures text with the screen fonts at 72 pixels to the inch
 - A size that has a bitmap font is measured with the bitmap font's widths (L1: Geneva 9, 10, 12, 14 and 24; Times, Courier, Helvetica, New York and Palatino 12).
 - A size that has none is measured with the TrueType font's device widths for that size, from its hdmx table (L2: Geneva 11, Times 13).
 - A style is drawn from the plain bitmap font when there is no bitmap of that style at that size, even when there is a TrueType font of that style: Times 12 bold and Helvetica 12 bold are measured as the plain bitmap plus one pixel per character, not with Times Bold or Helvetica Bold.
-- Styles drawn from the plain font change each character's width by: bold +1, outline +1, shadow +2, condense −1, extend +1 (Geneva 12 in L1 and L2). Italic and underline add nothing. Each of these values is the only one that gives WriteNow's lines: one more or one less changes the lines of that document.
+- Styles drawn from the plain font change each character's width by: bold +1, outline +1, shadow +2, condense −1, extend +1 (Geneva 12 in L1 and L2; Geneva, Courier and the other fonts not named below at 9 to 36 points in L11 and L14). Italic and underline add nothing to a character (see "Italic text"). Each of these values is the only one that gives WriteNow's lines: one more or one less changes the lines of that document.
+
+- Times, Helvetica, Palatino and Symbol add what their family record says for the style, a part of the size: in 4096ths of the size, outline 256, shadow 341, condense −341, extend 341, and bold 341 in Times and Helvetica, 119 in Palatino, 0 in Symbol. The styles' amounts are added up and rounded to the nearest pixel: shadow adds 1 pixel at 9, 12 and 18 points, 2 at 24 and 3 at 36, outline with shadow 1 at 9, 3 at 18 and 24, and 5 at 36 (L11, L14). The family record's flags tell the two kinds of font apart: 0x2000 set, or 0x1000 clear, means whole pixels as above.
+- With several styles, the font drawn from is the one with the most of them and no others: at 36 points, where there is no bitmap font, bold with shadow is the TrueType bold with the shadow's extra (L14).
+
+### Fractional Widths
+
+With Page Setup's Fractional Widths on (L11, L12, L14: 287 paragraphs):
+
+- Where there is a bitmap font of the size, Times, Helvetica, Palatino and Symbol take their widths from the family record's glyph-width tables (4096ths of the size), not rounded; a style without a table of its own adds the amounts above, not rounded either. Geneva, Chicago, Monaco and New York keep the bitmap's whole widths and extras, so their lines do not change. Courier has tables, but its flags say not to use them (0x4000): it keeps the bitmap's widths and adds the record's amounts, which for bold, outline and shadow are 0, so that its styled lines are longer than without Fractional Widths.
+- Where there is none, all fonts take the TrueType font's advance widths, not rounded, and the same extras.
+- A character's width counts in 256ths of a pixel, rounded down: with finer or coarser steps, or rounded to the nearest, some of these paragraphs break elsewhere.
+- Each run of characters in one format counts as whole pixels, the nearest: a line of 468.46 pixels fitted in 468, one of 468.69 did not (L11), and in mixed lines only this rounding gives all nine paragraphs of L12.
+
+### Italic text
+
+Italic text keeps room for its slant: half its font's ascent, rounded down (6 pixels in Geneva 12, 4 in Times 12, 18 in Geneva 36). In outline or shadow the ascent is one more (Times 12: 5). This holds with and without Fractional Widths (L12, L13).
+
+- Plain text after italic text starts that much further to the right.
+- A line that ends in italic text must have that room before the right margin, also when it is right-aligned, centred or justified, or ends at a right tab.
+- From italic text to other italic text no room is kept, whatever the fonts, sizes and other styles (L13).
+- Inside italic text the insertion point stands half the room further right than the character's edge, rounded down (3 pixels in Geneva 12 and Times 18), and after its last character the whole room; the ends of the highlight are in the same places (L15, L16).
+- Clicks count from the characters' edges without that shift, the end of the italic text without its room (L16). After a click at the end of an italic word with plain text after it, the insertion point stood at half the room, not at the whole room as after the arrow keys; WriteThen always shows it at the whole room.
 
 The widths are lab data read from the System's fonts (`harness/fontmetrics`) and never go into this repository. What WriteThen will measure with, given that it cannot ship Apple's fonts, is open (see the plan).
 
@@ -116,7 +139,7 @@ The recorded heights of L5's 16 and L6's 17 documents agree too.
 - A tab after a space: whether the text after it can go to the next line from that space.
 - Whether a decimal stop also aligns on a comma, and what a centre or right stop does with text that wraps to the next line.
 - Other punctuation as break opportunities (an opening parenthesis, a question mark followed by a letter).
-- Fonts whose family record gives other style extras than the defaults at larger sizes: Times and Helvetica give bold 341/4096 of an em, which is one pixel at 12 points.
+- Whether a picture or a tab between italic and plain text keeps the italic text's room.
 - A missing character in a TrueType size; how the widths of sizes above 24 points without a bitmap font, where hdmx has no entry, are rounded.
 - Which font a line of mixed fonts is centred on: the first character's fits L6's one mixed line, whose first word was the font that gave the result; a line starting with Geneva and holding Times would tell it from "the smaller ascent".
 - Whether WriteNow uses printer metrics anywhere (it has a LaserWriter 8 chosen in the lab).
