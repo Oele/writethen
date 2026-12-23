@@ -98,7 +98,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
         let services = NSMenu(title: "Services")
         NSApp.servicesMenu = services
         return menu("WriteThen", [
-            usual("About WriteThen", #selector(NSApplication.orderFrontStandardAboutPanel)), line,
+            usual("About WriteThen", #selector(NSApplication.orderFrontStandardAboutPanel(_:))), line,
             holding(services), line,
             usual("Hide WriteThen", #selector(NSApplication.hide)),
             usual("Hide Others", #selector(NSApplication.hideOtherApplications)),
@@ -110,7 +110,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
     private var file: NSMenu {
         menu("File", [
             usual("New", #selector(NSDocumentController.newDocument), "n"),
-            usual("Open…", #selector(NSDocumentController.openDocument), "o"),
+            usual("Open…", #selector(NSDocumentController.openDocument(_:)), "o"),
             CommandItem("Insert Document/Graphic…") { $0.chooseInsertion() }, line,
             usual("Close", #selector(NSWindow.performClose), "w"),
             usual("Save", #selector(NSDocument.save(_:)), "s"),
