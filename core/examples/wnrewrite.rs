@@ -3,7 +3,8 @@
 //! UTF-8 text, one paragraph per line, in Geneva 12 with the default ruler, or in the font and
 //! size given with `--font NAME` and `--size N` before IN and OUT. In text, a line may start
 //! with a size and a bar ("24|Line 002") to set that paragraph's size, and with a form feed to
-//! put a page break before it. `--header TEXT` and `--footer TEXT` give the document a
+//! put a page break before it. A `^` in a line ends it with a footnote reference; the text
+//! after it is the note, `|` starting another of its paragraphs. `--header TEXT` and `--footer TEXT` give the document a
 //! header and a footer from the first page, of four centred paragraphs as WriteNow makes them:
 //! the header's text in the last, the footer's in the first; each `|` in TEXT starts another
 //! paragraph in its place, and `#` stands for the page number. With
@@ -11,7 +12,7 @@
 //! metrics; otherwise from a rough guess.
 
 use writethen_core::document::{Break, Document, Position, Story, special};
-use writethen_core::format::Alignment;
+use writethen_core::format::{Alignment, VerticalPosition};
 use writethen_core::layout::{Metrics, ScreenMetrics};
 use writethen_core::{format::CharFormat, wn, wn_write};
 
@@ -57,6 +58,7 @@ fn main() {
             let text = text.strip_suffix('\n').unwrap_or(&text).replace("\r\n", "\n");
             let mut sizes = Vec::new();
             let mut breaks = Vec::new();
+            let mut notes: Vec<(usize, String)> = Vec::new();
             let lines: Vec<String> = text
                 .split('\n')
                 .map(|line| {
@@ -71,6 +73,13 @@ fn main() {
                         Some((n, rest)) if n.parse::<u16>().is_ok() => (n.parse().ok(), rest),
                         _ => (None, line),
                     };
+                    let line = match line.split_once('^') {
+                        Some((line, note)) => {
+                            notes.push((sizes.len(), note.to_owned()));
+                            line
+                        }
+                        None => line,
+                    };
                     sizes.push(size);
                     line.to_owned()
                 })
@@ -84,6 +93,21 @@ fn main() {
             }
             for p in breaks {
                 doc.body.paragraphs[p].break_before = Break::Page;
+            }
+            // As WriteNow makes them (F3): the reference in Geneva 10 superscript, the note
+            // starting with its number field in Geneva 9 superscript, its text in Geneva 10.
+            for (p, note) in notes {
+                let end = doc.body.paragraphs[p].text().len();
+                let reference =
+                    CharFormat { size: 10, vertical: VerticalPosition::Superscript, ..format.clone() };
+                doc.body.paragraphs[p].insert(end, &special::FOOTNOTE.to_string(), &reference);
+                let mut story = Story::default();
+                let text = CharFormat { size: 10, ..CharFormat::default() };
+                story.insert(Position::new(0, 0), &note.replace('|', "\n"), &text);
+                let number =
+                    CharFormat { size: 9, vertical: VerticalPosition::Superscript, ..CharFormat::default() };
+                story.paragraphs[0].insert(0, &special::FOOTNOTE_NUMBER.to_string(), &number);
+                doc.footnotes.push(story);
             }
             doc
         }

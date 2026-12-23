@@ -60,9 +60,22 @@ The model holds for mixed line heights unchanged. A page break starts the grid a
 
 The clip rectangle is one point taller than the page's lines (625 for 39 lines of 16), except on a page with a single line, where it is as tall as the line (16).
 
+## Headers, footers and page numbers (P6)
+
+Experiment P6 (each variant once) printed 100 lines with a header and a footer of four centred paragraphs, as WriteNow makes them, the header's text in its last paragraph and the footer's in its first (written by WriteThen's writer), and F3's one-page documents with a header, a footer and a page number field as WriteNow saved them.
+
+- The header is laid out from the paper's top edge: the last of its four 16-point lines, with its text, has its top at 48 and its baseline at 60 points from the paper's top. The footer starts at the paper's height less the footer's height (727): its first line's baseline lies at 739. The text between them pages as without them (P1 to P5): 39, 39 and 22 lines, at 84, 84 and 73.
+- Each band is clipped to its height and to the printable area: the header draws in 31 to 65 points from the paper's top, the footer in 727 to 761. A six-paragraph header (H1 to H6) printed H1 to H5, the fifth line (64 to 80) only because it reaches into the band; H6 was left out, and the text below did not move. The footer likewise printed F1 to F5.
+- The page number field prints the page's number: "Page 1", "Page 2", "Page 3" in the header and "- 1 -" … in the footer.
+- With a header or footer only on the first page of a one-page document (F3's), the result is the same.
+
+## Footnotes (P6, P7)
+
+A one-line document with one footnote (F3's, P6) printed its line at 77 points from the paper's top instead of 80. Below the text, a rule half a point thick runs from the left margin for 117.5 points, 4 points above the notes; the note's line (18 points, its number raised 4 points) ends 715 points from the paper's top. With two notes the rule moves up by the second note's height and the notes still end at 715; the text stays at 77. Experiment P7 prints footnotes in longer documents.
+
 ## Open questions
 
 - The 31 points the grid lacks: other paper sizes, the printer, Reduce or Enlarge.
 - Widows, Keep with next and other rules that may move a line to the next page; a line taller than a page; a column break in a one-column document.
-- Headers, footers, footnotes and page numbers on paper; Page Setup's reduction, landscape, two columns.
+- Footnotes: how much text a page with notes holds; a note too long for its page. Page Setup's reduction, landscape, two columns.
 - The Print dialog's own options: Reverse order, Odd Only, Even Only.
