@@ -25,6 +25,7 @@ final class Sheet {
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
         row.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
         stack.widthAnchor.constraint(greaterThanOrEqualToConstant: 280).isActive = true
+        for view in rows { view.trailingAnchor.constraint(lessThanOrEqualTo: stack.trailingAnchor, constant: -20).isActive = true }
         panel.contentView = stack
         panel.setContentSize(stack.fittingSize)
     }

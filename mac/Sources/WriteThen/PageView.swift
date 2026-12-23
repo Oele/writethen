@@ -62,16 +62,13 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     private func drawComposed(at caret: Rect, in context: CGContext) {
         let format = controller?.format
         let key = FontKey(name: format?.font ?? "Geneva", size: format?.size ?? 12, style: [])
-        let line = Fonts.shared.line(composed, key, colour: CGColor(gray: 0, alpha: 1))
-        let width = CTLineGetTypographicBounds(line, nil, nil, nil)
+        let line = Fonts.shared.line(composed, key)
         let reach = Fonts.shared.reach(of: key)
         context.setFillColor(CGColor(gray: 1, alpha: 1))
-        context.fill(CGRect(x: caret.x, y: caret.y, width: width + 1, height: caret.height))
-        context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-        context.textPosition = CGPoint(x: caret.x, y: caret.y + reach.above)
-        CTLineDraw(line, context)
+        context.fill(CGRect(x: caret.x, y: caret.y, width: line.width + 1, height: caret.height))
+        line.draw(in: context, at: CGPoint(x: caret.x, y: caret.y + reach.above), CGColor(gray: 0, alpha: 1))
         context.setFillColor(CGColor(gray: 0, alpha: 1))
-        context.fill(CGRect(x: caret.x, y: caret.y + reach.above + 2, width: width, height: 1))
+        context.fill(CGRect(x: caret.x, y: caret.y + reach.above + 2, width: line.width, height: 1))
     }
 
     private var hasKeyboard: Bool { window?.isKeyWindow == true && window?.firstResponder === self }

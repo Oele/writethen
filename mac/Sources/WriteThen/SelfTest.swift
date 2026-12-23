@@ -16,6 +16,7 @@ final class SelfTest {
     }
 
     func run() {
+        NSApp.activate(ignoringOtherApps: true)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             widths()
@@ -30,12 +31,11 @@ final class SelfTest {
     /// Text is drawn as wide as the core laid it out: its characters' widths together.
     private func widths() {
         let text = "Two of the AWAY fjords, “fifty-five” — WAVE. To Yé"
-        let black = CGColor(gray: 0, alpha: 1)
         for name in Fonts.classic + ["No Such Font"] {
             for style: FontStyle in [[], .bold, .italic, [.bold, .italic], .outline, .shadow, .condense, .extend] {
                 let key = FontKey(name: name, size: 12, style: style)
                 let sum = text.unicodeScalars.reduce(0) { $0 + Fonts.shared.width(of: $1, in: key) }
-                let drawn = CTLineGetTypographicBounds(Fonts.shared.line(text, key, colour: black), nil, nil, nil)
+                let drawn = Fonts.shared.line(text, key).width
                 if abs(sum - drawn) > 0.5 { expect(false, "\(name) \(style.rawValue): \(sum) laid out, \(drawn) drawn") }
             }
             let reach = Fonts.shared.reach(of: FontKey(name: name, size: 12, style: []))
@@ -120,7 +120,7 @@ final class SelfTest {
             ("File", "Page Setup…"), ("Edit", "Count…"), ("Format", "Insert Date/Time…"),
             ("Format", "Insert Horizontal Line…"), ("Size", "Other…"), ("Style", "Color…"),
         ]
-        controller.act { $0.key("Home") }
+        controller.act { $0.key("Left") }
         for (n, (menu, title)) in sheets.enumerated() {
             choose(menu, title, in: controller)
             wait()
@@ -138,7 +138,13 @@ final class SelfTest {
         Panels.find.fill("reader", "friend", .replaceAll)
         expect(words(controller.shown).first?.hasPrefix("Dear friend") == true, "replaced: \(words(controller.shown)[0])")
         picture(Panels.find.panel.contentView, "5-find")
-        if controller.window?.attachedSheet != nil { expect(false, "no alert after Replace All") }
+        expect(controller.shown.alert != nil, "says how many: \(controller.shown.alert ?? "")")
+        if let window = controller.window, let sheet = window.attachedSheet {
+            picture(sheet.contentView, "5-alert")
+            window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+            wait()
+        }
+        expect(controller.shown.alert == nil, "the alert has been answered")
 
         controller.act { $0.key("Home") }
         choose("Edit", "Check Spelling…", in: controller)

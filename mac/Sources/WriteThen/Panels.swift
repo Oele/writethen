@@ -68,6 +68,9 @@ private func stack(_ views: [NSView], across: Bool = false, spacing: Double = 8)
 
 private func framed(_ stack: NSStackView, by edge: Double = 14) -> NSStackView {
     stack.edgeInsets = NSEdgeInsets(top: edge, left: edge, bottom: edge, right: edge)
+    for view in stack.views {
+        view.trailingAnchor.constraint(lessThanOrEqualTo: stack.trailingAnchor, constant: -edge).isActive = true
+    }
     return stack
 }
 
@@ -294,18 +297,18 @@ final class StylePanel: ToolPanel {
     }
 
     private func layOut(_ styles: Styles) {
-        let row = { (title: String, view: NSView) in stack([label(title, width: 130), view], across: true) }
+        let line = { (title: String, view: NSView) in stack([label(title, width: 130), view], across: true) }
         var views: [NSView] = []
         var buttons = [NSButton(title: "Cancel", target: self, action: #selector(press))]
         buttons[0].keyEquivalent = "\u{1b}"
         if let dialog = styles.dialog {
             panel.title =
                 dialog.marker ? "Footnote Style" : dialog.kind == .paragraph ? "Paragraph Style" : "Character Style"
-            views = [row("Name:", name)]
+            views = [line("Name:", name)]
             if !dialog.marker {
-                views.append(row("⌘ Key:", key))
-                if dialog.kind == .paragraph { views.append(row("Next paragraph use:", next)) }
-                views.append(row("Base this style on:", base))
+                views.append(line("⌘ Key:", key))
+                if dialog.kind == .paragraph { views.append(line("Next paragraph use:", next)) }
+                views.append(line("Base this style on:", base))
             }
             if let affects = dialog.affects {
                 let shown = Array(boxes.prefix(affects.count))
@@ -331,8 +334,11 @@ final class StylePanel: ToolPanel {
         }
         buttons[buttons.count - 1].keyEquivalent = "\r"
         if styles.dialog != nil { buttons[1].tag = 1 }
-        views.append(stack(buttons, across: true))
-        panel.contentView = framed(stack(views, spacing: 10))
+        let row = stack([NSView()] + buttons, across: true)
+        views.append(row)
+        let content = framed(stack(views, spacing: 10))
+        row.widthAnchor.constraint(equalTo: content.widthAnchor, constant: -28).isActive = true
+        panel.contentView = content
     }
 
     private func fill(_ dialog: Styles.Dialog, _ styles: Styles) {

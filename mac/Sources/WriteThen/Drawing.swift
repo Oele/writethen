@@ -73,23 +73,19 @@ struct Drawing {
     }
 
     private func draw(_ piece: Piece, at baseline: Double) {
-        let fonts = Fonts.shared
-        let (key, colour) = (piece.fontKey, piece.color.cg)
-        let put = { (line: CTLine, by: Double) in
-            context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-            context.textPosition = CGPoint(x: piece.x + by, y: baseline + by)
-            CTLineDraw(line, context)
-        }
-        let line = fonts.line(piece.text, key, colour: colour)
+        let colour = piece.color.cg
+        let line = Fonts.shared.line(piece.text, piece.fontKey)
+        let place = CGPoint(x: piece.x, y: baseline)
         if !piece.style.isDisjoint(with: [.outline, .shadow]) {
-            if piece.style.contains(.shadow) { put(line, 1.5) }
-            context.setLineJoin(.round)
-            put(fonts.line(piece.text, key, colour: colour, stroke: 1.5), 0)
-            put(fonts.line(piece.text, key, colour: Self.white), 0)
+            if piece.style.contains(.shadow) {
+                line.draw(in: context, at: CGPoint(x: place.x + 1.5, y: place.y + 1.5), colour)
+            }
+            line.draw(in: context, at: place, colour, stroke: 1.5)
+            line.draw(in: context, at: place, Self.white)
         } else {
-            put(line, 0)
+            line.draw(in: context, at: place, colour)
         }
-        let width = CTLineGetTypographicBounds(line, nil, nil, nil)
+        let width = line.width
         context.setFillColor(colour)
         if piece.strike {
             let y = (baseline - Double(piece.size) * 0.3).rounded()

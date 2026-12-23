@@ -12,6 +12,8 @@ final class Fonts: TextMeasurer {
         let extra: Double
         /// The font has no bold of its own: its outlines are drawn thicker.
         let thickened: Bool
+        /// It has no italic of its own: it is drawn slanted, so much across for one up.
+        let slant: Double
     }
 
     private var faces: [FontKey: Face] = [:]
@@ -40,16 +42,12 @@ final class Fonts: TextMeasurer {
                 extra += 1
             }
         }
+        var slant = 0.0
         if key.style.contains(.italic) {
             let italic = manager.convert(font, toHaveTrait: .italicFontMask)
-            if manager.traits(of: italic).contains(.italicFontMask) {
-                font = italic
-            } else {
-                var slant = CGAffineTransform(a: 1, b: 0, c: 0.25, d: 1, tx: 0, ty: 0)
-                font = CTFontCreateCopyWithAttributes(font as CTFont, size, &slant, nil) as NSFont
-            }
+            if manager.traits(of: italic).contains(.italicFontMask) { font = italic } else { slant = 0.25 }
         }
-        return Face(font: font, extra: extra, thickened: thickened)
+        return Face(font: font, extra: extra, thickened: thickened, slant: slant)
     }
 
     /// The font with a name from a document, or what comes nearest where the Mac has it no more.
@@ -70,24 +68,7 @@ final class Fonts: TextMeasurer {
     }
 
     /// A line of text without kerning or ligatures, as wide as its characters together.
-    /// `stroke` is a pen's width in points: it draws the outlines alone.
-    func line(_ text: String, _ key: FontKey, colour: CGColor, stroke: Double? = nil) -> CTLine {
-        let face = face(key)
-        var attributes: [CFString: Any] = [
-            kCTFontAttributeName: face.font,
-            kCTForegroundColorAttributeName: colour,
-            kCTStrokeColorAttributeName: colour,
-            kCTKernAttributeName: face.extra,
-            kCTLigatureAttributeName: 0,
-        ]
-        if let stroke {
-            attributes[kCTStrokeWidthAttributeName] = 100 * stroke / Double(key.size)
-        } else if face.thickened {
-            attributes[kCTStrokeWidthAttributeName] = -4.0
-        }
-        let string = CFAttributedStringCreate(nil, text as CFString, attributes as CFDictionary)!
-        return CTLineCreateWithAttributedString(string)
-    }
+    func line(_ text: String, _ key: FontKey) -> TextLine { TextLine(text, face(key)) }
 
     func width(of character: Unicode.Scalar, in key: FontKey) -> Double {
         let face = face(key)
@@ -108,6 +89,62 @@ final class Fonts: TextMeasurer {
 
     static var others: [String] {
         NSFontManager.shared.availableFontFamilies.filter { !classic.contains($0) && !$0.hasPrefix(".") }
+    }
+}
+
+/// Text ready to be drawn. Its glyphs are placed here: Core Text moves pairs like "AW" together
+/// as soon as the characters are to be further apart than the font has them.
+struct TextLine {
+    private let face: Fonts.Face
+    private let runs: [(font: CTFont, glyphs: [CGGlyph], places: [CGPoint])]
+    let width: Double
+
+    init(_ text: String, _ face: Fonts.Face) {
+        self.face = face
+        // A kern of 0 switches kerning off.
+        let attributes: [CFString: Any] = [
+            kCTFontAttributeName: face.font, kCTKernAttributeName: 0, kCTLigatureAttributeName: 0,
+        ]
+        let string = CFAttributedStringCreate(nil, text as CFString, attributes as CFDictionary)!
+        let line = CTLineCreateWithAttributedString(string)
+        // How many characters come before each place in the string.
+        var before: [Int] = []
+        for (n, character) in text.unicodeScalars.enumerated() {
+            before += Array(repeating: n, count: character.utf16.count)
+        }
+        var runs: [(font: CTFont, glyphs: [CGGlyph], places: [CGPoint])] = []
+        for run in CTLineGetGlyphRuns(line) as! [CTRun] {
+            let count = CTRunGetGlyphCount(run)
+            var glyphs = [CGGlyph](repeating: 0, count: count)
+            var places = [CGPoint](repeating: .zero, count: count)
+            var indices = [CFIndex](repeating: 0, count: count)
+            let all = CFRange(location: 0, length: 0)
+            CTRunGetGlyphs(run, all, &glyphs)
+            CTRunGetPositions(run, all, &places)
+            CTRunGetStringIndices(run, all, &indices)
+            for n in 0..<count { places[n].x += face.extra * Double(before[indices[n]]) }
+            let used = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName]
+            runs.append((used.map { $0 as! CTFont } ?? face.font as CTFont, glyphs, places))
+        }
+        self.runs = runs
+        width =
+            CTLineGetTypographicBounds(line, nil, nil, nil) + face.extra * Double(text.unicodeScalars.count)
+    }
+
+    /// Draws it with its baseline at `place`, in a view that has y going down. With `stroke`, a
+    /// pen's width in points, it draws the outlines alone.
+    func draw(in context: CGContext, at place: CGPoint, _ colour: CGColor, stroke: Double? = nil) {
+        context.saveGState()
+        // Right side up, and slanted.
+        context.concatenate(CGAffineTransform(a: 1, b: 0, c: face.slant, d: -1, tx: place.x, ty: place.y))
+        context.textMatrix = .identity
+        context.setFillColor(colour)
+        context.setStrokeColor(colour)
+        context.setLineJoin(.round)
+        context.setLineWidth(stroke ?? face.font.pointSize * 0.04)
+        context.setTextDrawingMode(stroke != nil ? .stroke : face.thickened ? .fillStroke : .fill)
+        for run in runs { CTFontDrawGlyphs(run.font, run.glyphs, run.places, run.glyphs.count, context) }
+        context.restoreGState()
     }
 }
 
