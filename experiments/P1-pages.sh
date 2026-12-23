@@ -40,10 +40,13 @@ variant() {
   echo "$name opened: $(cd "$SHARED" && ls -A | tr '\n' ' ')"
   for c in "$@"; do eval "$c"; sleep 0.3; done
   m move 790 590; sleep 0.3; m shot "P1-$name" > /dev/null
-  "$H/printps" "P1 $name.ps" "$OUT/$name.ps"
+  "$H/printps" "P1 $name.ps" "$OUT/$name.ps" || echo "$name: no PostScript"
   echo "$name printed: $(cd "$SHARED" && ls -A | tr '\n' ' ')"
-  "$H/savedoc" "P1 $name" "$OUT/$name.wn" > /dev/null
-  echo "$name saved: $(cd "$SHARED" && ls -A | tr '\n' ' ')"
+  if "$H/savedoc" "P1 $name" "$OUT/$name.wn" > /dev/null; then
+    echo "$name saved: $(cd "$SHARED" && ls -A | tr '\n' ' ')"
+  else
+    m shot "P1-$name-notsaved" > /dev/null; echo "$name: not saved (see shot P1-$name-notsaved)"
+  fi
   echo "$name done"
 }
 
