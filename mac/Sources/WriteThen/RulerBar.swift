@@ -4,14 +4,14 @@ import Core
 /// The ruler: buttons for alignment, tabs and line spacing, over a scale with the margins'
 /// markers and the tab stops.
 final class RulerBar: NSView, NSTextFieldDelegate {
-    static let height = 62.0
+    static var height: Double { Look.isClassic ? 68 : 62 }
 
     /// Does something to the document.
     var act: (((Session) -> Void) -> Void)?
     private let scale = RulerScale(frame: .zero)
-    private let alignment = NSSegmentedControl()
-    private let spacing = NSTextField(string: "16")
-    private let kind = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let alignment = Look.segments(NSSegmentedControl())
+    private let spacing = Look.field("16")
+    private let kind = Look.popUp()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -22,13 +22,14 @@ final class RulerBar: NSView, NSTextFieldDelegate {
         alignment.segmentCount = looks.count
         alignment.trackingMode = .selectOne
         for (n, (symbol, title)) in looks.enumerated() {
-            alignment.setImage(NSImage(systemSymbolName: symbol, accessibilityDescription: title), forSegment: n)
+            alignment.setImage(Look.icon(symbol, title), forSegment: n)
             alignment.setToolTip(title, forSegment: n)
         }
         alignment.target = self
         alignment.action = #selector(align)
         let wells = NSStackView(views: TabShape.allCases.map { TabWell($0, scale) })
-        wells.spacing = 2
+        // Classic's buttons share the lines between them.
+        wells.spacing = Look.isClassic ? -1 : 2
         spacing.alignment = .right
         spacing.toolTip = "Line spacing in points"
         spacing.setAccessibilityLabel("Line spacing in points")
@@ -43,22 +44,19 @@ final class RulerBar: NSView, NSTextFieldDelegate {
         let wider = SpacingButton(1, "More line spacing") { [weak self] in self?.widen(by: 1, goingOn: $0) }
         let row = NSStackView(views: [alignment, wells, closer, wider, spacing, kind])
         row.spacing = 14
-        row.setCustomSpacing(2, after: closer)
-        row.setCustomSpacing(6, after: wider)
-        row.setCustomSpacing(4, after: spacing)
-        let edge = NSBox()
-        edge.boxType = .separator
+        row.setCustomSpacing(Look.isClassic ? -1 : 2, after: closer)
+        row.setCustomSpacing(Look.isClassic ? 10 : 6, after: wider)
+        row.setCustomSpacing(Look.isClassic ? 10 : 4, after: spacing)
+        let edge = Look.line()
         for view in [row, scale, edge] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
-        for control in [spacing, kind] { control.controlSize = .small }
-        spacing.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        kind.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        Look.shrink([spacing, kind])
         NSLayoutConstraint.activate([
             row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            row.topAnchor.constraint(equalTo: topAnchor, constant: 4),
-            row.heightAnchor.constraint(equalToConstant: 24),
+            row.topAnchor.constraint(equalTo: topAnchor, constant: Look.isClassic ? 5 : 4),
+            row.heightAnchor.constraint(equalToConstant: Look.isClassic ? 26 : 24),
             spacing.widthAnchor.constraint(equalToConstant: 40),
             scale.leadingAnchor.constraint(equalTo: leadingAnchor),
             scale.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -68,6 +66,7 @@ final class RulerBar: NSView, NSTextFieldDelegate {
             edge.trailingAnchor.constraint(equalTo: trailingAnchor),
             edge.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
+        if Look.isClassic { Look.addLine(to: self, at: scale.topAnchor) }
         scale.act = { [weak self] in self?.act?($0) }
     }
 
@@ -118,6 +117,13 @@ final class SpacingButton: NSButton {
         (bezelStyle, imagePosition, toolTip) = (.texturedRounded, .imageOnly, title)
         image = Self.lines(gap: points < 0 ? 2.5 : 4)
         image?.accessibilityDescription = title
+        if Look.isClassic {
+            let icon = Classic.icon(points < 0 ? "less space" : "more space")
+            setButtonType(.momentaryChange)
+            (isBordered, focusRingType) = (false, .none)
+            (image, alternateImage) = (Classic.boxed(icon), Classic.boxed(icon, pressed: true))
+            image?.accessibilityDescription = title
+        }
         (target, action) = (self, #selector(go))
         sendAction(on: [.leftMouseDown, .periodic])
         setPeriodicDelay(0.5, interval: 0.2)
@@ -192,8 +198,9 @@ final class TabWell: NSView {
         toolTip = "\(shape.title): drag it onto the ruler"
         setAccessibilityElement(true)
         setAccessibilityLabel(shape.title)
-        widthAnchor.constraint(equalToConstant: 22).isActive = true
-        heightAnchor.constraint(equalToConstant: 22).isActive = true
+        let side = Look.isClassic ? Classic.cell + 1 : 22
+        widthAnchor.constraint(equalToConstant: side).isActive = true
+        heightAnchor.constraint(equalToConstant: side).isActive = true
     }
 
     required init?(coder: NSCoder) { fatalError("made in code") }
@@ -201,8 +208,8 @@ final class TabWell: NSView {
     override var isFlipped: Bool { true }
 
     override func draw(_ dirty: NSRect) {
-        NSColor.labelColor.setFill()
-        shape.path(at: CGPoint(x: bounds.midX, y: 7)).fill()
+        if Look.isClassic { Classic.plainly { Classic.box(bounds, in: $0) } }
+        Look.fill(shape.path(at: CGPoint(x: bounds.midX, y: Look.isClassic ? 8 : 7)), Look.now.ink)
     }
 
     override func mouseDown(with event: NSEvent) { scale?.drag(.tab(shape, from: nil), from: event) }
@@ -255,26 +262,24 @@ final class RulerScale: NSView {
 
     override func draw(_ dirty: NSRect) {
         guard let ruler else { return }
-        NSColor.textBackgroundColor.setFill()
+        let look = Look.now
+        Look.begin()
+        look.paper.setFill()
         NSRect(x: x(0), y: 0, width: ruler.width, height: 16).fill()
-        NSColor.labelColor.setFill()
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 9), .foregroundColor: NSColor.secondaryLabelColor,
-        ]
+        look.ink.setFill()
+        let attributes: [NSAttributedString.Key: Any] = [.font: look.numberFont, .foregroundColor: look.numbers]
+        let top = Look.isClassic ? -4.0 : 0
         let tick = ruler.number / Double(ruler.ticks)
         for n in 0...Int(ruler.width / tick) {
             let place = (Double(n) * tick).rounded(.down)
             let long = n % ruler.ticks == 0 ? 16.0 : 2 * n % ruler.ticks == 0 ? 7 : 4
             NSRect(x: x(place).rounded(), y: 16 - long, width: 1, height: long).fill()
             if n % ruler.ticks == 0, place < ruler.width - 12 {
-                String(n / ruler.ticks).draw(at: NSPoint(x: x(place) + 4, y: 0), withAttributes: attributes)
+                String(n / ruler.ticks).draw(at: NSPoint(x: x(place) + 4, y: top), withAttributes: attributes)
             }
         }
-        for (thing, place) in things { path(thing, at: place).fill() }
-        if let dragged, let at = dragged.at {
-            NSColor.controlAccentColor.setFill()
-            path(dragged.thing, at: at).fill()
-        }
+        for (thing, place) in things { Look.fill(path(thing, at: place), look.ink) }
+        if let dragged, let at = dragged.at { Look.fill(path(dragged.thing, at: at), look.accent) }
     }
 
     override func mouseDown(with event: NSEvent) {

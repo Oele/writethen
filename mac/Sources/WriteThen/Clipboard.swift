@@ -13,17 +13,30 @@ final class ClipboardWindow: ToolPanel {
         let scroll = NSScrollView()
         scroll.documentView = clip
         (scroll.hasVerticalScroller, scroll.hasHorizontalScroller) = (true, true)
+        Look.scrollBars(of: scroll)
         scroll.backgroundColor = .white
         super.init("Clipboard", scroll, size: NSSize(width: 476, height: 130))
+        Look.addCorner(to: panel.contentView, of: scroll)
     }
 
     override func place(at document: NSRect) {
         panel.setFrameOrigin(NSPoint(x: document.minX + 14, y: document.minY + 14))
     }
 
+    override func update() { look() }
+
     override func open() {
         look()
         super.open()
+        watch()
+    }
+
+    override func reopen(at corner: NSPoint) {
+        super.reopen(at: corner)
+        watch()
+    }
+
+    private func watch() {
         // Nothing tells that something was copied in another program.
         looking?.invalidate()
         looking = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in

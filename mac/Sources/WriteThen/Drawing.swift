@@ -11,11 +11,15 @@ struct Drawing {
     private static let black = CGColor(gray: 0, alpha: 1)
     private static let white = CGColor(gray: 1, alpha: 1)
 
-    /// The part of a view in `shown`. `highlight` is the selection's colour.
-    func draw(_ view: View, in shown: CGRect, highlight: CGColor, caret: Bool) {
+    /// The part of a view in `shown`. `highlight` is the selection's colour; without one it is inverted.
+    func draw(_ view: View, in shown: CGRect, highlight: CGColor?, caret: Bool) {
         let visible = { (r: CGRect) in r.minY < shown.maxY && r.maxY > shown.minY }
         let fill = { (r: Rect) in if visible(r.cg) { context.fill(r.cg) } }
 
+        if let edge = Look.now.edge {
+            context.setFillColor(edge)
+            for page in view.pages { context.fill(page.cg.insetBy(dx: -1, dy: -1).intersection(shown)) }
+        }
         context.setFillColor(Self.white)
         view.pages.forEach(fill)
         for part in view.fills {
@@ -23,16 +27,24 @@ struct Drawing {
             fill(part.rect)
         }
         view.bars.forEach(draw)
-        context.setFillColor(highlight)
-        view.highlight.forEach(fill)
+        if let highlight {
+            context.setFillColor(highlight)
+            view.highlight.forEach(fill)
+        }
         for line in view.lines + view.decorations
         where visible(CGRect(x: 0, y: line.top - 8, width: 1, height: line.height + 16)) {
             draw(line)
         }
-        shadeSelectedPictures(view, highlight)
+        if let highlight { shadeSelectedPictures(view, highlight) }
         context.setFillColor(Self.black)
         view.rules.forEach(fill)
         for r in view.dotted where visible(r.cg) { drawDotted(r) }
+        if highlight == nil {
+            // In one go: where two of them overlap it is not turned back.
+            let path = CGMutablePath()
+            path.addRects(view.highlight.map(\.cg).filter(visible))
+            Classic.invert(path, in: context)
+        }
         if let chosen = view.chosen { draw(chosen) }
         if caret, let place = view.caret { fill(place) }
     }
@@ -148,7 +160,7 @@ struct Drawing {
         let letters: [Line.Icon.Marker: String] = [
             .header: "H", .footer: "F", .footnote: "n", .page: "#", .date: "D", .time: "T", .hyphen: "-",
         ]
-        context.setFillColor(CGColor(srgbRed: 0.14, green: 0.34, blue: 0.65, alpha: 1))
+        context.setFillColor(Look.now.marker)
         context.fill(CGRect(x: icon.x, y: y, width: 9, height: 9))
         label(
             letters[icon.marker] ?? "?", NSFont.boldSystemFont(ofSize: 8), Self.white,
@@ -156,9 +168,13 @@ struct Drawing {
     }
 
     private func draw(_ bar: View.Bar) {
-        context.setFillColor(CGColor(gray: 0.86, alpha: 1))
+        let look = Look.now
+        context.saveGState()
+        defer { context.restoreGState() }
+        Look.begin()
+        context.setFillColor(look.bar)
         context.fill(bar.rect.cg)
-        let font = NSFont.systemFont(ofSize: 12)
+        let font = look.barFont
         let y = bar.rect.y + bar.rect.height / 2 + 4
         label(bar.footer ? "Footer" : "Header", font, Self.black, at: CGPoint(x: bar.rect.x + 8, y: y))
         // The check boxes stand where the core takes their clicks (V6).

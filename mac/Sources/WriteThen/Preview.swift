@@ -10,12 +10,10 @@ final class Preview: NSWindowController, NSWindowDelegate {
 
     private let controller: DocumentWindowController
     let sheets: PreviewSheets
-    private let views = NSSegmentedControl(
-        images: [NSImage(), NSImage(), NSImage()], trackingMode: .selectOne, target: nil, action: nil)
-    private let facing = NSButton(checkboxWithTitle: "Facing", target: nil, action: nil)
-    private let tools = NSSegmentedControl(
-        images: [NSImage(), NSImage(), NSImage()], trackingMode: .selectOne, target: nil, action: nil)
-    private let place = NSTextField(labelWithString: "")
+    private var views = Preview.segments()
+    private var facing = Look.checkBox("Facing")
+    private var tools = Preview.segments()
+    private var place = Look.label("")
 
     static func show(_ controller: DocumentWindowController) {
         open?.close()
@@ -23,6 +21,24 @@ final class Preview: NSWindowController, NSWindowDelegate {
         open = made
         made.showWindow(nil)
         made.window?.makeFirstResponder(made.sheets)
+    }
+
+    /// The appearance has been changed: the same preview with other controls.
+    static func renew() {
+        guard let open, let window = open.window else { return }
+        (open.views, open.facing, open.tools) = (segments(), Look.checkBox("Facing"), segments())
+        open.place = Look.label("")
+        NotificationCenter.default.removeObserver(open.sheets, name: NSView.boundsDidChangeNotification, object: nil)
+        open.layOut(window)
+        open.sheets.lay()
+        window.makeFirstResponder(open.sheets)
+    }
+
+    private static func segments() -> NSSegmentedControl {
+        let segments = Look.segments(NSSegmentedControl(
+            images: [NSImage(), NSImage(), NSImage()], trackingMode: .selectOne, target: nil, action: nil))
+        (segments.segmentCount, segments.trackingMode) = (3, .selectOne)
+        return segments
     }
 
     init(_ controller: DocumentWindowController) {
@@ -37,19 +53,30 @@ final class Preview: NSWindowController, NSWindowDelegate {
         window.title = "Print Preview: \(controller.window?.title ?? "")"
         window.delegate = self
         window.minSize = NSSize(width: 620, height: 320)
+        window.center()
+        layOut(window)
+        sheets.changed = { [weak self] in self?.tell() }
+        sheets.go = { [weak self] in self?.goToPage($0) }
+        sheets.lay()
+    }
+
+    private func layOut(_ window: NSWindow) {
         (views.target, views.action) = (self, #selector(look))
         (facing.target, facing.action) = (self, #selector(look))
         (tools.target, tools.action) = (self, #selector(take))
         views.setAccessibilityLabel("Views")
         tools.setAccessibilityLabel("Tools")
-        let print = NSButton(title: "Print…", target: self, action: #selector(printIt))
-        let done = NSButton(title: "Done", target: self, action: #selector(finish))
+        let print = Look.button("Print…", self, #selector(printIt))
+        let done = Look.button("Done", self, #selector(finish))
         done.keyEquivalent = "\r"
         let bar = NSStackView(views: [views, facing, tools, place, NSView(), print, done])
         bar.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
         let scroll = NSScrollView()
         scroll.documentView = sheets
         scroll.hasVerticalScroller = true
+        Look.scrollBars(of: scroll)
+        // An arrow of Classic goes on by a row of pages.
+        (scroll.verticalScroller as? ClassicScroller)?.step = PreviewSheets.step
         (scroll.verticalScrollElasticity, scroll.horizontalScrollElasticity) = (.none, .none)
         let content = NSView()
         for view in [bar, scroll] {
@@ -62,13 +89,10 @@ final class Preview: NSWindowController, NSWindowDelegate {
             bar.topAnchor.constraint(equalTo: content.topAnchor), scroll.topAnchor.constraint(equalTo: bar.bottomAnchor),
             scroll.bottomAnchor.constraint(equalTo: content.bottomAnchor),
         ])
-        window.contentView = content
-        window.center()
+        if Look.isClassic { Look.addLine(to: content, at: bar.bottomAnchor) }
+        Look.put(content, in: window)
         window.layoutIfNeeded()
-        sheets.changed = { [weak self] in self?.tell() }
-        sheets.go = { [weak self] in self?.goToPage($0) }
         sheets.watch(scroll.contentView)
-        sheets.lay()
     }
 
     required init?(coder: NSCoder) { fatalError("made in code") }
@@ -78,7 +102,7 @@ final class Preview: NSWindowController, NSWindowDelegate {
         place.stringValue = sheets.places
         let (small, spreads) = (sheets.whole == nil, sheets.facing)
         let set = { (control: NSSegmentedControl, n: Int, symbol: String, title: String) in
-            control.setImage(NSImage(systemSymbolName: symbol, accessibilityDescription: title), forSegment: n)
+            control.setImage(Look.icon(symbol, title), forSegment: n)
             control.setToolTip(title, forSegment: n)
         }
         set(views, 0, spreads ? "book" : "rectangle.portrait", spreads ? "One Spread" : "One Page")
@@ -155,7 +179,7 @@ final class PreviewSheets: NSView {
     var go: ((Int) -> Void)?
 
     /// How far to scroll for a row of pages, and the grey kept around the room and a whole page.
-    private static let step = 80.0
+    static let step = 80.0
     private static let margin = 8.0
 
     init(_ session: Session, picture: @escaping (Int) -> CGImage?) {
@@ -241,8 +265,8 @@ final class PreviewSheets: NSView {
 
     override func draw(_ dirty: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        context.setFillColor(CGColor(gray: 0.55, alpha: 1))
-        context.fill(dirty)
+        let look = Look.now
+        look.table.fill(dirty, in: context)
         if whole == nil, let shown {
             context.setStrokeColor(CGColor(gray: 0, alpha: 0.6))
             context.setLineDash(phase: 0, lengths: [3, 2])
@@ -250,9 +274,9 @@ final class PreviewSheets: NSView {
             context.setLineDash(phase: 0, lengths: [])
         }
         for (page, frame) in frames where frame.insetBy(dx: -4, dy: -4).intersects(dirty) {
-            context.setFillColor(CGColor(gray: 0, alpha: 0.4))
+            context.setFillColor(look.shadow)
             context.fill(frame.insetBy(dx: -1, dy: -1).offsetBy(dx: 2, dy: 2))
-            context.setFillColor(CGColor(gray: 0.2, alpha: 1))
+            context.setFillColor(look.sheet)
             context.fill(frame.insetBy(dx: -1, dy: -1))
             context.saveGState()
             context.setFillColor(CGColor(gray: 1, alpha: 1))
@@ -264,11 +288,12 @@ final class PreviewSheets: NSView {
             context.restoreGState()
         }
         guard whole == nil else { return }
+        Look.begin()
         for page in shown?.pages ?? [] {
             guard let label = page.label.map(place) else { continue }
             let number = NSAttributedString(
                 string: String(printed.pages[page.page].number),
-                attributes: [.font: NSFont.systemFont(ofSize: 9), .foregroundColor: NSColor.black])
+                attributes: [.font: look.numberFont, .foregroundColor: NSColor.black])
             let size = number.size()
             let box = label.insetBy(dx: min(0, (label.width - size.width - 4) / 2), dy: 0)
             context.setFillColor(CGColor(gray: 1, alpha: 1))

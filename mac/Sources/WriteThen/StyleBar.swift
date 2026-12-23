@@ -4,8 +4,8 @@ import Core
 /// The two pop-ups at the bottom of the window: the paragraph's style, and to its right the character
 /// style, empty for none (spec/screen.md). Only a document with a style of its own shows them.
 final class StyleBar: NSStackView, NSMenuDelegate {
-    private let paragraph = NSPopUpButton(frame: .zero, pullsDown: true)
-    private let character = NSPopUpButton(frame: .zero, pullsDown: true)
+    private let paragraph = Look.popUp(pullsDown: true)
+    private let character = Look.popUp(pullsDown: true)
     private weak var controller: DocumentWindowController?
 
     init(_ controller: DocumentWindowController) {
@@ -14,8 +14,7 @@ final class StyleBar: NSStackView, NSMenuDelegate {
         edgeInsets = NSEdgeInsets(top: 3, left: 10, bottom: 3, right: 10)
         spacing = 6
         for (popup, title) in [(paragraph, "Paragraph style"), (character, "Character style")] {
-            popup.controlSize = .small
-            popup.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+            Look.shrink([popup])
             popup.toolTip = title
             popup.setAccessibilityLabel(title)
             // The first item is what the button shows; the others are made when it opens.

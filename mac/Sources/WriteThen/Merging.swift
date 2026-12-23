@@ -78,23 +78,14 @@ enum Merging {
 
     /// A question of ASK or SET; nil for Stop Merge. (A variable for SelfTest.)
     static var ask: (_ message: String, _ before: String) -> String? = { message, before in
-        let alert = NSAlert()
-        alert.messageText = message
-        for title in ["Continue", "Stop Merge"] { alert.addButton(withTitle: title) }
-        let field = NSTextField(string: before)
-        field.setFrameSize(NSSize(width: 280, height: field.fittingSize.height))
+        let field = Look.field(before)
         field.setAccessibilityLabel(message)
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
-        return alert.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
+        return Question.ask(message, ["Continue", "Stop Merge"], field: field) == 0 ? field.stringValue : nil
     }
 
     /// Tells what is wrong in the letter: whether to go on. (A variable for SelfTest.)
     static var goOn: (_ message: String) -> Bool = { message in
-        let alert = NSAlert()
-        alert.messageText = message
-        for title in ["Continue", "Stop Merge"] { alert.addButton(withTitle: title) }
-        return alert.runModal() == .alertFirstButtonReturn
+        Question.ask(message, ["Continue", "Stop Merge"]) == 0
     }
 
     /// Merges, and puts the letters in a new document or prints them.

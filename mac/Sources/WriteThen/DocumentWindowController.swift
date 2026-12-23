@@ -14,7 +14,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     private(set) var shown: View
     private(set) var format: Format
     let page = PageView(frame: .zero)
-    let ruler = RulerBar(frame: .zero)
+    private(set) var ruler = RulerBar(frame: .zero)
     private let scrollView = NSScrollView()
     private(set) lazy var styleBar = StyleBar(self)
     /// How far down the core knows the window to be.
@@ -39,18 +39,34 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         shouldCascadeWindows = true
         layOut(window)
         page.controller = self
-        ruler.act = { [weak self] change in self?.act(change) }
         refresh()
         window.makeFirstResponder(page)
     }
 
     required init?(coder: NSCoder) { fatalError("made in code") }
 
+    /// The appearance has been changed: the same window with other controls.
+    func changeLook() {
+        guard let window else { return }
+        let typing = window.firstResponder === page
+        // These two alone: AppKit tells a window's delegate of other things in the same way.
+        for name in [NSView.boundsDidChangeNotification, NSView.frameDidChangeNotification] {
+            NotificationCenter.default.removeObserver(self, name: name, object: scrollView.contentView)
+        }
+        (ruler, styleBar) = (RulerBar(frame: .zero), StyleBar(self))
+        layOut(window)
+        tellWindow()
+        refresh()
+        if typing { window.makeFirstResponder(page) }
+    }
+
     private func layOut(_ window: NSWindow) {
+        ruler.act = { [weak self] change in self?.act(change) }
         scrollView.documentView = page
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = true
         scrollView.autohidesScrollers = false
+        Look.scrollBars(of: scrollView)
         scrollView.contentView.postsBoundsChangedNotifications = true
         scrollView.contentView.postsFrameChangedNotifications = true
         // A stack gives the text the room of the pop-ups while they are hidden.
@@ -74,7 +90,8 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
             below.topAnchor.constraint(equalTo: ruler.bottomAnchor),
             below.bottomAnchor.constraint(equalTo: content.bottomAnchor),
         ])
-        window.contentView = content
+        Look.addCorner(to: content, of: scrollView)
+        Look.put(content, in: window)
         window.layoutIfNeeded()
         let center = NotificationCenter.default
         center.addObserver(
@@ -172,12 +189,8 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     /// The core has something to say, and waits for OK or Cancel.
     private func answer(_ message: String) {
         guard let window, window.attachedSheet == nil else { return }
-        let alert = NSAlert()
-        alert.messageText = message
-        alert.addButton(withTitle: "OK")
-        if shown.alertCancels { alert.addButton(withTitle: "Cancel") }
-        alert.beginSheetModal(for: window) { [weak self] in
-            let key = $0 == .alertFirstButtonReturn ? "Return" : "alt+period"
+        Question.ask(message, shown.alertCancels ? ["OK", "Cancel"] : ["OK"], on: window) { [weak self] in
+            let key = $0 == 0 ? "Return" : "alt+period"
             self?.act { $0.key(key) }
         }
     }

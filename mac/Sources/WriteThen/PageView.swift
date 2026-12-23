@@ -54,15 +54,15 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     override func draw(_ dirty: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext, let controller else { return }
-        context.setFillColor(CGColor(gray: 0.55, alpha: 1))
-        context.fill(dirty)
+        let look = Look.now
+        look.desk.fill(dirty, in: context)
         context.translateBy(x: paperLeft, y: 0)
-        let highlight = hasKeyboard ? NSColor.selectedTextBackgroundColor : .unemphasizedSelectedTextBackgroundColor
+        let highlight = look.selection.map { (hasKeyboard ? $0.active : $0.inactive).usingColorSpace(.sRGB)?.cgColor }
         let hidden = controller.session.hidesGraphics
         let drawing = Drawing(context: context) { hidden ? nil : controller.picture($0) }
         drawing.draw(
             controller.shown, in: dirty.offsetBy(dx: -paperLeft, dy: 0),
-            highlight: highlight.usingColorSpace(.sRGB)?.cgColor ?? CGColor(gray: 0.8, alpha: 1),
+            highlight: highlight.map { $0 ?? CGColor(gray: 0.8, alpha: 1) },
             caret: caretOn && hasKeyboard)
         if !composed.isEmpty, let caret = controller.shown.caret { drawComposed(at: caret, in: context) }
     }

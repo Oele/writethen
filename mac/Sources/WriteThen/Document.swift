@@ -270,12 +270,9 @@ enum TextFile {
 
     /// WriteNow's question about a text file; nil for Cancel. (A variable for SelfTest.)
     static var askLineBreaks: (String) -> Bool? = { name in
-        let alert = NSAlert()
-        alert.messageText = "Does the text file “\(name)” have line breaks inserted?"
-        for title in ["No", "Yes", "Cancel"] { alert.addButton(withTitle: title) }
-        switch alert.runModal() {
-        case .alertFirstButtonReturn: return false
-        case .alertSecondButtonReturn: return true
+        switch Question.ask("Does the text file “\(name)” have line breaks inserted?", ["No", "Yes", "Cancel"]) {
+        case 0: return false
+        case 1: return true
         default: return nil
         }
     }

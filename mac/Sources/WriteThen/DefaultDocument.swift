@@ -22,14 +22,12 @@ enum DefaultDocument {
     /// its own: WriteNow has none.
     static func ask(_ controller: DocumentWindowController) {
         guard let window = controller.window else { return }
-        let alert = NSAlert()
-        alert.messageText = "Replace existing WriteThen Default Document with “\(window.title)”?"
-        for title in ["Cancel", "Replace"] + (isKept ? ["Restore Original"] : []) { alert.addButton(withTitle: title) }
-        alert.beginSheetModal(for: window) { answer in
+        let buttons = ["Cancel", "Replace"] + (isKept ? ["Restore Original"] : [])
+        Question.ask("Replace existing WriteThen Default Document with “\(window.title)”?", buttons, on: window) { answer in
             do {
                 switch answer {
-                case .alertSecondButtonReturn: try keep(controller.session)
-                case .alertThirdButtonReturn: try restore()
+                case 1: try keep(controller.session)
+                case 2: try restore()
                 default: break
                 }
             } catch {

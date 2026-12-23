@@ -3,17 +3,19 @@ import Core
 
 /// A dialog on a document's window: some rows of controls over Cancel and OK.
 final class Sheet {
-    private let panel = NSPanel(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
-    private let window: NSWindow
+    private let panel = Look.isClassic
+        ? ClassicDialog(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
+        : NSPanel(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+    private let window: NSWindow?
 
-    init(_ title: String, on window: NSWindow, _ rows: [NSView], buttons: [String] = ["Cancel", "OK"]) {
+    init(_ title: String, on window: NSWindow?, _ rows: [NSView], buttons: [String] = ["Cancel", "OK"]) {
         self.window = window
-        let heading = NSTextField(labelWithString: title)
-        heading.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        let heading = Look.heading(title)
         let row = NSStackView()
+        if Look.isClassic { row.spacing = 16 }
         row.addView(NSView(), in: .leading)
         for (n, name) in buttons.enumerated() {
-            let button = NSButton(title: name, target: self, action: #selector(press))
+            let button = Look.button(name, self, #selector(press))
             button.tag = n
             if n == buttons.count - 1 { button.keyEquivalent = "\r" } else if name == "Cancel" { button.keyEquivalent = "\u{1b}" }
             row.addView(button, in: .trailing)
@@ -26,32 +28,83 @@ final class Sheet {
         row.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
         stack.widthAnchor.constraint(greaterThanOrEqualToConstant: 280).isActive = true
         for view in rows { view.trailingAnchor.constraint(lessThanOrEqualTo: stack.trailingAnchor, constant: -20).isActive = true }
-        panel.contentView = stack
-        panel.setContentSize(stack.fittingSize)
+        // On another window macOS rounds the corners: the outer line would be cut there, and is left out.
+        let content = Look.isClassic ? ClassicFrame(stack, window == nil ? [1, 2, 2] : [0, 4, 2]) : stack
+        if Look.isClassic { panel.appearance = NSAppearance(named: .aqua) }
+        panel.contentView = content
+        panel.setContentSize(content.fittingSize)
     }
 
     /// Shows it; `then` gets the number of the button pressed, 0 for the first.
     func run(focus: NSView? = nil, _ then: @escaping (Int) -> Void) {
         if let focus { panel.initialFirstResponder = focus }
         // It keeps itself until it closes.
-        window.beginSheet(panel) { [self] answer in
+        window?.beginSheet(panel) { [self] answer in
             _ = self
             then(answer.rawValue)
         }
+    }
+
+    /// Shows it by itself until it is answered.
+    func runModal(focus: NSView? = nil) -> Int {
+        if let focus { panel.initialFirstResponder = focus }
+        panel.isMovableByWindowBackground = true
+        panel.center()
+        defer { panel.orderOut(nil) }
+        return NSApp.runModal(for: panel).rawValue
     }
 
     @objc private func press(_ sender: NSButton) { close(with: sender.tag) }
 
     func close(with answer: Int) {
         guard panel.makeFirstResponder(nil) else { return NSSound.beep() }
-        window.endSheet(panel, returnCode: NSApplication.ModalResponse(answer))
+        let answer = NSApplication.ModalResponse(answer)
+        if let window { window.endSheet(panel, returnCode: answer) } else { NSApp.stopModal(withCode: answer) }
+    }
+}
+
+/// A question or a message of WriteThen's: macOS's alert, or a dialog of Classic. The answer is the
+/// number of the button, 0 for the first, which Return presses.
+enum Question {
+    static func ask(_ text: String, _ buttons: [String] = ["OK"], on window: NSWindow, then: @escaping (Int) -> Void = { _ in }) {
+        if Look.isClassic {
+            // Its last button is the one for Return.
+            Sheet(text, on: window, [], buttons: buttons.reversed()).run { then(buttons.count - 1 - $0) }
+        } else {
+            alert(text, buttons).beginSheetModal(for: window) { then($0.rawValue - first) }
+        }
+    }
+
+    /// In the middle of the screen; `field` is to be filled in.
+    static func ask(_ text: String, _ buttons: [String], field: NSTextField? = nil) -> Int {
+        if Look.isClassic {
+            field?.widthAnchor.constraint(equalToConstant: 280).isActive = true
+            let sheet = Sheet(text, on: nil, field.map { [$0] } ?? [], buttons: buttons.reversed())
+            return buttons.count - 1 - sheet.runModal(focus: field)
+        }
+        let alert = alert(text, buttons)
+        if let field {
+            field.setFrameSize(NSSize(width: 280, height: field.fittingSize.height))
+            alert.accessoryView = field
+            alert.window.initialFirstResponder = field
+        }
+        return alert.runModal().rawValue - first
+    }
+
+    private static let first = NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+
+    private static func alert(_ text: String, _ buttons: [String]) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = text
+        for title in buttons { alert.addButton(withTitle: title) }
+        return alert
     }
 }
 
 enum Dialogs {
     /// A whole number in a field, with what it is before it.
     private static func field(_ label: String, _ value: Int, _ range: ClosedRange<Int>) -> (row: NSView, field: NSTextField) {
-        let field = NSTextField(string: "")
+        let field = Look.field()
         let format = NumberFormatter()
         format.allowsFloats = false
         (format.minimum, format.maximum) = (range.lowerBound as NSNumber, range.upperBound as NSNumber)
@@ -59,15 +112,15 @@ enum Dialogs {
         field.integerValue = value
         field.alignment = .right
         field.widthAnchor.constraint(equalToConstant: 60).isActive = true
-        let name = NSTextField(labelWithString: label)
-        name.widthAnchor.constraint(equalToConstant: 160).isActive = true
+        let name = Look.label(label)
+        name.widthAnchor.constraint(equalToConstant: Look.isClassic ? 170 : 160).isActive = true
         name.alignment = .right
         field.setAccessibilityLabel(label)
         return (NSStackView(views: [name, field]), field)
     }
 
     private static func choices(_ names: [String]) -> NSPopUpButton {
-        let choice = NSPopUpButton(frame: .zero, pullsDown: false)
+        let choice = Look.popUp()
         choice.addItems(withTitles: names)
         return choice
     }
@@ -147,7 +200,7 @@ enum Dialogs {
             ("Words:", "\(count.words)"), ("Characters:", "\(count.characters)"), ("Paragraphs:", "\(count.paragraphs)"),
             ("Characters per word:", count.characters_per_word), ("Words per paragraph:", count.words_per_paragraph),
         ]
-        let grid = NSGridView(views: rows.map { [NSTextField(labelWithString: $0.0), NSTextField(labelWithString: $0.1)] })
+        let grid = NSGridView(views: rows.map { [Look.label($0.0), Look.label($0.1)] })
         grid.column(at: 0).xPlacement = .trailing
         grid.column(at: 1).xPlacement = .trailing
         Sheet(count.entire ? "In the entire document" : "In the selected text", on: window, [grid], buttons: ["OK"])
@@ -188,9 +241,9 @@ enum Dialogs {
     }
 
     private static func labelled(_ label: String, _ view: NSView, _ width: Double = 160) -> NSStackView {
-        let name = NSTextField(labelWithString: label)
+        let name = Look.label(label)
         name.alignment = .right
-        name.widthAnchor.constraint(equalToConstant: width).isActive = true
+        name.widthAnchor.constraint(equalToConstant: width + (Look.isClassic ? 10 : 0)).isActive = true
         view.setAccessibilityLabel(label)
         return NSStackView(views: [name, view])
     }
@@ -205,7 +258,7 @@ enum Dialogs {
             return NSImage(cgImage: image, size: NSSize(width: width, height: height))
         }
         let popup = { (count: Int, chosen: Int, look: (Int) -> NSImage) -> NSPopUpButton in
-            let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+            let popup = Look.popUp()
             popup.menu?.items = (0..<count).map { n in
                 let item = NSMenuItem(title: "\(n + 1)", action: nil, keyEquivalent: "")
                 item.image = look(n)
@@ -241,11 +294,17 @@ enum Dialogs {
         let increments = choices(["Inches", "Centimeters"])
         marks.selectItem(at: now.straightQuotes ? 1 : 0)
         increments.selectItem(at: now.centimetres ? 1 : 0)
-        let rows = [labelled("Quotation marks:", marks), labelled("Ruler increments:", increments)]
+        let looks = choices(["Modern", "Classic"])
+        looks.selectItem(at: Kept.classic ? 1 : 0)
+        let rows = [
+            labelled("Quotation marks:", marks), labelled("Ruler increments:", increments), labelled("Appearance:", looks),
+        ]
         Sheet("WriteThen Preferences", on: window, rows).run {
             guard $0 == 1 else { return }
             Kept.preferences = Preferences(
                 straightQuotes: marks.indexOfSelectedItem == 1, centimetres: increments.indexOfSelectedItem == 1)
+            // After the sheet: it changes the window that the sheet is on.
+            RunLoop.main.perform { Kept.classic = looks.indexOfSelectedItem == 1 }
         }
     }
 
@@ -256,14 +315,14 @@ enum Dialogs {
     ]
 
     private static func check(_ title: String, _ on: Bool) -> NSButton {
-        let box = NSButton(checkboxWithTitle: title, target: nil, action: nil)
+        let box = Look.checkBox(title)
         box.state = on ? .on : .off
         return box
     }
 
     /// A length in the ruler's unit, `unit` points long. One left as it was stays exact.
     private final class Length {
-        let field = NSTextField(string: "")
+        let field = Look.field()
         private let (before, unit): (Double, Double)
         private let shown: String
 
@@ -354,17 +413,13 @@ enum Dialogs {
             if !taken { tell("The page cannot be set up that way.", controller) }
         }
         guard setup.wrap != now.wrap, let window = controller.window else { return set() }
-        let alert = NSAlert()
-        alert.messageText = "Are you sure you want to change the page wrap factor?"
-        for title in ["OK", "Cancel"] { alert.addButton(withTitle: title) }
-        alert.beginSheetModal(for: window) { if $0 == .alertFirstButtonReturn { set() } }
+        Question.ask("Are you sure you want to change the page wrap factor?", ["OK", "Cancel"], on: window) {
+            if $0 == 0 { set() }
+        }
     }
 
     private static func tell(_ message: String, _ controller: DocumentWindowController) {
-        guard let window = controller.window else { return }
-        let alert = NSAlert()
-        alert.messageText = message
-        alert.beginSheetModal(for: window)
+        if let window = controller.window { Question.ask(message, on: window) }
     }
 
     /// Custom ▸ Import Styles…
@@ -425,7 +480,7 @@ final class TableFormats: NSView {
             NSColor.white.setFill()
             frame.fill()
             if format == chosen {
-                NSColor.controlAccentColor.setStroke()
+                Look.now.accent.setStroke()
                 let border = NSBezierPath(rect: frame.insetBy(dx: 1, dy: 1))
                 border.lineWidth = 2
                 border.stroke()
@@ -499,25 +554,29 @@ final class Swatches: NSView {
 
     override func draw(_ dirty: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let look = Look.now
+        Look.begin()
         let fill = { (colour: Colour, place: CGRect) in
             context.setFillColor(colour.cg)
             context.fill(place)
-            context.setStrokeColor(CGColor(gray: 0.6, alpha: 1))
+            context.setStrokeColor(look.swatch)
             context.stroke(place.insetBy(dx: 0.5, dy: 0.5), width: 1)
         }
         for (n, entry) in palette.colors.enumerated() {
             fill(entry.color, place(n))
             guard entry.color == palette.now.color else { continue }
+            // Classic's lines are whole dots.
+            let half = Look.isClassic ? 0.5 : 0
             context.setStrokeColor(.white)
-            context.stroke(place(n).insetBy(dx: 3, dy: 3), width: 1)
-            context.setStrokeColor(NSColor.controlAccentColor.cgColor)
-            context.stroke(place(n).insetBy(dx: 1, dy: 1), width: 3)
+            context.stroke(place(n).insetBy(dx: 3 + half, dy: 3 + half), width: 1)
+            context.setStrokeColor(look.accent.cgColor)
+            context.stroke(place(n).insetBy(dx: 1 + half, dy: 1 + half), width: 3)
         }
         let top = Self.side * rows + 8
         fill(told.color, CGRect(x: Self.width / 4, y: top, width: Self.width / 2, height: 34))
         let name = NSAttributedString(
             string: told.name,
-            attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize), .foregroundColor: NSColor.labelColor])
+            attributes: [.font: look.smallFont, .foregroundColor: look.ink])
         name.draw(at: NSPoint(x: (Self.width - name.size().width) / 2, y: top + 38))
     }
 
@@ -537,10 +596,10 @@ final class Swatches: NSView {
 
 /// The records to merge: All, or From … To …, either of which may be left empty.
 final class MergeRange: NSStackView, NSTextFieldDelegate {
-    private let all = NSButton(radioButtonWithTitle: "All", target: nil, action: nil)
-    private let some = NSButton(radioButtonWithTitle: "From", target: nil, action: nil)
-    private let from = NSTextField(string: "")
-    private let to = NSTextField(string: "")
+    private let all = Look.radioButton("All")
+    private let some = Look.radioButton("From")
+    private let from = Look.field()
+    private let to = Look.field()
 
     init() {
         super.init(frame: .zero)
@@ -556,12 +615,12 @@ final class MergeRange: NSStackView, NSTextFieldDelegate {
             field.widthAnchor.constraint(equalToConstant: 60).isActive = true
             field.setAccessibilityLabel(name)
         }
-        let row = NSStackView(views: [some, from, NSTextField(labelWithString: "To"), to])
+        let row = NSStackView(views: [some, from, Look.label("To"), to])
         orientation = .vertical
         alignment = .leading
         for view in [
-            NSTextField(labelWithString: "Range of records to merge:"), all, row,
-            NSTextField(labelWithString: "Send merged documents to:"),
+            Look.label("Range of records to merge:"), all, row,
+            Look.label("Send merged documents to:"),
         ] { addView(view, in: .top) }
     }
 

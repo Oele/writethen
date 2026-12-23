@@ -1,0 +1,241 @@
+import AppKit
+import Core
+
+/// WriteThen Preferences… ▸ Appearance: Modern, which is macOS's own look, or Classic, black on white
+/// in the manner of Mac programs of around 1990 and drawn for WriteThen (Classic.swift). The one place
+/// that says what they draw with, and where the controls of either are made. A document's page is the
+/// same in both, but for what is selected. The menus, and the panels to open, save and print, are
+/// always macOS's own.
+struct Look {
+    /// Round the paper, in the window and in Print Preview.
+    let desk, table: Ground
+    /// The selection with the keyboard and without it; nil: it is inverted.
+    let selection: (active: NSColor, inactive: NSColor)?
+    /// The line round the paper.
+    let edge: CGColor?
+    /// The markers, and the bars of headers and footers.
+    let marker, bar: CGColor
+    let barFont: NSFont
+    /// The ruler, and what is chosen or dragged.
+    let paper, ink, numbers, accent: NSColor
+    /// A page's edge and shadow in Print Preview.
+    let sheet, shadow: CGColor
+    /// The line round a colour of the palette.
+    let swatch: CGColor
+    let numberFont, smallFont: NSFont
+
+    enum Ground {
+        case plain(CGColor), dots(CGImage)
+
+        func fill(_ place: CGRect, in context: CGContext) {
+            switch self {
+            case .plain(let colour):
+                context.setFillColor(colour)
+                context.fill(place)
+            case .dots(let dots): Classic.tile(dots, over: place, in: context)
+            }
+        }
+    }
+
+    private static let modern = Look(
+        desk: .plain(CGColor(gray: 0.55, alpha: 1)), table: .plain(CGColor(gray: 0.55, alpha: 1)),
+        selection: (.selectedTextBackgroundColor, .unemphasizedSelectedTextBackgroundColor), edge: nil,
+        marker: CGColor(srgbRed: 0.14, green: 0.34, blue: 0.65, alpha: 1), bar: CGColor(gray: 0.86, alpha: 1),
+        barFont: .systemFont(ofSize: 12), paper: .textBackgroundColor, ink: .labelColor, numbers: .secondaryLabelColor,
+        accent: .controlAccentColor, sheet: CGColor(gray: 0.2, alpha: 1), shadow: CGColor(gray: 0, alpha: 0.4),
+        swatch: CGColor(gray: 0.6, alpha: 1), numberFont: .systemFont(ofSize: 9),
+        smallFont: .systemFont(ofSize: NSFont.smallSystemFontSize))
+
+    private static let classic = Look(
+        desk: .dots(Classic.light), table: .dots(Classic.grey), selection: nil, edge: Classic.black,
+        marker: Classic.black, bar: Classic.white, barFont: Classic.font, paper: .white, ink: .black, numbers: .black,
+        accent: .black, sheet: Classic.black, shadow: Classic.black, swatch: Classic.black, numberFont: Classic.numbers,
+        smallFont: Classic.font)
+
+    static var now: Look { isClassic ? classic : modern }
+
+    /// Kept sets it, and SelfTest, for itself alone. Open windows are laid out anew.
+    static var isClassic = Kept.classic {
+        didSet {
+            guard isClassic != oldValue else { return }
+            Panels.renew()
+            Preview.renew()
+            for window in NSDocumentController.shared.documents.flatMap(\.windowControllers) {
+                (window as? DocumentWindowController)?.changeLook()
+            }
+        }
+    }
+
+    // MARK: Drawing
+
+    /// At the start of a view's drawing: Classic's edges and letters are not smoothed.
+    static func begin() {
+        guard isClassic, let context = NSGraphicsContext.current?.cgContext else { return }
+        context.setShouldAntialias(false)
+        context.setShouldSmoothFonts(false)
+    }
+
+    /// Fills a small shape, which is made of whole dots in Classic.
+    static func fill(_ shape: NSBezierPath, _ colour: NSColor) {
+        guard isClassic, let context = NSGraphicsContext.current?.cgContext else {
+            colour.setFill()
+            return shape.fill()
+        }
+        Classic.stamp(shape.bounds.insetBy(dx: -1, dy: -1), in: context) { _ in
+            colour.setFill()
+            shape.fill()
+        }
+    }
+
+    // MARK: Controls
+
+    static func button(_ title: String, _ target: AnyObject? = nil, _ action: Selector? = nil) -> NSButton {
+        if isClassic { return ClassicButton(.push, title, target, action) }
+        return NSButton(title: title, target: target, action: action)
+    }
+
+    static func checkBox(_ title: String, _ target: AnyObject? = nil, _ action: Selector? = nil) -> NSButton {
+        if isClassic { return ClassicButton(.check, title, target, action) }
+        return NSButton(checkboxWithTitle: title, target: target, action: action)
+    }
+
+    static func radioButton(_ title: String, _ target: AnyObject? = nil, _ action: Selector? = nil) -> NSButton {
+        if isClassic { return ClassicButton(.radio, title, target, action) }
+        return NSButton(radioButtonWithTitle: title, target: target, action: action)
+    }
+
+    static func popUp(pullsDown: Bool = false) -> NSPopUpButton {
+        if isClassic { return ClassicPopUp(frame: .zero, pullsDown: pullsDown) }
+        return NSPopUpButton(frame: .zero, pullsDown: pullsDown)
+    }
+
+    static func field(_ text: String = "") -> NSTextField {
+        guard isClassic else { return NSTextField(string: text) }
+        let field = ClassicField(frame: .zero)
+        field.stringValue = text
+        return field
+    }
+
+    static func label(_ text: String) -> NSTextField {
+        guard isClassic else { return NSTextField(labelWithString: text) }
+        let label = ClassicLabel(labelWithString: text)
+        (label.font, label.textColor) = (Classic.font, .black)
+        return label
+    }
+
+    /// Words of more than one line.
+    static func words(_ text: String, width: Double) -> NSTextField {
+        let words = isClassic ? ClassicLabel(wrappingLabelWithString: text) : NSTextField(wrappingLabelWithString: text)
+        if isClassic { (words.font, words.textColor, words.isSelectable) = (Classic.font, .black, false) }
+        words.preferredMaxLayoutWidth = width
+        return words
+    }
+
+    /// What a dialog is about; in Classic it may be a question.
+    static func heading(_ text: String) -> NSTextField {
+        if isClassic { return words(text, width: 380) }
+        let heading = NSTextField(labelWithString: text)
+        heading.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        return heading
+    }
+
+    /// Buttons side by side of which one is chosen.
+    static func segments(_ modern: @autoclosure () -> NSSegmentedControl) -> NSSegmentedControl {
+        isClassic ? ClassicSegments(frame: .zero) : modern()
+    }
+
+    /// The picture of a button: one of macOS's symbols, or Classic's instead of it.
+    static func icon(_ symbol: String, _ title: String) -> NSImage? {
+        guard isClassic else { return NSImage(systemSymbolName: symbol, accessibilityDescription: title) }
+        let image = Classic.icon(symbol)
+        image?.accessibilityDescription = title
+        return image
+    }
+
+    static func line(dotted: Bool = false) -> NSView {
+        if isClassic { return ClassicLine(dotted: dotted) }
+        let line = NSBox()
+        line.boxType = .separator
+        return line
+    }
+
+    /// A line across a view, just above `foot`.
+    static func addLine(to view: NSView, at foot: NSLayoutYAxisAnchor) {
+        let line = line()
+        line.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(line)
+        NSLayoutConstraint.activate([
+            line.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            line.trailingAnchor.constraint(equalTo: view.trailingAnchor), line.bottomAnchor.constraint(equalTo: foot),
+        ])
+    }
+
+    /// Controls in a bar are smaller; Classic's letters have one size.
+    static func shrink(_ controls: [NSControl]) {
+        guard !isClassic else { return }
+        for control in controls {
+            control.controlSize = .small
+            control.font = now.smallFont
+        }
+    }
+
+    /// The line round a list.
+    static func framed(_ list: NSScrollView) -> NSView {
+        scrollBars(of: list)
+        list.borderType = isClassic ? .noBorder : .bezelBorder
+        return isClassic ? ClassicFrame(list) : list
+    }
+
+    static func scrollBars(of view: NSScrollView) {
+        guard isClassic != (view.verticalScroller is ClassicScroller) else { return }
+        let across = view.hasHorizontalScroller
+        (view.verticalScroller, view.horizontalScroller) =
+            isClassic ? (ClassicScroller(), across ? ClassicScroller() : nil) : (NSScroller(), across ? NSScroller() : nil)
+        view.scrollerStyle = isClassic ? .legacy : NSScroller.preferredScrollerStyle
+    }
+
+    /// The square where the two scroll bars of `scroll` meet, over AppKit's own; `view` holds them.
+    static func addCorner(to view: NSView?, of scroll: NSScrollView) {
+        guard isClassic, let view else { return }
+        let corner = ClassicCorner()
+        corner.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(corner)
+        NSLayoutConstraint.activate([
+            corner.widthAnchor.constraint(equalToConstant: ClassicScroller.wide),
+            corner.heightAnchor.constraint(equalToConstant: ClassicScroller.wide),
+            corner.trailingAnchor.constraint(equalTo: scroll.trailingAnchor),
+            corner.bottomAnchor.constraint(equalTo: scroll.bottomAnchor),
+        ])
+    }
+
+    // MARK: Windows
+
+    /// Whether a window's title bar has its lines. (A variable for SelfTest.)
+    static var isInFront: (NSWindow) -> Bool = { $0.isMainWindow || $0 is NSPanel }
+
+    /// Puts `content` in a window below its title bar. Classic draws lines behind the title and the
+    /// buttons, which stay macOS's own, with all they can do.
+    static func put(_ content: NSView, in window: NSWindow) {
+        let (frame, title) = (window.frame, NSWindow.StyleMask.fullSizeContentView)
+        if isClassic {
+            (window.appearance, window.backgroundColor) = (NSAppearance(named: .aqua), .white)
+            window.titlebarAppearsTransparent = true
+            window.styleMask.insert(title)
+            window.contentView = ClassicWindow(content)
+        } else {
+            if window.styleMask.contains(title) {
+                (window.appearance, window.backgroundColor) = (nil, .windowBackgroundColor)
+                window.titlebarAppearsTransparent = false
+                window.styleMask.remove(title)
+            }
+            window.contentView = content
+        }
+        if window.frame != frame { window.setFrame(frame, display: true) }
+    }
+
+    /// Makes a window as large as its content asks, or as `size`.
+    static func fit(_ window: NSWindow, to size: NSSize) {
+        let title = isClassic ? window.frame.height - window.contentLayoutRect.height : 0
+        window.setContentSize(NSSize(width: size.width, height: size.height + title))
+    }
+}
