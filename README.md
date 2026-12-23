@@ -50,4 +50,4 @@ WriteThen is an independent project, inspired by WriteNow. It is not affiliated 
 
 ## License
 
-Apache License 2.0, see [LICENSE](LICENSE). The word list in [`words/`](words/) comes from SCOWL and has its own, similarly free terms: see [words/COPYRIGHT](words/COPYRIGHT).
+Apache License 2.0, see [LICENSE](LICENSE). The letters of the Classic appearance, in [`font/`](font/), were drawn for WriteThen and come under it too. The word list in [`words/`](words/) comes from SCOWL and has its own, similarly free terms: see [words/COPYRIGHT](words/COPYRIGHT).
