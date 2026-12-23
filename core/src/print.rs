@@ -241,6 +241,12 @@ pub(crate) fn band(
 /// footnote reference and a footnote's number field the note's number, and header and footer
 /// markers nothing (P6, P7). Pieces keep the positions the layout gave the field characters.
 pub fn pieces(doc: &Document, page: &PrintedPage, line: &PrintedLine) -> Vec<Piece> {
+    pieces_with(doc, page, line, false)
+}
+
+/// The same, on a page in the window: with `markers` (Show Markers) the markers show nothing,
+/// as their icons stand in their place (MK3: a header's page number).
+pub fn pieces_with(doc: &Document, page: &PrintedPage, line: &PrintedLine, markers: bool) -> Vec<Piece> {
     let story = match line.part {
         Part::Header(i) => &doc.headers[i],
         Part::Body => &doc.body,
@@ -269,6 +275,7 @@ pub fn pieces(doc: &Document, page: &PrintedPage, line: &PrintedLine) -> Vec<Pie
     };
     let auto = doc.numbering.auto_notes;
     view::pieces(paragraph, &laid, line.last, |c| match c {
+        c if markers && special::is_marker(c) => Some(String::new()),
         special::PAGE_NUMBER => Some(page.number.to_string()),
         // Without Auto-Number Footnotes, references and notes show no number (P14).
         special::FOOTNOTE | special::FOOTNOTE_NUMBER if !auto => Some(String::new()),

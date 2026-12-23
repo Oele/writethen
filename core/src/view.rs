@@ -25,6 +25,8 @@ pub struct ViewLine {
     pub pieces: Vec<Piece>,
     /// The markers' icons while Show Markers is on.
     pub icons: Vec<Icon>,
+    /// Spaces, tabs and paragraph ends while Show Invisibles is on.
+    pub invisibles: Vec<Invisible>,
 }
 
 /// What a marker stands for.
@@ -53,6 +55,46 @@ impl Marker {
             _ => return None,
         })
     }
+}
+
+/// What View ▸ Show Invisibles shows, in pixels from the line's left edge of the view and,
+/// for `y`, from the line's top (MK2, MK3: Geneva 12 and 36). None takes room.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Invisible {
+    /// A dot, one pixel, in the middle of a space and 3 pixels above the baseline.
+    Space { x: f64, y: f64 },
+    /// A bracket open at the top along the tab's space, from 2 pixels after its start to 2
+    /// before its end, its bottom on the row above the baseline and 3 rows tall, drawn in a 50 %
+    /// grey (every other pixel).
+    Tab { rect: Rect },
+    /// A bent arrow pointing left, 9 by 8 pixels, its tip a pixel after the paragraph's text
+    /// and its bottom row above the baseline: at every paragraph's end, the last one's too,
+    /// whatever the text's size.
+    Paragraph { rect: Rect },
+}
+
+/// The invisibles of one laid-out line (`last` if it ends its paragraph).
+pub fn invisibles(paragraph: &Paragraph, line: &Line, last: bool) -> Vec<Invisible> {
+    let edge = |i: usize| line.edges.iter().find(|(at, _)| *at == i).map(|(_, x)| *x);
+    let mut out = Vec::new();
+    let text = paragraph.text();
+    for (i, c) in text[line.range.clone()].char_indices() {
+        let at = line.range.start + i;
+        let (Some(a), Some(b)) = (edge(at), edge(at + c.len_utf8())) else { continue };
+        match c {
+            ' ' => out.push(Invisible::Space { x: a + ((b - a) / 2.0).floor(), y: line.baseline - 3.0 }),
+            '\t' if b - a >= 5.0 => out.push(Invisible::Tab {
+                rect: Rect { x: a + 2.0, y: line.baseline - 3.0, width: b - a - 3.0, height: 3.0 },
+            }),
+            _ => {}
+        }
+    }
+    if last && let Some(end) = edge(line.range.end) {
+        out.push(Invisible::Paragraph {
+            rect: Rect { x: end + 1.0, y: line.baseline - 8.0, width: 9.0, height: 8.0 },
+        });
+    }
+    out
 }
 
 /// A marker shown as an icon (MK1): 9 pixels square, from a pixel right of where the marker
@@ -109,7 +151,7 @@ pub struct Bar {
 /// goes past the end of a line (to the line's end or to the margin) is not yet observed; this
 /// highlights to the end of the line's text.
 pub fn view(story: &Story, layout: &Layout, selection: &Selection) -> View {
-    view_with(story, layout, selection, |_| false, |_, _| None)
+    view_with(story, layout, selection, |_| false, false, |_, _| None)
 }
 
 /// The view, with `special` giving what a character on the n-th line shows instead of itself
@@ -120,6 +162,7 @@ pub fn view_with(
     layout: &Layout,
     selection: &Selection,
     iconic: impl Fn(char) -> bool,
+    show_invisibles: bool,
     mut special: impl FnMut(usize, char) -> Option<String>,
 ) -> View {
     let mut lines = Vec::new();
@@ -134,21 +177,7 @@ pub fn view_with(
             let pieces = pieces(paragraph, line, l + 1 == count, |c| {
                 if Marker::of(c).is_some() && iconic(c) { Some(String::new()) } else { special(n, c) }
             });
-            let mut icons = Vec::new();
-            for (i, c) in paragraph.text()[line.range.clone()].char_indices() {
-                let (Some(marker), Some(x)) = (Marker::of(c), x_at(line.range.start + i)) else {
-                    continue;
-                };
-                if iconic(c) {
-                    let rise = match paragraph.format_at(line.range.start + i + c.len_utf8()).vertical {
-                        crate::format::VerticalPosition::Superscript => 4.0,
-                        crate::format::VerticalPosition::Normal => 0.0,
-                        crate::format::VerticalPosition::Subscript => -4.0,
-                    };
-                    let rect = Rect { x: x + 1.0, y: line.baseline - rise - 9.0, width: 9.0, height: 9.0 };
-                    icons.push(Icon { marker, rect });
-                }
-            }
+            let icons = icons(paragraph, line, &iconic);
             // The highlight on this line: from the selection's start or the line's, to its end
             // or the line's.
             let line_start = Position::new(p, line.range.start);
@@ -166,7 +195,16 @@ pub fn view_with(
                     highlight.push(Rect { x: a, y: top, width: b - a, height: line.height });
                 }
             }
-            lines.push(ViewLine { top, height: line.height, baseline: line.baseline, pieces, icons });
+            let invisibles =
+                if show_invisibles { invisibles(paragraph, line, l + 1 == count) } else { Vec::new() };
+            lines.push(ViewLine {
+                top,
+                height: line.height,
+                baseline: line.baseline,
+                pieces,
+                icons,
+                invisibles,
+            });
         }
     }
     let caret = selection.is_empty().then(|| {
@@ -184,6 +222,26 @@ pub fn view_with(
         rules: Vec::new(),
         bars: Vec::new(),
     }
+}
+
+/// The icons of a line's markers for which `iconic` holds (MK1).
+pub fn icons(paragraph: &Paragraph, line: &Line, iconic: impl Fn(char) -> bool) -> Vec<Icon> {
+    let x_at = |i: usize| line.edges.iter().find(|(at, _)| *at == i).map(|(_, x)| *x);
+    let mut icons = Vec::new();
+    for (i, c) in paragraph.text()[line.range.clone()].char_indices() {
+        let (Some(marker), Some(x)) = (Marker::of(c), x_at(line.range.start + i)) else { continue };
+        if !iconic(c) {
+            continue;
+        }
+        let rise = match paragraph.format_at(line.range.start + i + c.len_utf8()).vertical {
+            crate::format::VerticalPosition::Superscript => 4.0,
+            crate::format::VerticalPosition::Normal => 0.0,
+            crate::format::VerticalPosition::Subscript => -4.0,
+        };
+        let rect = Rect { x: x + 1.0, y: line.baseline - rise - 9.0, width: 9.0, height: 9.0 };
+        icons.push(Icon { marker, rect });
+    }
+    icons
 }
 
 /// A line's pieces of text. `special` may give what a character shows instead of itself

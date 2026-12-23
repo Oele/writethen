@@ -1567,6 +1567,7 @@ impl<M: Metrics> Session<M> {
             &layout,
             &self.selection,
             |_| markers,
+            self.show_invisibles,
             |line, c| match c {
                 crate::document::special::FOOTNOTE if !numbering.auto_notes => Some(String::new()),
                 crate::document::special::FOOTNOTE => {
@@ -1592,13 +1593,28 @@ impl<M: Metrics> Session<M> {
             for icon in &mut line.icons {
                 icon.rect.x += dx;
             }
+            for invisible in &mut line.invisibles {
+                match invisible {
+                    crate::view::Invisible::Space { x, .. } => *x += dx,
+                    crate::view::Invisible::Tab { rect } | crate::view::Invisible::Paragraph { rect } => {
+                        rect.x += dx
+                    }
+                }
+            }
         }
         for rect in view.highlight.iter_mut().chain(view.caret.as_mut()) {
             let (dx, y) = pages.place(rect.y);
             rect.x += dx;
             rect.y = y;
         }
-        (view.decorations, view.rules) = pages.decorations(&self.document(), &self.metrics);
+        let shown = crate::layout::Shown {
+            metrics: &self.metrics,
+            markers: self.show_markers,
+            page_icons: false,
+            date: &date,
+            time: &time,
+        };
+        (view.decorations, view.rules) = pages.decorations(&self.document(), &shown);
         view.pages = pages
             .pages
             .iter()
@@ -1773,7 +1789,9 @@ impl<M: Metrics> Session<M> {
             return Ok(());
         }
         match (name, command, option, shift) {
-            // Home, End and Page Up do not move the insertion point (K1, K2).
+            // Home, End and Page Up do not move the insertion point (K1, K2). Home scrolls to
+            // the top of the first page (MK3: its header showed).
+            ("Home", false, false, false) if self.view_kind == ViewKind::Document => self.scroll = 0.0,
             ("Home" | "End" | "Prior" | "Next", false, false, false) => {}
             // Deleting belongs to the Typing step (E2). Deleting a marker asks first (V3).
             // ⌥Delete deletes forward, like ⌦ (K1, K2).
@@ -1864,15 +1882,21 @@ impl<M: Metrics> Session<M> {
             let markers = self.show_markers;
             // In the Header/Footer View a page number field is always an icon (MK2).
             let iconic = |c: char| markers || c == special::PAGE_NUMBER;
-            let mut view =
-                crate::view::view_with(story, &self.layout_of(part), selection, iconic, |_, c| match c {
+            let mut view = crate::view::view_with(
+                story,
+                &self.layout_of(part),
+                selection,
+                iconic,
+                self.show_invisibles,
+                |_, c| match c {
                     special::FOOTNOTE_NUMBER if !auto => Some(String::new()),
                     special::FOOTNOTE_NUMBER => Some(number.clone()),
                     special::DATE => Some(date.clone()),
                     special::TIME => Some(time.clone()),
                     special::HEADER | special::FOOTER => Some(String::new()),
                     _ => None,
-                });
+                },
+            );
             let top = stack.tops[k];
             for line in &mut view.lines {
                 line.top += top;
@@ -2708,6 +2732,68 @@ mod tests {
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
+    /// MK2, MK3: where Show Invisibles' signs lie on the screen, measured in the shots: per
+    /// line, each sign's kind, its left column and its top row (the space's dot itself).
+    #[test]
+    fn lab_invisibles() {
+        use crate::view::Invisible;
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        type Sign = (char, f64, f64);
+        let cases: [(&str, &[&[Sign]]); 5] = [
+            ("MK3/tab", &[&[('t', 84.0, 73.0), ('p', 117.0, 68.0)]]),
+            (
+                "MK3/lines",
+                &[&[('s', 82.0, 73.0), ('p', 92.0, 68.0)], &[('p', 74.0, 84.0)], &[('p', 81.0, 100.0)]],
+            ),
+            (
+                "MK3/big",
+                &[&[('s', 99.0, 97.0), ('t', 129.0, 97.0), ('p', 166.0, 92.0)], &[('p', 96.0, 137.0)]],
+            ),
+            (
+                "MK2/invisibles",
+                &[&[('s', 145.0, 73.0), ('s', 149.0, 73.0), ('p', 152.0, 68.0)], &[('p', 118.0, 84.0)]],
+            ),
+            ("MK3/both", &[&[('t', 84.0, 73.0), ('s', 129.0, 73.0), ('p', 139.0, 68.0)]]),
+        ];
+        let mut seen = 0;
+        for (name, want) in cases {
+            let Ok(log) = std::fs::read_to_string(lab.join("docs").join(format!("{name}.log"))) else {
+                continue;
+            };
+            let mut session = Session::new(&metrics);
+            log.lines().try_for_each(|line| session.apply(line)).unwrap();
+            assert!(session.show_invisibles, "{name}");
+            let view = session.view();
+            let got: Vec<Vec<Sign>> = view
+                .lines
+                .iter()
+                .map(|l| {
+                    let screen = |x: f64, y: f64| {
+                        (x + f64::from(SCREEN_X), l.top + y - session.scroll + f64::from(CONTENT_TOP))
+                    };
+                    l.invisibles
+                        .iter()
+                        .map(|i| {
+                            let (kind, (x, y)) = match *i {
+                                Invisible::Space { x, y } => ('s', screen(x, y)),
+                                Invisible::Tab { rect } => ('t', screen(rect.x, rect.y)),
+                                Invisible::Paragraph { rect } => ('p', screen(rect.x, rect.y)),
+                            };
+                            (kind, x, y)
+                        })
+                        .collect()
+                })
+                .collect();
+            let want: Vec<Vec<Sign>> = want.iter().map(|l| l.to_vec()).collect();
+            assert_eq!(got, want, "{name}");
+            seen += 1;
+        }
+        eprintln!("checked the invisibles of {seen} documents");
+    }
+
     /// MK1: where the markers' icons lie on the screen with Show Markers on, measured in the
     /// shots: the left column and top row of each 9-pixel box, and where the text after the
     /// last icon starts.
@@ -2727,6 +2813,23 @@ mod tests {
             ("headfoot", &[(109.0, 67.0), (158.0, 67.0)], 168.0),
             ("footnote", &[(109.0, 65.0)], 119.0),
         ];
+        // MK3: the header on the page in Document View, with markers shown: its page number
+        // an icon, the centred text a pixel further left; the header marker at the text's
+        // start an icon too.
+        if let Ok(log) = std::fs::read_to_string(lab.join("docs/MK3/headerdoc.log")) {
+            let mut session = Session::new(&metrics);
+            log.lines().try_for_each(|line| session.apply(line)).unwrap();
+            assert!(session.show_markers);
+            let view = session.view();
+            let screen =
+                |x: f64, y: f64| (x + f64::from(SCREEN_X), y - session.scroll + f64::from(CONTENT_TOP));
+            let header = view.decorations.iter().find(|l| !l.icons.is_empty()).expect("a header icon");
+            let icon = header.icons[0];
+            assert_eq!(screen(icon.rect.x, header.top + icon.rect.y), (319.0, 111.0), "headerdoc");
+            let body = &view.lines[0];
+            let icon = body.icons[0];
+            assert_eq!(screen(icon.rect.x, body.top + icon.rect.y), (74.0, 152.0), "headerdoc marker");
+        }
         // MK2: a page number field in a header, in Header/Footer View with markers hidden.
         if let Ok(log) = std::fs::read_to_string(lab.join("docs/MK2/headerpage.log")) {
             let mut session = Session::new(&metrics);

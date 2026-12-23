@@ -54,8 +54,17 @@ MK1 (each of twelve variants once, Geneva 12) made a document with one marker or
 - A date or time inserted as Fixed Text is plain text and shows no marker. Tabs and paragraph ends show nothing with Show Markers.
 - The insertion point stands after the icon, where "#" was then typed (all variants).
 - Page breaks, column breaks and Keep on Same Page show no icon: MK2 (each variant once) went back to page 1 after a page or column break and found nothing after "Alpha", and kept paragraphs (one of three, or all three) looked the same with markers shown.
-- In Header/Footer View a page number field is always an icon, also with markers hidden, and takes the icon's 11 pixels (MK2: "Page " and Insert Page # in a new header). Whether a header on a page in Document View shows the icon or the number with markers shown is not yet seen (the window did not show the page's top).
-- View ▸ Show Invisibles (⌘;; the item then reads Hide Invisibles) is a command of its own (MK2, once): spaces showed as dots, a paragraph end as a bent arrow pointing left and the end of the text as another sign; tabs were not seen (the one typed took no room). The core keeps the setting but does not draw invisibles yet.
+- In Header/Footer View a page number field is always an icon, also with markers hidden, and takes the icon's 11 pixels (MK2: "Page " and Insert Page # in a new header). In Document View the header on the page shows the page's number, and with markers shown the icon, the centred text then a pixel further left (MK3, once); the core lays the header out with the icon's width and matches both icons' places (header and marker) to the pixel.
+
+## Show Invisibles (MK2, MK3)
+
+View ▸ Show Invisibles (⌘;; the item then reads Hide Invisibles) shows spaces, tabs and paragraph ends; it is independent of Show Markers and both can be on. MK2 (once) and MK3 (four variants once each, Geneva 12 and 36) photographed it. Nothing it shows takes room: the text stays where it was.
+
+- A space: a dot of one pixel in the middle of the space (half its width, rounded down, from its start), 3 pixels above the baseline, in 12 and 36 point alike.
+- A tab: a bracket open at the top, from 2 pixels after the tab's start to 2 pixels before its end, 3 rows tall with its bottom on the row above the baseline, drawn in 50 % grey (every other pixel). A tab of a pixel showed nothing.
+- A paragraph end: a bent arrow pointing left, 9 pixels wide and 8 tall, its tip a pixel after the paragraph's text and its bottom on the row above the baseline, the same in 36 point. The last paragraph, which has no paragraph mark in the file, shows it too, and an empty paragraph shows it at the line's start.
+
+The core's view gives each sign's place (`view::Invisible`); in the five documents photographed, every sign is where WriteNow drew it.
 
 The core lays text out with markers 11 pixels wide while they show, and its view gives each marker's icon (`view::Icon`); the six documents with icons match the shots to the pixel, as does where the text after the last icon starts.
 

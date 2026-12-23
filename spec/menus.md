@@ -201,7 +201,7 @@ The colours, as WriteNow stores them in a document (experiment E3, run once: eac
 | Bring Ruler to Front | ⌘R |
 | — | |
 | Show Markers *(Hide Markers while shown)* | ⌘Y |
-| Show Invisibles | ⌘; |
+| Show Invisibles *(Hide Invisibles while shown)* | ⌘; |
 | Hide Graphics | |
 | — | |
 | Go to Selection | |

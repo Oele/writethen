@@ -177,7 +177,10 @@ impl PageView {
 
     /// What the pages show besides the main text: each page's header and footer, and its
     /// footnotes with their rules, with page and note numbers filled in (V2).
+    /// With `metrics` showing markers (Show Markers), the markers in headers, footers and notes
+    /// are icons (MK3).
     pub fn decorations(&self, doc: &Document, metrics: &dyn Metrics) -> (Vec<ViewLine>, Vec<Rect>) {
+        let markers = metrics.shows_markers();
         let (header, footer) = (doc.paper.header.as_points(), doc.paper.footer.as_points());
         let mut lines = Vec::new();
         let mut rules = Vec::new();
@@ -241,16 +244,37 @@ impl PageView {
                 lines: printed.iter().map(|(_, l)| l.clone()).collect(),
             };
             for ((shift, _), line) in printed.iter().zip(&page.lines) {
-                let mut pieces = print::pieces(doc, &page, line);
+                let mut pieces = print::pieces_with(doc, &page, line, markers);
                 for piece in &mut pieces {
                     piece.x += shift;
+                }
+                let mut icons = Vec::new();
+                if markers {
+                    let story = match line.part {
+                        Part::Header(i) => &doc.headers[i],
+                        Part::Footer(i) => &doc.footers[i],
+                        Part::Footnote(i) => &doc.footnotes[i],
+                        Part::Body => &doc.body,
+                    };
+                    let laid = crate::layout::Line {
+                        range: line.range.clone(),
+                        edges: line.edges.clone(),
+                        top: 0.0,
+                        height: line.height,
+                        baseline: line.baseline,
+                    };
+                    icons = crate::view::icons(&story.paragraphs[line.paragraph], &laid, |_| true);
+                    for icon in &mut icons {
+                        icon.rect.x += shift;
+                    }
                 }
                 lines.push(ViewLine {
                     top: top + line.top,
                     height: line.height,
                     baseline: line.baseline,
                     pieces,
-                    icons: Vec::new(),
+                    icons,
+                    invisibles: Vec::new(),
                 });
             }
         }

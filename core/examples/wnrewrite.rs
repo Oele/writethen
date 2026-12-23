@@ -2,8 +2,8 @@
 //! `cargo run --example wnrewrite IN OUT`. An input that is not a WriteNow file is taken as
 //! UTF-8 text, one paragraph per line, in Geneva 12 with the default ruler, or in the font and
 //! size given with `--font NAME` and `--size N` before IN and OUT. In text, a line may start
-//! with a size and a bar ("24|Line 002") to set that paragraph's size, and with a form feed to
-//! put a page break before it. A `^` in a line ends it with a footnote reference; the text
+//! with a size and a bar ("24|Line 002") to set that paragraph's size, with a form feed to
+//! put a page break before it, and with a tilde, after those, to keep it on the same page. A `^` in a line ends it with a footnote reference; the text
 //! after it is the note, `|` starting another of its paragraphs. `--header TEXT` and `--footer TEXT` give the document a
 //! header and a footer from the first page, of four centred paragraphs as WriteNow makes them:
 //! the header's text in the last, the footer's in the first; each `|` in TEXT starts another
@@ -71,6 +71,7 @@ fn main() {
             let text = text.strip_suffix('\n').unwrap_or(&text).replace("\r\n", "\n");
             let mut sizes = Vec::new();
             let mut breaks = Vec::new();
+            let mut kept = Vec::new();
             let mut notes: Vec<(usize, String)> = Vec::new();
             let lines: Vec<String> = text
                 .split('\n')
@@ -85,6 +86,13 @@ fn main() {
                     let (size, line) = match line.split_once('|') {
                         Some((n, rest)) if n.parse::<u16>().is_ok() => (n.parse().ok(), rest),
                         _ => (None, line),
+                    };
+                    let line = match line.strip_prefix('~') {
+                        Some(rest) => {
+                            kept.push(sizes.len());
+                            rest
+                        }
+                        None => line,
                     };
                     let line = match line.split_once('^') {
                         Some((line, note)) => {
@@ -106,6 +114,9 @@ fn main() {
             }
             for p in breaks {
                 doc.body.paragraphs[p].break_before = Break::Page;
+            }
+            for p in kept {
+                doc.body.paragraphs[p].keep = true;
             }
             // As WriteNow makes them (F3): the reference in Geneva 10 superscript, the note
             // starting with its number field in Geneva 9 superscript, its text in Geneva 10.

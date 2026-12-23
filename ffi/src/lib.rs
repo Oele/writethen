@@ -492,6 +492,21 @@ pub unsafe extern "C" fn wt_markers(session: *mut WtSession, query: i32) -> bool
     })
 }
 
+/// View ▸ Show Invisibles / Hide Invisibles (⌘;, also through wt_key): returns whether they
+/// now show. With `query` nonzero it only tells.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_invisibles(session: *mut WtSession, query: i32) -> bool {
+    unsafe { self::session(session) }.is_some_and(|s| {
+        if query == 0 {
+            s.show_invisibles = !s.show_invisibles;
+        }
+        s.show_invisibles
+    })
+}
+
 /// Sets the clock that Insert Date/Time… and its markers use, in local time: month 1 to 12,
 /// hour 0 to 23. The shell keeps it current.
 ///
@@ -657,8 +672,31 @@ fn view_line_json(l: &writethen_core::view::ViewLine) -> String {
             format!(r#"{{"marker":"{marker}","x":{},"y":{}}}"#, i.rect.x, i.rect.y)
         })
         .collect();
+    let invisibles: Vec<String> = l
+        .invisibles
+        .iter()
+        .map(|i| {
+            use writethen_core::view::Invisible;
+            let (kind, r) = match *i {
+                Invisible::Space { x, y } => {
+                    ("space", writethen_core::view::Rect { x, y, width: 1.0, height: 1.0 })
+                }
+                Invisible::Tab { rect } => ("tab", rect),
+                Invisible::Paragraph { rect } => ("paragraph", rect),
+            };
+            format!(
+                r#"{{"kind":"{kind}","x":{},"y":{},"width":{},"height":{}}}"#,
+                r.x, r.y, r.width, r.height
+            )
+        })
+        .collect();
     let line = line_json(l.top, l.height, l.baseline, &l.pieces);
-    format!(r#"{},"icons":[{}]}}"#, &line[..line.len() - 1], icons.join(","))
+    format!(
+        r#"{},"icons":[{}],"invisibles":[{}]}}"#,
+        &line[..line.len() - 1],
+        icons.join(","),
+        invisibles.join(",")
+    )
 }
 
 /// Print Preview's pages as JSON, for view 0 (one page), 1 (two) or 2 (many) from page
@@ -818,6 +856,10 @@ mod tests {
         }
         let json = unsafe { CString::from_raw(wt_view_json(s)) }.into_string().unwrap();
         assert!(json.contains(r#""icons":[{"marker":"date","x":"#), "{json}");
+        unsafe { wt_invisibles(s, 0) };
+        let json = unsafe { CString::from_raw(wt_view_json(s)) }.into_string().unwrap();
+        assert!(json.contains(r#""invisibles":[{"kind":"space","x":"#), "{json}");
+        assert!(json.contains(r#"{"kind":"paragraph","x":"#), "{json}");
         unsafe { wt_session_free(s) };
     }
 

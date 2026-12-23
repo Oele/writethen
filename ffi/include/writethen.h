@@ -101,7 +101,10 @@ char *wt_preview_json(WtSession *session, int32_t view, size_t first);
    alert waiting for "Return" (OK) or "alt+period" (Cancel) through wt_key, or null. */
 /* Each line of wt_view_json also has "icons": the markers shown while Show Markers is on,
    [{"marker":"header" | "footer" | "footnote" | "page" | "date" | "time" | "hyphen","x":…,
-   "y":…}], each 9 points square, y from the line's top; their pictures are the shell's. */
+   "y":…}], each 9 points square, y from the line's top; their pictures are the shell's. And
+   "invisibles" while Show Invisibles is on: [{"kind":"space" | "tab" | "paragraph","x":…,
+   "y":…,"width":…,"height":…}]: a space's one-pixel dot, a tab's bracket open at the top (in
+   50 % grey), a paragraph end's bent arrow pointing left (9 by 8). */
 char *wt_undo_item(WtSession *session);
 char *wt_view_json(WtSession *session);
 
@@ -112,6 +115,7 @@ char *wt_view_json(WtSession *session);
    dialog (0 nothing, 1 Date, 2 Time, 3 Fixed Text, 4 Updating Marker, 5 OK, 6 Cancel) and
    returns its state: bit 1 open, 2 Time, 4 Updating Marker. */
 bool wt_markers(WtSession *session, int32_t query);
+bool wt_invisibles(WtSession *session, int32_t query);
 void wt_set_clock(WtSession *session, uint16_t year, uint8_t month, uint8_t day, uint8_t hour,
                   uint8_t minute);
 void wt_insert(WtSession *session, int32_t what);

@@ -57,6 +57,8 @@ Experiment K2 does the same with a first paragraph long enough to wrap over seve
 | Control-↑ | as ↑ |
 | Page Up | no change, like Home and End |
 
+Home does scroll: in Document View it showed the top of the first page, its header included (MK3, once). The core sets the scroll to 0 for it.
+
 ## Selecting with Shift
 
 Shift with a movement key extends the selection from where it started; the far end moves.
