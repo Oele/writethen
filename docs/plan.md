@@ -69,6 +69,7 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 ## Phase 4: fidelity, then other platforms
 
 - Close the gaps until the scenarios pass.
+- [ ] A document opens where its window was when it was saved, as in WriteNow (O2: Character_Map_Doc-WN, BatchPrint_Manual); both file formats keep the place ([spec/file-format.md](../spec/file-format.md) 0x10a, [spec/file-format-2.md](../spec/file-format-2.md) 0x4e). The core always opens at the start, and WriteThen writes a place nobody chose. To find out: whether the selection comes back too.
 - [ ] Web (WebAssembly), started early because it is a quick way to try the core with a real mouse and keyboard: `web/` builds the core and a page around it, with menus, styles, tables and their palette, pictures and horizontal lines, the ruler, opening and saving. Find/Replace, Page Setup, Print Preview, printing and the style dialogs work too. Insert Document/Graphic… and Open… take text files too. Checking spelling too.
 - Linux next; Windows last. Whether a cross-platform toolkit fits better for those is decided when we get there.
 
