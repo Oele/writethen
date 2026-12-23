@@ -206,7 +206,9 @@ The cells the dialog's eight formats make are in [tables.md](tables.md). Cells n
 | 6 | 2 | its own width |
 | 8 | 8 | where it is drawn, scaled to fit: top, left, bottom and right in points from where the picture stands on the baseline; −60, 0, 0, 100 for a picture of 100 by 60 just inserted |
 | 16 | 8 | its frame, the part that shows and takes room on the line, in the same way |
-| 24, 28, 48 | 2 each | 1 in every record seen, *unknown* |
+| 24, 28 | 4 each | how much it was scaled with the corner handle, down and across, as a fixed-point number of 16 and 16 bits: 1.4 after 100 became 140 (G3 corner), 0.7778 for a line of 468 made 364 (G3 line), else 1. WriteThen leaves them as they are |
+| 32, 36 | 2 each | the left and the bottom of the first rectangle again (G3 inside, bottom, during) |
+| 48 | 2 | 1 in every record seen, *unknown* |
 | 50 | 2 | 14, the type of the picture's block |
 | 52 | 2 | the picture's number: its entry in the settings table (below) |
 

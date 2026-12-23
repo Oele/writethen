@@ -496,6 +496,20 @@ impl<M: Metrics> Session<M> {
         Session::open(Document { paper: Paper::LETTER, ..Document::default() }, metrics)
     }
 
+    /// Opens a document of WriteNow 2.2 or older ([`crate::wn2`]). Where the file does not say how
+    /// high the header or the footer is, it is as high as its text (O1, G2 header).
+    pub fn open_older(document: Document, metrics: M) -> Session<M> {
+        let Paper { header, footer, .. } = document.paper;
+        let mut session = Session::open(document, metrics);
+        session.fit_bands();
+        for (band, said) in [(&mut session.paper.header, header), (&mut session.paper.footer, footer)] {
+            if said != crate::wn2::NOT_MEASURED {
+                *band = said;
+            }
+        }
+        session
+    }
+
     /// A session on a document, with the insertion point at the start of its main text.
     pub fn open(mut document: Document, metrics: M) -> Session<M> {
         let start = Position::new(0, 0);

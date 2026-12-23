@@ -137,6 +137,14 @@ impl Default for CellFormat {
 }
 
 impl Paragraph {
+    /// The markers in the cells of the table before it and in its own text, in order.
+    pub fn markers(&self) -> Vec<char> {
+        let cells = self.table_before.iter().flat_map(|t| &t.cells);
+        let mut out: Vec<char> = cells.flat_map(|c| c.story.markers()).collect();
+        out.extend(self.text.chars().filter(|&c| special::is_marker(c)));
+        out
+    }
+
     pub fn new(text: &str, chars: CharFormat, format: ParaFormat) -> Paragraph {
         Paragraph {
             text: text.to_owned(),
@@ -680,10 +688,7 @@ impl Story {
     pub fn markers(&self) -> Vec<char> {
         let mut out = Vec::new();
         for p in &self.paragraphs {
-            for cell in p.table_before.iter().flat_map(|t| &t.cells) {
-                out.extend(cell.story.markers());
-            }
-            out.extend(p.text.chars().filter(|&c| special::is_marker(c)));
+            out.extend(p.markers());
         }
         out
     }

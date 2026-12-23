@@ -29,8 +29,12 @@ mod at {
     /// The binding margins.
     pub const LEFT_BINDING: usize = 0x64;
     pub const RIGHT_BINDING: usize = 0x68;
-    /// Fractional Character Widths, 0xff for on (O2: the label sheets and BatchPrint).
+    /// Auto-Number Footnotes, 0xff for on (O1 twonotes, O2, O3 twonotes).
+    pub const AUTO_NOTES: usize = 0x62;
+    /// Fractional Character Widths, 0xff for on (O1 fracwidths).
     pub const FRACTIONAL: usize = 0x63;
+    /// Alternate binding margins, 0xff for on (O1 alternate).
+    pub const ALTERNATE: usize = 0x6d;
     pub const COLUMNS: usize = 0x6e;
     /// Dots per inch, down and across. The page's width counts in the latter.
     pub const RESOLUTION: usize = 0x74;
@@ -120,6 +124,10 @@ fn header(data: &[u8], at: usize) -> Result<&[u8], ReadError> {
         _ => Ok(header),
     }
 }
+
+/// A header's or footer's height in what WriteNow 4 writes, however high it is.
+/// [`crate::session::Session::open_older`] works it out.
+pub const NOT_MEASURED: Twips = Twips(66 * Twips::PER_POINT);
 
 /// The content of the block that starts at `at` with its length.
 fn block(data: &[u8], at: usize) -> Result<&[u8], ReadError> {
@@ -228,6 +236,9 @@ fn read_with(data: &[u8], header_at: usize) -> Result<Document, ReadError> {
     }
     doc.paper = texts.paper;
     doc.numbering = numbering(header);
+    // WriteNow 4 writes "off" for every document without footnotes (O1), whose first one would get
+    // no number.
+    doc.numbering.auto_notes |= doc.footnotes.is_empty();
     Ok(doc)
 }
 
@@ -413,11 +424,7 @@ fn paper(data: &[u8], header: &[u8]) -> Paper {
         0 => default,
         n => Twips::points(n.into()),
     };
-    // WriteNow 4 writes 66 whatever the heights are, and gives the document 65 once it is shown.
-    let band = |at: usize| match word(at) {
-        0 | 66 => Paper::LETTER.header,
-        n => Twips::points(n.into()),
-    };
+    let band = |at: usize| points(at, NOT_MEASURED);
     let mut paper = Paper {
         header: band(at::HEADER_HEIGHT),
         footer: band(at::FOOTER_HEIGHT),
@@ -426,6 +433,7 @@ fn paper(data: &[u8], header: &[u8]) -> Paper {
         wrap: points(at::WRAP, Paper::LETTER.wrap),
         columns: header[at::COLUMNS].max(1),
         fractional: header[at::FRACTIONAL] != 0,
+        alternate: header[at::ALTERNATE] != 0,
         ..Paper::LETTER
     };
     paper.binding = [at::LEFT_BINDING, at::RIGHT_BINDING].map(|at| points(at, Twips(0)));
@@ -448,7 +456,7 @@ fn numbering(header: &[u8]) -> Numbering {
     Numbering {
         first_page: word(at::FIRST_PAGE),
         first_note: (word(at::FIRST_NOTE) >> 5) + 1,
-        ..Numbering::default()
+        auto_notes: header[at::AUTO_NOTES] != 0,
     }
 }
 
@@ -487,6 +495,9 @@ pub fn write(doc: &Document) -> Option<Vec<u8>> {
     // The block being filled: its flags, its bytes, how many of them are text, how high it is.
     let mut now = (0, Vec::new(), 0, 0.0);
     let mut kept = false;
+    let (mut notes, mut attached) = (Vec::new(), Vec::new());
+    let (mut headers, mut footers) = (0, 0);
+    let mut footnotes = doc.footnotes.iter();
     for (i, p) in body.paragraphs.iter().enumerate() {
         let (flags, bytes) = encoder.paragraph(p);
         let (_, filled, text, height) = &now;
@@ -495,6 +506,7 @@ pub fn write(doc: &Document) -> Option<Vec<u8>> {
         if i > 0 && (full || p.break_before != Break::None || p.keep != kept) {
             let (flags, filled, ..) = std::mem::replace(&mut now, (0, Vec::new(), 0, 0.0));
             main.push((flags, out.block(&filled)?));
+            main.append(&mut attached);
         }
         if now.1.is_empty() {
             let brk = match p.break_before {
@@ -509,36 +521,36 @@ pub fn write(doc: &Document) -> Option<Vec<u8>> {
         now.1.extend(bytes);
         now.2 += p.text().len() + 1;
         now.3 += rough_height(p, &doc.paper);
+        // What the markers bring in: the text in its own index, and an entry in the main one after
+        // the block with the marker. Elsewhere WriteNow 4 takes a header for odd pages to be for
+        // all (O3 oddonly).
+        for c in p.markers() {
+            let (kind, story, pages) = match c {
+                special::FOOTNOTE => (flag::FOOTNOTE, footnotes.next(), Pages::Even),
+                special::HEADER => {
+                    headers += 1;
+                    (flag::HEADER, doc.headers.get(headers), doc.pages(false, headers))
+                }
+                special::FOOTER => {
+                    footers += 1;
+                    (flag::FOOTER, doc.footers.get(footers), doc.pages(true, footers))
+                }
+                _ => continue,
+            };
+            let note = kind == flag::FOOTNOTE;
+            let width = if note { doc.paper.column_width() } else { band_width(&doc.paper) };
+            let entry = out.story(story.unwrap_or(&Story::default()), width)?;
+            let pages = match pages {
+                Pages::Both => flag::BOTH_PAGES,
+                Pages::Odd => flag::ODD_PAGES,
+                Pages::Even => 0,
+            };
+            attached.push((flag::ATTACHED | flag::IN_USE | kind | pages, entry.1));
+            if note { &mut notes } else { &mut bands }.push(entry);
+        }
     }
     main.push((now.0, out.block(&now.1)?));
-
-    // What the markers bring in: the text in its own index, and an entry in the main one too.
-    let mut notes = Vec::new();
-    let (mut headers, mut footers) = (0, 0);
-    let mut footnotes = doc.footnotes.iter();
-    for c in body.markers() {
-        let (kind, story, pages) = match c {
-            special::FOOTNOTE => (flag::FOOTNOTE, footnotes.next(), Pages::Even),
-            special::HEADER => {
-                headers += 1;
-                (flag::HEADER, doc.headers.get(headers), doc.pages(false, headers))
-            }
-            special::FOOTER => {
-                footers += 1;
-                (flag::FOOTER, doc.footers.get(footers), doc.pages(true, footers))
-            }
-            _ => continue,
-        };
-        let width = if kind == flag::FOOTNOTE { doc.paper.column_width() } else { band_width(&doc.paper) };
-        let entry = out.story(story.unwrap_or(&Story::default()), width)?;
-        let pages = match pages {
-            Pages::Both => flag::BOTH_PAGES,
-            Pages::Odd => flag::ODD_PAGES,
-            Pages::Even => 0,
-        };
-        main.push((flag::ATTACHED | flag::IN_USE | kind | pages, entry.1));
-        if kind == flag::FOOTNOTE { &mut notes } else { &mut bands }.push(entry);
-    }
+    main.append(&mut attached);
 
     let pointers = [
         out.index(&main)?,
@@ -574,17 +586,9 @@ fn make_header(doc: &Document, pointers: [u32; 5], text: u32, end: u32) -> Vec<u
     // The part of the document the window shows.
     put(0x46, &[86, 86, 349, 581]);
     // Fixed heights do not exist here: a header is as high as its text (O3, hfheight).
-    let high = |set: Twips, stories: &[Story]| match stories {
-        _ if !paper.fixed_bands => points(set),
-        [] => 66,
-        [story] if is_default(story) => 66,
-        _ => {
-            let high = |s: &Story| s.paragraphs.iter().map(|p| rough_height(p, paper)).sum::<f64>();
-            stories.iter().map(high).fold(65.0, f64::max) as u16 + 1
-        }
-    };
-    put(at::FOOTER_HEIGHT, &[high(paper.footer, &doc.footers)]);
-    put(at::HEADER_HEIGHT, &[high(paper.header, &doc.headers)]);
+    let high = |set: Twips| points(if paper.fixed_bands { NOT_MEASURED } else { set });
+    put(at::FOOTER_HEIGHT, &[high(paper.footer)]);
+    put(at::HEADER_HEIGHT, &[high(paper.header)]);
     let columns = paper.columns.max(1);
     let width = points(paper.column_width());
     // The last word is where the last column starts, as in all eleven old documents with more than one.
@@ -596,9 +600,9 @@ fn make_header(doc: &Document, pointers: [u32; 5], text: u32, end: u32) -> Vec<u
         put(at, &[points(margin)]);
     }
     put(at::RESOLUTION, &[72, 72]);
-    if paper.fractional {
-        put(at::FRACTIONAL - 1, &[0x00ff]);
-    }
+    let on = |set: bool, byte: u16| if set { byte } else { 0 };
+    put(at::AUTO_NOTES, &[on(numbering.auto_notes, 0xff00) | on(paper.fractional, 0x00ff)]);
+    put(at::ALTERNATE - 1, &[on(paper.alternate, 0x00ff)]);
     put(
         at::FIRST_PAGE,
         &[numbering.first_page, points(paper.wrap), points(paper.height), points(paper.width)],
@@ -697,8 +701,9 @@ impl Encoder {
             match &run.graphic {
                 None => put_text(&mut out, text),
                 Some(g) => text.chars().for_each(|_| {
-                    let size =
-                        [g.ascent() + g.descent(), g.width()].map(|n| (n.round() as u16).to_be_bytes());
+                    // As large as it is drawn: a part cut off comes back (O1, rightin).
+                    let [top, left, bottom, right] = g.picture();
+                    let size = [bottom - top, right - left].map(|n| (n.max(1.0) as u16).to_be_bytes());
                     record(&mut out, record::GRAPHIC, &[size.as_flattened(), g.pict()].concat());
                 }),
             }
@@ -749,6 +754,8 @@ mod tests {
     use super::*;
     use crate::document::Position;
     use crate::format::VerticalPosition;
+    use crate::layout::ScreenMetrics;
+    use crate::session::Session;
     use std::sync::Arc;
 
     /// A document with something of everything the format has.
@@ -798,10 +805,10 @@ mod tests {
         *doc.pages_mut(false) = vec![Pages::Both, Pages::Odd];
         *doc.pages_mut(true) = vec![Pages::Both, Pages::Even];
         doc.footnotes = vec![story("\u{e013}A note")];
-        doc.numbering = Numbering { first_page: 3, first_note: 5, ..Numbering::default() };
+        doc.numbering = Numbering { first_page: 3, first_note: 5, auto_notes: false };
         doc.paper.binding = [Twips::points(36), Twips::points(18)];
         doc.paper.width = Twips::points(558);
-        doc.paper.fractional = true;
+        (doc.paper.fractional, doc.paper.alternate) = (true, true);
         doc
     }
 
@@ -890,6 +897,8 @@ mod tests {
     fn lab_older_documents() {
         let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
         let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
         let mut seen = 0;
         for (olds, end, news, new_end) in [
             ("docs/O1", ".wn2", "docs/O1", ".back.wn"),
@@ -905,7 +914,8 @@ mod tests {
                 };
                 let old = std::fs::read(entry.path()).unwrap();
                 assert!(is_old(&old) && !is_old(&new), "{name}");
-                let ours = described(read_any(&old).unwrap_or_else(|e| panic!("{name}: {e}")));
+                let ours = read_any(&old).unwrap_or_else(|e| panic!("{name}: {e}"));
+                let ours = described(Session::open_older(ours, &metrics).document());
                 let theirs = described(read_any(&new).unwrap());
                 for (ours, theirs) in ours.iter().zip(&theirs) {
                     assert_eq!(ours, theirs, "{olds}/{name}");
@@ -944,9 +954,9 @@ mod tests {
         // Auto-Number Footnotes is off in what WriteNow 4 makes of a document without footnotes,
         // which would leave new ones without a number. WriteThen keeps it on.
         doc.numbering.auto_notes |= doc.footnotes.is_empty();
-        // As the reader has it: 66 is 65 as soon as WriteNow has laid the page out.
+        // WriteNow 4 has 66 until it has laid the page out, and then 65.
         for band in [&mut doc.paper.header, &mut doc.paper.footer] {
-            *band = if *band == Twips::points(66) { Twips::points(65) } else { *band };
+            *band = if *band == NOT_MEASURED { Paper::LETTER.header } else { *band };
         }
         lines.push(format!("{:?} {:?}", doc.paper, doc.numbering));
         for footer in [false, true] {

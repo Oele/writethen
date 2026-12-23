@@ -153,11 +153,13 @@ pub unsafe extern "C" fn wt_session_open(data: *const u8, len: usize, metrics: W
     }
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
     let Ok(doc) = writethen_core::wn2::read_any(bytes) else { return std::ptr::null_mut() };
-    let new = start(Session::open(doc, ShellMetrics(metrics)));
-    if writethen_core::wn2::is_old(bytes) {
-        // Nobody has saved the new document yet (O4: WriteNow asks when it is closed at once).
-        unsafe { (*new).2 = Document::default() };
+    let metrics = ShellMetrics(metrics);
+    if !writethen_core::wn2::is_old(bytes) {
+        return start(Session::open(doc, metrics));
     }
+    let new = start(Session::open_older(doc, metrics));
+    // Nobody has saved the new document yet (O4: WriteNow asks when it is closed at once).
+    unsafe { (*new).2 = Document::default() };
     new
 }
 

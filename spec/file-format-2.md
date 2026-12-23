@@ -38,9 +38,11 @@ Offsets from the start of the file, for the first copy. It is an earlier form of
 | 0x4e | 8 | the part of the document that the window showed: top, left, bottom and right in points, from the document's start; of a place past 65535 the low 16 bits. BatchPrint_Manual has 2576 at the top, 53 points into its fourth page of 841, and that is what WriteNow 4 shows on opening it (O2) | 86, 86, 349, 581 |
 | 0x5a | 2 | the height of the default footer and 1: 65 for four lines of 16 | 66 |
 | 0x64 | 2 | the height of the header of the last page seen and 1, *likely* | 66 |
-| 0x6b | 1 | 0xff for Fractional Character Widths: in the five of O2's documents that have it in WriteNow 4, and in no other | 0 |
+| 0x6a | 1 | 0xff for Auto-Number Footnotes, which WriteNow 4 turns on for those files and off for the others (O1, O2, O3: 112 files). In what it saves itself it is 0 for a document without footnotes, also when it is on | 0 or 0xff |
+| 0x6b | 1 | 0xff for Fractional Character Widths (O1 fracwidths; O2, five documents) | 0 or 0xff |
 | 0x6c | 2 | left binding margin | 0 |
 | 0x70 | 2 | right binding margin | 0 |
+| 0x75 | 1 | 0xff for binding margins that alternate (O1 alternate) | 0 or 0xff |
 | 0x76 | 1 | number of columns | 1 |
 | 0x77 | 1 | 1, 2 or 3 in the old documents, *unknown* | 1 |
 | 0x78 | 2 | column width | 612 |
@@ -120,7 +122,7 @@ What a document loses or gets on the way, each seen once, in O1's variant:
 | a new header or footer in the middle of a paragraph | the marker comes at the start of the paragraph |
 | a table (midtext) | the cells become paragraphs, with a date in the first and a page number before the paragraph after the table, which nobody put there |
 
-Kept are the fonts' other numbers, sizes and styles, rulers, tabs, alignment, line spacing, headers and footers with their pages, footnotes, page breaks, pictures at the size they were given, and of Page Setup the page's size, columns, binding margins, starting page and the footnotes' first number.
+Kept are the fonts' other numbers, sizes and styles, rulers, tabs, alignment, line spacing, headers and footers with their pages, footnotes, page breaks, pictures as large as they were made with the corner handle (corner), and of Page Setup the page's size, columns, binding margins and whether they alternate, starting page, Fractional Character Widths and the footnotes' first number. A picture with a part cut off gets the whole picture back (rightin). Fixed heights of headers and footers are lost (hfheight); Reduce or Enlarge stays in the print record.
 
 ## Opening
 
@@ -130,7 +132,7 @@ WriteNow 4 opens a document of WriteNow 2.2 or older by making a new one of it (
 - The window has the new name, and the document counts as changed: closing it at once brings the question whether to save the changes to "letter (WN4)" (O4 close). ⌘S brings the Save As dialog, with "letter (WN4)" as the name and WriteNow as the type (O4 save, typed).
 - "letter (WN4)" stays on the disk whatever the answer is, also after Don't Save (O4 dont).
 - The window shows the part that it showed when the old document was saved, not the start (O2, the label sheets and BatchPrint_Manual).
-- Auto-Number Footnotes is on if the document has footnotes, else off (O1, O2).
+- Auto-Number Footnotes is as the byte at 0x6a says: on in all 16 documents of WriteNow 1 and 2, off in a document without footnotes that WriteNow 4 saved as 2.2.
 - Nothing is said about any of this, and no alert came for any of the documents.
 
 A document of WriteNow 3 (type `nX^2`) opens as itself: the window has its name and closing it asks nothing. Yet WriteNow wrote in the file: it was 24576 bytes long before and 23172 after closing (O4 three).
