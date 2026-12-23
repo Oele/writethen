@@ -100,10 +100,11 @@ pub fn view(story: &Story, layout: &Layout, selection: &Selection) -> View {
             {
                 let from = if start > line_start { start.offset } else { line.range.start };
                 let to = if end < line_end { end.offset } else { line.range.end };
-                if let (Some(a), Some(b)) = (x_at(from), x_at(to)) {
-                    if b > a {
-                        highlight.push(Rect { x: a, y: top, width: b - a, height: line.height });
-                    }
+                if let (Some(a), Some(b)) = (x_at(from), x_at(to))
+                    && b > a
+                {
+                    highlight.push(Rect { x: a, y: top, width: b - a, height: line.height });
+                }
                 }
             }
             lines.push(ViewLine { top, height: line.height, baseline: line.baseline, pieces });
