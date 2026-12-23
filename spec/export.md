@@ -1,4 +1,4 @@
-# Saving as text and RTF
+# Saving, going back, text and RTF
 
 What WriteNow 4.0.2 writes when File ▸ Save As… is set to Text, Text with line breaks or RTF (Microsoft). WriteNow 2.2 has a page of its own ([file-format-2.md](file-format-2.md)). Experiment X1 (ten documents, each once) made a document with a table, a date and a time, a horizontal line, a page number, page and column breaks, soft hyphens and typed quotation marks, and saved it in each format. The plain documents of E1 and F1 to F3 were saved as RTF before (spec/editing.md, spec/file-format.md).
 
@@ -9,6 +9,17 @@ Experiment X2 (five variants, once each) typed "Bold and plain" with a bold firs
 - Saved as WriteNow, the window takes the file's name, Save in the File menu is off until something changes, and ⌘S writes the file without a question. Revert to Saved now reads Revert to Backup.
 - Saved as Text, Text with line breaks or RTF, only a copy is written. The window is still called Untitled-1, Save stays on, and ⌘S brings the Save As dialog with "Untitled-1" and WriteNow chosen. Nothing warned that the bold is lost in the text.
 - Saving a document as Text under the name it already has is refused: *That document is currently in use. Save with a different name.*
+
+## Revert to Saved and Revert to Backup
+
+One item of the File menu. Experiment B1 (sixteen variants, once each) typed "One " in a new document, saved it, typed "Two ", pressed ⌘S, and so on.
+
+- While the document has changes it reads *Revert to Saved* and goes back to the document as it was saved last (dirty). Without changes it reads *Revert to Backup* and goes back to the document as it was saved the time before: "One " after "One Two " was saved (twice), the empty document it began as after its first save (once). In a document that was never saved it is off, whether something was typed or not (unsaved).
+- WriteNow asks nothing. The insertion point comes back where it was when that document was saved, and the step is *Undo Revert*: ⌘Z brings back what was there, changes included, and ⌘Z again goes back once more (undobackup, undosaved). In Header/Footer View it stays in that view (header), and Page Setup goes back and forth with the text (undosetup).
+- Revert to Backup is a save at once: the file on the disk holds the older document, Save is off, the item reads Revert to Saved and is off too, and closing the window asks nothing (twice, closed). Undo puts the newer one back in the file as well (undobackup). Saving something else after it makes the older document the backup (resave).
+- There is one backup, not a row of them: after three saves the first is gone (thrice). It is no file of its own: the document's file holds it (spec/file-format.md, "The root"), so it is still there when the document is closed and opened again (opened), and after Save As under another name it is the document as it was saved last under the old one (saveas).
+
+WriteThen does the same with two differences. After Revert to Backup the document is a changed one, and the newer stays in the file until it is saved: Revert to Saved brings it back also when Undo no longer can. And WriteThen writes no backup in its files, as nobody who sends one would expect the text they took out to be still in it; it has one as long as the document is open, and it finds the backup in a file of WriteNow.
 
 ## Text
 
@@ -32,7 +43,3 @@ The same, with a carriage return after every line as well. A line keeps the spac
 - A horizontal line is a picture, `\pict\macpict`.
 
 WriteThen writes the same text. The core gives it as Unicode with line feeds, for the shell to save as UTF-8, since nothing today expects Mac OS Roman. Its RTF differs on purpose where WriteNow loses something: tables are written as RTF tables, with their widths, borders, merged cells and fills.
-
-## Open questions
-
-- What Revert to Backup goes back to.

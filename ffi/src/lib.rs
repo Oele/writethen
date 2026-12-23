@@ -12,11 +12,12 @@ pub use merge::*;
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::sync::Arc;
-use writethen_core::document::{Document, Numbering, Paper};
+use writethen_core::document::{Document, Numbering, Paper, Position};
 use writethen_core::find::FindOptions;
 use writethen_core::format::{Alignment, CharFormat, LineSpacing, TabKind, Underline, VerticalPosition};
 use writethen_core::graphic::{Graphic, Handle, HorizontalLine};
 use writethen_core::layout::Metrics;
+use writethen_core::navigate::Selection;
 use writethen_core::print;
 use writethen_core::ruler::Change;
 use writethen_core::session::{Case, PageSetup, Session, TableItem, ViewKind};
@@ -111,13 +112,27 @@ impl Metrics for ShellMetrics {
     }
 }
 
-/// A session: one document being edited, the pictures the shell knows, and the document as it was
-/// saved last.
-pub struct WtSession(Session<ShellMetrics>, Pictures, Document);
+/// A session: one document being edited, the pictures the shell knows, the document as it was
+/// saved last, and what Revert goes back to.
+pub struct WtSession(Session<ShellMetrics>, Pictures, Document, Kept);
+
+/// What File ▸ Revert to Saved and Revert to Backup go back to besides the saved document.
+#[derive(Default)]
+struct Kept {
+    /// Where the selection was when the document was saved last; None for one never saved, which has
+    /// nothing to go back to.
+    saved: Option<Selection>,
+    /// The document as it was saved the time before, and its selection then.
+    backup: Option<(Document, Selection)>,
+}
 
 fn start(session: Session<ShellMetrics>) -> *mut WtSession {
+    begin(session, Kept::default())
+}
+
+fn begin(session: Session<ShellMetrics>, kept: Kept) -> *mut WtSession {
     let saved = session.document();
-    Box::into_raw(Box::new(WtSession(session, Pictures::default(), saved)))
+    Box::into_raw(Box::new(WtSession(session, Pictures::default(), saved, kept)))
 }
 
 /// The pictures the shell was told of, each under its number for as long as the session lives.
@@ -155,7 +170,10 @@ pub unsafe extern "C" fn wt_session_open(data: *const u8, len: usize, metrics: W
     let Ok(doc) = writethen_core::wn2::read_any(bytes) else { return std::ptr::null_mut() };
     let metrics = ShellMetrics(metrics);
     if !writethen_core::wn2::is_old(bytes) {
-        return start(Session::open(doc, metrics));
+        let session = Session::open(doc, metrics);
+        let start = session.place();
+        let backup = writethen_core::wn::backup(bytes).map(|b| (b, start));
+        return begin(session, Kept { saved: Some(start), backup });
     }
     let new = start(Session::open_older(doc, metrics));
     // Nobody has saved the new document yet (O4: WriteNow asks when it is closed at once).
@@ -1011,7 +1029,7 @@ pub unsafe extern "C" fn wt_undo_item(session: *mut WtSession) -> *mut c_char {
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_view_json(session: *mut WtSession) -> *mut c_char {
-    unsafe { session.as_mut() }.map_or(std::ptr::null_mut(), |WtSession(s, pictures, _)| {
+    unsafe { session.as_mut() }.map_or(std::ptr::null_mut(), |WtSession(s, pictures, ..)| {
         let kind = match s.view_kind {
             ViewKind::Document => "document",
             ViewKind::HeaderFooter => "headerfooter",
@@ -1654,7 +1672,7 @@ pub unsafe extern "C" fn wt_save_older(session: *mut WtSession, len: *mut usize)
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_changed(session: *mut WtSession) -> bool {
-    unsafe { session.as_ref() }.is_some_and(|WtSession(s, _, saved)| s.document() != *saved)
+    unsafe { session.as_ref() }.is_some_and(|WtSession(s, _, saved, _)| s.document() != *saved)
 }
 
 /// Tells that the document has been saved as it is now.
@@ -1663,8 +1681,44 @@ pub unsafe extern "C" fn wt_changed(session: *mut WtSession) -> bool {
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_saved(session: *mut WtSession) {
-    if let Some(WtSession(s, _, saved)) = unsafe { session.as_mut() } {
-        *saved = s.document();
+    if let Some(WtSession(s, _, saved, kept)) = unsafe { session.as_mut() } {
+        let before = std::mem::replace(saved, s.document());
+        let at = kept.saved.unwrap_or(Selection::caret(Position::new(0, 0)));
+        *kept = Kept { saved: Some(s.place()), backup: Some((before, at)) };
+    }
+}
+
+/// What the File menu's Revert item does now: 1 Revert to Saved, for a document that is changed; 2
+/// Revert to Backup, to the document as it was saved the time before; 0 nothing.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_revert_item(session: *mut WtSession) -> i32 {
+    let changed = unsafe { wt_changed(session) };
+    match unsafe { session.as_ref() } {
+        Some(WtSession(_, _, _, kept)) if kept.saved.is_some() && changed => 1,
+        Some(WtSession(_, _, _, kept)) if kept.saved.is_some() && kept.backup.is_some() => 2,
+        _ => 0,
+    }
+}
+
+/// Goes back to the document that item tells of, as one step that Undo takes back. After Revert to
+/// Backup it is a changed document: what was saved last stays, for Revert to Saved.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_revert(session: *mut WtSession) {
+    let item = unsafe { wt_revert_item(session) };
+    let Some(WtSession(s, _, saved, kept)) = (unsafe { session.as_mut() }) else { return };
+    match (item, kept.saved, &kept.backup) {
+        (1, Some(at), _) => {
+            s.revert(saved.clone(), at);
+            *saved = s.document();
+        }
+        (2, _, Some((backup, at))) => s.revert(backup.clone(), *at),
+        _ => {}
     }
 }
 
@@ -1982,7 +2036,7 @@ fn cell_box_json(b: &print::CellBox) -> String {
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_print_json(session: *mut WtSession) -> *mut c_char {
-    let Some(WtSession(s, pictures, _)) = (unsafe { session.as_mut() }) else { return std::ptr::null_mut() };
+    let Some(WtSession(s, pictures, ..)) = (unsafe { session.as_mut() }) else { return std::ptr::null_mut() };
     let doc = s.document();
     // Date and time fields print the time of printing (P16).
     let (date, time) = (s.clock.date_text(), s.clock.time_text());
@@ -2115,6 +2169,48 @@ mod tests {
         let out = unsafe { CStr::from_ptr(s) }.to_str().unwrap().to_owned();
         unsafe { wt_string_free(s) };
         out
+    }
+
+    /// Revert to Saved while there are changes, then to the document as it was saved before (B1).
+    #[test]
+    fn revert_goes_back_a_step() {
+        let c = |s: &str| CString::new(s).unwrap();
+        let a = wt_session_new(metrics());
+        unsafe {
+            wt_type(a, c("One").as_ptr());
+            assert_eq!(wt_revert_item(a), 0);
+            wt_revert(a);
+            wt_saved(a);
+            assert_eq!(wt_revert_item(a), 2);
+            wt_type(a, c(" Two").as_ptr());
+            wt_saved(a);
+            wt_type(a, c(" Three").as_ptr());
+            assert_eq!(wt_revert_item(a), 1);
+            wt_revert(a);
+            assert_eq!(take(wt_export(a, 0)), "One Two");
+            assert_eq!((wt_changed(a), wt_revert_item(a)), (false, 2));
+            wt_revert(a);
+            assert_eq!(take(wt_export(a, 0)), "One");
+            assert_eq!((wt_changed(a), wt_revert_item(a)), (true, 1));
+            assert_eq!(take(wt_undo_item(a)), "Undo Revert");
+            wt_key(a, c("alt+z").as_ptr());
+            assert_eq!(take(wt_export(a, 0)), "One Two");
+            assert_eq!((wt_changed(a), wt_revert_item(a)), (false, 2));
+            wt_key(a, c("alt+z").as_ptr());
+            wt_revert(a);
+            assert_eq!(take(wt_export(a, 0)), "One Two");
+            wt_type(a, c("!").as_ptr());
+            assert_eq!(take(wt_export(a, 0)), "One Two!");
+
+            // The file holds only the document as it is.
+            let mut len = 0;
+            let bytes = wt_save(a, &mut len);
+            let opened = wt_session_open(bytes, len, metrics());
+            wt_bytes_free(bytes, len);
+            assert_eq!(wt_revert_item(opened), 0);
+            wt_session_free(opened);
+            wt_session_free(a);
+        }
     }
 
     #[test]

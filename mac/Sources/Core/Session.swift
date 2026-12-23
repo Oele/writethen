@@ -341,6 +341,13 @@ public final class Session {
     public var changed: Bool { wt_changed(session) }
     public func markSaved() { wt_saved(session) }
 
+    /// What File ▸ Revert does now: to the saved document while there are changes, else to the one
+    /// saved the time before.
+    public enum RevertItem: Int32 { case none, saved, backup }
+    public var revertItem: RevertItem { RevertItem(rawValue: wt_revert_item(session)) ?? .none }
+    /// Does it, as one step that Undo takes back.
+    public func revert() { wt_revert(session) }
+
     /// What was copied or cut last, for other programs and for other documents of WriteThen.
     /// The document as text, with a line feed after each paragraph or each line.
     public func text(lineBreaks: Bool) -> String { taken(wt_export(session, lineBreaks ? 1 : 0)) ?? "" }

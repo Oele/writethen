@@ -139,6 +139,8 @@ final class SelfTest {
             expect(words(window.shown) == words(controller.shown), "with the same text")
         }
 
+        goingBack(again, other, file)
+
         let question = TextFile.askLineBreaks
         TextFile.askLineBreaks = { _ in false }
         let opened = try Document(contentsOf: copy, ofType: Document.Format.text.rawValue)
@@ -421,6 +423,35 @@ final class SelfTest {
 
     private func words(_ view: View) -> [String] {
         view.lines.map { $0.pieces.map(\.text).joined() }
+    }
+
+    /// File ▸ Revert to Saved and Revert to Backup, with a document that was changed after it was opened.
+    private func goingBack(_ document: Document, _ controller: DocumentWindowController, _ file: URL) {
+        let changed = words(controller.shown)
+        choose("File", "Revert to Saved", in: controller)
+        let opened = words(controller.shown)
+        expect(opened != changed && !document.isDocumentEdited, "Revert to Saved: \(opened[0])")
+        expect(controller.session.revertItem == .none, "no backup in a file of WriteThen")
+        press("Home", .home, in: controller)
+        type("Once more: ", in: controller)
+        save(document, to: file)
+        expect(!document.isDocumentEdited && controller.session.revertItem == .backup, "saved again")
+        choose("File", "Revert to Backup", in: controller)
+        expect(words(controller.shown) == opened && document.isDocumentEdited, "Revert to Backup: \(words(controller.shown)[0])")
+        controller.act { $0.key("alt+z") }
+        expect(words(controller.shown)[0].hasPrefix("Once more: "), "and back: \(words(controller.shown)[0])")
+        expect(!document.isDocumentEdited, "which is what was saved")
+        expect(controller.session.revertItem == .backup, "the backup is still there")
+    }
+
+    private func save(_ document: Document, to file: URL) {
+        var saved = false
+        document.save(to: file, ofType: Document.writeNow, for: .saveOperation) { error in
+            self.expect(error == nil, "saved: \(error?.localizedDescription ?? "")")
+            saved = true
+        }
+        let limit = Date(timeIntervalSinceNow: 10)
+        while !saved, Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
     }
 
     /// F5, the key of the style "Quotation", and F1, which is Undo.

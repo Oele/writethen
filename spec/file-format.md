@@ -36,7 +36,7 @@ The blocks a new document starts with sit in the same place in every document: t
 
 ### The root (block type 0)
 
-The root's content begins with an entry (flags, offset, length) that points at the previous root (offset 0x30 in every saved document so far), 8 zero bytes, and then, at offset 0x14, ten **slots** of 12 bytes: flags, offset, length. Flags with bit 0x80000000 set mark an unused slot. What the slots point at:
+The root's content begins with an entry (flags, offset, length) that points at the previous root, the document as it was saved the time before: 0x30, the empty document, after the first save. The length there is 0. A later save sets the entry in the root before it to 0, so that a file holds one backup, and Revert to Backup only makes the file header point at that previous root, with the length 0 there too (B1). After the entry come 8 zero bytes, and then, at offset 0x14, ten **slots** of 12 bytes: flags, offset, length. Flags with bit 0x80000000 set mark an unused slot. What the slots point at:
 
 | Slot | Block type | Content |
 |---|---|---|

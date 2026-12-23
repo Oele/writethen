@@ -12,6 +12,7 @@ use writethen_core::find::FindOptions;
 use writethen_core::format::{Alignment, Rgb};
 use writethen_core::graphic::{Graphic, HorizontalLine};
 use writethen_core::layout::ScreenMetrics;
+use writethen_core::navigate::Selection;
 use writethen_core::session::{Case, Session, StyleCommand, TableItem, ViewKind};
 use writethen_core::spelling::Words;
 use writethen_core::table::line;
@@ -25,6 +26,8 @@ struct Numbers {
     state: u64,
     /// A document to put in the text later.
     kept: Document,
+    /// What Revert goes back to.
+    saved: Option<(Document, Selection)>,
 }
 
 impl Numbers {
@@ -345,6 +348,16 @@ fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
             s.paste();
             format!("copy and paste as another document {done}")
         }
+        61 => match (n.next(3), n.saved.clone()) {
+            (0, Some((saved, at))) => {
+                s.revert(saved, at);
+                "revert".to_owned()
+            }
+            _ => {
+                n.saved = Some((s.document(), s.place()));
+                "save".to_owned()
+            }
+        },
         _ => {
             s.undo();
             "undo".to_owned()
@@ -501,6 +514,7 @@ fn main() {
         let mut numbers = Numbers {
             state: (seed as u64 * 0x9e37_79b9_7f4a_7c15) | 1,
             kept: Document::from_text("Kept\rtext", false),
+            saved: None,
         };
         let mut log: Vec<String> = Vec::new();
         let mut session = Session::new(&metrics);

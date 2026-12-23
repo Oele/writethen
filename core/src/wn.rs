@@ -394,10 +394,30 @@ pub(crate) fn next_byte(text: &[u8], at: &mut usize) -> Option<u8> {
 }
 
 pub fn read(data: &[u8]) -> Result<Document, ReadError> {
+    read_root(data, root_offset(data)?)
+}
+
+/// The document as it was saved the time before, which the file still holds: what Revert to Backup
+/// goes back to (B1). A document saved once has the empty one it began as; WriteThen's files have
+/// none.
+pub fn backup(data: &[u8]) -> Option<Document> {
+    let root = block(data, root_offset(data).ok()?, kind::ROOT).ok()?;
+    match u32_at(root, 4).ok()? {
+        0 => None,
+        previous => read_root(data, previous as usize).ok(),
+    }
+}
+
+fn root_offset(data: &[u8]) -> Result<usize, ReadError> {
     if !data.starts_with(SIGNATURE) {
         return Err(ReadError::NotWriteNow);
     }
-    let root = block(data, u32_at(data, ROOT_POINTER + 4)? as usize, kind::ROOT)?;
+    Ok(u32_at(data, ROOT_POINTER + 4)? as usize)
+}
+
+/// The document a root block describes.
+fn read_root(data: &[u8], at: usize) -> Result<Document, ReadError> {
+    let root = block(data, at, kind::ROOT)?;
     let fonts = match slot_block(data, root, slot::FONTS, kind::FONTS)? {
         Some(b) => fonts(b)?,
         None => vec![CharFormat::default().font],
@@ -854,6 +874,24 @@ mod tests {
         let second = read(b"Second\r");
         assert_eq!((second.format_at(1).font.as_str(), second.format_at(1).size), ("Times", 18));
         assert_eq!((&first.format, first.format_at(1)), (&second.format, second.format_at(1)));
+    }
+
+    /// B1: a file holds the document as it was saved the time before, until Revert to Backup.
+    #[test]
+    fn lab_backup() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let texts = |name: &str| {
+            let data = std::fs::read(std::path::Path::new(&lab).join("docs/B1").join(name)).ok()?;
+            Some((read(&data).unwrap().body.text(), backup(&data).map(|d| d.body.text())))
+        };
+        for (name, now, before) in [
+            ("twice.first", "One ", Some("")),
+            ("place.wn", "One Two ", Some("One ")),
+            ("twice.wn", "One ", None),
+        ] {
+            let Some(found) = texts(name) else { continue };
+            assert_eq!(found, (now.to_owned(), before.map(str::to_owned)), "{name}");
+        }
     }
 
     #[test]

@@ -23,8 +23,8 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 | Close, with a question to save the changes first | yes | yes | Web: New and Open… ask it; when the tab is closed the browser asks in its own words. |
 | Save | yes | part | Web: every save downloads a copy, as a page cannot write over a file. |
 | Save As… | yes | yes | |
-| Revert to Saved | yes | no | Web: the command is not there. |
-| Revert to Backup | no | no | No backup is kept; what WriteNow goes back to is not measured yet. |
+| Revert to Saved | yes | yes | Undo takes it back, as in WriteNow. |
+| Revert to Backup | yes | yes | To the document as it was saved the time before. WriteThen keeps that while the document is open, not in the file. |
 | Merge… | yes | part | Web: a page cannot look for the data document, so it asks for each document that the letter names; the letters take the letter's place, as the page has one document. |
 | Merge Helper | yes | yes | |
 | Save As Default Document | no | no | A new document always has WriteNow's own defaults. |

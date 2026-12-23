@@ -18,9 +18,10 @@ const tableItems = (item) => [
 ];
 
 const MENUS = {
-  File: () => [
+  File: (s) => [
     named("New", "new"), named("Open…", "open", "alt+o"), named("Insert Document/Graphic…", "insertFile"), LINE,
-    named("Save", "save", "alt+s"), named("Save As…", "saveAs"), LINE,
+    named("Save", "save", "alt+s"), named("Save As…", "saveAs"),
+    { ...call(s.call("revert_item") === 2 ? "Revert to Backup" : "Revert to Saved", "revert"), off: !s.call("revert_item") }, LINE,
     named("Page Setup…", "pageSetup", "alt+shift+u"), named("Print Preview", "preview", "alt+shift+p"),
     named("Print…", "print", "alt+p"), named("Merge…", "merge"), named("Merge Helper", "mergeHelper", "alt+m"), LINE,
     named("WriteThen Preferences…", "preferences"),

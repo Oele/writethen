@@ -117,7 +117,10 @@ final class MainMenu: NSObject, NSMenuDelegate {
             usual("Close", #selector(NSWindow.performClose), "w"),
             usual("Save", #selector(NSDocument.save(_:)), "s"),
             usual("Save As…", #selector(NSDocument.saveAs)),
-            usual("Revert to Saved", #selector(NSDocument.revertToSaved)), line,
+            CommandItem("Revert to Saved", state: {
+                let item = $0.session.revertItem
+                return .init(enabled: item != .none, title: item == .backup ? "Revert to Backup" : "Revert to Saved")
+            }) { $0.act { $0.revert() } }, line,
             CommandItem("Page Setup…", "u", shift: true) { Dialogs.pageSetup($0) },
             CommandItem("Print Preview", "p", shift: true) { Preview.show($0) },
             usual("Print…", #selector(NSDocument.printDocument), "p"),

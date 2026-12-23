@@ -450,6 +450,8 @@ struct UndoStep {
     /// How far the window was scrolled when the step started, or when it was undone or redone
     /// last: ⌘Z scrolls back there (K5 undo, undostay, redo).
     scroll: f64,
+    /// Whether the step changed Page Setup too: Revert does.
+    setup: bool,
 }
 
 /// Edit ▸ Change Case…: the dialog's three buttons.
@@ -983,7 +985,8 @@ impl<M: Metrics> Session<M> {
         (self.alert, self.pending) = (None, None);
         let before = self.snapshot();
         let scroll = self.scroll;
-        self.undo = Some(UndoStep { name, after: before.clone(), before, undone: false, scroll });
+        self.undo =
+            Some(UndoStep { name, after: before.clone(), before, undone: false, scroll, setup: false });
         self.typing_open = false;
         self.note_needs();
     }
@@ -1046,6 +1049,11 @@ impl<M: Metrics> Session<M> {
     /// where the typing started, undoing a cut or a replacement selects the text again, redoing
     /// typing puts the insertion point after it.
     pub fn undo(&mut self) {
+        // A Revert changed all of the document, and is undone in its main text.
+        let (setup, view) = (self.undo.as_ref().is_some_and(|step| step.setup), self.view_kind);
+        if setup {
+            self.show_within_step(ViewKind::Document);
+        }
         let Some(step) = &mut self.undo else { return };
         (self.alert, self.pending) = (None, None);
         let state = if step.undone { step.after.clone() } else { step.before.clone() };
@@ -1060,7 +1068,10 @@ impl<M: Metrics> Session<M> {
         }
         self.target = state.target;
         if let Some(whole) = state.whole {
-            let numbering = self.rest.numbering;
+            let numbering = if setup { whole.numbering } else { self.rest.numbering };
+            if setup {
+                (self.paper, self.metrics.fractional) = (whole.paper, whole.paper.fractional);
+            }
             self.rest = Document { numbering, ..whole };
             restyled = true;
         }
@@ -1078,6 +1089,47 @@ impl<M: Metrics> Session<M> {
         if restyled {
             self.fit_bands(); // ST9 undobody
         }
+        if setup {
+            self.show_within_step(view);
+        }
+    }
+
+    /// The selection in the main text, for [`Self::revert`]: its start while the insertion point is
+    /// in a table's cell.
+    pub fn place(&self) -> Selection {
+        let (part, selection) = match self.view_kind {
+            ViewKind::Document => (self.target, self.selection),
+            _ => (self.main_part, self.main_selection),
+        };
+        if part == Part::Body { selection } else { Selection::caret(Position::new(0, 0)) }
+    }
+
+    /// File ▸ Revert to Saved or Revert to Backup, as one step (B1): the document `to` that was saved,
+    /// with the selection `at` it had then. The view stays, if the document has one like it (B1 header).
+    pub fn revert(&mut self, to: Document, at: Selection) {
+        let view = self.view_kind;
+        self.show(ViewKind::Document);
+        self.begin_styles("Revert");
+        if let Some(step) = &mut self.undo {
+            step.setup = true;
+        }
+        self.style_dialog = None;
+        self.style_list = None;
+        (self.paper, self.metrics.fractional) = (to.paper, to.paper.fractional);
+        self.rest = to;
+        self.target = Part::Body;
+        self.story = std::mem::take(&mut self.rest.body);
+        self.selection = at;
+        (self.typing, self.ruler) = (None, None);
+        self.finish();
+        self.show_within_step(view);
+    }
+
+    /// Another view shows, but Undo still reaches back over the change.
+    fn show_within_step(&mut self, view: ViewKind) {
+        let step = self.undo.take();
+        self.show(view);
+        self.undo = step;
     }
 
     /// The selection as a story of its own, for the clipboard.
@@ -5889,6 +5941,28 @@ mod tests {
             s.key(key).unwrap();
             assert_eq!(s.document().body.text(), text, "{key}");
         }
+    }
+
+    /// B1 header: Revert to Saved in Header/Footer View, and Undo there.
+    #[test]
+    fn revert_in_a_header() {
+        let mut s = Session::new(ScreenMetrics::default());
+        let new = s.document();
+        s.type_text("One ");
+        s.insert_header_footer(false).unwrap();
+        s.type_text("Two ");
+        let (saved, at) = (s.document(), s.place());
+        s.type_text("Three");
+        let changed = s.document();
+        s.revert(saved.clone(), at);
+        assert_eq!((s.view_kind, s.document()), (ViewKind::HeaderFooter, saved));
+        s.undo();
+        assert_eq!((s.view_kind, s.document()), (ViewKind::HeaderFooter, changed.clone()));
+        // The empty document has no headers to show.
+        s.revert(new.clone(), Selection::caret(Position::new(0, 0)));
+        assert_eq!((s.view_kind, s.document()), (ViewKind::Document, new));
+        s.undo();
+        assert_eq!((s.view_kind, s.document()), (ViewKind::Document, changed));
     }
 
     #[test]

@@ -19,7 +19,7 @@ The first item is "About WriteNow…". The rest is the system's Apple menu.
 | Close | ⌘W |
 | Save | ⌘S |
 | Save As… | |
-| Revert to Saved *(off)*; Revert to Backup once saved (X2) | |
+| Revert to Saved *(off)*; Revert to Backup in a saved document without changes (spec/export.md) | |
 | — | |
 | Page Setup… | ⇧⌘U |
 | Print Preview | ⇧⌘P |

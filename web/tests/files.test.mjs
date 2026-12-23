@@ -142,3 +142,39 @@ pageTest("a document that WriteNow saved", async (tab) => {
   await tab.choose("#insert-file", "two", content);
   await tab.shows("Alpha Centred one\nTimes two");
 }, { skip: !(lab && existsSync(lab)) && "needs the private lab" });
+
+pageTest("Revert to Saved, and without changes Revert to Backup", async (tab) => {
+  const item = async () => {
+    await tab.page.locator("#menus .menu > button", { hasText: /^File$/ }).click();
+    const found = tab.page.locator("#menus .open .items button", { hasText: "Revert to" });
+    const state = [await found.textContent(), await found.isEnabled()];
+    await tab.press("Escape");
+    return state;
+  };
+  await tab.type("One");
+  assert.deepEqual(await item(), ["Revert to Saved", false], "a document that was never saved");
+  await tab.menu("File", "Save");
+  await tab.saved(() => tab.answer("Save"));
+  assert.deepEqual(await item(), ["Revert to Backup", true]);
+  await tab.type(" Two");
+  await tab.saved(() => tab.press("⌘s"));
+  await tab.type(" Three");
+  assert.deepEqual(await item(), ["Revert to Saved", true]);
+
+  // Nothing is asked: Undo takes it back.
+  await tab.menu("File", "Revert to Saved");
+  await tab.shows("One Two");
+  assert.equal(await tab.undoes(), "Undo Revert");
+  await tab.press("⌘z");
+  await tab.shows("One Two Three");
+  await tab.press("⌘z");
+  await tab.shows("One Two");
+  await tab.menu("File", "Revert to Backup");
+  await tab.shows("One");
+  assert.equal(await tab.title(), "Untitled – WriteThen");
+
+  // The document that was saved last can still be had back.
+  await tab.menu("File", "Revert to Saved");
+  await tab.shows("One Two");
+  assert.deepEqual(await item(), ["Revert to Backup", true]);
+});
