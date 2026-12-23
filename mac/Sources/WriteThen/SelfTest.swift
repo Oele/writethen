@@ -99,8 +99,7 @@ final class SelfTest {
             self.expect(error == nil, "saved as text: \(error?.localizedDescription ?? "")")
             saved = true
         }
-        let limit = Date(timeIntervalSinceNow: 10)
-        while !saved, Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
+        wait { saved }
         let text = (try? String(contentsOf: copy, encoding: .utf8)) ?? ""
         expect(text.hasPrefix("Dear reader,\n"), "the text: \(text.prefix(40))")
         expect(document.fileURL == nil && document.isDocumentEdited, "a copy as text leaves the document unsaved")
@@ -123,7 +122,14 @@ final class SelfTest {
         expect(words(other.shown)[0].contains("Dear"), "pasted from another document: \(words(other.shown)[0])")
 
         let old = folder.appendingPathComponent("old letter.wn")
-        try document.data(ofType: Document.Format.older.rawValue).write(to: old)
+        let edited = document.isDocumentEdited
+        saved = false
+        document.save(to: old, ofType: Document.Format.older.rawValue, for: .saveAsOperation) { error in
+            self.expect(error == nil, "saved as WriteNow 2.2: \(error?.localizedDescription ?? "")")
+            saved = true
+        }
+        wait { saved }
+        expect(document.fileURL != old && document.isDocumentEdited == edited, "which is a copy")
         let renewed = try Document(contentsOf: old, ofType: Document.writeNow)
         renewed.makeWindowControllers()
         expect(
@@ -347,6 +353,12 @@ final class SelfTest {
 
     /// Lets the windows do what they do in time of their own.
     private func wait() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5)) }
+
+    /// Waits until something is done, ten seconds at most.
+    private func wait(until done: () -> Bool) {
+        let limit = Date(timeIntervalSinceNow: 10)
+        while !done(), Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
+    }
 
     /// Every menu, as text: what is in it and what is off.
     private func menus() throws {
