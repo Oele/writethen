@@ -44,7 +44,22 @@ Experiment P4 (each variant once) printed the 100-line document with other heade
 | 65, 108 | 36 (86), 37 (78), 27 (76) |
 | 30, 30 | 43 (52), 44 (44), 13 (40) |
 
-So the grid's spacing is the paper's height less the header and footer heights less 31 points: 631 with the defaults, 588 with a 108-point header or footer, 701 with 30-point ones. Each page's stretch is centred on the middle of the room between header and footer, (792 + header − footer) / 2 from the paper's top, which with equal heights is the middle of the paper. The same document with the 108-point header but without the "Set Header/Footer Height" flag printed the same pages. Where the 31 points come from, and whether paper size and Reduce or Enlarge change them, is not yet known.
+So the grid's spacing is the paper's height less the header and footer heights less 31 points: 631 with the defaults, 588 with a 108-point header or footer, 701 with 30-point ones. Each page's stretch is centred on the middle of the room between header and footer, (792 + header − footer) / 2 from the paper's top, which with equal heights is the middle of the paper. The same document with the 108-point header but without the "Set Header/Footer Height" flag printed the same pages. Where the 31 points come from is the subject of P8, below.
+
+## Paper, Reduce or Enlarge, orientation (P8)
+
+Experiment P8 (each variant once) opened the 100-line document, changed one setting in File ▸ Page Setup and printed it. With A4 and B5 WriteNow first said "The column width is narrower than it used to be. You may want to reduce your left and right ruler margins." Positions below are in the page's own points from its top edge: the driver's origin lies 31 points below it on US Letter, 54 on US Legal, 31 on A4, 3 on B5, 30 in landscape, and at 75 % everything is drawn at three quarters (the page is then 1056 of WriteNow's points tall, as the file's page height at 0x136 says, and the origin 41 below its top).
+
+| Page Setup | Page height | Pages: lines (top of the text) | Window |
+|---|---|---|---|
+| US Letter (control) | 792 | 39 (84), 39 (84), 22 (73) | 631 |
+| US Legal | 1008 | 52 (88), 48 (73) | 847 |
+| A4 | 842 | 42 (85), 43 (77), 15 (79) | 681 |
+| B5 | 708 | 34 (82), 34 (82), 32 (77) | 547 |
+| Reduce or Enlarge 75 % | 1056 | 55 (88), 45 (73) | 895 |
+| Landscape | 612 | 28 (82), 28 (82), 28 (82), 16 (76) | 451 |
+
+All fit the model with the page height for the paper's: the window is the page's height less the header and footer heights less 31 points, and each stretch is centred between header and footer. So the 31 points are WriteNow's own, not the printer's unprintable edge, which differs from paper to paper. With the reduction the page is measured in WriteNow's points before reducing. The core's `paginate` gets all 47 printouts of P1 to P5 and P8.
 
 Experiment P5 (each variant once) printed 100 lines of mixed sizes, and 100 lines of 12 point with page breaks (Format ▸ Insert Page Break, written by WriteThen's writer):
 
@@ -91,7 +106,7 @@ A model that fits all of P6's and P7's printouts, line by line (the core's `prin
 
 ## Open questions
 
-- The 31 points the grid lacks: other paper sizes, the printer, Reduce or Enlarge.
+- Why 31 points; whether another printer driver (ImageWriter, StyleWriter) changes them.
 - Widows, Keep with next and other rules that may move a line to the next page; a line taller than a page; a column break in a one-column document.
-- A footnote too long for its page; more notes than fit; the Footnote Starting Number. Page Setup's reduction, landscape, two columns.
+- A footnote too long for its page; more notes than fit; the Footnote Starting Number. Two columns; the line width on narrower paper.
 - The Print dialog's own options: Reverse order, Odd Only, Even Only.

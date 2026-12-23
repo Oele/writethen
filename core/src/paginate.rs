@@ -299,7 +299,25 @@ mod tests {
         assert_eq!(pages.iter().map(|p| p.lines.clone()).collect::<Vec<_>>(), [0..1, 1..3, 3..4]);
     }
 
-    /// Lays out the main text of every document printed in P1 to P5 and compares each page's
+    /// The page's height in WriteNow's points and where the driver's origin lies below the
+    /// page's top, from LaserWriter 8's PostScript: the paper's size (%%DocumentMedia) and the
+    /// driver's matrix ("/mT[1 0 0 -1 30 761]def", scaled by Reduce or Enlarge, rotated for
+    /// landscape).
+    fn driver_frame(ps: &str) -> (f64, f64) {
+        let lines = || ps.split(['\r', '\n']);
+        let media: f64 = lines()
+            .find_map(|l| l.strip_prefix("%%DocumentMedia:"))
+            .and_then(|l| l.split_whitespace().nth(2)?.parse().ok())
+            .unwrap_or(792.0);
+        let mt =
+            lines().find(|l| l.starts_with("/mT") && l.contains('[')).unwrap_or("/mT[1 0 0 -1 30 761]def");
+        let inside = &mt[mt.find('[').unwrap() + 1..mt.find(']').unwrap()];
+        let m: Vec<f64> = inside.split(' ').filter_map(|v| v.parse().ok()).collect();
+        let edge = if mt.contains("rotate") { m[4] } else { m[5] };
+        (media / m[0], (media - edge) / m[0])
+    }
+
+    /// Lays out the main text of every document printed in P1 to P5 and P8 and compares each page's
     /// lines and its top with WriteNow's PostScript: the clip rectangle each page draws in
     /// starts at the top of its first line, in the driver's coordinates (31 points below the
     /// paper's top on the LaserWriter).
@@ -312,23 +330,30 @@ mod tests {
         let metrics = ScreenMetrics::parse(&metrics);
         let mut failures = Vec::new();
         let mut seen = 0;
-        for experiment in ["P1", "P2", "P3", "P4", "P5"] {
+        for experiment in ["P1", "P2", "P3", "P4", "P5", "P8"] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
             paths.sort();
             for path in paths.iter().filter(|p| p.extension().is_some_and(|e| e == "ps")) {
                 let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
-                let source = lab.join("sources").join(experiment).join(&stem);
+                // P8 printed one document with other Page Setup settings.
+                let source = lab.join("sources").join(experiment).join(if experiment == "P8" {
+                    "lines100"
+                } else {
+                    &stem
+                });
                 let Ok(data) = std::fs::read(path.with_extension("wn")).or_else(|_| std::fs::read(&source))
                 else {
                     continue;
                 };
-                let doc = crate::wn::read(&data).unwrap();
-                let column = crate::print::column(&doc, &metrics);
+                let mut doc = crate::wn::read(&data).unwrap();
                 let ps = crate::mac_roman::decode(&std::fs::read(path).unwrap());
+                let (page_height, offset) = driver_frame(&ps);
+                doc.paper.height = crate::units::Twips((page_height * 20.0).round() as i32);
+                let column = crate::print::column(&doc, &metrics);
                 let printed: Vec<usize> = printed_lines(&ps).iter().map(Vec::len).collect();
-                // Each page clips to its printable area ("gS 0 0 552 730 rC") and then to its
-                // text: "0 top width height rC".
+                // Each page clips to its printable area ("gS 0 0 552 730 rC"), to its header and
+                // footer, and to its text: "0 top width height rC".
                 let clips: Vec<f64> = ps
                     .split("%%Page:")
                     .skip(1)
@@ -336,12 +361,13 @@ mod tests {
                         let clip = page
                             .split(['\r', '\n'])
                             .filter_map(|l| l.strip_suffix(" rC"))
-                            .find(|l| !l.starts_with("gS"))?;
+                            .map(|l| l.trim_start_matches("gS "))
+                            .find(|l| !l.starts_with("0 0 "))?;
                         clip.split(' ').nth(1)?.parse().ok()
                     })
                     .collect();
                 let pages = paginate(&column.lines, &column.notes, &PageFrame::of(&doc.paper));
-                let ours: Vec<(usize, f64)> = pages.iter().map(|p| (p.lines.len(), p.top - 31.0)).collect();
+                let ours: Vec<(usize, f64)> = pages.iter().map(|p| (p.lines.len(), p.top - offset)).collect();
                 let theirs: Vec<(usize, f64)> = printed.into_iter().zip(clips).collect();
                 if ours != theirs {
                     failures

@@ -54,6 +54,9 @@ for v in $VARIANTS; do
   m move 790 590; sleep 0.3; m shot "P8-$v" > /dev/null
   m click $OK; sleep 3
   m move 790 590; sleep 0.3; m shot "P8-$v-ok" > /dev/null
+  # Narrower paper brings an alert (F5: the column width is now narrower; it suggests smaller
+  # ruler margins), whose frame is a solid line at x 214. Its default button is OK.
+  if [ "$("$PY" "$H/look" dark 214 150 215 330)" -ge 100 ]; then m key Return; sleep 1; fi
   if "$H/printps" "P8 $v.ps" "$OUT/$v.ps"; then echo "$v printed"; else echo "$v: no PostScript"; fi
 done
 "$H/wn" stop > /dev/null
