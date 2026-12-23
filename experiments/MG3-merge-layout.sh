@@ -12,15 +12,19 @@ CITIES='Name\tCity\tAge\nAnn\tParis\t30\nBob\tRome\t41\nCarla\tOslo\t52'
 # --- Formats
 LETTER_OPTIONS=--marks variant formats '«DATA data»1 «<bold|N>ame» 2 <italic|«>Name» 3 «Na<bold|me>» 4 «Name<bold|»> 5 <18|«Name»> 6' "$CITIES"
 LETTER_OPTIONS=--marks DATA_OPTIONS=--marks variant bothformats '«DATA data»1 «<bold|N>ame» 2 <18|«Name»> 3' 'Name\tCity\n<italic|Ann>\tParis\nB<outline|o>b\tRome'
-LETTER_OPTIONS=--marks variant ifformats '«DATA data»<bold|«IF Age > 40»>old«ELSE»<italic|young>«ENDIF» <18|«SET Word = Name»>«Word»' "$CITIES"
+LETTER_OPTIONS=--marks variant ifformats '«DATA data»<bold|«IF City = Oslo»>old«ELSE»<italic|young>«ENDIF» <18|«SET Word = Name»>«Word»' "$CITIES"
 variant rulers 'Times 14 right|«DATA data»«Name»,\nHelvetica 10 center|«City»\nEnd' "$CITIES"
 DATA_OPTIONS='--font Times --size 14' variant datafont '«DATA data»1 «Name» 2' "$CITIES"
 LETTER_OPTIONS=--marks variant returnformat '«DATA data»1 <18|«City»> 2' 'Name,City\nAnn,"Paris\nFrance"'
+variant rulerone 'Times 14 right|«DATA data»Dear «Name»' "$CITIES"
+variant rulerlast '«DATA data»Dear «Name»\nTimes 14 right|End' "$CITIES"
 
 # --- Parts of the document
 LETTER_OPTIONS='--header Head_«Name»_# --footer Foot_«City»' variant bands '«DATA data»Dear «Name»' "$CITIES"
 LETTER_OPTIONS='--odd-header Odd_«Name»_#' variant oddheader '«DATA data»Dear «Name»' "$CITIES"
 variant notes '«DATA data»Dear «Name»^Note for «Name»\nBye^Second' "$CITIES"
+LETTER_OPTIONS='--odd-header Odd_«Name»' variant partsnext '«DATA data»«Name»^«Name»\n«NEXT»«Name»^«Name»' 'Name\nAnn\nBob\nCy\nDan'
+variant notedropped '«DATA data»One^First\n«IF Name = "Ann"»Two^Second\n«ENDIF»Three^Third\n«Name»' "$CITIES"
 variant pages '«DATA data»Dear «Name»\n\fSecond page «City»' "$CITIES"
 variant breakfirst '\f«DATA data»Dear «Name»\nBye' "$CITIES"
 variant endempty '«DATA data»Dear «Name»\n\n' "$CITIES"
@@ -29,6 +33,9 @@ LETTER_OPTIONS='--columns 2 --wrap 30 --fractional' variant setup '«DATA data»
 variant onlydata '«DATA data»' "$CITIES"
 LQ='m key super+backslash' RQ='m key super+shift+backslash'
 variant table '«DATA data»Dear «Name»' "$CITIES" 'm click 560 300; sleep 1' 'm key alt+shift+t; sleep 1; m key Return; sleep 2' \
+  "$LQ; m type Name; $RQ" 'm key Tab' "$LQ; m type City; $RQ" 'm key Tab; m type plain; sleep 1' merge
+# Which record the cells take when a NEXT stands behind the table.
+variant tablenext '«DATA data»«Name»\n«NEXT»«Name»' "$CITIES" 'm click 560 68; sleep 1' 'm key alt+shift+t; sleep 1; m key Return; sleep 2' \
   "$LQ; m type Name; $RQ" 'm key Tab' "$LQ; m type City; $RQ" 'm key Tab; m type plain; sleep 1' merge
 
 # --- The range

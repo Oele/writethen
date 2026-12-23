@@ -7,7 +7,7 @@ HERE=$(cd "$(dirname "$0")/.." && pwd)
 MG=MG2
 . "$HERE/experiments/MG-common"
 CITIES='Name\tCity\tAge\nAnn\tParis\t30\nBob\tRome\t41\nCarla\tOslo\t52'
-NUMBERS='Name\tAge\tOther\nAnn\t9\t41\nBob\t41\t41\nCy\t041\t41.0\nDan\t100\t99\nEve\t-3\t-10\nFay\t1,000\t999\nGus\t$5\t4\nHal\t\t0\nIda\tten\tnine'
+NUMBERS='Name\tAge\tOther\nAnn\t9\t41\nBob\t41\t41\nCy\t041\t41.0\nDan\t100\t99\nEve\t-3\t-10\nFay\t41.0\t41\nGus\t40.5\t40\nHal\t+41\t41'
 
 # --- IF
 variant numbers '«DATA data»«Age»:«IF Age > 40»>«ENDIF»«IF Age < 40»<«ENDIF»«IF Age = 41»=«ENDIF»«IF Age >= 41»≥«ENDIF»«IF Age <= 41»≤«ENDIF»«IF Age <> 41»≠«ENDIF»' "$NUMBERS"
@@ -31,6 +31,9 @@ variant lowercase '«DATA data»«Name»:«if Age > 40»old«else»young«endif�
 variant wideends '«DATA data»«Name»:« IF  Age  >  40 »old« ELSE »young« ENDIF »' "$CITIES"
 variant guillemets '«DATA data»«Name»:«IF «Age» > 40»old«ENDIF»' "$CITIES"
 variant spacedname '«DATA data»«First Name»:«IF First Name = "Ann"»a«ENDIF»' 'First Name\tCity\nAnn\tParis\nBob\tRome'
+variant odds '«DATA data»«Age»:«IF Age > 40»>«ENDIF»«IF Age = 41»=«ENDIF»' 'Name\tAge\nAnn\t"1,000"\nBob\t$50\nCy\t\nDan\tten\nEve\t41 years\nFay\t4e2\nGus\t50%'
+variant twofields '«DATA data»«IF Age = Other»same«ELSE»not«ENDIF» «IF «Age» > «Other»»more«ENDIF»' "$NUMBERS"
+variant order '«DATA data»«Name»:«IF 40 < Age»a«ENDIF»«IF "Ann" = Name»b«ENDIF»«IF Name="Ann Lee"»c«ENDIF»' "$CITIES"
 
 # --- SET and ASK
 variant set '«DATA data»«SET Word = "Hello"»«Word» «Name»' "$CITIES"
@@ -56,6 +59,11 @@ EXTRA='txt:Included one\nand two' variant includetext '«DATA data»A«INCLUDE e
 variant includenone '«DATA data»A«INCLUDE nothing»B «Name»' "$CITIES"
 EXTRA='Included one' variant includequoted '«DATA data»A«INCLUDE "extra"»B «Name»' "$CITIES"
 EXTRA='Included one' variant includename '«DATA data»A«INCLUDE File»B «Name»' 'Name\tFile\nAnn\textra\nBob\textra'
+# The document to include comes from WriteNow: opened from the disk and saved over itself.
+EXTRA='Included one' variant includesaved '«DATA data»A«INCLUDE extra»B «Name»' "$CITIES" \
+  'm key alt+o; look wait-dark 236 170 237 300 100 15; sleep 1; m type extra; sleep 0.8; m key Return; sleep 3' \
+  'm type New; sleep 0.5; m key alt+s; sleep 2; m key Return; sleep 2; m shot MG2-includesaved-a; m key Return; sleep 3; m key alt+w; sleep 2' merge
+EXTRA='Included one' variant includetwice '«DATA data»A«INCLUDE extra»B«INCLUDE extra»C' 'Name\nAnn'
 
 # --- OMIT and NEXT
 variant omit '«DATA data»«IF City = "Rome"»«OMIT»«ENDIF»Dear «Name»' "$CITIES"
@@ -66,4 +74,7 @@ variant next '«DATA data»«Name»\n«NEXT»«Name»\nEnd' 'Name\nAnn\nBob\nCy\
 variant nextend '«DATA data»«Name»\n«NEXT»«Name»\nEnd «IF Name = ""»none«ENDIF»' 'Name\nAnn\nBob\nCy'
 variant nextif '«DATA data»«Name» «IF City = "Rome"»«NEXT»then «Name»«ENDIF»' "$CITIES"
 variant nextlines '«DATA data»«Name»\n«NEXT»\n«Name»\n«NEXT»\n«Name»' 'Name\nAnn\nBob\nCy\nDan'
+variant omitnext '«DATA data»«Name» «IF Name = "Bob"»«OMIT»«ENDIF»«NEXT»«Name»' 'Name\nAnn\nBob\nCy\nDan\nEve'
+variant lines '«DATA data»[«Name\nBye»] «City\n» end' "$CITIES"
+variant setparas '«DATA data»«SET Word = "One\ntwo"»[«Word»]«IF Age > 40\n»old«ENDIF»' "$CITIES"
 "$H/wn" stop > /dev/null

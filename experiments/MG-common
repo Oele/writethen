@@ -7,14 +7,16 @@
 # and saves the front document. WriteThen writes the documents (wnrewrite's text format, escapes
 # such as \t made); `txt:` before a text makes a text file of it. $EXTRA is a third one, "extra";
 # LETTER_OPTIONS, DATA_OPTIONS and EXTRA_OPTIONS go to wnrewrite. The texts are kept beside the
-# result: docs/<MG>/<variant>.letter, .data and .extra.
+# result: docs/<MG>/<variant>.letter, .data and .extra, the documents made of them with .wn after
+# that, for the core's lab test. MG_FILES=1 makes these and runs nothing. $WNREWRITE is a built
+# wnrewrite to use while the core is being worked on.
 H=$HERE/harness
 LAB=${WRITETHEN_LAB:?}
 PY=${WRITETHEN_PYTHON:-python3}
 OUT=$LAB/docs/$MG
 mkdir -p "$OUT"
-(cd "$HERE/core" && cargo build -q --release --example wnrewrite)
-R=$HERE/target/release/examples/wnrewrite
+R=${WNREWRITE:-$HERE/target/release/examples/wnrewrite}
+[ -n "${WNREWRITE:-}" ] || (cd "$HERE/core" && cargo build -q --release --example wnrewrite)
 m() { "$H/m" "$@"; }
 look() { "$PY" "$H/look" "$@"; }
 # file NAME TEXT OPTIONS...: a document for the disk; escapes such as \t in TEXT are made
@@ -28,6 +30,7 @@ file() {
     printf '%b' "$text" > "$DIR/.finf/$n.src"; cp "$DIR/.finf/$n.src" "$OUT/$name.$n"
     "$R" "$@" "$DIR/.finf/$n.src" "$DIR/$n"
   fi
+  cp "$DIR/$n" "$OUT/$name.$n.wn"
 }
 dialog_up() { # the left edge of an error's alert, of the question about a text file's lines, or of
   # an alert of the Merge Helper; no window has a line there
@@ -46,6 +49,7 @@ variant() { # variant NAME LETTER DATA [COMMAND...]
   # shellcheck disable=SC2086
   [ -z "$data" ] || file data "$data" ${DATA_OPTIONS:-}
   [ -z "${EXTRA:-}" ] || file extra "$EXTRA" ${EXTRA_OPTIONS:-}
+  [ -z "${MG_FILES:-}" ] || return 0
   "$PY" "$H/disk" "$LAB/run/own.dsk" "$DIR"
   WRITETHEN_DISK=$LAB/run/own.dsk "$H/wn" start > /dev/null
   # On a fresh boot the dialog shows WriteNow's own folder, so the name can be typed at once.
@@ -55,11 +59,12 @@ variant() { # variant NAME LETTER DATA [COMMAND...]
     for c in "$@"; do eval "$c" || { echo "$name: stopped at: $c"; break; }; sleep 0.5; done
   fi
   m move 790 590; sleep 0.3; m shot "$MG-$name" > /dev/null
-  # Return is Continue in an error's alert; there may be one for every record.
-  for n in 2 3 4 5 6 7 8; do
+  # Return is Continue in an error's alert; there may be several for every record.
+  for (( n = 2; n <= 60; n++ )); do
     dialog_up || break
     [ $n != 2 ] || echo "$name: an alert"
-    m key Return; sleep 2; m shot "$MG-$name-$n" > /dev/null
+    m key Return; sleep 1.3
+    [ $n -gt 4 ] || m shot "$MG-$name-$n" > /dev/null
   done
   "$H/savedoc" "$MG $name" "$OUT/$name.wn" > /dev/null 2>&1 || echo "$name: not saved"
   echo "$name done"

@@ -5663,7 +5663,22 @@ fn moved(at: Position, from: Position, to: Position) -> Position {
     }
 }
 
-fn slot(doc: &mut Document, part: Part) -> &mut Story {
+/// For merging (spec/merge.md): `document` with `source` put in at a place, as Insert
+/// Document/Graphic… does it.
+pub(crate) fn document_put_in(
+    document: Document,
+    (part, at): (Part, Position),
+    source: Document,
+    metrics: &impl Metrics,
+) -> Document {
+    let mut session = Session::open(document, metrics);
+    session.retarget(part);
+    session.caret(at);
+    session.insert_document(source);
+    session.document()
+}
+
+pub(crate) fn slot(doc: &mut Document, part: Part) -> &mut Story {
     match part {
         Part::Body => &mut doc.body,
         Part::Header(i) => &mut doc.headers[i],
