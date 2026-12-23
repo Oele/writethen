@@ -48,6 +48,7 @@ enum Panels {
     static let spelling = SpellingPanel()
     static let style = StylePanel()
     static let table = TablePalette()
+    static let merge = MergeHelper()
 
     /// Something changed in `controller`'s document, or it came to the front.
     static func update(_ controller: DocumentWindowController) {
@@ -220,6 +221,79 @@ final class SpellingPanel: ToolPanel {
     }
 
     @objc func windowWillClose(_ notification: Notification) { front?.act { $0.spelling(.close) } }
+}
+
+// MARK: Merge Helper
+
+/// File ▸ Merge Helper: pop-up menus that put commands and field names in a form letter.
+final class MergeHelper: ToolPanel {
+    private static let commands: [(String, String?)] = [
+        ("IF", "«IF fieldname > value»text«ENDIF»"),
+        ("IF ELSE", "«IF fieldname > value»text1«ELSE»text2«ENDIF»"),
+        ("SET", "«SET fieldname =?»"), ("ASK", "«ASK fieldname =?message»"), ("INCLUDE", "«INCLUDE ?»"),
+        ("OMIT", "«OMIT»"), ("NEXT", "«NEXT»"), ("DATA…", nil), ("«", "«"), ("»", "»"),
+    ]
+    private let command = NSPopUpButton(frame: .zero, pullsDown: true)
+    private let field = NSPopUpButton(frame: .zero, pullsDown: true)
+    /// The data document's field names, and the letter they are for.
+    private var names: [String]?
+    private weak var letter: DocumentWindowController?
+
+    init() {
+        for popup in [command, field] { popup.widthAnchor.constraint(equalToConstant: 160).isActive = true }
+        super.init("Merge Helper", framed(stack([command, field], across: true, spacing: 12)))
+        command.addItems(withTitles: ["Insert Command"] + Self.commands.map(\.0))
+        for popup in [command, field] { (popup.target, popup.action) = (self, #selector(choose)) }
+        fill()
+    }
+
+    private func fill() {
+        field.removeAllItems()
+        field.addItem(withTitle: "Insert Fieldname")
+        // One by one: two fields of the same name are two items.
+        for name in names ?? [] { field.menu?.addItem(withTitle: name, action: nil, keyEquivalent: "") }
+        field.isEnabled = names?.isEmpty == false
+    }
+
+    /// It asks for the data document first, unless the letter names one that is there.
+    override func open() {
+        guard let front else { return NSSound.beep() }
+        if let name = front.session.dataCommand, let file = Merging.file(name, for: front) {
+            names = Merging.source(file)?.fieldNames
+        } else if names == nil || letter !== front {
+            chooseData()
+        }
+        letter = front
+        fill()
+        super.open()
+    }
+
+    private func chooseData() {
+        guard let front else { return }
+        names = nil
+        let file = Merging.chooseData()
+        let source = file.flatMap(Merging.source)
+        names = source?.fieldNames
+        front.act { $0.insertDataCommand(source == nil ? nil : file?.lastPathComponent) }
+        fill()
+    }
+
+    @objc private func choose(_ sender: NSPopUpButton) {
+        guard sender.indexOfSelectedItem > 0 else { return }
+        if sender === field { return insert(field: sender.indexOfSelectedItem - 1) }
+        insert(command: sender.indexOfSelectedItem - 1)
+    }
+
+    /// Also for the self-test.
+    func insert(command index: Int) {
+        guard let text = Self.commands[index].1 else { return chooseData() }
+        front?.act { $0.insertMergeText(text) }
+    }
+
+    func insert(field index: Int) {
+        guard let names, names.indices.contains(index) else { return }
+        front?.act { $0.insertMergeText("«\(names[index])»") }
+    }
 }
 
 // MARK: The styles' dialogs

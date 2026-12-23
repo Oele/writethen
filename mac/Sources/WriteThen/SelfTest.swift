@@ -142,6 +142,8 @@ final class SelfTest {
         opened.close()
 
         dialogs(controller)
+        try merging()
+        controller.comeToFront()
 
         let pdf = folder.appendingPathComponent("letter.pdf")
         let settings: [NSPrintInfo.AttributeKey: Any] = [.jobDisposition: NSPrintInfo.JobDisposition.save, .jobSavingURL: pdf]
@@ -226,6 +228,67 @@ final class SelfTest {
         wait()
         picture(Preview.content, "8-preview")
         preview(controller)
+    }
+
+    /// A letter with the Merge Helper, and three records merged with it.
+    private func merging() throws {
+        let people = folder.appendingPathComponent("people.txt")
+        try "Name\tCity\nAnn\tParis\nBob\tRome\nCarla\tOslo".write(to: people, atomically: true, encoding: .utf8)
+        let kept = (TextFile.askLineBreaks, Merging.choose, Merging.ask, Merging.goOn)
+        defer { (TextFile.askLineBreaks, Merging.choose, Merging.ask, Merging.goOn) = kept }
+        TextFile.askLineBreaks = { _ in false }
+        var asked: [String] = []
+        Merging.choose = { asked.append($0); return people }
+        Merging.ask = { asked.append($0); return $1 + "!" }
+        Merging.goOn = { asked.append($0); return true }
+
+        let documents = NSDocumentController.shared
+        let document = try documents.openUntitledDocumentAndDisplay(true) as! Document
+        guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
+        controller.comeToFront()
+        type("Dear ", in: controller)
+        controller.act { $0.key("alt+Left") }
+        choose("File", "Merge Helper", in: controller)
+        expect(Panels.merge.isOpen, "the Merge Helper")
+        expect(asked == ["Select the Data Document:"], "asks for the data document: \(asked)")
+        expect(controller.session.dataCommand == "people.txt", "and puts its name in the letter")
+        controller.act { $0.key("alt+Right") }
+        Panels.merge.insert(field: 0)
+        Panels.merge.insert(command: 3)
+        let text = { (c: DocumentWindowController) in c.session.text(lineBreaks: false) }
+        expect(text(controller) == "«DATA people.txt»Dear «name»«ASK fieldname =?message»", "a letter: \(text(controller))")
+        picture(Panels.merge.panel.contentView, "9-helper")
+        picture(controller, "9-letter")
+        Panels.merge.panel.close()
+
+        choose("File", "Merge…", in: controller)
+        wait()
+        guard let window = controller.window, let sheet = window.attachedSheet else { return expect(false, "Merge… opens a sheet") }
+        picture(sheet.contentView, "9-merge")
+        let range = MergeRange()
+        range.fill(from: 2, to: 3)
+        expect(range.chosen == (2, 3), "a range of records")
+        asked = []
+        // New Document.
+        window.endSheet(sheet, returnCode: NSApplication.ModalResponse(1))
+        wait()
+        expect(asked == ["message", "message", "message"], "a question for each letter: \(asked)")
+        let letters = documents.documents.last as? Document
+        guard let merged = letters?.windowControllers.first as? DocumentWindowController, merged !== controller else {
+            return expect(false, "the letters have a window")
+        }
+        expect(text(merged) == "Dear Ann\nDear Bob\nDear Carla", "the letters: \(text(merged))")
+        expect(merged.shown.pages.count == 3 && letters?.isDocumentEdited == true, "on three pages, not saved yet")
+        picture(merged, "9-letters")
+
+        let pdf = folder.appendingPathComponent("letters.pdf")
+        let settings: [NSPrintInfo.AttributeKey: Any] = [.jobDisposition: NSPrintInfo.JobDisposition.save, .jobSavingURL: pdf]
+        let printed = try Document(Merging.run(controller, from: nil, to: 2).letters)
+        let operation = try printed.printOperation(withSettings: settings)
+        (operation.showsPrintPanel, operation.showsProgressPanel) = (false, false)
+        expect(operation.run() && FileManager.default.fileExists(atPath: pdf.path), "letters printed without a window")
+        letters?.close()
+        document.close()
     }
 
     /// Print Preview's views and tools.

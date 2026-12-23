@@ -93,6 +93,19 @@ enum Dialogs {
         }
     }
 
+    /// File ▸ Merge…: which records, and where the letters go.
+    static func merge(_ controller: DocumentWindowController) {
+        guard let window = controller.window else { return }
+        let range = MergeRange()
+        let sheet = Sheet("Merge", on: window, [range], buttons: ["Cancel", "New Document", "Printer"])
+        sheet.run { answer in
+            guard answer > 0 else { return }
+            let (from, to) = range.chosen
+            // After the sheet is gone: the merge has dialogs of its own.
+            DispatchQueue.main.async { Merging.merge(controller, from: from, to: to, print: answer == 2) }
+        }
+    }
+
     static func size(_ controller: DocumentWindowController) {
         guard let window = controller.window else { return }
         let points = field("Points:", controller.format.size, 1...500)
@@ -503,5 +516,56 @@ final class Palette: NSView {
         let p = convert(event.locationInWindow, from: nil)
         let n = Int(p.y / Self.side) * Self.columns + Int(p.x / Self.side)
         if bounds.contains(p), Self.colours.indices.contains(n) { choose?(Self.colour(Self.colours[n])) }
+    }
+}
+
+/// The records to merge: All, or From … To …, either of which may be left empty.
+final class MergeRange: NSStackView, NSTextFieldDelegate {
+    private let all = NSButton(radioButtonWithTitle: "All", target: nil, action: nil)
+    private let some = NSButton(radioButtonWithTitle: "From", target: nil, action: nil)
+    private let from = NSTextField(string: "")
+    private let to = NSTextField(string: "")
+
+    init() {
+        super.init(frame: .zero)
+        for button in [all, some] { (button.target, button.action) = (self, #selector(press)) }
+        all.state = .on
+        let format = NumberFormatter()
+        format.allowsFloats = false
+        (format.minimum, format.maximum) = (1, 65535)
+        for (field, name) in [(from, "From"), (to, "To")] {
+            field.formatter = format
+            field.delegate = self
+            field.alignment = .right
+            field.widthAnchor.constraint(equalToConstant: 60).isActive = true
+            field.setAccessibilityLabel(name)
+        }
+        let row = NSStackView(views: [some, from, NSTextField(labelWithString: "To"), to])
+        orientation = .vertical
+        alignment = .leading
+        for view in [
+            NSTextField(labelWithString: "Range of records to merge:"), all, row,
+            NSTextField(labelWithString: "Send merged documents to:"),
+        ] { addView(view, in: .top) }
+    }
+
+    required init?(coder: NSCoder) { fatalError("made in code") }
+
+    @objc private func press(_ sender: NSButton) { choose(sender === some) }
+
+    private func choose(_ range: Bool) { (all.state, some.state) = range ? (.off, .on) : (.on, .off) }
+
+    /// Typing a number chooses the range.
+    func controlTextDidChange(_ notification: Notification) { choose(true) }
+
+    var chosen: (from: Int?, to: Int?) {
+        let number = { (field: NSTextField) in field.stringValue.isEmpty ? nil : field.integerValue }
+        return some.state == .on ? (number(from), number(to)) : (nil, nil)
+    }
+
+    /// For the self-test: as if typed.
+    func fill(from first: Int, to last: Int) {
+        (from.integerValue, to.integerValue) = (first, last)
+        choose(true)
     }
 }

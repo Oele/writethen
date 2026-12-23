@@ -16,6 +16,26 @@ final class Document: NSDocument {
         hasUndoManager = false
     }
 
+    /// A new document with the letters of a merge.
+    convenience init(_ letters: Session) throws {
+        try self.init(type: Self.writeNow)
+        session = letters
+    }
+
+    /// Puts such a document in a window of its own.
+    static func show(_ letters: Session) {
+        do {
+            let document = try Document(letters)
+            NSDocumentController.shared.addDocument(document)
+            document.makeWindowControllers()
+            document.showWindows()
+            // Nobody has saved them yet.
+            document.controller?.act { _ in }
+        } catch {
+            NSApp.presentError(error)
+        }
+    }
+
     private var controller: DocumentWindowController? {
         windowControllers.first as? DocumentWindowController
     }
@@ -164,7 +184,16 @@ final class Document: NSDocument {
         let printed = session.printed
         let info = paper(printed, from: printInfo)
         info.dictionary().addEntries(from: settings)
-        let view = PrintedPages(printed) { [weak controller] in controller?.picture($0) }
+        let picture: (Int) -> CGImage?
+        if let controller {
+            picture = { [weak controller] in controller?.picture($0) }
+        } else {
+            // The letters of a merge are printed without a window.
+            picture = { [session] in
+                session.picture($0).flatMap { CGImage.of($0.pixels, width: $0.width, height: $0.height) }
+            }
+        }
+        let view = PrintedPages(printed, picture: picture)
         let operation = NSPrintOperation(view: view, printInfo: info)
         operation.jobTitle = displayName
         return operation

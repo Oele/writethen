@@ -36,7 +36,8 @@ final class CommandItem: NSMenuItem {
 }
 
 /// The menu bar: WriteNow's menus and keys (spec/menus.md), with the Mac's own around them.
-/// Superscript has Command-H, as in WriteNow, so Hide has no key.
+/// Superscript has Command-H and Merge Helper Command-M, as in WriteNow, so Hide and Minimize have
+/// no keys.
 final class MainMenu: NSObject, NSMenuDelegate {
     static let shared = MainMenu()
 
@@ -119,7 +120,9 @@ final class MainMenu: NSObject, NSMenuDelegate {
             usual("Revert to Saved", #selector(NSDocument.revertToSaved)), line,
             CommandItem("Page Setup…", "u", shift: true) { Dialogs.pageSetup($0) },
             CommandItem("Print Preview", "p", shift: true) { Preview.show($0) },
-            usual("Print…", #selector(NSDocument.printDocument), "p"), line,
+            usual("Print…", #selector(NSDocument.printDocument), "p"),
+            CommandItem("Merge…") { Dialogs.merge($0) },
+            CommandItem("Merge Helper", "m") { _ in Panels.merge.open() }, line,
             CommandItem("WriteThen Preferences…") { Dialogs.preferences($0) },
         ])
     }
@@ -262,7 +265,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
 
     private var window: NSMenu {
         let made = menu("Window", [
-            usual("Minimize", #selector(NSWindow.performMiniaturize), "m"),
+            usual("Minimize", #selector(NSWindow.performMiniaturize)),
             usual("Zoom", #selector(NSWindow.performZoom)), line,
             usual("Bring All to Front", #selector(NSApplication.arrangeInFront)),
         ])
