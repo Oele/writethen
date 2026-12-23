@@ -152,14 +152,17 @@ pub unsafe extern "C" fn wt_session_open(data: *const u8, len: usize, metrics: W
         return std::ptr::null_mut();
     }
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
-    match writethen_core::wn2::read_any(bytes) {
-        Ok(doc) => start(Session::open(doc, ShellMetrics(metrics))),
-        Err(_) => std::ptr::null_mut(),
+    let Ok(doc) = writethen_core::wn2::read_any(bytes) else { return std::ptr::null_mut() };
+    let new = start(Session::open(doc, ShellMetrics(metrics)));
+    if writethen_core::wn2::is_old(bytes) {
+        // Nobody has saved the new document yet (O4: WriteNow asks when it is closed at once).
+        unsafe { (*new).2 = Document::default() };
     }
+    new
 }
 
 /// Whether bytes that wt_session_open takes are a document of WriteNow 2.2 or older. It opens as a
-/// new document then (spec/file-format-2.md).
+/// new document then, which counts as changed (spec/file-format-2.md).
 ///
 /// # Safety
 /// `data` must point at `len` bytes.

@@ -55,6 +55,8 @@ final class Document: NSDocument {
             (fileURL, fileType, fileModificationDate) = (nil, Self.writeNow, nil)
         }
         addWindowController(DocumentWindowController(session: session))
+        // One made from an older document has yet to be saved: closing it asks.
+        if session.changed { updateChangeCount(.changeDone) }
     }
 
     /// Nothing is saved before the user says so, as in WriteNow.

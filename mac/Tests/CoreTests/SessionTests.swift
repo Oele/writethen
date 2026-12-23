@@ -44,6 +44,7 @@ final class SessionTests: XCTestCase {
         let older = try XCTUnwrap(session.olderFile)
         XCTAssertTrue(Session.isOlder(older))
         let again = try XCTUnwrap(Session(document: older, measurer: Even()))
+        XCTAssertTrue(again.changed)
         XCTAssertEqual(again.view.lines.map { $0.pieces.map(\.text).joined() }, ["One", "Two"])
     }
 

@@ -372,7 +372,7 @@ async function readToMerge(file) {
     return { bytes };
   }
   const text = textOf(bytes);
-  if (text === null) await alertBox(`“${file.name}” is not a WriteNow 4 document or a text file.`, ["OK"]);
+  if (text === null) await alertBox(`“${file.name}” is not a WriteNow document or a text file.`, ["OK"]);
   const breaks = text === null ? null : await askLineBreaks(file.name);
   return breaks === null ? null : { text, breaks };
 }

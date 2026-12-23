@@ -127,7 +127,7 @@ final class SelfTest {
         let renewed = try Document(contentsOf: old, ofType: Document.writeNow)
         renewed.makeWindowControllers()
         expect(
-            renewed.fileURL == nil && renewed.displayName == "old letter (WN4)",
+            renewed.fileURL == nil && renewed.isDocumentEdited && renewed.displayName == "old letter (WN4)",
             "a WriteNow 2.2 document opens as a new one: \(renewed.displayName ?? "")")
         if let window = renewed.windowControllers.first as? DocumentWindowController {
             expect(words(window.shown) == words(controller.shown), "with the same text")

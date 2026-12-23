@@ -189,5 +189,5 @@ unsafe fn read(data: *const u8, len: usize) -> Option<Document> {
     if data.is_null() {
         return None;
     }
-    writethen_core::wn::read(unsafe { std::slice::from_raw_parts(data, len) }).ok()
+    writethen_core::wn2::read_any(unsafe { std::slice::from_raw_parts(data, len) }).ok()
 }

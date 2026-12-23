@@ -38,7 +38,7 @@ typedef struct WtSession WtSession;
 
 WtSession *wt_session_new(WtMetrics metrics);
 /* NULL if the bytes are not a WriteNow document. wt_is_older: whether they are one of WriteNow 2.2
-   or older, which opens as a new document (spec/file-format-2.md). */
+   or older, which opens as a new document that nobody has saved yet (spec/file-format-2.md). */
 WtSession *wt_session_open(const uint8_t *data, size_t len, WtMetrics metrics);
 bool wt_is_older(const uint8_t *data, size_t len);
 /* A text file, as UTF-8. Each line is a paragraph; with line_breaks not 0 its lines were broken by
