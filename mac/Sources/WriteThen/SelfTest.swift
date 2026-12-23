@@ -149,7 +149,11 @@ final class SelfTest {
             renewed.fileURL == nil && renewed.isDocumentEdited && renewed.displayName == "old letter (WN4)",
             "a WriteNow 2.2 document opens as a new one: \(renewed.displayName ?? "")")
         if let window = renewed.windowControllers.first as? DocumentWindowController {
-            expect(words(window.shown) == words(controller.shown), "with the same text")
+            // The table's cells are paragraphs now: the format has no tables.
+            let text = { (c: DocumentWindowController) in
+                c.session.text(lineBreaks: false).split(whereSeparator: \.isWhitespace).map(String.init)
+            }
+            expect(text(window) == text(controller), "with the same words: \(text(window))")
         }
 
         goingBack(again, other, file)
