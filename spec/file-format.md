@@ -70,6 +70,7 @@ The flags:
 | 0x08000000 | with 0x10000000: the break is a column break (Format ▸ Column Break) |
 | 0x04000000 | the block holds paragraph format records |
 | 0x01000000 | Keep on Same Page; Allow to Cross Page clears it |
+| 0x00200000 | the block starts with a table; WriteNow sets Keep on such a block too (T1, T1c, T2: 33 documents) |
 
 The two "holds records" bits match the block's content in all 68 entries WriteNow wrote in the F1 to F3 documents. The new-document template's entries for its default header and footer have neither bit, although those blocks hold both kinds of record.
 
@@ -163,11 +164,31 @@ The text is stored as Mac OS Roman characters, paragraphs ending in a carriage r
 | 0xf5 | a new header starts here |
 | 0xf6 | a new footer starts here |
 | 0xf7 | end of a record |
+| 0xfa | start of a table record (below) |
 | 0xfc | start of a paragraph format record |
 | 0xfd | start of a field record |
 | 0xff | start of a character format record |
 
-Bytes 0xf1, 0xf2, 0xf8 to 0xfb and 0xfe have not been seen.
+Bytes 0xf1, 0xf2, 0xf8, 0xf9, 0xfb and 0xfe have not been seen.
+
+**Table records** (Format ▸ Insert Table; T1, T1c, each variant once, 20 documents) are 0xfa, 28 bytes or one, 0xf7. A table stands between two paragraphs of the main text and starts a new block (the block flag above); the text after it, up to the next break, follows in the same block. Insert Table with the insertion point in a paragraph splits it there; in an empty paragraph, that paragraph stays before the table and an empty paragraph in Body Style follows it. The block holds a table record (first byte 1), then for each cell a cell record (first byte 2) followed by the cell's paragraphs, each ended by a carriage return, and last an end record of the one byte 0. Cells come row by row, left to right. Format records carry on from the text before into the cells and from cell to cell, as from paragraph to paragraph; after a cell record or the end record WriteNow writes the character record before the paragraph record, also for an empty paragraph. In a new table the first cell's paragraph is in Table Style; the paragraph after the table gets records for Body Style.
+
+| Offset | Size | Meaning | Values seen |
+|---|---|---|---|
+| 0 | 1 | 1 table, 2 cell | |
+| 1 | 1 | 5 in a table just inserted, whose cells are then all selected; 1 once a click elsewhere took the selection away (T1c) and in the cell typed in last; 0 in the others; the table record had 5, 1 or 0 | 0, 1, 5 |
+| 2 | 1 | 0 | |
+| 3 | 1 | the fill, a colour table index: 7 white, 0 black (the heading cells of formats 6 and 8) | 0, 7 |
+| 4 | 8 | the lines along the cell's top, right, bottom and left edges, two bytes each: 1 a line, 0 none, then 0 | |
+| 12 | 6 | 0 | |
+| 18 | 8 | the cell's rectangle in points from the table's top left corner: top, left, bottom, right | |
+| 26 | 2 | 0 | |
+
+In the table record the rectangle is the table's: 0, 0, its height, its width. Its fill and lines vary with the format chosen in the dialog and do not match its cells' (with the preselected first format untouched: 0 and no lines; with the first format clicked: 5 and four lines); what they are for is *unknown*.
+
+Next cells overlap by a point, sharing the line between them: in a 2 by 2 table the cells are 0-234 and 233-467 wide and 0-22 and 21-43 high. A new table is as wide as the column allows: each of n columns is ⌈468/n⌉ points, the table n·⌈468/n⌉ − (n − 1) (2 to 8 columns: 234, 156, 117, 94, 78, 67, 59). A row is 22 points for a line of 16, 38 for two such lines (T1 cellret): 6 more than its text. The index entry's height counts the table's height and the lines after it (59 = 43 + 16).
+
+The cells the dialog's eight formats make are in [tables.md](tables.md). Cells need not cover the table: formats 7 and 8 leave the first column below the heading without cells in a table of three columns (T2 f7big, f8big).
 
 **Field records** are 0xfd, one byte, 0xf7. The byte says what the field shows: 0 the page number (Format ▸ Insert Page #), 1 the date and 2 the time (Insert Date/Time… as Updating Marker; MK1, one document each), 3 the footnote number (at the start of a footnote). A date or time inserted as Fixed Text is plain text.
 

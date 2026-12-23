@@ -3,7 +3,7 @@
 //! paper's left edge and from the top of the story's first line, as the layout gives them.
 
 use crate::document::{Paragraph, Position, Story};
-use crate::format::CharFormat;
+use crate::format::{CharFormat, Rgb};
 use crate::layout::Line;
 use crate::navigate::{Layout, Selection};
 
@@ -134,6 +134,8 @@ pub struct View {
     pub rules: Vec<Rect>,
     /// The bars below a header and above a footer in Header/Footer View.
     pub bars: Vec<Bar>,
+    /// Table cells' fills, drawn before the rest; their lines are among `rules` (T1c).
+    pub fills: Vec<(Rect, Rgb)>,
 }
 
 /// A header's or footer's bar in Header/Footer View: an icon of a page with its header (or
@@ -151,7 +153,7 @@ pub struct Bar {
 /// goes past the end of a line (to the line's end or to the margin) is not yet observed; this
 /// highlights to the end of the line's text.
 pub fn view(story: &Story, layout: &Layout, selection: &Selection) -> View {
-    view_with(story, layout, selection, |_| false, false, |_, _| None)
+    view_with(story, layout, selection, |_| false, false, |_, _| None, None)
 }
 
 /// The view, with `special` giving what a character on the n-th line shows instead of itself
@@ -164,6 +166,7 @@ pub fn view_with(
     iconic: impl Fn(char) -> bool,
     show_invisibles: bool,
     mut special: impl FnMut(usize, char) -> Option<String>,
+    metrics: Option<&dyn crate::layout::Metrics>,
 ) -> View {
     let mut lines = Vec::new();
     let (start, end) = (selection.start(), selection.end());
@@ -213,7 +216,7 @@ pub fn view_with(
         let line = &layout.paragraphs[at.paragraph][l];
         Rect { x: layout.x_of(at), y: layout.tops[at.paragraph] + line.top, width: 1.0, height: line.height }
     });
-    View {
+    let mut view = View {
         lines,
         highlight,
         caret,
@@ -221,6 +224,50 @@ pub fn view_with(
         decorations: Vec::new(),
         rules: Vec::new(),
         bars: Vec::new(),
+        fills: Vec::new(),
+    };
+    tables(&mut view, story, layout, metrics);
+    view
+}
+
+/// The story's tables: each cell's fill, its lines a pixel wide inside its edges, and its
+/// text, as lines after the story's own (T1c: in a 2 by 2 table the lines lie on the cells'
+/// first and last rows and columns, which the next cells share).
+fn tables(view: &mut View, story: &Story, layout: &Layout, metrics: Option<&dyn crate::layout::Metrics>) {
+    let Some(metrics) = metrics else { return };
+    for (p, paragraph) in story.paragraphs.iter().enumerate() {
+        let Some(table) = &paragraph.table_before else { continue };
+        let (x, y) = (paragraph.format.left_margin.as_points(), layout.tops[p] - table.height());
+        let mut lines = Vec::new();
+        let mut boxes = Vec::new();
+        crate::print::table_cells(&mut lines, &mut boxes, p, table, (x, y), metrics);
+        for b in &boxes {
+            let rect = Rect { x: b.x, y: b.y, width: b.width, height: b.height };
+            view.fills.push((rect, b.fill));
+            let [top, right, bottom, left] = b.lines;
+            let edges = [
+                (top, Rect { height: 1.0, ..rect }),
+                (right, Rect { x: b.x + b.width - 1.0, width: 1.0, ..rect }),
+                (bottom, Rect { y: b.y + b.height - 1.0, height: 1.0, ..rect }),
+                (left, Rect { width: 1.0, ..rect }),
+            ];
+            view.rules.extend(edges.into_iter().filter(|e| e.0).map(|e| e.1));
+        }
+        for l in lines {
+            let crate::print::Part::Cell(_, c) = l.part else { continue };
+            let cell = &table.cells[c];
+            let laid =
+                Line { range: l.range, edges: l.edges, top: 0.0, height: l.height, baseline: l.baseline };
+            let pieces = pieces(&cell.story.paragraphs[l.paragraph], &laid, l.last, |_| None);
+            view.lines.push(ViewLine {
+                top: l.top,
+                height: l.height,
+                baseline: l.baseline,
+                pieces,
+                icons: Vec::new(),
+                invisibles: Vec::new(),
+            });
+        }
     }
 }
 

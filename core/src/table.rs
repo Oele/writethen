@@ -1,0 +1,265 @@
+//! Tables (Format ▸ Insert Table; spec/file-format.md, experiments T1 and T1c): new tables in
+//! the dialog's eight formats, where each cell's text goes, and how high the rows are.
+
+use crate::document::{Cell, CellFormat, CellRect, Paragraph, Story, Table};
+use crate::format::Rgb;
+use crate::layout::Metrics;
+use crate::navigate::Layout;
+use crate::units::Twips;
+
+/// From a cell's edge to the box its text is laid out in: the cell's line and two points. In
+/// a 2 by 2 table on screen the first cell's text starts 7 pixels right of the cell's left
+/// edge, Table Style's 4-point margin included, and its line 3 pixels below the top; a row is
+/// 6 points higher than its text (T1).
+pub const INSET: f64 = 3.0;
+
+/// The columns of a new table: each ⌈width/n⌉ points, so that the n columns, sharing their
+/// lines, take n·⌈width/n⌉ − (n − 1) points at most `width` (T1c: 2 to 8 columns in a
+/// 468-point column).
+pub fn column_width(width: i32, columns: usize) -> i32 {
+    let n = columns.max(1) as i32;
+    (width + n - 1) / n
+}
+
+/// The dialog's formats, 1 to 8 (T1, T1c): which lines a cell has and whether it is black.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Format(pub u8);
+
+impl Format {
+    /// Formats 5 to 8 make the first row one cell as wide as the table.
+    fn merged_heading(self) -> bool {
+        self.0 >= 5
+    }
+}
+
+/// A new table, as Insert Table makes one: `columns` by `rows` cells in a column `width`
+/// points wide, each holding one empty paragraph like `empty`, every row as high as that
+/// paragraph's line and 2·[`INSET`]. The cells are left as WriteNow saves them once a click
+/// elsewhere took the selection away (state 1, T1c).
+pub fn new_table(
+    columns: usize,
+    rows: usize,
+    format: Format,
+    width: i32,
+    empty: &Paragraph,
+    metrics: &dyn Metrics,
+) -> Table {
+    let (columns, rows) = (columns.max(1), rows.max(1));
+    let w = column_width(width, columns);
+    let story = Story { paragraphs: vec![empty.clone()] };
+    let line = Layout::new(&story, metrics, Twips::points(w) - Twips::points(2 * INSET as i32)).height();
+    let h = (line + 2.0 * INSET).round() as i32;
+    let mut cells = Vec::new();
+    for r in 0..rows {
+        let top = r as i32 * (h - 1);
+        let rect = |c0: usize, c1: usize| CellRect {
+            top: top as i16,
+            left: (c0 as i32 * (w - 1)) as i16,
+            bottom: (top + h) as i16,
+            right: (c1 as i32 * (w - 1) + 1) as i16,
+        };
+        if r == 0 && format.merged_heading() {
+            let fill = if matches!(format.0, 6 | 8) { Rgb::BLACK } else { Rgb::WHITE };
+            let format = CellFormat { state: 1, fill, ..CellFormat::default() };
+            cells.push(Cell { format, rect: rect(0, columns), story: story.clone() });
+            continue;
+        }
+        for c in 0..columns {
+            let mut f = CellFormat { state: 1, ..CellFormat::default() };
+            let line = |on: bool| if on { [1, 0] } else { [0, 0] };
+            // Top, right, bottom, left.
+            match format.0 {
+                2 => (f.borders[1], f.borders[3]) = (line(c + 1 == columns), line(c == 0)),
+                3 => (f.borders[0], f.borders[2]) = (line(r == 0), line(r + 1 == rows)),
+                4 => f.borders = [[0, 0]; 4],
+                _ => {}
+            }
+            // Formats 7 and 8 leave the first column empty below the heading, but in a table
+            // of two columns, where 7 keeps it white and 8 makes it black (T1c g7, g8; T2
+            // f7big, f8big: 3 by 3).
+            if matches!(format.0, 7 | 8) && c == 0 {
+                if columns > 2 {
+                    continue;
+                }
+                if format.0 == 8 {
+                    f.fill = Rgb::BLACK;
+                }
+            }
+            cells.push(Cell { format: f, rect: rect(c, c + 1), story: story.clone() });
+        }
+    }
+    let right = cells.iter().map(|c| c.rect.right).max().unwrap_or(0);
+    let bottom = cells.iter().map(|c| c.rect.bottom).max().unwrap_or(0);
+    Table {
+        format: CellFormat { state: 0, borders: [[0, 0]; 4], ..CellFormat::default() },
+        rect: CellRect { top: 0, left: 0, bottom, right },
+        cells,
+    }
+}
+
+/// A cell's text laid out in its box: positions from the box's top left corner, which lies
+/// [`INSET`] inside the cell.
+pub fn cell_layout(cell: &Cell, metrics: &dyn Metrics) -> Layout {
+    let width = f64::from(cell.rect.right - cell.rect.left) - 2.0 * INSET;
+    Layout::new(&cell.story, metrics, Twips((width * f64::from(Twips::PER_POINT)) as i32))
+}
+
+/// Sets the rows' heights from the cells' text: a row is as high as its tallest cell's text
+/// and 2·[`INSET`] (T1 cellret: 38 points for two 16-point lines), and the rows below move
+/// with it, each sharing its top line with the bottom line of the row above. A cell over
+/// several rows grows the last of them if its text needs more.
+pub fn refit(table: &mut Table, metrics: &dyn Metrics) {
+    let mut tops: Vec<i16> = table.cells.iter().map(|c| c.rect.top).collect();
+    tops.sort_unstable();
+    tops.dedup();
+    let row_of = |y: i16| tops.iter().position(|&t| t >= y).unwrap_or(tops.len());
+    // Each cell's first row and the row after its last.
+    let spans: Vec<(usize, usize)> = table
+        .cells
+        .iter()
+        .map(|c| (row_of(c.rect.top), row_of(c.rect.bottom - 1).max(row_of(c.rect.top) + 1)))
+        .collect();
+    let needs: Vec<i32> =
+        table.cells.iter().map(|c| (cell_layout(c, metrics).height() + 2.0 * INSET).round() as i32).collect();
+    let mut heights = vec![0; tops.len()];
+    for (&(a, b), &need) in spans.iter().zip(&needs) {
+        if b == a + 1 {
+            heights[a] = heights[a].max(need);
+        }
+    }
+    for (&(a, b), &need) in spans.iter().zip(&needs) {
+        if b > a + 1 {
+            let have: i32 = heights[a..b].iter().sum::<i32>() - (b - a - 1) as i32;
+            if have < need {
+                heights[b - 1] += need - have;
+            }
+        }
+    }
+    let mut new_tops = Vec::with_capacity(tops.len() + 1);
+    let mut y = 0;
+    for h in &heights {
+        new_tops.push(y);
+        y += h - 1;
+    }
+    new_tops.push(y);
+    for (cell, &(a, b)) in table.cells.iter_mut().zip(&spans) {
+        cell.rect.top = new_tops[a] as i16;
+        cell.rect.bottom = (new_tops[b] + 1) as i16;
+    }
+    table.rect.bottom = table.cells.iter().map(|c| c.rect.bottom).max().unwrap_or(0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::format::{CharFormat, ParaFormat};
+
+    /// Every character 7 pixels wide; lines 16 high for 12 points.
+    struct Fixed;
+
+    impl Metrics for Fixed {
+        fn advance(&self, _: &CharFormat, _: char) -> f64 {
+            7.0
+        }
+    }
+
+    fn empty() -> Paragraph {
+        let ruler =
+            crate::style::StyleSheet::default().get(crate::style::TABLE).unwrap().para.clone().unwrap();
+        Paragraph::new("", CharFormat::default(), ParaFormat { style: crate::style::TABLE, ..ruler })
+    }
+
+    #[test]
+    fn columns_share_their_lines() {
+        let widths: Vec<i32> = (2..=8).map(|n| column_width(468, n)).collect();
+        assert_eq!(widths, [234, 156, 117, 94, 78, 67, 59]);
+    }
+
+    #[test]
+    fn a_new_table_is_as_t1_saved_it() {
+        let t = new_table(2, 2, Format(1), 468, &empty(), &Fixed);
+        let rects: Vec<(i16, i16, i16, i16)> =
+            t.cells.iter().map(|c| (c.rect.top, c.rect.left, c.rect.bottom, c.rect.right)).collect();
+        assert_eq!(rects, [(0, 0, 22, 234), (0, 233, 22, 467), (21, 0, 43, 234), (21, 233, 43, 467)]);
+        assert_eq!((t.rect.bottom, t.rect.right), (43, 467));
+        let t = new_table(5, 3, Format(1), 468, &empty(), &Fixed);
+        assert_eq!((t.rect.bottom, t.rect.right), (64, 466));
+        let t = new_table(2, 2, Format(8), 468, &empty(), &Fixed);
+        let fills: Vec<bool> = t.cells.iter().map(|c| c.format.fill == Rgb::BLACK).collect();
+        assert_eq!(fills, [true, true, false]);
+        assert_eq!(t.cells[0].rect.right, 467);
+        let t = new_table(2, 2, Format(2), 468, &empty(), &Fixed);
+        assert_eq!(t.cells[0].format.borders, [[1, 0], [0, 0], [1, 0], [1, 0]]);
+        assert_eq!(t.cells[1].format.borders, [[1, 0], [1, 0], [1, 0], [0, 0]]);
+    }
+
+    /// The tables T1c and T2 inserted, made anew: the same cells, lines and fills.
+    #[test]
+    fn lab_new_tables() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = crate::layout::ScreenMetrics::parse(&metrics);
+        let cases = (1..=8)
+            .map(|k| (format!("T1c/g{k}"), 2, 2, k))
+            .chain([3, 4, 6, 7, 8].map(|n| (format!("T1c/cols{n}"), n, 1, 1)))
+            .chain([("T2/f7big".to_owned(), 3, 3, 7), ("T2/f8big".to_owned(), 3, 3, 8)]);
+        let mut seen = 0;
+        for (name, columns, rows, format) in cases {
+            let Ok(data) = std::fs::read(lab.join("docs").join(format!("{name}.wn"))) else { continue };
+            let doc = crate::wn::read(&data).unwrap();
+            let theirs = doc.body.paragraphs.iter().find_map(|p| p.table_before.as_deref()).unwrap();
+            let empty = &theirs.cells[0].story.paragraphs[0];
+            let ours = new_table(columns, rows, Format(format), 468, empty, &metrics);
+            let cells = |t: &Table| -> Vec<(CellRect, Rgb, [[u8; 2]; 4])> {
+                t.cells.iter().map(|c| (c.rect, c.format.fill, c.format.borders)).collect()
+            };
+            assert_eq!(cells(&ours), cells(theirs), "{name}");
+            assert_eq!(ours.rect, theirs.rect, "{name}");
+            seen += 1;
+        }
+        eprintln!("{seen} new tables");
+    }
+
+    /// T2 text: a cell's text wraps in its box as WriteNow printed it, and the rows take the
+    /// heights WriteNow gave them.
+    #[test]
+    fn lab_cell_text() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = crate::layout::ScreenMetrics::parse(&metrics);
+        let Ok(data) = std::fs::read(lab.join("docs/T2/text.wn")) else { return };
+        let doc = crate::wn::read(&data).unwrap();
+        let theirs = doc.body.paragraphs.iter().find_map(|p| p.table_before.as_deref()).unwrap();
+        let cell = &theirs.cells[1];
+        let layout = cell_layout(cell, &metrics);
+        let text = cell.story.paragraphs[0].text();
+        let lines: Vec<&str> =
+            layout.paragraphs[0].iter().map(|l| text[l.range.clone()].trim_end()).collect();
+        assert_eq!(lines, ["B1 holds a longer text that has to", "wrap in its cell, on and on and on"]);
+        // The text starts 4 points into the box (Table Style's margin), the box 3 into the cell.
+        assert_eq!(layout.paragraphs[0][0].edges[0].1, 4.0);
+        let mut ours = theirs.clone();
+        for c in &mut ours.cells {
+            c.rect.bottom = c.rect.top + 22;
+        }
+        refit(&mut ours, &metrics);
+        assert_eq!(
+            ours.cells.iter().map(|c| c.rect).collect::<Vec<_>>(),
+            theirs.cells.iter().map(|c| c.rect).collect::<Vec<_>>()
+        );
+        assert_eq!(ours.rect, theirs.rect);
+    }
+
+    #[test]
+    fn rows_grow_with_their_text() {
+        let mut t = new_table(2, 2, Format(1), 468, &empty(), &Fixed);
+        let format = CharFormat::default();
+        t.cells[0].story.insert(crate::document::Position::new(0, 0), "A1\rmore", &format);
+        refit(&mut t, &Fixed);
+        let rects: Vec<(i16, i16)> = t.cells.iter().map(|c| (c.rect.top, c.rect.bottom)).collect();
+        assert_eq!(rects, [(0, 38), (0, 38), (37, 59), (37, 59)]);
+        assert_eq!(t.rect.bottom, 59);
+    }
+}

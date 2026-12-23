@@ -577,6 +577,7 @@ impl<M: Metrics> Session<M> {
             Part::Header(_) => style::HEADER,
             Part::Footer(_) => style::FOOTER,
             Part::Footnote(_) => style::FOOTNOTE,
+            Part::Cell(..) => style::TABLE,
         }
     }
 
@@ -675,7 +676,7 @@ impl<M: Metrics> Session<M> {
                 .collect();
             let empty = self.styled_format(&style, '\r', old.format_at(0));
             let mut p = Paragraph::new("", empty, format.clone());
-            p.break_before = old.break_before;
+            (p.break_before, p.table_before) = (old.break_before, old.table_before.clone());
             for ((_, c), f) in old.text().char_indices().zip(&chars) {
                 let len = p.text().len();
                 p.insert(len, c.encode_utf8(&mut [0; 4]), f);
@@ -1535,6 +1536,9 @@ impl<M: Metrics> Session<M> {
                 Part::Header(i) => &self.rest.headers[i],
                 Part::Footer(i) => &self.rest.footers[i],
                 Part::Footnote(i) => &self.rest.footnotes[i],
+                Part::Cell(p, c) => {
+                    &self.main_story().paragraphs[p].table_before.as_ref().expect("a table").cells[c].story
+                }
             }
         }
     }
@@ -1903,6 +1907,7 @@ impl<M: Metrics> Session<M> {
                 special::HEADER | special::FOOTER => Some(String::new()),
                 _ => None,
             },
+            Some(&self.metrics),
         );
         for line in &mut view.lines {
             let (dx, y) = pages.place(line.top);
@@ -1934,8 +1939,16 @@ impl<M: Metrics> Session<M> {
             date: &date,
             time: &time,
         };
+        // The tables' cells: their fills and lines, placed as the text is.
+        for rect in view.fills.iter_mut().map(|(r, _)| r).chain(view.rules.iter_mut()) {
+            let (dx, y) = pages.place(rect.y);
+            rect.x += dx;
+            rect.y = y;
+        }
         let visible = self.scroll..self.scroll + self.window_height;
-        (view.decorations, view.rules) = pages.decorations(&self.document(), &shown, visible);
+        let (decorations, rules) = pages.decorations(&self.document(), &shown, visible);
+        view.decorations = decorations;
+        view.rules.extend(rules);
         view.pages = pages
             .pages
             .iter()
@@ -2024,6 +2037,7 @@ impl<M: Metrics> Session<M> {
             ParaFormat { style: if next == own { 0 } else { next }, ..para },
         );
         (paragraph.break_before, paragraph.keep) = (old.break_before, old.keep);
+        paragraph.table_before = old.table_before.clone();
         self.story.paragraphs[p] = paragraph;
         self.typing = Some(chars);
     }
@@ -2230,6 +2244,7 @@ impl<M: Metrics> Session<M> {
             decorations: Vec::new(),
             rules: stack.black,
             bars: stack.bars,
+            fills: Vec::new(),
         };
         for (bar, &part) in out.bars.iter_mut().zip(&parts) {
             let pages = match part {
@@ -2266,6 +2281,7 @@ impl<M: Metrics> Session<M> {
                     special::HEADER | special::FOOTER => Some(String::new()),
                     _ => None,
                 },
+                None,
             );
             let top = stack.tops[k];
             for line in &mut view.lines {
@@ -2650,6 +2666,9 @@ fn slot(doc: &mut Document, part: Part) -> &mut Story {
         Part::Header(i) => &mut doc.headers[i],
         Part::Footer(i) => &mut doc.footers[i],
         Part::Footnote(i) => &mut doc.footnotes[i],
+        Part::Cell(p, c) => {
+            &mut doc.body.paragraphs[p].table_before.as_mut().expect("a table").cells[c].story
+        }
     }
 }
 
@@ -3237,6 +3256,53 @@ mod tests {
             seen += 1;
         }
         eprintln!("checked the invisibles of {seen} documents");
+    }
+
+    /// T1c and T1: a table on the screen where WriteNow drew it, measured in the shots: its
+    /// lines' columns and rows (g1: columns 73, 306, 539 and rows 80, 101, 122; g2 without
+    /// the line between the columns), and the first letter of its cells' text (T1 cells: "A1"
+    /// at 80 and "B1" at 313 on the baseline at 95; the "A" a pixel right of its origin).
+    #[test]
+    fn lab_table_on_screen() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let cases: [(&str, &[f64], &[f64]); 3] = [
+            ("T1c/g1", &[73.0, 306.0, 539.0], &[80.0, 101.0, 122.0]),
+            ("T1c/g2", &[73.0, 539.0], &[80.0, 101.0, 122.0]),
+            ("T1/cells", &[73.0, 306.0, 539.0], &[80.0, 101.0, 122.0]),
+        ];
+        let mut seen = 0;
+        for (name, columns, rows) in cases {
+            let Ok(data) = std::fs::read(lab.join("docs").join(format!("{name}.wn"))) else { continue };
+            let session = Session::open(crate::wn::read(&data).unwrap(), &metrics);
+            let view = session.view();
+            let screen =
+                |x: f64, y: f64| (x + f64::from(SCREEN_X), y - session.scroll + f64::from(CONTENT_TOP));
+            let mut xs: Vec<f64> =
+                view.rules.iter().filter(|r| r.width == 1.0).map(|r| screen(r.x, r.y).0).collect();
+            let mut ys: Vec<f64> =
+                view.rules.iter().filter(|r| r.height == 1.0).map(|r| screen(r.x, r.y).1).collect();
+            for v in [&mut xs, &mut ys] {
+                v.sort_by(f64::total_cmp);
+                v.dedup();
+            }
+            assert_eq!((xs.as_slice(), ys.as_slice()), (columns, rows), "{name}");
+            if name == "T1/cells" {
+                let starts: Vec<(String, f64, f64)> = view
+                    .lines
+                    .iter()
+                    .filter_map(|l| {
+                        l.pieces.first().map(|p| (p.text.clone(), screen(p.x, l.top + l.baseline)))
+                    })
+                    .map(|(t, (x, y))| (t, x, y))
+                    .collect();
+                assert_eq!(&starts[..2], [("A1".to_owned(), 80.0, 95.0), ("B1".to_owned(), 313.0, 95.0)]);
+            }
+            seen += 1;
+        }
+        eprintln!("checked {seen} tables on the screen");
     }
 
     /// MK1: where the markers' icons lie on the screen with Show Markers on, measured in the

@@ -6,7 +6,9 @@
 //! Not written yet: keep-together, character styles on text other than footnote references
 //! and numbers, the paper size and Page Setup settings other than those the model holds.
 
-use crate::document::{Break, Document, Numbering, Pages, Paper, Paragraph, Story, special};
+use crate::document::{
+    Break, CellFormat, CellRect, Document, Numbering, Pages, Paper, Paragraph, Story, Table, special,
+};
 use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind, Underline, VerticalPosition,
 };
@@ -27,6 +29,8 @@ const HOLDS_PARA_RECORDS: u32 = 0x0400_0000;
 const PAGE_BREAK: u32 = 0x1000_0000;
 const COLUMN_BREAK: u32 = 0x0800_0000;
 const KEEP: u32 = 0x0100_0000;
+/// The block starts with a table (T1).
+const TABLE: u32 = 0x0020_0000;
 /// Main text index entries for a footnote, header or footer that a marker in the main text
 /// brings in. The unused bit is set, so a reader that skips unused entries skips these.
 const ATTACHED_FOOTNOTE: u32 = 0xc000_0001;
@@ -61,7 +65,9 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
     while from < paragraphs.len() {
         let to = (from + 1..paragraphs.len())
             .find(|&i| {
-                paragraphs[i].break_before != Break::None || paragraphs[i].keep != paragraphs[from].keep
+                paragraphs[i].break_before != Break::None
+                    || paragraphs[i].keep != paragraphs[from].keep
+                    || paragraphs[i].table_before.is_some()
             })
             .unwrap_or(paragraphs.len());
         let group = &paragraphs[from..to];
@@ -74,8 +80,14 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
             Break::Page => PAGE_BREAK,
             Break::Column => PAGE_BREAK | COLUMN_BREAK,
         };
-        let keep = if group[0].keep { KEEP } else { 0 };
-        e[0] |= ((brk | keep) >> 24) as u8;
+        // A block that starts with a table has the table bit and Keep (T1).
+        let keep = match (&group[0].table_before, group[0].keep) {
+            (Some(_), _) => TABLE | KEEP,
+            (None, true) => KEEP,
+            (None, false) => 0,
+        };
+        let flags = u32::from_be_bytes([e[0], e[1], e[2], e[3]]) | brk | keep;
+        set_u32(&mut e, 0, flags);
         main_index.push(e);
         from = to;
     }
@@ -512,6 +524,9 @@ struct Encoder {
     /// The last character record's format, character style and paragraph style.
     chars: (CharFormat, u8, u8),
     first: bool,
+    /// Right after a table or cell record: WriteNow then writes the character record before
+    /// the paragraph record, also for an empty paragraph (T1).
+    after_table: bool,
 }
 
 impl Encoder {
@@ -521,16 +536,52 @@ impl Encoder {
         let defaults = StyleSheet::default();
         let s = sheet.get(style).or(defaults.get(style)).expect("WriteNow's own styles");
         let para = s.para.clone().unwrap_or_default();
-        Encoder { style, para, chars: (s.chars.clone(), 0, style), first: true }
+        Encoder { style, para, chars: (s.chars.clone(), 0, style), first: true, after_table: false }
     }
 
     fn block(&mut self, paragraphs: &[Paragraph], tables: &mut Tables) -> TextBlock {
-        let style = self.style;
         let mut b = TextBlock { bytes: Vec::new(), char_records: false, para_records: false };
         for p in paragraphs {
+            if let Some(t) = &p.table_before {
+                self.table(t, &mut b, tables);
+            }
+            self.paragraph(p, &mut b, tables);
+        }
+        b
+    }
+
+    /// A table (T1): its record, each cell's record and paragraphs, and the end record. The
+    /// format records carry on from the text before into the cells and from cell to cell.
+    fn table(&mut self, t: &Table, b: &mut TextBlock, tables: &mut Tables) {
+        record(&mut b.bytes, record_kind::TABLE, &cell_fields(1, &t.format, &t.rect, tables));
+        for cell in &t.cells {
+            record(&mut b.bytes, record_kind::TABLE, &cell_fields(2, &cell.format, &cell.rect, tables));
+            self.after_table = true;
+            for p in &cell.story.paragraphs {
+                self.paragraph(p, b, tables);
+            }
+        }
+        record(&mut b.bytes, record_kind::TABLE, &[0]);
+        self.after_table = true;
+    }
+
+    fn paragraph(&mut self, p: &Paragraph, b: &mut TextBlock, tables: &mut Tables) {
+        let style = self.style;
+        {
             let wanted = &p.format;
             // The paragraph's style: 0 in the model stands for the story's own.
             let para_style = if wanted.style == 0 { style } else { wanted.style };
+            if std::mem::take(&mut self.after_table) {
+                let first = &p.runs()[0].format;
+                let state = (first.clone(), 0, para_style);
+                if state != self.chars {
+                    let mut fields = char_fields(first, tables);
+                    fields.extend([0, first.style, para_style, 0]);
+                    record(&mut b.bytes, 0xff, &fields);
+                    b.char_records = true;
+                    self.chars = state;
+                }
+            }
             if (self.first && style != BODY) || *wanted != self.para {
                 let mut fields = vec![para_style];
                 fields.extend(para_fields(wanted));
@@ -574,8 +625,23 @@ impl Encoder {
             }
             b.bytes.push(0x0d);
         }
-        b
     }
+}
+
+mod record_kind {
+    pub const TABLE: u8 = 0xfa;
+}
+
+/// A table or cell record's fields (spec/file-format.md, T1).
+fn cell_fields(kind: u8, f: &CellFormat, r: &CellRect, tables: &mut Tables) -> Vec<u8> {
+    let mut v = vec![kind, f.state, f.byte2, tables.color(f.fill)];
+    v.extend(f.borders.as_flattened());
+    v.extend(&f.rest[..6]);
+    for n in [r.top, r.left, r.bottom, r.right] {
+        v.extend(n.to_be_bytes());
+    }
+    v.extend(&f.rest[6..]);
+    v
 }
 
 fn put_text(out: &mut Vec<u8>, text: &str) {
@@ -603,12 +669,16 @@ fn story_height(story: &Story, doc: &Document, metrics: &dyn Metrics) -> u32 {
     paragraphs_height(&story.paragraphs, doc, metrics)
 }
 
+/// A table counts with its height in points (T1: 43 for two rows of one line).
 fn paragraphs_height(paragraphs: &[Paragraph], doc: &Document, metrics: &dyn Metrics) -> u32 {
-    paragraphs
+    let tables: i32 =
+        paragraphs.iter().filter_map(|p| p.table_before.as_ref()).map(|t| i32::from(t.rect.bottom)).sum();
+    let lines = paragraphs
         .iter()
         .flat_map(|p| lay_out(p, metrics, &Frame::new(&p.format, doc.paper.width)))
         .map(|l| l.height)
-        .sum::<f64>() as u32
+        .sum::<f64>() as u32;
+    lines + tables.max(0) as u32
 }
 
 /// The style sheet (spec/file-format.md): entries 0 and 1 both Body Style's record, then one
@@ -887,6 +957,58 @@ mod tests {
     }
 
     /// ST1, ST2, CS1: paragraph and character styles. The style sheet and the paragraphs' styles read from
+    /// T1's tables: the reader finds the cells' text and rectangles, and the writer gives back
+    /// WriteNow's main text blocks byte for byte, flags and heights included, but where
+    /// WriteNow repeated a character record (cellret, the formats with black cells).
+    #[test]
+    fn lab_tables() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = crate::layout::ScreenMetrics::parse(&metrics);
+        let mut seen = 0;
+        for name in
+            ["default", "small", "f1", "f2", "f3", "f4", "f7", "cells", "midtext", "cellret", "f6", "f8"]
+        {
+            let Ok(data) = std::fs::read(lab.join("docs/T1").join(format!("{name}.wn"))) else { continue };
+            let doc = crate::wn::read(&data).unwrap();
+            let tables: Vec<&Table> =
+                doc.body.paragraphs.iter().filter_map(|p| p.table_before.as_deref()).collect();
+            assert_eq!(tables.len(), 1, "{name}");
+            let t = tables[0];
+            let cells = if name == "default" {
+                15
+            } else if ["f6", "f7", "f8"].contains(&name) {
+                3
+            } else {
+                4
+            };
+            assert_eq!(t.cells.len(), cells, "{name}");
+            // Each row's cells overlap the next row's by a point, as next columns do.
+            let last = t.cells.last().unwrap().rect;
+            assert_eq!((last.bottom, last.right), (t.rect.bottom, t.rect.right), "{name}");
+            let texts: Vec<String> = t.cells.iter().map(|c| c.story.text()).collect();
+            match name {
+                "cells" => assert_eq!(texts, ["A1", "B1", "A2", "B2"]),
+                "cellret" => assert_eq!(texts[0], "A1\rmore"),
+                "midtext" => {
+                    let body: Vec<&str> = doc.body.paragraphs.iter().map(|p| p.text()).collect();
+                    assert_eq!(body, ["The quick ", "brown fox jumps."]);
+                }
+                _ => assert!(texts.iter().all(String::is_empty), "{name}"),
+            }
+            let back = crate::wn::main_text_blocks(&write(&doc, &metrics)).unwrap();
+            let theirs = crate::wn::main_text_blocks(&data).unwrap();
+            if ["cellret", "f6", "f8"].contains(&name) {
+                assert_eq!(crate::wn::read(&write(&doc, &metrics)).unwrap().body, doc.body, "{name}");
+            } else {
+                assert_eq!(back, theirs, "{name}");
+            }
+            seen += 1;
+        }
+        eprintln!("{seen} T1 documents");
+    }
+
     /// WriteNow's documents as the experiments made them, and the writer gives back the same
     /// style sheet, byte for byte but for the two bytes after a new style's name, which
     /// WriteNow leaves as they were in memory.

@@ -38,9 +38,19 @@ fn main() {
     }
 }
 
-fn story(indent: &str, story: &writethen_core::document::Story) {
+fn story(indent: &str, s: &writethen_core::document::Story) {
     {
-        for (i, p) in story.paragraphs.iter().enumerate() {
+        for (i, p) in s.paragraphs.iter().enumerate() {
+            if let Some(t) = &p.table_before {
+                println!("{indent}   table {:?} {:?}", t.rect, t.format);
+                for c in &t.cells {
+                    println!(
+                        "{indent}     cell {:?} state {} fill {:?} borders {:?}",
+                        c.rect, c.format.state, c.format.fill, c.format.borders
+                    );
+                    story(&format!("{indent}       "), &c.story);
+                }
+            }
             let f = &p.format;
             println!(
                 "{indent}   ¶{i} {:?} spacing {:?} left {:?} first {:?} right {:?} tabs {}",

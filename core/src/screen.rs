@@ -36,6 +36,9 @@ pub struct PageView {
     /// The page each header and footer marker lies on, and the story it brings in.
     header_from: Vec<(usize, usize)>,
     footer_from: Vec<(usize, usize)>,
+    /// Where the n-th line of text is among the column's lines, which hold the tables too;
+    /// empty when they are the same.
+    text_lines: Vec<usize>,
 }
 
 /// What lies above a page's text (see [`PageView::above_text`]).
@@ -96,6 +99,7 @@ impl PageView {
             column_pitch: paper.column_width().as_points(),
             header_from: Vec::new(),
             footer_from: Vec::new(),
+            text_lines: Vec::new(),
         }
     }
 
@@ -105,9 +109,22 @@ impl PageView {
         let mut lines = Vec::new();
         let mut markers = Vec::new();
         let mut note = 0;
+        let mut text_lines = Vec::new();
         for (p, paragraph) in story.paragraphs.iter().enumerate() {
+            // A table is one line of the column: it goes on a page whole (T2 long).
+            if let Some(t) = &paragraph.table_before {
+                lines.push(ColumnLine {
+                    top: layout.tops[p] - t.height(),
+                    height: t.height(),
+                    page_break: paragraph.break_before != Break::None,
+                    kept: false,
+                    notes: 0..0,
+                });
+            }
             for (k, line) in layout.paragraphs[p].iter().enumerate() {
-                let page_break = k == 0 && paragraph.break_before != Break::None;
+                let page_break =
+                    k == 0 && paragraph.break_before != Break::None && paragraph.table_before.is_none();
+                text_lines.push(lines.len());
                 let mut refs = 0;
                 for c in paragraph.text()[line.range.clone()].chars() {
                     match c {
@@ -129,16 +146,23 @@ impl PageView {
         }
         let mut view = PageView::new(&lines, notes, paper);
         for (line, c) in markers {
-            let page = view.page_of_line(line);
+            let page = view.page_of_column_line(line);
             let list = if c == special::HEADER { &mut view.header_from } else { &mut view.footer_from };
             list.push((page, list.len() + 1));
+        }
+        if text_lines.len() != lines.len() {
+            view.text_lines = text_lines;
         }
         view
     }
 
     /// The page the n-th line is on, counted from 0.
     pub fn page_of_line(&self, n: usize) -> usize {
-        self.line_window.get(n).and_then(|&w| self.windows.get(w)).map_or(0, |w| w.page)
+        self.page_of_column_line(self.text_lines.get(n).copied().unwrap_or(n))
+    }
+
+    fn page_of_column_line(&self, i: usize) -> usize {
+        self.line_window.get(i).and_then(|&w| self.windows.get(w)).map_or(0, |w| w.page)
     }
 
     /// Where a point `y` of the column lies in the view, on the line that holds it: how far
@@ -253,6 +277,7 @@ impl PageView {
                 number: k + usize::from(doc.numbering.first_page),
                 rule: None,
                 lines: printed.iter().map(|(_, l)| l.clone()).collect(),
+                boxes: Vec::new(),
             };
             for ((shift, _), line) in printed.iter().zip(&page.lines) {
                 let mut pieces = print::pieces(doc, &page, line, metrics);
@@ -266,6 +291,9 @@ impl PageView {
                         Part::Footer(i) => &doc.footers[i],
                         Part::Footnote(i) => &doc.footnotes[i],
                         Part::Body => &doc.body,
+                        Part::Cell(p, c) => {
+                            &doc.body.paragraphs[p].table_before.as_ref().expect("a table").cells[c].story
+                        }
                     };
                     let laid = crate::layout::Line {
                         range: line.range.clone(),

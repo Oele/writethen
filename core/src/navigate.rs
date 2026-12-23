@@ -9,7 +9,8 @@ use crate::units::Twips;
 #[derive(Clone, Debug)]
 pub struct Layout {
     pub paragraphs: Vec<Vec<Line>>,
-    /// The top of each paragraph, from the top of the story's first line.
+    /// The top of each paragraph, from the top of the story's first line; a table before a
+    /// paragraph lies between it and the paragraph before (T1).
     pub tops: Vec<f64>,
 }
 
@@ -23,11 +24,20 @@ impl Layout {
             .collect();
         let mut tops = Vec::with_capacity(paragraphs.len());
         let mut y = 0.0;
-        for lines in &paragraphs {
+        for (lines, p) in paragraphs.iter().zip(&story.paragraphs) {
+            y += p.table_before.as_ref().map_or(0.0, |t| f64::from(t.rect.bottom));
             tops.push(y);
             y += lines.iter().map(|l| l.height).sum::<f64>();
         }
         Layout { paragraphs, tops }
+    }
+
+    /// The height of all the story's lines.
+    pub fn height(&self) -> f64 {
+        match (self.tops.last(), self.paragraphs.last()) {
+            (Some(top), Some(lines)) => top + lines.iter().map(|l| l.height).sum::<f64>(),
+            _ => 0.0,
+        }
     }
 
     /// The line at height `y` from the top of the story: above the first line counts as the

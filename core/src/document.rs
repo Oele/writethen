@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use crate::format::{CharFormat, ParaFormat};
+use crate::format::{CharFormat, ParaFormat, Rgb};
 use crate::units::Twips;
 
 /// A stretch of text with one character format. `len` counts bytes of the paragraph's UTF-8 text.
@@ -37,6 +37,67 @@ pub struct Paragraph {
     /// Format ▸ Keep on Same Page (MK2; main text only): the kept paragraphs next to each
     /// other are one block in the file.
     pub keep: bool,
+    /// A table between this paragraph and the one before it (Format ▸ Insert Table, T1; main
+    /// text only).
+    pub table_before: Option<Box<Table>>,
+}
+
+/// A table (T1): cells, each with a story of its own and a rectangle on the table's grid.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Table {
+    /// The fields the table record shares with a cell's; how WriteNow uses them is not known.
+    pub format: CellFormat,
+    /// Points from the table's top left corner: its bottom and right edges.
+    pub rect: CellRect,
+    pub cells: Vec<Cell>,
+}
+
+/// One cell of a table.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cell {
+    pub format: CellFormat,
+    pub rect: CellRect,
+    pub story: Story,
+}
+
+/// A rectangle in points from the table's top left corner, as QuickDraw orders one. Next cells
+/// overlap by a point: they share the line between them (T1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CellRect {
+    pub top: i16,
+    pub left: i16,
+    pub bottom: i16,
+    pub right: i16,
+}
+
+/// What a cell record says besides the rectangle (T1, spec/file-format.md).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CellFormat {
+    /// 5 in a table just inserted, 1 in the cell typed in last, 0 in the others; not
+    /// understood, and kept as read.
+    pub state: u8,
+    /// The byte after `state`: 0 in every record seen.
+    pub byte2: u8,
+    /// The fill: white, or black in the heading cells of formats 6 and 8.
+    pub fill: Rgb,
+    /// The lines along the top, right, bottom and left edges: 1 for a line, 0 for none, then a
+    /// byte that was 0 in every record seen.
+    pub borders: [[u8; 2]; 4],
+    /// Bytes that were 0 in every record seen: six after the borders, two after the rectangle.
+    pub rest: [u8; 8],
+}
+
+impl Table {
+    /// The table's height in points: its rectangle's bottom.
+    pub fn height(&self) -> f64 {
+        f64::from(self.rect.bottom)
+    }
+}
+
+impl Default for CellFormat {
+    fn default() -> Self {
+        CellFormat { state: 0, byte2: 0, fill: Rgb::WHITE, borders: [[1, 0]; 4], rest: [0; 8] }
+    }
 }
 
 impl Paragraph {
@@ -47,6 +108,7 @@ impl Paragraph {
             format,
             break_before: Break::None,
             keep: false,
+            table_before: None,
         }
     }
 
@@ -77,6 +139,13 @@ impl Paragraph {
         let index = self.split_runs_at(at);
         self.runs.insert(index, Run { len: s.len(), format: format.clone() });
         self.normalize();
+    }
+
+    /// The format typing in an empty paragraph gets; a paragraph with text keeps its runs.
+    pub fn set_empty_format(&mut self, format: &CharFormat) {
+        if self.text.is_empty() {
+            self.runs = vec![Run { len: 0, format: format.clone() }];
+        }
     }
 
     pub fn delete(&mut self, range: Range<usize>) {
@@ -122,6 +191,7 @@ impl Paragraph {
             format: self.format.clone(),
             break_before: Break::None,
             keep: self.keep,
+            table_before: None,
         };
         tail.normalize();
         tail

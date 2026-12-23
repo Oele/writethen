@@ -14,6 +14,7 @@ pub struct Rgb {
 
 impl Rgb {
     pub const BLACK: Rgb = Rgb { red: 0, green: 0, blue: 0 };
+    pub const WHITE: Rgb = Rgb { red: 0xffff, green: 0xffff, blue: 0xffff };
 }
 
 /// The kinds of underline in the Style ▸ Underline submenu.

@@ -3,7 +3,8 @@
 
 use std::ops::Range;
 
-use crate::document::{Break, Document, Story, special};
+use crate::document::{Break, Document, Story, Table, special};
+use crate::format::Rgb;
 use crate::layout::{Frame, Line, Metrics, lay_out_in};
 use crate::paginate::{ColumnLine, PageFrame, RULE_ABOVE_NOTES, paginate};
 use crate::view::{self, Piece};
@@ -17,6 +18,20 @@ pub enum Part {
     Footer(usize),
     /// A footnote: an index into the document's footnotes.
     Footnote(usize),
+    /// A table's cell: the main text paragraph the table stands before, and the cell's index.
+    Cell(usize, usize),
+}
+
+/// A table cell on paper (T1c): its rectangle, filled, and the lines along its edges drawn
+/// a point wide inside it (top, right, bottom, left). Points from the paper's top left corner.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CellBox {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub fill: Rgb,
+    pub lines: [bool; 4],
 }
 
 /// One line on a printed page.
@@ -45,6 +60,70 @@ pub struct PrintedPage {
     /// left margin for 117.5 points (P6, P7).
     pub rule: Option<f64>,
     pub lines: Vec<PrintedLine>,
+    /// The cells of the tables on the page, in the order WriteNow draws them.
+    pub boxes: Vec<CellBox>,
+}
+
+/// What a line of the column holds: a paragraph's line, or a table, which goes on one page
+/// whole (T2 long: WriteNow refuses a table taller than a page).
+#[derive(Clone, Debug)]
+pub enum Item {
+    Line(usize, Line),
+    /// The table before this paragraph.
+    Table(usize),
+}
+
+impl Item {
+    fn paragraph(&self) -> usize {
+        match self {
+            Item::Line(p, _) | Item::Table(p) => *p,
+        }
+    }
+}
+
+/// A table's cells and their text, placed with the table's top left corner at `(x, y)`.
+pub fn table_cells(
+    out: &mut Vec<PrintedLine>,
+    boxes: &mut Vec<CellBox>,
+    paragraph: usize,
+    table: &Table,
+    (x, y): (f64, f64),
+    metrics: &dyn Metrics,
+) {
+    for (c, cell) in table.cells.iter().enumerate() {
+        let r = cell.rect;
+        let (left, top) = (x + f64::from(r.left), y + f64::from(r.top));
+        boxes.push(CellBox {
+            x: left,
+            y: top,
+            width: f64::from(r.right - r.left),
+            height: f64::from(r.bottom - r.top),
+            fill: cell.format.fill,
+            lines: cell.format.borders.map(|b| b[0] != 0),
+        });
+        let layout = crate::table::cell_layout(cell, metrics);
+        let (dx, dy) = (left + crate::table::INSET, top + crate::table::INSET);
+        for (k, lines) in layout.paragraphs.iter().enumerate() {
+            for (l, line) in lines.iter().enumerate() {
+                out.push(PrintedLine {
+                    part: Part::Cell(paragraph, c),
+                    paragraph: k,
+                    range: line.range.clone(),
+                    edges: line.edges.iter().map(|&(at, e)| (at, e + dx)).collect(),
+                    last: l + 1 == lines.len(),
+                    top: dy + layout.tops[k] + line.top,
+                    height: line.height,
+                    baseline: line.baseline,
+                });
+            }
+        }
+    }
+}
+
+/// Where a table's left edge lies: at the left margin of the paragraph after it (an
+/// assumption; T1 and T2 tables had Body Style's 1 inch).
+pub fn table_left(doc: &Document, paragraph: usize) -> f64 {
+    doc.body.paragraphs[paragraph].format.left_margin.as_points()
 }
 
 /// The main text as one column for [`paginate`]: its lines, each with its paragraph and
@@ -52,7 +131,7 @@ pub struct PrintedPage {
 /// footnote.
 pub struct Column {
     pub lines: Vec<ColumnLine>,
-    pub body: Vec<(usize, Line)>,
+    pub body: Vec<Item>,
     pub notes: Vec<Vec<f64>>,
 }
 
@@ -62,6 +141,17 @@ pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
     let mut y = 0.0;
     let mut note = 0;
     for (i, p) in doc.body.paragraphs.iter().enumerate() {
+        if let Some(t) = &p.table_before {
+            lines.push(ColumnLine {
+                top: y,
+                height: t.height(),
+                page_break: p.break_before != Break::None,
+                kept: false,
+                notes: 0..0,
+            });
+            y += t.height();
+            body.push(Item::Table(i));
+        }
         for (k, line) in
             lay_out_in(p, metrics, &Frame::new(&p.format, doc.paper.column_width()), doc.numbering.auto_notes)
                 .into_iter()
@@ -73,12 +163,12 @@ pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
             lines.push(ColumnLine {
                 top: y,
                 height: line.height,
-                page_break: k == 0 && p.break_before != Break::None,
+                page_break: k == 0 && p.break_before != Break::None && p.table_before.is_none(),
                 kept: p.keep,
                 notes,
             });
             y += line.height;
-            body.push((i, line));
+            body.push(Item::Line(i, line));
         }
     }
     Column { lines, body, notes: note_heights(doc, metrics) }
@@ -111,7 +201,8 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
     // Which header and footer each page shows.
     let page_of = |line: usize| windows.iter().find(|w| w.lines.contains(&line)).map_or(0, |w| w.page);
     let (mut header_from, mut footer_from) = (Vec::new(), Vec::new());
-    for (n, (i, line)) in body.iter().enumerate() {
+    for (n, item) in body.iter().enumerate() {
+        let Item::Line(i, line) = item else { continue };
         for c in doc.body.paragraphs[*i].text()[line.range.clone()].chars() {
             if c == special::HEADER {
                 header_from.push((page_of(n), header_from.len() + 1));
@@ -127,6 +218,7 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
     (0..count)
         .map(|k| {
             let mut lines = Vec::new();
+            let mut boxes = Vec::new();
             let header = in_force(&header_from, false, k);
             if let Some(story) = doc.headers.get(header) {
                 band(
@@ -145,14 +237,25 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
                 let shift = window.column as f64 * column_width;
                 let shifted = |edges: &[(usize, f64)]| edges.iter().map(|&(at, x)| (at, x + shift)).collect();
                 for n in window.lines.clone() {
-                    let (paragraph, line) = &body[n];
+                    let top = window.line_y(n, column[n].top);
+                    let (paragraph, line) = match &body[n] {
+                        Item::Line(p, line) => (*p, line),
+                        Item::Table(p) => {
+                            let table = doc.body.paragraphs[*p].table_before.as_deref().expect("a table");
+                            let left = table_left(doc, *p) + shift;
+                            table_cells(&mut lines, &mut boxes, *p, table, (left, top), metrics);
+                            continue;
+                        }
+                    };
                     lines.push(PrintedLine {
                         part: Part::Body,
-                        paragraph: *paragraph,
+                        paragraph,
                         range: line.range.clone(),
                         edges: shifted(&line.edges),
-                        last: body.get(n + 1).is_none_or(|next| next.0 != *paragraph),
-                        top: window.line_y(n, column[n].top),
+                        last: body.get(n + 1).is_none_or(|next| {
+                            next.paragraph() != paragraph || matches!(next, Item::Table(_))
+                        }),
+                        top,
                         height: line.height,
                         baseline: line.baseline,
                     });
@@ -190,7 +293,7 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
                     metrics,
                 );
             }
-            PrintedPage { number: k + usize::from(doc.numbering.first_page), rule, lines }
+            PrintedPage { number: k + usize::from(doc.numbering.first_page), rule, lines, boxes }
         })
         .collect()
 }
@@ -251,6 +354,7 @@ pub fn pieces(doc: &Document, page: &PrintedPage, line: &PrintedLine, metrics: &
         Part::Body => &doc.body,
         Part::Footer(i) => &doc.footers[i],
         Part::Footnote(i) => &doc.footnotes[i],
+        Part::Cell(p, c) => &doc.body.paragraphs[p].table_before.as_ref().expect("a table").cells[c].story,
     };
     let paragraph = &story.paragraphs[line.paragraph];
     let first_note = usize::from(doc.numbering.first_note.max(1));
@@ -301,6 +405,62 @@ pub fn line_text(doc: &Document, page: &PrintedPage, line: &PrintedLine, metrics
 mod tests {
     use super::*;
 
+    /// T1c and T2: the cells WriteNow printed, against ours: each filled rectangle, in the
+    /// driver's coordinates, and the number of lines drawn along their edges.
+    #[test]
+    fn lab_table_boxes() {
+        use crate::layout::ScreenMetrics;
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let printouts = (1..=8)
+            .map(|k| ("T1c", format!("g{k}")))
+            .chain(["text", "heading", "tabend", "shifttab", "f7big", "f8big"].map(|n| ("T2", n.to_owned())));
+        let mut seen = 0;
+        for (experiment, name) in printouts {
+            let dir = lab.join("docs").join(experiment);
+            let (Ok(ps), Ok(wn)) = (
+                std::fs::read(dir.join(format!("{name}.ps"))),
+                std::fs::read(dir.join(format!("{name}.wn"))),
+            ) else {
+                continue;
+            };
+            let ps = crate::mac_roman::decode(&ps).replace('\r', "\n");
+            let page = ps.split("%%Page: 1 1").nth(1).unwrap_or_default();
+            // "42 65 94 22 rF" in the grey "1 G" (white) or "0 G" set, which gS saves and gR
+            // restores; a page starts black.
+            let mut theirs = Vec::new();
+            let (mut white, mut saved) = (false, Vec::new());
+            for line in page.lines() {
+                let words: Vec<&str> = line.split_whitespace().collect();
+                for (i, w) in words.iter().enumerate() {
+                    match *w {
+                        "gS" => saved.push(white),
+                        "gR" => white = saved.pop().unwrap_or(false),
+                        "G" if i > 0 => white = words[i - 1] == "1",
+                        "rF" if i >= 4 => {
+                            let n = |s: &str| s.parse::<f64>().unwrap();
+                            let [x, y, w, h] = [0, 1, 2, 3].map(|k| n(words[i - 4 + k]));
+                            theirs.push((x + 30.0, y + 31.0, w, h, white));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            let lines = page.lines().filter(|l| l.ends_with("@a") || l.ends_with("@b")).count();
+            let doc = crate::wn::read(&wn).unwrap();
+            let pages = print(&doc, &metrics);
+            let ours: Vec<(f64, f64, f64, f64, bool)> =
+                pages[0].boxes.iter().map(|b| (b.x, b.y, b.width, b.height, b.fill == Rgb::WHITE)).collect();
+            assert_eq!(ours, theirs, "{experiment} {name}");
+            let drawn: usize = pages[0].boxes.iter().map(|b| b.lines.iter().filter(|&&l| l).count()).sum();
+            assert_eq!(drawn, lines, "{experiment} {name}");
+            seen += 1;
+        }
+        eprintln!("{seen} printed tables");
+    }
+
     /// P6 and P7: every line WriteNow drew, page by page, against ours: the text and the
     /// baseline in the driver's coordinates (31 points below the paper's top).
     #[test]
@@ -332,7 +492,8 @@ mod tests {
                 // The documents WriteNow saved after printing them (no source).
                 .chain(["both", "oddonly", "evenonly", "pair", "footodd"].map(|n| ("V6", n, "", 0)))
                 .chain(["start5", "start2odd", "notes5", "noauto"].map(|n| ("P14", n, n, 0)))
-                .chain(["body", "header", "shown"].map(|n| ("P16", n, "", 0)));
+                .chain(["body", "header", "shown"].map(|n| ("P16", n, "", 0)))
+                .chain(["text", "heading", "tabend", "shifttab", "f7big", "f8big"].map(|n| ("T2", n, "", 0)));
         // Each page's lines by where they start, in the driver's coordinates (30 points left
         // of the paper's and 31 above it): x, the baseline's y, the text. The driver prints the
         // columns' lines in turn, row by row.
@@ -406,7 +567,8 @@ mod tests {
                 .split("%%Page:")
                 .skip(1)
                 .map(|page| {
-                    let line = page.split(['\r', '\n']).find(|l| l.ends_with(" @a"))?;
+                    // A table cell's lines are a point wide ("-1 1"); the rule half a point.
+                    let line = page.split(['\r', '\n']).find(|l| l.ends_with(" @a") && l.contains(" .5 "))?;
                     line.split(' ').nth(5)?.parse().ok()
                 })
                 .collect();

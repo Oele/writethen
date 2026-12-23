@@ -10,7 +10,8 @@
 #   cellret   2 by 2; "A1", Return, "more"
 #   midtext   "The quick brown fox jumps.", ← 16 times (the insertion point after "quick "),
 #             Insert Table 2 by 2
-# One boot for all; give variant names to run only those.
+# Each variant after a fresh boot (the first run, with one boot for all, froze the Mac after f6's
+# OK); give variant names to run only those.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 H=$HERE/harness
@@ -28,6 +29,7 @@ ONLY=" $* "
 variant() {
   local c; name=$1; shift
   if [ "$ONLY" != "  " ] && [[ "$ONLY" != *" $name "* ]]; then return; fi
+  "$H/wn" stop > /dev/null; "$H/wn" start > /dev/null; m close
   m new
   export M_LOG=$OUT/$name.log; : > "$M_LOG"
   for c in "$@"; do eval "$c"; sleep 0.5; done
@@ -37,11 +39,9 @@ variant() {
     "$H/printps" "T1 default.ps" "$OUT/default.ps" > /dev/null || echo "default: no PostScript"
   fi
   "$H/savedoc" "T1 $name" "$OUT/$name.wn" > /dev/null || echo "$name: not saved"
-  m closeany > /dev/null 2>&1 || true
   echo "$name done"
 }
 mkdir -p "$OUT"
-"$H/wn" stop > /dev/null; "$H/wn" start > /dev/null; m close
 variant default 'table'
 variant small "table '' '' 2 2"
 for i in 0 1 2 3 4 5 6 7; do

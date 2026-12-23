@@ -2,13 +2,16 @@
 //!
 //! Covers what the spec knows so far: the block store, the font and colour tables, and the main
 //! text, headers, footers and footnotes with character and paragraph formatting, page numbers,
-//! footnote numbers, page and column breaks, and the style sheet with each paragraph's style.
+//! footnote numbers, page and column breaks, tables, and the style sheet with each paragraph's
+//! style.
 //! Character styles on text and keep-together are not read yet.
 //! Where the spec is still a guess, so is this code; such places say so.
 
 use std::fmt;
 
-use crate::document::{Break, Document, Pages, Paragraph, Position, Story, special};
+use crate::document::{
+    Break, Cell, CellFormat, CellRect, Document, Pages, Paragraph, Position, Story, Table, special,
+};
 use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Tab, TabKind, Underline, VerticalPosition,
 };
@@ -52,6 +55,8 @@ const PAGE_BREAK: u32 = 0x1000_0000;
 const COLUMN_BREAK: u32 = 0x0800_0000;
 /// Keep on Same Page (F3, MK2).
 const KEEP: u32 = 0x0100_0000;
+/// The block starts with a table (T1); WriteNow sets Keep on such blocks too.
+const TABLE: u32 = 0x0020_0000;
 
 mod kind {
     pub const ROOT: u16 = 0;
@@ -123,7 +128,26 @@ fn indexed<'a>(data: &'a [u8], index: &[u8], kind: u16) -> Result<Vec<Block<'a>>
                 f if f & COLUMN_BREAK != 0 => Break::Column,
                 _ => Break::Page,
             };
-            out.push((brk, flags & KEEP != 0, block(data, u32_at(entry, 4)? as usize, kind)?));
+            let keep = flags & (KEEP | TABLE) == KEEP;
+            out.push((brk, keep, block(data, u32_at(entry, 4)? as usize, kind)?));
+        }
+    }
+    Ok(out)
+}
+
+/// The main text's blocks as stored: each entry's flags, height and content.
+pub fn main_text_blocks(data: &[u8]) -> Result<Vec<(u32, u32, Vec<u8>)>, ReadError> {
+    if !data.starts_with(SIGNATURE) {
+        return Err(ReadError::NotWriteNow);
+    }
+    let root = block(data, u32_at(data, ROOT_POINTER + 4)? as usize, kind::ROOT)?;
+    let Some(index) = slot_block(data, root, slot::MAIN_TEXT, kind::INDEX)? else { return Ok(Vec::new()) };
+    let mut out = Vec::new();
+    for entry in index.as_chunks::<16>().0 {
+        let flags = u32_at(entry, 0)?;
+        if flags & UNUSED == 0 {
+            let content = block(data, u32_at(entry, 4)? as usize, kind::TEXT)?;
+            out.push((flags, u32_at(entry, 12)?, content.to_vec()));
         }
     }
     Ok(out)
@@ -249,6 +273,8 @@ mod record {
     pub const CHAR: u8 = 0xff;
     pub const PARA: u8 = 0xfc;
     pub const FIELD: u8 = 0xfd;
+    /// A table's start (1), a cell's (2) or the table's end (0) (T1).
+    pub const TABLE: u8 = 0xfa;
     /// Bytes from here up start a record.
     pub const FIRST_START: u8 = 0xf8;
     /// Single bytes that mark a place in the text: 0xf3 a soft hyphen, 0xf4 a footnote
@@ -511,6 +537,40 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
 /// A text block: the break before it, whether it is kept on one page, its bytes.
 type Block<'a> = (Break, bool, &'a [u8]);
 
+/// A table or cell record's fields (T1): its kind, state, a zero, the fill's colour, four
+/// borders of two bytes, six zeros, the rectangle, two zeros.
+fn cell_record(fields: &[u8], colors: &[Rgb]) -> Option<(CellFormat, CellRect)> {
+    let f: &[u8; 28] = fields.get(..28)?.try_into().ok()?;
+    let at = |i: usize| i16::from_be_bytes([f[i], f[i + 1]]);
+    let format = CellFormat {
+        state: f[1],
+        byte2: f[2],
+        fill: colors.get(usize::from(f[3])).copied().unwrap_or(Rgb::WHITE),
+        borders: [[f[4], f[5]], [f[6], f[7]], [f[8], f[9]], [f[10], f[11]]],
+        rest: [f[12], f[13], f[14], f[15], f[16], f[17], f[26], f[27]],
+    };
+    Some((format, CellRect { top: at(18), left: at(20), bottom: at(22), right: at(24) }))
+}
+
+/// Where the text read goes: the story, or the last cell of a table being read.
+fn target<'a>(
+    story: &'a mut Story,
+    pos: &'a mut Position,
+    table: &'a mut Option<(Table, Position)>,
+) -> (&'a mut Story, &'a mut Position) {
+    match table {
+        Some((t, at)) if !t.cells.is_empty() => (&mut t.cells.last_mut().expect("a cell").story, at),
+        _ => (story, pos),
+    }
+}
+
+/// A story ends with a paragraph mark; the empty paragraph after it is not part of it.
+fn drop_last_mark(story: &mut Story) {
+    if story.paragraphs.len() > 1 && story.paragraphs.last().is_some_and(|p| p.text().is_empty()) {
+        story.paragraphs.pop();
+    }
+}
+
 fn story(
     blocks: &[Block],
     fonts: &[String],
@@ -520,6 +580,8 @@ fn story(
     let mut story = Story { paragraphs: vec![Paragraph::new("", chars.clone(), ruler)] };
     let mut format = chars;
     let mut pos = Position::new(0, 0);
+    // A table being read, with the position in its last cell (T1).
+    let mut table: Option<(Table, Position)> = None;
     let mut pending: Vec<u8> = Vec::new();
     let flush = |story: &mut Story, pos: &mut Position, pending: &mut Vec<u8>, format: &CharFormat| {
         if !pending.is_empty() {
@@ -552,8 +614,9 @@ fn story(
                     record::FOOTER => special::FOOTER,
                     _ => continue,
                 };
-                flush(&mut story, &mut pos, &mut pending, &format);
-                pos = story.insert(pos, c.encode_utf8(&mut [0; 4]), &format);
+                let (s, p) = target(&mut story, &mut pos, &mut table);
+                flush(s, p, &mut pending, &format);
+                *p = s.insert(*p, c.encode_utf8(&mut [0; 4]), &format);
                 continue;
             }
             if start >= record::FIRST_START {
@@ -566,21 +629,67 @@ fn story(
                         Some(_) => fields.push(next_byte(text, &mut at).ok_or(ReadError::Truncated)?),
                     }
                 }
-                flush(&mut story, &mut pos, &mut pending, &format);
+                let in_table = table.is_some();
+                let (s, p) = target(&mut story, &mut pos, &mut table);
+                flush(s, p, &mut pending, &format);
+                // The ruler the text has here: a record holds until the next one, also from
+                // cell to cell and past a table's end.
+                let ruler = s.paragraphs[p.paragraph].format.clone();
                 match start {
-                    record::CHAR => format = char_format(&fields, fonts, colors).unwrap_or(format),
+                    record::CHAR => {
+                        format = char_format(&fields, fonts, colors).unwrap_or(format);
+                        // An empty cell keeps the format typing there gets (T1 f8: white text
+                        // records, then a black one, in a black cell).
+                        if in_table {
+                            s.paragraphs[p.paragraph].set_empty_format(&format);
+                        }
+                    }
                     record::PARA => {
-                        // A record holds until the next one: Story::insert gives each new
-                        // paragraph the ruler of the one before.
-                        if let Some(p) = para_format(&fields) {
-                            story.paragraphs[pos.paragraph].format = p;
+                        // Story::insert gives each new paragraph the ruler of the one before.
+                        if let Some(f) = para_format(&fields) {
+                            s.paragraphs[p.paragraph].format = f;
                         }
                     }
                     record::FIELD => {
                         if let Some(&n) = fields.first() {
-                            pos = story.insert(pos, special::field(n).encode_utf8(&mut [0; 4]), &format);
+                            *p = s.insert(*p, special::field(n).encode_utf8(&mut [0; 4]), &format);
                         }
                     }
+                    record::TABLE => match (fields.first(), cell_record(&fields, colors)) {
+                        (Some(1), Some((cell, rect))) => {
+                            // A table stands between paragraphs.
+                            if pos.offset > 0 {
+                                pos = story.insert(pos, "\r", &format);
+                            }
+                            table =
+                                Some((Table { format: cell, rect, cells: Vec::new() }, Position::new(0, 0)));
+                        }
+                        (Some(2), Some((cell, rect))) => {
+                            if let Some((t, at)) = table.as_mut() {
+                                if let Some(last) = t.cells.last_mut() {
+                                    drop_last_mark(&mut last.story);
+                                }
+                                let paragraph = Paragraph::new("", format.clone(), ruler);
+                                t.cells.push(Cell {
+                                    format: cell,
+                                    rect,
+                                    story: Story { paragraphs: vec![paragraph] },
+                                });
+                                *at = Position::new(0, 0);
+                            }
+                        }
+                        (Some(0), _) => {
+                            if let Some((mut t, _)) = table.take() {
+                                if let Some(last) = t.cells.last_mut() {
+                                    drop_last_mark(&mut last.story);
+                                }
+                                let after = &mut story.paragraphs[pos.paragraph];
+                                after.table_before = Some(Box::new(t));
+                                after.format = ruler;
+                            }
+                        }
+                        _ => {}
+                    },
                     // Other kinds are not known.
                     _ => {}
                 }
@@ -592,16 +701,17 @@ fn story(
             }
         }
     }
-    flush(&mut story, &mut pos, &mut pending, &format);
+    let (s, p) = target(&mut story, &mut pos, &mut table);
+    flush(s, p, &mut pending, &format);
     kept.extend(open.map(|first| first..pos.paragraph + 1));
     for range in kept {
         for p in story.paragraphs.iter_mut().take(range.end).skip(range.start) {
             p.keep = true;
         }
     }
-    // A story ends with a paragraph mark; the empty paragraph after it is not part of it.
-    if story.paragraphs.len() > 1 && story.paragraphs.last().is_some_and(|p| p.text().is_empty()) {
-        story.paragraphs.pop();
+    // A paragraph follows every table, so the mark before it stays.
+    if story.paragraphs.last().is_none_or(|p| p.table_before.is_none()) {
+        drop_last_mark(&mut story);
     }
     Ok(story)
 }

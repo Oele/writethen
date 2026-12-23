@@ -851,10 +851,21 @@ fn printing<'a>(
     writethen_core::layout::Shown { metrics, markers: false, page_icons: false, date, time }
 }
 
+/// A table cell as JSON (see `wt_print_json`).
+fn cell_box_json(b: &print::CellBox) -> String {
+    let [t, r, bottom, l] = b.lines;
+    format!(
+        r#"{{"x":{},"y":{},"width":{},"height":{},"fill":[{},{},{}],"lines":[{t},{r},{bottom},{l}]}}"#,
+        b.x, b.y, b.width, b.height, b.fill.red, b.fill.green, b.fill.blue
+    )
+}
+
 /// The printed pages as JSON: `{"paper":[width,height],"pages":[{"number":1,"rule":y or null,
-/// "lines":[…]}]}`, lines as in `wt_view_json` with `top` in points from the paper's top edge
-/// and x from its left edge. The rule is the footnote rule's top: half a point thick, from
-/// x 72 for 117.5 points.
+/// "lines":[…],"boxes":[…]}]}`, lines as in `wt_view_json` with `top` in points from the
+/// paper's top edge and x from its left edge. The rule is the footnote rule's top: half a
+/// point thick, from x 72 for 117.5 points. The boxes are table cells,
+/// `{"x":…,"y":…,"width":…,"height":…,"fill":[r,g,b],"lines":[top,right,bottom,left]}`: fill
+/// the rectangle, then draw a line a point wide inside each edge whose flag is true.
 ///
 /// # Safety
 /// `session` must be a live session.
@@ -874,7 +885,14 @@ pub unsafe extern "C" fn wt_print_json(session: *mut WtSession) -> *mut c_char {
                 .map(|l| line_json(l.top, l.height, l.baseline, &print::pieces(&doc, page, l, &metrics)))
                 .collect();
             let rule = page.rule.map_or("null".to_owned(), |y| y.to_string());
-            format!(r#"{{"number":{},"rule":{},"lines":[{}]}}"#, page.number, rule, lines.join(","))
+            let boxes: Vec<String> = page.boxes.iter().map(cell_box_json).collect();
+            format!(
+                r#"{{"number":{},"rule":{},"lines":[{}],"boxes":[{}]}}"#,
+                page.number,
+                rule,
+                lines.join(","),
+                boxes.join(",")
+            )
         })
         .collect();
     into_c(format!(
@@ -895,6 +913,11 @@ fn view_json(view: &View, scroll: f64, kind: &str, alert: Option<&str>) -> Strin
     let pages: Vec<String> = view.pages.iter().map(rect).collect();
     let decorations: Vec<String> = view.decorations.iter().map(view_line_json).collect();
     let rules: Vec<String> = view.rules.iter().map(rect).collect();
+    let fills: Vec<String> = view
+        .fills
+        .iter()
+        .map(|(r, c)| format!(r#"{{"rect":{},"color":[{},{},{}]}}"#, rect(r), c.red, c.green, c.blue))
+        .collect();
     let bars: Vec<String> = view
         .bars
         .iter()
@@ -904,7 +927,7 @@ fn view_json(view: &View, scroll: f64, kind: &str, alert: Option<&str>) -> Strin
         .collect();
     let alert = alert.map_or_else(|| "null".to_owned(), json_string);
     format!(
-        r#"{{"view":"{}","lines":[{}],"highlight":[{}],"caret":{},"pages":[{}],"decorations":[{}],"rules":[{}],"bars":[{}],"scroll":{},"alert":{}}}"#,
+        r#"{{"view":"{}","lines":[{}],"highlight":[{}],"caret":{},"pages":[{}],"decorations":[{}],"rules":[{}],"bars":[{}],"fills":[{}],"scroll":{},"alert":{}}}"#,
         kind,
         lines.join(","),
         highlight.join(","),
@@ -913,6 +936,7 @@ fn view_json(view: &View, scroll: f64, kind: &str, alert: Option<&str>) -> Strin
         decorations.join(","),
         rules.join(","),
         bars.join(","),
+        fills.join(","),
         scroll,
         alert
     )
@@ -1067,7 +1091,7 @@ mod tests {
             // The first line lies the header (65) and the Page Wrap Factor (24) down the page.
             assert!(json.starts_with(r#"{"view":"document","lines":[{"top":89,"#), "{json}");
             assert!(
-                json.ends_with(r#""pages":[{"x":0,"y":0,"width":612,"height":792}],"decorations":[],"rules":[],"bars":[],"scroll":85,"alert":null}"#),
+                json.ends_with(r#""pages":[{"x":0,"y":0,"width":612,"height":792}],"decorations":[],"rules":[],"bars":[],"fills":[],"scroll":85,"alert":null}"#),
                 "{json}"
             );
             // Smart quotes turn the straight ones curly.

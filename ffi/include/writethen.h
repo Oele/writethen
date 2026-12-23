@@ -93,9 +93,11 @@ void wt_size(WtSession *session, uint16_t points);
 int32_t wt_style(WtSession *session, int32_t item);
 void wt_color(WtSession *session, uint16_t red, uint16_t green, uint16_t blue);
 
-/* The printed pages as JSON: {"paper":[w,h],"pages":[{"number":1,"rule":y or null,"lines":[...]}]},
-   lines as in wt_view_json, in points from the paper's top and left edges; free with
-   wt_string_free. Date and time fields print the clock's time: call wt_set_clock first. */
+/* The printed pages as JSON: {"paper":[w,h],"pages":[{"number":1,"rule":y or null,"lines":[...],
+   "boxes":[...]}]}, lines as in wt_view_json, in points from the paper's top and left edges; free
+   with wt_string_free. Date and time fields print the clock's time: call wt_set_clock first.
+   Boxes are table cells, {"x","y","width","height","fill":[r,g,b],"lines":[top,right,bottom,left]}:
+   fill the rectangle, then draw a 1-point line inside each edge whose flag is true. */
 char *wt_print_json(WtSession *session);
 /* Print Preview's pages for view 0 (one page), 1 (two) or 2 (many) from page `first`:
    {"pages":[{"page":0,"rect":{"x":…,"y":…,"width":…,"height":…},"label":{…} or null}]},
@@ -109,8 +111,10 @@ char *wt_preview_json(WtSession *session, int32_t view, size_t first);
    footers and footnotes, as lines) and footnote "rules" the pages show, and how far it is
    scrolled. In the Header/Footer and Footnote views ("view" says which) the "pages" are the
    stories' white areas, the "rules" black lines and rows around them, and "bars" the headers'
-   and footers' bars, from the top of the window's text area. "alert" is the message of an
-   alert waiting for "Return" (OK) or "alt+period" (Cancel) through wt_key, or null. */
+   and footers' bars, from the top of the window's text area. "fills" are table cells,
+   [{"rect":{…},"color":[r,g,b]}], to be filled before the rest is drawn; the cells' lines are
+   among the "rules" and their text among the "lines". "alert" is the message of an alert
+   waiting for "Return" (OK) or "alt+period" (Cancel) through wt_key, or null. */
 /* Each line of wt_view_json also has "icons": the markers shown while Show Markers is on,
    [{"marker":"header" | "footer" | "footnote" | "page" | "date" | "time" | "hyphen","x":…,
    "y":…}], each 9 points square, y from the line's top; their pictures are the shell's. And

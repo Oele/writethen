@@ -16,6 +16,7 @@ pub mod ruler;
 pub mod screen;
 pub mod session;
 pub mod style;
+pub mod table;
 pub mod units;
 pub mod view;
 pub mod wn;
