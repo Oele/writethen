@@ -180,6 +180,83 @@ pub unsafe extern "C" fn wt_extend(session: *mut WtSession, x: f64, y: f64) {
     }
 }
 
+/// Font ▸ a font, by name, on the selection or for the text typed next.
+///
+/// # Safety
+/// `session` must be a live session and `name` a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_font(session: *mut WtSession, name: *const c_char) {
+    if let (Some(s), Some(n)) = unsafe { (self::session(session), self::text(name)) } {
+        s.font(n);
+    }
+}
+
+/// Size ▸ a size in points.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_size(session: *mut WtSession, points: u16) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.size(points);
+    }
+}
+
+/// Style ▸ an item: 0 Plain Text, 1 Bold, 2 Italic, 3 Underline (single), 4 Outline,
+/// 5 Shadow, 6 Condense, 7 Extend, 8 Strike Thru, 9 Superscript, 10 Subscript; 20 to 26 the
+/// Underline submenu's Single, Double, Thick, Gray, Charcoal, Dashed, Dotted. Returns 0, or
+/// -1 for an unknown item.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_style(session: *mut WtSession, item: i32) -> i32 {
+    use writethen_core::session::StyleCommand as S;
+    let Some(s) = (unsafe { self::session(session) }) else { return -1 };
+    let kinds = [
+        Underline::Single,
+        Underline::Double,
+        Underline::Thick,
+        Underline::Gray,
+        Underline::Charcoal,
+        Underline::Dashed,
+        Underline::Dotted,
+    ];
+    let command = match item {
+        0 => S::Plain,
+        1 => S::Bold,
+        2 => S::Italic,
+        3 => S::Underline,
+        4 => S::Outline,
+        5 => S::Shadow,
+        6 => S::Condense,
+        7 => S::Extend,
+        8 => S::Strike,
+        9 => S::Superscript,
+        10 => S::Subscript,
+        20..=26 => S::UnderlineAs(kinds[(item - 20) as usize]),
+        _ => return -1,
+    };
+    s.style(command);
+    0
+}
+
+/// Style ▸ Color: a colour, 16 bits per component (the palette's are in the core's
+/// `session::PALETTE`).
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_color(session: *mut WtSession, red: u16, green: u16, blue: u16) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.style(writethen_core::session::StyleCommand::Color(writethen_core::format::Rgb {
+            red,
+            green,
+            blue,
+        }));
+    }
+}
+
 fn into_c(s: String) -> *mut c_char {
     CString::new(s.replace('\0', "")).unwrap_or_default().into_raw()
 }
@@ -344,6 +421,15 @@ mod tests {
             assert!(json.contains("Hello \u{201c}world\u{201d}"), "{json}");
             assert!(json.contains(r#""caret":null"#), "{json}");
             assert!(json.contains(r#""highlight":[{"x":"#), "{json}");
+            wt_key(s, c"alt+a".as_ptr());
+            wt_font(s, c"Times".as_ptr());
+            wt_size(s, 18);
+            assert_eq!(wt_style(s, 1), 0);
+            assert_eq!(wt_style(s, 99), -1);
+            wt_color(s, 0xaaaa, 0, 0);
+            let json = take(wt_view_json(s));
+            assert!(json.contains(r#""font":"Times","size":18,"style":1,"color":[43690,0,0]"#), "{json}");
+            assert_eq!(take(wt_undo_item(s)), "Undo Style Change");
             let mut len = 0;
             let bytes = wt_save(s, &mut len);
             assert!(len > 0 && len % 4096 == 0);

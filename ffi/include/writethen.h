@@ -44,6 +44,15 @@ int32_t wt_key(WtSession *session, const char *key);
 void wt_click(WtSession *session, double x, double y, uint8_t count);
 void wt_extend(WtSession *session, double x, double y);
 
+/* Font, Size and Style menus, on the selection or for the text typed next. wt_style items:
+   0 Plain Text, 1 Bold, 2 Italic, 3 Underline, 4 Outline, 5 Shadow, 6 Condense, 7 Extend,
+   8 Strike Thru, 9 Superscript, 10 Subscript, 20-26 Underline submenu (Single, Double, Thick,
+   Gray, Charcoal, Dashed, Dotted); 0, or -1 for an unknown item. */
+void wt_font(WtSession *session, const char *name);
+void wt_size(WtSession *session, uint16_t points);
+int32_t wt_style(WtSession *session, int32_t item);
+void wt_color(WtSession *session, uint16_t red, uint16_t green, uint16_t blue);
+
 /* Strings for the caller; give them back with wt_string_free. */
 char *wt_undo_item(WtSession *session);
 char *wt_view_json(WtSession *session);
