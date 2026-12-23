@@ -11,7 +11,7 @@ nosound true
 nocdrom true
 nogui true
 noclipconversion false
-jit true
+jit false
 idlewait true
 keyboardtype 5
 mousewheelmode 1

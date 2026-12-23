@@ -18,11 +18,11 @@ Scripts to run the original WriteNow in an emulator and operate it from the host
 
 ## Requirements (host)
 
-Linux with `basilisk2` (provides `BasiliskII-jit`), `xvfb`, `xdotool`, ImageMagick and Python 3 with Pillow and machfs. Set:
+Linux with `basilisk2` (provides `BasiliskII-nojit`), `xvfb`, `xdotool`, ImageMagick and Python 3 with Pillow and machfs. Set:
 
 - `WRITETHEN_LAB`: the private lab directory (see below).
 - `WRITETHEN_PYTHON`: a Python with Pillow and machfs, if `python3` lacks them.
-- Optional: `WRITETHEN_DISPLAY` (default `:77`), `WRITETHEN_BASILISK` (default `BasiliskII-jit`).
+- Optional: `WRITETHEN_DISPLAY` (default `:77`), `WRITETHEN_BASILISK` (default `BasiliskII-nojit`).
 
 ## The lab (private, never in this repository)
 
@@ -55,6 +55,7 @@ WriteNow is not a startup item: `wn start` opens it from the Finder once AgentBr
 
 ## Pitfalls
 
+- Never use Basilisk II's JIT build (`BasiliskII-jit`). With it WriteNow 4.0.2 went wrong in tables, always in the same way: Add Rows with one row chosen added three or more, Cut lost a cell, and joining cells did nothing, damaged the table or crashed WriteNow. The same scripts on `BasiliskII-nojit` gave one row, a whole table and joined cells (T3c addrow, T4h click2add and pairadd, T5 cellcut, T10 and T13 pair, 2026-12-23). Every experiment before that date ran with the JIT; they are being run again without it.
 - System 7 menus open only while the button is held: use `m menu`, not `m click`.
 - Pause between moving the pointer and pressing the button. A press that arrives before the move lands on the old position; this once dragged the Startup Items folder onto the desktop.
 - `wn stop` waits until the emulator has exited. Otherwise the dying instance keeps writing AgentBridge's heartbeat and the next start believes WriteNow is already up.

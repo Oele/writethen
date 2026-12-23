@@ -8,7 +8,8 @@ set -euo pipefail
 if [ -n "${WRITETHEN_DRYRUN:-}" ]; then exit 0; fi   # see m
 LAB=${WRITETHEN_LAB:?set WRITETHEN_LAB to the private lab directory}
 DISP=${WRITETHEN_DISPLAY:-:77}
-BASILISK=${WRITETHEN_BASILISK:-BasiliskII-jit}
+# Not the JIT build: it makes WriteNow count wrongly in tables (see README.md, "Pitfalls").
+BASILISK=${WRITETHEN_BASILISK:-BasiliskII-nojit}
 HERE=$(cd "$(dirname "$0")" && pwd)
 AB=$LAB/shared/AgentBridge-Basilisk
 RUN=$LAB/run

@@ -1,5 +1,7 @@
 # Tables
 
+> **Being corrected (2026-12-23).** Much of what is odd below came from the emulator, not from WriteNow: the lab ran Basilisk II with its JIT, which made WriteNow miscount in tables ([harness/README.md](../harness/README.md), "Pitfalls"). Known to be wrong: the state in which the tools "act on the whole table", the number of rows Add Rows adds, the table record growing by twice the rows' height, and tool 7 doing nothing (it joins the chosen cells). All experiments are being run again without the JIT.
+
 Experiments T1 (14 variants), T1c (13), T2 (7), T3 (10), T3b (9), T3c (11), T3d (8), T3e (8), T3f (4), T4 to T4h (T4 has 8, T4h 11) and T5, each variant once after a fresh boot in a new document (T3e, and T4 to T5: in one WriteThen made, opened), logged, photographed, saved and (T1c, T2) printed to PostScript. T1 first ran all its variants in one boot; the Mac froze after format 6's OK there, and the variants from format 5 on were run again, one boot each. The file format is in [file-format.md](file-format.md) ("Table records").
 
 ## Insert Table
