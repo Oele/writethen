@@ -1,0 +1,184 @@
+import AppKit
+import Core
+
+/// Tries the application out as a user would, on machines nobody sits at: it writes a letter with
+/// key events and menu items, saves it, opens it again and prints it to PDF, with a picture
+/// after every step. Ends with status 1 if anything is not as it should be.
+final class SelfTest {
+    private let folder: URL
+    private var wrong = 0
+
+    init(_ folder: URL) { self.folder = folder }
+
+    private func expect(_ right: Bool, _ what: String) {
+        print("\(right ? "ok   " : "WRONG") \(what)")
+        if !right { wrong += 1 }
+    }
+
+    func run() {
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            widths()
+            try letter()
+        } catch {
+            expect(false, "no error: \(error)")
+        }
+        print(wrong == 0 ? "all right" : "\(wrong) wrong")
+        exit(wrong == 0 ? 0 : 1)
+    }
+
+    /// Text is drawn as wide as the core laid it out: its characters' widths together.
+    private func widths() {
+        let text = "Two of the AWAY fjords, “fifty-five” — WAVE. To Yé"
+        let black = CGColor(gray: 0, alpha: 1)
+        for name in Fonts.classic + ["No Such Font"] {
+            for style: FontStyle in [[], .bold, .italic, [.bold, .italic], .outline, .shadow, .condense, .extend] {
+                let key = FontKey(name: name, size: 12, style: style)
+                let sum = text.unicodeScalars.reduce(0) { $0 + Fonts.shared.width(of: $1, in: key) }
+                let drawn = CTLineGetTypographicBounds(Fonts.shared.line(text, key, colour: black), nil, nil, nil)
+                if abs(sum - drawn) > 0.5 { expect(false, "\(name) \(style.rawValue): \(sum) laid out, \(drawn) drawn") }
+            }
+            let reach = Fonts.shared.reach(of: FontKey(name: name, size: 12, style: []))
+            print("      \(name): \(Fonts.shared.face(FontKey(name: name, size: 12, style: [])).font.fontName), \(reach)")
+        }
+    }
+
+    private func letter() throws {
+        let documents = NSDocumentController.shared
+        let document = try documents.openUntitledDocumentAndDisplay(true) as! Document
+        guard let controller = document.windowControllers.first as? DocumentWindowController else {
+            return expect(false, "a document has a window")
+        }
+        type("Dear reader,\r\rThis letter was written in ", in: controller)
+        choose("Style", "Bold", in: controller)
+        type("WriteThen", in: controller)
+        choose("Style", "Bold", in: controller)
+        type(" on a Mac. It goes on until the line is full, and wraps to the next one.\r", in: controller)
+        controller.ruler.act?({ $0.align(2) })
+        choose("Size", "24 Point", in: controller)
+        type("In the middle\r", in: controller)
+        controller.ruler.act?({ $0.align(0) })
+        choose("Size", "12 Point", in: controller)
+        for style in ["Italic", "Outline", "Shadow", "Strike Thru"] {
+            choose("Style", style, in: controller)
+            type(style + " ", in: controller)
+            choose("Style", "Plain Text", in: controller)
+        }
+        type("\r", in: controller)
+        let lines = words(controller.shown)
+        expect(lines.first == "Dear reader,", "typing shows: \(lines)")
+        expect(lines.contains("In the middle"), "a line of 24 points")
+        expect(controller.shown.lines[2].pieces.contains { $0.text == "WriteThen" && $0.style == .bold }, "bold")
+        expect(document.isDocumentEdited, "the document has changed")
+        expect(controller.session.undoItem == "Undo Typing", "Undo has a name")
+        picture(controller, "1-letter")
+
+        controller.session.insertTable(format: 5, columns: 3, rows: 3)
+        controller.act { _ in }
+        for cell in ["Heading", "One", "Two", "Three"] { type(cell + "\t", in: controller) }
+        choose("View", "Show Invisibles", in: controller)
+        picture(controller, "2-table")
+        choose("View", "Hide Invisibles", in: controller)
+
+        // The mouse: a double click takes the word, and a copy goes to other programs.
+        let first = controller.shown.lines[0]
+        click(x: first.pieces[0].x + 4, y: first.top + 8, count: 2, in: controller)
+        controller.copy(with: "alt+c")
+        expect(NSPasteboard.general.string(forType: .string) == "Dear", "copied a word")
+        picture(controller, "3-selected")
+
+        let file = folder.appendingPathComponent("letter.wn")
+        try document.data(ofType: Document.writeNow).write(to: file)
+        let again = try Document(contentsOf: file, ofType: Document.writeNow)
+        again.makeWindowControllers()
+        documents.addDocument(again)
+        again.showWindows()
+        guard let other = again.windowControllers.first as? DocumentWindowController else { return }
+        expect(words(other.shown) == words(controller.shown), "the file opens as it was saved")
+        expect(!again.isDocumentEdited, "an opened document has not changed")
+        press("Home", .home, in: other)
+        type("X", in: other)
+        other.paste()
+        expect(other.shown.lines[0].pieces.map(\.text).joined().hasPrefix("X"), "typed at the start")
+        expect(words(other.shown)[0].contains("Dear"), "pasted from another document: \(words(other.shown)[0])")
+
+        let pdf = folder.appendingPathComponent("letter.pdf")
+        let settings: [NSPrintInfo.AttributeKey: Any] = [.jobDisposition: NSPrintInfo.JobDisposition.save, .jobSavingURL: pdf]
+        let operation = try document.printOperation(withSettings: settings)
+        (operation.showsPrintPanel, operation.showsProgressPanel) = (false, false)
+        expect(operation.run(), "printed")
+        expect(FileManager.default.fileExists(atPath: pdf.path), "a PDF")
+        try menus()
+    }
+
+    /// Every menu, as text: what is in it and what is off.
+    private func menus() throws {
+        var out = ""
+        func list(_ menu: NSMenu, _ depth: Int) {
+            menu.delegate?.menuNeedsUpdate?(menu)
+            menu.update()
+            for item in menu.items {
+                let key = item.keyEquivalent.isEmpty ? "" : "  \(item.keyEquivalentModifierMask.contains(.shift) ? "⇧" : "")⌘\(item.keyEquivalent)"
+                let state = (item.state == .on ? "✓ " : "") + (item.isEnabled ? "" : "(off) ")
+                out += String(repeating: "  ", count: depth) + (item.isSeparatorItem ? "-" : state + item.title + key) + "\n"
+                if let sub = item.submenu, sub.title != "Services" { list(sub, depth + 1) }
+            }
+        }
+        list(MainMenu.shared.bar, 0)
+        try out.write(to: folder.appendingPathComponent("menus.txt"), atomically: true, encoding: .utf8)
+    }
+
+    // MARK: Hands and eyes
+
+    private func words(_ view: View) -> [String] {
+        view.lines.map { $0.pieces.map(\.text).joined() }
+    }
+
+    private func type(_ text: String, in controller: DocumentWindowController) {
+        for character in text {
+            press(String(character), character == "\r" ? .carriageReturn : character == "\t" ? .tab : nil, in: controller)
+        }
+    }
+
+    private func press(_ name: String, _ key: NSEvent.SpecialKey?, in controller: DocumentWindowController) {
+        let typed = key.map { String($0.unicodeScalar) } ?? name
+        let event = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: controller.window?.windowNumber ?? 0, context: nil, characters: typed,
+            charactersIgnoringModifiers: typed, isARepeat: false, keyCode: 0)
+        if let event { controller.page.keyDown(with: event) }
+    }
+
+    private func click(x: Double, y: Double, count: Int, in controller: DocumentWindowController) {
+        let page = controller.page
+        let place = page.convert(NSPoint(x: x + page.paperLeft, y: y), to: nil)
+        for clicks in 1...count {
+            for kind: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
+                let event = NSEvent.mouseEvent(
+                    with: kind, location: place, modifierFlags: [], timestamp: 0,
+                    windowNumber: controller.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: clicks,
+                    pressure: 1)
+                guard let event else { continue }
+                if kind == .leftMouseDown { page.mouseDown(with: event) } else { page.mouseUp(with: event) }
+            }
+        }
+    }
+
+    private func choose(_ menu: String, _ title: String, in controller: DocumentWindowController) {
+        let items = MainMenu.shared.bar.item(withTitle: menu)?.submenu?.items ?? []
+        items.forEach { _ = controller.validateMenuItem($0) }
+        guard let item = items.first(where: { $0.title == title }) as? CommandItem else {
+            return expect(false, "\(menu) has \(title)")
+        }
+        controller.runCommand(item)
+    }
+
+    private func picture(_ controller: DocumentWindowController, _ name: String) {
+        guard let content = controller.window?.contentView,
+            let image = content.bitmapImageRepForCachingDisplay(in: content.bounds)
+        else { return expect(false, "a picture of \(name)") }
+        content.layoutSubtreeIfNeeded()
+        content.cacheDisplay(in: content.bounds, to: image)
+        try? image.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("\(name).png"))
+    }
+}

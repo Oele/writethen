@@ -1,0 +1,5 @@
+module CWriteThen {
+    header "../../../ffi/include/writethen.h"
+    link "writethen_ffi"
+    export *
+}

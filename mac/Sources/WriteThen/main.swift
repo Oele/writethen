@@ -1,0 +1,26 @@
+import AppKit
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NSApp.mainMenu = MainMenu.shared.bar
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // `WriteThen --selftest FOLDER` tries the application out and leaves pictures there.
+        let arguments = CommandLine.arguments
+        if let n = arguments.firstIndex(of: "--selftest"), n + 1 < arguments.count {
+            DispatchQueue.main.async { SelfTest(URL(fileURLWithPath: arguments[n + 1])).run() }
+        }
+    }
+
+    func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
+        !CommandLine.arguments.contains("--selftest")
+    }
+
+    func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
+}
+
+let delegate = AppDelegate()
+NSApplication.shared.delegate = delegate
+NSApplication.shared.setActivationPolicy(.regular)
+NSApplication.shared.run()

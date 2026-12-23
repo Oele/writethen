@@ -1,0 +1,259 @@
+import AppKit
+import Core
+
+/// Draws what the core says a view or a printed page shows, in a context whose y goes down and
+/// whose unit is the point.
+struct Drawing {
+    let context: CGContext
+    /// A picture by its number; nil draws a grey box in its place.
+    let picture: (Int) -> CGImage?
+
+    private static let black = CGColor(gray: 0, alpha: 1)
+    private static let white = CGColor(gray: 1, alpha: 1)
+
+    /// The part of a view in `shown`. `highlight` is the selection's colour.
+    func draw(_ view: View, in shown: CGRect, highlight: CGColor, caret: Bool) {
+        let visible = { (r: CGRect) in r.minY < shown.maxY && r.maxY > shown.minY }
+        let fill = { (r: Rect) in if visible(r.cg) { context.fill(r.cg) } }
+
+        context.setFillColor(Self.white)
+        view.pages.forEach(fill)
+        for part in view.fills {
+            context.setFillColor(part.color.cg)
+            fill(part.rect)
+        }
+        view.bars.forEach(draw)
+        context.setFillColor(highlight)
+        view.highlight.forEach(fill)
+        for line in view.lines + view.decorations
+        where visible(CGRect(x: 0, y: line.top - 8, width: 1, height: line.height + 16)) {
+            draw(line)
+        }
+        shadeSelectedPictures(view, highlight)
+        context.setFillColor(Self.black)
+        view.rules.forEach(fill)
+        for r in view.dotted where visible(r.cg) { drawDotted(r) }
+        if let chosen = view.chosen { draw(chosen) }
+        if caret, let place = view.caret { fill(place) }
+    }
+
+    /// A printed page, from the paper's corner.
+    func draw(_ page: Printed.Page) {
+        for box in page.boxes {
+            context.setFillColor(box.fill.cg)
+            context.fill(box.rect.cg)
+            context.setFillColor(Self.black)
+            box.rules.forEach { context.fill($0.cg) }
+            box.dotted.forEach(drawDotted)
+        }
+        page.lines.forEach(draw)
+        context.setFillColor(Self.black)
+        if let rule = page.rule { context.fill(rule.cg) }
+    }
+
+    // MARK: Lines
+
+    private func draw(_ line: Line) {
+        for piece in line.pieces {
+            let baseline = line.top + line.baseline - piece.vertical
+            if let graphic = piece.graphic {
+                draw(graphic, x: piece.x, y: baseline)
+            } else {
+                draw(piece, at: baseline)
+            }
+        }
+        let grey = CGColor(gray: 0.54, alpha: 1)
+        for sign in line.invisibles ?? [] {
+            context.setFillColor(grey)
+            context.setStrokeColor(grey)
+            context.setLineWidth(1)
+            draw(sign)
+        }
+        for icon in line.icons ?? [] { draw(icon, y: line.top + icon.y) }
+    }
+
+    private func draw(_ piece: Piece, at baseline: Double) {
+        let fonts = Fonts.shared
+        let (key, colour) = (piece.fontKey, piece.color.cg)
+        let put = { (line: CTLine, by: Double) in
+            context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+            context.textPosition = CGPoint(x: piece.x + by, y: baseline + by)
+            CTLineDraw(line, context)
+        }
+        let line = fonts.line(piece.text, key, colour: colour)
+        if !piece.style.isDisjoint(with: [.outline, .shadow]) {
+            if piece.style.contains(.shadow) { put(line, 1.5) }
+            context.setLineJoin(.round)
+            put(fonts.line(piece.text, key, colour: colour, stroke: 1.5), 0)
+            put(fonts.line(piece.text, key, colour: Self.white), 0)
+        } else {
+            put(line, 0)
+        }
+        let width = CTLineGetTypographicBounds(line, nil, nil, nil)
+        context.setFillColor(colour)
+        if piece.strike {
+            let y = (baseline - Double(piece.size) * 0.3).rounded()
+            context.fill(CGRect(x: piece.x, y: y, width: width, height: 1))
+        }
+        if piece.underline > 0 { underline(piece, baseline: baseline, width: width) }
+    }
+
+    /// The Underline submenu's kinds.
+    private func underline(_ piece: Piece, baseline: Double, width: Double) {
+        let y = baseline.rounded() + 1
+        let bar = { (y: Double, height: Double) in
+            context.fill(CGRect(x: piece.x, y: y, width: width, height: height))
+        }
+        let dashes = { (on: Double, step: Double) in
+            for x in stride(from: 0, to: width, by: step) {
+                context.fill(CGRect(x: piece.x + x, y: y, width: min(on, width - x), height: 1))
+            }
+        }
+        switch piece.underline {
+        case 2:
+            bar(y, 1)
+            bar(y + 2, 1)
+        case 3: bar(y, 2)
+        case 4, 5:
+            context.saveGState()
+            context.setAlpha(piece.underline == 4 ? 0.5 : 0.75)
+            bar(y, 1)
+            context.restoreGState()
+        case 6: dashes(4, 6)
+        case 7: dashes(1, 2)
+        default: bar(y, 1)
+        }
+    }
+
+    private func draw(_ sign: Line.Invisible) {
+        switch sign.kind {
+        case .space:
+            context.fill(CGRect(x: sign.x, y: sign.y, width: 1, height: 1))
+        case .tab:
+            let r = CGRect(x: sign.x, y: sign.y, width: sign.width, height: sign.height).insetBy(dx: 0.5, dy: 0.5)
+            context.addLines(between: [
+                CGPoint(x: r.minX, y: sign.y), CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.maxX, y: r.maxY),
+                CGPoint(x: r.maxX, y: sign.y),
+            ])
+            context.strokePath()
+        case .paragraph:
+            let (left, right) = (sign.x + 0.5, sign.x + sign.width - 0.5)
+            let y = sign.y + sign.height - 2.5
+            context.addLines(between: [CGPoint(x: right, y: sign.y), CGPoint(x: right, y: y), CGPoint(x: left, y: y)])
+            context.addLines(between: [
+                CGPoint(x: left + 2.5, y: y - 2.5), CGPoint(x: left, y: y), CGPoint(x: left + 2.5, y: y + 2.5),
+            ])
+            context.strokePath()
+        }
+    }
+
+    /// A marker, 9 points square, with a letter for what it stands for.
+    private func draw(_ icon: Line.Icon, y: Double) {
+        let letters: [Line.Icon.Marker: String] = [
+            .header: "H", .footer: "F", .footnote: "n", .page: "#", .date: "D", .time: "T", .hyphen: "-",
+        ]
+        context.setFillColor(CGColor(srgbRed: 0.14, green: 0.34, blue: 0.65, alpha: 1))
+        context.fill(CGRect(x: icon.x, y: y, width: 9, height: 9))
+        label(
+            letters[icon.marker] ?? "?", NSFont.boldSystemFont(ofSize: 8), Self.white,
+            at: CGPoint(x: icon.x + 4.5, y: y + 7.5), centred: true)
+    }
+
+    private func draw(_ bar: View.Bar) {
+        context.setFillColor(CGColor(gray: 0.86, alpha: 1))
+        context.fill(bar.rect.cg)
+        let pages =
+            bar.even && bar.odd ? "all pages" : bar.even ? "even pages" : bar.odd ? "odd pages" : "no pages"
+        label(
+            "\(bar.footer ? "Footer" : "Header"), \(pages)", NSFont.systemFont(ofSize: 12), Self.black,
+            at: CGPoint(x: bar.rect.x + 8, y: bar.rect.y + bar.rect.height / 2 + 4))
+    }
+
+    /// A word of the window's own, not of the document.
+    private func label(_ text: String, _ font: NSFont, _ colour: CGColor, at place: CGPoint, centred: Bool = false) {
+        let attributes: [CFString: Any] = [kCTFontAttributeName: font, kCTForegroundColorAttributeName: colour]
+        let string = CFAttributedStringCreate(nil, text as CFString, attributes as CFDictionary)!
+        let line = CTLineCreateWithAttributedString(string)
+        let width = centred ? CTLineGetTypographicBounds(line, nil, nil, nil) : 0
+        context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        context.textPosition = CGPoint(x: place.x - width / 2, y: place.y)
+        CTLineDraw(line, context)
+    }
+
+    // MARK: Pictures
+
+    /// A frame or picture of four sides, from where the picture stands.
+    private func placed(_ sides: [Double], x: Double, y: Double) -> CGRect {
+        CGRect(x: x + sides[1], y: y + sides[0], width: sides[3] - sides[1], height: sides[2] - sides[0])
+    }
+
+    private func draw(_ graphic: Piece.Graphic, x: Double, y: Double) {
+        let frame = placed(graphic.frame, x: x, y: y)
+        guard let image = picture(graphic.id) else {
+            context.setFillColor(CGColor(gray: 0.77, alpha: 1))
+            context.fill(frame)
+            return
+        }
+        let whole = placed(graphic.picture, x: x, y: y)
+        context.saveGState()
+        context.clip(to: frame)
+        context.interpolationQuality =
+            Int(whole.width) == image.width && Int(whole.height) == image.height ? .none : .high
+        // An image is drawn with its y going up.
+        context.translateBy(x: whole.minX, y: whole.maxY)
+        context.scaleBy(x: 1, y: -1)
+        context.draw(image, in: CGRect(origin: .zero, size: whole.size))
+        context.restoreGState()
+    }
+
+    /// Selected pictures hide the highlight behind them: they get it over them, half through.
+    private func shadeSelectedPictures(_ view: View, _ highlight: CGColor) {
+        guard let half = highlight.copy(alpha: 0.5) else { return }
+        context.setFillColor(half)
+        for line in view.lines {
+            for piece in line.pieces {
+                guard let graphic = piece.graphic else { continue }
+                let r = placed(graphic.frame, x: piece.x, y: line.top + line.baseline - piece.vertical)
+                let selected = view.highlight.contains {
+                    $0.x <= r.minX && $0.right >= r.maxX && $0.y < r.maxY && $0.bottom > r.minY
+                }
+                if selected { context.fill(r) }
+            }
+        }
+    }
+
+    /// A chosen picture's dotted frame and its handles.
+    private func draw(_ chosen: View.Chosen) {
+        let f = chosen.frame
+        context.setFillColor(Self.black)
+        for y in [f.y, f.bottom - 1] { drawDotted(Rect(x: f.x, y: y, width: f.width, height: 1)) }
+        for x in [f.x, f.right - 1] { drawDotted(Rect(x: x, y: f.y, width: 1, height: f.height)) }
+        for handle in chosen.handles {
+            let r = handle.rect.cg
+            context.setFillColor(Self.black)
+            context.fill(r)
+            guard handle.kind != .corner else { continue }
+            context.setFillColor(Self.white)
+            context.fill(r.insetBy(dx: 1, dy: 1))
+            // An arrow the way the handle goes.
+            context.setFillColor(Self.black)
+            let arrow: [(Double, Double)] =
+                handle.kind == .right ? [(-2, -2.5), (2.5, 0), (-2, 2.5)] : [(-2.5, -2), (0, 2.5), (2.5, -2)]
+            context.addLines(between: arrow.map { CGPoint(x: r.midX + $0.0, y: r.midY + $0.1) })
+            context.fillPath()
+        }
+    }
+
+    /// Black for a point, nothing for a point, and so on.
+    private func drawDotted(_ r: Rect) {
+        if r.width > r.height {
+            for x in stride(from: r.x, to: r.right, by: 2) {
+                context.fill(CGRect(x: x, y: r.y, width: 1, height: r.height))
+            }
+        } else {
+            for y in stride(from: r.y, to: r.bottom, by: 2) {
+                context.fill(CGRect(x: r.x, y: y, width: r.width, height: 1))
+            }
+        }
+    }
+}

@@ -1,0 +1,262 @@
+import AppKit
+import Core
+
+/// The ruler: buttons for alignment, tabs and line spacing, over a scale with the margins'
+/// markers and the tab stops.
+final class RulerBar: NSView, NSTextFieldDelegate {
+    static let height = 62.0
+
+    /// Does something to the document.
+    var act: (((Session) -> Void) -> Void)?
+    private let scale = RulerScale(frame: .zero)
+    private let alignment = NSSegmentedControl()
+    private let spacing = NSTextField(string: "16")
+    private let kind = NSPopUpButton(frame: .zero, pullsDown: false)
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        let looks = [
+            ("text.alignleft", "Align left"), ("text.justify", "Justify"), ("text.aligncenter", "Centre"),
+            ("text.alignright", "Align right"),
+        ]
+        alignment.segmentCount = looks.count
+        alignment.trackingMode = .selectOne
+        for (n, (symbol, title)) in looks.enumerated() {
+            alignment.setImage(NSImage(systemSymbolName: symbol, accessibilityDescription: title), forSegment: n)
+            alignment.setToolTip(title, forSegment: n)
+        }
+        alignment.target = self
+        alignment.action = #selector(align)
+        let wells = NSStackView(views: TabShape.allCases.map { TabWell($0, scale) })
+        wells.spacing = 2
+        spacing.alignment = .right
+        spacing.toolTip = "Line spacing in points"
+        spacing.setAccessibilityLabel("Line spacing in points")
+        spacing.target = self
+        spacing.action = #selector(space)
+        (spacing.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = true
+        kind.addItems(withTitles: ["Flexible", "Fixed"])
+        kind.toolTip = "Fixed spacing stays as it is; flexible spacing grows with larger type"
+        kind.target = self
+        kind.action = #selector(space)
+        let row = NSStackView(views: [alignment, wells, spacing, kind])
+        row.spacing = 14
+        row.setCustomSpacing(4, after: spacing)
+        let edge = NSBox()
+        edge.boxType = .separator
+        for view in [row, scale, edge] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        for control in [spacing, kind] { control.controlSize = .small }
+        spacing.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        kind.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            row.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+            row.heightAnchor.constraint(equalToConstant: 24),
+            spacing.widthAnchor.constraint(equalToConstant: 40),
+            scale.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scale.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scale.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -1),
+            scale.heightAnchor.constraint(equalToConstant: RulerScale.height),
+            edge.leadingAnchor.constraint(equalTo: leadingAnchor),
+            edge.trailingAnchor.constraint(equalTo: trailingAnchor),
+            edge.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+        scale.act = { [weak self] in self?.act?($0) }
+    }
+
+    required init?(coder: NSCoder) { fatalError("made in code") }
+
+    /// `paperLeft` is where the paper's left edge is in the window.
+    func show(_ ruler: Format.Ruler, paperLeft: Double) {
+        scale.show(ruler, paperLeft: paperLeft)
+        alignment.selectedSegment = ruler.alignment
+        if spacing.currentEditor() == nil { spacing.doubleValue = ruler.spacing }
+        kind.selectItem(at: ruler.fixed ? 1 : 0)
+    }
+
+    @objc private func align() {
+        let chosen = alignment.selectedSegment
+        act? { $0.align(chosen) }
+    }
+
+    @objc private func space() {
+        let (points, fixed) = (spacing.doubleValue, kind.indexOfSelectedItem == 1)
+        guard points >= 1 else { return NSSound.beep() }
+        act? { $0.setSpacing(points, fixed: fixed) }
+    }
+}
+
+/// The four kinds of tab stop, drawn round their place on the scale.
+enum TabShape: Int, CaseIterable {
+    case left, centre, right, decimal
+
+    var title: String { ["Left tab", "Centre tab", "Right tab", "Decimal tab"][rawValue] }
+
+    func path(at p: CGPoint) -> NSBezierPath {
+        let path = NSBezierPath()
+        let line = { (points: [(Double, Double)]) in
+            path.move(to: NSPoint(x: p.x + points[0].0, y: p.y + points[0].1))
+            for (x, y) in points.dropFirst() { path.line(to: NSPoint(x: p.x + x, y: p.y + y)) }
+            path.close()
+        }
+        switch self {
+        case .left: line([(-1, 0), (-1, 9), (5, 4.5)])
+        case .centre: line([(0, 0), (4.5, 4.5), (0, 9), (-4.5, 4.5)])
+        case .right: line([(1, 0), (1, 9), (-5, 4.5)])
+        case .decimal:
+            line([(-4, 1), (4, 1), (4, 9), (-4, 9)])
+            line([(-1.5, 3.5), (-1.5, 6.5), (1.5, 6.5), (1.5, 3.5)])
+            path.windingRule = .evenOdd
+        }
+        return path
+    }
+}
+
+/// Where new tab stops are dragged from onto the scale.
+final class TabWell: NSView {
+    private let shape: TabShape
+    private weak var scale: RulerScale?
+
+    init(_ shape: TabShape, _ scale: RulerScale) {
+        (self.shape, self.scale) = (shape, scale)
+        super.init(frame: .zero)
+        toolTip = "\(shape.title): drag it onto the ruler"
+        setAccessibilityElement(true)
+        setAccessibilityLabel(shape.title)
+        widthAnchor.constraint(equalToConstant: 22).isActive = true
+        heightAnchor.constraint(equalToConstant: 22).isActive = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("made in code") }
+
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirty: NSRect) {
+        NSColor.labelColor.setFill()
+        shape.path(at: CGPoint(x: bounds.midX, y: 7)).fill()
+    }
+
+    override func mouseDown(with event: NSEvent) { scale?.drag(.tab(shape, from: nil), from: event) }
+}
+
+/// The scale in inches. Its places are points from the ruler's 0, as the core gives them.
+final class RulerScale: NSView {
+    static let height = 31.0
+    /// A sixteenth of an inch, rounded down to whole points, as WriteNow (spec/ruler.md).
+    private static let step = 4.5
+
+    enum Thing {
+        case marker(Session.Marker)
+        case tab(TabShape, from: Double?)
+    }
+
+    var act: (((Session) -> Void) -> Void)?
+    private var ruler: Format.Ruler?
+    private var paperLeft = 0.0
+    /// What is being dragged, and where it is now; nil off the scale.
+    private var dragged: (thing: Thing, at: Double?)?
+
+    override var isFlipped: Bool { true }
+
+    func show(_ ruler: Format.Ruler, paperLeft: Double) {
+        (self.ruler, self.paperLeft) = (ruler, paperLeft)
+        needsDisplay = true
+    }
+
+    private func x(_ place: Double) -> Double { paperLeft + (ruler?.origin ?? 0) + place }
+
+    private func path(_ thing: Thing, at place: Double) -> NSBezierPath {
+        let x = x(place)
+        switch thing {
+        case .tab(let shape, _): return shape.path(at: CGPoint(x: x, y: 17))
+        case .marker(.firstLine): return NSBezierPath(ovalIn: NSRect(x: x - 3, y: 24, width: 6, height: 6))
+        case .marker:
+            let path = NSBezierPath()
+            path.move(to: NSPoint(x: x, y: 17))
+            path.line(to: NSPoint(x: x + 5, y: 24))
+            path.line(to: NSPoint(x: x - 5, y: 24))
+            path.close()
+            return path
+        }
+    }
+
+    private var things: [(Thing, Double)] {
+        guard let ruler else { return [] }
+        let tabs = ruler.tabs.map { (Thing.tab(TabShape(rawValue: $0.kind) ?? .left, from: $0.at), $0.at) }
+        return tabs + [(.marker(.right), ruler.right), (.marker(.left), ruler.left), (.marker(.firstLine), ruler.first)]
+    }
+
+    override func draw(_ dirty: NSRect) {
+        guard let ruler else { return }
+        NSColor.textBackgroundColor.setFill()
+        NSRect(x: x(0), y: 0, width: ruler.width, height: 16).fill()
+        NSColor.labelColor.setFill()
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 9), .foregroundColor: NSColor.secondaryLabelColor,
+        ]
+        for n in 0...Int(ruler.width / 9) {
+            let place = Double(9 * n)
+            let long = n % 8 == 0 ? 16.0 : n % 4 == 0 ? 7 : 4
+            NSRect(x: x(place).rounded(), y: 16 - long, width: 1, height: long).fill()
+            if n % 8 == 0, place < ruler.width - 12 {
+                String(n / 8).draw(at: NSPoint(x: x(place) + 4, y: 0), withAttributes: attributes)
+            }
+        }
+        for (thing, place) in things { path(thing, at: place).fill() }
+        if let dragged, let at = dragged.at {
+            NSColor.controlAccentColor.setFill()
+            path(dragged.thing, at: at).fill()
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        // The one drawn last lies on top.
+        let hit = things.last { path($0.0, at: $0.1).bounds.insetBy(dx: -2, dy: -1).contains(p) }
+        if let hit { drag(hit.0, from: event) }
+    }
+
+    /// Follows the mouse until it is let go, and gives the core where that is.
+    func drag(_ thing: Thing, from down: NSEvent) {
+        guard let window, let ruler else { return }
+        var moved = false
+        var last = down
+        while let event = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            last = event
+            let start = down.locationInWindow
+            moved = moved || hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y) > 2
+            if event.type == .leftMouseUp { break }
+            dragged = moved ? (thing, place(of: event, on: ruler)) : nil
+            needsDisplay = true
+        }
+        dragged = nil
+        needsDisplay = true
+        guard moved else { return }
+        drop(thing, at: place(of: last, on: ruler), held: last.modifierFlags)
+    }
+
+    private func place(of event: NSEvent, on ruler: Format.Ruler) -> Double? {
+        let p = convert(event.locationInWindow, from: nil)
+        guard p.y > -12, p.y < bounds.height + 12 else { return nil }
+        let place = p.x - x(0)
+        let free = event.modifierFlags.contains(.option)
+        let stepped = ((place / Self.step).rounded() * Self.step).rounded(.down)
+        return min(max(free ? place.rounded() : stepped, 0), ruler.width)
+    }
+
+    /// Lets a tab stop go on the scale or off it, or a margin's marker on it.
+    func drop(_ thing: Thing, at place: Double?, held: NSEvent.ModifierFlags) {
+        switch thing {
+        case .tab(let shape, let from):
+            guard from != nil || place != nil else { return }
+            act? { $0.dragTab(from: from, to: place, kind: shape.rawValue) }
+        case .marker(let marker):
+            guard let place else { return }
+            let key: Session.MarkerKey = held.contains(.shift) ? .shift : held.contains(.command) ? .command : .none
+            act? { $0.dropMarker(marker, at: place, with: key) }
+        }
+    }
+}

@@ -1,0 +1,264 @@
+import AppKit
+import Core
+
+/// The text of a document's window: draws the core's view, and passes it keys and the mouse.
+final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
+    weak var controller: DocumentWindowController?
+    /// What is being composed with an input method or a dead key; the core does not know it yet.
+    private var composed = ""
+    private var caretOn = true
+    private var blinking: Timer?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        // Paper is white, also in dark mode.
+        appearance = NSAppearance(named: .aqua)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.textArea)
+        setAccessibilityLabel("Document")
+    }
+
+    required init?(coder: NSCoder) { fatalError("made in code") }
+
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+
+    // MARK: Showing
+
+    /// Where the paper's left edge is: in the middle of a window wider than it.
+    var paperLeft: Double {
+        guard let shown = controller?.shown else { return 0 }
+        return max(0, ((bounds.width - shown.size.width) / 2).rounded(.down))
+    }
+
+    /// Takes the size of what the controller shows now.
+    func fit() {
+        guard let shown = controller?.shown, let clip = enclosingScrollView?.contentView else { return }
+        let size = NSSize(
+            width: max(clip.bounds.width, shown.size.width), height: max(clip.bounds.height, shown.size.height))
+        if frame.size != size { setFrameSize(size) }
+        window?.invalidateCursorRects(for: self)
+        needsDisplay = true
+        restartCaret()
+    }
+
+    override func draw(_ dirty: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext, let controller else { return }
+        context.setFillColor(CGColor(gray: 0.55, alpha: 1))
+        context.fill(dirty)
+        context.translateBy(x: paperLeft, y: 0)
+        let highlight = hasKeyboard ? NSColor.selectedTextBackgroundColor : .unemphasizedSelectedTextBackgroundColor
+        let hidden = controller.session.hidesGraphics
+        let drawing = Drawing(context: context) { hidden ? nil : controller.picture($0) }
+        drawing.draw(
+            controller.shown, in: dirty.offsetBy(dx: -paperLeft, dy: 0),
+            highlight: highlight.usingColorSpace(.sRGB)?.cgColor ?? CGColor(gray: 0.8, alpha: 1),
+            caret: caretOn && hasKeyboard)
+        if !composed.isEmpty, let caret = controller.shown.caret { drawComposed(at: caret, in: context) }
+    }
+
+    /// What is being composed, over the text from the insertion point on, underlined.
+    private func drawComposed(at caret: Rect, in context: CGContext) {
+        let format = controller?.format
+        let key = FontKey(name: format?.font ?? "Geneva", size: format?.size ?? 12, style: [])
+        let line = Fonts.shared.line(composed, key, colour: CGColor(gray: 0, alpha: 1))
+        let width = CTLineGetTypographicBounds(line, nil, nil, nil)
+        let reach = Fonts.shared.reach(of: key)
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: caret.x, y: caret.y, width: width + 1, height: caret.height))
+        context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+        context.textPosition = CGPoint(x: caret.x, y: caret.y + reach.above)
+        CTLineDraw(line, context)
+        context.setFillColor(CGColor(gray: 0, alpha: 1))
+        context.fill(CGRect(x: caret.x, y: caret.y + reach.above + 2, width: width, height: 1))
+    }
+
+    private var hasKeyboard: Bool { window?.isKeyWindow == true && window?.firstResponder === self }
+
+    private func restartCaret() {
+        caretOn = true
+        blinking?.invalidate()
+        blinking = Timer.scheduledTimer(withTimeInterval: 0.53, repeats: true) { [weak self] _ in
+            guard let self, let caret = controller?.shown.caret, hasKeyboard else { return }
+            caretOn.toggle()
+            setNeedsDisplay(caret.cg.offsetBy(dx: paperLeft, dy: 0).insetBy(dx: -1, dy: -1))
+        }
+    }
+
+    /// The window has got or lost the keyboard.
+    func keyboardChanged() {
+        needsDisplay = true
+        restartCaret()
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        keyboardChanged()
+        return true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        needsDisplay = true
+        return true
+    }
+
+    override func viewDidMoveToWindow() {
+        if window == nil { blinking?.invalidate() }
+    }
+
+    // MARK: The mouse
+
+    private func place(_ event: NSEvent) -> (x: Double, y: Double) {
+        let p = convert(event.locationInWindow, from: nil)
+        return (p.x - paperLeft, p.y)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        unmarkText()
+        let (x, y) = place(event)
+        controller?.act(follow: false) {
+            if event.modifierFlags.contains(.shift) {
+                $0.extend(x: x, y: y)
+            } else {
+                $0.click(x: x, y: y, count: event.clickCount)
+            }
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        autoscroll(with: event)
+        let (x, y) = place(event)
+        controller?.act(follow: false) { $0.extend(x: x, y: y) }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        controller?.act(follow: false) { $0.release() }
+    }
+
+    override func resetCursorRects() {
+        guard let shown = controller?.shown else { return }
+        let left = paperLeft
+        for page in shown.pages {
+            addCursorRect(page.cg.offsetBy(dx: left, dy: 0).intersection(visibleRect), cursor: .iBeam)
+        }
+        guard let chosen = shown.chosen else { return }
+        addCursorRect(chosen.frame.cg.offsetBy(dx: left, dy: 0), cursor: .arrow)
+        for handle in chosen.handles {
+            let cursor: NSCursor =
+                handle.kind == .right ? .resizeLeftRight : handle.kind == .bottom ? .resizeUpDown : .crosshair
+            addCursorRect(handle.rect.cg.offsetBy(dx: left, dy: 0), cursor: cursor)
+        }
+    }
+
+    // MARK: Keys
+
+    private static let names: [NSEvent.SpecialKey: String] = [
+        .leftArrow: "Left", .rightArrow: "Right", .upArrow: "Up", .downArrow: "Down", .home: "Home",
+        .carriageReturn: "Return", .enter: "Return", .newline: "Return", .tab: "Tab", .backTab: "Tab",
+        .delete: "BackSpace", .backspace: "BackSpace", .deleteForward: "Delete",
+    ]
+    private static let signs = [".": "period", ";": "semicolon", "-": "minus"]
+
+    /// The core's name for a key that does something else than type, or nil.
+    private func name(of event: NSEvent) -> String? {
+        let held = event.modifierFlags
+        var name = event.specialKey.flatMap { Self.names[$0] }
+        if name == nil, held.contains(.command), let sign = event.charactersIgnoringModifiers?.lowercased(),
+            sign.count == 1
+        {
+            name = Self.signs[sign] ?? sign
+        }
+        guard let name else { return nil }
+        // Shift with these is a slip while typing capitals.
+        let shift = held.contains(.shift) && !["Return", "BackSpace", "Delete"].contains(name)
+        return (held.contains(.command) ? "alt+" : "") + (held.contains(.option) ? "super+" : "")
+            + (shift ? "shift+" : "") + name
+    }
+
+    override func keyDown(with event: NSEvent) {
+        NSCursor.setHiddenUntilMouseMoves(true)
+        if composed.isEmpty {
+            switch event.specialKey {
+            case .pageUp?: return scrollPage(by: -1)
+            case .pageDown?: return scrollPage(by: 1)
+            case .end?: return scrollToEnd()
+            default: break
+            }
+            if let name = name(of: event) {
+                controller?.act { if !$0.key(name) { NSSound.beep() } }
+                return
+            }
+        }
+        interpretKeyEvents([event])
+    }
+
+    private func scrollPage(by pages: Double) {
+        guard let clip = enclosingScrollView?.contentView else { return }
+        controller?.scroll(to: clip.bounds.minY + pages * (clip.bounds.height - 16))
+    }
+
+    private func scrollToEnd() { controller?.scroll(to: bounds.height) }
+
+    // MARK: Typing (NSTextInputClient)
+
+    private func text(_ string: Any) -> String {
+        (string as? NSAttributedString)?.string ?? string as? String ?? ""
+    }
+
+    func insertText(_ string: Any, replacementRange: NSRange) {
+        composed = ""
+        let typed = text(string).replacingOccurrences(of: "\n", with: "\r")
+        guard !typed.isEmpty else { return needsDisplay = true }
+        controller?.act { $0.type(typed) }
+    }
+
+    func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        composed = text(string)
+        needsDisplay = true
+    }
+
+    func unmarkText() {
+        guard !composed.isEmpty else { return }
+        insertText(composed, replacementRange: NSRange(location: NSNotFound, length: 0))
+        inputContext?.discardMarkedText()
+    }
+
+    func hasMarkedText() -> Bool { !composed.isEmpty }
+    func markedRange() -> NSRange {
+        composed.isEmpty ? NSRange(location: NSNotFound, length: 0) : NSRange(location: 0, length: composed.utf16.count)
+    }
+    func selectedRange() -> NSRange { NSRange(location: composed.utf16.count, length: 0) }
+    func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }
+    func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? { nil }
+    func characterIndex(for point: NSPoint) -> Int { NSNotFound }
+
+    /// Where the input method's window goes: under the insertion point.
+    func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
+        guard let window, let caret = controller?.shown.caret else { return .zero }
+        return window.convertToScreen(convert(caret.cg.offsetBy(dx: paperLeft, dy: 0), to: nil))
+    }
+
+    /// Keys that mean something in other text views and nothing here.
+    override func doCommand(by selector: Selector) {}
+
+    // MARK: The Edit menu
+
+    @objc func undo(_ sender: Any?) { controller?.act { $0.key("alt+z") } }
+    @objc func cut(_ sender: Any?) { controller?.copy(with: "alt+x") }
+    @objc func copy(_ sender: Any?) { controller?.copy(with: "alt+c") }
+    @objc func paste(_ sender: Any?) { controller?.paste() }
+    @objc func delete(_ sender: Any?) { controller?.act { $0.clear() } }
+    override func selectAll(_ sender: Any?) { controller?.act(follow: false) { $0.key("alt+a") } }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard let controller else { return false }
+        switch item.action {
+        case #selector(undo):
+            item.title = controller.session.undoItem
+            return item.title != "Can't Undo"
+        case #selector(cut), #selector(copy(_:)), #selector(delete): return controller.hasSelection
+        default: return true
+        }
+    }
+}

@@ -1,0 +1,274 @@
+import AppKit
+import Core
+
+/// A menu item that does something with the front document.
+final class CommandItem: NSMenuItem {
+    struct State {
+        var enabled = true
+        var checked = false
+        var title: String?
+    }
+
+    let command: (DocumentWindowController) -> Void
+    private let look: (DocumentWindowController) -> State
+
+    /// `key` is a letter or sign, with Command; `shift` with Shift as well.
+    init(
+        _ title: String, _ key: String = "", shift: Bool = false,
+        state: @escaping (DocumentWindowController) -> State = { _ in State() },
+        command: @escaping (DocumentWindowController) -> Void
+    ) {
+        (self.command, look) = (command, state)
+        super.init(title: title, action: #selector(DocumentWindowController.runCommand), keyEquivalent: key)
+        keyEquivalentModifierMask = shift ? [.command, .shift] : .command
+    }
+
+    required init(coder: NSCoder) { fatalError("made in code") }
+
+    func state(for controller: DocumentWindowController) -> State { look(controller) }
+}
+
+/// The menu bar: WriteNow's menus and keys (spec/menus.md), with the Mac's own around them.
+/// Superscript has Command-H, as in WriteNow, so Hide has no key.
+final class MainMenu: NSObject, NSMenuDelegate {
+    static let shared = MainMenu()
+
+    let bar = NSMenu()
+    private let fonts = NSMenu(title: "Font")
+    private let paragraphStyles = NSMenu(title: "Paragraph Styles")
+    private let characterStyles = NSMenu(title: "Character Styles")
+
+    private override init() {
+        super.init()
+        for menu in [application, file, edit, format, custom, fonts, size, style, view, window] { add(menu) }
+        for menu in [fonts, paragraphStyles, characterStyles] { menu.delegate = self }
+    }
+
+    private func add(_ menu: NSMenu) {
+        let item = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
+        item.submenu = menu
+        bar.addItem(item)
+    }
+
+    private func menu(_ title: String, _ items: [NSMenuItem]) -> NSMenu {
+        let menu = NSMenu(title: title)
+        menu.items = items
+        return menu
+    }
+
+    // MARK: Kinds of item
+
+    private var line: NSMenuItem { .separator() }
+
+    /// One of AppKit's own commands, for whatever is in front.
+    private func usual(_ title: String, _ action: Selector, _ key: String = "", shift: Bool = false) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.keyEquivalentModifierMask = shift ? [.command, .shift] : .command
+        return item
+    }
+
+    /// A command that is a key in the core.
+    private func pressing(_ title: String, _ name: String, _ key: String, shift: Bool = false) -> NSMenuItem {
+        CommandItem(title, key, shift: shift) { $0.act { $0.key(name) } }
+    }
+
+    private func item(
+        _ title: String, _ key: String = "", shift: Bool = false,
+        checked: @escaping (DocumentWindowController) -> Bool = { _ in false }, _ change: @escaping (Session) -> Void
+    ) -> NSMenuItem {
+        CommandItem(title, key, shift: shift, state: { .init(checked: checked($0)) }) { $0.act(change) }
+    }
+
+    private func holding(_ submenu: NSMenu) -> NSMenuItem {
+        let item = NSMenuItem(title: submenu.title, action: nil, keyEquivalent: "")
+        item.submenu = submenu
+        return item
+    }
+
+    // MARK: The menus
+
+    private var application: NSMenu {
+        let services = NSMenu(title: "Services")
+        NSApp.servicesMenu = services
+        return menu("WriteThen", [
+            usual("About WriteThen", #selector(NSApplication.orderFrontStandardAboutPanel)), line,
+            holding(services), line,
+            usual("Hide WriteThen", #selector(NSApplication.hide)),
+            usual("Hide Others", #selector(NSApplication.hideOtherApplications)),
+            usual("Show All", #selector(NSApplication.unhideAllApplications)), line,
+            usual("Quit WriteThen", #selector(NSApplication.terminate), "q"),
+        ])
+    }
+
+    private var file: NSMenu {
+        menu("File", [
+            usual("New", #selector(NSDocumentController.newDocument), "n"),
+            usual("Open…", #selector(NSDocumentController.openDocument), "o"),
+            CommandItem("Insert Document/Graphic…") { $0.chooseInsertion() }, line,
+            usual("Close", #selector(NSWindow.performClose), "w"),
+            usual("Save", #selector(NSDocument.save(_:)), "s"),
+            usual("Save As…", #selector(NSDocument.saveAs)),
+            usual("Revert to Saved", #selector(NSDocument.revertToSaved)), line,
+            usual("Print…", #selector(NSDocument.printDocument), "p"),
+        ])
+    }
+
+    private var edit: NSMenu {
+        menu("Edit", [
+            usual("Can't Undo", #selector(PageView.undo), "z"), line,
+            usual("Cut", #selector(NSText.cut), "x"), usual("Copy", #selector(NSText.copy(_:)), "c"),
+            usual("Paste", #selector(NSText.paste), "v"), usual("Clear", #selector(NSText.delete)),
+            usual("Select All", #selector(NSResponder.selectAll), "a"), line,
+            CommandItem("Count…", state: { .init(title: $0.hasSelection ? "Count Selection…" : "Count…") }) {
+                Dialogs.count($0)
+            },
+            CommandItem("Change Case…", "w", shift: true, state: { .init(enabled: $0.hasSelection) }) {
+                Dialogs.changeCase($0)
+            },
+        ])
+    }
+
+    private var format: NSMenu {
+        let table: (DocumentWindowController) -> CommandItem.State = {
+            let item = $0.session.tableItem
+            return .init(
+                enabled: item == .insert || item == .textToTable,
+                title: item == .textToTable ? "Text to Table…" : "Insert Table…")
+        }
+        return menu("Format", [
+            pressing("Insert New Header", "alt+shift+h", "h", shift: true),
+            pressing("Insert New Footer", "alt+shift+f", "f", shift: true),
+            pressing("Insert New Footnote", "alt+shift+n", "n", shift: true), line,
+            CommandItem("Insert Table…", "t", shift: true, state: table) { Dialogs.table($0) },
+            CommandItem("Table to Text", state: { .init(enabled: $0.session.tableItem == .tableToText) }) {
+                $0.act { $0.tableToText() }
+            }, line,
+            item("Insert Page #") { $0.insert(.pageNumber) },
+            CommandItem("Insert Date/Time…") { Dialogs.date($0) },
+            item("Insert Soft Hyphen", "-") { $0.insert(.softHyphen) }, line,
+            item("Page Break", "b", shift: true) { $0.insert(.pageBreak) },
+            item("Column Break") { $0.insert(.columnBreak) },
+            pressing("Keep on Same Page", "alt+shift+k", "k", shift: true),
+            pressing("Allow to Cross Page", "alt+shift+a", "a", shift: true),
+        ])
+    }
+
+    private var custom: NSMenu {
+        menu("Custom", [
+            pressing("Copy Ruler", "alt+1", "1"), pressing("Paste Ruler", "alt+2", "2"), line,
+            pressing("Copy Font-Size-Style", "alt+3", "3"), pressing("Paste Font-Size-Style", "alt+4", "4"), line,
+            holding(paragraphStyles), holding(characterStyles), line,
+            item("Add to Style", "z", shift: true) { $0.addToStyle() },
+        ])
+    }
+
+    private var size: NSMenu {
+        let sizes = [9, 10, 12, 14, 18, 24, 36, 48, 60, 72].map { points in
+            item("\(points) Point", checked: { $0.format.size == points }) { $0.setSize(points) }
+        }
+        return menu("Size", sizes + [
+            line, CommandItem("Other…") { Dialogs.size($0) }, line,
+            pressing("Smaller", "alt+j", "j"), pressing("Larger", "alt+k", "k"),
+        ])
+    }
+
+    private var style: NSMenu {
+        let has = { (style: FontStyle) in { (c: DocumentWindowController) in c.format.style.contains(style) } }
+        let kinds: [(String, Session.StyleItem)] = [
+            ("Single", .single), ("Double", .double), ("Thick", .thick), ("Gray", .gray), ("Charcoal", .charcoal),
+            ("Dashed", .dashed), ("Dotted", .dotted),
+        ]
+        let underlines = kinds.enumerated().map { n, kind in
+            item(kind.0, n == 0 ? "u" : "", checked: { $0.format.underline == n + 1 }) { $0.setStyle(kind.1) }
+        }
+        return menu("Style", [
+            item("Plain Text", "t", checked: { $0.format.style.isEmpty && !$0.format.strike }) { $0.setStyle(.plain) },
+            item("Bold", "b", checked: has(.bold)) { $0.setStyle(.bold) },
+            item("Italic", "i", checked: has(.italic)) { $0.setStyle(.italic) },
+            holding(menu("Underline", underlines)),
+            item("Outline", checked: has(.outline)) { $0.setStyle(.outline) },
+            item("Shadow", checked: has(.shadow)) { $0.setStyle(.shadow) },
+            item("Condense", checked: has(.condense)) { $0.setStyle(.condense) },
+            item("Extend", checked: has(.extend)) { $0.setStyle(.extend) },
+            item("Strike Thru", checked: { $0.format.strike }) { $0.setStyle(.strike) }, line,
+            CommandItem("Color…") { Dialogs.colour($0) }, line,
+            pressing("Superscript", "alt+h", "h"),
+            item("None", checked: { $0.format.vertical == 0 }) { $0.setStyle(.noScript) },
+            pressing("Subscript", "alt+l", "l"),
+        ])
+    }
+
+    private var view: NSMenu {
+        let showing = { (kind: View.Kind) in { (c: DocumentWindowController) in c.shown.view == kind } }
+        return menu("View", [
+            item("Document View", "d", checked: showing(.document)) { $0.show(.document) },
+            item("Header/Footer View", checked: showing(.headerfooter)) { $0.show(.headerfooter) },
+            item("Footnote View", checked: showing(.footnotes)) { $0.show(.footnotes) }, line,
+            CommandItem(
+                "Show Markers", "y", state: { .init(title: $0.session.showsMarkers ? "Hide Markers" : "Show Markers") }
+            ) { $0.act { $0.toggleMarkers() } },
+            CommandItem(
+                "Show Invisibles", ";",
+                state: { .init(title: $0.session.showsInvisibles ? "Hide Invisibles" : "Show Invisibles") }
+            ) { $0.act { $0.toggleInvisibles() } },
+            CommandItem(
+                "Hide Graphics", state: { .init(title: $0.session.hidesGraphics ? "Show Graphics" : "Hide Graphics") }
+            ) { $0.act { $0.toggleGraphics() } },
+        ])
+    }
+
+    private var window: NSMenu {
+        let made = menu("Window", [
+            usual("Minimize", #selector(NSWindow.performMiniaturize), "m"),
+            usual("Zoom", #selector(NSWindow.performZoom)), line,
+            usual("Bring All to Front", #selector(NSApplication.arrangeInFront)),
+        ])
+        NSApp.windowsMenu = made
+        return made
+    }
+
+    // MARK: The menus that differ from document to document
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        let front = NSApp.mainWindow?.windowController as? DocumentWindowController
+        if menu === fonts {
+            fillFonts(front)
+        } else if let front {
+            fillStyles(menu, front.session.styles)
+        } else {
+            menu.removeAllItems()
+        }
+    }
+
+    private func fillFonts(_ front: DocumentWindowController?) {
+        let choose = { (name: String) in
+            let item = CommandItem(name, state: { .init(checked: $0.format.font == name) }) {
+                $0.act { $0.setFont(name) }
+            }
+            return item
+        }
+        fonts.items = Fonts.classic.map(choose) + [line] + Fonts.others.map(choose)
+    }
+
+    private func fillStyles(_ menu: NSMenu, _ styles: Styles) {
+        let paragraphs = menu === paragraphStyles
+        let list = paragraphs ? styles.paragraph : styles.character
+        let items = list.map { style in
+            let item = CommandItem(style.name, state: { _ in .init(checked: style.checked) }) {
+                $0.act {
+                    if paragraphs { $0.setParagraphStyle(style.number) } else { $0.setCharacterStyle(style.number) }
+                }
+            }
+            item.indentationLevel = style.depth ?? 0
+            return item
+        }
+        menu.items =
+            [CommandItem("Remove Changes") { $0.act { $0.removeChanges(fromCharacters: !paragraphs) } }, line] + items
+    }
+
+    /// Without this the styles' menus would be filled for every key pressed.
+    func menuHasKeyEquivalent(
+        _ menu: NSMenu, for event: NSEvent, target: AutoreleasingUnsafeMutablePointer<AnyObject?>,
+        action: UnsafeMutablePointer<Selector?>
+    ) -> Bool { false }
+}

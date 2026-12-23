@@ -1,0 +1,225 @@
+// What the core says a window shows, prints and has set: its JSON (see writethen.h) as values.
+
+public struct Rect: Decodable, Equatable {
+    public var x, y, width, height: Double
+
+    public init(x: Double, y: Double, width: Double, height: Double) {
+        (self.x, self.y, self.width, self.height) = (x, y, width, height)
+    }
+
+    public var right: Double { x + width }
+    public var bottom: Double { y + height }
+}
+
+/// Red, green and blue, 16 bits each.
+public struct Colour: Decodable, Equatable {
+    public let red, green, blue: UInt16
+
+    public init(red: UInt16, green: UInt16, blue: UInt16) {
+        (self.red, self.green, self.blue) = (red, green, blue)
+    }
+
+    public init(from decoder: Decoder) throws {
+        var parts = try decoder.unkeyedContainer()
+        red = try parts.decode(UInt16.self)
+        green = try parts.decode(UInt16.self)
+        blue = try parts.decode(UInt16.self)
+    }
+}
+
+public struct Piece: Decodable {
+    public struct Graphic: Decodable {
+        public let id: Int
+        /// Top, left, bottom and right, from where the picture stands.
+        public let frame, picture: [Double]
+    }
+
+    public let x: Double
+    public let text: String
+    public let font: String
+    public let size: Int
+    public let style: FontStyle
+    public let color: Colour
+    /// How many points it is raised.
+    public let vertical: Double
+    /// 0 none, 1 single, 2 double, 3 thick, 4 gray, 5 charcoal, 6 dashed, 7 dotted.
+    public let underline: Int
+    public let strike: Bool
+    public let graphic: Graphic?
+
+    public var fontKey: FontKey { FontKey(name: font, size: size, style: style) }
+}
+
+public struct Line: Decodable {
+    public struct Icon: Decodable {
+        public enum Marker: String, Decodable {
+            case header, footer, footnote, page, date, time, hyphen
+        }
+        public let marker: Marker
+        public let x, y: Double
+    }
+
+    public struct Invisible: Decodable {
+        public enum Kind: String, Decodable { case space, tab, paragraph }
+        public let kind: Kind
+        public let x, y, width, height: Double
+    }
+
+    public let top, height, baseline: Double
+    public let pieces: [Piece]
+    public let icons: [Icon]?
+    public let invisibles: [Invisible]?
+}
+
+/// What a document's window shows (`wt_view_json`), in points from the view's top left.
+public struct View: Decodable {
+    public enum Kind: String, Decodable { case document, headerfooter, footnotes }
+
+    public struct Fill: Decodable {
+        public let rect: Rect
+        public let color: Colour
+    }
+
+    public struct Bar: Decodable {
+        public let rect: Rect
+        public let footer, even, odd: Bool
+    }
+
+    public struct Chosen: Decodable {
+        public struct Handle: Decodable {
+            public enum Kind: String, Decodable { case right, bottom, corner, inside }
+            public let kind: Kind
+            public let rect: Rect
+        }
+        public let frame: Rect
+        public let handles: [Handle]
+    }
+
+    public let view: Kind
+    public let lines, decorations: [Line]
+    public let highlight, pages, rules, dotted: [Rect]
+    public let caret: Rect?
+    public let bars: [Bar]
+    public let fills: [Fill]
+    public let chosen: Chosen?
+    public let scroll: Double
+    public let alert: String?
+    public let palette: Bool
+
+    /// Whether the alert asks for OK or Cancel; the others only tell something.
+    public var alertCancels: Bool { alert?.contains("delete") ?? false }
+
+    /// The right and bottom of everything in it: how far it can be scrolled.
+    public var size: (width: Double, height: Double) {
+        let places = pages + bars.map(\.rect)
+        return (places.map(\.right).max() ?? 0, places.map(\.bottom).max() ?? 0)
+    }
+
+    /// The pages that reach between `top` and `bottom`: the core lays out the headers, footers
+    /// and notes of the pages in the window only.
+    public func pages(from top: Double, to bottom: Double) -> [Int] {
+        pages.indices.filter { pages[$0].y < bottom && pages[$0].bottom > top }
+    }
+}
+
+/// What the menus check and the ruler shows (`wt_format_json`).
+public struct Format: Decodable {
+    public struct Tab: Decodable, Equatable {
+        public let at: Double
+        /// 0 left, 1 centre, 2 right, 3 decimal.
+        public let kind: Int
+    }
+
+    public struct Ruler: Decodable {
+        /// Where the ruler's 0 is in the view; its other places are points from there.
+        public let origin: Double
+        public let width, left, first, right: Double
+        /// 0 left, 1 justified, 2 centred, 3 right.
+        public let alignment: Int
+        public let spacing: Double
+        public let fixed: Bool
+        public let tabs: [Tab]
+    }
+
+    public let font: String
+    public let size: Int
+    public let style: FontStyle
+    public let underline: Int
+    public let strike: Bool
+    public let vertical: Double
+    public let color: Colour
+    public let ruler: Ruler
+}
+
+/// The printed pages (`wt_print_json`), in points of the paper.
+public struct Printed: Decodable {
+    public struct Box: Decodable {
+        public let x, y, width, height: Double
+        public let fill: Colour
+        public let rules, dotted: [Rect]
+
+        public var rect: Rect { Rect(x: x, y: y, width: width, height: height) }
+    }
+
+    public struct Page: Decodable {
+        public let number: Int
+        public let rule: Rect?
+        public let lines: [Line]
+        public let boxes: [Box]
+    }
+
+    public let paper: [Double]
+    public let scale: Double
+    public let pages: [Page]
+}
+
+/// The Custom menu's styles (`wt_styles_json`).
+public struct Styles: Decodable {
+    public struct Key: Decodable {
+        public let key: Int
+        public let label: String
+    }
+
+    public struct Style: Decodable {
+        public let number: Int
+        public let name: String
+        public let depth: Int?
+        public let checked: Bool
+        public let key: Key?
+    }
+
+    public struct Dialog: Decodable {
+        public enum Kind: String, Decodable { case paragraph, character }
+        public let kind: Kind
+        public let name: String
+        public let editing: Bool
+        public let affects: [Bool]?
+        public let key, next, based_on: Int
+        public let transparent, marker: Bool
+        public let definition: [String?]
+    }
+
+    public struct List: Decodable {
+        public struct Row: Decodable {
+            public let number: Int
+            public let name: String
+            public let depth: Int
+        }
+        public let rows: [Row?]
+        public let selected: Int
+        public let deletable: Bool
+        public let definition: [String?]
+    }
+
+    public let paragraph, character: [Style]
+    public let dialog: Dialog?
+    public let list: List?
+}
+
+/// What Edit ▸ Count… shows (`wt_count_json`).
+public struct Count: Decodable {
+    /// Of the whole document, or else of the selected text.
+    public let entire: Bool
+    public let words, characters, paragraphs: Int
+    public let characters_per_word, words_per_paragraph: String
+}
