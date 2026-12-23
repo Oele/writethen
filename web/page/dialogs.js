@@ -54,8 +54,8 @@ export async function alertBox(message, buttons) {
   return show([element("p", { textContent: message })], [...buttons].reverse());
 }
 
-/** Insert Table: the eight formats as small pictures of a 3 by 3 table. */
-export async function tableDialog() {
+/** Insert Table: the eight formats as small pictures of a 3 by 3 table; Text to Table (`text`) has them alone. */
+export async function tableDialog(text = false) {
   let format = 1;
   const picture = (f) => {
     const [heading, first] = [f >= 5, f >= 7];
@@ -86,7 +86,8 @@ export async function tableDialog() {
     formats.append(button);
   }
   const [columns, rows] = [number(5, 1, 40), number(3, 1, 60)];
-  const answer = await show([formats, field("Columns", columns), field("Rows", rows)]);
+  const size = text ? [] : [field("Columns", columns), field("Rows", rows)];
+  const answer = await show([formats, ...size]);
   return answer === "OK" ? { format, columns: +columns.value, rows: +rows.value } : null;
 }
 

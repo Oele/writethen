@@ -170,7 +170,14 @@ const commands = {
   key: (k) => act((s) => s.say("key", k)),
   call: (f, ...args) => act((s) => s.call(f, ...args)),
   font: (f) => act((s) => s.say("font", f)),
-  table: () => tableDialog().then((t) => t && act((s) => s.call("insert_table", t.format, t.columns, t.rows))),
+  table: () => {
+    const item = session.call("table_item");
+    if (item === 1) {
+      tableDialog().then((t) => t && act((s) => s.call("insert_table", t.format, t.columns, t.rows)));
+    } else if (item === 2) {
+      tableDialog(true).then((t) => t && act((s) => s.call("text_to_table", t.format)));
+    }
+  },
   "alt+shift+t": () => commands.table(),
   size: () => sizeDialog().then((n) => n && act((s) => s.call("size", n))),
   colour: () => colourDialog().then((c) => c && act((s) => s.call("color", ...c))),

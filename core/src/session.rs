@@ -85,6 +85,8 @@ pub const TABLE_TOO_TALL: &str =
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TableDialog {
     pub format: u8,
+    /// The dialog of Text to Table, which has the formats alone (T16).
+    pub text: bool,
     pub columns: String,
     pub rows: String,
     pub rows_field: bool,
@@ -93,8 +95,20 @@ pub struct TableDialog {
 
 impl Default for TableDialog {
     fn default() -> Self {
-        TableDialog { format: 1, columns: "5".into(), rows: "3".into(), rows_field: false, all: true }
+        let (columns, rows) = ("5".into(), "3".into());
+        TableDialog { format: 1, text: false, columns, rows, rows_field: false, all: true }
     }
+}
+
+/// What the Format menu offers for tables where the insertion point is (T9, T16): Insert Table;
+/// Text to Table in its place with text selected; Table to Text in a table, Insert Table then
+/// dimmed; neither in the other views.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TableItem {
+    None,
+    Insert,
+    FromText,
+    ToText,
 }
 
 /// The Borders dialog (T4 to T4e), the table palette's tool 9: which lines take the style
@@ -2093,11 +2107,15 @@ impl<M: Metrics> Session<M> {
     }
 
     /// Format ▸ Insert Table (⇧⌘T): opens its dialog with the first format, 5 columns and 3
-    /// rows, Columns selected (D1, T1).
+    /// rows, Columns selected (D1, T1). With text selected the item is Text to Table, whose
+    /// dialog has the formats alone (T16).
     pub fn open_table_dialog(&mut self) {
-        if self.target == Part::Body && self.view_kind == ViewKind::Document {
-            self.table_dialog = Some(TableDialog::default());
-        }
+        let text = match self.table_item() {
+            TableItem::Insert => false,
+            TableItem::FromText => true,
+            _ => return,
+        };
+        self.table_dialog = Some(TableDialog { text, ..TableDialog::default() });
     }
 
     /// A click in the Insert Table dialog (T1): a format's picture (two rows of four at x
@@ -2106,6 +2124,13 @@ impl<M: Metrics> Session<M> {
     fn table_dialog_click(&mut self, x: i32, y: i32, clicks: u8) {
         let Some(d) = self.table_dialog.as_mut() else { return };
         let near = |at: i32, r: i32, v: i32| (at - r..=at + r).contains(&v);
+        // Text to Table's dialog is lower and stands lower (T16): its pictures are 41 pixels
+        // further down, its buttons at y 283.
+        let y = match () {
+            _ if !d.text => y,
+            _ if y > 260 => y + 82,
+            _ => y - 41,
+        };
         if let Some(k) = [315, 375, 435, 495].iter().position(|&cx| near(cx, 28, x))
             && let Some(row) = [175, 203].iter().position(|&cy| near(cy, 12, y))
         {
@@ -2113,8 +2138,8 @@ impl<M: Metrics> Session<M> {
             return;
         }
         match (x, y) {
-            (350..=386, 320..=342) => (d.rows_field, d.all) = (false, clicks >= 2),
-            (487..=524, 320..=342) => (d.rows_field, d.all) = (true, clicks >= 2),
+            (350..=386, 320..=342) if !d.text => (d.rows_field, d.all) = (false, clicks >= 2),
+            (487..=524, 320..=342) if !d.text => (d.rows_field, d.all) = (true, clicks >= 2),
             (388..=449, 355..=376) => self.table_dialog = None,
             (463..=528, 355..=376) => self.insert_table(),
             _ => {}
@@ -2149,6 +2174,9 @@ impl<M: Metrics> Session<M> {
     /// WriteNow selects all the cells.
     fn insert_table(&mut self) {
         let Some(d) = self.table_dialog.take() else { return };
+        if d.text {
+            return self.text_to_table(d.format);
+        }
         let (Ok(columns), Ok(rows)) = (d.columns.trim().parse::<usize>(), d.rows.trim().parse::<usize>())
         else {
             return;
@@ -2161,14 +2189,61 @@ impl<M: Metrics> Session<M> {
         let frame =
             crate::layout::Frame::new(&self.story.paragraphs[at.paragraph].format, self.width_of(Part::Body));
         let width = (frame.right - frame.left).round() as i32;
-        let mut table = crate::table::new_table(
-            columns,
-            rows,
-            crate::table::Format(d.format),
-            width,
-            &empty,
-            &self.metrics,
+        self.caret(at);
+        let format = crate::table::Format(d.format);
+        let table = crate::table::new_table(columns, rows, format, width, &empty, &self.metrics);
+        self.place_table("Insert Table", table);
+    }
+
+    /// Format ▸ Text to Table: the selected text becomes a table in one of the eight formats, a
+    /// row for each paragraph and a cell for each piece between its tabs, as many columns as the
+    /// paragraph with most pieces has (T16 tabs, ragged, blank). In a cell that takes the place
+    /// of several (the heading of formats 5 to 8) the pieces are paragraphs (T16 format). What
+    /// is left of the first and last paragraph stays before and after the table (T16 word).
+    /// Nothing happens with a table in the selection (untested).
+    pub fn text_to_table(&mut self, format: u8) {
+        if self.target != Part::Body || self.view_kind != ViewKind::Document || self.selection.is_empty() {
+            return;
+        }
+        let (start, end) = (self.selection.start(), self.selection.end());
+        let mut lines = self.story.paragraphs[start.paragraph..=end.paragraph].to_vec();
+        if lines[1..].iter().any(|p| p.table_before.is_some()) {
+            return;
+        }
+        let last = lines.len() - 1;
+        lines[last].split_off(end.offset);
+        lines[0].delete(0..start.offset);
+        // A last paragraph of which only the start is reached gives no row.
+        if last > 0 && end.offset == 0 {
+            lines.pop();
+        }
+        let empty = {
+            let mut paragraph = self.table_paragraph();
+            let f = &mut paragraph.format;
+            (f.left_margin, f.first_line, f.right_margin) = (Twips(0), Twips(0), Twips(0));
+            f.tabs.clear();
+            paragraph
+        };
+        let rows: Vec<Vec<Paragraph>> = lines.into_iter().map(Paragraph::split_at_tabs).collect();
+        let columns = rows.iter().map(Vec::len).max().unwrap_or(1);
+        let frame = crate::layout::Frame::new(
+            &self.story.paragraphs[start.paragraph].format,
+            self.width_of(Part::Body),
         );
+        let width = (frame.right - frame.left).round() as i32;
+        let format = crate::table::Format(format.clamp(1, 8));
+        let mut table = crate::table::new_table(columns, rows.len(), format, width, &empty, &self.metrics);
+        crate::table::fill(&mut table, columns, rows, &empty);
+        crate::table::refit(&mut table, &self.metrics, &[]);
+        self.place_table("Text to Table", table);
+        if self.chosen_cells() == 1 {
+            self.select_cell_text();
+            self.finish();
+        }
+    }
+
+    /// Puts a new table in the selection's place, or gives the alert that it is too tall.
+    fn place_table(&mut self, name: &'static str, mut table: crate::document::Table) {
         for cell in &mut table.cells {
             cell.format.state = crate::table::state::SHOWN;
         }
@@ -2176,8 +2251,33 @@ impl<M: Metrics> Session<M> {
             self.alert = Some(TABLE_TOO_TALL.to_owned());
             return;
         }
-        self.begin("Insert Table");
-        self.delete_selected();
+        let (at, end) = (self.selection.start(), self.selection.end());
+        self.begin(name);
+        // Text to Table: what is left of the first paragraph and of the last keep their own ruler
+        // and, when empty, the format of the text beside them (T16 bold, times). Notes in the
+        // text went into the table with it.
+        if at != end {
+            let paragraphs = &mut self.story.paragraphs;
+            let mut tail = if end.offset == 0 {
+                paragraphs[end.paragraph].clone()
+            } else {
+                let format = format_typed_at(&paragraphs[end.paragraph], end.offset);
+                let mut tail = paragraphs[end.paragraph].split_off(end.offset);
+                tail.set_empty_format(&format);
+                tail
+            };
+            tail.table_before = None;
+            paragraphs.drain(at.paragraph + 1..=end.paragraph);
+            let head = &mut paragraphs[at.paragraph];
+            head.delete(at.offset..head.text().len());
+            let left = at.offset > 0 || at.paragraph == 0 || head.table_before.is_some();
+            if !left {
+                paragraphs.remove(at.paragraph);
+            }
+            paragraphs.insert(at.paragraph + usize::from(left), tail);
+            self.place_table_before(at.paragraph + usize::from(left), table);
+            return;
+        }
         // At a paragraph's start the table goes between it and the one before (T6: in the empty
         // line after "above"); in the first paragraph an empty line stays above it (T1c).
         let paragraphs = &mut self.story.paragraphs;
@@ -2188,8 +2288,14 @@ impl<M: Metrics> Session<M> {
             paragraphs.insert(at.paragraph + 1, tail);
             at.paragraph + 1
         };
-        paragraphs[p].table_before = Some(Box::new(table));
-        paragraphs[p].keep = false;
+        self.place_table_before(p, table);
+    }
+
+    /// A new table before paragraph `p` of the main text, its cells chosen: the end of the step.
+    fn place_table_before(&mut self, p: usize, table: crate::document::Table) {
+        let paragraph = &mut self.story.paragraphs[p];
+        paragraph.table_before = Some(Box::new(table));
+        paragraph.keep = false;
         self.caret(Position::new(p, 0));
         let step = self.undo.take();
         self.retarget(Part::Cell(p, 0));
@@ -2218,6 +2324,48 @@ impl<M: Metrics> Session<M> {
             let first = self.story.marks_before(p, None);
             self.rest.detach(first, first + table.marks());
         }
+        self.finish();
+    }
+
+    /// Format ▸ Table to Text: the table with the insertion point becomes lines of text, all of
+    /// it selected (T9 cell, pair). A row gives a line, a tab between its cells; a cell of more
+    /// paragraphs breaks the line at each (T9 lines). The lines are in Body Style, whatever the
+    /// rulers in the cells and round the table (T9 rulers). Dimmed outside a table (T9 text).
+    pub fn table_to_text(&mut self) {
+        let Part::Cell(p, _) = self.target else { return };
+        if self.view_kind != ViewKind::Document {
+            return;
+        }
+        self.begin("Table to Text");
+        let step = self.undo.take();
+        self.retarget(Part::Body);
+        self.undo = step;
+        let Some(table) = self.story.paragraphs[p].table_before.take() else { return };
+        let body = self.rest.styles.get(style::BODY).and_then(|s| s.para.clone());
+        let ruler = ParaFormat { style: 0, ..body.unwrap_or_default() };
+        let mut lines: Vec<Paragraph> = Vec::new();
+        let mut row = None;
+        for cell in table.cells {
+            let same_row = row == Some(cell.rect.top);
+            row = Some(cell.rect.top);
+            for (i, mut paragraph) in cell.story.paragraphs.into_iter().enumerate() {
+                paragraph.format = ruler.clone();
+                match lines.last_mut() {
+                    Some(line) if i == 0 && same_row => {
+                        let end = line.text().len();
+                        let format = format_typed_at(line, end);
+                        line.insert(end, "\t", &format);
+                        line.join(paragraph);
+                    }
+                    _ => lines.push(paragraph),
+                }
+            }
+        }
+        lines.iter_mut().for_each(Paragraph::end_with_mark);
+        let after = p + lines.len();
+        self.story.paragraphs.splice(p..p, lines);
+        self.selection =
+            Selection { anchor: Position::new(p, 0), active: Position::new(after, 0), goal_x: None };
         self.finish();
     }
 
@@ -2450,12 +2598,24 @@ impl<M: Metrics> Session<M> {
     pub fn insert_table_with(&mut self, format: u8, columns: usize, rows: usize) {
         self.table_dialog = Some(TableDialog {
             format: format.clamp(1, 8),
+            text: false,
             columns: columns.to_string(),
             rows: rows.to_string(),
             rows_field: false,
             all: false,
         });
         self.insert_table();
+    }
+
+    /// The Format menu's item for tables.
+    pub fn table_item(&self) -> TableItem {
+        match self.target {
+            _ if self.view_kind != ViewKind::Document => TableItem::None,
+            Part::Cell(..) => TableItem::ToText,
+            Part::Body if self.selection.is_empty() => TableItem::Insert,
+            Part::Body => TableItem::FromText,
+            _ => TableItem::None,
+        }
     }
 
     /// Whether the table palette shows: while the insertion point is in a table (T3c).
@@ -3916,6 +4076,7 @@ impl<M: Metrics> Session<M> {
             90 if y == 107 => self.clear(),
             135 | 139 => match y {
                 91 => self.open_table_dialog(),
+                107 => self.table_to_text(),
                 139 => self.insert_special(special::PAGE_NUMBER),
                 155 => self.open_date_time(),
                 171 => self.insert_special(special::SOFT_HYPHEN),
@@ -4933,6 +5094,7 @@ mod tests {
                 "T4g" => ("T4g", "table4"),
                 "T8" if ["whole", "again"].contains(&name) => ("T8", "one"),
                 "T8" => ("T8", "two"),
+                "T9" if name == "rulers" => ("T9", "rulers"),
                 _ => (experiment, "table3"),
             };
             let file = lab.join("sources").join(source).join(file);
@@ -4959,7 +5121,7 @@ mod tests {
         };
         for experiment in [
             "T1", "T1c", "T2", "T3", "T3b", "T3c", "T3e", "T3f", "T4", "T4b", "T4c", "T4d", "T4e", "T4f",
-            "T4g", "T4h", "T5", "T8", "T10", "T11", "T12", "T13", "T14", "T15",
+            "T4g", "T4h", "T5", "T8", "T9", "T10", "T11", "T12", "T13", "T14", "T15", "T16",
         ] {
             let Ok(dir) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut names: Vec<String> = dir
@@ -4968,16 +5130,8 @@ mod tests {
                 .collect();
             names.sort();
             for name in names {
-                // T1 f5: the run in which the Mac began to fail; WriteNow saved no table. The
-                // others: docs/deviations.md.
-                if matches!(
-                    (experiment, name.as_str()),
-                    ("T1", "f5")
-                        | ("T3", "tool5" | "tool6")
-                        | ("T3b", "cut5" | "tool6")
-                        | ("T3c", "split" | "merge")
-                        | ("T5", "cellcut")
-                ) {
+                // T1 f5: the run in which the Mac began to fail; WriteNow saved no table.
+                if matches!((experiment, name.as_str()), ("T1", "f5")) {
                     continue;
                 }
                 let Ok(data) = std::fs::read(lab.join("docs").join(experiment).join(format!("{name}.wn")))
@@ -4988,7 +5142,8 @@ mod tests {
                 let log =
                     std::fs::read_to_string(lab.join("docs").join(experiment).join(format!("{name}.log")))
                         .unwrap();
-                let in_opened = ["T3e", "T5", "T8", "T10", "T11", "T12", "T14", "T15"].contains(&experiment)
+                let in_opened = ["T3e", "T5", "T8", "T9", "T10", "T11", "T12", "T14", "T15"]
+                    .contains(&experiment)
                     || experiment.starts_with("T4");
                 let mut session = match opened(experiment, &name) {
                     Some(doc) if in_opened && name != "fresh" => Session::open(doc, &metrics),
@@ -5008,6 +5163,25 @@ mod tests {
                     }
                     Ok(()) => {}
                 }
+                {
+                    let formats = |doc: &Document| -> Vec<String> {
+                        let line = |p: &Paragraph| format!("{:?} {:?}", p.runs(), p.format);
+                        let paragraphs = doc.body.paragraphs.iter();
+                        paragraphs
+                            .flat_map(|p| {
+                                let cells = p.table_before.iter().flat_map(|t| &t.cells);
+                                let mut all: Vec<_> =
+                                    cells.flat_map(|c| c.story.paragraphs.iter().map(line)).collect();
+                                all.push(line(p));
+                                all
+                            })
+                            .collect()
+                    };
+                    let (ours, theirs) = (formats(&session.document()), formats(&theirs));
+                    for (a, b) in ours.iter().zip(&theirs).filter(|(a, b)| a != b) {
+                        failures.push(format!("{experiment} {name}:\n  WriteNow {b}\n  ours     {a}"));
+                    }
+                }
                 let (mut ours, theirs) = (shape(&session.document()), shape(&theirs));
                 // With nothing edited, or that undone, WriteNow still saved the choice of cells
                 // the opened file had.
@@ -5019,7 +5193,7 @@ mod tests {
                         | ("T4f", "marks")
                         | ("T4h", "pairdel")
                         | ("T5", "sclick")
-                ) || ["T5", "T8", "T10"].contains(&experiment)
+                ) || ["T5", "T8", "T9", "T10"].contains(&experiment)
                     && name.starts_with("undo")
                     && name != "undoinsert"
                 {

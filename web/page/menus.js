@@ -7,6 +7,12 @@ const named = (label, command, k) => ({ label, key: k, run: (c) => c[command]() 
 const style = (label, item, k) => ({ label, key: k, run: (c) => c.call("style", item) });
 const FONTS = ["Chicago", "Courier", "Geneva", "Helvetica", "Monaco", "New York", "Palatino", "Symbol", "Times"];
 
+// Insert Table, or Text to Table while text is selected; Table to Text while in a table.
+const tableItems = (item) => [
+  { ...named(item === 2 ? "Text to Table…" : "Insert Table…", "table", "alt+shift+t"), off: item !== 1 && item !== 2 },
+  { ...call("Table to Text", "table_to_text"), off: item !== 3 },
+];
+
 const MENUS = {
   File: () => [named("New", "new"), named("Open…", "open", "alt+o"), LINE, named("Save", "save", "alt+s")],
   Edit: (s) => {
@@ -16,9 +22,10 @@ const MENUS = {
       key("Cut", "alt+x"), key("Copy", "alt+c"), key("Paste", "alt+v"), LINE, key("Select All", "alt+a"),
     ];
   },
-  Format: () => [
+  Format: (s) => [
     key("Insert New Header", "alt+shift+h"), key("Insert New Footer", "alt+shift+f"),
-    key("Insert New Footnote", "alt+shift+n"), LINE, named("Insert Table…", "table", "alt+shift+t"), LINE,
+    key("Insert New Footnote", "alt+shift+n"), LINE,
+    ...tableItems(s.call("table_item")), LINE,
     call("Insert Page #", "insert", 0), named("Insert Date/Time…", "date"),
     { ...call("Insert Soft Hyphen", "insert", 1), key: "alt+minus" }, LINE,
     { ...call("Page Break", "insert", 2), key: "alt+shift+b" }, call("Column Break", "insert", 3),

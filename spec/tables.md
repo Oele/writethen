@@ -21,7 +21,7 @@ The eight formats, as the cells of a 2 by 2 table (T1c) and of a 3 by 3 one (T2 
 | 3 | columns, dotted rows | no line between the rows |
 | 4 | dotted grid | no lines |
 | 5 | a heading row over the grid | the first row one cell as wide as the table |
-| 6 | a black heading row | as 5, the heading black |
+| 6 | a black heading row | as 5, the heading black, text typed in it white (T1 f6, T2 heading) |
 | 7 | a heading row and an empty first column | as 5; the first column below the heading is one cell (T2 f7big) |
 | 8 | a black heading and a black first column | as 7, the heading and the first column black (T2 f8big) |
 
@@ -118,8 +118,30 @@ With several cells chosen (T12, A1 to B2 of the 3 by 3 table, each once; T5):
 | Insert New Footnote | the reference goes before the first one's text (T12 note) |
 | Page Number | as typing (T12 page) |
 
+## Text to Table
+
+While text is selected, Insert Table is called Text to Table (⇧⌘T). Its dialog, "Text To Table:", has the eight formats, Cancel and OK (its first picture's middle at (315, 216), the rows 28 pixels apart, the buttons at y 283). T16: 19 variants, each once in a new document; the core replays all of them, formats included.
+
+- A row for each selected paragraph, also an empty one (blank), and a cell for each piece between tabs; as many columns as the paragraph with the most has, the cells without a piece empty (tabs, ragged, lines, six). The columns are as wide as Insert Table's: ⌈w/n⌉ points, w the width between the first paragraph's margins (margins).
+- The selection is taken as it is, not widened to whole paragraphs: with "two" of "one two three" selected, "one " stays before the table and " three" after it (word); from inside "a→b" to inside "c→d" the pieces were "", "b" and "c", and "→d" stayed after the table (part). A selection that ends at the start of a paragraph gives no row for that one, and no empty line comes there (middle).
+- What is left before and after keeps its ruler; an empty line has the format of the text beside it (bold, allbold, times).
+- The cells' paragraphs are in Table Style, but with margins of 0 and no tabs, so their text stands 4 points further left than in a table from Insert Table; a centred line comes left-aligned (ruler, margins). The characters keep their formats.
+- In the heading of the formats 5 to 8, one cell, the pieces of the first line become paragraphs (format, times: format 6); in a black cell the text becomes white.
+- All cells are chosen afterwards: "z" typed emptied them and went into the first (typed). The step is "Undo Text to Table" (undo).
+
+## Table to Text
+
+Format ▸ Table to Text is dimmed unless the insertion point or the choice is in a table (T9 text; Insert Table is dimmed there instead). T9: each variant once, in an opened document of "above", a 3 by 3 table and "below"; the core replays all of them, formats included.
+
+- The whole table becomes text, also with one or two cells chosen (cell, pair): a line for each row, a tab between its cells ("A1→B1→C1"). An empty cell leaves nothing between its tabs (blank).
+- A cell of several paragraphs breaks the line at each of them: with "A1", "q" in A1 the lines are "A1" and "q→B1→C1" (lines). A1 to B2 joined into one cell gave "A1", "B1", "A2", "B2→C1", "C2" and the third row: a cell goes on the line of the cell before it when their upper edges are at the same height, and starts a line otherwise (merged; cut, whose lower half, empty, came as an empty line after "A2→B2→C2").
+- The lines are in Body Style with its ruler, whatever the rulers in the cells and of the paragraphs round the table; the characters keep their formats, and a tab has that of the text before it (rulers).
+- The new lines are selected, with the last one's mark (cell). The step is "Undo Table to Text"; Undo puts the table back with the insertion point in the cell where it was (undo).
+- With the table within a larger selection, from "above" to "below", the item is not dimmed, and choosing it ended WriteNow with a system error (across, once; [deviations](../docs/deviations.md)).
+
 ## Open questions
 
+- Text to Table with a table in the selection (the item is not dimmed, T9 across; the core does nothing), and with footnotes or breaks in it (the core keeps the notes in the cells and drops the breaks).
 - What Undo does after Tab past the last cell has added a row (the core then has nothing to undo).
 - ↑, ↓ and ⇧Tab with several cells chosen (the core takes ↑ as ←, ↓ as →, and goes to the cell before the first).
 - What tool 2 does when the rows' upper edge crosses a cell.

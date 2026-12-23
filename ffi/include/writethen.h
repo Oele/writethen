@@ -166,7 +166,9 @@ uint32_t wt_date_time(WtSession *session, int32_t action);
 
 /* Tables. wt_insert_table: Format ▸ Insert Table with the dialog's choices (format 1-8, the
    dialog's pictures row by row; columns; rows); a table too tall for a page brings the view's
-   "alert" instead. wt_table_tool: the palette's tools 1-7 from the top (add columns, add rows,
+   "alert" instead. wt_table_item: the Format menu's item, 0 none, 1 Insert Table, 2 Text to Table
+   (text is selected), 3 Table to Text (in a table); wt_text_to_table and wt_table_to_text run the
+   last two. wt_table_tool: the palette's tools 1-7 from the top (add columns, add rows,
    remove columns, remove rows, cut cells into rows, into columns, join the chosen cells);
    returns 1 for what WriteThen does not do yet, else 0. wt_table_fill: tool 8, a colour for the chosen
    cells. wt_table_borders: tool 9, the Borders dialog's OK with six line styles, for the top,
@@ -176,6 +178,9 @@ uint32_t wt_date_time(WtSession *session, int32_t action);
    and drags across them (wt_extend) choose cells; Tab and shift+Tab (wt_key) move between
    them. */
 void wt_insert_table(WtSession *session, uint8_t format, uint32_t columns, uint32_t rows);
+int32_t wt_table_item(WtSession *session);
+void wt_text_to_table(WtSession *session, uint8_t format);
+void wt_table_to_text(WtSession *session);
 int32_t wt_table_tool(WtSession *session, int32_t tool);
 void wt_table_fill(WtSession *session, uint16_t red, uint16_t green, uint16_t blue);
 void wt_table_borders(WtSession *session, const int32_t styles[6]);

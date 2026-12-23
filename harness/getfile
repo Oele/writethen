@@ -13,9 +13,7 @@ machfs. Save first, then call this: the file appears once the Mac has written it
 practice is right after the Save dialog closes. Needs machfs (run it with WRITETHEN_PYTHON).
 """
 import os
-import shutil
 import sys
-import tempfile
 import time
 
 import machfs
@@ -25,10 +23,9 @@ DISK = os.path.join(LAB, "run", "run.dsk")
 
 
 def snapshot():
-    with tempfile.NamedTemporaryFile(dir=os.path.join(LAB, "run"), suffix=".snap") as tmp:
-        shutil.copyfile(DISK, tmp.name)
-        with open(tmp.name, "rb") as f:
-            raw = f.read()
+    # Straight into memory: a copy on disk at every try kept the host's disk busy.
+    with open(DISK, "rb") as f:
+        raw = f.read()
     vol = machfs.Volume()
     vol.read(raw)
     return vol

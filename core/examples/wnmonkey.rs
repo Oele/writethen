@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use writethen_core::document::{Break, Document};
 use writethen_core::format::Rgb;
 use writethen_core::layout::ScreenMetrics;
-use writethen_core::session::{Case, Session, StyleCommand, ViewKind};
+use writethen_core::session::{Case, Session, StyleCommand, TableItem, ViewKind};
 use writethen_core::table::line;
 
 static PLACE: Mutex<String> = Mutex::new(String::new());
@@ -80,7 +80,7 @@ const WORDS: [&str; 9] = [
 
 fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
     let (x, y) = (n.next(620) as f64, n.next(900) as f64);
-    match n.next(40) {
+    match n.next(42) {
         0..=9 => {
             let word = n.of(&WORDS);
             s.type_text(word);
@@ -157,6 +157,21 @@ fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
         38 => {
             s.change_case(Case::Upper);
             "case".to_owned()
+        }
+        39 => match s.table_item() {
+            TableItem::FromText => {
+                let format = 1 + n.next(8) as u8;
+                s.text_to_table(format);
+                format!("text to table {format}")
+            }
+            item => {
+                s.table_to_text();
+                format!("table to text {item:?}")
+            }
+        },
+        40 => {
+            s.clear();
+            "clear".to_owned()
         }
         _ => {
             s.undo();

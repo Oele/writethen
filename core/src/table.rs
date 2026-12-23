@@ -1,8 +1,8 @@
 //! Tables (Format ▸ Insert Table; spec/file-format.md, experiments T1 and T1c): new tables in
 //! the dialog's eight formats, where each cell's text goes, and how high the rows are.
 
-use crate::document::{Cell, CellFormat, CellRect, Paragraph, Story, Table};
-use crate::format::Rgb;
+use crate::document::{Break, Cell, CellFormat, CellRect, Paragraph, Story, Table};
+use crate::format::{CharFormat, Rgb};
 use crate::layout::Metrics;
 use crate::navigate::Layout;
 use crate::units::Twips;
@@ -47,6 +47,14 @@ pub fn new_table(
     let (columns, rows) = (columns.max(1), rows.max(1));
     let w = column_width(width, columns);
     let story = Story { paragraphs: vec![empty.clone()] };
+    // Text in a black cell is white (T1 f6, f8, T2 heading).
+    let white = {
+        let mut paragraph = empty.clone();
+        let format = CharFormat { color: Rgb::WHITE, ..empty.format_at(0).clone() };
+        paragraph.set_empty_format(&format);
+        Story { paragraphs: vec![paragraph] }
+    };
+    let story_on = |fill: Rgb| if fill == Rgb::BLACK { white.clone() } else { story.clone() };
     let line = Layout::new(&story, metrics, Twips::points(w) - Twips::points(2 * INSET as i32)).height();
     let h = (line + 2.0 * INSET).round() as i32;
     let mut cells = Vec::new();
@@ -61,7 +69,7 @@ pub fn new_table(
         if r == 0 && format.merged_heading() {
             let fill = if matches!(format.0, 6 | 8) { Rgb::BLACK } else { Rgb::WHITE };
             let format = CellFormat { state: 1, fill, ..CellFormat::default() };
-            cells.push(Cell { kind: 2, format, rect: rect(0, columns), story: story.clone() });
+            cells.push(Cell { kind: 2, format, rect: rect(0, columns), story: story_on(fill) });
             continue;
         }
         for c in 0..columns {
@@ -86,7 +94,8 @@ pub fn new_table(
                     f.fill = Rgb::BLACK;
                 }
             }
-            cells.push(Cell { kind: 2, format: f, rect, story: story.clone() });
+            let story = story_on(f.fill);
+            cells.push(Cell { kind: 2, format: f, rect, story });
         }
     }
     let right = cells.iter().map(|c| c.rect.right).max().unwrap_or(0);
@@ -95,6 +104,36 @@ pub fn new_table(
         format: CellFormat { state: 0, borders: [[0, 0]; 4], ..CellFormat::default() },
         rect: CellRect { top: 0, left: 0, bottom, right },
         cells,
+    }
+}
+
+/// Puts the pieces of `rows` in the cells of a new table of `columns` columns (Text to Table): a
+/// cell over the places of several gets them as paragraphs, row by row; in a black cell they turn
+/// white (T16 format). The pieces get the ruler of `empty`.
+pub fn fill(table: &mut Table, columns: usize, rows: Vec<Vec<Paragraph>>, empty: &Paragraph) {
+    let step = |size: i16, n: usize| (i32::from(size) - 1) / n.max(1) as i32;
+    let (across, down) = (step(table.rect.right, columns), step(table.rect.bottom, rows.len()));
+    let mut stories: Vec<Vec<Paragraph>> = vec![Vec::new(); table.cells.len()];
+    for (r, row) in rows.into_iter().enumerate() {
+        for (c, mut piece) in row.into_iter().enumerate() {
+            let (x, y) = (c as i32 * across + 1, r as i32 * down + 1);
+            let holds = |at: i32, from: i16, to: i16| (i32::from(from)..i32::from(to)).contains(&at);
+            let inside = |k: &CellRect| holds(x, k.left, k.right) && holds(y, k.top, k.bottom);
+            let Some(at) = table.cells.iter().rposition(|k| inside(&k.rect)) else { continue };
+            piece.format = empty.format.clone();
+            (piece.keep, piece.break_before, piece.table_before) = (false, Break::None, None);
+            if table.cells[at].format.fill == Rgb::BLACK {
+                piece.change_format(0..piece.text().len(), |f| CharFormat { color: Rgb::WHITE, ..f.clone() });
+            }
+            stories[at].push(piece);
+        }
+    }
+    for (cell, mut paragraphs) in table.cells.iter_mut().zip(stories) {
+        let last = paragraphs.len().saturating_sub(1);
+        paragraphs[..last].iter_mut().for_each(Paragraph::end_with_mark);
+        if !paragraphs.is_empty() {
+            cell.story = Story { paragraphs };
+        }
     }
 }
 

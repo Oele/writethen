@@ -11,7 +11,7 @@ use std::ffi::{CStr, CString, c_char, c_void};
 use writethen_core::format::{Alignment, CharFormat, LineSpacing, TabKind, Underline, VerticalPosition};
 use writethen_core::layout::Metrics;
 use writethen_core::print;
-use writethen_core::session::{Session, ViewKind};
+use writethen_core::session::{Session, TableItem, ViewKind};
 use writethen_core::units::Twips;
 use writethen_core::view::{Piece, View};
 
@@ -830,6 +830,44 @@ pub unsafe extern "C" fn wt_insert_table(session: *mut WtSession, format: u8, co
     }
 }
 
+/// What the Format menu offers for tables: 0 nothing, 1 Insert Table, 2 Text to Table (text is
+/// selected), 3 Table to Text (the insertion point is in a table).
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_table_item(session: *mut WtSession) -> i32 {
+    match unsafe { self::session(session) }.map(|s| s.table_item()) {
+        None | Some(TableItem::None) => 0,
+        Some(TableItem::Insert) => 1,
+        Some(TableItem::FromText) => 2,
+        Some(TableItem::ToText) => 3,
+    }
+}
+
+/// Format ▸ Text to Table with the dialog's choice, `format` 1 to 8: a row for each selected
+/// paragraph, a cell for each piece between tabs.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_text_to_table(session: *mut WtSession, format: u8) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.text_to_table(format);
+    }
+}
+
+/// Format ▸ Table to Text: the table with the insertion point becomes lines of text.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_table_to_text(session: *mut WtSession) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.table_to_text();
+    }
+}
+
 /// The table palette, shown while `wt_view_json`'s "palette" is true: tools 1 to 7 from the
 /// top (add columns, add rows, remove columns, remove rows, cut into rows, cut into columns,
 /// join the chosen cells). Returns 0, or 1 for what WriteThen does not do yet. Alerts come up in
@@ -1361,6 +1399,25 @@ mod tests {
                 json.contains(&format!(r#""highlight":[{{"x":{},"y":89,"width":14,"#, x0 + 7.0)),
                 "{json}"
             );
+            wt_session_free(s);
+        }
+    }
+
+    /// Text to Table and Table to Text, and what the Format menu offers before and after.
+    #[test]
+    fn text_and_tables() {
+        let s = wt_session_new(metrics());
+        unsafe {
+            assert_eq!(wt_table_item(s), 1);
+            wt_type(s, c"a\tb\rc".as_ptr());
+            assert_eq!(wt_key(s, c"alt+a".as_ptr()), 0);
+            assert_eq!(wt_table_item(s), 2);
+            wt_text_to_table(s, 1);
+            assert_eq!((wt_table_item(s), wt_chosen_cells(s)), (3, 4));
+            assert_eq!(take(wt_undo_item(s)), "Undo Text to Table");
+            wt_table_to_text(s);
+            assert_eq!(wt_table_item(s), 2);
+            assert_eq!(take(wt_undo_item(s)), "Undo Table to Text");
             wt_session_free(s);
         }
     }

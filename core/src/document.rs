@@ -313,6 +313,20 @@ impl Paragraph {
         tail
     }
 
+    /// The pieces of the text between its tabs, each a paragraph with this one's ruler and no
+    /// mark.
+    pub fn split_at_tabs(mut self) -> Vec<Paragraph> {
+        let mut pieces = Vec::new();
+        while let Some(tab) = self.text.find('\t') {
+            let mut rest = self.split_off(tab);
+            rest.delete(0..1);
+            pieces.push(std::mem::replace(&mut self, rest));
+        }
+        pieces.push(self);
+        pieces.iter_mut().for_each(|p| p.mark = None);
+        pieces
+    }
+
     /// Another paragraph now follows this one, a story's last: it gets a mark, in the format of
     /// its end.
     pub fn end_with_mark(&mut self) {

@@ -63,8 +63,8 @@ The Undo item names what it would undo; "Can't Undo" is its text when there is n
 | Insert New Footer | ⇧⌘F |
 | Insert New Footnote | ⇧⌘N |
 | — | |
-| Insert Table | ⇧⌘T |
-| Table to Text *(off)* | |
+| Insert Table; Text to Table with text selected; off in a table | ⇧⌘T |
+| Table to Text *(off outside a table)* | |
 | — | |
 | Insert Page # | |
 | Insert Date/Time… | |

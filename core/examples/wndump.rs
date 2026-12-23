@@ -57,7 +57,8 @@ fn story(indent: &str, s: &writethen_core::document::Story) {
             }
             let f = &p.format;
             println!(
-                "{indent}   ¶{i} {:?} spacing {:?} left {:?} first {:?} right {:?} tabs [{}]",
+                "{indent}   ¶{i} style {} {:?} spacing {:?} left {:?} first {:?} right {:?} tabs [{}]",
+                f.style,
                 f.alignment,
                 f.line_spacing,
                 f.left_margin,
