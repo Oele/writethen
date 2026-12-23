@@ -74,7 +74,7 @@ Page Setup's Page Wrap Factor field says 24 pts. in a new document. Typed by han
 | 48 | 37 (100), 38 (92), 25 (85) | 607 |
 | 64 | 36 (108), 37 (100), 27 (93) | 591 |
 
-The window is the page's height less the header and footer heights less the Page Wrap Factor less 7 points; all else stays as in the model above. A factor of 65 kept the dialog open. The core's `paginate` gets all 53 printouts of P1 to P5, P8 and P9.
+The window is the page's height less the header and footer heights less the Page Wrap Factor less 7 points; all else stays as in the model above. A factor of 65 kept the dialog open. The document keeps the factor at 0x134 of the root's tail: P11 (once each) put 6, 48 and 64 there, and WriteNow printed as P9 had with those factors. The core's `paginate` gets all 56 printouts of P1 to P5, P8, P9 and P11.
 
 On screen, Go to Page… (⇧⌘G) with 2 scrolled the window to the second page, whose first line came lower in the window the larger the factor (once each): its top 122, 134, 142, 154, 158 and 174 pixels from the screen's top for factors 6, 12, 24, 30, 48 and 64. Between pages the window shows a grey band 10 pixels tall, framed above and below by a black line (factor 24).
 

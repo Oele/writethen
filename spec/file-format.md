@@ -109,7 +109,7 @@ The root's 334 bytes after the slots hold Page Setup settings, the selection and
 | 0x12c | 4 | 72 and 72, presumably the resolution | 72, 72 |
 | 0x130 | 2 | Starting Page Number | 1 |
 | 0x132 | 2 | flags: 0x8000 Auto-Number Footnotes, 0x4000 Fractional Widths, 0x1000 Alternate (binding margins), 0x0400 Set Header/Footer Height | 0x8000 |
-| 0x134 | 2 | 24, presumably the Page Wrap Factor (24 pts. in the dialog) | 24 |
+| 0x134 | 2 | Page Wrap Factor in points: with 6, 48 or 64 put here, Page Setup showed that factor and WriteNow paginated as with it set in the dialog (P11, once each) | 24 |
 | 0x136 | 2 | page height in points, divided by the Reduce or Enlarge factor: 792 for US Letter, 1056 at 75 %, 612 in landscape | 792 |
 | 0x138 | 2 | page width in points less both binding margins, divided by the factor: 612, 816 at 75 %, 558 with binding margins of 36 and 18 points, 792 in landscape | 612 |
 | 0x13a | 8 | the paper rectangle around the page, divided by the factor: how far the paper reaches above and left of the page (31 and 30 points for US Letter on the LaserWriter), and where it ends below and right (761, 582); the print record's `rPaper` with the first two negated | 31, 30, 761, 582 |
