@@ -155,7 +155,8 @@ fn read_with(data: &[u8], header_at: usize) -> Result<Document, ReadError> {
     let mut texts =
         Texts { data, paper: paper(data, header), fonts: Vec::new(), pictures: Vec::new(), read: 0 };
 
-    let mut state = State::default();
+    let (page, column) = (texts.paper.width, texts.paper.column_width());
+    let mut state = State::new(column);
     let mut blocks = Vec::new();
     for (flags, at) in entries(main).filter(|(flags, _)| flags & flag::ATTACHED == 0) {
         let brk = match flags & (flag::PAGE_BREAK | flag::COLUMN_BREAK) {
@@ -170,17 +171,21 @@ fn read_with(data: &[u8], header_at: usize) -> Result<Document, ReadError> {
     }
     let mut doc = Document { body: texts.story(&blocks, Alignment::Left)?, ..Document::default() };
 
-    let mut stories = |index: usize, start: Alignment| -> Result<Vec<Story>, ReadError> {
+    // Within an index the formatting holds from one text to the next.
+    let mut stories = |index: usize, start: Alignment, width: Twips| -> Result<Vec<Story>, ReadError> {
+        let mut state = State::new(width);
         entries(pointed(data, header, index)?)
             .filter(|(flags, _)| flags & flag::ATTACHED == 0)
             .map(|(_, at)| {
-                let text = texts.translate(at, &mut State::default())?;
+                let mut text = state.ruler.clone();
+                state.changed = state.set;
+                text.extend(texts.translate(at, &mut state)?);
                 texts.story(&[(Break::None, false, text)], start)
             })
             .collect()
     };
     // The first header and footer, then what the main text's markers bring in, in their order.
-    let mut bands = stories(at::BANDS, Alignment::Center)?.into_iter();
+    let mut bands = stories(at::BANDS, Alignment::Center, page)?.into_iter();
     doc.headers.extend(bands.next());
     doc.footers.extend(bands.next());
     for c in doc.body.markers() {
@@ -190,7 +195,7 @@ fn read_with(data: &[u8], header_at: usize) -> Result<Document, ReadError> {
             _ => {}
         }
     }
-    doc.footnotes = stories(at::NOTES, Alignment::Left)?;
+    doc.footnotes = stories(at::NOTES, Alignment::Left, column)?;
     // Which pages each is for, in the same order.
     let (mut headers, mut footers) = (0, 0);
     for (flags, _) in entries(main).filter(|(flags, _)| flags & flag::ATTACHED != 0) {
@@ -214,9 +219,12 @@ fn read_with(data: &[u8], header_at: usize) -> Result<Document, ReadError> {
     Ok(doc)
 }
 
-/// The character formatting where the reader is: it holds from a record to the next, also from
-/// block to block.
+/// The formatting where the reader is: it holds from a record to the next, also from block to
+/// block.
 struct State {
+    /// How wide the text's column is, or for a header or footer the page: a right margin counts
+    /// from its left edge.
+    width: Twips,
     font: u8,
     size: u8,
     style: u8,
@@ -224,11 +232,16 @@ struct State {
     /// Not yet written as a WriteNow 4 record. Two such records in a row mean something (E6), and
     /// here font and shift have one each.
     changed: bool,
+    /// Whether there was a record at all.
+    set: bool,
+    /// The last paragraph record, as WriteNow 4's.
+    ruler: Vec<u8>,
 }
 
-impl Default for State {
-    fn default() -> State {
-        State { font: FONTS[0].0, size: 12, style: 0, shift: 0, changed: false }
+impl State {
+    fn new(width: Twips) -> State {
+        let (font, size) = (FONTS[0].0, 12);
+        State { width, font, size, style: 0, shift: 0, changed: false, set: false, ruler: Vec::new() }
     }
 }
 
@@ -292,12 +305,17 @@ impl Texts<'_> {
             at += 1;
             match (b, fields.as_slice()) {
                 (record::CHAR, &[_, font, size, style, ..]) => {
-                    *state = State { font, size, style, changed: true, ..*state };
+                    (state.font, state.size, state.style) = (font, size, style);
+                    (state.changed, state.set) = (true, true);
                 }
                 (old::SHIFT, &[shift, ..]) => {
-                    *state = State { shift: shift as i8, changed: true, ..*state };
+                    state.shift = shift as i8;
+                    (state.changed, state.set) = (true, true);
                 }
-                (record::PARA, f) if f.len() >= 8 => self.para_record(&mut out, f),
+                (record::PARA, f) if f.len() >= 8 => {
+                    state.ruler = para_record(f, state.width);
+                    out.extend(&state.ruler);
+                }
                 (record::FIELD | record::GRAPHIC | old::LEADER, f) => {
                     if std::mem::take(&mut state.changed) {
                         self.char_record(&mut out, state);
@@ -336,18 +354,21 @@ impl Texts<'_> {
         fields[8..10].copy_from_slice(&i16::from(state.shift).to_be_bytes());
         record(out, record::CHAR, &fields);
     }
+}
 
-    /// Left margin, right margin from the page's left edge and first line, two bytes each, then
-    /// the alignment with 0x80 for a fixed line spacing, the spacing, and two bytes per tab.
-    fn para_record(&self, out: &mut Vec<u8>, f: &[u8]) {
-        let width = (self.paper.column_width().0 / Twips::PER_POINT) as u16;
-        let right = width.saturating_sub(u16::from_be_bytes([f[2], f[3]])).to_be_bytes();
-        let mut fields = [0; 18];
-        fields[2..8].copy_from_slice(&[f[0], f[1], right[0], right[1], f[4], f[5]]);
-        fields[9] = f[7];
-        fields[16] = f[6];
-        record(out, record::PARA, &[&fields, &f[8..]].concat());
-    }
+/// A paragraph record as WriteNow 4's. It has the left margin, the right margin from the left edge
+/// and the first line, two bytes each, then the alignment with 0x80 for a fixed line spacing, the
+/// spacing, and two bytes per tab.
+fn para_record(f: &[u8], width: Twips) -> Vec<u8> {
+    let width = (width.0 / Twips::PER_POINT) as u16;
+    let right = width.saturating_sub(u16::from_be_bytes([f[2], f[3]])).to_be_bytes();
+    let mut fields = [0; 18];
+    fields[2..8].copy_from_slice(&[f[0], f[1], right[0], right[1], f[4], f[5]]);
+    fields[9] = f[7];
+    fields[16] = f[6];
+    let mut out = Vec::new();
+    record(&mut out, record::PARA, &[&fields, &f[8..]].concat());
+    out
 }
 
 fn paper(data: &[u8], header: &[u8]) -> Paper {
@@ -371,8 +392,7 @@ fn paper(data: &[u8], header: &[u8]) -> Paper {
         paper.ruler = word(at::RULER);
     }
     // Reduce or Enlarge is in the Print Manager's record, as in WriteNow 4's.
-    let print = pointed(data, header, at::PRINT_RECORD);
-    if let Some(scale) = print.ok().and_then(|r| wn::u16_at(r, 50).ok()).filter(|n| (25..=400).contains(n)) {
+    if let Some(scale) = pointed(data, header, at::PRINT_RECORD).ok().and_then(wn::laser_writer_scale) {
         paper.scale = scale;
     }
     paper
@@ -401,14 +421,21 @@ pub fn write(doc: &Document) -> Option<Vec<u8>> {
     let mut body = doc.body.clone();
     body.flatten_tables(false);
 
+    let first = |stories: &[Story]| stories.first().cloned().unwrap_or_else(Story::header_footer);
+    let default = [&doc.headers, &doc.footers].map(|s| first(s)).map(|s| (is_default(&s), s));
+    // Without records they are what a new document has. After a text with records they would take
+    // over its formatting.
+    let plain = default.iter().all(|(default, _)| *default);
     let mut bands = Vec::new();
-    for story in [doc.headers.first(), doc.footers.first()] {
-        let story = story.cloned().unwrap_or_else(Story::header_footer);
-        bands.push(out.story(&story, &doc.paper)?);
+    for (_, story) in &default {
+        bands.push(match plain {
+            true => (flag::IN_USE, out.block(b"\r\r\r\r")?),
+            false => out.story(story, doc.paper.width)?,
+        });
     }
 
     let mut main = Vec::new();
-    let mut encoder = Encoder::new(&doc.paper);
+    let mut encoder = Encoder::new(doc.paper.column_width());
     let length: usize = body.paragraphs.iter().map(|p| p.text().len() + 1).sum();
     // An index has room for some ten thousand blocks.
     let most = BLOCK_TEXT.max(length / 5000);
@@ -443,7 +470,7 @@ pub fn write(doc: &Document) -> Option<Vec<u8>> {
     let mut footnotes = doc.footnotes.iter();
     for c in body.markers() {
         let (kind, story, pages) = match c {
-            special::FOOTNOTE => (flag::FOOTNOTE, footnotes.next(), Pages::Even),
+            special::FOOTNOTE => (flag::FOOTNOTE, footnotes.next(), Pages::Odd),
             special::HEADER => {
                 headers += 1;
                 (flag::HEADER, doc.headers.get(headers), doc.pages(false, headers))
@@ -454,7 +481,8 @@ pub fn write(doc: &Document) -> Option<Vec<u8>> {
             }
             _ => continue,
         };
-        let entry = out.story(story.unwrap_or(&Story::default()), &doc.paper)?;
+        let width = if kind == flag::FOOTNOTE { doc.paper.column_width() } else { doc.paper.width };
+        let entry = out.story(story.unwrap_or(&Story::default()), width)?;
         let pages = match pages {
             Pages::Both => flag::BOTH_PAGES | flag::ODD_PAGES,
             Pages::Odd => flag::ODD_PAGES,
@@ -521,6 +549,15 @@ fn make_header(doc: &Document, pointers: [u32; 5], text: u32, end: u32) -> Vec<u
     h
 }
 
+/// Whether a header or footer is a new document's: four empty lines.
+fn is_default(story: &Story) -> bool {
+    let size = CharFormat::default().size;
+    story.paragraphs.len() == 4
+        && story.paragraphs.iter().all(|p| {
+            p.text().is_empty() && p.format.alignment == Alignment::Center && p.runs()[0].format.size == size
+        })
+}
+
 /// About how high a paragraph is, in points: a character is about half as wide as high.
 fn rough_height(p: &Paragraph, paper: &Paper) -> f64 {
     let width = (paper.column_width().0 - p.format.left_margin.0 - p.format.right_margin.0) as f64 / 20.0;
@@ -548,12 +585,8 @@ impl Out {
         Some((flags, self.block(&text)?))
     }
 
-    fn story(&mut self, story: &Story, paper: &Paper) -> Option<(u8, u32)> {
-        // Four empty centred lines are the default: no records.
-        if *story == Story::header_footer() {
-            return Some((flag::IN_USE, self.block(b"\r\r\r\r")?));
-        }
-        self.text(&mut Encoder::new(paper), &story.paragraphs)
+    fn story(&mut self, story: &Story, width: Twips) -> Option<(u8, u32)> {
+        self.text(&mut Encoder::new(width), &story.paragraphs)
     }
 
     fn index(&mut self, entries: &[(u8, u32)]) -> Option<u32> {
@@ -561,23 +594,24 @@ impl Out {
         for &(flags, at) in entries {
             content.extend((u32::from(flags) << 24 | at).to_be_bytes());
             // The text's height, which WriteNow 4 does not work out: 64 for each.
-            content.extend(if flags & flag::ATTACHED == 0 { [0, 64] } else { [0, 0] });
+            content.extend([0, 64]);
         }
         self.block(&content)
     }
 }
 
 /// Writes paragraphs with records where the formatting changes, also from block to block.
-struct Encoder<'a> {
-    paper: &'a Paper,
+struct Encoder {
+    /// What right margins are measured in, as in [`State`].
+    width: Twips,
     para: Option<ParaFormat>,
     chars: Option<[u8; 4]>,
     shift: Option<i8>,
 }
 
-impl<'a> Encoder<'a> {
-    fn new(paper: &'a Paper) -> Encoder<'a> {
-        Encoder { paper, para: None, chars: None, shift: None }
+impl Encoder {
+    fn new(width: Twips) -> Encoder {
+        Encoder { width, para: None, chars: None, shift: None }
     }
 
     fn block(&mut self, paragraphs: &[Paragraph]) -> (u8, Vec<u8>) {
@@ -635,7 +669,7 @@ impl<'a> Encoder<'a> {
         // alignment, 0, tabs.
         let f = para_fields(p);
         let points = |t: Twips| t.0 / Twips::PER_POINT;
-        let right = (points(self.paper.column_width()) - points(p.right_margin)) as u16;
+        let right = (points(self.width) - points(p.right_margin)) as u16;
         let mut v = f[1..3].to_vec();
         v.extend(right.to_be_bytes());
         v.extend([f[5], f[6], f[15], if f[7] > 0 { 255 } else { f[8] }]);
@@ -769,5 +803,62 @@ mod tests {
             }
         }
         assert!(matches!(read(&bomb), Err(ReadError::Missing(_))));
+    }
+
+    /// What the lab has of O1 to O3: each document of WriteNow 2.2 or older, and what WriteNow 4
+    /// made of it. Both are read, and say the same about the text, its formatting and the page.
+    #[test]
+    fn lab_older_documents() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let mut seen = 0;
+        for (olds, end, news, new_end) in [
+            ("docs/O1", ".wn2", "docs/O1", ".back.wn"),
+            ("samples/old", "", "docs/O2", ".wn"),
+            ("docs/O3", ".wn2", "docs/O3", ".back.wn"),
+        ] {
+            let Ok(entries) = std::fs::read_dir(lab.join(olds)) else { continue };
+            for entry in entries.flatten() {
+                let file = entry.file_name().to_string_lossy().into_owned();
+                let Some(name) = file.strip_suffix(end) else { continue };
+                let Ok(new) = std::fs::read(lab.join(news).join(format!("{name}{new_end}"))) else {
+                    continue;
+                };
+                let old = std::fs::read(entry.path()).unwrap();
+                assert!(is_old(&old) && !is_old(&new), "{name}");
+                let ours = described(read_any(&old).unwrap_or_else(|e| panic!("{name}: {e}")));
+                let theirs = described(read_any(&new).unwrap());
+                for (ours, theirs) in ours.iter().zip(&theirs) {
+                    assert_eq!(ours, theirs, "{olds}/{name}");
+                }
+                assert_eq!(ours.len(), theirs.len(), "{olds}/{name}");
+                seen += 1;
+            }
+        }
+        assert!(seen == 0 || seen > 80, "{seen} documents");
+    }
+
+    /// A document in lines that say what can be seen of it.
+    fn described(mut doc: Document) -> Vec<String> {
+        let stories = std::iter::once(&mut doc.body)
+            .chain(&mut doc.headers)
+            .chain(&mut doc.footers)
+            .chain(&mut doc.footnotes);
+        let mut lines = Vec::new();
+        for (n, story) in stories.enumerate() {
+            for p in &mut story.paragraphs {
+                p.mark = None;
+                p.forget_held();
+                lines.push(format!("{n}: {p:?}"));
+            }
+        }
+        // Auto-Number Footnotes is off in what WriteNow 4 makes of a document without footnotes,
+        // which would leave new ones without a number. WriteThen keeps it on.
+        doc.numbering.auto_notes |= doc.footnotes.is_empty();
+        lines.push(format!("{:?} {:?}", doc.paper, doc.numbering));
+        for footer in [false, true] {
+            lines.push(format!("{:?}", doc.pages_mut(footer)));
+        }
+        lines
     }
 }

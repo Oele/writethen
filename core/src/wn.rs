@@ -282,6 +282,9 @@ pub(crate) mod record {
     /// A table's start (1), a cell's (2) or the table's end (0) (T1).
     pub const TABLE: u8 = 0xfa;
     pub const GRAPHIC: u8 = 0xfe;
+    /// A tab whose room is filled with a character, the record's one byte (O2): in documents
+    /// WriteNow 3 wrote.
+    pub const LEADER: u8 = 0xfb;
     /// Bytes from here up start a record.
     pub const FIRST_START: u8 = 0xf8;
     /// Single bytes that mark a place in the text: 0xf3 a soft hyphen, 0xf4 a footnote
@@ -520,10 +523,10 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
     if let Some(width) = points(0x138) {
         doc.paper.width = width;
     }
-    // Reduce or Enlarge is in the print record (F5 reduce75), the first of the settings blocks:
-    // the word at 50 of the 120 bytes after 8.
+    // Reduce or Enlarge is in the print record (F5 reduce75), the first of the settings blocks,
+    // after 8 bytes.
     let record = table.and_then(|t| block(data, u32_at(t, 12).ok()? as usize, kind::PRINT_RECORD).ok());
-    if let Some(scale) = record.and_then(|r| u16_at(r, 0x3a).ok()).filter(|&n| n > 0) {
+    if let Some(scale) = record.and_then(|r| laser_writer_scale(r.get(8..)?)) {
         doc.paper.scale = scale;
     }
     if let Some(percent) = u16_at(root, 0x142).ok().filter(|n| (10..=1000).contains(n)) {
@@ -555,6 +558,14 @@ pub fn read(data: &[u8]) -> Result<Document, ReadError> {
         doc.numbering.first_note = first.saturating_add(1);
     }
     Ok(doc)
+}
+
+/// Reduce or Enlarge in a Print Manager's record: the word at 50, if the LaserWriter's driver filled
+/// it in, whose number is 3. Other printers' records have something else there: 576, 640 and 1728
+/// in documents of the ImageWriter's time (O2).
+pub(crate) fn laser_writer_scale(record: &[u8]) -> Option<u16> {
+    let driver = *record.get(24)?;
+    u16_at(record, 50).ok().filter(|&n| driver == 3 && n > 0)
 }
 
 /// A text block: the break before it, whether it is kept on one page, its bytes.
@@ -725,6 +736,8 @@ pub(crate) fn story(
                             *p = s.insert(*p, special::field(n).encode_utf8(&mut [0; 4]), &format);
                         }
                     }
+                    // What fills it is not in the model.
+                    record::LEADER => *p = s.insert(*p, "\t", &format),
                     record::GRAPHIC => {
                         if let Some(g) = Graphic::from_record(&fields, pictures) {
                             *p = s.insert_graphic(*p, Arc::new(g), &format);
