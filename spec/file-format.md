@@ -188,8 +188,8 @@ The fourteen bytes of a format record:
 | 6 | 1 | underline kind other than single: 0x02 double, 0x04 thick, 0x08 gray, 0x10 charcoal, 0x20 dashed, 0x40 dotted | each alone |
 | 7 | 1 | colour: index into the colour table | 0, 3, 8 |
 | 8 | 2 | baseline shift in points, signed: +4 superscript, −4 subscript, 0 normal | |
-| 10 | 1 | character style number, 0 for none | 0; 6 on a footnote reference, 5 on a footnote number |
-| 11 | 1 | 0 | |
+| 10 | 1 | footnote character style, 0 for none | 0; 6 on a footnote reference, 5 on a footnote number |
+| 11 | 1 | character style made with New…, 0 for none | 8 on text in Character Style-1 (CS1) |
 | 12 | 1 | the paragraph style of the text | 1 Body, 2 Header, 4 Footnote |
 | 13 | 1 | 0 | |
 
@@ -255,6 +255,8 @@ The names come from WriteNow's menus and RTF export; only Table Style's name is 
 The character part has the fields of a character format record from font to baseline shift: font, size, style bits, strike thru, underline kind, colour, shift. The paragraph part is a length (2 bytes) and then the fields of a paragraph format record, with 0 where the record has the style number, and the tab stops ended by two zero bytes.
 
 A style made with Paragraph Styles ▸ New… (ST1, ST2: four documents) has its name first, at 0x24, as a Pascal string; the character part follows at the next multiple of 4 (0x38 for the 17 characters of "Paragraph Style-1"), and the two bytes before it held 0x20 0x90 in every such style, left over from memory. Its masks are those of Body Style (it sets and defines everything), it is based on no style, the byte at 0x04 is 0 ("Next paragraph use: This Style"), and the paragraph part's byte where a paragraph record holds the style number is 1 where WriteNow's own styles have 0. The core writes all records like these, with zeros for the two left-over bytes, and gives back the style sheets of the ST1 and ST2 documents otherwise byte for byte.
+
+A character style made with Character Styles ▸ New… (CS1, five documents) starts with 0x20 where the paragraph styles have 0x30 and the footnote character styles 0x10. Like a new paragraph style it has its name first, at 0x24, and the two left-over bytes after it; its character part follows at 0x38, the paragraph part's offset is 0, and both character masks are 0xff807ef0 (it sets everything), the paragraph masks 0. The six bytes after its character fields are fe 80 7e 00 00 00, where a paragraph style's are ff 80 7e 00 00 00 and the footnote styles' zeros.
 
 A paragraph in a style has a paragraph format record with the style's number, and its character format record holds the number at offset 12 too (ST1: 8 for Paragraph Style-1). When a style is chosen from the menu, every paragraph it changed starts with both records, also where the one before has the same (ST1 papply).
 

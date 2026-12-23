@@ -46,11 +46,16 @@ void wt_click(WtSession *session, double x, double y, uint8_t count);
 void wt_show_view(WtSession *session, int32_t kind);
 /* Custom ▸ Paragraph Styles: 0 is New… (the Paragraph Style dialog: its name through wt_type,
    OK as "Return" and Cancel as "alt+period" through wt_key); another number applies that style.
+   Custom ▸ Character Styles: -1 is New… (the Character Style dialog, likewise), 0 No Character
+   Style, another number applies that style.
    wt_styles_json: {"paragraph":[{"number":1,"name":"Body Style","depth":0,"checked":true},…],
-   "bar":null or {"paragraph":"…","character":"…"},"dialog":null or {"name":"…","selected":true}}:
-   the submenu's styles in its order, the window's style pop-ups (null: none shown) and the open
-   dialog's name; free with wt_string_free. */
+   "character":[{"number":0,"name":"No Character Style","checked":true},…],
+   "bar":null or {"paragraph":"…","character":"…"},
+   "dialog":null or {"kind":"paragraph" or "character","name":"…","selected":true}}:
+   the submenus' styles in their order, the window's style pop-ups (null: none shown) and the
+   open dialog's name; free with wt_string_free. */
 void wt_paragraph_style(WtSession *session, uint8_t number);
+void wt_character_style(WtSession *session, int32_t number);
 char *wt_styles_json(WtSession *session);
 void wt_extend(WtSession *session, double x, double y);
 

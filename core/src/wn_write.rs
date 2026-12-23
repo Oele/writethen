@@ -12,7 +12,7 @@ use crate::format::{
 };
 use crate::layout::{Frame, Metrics, lay_out};
 use crate::mac_roman;
-use crate::style::{self, StyleKind, StyleSheet};
+use crate::style::{self, StyleSheet};
 use crate::units::Twips;
 
 const HEADER: usize = 16;
@@ -554,7 +554,7 @@ impl Encoder {
                 let state = (run.format.clone(), char_style, para_style);
                 if (self.first && style != BODY) || state != self.chars {
                     let mut fields = char_fields(&run.format, tables);
-                    fields.extend([char_style, 0, para_style, 0]);
+                    fields.extend([char_style, run.format.style, para_style, 0]);
                     record(&mut b.bytes, 0xff, &fields);
                     b.char_records = true;
                     self.chars = state;
@@ -565,7 +565,7 @@ impl Encoder {
             if self.first && style != BODY {
                 // An empty first paragraph still names its style.
                 let mut fields = char_fields(&self.chars.0, tables);
-                fields.extend([self.chars.1, 0, para_style, 0]);
+                fields.extend([self.chars.1, self.chars.0.style, para_style, 0]);
                 record(&mut b.bytes, 0xff, &fields);
                 b.char_records = true;
                 self.first = false;
@@ -613,19 +613,13 @@ fn paragraphs_height(paragraphs: &[Paragraph], doc: &Document, metrics: &dyn Met
 /// per style. WriteNow's own styles keep a stored name (Table Style's) after the paragraph part;
 /// a style made with New… has it first, from 0x24 (ST1).
 fn style_sheet(styles: &StyleSheet, tables: &mut Tables) -> Vec<u8> {
-    /// What a paragraph style's character part holds after the character fields.
-    const PARA_STYLE_EXTRA: [u8; 6] = [0xff, 0x80, 0x7e, 0x00, 0x00, 0x00];
     let records: Vec<(u32, Vec<u8>)> = styles
         .0
         .iter()
         .enumerate()
         .map(|(i, s)| {
             let number = (i + 1) as u8;
-            let kind = match s.kind {
-                StyleKind::Paragraph => 0x30,
-                StyleKind::Character => 0x10,
-            };
-            let mut r = vec![kind, 0, s.based_on, number, s.next, 0, 0, 0, 0, 0, 0, 0];
+            let mut r = vec![s.code, 0, s.based_on, number, s.next, 0, 0, 0, 0, 0, 0, 0];
             put_u32(&mut r, s.char_sets);
             put_u32(&mut r, s.char_defines);
             put_u16(&mut r, s.para_sets);
@@ -639,7 +633,7 @@ fn style_sheet(styles: &StyleSheet, tables: &mut Tables) -> Vec<u8> {
                 para_part.extend(fields);
             }
             let mut char_part = char_fields(&s.chars, tables);
-            char_part.extend(if s.para.is_some() { PARA_STYLE_EXTRA } else { [0; 6] });
+            char_part.extend(s.tail);
             let name = s.stored_name.then(|| pascal(&s.name));
             let name_first = name.is_some() && number > style::TABLE;
             let (name_at, char_at) = match &name {
@@ -887,7 +881,7 @@ mod tests {
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
-    /// ST1, ST2: paragraph styles. The style sheet and the paragraphs' styles read from
+    /// ST1, ST2, CS1: paragraph and character styles. The style sheet and the paragraphs' styles read from
     /// WriteNow's documents as the experiments made them, and the writer gives back the same
     /// style sheet, byte for byte but for the two bytes after a new style's name, which
     /// WriteNow leaves as they were in memory.
@@ -898,7 +892,7 @@ mod tests {
         let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
         let metrics = crate::layout::ScreenMetrics::parse(&metrics);
         // The variant, the names of the styles beyond the defaults, the body's paragraph styles.
-        let cases: [(&str, &str, &[&str], &[u8]); 10] = [
+        let cases: [(&str, &str, &[&str], &[u8]); 13] = [
             ("ST1", "pheader", &[], &[style::HEADER]),
             ("ST1", "pfootnote", &[], &[style::FOOTNOTE]),
             ("ST1", "ptable", &[], &[style::TABLE]),
@@ -909,6 +903,9 @@ mod tests {
             ("ST2", "order", &["Aardvark"], &[8]),
             ("ST2", "headerbold", &[], &[style::HEADER]),
             ("ST2", "twopara", &["Paragraph Style-1"], &[8, 8]),
+            ("CS1", "cnew", &["Character Style-1"], &[0]),
+            ("CS1", "capply", &["Character Style-1"], &[0]),
+            ("CS1", "cthenpara", &["Character Style-1"], &[style::HEADER]),
         ];
         let mut seen = 0;
         for (experiment, name, own, body) in cases {
@@ -942,7 +939,7 @@ mod tests {
             assert_eq!(ours, theirs, "{name}");
             seen += 1;
         }
-        eprintln!("checked {seen} ST1 and ST2 documents");
+        eprintln!("checked {seen} ST1, ST2 and CS1 documents");
     }
 
     /// V6: the Even and Odd check boxes, read from WriteNow's documents.

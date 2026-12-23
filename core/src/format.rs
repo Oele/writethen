@@ -57,6 +57,8 @@ pub struct CharFormat {
     pub strike: bool,
     pub color: Rgb,
     pub vertical: VerticalPosition,
+    /// The character style, by number in the document's style sheet; 0 for none (CS1).
+    pub style: u8,
 }
 
 impl Default for CharFormat {
@@ -74,6 +76,7 @@ impl Default for CharFormat {
             strike: false,
             color: Rgb::BLACK,
             vertical: VerticalPosition::Normal,
+            style: 0,
         }
     }
 }
@@ -88,6 +91,8 @@ impl CharFormat {
             size: self.size,
             color: self.color,
             vertical: self.vertical,
+            // Whether Plain Text also takes the character style away is not yet tested.
+            style: self.style,
             ..CharFormat::default()
         }
     }

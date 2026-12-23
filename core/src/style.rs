@@ -49,7 +49,17 @@ pub struct Style {
     pub origin: u8,
     /// The flags of the style's entry in the file's table. Meaning *unknown*.
     pub flags: u32,
+    /// The record's first byte: 0x30 for a paragraph style, 0x10 for the two footnote
+    /// character styles, 0x20 for a character style made with New… (CS1).
+    pub code: u8,
+    /// The six bytes after the character part's fields: ff 80 7e 00 00 00 in a paragraph
+    /// style, fe 80 7e 00 00 00 in one character style made with New…, zeros in the footnote
+    /// character styles. Meaning *unknown*.
+    pub tail: [u8; 6],
 }
+
+/// The six bytes after a paragraph style's character fields.
+const PARA_TAIL: [u8; 6] = [0xff, 0x80, 0x7e, 0, 0, 0];
 
 impl Style {
     /// A paragraph style made from a paragraph's ruler and characters, as Paragraph Styles ▸
@@ -69,7 +79,36 @@ impl Style {
             para_defines: ALL_PARA,
             origin: 1,
             flags: 0,
+            code: 0x30,
+            tail: PARA_TAIL,
         }
+    }
+
+    /// A character style made from a character's format, as Character Styles ▸ New… makes
+    /// it (CS1): based on none, setting every character attribute.
+    pub fn character(name: &str, chars: &CharFormat) -> Style {
+        Style {
+            kind: StyleKind::Character,
+            name: name.to_owned(),
+            stored_name: true,
+            based_on: 0,
+            next: 0,
+            chars: CharFormat { style: 0, ..chars.clone() },
+            para: None,
+            char_sets: ALL_CHAR,
+            char_defines: ALL_CHAR,
+            para_sets: 0,
+            para_defines: 0,
+            origin: 0,
+            flags: 0,
+            code: 0x20,
+            tail: [0xfe, 0x80, 0x7e, 0, 0, 0],
+        }
+    }
+
+    /// Whether the Character Styles submenu lists it: the footnote styles are not (CS1).
+    pub fn listed_character(&self) -> bool {
+        self.kind == StyleKind::Character && self.code != 0x10
     }
 }
 
@@ -105,6 +144,8 @@ impl Default for StyleSheet {
             para_defines: ALL_PARA,
             origin: 0,
             flags: 0x0200_0000,
+            code: 0x30,
+            tail: PARA_TAIL,
         };
         let character = |name: &str, size| Style {
             kind: StyleKind::Character,
@@ -120,6 +161,8 @@ impl Default for StyleSheet {
             para_defines: 0,
             origin: 0,
             flags: 0x0200_0000,
+            code: 0x10,
+            tail: [0; 6],
         };
         StyleSheet(vec![
             para("Body Style", 0, ALL_CHAR, ALL_PARA, 12, &body),
@@ -176,10 +219,29 @@ impl StyleSheet {
     /// The name New… proposes for a paragraph style: Paragraph Style-1 in a new document (ST1);
     /// the first free number after that (assumed).
     pub fn new_paragraph_name(&self) -> String {
+        self.free_name("Paragraph Style")
+    }
+
+    /// The same for a character style: Character Style-1 in a new document (CS1).
+    pub fn new_character_name(&self) -> String {
+        self.free_name("Character Style")
+    }
+
+    fn free_name(&self, stem: &str) -> String {
         (1..)
-            .map(|k| format!("Paragraph Style-{k}"))
+            .map(|k| format!("{stem}-{k}"))
             .find(|name| self.0.iter().all(|s| &s.name != name))
             .expect("a free name")
+    }
+
+    /// The Character Styles submenu's styles after No Character Style, in alphabetical order
+    /// (CS1: the footnote styles are not listed).
+    pub fn character_menu(&self) -> Vec<u8> {
+        let mut out: Vec<(u8, String)> = (1..=self.0.len() as u8)
+            .filter_map(|n| self.get(n).filter(|s| s.listed_character()).map(|s| (n, s.name.to_lowercase())))
+            .collect();
+        out.sort_by(|a, b| a.1.cmp(&b.1));
+        out.into_iter().map(|(n, _)| n).collect()
     }
 
     /// Adds a style at the end and gives its number.

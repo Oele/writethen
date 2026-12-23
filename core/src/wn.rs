@@ -208,8 +208,12 @@ fn styles(content: &[u8], fonts: &[String], colors: &[Rgb]) -> Result<StyleSheet
             let para = para_format(fields).ok_or(ReadError::Truncated)?;
             (Some(ParaFormat { style: 0, ..para }), fields[0])
         };
+        let chars = CharFormat { style: 0, ..chars };
+        let tail = r.get(char_at + 10..char_at + 16).ok_or(ReadError::Truncated)?;
         sheet.push(Style {
-            kind: if r[0] & 0x20 != 0 { StyleKind::Paragraph } else { StyleKind::Character },
+            kind: if para_at != 0 { StyleKind::Paragraph } else { StyleKind::Character },
+            code: r[0],
+            tail: tail.try_into().expect("six bytes"),
             name,
             stored_name: name_at != 0,
             based_on: r[2],
@@ -268,6 +272,8 @@ fn char_format(r: &[u8], fonts: &[String], colors: &[Rgb]) -> Option<CharFormat>
         }
     };
     Some(CharFormat {
+        // Offset 10 holds a footnote character style, 11 one made with New… (CS1).
+        style: r.get(11).copied().unwrap_or(0),
         font: fonts.get(font).cloned().unwrap_or_else(|| CharFormat::default().font),
         size: u16::from_be_bytes([r[2], r[3]]),
         bold: style & 0x01 != 0,

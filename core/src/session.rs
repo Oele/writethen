@@ -9,7 +9,7 @@ use crate::layout::Metrics;
 use crate::navigate::{self, Click, Layout, Move, Selection, Unit};
 use crate::print::Part;
 use crate::screen::{self, BlockKind, PageView, Stack};
-use crate::style::{self, Style};
+use crate::style::{self, Style, StyleKind};
 use crate::units::Twips;
 
 /// The lab's window: the paper's left edge is at screen x 1, and the page view (`screen.rs`)
@@ -84,9 +84,8 @@ pub struct Session<M: Metrics> {
     pub scroll: f64,
     /// The Change Case dialog is up (replays only).
     change_case_dialog: bool,
-    /// The Paragraph Style dialog of Paragraph Styles ▸ New…, while it is open: the name in its
-    /// Name field, and whether all of it is still selected, as when the dialog opens (D1, ST1b).
-    pub style_dialog: Option<(String, bool)>,
+    /// The Paragraph Style or Character Style dialog of New…, while it is open (D1, ST1b).
+    pub style_dialog: Option<StyleDialog>,
     /// The Find/Replace window. Its fields and check boxes keep their state while WriteNow
     /// runs, also from one document to the next.
     pub find: FindWindow,
@@ -101,6 +100,15 @@ pub struct Session<M: Metrics> {
     /// The main text's selection and scroll while another view shows.
     main_selection: Selection,
     main_scroll: f64,
+}
+
+/// A style dialog of New…: which kind of style it makes, the name in its Name field, and
+/// whether all of the name is still selected, as when the dialog opens (D1, ST1b).
+#[derive(Clone, Debug, PartialEq)]
+pub struct StyleDialog {
+    pub kind: StyleKind,
+    pub name: String,
+    pub all: bool,
 }
 
 /// The Find/Replace window (spec/dialogs.md, spec/find.md).
@@ -539,49 +547,85 @@ impl<M: Metrics> Session<M> {
             .collect()
     }
 
+    /// The character style of the first selected character, or of what typing would give.
+    pub fn character_style(&self) -> u8 {
+        self.typing_format_for_selection().style
+    }
+
+    /// The Character Styles submenu's styles after New… and Remove: No Character Style (0),
+    /// then the document's own, each with its name and whether it is checked (CS1).
+    pub fn character_styles_menu(&self) -> Vec<(u8, String, bool)> {
+        let current = self.character_style();
+        let styles = &self.rest.styles;
+        std::iter::once((0, "No Character Style".to_owned(), current == 0))
+            .chain(
+                styles
+                    .character_menu()
+                    .into_iter()
+                    .map(|n| (n, styles.get(n).map_or(String::new(), |s| s.name.clone()), n == current)),
+            )
+            .collect()
+    }
+
     /// What the style pop-ups at the bottom of the window show, in a document with a style of
-    /// its own (ST1, ST2): the paragraph style's name and the character style's (none yet).
+    /// its own (ST1, ST2, CS1): the paragraph style's name, and the character style's of the
+    /// first selected character, empty for none.
     pub fn style_bar(&self) -> Option<(String, String)> {
         let styles = &self.rest.styles;
-        styles.has_own().then(|| {
-            (styles.get(self.paragraph_style()).map_or(String::new(), |s| s.name.clone()), String::new())
-        })
+        let name = |n: u8| styles.get(n).map_or(String::new(), |s| s.name.clone());
+        styles.has_own().then(|| (name(self.paragraph_style()), name(self.character_style())))
+    }
+
+    /// The format a character gets in paragraph style `para`: the style's characters, or, for
+    /// a character in a character style, that style's (CS1: a bold 18-point word in Character
+    /// Style-1 stayed so under Header Style). Footnote references and numbers keep their
+    /// footnote style's size and position.
+    fn styled_format(&self, para: &Style, c: char, current: &CharFormat) -> CharFormat {
+        let styles = &self.rest.styles;
+        if current.style != 0
+            && let Some(own) = styles.get(current.style)
+        {
+            return CharFormat { style: current.style, ..own.chars.clone() };
+        }
+        let mut f = para.chars.clone();
+        let footnote = match c {
+            special::FOOTNOTE => style::FOOTNOTE_REFERENCE,
+            special::FOOTNOTE_NUMBER => style::FOOTNOTE_NUMBER,
+            _ => return f,
+        };
+        if let Some(n) = styles.get(footnote) {
+            (f.size, f.vertical) = (n.chars.size, n.chars.vertical);
+        }
+        f
     }
 
     /// Custom ▸ Paragraph Styles ▸ a style: the paragraphs of the selection take the style's
-    /// ruler, and all their characters its character format, so bold and other sizes go (ST2:
-    /// with Body Style and with Header Style). Footnote references and numbers keep their
-    /// character style's size and position. Then the paragraphs' text is selected, without the
-    /// last paragraph mark (the selections WriteNow saved in ST1 and ST2). As an undoable step
-    /// (its name in the Edit menu not yet seen).
+    /// ruler, and their characters its character format, so bold and other sizes go (ST2:
+    /// with Body Style and with Header Style), except where a character style holds (CS1).
+    /// Then the paragraphs' text is selected, without the last paragraph mark (the selections
+    /// WriteNow saved in ST1, ST2 and CS1). As an undoable step (its name in the Edit menu not
+    /// yet seen).
     pub fn apply_paragraph_style(&mut self, number: u8) {
-        let styles = &self.rest.styles;
-        let Some(style) = styles.get(number).cloned() else { return };
+        let Some(style) = self.rest.styles.get(number).cloned() else { return };
         let Some(para) = style.para.clone() else { return };
-        let over = |n: u8| {
-            let mut f = style.chars.clone();
-            if let Some(c) = styles.get(n) {
-                (f.size, f.vertical) = (c.chars.size, c.chars.vertical);
-            }
-            f
-        };
-        let (reference, note_number) = (over(style::FOOTNOTE_REFERENCE), over(style::FOOTNOTE_NUMBER));
         let format = ParaFormat { style: if number == self.own_style() { 0 } else { number }, ..para };
         self.begin("Paragraph Style");
         let (first, last) = (self.selection.start().paragraph, self.selection.end().paragraph);
-        for p in &mut self.story.paragraphs[first..=last] {
-            let text = p.text().to_owned();
-            let brk = p.break_before;
-            *p = Paragraph::new(&text, style.chars.clone(), format.clone());
-            p.break_before = brk;
-            for (i, c) in text.char_indices() {
-                let f = match c {
-                    special::FOOTNOTE => &reference,
-                    special::FOOTNOTE_NUMBER => &note_number,
-                    _ => continue,
-                };
-                p.change_format(i..i + c.len_utf8(), |_| f.clone());
+        for i in first..=last {
+            let old = self.story.paragraphs[i].clone();
+            let chars: Vec<CharFormat> = old
+                .text()
+                .char_indices()
+                .map(|(at, c)| self.styled_format(&style, c, old.format_at(at + c.len_utf8())))
+                .collect();
+            let empty = self.styled_format(&style, '\r', old.format_at(0));
+            let mut p = Paragraph::new("", empty, format.clone());
+            p.break_before = old.break_before;
+            for ((_, c), f) in old.text().char_indices().zip(&chars) {
+                let len = p.text().len();
+                p.insert(len, c.encode_utf8(&mut [0; 4]), f);
             }
+            self.story.paragraphs[i] = p;
         }
         let end = Position::new(last, self.story.paragraphs[last].text().len());
         self.selection = Selection { anchor: Position::new(first, 0), active: end, goal_x: None };
@@ -589,41 +633,98 @@ impl<M: Metrics> Session<M> {
         self.finish();
     }
 
+    /// Custom ▸ Character Styles ▸ a style, or No Character Style (0): the selected characters
+    /// take the style's format, every attribute of it (CS1: Character Style-1 made "charlie"
+    /// Geneva 18 bold), or, with none, their paragraph style's (CS1: back to Geneva 12). The
+    /// selection stays; at an insertion point it is the format typing gets (assumed, as for
+    /// the Style menu).
+    pub fn apply_character_style(&mut self, number: u8) {
+        let styles = &self.rest.styles;
+        let chars = match number {
+            0 => None,
+            n => match styles.get(n) {
+                Some(s) => Some(CharFormat { style: n, ..s.chars.clone() }),
+                None => return,
+            },
+        };
+        let own = self.own_style();
+        let of_paragraph = |p: &Paragraph| -> CharFormat {
+            let n = if p.format.style == 0 { own } else { p.format.style };
+            styles.get(n).map_or_else(CharFormat::default, |s| s.chars.clone())
+        };
+        if self.selection.is_empty() {
+            let p = &self.story.paragraphs[self.selection.start().paragraph];
+            self.typing = Some(chars.unwrap_or_else(|| of_paragraph(p)));
+            return;
+        }
+        let per_paragraph: Vec<CharFormat> =
+            self.story.paragraphs.iter().map(|p| chars.clone().unwrap_or_else(|| of_paragraph(p))).collect();
+        self.begin("Character Style");
+        let (start, end) = (self.selection.start(), self.selection.end());
+        for i in start.paragraph..=end.paragraph {
+            let paragraph = &mut self.story.paragraphs[i];
+            let from = if i == start.paragraph { start.offset } else { 0 };
+            let to = if i == end.paragraph { end.offset } else { paragraph.text().len() };
+            let f = per_paragraph[i].clone();
+            if from < to {
+                paragraph.change_format(from..to, |_| f.clone());
+            }
+        }
+        self.finish();
+    }
+
     /// Custom ▸ Paragraph Styles ▸ New… (⇧⌘Y): opens the Paragraph Style dialog, its name
     /// Paragraph Style-1 selected (D1, ST1b).
     pub fn new_paragraph_style(&mut self) {
-        self.style_dialog = Some((self.rest.styles.new_paragraph_name(), true));
+        let name = self.rest.styles.new_paragraph_name();
+        self.style_dialog = Some(StyleDialog { kind: StyleKind::Paragraph, name, all: true });
     }
 
-    /// The Paragraph Style dialog's OK: a new style from the ruler and the first character of
-    /// the paragraph where the selection starts (ST2: two paragraphs, the first's 14 points),
-    /// based on none, which every selected paragraph then gets (ST1, ST2).
-    fn make_paragraph_style(&mut self) {
-        let Some((name, _)) = self.style_dialog.take() else { return };
-        let p = &self.story.paragraphs[self.selection.start().paragraph];
-        let first = p.text().chars().next().map_or(0, char::len_utf8);
-        let style = Style::paragraph(&name, &p.format_at(first).clone(), &p.format);
-        let number = self.rest.styles.add(style);
-        self.apply_paragraph_style(number);
+    /// Custom ▸ Character Styles ▸ New…: opens the Character Style dialog, its name Character
+    /// Style-1 (D1, CS1).
+    pub fn new_character_style(&mut self) {
+        let name = self.rest.styles.new_character_name();
+        self.style_dialog = Some(StyleDialog { kind: StyleKind::Character, name, all: true });
     }
 
-    /// A key while the Paragraph Style dialog is open: Return is OK, ⌘. Cancel, Delete edits the
-    /// name.
+    /// The style dialog's OK. A paragraph style takes the ruler and the first character of the
+    /// paragraph where the selection starts (ST2: two paragraphs, the first's 14 points), and
+    /// every selected paragraph then gets it (ST1, ST2). A character style takes the first
+    /// selected character's format and the selection gets it (CS1). Both are based on none.
+    fn make_style(&mut self) {
+        let Some(dialog) = self.style_dialog.take() else { return };
+        match dialog.kind {
+            StyleKind::Paragraph => {
+                let p = &self.story.paragraphs[self.selection.start().paragraph];
+                let first = p.text().chars().next().map_or(0, char::len_utf8);
+                let style = Style::paragraph(&dialog.name, &p.format_at(first).clone(), &p.format);
+                let number = self.rest.styles.add(style);
+                self.apply_paragraph_style(number);
+            }
+            StyleKind::Character => {
+                let style = Style::character(&dialog.name, &self.typing_format_for_selection());
+                let number = self.rest.styles.add(style);
+                self.apply_character_style(number);
+            }
+        }
+    }
+
+    /// A key while a style dialog is open: Return is OK, ⌘. Cancel, Delete edits the name.
     fn style_dialog_key(&mut self, key: &str) -> Result<(), String> {
         match key {
-            "Return" | "KP_Enter" => self.make_paragraph_style(),
+            "Return" | "KP_Enter" => self.make_style(),
             "alt+period" | "Escape" => self.style_dialog = None,
             "BackSpace" => {
-                if let Some((name, all)) = &mut self.style_dialog {
-                    if *all {
-                        name.clear();
+                if let Some(d) = &mut self.style_dialog {
+                    if d.all {
+                        d.name.clear();
                     } else {
-                        name.pop();
+                        d.name.pop();
                     }
-                    *all = false;
+                    d.all = false;
                 }
             }
-            _ => return Err(format!("key {key} in the Paragraph Style dialog")),
+            _ => return Err(format!("key {key} in the style dialog")),
         }
         Ok(())
     }
@@ -1072,12 +1173,12 @@ impl<M: Metrics> Session<M> {
             self.find_field().push_str(text);
             return;
         }
-        if let Some((name, all)) = &mut self.style_dialog {
-            if *all {
-                name.clear();
-                *all = false;
+        if let Some(d) = &mut self.style_dialog {
+            if d.all {
+                d.name.clear();
+                d.all = false;
             }
-            name.push_str(text);
+            d.name.push_str(text);
             return;
         }
         self.begin_typing();
@@ -1537,6 +1638,20 @@ impl<M: Metrics> Session<M> {
             "menu" => self.menu(n(0)?, n(2)?, n(3)?)?,
             // Custom ▸ Paragraph Styles: New… at y 123, Remove at 139, then the styles from 171,
             // 16 apart, in the menu's order (ST1b, ST2).
+            // Custom ▸ Character Styles: New… at y 139, Remove at 155, No Character Style at
+            // 187, then the document's own from 203 (CS1).
+            "submenu" if (n(0)?, n(3)?) == (200, 139) => match n(5)? {
+                139 => self.new_character_style(),
+                y if y >= 187 && (y - 187) % 16 == 0 => {
+                    let menu = self.character_styles_menu();
+                    let (number, _, _) = menu
+                        .get(((y - 187) / 16) as usize)
+                        .cloned()
+                        .ok_or_else(|| format!("bad line {line}"))?;
+                    self.apply_character_style(number);
+                }
+                _ => return Err(format!("{command} {args}")),
+            },
             "submenu" if (n(0)?, n(3)?) == (200, 123) => match n(5)? {
                 123 => self.new_paragraph_style(),
                 y if y >= 171 && (y - 171) % 16 == 0 => {
@@ -1836,8 +1951,9 @@ mod tests {
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
-    /// ST1, ST2: paragraph styles applied and made, replayed from the logs; the text's formats,
-    /// the rulers (with their styles) and the style sheet must be what WriteNow saved.
+    /// ST1, ST2, CS1: paragraph and character styles applied and made, replayed from the logs;
+    /// the text's formats (with their character styles), the rulers (with their styles) and the
+    /// style sheet must be what WriteNow saved.
     #[test]
     fn lab_replay_styles() {
         let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
@@ -1846,7 +1962,7 @@ mod tests {
         let metrics = ScreenMetrics::parse(&metrics);
         let mut failures = Vec::new();
         let mut seen = 0;
-        for experiment in ["ST1", "ST2"] {
+        for experiment in ["ST1", "ST2", "CS1"] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
             paths.sort();
@@ -1875,10 +1991,11 @@ mod tests {
                                     let text = &p.text()[at..at + r.len];
                                     at += r.len;
                                     format!(
-                                        "{text:?} {} {}{}",
+                                        "{text:?} {} {}{} style {}",
                                         r.format.font,
                                         r.format.size,
-                                        if r.format.bold { " bold" } else { "" }
+                                        if r.format.bold { " bold" } else { "" },
+                                        r.format.style
                                     )
                                 })
                                 .collect();
@@ -1900,7 +2017,7 @@ mod tests {
                 seen += 1;
             }
         }
-        eprintln!("replayed {seen} ST1/ST2 logs");
+        eprintln!("replayed {seen} ST1, ST2 and CS1 logs");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 

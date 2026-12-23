@@ -120,6 +120,8 @@ The check mark is on the style of the paragraph that holds the insertion point. 
 | — | |
 | ✓ No Character Style | |
 
+No Character Style is in italics. The document's own character styles follow it, the one of the first selected character checked (CS1: Character Style-1). The two footnote character styles are not listed. The submenu opens beside its item: New… at y 139, Remove at 155, No Character Style at 187 and the styles from 203, 16 apart, on the 800 by 600 screen.
+
 ## Font
 
 The installed fonts, each name drawn in its own font, the current one checked. In the lab: Chicago, Courier, ✓ Geneva, Helvetica, Monaco, New York, Palatino, Symbol, Times. The default font of a new document is Geneva.
