@@ -157,7 +157,7 @@ The commands for styles are under Styles.
 | Inserting a QuickDraw picture (PICT) | yes | yes | |
 | Inserting a picture of today (PNG, JPEG and others) | yes | yes | |
 | Everything in a QuickDraw picture drawn | part | part | Text in a picture and QuickTime images are left out. |
-| Pasting a picture from another program | yes | no | Web: Paste takes text only. |
+| Pasting a picture from another program | yes | yes | |
 | Copying a picture to another program | part | part | Only inside RTF, as a QuickDraw picture. |
 | Choosing a picture and scaling it by its corner | yes | yes | |
 | Cropping a picture, and moving it within its frame | yes | yes | |

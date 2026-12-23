@@ -155,17 +155,27 @@ function paste(all, text) {
   }
   act((s) => s.say("key", "alt+v"));
 }
-/** What is on the system's clipboard, for `paste`. A page may read its text only; the formats come
-    from the tab that copied it. */
+/** Pastes a picture of another program, which has no text beside it. */
+async function pasteImage(image) {
+  const done = await insertImage(session, image);
+  refresh();
+  if (!done) alertBox("WriteThen cannot read the picture on the clipboard.", ["OK"]);
+}
+/** What is on the system's clipboard, for `paste`, or a picture for `pasteImage`. A page may read
+    these two only; the formats come from the tab that copied it. */
 async function onClipboard() {
-  const text = await navigator.clipboard?.readText().catch(() => "");
-  return [!text || text === latest.text ? latest.all : null, text];
+  const [item] = (await navigator.clipboard?.read?.().catch(() => null)) ?? [];
+  const read = async (type) => (item?.types.includes(type) ? item.getType(type) : null);
+  const text = await (await read("text/plain"))?.text();
+  const image = text ? null : await read("image/png");
+  return [!image && (!text || text === latest.text) ? latest.all : null, text, image];
 }
 const clipboard = buildClipboard($("clipboard"), async (known) => {
-  const [all, text] = known ? [known.all] : await onClipboard();
+  const [all, text, image] = known ? [known.all] : await onClipboard();
   const holder = Session.create();
   if (all) holder.setClipboard(bytesOf(all));
   else if (text) holder.say("set_clipboard_text", text);
+  else if (image && (await insertImage(holder, image))) ["alt+a", "alt+c"].forEach((key) => holder.say("key", key));
   const clip = holder.clip();
   holder.close();
   return clip;
@@ -197,7 +207,10 @@ for (const [event, key] of [["copy", "alt+c"], ["cut", "alt+x"]]) {
 }
 keys.addEventListener("paste", (e) => {
   e.preventDefault();
-  paste(e.clipboardData.getData(CLIP), e.clipboardData.getData("text/plain"));
+  const [all, text] = [CLIP, "text/plain"].map((type) => e.clipboardData.getData(type));
+  const image = !all && !text && [...e.clipboardData.files].find((file) => file.type.startsWith("image/"));
+  if (image) pasteImage(image);
+  else paste(all, text);
 });
 
 // The mouse.
@@ -310,32 +323,32 @@ async function askLineBreaks(name) {
   return answer === "No" ? false : answer === "Yes" ? true : null;
 }
 
-/** A document, a picture or a text file. An image goes in as large as it is, or as wide as an
- *  empty page's text if it is wider. */
+/** Puts an image into a document, as large as it is, or as wide as an empty page's text if it is
+ *  wider: whether the browser can read it. */
+async function insertImage(into, file) {
+  const image = await createImageBitmap(file).catch(() => null);
+  if (!image) return false;
+  const [most, room] = [2000, 468];
+  const kept = Math.min(1, most / Math.max(image.width, image.height));
+  const [width, height] = [image.width, image.height].map((n) => Math.max(1, Math.round(n * kept)));
+  const c = Object.assign(document.createElement("canvas"), { width, height }).getContext("2d");
+  c.drawImage(image, 0, 0, width, height);
+  const points = Math.min(1, room / image.width);
+  const [across, down] = [image.width, image.height].map((n) => Math.max(1, Math.round(n * points)));
+  return into.insertImage(c.getImageData(0, 0, width, height), across, down);
+}
+
+/** A document, a picture or a text file. */
 async function insertFile(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  let done = session.insertDocument(bytes) || session.insertPict(bytes);
-  if (!done) {
-    const image = await createImageBitmap(new Blob([bytes])).catch(() => null);
-    if (image) {
-      const [most, room] = [2000, 468];
-      const kept = Math.min(1, most / Math.max(image.width, image.height));
-      const [width, height] = [image.width, image.height].map((n) => Math.max(1, Math.round(n * kept)));
-      const c = Object.assign(document.createElement("canvas"), { width, height }).getContext("2d");
-      c.drawImage(image, 0, 0, width, height);
-      const points = Math.min(1, room / image.width);
-      const [across, down] = [image.width, image.height].map((n) => Math.max(1, Math.round(n * points)));
-      done = session.insertImage(c.getImageData(0, 0, width, height), across, down);
-    }
-  }
+  const done = session.insertDocument(bytes) || session.insertPict(bytes) || (await insertImage(session, new Blob([bytes])));
   const text = done ? null : textOf(bytes);
   if (text !== null) {
     const breaks = await askLineBreaks(file.name);
     if (breaks !== null) session.insertText(text, breaks);
-    done = true;
   }
   refresh();
-  if (!done) alertBox(`“${file.name}” is not a document, picture or text file WriteThen can read.`, ["OK"]);
+  if (!done && text === null) alertBox(`“${file.name}” is not a document, picture or text file WriteThen can read.`, ["OK"]);
 }
 $("insert-file").addEventListener("change", (e) => e.target.files[0] && insertFile(e.target.files[0]));
 
@@ -458,11 +471,20 @@ const commands = {
   "alt+s": save,
   cut: () => clip("cut", "alt+x"),
   copy: () => clip("copy", "alt+c"),
-  paste: async () => paste(...(await onClipboard())),
+  paste: async () => {
+    const [all, text, image] = await onClipboard();
+    if (image) pasteImage(image);
+    else paste(all, text);
+  },
   clipboard: clipboard.toggle,
   key: (k) => act((s) => s.say("key", k)),
   call: (f, ...args) => act((s) => s.call(f, ...args)),
   font: (f) => act((s) => s.say("font", f)),
+  findFonts: async () => {
+    const some = await findOthers();
+    if (!some) alertBox("The browser does not let WriteThen see this computer’s fonts. Its settings for this page say whether it may.", ["OK"]);
+    return some;
+  },
   table: () => {
     const item = session.call("table_item");
     if (item === 1) {
@@ -477,14 +499,10 @@ const commands = {
     keepPreferences(chosen);
     act(applyPreferences);
   }),
+  about: aboutDialog,
   count: () => countDialog(session.json("count_json")),
   importStyles: () => {
     $("styles-file").value = "";
-  findFonts: async () => {
-    const some = await findOthers();
-    if (!some) alertBox("The browser does not let WriteThen see this computer’s fonts. Its settings for this page say whether it may.", ["OK"]);
-    return some;
-  },
     $("styles-file").click();
   },
   insertFile: () => {
@@ -505,7 +523,6 @@ const commands = {
   })),
 };
 buildMenus($("menus"), () => session, commands, MAC);
-  about: aboutDialog,
 const showRuler = buildRuler($("ruler"), act);
 const showStyles = buildStyles($("styles"), () => session, (f) => {
   f(session);

@@ -89,6 +89,31 @@ pageTest("an image goes in as large as it is, or as wide as the text", async (ta
   await becomes("Backspace", () => sizes(tab), [[240, 160]]);
 });
 
+pageTest("a picture of another program is pasted; text beside it goes first", async (tab) => {
+  const copy = (types) => tab.page.evaluate((types) => navigator.clipboard.write([new ClipboardItem(Object.fromEntries(
+    types.map(([type, bytes]) => [type, new Blob([new Uint8Array(bytes)], { type })])))]), types.map(([type, data]) => [type, [...Buffer.from(data)]]));
+  const image = ["image/png", png(240, 160)];
+  await copy([image, ["text/html", "<img src='photo.png'>"]]);
+  await tab.type("Alpha");
+  await tab.press("⌘a", "⌘v");
+  await becomes("its size", () => sizes(tab), [[240, 160]]);
+  assert.equal(await tab.undoes(), "Undo Insert");
+  const [at] = await pictures(tab);
+  await becomes("it is drawn", () => colour(tab, at.x + 100, at.y + 100), "255,0,0");
+  await tab.press("Enter");
+  await tab.menu("Edit", "Paste");
+  await becomes("the second from the menu", () => sizes(tab), [[240, 160], [240, 160]]);
+  await tab.menu("Edit", "Show Clipboard");
+  const shown = () => tab.page.evaluate(() => (window.writethen.clipboard.view?.lines ?? []).flatMap((l) => l.pieces).filter((p) => p.graphic).length);
+  await becomes("the Clipboard window", shown, 1);
+  await copy([image, ["text/plain", "A caption"]]);
+  await tab.press("⌘a", "⌘v");
+  await tab.shows("A caption");
+  await tab.press("⌘a");
+  await tab.menu("Edit", "Paste");
+  await tab.shows("A caption");
+});
+
 pageTest("Insert Horizontal Line…", async (tab) => {
   await tab.type("above");
   await tab.menu("Format", "Insert Horizontal Line…");
