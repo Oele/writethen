@@ -20,7 +20,20 @@ final class Document: NSDocument {
         windowControllers.first as? DocumentWindowController
     }
 
+    /// The name of the text file this was made from. It is a new document then, a WriteNow one, and
+    /// the text file stays as it was: Save asks where to put the document.
+    private var textName: String?
+
+    override var displayName: String! {
+        get { fileURL == nil ? textName ?? super.displayName : super.displayName }
+        set { super.displayName = newValue }
+    }
+
     override func makeWindowControllers() {
+        if textName != nil, let text = fileURL {
+            NSDocumentController.shared.noteNewRecentDocumentURL(text)
+            (fileURL, fileType, fileModificationDate) = (nil, Self.writeNow, nil)
+        }
         addWindowController(DocumentWindowController(session: session))
     }
 
@@ -119,6 +132,7 @@ final class Document: NSDocument {
             let name = fileURL?.lastPathComponent ?? displayName ?? "Text"
             guard let breaks = TextFile.askLineBreaks(name) else { throw CocoaError(.userCancelled) }
             session = Session(text: text, lineBreaks: breaks, measurer: Fonts.shared)
+            textName = (name as NSString).deletingPathExtension
         } else {
             throw CocoaError(.fileReadCorruptFile)
         }
@@ -204,8 +218,8 @@ enum TextFile {
         return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .macOSRoman)
     }
 
-    /// WriteNow's question about a text file; nil for Cancel.
-    static func askLineBreaks(_ name: String) -> Bool? {
+    /// WriteNow's question about a text file; nil for Cancel. (A variable for SelfTest.)
+    static var askLineBreaks: (String) -> Bool? = { name in
         let alert = NSAlert()
         alert.messageText = "Does the text file “\(name)” have line breaks inserted?"
         for title in ["No", "Yes", "Cancel"] { alert.addButton(withTitle: title) }

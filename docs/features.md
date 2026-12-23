@@ -241,7 +241,7 @@ The commands for styles are under Styles.
 |---|---|---|---|
 | Opening WriteNow 4 documents | yes | yes | |
 | Saving WriteNow 4 documents | yes | yes | |
-| Opening text files, with or without line breaks | part | yes | Mac: Save is then refused and only Save As… works. |
+| Opening text files, with or without line breaks | yes | yes | |
 | Opening other word processors' and older WriteNow documents | no | no | Only WriteNow 4 documents and text files can be opened. |
 | Saving as text, with or without line breaks | yes | yes | |
 | Saving as RTF | yes | yes | |

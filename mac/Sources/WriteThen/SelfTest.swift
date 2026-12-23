@@ -122,6 +122,25 @@ final class SelfTest {
         expect(other.shown.lines[0].pieces.map(\.text).joined().hasPrefix("X"), "typed at the start")
         expect(words(other.shown)[0].contains("Dear"), "pasted from another document: \(words(other.shown)[0])")
 
+        let question = TextFile.askLineBreaks
+        TextFile.askLineBreaks = { _ in false }
+        let opened = try Document(contentsOf: copy, ofType: Document.Format.text.rawValue)
+        TextFile.askLineBreaks = question
+        opened.makeWindowControllers()
+        expect(
+            opened.fileURL == nil && opened.fileType == Document.writeNow && opened.displayName == "letter",
+            "a text file opens as a new document: \(opened.displayName ?? "")")
+        let named = folder.appendingPathComponent("letter from text.wn")
+        saved = false
+        opened.save(to: named, ofType: Document.writeNow, for: .saveOperation) { error in
+            self.expect(error == nil, "which can be saved: \(error?.localizedDescription ?? "")")
+            saved = true
+        }
+        let end = Date(timeIntervalSinceNow: 10)
+        while !saved, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
+        expect(FileManager.default.fileExists(atPath: named.path), "and is there: \(opened.displayName ?? "")")
+        opened.close()
+
         dialogs(controller)
 
         let pdf = folder.appendingPathComponent("letter.pdf")
