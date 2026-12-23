@@ -1772,38 +1772,87 @@ fn view_line_json(l: &writethen_core::view::ViewLine, pictures: &mut Pictures) -
     )
 }
 
-/// Print Preview's pages as JSON, for view 0 (one page), 1 (two) or 2 (many) from page
-/// `first` (counted from 0): `{"pages":[{"page":0,"rect":{…},"label":{…} or null}]}`, in
-/// pixels of the preview's window (`writethen_core::preview`). Draw `wt_print_json`'s pages
-/// reduced into the rectangles.
+/// Print Preview's layout as JSON, for a room of `width` by `height` pixels and `count` printed
+/// pages (`writethen_core::preview`): `view` 0 (one page), 1 (two) or 2 (many), or spreads with
+/// `facing`; first the row that `page` (counted from 0) is on, moved on by `turn` rows, as far as
+/// there are rows: `{"pages":[{"page":0,"rect":{…},"label":{…} or null}],"blanks":[…],"row":0,
+/// "rows":3,"visible":1,"first":0}`. Draw `wt_print_json`'s pages reduced into the rectangles; the
+/// blanks are the empty halves of the first and last spread. Pass `first` back as `page`.
 ///
 /// # Safety
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wt_preview_json(session: *mut WtSession, view: i32, first: usize) -> *mut c_char {
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn wt_preview_json(
+    session: *mut WtSession,
+    width: f64,
+    height: f64,
+    count: u32,
+    view: i32,
+    facing: bool,
+    page: u32,
+    turn: i32,
+) -> *mut c_char {
     use writethen_core::preview::{self, PreviewView};
     unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| {
-        let doc = s.document();
-        let (date, time) = (s.clock.date_text(), s.clock.time_text());
-        let count = print::print(&doc, &printing(s.metrics(), &date, &time)).len();
+        let paper = s.document().paper;
+        let paper = (paper.full_width().as_points(), paper.height.as_points());
         let view = match view {
             1 => PreviewView::Two,
             2 => PreviewView::Many,
             _ => PreviewView::One,
         };
-        let paper = (doc.paper.full_width().as_points(), doc.paper.height.as_points());
+        let shown = preview::layout(
+            (width, height),
+            paper,
+            count as usize,
+            (view, facing),
+            page as usize,
+            turn as isize,
+        );
         let rect = |r: &writethen_core::view::Rect| {
             format!(r#"{{"x":{},"y":{},"width":{},"height":{}}}"#, r.x, r.y, r.width, r.height)
         };
-        let pages: Vec<String> = preview::layout(paper, count, first, view)
+        let pages: Vec<String> = shown
+            .pages
             .iter()
             .map(|p| {
                 let label = p.label.as_ref().map_or_else(|| "null".to_owned(), rect);
                 format!(r#"{{"page":{},"rect":{},"label":{}}}"#, p.page, rect(&p.rect), label)
             })
             .collect();
-        into_c(format!(r#"{{"pages":[{}]}}"#, pages.join(",")))
+        let blanks: Vec<String> = shown.blanks.iter().map(rect).collect();
+        into_c(format!(
+            r#"{{"pages":[{}],"blanks":[{}],"row":{},"rows":{},"visible":{},"first":{}}}"#,
+            pages.join(","),
+            blanks.join(","),
+            shown.row,
+            shown.rows,
+            shown.visible,
+            shown.first
+        ))
     })
+}
+
+/// How far down a page at full size is scrolled in a room `height` pixels tall so that the point
+/// `at` points down the page is in the middle, with 8 pixels of grey above and below the page.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_preview_zoomed(session: *mut WtSession, height: f64, at: f64) -> f64 {
+    unsafe { self::session(session) }
+        .map_or(0.0, |s| writethen_core::preview::zoomed(height, s.document().paper.height.as_points(), at))
+}
+
+/// The printed page, counted from 0, that the insertion point or the start of the selection is
+/// on: what Print Preview opens with.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_selection_page(session: *mut WtSession) -> u32 {
+    unsafe { self::session(session) }.map_or(0, |s| s.selection_page() as u32)
 }
 
 /// The metrics text is printed with: markers hidden, date and time fields as the clock gives

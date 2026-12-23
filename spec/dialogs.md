@@ -33,7 +33,7 @@ OK with a changed Page Wrap Factor asks *Are you sure you want to change the pag
 
 OK after choosing narrower paper (A4, B5) is followed by an alert: *The column width is narrower than it used to be. You may want to reduce your left and right ruler margins.* with OK (P8).
 
-**Print Preview** is not a dialog but a mode: the window shows a whole page; a panel on the right has *Views:* (one page, two pages, many pages), a check box *Facing*, *Tools:* (three tools, shown as icons), and the buttons Print and Done. Command-period leaves it.
+**Print Preview** is not a dialog but a mode: the window shows whole pages; a panel on the right has *Views:* (one page, two pages, many pages), a check box *Facing*, *Tools:* (three icons: a magnifier, a hand, and one that goes to the page clicked in the document), and the buttons Print and Done. Return is Done, and Command-period leaves it too. What each does is in [screen.md](screen.md) (V5, V8, V9).
 
 **Print…** The printer driver's dialog. Below a dotted line: *Direction:* Forward / Reverse, and *Pages:* Odd and Even / Odd Only / Even Only.
 

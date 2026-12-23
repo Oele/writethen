@@ -174,6 +174,25 @@ public struct Printed: Decodable {
     public let pages: [Page]
 }
 
+/// Where Print Preview's pages lie (`wt_preview_json`), in pixels of the room asked for.
+public struct PreviewLayout: Decodable {
+    public struct Page: Decodable {
+        /// Counted from 0.
+        public let page: Int
+        public let rect: Rect
+        /// The box with its number.
+        public let label: Rect?
+    }
+
+    public let pages: [Page]
+    /// The empty halves of the first and the last spread.
+    public let blanks: [Rect]
+    /// The first row shown, how many there are, and how many show at once.
+    public let row, rows, visible: Int
+    /// The first page shown.
+    public let first: Int
+}
+
 /// The Custom menu's styles (`wt_styles_json`).
 public struct Styles: Decodable {
     public struct Key: Decodable {

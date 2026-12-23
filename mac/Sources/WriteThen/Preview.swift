@@ -1,16 +1,20 @@
 import AppKit
 import Core
 
-/// File ▸ Print Preview: the printed pages reduced to fit the window, one, two or all of them. A
-/// click on a page shows it at full size, another puts it back.
+/// File ▸ Print Preview (spec/screen.md): the printed pages reduced to fit the window, one, two or
+/// many at a time, or as spreads, with WriteNow's three tools. The core says where they lie.
 final class Preview: NSWindowController, NSWindowDelegate {
     private static var open: Preview?
+    /// The view and Facing the preview was left with: it opens with them again.
+    private static var kept = (view: Session.PreviewView.one, facing: false)
 
     private let controller: DocumentWindowController
-    private let sheets: PreviewSheets
+    let sheets: PreviewSheets
     private let views = NSSegmentedControl(
-        labels: ["One Page", "Two Pages", "Many Pages"], trackingMode: .selectOne, target: nil, action: nil)
-    private let turns = NSSegmentedControl(labels: ["◀", "▶"], trackingMode: .momentary, target: nil, action: nil)
+        images: [NSImage(), NSImage(), NSImage()], trackingMode: .selectOne, target: nil, action: nil)
+    private let facing = NSButton(checkboxWithTitle: "Facing", target: nil, action: nil)
+    private let tools = NSSegmentedControl(
+        images: [NSImage(), NSImage(), NSImage()], trackingMode: .selectOne, target: nil, action: nil)
     private let place = NSTextField(labelWithString: "")
 
     static func show(_ controller: DocumentWindowController) {
@@ -18,30 +22,35 @@ final class Preview: NSWindowController, NSWindowDelegate {
         let made = Preview(controller)
         open = made
         made.showWindow(nil)
+        made.window?.makeFirstResponder(made.sheets)
     }
 
     init(_ controller: DocumentWindowController) {
         self.controller = controller
         controller.session.setClock(Date())
-        sheets = PreviewSheets(controller.session.printed) { [weak controller] in controller?.picture($0) }
+        sheets = PreviewSheets(controller.session) { [weak controller] in controller?.picture($0) }
+        (sheets.view, sheets.facing) = (Self.kept.view, Self.kept.facing)
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 760, height: 640), styleMask: [.titled, .closable, .resizable],
             backing: .buffered, defer: false)
         super.init(window: window)
         window.title = "Print Preview: \(controller.window?.title ?? "")"
         window.delegate = self
-        (views.target, views.action, views.selectedSegment) = (self, #selector(look), 1)
-        (turns.target, turns.action) = (self, #selector(turn))
-        turns.setAccessibilityLabel("Page back and on")
+        window.minSize = NSSize(width: 620, height: 320)
+        (views.target, views.action) = (self, #selector(look))
+        (facing.target, facing.action) = (self, #selector(look))
+        (tools.target, tools.action) = (self, #selector(take))
+        views.setAccessibilityLabel("Views")
+        tools.setAccessibilityLabel("Tools")
         let print = NSButton(title: "Print…", target: self, action: #selector(printIt))
         let done = NSButton(title: "Done", target: self, action: #selector(finish))
-        done.keyEquivalent = "\u{1b}"
-        let bar = NSStackView(views: [views, turns, place, NSView(), print, done])
+        done.keyEquivalent = "\r"
+        let bar = NSStackView(views: [views, facing, tools, place, NSView(), print, done])
         bar.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
         let scroll = NSScrollView()
         scroll.documentView = sheets
-        (scroll.hasVerticalScroller, scroll.hasHorizontalScroller) = (true, true)
-        scroll.autohidesScrollers = true
+        scroll.hasVerticalScroller = true
+        (scroll.verticalScrollElasticity, scroll.horizontalScrollElasticity) = (.none, .none)
         let content = NSView()
         for view in [bar, scroll] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -57,22 +66,49 @@ final class Preview: NSWindowController, NSWindowDelegate {
         window.center()
         window.layoutIfNeeded()
         sheets.changed = { [weak self] in self?.tell() }
+        sheets.go = { [weak self] in self?.goToPage($0) }
+        sheets.watch(scroll.contentView)
         sheets.lay()
     }
 
     required init?(coder: NSCoder) { fatalError("made in code") }
 
-    /// Says which pages show, and dims the arrows that lead nowhere.
+    /// Shows in the bar what the pages show.
     private func tell() {
         place.stringValue = sheets.places
-        turns.setEnabled(sheets.canTurn(-1), forSegment: 0)
-        turns.setEnabled(sheets.canTurn(1), forSegment: 1)
-        views.selectedSegment = [1: 0, 2: 1][sheets.across] ?? 2
+        let (small, spreads) = (sheets.whole == nil, sheets.facing)
+        let set = { (control: NSSegmentedControl, n: Int, symbol: String, title: String) in
+            control.setImage(NSImage(systemSymbolName: symbol, accessibilityDescription: title), forSegment: n)
+            control.setToolTip(title, forSegment: n)
+        }
+        set(views, 0, spreads ? "book" : "rectangle.portrait", spreads ? "One Spread" : "One Page")
+        set(views, 1, spreads ? "rectangle.split.2x2" : "rectangle.split.2x1", spreads ? "Two Spreads" : "Two Pages")
+        set(views, 2, "square.grid.3x3", spreads ? "Many Spreads" : "Many Pages")
+        views.selectedSegment = Int(sheets.view.rawValue)
+        facing.state = spreads ? .on : .off
+        (views.isEnabled, facing.isEnabled) = (small, small)
+        set(tools, 0, small ? "plus.magnifyingglass" : "minus.magnifyingglass",
+            small ? "Magnify Where You Click" : "Back to the Whole Page")
+        set(tools, 1, "hand.raised", "Move the Page")
+        set(tools, 2, "arrowshape.turn.up.left", "Go to the Page You Click, in the Document")
+        tools.setEnabled(!small, forSegment: 1)
+        tools.selectedSegment = sheets.tool.rawValue
     }
 
-    @objc private func look(_ sender: Any?) { sheets.look(at: [1, 2, 0][max(0, views.selectedSegment)]) }
-    @objc private func turn(_ sender: Any?) { sheets.turn(turns.selectedSegment == 0 ? -1 : 1) }
+    @objc private func look(_ sender: Any?) {
+        Self.kept = (Session.PreviewView(rawValue: Int32(views.selectedSegment)) ?? .one, facing.state == .on)
+        (sheets.view, sheets.facing) = (Self.kept.view, Self.kept.facing)
+        sheets.lay()
+        window?.makeFirstResponder(sheets)
+    }
+
+    @objc private func take(_ sender: Any?) {
+        sheets.tool = PreviewSheets.Tool(rawValue: tools.selectedSegment) ?? .magnifier
+        window?.makeFirstResponder(sheets)
+    }
+
     @objc private func finish(_ sender: Any?) { close() }
+    override func cancelOperation(_ sender: Any?) { close() }
 
     @objc private func printIt(_ sender: Any?) {
         close()
@@ -80,29 +116,51 @@ final class Preview: NSWindowController, NSWindowDelegate {
         (controller.document as? NSDocument)?.printDocument(nil)
     }
 
+    /// The third tool: back to the document, that page at the top of its window. The insertion
+    /// point stays where it is.
+    private func goToPage(_ page: Int) {
+        close()
+        controller.window?.makeKeyAndOrderFront(nil)
+        controller.act { $0.goToPage(page + 1) }
+    }
+
     func windowDidResize(_ notification: Notification) { sheets.lay() }
     func windowWillClose(_ notification: Notification) { Self.open = nil }
 
     /// For the self-test.
     static var content: NSView? { open?.window?.contentView }
+    static var sheets: PreviewSheets? { open?.sheets }
     static func end() { open?.close() }
 }
 
-/// The reduced pages.
+/// The reduced pages, or one at full size. The view is taller than the window by a step for each
+/// row of pages there is to scroll; the pages are drawn where the window is.
 final class PreviewSheets: NSView {
+    enum Tool: Int { case magnifier, hand, go }
+
+    private let session: Session
     private let printed: Printed
     private let picture: (Int) -> CGImage?
-    /// 1 or 2 pages beside each other, or 0 for all of them.
-    private(set) var across = 2
-    private var first = 0
+    var view = Session.PreviewView.one
+    var facing = false
+    var tool = Tool.magnifier {
+        didSet { window?.invalidateCursorRects(for: self) }
+    }
     /// The page shown at full size.
-    private var whole: Int?
-    private var frames: [(page: Int, frame: NSRect)] = []
-    private var scale = 1.0
+    private(set) var whole: Int?
+    private(set) var shown: PreviewLayout?
+    private var first: Int
+    private var laying = false
     var changed: (() -> Void)?
+    var go: ((Int) -> Void)?
 
-    init(_ printed: Printed, picture: @escaping (Int) -> CGImage?) {
-        (self.printed, self.picture) = (printed, picture)
+    /// How far to scroll for a row of pages, and the grey kept around the room and a whole page.
+    private static let step = 80.0
+    private static let margin = 8.0
+
+    init(_ session: Session, picture: @escaping (Int) -> CGImage?) {
+        (self.session, self.picture) = (session, picture)
+        (printed, first) = (session.printed, session.selectionPage)
         super.init(frame: .zero)
         appearance = NSAppearance(named: .aqua)
     }
@@ -112,90 +170,187 @@ final class PreviewSheets: NSView {
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
 
+    private var paper: NSSize { NSSize(width: printed.paper[0], height: printed.paper[1]) }
+    private var clip: NSClipView? { enclosingScrollView?.contentView }
+
     var places: String {
-        let numbers = frames.map { printed.pages[$0.page].number }
-        guard let from = numbers.first, let to = numbers.last else { return "" }
-        return (from == to ? "Page \(from)" : "Pages \(from)–\(to)") + " of \(printed.pages.count)"
+        let pages = whole.map { [$0] } ?? shown?.pages.map(\.page) ?? []
+        guard let from = pages.first, let to = pages.last else { return "" }
+        let (a, b) = (printed.pages[from].number, printed.pages[to].number)
+        return (a == b ? "Page \(a)" : "Pages \(a)–\(b)") + " of \(printed.pages.count)"
     }
 
-    func canTurn(_ by: Int) -> Bool {
-        guard across > 0 || whole != nil else { return false }
-        return by < 0 ? first > 0 : first + (whole == nil ? across : 1) < printed.pages.count
+    /// Follows the window as it is scrolled.
+    func watch(_ clip: NSClipView) {
+        clip.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: clip)
     }
 
-    func look(at pages: Int) {
-        (across, whole) = (pages, nil)
-        lay()
-    }
-
-    func turn(_ by: Int) {
-        guard canTurn(by) else { return }
-        first = max(0, min(printed.pages.count - 1, first + by * (whole == nil ? across : 1)))
-        if whole != nil { whole = first }
-        lay()
-    }
-
-    /// Gives the pages their places, as large as fit.
-    func lay() {
-        guard let room = enclosingScrollView?.contentView.bounds.size, room.width > 40, room.height > 40 else { return }
-        let paper = NSSize(width: printed.paper[0], height: printed.paper[1])
-        let (edge, gap) = (16.0, 12.0)
-        let all = Array(printed.pages.indices)
-        let pages = whole.map { [$0] } ?? (across == 0 ? all : Array(all.dropFirst(first).prefix(across)))
-        let fitting = { (columns: Int) -> Double in
-            let rows = (pages.count + columns - 1) / columns
-            return min(
-                (room.width - 2 * edge - gap * Double(columns - 1)) / Double(columns) / paper.width,
-                (room.height - 2 * edge - gap * Double(rows - 1)) / Double(rows) / paper.height)
-        }
-        // Many pages lie in as many rows as let them be largest.
-        let columns = across > 0 ? across : (1...max(1, pages.count)).max { fitting($0) < fitting($1) } ?? 1
-        scale = whole != nil ? 1 : max(0.08, fitting(columns))
-        let size = NSSize(width: paper.width * scale, height: paper.height * scale)
-        frames = pages.enumerated().map { n, page in
-            let (column, row) = (Double(n % columns), Double(n / columns))
-            return (page, NSRect(
-                x: edge + column * (size.width + gap), y: edge + row * (size.height + gap), width: size.width,
-                height: size.height))
-        }
-        let used = frames.reduce(NSRect.zero) { $0.union($1.frame) }
-        let left = max(0, (room.width - edge - used.maxX) / 2)
-        frames = frames.map { ($0.page, $0.frame.offsetBy(dx: left, dy: 0)) }
-        setFrameSize(NSSize(width: max(room.width, used.maxX + edge), height: max(room.height, used.maxY + edge)))
+    @objc private func scrolled(_ notification: Notification) {
+        guard !laying, whole == nil, let clip, let shown else { return }
+        let row = Int((clip.bounds.minY / Self.step).rounded())
         needsDisplay = true
+        if row != shown.row { lay(turn: row - shown.row, following: true) }
+    }
+
+    /// Gives the pages their places, from the row the first page shown is on, `turn` rows on.
+    func lay(turn: Int = 0, following: Bool = false) {
+        guard let clip, clip.bounds.width > 60, clip.bounds.height > 60 else { return }
+        laying = true
+        defer { laying = false }
+        let room = clip.bounds.size
+        if whole != nil {
+            setFrameSize(NSSize(
+                width: max(room.width, paper.width + 2 * Self.margin),
+                height: max(room.height, paper.height + 2 * Self.margin)))
+        } else {
+            if tool == .hand { tool = .magnifier }
+            let now = session.preview(
+                width: room.width - 2 * Self.margin, height: room.height - 2 * Self.margin,
+                count: printed.pages.count, view: view, facing: facing, page: first, turn: turn)
+            (shown, first) = (now, now.first)
+            setFrameSize(NSSize(width: room.width, height: room.height + Double(now.rows - now.visible) * Self.step))
+            if !following { scrollTo(NSPoint(x: 0, y: Double(now.row) * Self.step)) }
+        }
+        needsDisplay = true
+        window?.invalidateCursorRects(for: self)
         changed?()
+    }
+
+    private func scrollTo(_ point: NSPoint) {
+        guard let clip else { return }
+        let end = NSPoint(x: max(0, frame.width - clip.bounds.width), y: max(0, frame.height - clip.bounds.height))
+        clip.scroll(to: NSPoint(x: min(max(point.x, 0), end.x), y: min(max(point.y, 0), end.y)))
+        enclosingScrollView?.reflectScrolledClipView(clip)
+    }
+
+    /// The whole page's place, or that of a rectangle of the core's layout, where the window is.
+    private var wholeFrame: NSRect {
+        NSRect(origin: NSPoint(x: ((frame.width - paper.width) / 2).rounded(.down), y: Self.margin), size: paper)
+    }
+
+    private func place(_ r: Rect) -> NSRect {
+        let at = clip?.bounds.origin ?? .zero
+        return NSRect(x: r.x + Self.margin + at.x, y: r.y + Self.margin + at.y, width: r.width, height: r.height)
+    }
+
+    private var frames: [(page: Int, frame: NSRect)] {
+        whole.map { [($0, wholeFrame)] } ?? shown?.pages.map { ($0.page, place($0.rect)) } ?? []
     }
 
     override func draw(_ dirty: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         context.setFillColor(CGColor(gray: 0.55, alpha: 1))
         context.fill(dirty)
-        for (page, frame) in frames where frame.intersects(dirty) {
+        if whole == nil, let shown {
+            context.setStrokeColor(CGColor(gray: 0, alpha: 0.6))
+            context.setLineDash(phase: 0, lengths: [3, 2])
+            for blank in shown.blanks { context.stroke(place(blank).insetBy(dx: -0.5, dy: -0.5), width: 1) }
+            context.setLineDash(phase: 0, lengths: [])
+        }
+        for (page, frame) in frames where frame.insetBy(dx: -4, dy: -4).intersects(dirty) {
+            context.setFillColor(CGColor(gray: 0, alpha: 0.4))
+            context.fill(frame.insetBy(dx: -1, dy: -1).offsetBy(dx: 2, dy: 2))
+            context.setFillColor(CGColor(gray: 0.2, alpha: 1))
+            context.fill(frame.insetBy(dx: -1, dy: -1))
             context.saveGState()
             context.setFillColor(CGColor(gray: 1, alpha: 1))
             context.fill(frame)
             context.clip(to: frame)
             context.translateBy(x: frame.minX, y: frame.minY)
-            context.scaleBy(x: scale, y: scale)
+            context.scaleBy(x: frame.width / paper.width, y: frame.width / paper.width)
             Drawing(context: context, picture: picture).draw(printed.pages[page])
             context.restoreGState()
         }
+        guard whole == nil else { return }
+        for page in shown?.pages ?? [] {
+            guard let label = page.label.map(place) else { continue }
+            let number = NSAttributedString(
+                string: String(printed.pages[page.page].number),
+                attributes: [.font: NSFont.systemFont(ofSize: 9), .foregroundColor: NSColor.black])
+            let size = number.size()
+            let box = label.insetBy(dx: min(0, (label.width - size.width - 4) / 2), dy: 0)
+            context.setFillColor(CGColor(gray: 1, alpha: 1))
+            context.fill(box)
+            number.draw(at: NSPoint(x: box.midX - size.width / 2, y: box.midY - size.height / 2))
+        }
     }
+
+    // MARK: The tools
 
     override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
+        if tool == .hand, whole != nil { return drag(from: event) }
         guard let hit = frames.first(where: { $0.frame.contains(p) }) else { return }
-        whole = whole == nil ? hit.page : nil
-        first = hit.page
-        lay()
-        if whole != nil { scroll(.zero) }
+        click(hit.page, at: (p.y - hit.frame.minY) / hit.frame.height, across: (p.x - hit.frame.minX) / hit.frame.width)
     }
 
+    /// A click on a page with the magnifier or the third tool, at these parts of its height and
+    /// width. The magnifier brings that place to the middle; another click goes back.
+    func click(_ page: Int, at down: Double, across: Double) {
+        switch tool {
+        case .hand: return
+        case .go: go?(page)
+        case .magnifier where whole != nil:
+            whole = nil
+            lay()
+        case .magnifier:
+            whole = page
+            lay()
+            let room = clip?.bounds.size ?? .zero
+            scrollTo(NSPoint(
+                x: wholeFrame.minX + across * paper.width - room.width / 2,
+                y: session.previewZoomed(height: room.height, at: down * paper.height)))
+        }
+    }
+
+    private func drag(from down: NSEvent) {
+        guard let window, let clip else { return }
+        NSCursor.closedHand.push()
+        defer { NSCursor.pop() }
+        let (start, origin) = (down.locationInWindow, clip.bounds.origin)
+        while let event = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]), event.type == .leftMouseDragged {
+            let now = event.locationInWindow
+            scrollTo(NSPoint(x: origin.x - (now.x - start.x), y: origin.y + (now.y - start.y)))
+        }
+    }
+
+    override func resetCursorRects() {
+        let cursor = { (symbol: String) -> NSCursor in
+            guard let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) else { return .arrow }
+            return NSCursor(image: image, hotSpot: NSPoint(x: image.size.width * 0.4, y: image.size.height * 0.4))
+        }
+        switch tool {
+        case .hand: addCursorRect(visibleRect, cursor: .openHand)
+        case .go: frames.forEach { addCursorRect($0.frame.intersection(visibleRect), cursor: .pointingHand) }
+        case .magnifier:
+            let look = cursor(whole == nil ? "plus.magnifyingglass" : "minus.magnifyingglass")
+            frames.forEach { addCursorRect($0.frame.intersection(visibleRect), cursor: look) }
+        }
+    }
+
+    // MARK: Keys
+
     override func keyDown(with event: NSEvent) {
+        guard let clip, let shown else { return super.keyDown(with: event) }
+        let page = clip.bounds.height - 2 * Self.margin
+        let (rows, points): (Int, Double)
         switch event.specialKey {
-        case .pageUp?, .leftArrow?: turn(-1)
-        case .pageDown?, .rightArrow?: turn(1)
-        default: super.keyDown(with: event)
+        case .pageUp?: (rows, points) = (-shown.visible, -page)
+        case .pageDown?: (rows, points) = (shown.visible, page)
+        case .home?: (rows, points) = (-shown.rows, -paper.height)
+        case .end?: (rows, points) = (shown.rows, paper.height)
+        case .upArrow?: (rows, points) = (-1, -8)
+        case .downArrow?: (rows, points) = (1, 8)
+        case .leftArrow?: (rows, points) = (-1, 0)
+        case .rightArrow?: (rows, points) = (1, 0)
+        default: return super.keyDown(with: event)
+        }
+        if whole == nil {
+            lay(turn: rows)
+        } else {
+            scrollTo(NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + points))
         }
     }
 }

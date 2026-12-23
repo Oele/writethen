@@ -77,6 +77,16 @@ impl<M: Metrics> Session<M> {
         self.reveal(self.selection.start());
     }
 
+    /// The page, counted from 0, that the insertion point or the start of the selection is on (V9
+    /// at3: Print Preview opens with it). Outside the document view the first (assumed).
+    pub fn selection_page(&self) -> usize {
+        if self.view_kind != ViewKind::Document {
+            return 0;
+        }
+        let top = self.line_span(self.selection.start()).0;
+        self.page_view().pages.partition_point(|&page| page <= top).saturating_sub(1)
+    }
+
     /// The line `at` is on, in the view.
     fn line_span(&self, at: Position) -> Span {
         let layout = self.layout();

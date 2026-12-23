@@ -326,7 +326,11 @@ const commands = {
   "alt+shift+u": pageSetup,
   print,
   "alt+p": print,
-  preview: () => preview(session).then((next) => (next === "Print" ? print() : focusText())),
+  preview: () => preview(session).then((next) => {
+    if (next === "Print") return print();
+    if (typeof next === "number") act((s) => s.call("go_to_page", next + 1));
+    focusText();
+  }),
   "alt+shift+p": () => commands.preview(),
   find: () => showFind(session.json("find_json")),
   "alt+f": () => commands.find(),

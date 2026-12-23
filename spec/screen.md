@@ -75,17 +75,54 @@ The core's view gives each sign's place (`view::Invisible`); in the five documen
 
 The core lays text out with markers 11 pixels wide while they show, and its view gives each marker's icon (`view::Icon`); the six documents with icons match the shots to the pixel, as does where the text after the last icon starts.
 
-## Print Preview (V2, V5)
+## Print Preview (V2, V5, V8, V9)
 
-V5 (once) opened a three-page document with a header and footer, chose File ▸ Print Preview (⇧⌘P) and photographed it after each click on the panel's controls (spec/dialogs.md).
+V5 opened a three-page document with a header and footer, chose File ▸ Print Preview (⇧⌘P) and photographed it after each click on the panel's controls (spec/dialogs.md). V8 did the same with twelve numbered pages, and V9 with 5 to 110 pages; every variant ran once. Places are pixels on the 800 by 600 screen, and a page's size is that of its white.
 
-- The pages lie on grey in an area 692 pixels wide from the screen's left edge and 563 tall from y 20, left of the scroll bar and the panel. They keep 13 pixels from the area's edges and 6 from each other, are reduced as far as the tighter of height and width needs (rounded down to whole pixels) and are centred. Each casts a black shadow three pixels wide along its right and bottom edges.
-- It opens with one page, the first: 414 by 537 pixels (537/792 of the paper) from x 139, y 33. The Views' second icon shows two pages side by side, 330 by 427 from x 13 and 349, y 88; the third shows all three pages in a row, 218 by 282 from x 13, 237 and 461, y 154, each with its number in a white box 11 pixels square below its shadow.
-- Facing, with the many-pages view, put the first page alone on the right and the second and third side by side below it, as a spread; with one page, the first page on the right half of a spread.
-- A click on the page with the magnifier, the tool chosen at first, shows it at full size, centred across (from x 40) with its top at y 38; the magnifier then shows a minus and the Views' icons are dimmed. Another click goes back to the reduced page. The hand is dimmed while the page is reduced.
-- Command-period goes back to the window as it was (V2).
+**What shows.** The pages lie on grey left of the scroll bar and the panel, as large as fits. Each has an outline of one pixel and a black shadow three pixels wide along its right and bottom edges.
 
-The core's `preview` module places the pages this way, and the FFI's `wt_preview_json` gives a shell the rectangles to draw `wt_print_json`'s pages into.
+- It opens at the page with the insertion point (at3), with the view and Facing it was left with (again) and the magnifier; the first time with one page.
+- *One page* is 414 by 537 (537/792 of the paper) from 139,33. *Two pages* lie side by side, 330 by 427 from x 13 and 349, y 88.
+- *Many pages* shows all of them, up to 60 at least, each with its number in a white box 11 pixels high below its shadow (11 wide, 17 with two digits). 110 pages do not fit: seven rows of 15 show, and the rest is scrolled to.
+- *Facing* shows spreads: page 1 alone on the right half of the first, 2 and 3 on the second, and so on. The halves share a line, and an empty half, before page 1 or after the last page, is outlined with dashes. The Views' icons change to spreads. One page then means one spread, without numbers: 333 by 430 each from x 13 and 347, y 86. Two pages means two spreads below each other, with numbers: 195 by 252 from x 151 and 347 (194 wide), y 34 and 304.
+- Another view or Facing keeps the first page shown: the row it is on comes first. From page 2 two pages show 1 and 2, from 11 and 12 one page shows 11, and from 5 and 6 Facing shows the spreads 4–5 and 6–7 (turn, two, facing).
+
+| Pages | Across and down | Page | First at | Next |
+|---|---|---|---|---|
+| 3 | 3 × 1 | 218 × 282 | 13,154 | 224 |
+| 5 | 3 × 2 | 194 × 252 | 31,34 | 218, 270 |
+| 7 | 4 × 2 | 162 × 209 | 13,62 | 168, 256 |
+| 12 | 4 × 3 | 125 × 162 | 42,34 | 161, 180 |
+| 20 | 5 × 4 | 89 × 116 | 46,36 | 128, 134 |
+| 30 | 6 × 5 | 68 × 89 | 47,34 | 106, 108 |
+| 50 | 9 × 6 | 54 × 71 | 27,34 | 73, 90 |
+| 60 | 10 × 6 | 54 × 71 | 22,34 | 66, 90 |
+| 110 | 15 × 7 | 38 × 49 | 19,42 | 44, 76 |
+
+| Pages, Facing | Spreads | Spread | First at | Next |
+|---|---|---|---|---|
+| 3 | 1 × 2 | 390 × 252 | 151,34 | 270 |
+| 5, 7 | 2 × 2 | 330 × 212 | 13,60 | 336, 258 |
+| 12 | 3 × 3 | 218 × 140 | 13,51 | 224, 174 |
+| 20 | 3 × 4 | 180 × 116 | 41,36 | 215, 134 |
+| 30 | 4 × 4 | 161 × 104 | 13,45 | 168, 132 |
+| 50 | 5 × 6 | 110 × 71 | 29,34 | 131, 90 |
+| 60 | 5 × 7 | 90 × 58 | 45,38 | 128, 76 |
+| 110 | 7 × 7 | 90 × 58 | 13,38 | 96, 76 |
+
+These are not always the largest pages that would fit: 50 pages in 10 × 5 would be 78 high instead of 71. A rule that gives every grid measured: the fewest rows that hold all pages at the height those rows leave, in as few columns as that takes, but a row less if the pages come out at least 14 pixels taller for it (15 did, 12 did not).
+
+**Scrolling** goes by rows of pages: an arrow of the scroll bar, a click in its grey area, Page Up and Page Down one row, Home to the first and End to the last. Two pages thus turn two at a time, two spreads one spread at a time. The four arrow keys do nothing. The scroll bar is off when everything shows.
+
+**The tools.**
+
+- *Magnifier.* A click on a page, in any view, shows that page at full size with the place clicked in the middle of the window's height, as far as the page goes: 8 pixels of grey stay above and below it (its top at 38 at most, its bottom at 566 at least). It is centred across, from x 40. The magnifier now shows a minus and Views and Facing are dimmed. Another click goes back to the same view and row. A click on the grey does nothing.
+- *Hand.* Dimmed while the pages are reduced. At full size it drags the page as far as the mouse goes, within the same limits; sideways nothing moves, since the page fits. The scroll bar's arrows move 8 pixels here; Page Down and Page Up went from one end to the other (263 pixels), and Home and End go there.
+- *The third tool.* A click on a page leaves the preview with that page's top at the top of the document's window. The insertion point stays where it was: typing goes back to it (place, gomany, gotwo).
+
+**Leaving.** Done, Return and Command-period (V2) go back to the window as it was. Print leaves the preview and opens the Print dialog over the document; Command-period there cancels that.
+
+The core's `preview` module places the pages for a room of any size. On the lab's screen one and two pages, Facing with one and two, and the grids of 3 pages come out to the pixel, the others within two pixels, and seven rows of spreads within four. The FFI's `wt_preview_json` gives a shell the rectangles to draw `wt_print_json`'s pages into. WriteThen's own shells also turn a row with the arrow keys and the scroll wheel.
 
 ## Columns
 
@@ -133,4 +170,4 @@ The core does all of this (`core/src/session/window.rs`); a shell passes on the 
 
 - Clicking into headers, footers and footnotes on the pages; what the Even and Odd check boxes do; the icon's exact pixels; several notes and long notes in Footnote View.
 - How the scroll box's place follows from the document's length; scrolling sideways; whether Go to Page… counts pages or uses the numbers printed on them.
-- Print Preview: the third tool, the scroll bar, Done, more pages in the many-pages view.
+- Print Preview: whether each window remembers its own view and Facing; how the grid follows for other numbers of pages than those measured, and on other paper; how many pages fit before it scrolls (between 60 and 110); how far the scroll bar's grey area moves a page at full size that is taller than two windows; the hand sideways on wide paper; opening it from the Header/Footer and Footnote views.

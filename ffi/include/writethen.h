@@ -141,11 +141,20 @@ void wt_ruler_fixed(WtSession *session, bool fixed, uint32_t key);
    rules black, the dotted ones black for a point, white for a point and so on, from their
    start. */
 char *wt_print_json(WtSession *session);
-/* Print Preview's pages for view 0 (one page), 1 (two) or 2 (many) from page `first`:
-   {"pages":[{"page":0,"rect":{"x":…,"y":…,"width":…,"height":…},"label":{…} or null}]},
-   in pixels of the preview's window; draw wt_print_json's pages reduced into them. Give the
-   string back with wt_string_free. */
-char *wt_preview_json(WtSession *session, int32_t view, size_t first);
+/* Print Preview, for a room of `width` by `height` pixels and `count` printed pages: view 0 (one
+   page), 1 (two) or 2 (many), or spreads with `facing`; first the row that `page` (from 0) is on,
+   moved on by `turn` rows, as far as there are rows:
+   {"pages":[{"page":0,"rect":{"x":…,"y":…,"width":…,"height":…},"label":{…} or null}],
+   "blanks":[…],"row":0,"rows":3,"visible":1,"first":0}. Draw wt_print_json's pages reduced into
+   the rectangles; the blanks are the empty halves of the first and last spread, "row" and
+   "visible" of "rows" what a scroll bar shows. Pass "first" back as `page`. Give the string back
+   with wt_string_free. wt_preview_zoomed: how far a page at full size is scrolled in a room that
+   tall so that the point `at` down the page is in the middle, with 8 pixels above and below the
+   page. wt_selection_page: the page the insertion point is on, which the preview opens with. */
+char *wt_preview_json(WtSession *session, double width, double height, uint32_t count, int32_t view,
+                      bool facing, uint32_t page, int32_t turn);
+double wt_preview_zoomed(WtSession *session, double height, double at);
+uint32_t wt_selection_page(WtSession *session);
 
 /* Strings for the caller; give them back with wt_string_free. wt_view_json gives the lines,
    highlight, insertion point and pages in the page view (pages as large as the paper, one

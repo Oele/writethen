@@ -70,6 +70,12 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(session.format.ruler.width, 228)
         XCTAssertEqual(session.printed.paper, [612, 792])
         XCTAssertEqual(session.printed.pages.count, 1)
+        let many = session.preview(width: 676, height: 545, count: 12, view: .many, facing: true, page: 0)
+        XCTAssertEqual([many.pages.count, many.blanks.count, many.rows, many.visible], [12, 2, 3, 3])
+        let two = session.preview(width: 676, height: 545, count: 12, view: .two, facing: false, page: 0, turn: 1)
+        XCTAssertEqual(two.pages.map(\.page), [2, 3])
+        XCTAssertEqual(session.previewZoomed(height: 545, at: 792), 263)
+        XCTAssertEqual(session.selectionPage, 0)
         XCTAssertFalse(session.count.entire)
         XCTAssertNil(session.view.alert)
     }

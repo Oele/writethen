@@ -39,81 +39,180 @@ export async function printDocument(session) {
   window.print();
 }
 
-/** Print Preview: the pages reduced to fit beside a panel with its views; a click on a page shows
-    it at full size, another puts it back. Resolves when it is left, to "Print" or "Done". */
+const ICONS = {
+  one: "M7 4h10v16H7z",
+  two: "M3 6h8v12H3zM13 6h8v12h-8z",
+  many: "M4 3h4v5H4zM10 3h4v5h-4zM16 3h4v5h-4zM4 10h4v5H4zM10 10h4v5h-4zM16 10h4v5h-4zM4 17h4v4H4zM10 17h4v4h-4zM16 17h4v4h-4z",
+  oneFacing: "M3 6h9v12H3zM12 6h9v12h-9z",
+  twoFacing: "M6 3h6v8H6zM12 3h6v8h-6zM6 13h6v8H6zM12 13h6v8h-6z",
+  manyFacing: "M3 4h4v6H3zM7 4h4v6H7zM13 4h4v6h-4zM17 4h4v6h-4zM3 14h4v6H3zM7 14h4v6H7zM13 14h4v6h-4zM17 14h4v6h-4z",
+  zoom: "M10 4a6 6 0 1 0 .1 0zM14.5 14.5l6 6M7 10h6M10 7v6",
+  shrink: "M10 4a6 6 0 1 0 .1 0zM14.5 14.5l6 6M7 10h6",
+  hand: "M8 12V6a1.5 1.5 0 0 1 3 0v5M11 10V4.5a1.5 1.5 0 0 1 3 0V11M14 6.5a1.5 1.5 0 0 1 3 0V12M17 9a1.5 1.5 0 0 1 3 0v5c0 4-2.500 7-6.500 7-3 0-4.500-1.500-6-4l-3-5c-.8-1.400 1-2.800 2.200-1.500L8 13",
+  go: "M9 3h11v18H9v-5M9 8V3M3 12h11M10.500 8.500L14 12l-3.500 3.500",
+};
+const STEP = 80; // how many pixels of scrolling turn a row of pages
+const INSET = 8; // grey kept free around the core's room
+
+/** The view and Facing the preview was left with: it opens with them again, as WriteNow. */
+const kept = { view: 0, facing: false };
+
+/** Print Preview (spec/screen.md): the pages reduced beside a panel with views and tools. The core
+    says where they lie. Resolves when it is left, to "Print", "Done", or the index of the page to
+    go to in the document. */
 export function preview(session) {
   const printed = session.json("print_json");
   const [width, height] = printed.paper;
   const count = printed.pages.length;
   const box = document.getElementById("preview");
-  let [first, view, whole] = [0, 1, null];
+  let { view, facing } = kept;
+  let [first, whole, tool] = [session.call("selection_page"), null, "zoom"];
+  let shown; // the core's layout
+  let drawn = new Map(); // pages drawn at the present size
+  const make = (name, props, ...inside) => {
+    const element = Object.assign(document.createElement(name), props);
+    element.append(...inside);
+    return element;
+  };
+  const icon = (path) => {
+    const picture = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    picture.setAttribute("viewBox", "0 0 24 24");
+    picture.innerHTML = `<path d="${path}"/>`;
+    return picture;
+  };
+
   return new Promise((resolve) => {
-    const desk = Object.assign(document.createElement("div"), { className: "sheets", tabIndex: 0 });
-    const panel = document.createElement("div");
-    panel.className = "panel";
-    const place = Object.assign(document.createElement("p"), { ariaLive: "polite" });
-    const make = (label, run, props = {}) => {
-      const button = Object.assign(document.createElement("button"), { type: "button", textContent: label, ...props });
-      button.onclick = run;
-      return button;
+    const sheets = make("div", { className: "sheets", tabIndex: 0 });
+    const layer = make("div", { className: "layer" });
+    const length = make("div", { className: "length" });
+    sheets.append(layer, length);
+    const place = make("p", { ariaLive: "polite" });
+    const button = (run) => make("button", { type: "button", onclick: run });
+    const views = [0, 1, 2].map((k) => button(() => ((view = kept.view = k), draw())));
+    const tools = ["zoom", "hand", "go"].map((name) => button(() => ((tool = name), draw())));
+    const check = make("input", { type: "checkbox", onchange: () => ((facing = kept.facing = check.checked), draw()) });
+    const dress = (b, name, title, pressed) => {
+      b.replaceChildren(icon(ICONS[name]));
+      b.title = b.ariaLabel = title;
+      b.ariaPressed = pressed;
     };
-    const views = [["One page", 1], ["Two pages", 2], ["Many pages", 0]].map(([label, n]) =>
-      make(label, () => ((view = n), (whole = null), draw())));
-    const turn = (by) => {
-      first = Math.max(0, Math.min(count - 1, first + by * (view || 1)));
-      whole &&= printed.pages[first] && first + 1;
-      draw();
-    };
-    const [back, on] = [make("◀", () => turn(-1), { ariaLabel: "Page back" }), make("▶", () => turn(1), { ariaLabel: "Page on" })];
+
     const leave = (answer) => {
       box.hidden = true;
       box.replaceChildren();
       seen.disconnect();
       resolve(answer);
     };
-    const draw = () => {
-      views.forEach((b, k) => (b.ariaPressed = [1, 2, 0][k] === view));
-      const [gap, room] = [12, { width: desk.clientWidth - 32, height: desk.clientHeight - 32 }];
-      if (!(room.width > 0 && room.height > 0)) return;
-      const pages = whole ? [whole - 1] : view ? [first, first + 1].slice(0, view).filter((p) => p < count) : printed.pages.map((_, p) => p);
-      const fitting = (across) => {
-        const down = Math.ceil(pages.length / across);
-        return Math.min((room.width - gap * (across - 1)) / across / width, (room.height - gap * (down - 1)) / down / height);
-      };
-      // Many pages lie in as many rows as let them be largest; the others beside each other.
-      const reduced = view ? fitting(view) : Math.max(...pages.map((_, n) => fitting(n + 1)));
-      const scale = whole ? 1 : Math.max(0.08, reduced);
-      const sharp = scale * (window.devicePixelRatio || 1);
-      desk.replaceChildren(...pages.map((p) => {
-        const canvas = pageCanvas(session, printed, printed.pages[p], sharp);
-        canvas.style.width = `${width * scale}px`;
-        canvas.title = `Page ${printed.pages[p].number}`;
-        canvas.onclick = () => ((whole = whole ? null : p + 1), whole && (first = p), draw());
-        return canvas;
-      }));
-      desk.classList.toggle("whole", !!whole);
-      const last = pages.at(-1);
-      place.textContent = pages.length > 1
-        ? `Pages ${printed.pages[pages[0]].number}–${printed.pages[last].number}` : `Page ${printed.pages[last].number}`;
-      place.textContent += ` of ${count}`;
-      back.disabled = !view || first === 0;
-      on.disabled = !view || first + view >= count;
+    /** A page's canvas, `across` by `down` pixels. */
+    const sheet = (page, across, down) => {
+      const key = `${page} ${across}`;
+      let canvas = drawn.get(key);
+      if (!canvas) {
+        canvas = pageCanvas(session, printed, printed.pages[page], (across / width) * (window.devicePixelRatio || 1));
+        canvas.title = `Page ${printed.pages[page].number}`;
+        drawn.set(key, canvas);
+      }
+      Object.assign(canvas.style, { width: `${across}px`, height: `${down}px` });
+      canvas.onclick = (e) => pick(page, e, canvas.getBoundingClientRect());
+      return canvas;
     };
-    const turns = document.createElement("div");
-    turns.append(back, on);
-    const heading = Object.assign(document.createElement("h2"), { textContent: "Views" });
-    panel.append(heading, ...views, turns, place, make("Print…", () => leave("Print")), make("Done", () => leave("Done"), { className: "default" }));
-    box.replaceChildren(desk, panel);
+    const put = (element, r) => {
+      Object.assign(element.style, {
+        left: `${r.x + INSET}px`, top: `${r.y + INSET}px`, width: `${r.width}px`, height: `${r.height}px`,
+      });
+      return element;
+    };
+
+    /** A click on a page with the magnifier or the third tool. */
+    const pick = (page, e, r) => {
+      if (tool === "go") return leave(page);
+      if (tool !== "zoom") return;
+      if (whole !== null) {
+        whole = null;
+        return draw();
+      }
+      whole = page;
+      const at = [((e.clientX - r.left) * width) / r.width, ((e.clientY - r.top) * height) / r.height];
+      draw();
+      sheets.scrollTo(at[0] + INSET - sheets.clientWidth / 2, session.call("preview_zoomed", sheets.clientHeight, at[1]));
+    };
+
+    const draw = (turn = 0) => {
+      const room = [sheets.clientWidth - 2 * INSET, sheets.clientHeight - 2 * INSET];
+      if (!(room[0] > 0 && room[1] > 0)) return;
+      const small = whole === null;
+      if (small && tool === "hand") tool = "zoom";
+      const suffix = facing ? "Facing" : "";
+      const names = facing ? ["One spread", "Two spreads", "Many spreads"] : ["One page", "Two pages", "Many pages"];
+      ["one", "two", "many"].forEach((name, k) => dress(views[k], name + suffix, names[k], view === k));
+      dress(tools[0], small ? "zoom" : "shrink", small ? "Magnify where you click" : "Back to the whole page", tool === "zoom");
+      dress(tools[1], "hand", "Move the page", tool === "hand");
+      dress(tools[2], "go", "Go to the page you click, in the document", tool === "go");
+      for (const b of [...views, check]) b.disabled = !small;
+      check.checked = facing;
+      tools[1].disabled = small;
+      sheets.dataset.tool = small || tool !== "zoom" ? tool : "shrink";
+      sheets.classList.toggle("whole", !small);
+      if (!small) {
+        const canvas = sheet(whole, width, height);
+        canvas.removeAttribute("data-page");
+        Object.assign(canvas.style, { left: "", top: "" });
+        layer.replaceChildren(canvas);
+        length.style.height = "0";
+        place.textContent = `Page ${printed.pages[whole].number} of ${count}`;
+        return;
+      }
+      const size = shown?.pages[0]?.rect.width;
+      shown = session.json("preview_json", ...room, count, view, facing ? 1 : 0, first, turn);
+      first = shown.first;
+      if (shown.pages[0].rect.width !== size) drawn = new Map();
+      layer.replaceChildren(
+        ...shown.blanks.map((r) => put(make("div", { className: "blank" }), r)),
+        ...shown.pages.map((p) => put(sheet(p.page, p.rect.width, p.rect.height), p.rect)),
+        ...shown.pages.filter((p) => p.label).map((p) =>
+          put(make("span", { className: "number", textContent: printed.pages[p.page].number }), p.label)),
+      );
+      length.style.height = `${(shown.rows - shown.visible) * STEP}px`;
+      const from = printed.pages[shown.pages[0].page].number;
+      const to = printed.pages[shown.pages.at(-1).page].number;
+      place.textContent = `${from === to ? `Page ${from}` : `Pages ${from}–${to}`} of ${count}`;
+      if (Math.round(sheets.scrollTop / STEP) !== shown.row) sheets.scrollTop = shown.row * STEP;
+    };
+    sheets.onscroll = () => {
+      const row = Math.round(sheets.scrollTop / STEP);
+      if (whole === null && shown && row !== shown.row) draw(row - shown.row);
+    };
+    sheets.onpointerdown = (e) => {
+      if (tool !== "hand" || whole === null || e.button) return;
+      e.preventDefault();
+      sheets.setPointerCapture(e.pointerId);
+      const [x, y] = [sheets.scrollLeft + e.clientX, sheets.scrollTop + e.clientY];
+      sheets.onpointermove = (m) => sheets.scrollTo(x - m.clientX, y - m.clientY);
+      sheets.onpointerup = sheets.onpointercancel = () => (sheets.onpointermove = null);
+    };
+
+    const heading = (text) => make("h2", { textContent: text });
+    box.replaceChildren(sheets, make("div", { className: "panel" },
+      heading("Views"), make("div", {}, ...views), make("label", {}, check, " Facing"),
+      heading("Tools"), make("div", {}, ...tools), place,
+      Object.assign(button(() => leave("Print")), { textContent: "Print…" }),
+      Object.assign(button(() => leave("Done")), { textContent: "Done", className: "default" })));
     box.hidden = false;
     box.onkeydown = (e) => {
-      const by = { PageDown: 1, ArrowRight: 1, PageUp: -1, ArrowLeft: -1 }[e.key];
-      if (by) turn(by);
-      else if (e.key === "Escape") leave("Done");
-      else return;
+      const page = sheets.clientHeight - 2 * INSET;
+      const [rows, pixels] = {
+        PageDown: [shown.visible, page], PageUp: [-shown.visible, -page], Home: [-shown.rows, -height], End: [shown.rows, height],
+        ArrowDown: [1, 8], ArrowUp: [-1, -8], ArrowRight: [1, 0], ArrowLeft: [-1, 0],
+      }[e.key] ?? [];
+      if (e.key === "Escape" || (e.key === "." && (e.metaKey || e.ctrlKey))) leave("Done");
+      else if (e.key === "Enter" && !(e.target.tagName === "BUTTON" && e.target.matches(":focus-visible"))) leave("Done");
+      else if (rows === undefined) return;
+      else if (whole !== null) sheets.scrollBy(0, pixels);
+      else draw(rows);
       e.preventDefault();
     };
-    const seen = new ResizeObserver(draw);
-    seen.observe(desk);
-    desk.focus();
+    const seen = new ResizeObserver(() => draw());
+    seen.observe(sheets);
+    sheets.focus();
   });
 }

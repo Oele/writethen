@@ -190,7 +190,30 @@ final class SelfTest {
         choose("File", "Print Preview", in: controller)
         wait()
         picture(Preview.content, "8-preview")
-        Preview.end()
+        preview(controller)
+    }
+
+    /// Print Preview's views and tools.
+    private func preview(_ controller: DocumentWindowController) {
+        guard let sheets = Preview.sheets else { return expect(false, "Print Preview opens") }
+        expect(sheets.shown?.pages.count == 1 && sheets.whole == nil, "the preview opens with one page")
+        (sheets.view, sheets.facing) = (.many, true)
+        sheets.lay()
+        expect(sheets.shown?.pages.count == controller.session.printed.pages.count, "all pages as spreads")
+        expect(sheets.shown?.blanks.isEmpty == false, "an empty half beside page 1")
+        picture(Preview.content, "8-spreads")
+        sheets.click(0, at: 1, across: 0.5)
+        expect(sheets.whole == 0, "the magnifier shows a page at full size")
+        let clip = sheets.enclosingScrollView?.contentView.bounds ?? .zero
+        expect(abs(clip.maxY - sheets.frame.height) < 1, "with the place clicked in sight: \(clip)")
+        picture(Preview.content, "8-magnified")
+        sheets.click(0, at: 0.5, across: 0.5)
+        expect(sheets.whole == nil, "and back")
+        sheets.tool = .go
+        let before = controller.session.selectionPage
+        sheets.click(0, at: 0.5, across: 0.5)
+        expect(Preview.content == nil, "the third tool goes back to the document")
+        expect(controller.session.selectionPage == before, "with the insertion point where it was")
     }
 
     /// Lets the windows do what they do in time of their own.

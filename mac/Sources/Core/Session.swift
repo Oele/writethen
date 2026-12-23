@@ -283,6 +283,24 @@ public final class Session {
     public var format: Format { decoded(wt_format_json(session)) }
     public var printed: Printed { decoded(wt_print_json(session)) }
     public var styles: Styles { decoded(wt_styles_json(session)) }
+
+    public enum PreviewView: Int32 { case one, two, many }
+
+    /// Print Preview's layout in a room of this size for `count` printed pages: the row that `page`
+    /// is on first, moved on by `turn` rows.
+    public func preview(
+        width: Double, height: Double, count: Int, view: PreviewView, facing: Bool, page: Int, turn: Int = 0
+    ) -> PreviewLayout {
+        let turn = Int32(clamping: turn)
+        return decoded(
+            wt_preview_json(session, width, height, UInt32(count), view.rawValue, facing, UInt32(max(page, 0)), turn))
+    }
+
+    /// How far down a page at full size is scrolled to have the point `at` down it in the middle.
+    public func previewZoomed(height: Double, at: Double) -> Double { wt_preview_zoomed(session, height, at) }
+
+    /// The printed page, counted from 0, with the insertion point.
+    public var selectionPage: Int { Int(wt_selection_page(session)) }
     public var count: Count { decoded(wt_count_json(session)) }
     /// "Undo Typing", "Redo Paste", or "Can't Undo".
     public var undoItem: String { taken(wt_undo_item(session)) ?? "Can't Undo" }
