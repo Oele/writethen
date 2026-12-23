@@ -221,44 +221,53 @@ pub fn chosen(table: &Table) -> usize {
     table.cells.iter().filter(|c| c.kind == 2 && c.format.state != 0).count()
 }
 
-/// The Borders dialog's OK (T4b to T4e): gives the chosen cells' lines the styles picked for
+/// The Borders dialog's OK (T4b to T4g): gives the chosen cells' lines the styles picked for
 /// them: those of the top, right, bottom and left edges, and of the level and the upright
-/// lines inside; None leaves a line as it is. With one cell chosen the edges are the cell's,
-/// and the cells next to it change with it ([`line::shared`]). With several, or when the
-/// palette acts on the `whole` table (T4c fresh, neighbour), they are the table's own, which
-/// the table record keeps too, and every other line of the chosen cells is one inside, also
-/// towards cells that are not chosen, which do not change (T4b fournone, T4c row, middle).
+/// lines inside; None leaves a line as it is. With one or two cells chosen the edges are those
+/// round them (T4d pair, column), and the cells next to them change along ([`line::shared`]).
+/// With more, or when the palette acts on the `whole` table (T4c fresh, neighbour), they are
+/// the table's own, which the table record keeps too, and every other line of the chosen cells
+/// is one inside, also towards cells that are not chosen, which do not change (T4b fournone,
+/// T4c row, middle, T4d corner).
 pub fn set_borders(table: &mut Table, styles: [Option<u8>; 6], whole: bool) {
     let is_chosen = |c: &Cell| c.kind == 2 && c.format.state != 0;
-    if chosen(table) == 1 && !whole {
-        let Some(at) = table.cells.iter().position(is_chosen) else { return };
-        let r = table.cells[at].rect;
-        for (side, style) in styles.into_iter().take(4).enumerate() {
-            let Some(style) = style else { continue };
-            table.cells[at].format.borders[side] = [style, 0];
-            for (_, next) in table.cells.iter_mut().enumerate().filter(|(i, c)| *i != at && c.kind == 2) {
-                let n = next.rect;
-                let beside = n.top < r.bottom - 1 && n.bottom - 1 > r.top;
-                let over = n.left < r.right - 1 && n.right - 1 > r.left;
-                let touches = match side {
-                    0 => over && n.bottom - 1 == r.top,
-                    1 => beside && n.left == r.right - 1,
-                    2 => over && n.top == r.bottom - 1,
-                    _ => beside && n.right - 1 == r.left,
-                };
-                if touches {
-                    next.format.borders[(side + 2) % 4] = [line::shared(style), 0];
+    let few = chosen(table) <= 2 && !whole;
+    if let Some(r) = chosen_span(table).filter(|_| few) {
+        let several = chosen(table) > 1;
+        for cell in table.cells.iter_mut().filter(|c| c.kind == 2) {
+            let n = cell.rect;
+            if is_chosen(cell) {
+                let edge = [n.top == r.top, n.right == r.right, n.bottom == r.bottom, n.left == r.left];
+                for (side, edge) in edge.into_iter().enumerate() {
+                    let style = if edge { styles[side] } else { styles[4 + side % 2].map(line::inside) };
+                    if let Some(style) = style {
+                        cell.format.borders[side] = [style, 0];
+                    }
+                }
+                continue;
+            }
+            let beside = n.top < r.bottom - 1 && n.bottom - 1 > r.top;
+            let over = n.left < r.right - 1 && n.right - 1 > r.left;
+            let touches = [
+                over && n.bottom - 1 == r.top,
+                beside && n.left == r.right - 1,
+                over && n.top == r.bottom - 1,
+                beside && n.right - 1 == r.left,
+            ];
+            for (side, touches) in touches.into_iter().enumerate() {
+                if let (true, Some(style)) = (touches, styles[side]) {
+                    cell.format.borders[(side + 2) % 4] = [line::shared(style), 0];
                 }
             }
         }
+        // With two cells the table record keeps the styles as well, with one it does not.
+        if several {
+            keep_borders(table, styles);
+        }
         return;
     }
+    keep_borders(table, styles);
     let all = cells_span(table);
-    for (side, style) in styles.into_iter().take(4).enumerate() {
-        if let Some(style) = style {
-            table.format.borders[side] = [style, 0];
-        }
-    }
     for cell in table.cells.iter_mut().filter(|c| is_chosen(c)) {
         let r = cell.rect;
         let outer = [r.top == all.top, r.right == all.right, r.bottom == all.bottom, r.left == all.left];
@@ -267,6 +276,15 @@ pub fn set_borders(table: &mut Table, styles: [Option<u8>; 6], whole: bool) {
             if let Some(style) = style {
                 cell.format.borders[side] = [style, 0];
             }
+        }
+    }
+}
+
+/// The table record's own lines take the styles of the edges.
+fn keep_borders(table: &mut Table, styles: [Option<u8>; 6]) {
+    for (line, style) in table.format.borders.iter_mut().zip(styles) {
+        if let Some(style) = style {
+            *line = [style, 0];
         }
     }
 }

@@ -12,6 +12,8 @@
 #   fourthick  a drag from A1 to B2, tool 9, the thick line, OK
 #   reach      B2, tool 9, clicks at growing distances from the top edge (y 195) and the left
 #              one (x 321), photographed after each; Cancel
+#   reach2     the same with the distances reach left open, 6 to 8 pixels from the picture's lines
+#              (y 196, x 322)
 #   print-<s>  T4b's saved table with style s (s2 hairline, s4 thick, s5 double, s6 dotted),
 #              opened and printed (<v>.ps), not saved
 # Give variant names to run only those.
@@ -63,5 +65,9 @@ variant reach 'm click 300 112' "$TOOL" \
   'for d in 3 6 10 15 20; do at 381 $((195 + d)); done' 'for d in 4 8 12; do at 381 $((195 - d)); done' \
   'for d in 3 6 10 15 20; do at $((321 + d)) 238; done' 'for d in 4 8 12; do at $((321 - d)) 238; done' \
   'at 323 197' 'm click 396 322' 'sleep 1'
+variant reach2 'm click 300 112' "$TOOL" \
+  'for d in 6 7 8; do at 381 $((196 + d)); done' 'for d in 6 7 8; do at 381 $((196 - d)); done' \
+  'for d in 6 7 8; do at $((322 + d)) 238; done' 'for d in 6 7 8; do at $((322 - d)) 238; done' \
+  'm click 396 322' 'sleep 1'
 for s in s2 s4 s5 s6; do printed "$s"; done
 "$H/wn" stop > /dev/null

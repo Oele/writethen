@@ -36,7 +36,7 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 ## Phase 2: core (Rust, no GUI) (started alongside phase 1)
 
 - [x] Workspace and `writethen-core` crate: lengths, character and paragraph formats with WriteNow's defaults, a paragraph-list document model with runs, and the ruler's three drag rules (R1).
-- [x] Reading WriteNow files: the main text with character and paragraph formatting (`core/src/wn.rs`), tested against the F1 to F3 corpora in the lab and cross-checked with libmwaw. Writing RTF. Damaged files are refused or read as far as they go: 1.5 million documents with bytes changed or cut short (`core/examples/wndamage.rs`), no panic.
+- [x] Reading WriteNow files: the main text with character and paragraph formatting (`core/src/wn.rs`), tested against the F1 to F3 corpora in the lab and cross-checked with libmwaw. Writing RTF. Damaged files are refused or read as far as they go: 1.5 million documents with bytes changed or cut short (`core/examples/wndamage.rs`), no panic. Random editing sessions, saved, opened again, undone and redone as they go (`core/examples/wnmonkey.rs`): 3,200 of 300 steps without a difference.
 - [x] Line breaking with screen font widths (`core/src/layout.rs`): the same lines as WriteNow in all 37 L1 to L3 documents.
 - [x] Keyboard movement, selection and deletion (`core/src/navigate.rs`): replaying the keys of all 46 K1 and K2 variants gives WriteNow's text.
 - [x] Mouse selection (`core/src/navigate.rs`): replaying all 31 M1 variants gives WriteNow's text. Line heights match the heights recorded in all 37 L1 to L3 documents.

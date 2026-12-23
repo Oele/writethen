@@ -1,0 +1,232 @@
+//! wnmonkey SEEDS STEPS [FIRST]: does random things in sessions, as a shell would: typing,
+//! keys, clicks, drags, styles, breaks, notes, headers and tables. After every step the view
+//! is made; every few steps the document must be the same after being written and read, and
+//! after Undo and Redo. Says what went wrong with which seed and the steps before it; run
+//! that seed again with `wnmonkey 1 STEPS SEED`.
+
+use std::panic;
+use std::sync::Mutex;
+
+use writethen_core::document::{Break, Document};
+use writethen_core::format::Rgb;
+use writethen_core::layout::ScreenMetrics;
+use writethen_core::session::{Case, Session, StyleCommand, ViewKind};
+use writethen_core::table::line;
+
+static PLACE: Mutex<String> = Mutex::new(String::new());
+
+/// A small generator of the same numbers every run (xorshift).
+struct Numbers(u64);
+
+impl Numbers {
+    fn next(&mut self, below: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % below.max(1) as u64) as usize
+    }
+
+    fn of<T: Copy>(&mut self, list: &[T]) -> T {
+        list[self.next(list.len())]
+    }
+}
+
+const KEYS: [&str; 33] = [
+    "Return",
+    "BackSpace",
+    "Delete",
+    "Tab",
+    "shift+Tab",
+    "Left",
+    "Right",
+    "Up",
+    "Down",
+    "alt+Left",
+    "alt+Right",
+    "alt+Up",
+    "alt+Down",
+    "super+Left",
+    "super+Right",
+    "super+Up",
+    "super+Down",
+    "shift+Left",
+    "shift+Right",
+    "shift+Up",
+    "shift+Down",
+    "shift+alt+Left",
+    "shift+alt+Right",
+    "shift+super+Left",
+    "shift+super+Right",
+    "super+BackSpace",
+    "alt+a",
+    "alt+b",
+    "alt+x",
+    "alt+c",
+    "alt+v",
+    "alt+z",
+    "alt+period",
+];
+const WORDS: [&str; 9] = [
+    "a",
+    " ",
+    "Alpha bravo ",
+    "\"quoted\"",
+    "x-y",
+    "caf\u{e9}",
+    "supercalifragilistic ",
+    "1.5",
+    "the quick brown fox jumps ",
+];
+
+fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
+    let (x, y) = (n.next(620) as f64, n.next(900) as f64);
+    match n.next(40) {
+        0..=9 => {
+            let word = n.of(&WORDS);
+            s.type_text(word);
+            format!("type {word:?}")
+        }
+        10..=19 => {
+            let key = n.of(&KEYS);
+            let _ = s.key(key);
+            format!("key {key}")
+        }
+        20..=22 => {
+            let count = 1 + n.next(3) as u8;
+            s.click_view(x, y, count);
+            format!("click {x} {y} {count}")
+        }
+        23..=24 => {
+            s.extend_view(x, y);
+            format!("extend {x} {y}")
+        }
+        25 => {
+            let command = n.of(&[StyleCommand::Plain, StyleCommand::Bold, StyleCommand::Superscript]);
+            s.style(command);
+            format!("style {command:?}")
+        }
+        26 => {
+            let size = n.of(&[9, 12, 24, 72]);
+            s.size(size);
+            format!("size {size}")
+        }
+        27 => {
+            let kind = n.of(&[Break::Page, Break::Column]);
+            s.insert_break(kind);
+            format!("break {kind:?}")
+        }
+        28 => {
+            let keep = n.next(2) == 0;
+            s.keep_on_page(keep);
+            format!("keep {keep}")
+        }
+        29 => format!("footnote {:?}", s.insert_footnote()),
+        30 => {
+            let footer = n.next(2) == 0;
+            format!("header/footer {footer} {:?}", s.insert_header_footer(footer))
+        }
+        31 => {
+            let kind =
+                n.of(&[ViewKind::Document, ViewKind::Document, ViewKind::HeaderFooter, ViewKind::Footnotes]);
+            s.show(kind);
+            format!("show {kind:?}")
+        }
+        32 | 33 => {
+            let (format, columns, rows) = (1 + n.next(8) as u8, 1 + n.next(4), 1 + n.next(4));
+            s.insert_table_with(format, columns, rows);
+            format!("table {format} {columns} {rows}")
+        }
+        34 | 35 => {
+            let tool = 1 + n.next(7) as i32;
+            format!("tool {tool} {:?}", s.table_tool(tool))
+        }
+        36 => {
+            s.fill_cells(Rgb { red: 0x4444, green: 0, blue: 0 });
+            "fill".to_owned()
+        }
+        37 => {
+            let styles = std::array::from_fn(|_| (n.next(2) == 0).then(|| n.of(&line::STYLES)));
+            s.set_borders(styles);
+            format!("borders {styles:?}")
+        }
+        38 => {
+            s.change_case(Case::Upper);
+            "case".to_owned()
+        }
+        _ => {
+            s.undo();
+            "undo".to_owned()
+        }
+    }
+}
+
+/// What a document has become after being written and read, if it is not the same.
+fn round_trip(doc: &Document, metrics: &ScreenMetrics) -> Result<(), String> {
+    let bytes = writethen_core::wn_write::write(doc, metrics);
+    let back = writethen_core::wn::read(&bytes).map_err(|e| format!("not read back: {e:?}"))?;
+    differ(doc, &back).map_or(Ok(()), |d| Err(format!("written and read: {d}")))
+}
+
+/// The document without which cells are chosen, which Undo need not put back.
+fn unchosen(mut doc: Document) -> Document {
+    for table in doc.body.paragraphs.iter_mut().filter_map(|p| p.table_before.as_deref_mut()) {
+        table.cells.iter_mut().for_each(|c| c.format.state = 0);
+    }
+    doc
+}
+
+/// The first place where two documents' descriptions differ.
+fn differ(a: &Document, b: &Document) -> Option<String> {
+    let (a, b) = (format!("{:?}", a.body), format!("{:?}", b.body));
+    let at = a.bytes().zip(b.bytes()).position(|(a, b)| a != b).or((a.len() != b.len()).then_some(0))?;
+    let cut = |s: &str| s.chars().skip(at.saturating_sub(120)).take(200).collect::<String>();
+    Some(format!("\n    {}\n    {}", cut(&a), cut(&b)))
+}
+
+fn main() {
+    let mut args = std::env::args().skip(1).filter_map(|n| n.parse::<usize>().ok());
+    let (seeds, steps, first) =
+        (args.next().unwrap_or(100), args.next().unwrap_or(200), args.next().unwrap_or(1));
+    let lab = std::env::var("WRITETHEN_LAB").expect("WRITETHEN_LAB");
+    let metrics =
+        std::fs::read_to_string(std::path::Path::new(&lab).join("metrics.txt")).expect("metrics.txt");
+    let metrics = ScreenMetrics::parse(&metrics);
+    panic::set_hook(Box::new(|info| *PLACE.lock().unwrap() = info.to_string().replace('\n', " ")));
+    let mut wrong = 0;
+    for seed in first..first + seeds {
+        let mut numbers = Numbers((seed as u64 * 0x9e37_79b9_7f4a_7c15) | 1);
+        let mut log: Vec<String> = Vec::new();
+        let mut session = Session::new(&metrics);
+        let outcome = panic::catch_unwind(panic::AssertUnwindSafe(|| {
+            for k in 0..steps {
+                log.push("?".to_owned());
+                let done = step(&mut session, &mut numbers);
+                *log.last_mut().unwrap() = done;
+                let _ = session.view();
+                if k % 10 == 9 {
+                    let doc = session.document();
+                    round_trip(&doc, &metrics)?;
+                    log.push("undo, redo".to_owned());
+                    session.undo();
+                    session.undo();
+                    if let Some(d) = differ(&unchosen(doc), &unchosen(session.document())) {
+                        return Err(format!("Undo and Redo: {d}"));
+                    }
+                }
+            }
+            Ok(())
+        }));
+        let what = match outcome {
+            Ok(Ok(())) => continue,
+            Ok(Err(e)) => e,
+            Err(_) => PLACE.lock().unwrap().clone(),
+        };
+        wrong += 1;
+        println!(
+            "seed {seed}, step {}: {what}\n    after: {}",
+            log.len(),
+            log[log.len().saturating_sub(40)..].join(" | ")
+        );
+    }
+    println!("{seeds} sessions of {steps} steps, {wrong} went wrong");
+}

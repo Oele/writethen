@@ -196,7 +196,7 @@ The cells the dialog's eight formats make are in [tables.md](tables.md). Cells n
 
 ### Character format records
 
-Where the character formatting changes, a character format record is inserted: 0xff, fourteen bytes, 0xf7. It applies to the text after it, up to the next one. Text before the first record has the document's default format (Geneva 12, plain).
+Where the character formatting changes, a character format record is inserted: 0xff, fourteen bytes, 0xf7. It applies to the text after it, up to the next one. Text before the first record has the document's default format (Geneva 12, plain). A record can also stand right before a paragraph's end, without text of its own: in an empty paragraph in a new style (ST1 pnewcenter), after a footnote reference at a paragraph's end (V2c, V3, V4) and in empty table cells (T1). The core reads it as the format that typing there gets, and writes one for every empty paragraph whose format differs from the text before it; whether WriteNow does that for a format given in an empty line of the main text is open (E6).
 
 Inside a record, a byte from 0xf0 to 0xff appears to be written as two bytes: 0xf0, then the low four bits. That is the simplest reading of the one example so far: the subscript shift of −4, `ff fc`, is stored as `f0 0f f0 0c`. Whether text characters from 0xf0 to 0xff (such as ˇ, the Apple logo) are escaped the same way is not yet tested.
 

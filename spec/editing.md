@@ -161,5 +161,8 @@ MK1 (each variant once, logged; the core's session replays the eleven logs to th
 
 - Which ruler stays when a selection from the start of a filled paragraph into the next one is deleted (the core keeps the last paragraph's, as for an empty first paragraph).
 - Formats of pasted text, and of text typed after a Style command at an insertion point that then moves.
+- What typing over, cutting, copying, pasting and undoing text with markers or footnote references does with their headers, footers and notes, and whether the alert comes then too (E5). The core cuts and copies them along and pastes them into the main text only, and Undo brings them back.
+- Where a Shift-click after typing starts the selection (the core: at the insertion point typing left).
+- Keep on Same Page for the paragraph after a table: the file has no place for it, and the core leaves the paragraph as it is.
 - Which other commands are steps (ruler changes, Font and Size, Clear, Find/Replace), whether Copy or a Style command at an insertion point ends a Typing step, and what Undo says after Select All.
 - Paragraph styles: what Undo says after choosing a style or after New… (the core makes choosing a style a step and leaves a new style in the style sheet); a character style that does not set every attribute (the dialog's Affects boxes); whether Plain Text takes a character style away (the core keeps it); the name New… proposes when Paragraph Style-1 is taken (the core takes the next free number). What Undo says after Remove, Add to Style and Import Styles… (the core names them so); what Import Styles… does with a style of the same name but the other kind, and in which order it adds styles of its own (one document); function keys as style keys (F5 did nothing in the emulator).

@@ -619,12 +619,17 @@ impl Encoder {
                 self.first = false;
                 put_text(&mut b.bytes, text);
             }
-            if self.first && style != BODY {
-                // An empty first paragraph still names its style.
-                let mut fields = char_fields(&self.chars.0, tables);
-                fields.extend([self.chars.1, self.chars.0.style, para_style, 0]);
+            // An empty paragraph has the format typing there gets, on its mark; a first one
+            // still names its style.
+            let empty = &p.runs()[0].format;
+            if p.text().is_empty() && ((self.first && style != BODY) || *empty != self.chars.0) {
+                let mut fields = char_fields(empty, tables);
+                fields.extend([0, empty.style, para_style, 0]);
                 record(&mut b.bytes, 0xff, &fields);
                 b.char_records = true;
+                self.chars = (empty.clone(), 0, para_style);
+            }
+            if p.text().is_empty() && style != BODY {
                 self.first = false;
             }
             b.bytes.push(0x0d);

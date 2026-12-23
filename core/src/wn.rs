@@ -629,7 +629,6 @@ fn story(
                         Some(_) => fields.push(next_byte(text, &mut at).ok_or(ReadError::Truncated)?),
                     }
                 }
-                let in_table = table.is_some();
                 let (s, p) = target(&mut story, &mut pos, &mut table);
                 flush(s, p, &mut pending, &format);
                 // The ruler the text has here: a record holds until the next one, also from
@@ -638,11 +637,10 @@ fn story(
                 match start {
                     record::CHAR => {
                         format = char_format(&fields, fonts, colors).unwrap_or(format);
-                        // An empty cell keeps the format typing there gets (T1 f8: white text
-                        // records, then a black one, in a black cell).
-                        if in_table {
-                            s.paragraphs[p.paragraph].set_empty_format(&format);
-                        }
+                        // An empty paragraph keeps the format typing there gets (T1 f8: white
+                        // text records, then a black one, in a black cell; ST1 pnewcenter: a
+                        // record right before a paragraph's mark).
+                        s.paragraphs[p.paragraph].set_empty_format(&format);
                     }
                     record::PARA => {
                         // Story::insert gives each new paragraph the ruler of the one before.
