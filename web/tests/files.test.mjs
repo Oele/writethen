@@ -181,9 +181,11 @@ pageTest("Revert to Saved, and without changes Revert to Backup", async (tab) =>
 
 pageTest("Save As Default Document", async (tab) => {
   const question = (name) => `Replace existing WriteThen Default Document with “${name}”?`;
+  // Not by way of ArrowUp: where that lands depends on how wide the browser's letters are.
+  const beforeComma = Array(",\nYours".length).fill("ArrowLeft");
   await tab.press("⌘b");
   await tab.type("Dear ,\nYours");
-  await tab.press("ArrowUp", "End", "ArrowLeft");
+  await tab.press(...beforeComma);
   await tab.menu("File", "Save As Default Document");
   await tab.asked(question("Untitled"));
   await tab.answer("Cancel");
@@ -193,7 +195,7 @@ pageTest("Save As Default Document", async (tab) => {
 
   await tab.press("⌘b");
   await tab.type("Dear ,\nYours");
-  await tab.press("ArrowUp", "End", "ArrowLeft");
+  await tab.press(...beforeComma);
   await tab.menu("File", "Save As Default Document");
   await tab.answer("Replace");
   await tab.reload();
