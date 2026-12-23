@@ -105,7 +105,6 @@ pub fn view(story: &Story, layout: &Layout, selection: &Selection) -> View {
                 {
                     highlight.push(Rect { x: a, y: top, width: b - a, height: line.height });
                 }
-                }
             }
             lines.push(ViewLine { top, height: line.height, baseline: line.baseline, pieces });
         }
@@ -122,8 +121,8 @@ pub fn view(story: &Story, layout: &Layout, selection: &Selection) -> View {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::units::Twips;
     use crate::layout::Metrics;
+    use crate::units::Twips;
 
     /// Every character 7 pixels wide.
     struct Rough;
