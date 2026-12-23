@@ -197,6 +197,8 @@ export function preview(session) {
       heading("Tools"), make("div", {}, ...tools), place,
       Object.assign(button(() => leave("Print")), { textContent: "Print…" }),
       Object.assign(button(() => leave("Done")), { textContent: "Done", className: "default" })));
+    // A click on a button leaves the keyboard with the pages, so that Return still means Done.
+    box.querySelector(".panel").onmousedown = (e) => e.target.closest("button") && e.preventDefault();
     box.hidden = false;
     box.onkeydown = (e) => {
       const page = sheets.clientHeight - 2 * INSET;
