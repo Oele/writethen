@@ -119,3 +119,30 @@ export function buildStyles(panel, session, run, focus, mac) {
     open = kind;
   };
 }
+
+/** The two pop-ups at the bottom of the window (spec/screen.md): the paragraph's style, and to its
+    right the character style, empty for none. Only a document with a style of its own shows them. */
+export function buildStyleBar(bar, session, act) {
+  let shown = "";
+  return function show() {
+    const styles = session().json("styles_json");
+    bar.hidden = !styles.bar;
+    const now = JSON.stringify([styles.bar, styles.paragraph, styles.character, !!(styles.dialog || styles.list)]);
+    if (bar.hidden || now === shown) return;
+    shown = now;
+    const make = (what, list, name, apply, fresh, remove) => {
+      const items = [{ value: -2, label: `New ${what}\u2026` }, { value: -3, label: "Remove Changes" }, null,
+        ...list.map((s) => ({ value: s.number, label: s.name, depth: s.depth }))];
+      const select = popup(items, list.find((s) => s.name === name)?.number, (n) => act((s) => {
+        shown = ""; // Whatever was chosen, it shows again what the text has.
+        if (n === -2) s.call(apply, fresh);
+        else if (n === -3) s.call("style_remove", remove);
+        else s.call(apply, n);
+      }), !!(styles.dialog || styles.list));
+      return Object.assign(select, { ariaLabel: what, title: what });
+    };
+    bar.replaceChildren(
+      make("Paragraph Style", styles.paragraph, styles.bar.paragraph, "paragraph_style", 0, 0),
+      make("Character Style", styles.character, styles.bar.character, "character_style", -1, 1));
+  };
+}

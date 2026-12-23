@@ -81,7 +81,9 @@ dialog:has(.setup) { width: 40rem; max-width: 95vw; }
 .setup fieldset { margin: 0; padding: .3rem .8rem; border: 1px solid var(--line); border-radius: 6px; }
 .setup label > span { flex: 1; }
 .setup input[type=number] { width: 5rem; }
-#find[hidden], #spelling[hidden], #preview[hidden], #styles[hidden] { display: none; }
+#style-bar { display: flex; gap: .5rem; padding: .25rem .6rem; background: var(--bar); border-top: 1px solid var(--line); }
+#style-bar select { font: inherit; font-size: .85rem; width: 14rem; min-width: 0; padding: .1rem .3rem; }
+#style-bar[hidden], #find[hidden], #spelling[hidden], #preview[hidden], #styles[hidden] { display: none; }
 #find, #spelling { background: var(--bar); border-top: 1px solid var(--line); }
 #find form, #spelling form { display: grid; gap: .4rem; padding: .6rem 3rem .6rem .9rem; position: relative; max-width: 46rem; }
 #find form > label { display: flex; align-items: center; gap: .6rem; }

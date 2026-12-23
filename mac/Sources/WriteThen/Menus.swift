@@ -275,7 +275,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
         if menu === fonts {
             fillFonts(front)
         } else if let front {
-            fillStyles(menu, front.session.styles)
+            menu.items = styleItems(front.session.styles, paragraphs: menu === paragraphStyles)
         } else {
             menu.removeAllItems()
         }
@@ -291,8 +291,8 @@ final class MainMenu: NSObject, NSMenuDelegate {
         fonts.items = Fonts.classic.map(choose) + [line] + Fonts.others.map(choose)
     }
 
-    private func fillStyles(_ menu: NSMenu, _ styles: Styles) {
-        let paragraphs = menu === paragraphStyles
+    /// A submenu of Custom, also for the pop-ups at the bottom of the window.
+    func styleItems(_ styles: Styles, paragraphs: Bool) -> [NSMenuItem] {
         let list = paragraphs ? styles.paragraph : styles.character
         let items = list.map { style in
             let item = CommandItem(style.name, state: { _ in .init(checked: style.checked) }) {
@@ -312,7 +312,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
             $0.act { if paragraphs { $0.newParagraphStyle() } else { $0.newCharacterStyle() } }
         }
         let remove = CommandItem("Remove Changes") { $0.act { $0.removeChanges(fromCharacters: !paragraphs) } }
-        menu.items = [new, remove, line] + items
+        return [new, remove, line] + items
     }
 
     /// Without this the styles' menus would be filled for every key pressed.

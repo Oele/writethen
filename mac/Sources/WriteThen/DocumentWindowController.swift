@@ -16,6 +16,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     let page = PageView(frame: .zero)
     let ruler = RulerBar(frame: .zero)
     private let scrollView = NSScrollView()
+    private(set) lazy var styleBar = StyleBar(self)
     /// How far down the core knows the window to be.
     private var told = 0.0
     private var pictures: [Int: CGImage] = [:]
@@ -51,8 +52,16 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         scrollView.autohidesScrollers = false
         scrollView.contentView.postsBoundsChangedNotifications = true
         scrollView.contentView.postsFrameChangedNotifications = true
+        // A stack gives the text the room of the pop-ups while they are hidden.
+        let below = NSStackView(views: [scrollView, styleBar])
+        below.orientation = .vertical
+        (below.spacing, below.alignment) = (0, .leading)
+        // Not the pop-ups: hidden, they are not in the stack, and a constraint with it would fail.
+        scrollView.widthAnchor.constraint(equalTo: below.widthAnchor).isActive = true
+        scrollView.setContentHuggingPriority(.defaultLow, for: .vertical)
+        styleBar.setContentHuggingPriority(.required, for: .vertical)
         let content = NSView()
-        for view in [ruler, scrollView] {
+        for view in [ruler, below] {
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
             view.leadingAnchor.constraint(equalTo: content.leadingAnchor).isActive = true
@@ -61,8 +70,8 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         NSLayoutConstraint.activate([
             ruler.topAnchor.constraint(equalTo: content.topAnchor),
             ruler.heightAnchor.constraint(equalToConstant: RulerBar.height),
-            scrollView.topAnchor.constraint(equalTo: ruler.bottomAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            below.topAnchor.constraint(equalTo: ruler.bottomAnchor),
+            below.bottomAnchor.constraint(equalTo: content.bottomAnchor),
         ])
         window.contentView = content
         window.layoutIfNeeded()
@@ -100,7 +109,9 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         }
         showRuler()
         (document as? NSDocument)?.updateChangeCount(session.changed ? .changeDone : .changeCleared)
-        styling = session.styles.dialog != nil || session.styles.list != nil
+        let styles = session.styles
+        styling = styles.dialog != nil || styles.list != nil
+        styleBar.show(styles, defining: styling)
         Panels.update(self)
         if let alert = shown.alert { answer(alert) }
     }

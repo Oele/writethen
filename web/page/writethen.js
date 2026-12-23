@@ -11,7 +11,7 @@ import { buildMenus } from "./menus.js";
 import { preview, printDocument } from "./print.js";
 import { buildRuler } from "./ruler.js";
 import { buildSpelling } from "./spelling.js";
-import { buildStyles } from "./styles.js";
+import { buildStyleBar, buildStyles } from "./styles.js";
 
 const $ = (id) => document.getElementById(id);
 const [desk, space, canvas, keys, palette] = ["desk", "space", "view", "keys", "palette"].map($);
@@ -54,6 +54,7 @@ function refresh(follow = false) {
   draw();
   showRuler(format, space.getBoundingClientRect().left);
   showStyles();
+  showStyleBar();
   if (view.alert) alertBox(view.alert, view.alert.includes("delete") ? ["OK", "Cancel"] : ["OK"]).then((answer) => {
     session.say("key", answer === "OK" ? "Return" : "alt+period");
     refresh();
@@ -428,6 +429,7 @@ const showStyles = buildStyles($("styles"), () => session, (f) => {
   f(session);
   refresh();
 }, focusText, MAC);
+const showStyleBar = buildStyleBar($("style-bar"), () => session, act);
 
 // The table palette.
 const TOOLS = [

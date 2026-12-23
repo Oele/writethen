@@ -187,7 +187,7 @@ The commands for styles are under Styles.
 | Edit/Delete Style… | yes | yes | |
 | Add to Style, and Remove what was changed by hand | yes | yes | |
 | Import Styles… | yes | yes | |
-| The current styles at the bottom of the window | no | no | The two pop-up menus are not shown, though the core says what is in them. |
+| The current styles at the bottom of the window | yes | yes | |
 | Dropping changes by hand when a style is edited (a preference) | no | no | They are always kept, WriteNow's default. |
 
 ## Find/Replace

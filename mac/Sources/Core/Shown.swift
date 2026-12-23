@@ -231,7 +231,12 @@ public struct Styles: Decodable {
         public let definition: [String?]
     }
 
+    /// What the two pop-ups at the bottom of the window show, in a document with a style of its own:
+    /// the names of the paragraph's style and of the character style, empty for none.
+    public struct Shown: Decodable { public let paragraph, character: String }
+
     public let paragraph, character: [Style]
+    public let bar: Shown?
     public let dialog: Dialog?
     public let list: List?
 }

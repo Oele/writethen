@@ -202,6 +202,10 @@ final class SelfTest {
         controller.act { $0.key("Return") }
         expect(!Panels.style.isOpen, "the style is defined")
         expect(controller.session.styles.paragraph.contains { $0.name == "Quotation" }, "and in the list")
+        wait()
+        let bar = controller.styleBar
+        expect(!bar.isHidden && bar.titles == ["Quotation", ""], "and at the bottom of the window: \(bar.titles)")
+        picture(controller, "6-style-bar")
         choose("Custom", "Edit/Delete Style…", in: controller)
         expect(Panels.style.isOpen, "the list of styles")
         picture(Panels.style.panel.contentView, "6-styles")

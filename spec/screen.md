@@ -128,9 +128,11 @@ The core's `preview` module places the pages for a room of any size. On the lab'
 
 With two or three columns (P12, once each) the window shows a page's columns side by side, each its column's width (306 or 204 pixels) right of the one before, and each column's window placed as a page's is: the second column's first line, 7 points above its grid line, lay at 82 below the page's top, the third's at 75. On screen the columns are not spread to one height as on paper.
 
-## Style pop-ups (ST1, ST2)
+## Style pop-ups (ST1, ST2, ST11)
 
 A document with a style of its own, beyond the seven of a new document, shows two pop-up menus at the bottom of its window, where the horizontal scroll bar starts, which grows shorter: the paragraph style of the paragraph with the insertion point (with its name, for example "Paragraph Style-1" or "Table Style") and to its right the character style of the first selected character, empty for none (CS1: "Character Style-1" with the insertion point in such text; empty with a selection that started in text without one). They appeared as soon as New… had made a style, and in a saved document with a style made by New… when it was opened again (ST2). Documents with only WriteNow's own styles never showed them, also with Header, Footnote or Table Style chosen (ST1, eight documents). The left end of the bar lay under the system's Control Strip in the lab, so where the pop-ups start is not yet measured; on the 800 by 600 screen the bar runs from y 581 to 596, the paragraph pop-up ends at x 332 with its arrow (11 pixels wide) centred at 324, and the character pop-up ends at 519, its arrow centred at 510, where the scroll bar's left arrow begins (ST1b).
+
+Held open (ST11, once each), the first lists New Paragraph Style… with ⇧⌘Y, Remove with the signs of a ruler and a letter, and below a line the paragraph styles, set in under the style they are based on as in the Custom menu's submenu, the one shown checked; the second New Character Style…, Remove with the sign of a letter, and below a line No Character Style in italics and the character styles. They open upwards, their last item just above the bar. Choosing a style applied it as the submenu's item does: the paragraph with the insertion point got the style and was selected, its characters without a style of their own went along, and the character pop-up became empty with it; a double-clicked word got the character style.
 
 ## Where a document opens
 
