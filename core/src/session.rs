@@ -2550,25 +2550,19 @@ impl<M: Metrics> Session<M> {
         self.finish();
     }
 
-    /// Changes the ruler of the paragraphs the selection touches, or of all in the chosen cells.
-    pub fn change_rulers(&mut self, change: impl Fn(&mut ParaFormat)) {
-        self.on_rulers(|story, paragraphs, _| {
-            story.paragraphs[paragraphs].iter_mut().for_each(|p| change(&mut p.format));
-        });
-    }
-
-    /// Drops a margin's marker at `to` for those paragraphs (see [`crate::ruler::drag_marker`]).
-    pub fn drag_ruler_marker(&mut self, marker: crate::ruler::Marker, to: Twips, key: crate::ruler::DragKey) {
+    /// Makes a change on the ruler for those paragraphs, the key held (see [`crate::ruler::change`]).
+    pub fn change_ruler(&mut self, change: crate::ruler::Change, key: crate::ruler::DragKey) {
         let shown = self.shown_ruler();
         self.on_rulers(|story, paragraphs, width| {
-            crate::ruler::drag_marker(story, paragraphs, &shown, marker, to, key, width);
+            crate::ruler::change(&mut story.paragraphs[paragraphs], &shown, change, key, width);
         });
     }
 
     /// A click on the ruler at screen coordinates (spec/ruler.md): the first activates it for
     /// the paragraphs of the selection; then its second row has the alignment buttons, those for
     /// less and more line spacing, the spacing's value and the Fixed/Flexible switch.
-    fn ruler_click(&mut self, x: i32, y: i32) -> Result<(), String> {
+    fn ruler_click(&mut self, x: i32, y: i32, key: crate::ruler::DragKey) -> Result<(), String> {
+        use crate::ruler::Change;
         // With a paragraph style's dialog open the ruler is active and defines the style (D1).
         let in_dialog = self.style_dialog.as_ref().is_some_and(|d| d.para.is_some());
         if self.ruler.is_none() && !in_dialog {
@@ -2587,28 +2581,22 @@ impl<M: Metrics> Session<M> {
             (158..=178, 45..=60) => Some(Alignment::Right),
             _ => None,
         };
-        // One point less or more a click (R2 lessspace, morespace), relative to each paragraph's
-        // own (assumed for several).
-        let step = |by: i32| {
-            move |r: &mut ParaFormat| match &mut r.line_spacing {
-                LineSpacing::Fixed(s) | LineSpacing::Flexible(s) => *s += Twips::points(by),
+        let change = match (alignment, x, y) {
+            (Some(alignment), ..) => Change::Align(alignment),
+            // One point less or more a click (R2 lessspace, morespace).
+            (_, 347..=366, 45..=60) => Change::SpaceBy(Twips::points(-1)),
+            (_, 368..=387, 45..=60) => Change::SpaceBy(Twips::points(1)),
+            (_, 390..=421, 45..=60) => {
+                self.spacing_dialog = Some(String::new());
+                return Ok(());
             }
-        };
-        match (alignment, x, y) {
-            (Some(alignment), ..) => self.change_rulers(|r| r.alignment = alignment),
-            (_, 347..=366, 45..=60) => self.change_rulers(step(-1)),
-            (_, 368..=387, 45..=60) => self.change_rulers(step(1)),
-            (_, 390..=421, 45..=60) => self.spacing_dialog = Some(String::new()),
-            // Fixed or Flexible, whichever it is not (G2 fixed; that every paragraph goes by its own
-            // is assumed).
-            (_, 425..=460, 45..=60) => self.change_rulers(|r| {
-                r.line_spacing = match r.line_spacing {
-                    LineSpacing::Fixed(s) => LineSpacing::Flexible(s),
-                    LineSpacing::Flexible(s) => LineSpacing::Fixed(s),
-                }
-            }),
+            // Whichever the ruler shown is not (G2 fixed, R3 plainflip).
+            (_, 425..=460, 45..=60) => {
+                Change::Fixed(matches!(self.shown_ruler().line_spacing, LineSpacing::Flexible(_)))
+            }
             _ => return Err(format!("ruler click at {x} {y}")),
-        }
+        };
+        self.change_ruler(change, key);
         Ok(())
     }
 
@@ -2616,9 +2604,7 @@ impl<M: Metrics> Session<M> {
     fn set_line_spacing(&mut self) -> Result<(), String> {
         let typed = self.spacing_dialog.take().unwrap_or_default();
         let points: i32 = typed.parse().map_err(|_| format!("line spacing {typed}"))?;
-        self.change_rulers(|r| match &mut r.line_spacing {
-            LineSpacing::Fixed(s) | LineSpacing::Flexible(s) => *s = Twips::points(points),
-        });
+        self.change_ruler(crate::ruler::Change::Space(Twips::points(points)), crate::ruler::DragKey::None);
         Ok(())
     }
 
@@ -2626,7 +2612,7 @@ impl<M: Metrics> Session<M> {
     /// margin's or the first line's marker, a tab, or a new tab out of its well. What is grabbed
     /// moves as far as the pointer.
     fn ruler_drag(&mut self, (x, y): (i32, i32), (to_x, to_y): (i32, i32), key: &str) -> Result<(), String> {
-        use crate::ruler::{DragKey, Marker, drag_tab, snap};
+        use crate::ruler::{Change, DragKey, Marker, snap};
         // In a cell the ruler's 0 is the cell's left line, not where its margins count from.
         let origin = match self.target {
             Part::Cell(..) => self.ruler_place().0 - crate::table::INSET,
@@ -2635,14 +2621,28 @@ impl<M: Metrics> Session<M> {
         let drop = |points: f64| if key == "super" { points } else { snap(points) };
         let land = |points: f64| Twips::points(drop(points) as i32);
         let off = to_y >= 60;
+        // With Shift and Command both it goes as with Shift (R3 both).
+        let held = match key {
+            "shift" | "shift+alt" | "alt+shift" => DragKey::Shift,
+            "alt" => DragKey::Command,
+            _ => DragKey::None,
+        };
         const WELLS: [(i32, TabKind); 4] =
             [(227, TabKind::Left), (251, TabKind::Center), (278, TabKind::Right), (299, TabKind::Decimal)];
+        if y >= 45 && (x, y) == (to_x, to_y) {
+            // A button held as long as a drag takes: those for the spacing go on, five times in
+            // that time (R3 hold, cmdspace).
+            for _ in 0..if (347..=387).contains(&x) { 5 } else { 1 } {
+                self.ruler_click(x, y, held)?;
+            }
+            return Ok(());
+        }
         if y >= 45 {
             let well = WELLS.iter().find(|w| (w.0 - x).abs() <= 8);
             let &(_, kind) = well.ok_or_else(|| format!("ruler drag at {x} {y}"))?;
             if !off {
                 let to = land(f64::from(to_x) - origin);
-                self.change_rulers(|r| drag_tab(r, None, Some(to), kind));
+                self.change_ruler(Change::Tab { from: None, to: Some(to), kind }, held);
             }
             return Ok(());
         }
@@ -2651,21 +2651,16 @@ impl<M: Metrics> Session<M> {
         let at = f64::from(x) - origin;
         let near = |t: Twips| (t.as_points() - at).abs() <= 3.0;
         let moved = |t: Twips| land(t.as_points() + f64::from(to_x - x));
-        let drag = match key {
-            "shift" => DragKey::Shift,
-            "alt" => DragKey::Command,
-            _ => DragKey::None,
-        };
         let right = width - shown.right_margin;
         if y >= 40 && near(shown.first_line) {
-            self.drag_ruler_marker(Marker::FirstLine, moved(shown.first_line), drag);
+            self.change_ruler(Change::Margin(Marker::FirstLine, moved(shown.first_line)), held);
         } else if near(shown.left_margin) {
-            self.drag_ruler_marker(Marker::LeftMargin, moved(shown.left_margin), drag);
+            self.change_ruler(Change::Margin(Marker::LeftMargin, moved(shown.left_margin)), held);
         } else if near(right) {
-            self.drag_ruler_marker(Marker::RightMargin, width - moved(right), drag);
+            self.change_ruler(Change::Margin(Marker::RightMargin, width - moved(right)), held);
         } else if let Some(tab) = shown.tabs.iter().find(|t| near(t.position)).copied() {
             let to = (!off).then(|| moved(tab.position));
-            self.change_rulers(|r| drag_tab(r, Some(tab.position), to, tab.kind));
+            self.change_ruler(Change::Tab { from: Some(tab.position), to, kind: tab.kind }, held);
         } else {
             return Err(format!("ruler drag at {x} {y}"));
         }
@@ -5352,13 +5347,18 @@ impl<M: Metrics> Session<M> {
             {
                 self.affects_click(n(0)?, n(1)?)
             }
-            "click" if n(1)? < RULER_BOTTOM && !self.find.front => self.ruler_click(n(0)?, n(1)?)?,
+            "click" if n(1)? < RULER_BOTTOM && !self.find.front => {
+                self.ruler_click(n(0)?, n(1)?, crate::ruler::DragKey::None)?
+            }
             "click" => self.click(n(0)?, n(1)?, 1),
             "dclick" if n(1)? < RULER_BOTTOM && self.ruler_blocks_menus() => {
-                self.ruler_click(n(0)?, n(1)?)?
+                self.ruler_click(n(0)?, n(1)?, crate::ruler::DragKey::None)?
             }
             "dclick" => self.click(n(0)?, n(1)?, 2),
             "tclick" => self.click(n(0)?, n(1)?, 3),
+            "sclick" if n(1)? < RULER_BOTTOM && self.ruler_blocks_menus() => {
+                self.ruler_click(n(0)?, n(1)?, crate::ruler::DragKey::Shift)?
+            }
             "sclick" => self.extend_to(n(0)?, n(1)?),
             "pick" => self.style_dialog_pick(n(0)?, n(1)?, n(3)?)?,
             "menu" => self.menu(n(0)?, n(2)?, n(3)?)?,
@@ -6437,7 +6437,7 @@ mod tests {
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
-    /// Replays the ruler's experiments (R2) and compares each paragraph's ruler and text with the
+    /// Replays the ruler's experiments (R2, R3) and compares each paragraph's ruler and text with the
     /// documents WriteNow saved.
     #[test]
     fn lab_replay_ruler() {
@@ -6445,8 +6445,8 @@ mod tests {
         let lab = std::path::Path::new(&lab);
         let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
         let metrics = ScreenMetrics::parse(&metrics);
-        let Ok(entries) = std::fs::read_dir(lab.join("docs/R2")) else { return };
-        let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+        let folder = |name| std::fs::read_dir(lab.join("docs").join(name)).into_iter().flatten().flatten();
+        let mut paths: Vec<_> = ["R2", "R3"].into_iter().flat_map(folder).map(|e| e.path()).collect();
         paths.sort();
         let describe = |story: &Story| -> Vec<String> {
             let line = |p: &Paragraph| {
@@ -6460,18 +6460,18 @@ mod tests {
         let (mut failures, mut seen) = (Vec::new(), 0);
         for path in paths.iter().filter(|p| p.extension().is_some_and(|e| e == "log")) {
             let Ok(saved) = std::fs::read(path.with_extension("wn")) else { continue };
-            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            let name = path.strip_prefix(lab).unwrap().display().to_string();
             let want = describe(&crate::wn::read(&saved).unwrap().body);
             let mut session = Session::new(&metrics);
             let log = std::fs::read_to_string(path).unwrap();
             seen += 1;
             if let Err(e) = log.lines().try_for_each(|line| session.apply(line)) {
-                failures.push(format!("R2 {name}: {e}"));
+                failures.push(format!("{name}: {e}"));
                 continue;
             }
             let got = describe(&session.document().body);
             for (w, g) in want.iter().zip(&got).filter(|(w, g)| w != g) {
-                failures.push(format!("R2 {name}:\n  WriteNow {w}\n  ours     {g}"));
+                failures.push(format!("{name}:\n  WriteNow {w}\n  ours     {g}"));
             }
         }
         eprintln!("replayed {seen} ruler logs");

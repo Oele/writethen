@@ -380,7 +380,10 @@ fn define_style(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
             3 => s.set_transparent(n.next(2) == 0),
             4 => {
                 let to = n.of(&[Alignment::Center, Alignment::Right]);
-                s.change_rulers(|r| r.alignment = to);
+                s.change_ruler(
+                    writethen_core::ruler::Change::Align(to),
+                    writethen_core::ruler::DragKey::None,
+                );
             }
             5 => {
                 let kind = s.style_dialog.as_ref().map(|d| d.kind);

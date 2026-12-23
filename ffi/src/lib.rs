@@ -15,6 +15,7 @@ use writethen_core::format::{Alignment, CharFormat, LineSpacing, TabKind, Underl
 use writethen_core::graphic::{Graphic, Handle, HorizontalLine};
 use writethen_core::layout::Metrics;
 use writethen_core::print;
+use writethen_core::ruler::Change;
 use writethen_core::session::{Case, PageSetup, Session, TableItem, ViewKind};
 use writethen_core::spelling::Words;
 use writethen_core::units::Twips;
@@ -702,64 +703,79 @@ fn twips(points: f64) -> Twips {
     Twips((points * 20.0).round() as i32)
 }
 
-/// The ruler's alignment buttons (0 to 3 as in wt_format_json), for the paragraphs the
-/// selection touches.
+/// The key held while the ruler is changed: 1 Shift, 2 Command, else none.
+fn drag_key(key: u32) -> writethen_core::ruler::DragKey {
+    use writethen_core::ruler::DragKey;
+    [DragKey::None, DragKey::Shift, DragKey::Command][if key > 2 { 0 } else { key as usize }]
+}
+
+/// The ruler's alignment buttons: 0 left, 1 justified, 2 centred, 3 right. `key` as in
+/// wt_ruler_marker.
 ///
 /// # Safety
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wt_ruler_align(session: *mut WtSession, alignment: u32) {
+pub unsafe extern "C" fn wt_ruler_align(session: *mut WtSession, alignment: u32, key: u32) {
     if let (Some(s), Some(&a)) = (unsafe { self::session(session) }, ALIGNMENTS.get(alignment as usize)) {
-        s.change_rulers(|r| r.alignment = a);
+        s.change_ruler(Change::Align(a), drag_key(key));
     }
 }
 
 /// Drops a margin's marker at `to` (points as in wt_format_json): `marker` 0 for the left
-/// margin, which takes the first line's mark along, 1 for the first line, 2 for the right margin;
-/// `key` 1 with Shift held (only the paragraphs whose ruler is as the first one's change), 2 with
-/// Command (each moves by the same distance), else 0.
+/// margin, which takes the first line's mark along, 1 for the first line, 2 for the right margin.
+/// With several paragraphs selected each gets the place it is dropped at; with `key` 1, Shift held,
+/// only those whose ruler is as the first one's change, and with 2, Command, each moves by the
+/// same distance.
 ///
 /// # Safety
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_ruler_marker(session: *mut WtSession, marker: u32, to: f64, key: u32) {
-    use writethen_core::ruler::{DragKey, Marker};
+    use writethen_core::ruler::Marker;
     if let Some(s) = unsafe { self::session(session) } {
         let (marker, to) = match marker {
             0 => (Marker::LeftMargin, to),
             1 => (Marker::FirstLine, to),
             _ => (Marker::RightMargin, s.ruler_place().1 - to),
         };
-        let key = [DragKey::None, DragKey::Shift, DragKey::Command][key.min(2) as usize];
-        s.drag_ruler_marker(marker, twips(to), key);
+        s.change_ruler(Change::Margin(marker, twips(to)), drag_key(key));
     }
 }
 
 /// A tab dragged on the ruler from `from` to `to`: a negative `from` takes a new one of `kind`
-/// out of its well, a negative `to` drops it off the ruler, which removes it.
+/// out of its well, a negative `to` drops it off the ruler, which removes it. The other selected
+/// paragraphs get all the first one's tabs; `key` as in wt_ruler_marker.
 ///
 /// # Safety
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wt_ruler_tab(session: *mut WtSession, from: f64, to: f64, kind: u32) {
+pub unsafe extern "C" fn wt_ruler_tab(session: *mut WtSession, from: f64, to: f64, kind: u32, key: u32) {
     if let Some(s) = unsafe { self::session(session) } {
         let kind = TAB_KINDS[kind.min(3) as usize];
         let place = |points: f64| (points >= 0.0).then(|| twips(points));
-        s.change_rulers(|r| writethen_core::ruler::drag_tab(r, place(from), place(to), kind));
+        s.change_ruler(Change::Tab { from: place(from), to: place(to), kind }, drag_key(key));
     }
 }
 
-/// The ruler's line spacing, in points, fixed or flexible.
+/// The ruler's line spacing in points; `key` as in wt_ruler_marker. The kind stays.
 ///
 /// # Safety
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wt_ruler_spacing(session: *mut WtSession, points: f64, fixed: bool) {
+pub unsafe extern "C" fn wt_ruler_spacing(session: *mut WtSession, points: f64, key: u32) {
     if let Some(s) = unsafe { self::session(session) } {
-        let t = twips(points.clamp(1.0, 500.0));
-        s.change_rulers(|r| {
-            r.line_spacing = if fixed { LineSpacing::Fixed(t) } else { LineSpacing::Flexible(t) };
-        });
+        s.change_ruler(Change::Space(twips(points.clamp(1.0, 500.0))), drag_key(key));
+    }
+}
+
+/// The ruler's Fixed or Flexible line spacing; `key` as in wt_ruler_marker. The value stays.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_ruler_fixed(session: *mut WtSession, fixed: bool, key: u32) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.change_ruler(Change::Fixed(fixed), drag_key(key));
     }
 }
 
@@ -1999,7 +2015,7 @@ mod tests {
             assert!(view.contains(r#""text":"One","font":"Geneva","size":12,"style":1,"#), "{view}");
             assert_eq!(take(wt_undo_item(b)), "Undo Paste");
             // Text alone takes the format and the ruler it comes in.
-            wt_ruler_align(a, 2);
+            wt_ruler_align(a, 2, 0);
             wt_set_clipboard_text(a, c("x\r\ny\u{e001}\u{7}").as_ptr());
             wt_key(a, c("alt+v").as_ptr());
             let view = take(wt_view_json(a));

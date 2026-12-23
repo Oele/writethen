@@ -117,16 +117,20 @@ void wt_color(WtSession *session, uint16_t red, uint16_t green, uint16_t blue);
    wt_view_json's pieces) and the first selected paragraph's ruler, in points from "origin", the
    ruler's 0 in the view. alignment: 0 left, 1 justified, 2 centred, 3 right; a tab's kind: 0
    left, 1 centre, 2 right, 3 decimal. Free with wt_string_free.
-   The other functions change the ruler of the paragraphs the selection touches. wt_ruler_marker
-   drops a margin's marker (0 the left margin, taking the first line's along, 1 the first line,
-   2 the right margin) at `to`; key 1 with Shift held, 2 with Command. wt_ruler_tab drags a tab
-   from `from` (negative: a new one of `kind` from its well) to `to` (negative: off the ruler,
-   which removes it). */
+   The other functions change the ruler of the paragraphs the selection touches. The change is
+   made to the ruler shown, the first paragraph's; the others get its new value or, with `key` 1
+   (Shift held), only those whose whole ruler is as the first one's change, or, with 2 (Command),
+   margins and spacing change by the same amount. wt_ruler_marker drops a margin's marker (0 the
+   left margin, taking the first line's along, 1 the first line, 2 the right margin) at `to`.
+   wt_ruler_tab drags a tab from `from` (negative: a new one of `kind` from its well) to `to`
+   (negative: off the ruler, which removes it). wt_ruler_spacing sets the spacing's points,
+   wt_ruler_fixed its kind, each leaving the other as it is. */
 char *wt_format_json(WtSession *session);
-void wt_ruler_align(WtSession *session, uint32_t alignment);
+void wt_ruler_align(WtSession *session, uint32_t alignment, uint32_t key);
 void wt_ruler_marker(WtSession *session, uint32_t marker, double to, uint32_t key);
-void wt_ruler_tab(WtSession *session, double from, double to, uint32_t kind);
-void wt_ruler_spacing(WtSession *session, double points, bool fixed);
+void wt_ruler_tab(WtSession *session, double from, double to, uint32_t kind, uint32_t key);
+void wt_ruler_spacing(WtSession *session, double points, uint32_t key);
+void wt_ruler_fixed(WtSession *session, bool fixed, uint32_t key);
 
 /* The printed pages as JSON: {"paper":[w,h],"scale":100,"pages":[{"number":1,"rule":null or
    {"x","y","width","height"},"lines":[...],"boxes":[...]}]}, lines as in wt_view_json, in points

@@ -62,7 +62,9 @@ public final class Session {
     public func setStyle(_ item: StyleItem) { wt_style(session, item.rawValue) }
     public func setColour(_ c: Colour) { wt_color(session, c.red, c.green, c.blue) }
 
-    public func align(_ alignment: Int) { wt_ruler_align(session, UInt32(alignment)) }
+    public func align(_ alignment: Int, with key: MarkerKey = .none) {
+        wt_ruler_align(session, UInt32(alignment), key.rawValue)
+    }
 
     public enum Marker: UInt32 { case left, firstLine, right }
     public enum MarkerKey: UInt32 { case none, shift, command }
@@ -72,11 +74,17 @@ public final class Session {
     }
 
     /// Drags a tab stop: from nowhere, a new one; to nowhere, off the ruler.
-    public func dragTab(from: Double?, to: Double?, kind: Int) {
-        wt_ruler_tab(session, from ?? -1, to ?? -1, UInt32(kind))
+    public func dragTab(from: Double?, to: Double?, kind: Int, with key: MarkerKey = .none) {
+        wt_ruler_tab(session, from ?? -1, to ?? -1, UInt32(kind), key.rawValue)
     }
 
-    public func setSpacing(_ points: Double, fixed: Bool) { wt_ruler_spacing(session, points, fixed) }
+    public func setSpacing(_ points: Double, with key: MarkerKey = .none) {
+        wt_ruler_spacing(session, points, key.rawValue)
+    }
+
+    public func setFixedSpacing(_ fixed: Bool, with key: MarkerKey = .none) {
+        wt_ruler_fixed(session, fixed, key.rawValue)
+    }
 
     public enum Insertion: Int32 { case pageNumber, softHyphen, pageBreak, columnBreak }
     public func insert(_ what: Insertion) { wt_insert(session, what.rawValue) }

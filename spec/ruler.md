@@ -47,20 +47,34 @@ With several paragraphs selected, the ruler shows the settings of the first one.
 | Command | 0.5" | 1.5" | 0.5" |
 
 - **No modifier:** the new value is applied to every selected paragraph.
-- **Shift:** only paragraphs whose formatting is identical to the first paragraph change.
+- **Shift:** only paragraphs whose ruler is identical to the first paragraph's change.
 - **Command:** every selected paragraph moves by the same distance, keeping their relative indents.
 
-Run five times (three times on the first lab image, twice after its printer changed), identical results. The core implements this in `core/src/ruler.rs`, with R1 as its test.
+Run five times (three times on the first lab image, twice after its printer changed), identical results.
+
+R3 (35 variants, once each) typed three paragraphs, gave the second a ruler of its own, selected everything and changed something. All of it follows from one rule: the change is made to the ruler shown, the first paragraph's, and the others follow it.
+
+- **No modifier:** each paragraph gets the first one's new value of what was changed, and keeps the rest.
+  - The left margin brings the first line along: a paragraph with a first line of its own loses it (plainfirst).
+  - A tab moved, added or dragged off gives every paragraph all the first one's tabs (plaintab, plainnew, plainoff).
+  - The spacing's buttons and its dialog set the value and leave each paragraph Fixed or Flexible (plainspace, plainmore, plainvalue). The switch sets the kind to the first one's new one and leaves each its value (plainfixed, plainflip).
+  - Margins that change places do so for all: the right margin is then set too (plainpast).
+  - Choosing what the first one has already still sets the others: left alignment (plainsame), a margin let go where it was (plainstay).
+- **Shift** compares the whole ruler: a paragraph with one tab more, another alignment, spacing, spacing kind, first line or right margin stays as it is (shtab, shalign, shspace, shfixed, shfirst, shright; shsame changes all three). It works for tabs and buttons too (shtabdrag, shbutton).
+- **Command** adds the first one's difference to the margins and the first line (cmdfirst, cmdright) and to the line spacing (cmdspace). They stop at the paper's edges, 0 and its width, each on its own (cmdoff, cmdswap, cmdhang), but not at each other: a left margin came to stand right of the right one (cmdpast). When the first one's margins change places, the others get the differences that makes (cmdswap). Tabs, alignment and Fixed/Flexible go as without a modifier (cmdtab, cmdalign, cmdfixed).
+- **Shift and Command** together go as Shift alone (both).
+- A spacing button held down goes on: five points in the time a drag of the harness takes, with Command or without (hold, cmdspace).
+- ⌘Z takes a change of several paragraphs back in one step, together with what else was changed while the ruler was active (undo).
+
+The core implements this in `core/src/ruler.rs` and replays R3's documents.
 
 ## Open questions
 
-- With Shift: does "identical" compare all paragraph properties (tabs, alignment, line spacing, first-line indent) or only the margin being dragged?
-- With Command: what happens when a relative move would push one paragraph past its other margin or off the page. (The core lets the margins change places, as for one paragraph.)
-- Shift and Command together.
-- Undo after a change of several paragraphs' rulers: the core takes it as one step.
+- How fast a spacing button held down goes on, and how small or large the spacing can get.
 - After the change in R1 the text is drawn about 80 px lower in the window than before. Why?
 
 ## Experiments
 
 - R1: [experiments/R1-ruler-modifiers.sh](../experiments/R1-ruler-modifiers.sh)
 - R2: [experiments/R2-ruler-more.sh](../experiments/R2-ruler-more.sh)
+- R3: [experiments/R3-ruler-several.sh](../experiments/R3-ruler-several.sh)

@@ -26,6 +26,23 @@
 #     plaintab    its first tab at 1.75 inches, the first tab dragged from 1.5 to 1.25 inches
 #     plainnew    Bravo with a tab more; a new tab from its well
 #     plainspace  Bravo's spacing 3 points larger; a click on the button for more
+#     plainoff    Bravo with a tab more; the first tab dragged off the ruler
+#     plainpast   Bravo's right margin half an inch further in; the left margin dragged past both
+#   Command with a margin past the other one, all three alike:
+#     cmdself     the left margin dragged to 560
+#     cmdswap     Bravo's left margin at 2 inches; the left margin dragged to 560
+#     cmdhang     Bravo's first line half an inch further out; the left margin dragged 0.75 inch out
+#   A button held as long as a drag takes, without and with Command:
+#     hold        all alike; the button for more spacing
+#     cmdalign    Bravo centred; right alignment with Command
+#     cmdfixed    Bravo's spacing 3 points larger; Fixed/Flexible with Command
+#   What goes along without a key:
+#     plainmore   Bravo Fixed; the button for more spacing
+#     plainfixed  Bravo's spacing 3 points larger; Fixed/Flexible
+#     plainflip   Bravo Fixed; Fixed/Flexible
+#     plainvalue  Bravo Fixed and 3 points larger; 30 in the "Line spacing:" dialog
+#     plainsame   Bravo centred; left alignment, which Alpha has
+#     plainstay   Bravo's left margin at 2 inches; the left margin moved one pixel, back to its place
 #   Others:
 #     both        Bravo's left margin at 2 inches; the drag with Shift and Command
 #     undo        the same with Command, then Command-Z
@@ -77,6 +94,20 @@ variant plainfirst 'm drag 73 41 109 41' -- "$LEFT"
 variant plaintab 'm drag 109 36 127 36' -- 'm drag 109 36 91 36'
 variant plainnew 'm drag 227 53 289 36' -- 'm drag 227 53 325 36'
 variant plainspace 'm click 378 53' 'm click 378 53' 'm click 378 53' -- 'm click 378 53'
+variant plainoff 'm drag 227 53 289 36' -- 'm drag 109 36 109 120'
+variant plainpast 'm drag 541 36 505 36' -- 'm drag 73 36 560 36'
+variant cmdself -- 'm drag 73 36 560 36 alt'
+variant cmdswap 'm drag 73 36 145 36' -- 'm drag 73 36 560 36 alt'
+variant cmdhang 'm drag 73 41 37 41' -- 'm drag 73 36 19 36 alt'
+variant hold -- 'm drag 378 53 378 53'
+variant cmdalign 'm click 139 53' -- 'm drag 168 53 168 53 alt'
+variant cmdfixed 'm click 378 53' 'm click 378 53' 'm click 378 53' -- 'm drag 442 53 442 53 alt'
+variant plainmore 'm click 442 53' -- 'm click 378 53'
+variant plainfixed 'm click 378 53' 'm click 378 53' 'm click 378 53' -- 'm click 442 53'
+variant plainflip 'm click 442 53' -- 'm click 442 53'
+variant plainvalue 'm click 442 53' 'm click 378 53' 'm click 378 53' 'm click 378 53' -- 'm click 405 53' 'm type 30' 'm key Return'
+variant plainsame 'm click 139 53' -- 'm click 80 53'
+variant plainstay 'm drag 73 36 145 36' -- 'm drag 73 36 74 36'
 variant both 'm drag 73 36 145 36' -- "$LEFT shift+alt"
 variant undo 'm drag 73 36 145 36' -- "$LEFT alt" 'm key alt+z'
 "$H/wn" stop > /dev/null

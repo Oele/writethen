@@ -22,6 +22,10 @@ const TABS = [
   ["Right tab", "M1 0v9l-6-4.5z"], ["Decimal tab", "M-4 1h8v8h-8zM-1.5 3.5v3h3v-3z"],
 ];
 
+/** Which of several selected paragraphs a change is for: 1 with Shift, those with a ruler like the
+    first one's; 2 with Command or Control, all by the same amount; 0 all alike. */
+const held = (e) => (e.shiftKey ? 1 : e.metaKey || e.ctrlKey ? 2 : 0);
+
 export function buildRuler(place, act) {
   const buttons = document.createElement("div");
   buttons.className = "buttons";
@@ -40,23 +44,22 @@ export function buildRuler(place, act) {
     return b;
   };
   const gap = () => buttons.append(document.createElement("i"));
-  const align = ALIGN.map(([title, path], k) => button(title, path, () => act((s) => s.call("ruler_align", k))));
+  const align = ALIGN.map(([title, path], k) => button(title, path, (e) => act((s) => s.call("ruler_align", k, held(e)))));
   gap();
   TABS.forEach(([title, path], k) => {
     const b = button(`${title}: drag it onto the ruler`, "", () => {});
     b.classList.add("well");
     b.querySelector("path").setAttribute("d", path);
     b.querySelector("path").setAttribute("transform", "translate(12 7)");
-    b.addEventListener("pointerdown", (e) => drag(e, (at) => at !== null && act((s) => s.call("ruler_tab", -1, at, k)), path));
+    b.addEventListener("pointerdown", (e) => drag(e, (at, m) => at !== null && act((s) => s.call("ruler_tab", -1, at, k, held(m))), path));
   });
   gap();
   const spacing = Object.assign(document.createElement("input"), { type: "number", min: 1, max: 500, title: "Line spacing in points" });
   const kind = document.createElement("select");
   kind.title = "Fixed spacing stays as it is; flexible spacing grows with larger type";
   kind.append(new Option("Flexible", "0"), new Option("Fixed", "1"));
-  const space = () => act((s) => s.call("ruler_spacing", +spacing.value || 16, +kind.value));
-  spacing.addEventListener("change", space);
-  kind.addEventListener("change", space);
+  spacing.addEventListener("change", () => act((s) => s.call("ruler_spacing", +spacing.value || 16, 0)));
+  kind.addEventListener("change", () => act((s) => s.call("ruler_fixed", +kind.value, 0)));
   buttons.append(spacing, kind);
 
   /** Follows the pointer with `path` and gives where it is let go, or null off the scale. */
@@ -109,10 +112,10 @@ export function buildRuler(place, act) {
     }
     parts.push(svg("path", { d: ticks, class: "ticks" }));
     const marker = (k) => (to, e) =>
-      to !== null && act((s) => s.call("ruler_marker", k, to, e.shiftKey ? 1 : e.metaKey || e.ctrlKey ? 2 : 0));
+      to !== null && act((s) => s.call("ruler_marker", k, to, held(e)));
     for (const t of shown.tabs) {
-      parts.push(handle(t.at, 17, TABS[t.kind][0], TABS[t.kind][1], (to) =>
-        act((s) => s.call("ruler_tab", t.at, to ?? -1, t.kind))));
+      parts.push(handle(t.at, 17, TABS[t.kind][0], TABS[t.kind][1], (to, e) =>
+        act((s) => s.call("ruler_tab", t.at, to ?? -1, t.kind, held(e)))));
     }
     parts.push(
       handle(shown.right, 17, "Right margin", "M0 0l5 7h-10z", marker(2)),

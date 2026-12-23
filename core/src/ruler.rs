@@ -1,13 +1,11 @@
 //! Changing paragraphs with the ruler (spec/ruler.md).
 //!
 //! With several paragraphs selected the ruler shows the settings of the first one; a marker
-//! dragged on it changes the selected paragraphs in one of three ways, chosen by the key held
-//! during the drag (experiment R1).
+//! dragged on it, or a button clicked, changes the selected paragraphs in one of three ways, chosen
+//! by the key held meanwhile (experiments R1 and R3).
 
-use std::ops::Range;
-
-use crate::document::Story;
-use crate::format::{ParaFormat, Tab, TabKind};
+use crate::document::Paragraph;
+use crate::format::{Alignment, LineSpacing, ParaFormat, Tab, TabKind};
 use crate::units::Twips;
 
 /// The markers on the ruler that set a paragraph's margins.
@@ -20,7 +18,7 @@ pub enum Marker {
     RightMargin,
 }
 
-/// The key held while dragging a marker.
+/// The key held while something is dragged or clicked on the ruler.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DragKey {
     /// Every selected paragraph gets the new position.
@@ -31,23 +29,25 @@ pub enum DragKey {
     Command,
 }
 
-fn position(format: &ParaFormat, marker: Marker) -> Twips {
-    match marker {
-        Marker::LeftMargin => format.left_margin,
-        Marker::FirstLine => format.first_line,
-        Marker::RightMargin => format.right_margin,
-    }
-}
-
-fn move_marker(format: &mut ParaFormat, marker: Marker, by: Twips) {
-    match marker {
-        Marker::LeftMargin => {
-            format.left_margin += by;
-            format.first_line += by;
-        }
-        Marker::FirstLine => format.first_line += by,
-        Marker::RightMargin => format.right_margin += by,
-    }
+/// What is done on the ruler.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    /// A marker dropped at a place; the right margin's is measured from the right edge, as the
+    /// margin is.
+    Margin(Marker, Twips),
+    /// A tab dragged from a place (none: a new one of `kind` out of its well) to another (none:
+    /// off the ruler).
+    Tab {
+        from: Option<Twips>,
+        to: Option<Twips>,
+        kind: TabKind,
+    },
+    Align(Alignment),
+    /// The line spacing made larger by this, or smaller.
+    SpaceBy(Twips),
+    Space(Twips),
+    /// Fixed line spacing, or Flexible.
+    Fixed(bool),
 }
 
 /// Where a marker or tab dropped at `points` from the ruler's 0 lands: at the nearest sixteenth of
@@ -57,36 +57,98 @@ pub fn snap(points: f64) -> f64 {
     ((points / 4.5).round() * 4.5).floor()
 }
 
-/// Drops `marker` at `to` for the paragraphs in `selected`, on a page or in a cell `width` wide.
-/// `shown` is the ruler shown, the first selected paragraph's; `to` for the right margin is
-/// measured from the right edge, as the margin is.
+/// `shown` with the change made, on a page or in a cell `width` wide.
 ///
-/// A margin dragged past the other one changes places with it; the first line stays where the
-/// marker took it (R2 leftpast, rightpast). Not yet observed: what "identical" compares for Shift
-/// (here: the whole ruler), and whether, without a key, a paragraph keeps its own first-line
-/// indent when the left margin moves (here it does: its first line moves by the same distance as
-/// its left margin).
-pub fn drag_marker(
-    doc: &mut Story,
-    selected: Range<usize>,
-    shown: &ParaFormat,
-    marker: Marker,
-    to: Twips,
-    key: DragKey,
-    width: Twips,
-) {
-    let delta = to - position(shown, marker);
-    for paragraph in &mut doc.paragraphs[selected] {
+/// The left margin takes the first line along. A margin dragged past the other one changes places
+/// with it; the first line stays where the marker took it (R2 leftpast, rightpast).
+fn changed(shown: &ParaFormat, change: Change, width: Twips) -> ParaFormat {
+    let mut new = shown.clone();
+    match change {
+        Change::Margin(marker, to) => {
+            let to = to.clamp(Twips(0), width);
+            match marker {
+                Marker::LeftMargin => {
+                    new.first_line = (new.first_line + to - new.left_margin).clamp(Twips(0), width);
+                    new.left_margin = to;
+                }
+                Marker::FirstLine => new.first_line = to,
+                Marker::RightMargin => new.right_margin = to,
+            }
+            if new.left_margin + new.right_margin > width {
+                (new.left_margin, new.right_margin) = (width - new.right_margin, width - new.left_margin);
+            }
+        }
+        Change::Tab { from, to, kind } => drag_tab(&mut new, from, to, kind),
+        Change::Align(alignment) => new.alignment = alignment,
+        Change::SpaceBy(by) => new.line_spacing = with_value(new.line_spacing, spacing(shown) + by),
+        Change::Space(value) => new.line_spacing = with_value(new.line_spacing, value),
+        Change::Fixed(fixed) => new.line_spacing = with_kind(new.line_spacing, fixed),
+    }
+    new
+}
+
+fn spacing(format: &ParaFormat) -> Twips {
+    let (LineSpacing::Fixed(value) | LineSpacing::Flexible(value)) = format.line_spacing;
+    value
+}
+
+fn with_value(old: LineSpacing, value: Twips) -> LineSpacing {
+    match old {
+        LineSpacing::Fixed(_) => LineSpacing::Fixed(value),
+        LineSpacing::Flexible(_) => LineSpacing::Flexible(value),
+    }
+}
+
+fn with_kind(old: LineSpacing, fixed: bool) -> LineSpacing {
+    let (LineSpacing::Fixed(value) | LineSpacing::Flexible(value)) = old;
+    if fixed { LineSpacing::Fixed(value) } else { LineSpacing::Flexible(value) }
+}
+
+/// Makes a change on the ruler for the selected `paragraphs`, on a page or in a cell `width` wide.
+/// `shown` is the ruler shown, the first selected paragraph's.
+///
+/// The change is made to the ruler shown; the others follow it (R3). Without a key each gets the
+/// first one's new value of what was changed, also where that is the value it had: the margin,
+/// with the first line for the left one; all the tabs; the alignment; the spacing's value or its
+/// kind, each without the other. With Shift those whose whole ruler was as the first one's become
+/// as it is now, and the others stay. With Command the margins and the spacing change by as much
+/// as the first one's did, stopping at the paper's edges but not at each other; the rest goes as
+/// without a key.
+pub fn change(paragraphs: &mut [Paragraph], shown: &ParaFormat, change: Change, key: DragKey, width: Twips) {
+    let new = changed(shown, change, width);
+    let follow = |old: Twips, from: Twips, to: Twips| match key {
+        DragKey::Command => (old + to - from).clamp(Twips(0), width),
+        _ => to,
+    };
+    for paragraph in paragraphs {
         let format = &mut paragraph.format;
-        let by = match key {
-            DragKey::None => to - position(format, marker),
-            DragKey::Shift if *format != *shown => continue,
-            DragKey::Shift | DragKey::Command => delta,
-        };
-        move_marker(format, marker, by);
-        if format.left_margin + format.right_margin > width {
-            (format.left_margin, format.right_margin) =
-                (width - format.right_margin, width - format.left_margin);
+        if key == DragKey::Shift {
+            if *format == *shown {
+                *format = new.clone();
+            }
+            continue;
+        }
+        match change {
+            Change::Margin(marker, _) => {
+                if marker == Marker::LeftMargin || new.left_margin != shown.left_margin {
+                    format.left_margin = follow(format.left_margin, shown.left_margin, new.left_margin);
+                }
+                if marker != Marker::RightMargin {
+                    format.first_line = follow(format.first_line, shown.first_line, new.first_line);
+                }
+                if marker == Marker::RightMargin || new.right_margin != shown.right_margin {
+                    format.right_margin = follow(format.right_margin, shown.right_margin, new.right_margin);
+                }
+            }
+            Change::Tab { .. } => format.tabs.clone_from(&new.tabs),
+            Change::Align(_) => format.alignment = new.alignment,
+            Change::SpaceBy(by) if key == DragKey::Command => {
+                format.line_spacing = with_value(format.line_spacing, spacing(format) + by);
+            }
+            Change::SpaceBy(_) | Change::Space(_) => {
+                format.line_spacing = with_value(format.line_spacing, spacing(&new));
+            }
+            Change::Fixed(fixed) => format.line_spacing = with_kind(format.line_spacing, fixed),
         }
     }
 }
@@ -94,7 +156,7 @@ pub fn drag_marker(
 /// Drags a tab from `from` (none: a new one of `kind` out of its well) to `to` (none: off the
 /// ruler, which removes it). Tabs stay in the order of their places; one dropped on another does
 /// not replace it (R2 tabonto, tabnewonto).
-pub fn drag_tab(format: &mut ParaFormat, from: Option<Twips>, to: Option<Twips>, kind: TabKind) {
+fn drag_tab(format: &mut ParaFormat, from: Option<Twips>, to: Option<Twips>, kind: TabKind) {
     let old = from.and_then(|from| format.tabs.iter().position(|t| t.position == from));
     if from.is_some() && old.is_none() {
         return;
@@ -108,14 +170,16 @@ pub fn drag_tab(format: &mut ParaFormat, from: Option<Twips>, to: Option<Twips>,
 
 #[cfg(test)]
 mod tests {
+    use std::ops::Range;
+
     use super::*;
-    use crate::document::Position;
+    use crate::document::{Position, Story};
     use crate::format::CharFormat;
 
     /// On US Letter paper.
     fn drop(d: &mut Story, selected: Range<usize>, marker: Marker, to: Twips, key: DragKey) {
         let shown = d.paragraphs[selected.start].format.clone();
-        drag_marker(d, selected, &shown, marker, to, key, Twips::points(612));
+        change(&mut d.paragraphs[selected], &shown, Change::Margin(marker, to), key, Twips::points(612));
     }
 
     /// The document of experiment R1: three paragraphs, B indented 1" more than A and C.

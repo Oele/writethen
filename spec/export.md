@@ -1,6 +1,6 @@
 # Saving as text and RTF
 
-What WriteNow 4.0.2 writes when File ▸ Save As… is set to Text, Text with line breaks or RTF (Microsoft). Experiment X1 (seven documents, each once) made a document with a table, a date and a time, a horizontal line, a page number, page and column breaks, soft hyphens and typed quotation marks, and saved it in each format. The plain documents of E1 and F1 to F3 were saved as RTF before (spec/editing.md, spec/file-format.md).
+What WriteNow 4.0.2 writes when File ▸ Save As… is set to Text, Text with line breaks or RTF (Microsoft). Experiment X1 (ten documents, each once) made a document with a table, a date and a time, a horizontal line, a page number, page and column breaks, soft hyphens and typed quotation marks, and saved it in each format. The plain documents of E1 and F1 to F3 were saved as RTF before (spec/editing.md, spec/file-format.md).
 
 ## A copy
 
@@ -17,6 +17,7 @@ Experiment X2 (five variants, once each) typed "Bold and plain" with a bold firs
 - Page and column breaks end the paragraph and leave nothing else.
 - A table comes where it stands in the text: the cells of a row are separated by tabs, rows by a carriage return, and so are the paragraphs within a cell (`above`, `A1⇥B1`, `A2⇥B2`, `b2`, `below`).
 - A date inserted as Fixed Text is text. A date or time that updates and a page number are left out: "On Wed, Dec 23, 2026 and ." and "Page ".
+- Only the main text is written: footnotes, headers and footers are left out, and so are the footnotes' markers (`notes`, `header`). Saved while Footnote View shows a note, the file holds that note and nothing of the main text (`view`).
 - Soft hyphens are left out. Curly quotation marks, dashes and the non-breaking space are the characters they are.
 
 ## Text with line breaks
@@ -35,4 +36,3 @@ WriteThen writes the same text. The core gives it as Unicode with line feeds, fo
 ## Open questions
 
 - What Revert to Backup goes back to.
-- What is written for footnotes, headers and footers in the text formats (F1's RTF has them).

@@ -38,7 +38,7 @@ final class RulerBar: NSView, NSTextFieldDelegate {
         kind.addItems(withTitles: ["Flexible", "Fixed"])
         kind.toolTip = "Fixed spacing stays as it is; flexible spacing grows with larger type"
         kind.target = self
-        kind.action = #selector(space)
+        kind.action = #selector(chooseKind)
         let row = NSStackView(views: [alignment, wells, spacing, kind])
         row.spacing = 14
         row.setCustomSpacing(4, after: spacing)
@@ -79,13 +79,26 @@ final class RulerBar: NSView, NSTextFieldDelegate {
 
     @objc private func align() {
         let chosen = alignment.selectedSegment
-        act? { $0.align(chosen) }
+        let key = Session.MarkerKey(NSApp.currentEvent?.modifierFlags ?? [])
+        act? { $0.align(chosen, with: key) }
     }
 
     @objc private func space() {
-        let (points, fixed) = (spacing.doubleValue, kind.indexOfSelectedItem == 1)
+        let points = spacing.doubleValue
         guard points >= 1 else { return NSSound.beep() }
-        act? { $0.setSpacing(points, fixed: fixed) }
+        act? { $0.setSpacing(points) }
+    }
+
+    @objc private func chooseKind() {
+        let fixed = kind.indexOfSelectedItem == 1
+        act? { $0.setFixedSpacing(fixed) }
+    }
+}
+
+extension Session.MarkerKey {
+    /// Shift counts before Command, as in WriteNow (spec/ruler.md).
+    init(_ held: NSEvent.ModifierFlags) {
+        self = held.contains(.shift) ? .shift : held.contains(.command) ? .command : .none
     }
 }
 
@@ -252,11 +265,10 @@ final class RulerScale: NSView {
         switch thing {
         case .tab(let shape, let from):
             guard from != nil || place != nil else { return }
-            act? { $0.dragTab(from: from, to: place, kind: shape.rawValue) }
+            act? { $0.dragTab(from: from, to: place, kind: shape.rawValue, with: .init(held)) }
         case .marker(let marker):
             guard let place else { return }
-            let key: Session.MarkerKey = held.contains(.shift) ? .shift : held.contains(.command) ? .command : .none
-            act? { $0.dropMarker(marker, at: place, with: key) }
+            act? { $0.dropMarker(marker, at: place, with: .init(held)) }
         }
     }
 }
