@@ -55,7 +55,7 @@ Offsets from the start of the file, for the first copy. It is an earlier form of
 | 0x84 | 2 | page height | 792 |
 | 0x86 | 2 | page width, less both binding margins | 612 |
 | 0x88 | 8 | how far the paper reaches around the printer's area, as in WriteNow 4 | 31, 30, 759, 582 |
-| 0x90 | 2 | Ruler Reduction in percent, *likely*: 100 in all | 100 |
+| 0x90 | 2 | Ruler Reduction in percent (O3 ruler70): 100 in all old documents | 100, also when it is 70 (O1 ruler70) |
 | 0x92 | 2 | the footnotes' Starting Number less 1, times 32 (O1 footstart3); the bits below: 1 in three old documents, *unknown* | 0 |
 | 0x96 | 12 | the start of the selection: pointer to the text block, the offset in it, and where it is on the page | the first block, 8, 32767 |
 | 0xa2 | 12 | the end of the selection | the same |
@@ -106,7 +106,7 @@ Mac OS Roman, paragraphs ended by 0x0d, tabs 0x09, with the same special bytes a
 - The right margin counts from the left edge: 540 on a page of 612 points is one inch from the right. In the main text and the footnotes that is the column's left edge. In headers and footers it is the first column's, and the width is that of all columns together, in whole points each: three of 182 on a page of 548 are 546 (O2, 33_Labels).
 - The alignment is 0 left, 1 justified, 2 centred, 3 right, and 0x80 more for fixed line spacing. A tab is four times its place in points and its kind in the lowest two bits, as in WriteNow 4.
 - Formatting holds from a record to the next, also from block to block, and also from one header, footer or footnote to the next. The heights in the indexes show the latter: in one old manual (O2, BatchPrint_Manual) a footnote of two lines without a ruler is 24 high after one whose line spacing is 12, and one of one line is 10 high after a spacing of 10.
-- Text before the first record is Geneva 12 with a line spacing of 16 and margins of 1 1/4 inch: 90 points, or 100 on the page of 80 dots per inch. The main text has tabs at 1 1/2 and 5 1/2 inch, headers and footers are centred and have none (O2, Example_1 and Example_2). In a document with more columns the margins of headers and footers are a sixteenth of the column, rounded down: 14 for 234 points (O1 columns2), 17 for 274 and 11 for 182 (O2, label sheets), 19 for 306 (O3 columns2).
+- Text before the first record is Geneva 12 with a line spacing of 16 and margins of 1 1/4 inch: 90 points, or 100 on the page of 80 dots per inch, and 128 with a Ruler Reduction of 70 % (O3 ruler70). The main text has tabs at 1 1/2 and 5 1/2 inch, headers and footers are centred and have none (O2, Example_1 and Example_2). In a document with more columns the margins of headers and footers are a sixteenth of the column, rounded down: 14 for 234 points (O1 columns2), 17 for 274 and 11 for 182 (O2, label sheets), 19 for 306 (O3 columns2).
 
 ## Saving as WriteNow 2.2 (O1)
 
@@ -120,7 +120,9 @@ What a document loses or gets on the way, each seen once, in O1's variant:
 | Geneva | font number 0, which is Chicago: WriteNow itself opens the file in Chicago (all variants) |
 | a colour (red); Strike Thru (strike) | left out |
 | double underline (underdouble) | plain underline |
+| paragraph and character styles (pnew, ctype) | left out: the text keeps the look they gave it |
 | Keep on Same Page (keep) | left out |
+| Ruler Reduction (ruler70) | 100 %: the paragraphs' rulers stay as they are |
 | a column break (columnbreak) | a page break |
 | a soft hyphen in "bra-vo" (softhyphen) | the soft hyphen, and a space after it |
 | the date with an updating marker (datemarker) | kept |
@@ -147,9 +149,9 @@ A document of WriteNow 3 (type `nX^2`) opens as itself: the window has its name 
 
 `core/src/wn2.rs` reads and writes the format. Both shells open an old document as WriteNow does, as a new one with " (WN4)" after its name that has yet to be saved; they do not put a file beside the old one, as that happens when the user saves. Save As… has the type WriteNow 2.2 between Text with line breaks and RTF, saves a copy, and says the same as WriteNow about a paragraph or picture that is too large.
 
-What it writes differs from what WriteNow writes where that loses something the format can hold, and WriteNow 4 reads all of it back (O3): Geneva's own number 3, Keep on Same Page, the time that updates, a soft hyphen without a space after it, a header's or footer's marker in the middle of a paragraph, a table's text without the stray fields, and Auto-Number Footnotes for a document without footnotes.
+What it writes differs from what WriteNow writes where that loses something the format can hold, and WriteNow 4 reads all of it back (O3): Geneva's own number 3, Keep on Same Page, Ruler Reduction, the time that updates, a soft hyphen without a space after it, a header's or footer's marker in the middle of a paragraph, a table's text without the stray fields, and Auto-Number Footnotes for a document without footnotes.
 
-@CHECKED@
+WriteThen reads what WriteNow 4 made of these files (O1 and O2, @N12@ documents, and @O3@ of O3) as it reads the old file itself: the same text, formatting, pictures, rulers and page. Of O3's documents that WriteThen wrote from a WriteNow 4 document or an old one, WriteNow 4 has the same main text and page as the original, and the same words in the headers, footers and footnotes, in all but four: a column break is a page break (columnbreak), headers have the height of their text (hfheight), a picture with a part cut off is whole (rightin), and a table is paragraphs (midtext). Cut short or with bytes changed, old documents are refused or read wrongly, but never bring WriteThen down (`wndamage`: some 7000 damaged files).
 
 ## Open questions
 

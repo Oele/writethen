@@ -298,7 +298,7 @@ impl Texts<'_> {
             Alignment::Center => Vec::new(),
             _ => [6, 22].map(|n| Tab { position: quarters(n), kind: TabKind::Left }).into(),
         };
-        let ruler = ParaFormat {
+        let mut ruler = ParaFormat {
             left_margin: side,
             first_line: side,
             right_margin: side,
@@ -306,6 +306,10 @@ impl Texts<'_> {
             tabs,
             ..ParaFormat::default()
         };
+        if self.paper.columns <= 1 {
+            // An inch of a reduced ruler has more points: 128 for the margins at 70 % (O3 ruler70).
+            crate::ruler::reduce(&mut ruler, 100, self.paper.ruler);
+        }
         wn::story(&blocks, &self.fonts, &[Rgb::BLACK], &picture, (ruler, CharFormat::default()), held)
     }
 
