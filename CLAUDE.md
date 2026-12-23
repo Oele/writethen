@@ -7,4 +7,5 @@ Read [docs/ground-rules.md](docs/ground-rules.md) first. In short: observe Write
 - A behaviour goes into `spec/` only after an experiment in `experiments/` has shown it; say how often it was run. Keep open questions in the spec file they belong to.
 - Experiments start from a fresh boot (`harness/wn start`), so they never depend on each other.
 - Before a commit: `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test`; after a change that the web page shows also `web/test.sh` (see README.md). A change to the page brings its test in `web/tests/`, which asserts what the spec says.
+- A change to the Mac application goes to a branch `try/NAME` first: GitHub runs `WriteThen --selftest` there without publishing, and shows where a crash comes from. It brings its step in `SelfTest.swift`.
 - Plans and progress live in [docs/plan.md](docs/plan.md).
