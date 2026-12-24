@@ -59,6 +59,8 @@ export const host = start ? {
   letters: (bytes) => ask({ ask: "letters" }, bytes),
   /** The document of this window is now that of a file, or of none. */
   adopt: (given) => askNow({ ask: "adopt", file: given?.id }),
+  /** The document has changes that are not saved, or has none any more. */
+  changed: (changed) => ask({ ask: "changed", changed }),
   /** Saves in that file: null, or {changed, message}. `changed`: another program has changed the
       file, and `replace` was not said. */
   save: (bytes, replace) => put({ ask: "save", replace }, bytes),

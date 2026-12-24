@@ -35,6 +35,10 @@ pub enum Ask {
     Adopt {
         file: Option<usize>,
     },
+    /// Whether the document has changes that are not saved, each time that this turns.
+    Changed {
+        changed: bool,
+    },
     /// Puts the body in the document's file: `CHANGED` if another program has changed that since,
     /// unless it is to be replaced all the same.
     Save {

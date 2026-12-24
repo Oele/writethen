@@ -135,6 +135,11 @@ impl Test {
         .await;
     }
 
+    /// Whether the desktop was asked not to log out.
+    async fn holds(&self, what: &str, wanted: bool) {
+        self.becomes(what, wanted, async || self.app.held.get().is_some()).await;
+    }
+
     async fn windows(&self, count: usize) -> Vec<Rc<Window>> {
         self.becomes(&format!("windows: {count}"), count, async || self.app.windows().len()).await;
         self.app.windows()
@@ -423,6 +428,7 @@ impl Test {
 
     async fn saving(&self, window: &Window) {
         let file = self.folder.join("letter.wn");
+        self.holds("a logout waits while there are changes", true).await;
         self.press(&["ctrl+s"]).await;
         self.save_as(Some("letter"), 0, None).await;
         self.page(window, "the title is the file's name", "document.title", json!("letter.wn – WriteThen"))
@@ -434,6 +440,7 @@ impl Test {
         let read = |file: &Path| glib::base64_encode(&fs::read(file).unwrap_or_default()).to_string();
         self.page(window, "the file has the document", BYTES, json!(read(&file))).await;
         self.page(window, "nothing is left to save", "writethen.session.call('changed')", json!(0)).await;
+        self.holds("a logout may go on", false).await;
 
         // Over the file, whose permissions stay.
         fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
@@ -573,8 +580,10 @@ impl Test {
         self.on_clipboard("what another program copied meanwhile stays", Some("copied meanwhile")).await;
         self.press(&["ctrl+w"]).await;
         let question = "Save changes to the WriteNow document “Untitled” before closing?";
+        self.holds("a logout waits for another window", true).await;
         self.answer(&third, question, "Don’t Save").await;
         self.windows(2).await;
+        self.holds("until that has gone", false).await;
         self.front(&second).await;
         self.press(&["ctrl+w"]).await;
         self.windows(1).await;

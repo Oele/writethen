@@ -41,6 +41,8 @@ pub struct App {
     trial: bool,
     /// The last link that was followed.
     pub visited: RefCell<Option<String>>,
+    /// The desktop knows that it is not to log out just now, by this number.
+    pub held: Cell<Option<u32>>,
 }
 
 /// The document's file, and how it was when it was read or written here.
@@ -62,6 +64,7 @@ pub struct Window {
     printing: Cell<bool>,
     /// The print dialog is open, which must not lose its window.
     pub print_dialog: Cell<bool>,
+    changed: Cell<bool>,
     gone: Cell<bool>,
 }
 
@@ -86,6 +89,7 @@ impl App {
             dragged: RefCell::default(),
             trial,
             visited: RefCell::default(),
+            held: Cell::default(),
         });
         even_letters();
         if let Some(security) = app.web.security_manager() {
@@ -128,6 +132,27 @@ impl App {
         let own =
             |window: &Rc<Window>| window.own.borrow().as_ref().is_some_and(|own| there.same_file(&own.path));
         self.windows().into_iter().find(own)
+    }
+
+    /// Asks the desktop not to log out while a document has changes that are not saved. GNOME and its
+    /// relatives then say so to the user; Xfce does not look at it.
+    fn hold(&self) {
+        let changed = self.windows().into_iter().find(|window| window.changed.get());
+        match (changed, self.held.get()) {
+            (Some(window), None) => {
+                let why = Some("A document has changes that are not saved.");
+                let flag = gtk::ApplicationInhibitFlags::LOGOUT;
+                self.held.set(Some(self.gtk.inhibit(Some(&window.gtk), flag, why)));
+            }
+            (None, Some(number)) => {
+                self.held.set(None);
+                // It is 0 where the desktop has nothing to ask.
+                if number > 0 {
+                    self.gtk.uninhibit(number);
+                }
+            }
+            _ => {}
+        }
     }
 
     /// The folder a dialog starts in.
@@ -288,6 +313,7 @@ impl Window {
             loaded: Cell::new(false),
             printing: Cell::new(false),
             print_dialog: Cell::new(false),
+            changed: Cell::new(false),
             gone: Cell::new(false),
         });
         window.connect();
@@ -409,6 +435,7 @@ impl Window {
         }
         self.app.keep_size(self.gtk.size(), self.gtk.is_maximized());
         self.app.windows.borrow_mut().retain(|window| !std::ptr::eq(&**window, self));
+        self.app.hold();
         // SAFETY: `gone` is set and `windows` lacks it, so nothing goes on with its widgets.
         unsafe { self.gtk.destroy() };
     }
@@ -494,6 +521,11 @@ impl Window {
             Ask::Adopt { file } => {
                 let read = file.and_then(|file| app.files.borrow().read_as(file));
                 self.adopt(read.map(|(path, stamp)| Own { path, stamp }));
+                Answer::Nothing
+            }
+            Ask::Changed { changed } => {
+                self.changed.set(changed);
+                app.hold();
                 Answer::Nothing
             }
             Ask::Save { replace } => self.save(&body, replace),

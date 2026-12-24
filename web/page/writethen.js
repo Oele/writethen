@@ -29,6 +29,7 @@ applyPreferences(session);
 let name = "Untitled";
 let named = false; // whether Save knows what to call it
 let unsaved = false; // whether it is one that was made elsewhere and has never been saved
+let toldChanged = false; // whether the program round the page knows of changes that are not saved
 let view;
 let format;
 let scrolled = 0; // how far the core knows the window to be scrolled
@@ -57,6 +58,7 @@ function refresh(follow = false) {
   if (view.palette) palette.querySelector("[data-tool='7']").disabled = session.call("chosen_cells") < 2;
   $("name").textContent = name;
   document.title = `${name} – WriteThen`;
+  tellChanges();
   caretOn = true;
   clearInterval(blink);
   blink = setInterval(() => ((caretOn = !caretOn), draw()), 530);
@@ -353,7 +355,11 @@ async function use(next, title, own) {
   focusText();
   return true;
 }
-const changed = () => unsaved || session.call("changed");
+const changed = () => unsaved || session.call("changed") === 1;
+/** Lets the program round the page know when that turns. */
+function tellChanges() {
+  if (host && changed() !== toldChanged) host.changed((toldChanged = changed()));
+}
 /** WriteNow's question before a changed document goes; false for Cancel. */
 async function leave() {
   if (!changed()) return true;
@@ -381,6 +387,7 @@ async function open(file) {
   if (next) {
     const done = await use(next, file.name, file.made ? null : file);
     unsaved = done && !!file.made;
+    tellChanges();
     return done;
   }
   // An RTF file stays as it is: WriteNow makes a new document of it too (spec/import.md).
@@ -483,6 +490,7 @@ function download(content, title, type) {
 function markSaved() {
   session.call("saved");
   unsaved = false;
+  tellChanges();
   return true;
 }
 /** What the program says when it could not save: the document stays as changed as it was. */
