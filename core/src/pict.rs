@@ -874,6 +874,45 @@ pub fn size(pict: &[u8]) -> Option<(usize, usize)> {
     Some((usize::try_from(frame.width()).ok()?, usize::try_from(frame.height()).ok()?))
 }
 
+/// The width and height in pixels of a JPEG file that pictures can have in them and [`draw`] draws.
+pub fn jpeg_size(data: &[u8]) -> Option<(u16, u16)> {
+    let (width, height) = jpeg::size(data).filter(|(width, height)| width * height <= MOST_PIXELS)?;
+    Some((width.try_into().ok()?, height.try_into().ok()?))
+}
+
+/// What a picture has after its frame, up to a photograph's data, whose length comes next.
+fn before_photograph([width, height]: [u16; 2]) -> Vec<u8> {
+    // Version 2, its header, and the part that shows.
+    let version = [0x0011, 0x02ff, 0x0c00, 0xffff, 0xffff, 0, 0, 0, 0, width, 0, height, 0, 0, 0];
+    let shows = [0x0001, 10, 0, 0, height, width, 0x8200];
+    version.into_iter().chain(shows).flat_map(u16::to_be_bytes).collect()
+}
+
+/// A JPEG file as a picture, `points` wide and high, as QuickTime put one in. None if [`draw`] cannot draw it.
+pub fn of_jpeg(data: &[u8], points: (u16, u16)) -> Option<Vec<u8>> {
+    let photograph = quicktime::written(data, jpeg_size(data)?, points);
+    let mut pict = vec![0; 2];
+    [0, 0, points.1, points.0].iter().for_each(|n: &u16| pict.extend(n.to_be_bytes()));
+    pict.extend(before_photograph(points.into()));
+    pict.extend(u32::try_from(photograph.len()).ok()?.to_be_bytes());
+    pict.extend(photograph);
+    if pict.len() % 2 == 1 {
+        pict.push(0);
+    }
+    pict.extend([0, 0xff]);
+    Some(pict)
+}
+
+/// The JPEG file that a picture of [`of_jpeg`] is, if it is one.
+pub fn jpeg_in(pict: &[u8]) -> Option<&[u8]> {
+    let (width, height) = size(pict)?;
+    let points = [u16::try_from(width).ok()?, u16::try_from(height).ok()?];
+    let rest = pict.get(10..)?.strip_prefix(&before_photograph(points)[..])?;
+    let (len, rest) = rest.split_first_chunk::<4>()?;
+    let jpeg = quicktime::jpeg_in(rest.get(..u32::from_be_bytes(*len) as usize)?)?;
+    (of_jpeg(jpeg, points.into()).as_deref() == Some(pict)).then_some(jpeg)
+}
+
 /// Draws a picture: `pict` as in a PICT file, without its first 512 bytes. None if it is none. Its text,
 /// which needs fonts, is left out: see [`layers`].
 pub fn draw(pict: &[u8]) -> Option<Image> {
@@ -938,8 +977,10 @@ fn drawn(pict: &[u8], metrics: Option<&dyn Metrics>) -> Option<Pile> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    pub(crate) use super::jpeg::tests::a_jpeg;
 
     fn words(words: &[u16]) -> Vec<u8> {
         words.iter().flat_map(|w| w.to_be_bytes()).collect()

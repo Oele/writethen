@@ -7,7 +7,7 @@ use crate::format::{Alignment, CharFormat, ParaFormat, Rgb};
 use crate::layout::Metrics;
 use crate::table::{INSET, line, needs, refit};
 
-pub(super) const MOST_COLUMNS: usize = 200;
+pub(crate) const MOST_COLUMNS: usize = 200;
 /// The narrowest a cell gets, in points: some letters of its text.
 const NARROWEST: i32 = 12;
 /// How far a table may reach beyond its column, in points: Word's stand out by as much as their cells
@@ -16,32 +16,32 @@ const BEYOND: i32 = 18;
 
 /// What is said of a cell before its `\cellx`.
 #[derive(Clone, Debug, Default)]
-pub(super) struct CellDef {
+pub(crate) struct CellDef {
     /// Its right edge, in twips.
-    pub(super) right: i32,
-    pub(super) first_across: bool,
-    pub(super) goes_across: bool,
-    pub(super) goes_down: bool,
-    pub(super) fore: Option<Rgb>,
-    pub(super) back: Option<Rgb>,
+    pub(crate) right: i32,
+    pub(crate) first_across: bool,
+    pub(crate) goes_across: bool,
+    pub(crate) goes_down: bool,
+    pub(crate) fore: Option<Rgb>,
+    pub(crate) back: Option<Rgb>,
     /// How much of the fill is `fore`, in hundredths of a percent.
-    pub(super) shade: i32,
+    pub(crate) shade: i32,
     /// The lines at the top, right, bottom and left.
-    pub(super) borders: [Option<u8>; 4],
+    pub(crate) borders: [Option<u8>; 4],
 }
 
 /// What is said of a row after `\trowd`.
 #[derive(Clone, Debug, Default)]
-pub(super) struct RowDef {
+pub(crate) struct RowDef {
     /// Half the space between the texts of two cells.
-    pub(super) gap: Option<i32>,
-    pub(super) left: i32,
+    pub(crate) gap: Option<i32>,
+    pub(crate) left: i32,
     /// Whether the row stands in the middle of the text or at its right.
-    pub(super) alignment: Option<Alignment>,
-    pub(super) height: i32,
+    pub(crate) alignment: Option<Alignment>,
+    pub(crate) height: i32,
     /// The lines round the table and the level and upright ones between its cells.
-    pub(super) borders: [Option<u8>; 6],
-    pub(super) cells: Vec<CellDef>,
+    pub(crate) borders: [Option<u8>; 6],
+    pub(crate) cells: Vec<CellDef>,
 }
 
 pub(super) struct Row {
@@ -176,7 +176,8 @@ fn empty(beside: Option<&Piece>) -> Paragraph {
     Paragraph::new("", chars, format)
 }
 
-fn fill(cell: &CellDef) -> Rgb {
+/// The colour of a cell.
+pub(crate) fn fill(cell: &CellDef) -> Rgb {
     if (cell.fore, cell.back) == (None, None) {
         // WriteNow has fifteen greys: a quarter is 0xbbbb, a half 0x8888 (RT2 borders).
         let grey = ((15 * (10_000 - cell.shade) + 5000) / 10_000) as u16 * 0x1111;

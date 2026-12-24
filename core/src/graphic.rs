@@ -91,6 +91,17 @@ impl Graphic {
         Some(Graphic::new(points.0, points.1, bytes))
     }
 
+    /// A JPEG file as a picture `points` wide and high, which has the file as it is. None for one that
+    /// [`crate::pict`] cannot draw.
+    pub fn from_jpeg(data: &[u8], points: (u16, u16)) -> Option<Graphic> {
+        Some(Graphic::new(points.0, points.1, crate::pict::of_jpeg(data, points)?))
+    }
+
+    /// The same picture, all of it, `width` by `height` points large.
+    pub fn sized(&self, width: u16, height: u16) -> Graphic {
+        Graphic { pict: Arc::clone(&self.pict), ..Graphic::new(width, height, Vec::new()) }
+    }
+
     /// The picture of a record read from a file; none if it has another length. `pict` gives the
     /// data of the picture with a number, the record's last word.
     pub fn from_record(record: &[u8], pict: impl Fn(u16) -> Vec<u8>) -> Option<Graphic> {

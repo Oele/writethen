@@ -4,13 +4,15 @@
 //! passwords, no other ways to compress. A file whose list of contents is missing, because it was cut off, is
 //! read by the heads that its parts have themselves.
 
+use std::collections::HashMap;
+
 use miniz_oxide::deflate::compress_to_vec;
 use miniz_oxide::inflate::decompress_to_vec_with_limit;
 
 use crate::unicode::checksum;
 
 /// What comes after this many parts is left out.
-const MOST_PARTS: usize = 10_000;
+const MOST_PARTS: usize = 65_535;
 /// A part may be this many times as large as it is in the file, after the first so many bytes. Text with all
 /// that Word says about it is up to some forty times as large; files made to fill a computer's memory, a
 /// thousand times.
@@ -45,6 +47,8 @@ struct Entry {
 pub(crate) struct Zip<'a> {
     data: &'a [u8],
     entries: Vec<Entry>,
+    /// Their places by their names; of two with one name the first.
+    places: HashMap<String, usize>,
     /// The list of contents was missing.
     pub(crate) mended: bool,
 }
@@ -80,10 +84,18 @@ impl<'a> Zip<'a> {
         if !is_zip(data) {
             return None;
         }
-        if let Some(entries) = listed(data).filter(|e| !e.is_empty()) {
-            return Some(Zip { data, entries, mended: false });
+        let listed = listed(data).filter(|e| !e.is_empty());
+        let mended = listed.is_none();
+        let entries = listed.unwrap_or_else(|| found(data));
+        let mut places = HashMap::with_capacity(entries.len());
+        for (i, entry) in entries.iter().enumerate() {
+            places.entry(entry.name.clone()).or_insert(i);
         }
-        Some(Zip { data, entries: found(data), mended: true })
+        Some(Zip { data, entries, places, mended })
+    }
+
+    pub(crate) fn has(&self, name: &str) -> bool {
+        self.places.contains_key(name)
     }
 
     pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
@@ -97,8 +109,7 @@ impl<'a> Zip<'a> {
 
     /// A part by its name; None if there is none, or it cannot be read at all.
     pub(crate) fn part(&self, name: &str) -> Option<Part> {
-        let name = plain_name(name);
-        let entry = self.entries.iter().find(|e| e.name == name)?;
+        let entry = &self.entries[*self.places.get(&plain_name(name))?];
         let head = self.data.get(entry.at..).filter(|d| d.starts_with(LOCAL))?;
         let start = 30 + usize::from(u16_at(head, 26)?) + usize::from(u16_at(head, 28)?);
         let rest = head.get(start..)?;

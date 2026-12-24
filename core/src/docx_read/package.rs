@@ -65,13 +65,19 @@ pub(super) struct Text {
 }
 
 impl Text {
+    /// The name of the part that a name stands for.
+    pub(super) fn inside(&self, id: &str) -> Option<String> {
+        self.relations.iter().find(|r| r.id == id && !r.outside).map(|r| r.target.clone())
+    }
+
     /// The address outside the file that a name stands for.
     pub(super) fn outside(&self, id: &str) -> Option<&str> {
         self.relations.iter().find(|r| r.id == id && r.outside).map(|r| r.target.as_str())
     }
 }
 
-pub(super) struct Package {
+pub(super) struct Package<'d> {
+    zip: Zip<'d>,
     pub(super) document: Text,
     pub(super) styles: String,
     pub(super) numbering: String,
@@ -88,8 +94,17 @@ pub(super) struct Package {
     pub(super) damaged: Cell<bool>,
 }
 
-impl Package {
-    pub(super) fn open(data: &[u8]) -> Result<Package, Refusal> {
+impl<'d> Package<'d> {
+    /// What is in a part, as far as it can be read.
+    pub(super) fn part(&self, name: &str) -> Option<Vec<u8>> {
+        self.zip.part(name).map(|part| part.bytes)
+    }
+
+    pub(super) fn text(&self, name: &str) -> Option<String> {
+        self.part(name).map(|bytes| decode(&bytes).into_owned())
+    }
+
+    pub(super) fn open(data: &'d [u8]) -> Result<Package<'d>, Refusal> {
         let zip = Zip::open(data).ok_or(Refusal::Damaged)?;
         if zip.is_locked() {
             return Err(Refusal::Locked);
@@ -109,7 +124,7 @@ impl Package {
         };
         let of_all = relations("");
         let find = |kind: &str| of_all.iter().find(|r| r.kind == kind).map(|r| r.target.clone());
-        let main = find("officeDocument").filter(|name| zip.names().any(|n| n == name));
+        let main = find("officeDocument").filter(|name| zip.has(name));
         let main = main.unwrap_or_else(|| "word/document.xml".to_owned());
         let document = Text { text: read(&main).ok_or(Refusal::Damaged)?, relations: relations(&main) };
         if !is_text(&document.text) {
@@ -124,6 +139,7 @@ impl Package {
         let with_names =
             |name: &str| Text { text: read(name).unwrap_or_default(), relations: relations(name) };
         let bands = document.relations.iter().filter(|r| matches!(r.kind.as_str(), "header" | "footer"));
+        damaged.set(damaged.get() || bands.clone().count() > MOST_BANDS);
         let bands = bands.take(MOST_BANDS).map(|r| (r.id.clone(), with_names(&r.target))).collect();
         let program = find("extended-properties").and_then(|name| read(&name)).unwrap_or_default();
         Ok(Package {
@@ -138,6 +154,7 @@ impl Package {
             ours: program.contains(&format!("<Application>{}</Application>", crate::docx::PROGRAM)),
             document,
             damaged,
+            zip,
         })
     }
 

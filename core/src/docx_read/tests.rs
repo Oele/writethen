@@ -1,9 +1,14 @@
+mod pictures;
+mod tables;
+
+use std::sync::Arc;
+
 use super::*;
 use crate::document::Story;
 use crate::docx::zip::ZipWriter;
 use crate::docx::{OWN_STYLES, to_docx};
 use crate::format::{Alignment, LineSpacing, TabKind, VerticalPosition};
-use crate::rtf_read::tests::{Even, Numbers, differ, led_to_stops, none_differs, of_the_lab};
+use crate::rtf_read::tests::{Even, Numbers, differ, none_differs, of_the_lab};
 use crate::style::{StyleKind, affects};
 use crate::units::Twips;
 
@@ -441,6 +446,68 @@ fn notes_and_bands() {
     assert!(doc.headers.iter().any(|h| lines(h).contains("top")));
 }
 
+/// Headers and footers where sections begin: those of the first page of a later one have no place.
+#[test]
+fn bands_of_sections() {
+    let refers = |kind: &str, id: &str| format!("<w:headerReference w:type=\"{kind}\" r:id=\"{id}\"/>");
+    let sect = |inside: &str| format!("<w:sectPr>{inside}</w:sectPr>");
+    let ends =
+        |text: &str, inside: &str| p(text).replace("<w:p>", &format!("<w:p><w:pPr>{}</w:pPr>", sect(inside)));
+    let relation = |id: &str| format!("<Relationship Id=\"{id}\" Type=\"x/header\" Target=\"{id}.xml\"/>");
+    let relations =
+        format!("<Relationships>{}{}{}</Relationships>", relation("a"), relation("b"), relation("c"));
+    let head = |text: &str| format!("<w:hdr {SPACES}>{}</w:hdr>", p(text));
+    let (a, b, c) = (head("one"), head("two"), head("three"));
+    let of = |body: &str, settings: &str| {
+        let parts = [
+            ("word/_rels/document.xml.rels", relations.as_str()),
+            ("word/a.xml", &a),
+            ("word/b.xml", &b),
+            ("word/c.xml", &c),
+            ("settings", settings),
+        ];
+        let read = opened(body, &parts);
+        let headers = read.document.headers.iter().zip(&read.document.header_pages);
+        let texts = headers.map(|(h, pages)| (lines(h).trim().to_owned(), *pages)).skip(1);
+        (texts.collect::<Vec<_>>(), read.left_out.bands)
+    };
+    let is = |text: &str, pages: Pages| (text.to_owned(), pages);
+    // A section goes on with those of the one before.
+    let body = ends("x", &refers("default", "a")) + &ends("y", "") + &p("z") + &sect(&refers("default", "b"));
+    assert_eq!(of(&body, ""), (vec![is("one", Pages::Both), is("two", Pages::Both)], 0));
+    // One part for the left and the right pages is one header.
+    let facing = "<w:evenAndOddHeaders/>";
+    let body = |even: &str| p("x") + &sect(&(refers("default", "a") + &refers("even", even)));
+    assert_eq!(of(&body("a"), facing), (vec![is("one", Pages::Both)], 0));
+    assert_eq!(of(&body("b"), facing), (vec![is("one", Pages::Odd), is("two", Pages::Even)], 0));
+    assert_eq!(of(&body("b"), ""), (vec![is("one", Pages::Both)], 0));
+    // The first page of the first section is one of the document's; of others it is not.
+    let titled = refers("first", "c") + "<w:titlePg/>";
+    let body = p("x") + &sect(&titled);
+    assert_eq!(of(&body, ""), (vec![is("three", Pages::Both)], 0));
+    let body = ends("x", &refers("default", "a")) + &p("y") + &sect(&titled);
+    assert_eq!(of(&body, ""), (vec![is("one", Pages::Both)], 1));
+    // With one page only there is none for the header of the others.
+    let body = p("x") + &sect(&(refers("default", "a") + "<w:titlePg/>"));
+    assert_eq!(of(&body, "").1, 1);
+}
+
+/// White text that stood on a dark paragraph can be read here.
+#[test]
+fn light_text() {
+    let run = "<w:r><w:rPr><w:color w:val=\"FFFFFF\"/></w:rPr><w:t>a</w:t></w:r>";
+    let cell = |fill: &str| {
+        format!("<w:tc><w:tcPr><w:shd w:val=\"clear\" w:fill=\"{fill}\"/></w:tcPr><w:p>{run}</w:p></w:tc>")
+    };
+    let body =
+        format!("<w:p>{run}</w:p><w:tbl><w:tr>{}{}</w:tr></w:tbl>{}", cell("FFFFFF"), cell("800000"), p("b"));
+    let doc = opened(&body, &[]).document;
+    let color = |story: &Story| story.paragraphs[0].format_at(0).color;
+    let cells = &doc.body.paragraphs[1].table_before.as_ref().unwrap().cells;
+    assert_eq!([color(&doc.body), color(&cells[0].story)], [Rgb::BLACK; 2]);
+    assert_eq!(color(&cells[1].story), Rgb::WHITE);
+}
+
 /// The Strict form of the standard has other names for the same vocabularies.
 #[test]
 fn the_strict_form() {
@@ -492,33 +559,14 @@ fn nothing_too_deep_or_too_much() {
 
 // Round trips.
 
-/// The document without what `to_docx` does not write yet.
-fn text_only(doc: &Document, metrics: &dyn Metrics) -> Document {
-    let mut doc = doc.clone();
-    let width = doc.paper.column_width();
-    for p in &mut doc.body.paragraphs {
-        p.table_before = None;
-        let gone =
-            |c: char| matches!(c, special::HEADER | special::FOOTER | special::FOOTNOTE | special::GRAPHIC);
-        while let Some((at, c)) = p.text().char_indices().find(|(_, c)| gone(*c)) {
-            p.delete(at..at + c.len_utf8());
-        }
-        led_to_stops(p, width, metrics);
-    }
-    (doc.headers, doc.footers) = (vec![Story::header_footer()], vec![Story::header_footer()]);
-    doc.header_pages.truncate(1);
-    doc.footer_pages.truncate(1);
-    doc.footnotes.clear();
-    doc
-}
-
 /// A document without what Word has no place for, beside what the test of RTF names (`said`):
 /// - whether a character style is transparent that says nothing of bold and the like;
 /// - a leader of `=`, which becomes dots;
 /// - control characters, but for tabs and the ends of lines; the Apple that Chicago has under one of them is the
 ///   one that every font of the Mac has;
 /// - what is farther than 22 inches from the page's margin;
-/// - a name that two styles have, whatever their capitals, or one of Word's own: the second gets a number.
+/// - a name that two styles have, whatever their capitals, or one of Word's own: the second gets a number;
+/// - a header or a footer that another one replaces where it begins itself, on the pages that both are for.
 fn as_word_holds_it(doc: &Document) -> Document {
     let mut doc = doc.clone();
     for style in doc.styles.0.iter_mut().flatten() {
@@ -527,8 +575,7 @@ fn as_word_holds_it(doc: &Document) -> Document {
         }
     }
     let farthest = Twips(1440 + 22 * 1440);
-    let of_styles = doc.styles.0.iter_mut().flatten().filter_map(|s| s.para.as_mut());
-    for ruler in of_styles.chain(doc.body.paragraphs.iter_mut().map(|p| &mut p.format)) {
+    for ruler in doc.styles.0.iter_mut().flatten().filter_map(|s| s.para.as_mut()) {
         ruler.tabs.retain(|t| t.position <= farthest);
     }
     let mut taken: HashSet<String> = OWN_STYLES.iter().map(|own| own.word_name.to_lowercase()).collect();
@@ -537,7 +584,10 @@ fn as_word_holds_it(doc: &Document) -> Document {
             style.name.push_str(" 2");
         }
     }
-    for p in &mut doc.body.paragraphs {
+    let others = doc.headers.iter_mut().chain(&mut doc.footers).chain(&mut doc.footnotes);
+    let stories = others.chain([&mut doc.body]).flat_map(|s| &mut s.paragraphs);
+    let hold = |p: &mut Paragraph| {
+        p.format.tabs.retain(|t| t.position <= farthest);
         let is_lost = |&(at, c): &(usize, char)| {
             let chicago = p.format_after(at).font == "Chicago" && ('\u{11}'..'\u{14}').contains(&c);
             c.is_control() && !matches!(c, '\t' | '\n') && !chicago
@@ -554,8 +604,76 @@ fn as_word_holds_it(doc: &Document) -> Document {
             |(at, c): (usize, char)| (c == '\t' && p.leader_at(at) == Some('=')).then_some((at, '.'));
         let tabs: Vec<_> = p.text().char_indices().filter_map(equals).collect();
         p.set_leaders(&tabs);
+    };
+    for p in stories {
+        let cells = p.table_before.iter_mut().flat_map(|t| &mut t.cells);
+        cells.flat_map(|c| &mut c.story.paragraphs).for_each(hold);
+        hold(p);
     }
+    without_replaced_bands(&mut doc);
     doc
+}
+
+/// Takes out the headers and footers that others replace where they begin.
+fn without_replaced_bands(doc: &mut Document) {
+    let is = |c: char| matches!(c, special::HEADER | special::FOOTER);
+    let facing = doc.header_pages.iter().chain(&doc.footer_pages).any(|p| *p != Pages::Both);
+    // Of each paragraph the stories with markers: those in the table before it, and its own text.
+    let mut next = [0, 0];
+    let mut gone: [Vec<usize>; 2] = [Vec::new(), Vec::new()];
+    for p in &mut doc.body.paragraphs {
+        let cells = p.table_before.iter().flat_map(|t| &t.cells).flat_map(|c| c.story.markers());
+        let sections = [cells.filter(|c| is(*c)).collect(), p.text().chars().filter(|c| is(*c)).collect()];
+        let sections: [Vec<char>; 2] = sections;
+        let mut lost = Vec::new();
+        for markers in &sections {
+            let mut numbered = Vec::new();
+            for c in markers {
+                let k = usize::from(*c == special::FOOTER);
+                next[k] += 1;
+                numbered.push((k, next[k]));
+            }
+            let mut taken = [[false; 2]; 2];
+            let mut keeps = Vec::new();
+            for (k, n) in numbered.into_iter().rev() {
+                let pages = &mut [&mut doc.header_pages, &mut doc.footer_pages][k][n];
+                let on = [*pages != Pages::Even, *pages != Pages::Odd];
+                let left = [0, 1].map(|side| on[side] && !taken[k][side]);
+                taken[k] = [0, 1].map(|side| on[side] || taken[k][side]);
+                match left {
+                    [false, false] => gone[k].push(n),
+                    [true, false] if facing => *pages = Pages::Odd,
+                    [false, true] if facing => *pages = Pages::Even,
+                    _ => {}
+                }
+                keeps.push(left != [false; 2]);
+            }
+            lost.extend(keeps.into_iter().rev().map(|keep| !keep));
+        }
+        let mut lost = lost.into_iter();
+        let mut take_out = |p: &mut Paragraph| {
+            let places: Vec<usize> =
+                p.text().char_indices().filter(|(_, c)| is(*c)).map(|(at, _)| at).collect();
+            let places: Vec<usize> = places.into_iter().filter(|_| lost.next().unwrap()).collect();
+            places.into_iter().rev().for_each(|at| p.delete(at..at + special::HEADER.len_utf8()));
+        };
+        let cells = p.table_before.iter_mut().flat_map(|t| &mut t.cells);
+        cells.flat_map(|c| &mut c.story.paragraphs).for_each(&mut take_out);
+        take_out(p);
+    }
+    for (k, (stories, pages)) in
+        [(&mut doc.headers, &mut doc.header_pages), (&mut doc.footers, &mut doc.footer_pages)]
+            .into_iter()
+            .enumerate()
+    {
+        gone[k].sort_unstable();
+        for n in gone[k].iter().rev() {
+            if *n < stories.len() {
+                stories.remove(*n);
+            }
+            pages.remove(*n);
+        }
+    }
 }
 
 /// Where two documents differ but for what Word has no place for.
@@ -572,7 +690,16 @@ fn made_up_documents_round_trip() {
     let folder = std::env::var("WRITETHEN_MADE").ok();
     for i in 0..600 {
         watch.on(format!("document {i}"));
-        let doc = text_only(&numbers.document(), &Even);
+        let mut doc = numbers.document();
+        // Word has no rows higher than 22 inches.
+        let is_low = |t: &crate::document::Table| {
+            let mut tops: Vec<i16> = t.cells.iter().map(|c| c.rect.top).chain([t.rect.bottom]).collect();
+            tops.sort_unstable();
+            tops.windows(2).all(|pair| pair[1] - pair[0] < 22 * 72)
+        };
+        for p in &mut doc.body.paragraphs {
+            p.table_before = p.table_before.take().filter(|t| is_low(t));
+        }
         let file = to_docx(&doc, &Even, None);
         if let Some(folder) = &folder {
             std::fs::write(format!("{folder}/{i}.docx"), &file).unwrap();
@@ -596,7 +723,6 @@ fn lab_round_trips() {
     let (mut seen, mut failures) = (0, Vec::new());
     for (name, doc) in documents {
         seen += 1;
-        let doc = text_only(&doc, &metrics);
         let back = read(&to_docx(&doc, &metrics, None), &[], &metrics).unwrap();
         failures.extend(differs(&doc, &back.document, &metrics).map(|d| format!("{name} {d}")));
     }
@@ -646,7 +772,7 @@ fn damaged_files_are_read() {
     let mut numbers = Numbers(0x2545_f491_4f6c_dd1d);
     let watch = crate::watch::Watch::of_test();
     for i in 0..200 {
-        let doc = text_only(&numbers.document(), &Even);
+        let doc = numbers.document();
         let whole = to_docx(&doc, &Even, None);
         for round in 0..4 {
             watch.on(format!("document {i}, round {round}"));
@@ -683,6 +809,7 @@ fn damaged_files_are_read() {
                 bad = again.finish();
             }
             let Ok(read) = read(&bad, &[], &Even) else { continue };
+            images(&bad);
             crate::print::print(&read.document, &Even);
             let bytes = crate::wn_write::write(&read.document, &Even);
             assert!(crate::wn::read(&bytes).is_ok());

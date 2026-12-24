@@ -111,6 +111,36 @@ struct Frame {
     components: Vec<Component>,
 }
 
+/// The next piece of the image's head, its kind and what is in it, which it takes off `rest`.
+fn segment<'a>(rest: &mut &'a [u8]) -> Option<(u8, &'a [u8])> {
+    while let [0xff, 0xff, ..] = rest {
+        *rest = &rest[1..];
+    }
+    let [0xff, marker, high, low, ..] = **rest else { return None };
+    let len = usize::from(u16::from_be_bytes([high, low])).max(2);
+    let body = rest.get(4..2 + len)?;
+    *rest = &rest[2 + len..];
+    Some((marker, body))
+}
+
+/// The width and height of an image that [`decode`] can read, by its head.
+pub(super) fn size(data: &[u8]) -> Option<(usize, usize)> {
+    let mut frame = None;
+    let mut rest = data.strip_prefix(&[0xff, 0xd8])?;
+    loop {
+        match segment(&mut rest)? {
+            (0xc0 | 0xc1, body) => frame = Some(read_frame(body)?),
+            (0xda, body) => {
+                let mut frame = frame?;
+                read_scan(body, &mut frame)?;
+                return Some((frame.width, frame.height));
+            }
+            (0xc2..=0xc3 | 0xc5..=0xcf, _) => return None,
+            _ => {}
+        }
+    }
+}
+
 /// The image in `data`, which must be of `size`; one that breaks off is grey or empty from there.
 pub(super) fn decode(data: &[u8], size: (usize, usize)) -> Option<Image> {
     let mut tables = [[1u16; 64]; 4];
@@ -121,13 +151,7 @@ pub(super) fn decode(data: &[u8], size: (usize, usize)) -> Option<Image> {
     let mut is_rgb = false;
     let mut rest = data.strip_prefix(&[0xff, 0xd8])?;
     loop {
-        while let [0xff, 0xff, ..] = rest {
-            rest = &rest[1..];
-        }
-        let [0xff, marker, high, low, ..] = *rest else { return None };
-        let len = usize::from(u16::from_be_bytes([high, low]));
-        let body = rest.get(4..2 + len.max(2))?;
-        rest = &rest[2 + len.max(2)..];
+        let (marker, body) = segment(&mut rest)?;
         match marker {
             0xdb => read_tables(body, &mut tables)?,
             0xc4 => read_codes(body, &mut codes)?,
@@ -354,8 +378,13 @@ fn image(frame: &Frame, is_rgb: bool) -> Image {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// A file with an image 21 by 11 pixels large.
+    pub(crate) fn a_jpeg() -> Vec<u8> {
+        written((21, 11), &[(1, 1)], 0, |_, x, y| (20 + 7 * x + 3 * y) as f64)
+    }
 
     /// A writer of JPEG images: quantised by 1, with codes of 4 bits for the first coefficient's lengths and
     /// of 8 for the others'.

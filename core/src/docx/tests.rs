@@ -107,3 +107,155 @@ fn the_same_twice() {
     let doc = Document::from_text("Alpha\nbravo", false);
     assert_eq!(to_docx(&doc, &Even, None), to_docx(&doc, &Even, None));
 }
+
+/// A document of so many short paragraphs with a header that starts in one of them.
+fn with_header(paragraphs: usize, at: Position, header: &str) -> Document {
+    let mut doc = Document::from_text(&vec!["alpha bravo"; paragraphs].join("\n"), false);
+    let format = doc.body.paragraphs[0].format_at(0).clone();
+    doc.body.insert(at, special::HEADER.encode_utf8(&mut [0; 4]), &format);
+    let mut story = Story::header_footer();
+    story.paragraphs[0].insert(0, header, &format);
+    doc.headers = vec![Story::header_footer(), story];
+    doc.header_pages = vec![Pages::Both; 2];
+    doc
+}
+
+fn between<'a>(text: &'a str, from: &str, to: &str) -> &'a str {
+    text.split_once(from).unwrap().1.split_once(to).unwrap().0
+}
+
+#[test]
+fn headers_and_sections() {
+    // From the start: one section, which names it.
+    let doc = with_header(2, Position::new(0, 0), "top");
+    let body = part(&doc, "word/document.xml");
+    assert_eq!(body.matches("<w:sectPr>").count(), 1);
+    assert_eq!(
+        between(&body, "<w:sectPr>", "<w:pgSz"),
+        "<w:headerReference w:type=\"default\" r:id=\"rId1\"/>"
+    );
+    assert!(part(&doc, "word/_rels/document.xml.rels").contains("/header\" Target=\"header2.xml\"/>"));
+    assert!(part(&doc, "word/header2.xml").contains("<w:pStyle w:val=\"Header\"/>"));
+    assert!(part(&doc, "[Content_Types].xml").contains("PartName=\"/word/header2.xml\""));
+    // In the midst: the section before ends with the paragraph before.
+    let mut doc = with_header(3, Position::new(2, 0), "top");
+    let body = part(&doc, "word/document.xml");
+    let sections: Vec<&str> = body.split("<w:sectPr>").skip(1).collect();
+    assert!(sections[0].starts_with("<w:pgSz") && sections[0].contains("</w:sectPr></w:pPr>"), "{body}");
+    assert!(
+        sections[1].contains("w:headerReference") && sections[1].contains("<w:type w:val=\"continuous\"/>")
+    );
+    // On the third page; on the second it is the title page's.
+    doc.body.paragraphs[1].break_before = Break::Page;
+    doc.body.paragraphs[2].break_before = Break::Page;
+    assert!(part(&doc, "word/document.xml").contains("<w:type w:val=\"nextPage\"/>"));
+    // For the even pages only.
+    let mut doc = with_header(2, Position::new(0, 0), "top");
+    doc.header_pages[1] = Pages::Even;
+    assert!(part(&doc, "word/document.xml").contains("<w:headerReference w:type=\"even\""));
+    assert!(part(&doc, "word/settings.xml").contains("<w:evenAndOddHeaders/>"));
+}
+
+/// A header that starts with the second page is one that the first page has not got.
+#[test]
+fn a_title_page() {
+    let plain = Document::from_text(&vec!["alpha bravo"; 150].join("\n"), false);
+    let at = crate::rtf_read::second_page(&plain, &Even).unwrap();
+    let doc = with_header(150, at, "top");
+    let body = part(&doc, "word/document.xml");
+    assert_eq!((body.matches("<w:sectPr>").count(), body.matches("<w:titlePg/>").count()), (1, 1));
+    let back = read(&to_docx(&doc, &Even, None), &[], &Even).unwrap().document;
+    assert_eq!((back.body.markers(), back.headers.len()), (vec![special::HEADER], 2));
+    assert_eq!(back.body.paragraphs[at.paragraph].markers(), [special::HEADER]);
+    // The first page's own is one too, also where only the footer changes.
+    let mut doc = with_header(150, Position::new(0, 0), "one");
+    let format = doc.body.paragraphs[0].format_at(0).clone();
+    doc.body.insert(at, special::FOOTER.encode_utf8(&mut [0; 4]), &format);
+    doc.footers = doc.headers.clone();
+    doc.footer_pages = vec![Pages::Both; 2];
+    let body = part(&doc, "word/document.xml");
+    let refers = between(&body, "<w:sectPr>", "<w:pgSz");
+    assert_eq!(refers.matches("w:type=\"first\"").count(), 1, "{refers}");
+    assert_eq!(refers.matches("w:type=\"default\"").count(), 2, "{refers}");
+    let back = read(&to_docx(&doc, &Even, None), &[], &Even).unwrap().document;
+    assert_eq!(back.body.paragraphs[0].markers(), [special::HEADER]);
+    assert_eq!(back.body.paragraphs[at.paragraph].markers(), [special::FOOTER]);
+    // One a line further down is a section's.
+    let doc = with_header(150, Position::new(at.paragraph + 1, 0), "top");
+    assert!(!part(&doc, "word/document.xml").contains("titlePg"));
+}
+
+#[test]
+fn notes_and_fields() {
+    let mut doc = Document::from_text("ab", false);
+    let format = doc.body.paragraphs[0].format_at(0).clone();
+    doc.body.paragraphs[0].insert(1, "\u{e000}", &format);
+    let mut note = Story::header_footer();
+    note.paragraphs[0].insert(0, "\u{e013}see\u{e010}", &format);
+    doc.footnotes = vec![note];
+    doc.numbering.first_note = 4;
+    assert!(part(&doc, "word/document.xml").contains("<w:footnoteReference w:id=\"1\"/>"));
+    let notes = part(&doc, "word/footnotes.xml");
+    let note = between(&notes, "<w:footnote w:id=\"1\">", "</w:footnote>");
+    assert!(note.contains("<w:footnoteRef/>") && note.contains("<w:fldSimple w:instr=\" PAGE"), "{note}");
+    assert!(notes.contains("<w:separator/>") && notes.contains("<w:continuationSeparator/>"));
+    assert!(part(&doc, "word/settings.xml").contains("<w:numStart w:val=\"4\"/><w:footnote w:id=\"-1\"/>"));
+}
+
+/// A cell over two rows, and beside it one over two columns.
+#[test]
+fn tables() {
+    let mut doc = Document::from_text("below", false);
+    let ruler = doc.styles.get(style::TABLE).unwrap().para.clone().unwrap();
+    let empty = Paragraph::new("", CharFormat::default(), ParaFormat { style: style::TABLE, ..ruler });
+    let mut table = crate::table::new_table(3, 2, crate::table::Format(1), 440, &empty, &Even);
+    crate::table::choose(&mut table, 1..3);
+    crate::table::join(&mut table, &Even);
+    crate::table::choose(&mut table, 1..2);
+    crate::table::split_rows(&mut table, &Even);
+    table.cells[0].format.fill = Rgb { red: 0xffff, green: 0x8080, blue: 0 };
+    doc.body.paragraphs[0].table_before = Some(Box::new(table));
+    let body = part(&doc, "word/document.xml");
+    let table = between(&body, "<w:tbl>", "</w:tbl>");
+    let rows: Vec<&str> = table.split("<w:tr>").skip(1).collect();
+    assert_eq!((table.matches("<w:gridCol ").count(), rows.len()), (3, 3));
+    assert!(
+        rows[0].contains("<w:vMerge w:val=\"restart\"/>") && rows[0].contains("<w:gridSpan w:val=\"2\"/>")
+    );
+    assert!(rows[0].contains("<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"FF8000\"/>"));
+    assert!(rows[1].contains("<w:vMerge/>") && rows[1].contains("<w:p/>") && !rows[2].contains("vMerge"));
+}
+
+/// What Word is to show, and beside it what the picture is.
+#[test]
+fn pictures() {
+    let pixels = [[200, 10, 10, 255]; 6].concat();
+    let graphic = Graphic::from_rgba(3, 2, &pixels, (30, 20)).unwrap().cropped([0, 6, 0, 0]);
+    let mut doc = Document::from_text("ab", false);
+    let format = CharFormat::default();
+    for _ in 0..2 {
+        doc.body.paragraphs[0].insert_graphic(0, graphic.clone().into(), &format);
+    }
+    let png: std::sync::Arc<[u8]> = b"\x89PNG and so on"[..].into();
+    let file = to_docx_with(&doc, &Even, None, &|_| Some(png.clone()));
+    let zip = zip::Zip::open(&file).unwrap();
+    let text = |name: &str| String::from_utf8(zip.part(name).unwrap().bytes).unwrap();
+    assert_eq!(zip.names().filter(|name| name.starts_with("word/media/")).count(), 2);
+    assert!(zip.part("word/media/image1.png").unwrap().bytes == png[..]);
+    assert!(zip.part("word/media/image2.pict").unwrap().bytes == graphic.pict());
+    let body = text("word/document.xml");
+    assert_eq!(body.matches("<wp:extent cx=\"304800\" cy=\"254000\"/>").count(), 2);
+    assert_eq!(body.matches("<a:srcRect l=\"20000\"/>").count(), 2);
+    assert!(body.contains("<wp:docPr id=\"1\"") && body.contains("<wp:docPr id=\"2\""));
+    let types = text("[Content_Types].xml");
+    assert!(types.contains("Extension=\"png\" ContentType=\"image/png\""));
+    // Its own files it reads as they were; of others it takes what Word shows.
+    assert!(crate::docx_read::images(&file).is_empty());
+    let back = read(&file, &[], &Even).unwrap().document;
+    assert_eq!(back.pictures()[0].pict(), graphic.pict());
+    let p = &back.body.paragraphs[0];
+    assert_eq!(
+        (p.text(), p.runs()[0].graphic.as_ref().unwrap().frame()),
+        ("\u{e003}\u{e003}ab", graphic.frame())
+    );
+}

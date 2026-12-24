@@ -26,11 +26,18 @@ pub(crate) enum Ns {
     Wp,
     Wps,
     Wpg,
+    /// A picture in one.
+    Pic,
+    /// Charts, and what Word makes of a list with SmartArt.
+    Chart,
+    Diagram,
     /// The drawings of older files.
     V,
     O,
     /// Formulas.
     M,
+    /// The picture that WriteThen has beside the one that Word shows.
+    Own,
     /// What an older program is to read instead.
     Mc,
     /// Word 2010's additions.
@@ -49,6 +56,7 @@ impl Ns {
         let Some(rest) = office else {
             return match uri {
                 "" => Ns::None,
+                super::ORIGINAL => Ns::Own,
                 "urn:schemas-microsoft-com:vml" => Ns::V,
                 "urn:schemas-microsoft-com:office:office" => Ns::O,
                 "http://schemas.microsoft.com/office/word/2010/wordml" => Ns::W14,
@@ -62,6 +70,9 @@ impl Ns {
             "officeDocument/2006/relationships" | "officeDocument/relationships" => Ns::R,
             "drawingml/2006/main" | "drawingml/main" => Ns::A,
             "drawingml/2006/wordprocessingDrawing" | "drawingml/wordprocessingDrawing" => Ns::Wp,
+            "drawingml/2006/picture" | "drawingml/picture" => Ns::Pic,
+            "drawingml/2006/chart" | "drawingml/chart" => Ns::Chart,
+            "drawingml/2006/diagram" | "drawingml/diagram" => Ns::Diagram,
             "officeDocument/2006/math" | "officeDocument/math" => Ns::M,
             "markup-compatibility/2006" => Ns::Mc,
             "package/2006/relationships" | "package/2006/content-types" => Ns::None,
@@ -122,7 +133,11 @@ impl<'a> std::ops::Deref for Node<'a> {
 impl<'a> Node<'a> {
     /// The first child of that name in the element's own vocabulary.
     pub(crate) fn child(&self, name: &str) -> Option<&Node<'a>> {
-        self.children.iter().find(|c| c.is(self.ns, name))
+        self.child_in(self.ns, name)
+    }
+
+    pub(crate) fn child_in(&self, ns: Ns, name: &str) -> Option<&Node<'a>> {
+        self.children.iter().find(|c| c.is(ns, name))
     }
 }
 

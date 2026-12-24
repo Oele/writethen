@@ -11,21 +11,30 @@
 
 mod lists;
 mod package;
+mod pictures;
 mod styles;
+mod tables;
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use crate::document::{Break, Document, Pages, Paragraph, special};
 use crate::docx::xml::{Element, Event, Node, Ns, Xml};
 use crate::format::{Rgb, Underline};
+use crate::graphic::Graphic;
 use crate::layout::Metrics;
 use crate::rtf_read::{
-    Chars, Dest, Ends, Font, Image, MOST_PARAGRAPHS, Para, Reader, Reads, Section, apply, field_kind, plain,
+    Chars, Dest, Ends, Font, MOST_PARAGRAPHS, NoMetrics, Para, Reader, Reads, Section, apply,
+    field_kind, plain,
+    tables::{MOST_COLUMNS, fill},
 };
 use lists::{Label, Lists};
 use package::Package;
 pub use package::{Kind, kind};
+pub use pictures::Wanted;
+use pictures::{Drawing, Pictures, Place};
 use styles::Styles;
+use tables::Table;
 
 /// A text box in a table in a text box…: beyond this many, what is in them goes on with the last.
 const DEEPEST: usize = 24;
@@ -62,6 +71,7 @@ pub struct LeftOut {
     pub comments: usize,
     /// Stretches of text that a tracked change took out.
     pub deletions: usize,
+    /// Pictures that cannot be shown. Words stand for most of them.
     pub pictures: usize,
     /// Charts, and drawings that are no pictures.
     pub drawings: usize,
@@ -69,23 +79,31 @@ pub struct LeftOut {
     pub documents: usize,
     /// Addresses that a link goes to and its text does not show.
     pub links: usize,
+    /// Headers and footers that there is no place for: those of the first page of a section after the first, and
+    /// where only the first page is without them, those of the others if there are none.
+    pub bands: usize,
     /// Formulas, which came as text.
     pub formulas: usize,
     /// Some of the file could not be read.
     pub damaged: bool,
 }
 
-/// Reads a .docx. `images` are the pictures of [`images`], decoded.
-pub fn read(data: &[u8], images: &[Option<Image>], metrics: &dyn Metrics) -> Result<Opened, Refusal> {
-    read_for(Reads::Document, data, images, metrics)
+/// The images in a .docx that a shell is to decode, in the order in which [`read`] takes the pictures of them.
+pub fn images(data: &[u8]) -> Vec<Wanted> {
+    if kind(data) != Some(Kind::Docx) {
+        return Vec::new();
+    }
+    let Ok(package) = Package::open(data) else { return Vec::new() };
+    let mut walker = Walker::new(&package, &[], &NoMetrics);
+    walker.names.r.reads = Reads::Images;
+    walker.pictures.wanted = Some(Vec::new());
+    walker.document();
+    walker.pictures.wanted.unwrap_or_default()
 }
 
-fn read_for(
-    reads: Reads,
-    data: &[u8],
-    images: &[Option<Image>],
-    metrics: &dyn Metrics,
-) -> Result<Opened, Refusal> {
+/// Reads a .docx. `pictures` are those of [`images`], each by its [`Wanted::graphic`]; words stand for those that are
+/// missing.
+pub fn read(data: &[u8], pictures: &[Option<Graphic>], metrics: &dyn Metrics) -> Result<Opened, Refusal> {
     match kind(data) {
         Some(Kind::Docx) => {}
         Some(Kind::Locked) => return Err(Refusal::Locked),
@@ -93,12 +111,12 @@ fn read_for(
         None => return Err(Refusal::Damaged),
     }
     let package = Package::open(data)?;
-    let mut walker = Walker::new(&package, images, metrics);
-    walker.names.r.reads = reads;
+    let mut walker = Walker::new(&package, pictures, metrics);
     walker.document();
     let mut left_out = walker.left_out;
     left_out.damaged |= package.damaged.get();
     let document = walker.names.r.document();
+    left_out.bands += walker.names.r.lost_bands;
     Ok(Opened { document, left_out })
 }
 
@@ -340,6 +358,11 @@ fn underline(kind: &str, color: Option<&str>) -> &'static str {
 enum End {
     Nothing,
     Paragraph,
+    Table,
+    /// A table in a table's cell, whose text is that cell's.
+    Nested,
+    Row,
+    Cell,
     Run,
     /// A field in one element.
     Field,
@@ -348,8 +371,10 @@ enum End {
     Alternate(bool),
     /// What Japanese has above a word stands behind it.
     Ruby,
-    /// A drawing, and how much was found in drawings before it.
-    Drawing(usize),
+    /// A drawing, how much was found in drawings before it, and the drawing around it.
+    Drawing(usize, Box<Drawing>),
+    /// Things that are drawn together, and the scale of what is around them.
+    Group([f64; 2]),
 }
 
 /// A paragraph while it is walked through, and what holds beyond it in the same story.
@@ -374,6 +399,13 @@ struct Flow {
     /// The text boxes that hang on it, as text.
     boxes: Vec<Paragraph>,
     fields: Vec<Field>,
+    /// The table that the text is in, and how many tables within it.
+    table: Option<Table>,
+    nested: usize,
+    /// What the table says of the text in the cell that is being read.
+    cell: Option<Rc<Words>>,
+    /// The colour behind the text.
+    paper: Rgb,
 }
 
 impl Flow {
@@ -391,6 +423,10 @@ impl Flow {
             own_mark: false,
             boxes: Vec::new(),
             fields: Vec::new(),
+            table: None,
+            nested: 0,
+            cell: None,
+            paper: Rgb::WHITE,
         }
     }
 }
@@ -426,7 +462,7 @@ impl Sect {
 
 struct Walker<'p> {
     names: Names<'p>,
-    package: &'p Package,
+    package: &'p Package<'p>,
     /// The part that is being read.
     part: &'p package::Text,
     styles: Styles,
@@ -442,6 +478,10 @@ struct Walker<'p> {
     ruby: Option<String>,
     /// The notes, endnotes or not, each at its start.
     notes: HashMap<(bool, String), Xml<'p>>,
+    /// The sides of tables stand out by the room in their cells, as before Word 2013.
+    old_tables: bool,
+    pictures: Pictures<'p>,
+    drawing: Drawing,
     /// How many text boxes, pictures and the like have been found in drawings.
     drawn: usize,
     depth: usize,
@@ -450,8 +490,12 @@ struct Walker<'p> {
 }
 
 impl<'p> Walker<'p> {
-    fn new(package: &'p Package, images: &'p [Option<Image>], metrics: &'p dyn Metrics) -> Walker<'p> {
-        let mut r = Reader::new(&[], images, metrics);
+    fn new(
+        package: &'p Package<'p>,
+        pictures: &'p [Option<Graphic>],
+        metrics: &'p dyn Metrics,
+    ) -> Walker<'p> {
+        let mut r = Reader::new(&[], &[], metrics);
         (r.inherits, r.literal, r.ours) = (true, true, package.ours);
         // The text's own colour.
         r.colors.push(None);
@@ -482,6 +526,9 @@ impl<'p> Walker<'p> {
             link: None,
             ruby: None,
             notes: HashMap::new(),
+            old_tables: true,
+            pictures: Pictures::new(pictures),
+            drawing: Drawing::default(),
             drawn: 0,
             depth: 0,
             characters: 0,
@@ -511,6 +558,11 @@ impl<'p> Walker<'p> {
                 "mirrorMargins" => r.mirrored = on(&node),
                 "defaultTabStop" => r.default_tab = node.val().and_then(twips).unwrap_or(720),
                 "footnotePr" => r.first_note = start_of_notes(&node).unwrap_or(1),
+                "compat" => {
+                    let mode = |n: &Node| n.get("name") == Some("compatibilityMode");
+                    let mode = node.children.iter().find(|n| mode(n)).and_then(|n| n.val()?.parse().ok());
+                    self.old_tables = mode.unwrap_or(12) < 15;
+                }
                 _ => {}
             }
         }
@@ -554,16 +606,32 @@ impl<'p> Walker<'p> {
         let before = at.checked_sub(1).map_or(&[][..], |i| &self.sections[i].bands);
         // Those of the section before go on.
         let new: Vec<_> = sect.bands.iter().filter(|band| !before.contains(band)).cloned().collect();
-        for (footer, kind, part) in new {
+        if titled && at > 0 {
+            let firsts = sect.bands.iter().filter(|(_, kind, _)| kind == "first");
+            let parts = firsts.filter_map(|(_, _, part)| self.package.bands.get(part));
+            self.left_out.bands += parts.filter(|part| shows_something(&part.text)).count();
+        }
+        let is_new = |footer: bool, kind: &str, part: &str| {
+            new.iter().any(|(f, k, p)| (*f, k.as_str(), p.as_str()) == (footer, kind, part))
+        };
+        for (footer, kind, part) in &new {
+            let footer = *footer;
             let pages = match kind.as_str() {
+                // One that the first page has too is there from the start.
+                "even" | "default" if titled && at == 0 && is_new(footer, "first", part) => continue,
+                // One for both is one.
+                "even" if facing && is_new(footer, "default", part) => continue,
                 "even" if facing => Pages::Even,
-                "default" if facing => Pages::Odd,
+                "default" if facing && !is_new(footer, "even", part) => Pages::Odd,
                 "default" => Pages::Both,
                 "first" if titled => Pages::Both,
                 _ => continue,
             };
-            let Some(part) = self.package.bands.get(&part) else { continue };
+            let Some(part) = self.package.bands.get(part) else { continue };
             let first = kind == "first";
+            if first && at > 0 {
+                continue;
+            }
             self.begin_story(Ends::Band { footer, pages, first });
             let around = std::mem::replace(&mut self.part, part);
             let mut xml = Xml::new(&part.text);
@@ -647,7 +715,12 @@ impl<'p> Walker<'p> {
                 break;
             }
         }
-        // What waited for a paragraph that never came.
+        self.end_text();
+        self.depth -= 1;
+    }
+
+    /// Ends the text of a story, of a cell or before a table: what waited for a paragraph that never came is one.
+    fn end_text(&mut self) {
         self.end_paragraph();
         if std::mem::take(&mut self.flow.joined) {
             self.flow.open = true;
@@ -655,7 +728,6 @@ impl<'p> Walker<'p> {
             self.begin_paragraph();
         }
         self.end_paragraph();
-        self.depth -= 1;
     }
 
     /// Reads the start of an element and gives what its end means; None if it has been read to its end.
@@ -673,7 +745,7 @@ impl<'p> Walker<'p> {
             Ns::Mc => {
                 // The same for programs that know more, and for those that know less.
                 let known =
-                    |of: &str| matches!(of, "wps" | "wpg" | "wpc" | "w14" | "w15" | "w16se" | "wp14" | "a14");
+                    |of: &str| matches!(of, "wps" | "wpg" | "wpc" | "wp14" | "a14") || of.starts_with("w1");
                 let needs = e.get_in(Ns::None, "Requires").unwrap_or_default();
                 let fits = e.name != "Choice" || needs.split_whitespace().all(known);
                 if let Some(End::Alternate(read)) = around {
@@ -685,7 +757,7 @@ impl<'p> Walker<'p> {
                 }
                 Some(End::Nothing)
             }
-            _ => self.drawing(xml, &e),
+            _ => self.drawing(xml, e),
         }
     }
 
@@ -694,6 +766,28 @@ impl<'p> Walker<'p> {
             "p" => {
                 self.begin_paragraph();
                 return Some(End::Paragraph);
+            }
+            "tbl" => return Some(self.begin_table(xml)),
+            "tr" if self.flow.nested == 0 => {
+                let Some(table) = &mut self.flow.table else { return Some(End::Nothing) };
+                (table.row, table.cells) = (table.rows.next().unwrap_or_default(), 0);
+                if table.row.gone {
+                    self.left_out.deletions += 1;
+                    xml.skip();
+                    return None;
+                }
+                self.names.r.row = std::mem::take(&mut table.row.def);
+                return Some(End::Row);
+            }
+            "tc" if self.flow.nested == 0 => {
+                let Some(table) = &mut self.flow.table else { return Some(End::Nothing) };
+                self.flow.cell = Some(table.row.looks.get(table.cells).cloned().unwrap_or_default());
+                let def = self.names.r.row.cells.get(table.cells);
+                self.flow.paper = def.map_or(Rgb::WHITE, fill);
+                table.cells += 1;
+                // What is more has no place in a row.
+                self.left_out.damaged |= table.cells > MOST_COLUMNS;
+                return Some(End::Cell);
             }
             "r" => {
                 self.names.r.state.chars = self.flow.base;
@@ -768,7 +862,10 @@ impl<'p> Walker<'p> {
                 self.text_box(xml);
                 return None;
             }
-            "drawing" | "pict" | "object" => return Some(End::Drawing(self.drawn)),
+            "drawing" | "pict" | "object" => {
+                let around = Box::new(std::mem::take(&mut self.drawing));
+                return Some(End::Drawing(self.drawn, around));
+            }
             "tab" | "ptab" => self.put('\t'),
             "noBreakHyphen" => self.put('\u{2011}'),
             "softHyphen" => self.put(special::SOFT_HYPHEN),
@@ -791,26 +888,95 @@ impl<'p> Walker<'p> {
     }
 
     /// What is not Word's own vocabulary: mostly drawings, in the forms of today and of before 2010.
-    fn drawing(&mut self, xml: &mut Xml<'p>, e: &Element) -> Option<End> {
+    fn drawing(&mut self, xml: &mut Xml<'p>, e: Element<'p>) -> Option<End> {
+        let scale = self.drawing.scale();
+        self.drawing.takes(&e);
+        let part = self.part;
         match (e.ns, e.name) {
-            (Ns::A, "blip") | (Ns::V, "imagedata") => {
-                self.drawn += 1;
-                self.left_out.pictures += 1;
+            (Ns::Pic, "pic") => {
+                let node = xml.node(e);
+                self.picture(self.drawing.picture(&node, |id| part.inside(id)));
+            }
+            // What a shape is filled with.
+            (Ns::A, "blip") => {
+                let node = xml.node(e);
+                self.picture(self.drawing.blip(&node, |id| part.inside(id)));
+            }
+            (Ns::V, "imagedata") => {
+                self.picture(Some(self.drawing.old(&e, |id| part.inside(id))));
+                return Some(End::Nothing);
+            }
+            (Ns::Wpg, "wgp" | "grpSp") | (Ns::V, "group") => return Some(End::Group(scale)),
+            (Ns::Wpg, "grpSpPr") => {
+                let node = xml.node(e);
+                self.drawing.group(&node);
+            }
+            (Ns::Chart, "chart") => {
+                let chart = e.get_in(Ns::R, "id").and_then(|id| self.package.text(&part.inside(id)?));
+                self.drawing.is_chart(title_of(&chart.unwrap_or_default()));
+                return Some(End::Nothing);
+            }
+            (Ns::Diagram, "relIds") => {
+                let data = e.get_in(Ns::R, "dm").and_then(|id| self.package.text(&part.inside(id)?));
+                self.diagram(&data.unwrap_or_default());
+                return Some(End::Nothing);
             }
             // Settings of objects, some of which are texts.
-            (Ns::O, _) => {
-                xml.skip();
-                return None;
-            }
-            _ => {}
+            (Ns::O, _) => xml.skip(),
+            _ => return Some(End::Nothing),
         }
-        Some(End::Nothing)
+        None
+    }
+
+    fn picture(&mut self, place: Option<Place>) {
+        self.drawn += 1;
+        let Some(graphic) = place.and_then(|place| self.pictures.placed(self.package, &place)) else {
+            self.left_out.pictures += 1;
+            self.drawing.missing += 1;
+            return;
+        };
+        let r = &self.names.r;
+        // A sheet of paper with a picture on all of it has that in its header, whose text is none the higher for it.
+        let in_band = matches!(r.innermost(), Ends::Band { .. });
+        let is_paper =
+            self.drawing.floats && in_band && graphic.ascent() > f64::from(r.section.size[1]) / 80.0;
+        if is_paper || r.state.dest != Dest::Text {
+            self.left_out.pictures += 1;
+            return;
+        }
+        self.characters += 1;
+        self.before();
+        let chars = self.names.r.state.chars;
+        self.names.r.put_graphic(graphic, chars);
+    }
+
+    /// The text of a list that Word draws stands behind the paragraph that the drawing hangs on.
+    fn diagram(&mut self, data: &str) {
+        let paragraphs = drawn_text(data);
+        if paragraphs.is_empty() || self.names.r.state.dest != Dest::Text {
+            return;
+        }
+        self.drawn += 1;
+        let ends = self.names.r.innermost();
+        self.begin_story(ends);
+        for text in paragraphs {
+            self.begin_paragraph();
+            self.text(&text);
+            self.end_paragraph();
+        }
+        let story = self.names.r.end_story();
+        self.end_story();
+        self.flow.boxes.extend(story.paragraphs);
     }
 
     fn end(&mut self, end: End) {
         match end {
             End::Nothing | End::Alternate(_) => {}
             End::Paragraph => self.end_paragraph(),
+            End::Table => self.flow.table = None,
+            End::Nested => self.flow.nested -= 1,
+            End::Row => self.names.r.end_row(),
+            End::Cell => self.end_cell(),
             End::Run => {
                 self.names.r.state.chars = self.flow.base;
                 self.flow.own_mark = false;
@@ -822,8 +988,50 @@ impl<'p> Walker<'p> {
                     self.text(&format!("({})", ruby.trim()));
                 }
             }
-            End::Drawing(before) => self.left_out.drawings += usize::from(self.drawn == before),
+            End::Group(scale) => self.drawing.end_group(scale),
+            End::Drawing(before, around) => {
+                self.left_out.drawings += usize::from(self.drawn == before);
+                let drawing = std::mem::replace(&mut self.drawing, *around);
+                if drawing.missing > 0 {
+                    self.text(&drawing.words());
+                }
+            }
         }
+    }
+
+    // Tables.
+
+    fn begin_table(&mut self, xml: &Xml<'p>) -> End {
+        if self.flow.table.is_some() {
+            self.flow.nested += 1;
+            return End::Nested;
+        }
+        self.end_text();
+        let r = &mut self.names.r;
+        let table = tables::plan(xml.clone(), &self.styles.tables, r.text_width(), self.old_tables);
+        if table.new_page {
+            r.table_on_new_page();
+        }
+        self.flow.table = Some(table);
+        End::Table
+    }
+
+    fn end_cell(&mut self) {
+        self.end_text();
+        if !self.names.r.has_cell() {
+            self.begin_paragraph();
+            self.end_paragraph();
+        }
+        self.names.r.close_cell();
+        self.flow.cell = None;
+        self.flow.paper = Rgb::WHITE;
+    }
+
+    /// A paragraph's looks and ruler in the cell that it stands in.
+    fn placed(&self, chars: Chars, para: Para) -> (Chars, Para) {
+        let Some(words) = &self.flow.cell else { return (chars, para) };
+        let (chars, para) = self.styles.in_table((chars, para), words, &self.names);
+        (chars, Para { in_table: true, ..para })
     }
 
     // Paragraphs.
@@ -832,6 +1040,7 @@ impl<'p> Walker<'p> {
         // One within another is a damaged file's.
         self.end_paragraph();
         let (_, chars, para) = self.styles.paragraph(None, &self.names);
+        let (chars, para) = self.placed(chars, para);
         self.flow.open = true;
         self.flow.joined = false;
         (self.flow.base, self.flow.mark) = (chars, chars);
@@ -843,7 +1052,8 @@ impl<'p> Walker<'p> {
             return;
         }
         let id = node.child("pStyle").and_then(|n| n.val());
-        let (n, base, mut para) = self.styles.paragraph(id, &self.names);
+        let (n, base, para) = self.styles.paragraph(id, &self.names);
+        let (base, mut para) = self.placed(base, para);
         let is = |name: &str| node.child(name).is_some_and(|n| on(n));
         let marks = node.child("rPr");
         self.flow.joined = marks.is_some_and(|m| m.child("del").is_some() || m.child("moveFrom").is_some());
@@ -891,7 +1101,7 @@ impl<'p> Walker<'p> {
         while self.flow.fields.last().is_some_and(|f| f.shows) && self.names.r.state.dest == Dest::Result {
             self.end_field();
         }
-        if let Some(field) = self.flow.fields.last_mut().filter(|f| !f.shows && !f.among.is_empty()) {
+        while let Some(field) = self.flow.fields.last_mut().filter(|f| !f.shows && !f.among.is_empty()) {
             let among = std::mem::take(&mut field.among);
             self.end_field();
             self.text(&among);
@@ -909,9 +1119,13 @@ impl<'p> Walker<'p> {
         }
         let breaks = self.flow.breaks.take();
         self.before();
+        self.make_readable();
+        let is_filler = ends_section && self.flow.mark.size == i32::from(crate::docx::FILLER);
         let r = &mut self.names.r;
         r.state.chars = self.flow.mark;
         match breaks {
+            // In WriteThen's own files it only has the section that ends.
+            _ if r.ours && is_filler && r.builder().pieces.is_empty() => {}
             // The end of a paragraph after a break stands before it, and is nothing if nothing else does.
             Some(kind) => {
                 if !r.builder().pieces.is_empty() {
@@ -924,8 +1138,33 @@ impl<'p> Walker<'p> {
         let boxes = std::mem::take(&mut self.flow.boxes);
         boxes.into_iter().for_each(|p| self.names.r.put_paragraph(p));
         if ends_section {
-            self.names.r.end_section();
+            if self.flow.cell.is_none() {
+                self.names.r.end_section();
+            }
             self.begin_section();
+        }
+    }
+
+    /// Text that is as light as what is behind it is black: it stood on a colour that there is no place for here, of
+    /// its paragraph or of a box around it.
+    fn make_readable(&mut self) {
+        // The brightness that the eye sees.
+        let is_light = |c: Rgb| {
+            let [red, green, blue] = [c.red, c.green, c.blue].map(|c| f64::from(c) / 65535.0);
+            0.3 * red + 0.59 * green + 0.11 * blue > 0.9
+        };
+        let r = &mut self.names.r;
+        if r.ours || !is_light(self.flow.paper) {
+            return;
+        }
+        let seen = |r: &Reader, chars: Chars| match r.color_of(chars.color) {
+            Some(color) if is_light(color) => Chars { color: 0, ..chars },
+            _ => chars,
+        };
+        self.flow.mark = seen(r, self.flow.mark);
+        for i in 0..r.builder().pieces.len() {
+            let chars = r.builder().pieces[i].chars;
+            r.builder().pieces[i].chars = seen(r, chars);
         }
     }
 
@@ -1136,7 +1375,8 @@ fn sect(node: &Node, before: Option<&Sect>) -> Sect {
         match n.name {
             "headerReference" | "footerReference" => {
                 if let Some(id) = n.get_in(Ns::R, "id") {
-                    let kind = n.get("type").unwrap_or("default").to_owned();
+                    let known = |kind: &&str| matches!(*kind, "even" | "first");
+                    let kind = n.get("type").filter(known).unwrap_or("default").to_owned();
                     bands.push((n.name == "footerReference", kind, id.to_owned()));
                 }
             }
@@ -1215,6 +1455,68 @@ fn text_of(xml: &mut Xml) -> String {
         }
     }
     out
+}
+
+/// Whether a part has text or a picture in it.
+fn shows_something(text: &str) -> bool {
+    let mut xml = Xml::new(text);
+    while let Some(event) = xml.next() {
+        let Event::Start(e) = event else { continue };
+        match (e.ns, e.name) {
+            (Ns::W, "t") if !text_of(&mut xml).trim().is_empty() => return true,
+            (Ns::W, "fldSimple" | "instrText" | "pgNum") | (Ns::A, "blip") | (Ns::V, "imagedata") => {
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The paragraphs of text in a drawing's own vocabulary, but for the empty ones.
+fn drawn_text(text: &str) -> Vec<String> {
+    let mut xml = Xml::new(text);
+    let mut paragraphs: Vec<String> = Vec::new();
+    while let Some(event) = xml.next() {
+        match event {
+            Event::Start(e) if e.is(Ns::A, "p") => paragraphs.push(String::new()),
+            Event::Start(e) if e.is(Ns::A, "t") => {
+                let text = text_of(&mut xml);
+                paragraphs.last_mut().into_iter().for_each(|p| p.push_str(&text));
+            }
+            Event::Start(e) if e.is(Ns::A, "br") => {
+                paragraphs.last_mut().into_iter().for_each(|p| p.push(' '))
+            }
+            _ => {}
+        }
+    }
+    paragraphs.retain(|p| !p.trim().is_empty());
+    paragraphs
+}
+
+/// The title of a chart.
+fn title_of(text: &str) -> String {
+    let mut xml = Xml::new(text);
+    while let Some(event) = xml.next() {
+        match event {
+            Event::Start(e) if e.is(Ns::Chart, "title") => {
+                let mut title = Vec::new();
+                let depth = xml.depth();
+                while xml.depth() >= depth
+                    && let Some(event) = xml.next()
+                {
+                    if matches!(&event, Event::Start(e) if e.is(Ns::A, "t") || e.is(Ns::Chart, "v")) {
+                        title.push(text_of(&mut xml));
+                    }
+                }
+                return title.concat();
+            }
+            // Those of its axes come later.
+            Event::Start(e) if e.is(Ns::Chart, "plotArea") => return String::new(),
+            _ => {}
+        }
+    }
+    String::new()
 }
 
 /// The text of the `w:t` in the element that has just started.

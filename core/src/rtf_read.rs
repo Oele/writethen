@@ -5,7 +5,7 @@
 //! are at most [`MOST_PARAGRAPHS`].
 
 pub(crate) mod sheet;
-mod tables;
+pub(crate) mod tables;
 mod tokens;
 
 use std::collections::{BTreeMap, HashMap};
@@ -94,7 +94,7 @@ pub fn read_clipping(data: &[u8], images: &[Option<Image>], metrics: &dyn Metric
 }
 
 /// For [`images`], which lays nothing out.
-struct NoMetrics;
+pub(crate) struct NoMetrics;
 
 impl Metrics for NoMetrics {
     fn advance(&self, _: &CharFormat, _: char) -> f64 {
@@ -243,7 +243,7 @@ pub(crate) struct Font {
 /// A stretch of text in one format, or a picture.
 pub(crate) struct Piece {
     pub(crate) text: String,
-    chars: Chars,
+    pub(crate) chars: Chars,
     graphic: Option<Arc<Graphic>>,
 }
 
@@ -406,13 +406,15 @@ pub(crate) struct Reader<'a> {
     /// How many bands apply from the start of the next text.
     waiting: Vec<bool>,
     later: Vec<Band>,
+    /// How many of those with text there was no second page for.
+    pub(crate) lost_bands: usize,
     /// The format of a `\chftn` in the text that a note may follow.
     reference: Option<Chars>,
     pub(crate) fields: Vec<Option<char>>,
     instruction: String,
     shape_name: String,
     picture: Option<Picture>,
-    row: RowDef,
+    pub(crate) row: RowDef,
     cell: CellDef,
     edge: Edge,
     formats: HashMap<Chars, CharFormat>,
@@ -463,6 +465,7 @@ impl<'a> Reader<'a> {
             bands: Vec::new(),
             waiting: Vec::new(),
             later: Vec::new(),
+            lost_bands: 0,
             reference: None,
             fields: Vec::new(),
             instruction: String::new(),
@@ -931,6 +934,12 @@ impl<'a> Reader<'a> {
         paragraph.set_leaders(&filled.collect::<Vec<_>>());
     }
 
+    /// How wide the text on a page can be, in twips.
+    pub(crate) fn text_width(&self) -> i32 {
+        let (left, right) = self.origin();
+        (self.paper().column_width().0 - left - right).max(20)
+    }
+
     /// How wide the text of the cell being read is, if the row says so.
     fn cell_width(&self) -> Option<Twips> {
         let at = self.stories.last().map_or(0, |b| b.cells.len());
@@ -1010,11 +1019,14 @@ impl<'a> Reader<'a> {
     /// text's margins. In WriteThen's own the table stands where it was.
     fn table_ruler(&self, left: i32, alignment: Option<Alignment>, table: &Table) -> ParaFormat {
         let mut ruler = self.ruler(&Para::default(), false);
-        ruler.alignment = alignment.unwrap_or_default();
         let (column, wide) = (self.paper().column_width(), Twips::points(i32::from(table.rect.right)));
         let text = self.origin().0;
         let at = left.clamp(-FAR, FAR) + text;
         let within = |n: i32| Twips(n.clamp(0, FAR));
+        // There is no indent to the left of the column, but a table can stand out from one at its right.
+        let sticks_out = if column.0 - at - wide.0 >= 0 { Alignment::Right } else { Alignment::Center };
+        let alignment = alignment.or((self.ours && at < 0).then_some(sticks_out));
+        ruler.alignment = alignment.unwrap_or_default();
         match alignment {
             Some(_) if !self.ours => {}
             Some(Alignment::Right) => ruler.right_margin = within(column.0 - at - wide.0),
@@ -1056,6 +1068,16 @@ impl<'a> Reader<'a> {
         self.builder().break_before = kind;
     }
 
+    /// The table that begins here starts a page.
+    pub(crate) fn table_on_new_page(&mut self) {
+        let in_body = self.in_body();
+        let builder = self.builder();
+        let first = builder.done.is_empty() || !builder.rows.is_empty();
+        if in_body && !first && builder.break_before == Break::None {
+            builder.break_before = Break::Page;
+        }
+    }
+
     pub(crate) fn end_section(&mut self) {
         if !self.in_body() {
             return;
@@ -1077,6 +1099,16 @@ impl<'a> Reader<'a> {
     fn end_cell(&mut self) {
         self.state.para.in_table = true;
         self.end_paragraph();
+        self.close_cell();
+    }
+
+    /// Whether the cell being read has a paragraph.
+    pub(crate) fn has_cell(&self) -> bool {
+        self.stories.last().is_some_and(|b| !b.cell.is_empty())
+    }
+
+    /// Ends a cell whose last paragraph has its end.
+    pub(crate) fn close_cell(&mut self) {
         let builder = self.builder();
         let paragraphs = std::mem::take(&mut builder.cell);
         if !paragraphs.is_empty() {
@@ -1084,7 +1116,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn end_row(&mut self) {
+    pub(crate) fn end_row(&mut self) {
         if self.reads == Reads::Images {
             return;
         }
@@ -1210,7 +1242,7 @@ impl<'a> Reader<'a> {
         format
     }
 
-    fn color_of(&self, n: i32) -> Option<Rgb> {
+    pub(crate) fn color_of(&self, n: i32) -> Option<Rgb> {
         usize::try_from(n).ok().and_then(|n| self.colors.get(n).copied().flatten())
     }
 
@@ -1495,6 +1527,13 @@ impl<'a> Reader<'a> {
         let graphic = if picture.crop == [0; 4] { graphic } else { graphic.cropped(picture.cropped()) };
         // It goes in the text around the group.
         let chars = self.stack.last().map_or(self.state.chars, |s| s.chars);
+        self.put_graphic(graphic, chars);
+    }
+
+    pub(crate) fn put_graphic(&mut self, graphic: Graphic, chars: Chars) {
+        if self.reads == Reads::Images {
+            return;
+        }
         self.begin(chars);
         let text = special::GRAPHIC.to_string();
         self.builder().pieces.push(Piece { text, chars, graphic: Some(Arc::new(graphic)) });
@@ -1866,7 +1905,7 @@ impl<'a> Reader<'a> {
 
     // The document.
 
-    pub(crate) fn document(mut self) -> Document {
+    pub(crate) fn document(&mut self) -> Document {
         let paper = self.paper();
         let page = self.first_section.unwrap_or(self.section);
         let body = self.end_story();
@@ -1910,7 +1949,10 @@ impl<'a> Reader<'a> {
         self.fit_bands(&mut document);
         let later = std::mem::take(&mut self.later);
         if !later.is_empty() {
-            from_second_page(&mut document, later, self.metrics);
+            let with_text = later.iter().filter(|band| shows(&band.story)).count();
+            if !from_second_page(&mut document, later, self.metrics) {
+                self.lost_bands = with_text;
+            }
             self.fit_bands(&mut document);
         }
         document
@@ -1960,21 +2002,9 @@ pub(crate) fn fit_band(
 }
 
 /// Puts the headers and footers that a title page does not have where the second page starts. If there
-/// is none, there is no place for them.
-pub(crate) fn from_second_page(document: &mut Document, bands: Vec<Band>, metrics: &dyn Metrics) {
-    let pages = crate::print::print(document, metrics);
-    let first = pages.get(1).and_then(|page| {
-        let body = page.lines.iter().filter(|l| l.part == crate::print::Part::Body);
-        body.map(|l| Position::new(l.paragraph, l.range.start)).min()
-    });
-    let Some(mut at) = first else { return };
-    // Only after a space can a line end before a marker, and not if a tab follows: elsewhere it would stay on
-    // the line before, and is put after the page's first character.
-    let text = document.body.paragraphs[at.paragraph].text();
-    let (before, after) = text.split_at(at.offset);
-    if !before.is_empty() && (!before.ends_with(' ') || after.starts_with('\t')) {
-        at.offset = crate::cluster::end(text, at.offset);
-    }
+/// is none, there is no place for them, and it is false.
+pub(crate) fn from_second_page(document: &mut Document, bands: Vec<Band>, metrics: &dyn Metrics) -> bool {
+    let Some(at) = second_page(document, metrics) else { return false };
     let marks = document.body.marks_before(at.paragraph, None)
         + document.body.paragraphs[at.paragraph].marks_to(at.offset);
     let mut attached = crate::document::Attached::default();
@@ -1988,6 +2018,26 @@ pub(crate) fn from_second_page(document: &mut Document, bands: Vec<Band>, metric
     let format = CharFormat { vertical: VerticalPosition::Normal, ..format };
     document.body.insert(at, &markers, &format);
     document.attach(marks, attached);
+    true
+}
+
+/// Where a marker brings in a header from the second page on, if there is one.
+pub(crate) fn second_page(document: &Document, metrics: &dyn Metrics) -> Option<Position> {
+    let pages = crate::print::print(document, metrics);
+    let body = pages.get(1)?.lines.iter().filter(|l| l.part == crate::print::Part::Body);
+    let mut at = body.map(|l| Position::new(l.paragraph, l.range.start)).min()?;
+    // Only after a space can a line end before a marker, and not if a tab follows: elsewhere it would stay on
+    // the line before, and is put after the page's first character.
+    let text = document.body.paragraphs[at.paragraph].text();
+    let (before, after) = text.split_at(at.offset);
+    if !before.is_empty() && (!before.ends_with(' ') || after.starts_with('\t')) {
+        at.offset = crate::cluster::end(text, at.offset);
+    }
+    Some(at)
+}
+
+fn shows(story: &Story) -> bool {
+    story.paragraphs.iter().any(|p| !p.text().is_empty())
 }
 
 /// What a document has for a field with this instruction, if it is one that is kept up to date.

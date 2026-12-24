@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::tables::TableStyles;
 use super::{Names, Words, lists::Lists, on, para_words};
 use crate::docx::OWN_STYLES;
 use crate::docx::xml::{Event, Node, Ns, Xml};
@@ -37,6 +38,7 @@ pub(super) struct Styles {
     items: HashMap<i32, Item>,
     /// What the file says of all text.
     defaults: Words,
+    pub(super) tables: TableStyles,
     known: HashMap<i32, (Chars, Para)>,
 }
 
@@ -70,7 +72,13 @@ impl Styles {
                 let character = match node.get("type") {
                     Some("character") => true,
                     None | Some("paragraph") => false,
-                    // Those of tables and of lists.
+                    Some("table") => {
+                        if let Some(id) = node.get("styleId") {
+                            styles.tables.add(id, &node, names);
+                        }
+                        continue;
+                    }
+                    // Those of lists.
                     _ => continue,
                 };
                 let Some(id) = node.get("styleId").map(str::to_owned).filter(|_| raw.len() < MOST) else {
@@ -179,6 +187,47 @@ impl Styles {
             (chars, Para { style: Some(n), ..para })
         });
         (n, *chars, para.clone())
+    }
+
+    /// Text and ruler in a table, whose style says `words` of them: that counts where the paragraph's style leaves
+    /// them as the file has them everywhere (17.7.2).
+    pub(super) fn in_table(
+        &self,
+        (mut chars, mut para): (Chars, Para),
+        words: &Words,
+        names: &Names,
+    ) -> (Chars, Para) {
+        fn take<T: PartialEq>(own: &mut T, all: T, table: T) {
+            if *own == all {
+                *own = table;
+            }
+        }
+        if words.is_empty() {
+            return (chars, para);
+        }
+        let (mut all, mut all_para) = (plain(names.r.default_font), Para::default());
+        self.defaults.iter().for_each(|&(word, n)| _ = apply(word, n, &mut all, &mut all_para));
+        let (mut own, mut own_para) = (all, all_para.clone());
+        words.iter().for_each(|&(word, n)| _ = apply(word, n, &mut own, &mut own_para));
+        take(&mut chars.font, all.font, own.font);
+        take(&mut chars.size, all.size, own.size);
+        take(&mut chars.bold, all.bold, own.bold);
+        take(&mut chars.italic, all.italic, own.italic);
+        take(&mut chars.outline, all.outline, own.outline);
+        take(&mut chars.shadow, all.shadow, own.shadow);
+        take(&mut chars.strike, all.strike, own.strike);
+        take(&mut chars.underline, all.underline, own.underline);
+        take(&mut chars.expand, all.expand, own.expand);
+        take(&mut chars.color, all.color, own.color);
+        take(&mut para.left, all_para.left, own_para.left);
+        take(&mut para.first, all_para.first, own_para.first);
+        take(&mut para.right, all_para.right, own_para.right);
+        take(&mut para.alignment, all_para.alignment, own_para.alignment);
+        if (para.spacing, para.multiple) == (all_para.spacing, all_para.multiple) {
+            (para.spacing, para.multiple) = (own_para.spacing, own_para.multiple);
+        }
+        take(&mut para.room, all_para.room, own_para.room);
+        (chars, para)
     }
 
     /// The list that a paragraph style, or one that it is based on, is an item of.

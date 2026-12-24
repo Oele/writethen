@@ -9,6 +9,7 @@ use std::time::Instant;
 use writethen_core::document::{Document, Story, special};
 use writethen_core::format::CharFormat;
 use writethen_core::layout::Metrics;
+use writethen_core::rtf_read::Image;
 use writethen_core::{docx, docx_read, wn2};
 
 /// Every character is half as wide as it is high.
@@ -60,13 +61,19 @@ fn main() {
     for file in files.iter().skip(usize::from(quiet)) {
         let data = std::fs::read(file).expect("a file");
         let start = Instant::now();
-        let read = docx_read::read(&data, &[], &Even);
+        // A grey one for each picture that a shell would decode.
+        let grey = Image { width: 2, height: 2, rgba: vec![0x80; 16] };
+        let wanted: Vec<_> = docx_read::images(&data).iter().map(|w| w.graphic(&grey)).collect();
+        let read = docx_read::read(&data, &wanted, &Even);
         let time = start.elapsed().as_millis();
         match read {
             Ok(read) if quiet => {
                 println!(
-                    "{file}: {} paragraphs, {time} ms, {:?}",
+                    "{file}: {} paragraphs, {} tables, {} pictures, {} notes, {time} ms, {:?}",
                     read.document.body.paragraphs.len(),
+                    read.document.body.paragraphs.iter().filter(|p| p.table_before.is_some()).count(),
+                    read.document.pictures().len(),
+                    read.document.footnotes.len(),
                     read.left_out
                 )
             }

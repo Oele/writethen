@@ -58,3 +58,48 @@ impl<'a> Photograph<'a> {
         jpeg::decode(self.data, self.size)
     }
 }
+
+/// What stands before the image itself in what [`written`] makes.
+const HEAD: usize = 68 + DESCRIPTION;
+/// How long the description of an image is.
+const DESCRIPTION: usize = 86;
+
+/// The data of the operation for a JPEG file of this many pixels, `points` wide and high.
+pub(super) fn written(data: &[u8], (width, height): (u16, u16), points: (u16, u16)) -> Vec<u8> {
+    let mut out = Vec::with_capacity(HEAD + data.len());
+    let scale =
+        |points: u16, pixels: u16| (f64::from(points) / f64::from(pixels.max(1)) * 65536.0).round() as u32;
+    out.extend([0; 2]); // version
+    let one = 1 << 30;
+    for n in [scale(points.0, width), 0, 0, 0, scale(points.1, height), 0, 0, 0, one] {
+        out.extend(n.to_be_bytes());
+    }
+    // No matte, and the image over what is there.
+    out.extend([0; 14]);
+    for n in [0, 0, height, width] {
+        out.extend(n.to_be_bytes());
+    }
+    const NORMAL: u32 = 0x200;
+    out.extend(NORMAL.to_be_bytes());
+    out.extend([0; 4]); // no mask
+    out.extend((DESCRIPTION as u32).to_be_bytes());
+    out.extend(b"jpeg\0\0\0\0\0\0\0\0\0\x01\0\x01appl\0\0\0\0");
+    out.extend(NORMAL.to_be_bytes());
+    for n in [width, height, 72, 0, 72, 0] {
+        out.extend(n.to_be_bytes());
+    }
+    out.extend((data.len() as u32).to_be_bytes());
+    out.extend(1_u16.to_be_bytes()); // one image
+    let name = b"\x0cPhoto - JPEG";
+    out.extend(name);
+    out.extend(vec![0; 32 - name.len()]);
+    // 24 bits a pixel, and no table of colours.
+    out.extend([0, 24, 0xff, 0xff]);
+    out.extend(data);
+    out
+}
+
+/// The JPEG file in such data.
+pub(super) fn jpeg_in(data: &[u8]) -> Option<&[u8]> {
+    data.get(HEAD..)
+}
