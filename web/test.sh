@@ -11,4 +11,8 @@ bash web/build.sh > /dev/null
 tests=()
 for name in "$@"; do tests+=("web/tests/$name.test.mjs"); done
 [ $# -gt 0 ] || tests=(web/tests/*.test.mjs)
-exec node --test --test-reporter=spec --test-concurrency=4 --test-timeout=180000 "${tests[@]}"
+# Two lists of 30,000 numbers that should be equal and are not take tens of gigabytes, as Node looks for the least
+# difference. So that only the tests suffer from it, they get 8 between them where systemd can see to that.
+limit=(systemd-run --user --scope --quiet -p MemoryMax=8G -p MemorySwapMax=0)
+"${limit[@]}" true 2> /dev/null || limit=()
+exec "${limit[@]}" node --test --test-reporter=spec --test-concurrency=4 --test-timeout=180000 "${tests[@]}"
