@@ -30,7 +30,7 @@ WriteNow's dictionary is not used. The words come from SCOWL, a free list of 73,
 
 ### Dutch (WriteThen's own)
 
-The list says which language it is ([words/dutch.txt](../words/dutch.txt), 223,700 lines), and the core has rules for each. Dutch differs in this:
+The list says which language it is ([words/dutch.txt](../words/dutch.txt), 223,900 lines), and the core has rules for each. Dutch differs in this:
 
 - **Compounds.** Dutch writes them as one word and makes new ones all the time. So a word is right too if it is one or two first parts and a last part, from the marks in the list. [words/make_dutch.py](../words/make_dutch.py) finds the parts in the list itself, which has some 185,000 compounds, with the letters they have between them: "stads" and "regerings" are first parts, "regering" is none. A part that lets many slips pass is left out. A joint of two vowels that would be read as one is wrong ("mediaaandacht").
 - **Capitals count.** "amsterdam" and "nederlandse" are wrong, "AMSTERDAM" is right, and so are "IJs" and "ijs" but not "Ijs". A word in a list of the user's is right however it is written, as in English.
