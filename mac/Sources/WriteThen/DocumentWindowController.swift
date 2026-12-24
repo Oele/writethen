@@ -35,6 +35,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     private(set) var session: Session { didSet { session.set(Kept.preferences) } }
     private(set) var shown: View
     private(set) var format: Format
+    private var dimmedNow: Set<String>?
     let page = PageView(frame: .zero)
     private(set) var ruler = RulerBar(frame: .zero)
     private let scrollView = NSScrollView()
@@ -148,7 +149,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     }
 
     private func refresh() {
-        (shown, format) = (session.view, session.format)
+        (shown, format, dimmedNow) = (session.view, session.format, nil)
         page.fit()
         // The core scrolls to follow the insertion point.
         if abs(shown.scroll - told) > 0.5 {
@@ -332,11 +333,19 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
 
     @objc func runCommand(_ sender: NSMenuItem) { (sender as? CommandItem)?.command(self) }
 
+    /// The titles of the menu items that are dimmed as things are, kept until something changes: every
+    /// item asks whenever a menu opens.
+    var dimmed: Set<String> {
+        let now = dimmedNow ?? session.dimmed
+        dimmedNow = now
+        return now
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard let item = item as? CommandItem else { return true }
         let state = item.state(for: self)
         item.state = state.checked ? .on : .off
         if let title = state.title { item.title = title }
-        return state.enabled && (!styling || item.definesStyles)
+        return state.enabled && !dimmed.contains(item.title) && (!styling || item.definesStyles)
     }
 }

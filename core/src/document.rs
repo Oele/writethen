@@ -819,7 +819,12 @@ pub mod special {
 
     /// Whether `c` is one of these but the soft hyphen, which is a character of its own.
     pub fn is_private(c: char) -> bool {
-        (FOOTNOTE..=GRAPHIC).contains(&c) || (field(0)..=field(0xff)).contains(&c)
+        (FOOTNOTE..=GRAPHIC).contains(&c) || is_field(c)
+    }
+
+    /// Whether `c` is a field: a page number, a date, a time or the number before a note.
+    pub fn is_field(c: char) -> bool {
+        (field(0)..=field(0xff)).contains(&c)
     }
 
     /// The character for WriteNow field number `n`.

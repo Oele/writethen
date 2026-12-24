@@ -223,7 +223,7 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(two.pages.map(\.page), [2, 3])
         XCTAssertEqual(session.previewZoomed(height: 545, at: 792), 263)
         XCTAssertEqual(session.selectionPage, 0)
-        XCTAssertFalse(session.count.entire)
+        XCTAssertEqual(session.count.of, .selection)
         XCTAssertNil(session.view.alert)
     }
 

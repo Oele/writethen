@@ -1,13 +1,23 @@
-//! Edit ▸ Count… (spec/count.md, experiment N1): words, characters and paragraphs of the
-//! document or of the selection, as WriteNow counts them.
+//! Edit ▸ Count… (spec/count.md, experiments N1 and N2): words, characters and paragraphs of the
+//! main text, the headers and footers, the notes or the selection, as WriteNow counts them.
 
 use crate::cluster::clusters;
 use crate::document::special;
 
-/// What the dialog shows. `entire` is whether the whole document was counted, not a selection.
+/// What was counted: the selection, or without one what the view shows (N2 headview, noteview).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Counted {
+    #[default]
+    Document,
+    HeadersAndFooters,
+    Footnotes,
+    Selection,
+}
+
+/// What the dialog shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Count {
-    pub entire: bool,
+    pub of: Counted,
     pub words: usize,
     pub characters: usize,
     pub paragraphs: usize,
@@ -65,13 +75,14 @@ fn uncounted(c: char) -> bool {
 }
 
 /// Letters and digits, an apostrophe between two of them, and a full stop or comma between two
-/// digits. A hyphen parts words, unlike for a double click.
+/// digits. A hyphen parts words, unlike for a double click. A page number, a date or a time that is
+/// updated and the number before a note are one letter each (N2 page, marker, noteview).
 fn in_word(chars: &[char], i: usize) -> bool {
     let beside = |of: fn(char) -> bool| i > 0 && of(chars[i - 1]) && chars.get(i + 1).is_some_and(|&c| of(c));
     match chars[i] {
         '\'' | '\u{2019}' => beside(char::is_alphanumeric),
         '.' | ',' => beside(|c| c.is_ascii_digit()),
-        c => c.is_alphanumeric(),
+        c => c.is_alphanumeric() || special::is_field(c),
     }
 }
 
@@ -79,11 +90,11 @@ fn in_word(chars: &[char], i: usize) -> bool {
 mod tests {
     use super::*;
 
-    /// N1: what the dialog showed for each text typed into an empty document: words,
+    /// N1 and N2: what the dialog showed for each text typed into an empty document: words,
     /// characters, paragraphs, characters per word, words per paragraph.
     #[test]
     fn counts_as_writenow() {
-        let cases: [(&str, [&str; 5]); 21] = [
+        let cases: [(&str, [&str; 5]); 27] = [
             ("", ["0", "1", "0", "n/a", "n/a"]),
             ("a", ["1", "2", "1", "1", "1"]),
             ("Hello world", ["2", "12", "1", "5", "2"]),
@@ -105,6 +116,12 @@ mod tests {
             ("one\r\r\rtwo", ["2", "10", "2", "3", "1"]),
             ("one\r", ["1", "5", "1", "3", "1"]),
             ("mis\u{ad}take", ["1", "8", "1", "7", "1"]),
+            ("\u{2019}tis so", ["2", "8", "1", "2.5", "2"]),
+            ("dogs\u{2019} tails", ["2", "12", "1", "4.5", "2"]),
+            ("rock \u{2018}n\u{2019} roll", ["3", "14", "1", "3", "3"]),
+            ("one\u{e010}two", ["1", "8", "1", "7", "1"]),
+            ("one \u{e011} two", ["3", "10", "1", "2.33", "3"]),
+            ("\u{e013}three", ["1", "7", "1", "6", "1"]),
         ];
         for (text, want) in cases {
             let c = count(text.split('\r').map(|p| (p, true)));
@@ -124,5 +141,62 @@ mod tests {
         assert_eq!(numbers(count([("ee", false)])), (1, 2, 0));
         assert_eq!(numbers(count([(" two", false)])), (1, 4, 0));
         assert_eq!(numbers(count([("", true), ("two", false)])), (1, 4, 0));
+    }
+
+    /// N2's logs, and what the dialog then showed: of what, words, characters, paragraphs, characters per
+    /// word, words per paragraph. (notesall and allnote differ: docs/deviations.md.)
+    #[test]
+    fn lab_replay_counts() {
+        use Counted::*;
+        let cases = [
+            ("head", Document, "2 8 1 3 2"),
+            ("foot", Document, "2 8 1 3 2"),
+            ("note", Document, "2 8 1 3 2"),
+            ("headview", HeadersAndFooters, "1 9 1 5 1"),
+            ("noteview", Footnotes, "1 7 1 6 1"),
+            ("notesel", Selection, "1 4 0 4 n/a"),
+            ("cellcaret", Document, "4 31 2 3 2"),
+            ("cellsel", Selection, "1 4 0 4 n/a"),
+            ("cells", Selection, "2 14 2 3 1"),
+            ("all", Selection, "4 30 2 3 2"),
+            ("page", Document, "1 8 1 7 1"),
+            ("date", Document, "6 26 1 3 6"),
+            ("marker", Document, "3 10 1 2.33 3"),
+            ("line", Document, "2 9 2 3 1"),
+            ("column", Document, "2 8 2 3 1"),
+            ("allone", Selection, "2 7 0 3 n/a"),
+            ("alltwo", Selection, "2 7 1 3 2"),
+            ("allhead", Selection, "2 13 0 4.5 n/a"),
+            ("notekeys", Selection, "2 11 0 5 n/a"),
+            ("notelast", Selection, "2 9 0 4 n/a"),
+            ("tabcell", Selection, "2 8 1 3 2"),
+            ("allcell", Selection, "3 27 2 3.33 1.5"),
+            ("shifted", Selection, "1 4 0 3 n/a"),
+            ("triple", Selection, "1 4 1 3 1"),
+        ];
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = crate::layout::ScreenMetrics::parse(&metrics);
+        let mut failures = Vec::new();
+        for (name, of, want) in cases {
+            let Ok(log) = std::fs::read_to_string(lab.join(format!("docs/N2/{name}.log"))) else { continue };
+            let mut s = crate::session::Session::new(&metrics);
+            s.clock = crate::clock::Clock { year: 2026, month: 12, day: 24, hour: 7, minute: 30 };
+            log.lines().for_each(|line| s.apply(line).unwrap_or_else(|e| panic!("{name}: {e}")));
+            let c = s.count();
+            let got = format!(
+                "{} {} {} {} {}",
+                c.words,
+                c.characters,
+                c.paragraphs,
+                c.characters_per_word(),
+                c.words_per_paragraph()
+            );
+            if (c.of, &*got) != (of, want) {
+                failures.push(format!("{name}: WriteNow {of:?} {want}, ours {:?} {got}", c.of));
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 }

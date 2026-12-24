@@ -345,6 +345,8 @@ public final class Session {
     public var count: Count { decoded(wt_count_json(session)) }
     /// "Undo Typing", "Redo Paste", or "Can't Undo".
     public var undoItem: String { taken(wt_undo_item(session)) ?? "Can't Undo" }
+    /// The titles of the menu items that are dimmed as things are (spec/menus.md, "Dimmed items").
+    public var dimmed: Set<String> { decoded(wt_dimmed_json(session)) }
 
     /// A picture by the number a piece has for it; nil for one the core cannot draw.
     public func picture(_ id: Int) -> Picture? { wt_picture_json(session, id).map { decoded($0) } }

@@ -11,7 +11,7 @@ const element = (tag, props = {}, ...children) => {
 
 /** Fills the panel; `run(find, replace, options, action)` does what a button says. Returns what
     shows it, given the core's state. */
-export function buildFind(panel, run, close) {
+export function buildFind(panel, run, close, mac) {
   const inputs = ["Find text:", "Replace with:"].map((label) => {
     const input = element("input", { type: "text", autocomplete: "off", spellcheck: false });
     return { input, row: element("label", {}, element("span", { textContent: label }), input) };
@@ -38,8 +38,10 @@ export function buildFind(panel, run, close) {
     e.preventDefault();
     press(1);
   });
+  // While the panel has the keyboard ⌘F is Find Next (spec/menus.md, "Dimmed items"), and ⌘G finds again.
   form.addEventListener("keydown", (e) => {
     if (e.key === "Escape") hide();
+    else if ((mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && "fg".includes(e.key.toLowerCase())) press(1);
     else return;
     e.preventDefault();
   });

@@ -203,8 +203,14 @@ enum Dialogs {
         let grid = NSGridView(views: rows.map { [Look.label($0.0), Look.label($0.1)] })
         grid.column(at: 0).xPlacement = .trailing
         grid.column(at: 1).xPlacement = .trailing
-        Sheet(count.entire ? "In the entire document" : "In the selected text", on: window, [grid], buttons: ["OK"])
-            .run { _ in }
+        let title =
+            switch count.of {
+            case .document: "In the entire document"
+            case .headers: "In headers and footers"
+            case .footnotes: "In footnotes"
+            case .selection: "In the selected text"
+            }
+        Sheet(title, on: window, [grid], buttons: ["OK"]).run { _ in }
     }
 
     /// Style ▸ Color…, or a table's fill: WriteNow's palette (spec/menus.md).

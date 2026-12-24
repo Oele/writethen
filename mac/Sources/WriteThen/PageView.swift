@@ -322,8 +322,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         case #selector(undo):
             item.title = controller.session.undoItem
             return item.title != "Can't Undo"
-        case #selector(cut), #selector(copy(_:)), #selector(delete): return controller.hasSelection
-        default: return true
+        default: return !controller.dimmed.contains(item.title)
         }
     }
 }

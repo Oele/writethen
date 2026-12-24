@@ -15,12 +15,12 @@ const named = (label, command, k) => ({ label, key: k, run: (c) => c[command]() 
 /** One of the styles. What looks different with it is drawn so, by the class of its name (style.css). */
 const style = (label, item, k) => ({ label, key: k, look: label.toLowerCase().replace(" ", "-"), run: (c) => c.call("style", item) });
 
-// Insert Table, or Text to Table while text is selected; Table to Text while in a table.
+// Insert Table, or Text to Table while text is selected.
 const tableItems = (item) => [
-  { ...named(item === 2 ? "Text to Table…" : "Insert Table…", "table", "alt+shift+t"), off: item !== 1 && item !== 2 },
-  { ...call("Table to Text", "table_to_text"), off: item !== 3 },
+  named(item === 2 ? "Text to Table…" : "Insert Table…", "table", "alt+shift+t"), call("Table to Text", "table_to_text"),
 ];
 
+// `off` dims an item; those the core dims as things are (`dimmed_json`) need not say so.
 const MENUS = {
   File: (s) => [
     // In a browser its own New Window and Close Tab have these two keys.
@@ -34,14 +34,13 @@ const MENUS = {
   ],
   Edit: (s) => {
     const undo = s.text("undo_item");
-    const entire = s.json("count_json").entire;
+    const selected = s.json("count_json").of === "selection";
     return [
       { ...named(undo, "undo", "alt+z"), off: undo === "Can't Undo" }, LINE,
       named("Cut", "cut", "alt+x"), named("Copy", "copy", "alt+c"), named("Paste", "paste", "alt+v"), call("Clear", "clear"), key("Select All", "alt+a"), LINE,
       named("Find/Replace…", "find", "alt+f"), named("Find Again", "findAgain", "alt+g"), LINE,
-      named("Check Spelling…", "spelling", "alt+e"),
-      named(entire ? "Count…" : "Count Selection…", "count"),
-      { ...named("Change Case…", "changeCase", "alt+shift+w"), off: entire }, LINE,
+      named(s.json("spelling_json").next ? "Check Next" : "Check Spelling…", "spelling", "alt+e"),
+      named(selected ? "Count Selection…" : "Count…", "count"), named("Change Case…", "changeCase", "alt+shift+w"), LINE,
       named(document.getElementById("clipboard").hidden ? "Show Clipboard" : "Hide Clipboard", "clipboard"),
     ];
   },
@@ -113,16 +112,21 @@ const MENUS = {
       { ...style("Subscript", 10, "alt+l"), checked: f.vertical < 0 },
     ];
   },
-  View: (s) => [
-    { ...call("Document View", "show_view", 0), key: "alt+d" }, call("Header/Footer View", "show_view", 1),
-    call("Footnote View", "show_view", 2), LINE,
-    { ...call(s.call("markers", 1) ? "Hide Markers" : "Show Markers", "markers", 0), key: "alt+y" },
-    { ...call(s.call("invisibles", 1) ? "Hide Invisibles" : "Show Invisibles", "invisibles", 0), key: "alt+;" },
-    call(s.call("graphics_hidden", 1) ? "Show Graphics" : "Hide Graphics", "graphics_hidden", 0), LINE,
-    call("Go to Selection", "go_to_selection"), named("Go to Page…", "goToPage", "alt+shift+g"),
-  ],
+  View: (s) => {
+    const { view } = s.json("view_json");
+    const shows = (label, k, kind, shortcut) => ({ ...call(label, "show_view", k), key: shortcut, checked: view === kind });
+    return [
+      shows("Document View", 0, "document", "alt+d"), shows("Header/Footer View", 1, "headerfooter"),
+      shows("Footnote View", 2, "footnotes"), LINE,
+      { ...call(s.call("markers", 1) ? "Hide Markers" : "Show Markers", "markers", 0), key: "alt+y" },
+      { ...call(s.call("invisibles", 1) ? "Hide Invisibles" : "Show Invisibles", "invisibles", 0), key: "alt+;" },
+      call(s.call("graphics_hidden", 1) ? "Show Graphics" : "Hide Graphics", "graphics_hidden", 0), LINE,
+      call("Go to Selection", "go_to_selection"), named("Go to Page…", "goToPage", "alt+shift+g"),
+    ];
+  },
 };
 
+/** Makes the menu bar. Returns whether the item with a key is dimmed: the key does nothing then either. */
 export function buildMenus(bar, session, commands, mac) {
   const shown = (k) => {
     const parts = k.split("+");
@@ -137,6 +141,7 @@ export function buildMenus(bar, session, commands, mac) {
     // While a style is being defined only the menus that define it work.
     const styles = session().json("styles_json");
     const off = styles.list || (styles.dialog && ![MENUS.Font, MENUS.Size, MENUS.Style].includes(items));
+    const dimmed = session().json("dimmed_json");
     list.replaceChildren(...items(session()).map((item) => {
       if (item === LINE) return document.createElement("hr");
       if (item.heading) return Object.assign(document.createElement("h2"), { textContent: item.heading });
@@ -146,7 +151,7 @@ export function buildMenus(bar, session, commands, mac) {
         label.style.font = cssFont(item.font, 16, 0);
         Object.assign(label.style, { fontSize: "inherit", lineHeight: "inherit" });
       }
-      const button = Object.assign(document.createElement("button"), { disabled: !!(off || item.off) });
+      const button = Object.assign(document.createElement("button"), { disabled: off || item.off || dimmed.includes(item.label) });
       button.append(label);
       button.setAttribute("role", "menuitem");
       button.classList.toggle("checked", !!item.checked);
@@ -175,4 +180,9 @@ export function buildMenus(bar, session, commands, mac) {
   }
   document.addEventListener("pointerdown", (e) => bar.contains(e.target) || close());
   document.addEventListener("keydown", (e) => e.key === "Escape" && close());
+  return (k) => {
+    const dimmed = session().json("dimmed_json");
+    const item = Object.values(MENUS).flatMap((items) => items(session())).find((i) => i?.key === k);
+    return !!item && (item.off || dimmed.includes(item.label));
+  };
 }

@@ -111,7 +111,7 @@ keys.addEventListener("keydown", (e) => {
   const shortcut = `${command ? "alt+" : ""}${e.altKey ? "super+" : ""}${e.shiftKey ? "shift+" : ""}${key}`;
   if (command && commands[shortcut]) {
     e.preventDefault();
-    commands[shortcut]();
+    if (!isDimmed(shortcut)) commands[shortcut]();
     return;
   }
   e.preventDefault();
@@ -654,7 +654,7 @@ async function pageSetup() {
 const showFind = buildFind($("find"), (...args) => {
   session.find(...args);
   refresh();
-}, focusText);
+}, focusText, MAC);
 
 const spelling = buildSpelling($("spelling"), Session, act, textOf, focusText);
 spelling.ready(session);
@@ -698,10 +698,7 @@ const commands = {
   "alt+g": () => commands.findAgain(),
   spelling: () => spelling.open(session).then((there) => there || alertBox("The word list could not be loaded.", ["OK"])),
   "alt+e": () => commands.spelling(),
-  changeCase: () => {
-    if (session.json("count_json").entire) return;
-    caseDialog().then((c) => c !== null && act((s) => s.call("change_case", c)));
-  },
+  changeCase: () => caseDialog().then((c) => c !== null && act((s) => s.call("change_case", c))),
   "alt+shift+w": () => commands.changeCase(),
   goToPage: () => pageDialog(session.call("go_to_page", 0)).then((n) => n && act((s) => s.call("go_to_page", n))),
   "alt+shift+g": () => commands.goToPage(),
@@ -770,7 +767,7 @@ if (host) Object.assign(commands, {
   "alt+x": commands.cut, "alt+c": commands.copy, "alt+v": commands.paste, "alt+n": commands.new,
   close, "alt+w": close, quit: host.quit, "alt+q": host.quit,
 });
-buildMenus($("menus"), () => session, commands, MAC);
+const isDimmed = buildMenus($("menus"), () => session, commands, MAC);
 const showRuler = buildRuler($("ruler"), act);
 const showStyles = buildStyles($("styles"), () => session, (f) => {
   f(session);

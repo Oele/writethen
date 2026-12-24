@@ -153,6 +153,11 @@ final class FindPanel: ToolPanel {
 
     @objc private func press(_ sender: NSButton) { run(Session.FindAction(rawValue: Int32(sender.tag)) ?? .find) }
 
+    /// Whether it has the keyboard: ⌘F is Find Next then (spec/menus.md, "Dimmed items").
+    var isInUse: Bool { panel.isKeyWindow }
+
+    func next() { run(.find) }
+
     /// Edit ▸ Find Again; with nothing looked for yet it opens the window, as in WriteNow.
     func again() {
         if text.stringValue.isEmpty { open() } else { run(.find) }

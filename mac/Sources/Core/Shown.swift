@@ -322,8 +322,9 @@ public struct Styles: Decodable {
 
 /// What Edit ▸ Count… shows (`wt_count_json`).
 public struct Count: Decodable {
-    /// Of the whole document, or else of the selected text.
-    public let entire: Bool
+    /// What was counted: the selection or, without one, what the view shows.
+    public enum Counted: String, Decodable { case document, headers, footnotes, selection }
+    public let of: Counted
     public let words, characters, paragraphs: Int
     public let characters_per_word, words_per_paragraph: String
 }

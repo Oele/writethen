@@ -17,6 +17,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::sync::Arc;
+use writethen_core::count::Counted;
 use writethen_core::document::{Document, Numbering, Paper, Position};
 use writethen_core::find::FindOptions;
 use writethen_core::format::{Alignment, CharFormat, LineSpacing, TabKind, Underline, VerticalPosition};
@@ -1075,9 +1076,9 @@ pub unsafe extern "C" fn wt_clear(session: *mut WtSession) {
     }
 }
 
-/// Edit ▸ Count…, what its dialog shows: {"entire", "words", "characters", "paragraphs"} and, as
-/// text ("4.33", "n/a"), "characters_per_word" and "words_per_paragraph". `entire` is false when
-/// the selection was counted.
+/// Edit ▸ Count…, what its dialog shows: {"of", "words", "characters", "paragraphs"} and, as text
+/// ("4.33", "n/a"), "characters_per_word" and "words_per_paragraph". `of` is what was counted:
+/// "selection" or, without one, what the view shows: "document", "headers" or "footnotes".
 ///
 /// # Safety
 /// `session` must be a live session.
@@ -1086,8 +1087,13 @@ pub unsafe extern "C" fn wt_count_json(session: *mut WtSession) -> *mut c_char {
     unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| {
         let c = s.count();
         into_c(format!(
-            r#"{{"entire":{},"words":{},"characters":{},"paragraphs":{},"characters_per_word":"{}","words_per_paragraph":"{}"}}"#,
-            c.entire,
+            r#"{{"of":"{}","words":{},"characters":{},"paragraphs":{},"characters_per_word":"{}","words_per_paragraph":"{}"}}"#,
+            match c.of {
+                Counted::Document => "document",
+                Counted::HeadersAndFooters => "headers",
+                Counted::Footnotes => "footnotes",
+                Counted::Selection => "selection",
+            },
             c.words,
             c.characters,
             c.paragraphs,
@@ -1214,6 +1220,19 @@ pub unsafe extern "C" fn wt_spelling_json(session: *mut WtSession) -> *mut c_cha
             w.used,
             json_string(w.message)
         ))
+    })
+}
+
+/// The titles of the menu items that are dimmed as things are, ["Cut",…], by WriteNow's names; their
+/// keys do nothing either. Undo and Revert to Saved have calls of their own.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_dimmed_json(session: *mut WtSession) -> *mut c_char {
+    unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| {
+        let items: Vec<String> = s.dimmed().into_iter().map(json_string).collect();
+        into_c(format!("[{}]", items.join(",")))
     })
 }
 
@@ -3179,12 +3198,12 @@ mod tests {
             wt_type(s, c"well-known fact".as_ptr());
             assert_eq!(
                 take(wt_count_json(s)),
-                r#"{"entire":true,"words":3,"characters":16,"paragraphs":1,"characters_per_word":"4.33","words_per_paragraph":"3"}"#
+                r#"{"of":"document","words":3,"characters":16,"paragraphs":1,"characters_per_word":"4.33","words_per_paragraph":"3"}"#
             );
             assert_eq!(wt_key(s, c"shift+Left".as_ptr()), 0);
             assert_eq!(
                 take(wt_count_json(s)),
-                r#"{"entire":false,"words":1,"characters":1,"paragraphs":0,"characters_per_word":"1","words_per_paragraph":"n/a"}"#
+                r#"{"of":"selection","words":1,"characters":1,"paragraphs":0,"characters_per_word":"1","words_per_paragraph":"n/a"}"#
             );
             wt_clear(s);
             assert!(take(wt_count_json(s)).contains(r#""characters":15"#));

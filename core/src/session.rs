@@ -26,6 +26,7 @@ use crate::units::Twips;
 
 mod clipboard;
 mod export;
+mod menus;
 #[cfg(test)]
 mod notes_tests;
 mod window;
@@ -3618,45 +3619,42 @@ impl<M: Metrics> Session<M> {
         self.finish();
     }
 
-    /// Edit ▸ Count…: the selected text, or without a selection the whole main text; notes,
-    /// headers and footers are left out (N1 note). The paragraphs in a table's cells count like
-    /// others (N1 table); of several chosen cells, theirs (assumed).
+    /// Edit ▸ Count…: the selected text, or without a selection what the view shows: the main text, all
+    /// headers and footers, or all notes (N1 note, N2 head, headview, noteview). The paragraphs in a
+    /// table's cells count like others (N1 table); of several chosen cells, theirs with their ends (N2
+    /// cells).
     pub fn count(&self) -> crate::count::Count {
-        let whole = |story: &Story| -> Vec<(String, bool)> {
-            let mut pieces = Vec::new();
+        use crate::count::Counted;
+        fn add(pieces: &mut Vec<(String, bool)>, story: &Story) {
             for p in &story.paragraphs {
-                let cells = p.table_before.iter().flat_map(|t| &t.cells);
-                pieces.extend(cells.flat_map(|c| &c.story.paragraphs).map(|q| (q.counted_text(), true)));
+                for cell in p.table_before.iter().flat_map(|t| &t.cells) {
+                    add(pieces, &cell.story);
+                }
                 pieces.push((p.counted_text(), true));
             }
-            pieces
-        };
-        let several = self.chosen_cells() > 1;
-        let entire = !several && self.selection.is_empty() && self.pieces().is_none();
-        let pieces = if entire {
-            whole(&self.main_now())
-        } else {
-            let story = match self.selected_cells() {
-                Some(clip) => Story {
-                    paragraphs: clip
-                        .story
-                        .paragraphs
-                        .iter()
-                        .filter(|p| p.table_before.is_some())
-                        .cloned()
-                        .collect(),
-                },
-                None => self.selected().story,
-            };
-            let mut pieces = whole(&story);
-            // The selection's end is no paragraph's.
-            if let Some(last) = pieces.last_mut() {
-                last.1 = false;
+        }
+        let mut pieces = Vec::new();
+        let of = if let (true, Part::Cell(home, p, _)) = (self.chosen_cells() > 1, self.target) {
+            let story = self.now(home);
+            let table = story.paragraphs[p].table_before.iter();
+            table.flat_map(|t| &t.cells).filter(|c| c.is_chosen()).for_each(|c| add(&mut pieces, &c.story));
+            Counted::Selection
+        } else if self.selection.is_empty() && self.pieces().is_none() {
+            self.homes_of(self.view_kind).into_iter().for_each(|h| add(&mut pieces, &self.now(h)));
+            match self.view_kind {
+                ViewKind::Document => Counted::Document,
+                ViewKind::HeaderFooter => Counted::HeadersAndFooters,
+                ViewKind::Footnotes => Counted::Footnotes,
             }
-            pieces
+        } else {
+            add(&mut pieces, &self.selected().story);
+            // The selection's end is a paragraph's when it takes the mark along (N2 triple).
+            if let Some(last) = pieces.last_mut() {
+                last.1 = self.takes_mark() && !matches!(self.target, Part::Cell(..));
+            }
+            Counted::Selection
         };
-        let count = crate::count::count(pieces.iter().map(|(t, end)| (t.as_str(), *end)));
-        crate::count::Count { entire, ..count }
+        crate::count::Count { of, ..crate::count::count(pieces.iter().map(|(t, end)| (t.as_str(), *end))) }
     }
 
     /// How many cells are chosen in the table the insertion point is in; 0 outside a table.
@@ -5275,6 +5273,10 @@ impl<M: Metrics> Session<M> {
             return Ok(());
         }
         if key == "alt+f" {
+            // With the window in front it is Find Next (S3 findnext).
+            if self.find.front {
+                self.find_next();
+            }
             self.find.front = true;
             return Ok(());
         }

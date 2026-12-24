@@ -182,6 +182,7 @@ final class SelfTest {
         }
 
         try bands()
+        try dimmed()
         try richText(document, controller)
         try macWrite()
         goingBack(again, other, file)
@@ -1535,6 +1536,35 @@ final class SelfTest {
         // It goes to the end, below the table; the lines of cells come after a story's own.
         expect(shown() == ["Head", "er", "one", "two", "Foot"], "the header is open: \(shown())")
         document.close()
+    }
+
+    /// The items that are dimmed, and the view that is ticked, as in WriteNow (spec/menus.md, "Dimmed items").
+    private func dimmed() throws {
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        defer { document.close() }
+        guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
+        let items = { (menu: String) in MainMenu.shared.bar.item(withTitle: menu)?.submenu?.items ?? [] }
+        let off = { (menu: String) in
+            items(menu).filter { item in
+                if item is CommandItem { return !controller.validateMenuItem(item) }
+                return item.action != nil && controller.page.responds(to: item.action) && !controller.page.validateMenuItem(item)
+            }.map(\.title)
+        }
+        type("Text", in: controller)
+        let (edit, breaks) = (off("Edit"), ["Page Break", "Column Break", "Keep on Same Page", "Allow to Cross Page"])
+        expect(edit == ["Cut", "Copy", "Clear", "Change Case…"], "off without a selection: \(edit)")
+        expect(off("Format") == ["Table to Text"], "off in the text: \(off("Format"))")
+        expect(off("View") == ["Header/Footer View", "Footnote View"], "views without anything: \(off("View"))")
+        controller.act { $0.key("alt+a") }
+        expect(off("Edit") == [], "off with a selection: \(off("Edit"))")
+        choose("Format", "Insert New Header", in: controller)
+        let new = ["Insert New Header", "Insert New Footer", "Insert New Footnote", "Table to Text"]
+        expect(off("Format") == new + breaks, "off in a header: \(off("Format"))")
+        expect(off("File").contains("Page Setup…"), "and in the File menu: \(off("File"))")
+        expect(off("View") == ["Footnote View", "Go to Page…"], "and in the View menu: \(off("View"))")
+        let ticked = items("View").filter { $0.state == .on }.map(\.title)
+        expect(ticked == ["Header/Footer View"], "the view: \(ticked)")
+        expect(controller.session.count.of == .headers, "what is counted there")
     }
 
     /// What is typed after a dialog, a panel or another document had the keyboard is a step of its own.

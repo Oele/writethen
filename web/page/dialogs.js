@@ -269,8 +269,8 @@ export async function countDialog(count) {
   ];
   const table = element("table", {}, ...rows.map(([label, n]) =>
     element("tr", {}, element("th", { scope: "row", textContent: `${label}:` }), element("td", { textContent: n }))));
-  const title = `Counting words in ${count.entire ? "entire document" : "selected text"}…`;
-  await show([element("p", { textContent: title }), table], ["OK"]);
+  const what = { document: "entire document", headers: "headers and footers", footnotes: "footnotes", selection: "selected text" };
+  await show([element("p", { textContent: `Counting words in ${what[count.of]}…` }), table], ["OK"]);
 }
 
 export async function sizeDialog() {

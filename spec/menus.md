@@ -225,7 +225,29 @@ The colours, as WriteNow stores them in a document (experiment E3, run once: eac
 
 The last group lists the open document windows, the front one checked.
 
-## Open questions
+## Dimmed items
 
-- Which items change their text with the state (as Undo does), and which become enabled with a selection.
-- Whether the Format and Custom menus differ in the header, footer and footnote views.
+Experiment M5 opened the eight menus in 23 states of a document, each state once from a fresh boot, and photographed them. With an insertion point in the main text of an untitled document, "one two" typed, these are off: Cut, Copy, Clear, Change Case…, Table to Text, Paste Ruler, Paste Font-Size-Style, Header/Footer View, Footnote View and Send Window Behind. What differs elsewhere:
+
+| State | Off besides | On instead |
+|---|---|---|
+| Text selected | | Cut, Copy, Clear, Change Case… |
+| Header/Footer View and Footnote View | in the File menu Page Setup…, Print Preview, Merge…, Merge Helper and Save As Default Document; Insert New Header, Footer and Footnote; Page Break, Column Break, Keep on Same Page and Allow to Cross Page; Go to Page… | |
+| All of several notes selected (⌘A) | Cut, Clear, Paste and Insert Table, though Copy and Change Case… are on | |
+| In a table's cell, in the text or in a header | Insert Table; Page Break, Column Break, Keep on Same Page and Allow to Cross Page | Table to Text |
+| A header or footer, a note in the document | | Header/Footer View, Footnote View |
+| After Copy Ruler, Copy Font-Size-Style | | Paste Ruler, Paste Font-Size-Style |
+| Saved, without a change since | Undo, Save; Revert to Saved reads Revert to Backup | |
+| Two documents open | | Send Window Behind |
+| The ruler active (⌘R) | Undo and Paste, Insert Document/Graphic…, and all of Format, Custom, Font, Size and Style | |
+| Find/Replace… in front, with text selected | Insert Document/Graphic…, all of Format, Custom, Font, Size and Style, Cut, Copy and Clear, and in the View menu all but Document View, Bring Ruler to Front, Go to Selection, Go to Page… and Send Window Behind | |
+| Check Spelling… in front | the same, and Paste | |
+| The Clipboard in front | the same as Check Spelling…; Save and what follows it down to Save As Default Document; Document View and Go to Selection | |
+| No document open | all but New, Open…, WriteNow Preferences… and Quit | |
+
+- A dimmed item's key does nothing either: ⇧⌘P in the views (V10).
+- A command goes for the window in front, so with Find/Replace there Find/Replace… reads *Find Next*, and ⌘F finds the next one; with Check Spelling there Check Spelling… reads *Check Next* (find, spelling).
+- With text selected Count… reads Count Selection…, and Insert Table Text to Table. The ticks in Font, Size and Style are those of the first selected character, whatever follows it (mixed, mixedback); of several notes that is the first one's number, 9 points and raised (notesall). The kind of underline is ticked in its submenu only.
+- The View menu ticks the view and the window in front.
+
+WriteThen follows the table, in the core's `Session::dimmed`, but for the panels: they lie over the document and leave the menus to it. ⌘F and ⌘E go on finding and checking there too. Its ruler is always there and never takes the menus away.

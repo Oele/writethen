@@ -35,7 +35,8 @@ final class CommandItem: NSMenuItem {
     }
 }
 
-/// The menu bar: WriteNow's menus and keys (spec/menus.md), with the Mac's own around them.
+/// The menu bar: WriteNow's menus and keys (spec/menus.md), with the Mac's own around them. An item's
+/// state need not say that it is dimmed where the core does (`Session.dimmed`).
 /// Superscript has Command-H and Merge Helper Command-M, as in WriteNow, so Hide and Minimize have
 /// no keys.
 final class MainMenu: NSObject, NSMenuDelegate {
@@ -144,15 +145,15 @@ final class MainMenu: NSObject, NSMenuDelegate {
             usual("Cut", #selector(NSText.cut), "x"), usual("Copy", #selector(NSText.copy(_:)), "c"),
             usual("Paste", #selector(NSText.paste), "v"), usual("Clear", #selector(NSText.delete)),
             usual("Select All", #selector(NSResponder.selectAll), "a"), line,
-            CommandItem("Find/Replace…", "f") { _ in Panels.find.open() },
+            CommandItem("Find/Replace…", "f", state: { _ in .init(title: Panels.find.isInUse ? "Find Next" : "Find/Replace…") }) { _ in
+                if Panels.find.isInUse { Panels.find.next() } else { Panels.find.open() }
+            },
             CommandItem("Find Again", "g") { _ in Panels.find.again() }, line,
             CommandItem("Check Spelling…", "e") { _ in Panels.spelling.open() },
             CommandItem("Count…", state: { .init(title: $0.hasSelection ? "Count Selection…" : "Count…") }) {
                 Dialogs.count($0)
             },
-            CommandItem("Change Case…", "w", shift: true, state: { .init(enabled: $0.hasSelection) }) {
-                Dialogs.changeCase($0)
-            }, line,
+            CommandItem("Change Case…", "w", shift: true) { Dialogs.changeCase($0) }, line,
             CommandItem(
                 "Show Clipboard",
                 state: { _ in .init(title: Panels.clipboard.isOpen ? "Hide Clipboard" : "Show Clipboard") }
@@ -165,19 +166,14 @@ final class MainMenu: NSObject, NSMenuDelegate {
 
     private var format: NSMenu {
         let table: (DocumentWindowController) -> CommandItem.State = {
-            let item = $0.session.tableItem
-            return .init(
-                enabled: item == .insert || item == .textToTable,
-                title: item == .textToTable ? "Text to Table…" : "Insert Table…")
+            .init(title: $0.session.tableItem == .textToTable ? "Text to Table…" : "Insert Table…")
         }
         return menu("Format", [
             pressing("Insert New Header", "alt+shift+h", "h", shift: true),
             pressing("Insert New Footer", "alt+shift+f", "f", shift: true),
             pressing("Insert New Footnote", "alt+shift+n", "n", shift: true), line,
             CommandItem("Insert Table…", "t", shift: true, state: table) { Dialogs.table($0) },
-            CommandItem("Table to Text", state: { .init(enabled: $0.session.tableItem == .tableToText) }) {
-                $0.act { $0.tableToText() }
-            }, line,
+            item("Table to Text") { $0.tableToText() }, line,
             item("Insert Page #") { $0.insert(.pageNumber) },
             CommandItem("Insert Date/Time…") { Dialogs.date($0) },
             item("Insert Soft Hyphen", "-") { $0.insert(.softHyphen) }, line,
@@ -292,9 +288,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
                 "Hide Graphics", state: { .init(title: $0.session.hidesGraphics ? "Show Graphics" : "Hide Graphics") }
             ) { $0.act { $0.toggleGraphics() } }, line,
             CommandItem("Go to Selection") { $0.act { $0.goToSelection() } },
-            CommandItem("Go to Page…", "g", shift: true, state: { .init(enabled: $0.shown.view == .document) }) {
-                Dialogs.page($0)
-            },
+            CommandItem("Go to Page…", "g", shift: true) { Dialogs.page($0) },
         ])
     }
 

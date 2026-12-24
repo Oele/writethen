@@ -25,8 +25,8 @@ pageTest("Find goes from match to match", async (tab) => {
   await tab.press("⌘ArrowUp", "⌘f"); // From the first line that goes to the start.
   const { find, box, press, at } = panel(tab);
   await tab.type("cat"); // The field has the keyboard.
-  await press("Find");
-  await becomes("the first", () => found(tab), ["cat", true]);
+  await tab.press("⌘f");
+  await becomes("the first, by Find Next", () => found(tab), ["cat", true]);
   await find.press("Enter");
   await becomes("the second, by Return in the field", () => found(tab), ["Cat", false]);
   await box("Match Case").check();
