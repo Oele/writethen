@@ -64,7 +64,7 @@ impl<M: Metrics> Session<M> {
     /// The page as it is numbered on paper, or what else is being edited.
     fn place_name(&self) -> String {
         let first_note = usize::from(self.rest.numbering.first_note.max(1));
-        match self.target {
+        let name = match self.target {
             Part::Body => format!("Page {}", self.page_read().1),
             Part::Header(i) => format!("Header {i}"),
             Part::Footer(i) => format!("Footer {i}"),
@@ -81,7 +81,8 @@ impl<M: Metrics> Session<M> {
                     None => "Table".to_owned(),
                 }
             }
-        }
+        };
+        self.language.say(&name, "")
     }
 
     /// The page of the main text with the moving end of the selection, from 0, and its number on paper.
@@ -129,7 +130,8 @@ impl<M: Metrics> Session<M> {
                 {
                     let rows = crate::table::rows(table);
                     let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
-                    from = say(&format!("[table of {} rows and {columns} columns]\n", rows.len()));
+                    let table = format!("[table of {} rows and {columns} columns]", rows.len());
+                    from = say(&(self.language.say(&table, "") + "\n"));
                 }
                 for (k, c) in paragraph.text()[line.range.clone()].char_indices() {
                     let place = Position::new(p, line.range.start + k);
@@ -168,18 +170,18 @@ impl<M: Metrics> Session<M> {
             special::FOOTNOTE if numbers.auto => {
                 let before = story.notes_before(at.paragraph, None);
                 let number = numbers.reference + before + story.paragraphs[at.paragraph].notes_to(at.offset);
-                format!("[footnote {number}]")
+                self.language.say(&format!("[footnote {number}]"), "")
             }
-            special::FOOTNOTE => "[footnote]".to_owned(),
+            special::FOOTNOTE => self.language.say("[footnote]", ""),
             special::FOOTNOTE_NUMBER if numbers.auto => numbers.note.to_string(),
             special::PAGE_NUMBER if page > 0 => page.to_string(),
-            special::PAGE_NUMBER => "[page number]".to_owned(),
-            special::DATE => self.clock.date_text(),
-            special::TIME => self.clock.time_text(),
-            special::GRAPHIC => "[picture]".to_owned(),
-            special::HEADER => "[header]".to_owned(),
-            special::FOOTER => "[footer]".to_owned(),
-            _ => "[field]".to_owned(),
+            special::PAGE_NUMBER => self.language.say("[page number]", ""),
+            special::DATE => self.clock.date_text(self.language),
+            special::TIME => self.clock.time_text(self.language),
+            special::GRAPHIC => self.language.say("[picture]", ""),
+            special::HEADER => self.language.say("[header]", ""),
+            special::FOOTER => self.language.say("[footer]", ""),
+            _ => self.language.say("[field]", ""),
         })
     }
 }

@@ -14,6 +14,7 @@ use crate::layout::Metrics;
 use crate::mac_roman;
 use crate::navigate::Layout;
 use crate::units::Twips;
+use crate::words::Language;
 
 /// How long a text may be: its length and that of its formats are words.
 const MOST_TEXT: usize = 30_000;
@@ -70,7 +71,7 @@ pub struct Written {
 
 impl Written {
     /// What the user is told once the copy is saved, if there is anything to tell.
-    pub fn said(&self) -> Option<String> {
+    pub fn said(&self, language: Language) -> Option<String> {
         let marks = match self.unknown {
             0 => None,
             1 => {
@@ -82,15 +83,18 @@ impl Written {
         };
         let bands = match self.others {
             [false, false] => None,
-            [true, false] => Some("one header for all pages, so the copy has only the first"),
-            [false, true] => Some("one footer for all pages, so the copy has only the first"),
-            [true, true] => {
-                Some("one header and one footer for all pages, so the copy has only the first ones")
-            }
+            [true, false] => Some("MacWrite has one header for all pages, so the copy has only the first."),
+            [false, true] => Some("MacWrite has one footer for all pages, so the copy has only the first."),
+            [true, true] => Some(
+                "MacWrite has one header and one footer for all pages, so the copy has only the first ones.",
+            ),
         };
-        let said: Vec<String> =
-            marks.into_iter().chain(bands.map(|bands| format!("MacWrite has {bands}."))).collect();
-        (!said.is_empty()).then(|| said.join(" ") + " The document itself has not changed.")
+        let mut said: Vec<String> = marks.into_iter().chain(bands.map(str::to_owned)).collect();
+        if said.is_empty() {
+            return None;
+        }
+        said.push("The document itself has not changed.".to_owned());
+        Some(said.iter().map(|text| language.say(text, "")).collect::<Vec<_>>().join(" "))
     }
 }
 

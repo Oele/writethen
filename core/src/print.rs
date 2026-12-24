@@ -1096,7 +1096,10 @@ mod tests {
             // Date and time fields print the time of printing, which the job's header gives
             // (P16): "/CreationDate(8:02 AM Wednesday, December 23, 2026)".
             let clock = creation_date(&ps).unwrap_or_default();
-            let (date, time) = (clock.date_text(), clock.time_text());
+            let (date, time) = (
+                clock.date_text(crate::words::Language::default()),
+                clock.time_text(crate::words::Language::default()),
+            );
             let printing = crate::layout::Shown {
                 metrics: &metrics,
                 markers: false,

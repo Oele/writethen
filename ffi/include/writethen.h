@@ -37,6 +37,17 @@ typedef struct WtMetrics {
                               const char *text);
 } WtMetrics;
 
+/* The language of WriteThen's own texts, the same for every session: wt_set_language takes a code as the
+   system gives it ("nl", "nl-BE"; English where there is no table of it), and whether to use a Mac's words where
+   others have their own. wt_languages_json: [{"code":"en","name":"English"},{"code":"nl","name":"Nederlands"},…].
+   wt_say: what an English text is in it, NULL for the same; a text with a name or a number filled in is known by the
+   words round it; `context` is for a word with more than one meaning (i18n/README.md), "" for none. The core uses it
+   itself for the names of WriteNow's own styles, a style's definition, the colours' names, dates and times, what a
+   merge says and what a screen reader is given; the other texts here are in English. Free with wt_string_free. */
+void wt_set_language(const char *code, bool mac);
+char *wt_languages_json(void);
+char *wt_say(const char *text, const char *context);
+
 typedef struct WtSession WtSession;
 
 WtSession *wt_session_new(WtMetrics metrics);
@@ -278,7 +289,7 @@ void wt_set_habits(WtSession *session, bool today);
 void wt_undo(WtSession *session);
 char *wt_redo_item(WtSession *session);
 void wt_redo(WtSession *session);
-/* The titles of the menu items that are dimmed as things are, ["Cut",…], by WriteNow's names; their
+/* The titles of the menu items that are dimmed as things are, ["Cut",…], in English, by WriteNow's names; their
    keys do nothing either. */
 char *wt_dimmed_json(WtSession *session);
 /* wt_clear: Edit ▸ Clear. wt_count_json: what Edit ▸ Count… shows, {"of","words","characters",

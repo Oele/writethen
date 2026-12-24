@@ -28,9 +28,10 @@ pub unsafe extern "C" fn wt_merge_new(
 ) -> *mut WtMerge {
     let Some(letter) = (unsafe { crate::session(letter) }) else { return std::ptr::null_mut() };
     let number = |n: i32| usize::try_from(n).ok();
-    let Some(merge) = Merge::new(letter.document(), number(from), number(to)) else {
+    let Some(mut merge) = Merge::new(letter.document(), number(from), number(to)) else {
         return std::ptr::null_mut();
     };
+    merge.language = letter.language;
     Box::into_raw(Box::new(WtMerge(merge, ShellMetrics::new(metrics), String::new())))
 }
 
@@ -62,7 +63,10 @@ pub unsafe extern "C" fn wt_merge_step(merge: *mut WtMerge) -> *mut c_char {
             )
         }
         Step::Problem(problem) => {
-            format!(r#"{{"kind":"problem","message":{}}}"#, json_string(problem.message()))
+            format!(
+                r#"{{"kind":"problem","message":{}}}"#,
+                json_string(&merge.language.say(problem.message(), ""))
+            )
         }
     })
 }

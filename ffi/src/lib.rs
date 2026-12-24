@@ -16,7 +16,7 @@ use metrics::ShellMetrics;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_void};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 use writethen_core::arrangement::Arrangement;
 use writethen_core::count::Counted;
 use writethen_core::document::{Document, Numbering, Paper, Position};
@@ -37,6 +37,7 @@ use writethen_core::spelling::Words;
 use writethen_core::units::Twips;
 use writethen_core::view::{Piece, Spread, View};
 use writethen_core::wn2;
+use writethen_core::words::Language;
 
 /// QuickDraw's style bits, as the shell's measuring functions get them.
 pub const WT_BOLD: u8 = 1;
@@ -382,8 +383,56 @@ pub unsafe extern "C" fn wt_session_free(session: *mut WtSession) {
     }
 }
 
+/// The language of what is shown, the same in every session.
+static LANGUAGE: RwLock<Language> = RwLock::new(Language::ENGLISH);
+
+fn language() -> Language {
+    *LANGUAGE.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Sets the language that WriteThen's own texts are shown in, by its code as the system gives it ("nl",
+/// "en-GB"); English where there is no table of it. `mac` is whether to use a Mac's words where others have
+/// their own.
+///
+/// # Safety
+/// `code` must be a null-terminated UTF-8 string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_set_language(code: *const c_char, mac: bool) {
+    let code = unsafe { text(code) }.unwrap_or_default();
+    *LANGUAGE.write().unwrap_or_else(PoisonError::into_inner) = Language::find(code, mac);
+}
+
+/// The languages there are, each by its own name: `[{"code":"en","name":"English"},{"code":"nl",…},…]`.
+#[unsafe(no_mangle)]
+pub extern "C" fn wt_languages_json() -> *mut c_char {
+    let all = std::iter::once(("en", "English")).chain(Language::all());
+    let all = all.map(|(code, name)| format!(r#"{{"code":"{code}","name":{}}}"#, json_string(name)));
+    into_c(format!("[{}]", all.collect::<Vec<_>>().join(",")))
+}
+
+/// What an English text of WriteThen's is in the language set, null where that has no other: a text with a
+/// name or number filled in is known by the words round it. `context` is for a word that means one thing in
+/// one place and another elsewhere (i18n/README.md), "" for none.
+///
+/// # Safety
+/// Both must be null-terminated UTF-8 strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_say(text: *const c_char, context: *const c_char) -> *mut c_char {
+    let [Some(text), Some(context)] = [text, context].map(|s| unsafe { self::text(s) }) else {
+        return std::ptr::null_mut();
+    };
+    language().find_text(text, context).map_or(std::ptr::null_mut(), into_c)
+}
+
 unsafe fn session<'a>(session: *mut WtSession) -> Option<&'a mut Session<ShellMetrics>> {
-    unsafe { session.as_mut() }.map(|s| &mut s.0)
+    unsafe { whole(session) }.map(|s| &mut s.0)
+}
+
+/// A session with what goes with it, in the language set.
+unsafe fn whole<'a>(session: *mut WtSession) -> Option<&'a mut WtSession> {
+    let there = unsafe { session.as_mut() }?;
+    there.0.language = language();
+    Some(there)
 }
 
 unsafe fn text<'a>(s: *const c_char) -> Option<&'a str> {
@@ -561,7 +610,7 @@ fn styles_json(s: &Session<ShellMetrics>) -> String {
             );
             format!(
                 r#"{{"kind":"{kind}","name":{},"selected":{},"editing":{},"number":{},"fixed":{},"affects":{affects},"key":{},"next":{},"based_on":{},"bases":{:?},"transparent":{},"marker":{},"definition":[{}]}}"#,
-                json_string(&d.name),
+                json_string(&s.language.style_name(&d.name)),
                 d.all,
                 d.editing.is_some(),
                 d.editing.unwrap_or(0),
@@ -587,8 +636,8 @@ fn styles_json(s: &Session<ShellMetrics>) -> String {
                     None => "null".to_owned(),
                     Some(n) => {
                         let depth = depths.iter().find(|d| d.0 == *n).map_or(0, |d| d.2);
-                        let name = s.styles().get(*n).map(|st| st.name.clone()).unwrap_or_default();
-                        format!(r#"{{"number":{n},"name":{},"depth":{depth}}}"#, json_string(&name))
+                        let name = json_string(&s.style_name(*n));
+                        format!(r#"{{"number":{n},"name":{name},"depth":{depth}}}"#)
                     }
                 })
                 .collect();
@@ -692,14 +741,15 @@ pub unsafe extern "C" fn wt_style_dialog_choose(session: *mut WtSession, key: i3
     }
 }
 
-/// The name in a style's dialog, instead of typing it with wt_type; WriteNow's own styles keep theirs.
+/// The name in a style's dialog, instead of typing it with wt_type; WriteNow's own styles keep theirs. A name
+/// that WriteThen gave is English in the document, whatever the language.
 ///
 /// # Safety
 /// `session` must be a live session; `name` must be a null-terminated UTF-8 string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_style_dialog_name(session: *mut WtSession, name: *const c_char) {
     if let (Some(s), Some(name)) = (unsafe { self::session(session) }, unsafe { self::text(name) }) {
-        s.name_style(name);
+        s.name_style(&s.language.style_named(name));
     }
 }
 
@@ -1123,7 +1173,7 @@ pub unsafe extern "C" fn wt_ruler_fixed(session: *mut WtSession, fixed: bool, ke
 pub unsafe extern "C" fn wt_palette_json(session: *mut WtSession, cells: bool) -> *mut c_char {
     let Some(s) = (unsafe { self::session(session) }) else { return std::ptr::null_mut() };
     let told = |c: writethen_core::format::Rgb| {
-        let name = json_string(&writethen_core::definition::color_name(c));
+        let name = json_string(&s.language.say(&writethen_core::definition::color_name(c), "colour"));
         format!(r#"{{"color":[{},{},{}],"name":{name}}}"#, c.red, c.green, c.blue)
     };
     let all = (0..11)
@@ -1394,7 +1444,7 @@ pub unsafe extern "C" fn wt_redo(session: *mut WtSession) {
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_view_json(session: *mut WtSession) -> *mut c_char {
-    unsafe { session.as_mut() }.map_or(std::ptr::null_mut(), |WtSession(s, pictures, ..)| {
+    unsafe { whole(session) }.map_or(std::ptr::null_mut(), |WtSession(s, pictures, ..)| {
         let kind = match s.view_kind {
             ViewKind::Document => "document",
             ViewKind::HeaderFooter => "headerfooter",
@@ -1699,7 +1749,7 @@ unsafe fn give_pixels(image: Option<pict::Image>, width: *mut u32, height: *mut 
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_picture_json(session: *mut WtSession, id: usize) -> *mut c_char {
-    let Some(WtSession(s, Pictures(all, drawn, _), ..)) = (unsafe { session.as_mut() }) else {
+    let Some(WtSession(s, Pictures(all, drawn, _), ..)) = (unsafe { whole(session) }) else {
         return std::ptr::null_mut();
     };
     let pict = id.checked_sub(1).and_then(|i| all.get(i));
@@ -1721,7 +1771,7 @@ pub unsafe extern "C" fn wt_picture_pixels(
     width: *mut u32,
     height: *mut u32,
 ) -> *mut u8 {
-    let drawn = unsafe { session.as_mut() }.and_then(|s| s.1.1.as_mut()).filter(|(drawn, _)| *drawn == id);
+    let drawn = unsafe { whole(session) }.and_then(|s| s.1.1.as_mut()).filter(|(drawn, _)| *drawn == id);
     let image = drawn.and_then(|(_, picture)| match picture.layers.get_mut(layer)? {
         Layer::Paint { image, .. } | Layer::Invert { image, .. } if !image.rgba.is_empty() => {
             Some(pict::Image { rgba: std::mem::take(&mut image.rgba), ..*image })
@@ -1774,7 +1824,7 @@ fn picture_json(picture: &Picture) -> String {
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_pictures_json(session: *mut WtSession, of: i32) -> *mut c_char {
-    let Some(WtSession(s, pictures, ..)) = (unsafe { session.as_mut() }) else {
+    let Some(WtSession(s, pictures, ..)) = (unsafe { whole(session) }) else {
         return std::ptr::null_mut();
     };
     let doc = if of == 1 { Some(s.document()) } else { s.clipboard_document() };
@@ -1797,7 +1847,7 @@ pub unsafe extern "C" fn wt_pictures_json(session: *mut WtSession, of: i32) -> *
 /// `session` must be a live session and `data` point at `len` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_picture_png(session: *mut WtSession, id: usize, data: *const u8, len: usize) {
-    if let (Some(s), false) = (unsafe { session.as_mut() }, data.is_null()) {
+    if let (Some(s), false) = (unsafe { whole(session) }, data.is_null()) {
         s.1.2.insert(id, unsafe { std::slice::from_raw_parts(data, len) }.into());
     }
 }
@@ -2196,10 +2246,11 @@ pub unsafe extern "C" fn wt_save(session: *mut WtSession, len: *mut usize) -> *m
 /// `session` must be a live session and `len` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_save_older(session: *mut WtSession, len: *mut usize) -> *mut u8 {
-    let Some(WtSession(s, _, _, kept)) = (unsafe { session.as_mut() }) else { return std::ptr::null_mut() };
+    let Some(WtSession(s, _, _, kept)) = (unsafe { whole(session) }) else { return std::ptr::null_mut() };
     let doc = s.document();
     let older = wn2::write_at(&doc, &s.place());
-    kept.said = if older.is_some() { wn2::said(&doc) } else { Some(wn2::TOO_LARGE.to_owned()) };
+    kept.said =
+        if older.is_some() { wn2::said(&doc, s.language) } else { Some(s.language.say(wn2::TOO_LARGE, "")) };
     older.map_or(std::ptr::null_mut(), |bytes| unsafe { give_bytes(bytes, len) })
 }
 
@@ -2209,13 +2260,13 @@ pub unsafe extern "C" fn wt_save_older(session: *mut WtSession, len: *mut usize)
 /// `session` must be a live session and `len` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_save_macwrite(session: *mut WtSession, len: *mut usize) -> *mut u8 {
-    let Some(WtSession(s, _, _, kept)) = (unsafe { session.as_mut() }) else { return std::ptr::null_mut() };
+    let Some(WtSession(s, _, _, kept)) = (unsafe { whole(session) }) else { return std::ptr::null_mut() };
     let (bytes, said) = match macwrite::write(&s.document(), s.metrics()) {
         Ok(copy) => {
-            let said = copy.said();
+            let said = copy.said(s.language);
             (Some(copy.bytes), said)
         }
-        Err(refused) => (None, Some(refused.to_string())),
+        Err(refused) => (None, Some(s.language.say(&refused.to_string(), ""))),
     };
     kept.said = said;
     bytes.map_or(std::ptr::null_mut(), |bytes| unsafe { give_bytes(bytes, len) })
@@ -2267,7 +2318,7 @@ pub unsafe extern "C" fn wt_changed(session: *mut WtSession) -> bool {
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_saved(session: *mut WtSession) {
-    if let Some(WtSession(s, _, saved, kept)) = unsafe { session.as_mut() } {
+    if let Some(WtSession(s, _, saved, kept)) = unsafe { whole(session) } {
         s.end_typing();
         let before = std::mem::replace(saved, s.document());
         let at = kept.saved.unwrap_or(Selection::caret(Position::new(0, 0)));
@@ -2283,7 +2334,7 @@ pub unsafe extern "C" fn wt_saved(session: *mut WtSession) {
 /// `session` must be a live session and `len` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_copy(session: *mut WtSession, len: *mut usize) -> *mut u8 {
-    let Some(WtSession(s, _, _, kept)) = (unsafe { session.as_mut() }) else { return std::ptr::null_mut() };
+    let Some(WtSession(s, _, _, kept)) = (unsafe { whole(session) }) else { return std::ptr::null_mut() };
     let now = s.document();
     if kept.copied.as_ref() == Some(&now) {
         unsafe { *len = 0 };
@@ -2301,7 +2352,7 @@ pub unsafe extern "C" fn wt_copy(session: *mut WtSession, len: *mut usize) -> *m
 /// `session` must be a live session and `file` null or point at `len` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_brought_back(session: *mut WtSession, file: *const u8, len: usize) {
-    let Some(WtSession(s, _, saved, kept)) = (unsafe { session.as_mut() }) else { return };
+    let Some(WtSession(s, _, saved, kept)) = (unsafe { whole(session) }) else { return };
     let bytes = (!file.is_null()).then(|| unsafe { std::slice::from_raw_parts(file, len) });
     let copied = Some(s.document());
     let was = bytes.and_then(|bytes| Some((writethen_core::wn::read(bytes).ok()?, bytes)));
@@ -2338,7 +2389,7 @@ pub unsafe extern "C" fn wt_revert_item(session: *mut WtSession) -> i32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_revert(session: *mut WtSession) {
     let item = unsafe { wt_revert_item(session) };
-    let Some(WtSession(s, _, saved, kept)) = (unsafe { session.as_mut() }) else { return };
+    let Some(WtSession(s, _, saved, kept)) = (unsafe { whole(session) }) else { return };
     match (item, kept.saved, &kept.backup) {
         (1, at, _) => {
             s.revert(saved.clone(), at.unwrap_or(Selection::caret(Position::new(0, 0))));
@@ -2398,7 +2449,7 @@ pub unsafe extern "C" fn wt_clipboard_text(session: *mut WtSession, kind: i32) -
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_clipboard_rtfd_json(session: *mut WtSession) -> *mut c_char {
-    let Some(WtSession(s, pictures, ..)) = (unsafe { session.as_mut() }) else {
+    let Some(WtSession(s, pictures, ..)) = (unsafe { whole(session) }) else {
         return std::ptr::null_mut();
     };
     let files = RefCell::new(Vec::new());
@@ -2721,10 +2772,10 @@ fn cell_box_json(b: &print::CellBox) -> String {
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_print_json(session: *mut WtSession) -> *mut c_char {
-    let Some(WtSession(s, pictures, ..)) = (unsafe { session.as_mut() }) else { return std::ptr::null_mut() };
+    let Some(WtSession(s, pictures, ..)) = (unsafe { whole(session) }) else { return std::ptr::null_mut() };
     let doc = s.document();
     // Date and time fields print the time of printing (P16).
-    let (date, time) = (s.clock.date_text(), s.clock.time_text());
+    let (date, time) = (s.clock.date_text(s.language), s.clock.time_text(s.language));
     let metrics = printing(s.metrics(), &date, &time);
     let pages: Vec<String> = print::print(&doc, &metrics)
         .iter()

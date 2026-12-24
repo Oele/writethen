@@ -6,6 +6,7 @@ use crate::document::{Break, Document, Marks, Position, Story, special};
 use crate::layout::Metrics;
 use crate::print::{Home, Part};
 use crate::session::{document_put_in, slot};
+use crate::words::Language;
 
 /// The fields of the data document's records (MG1).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -144,6 +145,8 @@ pub struct Merge {
     merged: Option<Document>,
     done: bool,
     copy: Copy,
+    /// The language of its questions and of what it says is wrong.
+    pub language: Language,
 }
 
 /// The most documents a letter takes in. One that includes itself would never end, as it does not
@@ -206,8 +209,8 @@ enum Operator {
 }
 
 /// What a merge writes into the letter where something is wrong.
-fn note(problem: Problem) -> String {
-    format!(" *** {} *** ", problem.message())
+fn note(problem: Problem, language: Language) -> String {
+    format!(" *** {} *** ", language.say(problem.message(), ""))
 }
 
 impl Merge {
@@ -230,6 +233,7 @@ impl Merge {
             asked: false,
             merged: None,
             done: false,
+            language: Language::default(),
         })
     }
 
@@ -295,7 +299,11 @@ impl Merge {
         let answer = self.answer.take();
         self.asked = answer.is_none();
         answer.ok_or_else(|| Step::Ask {
-            message: if message.is_empty() { format!("What is the value of {name}?") } else { message },
+            message: if message.is_empty() {
+                self.language.say(&format!("What is the value of {name}?"), "")
+            } else {
+                message
+            },
             before: self.kept(&name).unwrap_or_default().to_owned(),
         })
     }
@@ -337,7 +345,7 @@ impl Merge {
         let at = after(tag.start, &tag.text[..at], '«'.len_utf8());
         self.copy.at = tag.end;
         let end = self.copy.story().paragraphs[tag.end.paragraph].text().len() - tag.end.offset;
-        self.copy.write(at, &note(problem));
+        self.copy.write(at, &note(problem, self.language));
         let len = self.copy.story().paragraphs[tag.end.paragraph].text().len();
         self.copy.at.offset = len - end;
         Step::Problem(problem)
@@ -368,7 +376,7 @@ impl Merge {
             // The error comes after the IF's text, whose tag is gone (MG2 ifopen).
             self.copy.open -= 1;
             let at = self.copy.end();
-            self.copy.at = self.copy.write(at, &note(Problem::OpenIf));
+            self.copy.at = self.copy.write(at, &note(Problem::OpenIf, self.language));
             return Some(Step::Problem(Problem::OpenIf));
         }
         if self.copy.next_part(metrics) {
@@ -1017,8 +1025,8 @@ mod tests {
         let wrong = |letter: &str, problem: Problem| {
             let (steps, out) = run(letter, one, [None, None], &[]);
             assert_eq!(steps, [Step::Problem(problem)]);
-            assert_eq!(out.matches(&note(problem)).count(), 1);
-            out.replace(&note(problem), "#")
+            assert_eq!(out.matches(&note(problem, Language::default())).count(), 1);
+            out.replace(&note(problem, Language::default()), "#")
         };
         assert_eq!(wrong("«Nane» «Name»", Problem::NoField), "«Nane#» Ann");
         assert_eq!(wrong("«ELSE»«Name»", Problem::StrayElse), "«ELSE#»Ann");
@@ -1037,7 +1045,10 @@ mod tests {
         // Stopped at a problem, the letter keeps the commands behind it.
         let mut merge = Merge::new(text("«Name»«IF City»."), None, None).unwrap();
         assert_eq!(merge.step(&ScreenMetrics::default()), Step::Problem(Problem::NoField));
-        assert_eq!(merge.finish().body.text(), format!("«Name{}»«IF City».", note(Problem::NoField)));
+        assert_eq!(
+            merge.finish().body.text(),
+            format!("«Name{}»«IF City».", note(Problem::NoField, Language::default()))
+        );
         // Stopped at a question, it is an empty page.
         let mut merge = Merge::new(text("Dear «ASK Word =?»you."), None, None).unwrap();
         let ask = Step::Ask { message: "What is the value of word?".into(), before: String::new() };
@@ -1049,7 +1060,10 @@ mod tests {
         merge.provide("people", Some(text("Name")));
         assert_eq!(merge.step(&ScreenMetrics::default()), Step::Problem(Problem::NoData));
         assert_eq!(merge.step(&ScreenMetrics::default()), Step::Done);
-        assert_eq!(merge.finish().body.text(), format!("«DATA people{}»", note(Problem::NoData)));
+        assert_eq!(
+            merge.finish().body.text(),
+            format!("«DATA people{}»", note(Problem::NoData, Language::default()))
+        );
     }
 
     /// Merges documents WriteThen made for the experiments MG1 to MG3 and compares the result with

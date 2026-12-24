@@ -5,6 +5,7 @@ use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind
 use crate::session::palette;
 use crate::style::affects;
 use crate::units::Twips;
+use crate::words::Language;
 
 /// What a definition is written from.
 #[derive(Clone, Copy, Debug)]
@@ -18,6 +19,8 @@ pub struct Definition<'a> {
     pub base: Option<&'a str>,
     /// Whether a character style leaves the text's other styles as they are.
     pub transparent: bool,
+    /// The language to write it in.
+    pub language: Language,
 }
 
 impl Definition<'_> {
@@ -27,11 +30,11 @@ impl Definition<'_> {
         let (chars, para) = (self.char_lines(), self.para_lines());
         let mut lines = Vec::new();
         if let Some(base) = self.base {
-            lines.push(Some(format!("Based on: {base}")));
+            lines.push(Some(self.say(&format!("Based on: {}", self.language.style_name(base)))));
             if chars.is_empty() && para.is_empty() {
                 return lines;
             }
-            lines.extend([Some("  with the following changes:".to_owned()), None]);
+            lines.extend([Some(self.say("  with the following changes:")), None]);
         }
         let both = !chars.is_empty() && !para.is_empty();
         lines.extend(chars.into_iter().map(Some));
@@ -42,34 +45,42 @@ impl Definition<'_> {
         lines
     }
 
+    fn say(&self, text: &str) -> String {
+        self.language.say(text, "definition")
+    }
+
     fn char_lines(&self) -> Vec<String> {
         let f = self.chars;
         let sets = |bit: u32| self.sets.0 & bit == bit;
         let mut lines = Vec::new();
         if sets(affects::FONT) {
-            lines.push(format!("Font = {}", f.font));
+            lines.push(self.say(&format!("Font = {}", f.font)));
         }
         if sets(affects::SIZE) {
-            lines.push(format!("Size = {} pt.", f.size));
+            lines.push(self.say(&format!("Size = {} pt.", f.size)));
         }
         if sets(affects::STYLE) {
-            let styles = style_names(f);
+            let styles: Vec<String> = style_names(f).iter().map(|name| self.say(name)).collect();
             if styles.is_empty() {
-                lines.push(format!("Style = Plain{}", if self.transparent { " (transparent)" } else { "" }));
+                lines.push(self.say(if self.transparent {
+                    "Style = Plain (transparent)"
+                } else {
+                    "Style = Plain"
+                }));
             } else {
-                push_list(&mut lines, "Style = ", styles);
+                push_list(&mut lines, &self.say("Style = "), styles);
                 if self.transparent {
-                    lines.push("  (other styles transparent)".to_owned());
+                    lines.push(self.say("  (other styles transparent)"));
                 }
             }
         }
         if sets(affects::COLOR) {
-            lines.push(format!("Color = {}", color_name(f.color)));
+            lines.push(self.say(&format!("Color = {}", color_name(f.color))));
         }
         if sets(affects::SUPER_SUB) {
             lines.push(match f.vertical.shift() {
-                0 => "Super/Subscript = None".to_owned(),
-                n => format!("Super/Subscript = {n} pt."),
+                0 => self.say("Super/Subscript = None"),
+                n => self.say(&format!("Super/Subscript = {n} pt.")),
             });
         }
         lines
@@ -80,31 +91,29 @@ impl Definition<'_> {
         let sets = |bit: u16| self.sets.1 & bit == bit;
         let mut lines = Vec::new();
         if sets(affects::LEFT_MARGIN) {
-            lines.push(format!("Left margin = {} in.", inches(p.left_margin)));
+            lines.push(self.say(&format!("Left margin = {} in.", inches(p.left_margin))));
         }
         if sets(affects::FIRST_LINE) {
-            lines.push(format!("First line indent = {} in.", inches(p.first_line)));
+            lines.push(self.say(&format!("First line indent = {} in.", inches(p.first_line))));
         }
         if sets(affects::RIGHT_MARGIN) {
-            lines.push(format!("Right margin = {} in.", inches(p.right_margin)));
+            lines.push(self.say(&format!("Right margin = {} in.", inches(p.right_margin))));
         }
         if sets(affects::ALIGNMENT) {
-            lines.push(format!(
-                "Alignment = {}",
-                match p.alignment {
-                    Alignment::Left => "Left",
-                    Alignment::Center => "Center",
-                    Alignment::Right => "Right",
-                    Alignment::Justify => "Justified",
-                }
-            ));
+            let kind = match p.alignment {
+                Alignment::Left => "Left",
+                Alignment::Center => "Center",
+                Alignment::Right => "Right",
+                Alignment::Justify => "Justified",
+            };
+            lines.push(self.say(&format!("Alignment = {kind}")));
         }
         if sets(affects::LINE_SPACING) {
             let (height, kind) = match p.line_spacing {
                 LineSpacing::Fixed(h) => (h, "Fixed"),
                 LineSpacing::Flexible(h) => (h, "Flexible"),
             };
-            lines.push(format!("Line spacing = {} pt. {kind}", rounded(height.as_points())));
+            lines.push(self.say(&format!("Line spacing = {} pt. {kind}", rounded(height.as_points()))));
         }
         if sets(affects::TABS) {
             let tabs: Vec<String> = p
@@ -117,13 +126,13 @@ impl Definition<'_> {
                         TabKind::Right => "Right",
                         TabKind::Decimal => "Decimal",
                     };
-                    format!("{} in. {kind}", inches(t.position))
+                    self.say(&format!("{} in. {kind}", inches(t.position)))
                 })
                 .collect();
             if tabs.is_empty() {
-                lines.push("Tabs = None".to_owned());
+                lines.push(self.say("Tabs = None"));
             } else {
-                push_list(&mut lines, "Tabs = ", tabs);
+                push_list(&mut lines, &self.say("Tabs = "), tabs);
             }
         }
         lines
@@ -219,6 +228,7 @@ mod tests {
             sets: (ALL_CHAR, ALL_PARA),
             base: None,
             transparent: false,
+            language: Language::default(),
         };
         assert_eq!(
             text(d),
@@ -273,6 +283,7 @@ mod tests {
             sets: (0, 0),
             base: Some("Body Style"),
             transparent: false,
+            language: Language::default(),
         };
         assert_eq!(text(d), ["Based on: Body Style"]);
         let head = ["Based on: Body Style", "  with the following changes:", "..."];
@@ -295,7 +306,15 @@ mod tests {
             vertical: VerticalPosition::Subscript(3),
             ..CharFormat::default()
         };
-        let d = Definition { chars: &chars, para: None, sets: (ALL_CHAR, 0), base: None, transparent: true };
+        let language = Language::default();
+        let d = Definition {
+            chars: &chars,
+            para: None,
+            sets: (ALL_CHAR, 0),
+            base: None,
+            transparent: true,
+            language,
+        };
         assert_eq!(
             text(d)[2..],
             [

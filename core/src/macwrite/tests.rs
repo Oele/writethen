@@ -837,7 +837,7 @@ fn what_macwrite_has_not() {
 
 /// What the user is told after a copy was saved.
 fn told(doc: &Document) -> Option<String> {
-    write(doc, &Even).unwrap().said()
+    write(doc, &Even).unwrap().said(crate::words::Language::ENGLISH)
 }
 
 #[test]
@@ -862,13 +862,16 @@ fn question_marks_are_told() {
     let three = "3 characters that MacWrite does not have became question marks in the copy. ";
     assert!(told(&doc).unwrap().starts_with(three));
     // WriteNow 2.2 has a record of what they are, which only WriteThen reads.
-    let older = crate::wn2::said(&doc).unwrap();
+    let older = crate::wn2::said(&doc, crate::words::Language::ENGLISH).unwrap();
     assert_eq!(
         older,
         "WriteNow shows question marks for 3 characters that it does not have. \
          WriteThen still shows them in the copy."
     );
-    assert_eq!(crate::wn2::said(&Document::from_text("café a\u{ad}b €", false)), None);
+    assert_eq!(
+        crate::wn2::said(&Document::from_text("café a\u{ad}b €", false), crate::words::Language::ENGLISH),
+        None
+    );
 }
 
 #[test]

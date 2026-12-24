@@ -252,6 +252,9 @@ pub struct Session<M: Metrics> {
     pub drop_changes: bool,
     /// The date and time Insert Date/Time… uses; the shell keeps it current.
     pub clock: crate::clock::Clock,
+    /// The language of what is shown: of dates and times, and of what the core says of styles. A document has nothing
+    /// of it.
+    pub language: crate::words::Language,
     /// The Insert Date/Time… dialog's choices: open while `date_time_open`, and kept for the
     /// next time (MK1: it opened with Updating Marker chosen after a marker was inserted).
     pub date_time: DateTimeChoice,
@@ -620,6 +623,7 @@ impl<M: Metrics> Session<M> {
             drop_changes: false,
             centimetres: false,
             clock: crate::clock::Clock::default(),
+            language: crate::words::Language::default(),
             date_time: DateTimeChoice::default(),
             date_time_open: false,
             framed: None,
@@ -1813,11 +1817,9 @@ impl<M: Metrics> Session<M> {
         let current = self.paragraph_style();
         let styles = &self.rest.styles;
         styles
-            .paragraph_menu()
+            .paragraph_menu_in(self.language)
             .into_iter()
-            .map(|(n, depth)| {
-                (n, styles.get(n).map_or(String::new(), |s| s.name.clone()), depth, n == current)
-            })
+            .map(|(n, depth)| (n, self.style_name(n), depth, n == current))
             .collect()
     }
 
@@ -1830,14 +1832,9 @@ impl<M: Metrics> Session<M> {
     /// then the document's own, each with its name and whether it is checked (CS1).
     pub fn character_styles_menu(&self) -> Vec<(u8, String, bool)> {
         let current = self.character_style();
-        let styles = &self.rest.styles;
-        std::iter::once((0, "No Character Style".to_owned(), current == 0))
-            .chain(
-                styles
-                    .character_menu()
-                    .into_iter()
-                    .map(|n| (n, styles.get(n).map_or(String::new(), |s| s.name.clone()), n == current)),
-            )
+        let own = self.rest.styles.character_menu(self.language);
+        std::iter::once((0, self.language.style_name("No Character Style"), current == 0))
+            .chain(own.into_iter().map(|n| (n, self.style_name(n), n == current)))
             .collect()
     }
 
@@ -1845,9 +1842,13 @@ impl<M: Metrics> Session<M> {
     /// its own (ST1, ST2, CS1): the paragraph style's name, and the character style's of the
     /// first selected character, empty for none.
     pub fn style_bar(&self) -> Option<(String, String)> {
-        let styles = &self.rest.styles;
-        let name = |n: u8| styles.get(n).map_or(String::new(), |s| s.name.clone());
-        styles.has_own().then(|| (name(self.paragraph_style()), name(self.character_style())))
+        let own = self.rest.styles.has_own();
+        own.then(|| (self.style_name(self.paragraph_style()), self.style_name(self.character_style())))
+    }
+
+    /// What a style is called on the screen, empty for none.
+    pub fn style_name(&self, number: u8) -> String {
+        self.rest.styles.get(number).map_or(String::new(), |s| self.language.style_name(&s.name))
     }
 
     /// The format a character gets in paragraph style `para`: the style's characters, or, for
@@ -2061,6 +2062,7 @@ impl<M: Metrics> Session<M> {
                 sets,
                 base: name(d.based_on),
                 transparent: d.transparent,
+                language: self.language,
             }
             .lines();
         }
@@ -2071,6 +2073,7 @@ impl<M: Metrics> Session<M> {
             sets: (s.char_sets, s.para_sets),
             base: name(s.based_on),
             transparent: s.transparent(),
+            language: self.language,
         }
         .lines()
     }
@@ -2185,7 +2188,8 @@ impl<M: Metrics> Session<M> {
     /// paragraph use at 383,251 and Base this style on at 383,272; in the Character Style
     /// dialog Base this style on at 347,251.
     fn style_dialog_pick(&mut self, x: i32, y: i32, y2: i32) -> Result<(), String> {
-        let menu: Vec<u8> = self.rest.styles.paragraph_menu().into_iter().map(|(n, _)| n).collect();
+        let menu: Vec<u8> =
+            self.rest.styles.paragraph_menu_in(self.language).into_iter().map(|(n, _)| n).collect();
         let steps = (y2 - y + 8).div_euclid(16);
         let base_pick = matches!(
             (self.style_dialog.as_ref().map(|d| d.kind), x, y),
@@ -2255,8 +2259,10 @@ impl<M: Metrics> Session<M> {
     pub fn bases_offered(&self) -> Vec<u8> {
         let Some(dialog) = &self.style_dialog else { return Vec::new() };
         let mut menu: Vec<u8> = match dialog.kind {
-            StyleKind::Paragraph => self.rest.styles.paragraph_menu().into_iter().map(|(n, _)| n).collect(),
-            StyleKind::Character => self.rest.styles.character_menu(),
+            StyleKind::Paragraph => {
+                self.rest.styles.paragraph_menu_in(self.language).into_iter().map(|(n, _)| n).collect()
+            }
+            StyleKind::Character => self.rest.styles.character_menu(self.language),
         };
         menu.retain(|&n| self.offers_base(dialog, n));
         menu
@@ -2382,9 +2388,10 @@ impl<M: Metrics> Session<M> {
     /// dotted line if there are any, then the two footnote styles. `None` is a dotted line.
     pub fn style_list_rows(&self) -> Vec<Option<u8>> {
         let styles = &self.rest.styles;
-        let mut rows: Vec<Option<u8>> = styles.paragraph_menu().into_iter().map(|(n, _)| Some(n)).collect();
+        let mut rows: Vec<Option<u8>> =
+            styles.paragraph_menu_in(self.language).into_iter().map(|(n, _)| Some(n)).collect();
         rows.push(None);
-        let own = styles.character_menu();
+        let own = styles.character_menu(self.language);
         if !own.is_empty() {
             rows.extend(own.into_iter().map(Some));
             rows.push(None);
@@ -2395,7 +2402,7 @@ impl<M: Metrics> Session<M> {
                 styles.get(n).is_some_and(|s| s.kind == StyleKind::Character && !s.listed_character())
             })
             .collect();
-        notes.sort_by_key(|&n| styles.get(n).map(Style::in_order));
+        notes.sort_by_key(|&n| styles.get(n).map(|s| s.in_order(self.language)));
         rows.extend(notes.into_iter().map(Some));
         rows
     }
@@ -4025,7 +4032,7 @@ impl<M: Metrics> Session<M> {
         }
         self.kept_numbered(layout, |layout, notes| {
             let mut numbered = Layout::clone(layout);
-            let (date, time) = (self.clock.date_text(), self.clock.time_text());
+            let (date, time) = (self.clock.date_text(self.language), self.clock.time_text(self.language));
             let metrics = &self.shown(false, &date, &time);
             let doc = self.document();
             let view = PageView::of_layout(&doc.body, layout, &self.paper, notes);
@@ -4144,8 +4151,8 @@ impl<M: Metrics> Session<M> {
         self.date_time_open = false;
         let DateTimeChoice { time, marker } = self.date_time;
         let text = match (time, marker) {
-            (false, false) => self.clock.date_text(),
-            (true, false) => self.clock.time_text(),
+            (false, false) => self.clock.date_text(self.language),
+            (true, false) => self.clock.time_text(self.language),
             (false, true) => special::DATE.to_string(),
             (true, true) => special::TIME.to_string(),
         };
@@ -4767,7 +4774,7 @@ impl<M: Metrics> Session<M> {
         // (V2).
         let numbering = self.rest.numbering;
         let first_note = usize::from(numbering.first_note.max(1));
-        let (date, time) = (self.clock.date_text(), self.clock.time_text());
+        let (date, time) = (self.clock.date_text(self.language), self.clock.time_text(self.language));
         let markers = self.show_markers;
         let mut view = crate::view::view_with(
             (&main, &layout),
@@ -5783,7 +5790,7 @@ impl<M: Metrics> Session<M> {
                 None => &none,
             };
             let auto = self.rest.numbering.auto_notes;
-            let (date, time) = (self.clock.date_text(), self.clock.time_text());
+            let (date, time) = (self.clock.date_text(self.language), self.clock.time_text(self.language));
             let markers = self.show_markers;
             // In the Header/Footer View a page number field is always an icon (MK2).
             let iconic = |c: char| markers || c == special::PAGE_NUMBER;
@@ -6698,7 +6705,7 @@ impl<M: Metrics> Session<M> {
                 123 => self.new_paragraph_style(),
                 139 => self.remove_paragraph_changes(),
                 y if y >= 171 && (y - 171) % 16 == 0 => {
-                    let menu = self.rest.styles.paragraph_menu();
+                    let menu = self.rest.styles.paragraph_menu_in(self.language);
                     let (number, _) = menu
                         .get(((y - 171) / 16) as usize)
                         .copied()
@@ -6709,7 +6716,7 @@ impl<M: Metrics> Session<M> {
             },
             // A style chosen with Option held (ST12 optionmenu).
             "osubmenu" if (n(0)?, n(3)?) == (200, 123) && n(5)? >= 171 => {
-                let menu = self.rest.styles.paragraph_menu();
+                let menu = self.rest.styles.paragraph_menu_in(self.language);
                 let (number, _) = menu
                     .get(((n(5)? - 171) / 16) as usize)
                     .copied()

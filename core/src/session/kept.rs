@@ -19,6 +19,7 @@ use crate::print::StoryLines;
 use crate::screen::PageView;
 use crate::units::Twips;
 use crate::view::{EVERYWHERE, Rect, ViewLine};
+use crate::words::Language;
 
 /// What the lines of a paragraph depend on besides the paragraph, the width and the numbers.
 #[derive(Default, PartialEq)]
@@ -40,7 +41,7 @@ type Heights = Arc<Vec<Vec<f64>>>;
 pub(super) struct Kept {
     shows: Shows,
     /// What the date and time in it are of.
-    clock: Clock,
+    clock: (Clock, Language),
     /// The lines of paragraphs, by the width and whether page numbers are icons; of those that show numbers,
     /// with each set of them.
     lines: HashMap<(Twips, bool), HashMap<Paragraph, Vec<Numbered>>>,
@@ -156,12 +157,12 @@ impl<M: Metrics> Session<M> {
             fractional: self.metrics.fractional,
         };
         let mut kept = self.kept.borrow_mut();
-        if kept.clock != self.clock {
+        if kept.clock != (self.clock, self.language) {
             kept.forget_dated();
-            kept.clock = self.clock;
+            kept.clock = (self.clock, self.language);
         }
         if kept.shows != shows {
-            *kept = Kept { shows, clock: self.clock, ..Kept::default() };
+            *kept = Kept { shows, clock: (self.clock, self.language), ..Kept::default() };
         }
         kept
     }
@@ -194,7 +195,7 @@ impl<M: Metrics> Session<M> {
             return there.layout.clone();
         }
         let page_icons = !part.in_main_text();
-        let (date, time) = (&self.clock.date_text(), &self.clock.time_text());
+        let (date, time) = (&self.clock.date_text(self.language), &self.clock.time_text(self.language));
         let shown = &self.shown(page_icons, date, time);
         #[expect(clippy::mutable_key_type, reason = "a paragraph is equal, and has its hash, by its content")]
         let lines = kept.lines.entry((width, page_icons)).or_default();

@@ -3,6 +3,7 @@
 
 use crate::format::{Alignment, CharFormat, ParaFormat, Underline, VerticalPosition};
 use crate::units::Twips;
+use crate::words::Language;
 
 /// The numbers of the styles every document has.
 pub const BODY: u8 = 1;
@@ -389,8 +390,8 @@ impl Style {
 
     /// What the lists sort it by: its name whatever the case, and a name comes after those that begin
     /// with it (ST13 prefixes: Aaa, Aab, Aa and Zoom, Zoo, Zo).
-    pub(crate) fn in_order(&self) -> String {
-        self.name.to_lowercase() + "\u{10ffff}"
+    pub(crate) fn in_order(&self, language: Language) -> String {
+        language.style_name(&self.name).to_lowercase() + "\u{10ffff}"
     }
 
     /// Whether the Character Styles submenu lists it: the footnote styles are not (CS1).
@@ -545,13 +546,18 @@ impl StyleSheet {
     /// on none in alphabetical order, each followed by the styles based on it, indented, in
     /// the same order. Gives each style's number and depth.
     pub fn paragraph_menu(&self) -> Vec<(u8, usize)> {
+        self.paragraph_menu_in(Language::default())
+    }
+
+    /// The same with the names in a language, which gives them another order.
+    pub fn paragraph_menu_in(&self, language: Language) -> Vec<(u8, usize)> {
         let mut styles: Vec<(u8, &Style)> = self
             .numbers()
             .filter_map(|n| self.get(n).map(|s| (n, s)))
             .filter(|(_, s)| s.kind == StyleKind::Paragraph)
             .collect();
         // Backwards, as they are taken from the end of `next`.
-        styles.sort_by_key(|(n, s)| std::cmp::Reverse((s.in_order(), *n)));
+        styles.sort_by_key(|(n, s)| std::cmp::Reverse((s.in_order(language), *n)));
         let based_on = |base: u8, depth: usize| {
             styles.iter().filter(move |(_, s)| s.based_on == base).map(move |&(n, _)| (n, depth))
         };
@@ -584,10 +590,10 @@ impl StyleSheet {
 
     /// The Character Styles submenu's styles after No Character Style, in alphabetical order
     /// (CS1: the footnote styles are not listed).
-    pub fn character_menu(&self) -> Vec<u8> {
+    pub fn character_menu(&self, language: Language) -> Vec<u8> {
         let mut out: Vec<(u8, String)> = self
             .numbers()
-            .filter_map(|n| self.get(n).filter(|s| s.listed_character()).map(|s| (n, s.in_order())))
+            .filter_map(|n| self.get(n).filter(|s| s.listed_character()).map(|s| (n, s.in_order(language))))
             .collect();
         out.sort_by(|a, b| a.1.cmp(&b.1));
         out.into_iter().map(|(n, _)| n).collect()

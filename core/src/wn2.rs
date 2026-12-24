@@ -17,6 +17,7 @@ use crate::unicode::{Coded, Recorded, Written};
 use crate::units::Twips;
 use crate::wn::{self, Block, ReadError, record};
 use crate::wn_write::{para_fields, print_record, put_leader, put_text, record};
+use crate::words::Language;
 
 /// The two copies of the header, and how long each is. The blocks follow them.
 const HEADERS: [usize; 2] = [0x008, 0x104];
@@ -532,15 +533,20 @@ pub const TOO_LARGE: &str = "This operation cannot be completed because a pictur
 
 /// What the user is told once the copy is saved, if there is anything to tell: WriteNow has question marks for
 /// the characters that Mac OS Roman lacks, though the file has a record of what they are.
-pub fn said(doc: &Document) -> Option<String> {
+pub fn said(doc: &Document, language: Language) -> Option<String> {
     let of = |stories: &[Story]| -> usize { stories.iter().flat_map(|s| &s.paragraphs).map(unknown).sum() };
     let own = of(std::slice::from_ref(&doc.body));
-    let (count, still) = match own + of(&doc.headers) + of(&doc.footers) + of(&doc.footnotes) {
+    let said = match own + of(&doc.headers) + of(&doc.footers) + of(&doc.footnotes) {
         0 => return None,
-        1 => ("1 character that it does not have".to_owned(), "it"),
-        n => (format!("{n} characters that it does not have"), "them"),
+        1 => {
+            "WriteNow shows question marks for 1 character that it does not have. WriteThen still shows it in the copy."
+                .to_owned()
+        }
+        n => format!(
+            "WriteNow shows question marks for {n} characters that it does not have. WriteThen still shows them in the copy."
+        ),
     };
-    Some(format!("WriteNow shows question marks for {count}. WriteThen still shows {still} in the copy."))
+    Some(language.say(&said, ""))
 }
 
 /// How many characters of a paragraph, and of the table before it, Mac OS Roman lacks.
