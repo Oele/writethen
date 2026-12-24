@@ -19,7 +19,7 @@
 //! Setup's Number of Columns, `--wrap N` its Page Wrap Factor in points, `--start N` its Starting Page Number. With
 //! $WRITETHEN_LAB set, the heights the index blocks record come from the lab's screen font
 //! metrics; otherwise from a rough guess. `--older` writes WriteNow 2.2 instead of 4, and `--macwrite`
-//! MacWrite. IN may be a MacWrite document too. The window's place is that of the document read, or with
+//! MacWrite. IN may be an RTF or a MacWrite document too. The window's place is that of the document read, or with
 //! `--at P,N` at character N of paragraph P, both from 0, and with `--scroll N` that many points down (WP1).
 
 use writethen_core::document::{Break, Document, Pages, Paragraph, Position, Story, special};
@@ -29,7 +29,7 @@ use writethen_core::navigate::Selection;
 use writethen_core::place::WindowPlace;
 use writethen_core::session::Session;
 use writethen_core::units::Twips;
-use writethen_core::{format::CharFormat, macwrite, wn, wn_write, wn2};
+use writethen_core::{format::CharFormat, macwrite, rtf_read, wn, wn_write, wn2};
 
 /// Every character 7 pixels wide; heights from the size.
 struct Rough;
@@ -209,7 +209,8 @@ fn main() {
         Some(m) => m,
         None => &Rough,
     };
-    let doc = match macwrite::read(&data, metrics).ok_or(()).or_else(|()| wn2::read_any(&data)) {
+    let foreign = rtf_read::read(&data, &[], metrics).or_else(|| macwrite::read(&data, metrics));
+    let doc = match foreign.ok_or(()).or_else(|()| wn2::read_any(&data)) {
         Ok(doc) => doc,
         Err(wn::ReadError::NotWriteNow) => {
             let text = String::from_utf8_lossy(&data);
