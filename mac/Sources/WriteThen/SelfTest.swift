@@ -487,11 +487,12 @@ final class SelfTest {
         controller.window?.makeKeyAndOrderFront(nil)
         let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
         guard let front = document.windowControllers.first as? DocumentWindowController, let window = front.window else { return }
-        wait()
+        window.makeKeyAndOrderFront(nil)
+        wait { Windows.all.first === window }
         let before = Windows.all
         expect(before.count > 1 && before.first === window, "the new window is in front of \(before.count - 1) others")
         choose("Window", "Send Window Behind", in: front)
-        wait()
+        wait { Windows.all.last === window }
         expect(Windows.all.last === window && Windows.all.first === before[1], "Send Window Behind")
         window.makeKeyAndOrderFront(nil)
         for (classic, name) in [(true, "classic-2-windows"), (false, "9-windows")] {

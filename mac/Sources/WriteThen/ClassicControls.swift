@@ -194,7 +194,6 @@ final class ClassicField: NSTextField {
         // With a layout manager all of it is drawn in `draw`.
         _ = editor.layoutManager
         editor.isFieldEditor = true
-        editor.selectedTextAttributes = [.backgroundColor: NSColor.black, .foregroundColor: NSColor.white]
         editor.insertionPointColor = .black
         return editor
     }()
@@ -225,6 +224,12 @@ final class ClassicField: NSTextField {
     }
 
     private final class Editor: NSTextView {
+        /// AppKit sets its own whenever a field gets the keyboard.
+        override var selectedTextAttributes: [NSAttributedString.Key: Any] {
+            get { [.backgroundColor: NSColor.black, .foregroundColor: NSColor.white] }
+            set {}
+        }
+
         override func draw(_ dirty: NSRect) { Classic.plainly { _ in super.draw(dirty) } }
     }
 }

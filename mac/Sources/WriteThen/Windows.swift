@@ -47,7 +47,7 @@ enum Windows {
         let buttons = zip(Arrangement.allCases, names).map { arrangement, name in
             let button = NSButton(image: picture(of: arrangement), target: nil, action: nil)
             // In Classic the picture is all there is of it: black lines on white.
-            button.isBordered = !Look.isClassic
+            (button.bezelStyle, button.isBordered) = (.regularSquare, !Look.isClassic)
             button.setAccessibilityLabel(name)
             (button.toolTip, button.tag) = (name, arrangement.rawValue + 1)
             return button
