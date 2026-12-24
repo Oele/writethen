@@ -55,6 +55,7 @@ extension SelfTest {
             picture(window.contentView?.superview, "\(look)-dutch-1-window")
             controller.act { $0.key("alt+z") }
             sheets(controller, look)
+            if modern { ofToday(controller) }
             panels(controller, look)
             controller.act { $0.key("BackSpace") }
         }
@@ -108,6 +109,23 @@ extension SelfTest {
             expect(sizes == [[672, 504], [672, 504]], "\(look): the Dutch pictures of both looks: \(sizes ?? [])")
         }
         sheet(controller, "\(look)-dutch-2-sheet-look")
+    }
+
+    /// What only Modern has: the forms of a date, the question about a text file, and the kinds of file.
+    private func ofToday(_ controller: DocumentWindowController) {
+        let dates = DateChoice(controller.session)
+        let forms = dates.arrangedSubviews.compactMap { ($0 as? NSButton)?.title }
+        expect(forms.first?.range(of: #"^\d+ \p{Ll}+ \d{4}$"#, options: .regularExpression) != nil, "a date in Dutch: \(forms)")
+        let types = Document.types(classic: false)
+        expect(types.itemTitles.contains("Tekst met regeleinden"), "the kinds of file: \(types.itemTitles)")
+        let note = "This is the first line of a note, which goes on in\nthe second."
+        for view in [dates, types] + (Session.lineBreaks(in: note).map { [LineEnds($0)] } ?? []) as [NSView] {
+            view.setFrameSize(view.fittingSize)
+            view.layoutSubtreeIfNeeded()
+            speaks(view, "modern-dutch: \(Swift.type(of: view))")
+        }
+        let told = OtherKind(told: Session.told(of: "a.pdf", Data("%PDF-1.4".utf8), for: .open) ?? [])
+        expect(told.errorDescription?.contains("een pdf") == true, "a file it cannot open: \(told.errorDescription ?? "")")
     }
 
     private func sheet(_ controller: DocumentWindowController, _ name: String) {

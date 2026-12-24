@@ -1438,7 +1438,6 @@ impl Test {
         self.page(window, "a letter to merge", letter, json!(1)).await;
         self.menu(window, "File", "Merge…").await;
         self.button(window, "New Document").await;
-        self.answer(window, "Does the text file “Clients.txt” have line breaks inserted?", "No").await;
         let letters = self.newest(2).await;
         self.page(
             &letters,
@@ -1518,21 +1517,26 @@ impl Test {
             written == Err(format!("“nothing.wn” cannot be opened: {not_there}.")),
             "a file that is not there",
         );
-        fs::write(self.folder.join("notes.txt"), "One\nTwo\n\nThree").unwrap();
+        fs::write(
+            self.folder.join("notes.txt"),
+            "This is the first line of a note, which goes on in\nthe second.\n\nThree",
+        )
+        .unwrap();
         self.expect(
             self.app.show_path(self.folder.join("notes.txt")).is_ok(),
             "a text file from the desktop",
         );
         let notes = self.newest(2).await;
-        self.answer(&notes, "Does the text file “notes.txt” have line breaks inserted?", "Yes").await;
-        self.page(&notes, "its lines are joined", TEXT, json!("One Two\n\nThree")).await;
+        self.answer(&notes, "Where does a paragraph of “notes.txt” end?", "OK").await;
+        let joined = json!("This is the first line of a note, which goes on in the second.\n\nThree");
+        self.page(&notes, "its lines are joined", TEXT, joined.clone()).await;
         self.paper_of_the_region(&notes).await;
         self.menu(&notes, "Format", "Insert Date/Time…").await;
         self.button(&notes, "OK").await;
         let dated = format!("/\\d{{4}}/.test({TEXT})");
         self.page(&notes, "a date is in the text", &dated, json!(true)).await;
         self.press(&["ctrl+z"]).await;
-        self.page(&notes, "and it is gone", TEXT, json!("One Two\n\nThree")).await;
+        self.page(&notes, "and it is gone", TEXT, joined).await;
         self.press(&["ctrl+w"]).await;
         self.windows(1).await;
         fs::write(self.folder.join("noise"), [0, 1, 2, 3]).unwrap();

@@ -525,7 +525,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
             if done { return }
             if let image = NSImage(data: data) { return insert(image) }
             let text = try TextFile.text(data, of: url.lastPathComponent, for: .insert)
-            guard let breaks = TextFile.askLineBreaks(url.lastPathComponent) else { return }
+            guard let breaks = TextFile.askLineBreaks(url.lastPathComponent, text) else { return }
             act { $0.insert(text: text, lineBreaks: breaks) }
         } catch {
             presentError(error)

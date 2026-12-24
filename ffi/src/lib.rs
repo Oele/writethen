@@ -26,6 +26,7 @@ use writethen_core::format::{
     Alignment, CharFormat, LineSpacing, SomeRoom, TabKind, Underline, VerticalPosition,
 };
 use writethen_core::graphic::{Graphic, Handle, HorizontalLine};
+use writethen_core::line_breaks::LineBreaks;
 use writethen_core::mac_roman::shown_in;
 use writethen_core::macwrite;
 use writethen_core::navigate::Selection;
@@ -332,6 +333,26 @@ pub unsafe extern "C" fn wt_session_open_text_like(
         return std::ptr::null_mut();
     };
     start(Session::open_text_like(like, &at, doc, ShellMetrics::new(metrics)))
+}
+
+/// Whether the lines of a text file were broken by hand, as JSON: "byHand" true or false, or null where the text does
+/// not tell; then "likely" is the likelier, and "samples" has a few of its lines as paragraphs, when each line is one
+/// and when only an empty line parts them.
+///
+/// # Safety
+/// `text` must be a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_line_breaks_json(text: *const c_char) -> *mut c_char {
+    let LineBreaks { by_hand, likely, samples } =
+        LineBreaks::of(&unsafe { CStr::from_ptr(text) }.to_string_lossy());
+    let samples = samples.map(|lines| {
+        format!("[{}]", lines.iter().map(|line| json_string(line)).collect::<Vec<_>>().join(","))
+    });
+    into_c(format!(
+        r#"{{"byHand":{},"likely":{likely},"samples":[{}]}}"#,
+        by_hand.map_or("null".to_owned(), |by_hand| by_hand.to_string()),
+        samples.join(",")
+    ))
 }
 
 unsafe fn text_document(text: *const c_char, line_breaks: i32) -> Option<Document> {
@@ -3764,6 +3785,18 @@ mod tests {
             assert!(take(told(b"\x89PNG\0", 1)).contains("JPEG"));
             assert!(take(told(b"\x89PNG\0", 2)).ends_with(r#",""]"#));
         }
+    }
+
+    #[test]
+    fn the_lines_of_a_text() {
+        let told = |text: &CStr| take(unsafe { wt_line_breaks_json(text.as_ptr()) });
+        assert_eq!(told(c"a\nb"), r#"{"byHand":false,"likely":false,"samples":[["a","b"],["a b"]]}"#);
+        let two = c"The first line of a \"note\", which goes on in\nthe second.";
+        assert!(
+            told(two).starts_with(r#"{"byHand":null,"likely":true,"samples":[["The first"#),
+            "{}",
+            told(two)
+        );
     }
 
     #[test]

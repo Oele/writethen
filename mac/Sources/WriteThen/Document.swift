@@ -331,7 +331,7 @@ final class Document: NSDocument {
         } else {
             let name = fileURL?.lastPathComponent ?? displayName ?? "Text"
             let text = try TextFile.text(data, of: name, for: .open)
-            guard let breaks = TextFile.askLineBreaks(name) else { throw CocoaError(.userCancelled) }
+            guard let breaks = TextFile.askLineBreaks(name, text) else { throw CocoaError(.userCancelled) }
             session = DefaultDocument.session(text: text, lineBreaks: breaks)
             madeName = (name as NSString).deletingPathExtension
         }
@@ -413,6 +413,40 @@ final class PrintedPages: NSView {
     }
 }
 
+/// The two ways to read a text whose lines may have been broken by hand, each with a few of them.
+final class LineEnds: NSStackView {
+    private var buttons: [NSButton] = []
+
+    init(_ lines: Session.LineBreaks) {
+        super.init(frame: .zero)
+        (orientation, alignment, spacing) = (.vertical, .leading, 8)
+        let names = ["At the end of every line", "Only at an empty line, and the other lines go on"]
+        for (n, name) in names.enumerated() {
+            let button = Look.radioButton(name, self, #selector(pressed))
+            button.state = (n == 1) == lines.likely ? .on : .off
+            buttons.append(button)
+            let sample = NSTextField(wrappingLabelWithString: lines.samples[n].joined(separator: "\n\n"))
+            sample.maximumNumberOfLines = 9
+            sample.textColor = .secondaryLabelColor
+            sample.widthAnchor.constraint(equalToConstant: 380).isActive = true
+            let indented = NSStackView(views: [sample])
+            indented.edgeInsets = NSEdgeInsets(top: 0, left: 20, bottom: 8, right: 0)
+            addArrangedSubview(button)
+            addArrangedSubview(indented)
+        }
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    @objc private func pressed(_ sender: NSButton) { buttons.forEach { $0.state = $0 === sender ? .on : .off } }
+
+    var byHand: Bool { buttons[1].state == .on }
+
+    func ask(_ name: String) -> Bool? {
+        Sheet("Where does a paragraph of “\(name)” end?", on: nil, [self]).runModal() == 1 ? byHand : nil
+    }
+}
+
 /// A file of another program, of which WriteThen can say no more than what it is and what to do.
 struct OtherKind: LocalizedError {
     let told: [String]
@@ -435,8 +469,12 @@ enum TextFile {
         return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .macOSRoman)
     }
 
-    /// WriteNow's question about a text file; nil for Cancel. (A variable for SelfTest.)
-    static var askLineBreaks: (String) -> Bool? = { name in
+    /// Whether the lines of the text file `name` were broken by hand; nil for Cancel. WriteNow asks it of every text; in
+    /// Modern only of one that does not show it. (A variable for SelfTest.)
+    static var askLineBreaks: (_ name: String, _ text: String) -> Bool? = { name, text in
+        if !Look.isClassic, let lines = Session.lineBreaks(in: text) {
+            return lines.byHand ?? LineEnds(lines).ask(name)
+        }
         switch Question.ask("Does the text file “\(name)” have line breaks inserted?", ["No", "Yes", "Cancel"]) {
         case 0: return false
         case 1: return true

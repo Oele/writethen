@@ -13,6 +13,7 @@ pub mod foreign;
 pub mod format;
 pub mod graphic;
 pub mod layout;
+pub mod line_breaks;
 pub mod mac_roman;
 pub mod macwrite;
 pub mod merge;

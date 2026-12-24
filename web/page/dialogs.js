@@ -120,6 +120,22 @@ export async function alertBox(message, buttons, more) {
   return show(null, [element("p", { textContent: message }), ...below], [...buttons].reverse());
 }
 
+/** Where the paragraphs of a text file end: with a few lines of it as paragraphs, when each line is one and when only an
+    empty line parts them. Whether the lines were broken by hand, or null for Cancel. */
+export async function linesDialog(name, samples, byHand) {
+  const names = ["At the end of every line", "Only at an empty line, and the other lines go on"];
+  const options = names.map((label, n) => {
+    const one = option("lines", label, (n === 1) === byHand);
+    dress(one.firstChild, { ariaLabel: label });
+    one.className = "sample";
+    one.append(element("div", {}, ...samples[n].map((text) => element("p", {}, text))));
+    return one;
+  });
+  const question = `Where does a paragraph of “${name}” end?`;
+  const answer = await show(question, [title(question), choice(question, ...options)]);
+  return answer === "OK" ? options[1].firstChild.checked : null;
+}
+
 /** About WriteThen… */
 export async function aboutDialog() {
   const made = date(new Date(VERSION.date), { dateStyle: "long", timeZone: "UTC" });

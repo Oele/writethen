@@ -628,4 +628,13 @@ final class SessionTests: XCTestCase {
         XCTAssertNotNil(session.dateText(time: false).range(of: #"^\w{3}, \w{3} \d+, \d{4}$"#, options: .regularExpression))
         XCTAssertNotNil(session.dateText(time: true).range(of: #"^\d+:\d\d [AP]M$"#, options: .regularExpression))
     }
+
+    func testWhetherLinesWereBrokenByHand() {
+        XCTAssertEqual(Session.lineBreaks(in: "Milk\nBread\nApples")?.byHand, false)
+        let note = Session.lineBreaks(in: "This is the first line of a note, which goes on in\nthe second.")
+        XCTAssertNotNil(note)
+        XCTAssertNil(note?.byHand)
+        XCTAssertEqual(note?.likely, true)
+        XCTAssertEqual(note?.samples.map(\.count), [2, 1])
+    }
 }

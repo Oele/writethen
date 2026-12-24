@@ -39,6 +39,17 @@ public final class Session {
         document.withUnsafeBytes { wt_is_older($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
     }
 
+    /// Whether a text file's lines were broken by hand: nil where the text does not tell, and then the likelier, with a
+    /// few lines as paragraphs, when each line is one and when only an empty line parts them.
+    public struct LineBreaks: Decodable {
+        public let byHand: Bool?
+        public let likely: Bool
+        public let samples: [[String]]
+    }
+    public static func lineBreaks(in text: String) -> LineBreaks? {
+        taken(wt_line_breaks_json(text)).flatMap { try? JSONDecoder().decode(LineBreaks.self, from: Data($0.utf8)) }
+    }
+
     /// What a file was to be used for.
     public enum Use: UInt8 { case open, insert, other }
 

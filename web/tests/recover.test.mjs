@@ -184,7 +184,6 @@ pageTest("the copy goes when nothing is unsaved", async (tab) => {
   await kept(tab, "Untitled");
   await tab.menu("File", "Open…");
   await tab.choose("#file", "note.txt", "Three");
-  await tab.answer("No");
   await tab.answer("Don’t Save");
   await tab.shows("Three");
   await kept(tab);

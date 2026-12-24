@@ -223,7 +223,7 @@ final class SelfTest {
         try startingWith(other)
 
         let question = TextFile.askLineBreaks
-        TextFile.askLineBreaks = { _ in false }
+        TextFile.askLineBreaks = { _, _ in false }
         let opened = try Document(contentsOf: copy, ofType: Document.Format.text.rawValue)
         TextFile.askLineBreaks = question
         opened.makeWindowControllers()
@@ -232,6 +232,7 @@ final class SelfTest {
             "a text file opens as a new document: \(opened.displayName ?? "")")
         try ofAnotherProgram()
         dates()
+        lineEnds()
         let named = folder.appendingPathComponent("letter from text.wn")
         saved = false
         opened.save(to: named, ofType: Document.writeNow, for: .saveOperation) { error in
@@ -1246,7 +1247,7 @@ final class SelfTest {
         try "Name\tCity\nAnn\tParis\nBob\tRome\nCarla\tOslo".write(to: people, atomically: true, encoding: .utf8)
         let kept = (TextFile.askLineBreaks, Merging.choose, Merging.ask, Merging.goOn)
         defer { (TextFile.askLineBreaks, Merging.choose, Merging.ask, Merging.goOn) = kept }
-        TextFile.askLineBreaks = { _ in false }
+        TextFile.askLineBreaks = { _, _ in false }
         var asked: [String] = []
         Merging.choose = { asked.append($0); return people }
         Merging.ask = { asked.append($0); return $1 + "!" }
@@ -1655,6 +1656,19 @@ final class SelfTest {
         wait { told != nil }
         let right = told?[0] == nil && told?[1]?.contains("is a document of Word") == true && told?[2]?.contains("Rich Text") == true
         expect(right, "a document of Word: \(told ?? [])")
+    }
+
+    /// What is asked of a text file, only where its lines do not tell whether they were broken by hand.
+    private func lineEnds() {
+        expect(TextFile.askLineBreaks("list.txt", "Milk\nBread\nApples") == false, "a list is not asked about")
+        let note = "This is the first line of a note, which goes on in\nthe second."
+        guard let lines = Session.lineBreaks(in: note) else { return expect(false, "the lines of a text") }
+        let ends = LineEnds(lines)
+        expect(lines.byHand == nil && ends.byHand, "a note is, and the likelier is chosen: \(lines)")
+        ends.arrangedSubviews.compactMap { $0 as? NSButton }.first?.performClick(nil)
+        expect(!ends.byHand, "and the other can be")
+        ends.setFrameSize(ends.fittingSize)
+        picture(ends, "12-line-ends")
     }
 
     /// Insert Date/Time… in Modern puts in the form that is chosen, and has that one first the next time.

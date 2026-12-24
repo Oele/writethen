@@ -102,6 +102,32 @@ pageTest("a Dutch computer has a page in Dutch, in both looks", async (tab) => {
   assert.deepEqual([...new Set(faults)], []);
 }, { locale: "nl-NL" });
 
+pageTest("dates in Dutch, and what is asked and said of a file", async (tab) => {
+  await tab.menu("Opmaak", "Datum/tijd invoegen…");
+  const [long, weekday, short, numbers, time, date] = await tab.dialog.locator("label").allTextContents();
+  assert.match(long, /^\d\d? \p{Ll}+ \d{4}$/u);
+  assert.match(weekday, new RegExp(`^\\p{Ll}+dag ${long}$`, "u"));
+  assert.match(short, /^\d\d? \p{Ll}{3} \d{4}$/u);
+  assert.match(numbers, /^\d\d?-\d\d?-\d{4}$/);
+  assert.match(time, /^\d\d:\d\d$/);
+  assert.match(date, /^\p{Ll}\p{Ll} \d\d? \p{Ll}{3} \d{4}$/u);
+  await tab.answer("OK");
+  await tab.shows(long);
+  await tab.choose("#file", "brief.docx", Buffer.from("PK\x03\x04\0\0word/document.xml\0\x01", "latin1"));
+  await tab.asked("“brief.docx” is een document van Word.");
+  assert.deepEqual(await wrong(tab), []);
+  await tab.answer("OK");
+  await tab.choose("#insert-file", "Cut.txt", "This is the first line of a note, which goes on in\nthe second.\n\nCut");
+  await tab.asked("Waar eindigt een alinea in “Cut.txt”?");
+  assert.deepEqual(await tab.dialog.locator(".sample p").allTextContents(), ["This is the first line of a note, which goes on in", "the second.", "Cut",
+    "This is the first line of a note, which goes on in the second.", "Cut"], "what is in the file stays as it is");
+  await tab.answer("Annuleren");
+  await tab.menu("Bestand", "Nieuw");
+  await tab.asked("Wil je de wijzigingen in “Naamloos” opslaan?");
+  assert.deepEqual(await wrong(tab), []);
+  await tab.answer("Annuleren");
+}, { locale: "nl-NL", timezoneId: "Europe/Amsterdam" });
+
 pageTest("the language is chosen in the preferences, at once and for the next time", async (tab) => {
   assert.deepEqual(await bar(tab), ENGLISH);
   await tab.type("Beans ");
@@ -121,14 +147,15 @@ pageTest("the language is chosen in the preferences, at once and for the next ti
   await tab.shows("");
   await tab.menu("Bewerken", "Typen opnieuw uitvoeren");
   await tab.shows("Beans ");
-  // The date is in the language too, and the document's own from then on.
+  // The date of a marker is in the language too.
   await tab.page.evaluate(() => window.writethen.act((s) => {
     s.call("set_clock", 2027, 3, 1, 9, 5);
     s.say("key", "alt+a");
   }));
   await tab.menu("Opmaak", "Datum/tijd invoegen…");
+  await tab.dialog.locator("[role=radiogroup]").last().locator("input").first().check();
   await tab.answer("OK");
-  assert.match(await tab.text(), /^(ma|di|wo|do|vr|za|zo) \d\d? \p{L}{3} \d{4}$/u);
+  assert.match((await tab.lines()).join(""), /^(ma|di|wo|do|vr|za|zo) \d\d? \p{L}{3} \d{4}$/u);
   await tab.reload();
   assert.deepEqual(await bar(tab), DUTCH, "kept");
   await tab.menu("Bestand", "Voorkeuren voor WriteThen…");

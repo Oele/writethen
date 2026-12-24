@@ -190,7 +190,38 @@ pageTest("Save in the question saves before the document goes", async (tab) => {
   await tab.shows("kept");
 });
 
-pageTest("opening a text file, with and without line breaks", async (tab) => {
+const ENDS = (name) => `Where does a paragraph of “${name}” end?`;
+/** Two lines of which nothing tells whether they are one paragraph, and another. */
+const TWO = ["This is the first line of a note, which goes on in", "the second.", "", "Line four"];
+const [EACH, JOINED] = [TWO.join("\n"), `${TWO[0]} ${TWO[1]}\n\n${TWO[3]}`];
+
+pageTest("opening a text file, whose lines tell whether they were broken by hand, or not", async (tab) => {
+  const broken = "Thank you for the parcel that you sent me last week. It came on\nMonday, with everything in it as it should be, and the children were\nvery glad with the books. They have read the first of them already,\nand ask for more.\n\nBob";
+  await tab.choose("#file", "mail.txt", broken);
+  await tab.shows(broken.replace(/([^\n])\n(?!\n)/g, "$1 "));
+  await tab.choose("#file", "list.txt", "Milk\nBread\nApples");
+  await tab.shows("Milk\nBread\nApples");
+  await tab.choose("#file", "note.txt", EACH);
+  await tab.asked(ENDS("note.txt"));
+  const samples = () => tab.page.evaluate(() => [...document.querySelectorAll("#dialog .sample")].map((one) => [one.querySelector("input").checked, [...one.querySelectorAll("p")].map((p) => p.textContent)]));
+  assert.deepEqual(await samples(), [[false, [TWO[0], TWO[1], TWO[3]]], [true, [`${TWO[0]} ${TWO[1]}`, TWO[3]]]]);
+  await tab.answer("Cancel");
+  await tab.shows("Milk\nBread\nApples");
+  await tab.choose("#file", "note.txt", EACH);
+  await tab.asked(ENDS("note.txt"));
+  await tab.press("Enter");
+  await tab.shows(JOINED);
+  await tab.choose("#file", "note.txt", EACH);
+  await tab.dialog.getByText("At the end of every line").click();
+  await tab.answer("OK");
+  await tab.shows(EACH);
+  await tab.choose("#insert-file", "more.txt", EACH);
+  await tab.asked(ENDS("more.txt"));
+  await tab.answer("OK");
+  await tab.shows(JOINED + EACH);
+});
+
+pageTest("opening a text file in Classic, with and without line breaks", async (tab) => {
   const file = "Line one\nLine two\n\nLine four";
   await tab.choose("#file", "notes.txt", file);
   await tab.asked(BREAKS("notes.txt"));
@@ -204,7 +235,7 @@ pageTest("opening a text file, with and without line breaks", async (tab) => {
   await tab.choose("#file", "more.txt", file);
   await tab.answer("Yes");
   await tab.shows("Line one Line two\n\nLine four");
-});
+}, { classic: true });
 
 pageTest("Insert Document/Graphic… with a document and a text file", async (tab) => {
   await tab.type("Centred one");
@@ -223,9 +254,7 @@ pageTest("Insert Document/Graphic… with a document and a text file", async (ta
   await tab.shows("Alpha Centred one\nTimes two#");
   assert.deepEqual(await tab.pieces((p) => p.font), ["Geneva", "Times"]);
   await tab.choose("#insert-file", "words.txt", "Line one\nLine two\n\nLine four");
-  await tab.asked(BREAKS("words.txt"));
-  await tab.answer("Yes");
-  await tab.shows("Alpha Centred one\nTimes two#Line one Line two\n\nLine four");
+  await tab.shows("Alpha Centred one\nTimes two#Line one\nLine two\n\nLine four");
   await tab.press("⌘z");
   await tab.shows("Alpha Centred one\nTimes two#");
 });
@@ -338,7 +367,6 @@ pageTest("Save As Default Document", async (tab) => {
   assert.deepEqual(await tab.pieces((p) => p.style), [1, 1]);
   // A text file looks as what one would type there, without its words.
   await tab.choose("#file", "note.txt", "Milk");
-  await tab.answer("No");
   await tab.answer("Don’t Save");
   await tab.shows("Milk");
   assert.deepEqual(await tab.pieces((p) => p.style), [1]);

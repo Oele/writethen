@@ -5,8 +5,8 @@ import { ZOOMS, buildDesk } from "./desk.js";
 import { drawView, handlesOf } from "./draw.js";
 import {
   aboutDialog, alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, dateFormDialog, dismiss,
-  fileName, focusText, focusTextAgain, lineDialog, lookDialog, pageDialog, pageSetupDialog, paragraphSpaceDialog,
-  pickFile, preferencesDialog, saveDialog, sizeDialog, tableDialog, windowsDialog,
+  fileName, focusText, focusTextAgain, lineDialog, linesDialog, lookDialog, pageDialog, pageSetupDialog,
+  paragraphSpaceDialog, pickFile, preferencesDialog, saveDialog, sizeDialog, tableDialog, windowsDialog,
 } from "./dialogs.js";
 import { buildClipboard } from "./clipboard.js";
 import { dateForms, insertDate, lastForm } from "./dates.js";
@@ -628,7 +628,7 @@ async function open(file) {
   if (await Session.rtf(bytes, pixels, async (rtf) => (shown = await use(rtf.open(), title, null)))) return shown;
   const text = await textIn(file, bytes, 0);
   if (text === null) return false;
-  const breaks = await askLineBreaks(file.name);
+  const breaks = await askLineBreaks(file.name, text);
   return breaks !== null && use(textDocument(Session, text, breaks), file.name.replace(/\.te?xt$/i, ""), null);
 }
 /** The day, if it is not today, and the time of a moment. */
@@ -754,8 +754,13 @@ async function textIn(file, bytes, to) {
   return told ? null : textOf(bytes);
 }
 
-/** WriteNow's question about a text file: true, false, or null for Cancel. */
-async function askLineBreaks(name) {
+/** Whether a text file's lines were broken by hand: true, false, or null for Cancel. WriteNow asks it of every text; in
+    Modern only of one that does not show it (core/src/line_breaks.rs). */
+async function askLineBreaks(name, text) {
+  if (!preferences().classic) {
+    const { byHand, likely, samples } = Session.lineBreaks(text);
+    return byHand ?? linesDialog(name, samples, likely);
+  }
   const answer = await alertBox(`Does the text file “${name}” have line breaks inserted?`, ["No", "Yes", "Cancel"]);
   return answer === "No" ? false : answer === "Yes" ? true : null;
 }
@@ -788,7 +793,7 @@ async function insertFile(file) {
     || session.insertPict(bytes) || (await insertImage(session, new Blob([bytes])));
   const text = done ? null : await textIn(file, bytes, 1);
   if (text !== null) {
-    const breaks = await askLineBreaks(file.name);
+    const breaks = await askLineBreaks(file.name, text);
     if (breaks !== null) session.insertText(text, breaks);
   }
   refresh();
@@ -897,7 +902,9 @@ async function readToMerge(file) {
   known?.close();
   if (known || (await Session.rtf(bytes, () => null, () => {}))) return { bytes };
   const text = await textIn(file, bytes, 2);
-  const breaks = text === null ? null : await askLineBreaks(file.name);
+  if (text === null) return null;
+  // Each line of a list is a record: only WriteNow asks.
+  const breaks = preferences().classic ? await askLineBreaks(file.name, text) : false;
   return breaks === null ? null : { text, breaks };
 }
 const merging = buildMerging($("merge"), { Session, session: () => session, act, read: readToMerge, focusText });

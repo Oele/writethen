@@ -37,7 +37,6 @@ pageTest("a file the computer opens with it", async (tab) => {
     window.launch({ files: [{ getFile: async () => new File([text], name) }] });
   }, [name, text]);
   await launch("note.txt", "From the desktop");
-  await tab.answer("No");
   await tab.shows("From the desktop");
   await tab.type("X");
   // A changed document asks, once.

@@ -1649,18 +1649,7 @@ impl Document {
     /// were broken by hand, and only an empty line parts paragraphs: a line end between two lines
     /// with text becomes a space, unless there is one already (quirksyes, wordsyes).
     pub fn from_text(text: &str, line_breaks: bool) -> Document {
-        let text = text.replace("\r\n", "\r").replace('\n', "\r");
-        let mut joined = String::with_capacity(text.len());
-        let mut lines = text.split('\r').peekable();
-        while let Some(line) = lines.next() {
-            joined.push_str(line);
-            let Some(next) = lines.peek() else { break };
-            if !line_breaks || line.is_empty() || next.is_empty() {
-                joined.push('\r');
-            } else if !line.ends_with(' ') {
-                joined.push(' ');
-            }
-        }
+        let joined = crate::line_breaks::paragraphs(text, line_breaks);
         let mut doc = Document { body: Story::default(), ..Document::default() };
         doc.body.insert(Position::new(0, 0), &cluster::compose(&joined), &CharFormat::default());
         doc

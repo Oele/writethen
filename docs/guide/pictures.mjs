@@ -376,7 +376,6 @@ picture("merge", { menus: true, height: 420 }, async (tab, texts) => {
   await menu(tab, "File", "Merge Helper");
   await tab.choose("#dialog input[type=file]", "people.txt", texts.people);
   await tab.answer(await said(tab, "Open"));
-  await tab.answer(await said(tab, "No"));
   await tab.page.locator("#merge").waitFor();
   await press(tab, "alt+Right");
   const names = tab.page.locator("#merge").getByLabel(await said(tab, "Insert Fieldname"), { exact: true });

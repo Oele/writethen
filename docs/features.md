@@ -264,7 +264,7 @@ The commands for styles are under Styles.
 | Saving WriteNow 4 documents | yes | yes | yes | yes | |
 | A document opens where it was when it was saved: the place, the selection, the view | yes | yes | yes | yes | The window's size and its place on the screen are not taken from the file. |
 | Characters that WriteNow has not (ł, →, Greek, emoji), kept in a saved document | yes | yes | yes | yes | WriteNow shows a question mark for each. What a reader sees as one character though it is several for Unicode, such as a flag, a family or a letter with an accent of its own, is one for the insertion point, Find and Count…, and takes the room it is drawn in; in WriteNow it is several question marks. |
-| Opening text files, with or without line breaks | yes | yes | yes | yes | |
+| Opening text files, with or without line breaks | yes | yes | yes | yes | Modern asks only where the lines do not tell whether they were broken by hand. |
 | Opening documents of WriteNow 1 to 3 | yes | yes | yes | yes | |
 | Opening MacWrite documents | yes | yes | yes | yes | Those of the versions before MacWrite II. |
 | Opening other word processors' documents | part | part | part | part | MacWrite, and RTF, which most others can save. Not MacWrite II, Word, Works and WordPerfect. Of a document of Word, Pages or LibreOffice, a PDF and a picture it says what the file is and how to get it here all the same. |

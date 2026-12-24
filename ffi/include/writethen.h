@@ -68,10 +68,13 @@ char *wt_told_of_file(const char *name, const uint8_t *data, size_t len, uint8_t
 /* A new document after the default one, from wt_default_document's bytes; NULL as above. */
 WtSession *wt_session_new_from(const uint8_t *data, size_t len, WtMetrics metrics);
 /* A text file, as UTF-8. Each line is a paragraph; with line_breaks not 0 its lines were broken by
-   hand, and only an empty line parts paragraphs. WriteNow asks which it is. The document is as a new
+   hand, and only an empty line parts paragraphs. WriteNow asks which it is; wt_line_breaks_json looks
+   whether the text tells: "byHand" true or false, or null and then "likely" for the likelier, with
+   "samples" of a few lines as the paragraphs of either. The document is as a new
    one for the region; wt_session_open_text_like has it as one after the default document, from
    wt_default_document's bytes, without that one's words; NULL if they cannot be read. */
 WtSession *wt_session_open_text(const char *text, int32_t line_breaks, const char *region, WtMetrics metrics);
+char *wt_line_breaks_json(const char *text);
 WtSession *wt_session_open_text_like(const uint8_t *data, size_t len, const char *text, int32_t line_breaks,
                                      WtMetrics metrics);
 

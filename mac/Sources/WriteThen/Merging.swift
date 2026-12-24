@@ -30,7 +30,9 @@ enum Merging {
             let document = MergeSource.document(data)
             if document.fieldNames != nil { return document }
             let text = try TextFile.text(data, of: file.lastPathComponent, for: .other)
-            return TextFile.askLineBreaks(file.lastPathComponent).map { .text(text, lineBreaks: $0) }
+            // Each line of a list is a record: only WriteNow asks.
+            guard Look.isClassic else { return .text(text, lineBreaks: false) }
+            return TextFile.askLineBreaks(file.lastPathComponent, text).map { .text(text, lineBreaks: $0) }
         } catch {
             NSApp.presentError(error)
             return nil

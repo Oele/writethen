@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { SAVE, becomes, pageTest } from "./page.mjs";
 
 const PEOPLE = "Name\tCity\tAge\nAnn\tParis\t30\nBob\tRome\t41\nCarla\tOslo\t52";
-const BREAKS = (name) => `Does the text file “${name}” have line breaks inserted?`;
 const error = (message) => `Merge error:  ${message}`;
 const NO_DOCUMENT = "Document can’t be found, is the wrong type or is already being used in the merge.";
 const NO_FIELD = "Unrecognized field name.  It may be misspelled.";
@@ -11,8 +10,6 @@ const NO_FIELD = "Unrecognized field name.  It may be misspelled.";
 async function give(tab, name, content = PEOPLE) {
   await tab.choose("#dialog input[type=file]", name, content);
   await tab.answer("Open");
-  await tab.asked(BREAKS(name));
-  await tab.answer("No");
 }
 async function merge(tab, to) {
   await tab.menu("File", "Merge…");
@@ -43,7 +40,12 @@ pageTest("Merge Helper puts in the data document, fields and commands", async (t
   assert.equal(await helper.isVisible(), false);
   // The letter names a document that is known now: it opens without a question.
   await tab.press("⌘m");
-  await tab.asked(BREAKS("people.txt"));
+  await helper.waitFor();
+  await helper.locator(".close").click();
+  // WriteNow asks of the text file each time.
+  await tab.look("Classic");
+  await tab.press("⌘m");
+  await tab.asked("Does the text file “people.txt” have line breaks inserted?");
   await tab.answer("No");
   await helper.waitFor();
 });

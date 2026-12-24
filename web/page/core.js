@@ -335,6 +335,11 @@ export async function loadCore(url, stopped) {
     static openText(text, breaks) {
       return new Session(withString(text, (p) => withString(region(), (r) => wasm.web_open_text(p, breaks ? 1 : 0, r))));
     }
+    /** Whether a text file's lines were broken by hand: `byHand`, null where the text does not tell; then `likely`, and
+        `samples` of a few lines as the paragraphs of either. */
+    static lineBreaks(text) {
+      return JSON.parse(withString(text, (p) => take(wasm.wt_line_breaks_json(p))));
+    }
     /** The same as a new document after the default one, given its bytes; null if those cannot be read. */
     static openTextLike(like, text, breaks) {
       const at = withBytes(like, (d, n) => withString(text, (p) => wasm.web_open_text_like(d, n, p, breaks ? 1 : 0)));
