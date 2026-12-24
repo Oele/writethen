@@ -1949,6 +1949,7 @@ impl<M: Metrics> Session<M> {
         // for the story's own.
         let in_cell = matches!(self.target, Part::Cell(..));
         let own = !in_cell && number == self.own_style();
+        let para = crate::ruler::fitted(&para, self.margins_width());
         let format = ParaFormat { style: if own { 0 } else { number }, ..para };
         // All the text of several chosen cells (T12 parastyle).
         if self.chosen_cells() > 1 {
@@ -2532,8 +2533,8 @@ impl<M: Metrics> Session<M> {
     }
 
     /// Every story of the document with the paragraph style its paragraphs have when their
-    /// ruler names none, changed by `change` and put back.
-    fn for_each_story(&mut self, mut change: impl FnMut(&mut Story, u8, &StyleSheet)) {
+    /// ruler names none and the width its margins count in, changed by `change` and put back.
+    fn for_each_story(&mut self, mut change: impl FnMut(&mut Story, (u8, Twips), &StyleSheet)) {
         let mut doc = self.document();
         // The first header and footer of a new document, which the model leaves out, change with
         // their styles too (ES1 editbody).
@@ -2543,23 +2544,27 @@ impl<M: Metrics> Session<M> {
             }
         }
         let sheet = doc.styles.clone();
-        change(&mut doc.body, style::BODY, &sheet);
+        let (column, paper) = (self.paper.column_width(), self.paper.width);
+        change(&mut doc.body, (style::BODY, column), &sheet);
         // A table pasted into a header, a footer or a note is there too.
         let others = doc.headers.iter_mut().chain(&mut doc.footers).chain(&mut doc.footnotes);
         let paragraphs = std::iter::once(&mut doc.body).chain(others).flat_map(|s| &mut s.paragraphs);
         for t in paragraphs.filter_map(|p| p.table_before.as_deref_mut()) {
-            t.cells.iter_mut().for_each(|c| change(&mut c.story, style::TABLE, &sheet));
+            for c in &mut t.cells {
+                let width = crate::table::ruler_width(c);
+                change(&mut c.story, (style::TABLE, width), &sheet);
+            }
             // The rows grow with the text (ST9 body18) but do not shrink (ST9 bodyless).
             crate::table::refit(t, &self.metrics, &[]);
         }
         for s in &mut doc.headers {
-            change(s, style::HEADER, &sheet);
+            change(s, (style::HEADER, paper), &sheet);
         }
         for s in &mut doc.footers {
-            change(s, style::FOOTER, &sheet);
+            change(s, (style::FOOTER, paper), &sheet);
         }
         for s in &mut doc.footnotes {
-            change(s, style::FOOTNOTE, &sheet);
+            change(s, (style::FOOTNOTE, column), &sheet);
         }
         self.story = slot(&mut doc, self.target).clone();
         self.rest = doc;
@@ -2618,8 +2623,9 @@ impl<M: Metrics> Session<M> {
 
     /// All text follows its styles' new definitions where it had their `old` values, keeping
     /// what was changed by hand (ES1), but in the styles `anew`, whose text becomes as they are (PR1).
+    /// Margins that a cell has no room for come into it as they are (T21 edited).
     fn follow_styles(&mut self, old: &StyleSheet, anew: &[u8]) {
-        self.for_each_story(|story, own, sheet| {
+        self.for_each_story(|story, (own, _), sheet| {
             for ruler in story.rulers_mut() {
                 let n = if ruler.style == 0 { own } else { ruler.style };
                 let of = |sheet: &StyleSheet| sheet.get(n).and_then(|s| s.para.clone());
@@ -2734,12 +2740,9 @@ impl<M: Metrics> Session<M> {
 
     fn take_paragraph_changes(&mut self) {
         let (chosen, short) = (self.ruler_paragraphs(), self.stops_short());
-        let own = self.own_style();
+        let (own, width) = (self.own_style(), self.margins_width());
         for ruler in self.story.rulers_of(chosen.clone(), short) {
-            let n = if ruler.style == 0 { own } else { ruler.style };
-            if let Some(para) = self.rest.styles.get(n).and_then(|s| s.para.clone()) {
-                *ruler = ParaFormat { style: ruler.style, ..para };
-            }
+            *ruler = as_styled(ruler, &self.rest.styles, own, width);
         }
         for i in chosen.clone() {
             let n = match self.story.paragraphs[i].format.style {
@@ -2841,9 +2844,11 @@ impl<M: Metrics> Session<M> {
     /// a deleted paragraph style takes its story's own style, ruler and characters (ES2 del14:
     /// a centred 14-point paragraph became Body Style's left-aligned 12 points); text in a
     /// deleted character style takes its paragraph style's characters (ES2 delchar: a word in
-    /// Geneva 18 bold went back to Geneva 12).
+    /// Geneva 18 bold went back to Geneva 12). What was changed by hand stays (T21 gone, gonechar), and
+    /// in a cell the margins become what there is room for (deletefit).
     fn delete_style(&mut self, number: u8) {
-        let Some(gone) = self.rest.styles.get(number).cloned() else { return };
+        let old = self.rest.styles.clone();
+        let Some(gone) = old.get(number).cloned() else { return };
         // What was copied keeps its look but not the number, which a new style may get (what
         // WriteNow does with it is not known).
         if let Some(clip) = &mut self.clipboard {
@@ -2852,9 +2857,6 @@ impl<M: Metrics> Session<M> {
             stories.chain([&mut clip.story]).for_each(|s| forget_style(s, number));
         }
         if let Some(f) = self.copied_chars.as_mut().filter(|f| f.style == number) {
-            f.style = 0;
-        }
-        if let Some(f) = self.copied_ruler.as_mut().filter(|f| f.style == number) {
             f.style = 0;
         }
         self.rest.styles.0[usize::from(number) - 1] = None;
@@ -2867,25 +2869,29 @@ impl<M: Metrics> Session<M> {
                 s.next = 0;
             }
         }
-        self.for_each_story(|story, own, sheet| {
+        self.for_each_story(|story, (own, width), sheet| {
             // A cell's text goes to Body Style, as the text around the table (ST9 delstyle).
             let in_cell = own == style::TABLE;
             let own = if in_cell { style::BODY } else { own };
             let Some(own_style) = sheet.get(own) else { return };
-            let plain = || ParaFormat { style: 0, ..own_style.para.clone().unwrap_or_default() };
-            let tables = story.paragraphs.iter_mut().filter_map(|p| p.table_before.as_deref_mut());
-            tables.filter(|t| t.ruler.style == number).for_each(|t| t.ruler = plain());
             for p in &mut story.paragraphs {
                 if p.format.style == number {
-                    let style = if in_cell { own } else { 0 };
-                    p.format = ParaFormat { style, ..own_style.para.clone().unwrap_or_default() };
-                    p.change_format_on(0, |f| if f.style == 0 { own_style.chars.clone() } else { f.clone() });
+                    follow_text(p, (&old, &gone), (sheet, own_style), |n| n, |_| false);
                 }
-                let n = if p.format.style == 0 { own } else { p.format.style };
+                let n = if p.format.style == 0 || p.format.style == number { own } else { p.format.style };
                 let chars = sheet.get(n).map_or_else(CharFormat::default, |s| s.chars.clone());
-                p.change_format_on(0, |f| if f.style == number { chars.clone() } else { f.clone() });
+                // What was changed by hand stays (T21 gonechar, gone).
+                let plain = |f: &CharFormat| follow_chars(f, &gone.over(&chars), &chars);
+                let follow = |f: &CharFormat| CharFormat { style: 0, ..plain(f) };
+                p.change_format_on(0, |f| if f.style == number { follow(f) } else { f.clone() });
+            }
+            let (Some(was), Some(now)) = (&gone.para, &own_style.para) else { return };
+            for ruler in story.rulers_mut().filter(|r| r.style == number) {
+                let followed = crate::ruler::fitted(&follow_para(ruler, was, now), width);
+                *ruler = ParaFormat { style: if in_cell { own } else { 0 }, ..followed };
             }
         });
+        self.needs.clear(); // The rows stay as high as they were (T21 deletefit).
     }
 
     /// A key while a style dialog is open: Return is OK, ⌘. Cancel, Delete edits the name.
@@ -2928,13 +2934,19 @@ impl<M: Metrics> Session<M> {
 
     /// Custom ▸ Paste Ruler (⌘2): the copied ruler on every paragraph the selection touches, as
     /// "Paste Ruler". Those paragraphs are selected afterwards, their marks included (E4 and MK5
-    /// ruler: "#" typed next replaced the paragraph).
+    /// ruler: "#" typed next replaced the paragraph). They keep their styles (T21 pasteline).
     pub fn paste_ruler(&mut self) {
         let Some(ruler) = self.copied_ruler.clone() else { return };
         self.begin("Paste Ruler");
         self.on_pieces(|s| {
+            let ruler = crate::ruler::fitted(&ruler, s.margins_width());
+            let paste = |r: &mut ParaFormat| *r = ParaFormat { style: r.style, ..ruler.clone() };
+            // All the text of several chosen cells (T21 chosen).
+            if s.chosen_cells() > 1 {
+                return s.on_chosen(|_, story| story.rulers_mut().for_each(paste));
+            }
             let (chosen, short) = (s.ruler_paragraphs(), s.stops_short());
-            s.story.rulers_of(chosen.clone(), short).for_each(|r| *r = ruler.clone());
+            s.story.rulers_of(chosen.clone(), short).for_each(paste);
             s.select_paragraphs(chosen);
         });
         self.finish();
@@ -3083,6 +3095,31 @@ impl<M: Metrics> Session<M> {
         self.first_ruler().clone()
     }
 
+    /// The width between a story's margins and its rulers' 0 on the other side: a cell's counts from line to
+    /// line, five points more than its text has (T21 edges; H2 cell).
+    fn ruler_width(&self, part: Part) -> Twips {
+        match part {
+            Part::Cell(home, p, c) => {
+                let table = self.story_at(home).paragraphs[p].table_before.as_ref().expect("a table");
+                crate::table::ruler_width(&table.cells[c])
+            }
+            _ => self.width_of(part),
+        }
+    }
+
+    /// The width that a change of rulers goes by: with several cells chosen the first one's, for all of them
+    /// (T21 mixed).
+    fn margins_width(&self) -> Twips {
+        if self.chosen_cells() > 1
+            && let Part::Cell(home, p, _) = self.target
+            && let Some(table) = self.now(home).paragraphs[p].table_before.as_deref()
+            && let Some(first) = table.cells.iter().find(|c| c.is_chosen())
+        {
+            return crate::table::ruler_width(first);
+        }
+        self.ruler_width(self.target)
+    }
+
     /// Where the ruler's 0 is in the view, and how wide the page or cell is that it measures:
     /// from the paper's left edge, or a cell's box, as its text's margins are.
     pub fn ruler_place(&self) -> (f64, f64) {
@@ -3118,7 +3155,7 @@ impl<M: Metrics> Session<M> {
         // With a paragraph style's dialog open the ruler defines the style, in what its Affects
         // boxes check (D1, ES3); with a character style's it does nothing.
         if self.style_dialog.is_some() {
-            let width = self.width_of(self.target);
+            let width = self.margins_width();
             let Some(d) = self.style_dialog.as_mut() else { return };
             let Some(old) = &d.para else { return };
             let mut story = Story::default();
@@ -3137,9 +3174,10 @@ impl<M: Metrics> Session<M> {
             self.begin("Ruler Change");
         }
         if self.chosen_cells() > 1 {
+            let width = self.margins_width();
             self.edit_table(|t, m| {
                 for cell in t.cells.iter_mut().filter(|c| c.is_chosen()) {
-                    let (width, count) = (crate::table::text_width(cell), cell.story.paragraphs.len());
+                    let count = cell.story.paragraphs.len();
                     change(&mut cell.story, 0..=count - 1, false, width);
                 }
                 crate::table::refit(t, m, &[]);
@@ -3147,7 +3185,7 @@ impl<M: Metrics> Session<M> {
         } else {
             self.on_pieces(|s| {
                 let (paragraphs, short) = (s.ruler_paragraphs(), s.stops_short());
-                let width = s.width_of(s.target);
+                let width = s.ruler_width(s.target);
                 change(&mut s.story, paragraphs, short, width);
             });
         }
@@ -3264,7 +3302,7 @@ impl<M: Metrics> Session<M> {
             return Ok(());
         }
         let shown = self.shown_ruler();
-        let width = self.width_of(self.target);
+        let width = self.margins_width();
         let at = f64::from(x) - origin;
         let near = |t: Twips| (t.as_points() - at).abs() <= 3.0;
         let moved = |t: Twips| land(t.as_points() + f64::from(to_x - x));
@@ -5273,11 +5311,10 @@ impl<M: Metrics> Session<M> {
         self.choose_place();
         self.put('\r', None);
         let format = &self.story.paragraphs[self.selection.active.paragraph].format;
-        let frame = crate::layout::Frame::new(format, self.width_of(self.target));
         // In a table's cell the line is 5 points longer than the text is wide (H2 cell; the cell was
         // 234 points wide and the line 225).
-        let cell = if matches!(self.target, Part::Cell(..)) { 5.0 } else { 0.0 };
-        let width = (frame.right - frame.first + cell).clamp(1.0, 2000.0) as u16;
+        let frame = crate::layout::Frame::new(format, self.ruler_width(self.target));
+        let width = (frame.right - frame.first).clamp(1.0, 2000.0) as u16;
         self.put(special::GRAPHIC, Some(Arc::new(line.graphic(width))));
         self.put('\r', None);
         self.finish();
@@ -5303,13 +5340,14 @@ impl<M: Metrics> Session<M> {
             return;
         };
         let (Some(was_para), Some(now_para)) = (&was.para, &now.para) else { return };
+        let width = self.ruler_width(self.target);
         let follow = |f: &CharFormat| match f.style {
             0 => follow_chars(f, &was.chars, &now.chars),
             _ => CharFormat { style: 0, ..now.chars.clone() },
         };
         let chars = follow(&self.typing_format());
         let paragraph = &mut self.story.paragraphs[p];
-        paragraph.format = follow_para(&paragraph.format, was_para, now_para);
+        paragraph.format = crate::ruler::fitted(&follow_para(&paragraph.format, was_para, now_para), width);
         // The paragraphs of cells name their style, also Table Style (ST13 nextcell).
         let in_cell = matches!(self.target, Part::Cell(..));
         paragraph.format.style = if next == own && !in_cell { 0 } else { next };
@@ -6788,6 +6826,16 @@ fn fit(p: &mut Paragraph, to: &ParaFormat, sheet: &StyleSheet, own: u8) {
     p.format = to.clone();
 }
 
+/// A paragraph's ruler without what was changed by hand: its style's, or that of its story's own style `own`,
+/// as it comes to `width` (T21 remove).
+fn as_styled(format: &ParaFormat, sheet: &StyleSheet, own: u8, width: Twips) -> ParaFormat {
+    let style = if format.style == 0 { own } else { format.style };
+    match sheet.get(style).and_then(|s| s.para.as_ref()) {
+        Some(para) => ParaFormat { style: format.style, ..crate::ruler::fitted(para, width) },
+        None => format.clone(),
+    }
+}
+
 /// A paragraph's characters when its style changes from `was` in the sheet `old` to `now` in
 /// `new`: each attribute they had as their paragraph and character styles had it follows.
 /// `number` gives a character style's number in the new sheet, and `anew` says for which character
@@ -7036,6 +7084,71 @@ mod tests {
         for p in &s.document().body.paragraphs {
             assert!(p.runs().iter().all(|r| r.format.style != made), "{p:?}");
         }
+    }
+
+    /// Body Style's inch in a cell 94 points wide (T21): chosen there, pasted with a ruler, and left by a
+    /// style that is deleted. A pasted ruler does not bring its style along, in the main text neither.
+    #[test]
+    fn margins_a_cell_has_no_room_for() {
+        let margins = |s: &Session<_>| {
+            let f = s.shown_ruler();
+            (f.style, [f.left_margin, f.first_line, f.right_margin].map(|t| t.0 / 20))
+        };
+        let mut s = Session::new(ScreenMetrics::default());
+        s.copy_ruler();
+        s.key("shift+alt+t").unwrap();
+        s.key("Return").unwrap();
+        assert_eq!(margins(&s), (style::TABLE, [4, 4, 4]));
+        s.apply_paragraph_style(style::BODY);
+        assert_eq!(margins(&s), (style::BODY, [21, 72, 21]));
+        s.undo();
+        assert_eq!(margins(&s), (style::TABLE, [4, 4, 4]));
+        s.paste_ruler();
+        assert_eq!(margins(&s), (style::TABLE, [21, 72, 21]));
+        s.undo();
+        s.new_paragraph_style();
+        s.key("Return").unwrap();
+        let made = margins(&s).0;
+        assert!(made > style::TABLE);
+        s.edit_delete_style();
+        s.select_listed_style(made);
+        s.delete_listed_style();
+        s.key("Return").unwrap();
+        assert_eq!(margins(&s), (style::BODY, [21, 72, 21]));
+    }
+
+    /// Deleting a style leaves what was changed by hand (T21 gone, gonechar).
+    #[test]
+    fn a_deleted_style_leaves_what_was_changed_by_hand() {
+        let delete = |s: &mut Session<_>, n: u8| {
+            s.edit_delete_style();
+            s.select_listed_style(n);
+            s.delete_listed_style();
+            s.key("Return").unwrap();
+        };
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text("alpha bravo");
+        s.new_paragraph_style();
+        s.key("Return").unwrap();
+        s.key("alt+a").unwrap();
+        s.key("alt+b").unwrap();
+        s.key("shift+alt+r").unwrap();
+        let made = s.shown_ruler().style;
+        assert!(made > style::TABLE);
+        delete(&mut s, made);
+        let p = s.document().body.paragraphs[0].clone();
+        assert_eq!((p.format.style, p.format.alignment), (0, Alignment::Right));
+        assert!(p.runs().iter().all(|r| r.format.bold));
+        s.key("alt+a").unwrap();
+        s.new_character_style();
+        s.key("Return").unwrap();
+        s.key("alt+i").unwrap();
+        let made = s.typing_format().style;
+        assert_ne!(made, 0);
+        delete(&mut s, made);
+        let p = s.document().body.paragraphs[0].clone();
+        // The bold had become the new style's own.
+        assert!(p.runs().iter().all(|r| r.format.italic && !r.format.bold && r.format.style == 0));
     }
 
     /// A new style whose base has gone when its dialog's OK comes, by whatever a shell let through, is
@@ -9454,6 +9567,22 @@ mod tests {
                 "T8" => ("T8", "two"),
                 "T9" if name == "rulers" => ("T9", "rulers"),
                 "T17" => ("T11", "table3"),
+                "T21" => {
+                    let file = match name {
+                        "wide" => "wide8",
+                        "split" => "single2",
+                        "splitmore" => "single3",
+                        "opened" | "retype" => "rulers8",
+                        "mixed" | "dragmixed" => "mixed4",
+                        "nextfit" => "nexts4",
+                        "hanging" => "hanging",
+                        "hangrows" => "hangrow",
+                        "body" => "body",
+                        "edges" => "edges",
+                        _ => "plain4",
+                    };
+                    ("T21", file)
+                }
                 _ => (experiment, "table3"),
             };
             let file = lab.join("sources").join(source).join(file);
@@ -9503,15 +9632,24 @@ mod tests {
                     continue;
                 };
                 let mut theirs = crate::wn::read(&data).unwrap();
-                with_margins(&mut theirs);
+                // T21's own cells have margins of 0.
+                if experiment != "T21" {
+                    with_margins(&mut theirs);
+                }
                 let log =
                     std::fs::read_to_string(lab.join("docs").join(experiment).join(format!("{name}.log")))
                         .unwrap();
-                let in_opened = ["T3e", "T5", "T8", "T9", "T10", "T11", "T12", "T14", "T15", "T17", "ST9"]
-                    .contains(&experiment)
-                    || experiment.starts_with("T4");
+                let in_opened =
+                    ["T3e", "T5", "T8", "T9", "T10", "T11", "T12", "T14", "T15", "T17", "T21", "ST9"]
+                        .contains(&experiment)
+                        || experiment.starts_with("T4");
                 let mut session = match opened(experiment, &name) {
-                    Some(doc) if in_opened && name != "fresh" => Session::open(doc, &metrics),
+                    Some(doc)
+                        if in_opened
+                            && !["fresh", "gonechar", "freshword", "freshline"].contains(&&*name) =>
+                    {
+                        Session::open(doc, &metrics)
+                    }
                     None if in_opened => continue,
                     _ => Session::new(&metrics),
                 };
@@ -9580,7 +9718,8 @@ mod tests {
                         | ("T4h", "pairdel")
                         | ("T5", "sclick")
                         | ("T17", "cellmain" | "click" | "down" | "tab" | "type")
-                ) || ["T5", "T8", "T9", "T10"].contains(&experiment)
+                        | ("T21", "edges" | "hanging")
+                ) || ["T5", "T8", "T9", "T10", "T21"].contains(&experiment)
                     && name.starts_with("undo")
                     && name != "undoinsert"
                 {

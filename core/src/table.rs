@@ -165,6 +165,12 @@ pub fn text_width(cell: &Cell) -> Twips {
     Twips::points(i32::from(cell.rect.right - cell.rect.left) - 2 * INSET as i32)
 }
 
+/// The width a cell's rulers count in, from its left line to its right one: a right margin of 12 points in a cell
+/// of 94 has its marker at 81 (T21 drag). The text itself ends 5 points further left.
+pub fn ruler_width(cell: &Cell) -> Twips {
+    Twips::points((i32::from(cell.rect.right) - i32::from(cell.rect.left) - 1).max(0))
+}
+
 /// What each cell's text needs from the cell's top line to its bottom line: its own height and
 /// 2·[`INSET`], less the shared line (T1 cellret: a cell of two 16-point lines is 38 points high).
 pub fn needs(table: &Table, metrics: &dyn Metrics) -> Vec<i32> {

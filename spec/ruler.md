@@ -24,7 +24,7 @@ What follows was measured in R2 (22 variants, once each: a new document of three
 - Dragging the first-line-indent marker moves only that marker; it may go left of the left margin. (R1, R2 firstleft)
 - Dragging the left-margin marker moves the first-line-indent marker along with it. (R1)
 - What is dragged moves as far as the pointer, and lands on the nearest sixteenth of an inch, rounded down to a whole point: 111 points became 112, 182 became 180 and 39 became 40 (snap, tabmove, rightpast). With Option held it stays where it is let go, to the point (snapoption, tabmoveoption).
-- A margin dragged past the other one changes places with it: the left one let go at 558 points, past the right one at 540, left the margins at 540 and 558, the first line at 558, where the marker had taken it; the right one let go at 40, past the left one at 72, left them at 40 and 72, the first line still at 72 (leftpast, rightpast). The left margin can go to 0, the paper's edge (leftzero).
+- A margin dragged past the other one changes places with it: the left one let go at 558 points, past the right one at 540, left the margins at 540 and 558, the first line at 558, where the marker had taken it; the right one let go at 40, past the left one at 72, left them at 40 and 72, the first line still at 72 (leftpast, rightpast). The left margin can go to 0, the paper's edge (leftzero). In a table's cell the right edge is the cell's right line (T21 drag, [tables.md](tables.md), "Margins in a cell").
 - A tab is dragged out of its well onto the scale, along it, or off it. Dropped on another tab it does not replace it: both stay, at the same place (tabonto, tabnewonto). It may stand right of the right margin (tabpast).
 
 ## Centimetres and Ruler Reduction

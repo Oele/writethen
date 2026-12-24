@@ -103,6 +103,20 @@ pub fn reduce(format: &mut ParaFormat, from: u16, to: u16) {
     format.tabs.iter_mut().for_each(|t| follow(&mut t.position));
 }
 
+/// A ruler that is chosen or pasted, as it comes to a paragraph whose margins have `width` between them (T21): a
+/// margin and a first line stand no further than the other side, and margins that have passed each other change
+/// places, as when they are dragged. A margin of an inch on both sides of 93 points leaves 21 on each.
+pub fn fitted(format: &ParaFormat, width: Twips) -> ParaFormat {
+    let place = |t: Twips| t.clamp(Twips(0), width.max(Twips(0)));
+    let (left, right) = (place(format.left_margin), place(width - format.right_margin));
+    ParaFormat {
+        left_margin: left.min(right),
+        first_line: place(format.first_line),
+        right_margin: width - left.max(right),
+        ..format.clone()
+    }
+}
+
 /// `shown` with the change made, on a page or in a cell `width` wide.
 ///
 /// The left margin takes the first line along. A margin dragged past the other one changes places
@@ -303,6 +317,31 @@ mod tests {
         };
         assert_eq!(margins(Marker::LeftMargin, Twips::points(558)), (10800, 11160, 1080));
         assert_eq!(margins(Marker::RightMargin, Twips::points(612 - 40)), (800, 1440, 10800));
+    }
+
+    /// T21 four, five and wide: a style's left margin, first line and right margin as they came to cells of
+    /// several widths, whose rulers are a point narrower.
+    #[test]
+    fn a_ruler_in_a_narrow_cell() {
+        for (style, cell, there) in [
+            ((36, 36, 36), 60, (23, 36, 23)),
+            ((36, 36, 36), 94, (36, 36, 36)),
+            ((72, 72, 72), 60, (0, 59, 0)),
+            ((72, 72, 72), 94, (21, 72, 21)),
+            ((72, 72, 72), 150, (72, 72, 72)),
+            ((144, 144, 144), 250, (105, 144, 105)),
+        ] {
+            let points = Twips::points;
+            let (left_margin, first_line, right_margin) = (points(style.0), points(style.1), points(style.2));
+            let format = ParaFormat { left_margin, first_line, right_margin, ..ParaFormat::default() };
+            let f = fitted(&format, points(cell - 1));
+            assert_eq!((f.left_margin, f.first_line, f.right_margin), {
+                (points(there.0), points(there.1), points(there.2))
+            });
+            // It fits then: once more changes nothing. No width at all is no harm either.
+            assert_eq!(fitted(&f, points(cell - 1)), f);
+            assert_eq!(fitted(&format, Twips(0)).left_margin, Twips(0));
+        }
     }
 
     #[test]

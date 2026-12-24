@@ -1,6 +1,6 @@
 # Tables
 
-Experiments T1 to T20 and TH1, some 440 variants, each run once after a fresh boot unless something else is said, in a new document or (most of them) in one WriteThen made and WriteNow opened; logged, photographed, saved and (T1c, T2, T4d, TH1, P20) printed to PostScript. The core replays the logs of 380 of them and makes the same tables as WriteNow saved. The file format is in [file-format.md](file-format.md) ("Table records").
+Experiments T1 to T21 and TH1, some 480 variants, each run once after a fresh boot unless something else is said, in a new document or (most of them) in one WriteThen made and WriteNow opened; logged, photographed, saved and (T1c, T2, T4d, TH1, P20) printed to PostScript. The core replays the logs of 420 of them and makes the same tables as WriteNow saved. The file format is in [file-format.md](file-format.md) ("Table records").
 
 All of it was measured, or measured again, in an emulator without the JIT (from 2026-12-23). With the JIT WriteNow miscounted in tables, and an earlier version of this page described that ([harness/README.md](../harness/README.md), "Pitfalls").
 
@@ -113,6 +113,40 @@ The three low bits are the pixels drawn: 1 the one on the edge, 2 the next one i
 - → at the end of the text before the table goes to the start of the first cell, from the end of a cell to the start of the next; ← at the start of the text after it to the end of the last cell (T5 right, left). ↓ from the text above went to the first row's cell at the same horizontal position, then to the one below it (down).
 - ⌥→ at a cell's end goes to the start of the next cell, ⌥← at its start to the start of the last word of the cell before, and ⌥↓ goes to the cell below and there on to the end of the word (T20 cellopt, optleft, optleftword, celloptdown). ⌘→ goes to the end of the cell's line, and ⌘↑ and ⌘↓ stay in the cell: with one line in it nothing moves (cellcmd, cellcmdup, cellcmddown; each once).
 
+## Margins in a cell
+
+T21, 44 variants, each run at least twice with the same result, in documents WriteThen made; the core replays them all. Cells of 60, 94, 150, 160, 200 and 250 points, and eight styles with margins of ½, 1 and 2 inches, equal and unequal, their first line at the margin, further in and further out.
+
+**What there is room for.** A cell's rulers count from its left line to its right one, a point less than its width *w*: in a cell of 94 points the right marker of a margin of 0 stands at 93 (drag). A style that is chosen, or a ruler that is pasted, comes into the cell so (four, five, wide, paste):
+
+- The left margin is put at most at *w* − 1, and so is the first line. The right margin's place, *w* − 1 less the margin, is put at least at 0.
+- If the left margin then stands right of the right one, the two change places, as when one is dragged past the other ([ruler.md](ruler.md)). The first line stays where it is.
+- Tab stops, alignment and spacing come as they are.
+
+| Style: left, first line, right | in 60 points | in 94 | in 150 | in 200 | in 250 |
+|---|---|---|---|---|---|
+| 36, 36, 36 | 23, 36, 23 | 36, 36, 36 | as it is | as it is | as it is |
+| 72, 72, 72 | 0, 59, 0 | 21, 72, 21 | as it is | as it is | as it is |
+| 144, 144, 144 | 0, 59, 0 | 0, 93, 0 | 5, 144, 5 | 55, 144, 55 | 105, 144, 105 |
+| 72, 72, 36 | 23, 59, 0 | 57, 72, 21 | as it is | as it is | as it is |
+| 36, 36, 72 | 0, 36, 23 | 21, 36, 57 | as it is | as it is | as it is |
+| 36, 72, 36 | 23, 59, 23 | 36, 72, 36 | as it is | as it is | as it is |
+| 72, 36, 72 | 0, 36, 0 | 21, 36, 21 | as it is | as it is | as it is |
+| 144, 36, 36 | 23, 36, 0 | 57, 36, 0 | 113, 36, 5 | as it is | as it is |
+
+The file has these margins; the style keeps its own. The same goes for:
+
+- a second style after the first: nothing is left of the first one's margins (again);
+- Paragraph Styles ▸ Remove, and the style of the paragraphs that follow a deleted one (remove, deletefit);
+- the style that Return brings by Next paragraph use (nextfit). A plain Return copies the paragraph's margins (next);
+- the main text, where the column is the width: in columns of 306 points 200, 250, 200 became 106, 250, 106 (body).
+
+**Several chosen cells** all get the margins that the first of them has room for: beside a cell of 60 points one of 160 got 0, 59, 0, and after one of 150 the cell of 60 got the whole inch (chosen, mixed). A margin dragged on the ruler goes by the first cell's width too, and is then the same in all of them (dragmixed).
+
+**What leaves the margins alone:** opening a document, typing in the cell, cutting it in two with tool 6, and giving the style other margins, which the cells then get as they are (opened, retype, split, splitmore, edited). Add to Style, on the other hand, takes the paragraph's narrowed margins into the style, and the text outside the table in that style follows (add).
+
+**Where the lines break.** The text's box is 3 points inside the cell on both sides, so that with margins of 0 a cell of 94 points has room for 88: 17 letters of 5 points (edges). Where the margins leave no room each line gets one letter. The first line, though, runs from its own place to the left margin if that is further right than the right one, but no further than the box: in a cell of 64 points with margins of 72, sixteen letters of 5 points took 8 lines with the first line at 10, nine of them in the first, and 13 with it at 36, four in the first; with the left margin at 44 a single letter (hangrows, hanging, splitmore). The text is not drawn beyond the box.
+
 ## Choosing cells
 
 - A click in a cell puts the insertion point there and chooses it: it is saved with state 1, the others with 0 (T3c click). So do Tab and typing.
@@ -197,4 +231,3 @@ T20 (each once; the core replays them) selected in "alpha bravo", a table and "b
 - What the higher bits of a line style mean (0x80 on a hairline and on every line inside a table; 0x20 and 0x40 on a hairline). WriteThen writes the same ones as WriteNow in every experiment, and draws the same lines.
 - Whether a dotted line's black pixels in the window go by the place in the table or in the window: it moves dots by a pixel. On paper they are WriteNow's.
 - The margins of 0 in the first table of Text to Table (above).
-- A style's margins in a cell: a style with margins of an inch, chosen in a cell 94 points wide, gave its paragraph margins of 21 points left and right there, and the first line kept its inch (ST13 nextcell, twice). WriteThen gives it the inch, and the text one letter to a line. By what rule WriteNow narrows them is open; a style that is deleted leaves an inch (spec/editing.md, ST9 delstyle).
