@@ -1,6 +1,9 @@
+use std::sync::Arc;
+
 use super::*;
 use crate::document::{CellRect, Table};
-use crate::rtf::to_rtf;
+use crate::graphic::Graphic;
+use crate::rtf::{to_rtf, to_rtf_with};
 use crate::style::{StyleKind, StyleSheet};
 
 /// Every character is half as wide as it is high, in whole pixels.
@@ -438,6 +441,27 @@ fn pictures() {
     assert_eq!(lines(&doc.body).trim_start(), "\u{e003}c");
     let graphic = doc.body.paragraphs[0].runs().iter().find_map(|r| r.graphic.as_ref()).unwrap();
     assert_eq!(graphic.frame(), [-2.0, 0.0, 0.0, 2.0]);
+}
+
+/// WriteThen's RTF has a picture twice, for programs of today and as what it is: it reads the second.
+#[test]
+fn its_own_pictures_come_back_as_they_were() {
+    let pixels = [[200, 10, 10, 255]; 6].concat();
+    let graphic = Graphic::from_rgba(3, 2, &pixels, (30, 20)).unwrap().cropped([0, 5, 0, 0]);
+    let mut doc = Document::from_text("ab", false);
+    let format = CharFormat::default();
+    doc.body.paragraphs[0].insert_graphic(1, Arc::new(graphic.clone()), &format);
+    let png: Arc<[u8]> = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x03\0\0\0\x02 and so on"[..].into();
+    let rtf = to_rtf_with(&doc, &Even, &|_| Some(png.clone()));
+    assert!(rtf.contains("\\pngblip\\picw3\\pich2\\picwgoal600\\pichgoal400\\piccropl100"), "{rtf}");
+    assert!(images(rtf.as_bytes()).is_empty());
+    let back = read(rtf.as_bytes(), &[], &Even).unwrap();
+    assert_eq!(lines(&back.body), "a\u{e003}b");
+    assert_eq!(back.pictures()[0].pict(), graphic.pict());
+    assert_eq!((back.pictures()[0].frame(), back.pictures().len()), (graphic.frame(), 1));
+    // Of another program it reads the first, as that may have more to it.
+    let theirs = rtf.replace("WriteThen", "Another");
+    assert_eq!(images(theirs.as_bytes()), [png.to_vec()]);
 }
 
 #[test]

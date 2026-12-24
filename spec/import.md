@@ -87,6 +87,7 @@ Where the last column is empty, WriteThen does the same. Elsewhere WriteNow lose
 ### Pictures
 
 - `\pict\macpict` is kept. `\wmetafile` and `\pngblip` become pictures too, but with data that WriteNow cannot draw (pict). WriteThen takes PNG and JPEG and leaves the others out.
+- A picture that is there twice, as programs of today write it, `{\*\shppict{\pict\pngblip …}}{\nonshppict{\pict\macpict …}}`, becomes two pictures: WriteNow leaves out neither, though the first is marked as not to be shown when unknown. It is the same with the second first, and without the words round them. The one of PNG shows nothing (RT4, five variants, each twice). WriteThen reads the first and leaves out `\nonshppict`; from its own files it reads the second, which is the picture as it was.
 
 ## Files of today's programs
 

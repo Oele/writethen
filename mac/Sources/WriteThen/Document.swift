@@ -91,9 +91,14 @@ final class Document: NSDocument {
             if let macWrite = session.macWriteFile { macWrite } else { throw refused }
         case .older:
             if let older = session.olderFile { older } else { throw refused }
-        case .rtf: Data(session.rtf.utf8)
+        case .rtf: rtf
         case .writeNow, nil: session.file
         }
+    }
+
+    private var rtf: Data {
+        session.givePNGs(.document)
+        return Data(session.rtf.utf8)
     }
 
     // MARK: Bringing back (Recovery)

@@ -127,6 +127,8 @@ pub struct Clip {
     pub all: Option<String>,
     pub text: String,
     pub rtf: Option<String>,
+    /// The picture that is all there is, as a PNG file in base 64.
+    pub image: Option<String>,
 }
 
 /// What there is to paste.
@@ -194,6 +196,29 @@ pub fn base64(bytes: &[u8]) -> String {
     text
 }
 
+/// What was written in base 64; a sign that is not of it ends it.
+pub fn from_base64(text: &str) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(text.len() / 4 * 3);
+    let (mut bits, mut known) = (0_u32, 0);
+    for sign in text.bytes() {
+        let value = match sign {
+            b'A'..=b'Z' => sign - b'A',
+            b'a'..=b'z' => sign - b'a' + 26,
+            b'0'..=b'9' => sign - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => break,
+        };
+        bits = bits << 6 | u32::from(value);
+        known += 6;
+        if known >= 8 {
+            known -= 8;
+            bytes.push((bits >> known) as u8);
+        }
+    }
+    bytes
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -202,6 +227,7 @@ mod tests {
     fn bytes_in_a_text() {
         let cases: [&[u8]; 5] = [b"", b"a", b"ab", b"abc", &[0xff, 0xef, 0, 0x3e]];
         assert_eq!(cases.map(base64), ["", "YQ==", "YWI=", "YWJj", "/+8APg=="]);
+        assert_eq!(cases.map(|bytes| from_base64(&base64(bytes))), cases);
     }
 
     #[test]

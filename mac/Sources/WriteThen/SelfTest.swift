@@ -860,9 +860,11 @@ final class SelfTest {
         let dark = { (image: NSBitmapImageRep, corner: CGPoint, scale: Double, part: CGRect) -> Double in
             let rows = Int((corner.y + part.minY) * scale)..<Int((corner.y + part.maxY) * scale)
             let columns = Int((corner.x + part.minX) * scale)..<Int((corner.x + part.maxX) * scale)
-            let inked = rows.map { y in
-                columns.filter { (image.colorAt(x: $0, y: y)?.usingColorSpace(.deviceGray)?.whiteComponent ?? 1) < 0.5 }.count
+            let isDark = { (x: Int, y: Int) in
+                guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.deviceGray) else { return false }
+                return color.alphaComponent > 0.5 && color.whiteComponent < 0.5
             }
+            let inked = rows.map { y in columns.filter { isDark($0, y) }.count }
             return Double(inked.reduce(0, +)) / Double(rows.count * columns.count)
         }
         let check = { (image: NSBitmapImageRep, corner: CGPoint, scale: Double, place: String) in
@@ -886,6 +888,30 @@ final class SelfTest {
         if let image = try paper(document, "picture"), let printed = document.session.printed.pages.first?.lines.first {
             check(image, CGPoint(x: printed.pieces[0].x, y: printed.top + printed.baseline - 80), 2, "on paper")
         }
+
+        // Alone on the clipboard it is a picture for other programs, sharper than the screen as it has text.
+        controller.act { $0.key("alt+a") }
+        controller.copy(with: "alt+c")
+        let board = NSPasteboard.general
+        if let png = board.data(forType: .png), let image = NSBitmapImageRep(data: png) {
+            expect(
+                (image.pixelsWide, image.pixelsHigh) == (640, 320) && image.size == CGSize(width: 160, height: 80),
+                "copied as a PNG file: \(image.pixelsWide) by \(image.pixelsHigh) for \(image.size)")
+            check(image, .zero, 4, "on the clipboard")
+            try png.write(to: folder.appendingPathComponent("4-copied.png"))
+        } else {
+            expect(false, "a picture copied alone is on the clipboard as PNG")
+        }
+        let text = board.data(forType: .rtfd).flatMap { NSAttributedString(rtfd: $0, documentAttributes: nil) }
+        expect(
+            text.map { $0.containsAttachments(in: NSRange(location: 0, length: $0.length)) } == true,
+            "and for TextEdit as a text with a picture")
+        let rtf = board.data(forType: .rtf).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        expect(rtf.contains("\\pngblip") && rtf.contains("\\macpict"), "and in RTF as both")
+        controller.act { $0.key("Right") }
+        controller.paste()
+        let copies = controller.shown.lines.flatMap(\.pieces).compactMap(\.graphic?.id)
+        expect(copies.count == 2 && copies[0] == copies[1], "and pasted it is the same: \(copies)")
 
         // A photograph of 80 by 60, and what stands in for it.
         guard let photo = NSBitmapImageRep(

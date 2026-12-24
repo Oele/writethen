@@ -280,17 +280,22 @@ void wt_insert(WtSession *session, int32_t what);
    points from where the picture stands, the piece's x on the baseline (raised by "vertical").
    Draw the picture into "picture", as much of it as lies in "frame" (and in the line). An id stays the
    same picture's. wt_picture_json gives what it is made of, or null for one WriteThen cannot draw:
-   {"width":w,"height":h,"layers":[…]}, where all is in points of the picture as it was made, and the
-   layers are to be drawn over each other as they come, each one of these:
+   {"width":w,"height":h,"density":d,"layers":[…]}, where all is in points of the picture as it was made,
+   and the layers are to be drawn over each other as they come, each one of these:
      {"paint":[left,top,width,height]}: pixels, which wt_picture_pixels gives by the layer's number from 0
-       (RGBA, rows from the top, one a point; 4 × width × height bytes for wt_bytes_free), once after each
-       wt_picture_json;
+       (RGBA, rows from the top; 4 × width × height bytes for wt_bytes_free), once after each
+       wt_picture_json. There is one for each point, or more if it is a photograph that has more;
      {"invert":[…]}: the same, but where they are not clear what is below becomes its opposite, as with the
        blend mode "difference";
      {"text":{"x":…,"y":…,"across":…,"down":…,"inverts":false,"clip":null,"pieces":[…]}}: pieces as those of a
        line, their "x" from the text's, on the baseline "y"; the text is stretched from there, "across" and
        "down" times. With "inverts" it is white and drawn as "invert". "clip" is null or the [top,left,bottom,
        right] outside which nothing of it shows.
+   "density" is how many pixels a point needs for all that is in it to show, 1 or more.
+   wt_pictures_json gives the pictures on the session's clipboard (of 0) or in the document (1):
+   {"ids":[…],"alone":null}, where "alone" is a "graphic" as above if one is all that is on the clipboard.
+   wt_picture_png takes the PNG file the shell made of a whole picture; what wt_clipboard_text and
+   wt_export give as RTF after that has it beside the QuickDraw picture, for programs of today.
    wt_graphics_hidden: View ▸ Hide Graphics, toggles (query 0) or only tells whether the shell is to
    draw a grey box in each picture's place. "chosen" in the view is null or a picture chosen with
    a double click: {"frame":{…},"handles":[{"kind":"right" | "bottom" | "corner","rect":{…}}]}, a
@@ -306,6 +311,8 @@ void wt_insert(WtSession *session, int32_t what);
    wt_line_image: how such a line looks, for the dialog. */
 char *wt_picture_json(WtSession *session, size_t id);
 uint8_t *wt_picture_pixels(WtSession *session, size_t id, size_t layer, uint32_t *width, uint32_t *height);
+char *wt_pictures_json(WtSession *session, int32_t of);
+void wt_picture_png(WtSession *session, size_t id, const uint8_t *data, size_t len);
 bool wt_graphics_hidden(WtSession *session, int32_t query);
 int32_t wt_insert_pict(WtSession *session, const uint8_t *data, size_t len);
 int32_t wt_insert_image(WtSession *session, const uint8_t *rgba, uint32_t width, uint32_t height,

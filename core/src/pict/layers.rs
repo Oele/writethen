@@ -20,26 +20,46 @@ pub struct Picture {
     pub layers: Vec<Layer>,
 }
 
+/// So many times as sharp as the screen's 72 dots an inch is a picture with text drawn as pixels.
+const SHARP_TEXT: f64 = 4.0;
+
+impl Picture {
+    /// How many pixels a point takes to show all there is in it: 1, more for a photograph of its own
+    /// sharpness or for text; but no more than make [`MOST_PIXELS`], or 8192 across or down.
+    pub fn density(&self) -> f64 {
+        let own = self.layers.iter().map(|layer| match layer {
+            Layer::Paint { place: [.., across, down], image }
+            | Layer::Invert { place: [.., across, down], image } => {
+                let along = |pixels: usize, points: usize| pixels as f64 / points.max(1) as f64;
+                along(image.width, *across).max(along(image.height, *down))
+            }
+            Layer::Text(_) => SHARP_TEXT,
+        });
+        let (width, height) = (self.width.max(1) as f64, self.height.max(1) as f64);
+        let most = (MOST_PIXELS as f64 / (width * height)).sqrt().min(8192.0 / width.max(height));
+        own.fold(1.0, f64::max).min(most)
+    }
+}
+
+/// The `place` of pixels is their left, top, width and height in points of the picture.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Layer {
-    /// Pixels, a point each, with their top left corner at `left`, `top`.
+    /// Pixels, a point each, or more of them if they are a photograph's own.
     Paint {
-        left: usize,
-        top: usize,
+        place: [usize; 4],
         image: Image,
     },
     /// The same as a mask: what is below its pixels that are not clear becomes its opposite, white black and
     /// black white.
     Invert {
-        left: usize,
-        top: usize,
+        place: [usize; 4],
         image: Image,
     },
     Text(Text),
 }
 
 /// A text in a picture. Places are in points from the picture's top left corner.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Text {
     /// Where it starts, on its baseline.
     pub x: f64,
@@ -118,14 +138,29 @@ impl Pile {
                 rgba.extend_from_slice(row);
                 row.fill(0);
             }
-            let image = Image { width, height, rgba };
+            let (place, image) = ([left, top, width, height], Image { width, height, rgba });
             self.layers.push(match self.inverts {
-                true => Layer::Invert { left, top, image },
-                false => Layer::Paint { left, top, image },
+                true => Layer::Invert { place, image },
+                false => Layer::Paint { place, image },
             });
         }
         self.inverts = false;
         self.layers.extend(self.texts.drain(..).map(|(text, _)| Layer::Text(text)));
+    }
+
+    /// Puts an image with pixels of its own over all that is there, to fill `room`, which lies in the
+    /// picture. False if there are too many pixels already.
+    pub fn photograph(&mut self, room: Rect, image: Image) -> bool {
+        self.close();
+        let Some(rest) = self.left.checked_sub(image.width * image.height + 1) else { return false };
+        // What was there may be too much for a layer.
+        if self.drawn.is_some() || !self.texts.is_empty() {
+            return false;
+        }
+        self.left = rest;
+        let place = [room.left, room.top, room.width(), room.height()].map(|n| n as usize);
+        self.layers.push(Layer::Paint { place, image });
+        true
     }
 
     fn touch(&mut self, x: usize, y: usize) -> usize {
@@ -181,10 +216,9 @@ impl Pile {
     /// Whether something was drawn in `r`, which lies in the image.
     fn is_drawn(&self, r: Rect) -> bool {
         let below = |layer: &Layer| match layer {
-            Layer::Paint { left, top, image } | Layer::Invert { left, top, image } => {
-                let (left, top) = (*left as i32, *top as i32);
-                let (right, bottom) = (left + image.width as i32, top + image.height as i32);
-                r.meets(Rect { top, left, bottom, right })
+            Layer::Paint { place, .. } | Layer::Invert { place, .. } => {
+                let [left, top, width, height] = place.map(|n| n as i32);
+                r.meets(Rect { top, left, bottom: top + height, right: left + width })
             }
             Layer::Text(_) => true,
         };
@@ -233,7 +267,7 @@ impl Pile {
             let rows = ground.chunks(width).skip(top).take(down).flat_map(|row| &row[left..left + across]);
             let rgba = rows.flat_map(|&white| if white { [255; 4] } else { [0; 4] }).collect();
             let image = Image { width: across, height: down, rgba };
-            self.layers.insert(0, Layer::Paint { left, top, image });
+            self.layers.insert(0, Layer::Paint { place: [left, top, across, down], image });
         }
         Picture { width, height, layers: self.layers }
     }

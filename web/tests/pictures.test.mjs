@@ -119,6 +119,46 @@ pageTest("a picture of another program is pasted; text beside it goes first", as
   await tab.shows("A caption");
 });
 
+/** The PNG files in RTF, each with its width and height and the pixels to the metre. */
+const pngsIn = (rtf) => [...rtf.matchAll(/\\shppict\{\\pict\\pngblip[^\n]*\n([0-9a-f\n]+)\}\}\{\\nonshppict\{\\pict\\macpict/g)].map(([, hex]) => {
+  const bytes = Buffer.from(hex.replaceAll("\n", ""), "hex");
+  assert.equal(bytes.toString("latin1", 37, 41), "pHYs");
+  return [16, 20, 41, 45].map((at) => bytes.readUInt32BE(at));
+});
+
+pageTest("a picture copied alone is one for other programs", async (tab, open) => {
+  const ids = async (t) => (await t.view()).lines.flatMap((line) => line.pieces).filter((p) => p.graphic).map((p) => p.graphic.id);
+  const system = () => tab.page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read();
+    const image = item.types.includes("image/png") ? await createImageBitmap(await item.getType("image/png")) : null;
+    const html = item.types.includes("text/html") ? await (await item.getType("text/html")).text() : "";
+    return [image?.width, image?.height, html.match(/<img[^>]* width="[^>]*>/)?.[0].replace(/src="[^"]*"/, "src")];
+  });
+  // Twice as many pixels as points, of which it loses none.
+  await tab.choose("#insert-file", "wide.png", png(936, 100));
+  await becomes("its size", () => sizes(tab), [[468, 50]]);
+  await tab.press("⌘a", "⌘c");
+  await becomes("the clipboard", system, [936, 100, '<img src width="624" height="66.66666666666667">']);
+  const rtf = await tab.page.evaluate(() => writethen.session.text("clipboard_text", 1));
+  assert.deepEqual(pngsIn(rtf), [[936, 100, 5669, 5669]], "144 pixels an inch");
+
+  await tab.press("ArrowRight", "Enter", "⌘v");
+  await becomes("pasted it is the same picture", () => ids(tab), [1, 1]);
+  await tab.press("Enter");
+  await tab.menu("Edit", "Paste");
+  await becomes("and from the menu", () => ids(tab), [1, 1, 1]);
+  const other = await open();
+  await other.press("⌘v");
+  await becomes("in another tab", () => sizes(other), [[468, 50]]);
+
+  // With text it is in the RTF only; Undo Copy gives the picture back.
+  await tab.page.bringToFront();
+  await tab.press("⌘a", "⌘c");
+  await becomes("text beside it", () => tab.page.evaluate(() => navigator.clipboard.readText()), "\n\n");
+  await tab.menu("Edit", "Undo Copy");
+  await becomes("the picture again", system, [936, 100, '<img src width="624" height="66.66666666666667">']);
+});
+
 pageTest("Insert Horizontal Line…", async (tab) => {
   await tab.type("above");
   await tab.menu("Format", "Insert Horizontal Line…");
@@ -130,6 +170,16 @@ pageTest("Insert Horizontal Line…", async (tab) => {
   await tab.type("below");
   const lines = await tab.lines();
   assert.deepEqual([lines[0], lines.at(-1), lines.length], ["above", "below", 3]);
+});
+
+pageTest("RTF has pictures as PNG files, those with text sharper than the screen", async (tab) => {
+  await tab.choose("#insert-file", "words", pict(160, 80, [0x0d, ...words(24)], says(30, 10, "HHHHHH")));
+  await becomes("its size", () => sizes(tab), [[160, 80]]);
+  await tab.type("a caption");
+  await tab.menu("File", "Save As…");
+  await tab.dialog.getByRole("radio", { name: "RTF", exact: true }).check();
+  const { content } = await tab.saved(() => tab.answer("Save"));
+  assert.deepEqual(pngsIn(content.toString("latin1")), [[640, 320, 11339, 11339]]);
 });
 
 pageTest("the text of a picture is drawn, between what is under and over it", async (tab) => {

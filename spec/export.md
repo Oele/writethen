@@ -67,6 +67,16 @@ Its RTF (`core/src/rtf.rs`) is written for the programs of today, and so that Wr
 - Text in Symbol and Zapf Dingbats is in fonts with `\fcharset2`, with the codes of Mac OS Roman, as Word writes such text. LibreOffice takes it for the same signs as Word's own way (compared once, both turned into its own format).
 - The top and bottom margins say how high the header and the footer are, and each header and footer starts a section where its marker is.
 - `{\*\generator WriteThen;}` tells the reader that the file is WriteThen's own.
+- A picture comes twice, `{\*\shppict{\pict\pngblip …}}{\nonshppict{\pict\macpict …}}`: programs of today take the PNG file and leave out the QuickDraw picture. LibreOffice 26.2 shows one picture, the PNG file; with both and no words round them, or `\nonshppict` left out, it shows two (tried once each). WriteNow itself, which knows neither word, shows both, the PNG file as an empty picture ([import.md](import.md), RT4): for WriteNow a document is saved as WriteNow.
+- The shell makes the PNG file, as only the shell can draw a picture's text: one pixel for a point, four if the picture has text, or as many as a photograph in it has. A picture WriteThen cannot draw comes as `\macpict` alone.
+
+## The clipboard
+
+Copy and Cut give other programs text and RTF. A picture that is copied alone is on the clipboard as a PNG file as well, as large as it shows, as much of it as shows, and in the file how many pixels an inch has. No text goes with it then, not even an empty one, for a program that finds text may look no further.
+
+- **Mac:** TextEdit, and what else uses the system's text fields, takes formatted text before a picture, and leaves out every picture in RTF, as PNG or as QuickDraw's (tried on macOS with the system's own reader). So a picture alone is there as RTFD too, a text that has it in it. Among text only programs that read pictures in RTF show it.
+- **Linux:** as `image/png`.
+- **Web:** what a page puts on the clipboard in answer to ⌘C can only be text; right after it the page puts the picture there by itself, which takes the place of all else. Browsers write such a PNG file anew, without what an inch has: beside it is a web page with the picture and its size. Pasted in WriteThen again, in any tab, it is known by its pixels, and comes back as the picture it was.
 
 ## Left out
 

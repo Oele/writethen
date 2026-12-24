@@ -9,6 +9,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt::Write;
+use std::sync::Arc;
 
 use crate::document::{Break, Cell, Document, Marks, Pages, Paragraph, Story, Table, special};
 use crate::format::{
@@ -28,12 +29,21 @@ const COLUMN_MARGIN: Twips = Twips(180);
 /// The text starts this far below the header, which itself starts as far from the paper's edge (P1).
 const BELOW_BAND: i32 = 300;
 
+/// The PNG file of a whole picture, where the application gives one: the core cannot draw text.
+pub type Pngs<'a> = &'a dyn Fn(&Graphic) -> Option<Arc<[u8]>>;
+
 /// Writes `doc` as RTF. `metrics` tell which tab stop a tab with a leader goes to.
 pub fn to_rtf(doc: &Document, metrics: &dyn Metrics) -> String {
+    to_rtf_with(doc, metrics, &|_| None)
+}
+
+/// The same with the PNG files that `png` has beside the QuickDraw pictures.
+pub fn to_rtf_with(doc: &Document, metrics: &dyn Metrics, png: Pngs) -> String {
     let columns = doc.paper.columns > 1;
     let mut w = Writer {
         doc,
         metrics,
+        png,
         origin: if columns { COLUMN_MARGIN } else { MARGIN },
         fonts: Vec::new(),
         colors: vec![Rgb::BLACK],
@@ -83,6 +93,7 @@ fn name_text(name: &str) -> String {
 struct Writer<'a> {
     doc: &'a Document,
     metrics: &'a dyn Metrics,
+    png: Pngs<'a>,
     /// What paragraph indents are given relative to.
     origin: Twips,
     fonts: Vec<&'a str>,
@@ -303,7 +314,9 @@ impl<'a> Writer<'a> {
                     special::PAGE_NUMBER => out.push_str("\\chpgn "),
                     special::DATE => out.push_str("\\chdate "),
                     special::TIME => out.push_str("\\chtime "),
-                    special::GRAPHIC => run.graphic.iter().for_each(|g| picture(out, g)),
+                    special::GRAPHIC => {
+                        run.graphic.iter().for_each(|g| picture(out, g, (self.png)(g).as_deref()))
+                    }
                     // The section has said it, or it is an unknown field, which has no RTF form.
                     c if ('\u{e000}'..='\u{e0ff}').contains(&c) => {}
                     c => {
@@ -464,18 +477,42 @@ fn break_word(kind: Break) -> &'static str {
     }
 }
 
-/// Writes a picture as the QuickDraw picture it is, scaled and cropped as it shows.
-fn picture(out: &mut String, graphic: &Graphic) {
+/// Writes a picture as the QuickDraw picture it is, scaled and cropped as it shows. With a `png` it comes in
+/// two forms, as programs of today write it: those that know `\\shppict` take the PNG, others the second
+/// (RT4 pair).
+fn picture(out: &mut String, graphic: &Graphic, png: Option<&[u8]>) {
+    let png = png.and_then(|png| Some((png, png_size(png)?)));
+    if let Some((png, [width, height])) = png {
+        out.push_str("{\\*\\shppict");
+        one_picture(out, graphic, "pngblip", [width, height].map(i64::from), png);
+        out.push_str("}{\\nonshppict");
+    }
     let pict = graphic.pict();
     // A QuickDraw picture starts with its size in bytes, then its frame.
     let side = |n: usize| pict.get(2 + 2 * n..4 + 2 * n).map_or(0, |b| i16::from_be_bytes([b[0], b[1]]));
+    let side = |n: usize| i64::from(side(n));
+    one_picture(out, graphic, "macpict", [side(3) - side(1), side(2) - side(0)], pict);
+    if png.is_some() {
+        out.push('}');
+    }
+}
+
+/// The width and height in pixels of a PNG file; None if it is none.
+fn png_size(png: &[u8]) -> Option<[u32; 2]> {
+    let head = png.strip_prefix(b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR")?;
+    let side = |at: usize| Some(u32::from_be_bytes(head.get(at..at + 4)?.try_into().ok()?));
+    Some([side(0)?, side(4)?])
+}
+
+/// One form of a picture: `size` is its data's own, in pixels.
+fn one_picture(out: &mut String, graphic: &Graphic, form: &str, size: [i64; 2], data: &[u8]) {
     let ([top, left, bottom, right], shown) = (graphic.picture(), graphic.frame());
     let twips = |points: f64| (points * 20.0).round() as i32;
     write!(
         out,
-        "{{\\pict\\macpict\\picw{}\\pich{}\\picwgoal{}\\pichgoal{}",
-        i32::from(side(3)) - i32::from(side(1)),
-        i32::from(side(2)) - i32::from(side(0)),
+        "{{\\pict\\{form}\\picw{}\\pich{}\\picwgoal{}\\pichgoal{}",
+        size[0],
+        size[1],
         twips(right - left),
         twips(bottom - top)
     )
@@ -487,11 +524,14 @@ fn picture(out: &mut String, graphic: &Graphic) {
             write!(out, "\\piccrop{side}{}", twips(crop)).unwrap();
         }
     }
-    for (i, byte) in pict.iter().enumerate() {
-        if i % 64 == 0 {
-            out.push('\n');
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    out.reserve(data.len() * 2 + data.len() / 64 + 2);
+    for row in data.chunks(64) {
+        out.push('\n');
+        for byte in row {
+            out.push(char::from(DIGITS[usize::from(byte >> 4)]));
+            out.push(char::from(DIGITS[usize::from(byte & 15)]));
         }
-        write!(out, "{byte:02x}").unwrap();
     }
     out.push('}');
 }

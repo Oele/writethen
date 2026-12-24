@@ -392,10 +392,10 @@ mod tests {
             all.join("+")
         };
         let of = |layer: &Layer| match layer {
-            Layer::Paint { left, top, image } => {
+            Layer::Paint { place: [left, top, ..], image } => {
                 format!("{left},{top} {}x{} {}", image.width, image.height, colors(image))
             }
-            Layer::Invert { left, top, image } => {
+            Layer::Invert { place: [left, top, ..], image } => {
                 format!("invert {left},{top} {}x{}", image.width, image.height)
             }
             Layer::Text(t) => {

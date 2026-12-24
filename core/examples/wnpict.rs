@@ -32,13 +32,16 @@ fn main() {
         let mut pixels = vec![255; 3 * width * height];
         for layer in &picture.layers {
             match layer {
-                Layer::Paint { left, top, image } | Layer::Invert { left, top, image } => {
+                Layer::Paint { place, image } | Layer::Invert { place, image } => {
                     let inverts = matches!(layer, Layer::Invert { .. });
                     let kind = if inverts { "invert" } else { "paint" };
-                    println!("   {kind} {left},{top} {} by {}", image.width, image.height);
-                    for (i, p) in image.rgba.chunks(4).enumerate().filter(|(_, p)| p[3] != 0) {
-                        let at = 3 * ((top + i / image.width) * width + left + i % image.width);
-                        for (to, from) in pixels[at..at + 3].iter_mut().zip(p) {
+                    println!("   {kind} {place:?} of {} by {} pixels", image.width, image.height);
+                    let [left, top, across, down] = *place;
+                    for (x, y) in (0..down).flat_map(|y| (0..across).map(move |x| (x, y))) {
+                        let from = (y * image.height / down) * image.width + x * image.width / across;
+                        let p = &image.rgba[4 * from..4 * from + 4];
+                        let at = 3 * ((top + y) * width + left + x);
+                        for (to, from) in pixels[at..at + 3].iter_mut().zip(p).filter(|_| p[3] != 0) {
                             *to = if inverts { 255 - *to } else { *from };
                         }
                     }

@@ -4,7 +4,7 @@
 //!
 //! Lines, rectangles, rounded rectangles, ovals, arcs, polygons and regions, with patterns and colours,
 //! bitmaps and pixel maps in every depth, packed or not, and JPEG photographs become pixels, one per
-//! point. Text ([`text`]) stays text, which the shell draws in its own fonts; see [`layers`]. Of
+//! point; a photograph with more than that keeps its own (see [`layers`]). Text ([`text`]) stays text, which the shell draws in its own fonts; see [`layers`]. Of
 //! QuickTime's other codecs a picture shows what its maker put in for a Mac without QuickTime, a line
 //! that says what is missing. A picture that breaks off shows what came before.
 
@@ -312,6 +312,42 @@ impl Drawing<'_> {
         Some(shown)
     }
 
+    /// Copies an image that has more pixels than points as it is, so that it stays as sharp as it was: that
+    /// is for programs and printers of today. Only where nothing of it is hidden, and in a picture in layers:
+    /// `size` is the whole image's, `source` what is copied of it. False if it is to be drawn point by point.
+    fn sharp(
+        &mut self,
+        (source, target): (Rect, Rect),
+        size: (usize, usize),
+        color_at: impl Fn(usize, usize) -> Option<Color>,
+    ) -> bool {
+        let whole = Rect { top: 0, left: 0, bottom: size.1 as i32, right: size.0 as i32 };
+        let shown = self.shown();
+        let all = |clip: &Region| clip.rows.is_empty();
+        if self.metrics.is_none()
+            || source.is_empty()
+            || target.is_empty()
+            || source.within(whole) != source
+            || target.within(shown) != target
+            || !self.clip.as_ref().is_none_or(all)
+            || source.width() < target.width()
+            || source.height() < target.height()
+            || source.area() == target.area()
+            || !self.may(source.area())
+        {
+            return false;
+        }
+        let (width, height) = (source.width() as usize, source.height() as usize);
+        let mut rgba = Vec::with_capacity(4 * width * height);
+        for y in source.top..source.bottom {
+            for x in source.left..source.right {
+                let Some([r, g, b]) = color_at(x as usize, y as usize) else { return false };
+                rgba.extend([r, g, b, 255]);
+            }
+        }
+        self.pile.photograph(self.in_image(target), Image { width, height, rgba })
+    }
+
     /// One source pixel, black (`on`) or white, in a transfer mode (`srcCopy` 0, `srcOr` 1,
     /// `srcXor` 2, `srcBic` 3, the inverted ones 4 to 7, the pattern modes 8 above).
     fn mix(&mut self, x: i32, y: i32, on: bool, mode: u16) {
@@ -541,6 +577,12 @@ impl Drawing<'_> {
         if photograph == Some(target) && !is_map && !direct {
             return Some(());
         }
+        // Modes that leave white out, or mix it with what is below, go point by point.
+        let copies = colored && mask.is_none() && matches!(mode, 0 | 64);
+        let inside = source.moved(-bounds.left, -bounds.top);
+        if copies && self.sharp((inside, target), (width, height), |x, y| color_at(x, y).map(|(_, c)| c)) {
+            return Some(());
+        }
         let Some(shown) = self.begin(target, None) else { return Some(()) };
         if !self.may(width * height + shown.area()) {
             return None;
@@ -577,7 +619,14 @@ impl Drawing<'_> {
             return None;
         }
         let Some(image) = photo.image() else { return Some(()) };
-        if let Some(shown) = self.begin(target, None).filter(|shown| self.may(shown.area())) {
+        let color_at = |x: usize, y: usize| {
+            let at = 4 * (y * image.width + x);
+            Some([image.rgba[at], image.rgba[at + 1], image.rgba[at + 2]])
+        };
+        let size = (image.width, image.height);
+        if photo.mask.is_none() && self.sharp((source, target), size, color_at) {
+            // As sharp as it is.
+        } else if let Some(shown) = self.begin(target, None).filter(|shown| self.may(shown.area())) {
             for y in shown.top..shown.bottom {
                 for x in shown.left..shown.right {
                     let sx = scaled(x, target.left, target.width(), source.left, source.width());
@@ -936,6 +985,54 @@ mod tests {
             rows[2..],
             [" ++             ", "++++            ", "++++            ", " ++             "]
         );
+    }
+
+    /// A photograph with more pixels than points keeps them in a layer of its own, unless something of it is
+    /// hidden; what is drawn over it comes in the next.
+    #[test]
+    fn a_photograph_stays_sharp() {
+        struct Even;
+        impl Metrics for Even {
+            fn advance(&self, _: &crate::format::CharFormat, _: char) -> f64 {
+                6.0
+            }
+        }
+        let rgba: Vec<u8> = (0..4 * 8 * 6).map(|i| if i % 4 == 3 { 255 } else { i as u8 }).collect();
+        let made = |points| {
+            let graphic = crate::graphic::Graphic::from_rgba(8, 6, &rgba, points).unwrap();
+            graphic.pict().to_vec()
+        };
+        let pict = made((4, 3));
+        let whole =
+            Layer::Paint { place: [0, 0, 4, 3], image: Image { width: 8, height: 6, rgba: rgba.clone() } };
+        let picture = layers(&pict, &Even).unwrap();
+        assert_eq!((picture.density(), &picture.layers[..]), (2.0, &[whole.clone()][..]));
+        // PaintRect over a part.
+        let mut under = pict[..pict.len() - 2].to_vec();
+        under.extend(words(&[0x31, 1, 1, 2, 3, 0xff]));
+        let picture = layers(&under, &Even).unwrap();
+        let black = Image { width: 2, height: 1, rgba: [0, 0, 0, 255].repeat(2) };
+        assert_eq!(picture.layers, [whole, Layer::Paint { place: [1, 1, 2, 1], image: black }]);
+        // Its clipping region, which is all of it, is the rectangle before the bits.
+        let clip = pict.windows(4).position(|w| w == [0, 1, 0, 10]).unwrap() + 4;
+        let mut hidden = pict.clone();
+        hidden[clip + 5] = 2;
+        let points = |pict: &[u8]| {
+            let picture = layers(pict, &Even).unwrap();
+            assert_eq!(picture.density(), 1.0);
+            match &picture.layers[..] {
+                [Layer::Paint { place, image }] => (*place, image.width, image.height),
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(points(&hidden), ([0, 0, 4, 2], 4, 2));
+        assert_eq!(points(&made((8, 6))), ([0, 0, 8, 6], 8, 6));
+        assert_eq!(points(&made((16, 6))), ([0, 0, 16, 6], 16, 6));
+        // Of one that is as large as a picture can be, a point has no more than one.
+        let most = |width, height| {
+            Picture { width, height, layers: vec![Layer::Text(Default::default())] }.density()
+        };
+        assert_eq!((most(100, 50), most(4096, 1024), most(4096, 4096)), (4.0, 2.0, 1.0));
     }
 
     /// Damaged pictures draw what came before, or nothing, and never fail.

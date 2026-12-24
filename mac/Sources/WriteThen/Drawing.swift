@@ -223,19 +223,27 @@ struct Drawing {
             context.fill(frame)
             return
         }
-        let whole = placed(graphic.picture, x: x, y: y)
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.clip(to: frame)
+        draw(picture, into: placed(graphic.picture, x: x, y: y))
+    }
+
+    /// Draws a picture so that all of it fills `whole`.
+    func draw(_ picture: DrawnPicture, into whole: CGRect) {
         guard picture.size.width > 0, picture.size.height > 0 else { return }
         let (across, down) = (whole.width / picture.size.width, whole.height / picture.size.height)
         context.saveGState()
         defer { context.restoreGState() }
-        context.clip(to: frame)
-        context.interpolationQuality = across == 1 && down == 1 ? .none : .high
         context.translateBy(x: whole.minX, y: whole.minY)
         context.scaleBy(x: across, y: down)
         for layer in picture.layers {
             context.saveGState()
             switch layer {
             case .image(let image, let place, let inverts):
+                // Pixels of a point each stay as they are; a photograph's are more than that.
+                let own = place.width == Double(image.width) && place.height == Double(image.height)
+                context.interpolationQuality = across == 1 && down == 1 && own ? .none : .high
                 if inverts { context.setBlendMode(.difference) }
                 // An image is drawn with its y going up.
                 context.translateBy(x: place.minX, y: place.maxY)
@@ -318,12 +326,15 @@ final class DrawnPicture {
     }
 
     let size: CGSize
+    /// How many pixels a point needs for all that is in it to show.
+    let density: Double
     let layers: [Layer]
 
     /// The one with this number in the session's pieces; nil if the core cannot draw it.
     init?(_ id: Int, of session: Session) {
         guard let picture = session.picture(id) else { return nil }
         size = CGSize(width: picture.width, height: picture.height)
+        density = picture.density
         layers = picture.layers.enumerated().compactMap { n, layer in
             if let text = layer.text { return .text(text) }
             guard let place = layer.paint ?? layer.invert, let (pixels, width, height) = session.pixels(ofPicture: id, layer: n),

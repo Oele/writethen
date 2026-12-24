@@ -39,9 +39,9 @@ impl<M: Metrics> Session<M> {
         out
     }
 
-    /// The document as RTF.
-    pub fn export_rtf(&self) -> String {
-        rtf::to_rtf(&self.document(), &self.metrics)
+    /// The document as RTF, with the PNG files that `png` has of its pictures.
+    pub fn export_rtf(&self, png: rtf::Pngs) -> String {
+        rtf::to_rtf_with(&self.document(), &self.metrics, png)
     }
 }
 

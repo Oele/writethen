@@ -13,6 +13,7 @@ import { findOthers } from "./fonts.js";
 import { host } from "./host.js";
 import { buildMenus } from "./menus.js";
 import { buildMerging } from "./merge.js";
+import { givePngs, pngOf } from "./png.js";
 import { applyPreferences, keepPreferences, preferences, readPreferences } from "./preferences.js";
 import { preview, printDocument } from "./print.js";
 import { FORMAT, buildRecovery } from "./recover.js";
@@ -170,10 +171,33 @@ function copy(key) {
   act((s) => s.say("key", key));
   return some ? share(ownClip()) : null;
 }
-/** What this document's own clipboard holds. */
+/** What this document's own clipboard holds; `image` is the picture that is alone there, as a PNG file. */
 function ownClip() {
   const bytes = session.bytes("clipboard");
-  return bytes ? { all: base64(bytes), text: session.text("clipboard_text", 0) } : { text: "" };
+  if (!bytes) return { text: "" };
+  const alone = givePngs(session, false);
+  const picture = alone && session.picture(alone.id);
+  const image = picture ? pngOf(picture, alone) : null;
+  const size = image && [alone.frame[3] - alone.frame[1], alone.frame[2] - alone.frame[0]];
+  return { all: base64(bytes), text: session.text("clipboard_text", 0), image, size };
+}
+/** A clip's picture as a web page, which says how large it is: the clipboard's PNG files do not. */
+const pictureHtml = ({ image, size }) =>
+  `<img src="data:image/png;base64,${image}" width="${size[0] * 96 / 72}" height="${size[1] * 96 / 72}">`;
+/** Puts what a page may put there by itself on the system's clipboard: a picture alone, or text. */
+function write(clip) {
+  if (!clip.image || !navigator.clipboard?.write) return navigator.clipboard?.writeText(clip.text) ?? Promise.resolve();
+  const kinds = { "image/png": bytesOf(clip.image), "text/html": pictureHtml(clip) };
+  const items = Object.entries(kinds).map(([type, data]) => [type, new Blob([data], { type })]);
+  return navigator.clipboard.write([new ClipboardItem(Object.fromEntries(items))]);
+}
+/** Whether an image from the clipboard is the picture that was copied last in WriteThen: browsers write PNG
+    files anew. */
+async function isOurs(image) {
+  if (!latest.image) return false;
+  const [theirs, ours] = await Promise.all([image, new Blob([bytesOf(latest.image)])].map(pixels));
+  return theirs?.width === ours?.width && theirs?.height === ours?.height && !!ours
+    && theirs.data.every((n, i) => n === ours.data[i]);
 }
 /** This document has put `clip` on the system's clipboard. */
 function share(clip) {
@@ -193,7 +217,7 @@ function undo() {
   if (host) {
     give(clip);
     share(clip);
-  } else navigator.clipboard?.writeText(clip.text).then(() => share(clip), () => {});
+  } else write(clip).then(() => share(clip), () => {});
 }
 function paste(all, text) {
   if (all && all !== copied.all && session.setClipboard(bytesOf(all))) copied = {};
@@ -213,6 +237,7 @@ async function pasteRtf(rtf, text) {
 }
 /** Pastes a picture of another program, which has no text beside it. */
 async function pasteImage(image) {
+  if (await isOurs(image)) return paste(latest.all, "");
   const done = await insertImage(session, image);
   refresh();
   if (!done) alertBox("WriteThen cannot read the picture on the clipboard.", ["OK"]);
@@ -228,6 +253,7 @@ async function onClipboard() {
   const read = async (type) => (item?.types.includes(type) ? item.getType(type) : null);
   const text = await (await read("text/plain"))?.text();
   const image = text ? null : await read("image/png");
+  if (image && (await isOurs(image))) return [latest.all, ""];
   return [!image && (!text || text === latest.text) ? latest.all : null, text, image];
 }
 const clipboard = buildClipboard($("clipboard"), async (known) => {
@@ -259,7 +285,7 @@ function clip(event, key) {
   }
   if (document.execCommand(event)) return;
   const put = copy(key);
-  if (put) navigator.clipboard?.writeText(put.text).catch(() => {});
+  if (put) write(put).catch(() => {});
 }
 for (const [event, key] of [["copy", "alt+c"], ["cut", "alt+x"]]) {
   // Chromium and Safari: the command works though nothing is selected in the text field.
@@ -271,6 +297,11 @@ for (const [event, key] of [["copy", "alt+c"], ["cut", "alt+x"]]) {
     e.clipboardData.setData("text/plain", put.text);
     e.clipboardData.setData("text/rtf", session.text("clipboard_text", 1));
     e.clipboardData.setData(CLIP, put.all);
+    if (put.image) {
+      e.clipboardData.setData("text/html", pictureHtml(put));
+      // An event has room for texts only. This takes its place, where the browser lets it.
+      write(put).catch(() => {});
+    }
   });
 }
 keys.addEventListener("paste", (e) => {
@@ -589,6 +620,7 @@ async function saveAs() {
     return host ? markSaved() : save();
   }
   const text = (kind) => ({ copy: session.text("export", kind) });
+  if (chosen.type === 5) givePngs(session, true);
   const [type, made] = [
     ["text/plain;charset=utf-8", () => text(0)],
     ["text/plain;charset=utf-8", () => text(1)],

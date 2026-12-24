@@ -242,6 +242,28 @@ final class SessionTests: XCTestCase {
         XCTAssertNil(session.picture(graphic.id + 1))
     }
 
+    func testAPictureForOtherPrograms() throws {
+        let session = Session(measurer: Even())
+        // Twice as many pixels as points.
+        XCTAssertTrue(
+            session.insert(pixels: Data(repeating: 255, count: 4 * 8), width: 4, height: 2, across: 2, down: 1))
+        XCTAssertEqual(session.pictures(.document).ids, [1])
+        let picture = try XCTUnwrap(session.picture(1))
+        XCTAssertEqual([picture.density, Double(picture.width)], [2, 2])
+        XCTAssertNil(session.pictures(.document).alone)
+        XCTAssertEqual(session.pictures(.clipboard).ids, [])
+        session.key("alt+a")
+        session.key("alt+c")
+        XCTAssertEqual(session.pictures(.clipboard).alone?.id, 1)
+        let png = Data([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 4, 0, 0, 0, 2])
+        session.setPNG(png, ofPicture: 1)
+        XCTAssertTrue(session.hasPNG(ofPicture: 1))
+        for rtf in [session.rtf, session.clipboardRTF ?? ""] {
+            XCTAssertTrue(rtf.contains("{\\*\\shppict{\\pict\\pngblip\\picw4\\pich2\\picwgoal40\\pichgoal20\n89504e47"), rtf)
+            XCTAssertTrue(rtf.contains("}}{\\nonshppict{\\pict\\macpict"), rtf)
+        }
+    }
+
     /// A QuickDraw picture of 80 by 40 with the word "Hi" on the baseline 30, from 20 on.
     func testTextInAPicture() throws {
         let session = Session(measurer: Even())

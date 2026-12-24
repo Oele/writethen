@@ -20,7 +20,7 @@ use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::core::{PCWSTR, Result, w};
 
 use super::{turns, web};
-use crate::ask::{Clip, Found, base64};
+use crate::ask::{Clip, Found, base64, from_base64};
 
 /// What WriteThen's windows give each other, in the page's own form.
 const OWN: PCWSTR = w!("application/x-writethen");
@@ -112,14 +112,18 @@ fn trimmed(mut bytes: Vec<u8>) -> Vec<u8> {
     bytes
 }
 
-pub fn put(Clip { all, text, rtf }: Clip) {
+pub fn put(Clip { all, text, rtf, image }: Clip) {
     let done = Clipboard::open().and_then(|clipboard| {
         // SAFETY: it is open, for a window of this thread.
         unsafe { EmptyClipboard()? };
         let (Some(all), Some(rtf)) = (all, rtf) else { return Ok(()) };
         clipboard.put(named(OWN), all.as_bytes())?;
         clipboard.put(named(RTF), &[rtf.as_bytes(), b"\0"].concat())?;
-        clipboard.put_text(&text)
+        // A program that finds text, even none, may look no further.
+        match image {
+            Some(image) => clipboard.put(named(PNG), &from_base64(&image)),
+            None => clipboard.put_text(&text),
+        }
     });
     if let Err(error) = done {
         eprintln!("writethen: the clipboard: {error}");

@@ -1,24 +1,28 @@
-//! The computer's clipboard: text and RTF for other programs, and everything for WriteThen's own
+//! The computer's clipboard: text, RTF and a picture for other programs, and everything for WriteThen's own
 //! windows.
 
 use futures_channel::oneshot;
 use gtk::glib::translate::ToGlibPtr;
 use gtk::{Clipboard, SelectionData, TargetEntry, TargetFlags, gdk};
 
-use crate::ask::{Clip, Found, base64};
+use crate::ask::{Clip, Found, base64, from_base64};
 
 /// What WriteThen's windows give each other, in the page's own form.
 const OWN: &str = "application/x-writethen";
 const RTF: [&str; 3] = ["text/rtf", "application/rtf", "text/richtext"];
+const PNG: &str = "image/png";
 const TEXT: [&str; 5] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "TEXT", "STRING"];
 
 fn clipboard() -> Clipboard {
     Clipboard::get(&gdk::SELECTION_CLIPBOARD)
 }
 
-pub fn put(Clip { all, text, rtf }: Clip) {
+pub fn put(Clip { all, text, rtf, image }: Clip) {
     let (Some(all), Some(rtf)) = (all, rtf) else { return clipboard().clear() };
-    let kinds = [(0, &[OWN][..]), (1, &RTF), (2, &TEXT)];
+    let image = image.map(|image| from_base64(&image));
+    // A program that finds text, even none, may look no further.
+    let last = if image.is_some() { (3, &[PNG][..]) } else { (2, &TEXT[..]) };
+    let kinds = [(0, &[OWN][..]), (1, &RTF), last];
     let targets: Vec<_> = kinds
         .into_iter()
         .flat_map(|(what, targets)| {
@@ -30,6 +34,7 @@ pub fn put(Clip { all, text, rtf }: Clip) {
         match what {
             0 => data.set(&data.target(), 8, all.as_bytes()),
             1 => data.set(&data.target(), 8, rtf.as_bytes()),
+            3 => data.set(&data.target(), 8, image.as_deref().unwrap_or_default()),
             _ => {
                 data.set_text(&text);
             }

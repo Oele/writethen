@@ -3,11 +3,13 @@
 //! clipboard, and take what came from there.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use super::{Clip, Part, Session, adopt_attached, adopt_story, fit};
 use crate::cluster::compose;
 use crate::document::{Attached, Break, Document, Marks, Paragraph, Position, Story, special};
 use crate::format::{CharFormat, ParaFormat};
+use crate::graphic::Graphic;
 use crate::layout::Metrics;
 use crate::style::{self, StyleSheet};
 use crate::{rtf, table, wn, wn_write};
@@ -87,9 +89,19 @@ impl<M: Metrics> Session<M> {
         self.clipboard.as_ref().map(|clip| self.clip_document(clip))
     }
 
-    /// The clipboard as RTF.
-    pub fn clipboard_rtf(&self) -> Option<String> {
-        self.clipboard.as_ref().map(|clip| rtf::to_rtf(&self.clip_document(clip), &self.metrics))
+    /// The clipboard as RTF, with the PNG files that `png` has of its pictures.
+    pub fn clipboard_rtf(&self, png: rtf::Pngs) -> Option<String> {
+        self.clipboard.as_ref().map(|clip| rtf::to_rtf_with(&self.clip_document(clip), &self.metrics, png))
+    }
+
+    /// The picture that is all there is on the clipboard.
+    pub fn clipboard_picture(&self) -> Option<&Arc<Graphic>> {
+        match &self.clipboard.as_ref()?.story.paragraphs[..] {
+            [only] if only.table_before.is_none() && only.text().chars().eq([special::GRAPHIC]) => {
+                only.graphic_at(0)
+            }
+            _ => None,
+        }
     }
 
     /// The clipboard as text, a line for each paragraph; a table's cells each have their own.

@@ -57,8 +57,17 @@ export const joins = (font, style) => cached(`joins/${font}/${style & 3}`, () =>
 });
 
 /** Bytes as text and back, for what the browser keeps or sends as text only. */
-export const base64 = (bytes) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
-export const bytesOf = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+export function base64(bytes) {
+  let plain = "";
+  for (let i = 0; i < bytes.length; i += 8192) plain += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(plain);
+}
+export function bytesOf(text) {
+  const plain = atob(text);
+  const bytes = new Uint8Array(plain.length);
+  for (let i = 0; i < plain.length; i++) bytes[i] = plain.charCodeAt(i);
+  return bytes;
+}
 
 /** `stopped` is called when the core throws: it has stopped in the middle of something, by a fault of its
     own or of the browser's engine. Nothing it says is to be believed after that, so it is asked nothing. */
@@ -179,6 +188,7 @@ export async function loadCore(url, stopped) {
 
   class Session {
     pictures = new Map();
+    pngs = new Set(); // the pictures whose PNG file the core has
     constructor(at) {
       this.at = at;
     }
@@ -194,6 +204,16 @@ export async function loadCore(url, stopped) {
         this.pictures.set(id, made);
       }
       return made;
+    }
+    /** The numbers of the pictures on its clipboard or, with `whole`, in the document, and the one that is alone
+        on the clipboard, if one is, as a piece's `graphic`: `{ ids, alone }`. */
+    picturesOf(whole) {
+      return JSON.parse(take(wasm.wt_pictures_json(this.at, whole ? 1 : 0)));
+    }
+    /** Gives a picture as a PNG file, for `text("clipboard_text", 1)` and `text("export", 2)`. */
+    setPng(id, bytes) {
+      withBytes(bytes, (p, n) => wasm.wt_picture_png(this.at, id, p, n));
+      this.pngs.add(id);
     }
     /** How a line of Insert Horizontal Line… looks, `across` points wide. */
     static line(line, fill, across) {

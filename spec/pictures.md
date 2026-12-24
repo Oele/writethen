@@ -124,6 +124,10 @@ WriteThen draws 5 as 4 and 7 as 0, for its letters are not holes; and 6 as 2, 33
 
 **Other fonts than the Mac's.** The picture says where each text starts, so where today's fonts are wider or narrower, nothing is off but the text itself. A text that would run into the next one on its baseline, or out of the part that shows, is made narrower by WriteThen, to seven tenths of its width at most, and only if it is over by more than 2 points. With the Mac's own widths 169 of the 5119 texts in the real pictures are made narrower, most of them in a font that the Mac of the experiments lacks too.
 
+### Photographs
+
+QuickDraw draws a picture in points, and leaves out pixels of a photograph that has more of them; on a printer it has room for all. WriteThen's pictures are layers of pixels and of text. A layer has a pixel for each point, but a photograph in colour that has more keeps its own, for screens and printers of today and for other programs, where it is copied as it is and nothing of it is hidden: no mask, and a clip that is a rectangle around it. A photograph as it is put in here, from a PNG or JPEG file, is one of these. A bitmap in black and white is drawn point by point, as QuickDraw does on the screen.
+
 ### QuickTime's images
 
 The Mac of the experiments has QuickTime, and shows a JPEG image where its matrix puts it (PT1 jpeg, twice). After the image comes what stands in for it on a Mac without QuickTime, words like "QuickTime and a decompressor are needed", and with the image drawn these are not shown. The real pictures have two forms, and WriteThen passes over both when it could draw the image: the operation PnSize with 174 as its height, whose width then is the number of bytes to pass over (all 41 that have it end right behind the words), or a bitmap of 1 bit on the same place, 69 by 44 points large and reading "QuickTime" (31).

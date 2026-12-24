@@ -7,6 +7,9 @@ public final class Session {
     /// The core's measuring functions point at it.
     let measured: MeasuredText
 
+    /// The pictures whose PNG file the core has.
+    private var pngs: Set<Int> = []
+
     init(_ session: OpaquePointer, _ measured: MeasuredText) {
         (self.session, self.measured) = (session, measured)
     }
@@ -354,6 +357,15 @@ public final class Session {
         defer { wt_bytes_free(bytes, count) }
         return (Data(bytes: bytes, count: count), Int(width), Int(height))
     }
+
+    public func pictures(_ of: Pictures.Place) -> Pictures { decoded(wt_pictures_json(session, of.rawValue)) }
+
+    /// Gives a picture as a PNG file, for `rtf` and `clipboardRTF`.
+    public func setPNG(_ png: Data, ofPicture id: Int) {
+        png.withUnsafeBytes { wt_picture_png(session, id, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+        pngs.insert(id)
+    }
+    public func hasPNG(ofPicture id: Int) -> Bool { pngs.contains(id) }
 
     // MARK: Files and the clipboard
 

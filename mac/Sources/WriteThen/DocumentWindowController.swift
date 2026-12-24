@@ -263,14 +263,8 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
 
     /// Puts what the core's own clipboard holds on the pasteboard.
     private func shareClipboard() {
-        let board = NSPasteboard.general
-        board.clearContents()
-        if let everything = session.clipboard {
-            board.setData(everything, forType: .writeThen)
-            if let rtf = session.clipboardRTF { board.setData(Data(rtf.utf8), forType: .rtf) }
-            if let text = session.clipboardText { board.setString(text, forType: .string) }
-        }
-        Self.pasteboard = (board.changeCount, ObjectIdentifier(session))
+        session.share(on: .general)
+        Self.pasteboard = (NSPasteboard.general.changeCount, ObjectIdentifier(session))
     }
 
     /// ⌘Z. Undone, Copy and Cut give back what was on the clipboard before (spec/editing.md), to

@@ -76,21 +76,30 @@ function drawPicture(c, p, y, pictures) {
     c.fillRect(frame.x, frame.y, frame.width, frame.height);
     return;
   }
-  const whole = placed(p.graphic.picture, p.x, y);
-  const [across, down] = [whole.width / image.width, whole.height / image.height];
-  if (!Number.isFinite(across * down)) return;
   c.save();
   c.beginPath();
   c.rect(frame.x, frame.y, frame.width, frame.height);
   c.clip();
-  c.imageSmoothingEnabled = across !== 1 || down !== 1;
+  paintPicture(c, image, placed(p.graphic.picture, p.x, y));
+  c.restore();
+}
+
+/** Draws a picture (Session.picture) so that all of it fills `whole`. */
+export function paintPicture(c, image, whole) {
+  const [across, down] = [whole.width / image.width, whole.height / image.height];
+  if (!Number.isFinite(across * down)) return;
+  c.save();
   c.translate(whole.x, whole.y);
   c.scale(across, down);
+  c.imageSmoothingQuality = "high";
   for (const layer of image.layers) {
     if (layer.text) drawPictureText(c, layer.text);
     else {
+      const place = layer.invert ?? layer.paint;
+      // Pixels of a point each stay as they are; a photograph's are more than that.
+      c.imageSmoothingEnabled = across !== 1 || down !== 1 || layer.canvas.width !== place[2] || layer.canvas.height !== place[3];
       c.globalCompositeOperation = layer.invert ? "difference" : "source-over";
-      c.drawImage(layer.canvas, ...(layer.invert ?? layer.paint));
+      c.drawImage(layer.canvas, ...place);
       c.globalCompositeOperation = "source-over";
     }
   }

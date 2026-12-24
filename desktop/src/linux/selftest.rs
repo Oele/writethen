@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use gtk::prelude::*;
-use gtk::{ResponseType, gdk, gdk_pixbuf, gio, glib};
+use gtk::{ResponseType, SelectionData, gdk, gdk_pixbuf, gio, glib};
 use serde_json::json;
 use webkit2gtk::WebViewExt;
 
@@ -503,6 +503,29 @@ impl Test {
                 && (0.4..0.95).contains(&inks[3]),
             &format!("a letter, nothing, black, and white letters on black are printed: {inks:?}"),
         );
+
+        // Copied alone it is a picture for other programs too, sharper than the screen as it has text.
+        self.press(&["shift+Left", "ctrl+c"]).await;
+        let png = clipboard::contents("image/png", |data| Some(data.data())).await.unwrap_or_default();
+        let file = self.folder.join("copied.png");
+        fs::write(&file, &png).unwrap();
+        let size = gdk_pixbuf::Pixbuf::from_file(&file).map(|image| (image.width(), image.height()));
+        self.expect(size == Ok((640, 320)), &format!("copied as a PNG file: {size:?}"));
+        // 288 pixels an inch, once: whatever the browser wrote of it itself would be before this.
+        let about = |name: &[u8]| png.windows(4).filter(|part| part == &name).count();
+        let inch = [11339_u32.to_be_bytes(), 11339_u32.to_be_bytes()].concat();
+        self.expect(about(b"pHYs") == 1 && png[41..49] == inch, "that says how large it is");
+        let targets = clipboard::contents("TARGETS", SelectionData::targets).await.unwrap_or_default();
+        let text = targets.iter().any(|target| target.name() == "UTF8_STRING");
+        let rtf = clipboard::contents("text/rtf", |data| String::from_utf8(data.data()).ok()).await;
+        let rtf = rtf.unwrap_or_default();
+        self.expect(
+            !text && rtf.contains("\\pngblip") && rtf.contains("\\macpict"),
+            "and in RTF, without text",
+        );
+        self.press(&["Right", "ctrl+v"]).await;
+        let ids = "((ids) => ids.length === 2 && ids[0] === ids[1])(writethen.view.lines.flatMap((l) => l.pieces).filter((p) => p.graphic).map((p) => p.graphic.id))";
+        self.page(window, "pasted it is the same picture", ids, json!(true)).await;
     }
 
     /// Starts the program itself, types in its window until it has a copy, and kills it.

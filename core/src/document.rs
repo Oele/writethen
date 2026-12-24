@@ -1207,6 +1207,20 @@ impl Default for Numbering {
 }
 
 impl Document {
+    /// Its pictures, in all its stories.
+    pub fn pictures(&self) -> Vec<&Arc<Graphic>> {
+        fn of<'a>(story: &'a Story, all: &mut Vec<&'a Arc<Graphic>>) {
+            for p in &story.paragraphs {
+                p.table_before.iter().flat_map(|t| &t.cells).for_each(|cell| of(&cell.story, all));
+                all.extend(p.runs().iter().filter_map(|run| run.graphic.as_ref()));
+            }
+        }
+        let mut all = Vec::new();
+        let bands = self.headers.iter().chain(&self.footers).chain(&self.footnotes);
+        std::iter::once(&self.body).chain(bands).for_each(|story| of(story, &mut all));
+        all
+    }
+
     /// The pages the header (`footer` false) or footer `i` is for.
     pub fn pages(&self, footer: bool, i: usize) -> Pages {
         let list = if footer { &self.footer_pages } else { &self.header_pages };

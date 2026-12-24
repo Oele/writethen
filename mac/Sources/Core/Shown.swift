@@ -101,7 +101,17 @@ public struct Picture: Decodable {
     }
 
     public let width, height: Int
+    /// How many pixels a point needs for all that is in it to show.
+    public let density: Double
     public let layers: [Layer]
+}
+
+/// The pictures on the clipboard or in the document, by their numbers, and the one that is alone on the
+/// clipboard, if one is.
+public struct Pictures: Decodable {
+    public enum Place: Int32 { case clipboard, document }
+    public let ids: [Int]
+    public let alone: Piece.Graphic?
 }
 
 public struct Line: Decodable {

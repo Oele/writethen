@@ -13,6 +13,7 @@ mod metrics;
 pub use merge::*;
 use metrics::ShellMetrics;
 
+use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::sync::Arc;
 use writethen_core::document::{Document, Numbering, Paper, Position};
@@ -125,10 +126,10 @@ fn begin(session: Session<ShellMetrics>, kept: Kept) -> *mut WtSession {
     Box::into_raw(Box::new(WtSession(session, Pictures::default(), saved, kept)))
 }
 
-/// The pictures the shell was told of, each under its number for as long as the session lives, and the
-/// one drawn last.
+/// The pictures the shell was told of, each under its number for as long as the session lives, the one
+/// drawn last, and the PNG files the shell gave of them, by their numbers.
 #[derive(Default)]
-struct Pictures(Vec<Arc<[u8]>>, Option<(usize, Picture)>);
+struct Pictures(Vec<Arc<[u8]>>, Option<(usize, Picture)>, HashMap<usize, Arc<[u8]>>);
 
 impl Pictures {
     /// The number of a picture's data, from 1.
@@ -139,6 +140,12 @@ impl Pictures {
             self.0.push(pict);
             self.0.len() - 1
         }) + 1
+    }
+
+    fn png(&self, graphic: &Graphic) -> Option<Arc<[u8]>> {
+        let pict = graphic.shared_pict();
+        let id = self.0.iter().position(|p| Arc::ptr_eq(p, &pict))? + 1;
+        self.2.get(&id).cloned()
     }
 }
 
@@ -1538,7 +1545,7 @@ unsafe fn give_pixels(image: Option<pict::Image>, width: *mut u32, height: *mut 
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_picture_json(session: *mut WtSession, id: usize) -> *mut c_char {
-    let Some(WtSession(s, Pictures(all, drawn), ..)) = (unsafe { session.as_mut() }) else {
+    let Some(WtSession(s, Pictures(all, drawn, _), ..)) = (unsafe { session.as_mut() }) else {
         return std::ptr::null_mut();
     };
     let pict = id.checked_sub(1).and_then(|i| all.get(i));
@@ -1571,9 +1578,6 @@ pub unsafe extern "C" fn wt_picture_pixels(
 }
 
 fn picture_json(picture: &Picture) -> String {
-    let place = |kind: &str, left: usize, top: usize, image: &pict::Image| {
-        format!(r#"{{"{kind}":[{left},{top},{},{}]}}"#, image.width, image.height)
-    };
     let text = |t: &pict::Text| {
         let whole = t.width / t.scale[0];
         let ends = t.pieces.iter().skip(1).map(|p| p.0).chain([whole]);
@@ -1595,12 +1599,57 @@ fn picture_json(picture: &Picture) -> String {
         )
     };
     let layer = |layer: &Layer| match layer {
-        Layer::Paint { left, top, image } => place("paint", *left, *top, image),
-        Layer::Invert { left, top, image } => place("invert", *left, *top, image),
+        Layer::Paint { place, .. } => format!(r#"{{"paint":{place:?}}}"#),
+        Layer::Invert { place, .. } => format!(r#"{{"invert":{place:?}}}"#),
         Layer::Text(t) => text(t),
     };
     let layers: Vec<String> = picture.layers.iter().map(layer).collect();
-    format!(r#"{{"width":{},"height":{},"layers":[{}]}}"#, picture.width, picture.height, layers.join(","))
+    format!(
+        r#"{{"width":{},"height":{},"density":{},"layers":[{}]}}"#,
+        picture.width,
+        picture.height,
+        picture.density(),
+        layers.join(",")
+    )
+}
+
+/// The pictures in what is on the session's clipboard (`of` 0) or in the document (1), as JSON (writethen.h
+/// says how), for wt_picture_png. Free with wt_string_free.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_pictures_json(session: *mut WtSession, of: i32) -> *mut c_char {
+    let Some(WtSession(s, pictures, ..)) = (unsafe { session.as_mut() }) else {
+        return std::ptr::null_mut();
+    };
+    let doc = if of == 1 { Some(s.document()) } else { s.clipboard_document() };
+    let mut ids: Vec<usize> = Vec::new();
+    for graphic in doc.iter().flat_map(Document::pictures) {
+        let id = pictures.id(graphic);
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    let alone = s.clipboard_picture().filter(|_| of != 1);
+    let alone = alone.map_or("null".to_owned(), |g| graphic_json(pictures.id(g), g.frame(), g));
+    into_c(format!(r#"{{"ids":{ids:?},"alone":{alone}}}"#))
+}
+
+/// Gives the PNG file of a whole picture, for wt_export's and wt_clipboard_text's RTF, for as long as the
+/// session lives.
+///
+/// # Safety
+/// `session` must be a live session and `data` point at `len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_picture_png(session: *mut WtSession, id: usize, data: *const u8, len: usize) {
+    if let (Some(s), false) = (unsafe { session.as_mut() }, data.is_null()) {
+        s.1.2.insert(id, unsafe { std::slice::from_raw_parts(data, len) }.into());
+    }
+}
+
+fn graphic_json(id: usize, frame: [f64; 4], graphic: &Graphic) -> String {
+    format!(r#"{{"id":{id},"frame":{frame:?},"picture":{:?}}}"#, graphic.picture())
 }
 
 /// File ▸ Insert Document/Graphic… with the bytes of a WriteNow or MacWrite document: 0, or -1 if they are
@@ -2089,8 +2138,11 @@ pub unsafe extern "C" fn wt_revert(session: *mut WtSession) {
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_export(session: *mut WtSession, kind: i32) -> *mut c_char {
-    unsafe { self::session(session) }
-        .map(|s| if kind == 2 { s.export_rtf() } else { s.export_text(kind == 1) })
+    unsafe { session.as_ref() }
+        .map(|WtSession(s, pictures, ..)| match kind {
+            2 => s.export_rtf(&|graphic| pictures.png(graphic)),
+            _ => s.export_text(kind == 1),
+        })
         .map_or(std::ptr::null_mut(), into_c)
 }
 
@@ -2112,8 +2164,11 @@ pub unsafe extern "C" fn wt_clipboard_session(session: *mut WtSession, metrics: 
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_clipboard_text(session: *mut WtSession, kind: i32) -> *mut c_char {
-    unsafe { self::session(session) }
-        .and_then(|s| if kind == 1 { s.clipboard_rtf() } else { s.clipboard_text() })
+    unsafe { session.as_ref() }
+        .and_then(|WtSession(s, pictures, ..)| match kind {
+            1 => s.clipboard_rtf(&|graphic| pictures.png(graphic)),
+            _ => s.clipboard_text(),
+        })
         .map_or(std::ptr::null_mut(), into_c)
 }
 
@@ -2214,12 +2269,7 @@ fn pieces_json(height: f64, baseline: f64, pieces: &[Piece], pictures: &mut Pict
                 let raised = f64::from(p.format.vertical.shift());
                 let [top, left, bottom, right] = g.frame();
                 let (top, bottom) = (top.max(raised - baseline), bottom.min(height - baseline + raised));
-                let frame = [top, left, bottom, right];
-                format!(
-                    r#","graphic":{{"id":{},"frame":{frame:?},"picture":{:?}}}"#,
-                    pictures.id(g),
-                    g.picture()
-                )
+                format!(r#","graphic":{}"#, graphic_json(pictures.id(g), [top, left, bottom, right], g))
             });
             let width = p.width.map_or(String::new(), |w| format!(r#","width":{w}"#));
             // The shells count a text's places in UTF-16.
@@ -3400,9 +3450,51 @@ mod tests {
             assert_eq!(
                 picture,
                 format!(
-                    r#"{{"width":90,"height":40,"layers":[{{"paint":[0,25,50,10]}},{text},{{"invert":[0,25,50,10]}}]}}"#
+                    r#"{{"width":90,"height":40,"density":4,"layers":[{{"paint":[0, 25, 50, 10]}},{text},{{"invert":[0, 25, 50, 10]}}]}}"#
                 )
             );
+            wt_session_free(s);
+        }
+    }
+
+    #[test]
+    fn pictures_as_png() {
+        unsafe {
+            let s = wt_session_new(metrics());
+            // Four pixels to the point.
+            let rgba: Vec<u8> = (0..4 * 20 * 8).map(|i| if i % 4 == 3 { 255 } else { i as u8 }).collect();
+            assert_eq!(wt_insert_image(s, rgba.as_ptr(), 20, 8, 5, 2), 0);
+            assert_eq!(take(wt_pictures_json(s, 1)), r#"{"ids":[1],"alone":null}"#);
+            assert_eq!(
+                take(wt_picture_json(s, 1)),
+                r#"{"width":5,"height":2,"density":4,"layers":[{"paint":[0, 0, 5, 2]}]}"#
+            );
+            let (mut width, mut height) = (0, 0);
+            let pixels = wt_picture_pixels(s, 1, 0, &mut width, &mut height);
+            assert_eq!((width, height), (20, 8));
+            assert_eq!(std::slice::from_raw_parts(pixels, 4 * 20 * 8), rgba, "its own pixels");
+            wt_bytes_free(pixels, 4 * 20 * 8);
+            assert_eq!(take(wt_pictures_json(s, 0)), r#"{"ids":[],"alone":null}"#);
+            let key = |key: &CStr| wt_key(s, key.as_ptr());
+            key(c"alt+a");
+            key(c"alt+c");
+            let alone = r#"{"id":1,"frame":[-2.0, 0.0, 0.0, 5.0],"picture":[-2.0, 0.0, 0.0, 5.0]}"#;
+            assert_eq!(take(wt_pictures_json(s, 0)), format!(r#"{{"ids":[1],"alone":{alone}}}"#));
+            // What is no PNG file is not taken for one.
+            wt_picture_png(s, 1, rgba.as_ptr(), 40);
+            assert!(!take(wt_clipboard_text(s, 1)).contains("pngblip"));
+            let png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x14\0\0\0\x08";
+            wt_picture_png(s, 1, png.as_ptr(), png.len());
+            let forms = "{\\*\\shppict{\\pict\\pngblip\\picw20\\pich8\\picwgoal100\\pichgoal40\n\
+                 89504e470d0a1a0a0000000d494844520000001400000008}}{\\nonshppict{\\pict\\macpict\\picw5\\pich2\\picwgoal100";
+            for rtf in [take(wt_clipboard_text(s, 1)), take(wt_export(s, 2))] {
+                assert!(rtf.contains(forms), "{rtf}");
+            }
+            key(c"Right");
+            wt_type(s, c"x".as_ptr());
+            key(c"alt+a");
+            key(c"alt+c");
+            assert_eq!(take(wt_pictures_json(s, 0)), r#"{"ids":[1],"alone":null}"#);
             wt_session_free(s);
         }
     }
@@ -3426,7 +3518,7 @@ mod tests {
             assert!(wt_picture_pixels(s, 1, 0, &mut width, &mut height).is_null());
             assert_eq!(
                 take(wt_picture_json(s, 1)),
-                r#"{"width":100,"height":50,"layers":[{"paint":[0,0,100,50]}]}"#
+                r#"{"width":100,"height":50,"density":1,"layers":[{"paint":[0, 0, 100, 50]}]}"#
             );
             let pixels = wt_picture_pixels(s, 1, 0, &mut width, &mut height);
             assert_eq!((width, height), (100, 50));

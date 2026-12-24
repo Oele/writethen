@@ -367,7 +367,7 @@ fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
         60 => {
             s.copy();
             let done = s.clipboard().is_some_and(|c| s.set_clipboard(&c));
-            let _ = (s.clipboard_rtf(), s.clipboard_text());
+            let _ = (s.clipboard_rtf(&|_| None), s.clipboard_picture(), s.clipboard_text());
             s.paste();
             format!("copy and paste as another document {done}")
         }

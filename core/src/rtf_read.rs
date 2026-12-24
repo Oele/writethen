@@ -1597,6 +1597,9 @@ impl<'a> Reader<'a> {
                 }
             }
             "upr" => self.to(Dest::Upr),
+            // WriteThen's own pictures come as PNG too, for other programs: what they are is in the second.
+            "shppict" if self.ours => self.to(Dest::Skip),
+            "nonshppict" if self.ours => {}
             // Text, though programs of today know better where it comes from.
             "listtext" | "pntext" | "shppict" | "result" | "ud" => {}
             "shpinst" if self.state.dest == Dest::Text => {
