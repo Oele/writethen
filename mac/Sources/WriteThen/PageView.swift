@@ -226,17 +226,23 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         }
         if composed.isEmpty, let name = name(of: event) {
             let tab = event.specialKey == .tab || event.specialKey == .backTab
+            if tab, !event.isARepeat { tabDown = event.timestamp }
             controller?.act {
                 if tab, !event.isARepeat { $0.holdTab(false) }
                 if !$0.key(name) { NSSound.beep() }
                 if tab { $0.holdTab(true) }
             }
         } else {
+            if event.timestamp - tabDown < 0.2 { controller?.session.holdTab(false) }
             interpretKeyEvents([event])
         }
     }
 
-    /// A character typed before the Tab key is let go is that tab's leader (spec/keyboard.md).
+    /// When the Tab key went down. A character typed before it is let go is that tab's leader
+    /// (spec/keyboard.md), but not one that comes at once: that is somebody typing fast
+    /// (docs/deviations.md).
+    private var tabDown: TimeInterval = 0
+
     override func keyUp(with event: NSEvent) {
         if event.specialKey == .tab || event.specialKey == .backTab { controller?.session.holdTab(false) }
     }

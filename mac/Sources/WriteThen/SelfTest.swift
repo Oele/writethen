@@ -598,6 +598,7 @@ final class SelfTest {
         guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
         type("\t\tSoup", in: controller)
         send(.keyDown, "", .tab, in: controller)
+        wait()
         type(".", in: controller)
         send(.keyUp, "", .tab, in: controller)
         type("2.", in: controller)
@@ -605,6 +606,11 @@ final class SelfTest {
         expect(pieces.first?.text == "Soup" && pieces.last?.text == "2.", "typed: \(pieces.map(\.text))")
         let dots = pieces.dropFirst().dropLast()
         expect(!dots.isEmpty && dots.allSatisfy { $0.text == "." }, "with a leader: \(dots.map(\.x))")
+        type("\r", in: controller)
+        send(.keyDown, "", .tab, in: controller)
+        type("H", in: controller)
+        send(.keyUp, "", .tab, in: controller)
+        expect(controller.shown.lines[1].pieces.map(\.text) == ["H"], "typed fast, a letter is no leader")
         picture(controller, "4-leader")
         document.close()
     }
@@ -919,7 +925,7 @@ final class SelfTest {
     ) {
         let typed = key.map { String($0.unicodeScalar) } ?? name
         let event = NSEvent.keyEvent(
-            with: kind, location: .zero, modifierFlags: [], timestamp: 0,
+            with: kind, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: controller.window?.windowNumber ?? 0, context: nil, characters: typed,
             charactersIgnoringModifiers: typed, isARepeat: false, keyCode: 0)
         guard let event else { return }

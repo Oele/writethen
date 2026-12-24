@@ -112,16 +112,23 @@ keys.addEventListener("keydown", (e) => {
   }
   e.preventDefault();
   act((s) => {
-    if (key === "Tab" && !e.repeat) s.call("hold_tab", 0);
+    if (key === "Tab" && !e.repeat) {
+      tabDown = e.timeStamp;
+      s.call("hold_tab", 0);
+    }
     s.say("key", shortcut);
     if (key === "Tab") s.call("hold_tab", 1);
   });
 });
-// A character typed before the Tab key is let go is that tab's leader (spec/keyboard.md). While
-// Command is held a Mac does not tell that another key is let go.
+// A character typed before the Tab key is let go is that tab's leader (spec/keyboard.md), but not one
+// that comes at once: that is somebody typing fast (docs/deviations.md). While Command is held a Mac
+// does not tell that another key is let go.
+let tabDown = 0;
 const letTabGo = () => session.call("hold_tab", 0);
 keys.addEventListener("keyup", (e) => e.key === "Tab" && letTabGo());
-keys.addEventListener("keydown", (e) => e.key === "Meta" && letTabGo());
+keys.addEventListener("keydown", (e) => {
+  if (e.key === "Meta" || (e.key.length === 1 && e.timeStamp - tabDown < 200)) letTabGo();
+});
 keys.addEventListener("blur", letTabGo);
 keys.addEventListener("input", (e) => {
   if (e.isComposing) return;

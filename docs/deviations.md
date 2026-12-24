@@ -23,3 +23,4 @@ WriteThen copies what WriteNow 4.0.2 does, also where that is unusual. The cases
 | The Color palette shows black as the present colour of text whose colour is not one of the palette's 88 (PC1 far, near, classic). | It shows the colour the text has, with its number as its name (`#12569a`), and marks no swatch. |
 | A document opens in a window of the size and at the place on the screen it was saved with (WP1 window). | The Mac application and the browser decide that: documents were saved for screens of 512 or 640 points. What the window shows, how far it is scrolled and what is selected come back. |
 | The name of Symbol in the Font menu is in Greek letters: Σψμβολ. | It is in ordinary ones, to be read. |
+| A character typed before Tab is let go is that tab's leader, however soon it comes (LD1), so that fast typing fills a tab with the next letter. | It is when Tab was down for a fifth of a second. |

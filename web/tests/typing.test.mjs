@@ -151,6 +151,7 @@ pageTest("a character typed before Tab is let go fills its room", async (tab) =>
   await tab.press("Tab", "Tab");
   await tab.type("Soup");
   await keyboard.down("Tab");
+  await tab.page.waitForTimeout(250);
   await tab.type(".");
   await keyboard.up("Tab");
   await tab.type("2.");
@@ -168,13 +169,20 @@ pageTest("a character typed before Tab is let go fills its room", async (tab) =>
   await tab.type(".x");
   await tab.shows("\t\tSoup\t2.\n\t.x");
   assert.equal((await tab.lines())[1], ".x");
+  // Typed fast, the next letter often comes before Tab is up.
+  await tab.press("Enter");
+  await keyboard.down("Tab");
+  await tab.type("z");
+  await keyboard.up("Tab");
+  assert.equal((await tab.lines())[2], "z");
   // The window loses the keyboard while the key is down: it is as if it was let go.
   await tab.press("Enter");
   await keyboard.down("Tab");
+  await tab.page.waitForTimeout(250);
   await tab.page.evaluate(() => document.activeElement.blur());
   await tab.page.evaluate(() => window.writethen.act(() => {}));
   await tab.type("y");
   await keyboard.up("Tab");
-  await tab.shows("\t\tSoup\t2.\n\t.x\n\ty");
-  assert.equal((await tab.lines())[2], "y");
+  await tab.shows("\t\tSoup\t2.\n\t.x\n\tz\n\ty");
+  assert.equal((await tab.lines())[3], "y");
 });
