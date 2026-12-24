@@ -14,9 +14,16 @@ final class Guide: NSObject, WKNavigationDelegate {
         configuration.websiteDataStore = .nonPersistent()
         let page = WKWebView(frame: NSRect(x: 0, y: 0, width: 960, height: 760), configuration: configuration)
         page.navigationDelegate = self
+        // It comes when it comes, sometimes after the page is there.
+        naming = page.observe(\.title) { [weak self] page, _ in
+            if let title = page.title, !title.isEmpty { self?.window.title = title }
+        }
         page.allowsBackForwardNavigationGestures = true
         return page
     }()
+
+    /// Gives the window the name of the page.
+    private var naming: NSKeyValueObservation?
 
     private(set) lazy var window: NSWindow = {
         let window = NSWindow(
@@ -50,9 +57,5 @@ final class Guide: NSObject, WKNavigationDelegate {
             && url?.deletingLastPathComponent().resolvingSymlinksInPath().path == Self.folder?.resolvingSymlinksInPath().path
         decisionHandler(isOwn ? .allow : .cancel)
         if let url, url.scheme == "https" { browse(url) }
-    }
-
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation?) {
-        window.title = webView.title ?? "WriteThen Guide"
     }
 }
