@@ -8,6 +8,8 @@ Observed in WriteNow 4.0.2 on System 7.5.5, untitled document, default ruler (te
 - L4: line heights and baselines (below).
 - L11 to L14: 626 paragraphs that WriteThen wrote, in nine fonts, sizes from 9 to 36 points and all styles, with and without Fractional Widths, opened by WriteNow and saved with its line breaks (22 documents, each once). L15 and L16: the insertion point and clicks in italic text.
 - L17: 22 documents of short paragraphs that WriteThen wrote, printed by WriteNow to PostScript, which gives the place of every stretch of text: 3395 lines. Five of them hold the text of five others, with Fractional Widths on. Each ran once, two of them again after a change. In eleven of them the first screen, 336 lines, was compared word by word as well.
+- FW1: 18 documents that WriteThen wrote, nine texts with Fractional Widths off and on: an ordinary letter in Geneva, New York, Times, Helvetica, Courier and Monaco, in 12 points and parts of it in 9, 10, 11, 14 and 18; rows of bars, which show in a photograph where every character stands; justified, centred, right-aligned and tabbed lines; and a table whose cells wrap. Each was saved with its line breaks, photographed and printed, twice, with the same result.
+- FW2: the height of a line whose Return is in another font (twice).
 
 WriteThen's line breaker (`core/src/layout.rs`) lays out each of these documents with the lab's font widths and is tested against WriteNow's lines: all agree.
 
@@ -30,7 +32,17 @@ With Page Setup's Fractional Widths on (L11, L12, L14: 287 paragraphs):
 - Where there is a bitmap font of the size, Times, Helvetica, Palatino and Symbol take their widths from the family record's glyph-width tables (4096ths of the size), not rounded; a style without a table of its own adds the amounts above, not rounded either. Geneva, Chicago, Monaco and New York keep the bitmap's whole widths and extras, so their lines do not change. Courier has tables, but its flags say not to use them (0x4000): it keeps the bitmap's widths and adds the record's amounts, which for bold, outline and shadow are 0, so that its styled lines are longer than without Fractional Widths.
 - Where there is none, all fonts take the TrueType font's advance widths, not rounded, and the same extras.
 - A character's width counts in 256ths of a pixel, rounded down: with finer or coarser steps, or rounded to the nearest, some of these paragraphs break elsewhere.
-- Each run of characters in one format counts as whole pixels, the nearest: a line of 468.46 pixels fitted in 468, one of 468.69 did not (L11), and in mixed lines only this rounding gives all nine paragraphs of L12.
+- Each run of characters in one format counts as whole pixels, the nearest: a line of 468.46 pixels fitted in 468, one of 468.69 did not (L11), and in mixed lines only this rounding gives all nine paragraphs of L12. That holds for the last run of a centred or right-aligned line too, and for the text at a centre or right stop and before the point at a decimal one: thirteen bars of 2.40 pixels end at a right margin as if they were 31 wide, not 31.2 (FW1 bars).
+
+What the setting does (FW1):
+
+- A line on paper is always the line on the screen, with the setting on or off: WriteNow lays text out once, for the screen's widths, and never for the printer's. All 18 documents broke in the same places in the window and on paper, table cells too.
+- Off, every character on the screen stands on a whole pixel. On, it stands on the pixel nearest to its exact place, so the room between two of the same letters differs by a pixel here and there.
+- On paper the printer's letters have widths of their own. Off, each stretch of text gets the room it has on the screen, and the driver spreads the difference over its letters, ten times as much at a space as at a letter. On, there is little or no difference, and the letters stand as their font has them ([printing.md](printing.md)).
+- It matters where a font's exact widths are not whole pixels: in Times and Helvetica, and in the others at sizes without a bitmap font. In the six letters it moved the ends of 73 of 200 lines in Times and Helvetica; in Geneva, New York and Courier of 35 of the 50 lines in 11 points and of none of the 325 others; and in Monaco of lines in 11, 14 and 18 points, but none in 9, 10 and 12.
+- A justified line gives its spaces whole pixels with the setting on as well, the ones left over to the last spaces.
+
+Open: Times 17, a size without a bitmap font, stood on the screen with 3.64 pixels from bar to bar with the setting off, though it was laid out and printed with 3 (FW1 bars, twice).
 
 ### Italic text
 
@@ -168,6 +180,8 @@ The recorded heights of all 63 L1 to L4 documents and all 58 F1 to F3 documents 
 The recorded heights of L5's 16 and L6's 17 documents agree too. L17 (fonts) has lines that start in one of nine fonts and sizes and go on in another, all 72 pairs, each with the second at the end and in the middle: they are centred on the first character's font.
 
 One height is fickle (L17 heights, spaces). Where a line ends at a space of another font and size than the word before it, WriteNow sometimes gives the line the height of the word's font at the space's size: "alpha bravo charlie" in Geneva 12 with a space in Times 24 after it gets the ascent of Geneva 24, 22 pixels, not that of Times 24, 18. It did so only where the document had text in that font, size and style as well, and not always then: in 14 of the 28 such lines of spaces. WriteThen always uses the space's own font.
+
+The Return can do the same (FW2, twice). A paragraph's last line counts its Return's font, and as L17's documents have it that is a font like any other. But a line of New York 14, which has a descent of 3 pixels, had 4 below its baseline when its Return was in Geneva 12, 5 when it was in Times 12, and 3 when it was in Geneva 9; New York 18, Geneva 14, Times 9, 12 and 14, Palatino 14 and Helvetica 18 had with each of these Returns what WriteThen gives them. Lines of Monaco have it too (FW1, in its first form, once). WriteThen always gives New York 14 its 3.
 
 ## Open questions
 

@@ -798,8 +798,11 @@ mod tests {
         let mut seen = 0;
         let names = "signs align tabs fonts edges wide halves tabs2 align2 italics breaks justify tabs3 \
                      heights more spaces slants f-align f-tabs f-halves f-tabs2 f-italics";
-        for name in names.split_whitespace() {
-            let dir = lab.join("docs/L17");
+        // The same texts with Fractional Widths off and on.
+        let letters = "geneva newyork times helvetica courier monaco bars set table";
+        let letters = letters.split(' ').flat_map(|name| [format!("FW1/{name}"), format!("FW1/f-{name}")]);
+        for name in names.split_whitespace().map(|name| format!("L17/{name}")).chain(letters) {
+            let dir = lab.join("docs");
             let (Ok(ps), Ok(doc)) = (
                 std::fs::read(dir.join(format!("{name}.ps"))),
                 std::fs::read(dir.join(format!("{name}.wn"))),
@@ -822,7 +825,7 @@ mod tests {
                 s.chars().map(|c| symbols.iter().find(|(a, _)| *a == c).map_or(c, |(_, b)| *b)).collect()
             };
             let fickle = |line: &PrintedLine| {
-                let p = &doc.body.paragraphs[line.paragraph];
+                let p = &line.story(&doc).paragraphs[line.paragraph];
                 let shown = p.text()[line.range.clone()].trim_end_matches(' ').len();
                 let space = line.range.start + shown;
                 let (word, space) = (p.format_at(space), p.format_after(space));
@@ -842,7 +845,13 @@ mod tests {
                         let raised = pieces.first().map_or(0, |p| p.format.vertical.shift());
                         let y = line.top + line.baseline - f64::from(raised);
                         let fickle = fickle(line);
-                        pieces.into_iter().map(move |p| (p.x, y, driven(p.text), fickle))
+                        // With Fractional Widths the driver starts anew inside a justified line.
+                        let fractional = doc.paper.fractional && name.starts_with("FW1");
+                        let edges = line.edges.windows(2).filter(move |_| fractional);
+                        let text = line.story(&doc).paragraphs[line.paragraph].text();
+                        let single = edges.map(move |e| (e[0].1, y, text[e[0].0..e[1].0].to_owned(), fickle));
+                        let pieces = pieces.into_iter().filter(move |_| !fractional);
+                        single.chain(pieces.map(move |p| (p.x, y, driven(p.text), fickle)))
                     });
                     let mut rows = rows(n, parts);
                     // The driver prints a long row of em dashes some other way.
@@ -879,7 +888,11 @@ mod tests {
                 };
                 // The driver goes on without a new place where only the font changes.
                 let our_starts = starts(o);
-                if !same_step || text(t) != text(o) || !starts(t).iter().all(|s| our_starts.contains(s)) {
+                // It gives places in whole points, and to a stretch before the place a whole width.
+                let near = if doc.paper.fractional { 0.75 } else { 0.0 };
+                let ours =
+                    |s: &(usize, f64)| our_starts.iter().any(|o| o.0 == s.0 && (o.1 - s.1).abs() <= near);
+                if !same_step || text(t) != text(o) || !starts(t).iter().all(ours) {
                     failures.push(format!("{name}: {t:?}\n   ours {o:?}"));
                 }
             }

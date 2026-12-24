@@ -14,7 +14,8 @@
 //! stays disabled (V2). `--odd-header TEXT` adds a header for odd pages only, brought in by a
 //! marker at the start of the text, as Insert New Header there with Even unchecked makes it
 //! (V6). `--marks` gives text in `<bold italic 18|...>` that format, and the tabs in `<fill=.|...>` a
-//! leader of full stops. `--fractional` turns Page Setup's Fractional Widths on, `--columns N` sets Page
+//! leader of full stops. `--table "2|TEXT|Times 12:TEXT"` puts a table of two columns after the text, with
+//! a cell for each TEXT, in a font and size of its own if one is given. `--fractional` turns Page Setup's Fractional Widths on, `--columns N` sets Page
 //! Setup's Number of Columns, `--wrap N` its Page Wrap Factor in points, `--start N` its Starting Page Number. With
 //! $WRITETHEN_LAB set, the heights the index blocks record come from the lab's screen font
 //! metrics; otherwise from a rough guess. `--older` writes WriteNow 2.2 instead of 4, and `--macwrite`
@@ -26,6 +27,7 @@ use writethen_core::format::{Alignment, LineSpacing, Tab, TabKind, Underline, Ve
 use writethen_core::layout::{Metrics, ScreenMetrics};
 use writethen_core::navigate::Selection;
 use writethen_core::place::WindowPlace;
+use writethen_core::session::Session;
 use writethen_core::units::Twips;
 use writethen_core::{format::CharFormat, macwrite, wn, wn_write, wn2};
 
@@ -69,12 +71,13 @@ fn format_named(name: &str, base: &CharFormat) -> Option<CharFormat> {
 /// Words of a line's format that are its paragraph's: an alignment; `rtab` for a ruler with
 /// one tab stop, a right one at 4 inches from the paper's edge; `tabs=l1.5,c3,r4,d5` for left,
 /// centre, right and decimal stops at those places in inches, none without any; and `left=2`,
-/// `first=2.5` and `end=6` for the indents, all from the paper's left edge.
+/// `first=2.5` and `end=6` for the indents, all from the paper's left edge; `mark=New-York-14` for the
+/// font and size of the Return at its end.
 fn ruler_word(word: &str) -> bool {
     matches!(word, "right" | "center" | "justify" | "rtab")
-        || word
-            .split_once('=')
-            .is_some_and(|(name, _)| matches!(name, "tabs" | "left" | "first" | "end" | "fixed" | "flexible"))
+        || word.split_once('=').is_some_and(|(name, _)| {
+            matches!(name, "tabs" | "left" | "first" | "end" | "fixed" | "flexible" | "mark")
+        })
 }
 
 fn set_ruler(p: &mut Paragraph, name: &str) {
@@ -89,6 +92,10 @@ fn set_ruler(p: &mut Paragraph, name: &str) {
             }
             _ => set_place(p, word),
         }
+    }
+    // `mark=Times-12`: the Return at the paragraph's end has that font and size.
+    if let Some(mark) = name.split(' ').find_map(|w| w.strip_prefix("mark=")) {
+        p.mark = format_named(&mark.replace('-', " "), &CharFormat::default());
     }
 }
 
@@ -157,7 +164,7 @@ fn main() {
     let mut format = CharFormat::default();
     let (mut header, mut footer) = (None, None);
     let (mut columns, mut wrap, mut start) = (None, None, None);
-    let mut odd_header = None;
+    let (mut odd_header, mut table) = (None, None);
     let mut at: Option<(usize, usize)> = None;
     let mut scroll = None;
     let mut flag = |name: &str| args.iter().position(|a| a == name).map(|at| args.remove(at)).is_some();
@@ -171,6 +178,7 @@ fn main() {
             "--header" => header = Some(value),
             "--footer" => footer = Some(value),
             "--odd-header" => odd_header = Some(value),
+            "--table" => table = Some(value),
             "--columns" => columns = value.parse::<u8>().ok(),
             "--start" => start = value.parse::<u16>().ok(),
             "--wrap" => wrap = value.parse::<i32>().ok(),
@@ -185,7 +193,7 @@ fn main() {
     let [input, output] = args.as_slice() else {
         eprintln!(
             "usage: wnrewrite [--font NAME] [--size N] [--header TEXT] [--footer TEXT] [--odd-header TEXT] \
-             [--columns N] [--wrap N] [--start N] [--at P,N] [--scroll N] IN OUT"
+             [--table TEXT] [--columns N] [--wrap N] [--start N] [--at P,N] [--scroll N] IN OUT"
         );
         std::process::exit(2);
     };
@@ -292,6 +300,24 @@ fn main() {
     };
     let mut doc = doc;
     doc.paper.fractional |= fractional;
+    if let Some((columns, cells)) = table.as_deref().and_then(|t| t.split_once('|')) {
+        let cells: Vec<&str> = cells.split('|').collect();
+        let columns = columns.parse::<usize>().unwrap_or(2).max(1);
+        let mut session = Session::open(doc, metrics);
+        session.key("alt+Down").expect("a key");
+        session.insert_table_with(2, columns, cells.len().div_ceil(columns));
+        for (n, cell) in cells.iter().enumerate() {
+            let named = cell.split_once(':').and_then(|(f, text)| Some((format_named(f, &format)?, text)));
+            let (look, text) = named.unwrap_or((format.clone(), cell));
+            session.font(&look.font);
+            session.size(look.size);
+            session.type_text(text);
+            if n + 1 < cells.len() {
+                session.key("Tab").expect("a key");
+            }
+        }
+        doc = session.document();
+    }
     let band = |text: &str, at_end: bool| -> Story {
         let mut lines: Vec<String> =
             text.split('|').map(|l| l.replace('#', &special::PAGE_NUMBER.to_string())).collect();

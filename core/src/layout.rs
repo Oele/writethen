@@ -764,7 +764,7 @@ fn lay_line(
         if c == '.'
             && let Some(s) = stretches.last_mut()
         {
-            s.point.get_or_insert(x);
+            s.point.get_or_insert(pen.end());
         }
         let reach = pen.reach(w);
         let shift = stretches.last().map_or(0.0, |s| s.shift(reach));
@@ -818,20 +818,27 @@ fn lay_line(
         Some(c) if c != '\t' => pen.overhang(format_of(p, start + shown.len() - c.len_utf8())),
         _ => 0.0,
     };
+    let end_edge = edges.iter().rposition(|e| e.0 <= start + shown.len()).unwrap_or(0);
     for (k, stretch) in stretches.iter().enumerate() {
         let to = stretches.get(k + 1).map_or(edges.len(), |next| next.first);
         // Up to the next tab, or without the spaces at the line's end.
-        let last_edge = if to < edges.len() {
-            edges[to - 1].1
-        } else {
-            edges.iter().rfind(|e| e.0 <= start + shown.len()).map_or(stretch.from, |e| e.1) + hang
-        };
+        let last_edge =
+            if to < edges.len() { text_end(p, &edges, to - 1) } else { text_end(p, &edges, end_edge) + hang };
         let shift = stretch.shift(last_edge.max(stretch.from));
         edges[stretch.first..to].iter_mut().for_each(|e| e.1 += shift);
     }
-    let counted = start + shown.len();
-    align(text, &mut edges, counted, frame.right - hang - tab, p.format.alignment, last(end));
+    let spare = frame.right - hang - tab - text_end(p, &edges, end_edge);
+    align(text, &mut edges, end_edge, spare, p.format.alignment, last(end));
     (end, edges, filled)
+}
+
+/// Where the text before edge `i` of a line ends for what is aligned with it, at a tab stop or a margin: the
+/// width of its last run counts as whole pixels there too (FW1).
+fn text_end(p: &Paragraph, edges: &[(usize, f64)], i: usize) -> f64 {
+    let format = |i: usize| format_of(p, edges[i].0);
+    let run = |k: usize| std::ptr::eq(format(k), format(i - 1)) && !p.text()[edges[k].0..].starts_with('\t');
+    let from = (0..i).rev().take_while(|&k| run(k)).last().unwrap_or(i);
+    edges[from].1 + (edges[i].1 - edges[from].1 + 0.5).floor()
 }
 
 /// The leaders in a line's tabs. `rest` is where the room of the last one ends if it takes the rest of
@@ -918,21 +925,19 @@ impl Stretch {
     }
 }
 
-/// Moves a laid-out line's edges for its paragraph's alignment (spec/layout.md). The width that
-/// counts is that of the text before byte `counted`. Centred text is shifted by half the spare room, rounded down, right-aligned text
-/// by all of it. A justified line but the paragraph's last spreads the spare room over the
-/// spaces after its last tab, each the same whole number of pixels, the pixels left over one
-/// each to the last spaces.
+/// Moves a laid-out line's edges for its paragraph's alignment (spec/layout.md). The text that counts ends
+/// at edge `end_edge`, `spare` pixels before the right margin. Centred text is shifted by half the spare
+/// room, rounded down, right-aligned text by all of it. A justified line but the paragraph's last spreads
+/// the spare room over the spaces after its last tab, each the same whole number of pixels, the pixels left
+/// over one each to the last spaces.
 fn align(
     text: &str,
     edges: &mut [(usize, f64)],
-    counted: usize,
-    right: f64,
+    end_edge: usize,
+    spare: f64,
     alignment: Alignment,
     last: bool,
 ) {
-    let end_edge = edges.iter().rposition(|e| e.0 <= counted).unwrap_or(0);
-    let spare = right - edges[end_edge].1;
     match alignment {
         Alignment::Left => {}
         Alignment::Center | Alignment::Right => {
@@ -1520,6 +1525,31 @@ pub(crate) mod tests {
         assert_eq!(x(&p, true), [0.0, 0.75, 1.5, 2.25, 3.0, 3.75]);
         p.change_format(3..5, |f| CharFormat { bold: true, ..f.clone() });
         assert_eq!(x(&p, true), [0.0, 0.75, 1.5, 2.0, 2.75, 3.5]);
+    }
+
+    /// What is aligned stands where the whole pixels of its last run say (FW1): five characters of 0.75
+    /// pixels count as four, and four as three.
+    #[test]
+    fn fractional_runs_are_aligned_as_whole_pixels() {
+        struct Parts;
+        impl Metrics for Parts {
+            fn advance(&self, _: &CharFormat, _: char) -> f64 {
+                0.75
+            }
+        }
+        // Where the first letter stands.
+        let start = |text: &str, alignment, kind| {
+            let ruler = ParaFormat { alignment, ..ParaFormat::default() };
+            let p = Paragraph::new(text, CharFormat::default(), ruler);
+            let frame = Frame { first: 0.0, left: 0.0, right: 100.0, tabs: vec![(40.0, kind)] };
+            lay_out(&p, &Parts, &frame)[0].edges[usize::from(text.starts_with('\t'))].1
+        };
+        assert_eq!(start("aaaaa", Alignment::Right, TabKind::Left), 96.0);
+        assert_eq!(start("aaaa", Alignment::Right, TabKind::Left), 97.0);
+        assert_eq!(start("aaaaa", Alignment::Center, TabKind::Left), 48.0);
+        assert_eq!(start("\taaaaa", Alignment::Left, TabKind::Right), 36.0);
+        assert_eq!(start("\taaaaa", Alignment::Left, TabKind::Center), 38.0);
+        assert_eq!(start("\taaaaa.aa", Alignment::Left, TabKind::Decimal), 36.0);
     }
 
     /// L15 and L16: where the insertion point stood after each Right key through four lines with
