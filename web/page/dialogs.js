@@ -323,12 +323,13 @@ export async function preferencesDialog(now) {
 
 /** Modern or Classic, side by side: whether it is to be Classic, as it is now where the user leaves it so. */
 export async function lookDialog(classic) {
+  const { lang } = document.documentElement;
   const cards = LOOKS.map(({ name, picture, lines }, k) => {
     const [named, told] = [`look-${k}`, `look-${k}-lines`];
     const input = element("input", { type: "radio", name: "look", checked: classic === !!k, autofocus: classic === !!k });
     input.setAttribute("aria-labelledby", named);
     input.setAttribute("aria-describedby", told);
-    return element("label", {}, element("img", { src: picture, alt: "", width: 336, height: 252 }),
+    return element("label", {}, element("img", { src: lang === "en" ? picture : picture.replace(".", `-${lang}.`), alt: "", width: 336, height: 252 }),
       element("span", {}, input, element("b", { id: named, textContent: name })),
       element("ul", { id: told }, ...lines.map((textContent) => element("li", { textContent }))));
   });

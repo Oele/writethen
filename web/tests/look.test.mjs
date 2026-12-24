@@ -100,6 +100,21 @@ async function silent(tab) {
   assert.deepEqual([await open(tab), await tab.page.evaluate(() => document.activeElement.id)], [null, "keys"]);
 }
 
+pageTest("its pictures are in the language of the page", async (tab) => {
+  await becomes("the window", () => tab.page.evaluate(() => document.querySelector("dialog").open), true);
+  const pictures = () => tab.dialog.locator("img").evaluateAll((all) =>
+    Promise.all(all.map((i) => i.decode().then(() => [i.getAttribute("src"), i.naturalWidth, i.naturalHeight]))));
+  assert.deepEqual(await pictures(), [["look-modern-nl.png", 672, 504], ["look-classic-nl.png", 672, 504]]);
+  // Each language of the program has its own.
+  const missing = await tab.page.evaluate(async () => {
+    const others = window.writethen.session.constructor.languages().map(({ code }) => code).filter((code) => code !== "en");
+    const names = others.flatMap((code) => [`look-modern-${code}.png`, `look-classic-${code}.png`]);
+    const there = await Promise.all(names.map((name) => fetch(name).then((answer) => answer.ok)));
+    return names.length ? names.filter((_, k) => !there[k]) : ["no other language"];
+  });
+  assert.deepEqual(missing, []);
+}, { ...FIRST, locale: "nl-NL" });
+
 pageTest("the first time the user chooses a look, once: Return and Escape take Modern", async (tab, more) => {
   await becomes("the window", () => open(tab), TITLE);
   assert.deepEqual(await chosen(tab), ["Modern", true]);

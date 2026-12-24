@@ -1230,6 +1230,21 @@ impl Test {
         self.picture("dutch-open").await;
         self.press(&["Escape"]).await;
         self.file_dialog(None).await;
+        // The window that asks for a look has Dutch pictures.
+        self.click(
+            &third,
+            "Uiterlijk en werking",
+            "document.querySelector('#pop-ups .menu:last-child > button')",
+        )
+        .await;
+        let compare = "document.querySelector('#pop-ups .open .items button:last-child')";
+        self.click(&third, "the last item", compare).await;
+        let pictures = "[...document.querySelectorAll('.looks img')].map((i) => [i.getAttribute('src'), i.naturalWidth])";
+        let dutch = json!([["look-modern-nl.png", 672], ["look-classic-nl.png", 672]]);
+        self.page(&third, "its pictures", pictures, dutch).await;
+        self.picture("dutch-look").await;
+        self.press(&["Escape"]).await;
+        self.page(&third, "it closes", "document.getElementById('dialog').open", json!(false)).await;
         // What the program asks itself when a page is gone.
         self.end_page(&third);
         self.decide(true, "Wat er is veranderd sinds het document is opgeslagen, gaat dan verloren.").await;

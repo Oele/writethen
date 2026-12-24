@@ -1,4 +1,5 @@
 import AppKit
+import Core
 
 // Look & Feel where everyone finds it: two pop-ups in a document's title bar, and the window that asks for a look at
 // the first start. The web page has the same (web/page/menus.js, web/page/looks.js).
@@ -163,7 +164,9 @@ final class LookCards: KeyView {
         super.init(frame: .zero)
         for (n, look) in LookChoice.looks.enumerated() {
             let picture = NSImageView()
-            picture.image = Bundle.main.url(forResource: look.picture, withExtension: "png").flatMap { NSImage(contentsOf: $0) }
+            // The one of another language has its code behind the name.
+            let name = look.picture + (Language.code == "en" ? "" : "-\(Language.code)")
+            picture.image = Bundle.main.url(forResource: name, withExtension: "png").flatMap { NSImage(contentsOf: $0) }
             // Two pixels to the point.
             picture.image?.size = NSSize(width: 336, height: 252)
             picture.setAccessibilityLabel("A letter in \(look.name)".said)

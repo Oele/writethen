@@ -100,7 +100,13 @@ extension SelfTest {
         }
         Dialogs.borders(controller)
         sheet(controller, "\(look)-dutch-2-sheet-borders")
-        if let window = controller.window { LookChoice.ask(on: window) }
+        if let window = controller.window {
+            LookChoice.ask(on: window)
+            wait()
+            let cards = window.attachedSheet?.contentView.flatMap { find(LookCards.self, in: $0) }
+            let sizes = cards?.pictures.map { $0.image?.representations.first.map { [$0.pixelsWide, $0.pixelsHigh] } ?? [] }
+            expect(sizes == [[672, 504], [672, 504]], "\(look): the Dutch pictures of both looks: \(sizes ?? [])")
+        }
         sheet(controller, "\(look)-dutch-2-sheet-look")
     }
 

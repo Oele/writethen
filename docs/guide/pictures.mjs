@@ -19,8 +19,6 @@ const TEXTS = {
     letter: "Rosa Alder\n12 Mill Lane\nLeeds\n\n3 March 2027\n\nDear Tom,\n\nThank you for the seeds. The beans are up already, and the first of them have reached the kitchen window. The poppies take their time, as you said they would.\n\nCome and see them in June. There will be strawberries, and the train still stops at the bridge if you ask the driver.",
     seeds: "Seeds for Tom\nBeans\tforty\nPoppies\ta handful, not more",
     lowAndHigh: ["H", "2", "O, 5", "th", " of May"],
-    // The kind of tab that has the prices below each other, by its number.
-    tab: 3,
     dishes: [["Bean soup", "4.50"], ["Leek pie with cheese", "11.25"], ["Pears in red wine", "6.80"]],
     report: "The garden in March\nThe first week was wet, and nobody went out but to look at the snails. After that the sun came, and with it the neighbours.",
     snails: { right: "snails", other: "slugs", wrong: "snials" },
@@ -43,8 +41,6 @@ const TEXTS = {
     letter: "Roos Elsman\nMolenpad 12\nBerkendam\n\n3 maart 2027\n\nBeste Tom,\n\nDank je wel voor de zaden. De bonen zijn al op, en de eerste komen tot aan het keukenraam. De klaprozen nemen de tijd, zoals je al zei.\n\nKom in juni eens kijken. Dan zijn er aardbeien, en de trein stopt nog steeds bij de brug als je het de machinist vraagt.",
     seeds: "Zaden voor Tom\nBonen\tveertig\nKlaprozen\teen handje, niet meer",
     lowAndHigh: ["H", "2", "O, 35 m", "2", " tuin"],
-    // The fourth has numbers below each other by a decimal point, and these have a comma.
-    tab: 2,
     dishes: [["Bonensoep", "4,50"], ["Preitaart met kaas", "11,25"], ["Peren in rode wijn", "6,80"]],
     report: "De tuin in maart\nDe eerste week was nat, en niemand kwam buiten, behalve om naar de slakken te kijken. Daarna kwam de zon, en met de zon de buren.",
     snails: { right: "slakken", other: "naaktslakken", wrong: "slkaken" },
@@ -71,19 +67,19 @@ const [WIDTH, WIDE] = [672, 800];
 
 /** Pictures `NAME.png`: `body` gets the page as it should be with what is written there, and says which part of the
     window to take. One with `menus` shows them, and in another language the window is wider for that and all in it a
-    little smaller. With a `folder` of its own there is one, which is English. */
+    little smaller. One for a `folder` of its own is there in every language, as `NAME-nl.png` in another. */
 function picture(name, { folder, menus = false, ...size }, body) {
-  for (const texts of folder ? [TEXTS.en] : Object.values(TEXTS).filter((texts) => shown(texts).includes(name))) {
+  for (const [code, texts] of Object.entries(TEXTS).filter(([, texts]) => folder || shown(texts).includes(name))) {
     pageTest(texts.folder + name, async (tab) => {
       await scroll(tab, 85); // The text begins near the top in such a low window.
       const clip = await body(tab, texts);
       // The insertion point blinks: it shows in every picture, or in none.
       await tab.page.evaluate(() => document.fonts.ready);
       const whole = { x: 0, y: 0, ...tab.page.viewportSize() };
-      const path = here(`${folder ?? `${texts.folder}pictures`}/${name}.png`).pathname;
+      const path = here(folder ? `${folder}/${name}${code === "en" ? "" : `-${code}`}.png` : `${texts.folder}pictures/${name}.png`).pathname;
       await tab.page.screenshot({ path, clip: { ...whole, ...clip }, caret: "initial" });
     }, {
-      height: 520, ...(menus && texts !== TEXTS.en ? { width: WIDE, scale: (2 * WIDTH) / WIDE } : { width: WIDTH, scale: 2 }),
+      height: 520, ...(menus && code !== "en" ? { width: WIDE, scale: (2 * WIDTH) / WIDE } : { width: WIDTH, scale: 2 }),
       ...size, locale: texts.locale, skip: !chosen(texts.folder, name),
     });
   }
@@ -156,7 +152,8 @@ picture("classic", { menus: true, height: 470 }, async (tab, texts) => {
   await tab.page.mouse.move(400, 300);
 });
 
-// For the page itself (web/page/looks.js), which shows them at half their size.
+// For the page itself (web/page/looks.js), which shows them at half their size. Not made smaller, as the dots of
+// Classic would be a blur and the letter would not be as large in both: in Dutch the menus take two rows.
 for (const name of ["Modern", "Classic"]) {
   picture(`look-${name.toLowerCase()}`, { height: 504, scale: 1, folder: "../../web/page" }, async (tab, texts) => {
     await letter(tab, texts);
@@ -223,7 +220,7 @@ picture("tabs", { menus: true, height: 420 }, async (tab, texts) => {
     const at = await middle(page.locator("#ruler .handle").filter({ hasText: left }).first());
     await tab.drag(at, [at[0], at[1] + 150]);
   }
-  const from = await middle(page.locator("#ruler .well").nth(texts.tab));
+  const from = await middle(page.locator("#ruler .well").nth(3));
   await tab.drag(from, [(page.viewportSize().width - 612) / 2 + 432, from[1] + 38]);
   await tab.page.mouse.move(5, 300);
   await page.locator("#keys").focus();

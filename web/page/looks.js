@@ -1,6 +1,7 @@
 // Look & Feel: what the page says of its two looks where the user chooses between them (dialogs.js). What becomes
 // different between them gets its line here, and for the Mac application in
-// mac/Sources/WriteThen/LookChoice.swift. The pictures are made by docs/guide/pictures.sh, for both.
+// mac/Sources/WriteThen/LookChoice.swift. The pictures are made by docs/guide/pictures.sh, for both; the one of
+// another language has its code behind the name, look-modern-nl.png.
 
 export const LOOKS = [
   { name: "Modern", picture: "look-modern.png", lines: [
