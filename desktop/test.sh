@@ -1,8 +1,8 @@
 #!/bin/bash
 # Tries the program out on a screen that nobody sees: `desktop/test.sh [PROGRAM [FOLDER]]`. It is
 # worked with the mouse and the keyboard, and leaves pictures and files in the folder. It needs Xvfb,
-# a window manager (openbox or xfwm4), xdotool, xprop (x11-utils), setxkbmap (x11-xkb-utils), pdfinfo and
-# pdftoppm (poppler-utils) and dbus-run-session.
+# a window manager (openbox or xfwm4), xdotool, xprop (x11-utils), setxkbmap (x11-xkb-utils), pdfinfo,
+# pdftoppm and pdftotext (poppler-utils) and dbus-run-session.
 # WRITETHEN_DISPLAY names a display that is there already, in place of one for the occasion.
 # WRITETHEN_WAYLAND=1 tries it under Wayland, in place of X11: that needs labwc (0.9), which has a
 # window of its own on that screen, xwininfo (x11-utils) and grim.

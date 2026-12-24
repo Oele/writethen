@@ -31,7 +31,7 @@ cat > "$tools/xdotool" << 'END'
 exec /run/host/usr/lib64/ld-linux-x86-64.so.2 --library-path /run/host/usr/lib/x86_64-linux-gnu "/run/host/usr/bin/${0##*/}" "$@"
 END
 chmod +x "$tools/xdotool"
-for tool in grim pdfinfo pdftoppm; do cp "$tools/xdotool" "$tools/$tool"; done
+for tool in grim pdfinfo pdftoppm pdftotext; do cp "$tools/xdotool" "$tools/$tool"; done
 flatpak run --die-with-parent --filesystem=host-os:ro --filesystem="$FOLDER:create" --filesystem="$tools" \
   --env=PATH="/app/bin:/usr/bin:$tools" $ID --selftest "$FOLDER"
 
@@ -81,7 +81,8 @@ expect "the desktop's dialog: Print" front "Print Web Page"
 sleep 2; click 100 135; sleep 1; key Return
 # The dialog proposes the folder that the desktop's helper was started in.
 expect "printed to a file" grep -aq "%%EOF" "$ROOT/output.pdf"
-expect "with the letter in it" test "$(pdfimages -list "$ROOT/output.pdf" | wc -l)" = 3
+pdftotext "$ROOT/output.pdf" "$FOLDER/printed.txt"
+expect "with its text" grep -q "From the sandbox. More" "$FOLDER/printed.txt"
 mv "$ROOT/output.pdf" "$FOLDER/printed.pdf"
 expect "the window is back" front "one.wn – WriteThen"
 write "Not saved. "

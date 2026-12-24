@@ -230,7 +230,7 @@ The commands for styles are under Styles.
 | Feature | Mac | Linux | Windows | Web | Note |
 |---|---|---|---|---|---|
 | Print… | yes | yes | yes | yes | |
-| Print in the printer's full sharpness | yes | part | yes | part | Linux and Web: every page goes to the printer as a picture of 288 dots to the inch. |
+| Print in the printer's full sharpness | yes | yes | yes | part | Linux: but for a page with a picture that inverts what is under it, as some old QuickDraw pictures do. That one, and in the browser every page, goes to the printer as a picture of 288 dots to the inch. |
 | Odd or even pages only, and reverse order | yes | yes | part | part | Windows: as far as the printer's own Preferences have them. Web: as far as the browser's dialog has them. |
 | Page Setup: paper, landscape, reduce or enlarge | yes | yes | yes | yes | |
 | Page Setup: number of columns | yes | yes | yes | yes | |

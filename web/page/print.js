@@ -2,6 +2,7 @@
 
 import { drawPrinted } from "./draw.js";
 import { host } from "./host.js";
+import { Paper } from "./paper.js";
 
 /** One printed page as a canvas with `scale` pixels to the point; `whole` makes numbers of pixels whole. */
 function pageCanvas(session, { paper: [width, height] }, page, scale, whole = Math.round) {
@@ -14,7 +15,30 @@ function pageCanvas(session, { paper: [width, height] }, page, scale, whole = Ma
   return canvas;
 }
 
-/** So many pages are made into pictures at a time: each takes 30 MB until it is one. */
+/** One as SVG, with real text; or null if it has something that is for a canvas only. */
+async function pageSheet(session, { paper }, page) {
+  const drawn = new Paper(...paper);
+  try {
+    drawPrinted(drawn, page, (id) => session.picture(id));
+    await Promise.all(drawn.pictures);
+  } catch {
+    // Nobody needs its pictures now, whether they can be shown or not.
+    void Promise.allSettled(drawn.pictures);
+    return null;
+  }
+  return drawn.sheet;
+}
+/** One as a picture of 288 dots to the inch. */
+async function pageImage(session, printed, page) {
+  const canvas = pageCanvas(session, printed, page, 4);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve));
+  canvas.width = 0; // Its memory goes now, not when somebody looks for it.
+  const image = Object.assign(new Image(), { alt: `Page ${page.number}`, src: URL.createObjectURL(blob) });
+  await image.decode();
+  return image;
+}
+
+/** So many pages are made at a time: a picture takes 30 MB until it is one. */
 const AT_ONCE = 4;
 /** After so many milliseconds the page says that it is at work. */
 const LONG = 500;
@@ -37,8 +61,8 @@ function atWork() {
   };
 }
 
-/** Prints through the browser, or the program round the page: every page a picture of 288 dots to the inch as large as
-    the paper. A program that prints one sheet at a time gets it drawn while it prints, which leaves text a text. */
+/** Prints through the browser, with every page a picture as large as the paper; or through the program round the page,
+    with real text. One that prints a sheet at a time gets it drawn while it prints, which leaves text a text too. */
 export async function printDocument(session) {
   const printed = session.json("print_json");
   const size = printed.paper.map((n) => (n * printed.scale) / 100);
@@ -66,31 +90,28 @@ export async function printDocument(session) {
       box.replaceChildren();
     });
   }
-  const images = printed.pages.map((page) => Object.assign(new Image(), { alt: `Page ${page.number}` }));
+  const pages = printed.pages.map(() => null);
   let next = 0;
   const some = async () => {
-    while (next < images.length) {
+    while (next < pages.length) {
       const k = next++;
-      const canvas = pageCanvas(session, printed, printed.pages[k], 4);
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve));
-      canvas.width = 0; // Its memory goes now, not when somebody looks for it.
-      images[k].src = URL.createObjectURL(blob);
-      await images[k].decode();
+      const page = printed.pages[k];
+      pages[k] = (host && (await pageSheet(session, printed, page))) || (await pageImage(session, printed, page));
       work.ready();
     }
   };
-  work.begins(images.length);
+  work.begins(pages.length);
   try {
     await Promise.all(Array.from({ length: AT_ONCE }, some));
   } finally {
     work.ends();
   }
-  box.replaceChildren(style, ...images);
+  box.replaceChildren(style, ...pages);
   const done = () => {
-    images.forEach((i) => URL.revokeObjectURL(i.src));
+    pages.forEach((page) => page.src && URL.revokeObjectURL(page.src));
     box.replaceChildren();
   };
-  if (host) return host.print(...size, images.length).finally(done);
+  if (host) return host.print(...size, pages.length).finally(done);
   window.addEventListener("afterprint", done, { once: true });
   window.print();
 }

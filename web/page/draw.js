@@ -272,7 +272,7 @@ const wordsOf = (p) => p.words
   : [{ ...p, x: 0, wide: 1, spread: 0 }];
 const spacing = (word) => `${extraWidth(word.style) + word.spread}px`;
 function putWord(c, how, p, x, y) {
-  if (!joins(p.font, p.style)) return c[how](p.text, x, y);
+  if (c.apart || !joins(p.font, p.style)) return c[how](p.text, x, y);
   for (const letter of letters(p.text)) {
     if (letter !== " ") c[how](letter, x, y);
     x += widthOf(p.font, p.size, p.style, letter) + p.spread;

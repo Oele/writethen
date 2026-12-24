@@ -334,6 +334,7 @@ impl Test {
         // In a Flatpak the dialog is the desktop's, which is not the program's to answer.
         self.app.system.printing.unasked.set(Path::new("/.flatpak-info").exists());
         self.printing(&window).await;
+        self.real_text().await;
         self.preview(&window).await;
         self.arranging(&window).await;
         self.places(&window).await;
@@ -512,11 +513,12 @@ impl Test {
         let mut numbers = of("Page size:").split(' ').filter_map(|part| part.parse::<f64>().ok());
         let mut number = || numbers.next().unwrap_or_default();
         let (size, drawn) = ((number(), number()), file.with_extension(""));
+        // Four dots for each that is wanted: letters of some fonts begin at whole dots.
         let words = [
             "pdftoppm".as_ref(),
             "-singlefile".as_ref(),
             "-r".as_ref(),
-            "72".as_ref(),
+            "288".as_ref(),
             "-png".as_ref(),
             file.as_os_str(),
             drawn.as_os_str(),
@@ -525,10 +527,32 @@ impl Test {
         let page = gdk_pixbuf::Pixbuf::from_file(drawn.with_extension("png")).expect("the page");
         let (bytes, row, each) =
             (page.read_pixel_bytes(), page.rowstride() as usize, page.n_channels() as usize);
-        let width = page.width() as usize;
-        let light = (0..width * page.height() as usize).map(|n| bytes[n / width * row + n % width * each]);
+        let (width, height) = (page.width() as usize / 4, page.height() as usize / 4);
+        let light = (0..width * height).map(|n| {
+            let dot = |k: usize| (n / width * 4 + k / 4) * row + (n % width * 4 + k % 4) * each;
+            ((0..16).map(|k| u32::from(bytes[dot(k)])).sum::<u32>() / 16) as u8
+        });
         let first = Sheet { width, light: light.collect() };
         Printed { pages: of("Pages:").trim().parse().unwrap_or_default(), size, first }
+    }
+
+    /// The files that `printing` left have text and no picture of it, but for the page with a picture that
+    /// SVG might show otherwise (web/page/paper.js).
+    async fn real_text(&self) {
+        use webkit2gtk::ffi::{webkit_get_major_version, webkit_get_minor_version};
+        // SAFETY: they only tell the version.
+        let (major, minor) = unsafe { (webkit_get_major_version(), webkit_get_minor_version()) };
+        for (name, wanted) in [("letter", "Dear reader,"), ("a4", "Three"), ("bars", "||||"), ("words", "")] {
+            let file = self.folder.join(format!("{name}-printed.pdf"));
+            let text = command(&["pdftotext".as_ref(), file.as_ref(), "-".as_ref()]).await;
+            let text = text.unwrap_or_else(|message| message);
+            let right = if wanted.is_empty() { text.trim().is_empty() } else { text.contains(wanted) };
+            let begins: String = text.chars().take(40).collect();
+            self.expect(
+                right,
+                &format!("WebKitGTK {major}.{minor} prints {name} with {wanted:?}: {begins:?}"),
+            );
+        }
     }
 
     /// Puts a file into the document, where its insertion point is.
