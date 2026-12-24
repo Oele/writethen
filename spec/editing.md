@@ -70,7 +70,7 @@ Edit ▸ Change Case… (⇧⌘W) offers Capitalize Words, Lowercase and Upperca
 | Lowercase | alpha bravo charlie-delta o’neil 3d mcdonald |
 | Capitalize Words | Alpha BRAVO Charlie-Delta O’neil 3d Mcdonald |
 
-Capitalize Words makes the first letter of each word a capital and leaves the others as they were; a word starts after a hyphen, but not after an apostrophe, and "3d" keeps its small d. The Edit menu then offers "Undo Change Case".
+Capitalize Words makes the first letter of each word a capital and leaves the others as they were; a word starts after a hyphen, but not after an apostrophe, and "3d" keeps its small d. WriteThen changes the letters that Mac OS Roman lacks as well (ł, ж). A letter that has only its other form there stays, µ and Ω before all, unless it stands beside such a letter, as π does in a Greek word. The Edit menu then offers "Undo Change Case".
 
 ## Paragraphs
 

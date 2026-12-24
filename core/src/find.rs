@@ -75,17 +75,29 @@ impl Flat {
 }
 
 /// Letters that differ only in case or accents are the same without Match Case (S2 accent: é
-/// found é, É, e and E; accento: o found ø too).
+/// found é, É, e and E; accento: o found ø too). So are those that Mac OS Roman lacks, as far as the
+/// languages in Latin letters have them.
 fn fold(c: char) -> char {
     match c.to_lowercase().next().unwrap_or(c) {
-        'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' => 'a',
-        'ç' => 'c',
-        'è' | 'é' | 'ê' | 'ë' => 'e',
-        'ì' | 'í' | 'î' | 'ï' => 'i',
-        'ñ' => 'n',
-        'ò' | 'ó' | 'ô' | 'ö' | 'õ' | 'ø' => 'o',
-        'ù' | 'ú' | 'û' | 'ü' => 'u',
-        'ÿ' => 'y',
+        'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' | 'ā' | 'ă' | 'ą' => 'a',
+        'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => 'c',
+        'ď' | 'đ' => 'd',
+        'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => 'e',
+        'ĝ' | 'ğ' | 'ġ' | 'ģ' => 'g',
+        'ĥ' | 'ħ' => 'h',
+        'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' => 'i',
+        'ĵ' => 'j',
+        'ķ' => 'k',
+        'ĺ' | 'ļ' | 'ľ' | 'ŀ' | 'ł' => 'l',
+        'ñ' | 'ń' | 'ņ' | 'ň' => 'n',
+        'ò' | 'ó' | 'ô' | 'ö' | 'õ' | 'ø' | 'ō' | 'ŏ' | 'ő' => 'o',
+        'ŕ' | 'ŗ' | 'ř' => 'r',
+        'ś' | 'ŝ' | 'ş' | 'š' | 'ș' => 's',
+        'ţ' | 'ť' | 'ŧ' | 'ț' => 't',
+        'ù' | 'ú' | 'û' | 'ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => 'u',
+        'ŵ' => 'w',
+        'ý' | 'ÿ' | 'ŷ' => 'y',
+        'ź' | 'ż' | 'ž' => 'z',
         c => c,
     }
 }
@@ -208,6 +220,10 @@ mod tests {
         assert_eq!(count("é É e E", "e", none), 4);
         assert_eq!(count("é É e E", "e", FindOptions { match_case: true, ..none }), 1);
         assert_eq!(count("ö o ø ç c ñ n", "o", none), 3);
+        // The same for letters a file of WriteNow's cannot have.
+        assert_eq!(count("Łódź łódź LODZ Lodz Łodź", "lodz", none), 5);
+        assert_eq!(count("ПРИВЕТ, привет 😀", "Привет", none), 2);
+        assert_eq!(count("→ 😀😁 →", "😁", none), 1);
         let word = FindOptions { whole_word: true, ..none };
         assert_eq!(count("cat’s cat-tail cat_x cat9 9cat cat. (cat) cat,cat cat/cat", "cat", word), 8);
         assert_eq!(count("‘cat’ x’cat cat’ cat’s don’t", "cat", word), 2);

@@ -234,6 +234,22 @@ fn names_alike_in_mac_roman() {
     assert_eq!(told(&wn::read(&written(&doc)).unwrap()), told(&doc));
 }
 
+/// Change Case, for letters that a file of WriteNow's cannot have; a unit stays.
+#[test]
+fn changes_case() {
+    use crate::session::Case;
+    let changed = |text: &str, case| {
+        let mut session = Session::new(Mono);
+        session.type_text(text);
+        session.key("alt+a").unwrap();
+        session.change_case(case);
+        session.document().body.text()
+    };
+    assert_eq!(changed("Łódź, привет, επτά 5 µm ÿ", Case::Upper), "ŁÓDŹ, ПРИВЕТ, ΕΠΤΆ 5 µM Ÿ");
+    assert_eq!(changed("ŁÓDŹ, ПРИВЕТ, ΩΡΑ 5 Ω", Case::Lower), "łódź, привет, ωρα 5 Ω");
+    assert_eq!(changed("łódź żółw", Case::Capitalize), "Łódź Żółw");
+}
+
 /// The clipboard for another document goes through the same file.
 #[test]
 fn clipboard_and_place() {

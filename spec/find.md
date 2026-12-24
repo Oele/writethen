@@ -33,7 +33,7 @@ Find selects the match. It searches forward from the end of the selection ("aa" 
 
 ## What matches
 
-- Without Match Case, letters that differ in case or accent are the same: "é" and "e" each found é, É, e and E (accent, accente). "o" found ö, o and ø, "c" ç and c, "n" ñ and n, "a" å and a but not æ (accento, accentc, accentn, accenta). With Match Case "e" found only e (accentcase).
+- Without Match Case, letters that differ in case or accent are the same: "é" and "e" each found é, É, e and E (accent, accente). "o" found ö, o and ø, "c" ç and c, "n" ñ and n, "a" å and a but not æ (accento, accentc, accentn, accenta). WriteThen does the same with the letters that Mac OS Roman lacks: "lodz" finds Łódź. With Match Case "e" found only e (accentcase).
 - Whole Word: letters and digits before or after the match go on the word, and so does an apostrophe between it and another letter (`cat's`, `x'cat`); hyphens, underscores, slashes, commas and quotation marks end it: Replace All made `cat's cat-tail cat_x cat9 9cat cat. (cat) cat,cat cat/cat` into `cat's dog-tail dog_x cat9 9cat dog. (dog) dog,dog dog/dog` (words), and `'cat' x'cat cat' cat's` into `'dog' x'cat dog' cat's` (quotes).
 
 ## Replace

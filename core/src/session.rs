@@ -5892,7 +5892,8 @@ fn format_typed_at(paragraph: &Paragraph, at: usize) -> CharFormat {
     paragraph.format_at(if offset > 0 { offset } else { at }).clone()
 }
 
-/// Changes the case of the text from `start` to `end`.
+/// Changes the case of the text from `start` to `end`. A letter whose other form Mac OS Roman lacks stays,
+/// but not beside a letter that it lacks too: µ alone is a unit, and in Greek π is a letter like the others.
 fn change_case_in(story: &mut Story, start: Position, end: Position, case: Case) {
     let paragraphs = &mut story.paragraphs[start.paragraph..=end.paragraph];
     for (k, paragraph) in paragraphs.iter_mut().enumerate() {
@@ -5904,7 +5905,7 @@ fn change_case_in(story: &mut Story, start: Position, end: Position, case: Case)
         for (i, c) in chars {
             let at = from + i;
             let starts_word = !previous.is_some_and(|p| p.is_alphanumeric() || p == '\'' || p == '’');
-            previous = Some(c);
+            let before = previous.replace(c);
             let mapped: Vec<char> = match case {
                 Case::Upper => c.to_uppercase().collect(),
                 Case::Lower => c.to_lowercase().collect(),
@@ -5912,7 +5913,11 @@ fn change_case_in(story: &mut Story, start: Position, end: Position, case: Case)
                 Case::Capitalize => continue,
             };
             let [new] = mapped[..] else { continue };
-            if new == c || new.len_utf8() != c.len_utf8() || crate::mac_roman::encode_char(new).is_none() {
+            let lacks = |c: char| crate::mac_roman::encode_char(c).is_none();
+            let foreign = |c: Option<char>| c.is_some_and(|c| c.is_alphabetic() && lacks(c));
+            let after = paragraph.text()[at + c.len_utf8()..].chars().next();
+            let stays = lacks(new) && !(lacks(c) || foreign(before) || foreign(after));
+            if new == c || new.len_utf8() != c.len_utf8() || stays {
                 continue;
             }
             let format = paragraph.format_at(at).clone();
