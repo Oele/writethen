@@ -310,7 +310,8 @@ struct Drawing {
 final class DrawnPicture {
     enum Layer {
         case image(CGImage, CGRect, inverts: Bool)
-        case text(Picture.Layer.Text)
+        /// QuickDraw has a `Picture` too, which AppKit still brings in.
+        case text(Core.Picture.Layer.Text)
     }
 
     let size: CGSize
