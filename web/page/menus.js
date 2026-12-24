@@ -188,13 +188,8 @@ export function buildMenus(bar, session, commands, mac) {
   document.addEventListener("pointerdown", (e) => bar.contains(e.target) || close());
   document.addEventListener("keydown", (e) => e.key === "Escape" && close());
   return (k) => {
-    try {
-      const dimmed = session().json("dimmed_json");
-      const item = Object.values(MENUS).flatMap((items) => items(session())).find((i) => i?.key === k);
-      return !!item && (item.off || dimmed.includes(item.label));
-    } catch {
-      // The core has stopped: Close Window and Quit are to work all the same.
-      return false;
-    }
+    const dimmed = session().json("dimmed_json");
+    const item = Object.values(MENUS).flatMap((items) => items(session())).find((i) => i?.key === k);
+    return !!item && (item.off || dimmed.includes(item.label));
   };
 }

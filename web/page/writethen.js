@@ -112,7 +112,8 @@ keys.addEventListener("keydown", (e) => {
   const shortcut = `${command ? "alt+" : ""}${e.altKey ? "super+" : ""}${e.shiftKey ? "shift+" : ""}${key}`;
   if (command && commands[shortcut]) {
     e.preventDefault();
-    if (!isDimmed(shortcut)) commands[shortcut]();
+    // A core that has stopped says nothing of that any more, and the window can still be closed.
+    if (over || !isDimmed(shortcut)) commands[shortcut]();
     return;
   }
   e.preventDefault();
@@ -129,7 +130,7 @@ keys.addEventListener("keydown", (e) => {
 // that comes at once: that is somebody typing fast (docs/deviations.md). While Command is held a Mac
 // does not tell that another key is let go.
 let tabDown = 0;
-const letTabGo = () => session.call("hold_tab", 0);
+const letTabGo = () => over || session.call("hold_tab", 0);
 keys.addEventListener("keyup", (e) => e.key === "Tab" && letTabGo());
 keys.addEventListener("keydown", (e) => {
   if (e.key === "Meta" || (e.key.length === 1 && e.timeStamp - tabDown < 200)) letTabGo();

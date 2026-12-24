@@ -1,6 +1,7 @@
 // What was not saved comes back after a crash: the copy of a changed document, kept in the browser.
 
 import assert from "node:assert/strict";
+import { asProgram } from "./menus.mjs";
 import { becomes, browserTest, crash, pageTest } from "./page.mjs";
 
 /** The copies that are kept, as the page stores them: their names and formats. */
@@ -92,6 +93,18 @@ pageTest("the core stops", async (tab) => {
   await fault(tab);
   await wentWrong(tab, "The document opens again as it was at TIME.");
   await shut(tab, false);
+});
+
+pageTest("in a program Close and Quit still answer when the core has stopped", async (tab) => {
+  const asked = await asProgram(tab);
+  const times = (what) => () => asked.filter((one) => one === what).length;
+  await tab.type("Dear Di");
+  assert.match(await fault(tab), /unreachable/);
+  await becomes("the program is told", times("stopped"), 1);
+  await tab.press("⌘w");
+  await becomes("and once more by Close", times("stopped"), 2);
+  await tab.press("⌘q");
+  await becomes("Quit", times("quit"), 1);
 });
 
 pageTest("the core stops before there is a copy", async (tab) => {
