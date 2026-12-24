@@ -66,12 +66,15 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/playwright" --ignore-scripts --no-audit --no-fund playwright-core@1.65.1
           node "$WRITETHEN_PLAYWRIGHT/cli.js" install webkit
           WRITETHEN_BROWSER=$(echo "$PLAYWRIGHT_BROWSERS_PATH"/webkit-*/pw_run.sh) bash web/test.sh
+  # Not on main: GitHub often has no Mac with Apple's processor to spare, and cancels the job after a quarter of
+  # an hour, which counts as a run that went wrong.
   safari-arm:
+    if: ${{ startsWith(github.ref, 'refs/heads/try/') }}
     runs-on: macos-15
-    continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
+    continue-on-error: true
     concurrency:
       group: safari-arm-${{ github.ref }}
-      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+      cancel-in-progress: true
     timeout-minutes: 25
     steps: *safari
   # The macOS application, which tries itself out and leaves pictures of what it shows.
@@ -302,10 +305,8 @@ jobs:
           path: target/desktop/WriteThen.flatpak
           retention-days: 5
   publish-web:
-    needs: [core, safari, safari-arm]
-    # Not when the page is wrong in Safari. But GitHub often has no Mac with Apple's processor to spare; after a
-    # quarter of an hour it cancels the job, and that keeps nothing back.
-    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && needs.core.result == 'success' && needs.safari.result == 'success' && needs.safari-arm.result != 'failure' }}
+    needs: [core, safari]
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency: publish-web
