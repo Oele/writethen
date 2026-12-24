@@ -140,9 +140,11 @@ extension SelfTest {
             tools.append(name(of: Ways.focused(in: palette)))
         }
         expect(tools.count > 5 && tools.last == tools.first && !tools.contains(""), "\(look): Tab goes round them: \(tools)")
-        let undo = controller.session.undoItem
+        // The table is as wide as the page: another column would bring an alert.
+        tab(to: "Add Rows", in: palette)
         key(" ", in: palette)
-        expect(controller.session.undoItem != undo, "\(look): the space bar uses one: \(undo), \(controller.session.undoItem)")
+        let undo = controller.session.undoItem
+        expect(undo == "Undo Duplicate Row", "\(look): the space bar uses one: \(undo)")
         key("Escape", in: palette)
         expect(window.firstResponder === page && Panels.table.isOpen, "\(look): Escape goes to the text again")
         for _ in 1...2 { controller.undo() }
@@ -173,7 +175,7 @@ extension SelfTest {
         } else {
             expect(false, "\(look): the colours have the keyboard: \(String(describing: window.attachedSheet?.firstResponder))")
         }
-        choose("Format", "Insert Table…", in: controller)
+        insertTable(controller)
         wait()
         let formats = window.attachedSheet?.contentView.flatMap { find(TableFormats.self, in: $0) }
         if let sheet = window.attachedSheet, let formats {
@@ -189,6 +191,11 @@ extension SelfTest {
         } else {
             expect(false, "\(look): the table formats")
         }
+    }
+
+    /// Format ▸ Insert Table…, which has another name while text is selected.
+    private func insertTable(_ controller: DocumentWindowController) {
+        choose("Format", controller.session.tableItem == .textToTable ? "Text to Table…" : "Insert Table…", in: controller)
     }
 
     private func find<Kind: NSView>(_ kind: Kind.Type, in view: NSView) -> Kind? {
@@ -224,16 +231,51 @@ extension SelfTest {
 
     private func name(of view: NSView?) -> String {
         guard let view else { return "nothing" }
-        if view is PageView { return "the text" }
-        let own = named(view)
-        return own.isEmpty ? ((view as? NSControl)?.cell).map(named) ?? "" : own
+        return view is PageView ? "the text" : named((view as? NSControl)?.cell ?? view)
     }
 
-    /// The name that a screen reader says of something.
+    /// The name that a screen reader says of something. What it finds of a control is the cell, which gives other
+    /// programs the name of its view but does not know that when it is asked here: see `fromOutside`.
     private func named(_ item: NSAccessibilityProtocol) -> String {
-        let title = item.accessibilityTitleUIElement() as? NSAccessibilityProtocol
-        let names = [item.accessibilityLabel(), item.accessibilityTitle(), title?.accessibilityValue() as? String]
+        let view = (item as? NSCell)?.controlView
+        let names = [view?.accessibilityLabel(), item.accessibilityLabel(), item.accessibilityTitle()]
         return names.compactMap { $0 }.first { !$0.isEmpty } ?? ""
+    }
+
+    /// The names in the open windows as another program is told them, by macOS's own way to ask.
+    func fromOutside() {
+        guard AXIsProcessTrusted() else { return print("      the names were not asked for from outside: macOS does not let this program") }
+        let roles = [
+            kAXTextFieldRole, kAXPopUpButtonRole, kAXRadioGroupRole, kAXRadioButtonRole, kAXSliderRole, kAXTextAreaRole,
+            kAXMenuButtonRole,
+        ]
+        var (names, nameless, isDone) = ([String](), [String](), false)
+        // Not on the main thread, which answers.
+        DispatchQueue.global().async {
+            func get(_ item: AXUIElement, _ what: String) -> CFTypeRef? {
+                var value: CFTypeRef?
+                return AXUIElementCopyAttributeValue(item, what as CFString, &value) == .success ? value : nil
+            }
+            var (found, without) = ([String](), [String]())
+            func walk(_ item: AXUIElement, _ depth: Int) {
+                let role = get(item, kAXRoleAttribute) as? String ?? ""
+                let said = [kAXDescriptionAttribute, kAXTitleAttribute].compactMap { get(item, $0) as? String }
+                let name = said.first { !$0.isEmpty } ?? ""
+                found.append(name)
+                if name.isEmpty, roles.contains(role) { without.append(role) }
+                guard depth < 12 else { return }
+                for part in get(item, kAXChildrenAttribute) as? [AXUIElement] ?? [] { walk(part, depth + 1) }
+            }
+            let program = AXUIElementCreateApplication(getpid())
+            AXUIElementSetMessagingTimeout(program, 5)
+            for window in get(program, kAXWindowsAttribute) as? [AXUIElement] ?? [] { walk(window, 0) }
+            DispatchQueue.main.async { (names, nameless, isDone) = (found, without, true) }
+        }
+        wait { isDone }
+        let wanted = ["Alignment", "Line spacing in points", "Kind of line spacing", "Left margin", "Document"]
+        expect(
+            isDone && nameless.isEmpty && wanted.allSatisfy(names.contains),
+            "from outside: \(names.count) things, nameless: \(nameless), not there: \(wanted.filter { !names.contains($0) })")
     }
 
     /// Looks at all that a screen reader finds in a window: whatever can be used has a name, and whatever can be
@@ -266,11 +308,10 @@ extension SelfTest {
         func clickable(_ view: NSView) {
             guard !view.isHidden, !(view is NSScroller) else { return }
             let isLabel = (view as? NSTextField).map { !$0.isEditable } ?? false
-            let press = #selector(NSResponder.mouseDown(with:))
-            let isOurs = Bundle(for: Swift.type(of: view)) == Bundle.main && !(view is NSStackView)
-                && class_getMethodImplementation(Swift.type(of: view), press) != class_getMethodImplementation(NSView.self, press)
-            let parts: [AnyObject?] = [view, (view as? NSControl)?.cell]
-            if (view is NSControl && !isLabel) || isOurs,
+            // What is typed in a field goes to an editor over it: for a screen reader that is the field.
+            let editor = (view as? NSText).flatMap { $0.isFieldEditor ? $0.delegate as? NSView : nil }
+            let parts: [AnyObject?] = [editor ?? view, ((editor ?? view) as? NSControl)?.cell]
+            if (view is NSControl && !isLabel) || takesClicks(view),
                 !parts.contains(where: { $0.map { found.contains(ObjectIdentifier($0)) } ?? false })
             {
                 missed.append("\(Swift.type(of: view))")
@@ -281,6 +322,15 @@ extension SelfTest {
         expect(nameless.isEmpty && missed.isEmpty && !lines.isEmpty, "\(title): \(lines.count) things, nameless: \(nameless), missed: \(missed)")
         names += "\(title)\n\(lines.joined(separator: "\n"))\n\n"
         try? names.write(to: folder.appendingPathComponent("names.txt"), atomically: true, encoding: .utf8)
+    }
+
+    /// Whether a view is of a kind of WriteThen's own that does something with a click, which AppKit's does not.
+    private func takesClicks(_ view: NSView) -> Bool {
+        let own: AnyClass = Swift.type(of: view)
+        var theirs: AnyClass = own
+        while Bundle(for: theirs) == Bundle.main, let above = class_getSuperclass(theirs) { theirs = above }
+        let press = #selector(NSResponder.mouseDown(with:))
+        return class_getMethodImplementation(own, press) != class_getMethodImplementation(theirs, press)
     }
 
     // MARK: How much it stands out
@@ -340,28 +390,33 @@ extension SelfTest {
         Look.isClassic = false
     }
 
-    /// Every word on the controls of a window, as it is drawn there, against what is behind it.
+    /// Every word and drawing on the controls of a window, as it is there, against what is behind it: 4.5 to 1 for
+    /// a word, 3 to 1 for a drawing.
     func standsOut(_ window: NSWindow?, _ title: String) {
         guard let window, let content = window.contentView else { return }
         content.layoutSubtreeIfNeeded()
-        var worst: [(String, Double)] = []
+        var worst: [(what: String, seen: Double, wanted: Double)] = []
         func look(_ view: NSView) {
             if view.isHidden { return }
             let words: String?
+            var wanted = 4.5
             switch view {
+            case let button as NSButton where button.imagePosition == .imageOnly:
+                (words, wanted) = (button.isEnabled ? button.toolTip ?? "a drawing" : nil, 3)
             case let button as NSPopUpButton: words = button.isEnabled ? button.titleOfSelectedItem : nil
             // The one that Return presses is white on the colour that the user has chosen for macOS.
             case let button as NSButton: words = button.isEnabled && button.keyEquivalent != "\r" ? button.title : nil
             case let field as NSTextField: words = field.isEnabled ? field.stringValue : nil
             default: words = nil
             }
-            if let words, !words.isEmpty, let seen = drawn(view, in: window) { worst.append((words, seen)) }
+            if let words, !words.isEmpty, let seen = drawn(view, in: window) { worst.append((words, seen, wanted)) }
             view.subviews.forEach(look)
         }
         look(content)
-        worst.sort { $0.1 < $1.1 }
-        let least = worst.prefix(3).map { "\($0.0.prefix(20).debugDescription) \(($0.1 * 10).rounded(.down) / 10)" }
-        expect(worst.first.map { $0.1 >= 4.5 } ?? false, "\(title): \(worst.count) texts stand out, the least: \(least)")
+        worst.sort { $0.seen / $0.wanted < $1.seen / $1.wanted }
+        let least = worst.prefix(3).map { "\($0.what.prefix(20).debugDescription) \(($0.seen * 10).rounded(.down) / 10)" }
+        let isRight = worst.first.map { $0.seen >= $0.wanted } ?? false
+        expect(isRight, "\(title): \(worst.count) things stand out, the least: \(least)")
     }
 
     /// The most contrast there is in what a view draws with what is most of it, without its edge: a field has a
@@ -415,7 +470,7 @@ extension SelfTest {
             for (menu, item) in [
                 ("Style", "Color…"), ("Format", "Insert Table…"), ("Format", "Insert Date/Time…"), ("File", "Page Setup…"),
             ] {
-                choose(menu, item, in: controller)
+                if item == "Insert Table…" { insertTable(controller) } else { choose(menu, item, in: controller) }
                 wait()
                 guard let window = controller.window, let sheet = window.attachedSheet else { continue }
                 standsOut(sheet, "\(item) \(title)")

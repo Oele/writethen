@@ -234,6 +234,7 @@ final class SelfTest {
             Look.isClassic = look
             try withoutMouse()
         }
+        fromOutside()
         colours()
         inTheDark(controller)
         try windows(controller)
