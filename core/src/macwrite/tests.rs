@@ -358,6 +358,9 @@ fn page_breaks() {
     assert_eq!(doc.body.paragraphs[1].format.left_margin, Twips(2880));
     let doc = main_text(vec![plain(), page_break(), text(b"two")]);
     assert_eq!(words(&doc.body), "\ntwo");
+    // An empty page's line is as high as another of its ruler.
+    let doc = main_text(vec![ruler(18, 450, 0, 1, 18, &[]), page_break(), text(b"two")]);
+    assert_eq!(doc.body.paragraphs[0].format, doc.body.paragraphs[1].format);
 }
 
 #[test]

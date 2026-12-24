@@ -203,7 +203,11 @@ impl<'a> Reader<'a> {
         let mut state = self.state();
         let (mut paragraphs, mut tops) = (Vec::new(), Vec::new());
         let mut new_page = false;
-        let empty = |state: &State| Paragraph::from_pieces([], state.chars.clone(), state.format.clone());
+        let empty = |state: &State| {
+            let line_spacing = self.spacing(&state.ruler, state.format.line_spacing, &state.chars);
+            let format = ParaFormat { line_spacing, ..state.format.clone() };
+            Paragraph::from_pieces([], state.chars.clone(), format)
+        };
         for (top, item) in &window.items {
             if paragraphs.len() >= MOST_PARAGRAPHS {
                 break;
