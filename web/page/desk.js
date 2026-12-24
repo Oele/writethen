@@ -57,7 +57,6 @@ export function buildDesk(desk, space, session) {
     const before = [margin, zoom];
     margin = look().margin;
     const { width, height, band } = viewSize(view);
-    desk.classList.toggle("fit", chosen === "fit");
     if (chosen === "fit") {
       // Grey beside the page as above it, but on a small screen, where the page needs the room.
       const beside = Math.min(margin, desk.clientWidth / 40);

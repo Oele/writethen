@@ -81,6 +81,10 @@ const field = (label, input) => {
   if (label) input.ariaLabel = label;
   return element("label", {}, element("span", { textContent: label }), input);
 };
+/** Fields one below the other, each group in line. */
+const fields = (...rows) => element("div", { className: "fields" }, ...rows);
+/** What a dialog is, above what does not say so itself. */
+const title = (textContent) => element("p", { className: "heading", textContent });
 const number = (value, min, max) => element("input", { type: "number", value, min, max, required: true });
 const option = (name, label, checked) =>
   element("label", {}, element("input", { type: "radio", name, checked }), element("span", { textContent: label }));
@@ -206,7 +210,8 @@ export async function tableDialog(text = false) {
   }
   const [columns, rows] = [number(5, 1, 40), number(3, 1, 60)];
   columns.autofocus = true; // It has the keyboard, and not the formats before it (spec/tables.md).
-  const size = text ? [] : [field("Columns", columns), field("Rows", rows)];
+  const size = text ? [] : [fields(field("Columns", columns), field("Rows", rows))];
+  const name = text ? "Text to Table" : "Insert Table";
   arrows(formats);
   // Return takes the one that has the keyboard, and the dialog's OK.
   formats.addEventListener("keydown", (e) => {
@@ -215,7 +220,7 @@ export async function tableDialog(text = false) {
     e.target.click();
     e.target.form.requestSubmit(e.target.form.elements[0]);
   });
-  const answer = await show(text ? "Text to Table" : "Insert Table", [formats, ...size]);
+  const answer = await show(name, [title(name), formats, ...size]);
   return answer === "OK" ? { format, columns: +columns.value, rows: +rows.value } : null;
 }
 
@@ -259,7 +264,7 @@ export async function pageSetupDialog(now, unit, centimetres) {
   bands.input.onchange = autoNotes.input.onchange = dim;
   dim();
   const group = (...rows) => element("fieldset", {}, ...rows);
-  const answer = await show("Page Setup", [element("div", { className: "setup" },
+  const answer = await show("Page Setup", [title("Page Setup"), element("div", { className: "setup" },
     group(field("Paper", paper), across.row, field("Reduce or enlarge, %", scale)),
     group(field("Number of columns", columns), field("Page wrap factor, pts.", wrap), fractional.row, field("Ruler reduction, %", ruler)),
     group(field("Starting page number", firstPage), autoNotes.row, field("Starting number", firstNote)),
@@ -299,9 +304,9 @@ export async function preferencesDialog(now) {
   const pointer = popup(["Thin", "Thick"], now.thick);
   const keep = element("input", { type: "checkbox", checked: !now.drop });
   const fonts = element("input", { type: "checkbox", checked: !now.plainFonts });
-  const answer = await show("WriteThen Preferences", [element("p", { textContent: "WriteThen Preferences" }),
-    field("Quotation marks", marks), field("Ruler increments", increments), field("Appearance", looks),
-    field("Text pointer", pointer), element("label", {}, keep, element("span", { textContent: "Keep changes by hand when a style is edited" })),
+  const answer = await show("WriteThen Preferences", [title("WriteThen Preferences"),
+    fields(field("Quotation marks", marks), field("Ruler increments", increments), field("Appearance", looks), field("Text pointer", pointer)),
+    element("label", {}, keep, element("span", { textContent: "Keep changes by hand when a style is edited" })),
     element("label", {}, fonts, element("span", { textContent: "Actual fonts in the Font menu" }))]);
   const [straight, centimetres, classic, thick] = [marks, increments, looks, pointer].map((select) => select.value === "1");
   return answer === "OK" ? { straight, centimetres, classic, thick, drop: !keep.checked, plainFonts: !fonts.checked } : null;
@@ -319,7 +324,7 @@ export async function windowsDialog(frames) {
   };
   const row = element("div", { className: "arrangements" }, ...arrangements.map(([title, count], value) =>
     element("button", { value, title, ariaLabel: title, innerHTML: picture(value, count) })));
-  const answer = await show("Clean Up Windows", [arrows(row)], ["Cancel"]);
+  const answer = await show("Clean Up Windows", [title("Clean Up Windows"), arrows(row)], ["Cancel"]);
   return answer === "Cancel" ? null : +answer;
 }
 
@@ -372,7 +377,8 @@ export async function saveDialog(name) {
   const input = element("input", { value: withExtension(name, 0), required: true });
   const types = TYPES.map(({ label }, n) => option("type", label, n === 0));
   types.forEach((t, n) => (t.firstChild.onchange = () => (input.value = withExtension(input.value, n))));
-  const content = [field("Save this document as", input), element("p", { textContent: "Save as type" }), choice("Save as type", ...types)];
+  const named = Object.assign(field("Save this document as", input), { className: "above" });
+  const content = [title("Save As"), named, element("p", { textContent: "Save as type" }), choice("Save as type", ...types)];
   const shown = show("Save As", content, ["Cancel", "Save"]);
   input.setSelectionRange(0, input.value.lastIndexOf(".")); // What is typed takes the place of the name alone.
   if ((await shown) !== "Save") return null;
@@ -383,7 +389,7 @@ export async function saveDialog(name) {
 export async function dateDialog() {
   const [date, time] = [option("what", "Date", true), option("what", "Time", false)];
   const [text, marker] = [option("how", "Fixed text", true), option("how", "Marker that keeps itself up to date", false)];
-  const content = [choice("What to insert", date, time), element("hr"), choice("As", text, marker)];
+  const content = [title("Insert Date/Time"), choice("What to insert", date, time), element("hr"), choice("As", text, marker)];
   return (await show("Insert Date/Time", content)) === "OK" ? { time: time.firstChild.checked, marker: marker.firstChild.checked } : null;
 }
 
@@ -406,7 +412,7 @@ export async function lineDialog(picture, now) {
   const lists = element("div", { className: "columns" },
     list("line", 24, (n) => picture(n, 0, 110)), list("fill", 21, (n) => picture(8, n, 110)));
   preview.append(picture(chosen.line, chosen.fill, 260));
-  const shown = show("Insert Horizontal Line", [lists, preview]);
+  const shown = show("Insert Horizontal Line", [title("Insert Horizontal Line"), lists, preview]);
   for (const b of lists.querySelectorAll("[aria-pressed=true]")) b.scrollIntoView({ block: "center" });
   return (await shown) === "OK" ? chosen : null;
 }
@@ -428,7 +434,7 @@ export async function colourDialog({ colors, now }) {
   grid.onpointerleave = () => tell(now);
   tell(now);
   arrows(grid);
-  const answer = await show("Color", [grid, element("div", { className: "now" }, swatch, name)], ["Cancel"]);
+  const answer = await show("Color", [title("Color"), grid, element("div", { className: "now" }, swatch, name)], ["Cancel"]);
   return colors[answer]?.color ?? null;
 }
 
@@ -437,6 +443,6 @@ export async function bordersDialog(several) {
   const styles = [["Leave as it is", -1], ["None", 0], ["Hairline", 225], ["Line", 1], ["Thick", 3], ["Double", 5], ["Dotted", 17]];
   const lines = ["Top", "Right", "Bottom", "Left", ...(several ? ["Level lines inside", "Upright lines inside"] : [])];
   const choices = lines.map(() => element("select", {}, ...styles.map(([textContent, value]) => element("option", { textContent, value }))));
-  const answer = await show("Cell Borders", lines.map((l, k) => field(l, choices[k])));
+  const answer = await show("Cell Borders", [title("Cell Borders"), fields(...lines.map((l, k) => field(l, choices[k])))]);
   return answer === "OK" ? Array.from({ length: 6 }, (_, k) => +(choices[k]?.value ?? -1)) : null;
 }

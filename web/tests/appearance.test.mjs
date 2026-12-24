@@ -131,3 +131,49 @@ pageTest("Classic in a small window: nothing runs out of it", async (tab) => {
   });
   assert.deepEqual([width, height], [360, 600]);
 }, { width: 360, height: 600 });
+
+for (const classic of [false, true]) {
+  pageTest(`dialogs say what they are, with their fields in line, ${classic ? "Classic" : "Modern"}`, async (tab) => {
+    if (classic) await choose(tab, "Classic");
+    const { dialog } = tab;
+    const dialogs = [["File", "Page Setup…", "Page Setup"], ["File", "Save As…", "Save As"], ["Format", "Insert Table…", "Insert Table"],
+      ["Style", "Color…", "Color"], ["File", "WriteThen Preferences…", "WriteThen Preferences"]];
+    for (const [menu, item, title] of dialogs) {
+      await tab.menu(menu, item);
+      assert.equal(await dialog.locator("p").first().innerText(), title);
+      const lefts = await dialog.locator(".fields :is(input, select)").evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().left)));
+      assert.equal(lefts.length, { "Insert Table": 2, "WriteThen Preferences": 4 }[title] ?? 0);
+      assert.ok(new Set(lefts).size < 2, `${title}: its fields begin at ${lefts}`);
+      if (title === "Save As") {
+        const lines = await dialog.locator(".above span").evaluate((e) => e.getClientRects()[0].height / parseFloat(getComputedStyle(e).lineHeight));
+        assert.ok(lines < 1.5, `the label of its field has ${lines} lines`);
+      }
+      if (title === "Color") {
+        const [last, sample] = [".swatches button >> nth=-1", ".now > div >> nth=0"].map((name) => dialog.locator(name).boundingBox());
+        const gap = (await sample).y - (await last).y - (await last).height;
+        assert.ok(gap >= 8, `the sample is ${gap} below the colours`);
+      }
+      await tab.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+    }
+  });
+}
+
+pageTest("a panel is closed at its right end, and the page stays where it is when the scroll bar comes", async (tab) => {
+  for (const [menu, item, panel] of [["Edit", "Find/Replace…", "#find"], ["Edit", "Check Spelling…", "#spelling"]]) {
+    await tab.menu(menu, item);
+    await tab.page.locator(`${panel} .close`).waitFor();
+    const [bar, close] = await Promise.all([panel, `${panel} .close`].map((name) => tab.page.locator(name).boundingBox()));
+    const beside = bar.x + bar.width - close.x - close.width;
+    assert.ok(beside >= 0 && beside < 20, `${panel}: ${beside} from the end`);
+    await tab.page.locator(`${panel} .close`).click();
+  }
+  const page = () => tab.page.evaluate(() => {
+    const desk = document.getElementById("desk");
+    return [document.getElementById("space").getBoundingClientRect().left, desk.scrollHeight > desk.clientHeight];
+  });
+  const [left, before] = await page();
+  assert.equal(before, false, "all of the page shows");
+  await tab.menu("Format", "Page Break");
+  assert.deepEqual(await page(), [left, true]);
+}, { width: 1400, height: 1200, bars: true });

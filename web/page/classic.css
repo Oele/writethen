@@ -113,8 +113,8 @@ html[data-appearance=classic] {
 
   :is(#find, #spelling, #merge)[data-moved] { position: fixed; margin: 0; }
   :is(#find, #spelling, #merge, #styles, #clipboard)[data-moved] { inset: var(--top) auto auto var(--left); }
-  #find, #spelling, #merge { position: relative; width: min(46rem, 100% - 2 * var(--edge)); margin-top: 8px; padding-top: 21px; border: 1px solid; box-shadow: 1px 1px 0 #000; }
-  :is(#find, #spelling, #merge) form { position: static; padding: .6rem .8rem; }
+  #find, #spelling, #merge { width: min(46rem, 100% - 2 * var(--edge)); margin-top: 8px; padding-top: 21px; border: 1px solid; box-shadow: 1px 1px 0 #000; }
+  :is(#find, #spelling, #merge) form { padding: .6rem .8rem; }
   #spelling .guesses { border-top-style: dotted; }
   #spelling .guesses button:disabled { color: #000; }
   /* The close box; the cross shows when it is pointed at. */
@@ -127,7 +127,7 @@ html[data-appearance=classic] {
   dialog::backdrop { background: none; }
   dialog .buttons { gap: 1rem; margin: 1.2rem 5px 5px; }
   dialog hr { width: 100%; border: 0; border-top: 1px dotted; }
-  dialog label:has(> select) > span { flex: 1; }
+  dialog .heading { font-weight: inherit; }
   dialog input[type=number] { min-width: 4rem; }
   .about h2 { font: inherit; }
   .about img { width: 64px; content: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' width='64' height='64' shape-rendering='crispEdges'><path d='M.5.5h31v31H.5zM0 8.5h32M4.5 1v5M8.5 1v3M12.5 1v5M16.5 1v3M20.5 1v5M24.5 1v3M28.5 1v5' fill='none' stroke='%23000'/><path d='M6 13h7v2h-2l2 8 2-7h2l2 7 2-8h-2v-2h7v2h-2l-3 12h-3l-2-7-2 7h-3L8 15H6z'/></svg>"); }

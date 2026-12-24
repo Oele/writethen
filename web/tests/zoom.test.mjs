@@ -359,7 +359,7 @@ pageTest("a drag past the side of the window goes on there", async (tab) => {
   await mouse.move(left - 4, from[1]);
   await becomes("and to the left", async () => (await deskIs(tab)).scrolled, 0);
   await mouse.up();
-});
+}, { bars: true }); // Without them Chromium scrolls less far than it says, by the room of one.
 
 pageTest("a picture's handles are for the hand at every zoom", async (tab) => {
   await tab.choose("#insert-file", "red.png", png(100, 60));
