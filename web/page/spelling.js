@@ -1,7 +1,8 @@
 // Edit ▸ Check Spelling…: a panel at the bottom of the window. It takes no keys: they go to the
 // text, where the wrong word is selected.
 
-import { alertBox } from "./dialogs.js";
+import { alertBox, pickFile } from "./dialogs.js";
+import { host, keep, kept } from "./host.js";
 
 const ACTIONS = ["Check", "Ignore", "Learn", "Forget"];
 const KEPT = "writethen.learned";
@@ -9,13 +10,14 @@ const KEPT = "writethen.learned";
 /** Where the browser keeps the user's own list, which can be too long for localStorage: `use` gets
     the cache; null where there is none, as on a page without https. */
 const keeping = (use) => (globalThis.caches ? caches.open("writethen.dictionary").then(use).catch(() => null) : null);
-const OWN = "own-words";
-const keepOwn = ({ name, text }) => keeping((cache) => cache.put(OWN, new Response(text, { headers: { "x-name": encodeURIComponent(name) } })));
-const forgetOwn = () => keeping((cache) => cache.delete(OWN));
-const keptOwn = () => keeping(async (cache) => {
+const OWN = host ? "writethen.own-words" : "own-words";
+const keepOwn = (own) => (host ? keep(OWN, JSON.stringify(own))
+  : keeping((cache) => cache.put(OWN, new Response(own.text, { headers: { "x-name": encodeURIComponent(own.name) } }))));
+const forgetOwn = () => (host ? keep(OWN, null) : keeping((cache) => cache.delete(OWN)));
+const keptOwn = async () => (host ? JSON.parse(await host.kept(OWN)) : keeping(async (cache) => {
   const kept = await cache.match(OWN);
   return kept ? { name: decodeURIComponent(kept.headers.get("x-name")), text: await kept.text() } : null;
-});
+}));
 
 const element = (tag, props = {}, ...children) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -24,8 +26,8 @@ const element = (tag, props = {}, ...children) => {
 };
 
 /** Fills the panel; `act` runs one of the core's commands and shows the result, `textOf` reads a
-    file's bytes as text. Returns `open`, which shows it, and `ready`, which gives a new session the
-    words and closes the panel. */
+    file's bytes as text. Returns `open`, which shows it, `ready`, which gives a new session the
+    words and closes the panel, and `learned`, which gives a session those that are kept. */
 export function buildSpelling(panel, Session, act, textOf, focusText) {
   let english;
   let own; // the user's list beside it, {name, text}
@@ -45,7 +47,7 @@ export function buildSpelling(panel, Session, act, textOf, focusText) {
   const action = (k) => run((s) => {
     s.call("spelling", k);
     // Learn and Forget: for the next documents, and for the next visit where the browser keeps it.
-    if (k === 3 || k === 4) try { localStorage.setItem(KEPT, s.text("learned_words")); } catch { /* not kept */ }
+    if (k === 3 || k === 4) keep(KEPT, s.text("learned_words"));
   });
   const hide = () => {
     panel.hidden = true;
@@ -77,14 +79,10 @@ export function buildSpelling(panel, Session, act, textOf, focusText) {
     forgetOwn();
     useWords();
   } });
-  const choose = () => {
-    file.value = "";
-    file.click();
-  };
   panel.replaceChildren(element("form", {},
     element("div", { className: "buttons" },
       ...ACTIONS.map((label, k) => element("button", { type: "button", textContent: label, onclick: () => action(k + 1) })),
-      element("button", { type: "button", textContent: "Load…", onclick: choose }), remove, file,
+      element("button", { type: "button", textContent: "Load…", onclick: () => pickFile(file, "Load Words", load) }), remove, file,
       element("label", {}, after, " Check after replace")),
     guesses,
     element("button", { type: "button", className: "close", textContent: "×", ariaLabel: "Close", onclick: hide })));
@@ -92,8 +90,9 @@ export function buildSpelling(panel, Session, act, textOf, focusText) {
   const ready = (session) => {
     panel.hidden = true;
     if (words) session.setWords(words);
-    try { session.say("set_learned_words", localStorage.getItem(KEPT) ?? ""); } catch { /* none */ }
+    learned(session);
   };
+  const learned = (session) => session.say("set_learned_words", kept(KEPT) ?? "");
   const open = async (session) => {
     if (!words) {
       const list = await fetch("words/english.txt");
@@ -105,5 +104,5 @@ export function buildSpelling(panel, Session, act, textOf, focusText) {
     action(0);
     return true;
   };
-  return { open, ready };
+  return { open, ready, learned };
 }

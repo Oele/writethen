@@ -76,6 +76,11 @@ dialog .buttons button.default { background: var(--choice); border-color: var(--
 .lines button { display: block; padding: .25rem .6rem; line-height: 0; border: 2px solid transparent; border-radius: 4px; }
 .lines button[aria-pressed=true] { border-color: var(--choice); }
 .preview { display: grid; place-items: center; height: 2.6rem; margin-top: .8rem; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
+/* In a program of its own the page draws its pop-ups itself: GTK's are higher than all beside them. */
+html[data-host]:not([data-appearance=classic]) :is(select, #ruler select) {
+  appearance: none; padding-block: .15rem; padding-inline: .4rem 1.5rem; border: 1px solid var(--line); border-radius: 4px; color: var(--ink);
+  background: #fff url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6'><path d='M1 1l4 4 4-4' fill='none' stroke='%23444' stroke-width='1.5'/></svg>") right .45rem center no-repeat;
+}
 #ruler { background: var(--bar); border-bottom: 1px solid var(--line); user-select: none; }
 #ruler .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: .25rem .7rem; }
 #ruler .buttons button { padding: 3px; line-height: 0; border-radius: 4px; }

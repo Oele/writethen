@@ -36,6 +36,8 @@ html[data-appearance=classic] {
   /* A layer of its own is drawn without the coloured edges that letters get on many screens. */
   body, dialog { will-change: transform; }
   body { grid-template: auto auto auto minmax(0, 1fr) / 100%; padding-bottom: var(--edge); background: var(--grey); justify-items: center; }
+  /* A page's own letters are the same in both appearances. */
+  canvas { -webkit-font-smoothing: auto; }
   ::selection { background: #000; color: #fff; }
 
   /* The menu bar. */

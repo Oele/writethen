@@ -2,6 +2,7 @@
 
 import { cssFont } from "./core.js";
 import { CLASSIC, more, others } from "./fonts.js";
+import { host } from "./host.js";
 import { preferences } from "./preferences.js";
 import { keyLabel } from "./styles.js";
 
@@ -22,13 +23,14 @@ const tableItems = (item) => [
 
 const MENUS = {
   File: (s) => [
-    named("New", "new"), named("Open…", "open", "alt+o"), named("Insert Document/Graphic…", "insertFile"), LINE,
-    named("Save", "save", "alt+s"), named("Save As…", "saveAs"),
+    // In a browser its own New Window and Close Tab have these two keys.
+    named("New", "new", host && "alt+n"), named("Open…", "open", "alt+o"), named("Insert Document/Graphic…", "insertFile"), LINE,
+    ...(host ? [named("Close", "close", "alt+w")] : []), named("Save", "save", "alt+s"), named("Save As…", "saveAs"),
     { ...call(s.call("revert_item") === 2 ? "Revert to Backup" : "Revert to Saved", "revert"), off: !s.call("revert_item") }, LINE,
     named("Page Setup…", "pageSetup", "alt+shift+u"), named("Print Preview", "preview", "alt+shift+p"),
     named("Print…", "print", "alt+p"), named("Merge…", "merge"), named("Merge Helper", "mergeHelper", "alt+m"), LINE,
     named("Save As Default Document", "saveAsDefault"), named("WriteThen Preferences…", "preferences"),
-    named("About WriteThen…", "about"),
+    named("About WriteThen…", "about"), ...(host ? [LINE, named("Quit", "quit", "alt+q")] : []),
   ],
   Edit: (s) => {
     const undo = s.text("undo_item");

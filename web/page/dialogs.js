@@ -1,5 +1,6 @@
 // The dialogs. Each function shows one and resolves to what was chosen, or null for Cancel.
 
+import { host } from "./host.js";
 import { VERSION } from "./version.js"; // Written by build.sh.
 
 const box = document.getElementById("dialog");
@@ -10,6 +11,9 @@ export function focusText() {
   keys.focus({ preventScroll: true });
   keys.setSelectionRange(0, 0);
 }
+
+/** Leaves the open dialog as its Cancel button does. */
+export let dismiss = () => {};
 
 function show(content, buttons = ["Cancel", "OK"]) {
   return new Promise((resolve) => {
@@ -33,6 +37,7 @@ function show(content, buttons = ["Cancel", "OK"]) {
     box.replaceChildren(form);
     const answer = (value) => {
       box.onclose = null;
+      dismiss = () => {};
       if (box.open) box.close();
       focusText();
       resolve(value);
@@ -43,6 +48,7 @@ function show(content, buttons = ["Cancel", "OK"]) {
     });
     // Escape. The last dialog's close event may come when this one is already open.
     box.onclose = () => box.open || answer("Cancel");
+    dismiss = () => answer("Cancel");
     box.showModal();
   });
 }
@@ -101,9 +107,21 @@ export async function askDialog(message, before) {
   return (await shown) === "Continue" ? answer.value : null;
 }
 
+/** Asks for a file for `use`: with the browser's dialog, through an input whose change event calls it,
+    or with the computer's own. */
+export async function pickFile(input, title, use) {
+  if (host) {
+    const file = await host.choose(title);
+    return file && use(file);
+  }
+  input.value = "";
+  input.click();
+}
+
 /** Asks for a file with a button that opens the browser's own dialog: a page may do that only when
     something is clicked. */
 export async function chooseDialog(heading, message) {
+  if (host) return host.choose(message ? `${heading} ${message}` : heading);
   const file = element("input", { type: "file" });
   const answer = await show([
     element("p", { textContent: heading }), ...(message ? [element("p", { textContent: message })] : []), file,
@@ -266,10 +284,15 @@ export async function pageDialog(next) {
   return (await show([field("Go to page", page)])) === "OK" ? +page.value : null;
 }
 
-/** Save As…: the name to save under and as what (0 to 3), WriteNow's order of types. */
+/** What Save As… offers, in WriteNow's order, and what the names of such files end with. */
+export const TYPES = [["WriteNow", ".wn"], ["Text", ".txt"], ["Text with line breaks", ".txt"], ["WriteNow 2.2", ".wn"], ["RTF", ".rtf"]]
+  .map(([label, extension]) => ({ label, extension }));
+
+/** Save As…: the name to save under and as what, a number in TYPES. */
 export async function saveDialog(name) {
+  if (host) return host.saveAs(name, TYPES);
   const input = element("input", { value: name, required: true });
-  const types = ["WriteNow", "Text", "Text with line breaks", "WriteNow 2.2", "RTF"].map((t, n) => option("type", t, n === 0));
+  const types = TYPES.map(({ label }, n) => option("type", label, n === 0));
   const content = [field("Save this document as", input), element("p", { textContent: "Save as type" }), ...types];
   if ((await show(content, ["Cancel", "Save"])) !== "Save") return null;
   return { name: input.value.trim(), type: types.findIndex((t) => t.firstChild.checked) };

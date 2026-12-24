@@ -1,6 +1,6 @@
 // WriteThen Preferences… ▸ Appearance: Modern, or Classic, in the manner of Mac programs of around
 // 1990. The page's part is in classic.css, under the attribute data-appearance of the root, which
-// index.html sets before anything is painted. What the canvases ask is here. A document's page is
+// first.js sets before anything is painted. What the canvases ask is here. A document's page is
 // the same in both, but for what is selected.
 
 const MODERN = {

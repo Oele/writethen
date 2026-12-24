@@ -1,6 +1,7 @@
 // File ▸ Print… and Print Preview: the core's printed pages, drawn page by page.
 
 import { drawPrinted } from "./draw.js";
+import { host } from "./host.js";
 
 /** One printed page as a canvas with `scale` pixels to the point. */
 function pageCanvas(session, { paper: [width, height] }, page, scale) {
@@ -15,7 +16,7 @@ function pageCanvas(session, { paper: [width, height] }, page, scale) {
   return canvas;
 }
 
-/** Prints through the browser: every page a picture of 288 dots to the inch as large as the paper. */
+/** Prints through the browser, or the program round the page: every page a picture of 288 dots to the inch as large as the paper. */
 export async function printDocument(session) {
   const printed = session.json("print_json");
   const size = printed.paper.map((n) => (n * printed.scale) / 100);
@@ -32,10 +33,12 @@ export async function printDocument(session) {
     images.push(image);
   }
   box.replaceChildren(style, ...images);
-  window.addEventListener("afterprint", () => {
+  const done = () => {
     images.forEach((i) => URL.revokeObjectURL(i.src));
     box.replaceChildren();
-  }, { once: true });
+  };
+  if (host) return host.print(...size).finally(done);
+  window.addEventListener("afterprint", done, { once: true });
   window.print();
 }
 

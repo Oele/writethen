@@ -2,6 +2,7 @@
 // a letter for each record.
 
 import { alertBox, askDialog, chooseDialog, mergeDialog } from "./dialogs.js";
+import { host } from "./host.js";
 
 const COMMANDS = [
   ["IF", "«IF fieldname > value»text«ENDIF»"],
@@ -26,14 +27,15 @@ const element = (tag, props = {}, ...children) => {
     commands and `ready`, for when another document takes the letter's place. */
 export function buildMerging(panel, { Session, session, act, read, focusText }) {
   // The files chosen on this page, by the names letters have for them: a page cannot look for a
-  // file itself.
+  // file itself. The program round it can, beside the letter.
   const files = new Map();
   let names = null; // the chosen data document's field names
 
   /** The document a letter calls `name`; null if none is chosen. */
   async function documentFor(name, data) {
     // A file that was changed since cannot be read again: it is asked for once more.
-    const known = files.has(name) && (await read(files.get(name)).catch(() => null));
+    const there = (await host?.find(name)) ?? files.get(name);
+    const known = there && (await read(there).catch(() => null));
     if (known) return known;
     const heading = data ? "Select the Data Document:" : "Select the document to include:";
     const file = await chooseDialog(heading, `The letter calls it “${name}”.`);
@@ -112,7 +114,8 @@ export function buildMerging(panel, { Session, session, act, read, focusText }) 
 
   /** Merge Helper: asks for the data document first, unless the letter names one that was chosen. */
   async function helper() {
-    const file = files.get(session().text("data_command"));
+    const name = session().text("data_command");
+    const file = (name && (await host?.find(name))) || files.get(name);
     const known = file && (await read(file).catch(() => null));
     if (known) names = Session.fieldNames(known);
     else if (!names) await chooseData();

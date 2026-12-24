@@ -1,7 +1,7 @@
 // Draws what the core says a view shows (wt_view_json), in points; one point is one CSS pixel.
 
 import { look } from "./appearance.js";
-import { cssFont, extraWidth } from "./core.js";
+import { cssFont, extraWidth, joins, widthOf } from "./core.js";
 
 const UNDERLINE = 4, OUTLINE = 8, SHADOW = 16;
 const NOTHING_VISIBLE = { top: Infinity, bottom: -Infinity };
@@ -173,21 +173,32 @@ export function drawPrinted(c, page, pictures) {
   if (page.rule) fill(page.rule);
 }
 
+/** Puts a piece's text on the canvas, with `how` one of its two ways to: as wide as the core laid it out. */
+function putText(c, how, p, x, y) {
+  if (!joins(p.font, p.style)) return c[how](p.text, x, y);
+  // With the accents that follow a letter.
+  for (const [letter] of p.text.matchAll(/\P{M}\p{M}*|\p{M}+/gsu)) {
+    if (letter !== " ") c[how](letter, x, y);
+    x += textWidth(p, letter);
+  }
+}
+const textWidth = (p, text) => [...text].reduce((sum, character) => sum + widthOf(p.font, p.size, p.style, character), 0);
+
 function drawPiece(c, p, y) {
   c.font = cssFont(p.font, p.size, p.style);
   c.letterSpacing = `${extraWidth(p.style)}px`;
   c.fillStyle = c.strokeStyle = rgb(p.color);
-  const width = p.width ?? c.measureText(p.text).width;
+  const width = p.width ?? (joins(p.font, p.style) ? textWidth(p, p.text) : c.measureText(p.text).width);
   if (p.style & (OUTLINE | SHADOW)) {
-    if (p.style & SHADOW) c.fillText(p.text, p.x + 1.5, y + 1.5);
+    if (p.style & SHADOW) putText(c, "fillText", p, p.x + 1.5, y + 1.5);
     c.lineWidth = 1.5;
     c.lineJoin = "round";
-    c.strokeText(p.text, p.x, y);
+    putText(c, "strokeText", p, p.x, y);
     const color = c.fillStyle;
     c.fillStyle = "#fff";
-    c.fillText(p.text, p.x, y);
+    putText(c, "fillText", p, p.x, y);
     c.fillStyle = color;
-  } else c.fillText(p.text, p.x, y);
+  } else putText(c, "fillText", p, p.x, y);
   if (p.strike) c.fillRect(p.x, Math.round(y - p.size * 0.3), width, 1);
   if (p.style & UNDERLINE) drawUnderline(c, p, y, width);
 }

@@ -1,24 +1,30 @@
-// WriteThen Preferences…: the settings of WriteNow's that still have a use. The browser keeps them,
-// for every document.
+// WriteThen Preferences…: the settings of WriteNow's that still have a use, kept for every document.
 
 import { showAppearance } from "./appearance.js";
+import { keep, kept } from "./host.js";
 
 const KEPT = "writethen.preferences";
-let kept = { straight: false, centimetres: false, classic: false, thick: false, drop: false, plainFonts: false };
-try { kept = { ...kept, ...JSON.parse(localStorage.getItem(KEPT)) }; } catch { /* none, or not ours */ }
+let now = { straight: false, centimetres: false, classic: false, thick: false, drop: false, plainFonts: false };
 
-export const preferences = () => kept;
+/** Those that were kept: at first, and when another window has changed them. */
+export function readPreferences() {
+  try { now = { ...now, ...JSON.parse(kept(KEPT)) }; } catch { /* not ours */ }
+  show();
+}
+export const preferences = () => now;
 
 export function keepPreferences(chosen) {
-  kept = chosen;
-  showAppearance(kept.classic);
-  showPointer();
-  try { localStorage.setItem(KEPT, JSON.stringify(kept)); } catch { /* not kept */ }
+  now = chosen;
+  show();
+  keep(KEPT, JSON.stringify(now));
 }
 
-/** The pointer over the text (style.css). */
-const showPointer = () => document.documentElement.classList.toggle("thick-pointer", kept.thick);
-showPointer();
+function show() {
+  showAppearance(now.classic);
+  // The pointer over the text (style.css).
+  document.documentElement.classList.toggle("thick-pointer", now.thick);
+}
+readPreferences();
 
 /** Tells a document's session. */
-export const applyPreferences = (session) => session.call("set_preferences", +kept.straight, +kept.centimetres, +kept.drop);
+export const applyPreferences = (session) => session.call("set_preferences", +now.straight, +now.centimetres, +now.drop);

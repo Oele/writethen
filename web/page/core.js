@@ -33,28 +33,37 @@ export function extraWidth(style) {
   return (style & OUTLINE ? 1 : 0) + (style & SHADOW ? 1 : 0) + (style & EXTEND ? 1 : 0) - (style & CONDENSE ? 1 : 0);
 }
 
+const ruler = document.createElement("canvas").getContext("2d");
+const measured = new Map();
+const cached = (key, make) => {
+  let value = measured.get(key);
+  if (value === undefined) measured.set(key, (value = make()));
+  return value;
+};
+/** How wide a character is in a format, as the core lays it out. */
+export const widthOf = (font, size, style, character) => cached(`${font}/${size}/${style}/${character.codePointAt(0)}`, () => {
+  ruler.font = cssFont(font, size, style);
+  return ruler.measureText(character).width + extraWidth(style);
+});
+/** Whether the browser kerns a font's text or joins its letters though a canvas is told not to, as
+    WebKitGTK does: then a text is not as wide as its characters, and they have to be drawn one by one. */
+export const joins = (font, style) => cached(`joins/${font}/${style & 3}`, () => {
+  const text = "AVAToWaYeLTP. fi fl ffi r, y.";
+  ruler.font = cssFont(font, 48, style & 3);
+  [ruler.fontKerning, ruler.textRendering] = ["none", "optimizeSpeed"];
+  const apart = [...text].reduce((sum, character) => sum + ruler.measureText(character).width, 0);
+  return Math.abs(apart - ruler.measureText(text).width) > 0.5;
+});
+
 /** Bytes as text and back, for what the browser keeps or sends as text only. */
 export const base64 = (bytes) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
 export const bytesOf = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
 export async function loadCore(url) {
-  const ruler = document.createElement("canvas").getContext("2d");
-  const widths = new Map();
   let wasm;
   const text = (at, length) => decoder.decode(new Uint8Array(wasm.memory.buffer, at, length));
-  const cached = (key, make) => {
-    let value = widths.get(key);
-    if (value === undefined) widths.set(key, (value = make()));
-    return value;
-  };
   const page = {
-    measure(at, length, size, style, c) {
-      const font = text(at, length);
-      return cached(`${font}/${size}/${style}/${c}`, () => {
-        ruler.font = cssFont(font, size, style);
-        return ruler.measureText(String.fromCodePoint(c)).width + extraWidth(style);
-      });
-    },
+    measure: (at, length, size, style, c) => widthOf(text(at, length), size, style, String.fromCodePoint(c)),
     reach(at, length, size, style, below) {
       const font = text(at, length);
       return cached(`${font}/${size}/${style}/${below ? "below" : "above"}`, () => {

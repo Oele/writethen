@@ -3,16 +3,17 @@
 import { base64, bytesOf, loadCore } from "./core.js";
 import { caretSpan, drawView, viewSize } from "./draw.js";
 import {
-  aboutDialog, alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, focusText, lineDialog, pageDialog,
-  pageSetupDialog, preferencesDialog, saveDialog, sizeDialog, tableDialog,
+  TYPES, aboutDialog, alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, dismiss, focusText,
+  lineDialog, pageDialog, pageSetupDialog, pickFile, preferencesDialog, saveDialog, sizeDialog, tableDialog,
 } from "./dialogs.js";
 import { buildClipboard } from "./clipboard.js";
 import { newDocument, saveAsDefault } from "./default.js";
 import { buildFind } from "./find.js";
 import { findOthers } from "./fonts.js";
+import { host } from "./host.js";
 import { buildMenus } from "./menus.js";
 import { buildMerging } from "./merge.js";
-import { applyPreferences, keepPreferences, preferences } from "./preferences.js";
+import { applyPreferences, keepPreferences, preferences, readPreferences } from "./preferences.js";
 import { preview, printDocument } from "./print.js";
 import { buildRuler } from "./ruler.js";
 import { buildSpelling } from "./spelling.js";
@@ -27,6 +28,7 @@ let session = newDocument(Session);
 applyPreferences(session);
 let name = "Untitled";
 let named = false; // whether Save knows what to call it
+let unsaved = false; // whether it is one that was made elsewhere and has never been saved
 let view;
 let format;
 let scrolled = 0; // how far the core knows the window to be scrolled
@@ -103,7 +105,7 @@ keys.addEventListener("keydown", (e) => {
   const ofStyle = styleKey(e);
   const key = ofStyle ? e.key : NAMES[e.key] ?? (e.key.length === 1 ? e.key.toLowerCase() : null);
   if (!key || !(command || ofStyle || PASSED_ON.has(key))) return;
-  if (command && "cxv".includes(key) && !e.shiftKey) return; // The clipboard's own events follow.
+  if (command && "cxv".includes(key) && !e.shiftKey && !host) return; // The clipboard's own events follow.
   const shortcut = `${command ? "alt+" : ""}${e.altKey ? "super+" : ""}${e.shiftKey ? "shift+" : ""}${key}`;
   if (command && commands[shortcut]) {
     e.preventDefault();
@@ -189,6 +191,10 @@ async function pasteImage(image) {
 /** What is on the system's clipboard, for `paste`, or a picture for `pasteImage`. A page may read
     these two only; the formats come from the tab that copied it. */
 async function onClipboard() {
+  if (host) {
+    const { all, text, image } = host.clipboard();
+    return [all, text, image && new Blob([bytesOf(image)], { type: "image/png" })];
+  }
   const [item] = (await navigator.clipboard?.read?.().catch(() => null)) ?? [];
   const read = async (type) => (item?.types.includes(type) ? item.getType(type) : null);
   const text = await (await read("text/plain"))?.text();
@@ -211,9 +217,15 @@ window.addEventListener("focus", async () => {
   const allowed = await navigator.permissions?.query({ name: "clipboard-read" }).catch(() => null);
   if (allowed?.state === "granted") clipboard.refresh();
 });
-/** Copy and Cut from the menu: the browser sends the event the keys send. */
+/** Copy and Cut from the menu: the browser sends the event the keys send. The program round the page
+    gives other programs the RTF too. */
 function clip(event, key) {
   focusText();
+  if (host) {
+    const put = copy(key);
+    if (put) host.copy({ ...put, rtf: session.text("clipboard_text", 1) });
+    return;
+  }
   if (document.execCommand(event)) return;
   const put = copy(key);
   if (put) navigator.clipboard?.writeText(put.text).catch(() => {});
@@ -293,11 +305,16 @@ keys.addEventListener("focus", draw);
 keys.addEventListener("blur", draw);
 
 // Documents.
-/** Another document in the place of this one, `own` telling whether the title is its file's name. */
+/** Another document in the place of this one, whose file is `own`; without one Save asks for a name.
+    Whether it came to that. */
 async function use(next, title, own) {
-  if (!(await leave())) return next.close();
+  if (!(await leave())) {
+    next.close();
+    return false;
+  }
   session.close();
-  [session, name, named, copied] = [next, title, own, {}];
+  [session, name, named, unsaved, copied] = [next, title, !!own, false, {}];
+  host?.adopt(own);
   spelling.ready(session);
   merging.ready();
   applyPreferences(session);
@@ -305,31 +322,48 @@ async function use(next, title, own) {
   desk.scrollTop = scrolled = 0;
   refresh();
   focusText();
+  return true;
 }
+const changed = () => unsaved || session.call("changed");
 /** WriteNow's question before a changed document goes; false for Cancel. */
 async function leave() {
-  if (!session.call("changed")) return true;
+  if (!changed()) return true;
   const answer = await alertBox(`Save changes to the WriteNow document “${name}” before closing?`, ["Save", "Don’t Save", "Cancel"]);
   return answer === "Save" ? save() : answer === "Don’t Save";
 }
 async function openFile() {
+  if (host) {
+    const file = await host.open();
+    // An empty window takes it; else it gets one of its own.
+    if (file) return named || changed() || name !== "Untitled" ? host.show(file) : open(file);
+    return;
+  }
   $("file").value = "";
   $("file").click();
 }
 $("file").addEventListener("change", (e) => e.target.files[0] && open(e.target.files[0]));
+/** Shows a file's document in the place of this one: whether it does. */
 async function open(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const next = Session.open(bytes);
   // WriteNow makes a new document of an old one, with this name (spec/file-format-2.md).
-  if (next && Session.older(bytes)) return use(next, `${file.name.replace(/\.wn$/i, "")} (WN4)`, false);
-  if (next) return use(next, file.name, true);
+  if (next && Session.older(bytes)) return use(next, `${file.name.replace(/\.wn$/i, "")} (WN4)`, null);
+  if (next) {
+    const done = await use(next, file.name, file.made ? null : file);
+    unsaved = done && !!file.made;
+    return done;
+  }
   // An RTF file stays as it is: WriteNow makes a new document of it too (spec/import.md).
   const title = `${file.name.replace(/\.rtf$/i, "")} (WN4)`;
-  if (await Session.rtf(bytes, pixels, (rtf) => use(rtf.open(), title, false))) return;
+  let shown = false;
+  if (await Session.rtf(bytes, pixels, async (rtf) => (shown = await use(rtf.open(), title, null)))) return shown;
   const text = textOf(bytes);
-  if (text === null) return alertBox(`“${file.name}” is not a WriteNow document or a text file.`, ["OK"]);
+  if (text === null) {
+    await alertBox(`“${file.name}” is not a WriteNow document or a text file.`, ["OK"]);
+    return false;
+  }
   const breaks = await askLineBreaks(file.name);
-  if (breaks !== null) use(Session.openText(text, breaks), file.name.replace(/\.te?xt$/i, ""), false);
+  return breaks !== null && use(Session.openText(text, breaks), file.name.replace(/\.te?xt$/i, ""), null);
 }
 // A file dropped on the window: a picture goes in the text, another file opens.
 window.addEventListener("dragover", (e) => e.dataTransfer.types.includes("Files") && e.preventDefault());
@@ -398,13 +432,12 @@ async function insertFile(file) {
 }
 $("insert-file").addEventListener("change", (e) => e.target.files[0] && insertFile(e.target.files[0]));
 
-$("styles-file").addEventListener("change", async (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
+async function importStyles(file) {
   const done = session.importStyles(new Uint8Array(await file.arrayBuffer()));
   refresh();
   if (!done) alertBox(`“${file.name}” is not a WriteNow 4 document or an RTF file.`, ["OK"]);
-});
+}
+$("styles-file").addEventListener("change", (e) => e.target.files[0] && importStyles(e.target.files[0]));
 
 function download(content, title, type) {
   const link = document.createElement("a");
@@ -413,12 +446,28 @@ function download(content, title, type) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
 }
-/** Returns whether the document has been saved, as saveAs does. */
-async function save() {
-  if (!named) return saveAs();
-  download(session.save(), name, "application/octet-stream");
+/** Now what the document has is in its file. */
+function markSaved() {
   session.call("saved");
+  unsaved = false;
   return true;
+}
+/** What the program says when it could not save: the document stays as changed as it was. */
+const failed = ({ message }) => alertBox(message, ["OK"]).then(() => false);
+
+/** Returns whether the document has been saved, as saveAs does. `replace` puts it in the place of
+    what another program has made of the file. */
+async function save(replace = false) {
+  if (!named) return saveAs();
+  if (!host) {
+    download(session.save(), name, "application/octet-stream");
+    return markSaved();
+  }
+  const wrong = host.save(session.save(), replace);
+  if (!wrong) return markSaved();
+  if (!wrong.changed) return failed(wrong);
+  const question = `Another program has changed “${name}” since it was opened or saved here. Replace it all the same?`;
+  return (await alertBox(question, ["Cancel", "Replace"])) === "Replace" && save(true);
 }
 
 /** In another format it saves a copy: the document keeps its name and its changes (spec/export.md). */
@@ -426,19 +475,23 @@ async function saveAs() {
   const chosen = await saveDialog(name);
   if (!chosen?.name) return false;
   if (chosen.type === 0) {
+    const wrong = host?.write(chosen, session.save(), true);
+    if (wrong) return failed(wrong);
     [name, named] = [chosen.name, true];
     refresh();
-    return save();
+    return host ? markSaved() : save();
   }
-  const [end, type, content] = [
-    [".txt", "text/plain;charset=utf-8", () => session.text("export", 0)],
-    [".txt", "text/plain;charset=utf-8", () => session.text("export", 1)],
-    [".wn", "application/octet-stream", () => session.saveOlder()],
-    [".rtf", "application/rtf", () => session.text("export", 2)],
+  const [type, content] = [
+    ["text/plain;charset=utf-8", () => session.text("export", 0)],
+    ["text/plain;charset=utf-8", () => session.text("export", 1)],
+    ["application/octet-stream", () => session.saveOlder()],
+    ["application/rtf", () => session.text("export", 2)],
   ][chosen.type - 1];
   const saved = content();
-  if (saved) download(saved, /\.\w+$/.test(chosen.name) ? chosen.name : chosen.name + end, type);
-  else alertBox("This operation cannot be completed because a picture or paragraph is too large.", ["OK"]);
+  if (!saved) return failed({ message: "This operation cannot be completed because a picture or paragraph is too large." });
+  const wrong = host?.write(chosen, saved, false);
+  if (wrong) return failed(wrong);
+  if (!host) download(saved, /\.\w+$/.test(chosen.name) ? chosen.name : chosen.name + TYPES[chosen.type].extension, type);
   return false;
 }
 
@@ -489,7 +542,11 @@ const commands = {
     focusText();
   }),
   "alt+shift+p": () => commands.preview(),
-  merge: () => merging.merge((merged) => use(merged, "Untitled", false), printDocument),
+  merge: () => merging.merge((merged) => {
+    if (!host) return use(merged, "Untitled", null);
+    host.letters(merged.save());
+    merged.close();
+  }, printDocument),
   mergeHelper: merging.helper,
   "alt+m": merging.helper,
   find: () => showFind(session.json("find_json")),
@@ -506,13 +563,13 @@ const commands = {
   "alt+shift+w": () => commands.changeCase(),
   goToPage: () => pageDialog(session.call("go_to_page", 0)).then((n) => n && act((s) => s.call("go_to_page", n))),
   "alt+shift+g": () => commands.goToPage(),
-  new: () => use(newDocument(Session), "Untitled", false),
+  new: () => (host ? host.show() : use(newDocument(Session), "Untitled", null)),
   saveAsDefault: () => saveAsDefault(session, name),
   open: openFile,
-  save,
+  save: () => save(),
   saveAs,
   "alt+o": openFile,
-  "alt+s": save,
+  "alt+s": () => save(),
   cut: () => clip("cut", "alt+x"),
   copy: () => clip("copy", "alt+c"),
   paste: async () => {
@@ -545,14 +602,8 @@ const commands = {
   }),
   about: aboutDialog,
   count: () => countDialog(session.json("count_json")),
-  importStyles: () => {
-    $("styles-file").value = "";
-    $("styles-file").click();
-  },
-  insertFile: () => {
-    $("insert-file").value = "";
-    $("insert-file").click();
-  },
+  importStyles: () => pickFile($("styles-file"), "Import Styles", importStyles),
+  insertFile: () => pickFile($("insert-file"), "Insert Document/Graphic", insertFile),
   line: () => {
     const now = session.call("insert_line", -1, 0);
     lineDialog(Session.line, { line: now & 255, fill: now >> 8 }).then((l) => l && act((s) => s.call("insert_line", l.line, l.fill)));
@@ -566,6 +617,11 @@ const commands = {
     s.call("date_time", 5);
   })),
 };
+// In a window of its own the page has the keys that a browser keeps for itself.
+if (host) Object.assign(commands, {
+  "alt+x": commands.cut, "alt+c": commands.copy, "alt+v": commands.paste, "alt+n": commands.new,
+  close, "alt+w": close, quit: host.quit, "alt+q": host.quit,
+});
 buildMenus($("menus"), () => session, commands, MAC);
 const showRuler = buildRuler($("ruler"), act);
 const showStyles = buildStyles($("styles"), () => session, (f) => {
@@ -605,9 +661,27 @@ TOOLS.forEach(([title, path], k) => {
   palette.append(button);
 });
 
-navigator.serviceWorker?.register("worker.js");
-window.addEventListener("beforeunload", (e) => session.call("changed") && e.preventDefault());
+/** The window closes, after the question about what was changed. */
+async function close() {
+  dismiss();
+  if (await leave()) host.close();
+}
+if (host) {
+  host.onclose(close);
+  host.onkept(() => {
+    readPreferences();
+    spelling.learned(session);
+    act(applyPreferences);
+  });
+  window.addEventListener("unhandledrejection", ({ reason }) => alertBox(reason.message, ["OK"]));
+} else {
+  navigator.serviceWorker?.register("worker.js");
+  window.addEventListener("beforeunload", (e) => changed() && e.preventDefault());
+}
 resized.observe(desk);
 refresh();
 focusText();
 window.writethen = { get session() { return session; }, get view() { return view; }, act, clipboard };
+const asked = await host?.opened();
+// A window that was opened for a file is of no use without it.
+if (asked && !(await open(asked))) host.close();

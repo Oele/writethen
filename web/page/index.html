@@ -7,10 +7,7 @@
 <link rel="manifest" href="app.webmanifest">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="classic.css" media="screen">
-<script>
-  // Before the first paint: appearance.js.
-  try { if (JSON.parse(localStorage["writethen.preferences"]).classic) document.documentElement.dataset.appearance = "classic"; } catch { /* Modern */ }
-</script>
+<script src="first.js"></script>
 <header>
   <nav id="menus" role="menubar" aria-label="Menus"></nav>
   <div id="title"><span id="name">Untitled</span></div>

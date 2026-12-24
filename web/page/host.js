@@ -1,0 +1,103 @@
+// The program the page is in, if it is in one: desktop/ gives WriteThen windows of its own, with the
+// computer's files, fonts, clipboard and printers. In a browser `host` is null, and the page does
+// what a page can.
+
+/** Set by the program before the page's first script: what is kept, by name. */
+const start = globalThis.writethenHost;
+
+const address = (what) => `host/${encodeURIComponent(JSON.stringify(what))}`;
+
+/** Asks the program (desktop/src/ask.rs): its answer, or null where it has none, as after Cancel. */
+async function ask(what, body) {
+  const answer = await fetch(address(what), { method: "POST", body });
+  if (!answer.ok) throw new Error(await answer.text());
+  return answer.status === 204 ? null : answer;
+}
+const told = async (what, body) => (await (await ask(what, body))?.json()) ?? null;
+
+/** The same while the page waits, so that nothing the user does comes before it is done. */
+function askNow(what, body) {
+  const request = new XMLHttpRequest();
+  request.open("POST", address(what), false);
+  request.send(body);
+  return { status: request.status, text: request.responseText };
+}
+/** Puts bytes in a file: null, or what went wrong. */
+function put(what, bytes) {
+  const { status, text } = askNow(what, bytes);
+  return status === 204 ? null : { changed: status === 409, message: text };
+}
+
+/** A file of the computer, with what the page needs of a browser's File. The program knows where it
+    is; one without a name is a new document that nobody has saved. */
+class HostFile {
+  constructor({ file, name }) {
+    Object.assign(this, { id: file, name: name ?? "Untitled", made: name === null });
+  }
+  async arrayBuffer() {
+    return (await ask({ ask: "read", file: this.id })).arrayBuffer();
+  }
+}
+const file = async (what) => {
+  const given = await told(what);
+  return given && new HostFile(given);
+};
+
+export const host = start ? {
+  /** The file this window was opened for, or null. */
+  opened: () => file({ ask: "opened" }),
+  // The dialogs: a document to open, and another file.
+  open: () => file({ ask: "open" }),
+  choose: (title) => file({ ask: "choose", title }),
+  /** The document that a letter calls `name`, if it is beside the letter. */
+  find: (name) => file({ ask: "find", name }),
+  /** A window for a file, or with a new document. */
+  show: (given) => ask({ ask: "show", file: given?.id }),
+  /** One with letters, as bytes, that nobody has saved yet. */
+  letters: (bytes) => ask({ ask: "letters" }, bytes),
+  /** The document of this window is now that of a file, or of none. */
+  adopt: (given) => askNow({ ask: "adopt", file: given?.id }),
+  /** Saves in that file: null, or {changed, message}. `changed`: another program has changed the
+      file, and `replace` was not said. */
+  save: (bytes, replace) => put({ ask: "save", replace }, bytes),
+  /** Asks where: {file, name, type}, a number in `types`, or null. */
+  saveAs: (name, types) => told({ ask: "save-as", name, types }),
+  /** Puts bytes there; with `own` it is the document's file from then on. */
+  write: ({ file }, bytes, own) => put({ ask: "write", file, own }, bytes),
+  kept: async (name) => (await (await ask({ ask: "kept", name }))?.text()) ?? null,
+  fonts: () => told({ ask: "fonts" }),
+  /** The clipboard: {all, text, rtf} to copy, {all, text, image} to paste. */
+  copy: (clip) => askNow({ ask: "copy" }, JSON.stringify(clip)),
+  clipboard: () => JSON.parse(askNow({ ask: "clipboard" }).text),
+  /** Prints the page's print view on paper of this size in points. */
+  print: (width, height) => ask({ ask: "print", width, height }),
+  close: () => ask({ ask: "close" }),
+  quit: () => ask({ ask: "quit" }),
+  /** `ask` is called when the window is to close; it calls `close` if it may. */
+  onclose: (ask) => (start.onclose = () => void ask()),
+  /** `heard` gets the name of what another window has kept. */
+  onkept: (heard) => (start.onkept = (name, text) => {
+    start.kept[name] = text;
+    heard(name);
+  }),
+} : null;
+
+/** What was kept under a name, by the program or by the browser, or null. */
+export function kept(name) {
+  if (host) return start.kept[name] ?? null;
+  try { return localStorage.getItem(name); } catch { return null; }
+}
+
+/** Keeps a text for the next time, or with null forgets it: whether that worked. */
+export async function keep(name, text) {
+  try {
+    if (host) {
+      start.kept[name] = text;
+      await (text === null ? ask({ ask: "forget", name }) : ask({ ask: "keep", name }, text));
+    } else if (text === null) localStorage.removeItem(name);
+    else localStorage.setItem(name, text);
+    return true;
+  } catch {
+    return false;
+  }
+}
