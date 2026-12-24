@@ -163,7 +163,7 @@ mod tests {
 
     #[test]
     fn the_shell_is_asked_once() {
-        let asked = Cell::new(0);
+        let asked = Cell::new(0usize);
         let shell = WtMetrics {
             context: std::ptr::from_ref(&asked).cast_mut().cast(),
             advance,

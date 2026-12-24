@@ -59,6 +59,8 @@ final class SelfTest {
         guard let controller = document.windowControllers.first as? DocumentWindowController else {
             return expect(false, "a document has a window")
         }
+        // As large as the first one ever, whatever size macOS has kept from a run before.
+        controller.window?.setContentSize(NSSize(width: 660, height: 720))
         type("Dear reader,\r\rThis letter was written in ", in: controller)
         choose("Style", "Bold", in: controller)
         type("WriteThen", in: controller)
@@ -1139,6 +1141,9 @@ final class SelfTest {
         expect(first.fileURL?.lastPathComponent == "unsaved.wn" && first.isDocumentEdited, "with its file, and changed")
         expect(words(window.shown).first == "Not saved. As it was saved.", "with what was typed: \(words(window.shown))")
         expect(window.session.revertItem == .saved, "and Revert to Saved")
+        // Saved as the copy has it, that copy would be of no use, and would not come back below.
+        toStart(window)
+        type("Later. ", in: window)
         save(first, to: file)
         expect(!first.isDocumentEdited && first.copy == nil, "saved, and the copy is gone")
         expect(try Data(contentsOf: file) != before, "in its file")
