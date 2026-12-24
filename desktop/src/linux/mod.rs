@@ -7,6 +7,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use gtk::gdk::ModifierType;
@@ -29,6 +30,7 @@ use crate::kept::Kept;
 use crate::page::{self, Response};
 use crate::places::{Place, Screen};
 use crate::window::{App, Window};
+use crate::words::{CHOSEN, COMPUTERS, say};
 
 pub mod clipboard;
 pub mod dialogs;
@@ -61,6 +63,7 @@ pub fn prepare() {
 
 /// One program for all documents: started again, it hands the files to the one that runs.
 pub fn run(_: Vec<PathBuf>) -> ExitCode {
+    speak_with(Kept::new().get(CHOSEN));
     glib::set_application_name("WriteThen");
     glib::set_prgname(Some(ID));
     let gtk = gtk::Application::new(Some(ID), gio::ApplicationFlags::HANDLES_OPEN);
@@ -107,6 +110,22 @@ pub async fn within<T>(time: Duration, future: impl Future<Output = T>) -> Optio
 /// Does what waits for the disk where it holds up no window.
 pub async fn aside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     gio::spawn_blocking(work).await.ok()
+}
+
+/// The user's languages, the first one first.
+pub fn languages() -> Vec<String> {
+    glib::language_names().iter().map(|code| code.to_string()).collect()
+}
+
+/// Has GTK speak the language chosen as well, in its own dialogs. Once they have been shown in another they go on in
+/// that until WriteThen is started again.
+fn speak_with(chosen: Option<String>) {
+    // They are asked before the change, which would be one to them.
+    LazyLock::force(&COMPUTERS);
+    if let Some(chosen) = chosen {
+        // SAFETY: there are no other threads yet.
+        unsafe { env::set_var("LANGUAGE", chosen) };
+    }
 }
 
 /// The folders for preferences, for data and for what the program notes for itself, as the XDG Base
@@ -239,9 +258,9 @@ impl Program {
     pub fn hold(&self, changed: Option<&Window>) {
         match (changed, self.held.get()) {
             (Some(window), None) => {
-                let why = Some("A document has changes that are not saved.");
+                let why = say("A document has changes that are not saved.");
                 let flag = gtk::ApplicationInhibitFlags::LOGOUT;
-                self.held.set(Some(self.gtk.inhibit(Some(&window.gtk), flag, why)));
+                self.held.set(Some(self.gtk.inhibit(Some(&window.gtk), flag, Some(&why))));
             }
             (None, Some(number)) => {
                 self.held.set(None);

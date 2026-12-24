@@ -2,6 +2,7 @@
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-writenow">
     <comment>WriteNow document</comment>
+    <comment xml:lang="nl">WriteNow-document</comment>
     <generic-icon name="x-office-document"/>
     <!-- Version 4. Older documents have nothing at their start to know them by. -->
     <magic priority="50">
@@ -11,6 +12,7 @@
   </mime-type>
   <mime-type type="application/x-macwrite">
     <comment>MacWrite document</comment>
+    <comment xml:lang="nl">MacWrite-document</comment>
     <generic-icon name="x-office-document"/>
     <glob pattern="*.mw"/>
   </mime-type>

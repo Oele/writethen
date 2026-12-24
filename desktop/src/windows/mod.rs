@@ -13,7 +13,10 @@ use serde_json::Value;
 use windows::Win32::Foundation::{
     FILETIME, HWND, LPARAM, LRESULT, MAX_PATH, POINT, RECT, SYSTEMTIME, WPARAM,
 };
-use windows::Win32::Globalization::{GetTimeFormatEx, TIME_NOSECONDS};
+use windows::Win32::Globalization::{
+    GetTimeFormatEx, GetUserPreferredUILanguages, MUI_LANGUAGE_NAME, SetProcessPreferredUILanguages,
+    TIME_NOSECONDS,
+};
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWriteCreateFactory, IDWriteFactory,
 };
@@ -43,6 +46,7 @@ use writethen_core::view::Rect;
 use crate::kept::Kept;
 use crate::places::{Place, Screen};
 use crate::window::{App, Window};
+use crate::words::{CHOSEN, say};
 
 pub mod clipboard;
 pub mod dialogs;
@@ -75,7 +79,9 @@ pub fn run(files: Vec<PathBuf>) -> ExitCode {
     let files: Vec<_> = files.into_iter().map(|file| std::path::absolute(&file).unwrap_or(file)).collect();
     let [_, _, state] = folders();
     let Some(first) = First::new(&state, &files) else { return ExitCode::SUCCESS };
-    let app = App::new(Program::new(state.join("web")), Kept::new(), false);
+    let kept = Kept::new();
+    speak_with(kept.get(CHOSEN));
+    let app = App::new(Program::new(state.join("web")), kept, false);
     // The program does not end while this has another owner.
     let busy = Rc::new(());
     let (this, owned) = (app.clone(), Rc::downgrade(&busy));
@@ -92,6 +98,34 @@ pub fn run(files: Vec<PathBuf>) -> ExitCode {
     first.hears(open);
     turns::until(|| app.windows().is_empty() && Rc::strong_count(&busy) == 1);
     ExitCode::SUCCESS
+}
+
+/// The user's languages, the first one first.
+pub fn languages() -> Vec<String> {
+    let (mut count, mut length) = (0, 0);
+    let mut text = Vec::new();
+    // The first time it tells the length.
+    for _ in 0..2 {
+        text.resize(length as usize, 0);
+        let to = (!text.is_empty()).then_some(PWSTR(text.as_mut_ptr()));
+        // SAFETY: with the room that is told.
+        if unsafe { GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, to, &mut length) }.is_err() {
+            return Vec::new();
+        }
+    }
+    let codes = text.split(|letter| *letter == 0).filter(|code| !code.is_empty());
+    codes.map(String::from_utf16_lossy).collect()
+}
+
+/// Has Windows speak the language chosen as well in the dialogs of its own that WriteThen shows, if Windows has it.
+fn speak_with(chosen: Option<String>) {
+    if let Some(chosen) = chosen {
+        let list = HSTRING::from(format!("{chosen}\0"));
+        // SAFETY: a list that ends with two zeros, of which the text has one itself.
+        if let Err(error) = unsafe { SetProcessPreferredUILanguages(MUI_LANGUAGE_NAME, &list, None) } {
+            eprintln!("writethen: the language {chosen}: {error}");
+        }
+    }
 }
 
 /// The folders for preferences, for data and for what the program notes for itself.
@@ -272,7 +306,10 @@ impl Program {
                 let _ = ShutdownBlockReasonDestroy(before);
             }
             if let Some(now) = now {
-                let _ = ShutdownBlockReasonCreate(now, w!("A document has changes that are not saved."));
+                let _ = ShutdownBlockReasonCreate(
+                    now,
+                    &HSTRING::from(say("A document has changes that are not saved.")),
+                );
             }
         }
     }

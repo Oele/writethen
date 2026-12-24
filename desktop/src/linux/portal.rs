@@ -16,6 +16,7 @@ use super::Frame;
 use super::dialogs::tell;
 use crate::ask::{Place, Type, with_extension};
 use crate::files::name;
+use crate::words::say;
 
 /// Whether the program is in a Flatpak. The self-test there has GTK's own dialogs, which it can work.
 pub fn needed() -> bool {
@@ -53,8 +54,13 @@ fn plain(text: &str) -> PathBuf {
 
 /// Asks for a file that one of the filters lets through.
 pub async fn open(parent: &Frame, title: &str, filters: Vec<FileFilter>) -> Option<PathBuf> {
-    let dialog =
-        FileChooserNative::new(Some(title), Some(&parent.gtk), FileChooserAction::Open, Some("_Open"), None);
+    let dialog = FileChooserNative::new(
+        Some(title),
+        Some(&parent.gtk),
+        FileChooserAction::Open,
+        Some(&say("_Open")),
+        None,
+    );
     filters.into_iter().for_each(|filter| dialog.add_filter(filter));
     chosen(&dialog, parent).await
 }
@@ -70,10 +76,10 @@ pub async fn save(
     let (mut shown, mut before) = (with_extension(first, 0, types), 0);
     loop {
         let dialog = FileChooserNative::new(
-            Some("Save As"),
+            Some(&say("Save As")),
             Some(&parent.gtk),
             FileChooserAction::Save,
-            Some("_Save"),
+            Some(&say("_Save")),
             None,
         );
         dialog.set_do_overwrite_confirmation(true);

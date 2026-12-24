@@ -42,6 +42,7 @@ use crate::kept::Kept;
 use crate::places::Place;
 use crate::selftest::{PATIENCE, Pages, Printed, Sheet, Test, copies, pause};
 use crate::window::{App, Window};
+use crate::words::say;
 
 pub fn run(folder: PathBuf) -> ExitCode {
     let _ = fs::remove_dir_all(&folder);
@@ -469,9 +470,12 @@ impl Test {
         self.no_dialog().await;
     }
 
-    /// Whether a dialog for files opens, or goes.
-    pub async fn file_dialog(&self, open: bool) {
-        self.becomes("a dialog for files", open, async || !open_dialogs().is_empty()).await;
+    /// A dialog for files opens, with that title, or goes.
+    pub async fn file_dialog(&self, named: Option<&str>) {
+        match named {
+            Some(named) => self.dialog(&[named]).await,
+            None => self.no_dialog().await,
+        }
     }
 
     /// Answers the question that the program asks without its page, once it is there. Windows does not tell
@@ -479,7 +483,14 @@ impl Test {
     pub async fn decide(&self, yes: bool, _: &str) {
         self.dialog(&["WriteThen"]).await;
         self.picture("no-answer").await;
-        self.press(&[if yes { "alt+c" } else { "Escape" }]).await;
+        if yes {
+            // The letter that is underlined on the button.
+            let close = say("_Close").to_lowercase();
+            let letter = close.split('_').nth(1).and_then(|rest| rest.chars().next());
+            self.press(&[&format!("alt+{}", letter.expect("a letter for the button"))]).await;
+        } else {
+            self.press(&["Escape"]).await;
+        }
         self.no_dialog().await;
     }
 
@@ -761,6 +772,7 @@ impl Test {
         self.places(&window).await;
         self.first_look(&window).await;
         self.appearance(&window).await;
+        self.in_dutch(&window).await;
         self.merging(&window).await;
         self.guide(&window).await;
         self.outside(&window, "The system cannot find the file specified").await;

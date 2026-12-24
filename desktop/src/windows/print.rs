@@ -60,6 +60,7 @@ use windows_numerics::Matrix3x2;
 
 use super::{clipboard::Memory, turns};
 use crate::window::Window;
+use crate::words::say;
 
 /// A printer with its settings, as the dialog gives them: a `DEVNAMES` and a `DEVMODEW`, each with what
 /// comes behind it.
@@ -296,17 +297,17 @@ impl Order {
         let style = (WS_CHILD | WS_CAPTION | WS_DISABLED).0 | (DS_SETFONT | DS_FIXEDSYS) as u32;
         let mut tab: Vec<u16> = [[1, 0xffff], [0, 0], [0, 0], long(style)].concat();
         tab.extend([buttons.len() as u16, 0, 0, 287, 110, 0, 0]);
-        tab.extend("Pages\0".encode_utf16());
+        tab.extend(say("Pages").encode_utf16().chain([0]));
         // The font: 8 points, as heavy as usual, in any alphabet.
         tab.extend([8, 400, 0x100]);
-        tab.extend("MS Shell Dlg\0".encode_utf16());
+        tab.extend("MS Shell Dlg".encode_utf16().chain([0]));
         for (id, style, place, name) in buttons {
             tab.resize(tab.len().next_multiple_of(2), 0);
             tab.extend([[0, 0], [0, 0], long(style | (WS_CHILD | WS_VISIBLE).0)].concat());
             tab.extend(place);
             // The class of all buttons, and nothing behind the name.
             tab.extend([id, 0, 0xffff, 0x80]);
-            tab.extend(name.encode_utf16().chain([0, 0]));
+            tab.extend(say(name).encode_utf16().chain([0, 0]));
         }
         let two = |two: &[u16]| u32::from(two[0]) | u32::from(two.get(1).copied().unwrap_or_default()) << 16;
         tab.chunks(2).map(two).collect()

@@ -1,12 +1,14 @@
 //! What WriteThen keeps for the next time, in the folders the system gives programs for it: the
-//! preferences, that the user has chosen a look, the default document, the user's words, where Classic's window and the panels are and how large the
-//! pages show, by the names the page has for them, and the places of the windows.
+//! preferences, the language, that the user has chosen a look, the default document, the user's words, where Classic's
+//! window and the panels are and how large the pages show, by the names the page has for them, and the places of the
+//! windows.
 
 use std::path::PathBuf;
 use std::{fs, io};
 
 use crate::files::replace;
 use crate::system;
+use crate::words::CHOSEN;
 
 pub struct Kept {
     config: PathBuf,
@@ -15,8 +17,9 @@ pub struct Kept {
 }
 
 /// What a window gets as it opens; the page asks for the others when it needs them.
-pub const AT_START: [&str; 7] = [
+pub const AT_START: [&str; 8] = [
     "writethen.preferences",
+    CHOSEN,
     LOOK,
     "writethen.window",
     "writethen.panels",
@@ -52,6 +55,7 @@ impl Kept {
     fn place(&self, name: &str) -> Option<PathBuf> {
         Some(match name {
             "writethen.preferences" => self.config.join("preferences.json"),
+            CHOSEN => self.config.join("language"),
             LOOK => self.config.join("look-chosen"),
             "writethen.default-document" => self.data.join("default-document"),
             "writethen.learned" => self.data.join("learned-words"),

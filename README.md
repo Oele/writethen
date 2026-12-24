@@ -11,7 +11,8 @@ WriteThen is an open-source word processor that aims to behave like **WriteNow**
 - a C interface for the native application shells in [`ffi/`](ffi/);
 - a web page in [`web/`](web/) with the core as WebAssembly: writing, styles, tables, pictures, the ruler, notes, headers and footers, find and replace, spelling, page setup, print preview and printing, opening and saving WriteNow documents, RTF and text;
 - the macOS application in [`mac/`](mac/), in Swift with AppKit;
-- the applications for Linux and Windows in [`desktop/`](desktop/): the web page in windows of its own, with files, fonts, the clipboard and printers as a program has them, on Linux with GTK and WebKitGTK, on Windows with WebView2.
+- the applications for Linux and Windows in [`desktop/`](desktop/): the web page in windows of its own, with files, fonts, the clipboard and printers as a program has them, on Linux with GTK and WebKitGTK, on Windows with WebView2;
+- all of them in English and in Dutch, from one table for each language in [`i18n/`](i18n/).
 
 ## Try it
 

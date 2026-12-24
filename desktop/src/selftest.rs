@@ -18,6 +18,7 @@ use crate::kept::{Kept, LOOK, PLACES};
 use crate::places::{Place, SIZE, SMALLEST, Screen};
 use crate::system::{self, clipboard};
 use crate::window::{App, Window};
+use crate::words::CHOSEN;
 
 /// How long something may take to come about: the computer may be busy.
 pub const PATIENCE: Duration = Duration::from_secs(20);
@@ -75,6 +76,15 @@ impl Sheet {
             Some([left.min(x), right.max(x), top.min(y), bottom.max(y)])
         })
     }
+}
+
+/// A script that chooses a value in the pop-up that a dialog has beside a name: what is chosen then.
+fn chooses(name: &str, value: &str) -> String {
+    let (name, value) = (json!(name), json!(value));
+    format!(
+        "(() => {{ const field = [...document.querySelectorAll('#dialog label')].find((l) => l.textContent.startsWith({name}));
+           const select = field?.querySelector('select'); if (select) select.value = {value}; return select?.value ?? null; }})()"
+    )
 }
 
 impl Test {
@@ -487,10 +497,10 @@ impl Test {
         self.press(&["ctrl+n"]).await;
         let second = self.newest(2).await;
         self.press(&["ctrl+o"]).await;
-        self.file_dialog(true).await;
+        self.file_dialog(Some("Open")).await;
         second.ask_to_close();
         self.windows(1).await;
-        self.file_dialog(false).await;
+        self.file_dialog(None).await;
         self.front(window).await;
     }
 
@@ -1107,8 +1117,7 @@ impl Test {
         self.button(&second, "OK").await;
         self.menu(&second, "File", "WriteThen Preferences…").await;
         self.page(&second, "the preferences again", ASKS, json!("WriteThen Preferences")).await;
-        let classic = "(() => { const s = document.querySelectorAll('#dialog select')[2]; s.value = 1; return s.value; })()";
-        self.page(&second, "Classic", classic, json!("1")).await;
+        self.page(&second, "Classic", &chooses("Look & Feel", "1"), json!("1")).await;
         self.button(&second, "OK").await;
         for shown in [&second, window] {
             self.page(
@@ -1162,6 +1171,70 @@ impl Test {
         self.page(window, "at once", "(writethenHost.onkept('writethen.preferences', '{\"classic\":false}'), document.documentElement.dataset.appearance ?? null)", json!(null)).await;
         self.front(window).await;
         self.picture("small").await;
+    }
+
+    /// Dutch, chosen in the preferences: in the windows there are and in new ones, and in the dialogs that are not the
+    /// page's; and the computer's language again. The page's own tests look at all its texts.
+    pub async fn in_dutch(&self, window: &Window) {
+        let menus =
+            "[...document.querySelectorAll('#menus > .menu > button')].slice(0, 2).map((b) => b.textContent)";
+        let says = async |window: &Window, words: [&str; 2]| {
+            self.page(window, &format!("the menus are {words:?}"), menus, json!(words)).await;
+        };
+        self.press(&["ctrl+n"]).await;
+        let second = self.newest(2).await;
+        says(&second, ["File", "Edit"]).await;
+        self.menu(&second, "File", "WriteThen Preferences…").await;
+        self.page(&second, "Dutch", &chooses("Language", "nl"), json!("nl")).await;
+        self.button(&second, "OK").await;
+        for shown in [&second, window] {
+            says(shown, ["Bestand", "Bewerken"]).await;
+        }
+        self.becomes("it is kept", Some("nl".to_owned()), async || self.app.kept.get(CHOSEN)).await;
+        let title = async |window: &Window, title: &str| {
+            let wanted = format!("{title} – WriteThen");
+            self.becomes(&format!("the window is called {title}"), wanted, async || window.title()).await;
+        };
+        title(&second, "Naamloos").await;
+        self.press(&["ctrl+n"]).await;
+        let third = self.newest(3).await;
+        says(&third, ["Bestand", "Bewerken"]).await;
+        title(&third, "Naamloos 2").await;
+        self.open_menu(&third, "Bestand").await;
+        self.picture("dutch").await;
+        self.press(&["Escape"]).await;
+        self.press(&["ctrl+o"]).await;
+        self.file_dialog(Some("Openen")).await;
+        self.picture("dutch-open").await;
+        self.press(&["Escape"]).await;
+        self.file_dialog(None).await;
+        // What the program asks itself when a page is gone.
+        self.end_page(&third);
+        self.decide(true, "Wat er is veranderd sinds het document is opgeslagen, gaat dan verloren.").await;
+        self.windows(2).await;
+        self.front(&second).await;
+        self.write("Dag").await;
+        self.press(&["ctrl+w"]).await;
+        let question = "Wijzigingen in het WriteNow-document “Naamloos” opslaan voor het sluiten?";
+        self.answer(&second, question, "Annuleren").await;
+        self.menu(&second, "Bestand", "Voorkeuren voor WriteThen…").await;
+        self.page(&second, "the computer's language", &chooses("Taal", ""), json!("")).await;
+        self.picture("dutch-preferences").await;
+        self.button(&second, "OK").await;
+        for shown in [&second, window] {
+            says(shown, ["File", "Edit"]).await;
+        }
+        title(&second, "Untitled").await;
+        self.becomes("nothing is kept", None, async || self.app.kept.get(CHOSEN)).await;
+        self.press(&["ctrl+w"]).await;
+        self.answer(
+            &second,
+            "Save changes to the WriteNow document “Untitled” before closing?",
+            "Don’t Save",
+        )
+        .await;
+        self.windows(1).await;
+        self.front(window).await;
     }
 
     /// The window that Classic draws is dragged by its title and sized at its corner, its panels are dragged too,

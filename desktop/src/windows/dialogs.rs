@@ -1,4 +1,5 @@
-//! The dialogs of Windows: files to open, a place to save, and questions the page cannot ask.
+//! The dialogs of Windows: files to open, a place to save, and questions the page cannot ask. What they are given in
+//! English is said here in the language chosen; the titles and types of the page are that already.
 
 use std::path::{Path, PathBuf};
 
@@ -20,6 +21,7 @@ use windows::core::{HSTRING, Interface, PCWSTR, Result, w};
 use super::{Frame, turns};
 use crate::ask::{Place, Type, with_extension};
 use crate::files::name;
+use crate::words::say;
 
 /// What both dialogs for files have in common: it shows one, and tells the file and the number of the
 /// type, which is `kind` at first. An error after Cancel.
@@ -58,9 +60,9 @@ pub async fn open(parent: &Frame, title: &str, documents: bool, folder: &Path) -
     let (owner, title, folder) = (parent.hwnd, HSTRING::from(title), folder.to_owned());
     let ask = move || -> Result<PathBuf> {
         // Every file shows at first: a document of WriteNow's time has no extension.
-        let mut types = vec![(HSTRING::from("All files"), HSTRING::from("*.*"))];
+        let mut types = vec![(HSTRING::from(say("All files")), HSTRING::from("*.*"))];
         if documents {
-            let own = "WriteNow, MacWrite, RTF and text documents";
+            let own = say("WriteNow, MacWrite, RTF and text documents");
             types.push((own.into(), "*.wn;*.mw;*.rtf;*.txt".into()));
         }
         // SAFETY: COM is there for the thread with the windows.
@@ -130,8 +132,8 @@ async fn message(
     yes: Option<&str>,
 ) -> Option<i32> {
     let owner = parent.map(|parent| parent.hwnd).unwrap_or_default();
-    let (what, more) = (HSTRING::from(what), HSTRING::from(more));
-    let yes = yes.map(|yes| HSTRING::from(yes.replace('_', "&")));
+    let (what, more) = (HSTRING::from(say(what)), HSTRING::from(say(more)));
+    let yes = yes.map(|yes| HSTRING::from(say(yes).replace('_', "&")));
     let ask = move || {
         let own: Vec<_> = yes
             .iter()

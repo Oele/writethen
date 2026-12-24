@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::files::{Stamp, put, why};
 use crate::system::{self, disk};
+use crate::words::say;
 
 /// What is known of a copy. Fields may be added; what else changes takes another `format`, which the
 /// page counts.
@@ -33,7 +34,7 @@ pub struct About {
 }
 
 fn untitled() -> String {
-    "Untitled".into()
+    say("Untitled")
 }
 
 /// The file a document was saved in, and how it was then.

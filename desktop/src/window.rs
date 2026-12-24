@@ -19,6 +19,7 @@ use crate::page::{self, Response};
 use crate::places::Place;
 use crate::recover::{About, Copies, Copy, Original};
 use crate::system::{self, Frame, Program, clipboard, dialogs};
+use crate::words::{CHOSEN, COMPUTERS, say, speak};
 
 /// The program: what its windows share.
 pub struct App {
@@ -29,6 +30,8 @@ pub struct App {
     made: Cell<usize>,
     files: RefCell<Files>,
     pub kept: Kept,
+    /// The languages of the computer, the first one first; English while it is trying itself out.
+    languages: Vec<String>,
     copies: Copies,
     /// The number of the window that has the user choose a look.
     asks_look: Cell<Option<usize>>,
@@ -94,6 +97,8 @@ const FAULTS: &str = "window.faults = []; addEventListener('error', (e) =>
 
 impl App {
     pub fn new(system: Program, kept: Kept, trial: bool) -> Rc<Self> {
+        let languages = if trial { vec!["en".into()] } else { COMPUTERS.clone() };
+        speak(kept.get(CHOSEN).as_deref(), &languages);
         let app = Rc::new(Self {
             system,
             windows: RefCell::default(),
@@ -101,6 +106,7 @@ impl App {
             files: RefCell::default(),
             copies: Copies::new(kept.unsaved()),
             kept,
+            languages,
             asks_look: Cell::default(),
             folder: RefCell::default(),
             trial,
@@ -144,7 +150,7 @@ impl App {
             Some(window) => window.present(),
             None => {
                 let place = Place::of_size(GUIDE, false, self.system.room());
-                Window::make(self, "WriteThen Guide", place, true, None, None);
+                Window::make(self, &say("WriteThen Guide"), place, true, None, None);
             }
         }
     }
@@ -234,7 +240,7 @@ impl Window {
                 (file.as_deref().map(name), file)
             }
         };
-        let title = title.unwrap_or_else(|| format!("{} – WriteThen", app.untitled()));
+        let title = title.unwrap_or_else(|| format!("{} – WriteThen", say(&app.untitled())));
         let place = file.and_then(|file| app.place_of(&file)).unwrap_or_else(|| app.usual_place());
         Self::make(app, &title, place, false, opened, copy);
     }
@@ -249,7 +255,12 @@ impl Window {
     ) {
         let kept: Map<String, Value> =
             AT_START.iter().filter_map(|name| Some(((*name).into(), app.kept.get(name)?.into()))).collect();
-        let told = json!({ "kept": kept, "untitled": app.untitled(), "mute": system::MUTE });
+        let told = json!({
+            "kept": kept,
+            "untitled": app.untitled(),
+            "languages": app.languages,
+            "mute": system::MUTE,
+        });
         let mut start = format!("window.writethenHost = {told};");
         if app.trial {
             start.push_str(FAULTS);
@@ -479,7 +490,7 @@ impl Window {
                 }
                 None => Answer::Nothing,
             },
-            Ask::Open => self.choose("Open", true).await,
+            Ask::Open => self.choose(&say("Open"), true).await,
             Ask::Choose { title } => self.choose(&title, false).await,
             Ask::Find { name } => {
                 let found = self.own.borrow().as_ref().and_then(|own| beside(&own.path, &name));
@@ -648,6 +659,9 @@ impl Window {
     fn keep(&self, name: &str, text: Option<&str>) -> Answer {
         if let Err(error) = self.app.kept.set(name, text) {
             return Answer::failed(format!("WriteThen cannot keep this for the next time: {}.", why(&error)));
+        }
+        if name == CHOSEN {
+            speak(text, &self.app.languages);
         }
         if AT_START.contains(&name) {
             let script = format!("writethenHost.onkept({}, {})", json!(name), json!(text));

@@ -5,6 +5,7 @@
   <project_license>Apache-2.0</project_license>
   <name>WriteThen</name>
   <summary>A word processor that aims to behave like WriteNow</summary>
+  <summary xml:lang="nl">Een tekstverwerker die zich zo veel mogelijk gedraagt als WriteNow</summary>
   <developer id="org.writethen">
     <name>WriteThen contributors</name>
   </developer>
@@ -14,6 +15,11 @@
       and saves documents of WriteNow and MacWrite, RTF and text, and looks modern or as it did then.
     </p>
     <p>It is an independent project, not affiliated with the makers of WriteNow.</p>
+    <p xml:lang="nl">
+      WriteThen is een open hercreatie van WriteNow, een tekstverwerker voor de Macintosh. Het opent en
+      bewaart documenten van WriteNow en MacWrite, RTF en tekst, en ziet er modern uit of zoals toen.
+    </p>
+    <p xml:lang="nl">Het is een zelfstandig project, zonder band met de makers van WriteNow.</p>
   </description>
   <launchable type="desktop-id">org.writethen.WriteThen.desktop</launchable>
   <url type="homepage">https://github.com/Oele/writethen</url>
@@ -24,5 +30,9 @@
     <mediatype>application/x-macwrite</mediatype>
     <mediatype>application/rtf</mediatype>
   </provides>
+  <languages>
+    <lang>en</lang>
+    <lang>nl</lang>
+  </languages>
   <content_rating type="oars-1.1"/>
 </component>

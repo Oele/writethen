@@ -282,9 +282,13 @@ impl Test {
         self.becomes("the dialog is gone", true, async || open_dialog(FILES).is_none()).await;
     }
 
-    /// Whether a dialog for files opens, or goes.
-    pub async fn file_dialog(&self, open: bool) {
-        self.becomes("a dialog for files", open, async || open_dialog(FILES).is_some()).await;
+    /// A dialog for files opens, with that title, or goes.
+    pub async fn file_dialog(&self, title: Option<&str>) {
+        self.becomes("a dialog for files", title.map(str::to_owned), async || {
+            let dialog = open_dialog(FILES)?.downcast::<gtk::Window>().ok()?;
+            dialog.title().map(String::from)
+        })
+        .await;
     }
 
     /// Answers the question that the program asks without its page, once it is there, and looks at how the
@@ -370,6 +374,7 @@ impl Test {
         self.places(&window).await;
         self.first_look(&window).await;
         self.appearance(&window).await;
+        self.in_dutch(&window).await;
         self.merging(&window).await;
         self.guide(&window).await;
         self.outside(&window, "No such file or directory").await;

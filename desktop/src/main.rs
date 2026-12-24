@@ -18,6 +18,7 @@ mod system;
 #[path = "windows/mod.rs"]
 mod system;
 mod window;
+mod words;
 
 use std::path::PathBuf;
 use std::process::ExitCode;

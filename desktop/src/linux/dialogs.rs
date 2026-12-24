@@ -1,4 +1,5 @@
-//! GTK's dialogs: files to open, a place to save, and questions the page cannot ask.
+//! GTK's dialogs: files to open, a place to save, and questions the page cannot ask. What they are given in English is
+//! said here in the language chosen; the titles and types of the page are that already.
 
 use std::path::{Path, PathBuf};
 
@@ -10,6 +11,7 @@ use gtk::{
 
 use super::{Frame, portal};
 use crate::ask::{Place, Type, with_extension};
+use crate::words::say;
 
 /// Takes a dialog away that has its answer. Its `close` would only ask for that, in vain while
 /// something else is in front, such as the list of names under a field.
@@ -21,10 +23,10 @@ fn done(dialog: &impl IsA<gtk::Widget>) {
 /// Every file shows at first: a document of WriteNow's time has no extension.
 fn filters(documents: bool) -> Vec<FileFilter> {
     let all = FileFilter::new();
-    all.set_name(Some("All files"));
+    all.set_name(Some(&say("All files")));
     all.add_pattern("*");
     let own = FileFilter::new();
-    own.set_name(Some("WriteNow, MacWrite, RTF and text documents"));
+    own.set_name(Some(&say("WriteNow, MacWrite, RTF and text documents")));
     for pattern in ["*.wn", "*.WN", "*.mw", "*.MW", "*.rtf", "*.RTF"] {
         own.add_pattern(pattern);
     }
@@ -42,7 +44,8 @@ pub async fn open(parent: &Frame, title: &str, documents: bool, folder: &Path) -
     if portal::needed() {
         return portal::open(parent, title, filters).await;
     }
-    let buttons = [("_Cancel", ResponseType::Cancel), ("_Open", ResponseType::Accept)];
+    let [cancel, open] = ["_Cancel", "_Open"].map(say);
+    let buttons = [(&*cancel, ResponseType::Cancel), (&*open, ResponseType::Accept)];
     let dialog =
         FileChooserDialog::with_buttons(Some(title), Some(&parent.gtk), FileChooserAction::Open, &buttons);
     dialog.set_modal(true);
@@ -71,9 +74,10 @@ pub async fn save(
     if portal::needed() {
         return portal::save(parent, name, types, used).await;
     }
-    let buttons = [("_Cancel", ResponseType::Cancel), ("_Save", ResponseType::Accept)];
+    let [cancel, save] = ["_Cancel", "_Save"].map(say);
+    let buttons = [(&*cancel, ResponseType::Cancel), (&*save, ResponseType::Accept)];
     let dialog = FileChooserDialog::with_buttons(
-        Some("Save As"),
+        Some(&say("Save As")),
         Some(&parent.gtk),
         FileChooserAction::Save,
         &buttons,
@@ -90,7 +94,7 @@ pub async fn save(
     choice.set_active(Some(0));
     choice.set_widget_name("type");
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    row.add(&gtk::Label::new(Some("Save as type:")));
+    row.add(&gtk::Label::new(Some(&say("Save as type:"))));
     row.add(&choice);
     row.show_all();
     dialog.set_extra_widget(&row);
@@ -113,7 +117,7 @@ pub async fn save(
             path.set_file_name(with_extension(&crate::files::name(&path), kind, types));
         }
         if used(&path, kind) {
-            say(
+            show(
                 Some(dialog.upcast_ref()),
                 "That document is currently in use. Save with a different name.",
                 "",
@@ -140,8 +144,8 @@ pub async fn ask(parent: &Frame, question: &str, more: &str, yes: &str) -> bool 
 
 async fn confirm(parent: &impl IsA<gtk::Window>, question: &str, more: &str, yes: &str) -> bool {
     let dialog = message(Some(parent.upcast_ref()), MessageType::Warning, ButtonsType::None, question, more);
-    dialog.add_button("_Cancel", ResponseType::Cancel);
-    dialog.add_button(yes, ResponseType::Accept).style_context().add_class("destructive-action");
+    dialog.add_button(&say("_Cancel"), ResponseType::Cancel);
+    dialog.add_button(&say(yes), ResponseType::Accept).style_context().add_class("destructive-action");
     dialog.set_default_response(ResponseType::Cancel);
     let answer = dialog.run_future().await;
     done(&dialog);
@@ -149,10 +153,10 @@ async fn confirm(parent: &impl IsA<gtk::Window>, question: &str, more: &str, yes
 }
 
 pub async fn tell(parent: Option<&Frame>, what: &str, more: &str) {
-    say(parent.map(|parent| parent.gtk.upcast_ref()), what, more).await;
+    show(parent.map(|parent| parent.gtk.upcast_ref()), what, more).await;
 }
 
-async fn say(parent: Option<&gtk::Window>, what: &str, more: &str) {
+async fn show(parent: Option<&gtk::Window>, what: &str, more: &str) {
     let dialog = message(parent, MessageType::Error, ButtonsType::Ok, what, more);
     dialog.run_future().await;
     done(&dialog);
@@ -170,8 +174,8 @@ fn message(
         DialogFlags::MODAL | DialogFlags::DESTROY_WITH_PARENT,
         kind,
         buttons,
-        what,
+        &say(what),
     );
-    dialog.set_secondary_text((!more.is_empty()).then_some(more));
+    dialog.set_secondary_text((!more.is_empty()).then(|| say(more)).as_deref());
     dialog
 }

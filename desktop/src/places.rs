@@ -14,6 +14,7 @@ use crate::files::{name, why};
 use crate::kept::{PLACES, WINDOW};
 use crate::system;
 use crate::window::{App, Window};
+use crate::words::say;
 
 /// Where a window is, or goes back to when it is maximized no more.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -143,11 +144,14 @@ impl App {
         windows.iter().zip(&names).map(named).collect()
     }
 
-    /// What a new document is called: Untitled, or with the first number that no other has.
+    /// What a new document is called in English: Untitled, or with the first number that no other has.
     pub fn untitled(&self) -> String {
         let names: Vec<_> = self.documents().iter().map(|window| window.name()).collect();
         let numbered = |n| if n == 1 { "Untitled".into() } else { format!("Untitled {n}") };
-        (1..).map(numbered).find(|name| !names.contains(name)).expect("there are more numbers than windows")
+        (1..)
+            .map(numbered)
+            .find(|name: &String| !names.contains(&say(name)))
+            .expect("there are more numbers than windows")
     }
 }
 
