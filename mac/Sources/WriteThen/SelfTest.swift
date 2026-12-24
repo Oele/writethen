@@ -1483,7 +1483,7 @@ final class SelfTest {
         // As on a screen that is no longer there.
         Kept.keep("5000 4000 503 407 4000 3000 1920 1080 ", of: file)
         let (fourth, inSight) = try opened()
-        expect(screen.intersects(inSight) && inSight.size == place.size, "on another screen it is in sight: \(inSight)")
+        expect(screen.contains(inSight) && inSight.size == place.size, "on another screen it is in sight: \(inSight)")
         fourth.close()
     }
 

@@ -255,6 +255,18 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         guard let window, let place = file.flatMap(Kept.place) else { return }
         shouldCascadeWindows = false
         window.setFrame(from: place)
+        // AppKit is content with a corner in sight when the screen it was on is not there. The hand needs the title.
+        let title = NSRect(x: window.frame.minX, y: window.frame.maxY - 28, width: window.frame.width, height: 28)
+        let isInReach = NSScreen.screens.contains {
+            let seen = $0.visibleFrame.intersection(title)
+            return seen.width >= 100 && seen.height >= 20
+        }
+        guard !isInReach, let room = (window.screen ?? .main)?.visibleFrame else { return }
+        let size = NSSize(width: min(window.frame.width, room.width), height: min(window.frame.height, room.height))
+        let corner = NSPoint(
+            x: min(max(window.frame.minX, room.minX), room.maxX - size.width),
+            y: min(max(window.frame.minY, room.minY), room.maxY - size.height))
+        window.setFrame(NSRect(origin: corner, size: size), display: false)
     }
 
     func keepPlace() {
