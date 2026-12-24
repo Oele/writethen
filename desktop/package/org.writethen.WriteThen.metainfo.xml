@@ -11,7 +11,7 @@
   <description>
     <p>
       WriteThen is an open-source re-creation of WriteNow, a word processor for the Macintosh. It opens
-      and saves WriteNow's documents, and text, and looks modern or as it did then.
+      and saves WriteNow's documents, RTF and text, and looks modern or as it did then.
     </p>
     <p>It is an independent project, not affiliated with the makers of WriteNow.</p>
   </description>
@@ -21,6 +21,7 @@
   <provides>
     <binary>writethen</binary>
     <mediatype>application/x-writenow</mediatype>
+    <mediatype>application/rtf</mediatype>
   </provides>
   <content_rating type="oars-1.1"/>
 </component>

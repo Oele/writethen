@@ -9,6 +9,13 @@ use gtk::{
 
 use crate::ask::Type;
 
+/// Takes a dialog away that has its answer. Its `close` would only ask for that, in vain while
+/// something else is in front, such as the list of names under a field.
+fn done(dialog: &impl IsA<gtk::Widget>) {
+    // SAFETY: the functions below end with this, and nothing else has their dialogs.
+    unsafe { dialog.destroy() };
+}
+
 /// Asks for a file, first looking in `folder`.
 pub async fn open(
     parent: &impl IsA<gtk::Window>,
@@ -30,20 +37,21 @@ pub async fn open(
     dialog.add_filter(all);
     if documents {
         let own = gtk::FileFilter::new();
-        own.set_name(Some("WriteNow and text documents"));
-        for pattern in ["*.wn", "*.WN"] {
+        own.set_name(Some("WriteNow, RTF and text documents"));
+        for pattern in ["*.wn", "*.WN", "*.rtf", "*.RTF"] {
             own.add_pattern(pattern);
         }
-        own.add_mime_type("application/x-writenow");
-        own.add_mime_type("text/plain");
+        for kind in ["application/x-writenow", "application/rtf", "text/rtf", "text/plain"] {
+            own.add_mime_type(kind);
+        }
         dialog.add_filter(own);
     }
     if dialog.run_future().await != ResponseType::Accept {
-        dialog.close();
+        done(&dialog);
         return None;
     }
     let file = dialog.filename();
-    dialog.close();
+    done(&dialog);
     file
 }
 
@@ -119,7 +127,7 @@ pub async fn save(
             break Some(Place { path, kind });
         }
     };
-    dialog.close();
+    done(&dialog);
     place
 }
 
@@ -136,14 +144,14 @@ pub async fn ask(parent: &impl IsA<gtk::Window>, question: &str, more: &str, yes
     dialog.add_button(yes, ResponseType::Accept).style_context().add_class("destructive-action");
     dialog.set_default_response(ResponseType::Cancel);
     let answer = dialog.run_future().await;
-    dialog.close();
+    done(&dialog);
     answer == ResponseType::Accept
 }
 
 pub async fn tell(parent: Option<&gtk::Window>, what: &str, more: &str) {
     let dialog = message(parent, MessageType::Error, ButtonsType::Ok, what, more);
     dialog.run_future().await;
-    dialog.close();
+    done(&dialog);
 }
 
 fn message(

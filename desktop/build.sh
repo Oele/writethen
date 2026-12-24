@@ -49,8 +49,8 @@ Priority: optional
 Homepage: https://github.com/Oele/writethen
 Description: word processor that aims to behave like WriteNow
  WriteThen is an open-source re-creation of WriteNow, a word processor for the
- Macintosh. It opens and saves WriteNow's documents, and text, and looks modern
- or as it did then.
+ Macintosh. It opens and saves WriteNow's documents, RTF and text, and looks
+ modern or as it did then.
 END
 # With xz, which every dpkg reads.
 DEB=target/desktop/WriteThen-$ARCHITECTURE.deb

@@ -23,7 +23,7 @@ use window::App;
 
 const ID: &str = "org.writethen.WriteThen";
 const HELP: &str = "Usage: writethen [FILE]...
-A word processor that aims to behave like WriteNow, for its documents and text files.
+A word processor that aims to behave like WriteNow, for its documents, RTF and text files.
 
   --selftest FOLDER   tries the program out, with pictures and files in the folder
   --version           tells the version";

@@ -185,7 +185,8 @@ function share(clip) {
 function undo() {
   const copies = / (Copy|Cut)$/.test(session.text("undo_item"));
   act((s) => s.say("key", "alt+z"));
-  if (!copies || away) return;
+  // The program round the page can look; what copied nothing leaves nothing to know it by.
+  if (!copies || (host && copied.all ? host.clipboard().all !== copied.all : away)) return;
   const clip = ownClip();
   if (host) {
     give(clip);
@@ -200,9 +201,9 @@ function paste(all, text) {
   }
   act((s) => s.say("key", "alt+v"));
 }
-/** Pastes another program's text with its formats. */
+/** Pastes another program's text with its formats, from the bytes of its RTF. */
 async function pasteRtf(rtf, text) {
-  const done = text !== copied.text && (await Session.rtf(new TextEncoder().encode(rtf), pixels, (r) => r.give(session, text)));
+  const done = text !== copied.text && (await Session.rtf(rtf, pixels, (r) => r.give(session, text)));
   if (done) {
     copied = {};
     act((s) => s.say("key", "alt+v"));
@@ -214,12 +215,12 @@ async function pasteImage(image) {
   refresh();
   if (!done) alertBox("WriteThen cannot read the picture on the clipboard.", ["OK"]);
 }
-/** What is on the system's clipboard, for `paste`, or a picture for `pasteImage`. A page may read
-    these two only; the formats come from the tab that copied it. */
+/** What is on the system's clipboard, for `paste`, a picture for `pasteImage`, or RTF for `pasteRtf`. A page
+    may read text and pictures only; the formats come from the tab that copied it. */
 async function onClipboard() {
   if (host) {
-    const { all, text, image } = host.clipboard();
-    return [all, text, image && new Blob([bytesOf(image)], { type: "image/png" })];
+    const { all, text, image, rtf } = host.clipboard();
+    return [all, text ?? "", image && new Blob([bytesOf(image)], { type: "image/png" }), rtf && bytesOf(rtf)];
   }
   const [item] = (await navigator.clipboard?.read?.().catch(() => null)) ?? [];
   const read = async (type) => (item?.types.includes(type) ? item.getType(type) : null);
@@ -228,9 +229,10 @@ async function onClipboard() {
   return [!image && (!text || text === latest.text) ? latest.all : null, text, image];
 }
 const clipboard = buildClipboard($("clipboard"), async (known) => {
-  const [all, text, image] = known ? [known.all] : await onClipboard();
+  const [all, text, image, rtf] = known ? [known.all] : await onClipboard();
   const holder = Session.create();
   if (all) holder.setClipboard(bytesOf(all));
+  else if (rtf && (await Session.rtf(rtf, pixels, (r) => r.give(holder, text)))) { /* with its formats */ }
   else if (text) holder.say("set_clipboard_text", text);
   else if (image && (await insertImage(holder, image))) ["alt+a", "alt+c"].forEach((key) => holder.say("key", key));
   const clip = holder.clip();
@@ -274,7 +276,7 @@ keys.addEventListener("paste", (e) => {
   const [all, text, rtf] = [CLIP, "text/plain", "text/rtf"].map((type) => e.clipboardData.getData(type));
   const image = !all && !text && [...e.clipboardData.files].find((file) => file.type.startsWith("image/"));
   if (image) pasteImage(image);
-  else if (rtf && !all) pasteRtf(rtf, text);
+  else if (rtf && !all) pasteRtf(new TextEncoder().encode(rtf), text);
   else paste(all, text);
 });
 
@@ -358,12 +360,12 @@ async function leave() {
   const answer = await alertBox(`Save changes to the WriteNow document “${name}” before closing?`, ["Save", "Don’t Save", "Cancel"]);
   return answer === "Save" ? save() : answer === "Don’t Save";
 }
+/** In a program: an empty window takes a file, else it gets one of its own. */
+const inWindow = (file) => (named || changed() || name !== "Untitled" ? host.show(file) : open(file));
 async function openFile() {
   if (host) {
     const file = await host.open();
-    // An empty window takes it; else it gets one of its own.
-    if (file) return named || changed() || name !== "Untitled" ? host.show(file) : open(file);
-    return;
+    return file && inWindow(file);
   }
   $("file").value = "";
   $("file").click();
@@ -393,14 +395,17 @@ async function open(file) {
   return breaks !== null && use(Session.openText(text, breaks), file.name.replace(/\.te?xt$/i, ""), null);
 }
 // A file dropped on the window: a picture goes in the text, another file opens.
-window.addEventListener("dragover", (e) => e.dataTransfer.types.includes("Files") && e.preventDefault());
-window.addEventListener("drop", (e) => {
-  const [file] = e.dataTransfer.files;
-  if (!file) return;
+// WebKitGTK shows a page the files' addresses only, and says nothing of which files they are.
+const holdsFiles = (e) => e.dataTransfer.types.includes("Files") || (!!host && e.dataTransfer.types.includes("text/uri-list"));
+window.addEventListener("dragover", (e) => holdsFiles(e) && e.preventDefault());
+window.addEventListener("drop", async (e) => {
+  if (!holdsFiles(e)) return;
   e.preventDefault();
   if ($("dialog").open) return;
-  if (file.type.startsWith("image/")) insertFile(file);
-  else open(file);
+  for (const dropped of host ? await host.dropped() : [...e.dataTransfer.files].slice(0, 1)) {
+    if (dropped.type.startsWith("image/")) await insertFile(dropped);
+    else await (host ? inWindow(dropped) : open(dropped));
+  }
 });
 // A file that the computer opens with WriteThen, where it is installed as an application.
 window.launchQueue?.setConsumer(async ({ files }) => {
@@ -602,8 +607,9 @@ const commands = {
   cut: () => clip("cut", "alt+x"),
   copy: () => clip("copy", "alt+c"),
   paste: async () => {
-    const [all, text, image] = await onClipboard();
+    const [all, text, image, rtf] = await onClipboard();
     if (image) pasteImage(image);
+    else if (rtf) pasteRtf(rtf, text);
     else paste(all, text);
   },
   clipboard: () => {

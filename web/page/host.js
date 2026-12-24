@@ -31,8 +31,8 @@ function put(what, bytes) {
 /** A file of the computer, with what the page needs of a browser's File. The program knows where it
     is; one without a name is a new document that nobody has saved. */
 class HostFile {
-  constructor({ file, name }) {
-    Object.assign(this, { id: file, name: name ?? "Untitled", made: name === null });
+  constructor({ file, name, type }) {
+    Object.assign(this, { id: file, name: name ?? "Untitled", made: name === null, type: type ?? "" });
   }
   async arrayBuffer() {
     return (await ask({ ask: "read", file: this.id })).arrayBuffer();
@@ -49,6 +49,8 @@ export const host = start ? {
   // The dialogs: a document to open, and another file.
   open: () => file({ ask: "open" }),
   choose: (title) => file({ ask: "choose", title }),
+  /** The files of the drop that the page was just told of. */
+  dropped: async () => (await told({ ask: "dropped" })).map((given) => new HostFile(given)),
   /** The document that a letter calls `name`, if it is beside the letter. */
   find: (name) => file({ ask: "find", name }),
   /** A window for a file, or with a new document. */
@@ -66,7 +68,7 @@ export const host = start ? {
   write: ({ file }, bytes, own) => put({ ask: "write", file, own }, bytes),
   kept: async (name) => (await (await ask({ ask: "kept", name }))?.text()) ?? null,
   fonts: () => told({ ask: "fonts" }),
-  /** The clipboard: {all, text, rtf} to copy, {all, text, image} to paste. */
+  /** The clipboard: {all, text, rtf} to copy; to paste {all, text, rtf, image}, the last two in base 64. */
   copy: (clip) => askNow({ ask: "copy" }, JSON.stringify(clip)),
   clipboard: () => JSON.parse(askNow({ ask: "clipboard" }).text),
   /** Prints the page's print view on paper of this size in points. */

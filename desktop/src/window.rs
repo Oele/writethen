@@ -35,6 +35,8 @@ pub struct App {
     /// The folder the last dialog was left in.
     folder: RefCell<Option<PathBuf>>,
     pub printing: Printing,
+    /// What was last dragged over a window from another program.
+    dragged: RefCell<Vec<PathBuf>>,
     /// It is trying itself out: the user's browser and list of recent files are left alone.
     trial: bool,
     /// The last link that was followed.
@@ -81,6 +83,7 @@ impl App {
             kept,
             folder: RefCell::default(),
             printing: Printing::default(),
+            dragged: RefCell::default(),
             trial,
             visited: RefCell::default(),
         });
@@ -314,6 +317,15 @@ impl Window {
                 glib::spawn_future_local(window.page_is_gone());
             }
         });
+        // The page is told of a drop, but not where the files are.
+        let this = Rc::downgrade(self);
+        self.web.connect_drag_data_received(move |_, _, _, _, data, _, _| {
+            // It comes once for each form that WebKit asks for.
+            if let Some(window) = this.upgrade().filter(|_| data.target().name() == "text/uri-list") {
+                *window.app.dragged.borrow_mut() =
+                    data.uris().iter().filter_map(|uri| Some(glib::filename_from_uri(uri).ok()?.0)).collect();
+            }
+        });
         // Its own menu would load the page anew and lose the document; in a field it is of use.
         self.web.connect_context_menu(|_, _, _, at| !at.context_is_editable());
         let this = Rc::downgrade(self);
@@ -457,6 +469,15 @@ impl Window {
             Ask::Find { name } => {
                 let found = self.own.borrow().as_ref().and_then(|own| beside(&own.path, &name));
                 found.map_or(Answer::Nothing, |path| self.given(path))
+            }
+            Ask::Dropped => {
+                let given = app.dragged.take().into_iter().filter(|path| path.is_file()).map(|path| {
+                    let (kind, _) = gio::content_type_guess(Some(&path), None);
+                    let name = name(&path);
+                    let kind = gio::content_type_get_mime_type(&kind);
+                    json!({ "file": app.files.borrow_mut().add(path), "name": name, "type": kind.as_deref() })
+                });
+                Answer::Json(given.collect())
             }
             Ask::Read { file } => {
                 app.files.borrow_mut().read(file).map_or_else(Answer::failed, Answer::Bytes)

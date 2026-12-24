@@ -2,7 +2,7 @@
 //! types and clicks as a user would, the files are real ones, and the folder gets a picture after
 //! the main steps. Prints `ok` or `WRONG` for everything it looks at; desktop/test.sh starts it.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -82,6 +82,12 @@ async fn command(words: &[&OsStr]) -> Result<String, String> {
         Ok((false, _)) => Err(format!("{words:?} failed")),
         Err(error) => Err(format!("{words:?}: {error}")),
     }
+}
+
+/// Where a point of a widget is on the screen, as xdotool wants it.
+fn on_screen(widget: &impl IsA<gtk::Widget>, at: &[f64]) -> [String; 2] {
+    let (_, x, y) = widget.window().expect("a window on the screen").origin();
+    [x + at[0] as i32, y + at[1] as i32].map(|n| (n * widget.scale_factor()).to_string())
 }
 
 /// GTK's dialog of a kind, if one is open.
@@ -164,9 +170,14 @@ impl Test {
         pause(400).await;
         let number = self.pictures.get() + 1;
         self.pictures.set(number);
+        let file = self.folder.join(format!("{number:02}-{name}.png"));
+        // Wayland shows a program its own windows only.
+        if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            command(&["grim".as_ref(), file.as_os_str()]).await.expect("a picture of the screen");
+            return file;
+        }
         let root = gdk::Window::default_root_window();
         let picture = root.pixbuf(0, 0, root.width(), root.height()).expect("a picture of the screen");
-        let file = self.folder.join(format!("{number:02}-{name}.png"));
         picture.savev(&file, "png", &[]).expect("a picture saved");
         file
     }
@@ -223,13 +234,9 @@ impl Test {
         let start = Instant::now();
         loop {
             if let Ok(Value::Array(at)) = window.run(&script).await {
-                let (_, x, y) = window.web.window().expect("a window on the screen").origin();
-                let scale = window.gtk.scale_factor();
-                let [across, down] = [(x, &at[0]), (y, &at[1])]
-                    .map(|(from, by)| (from + by.as_f64().unwrap_or(0.) as i32) * scale);
-                return self
-                    .xdotool(&["mousemove", &across.to_string(), &down.to_string(), "click", "1"])
-                    .await;
+                let [across, down] =
+                    on_screen(&window.web, &at.iter().filter_map(Value::as_f64).collect::<Vec<_>>());
+                return self.xdotool(&["mousemove", &across, &down, "click", "1"]).await;
             }
             if start.elapsed() > PATIENCE {
                 self.picture("wrong").await;
@@ -336,6 +343,7 @@ impl Test {
                 dialog.response(ResponseType::Cancel);
             }
         }
+        self.becomes("the dialog is gone", true, async || open_dialog(FILES).is_none()).await;
     }
 
     async fn everything(&self) {
@@ -346,6 +354,7 @@ impl Test {
         self.letter(&window).await;
         self.saving(&window).await;
         self.windows_and_clipboard(&window).await;
+        self.rich_text(&window).await;
         self.printing(&window).await;
         self.appearance(&window).await;
         self.merging(&window).await;
@@ -528,7 +537,9 @@ impl Test {
             clipboard::get().await.text
         })
         .await;
-        let rtf = clipboard::text_as("text/rtf").await.unwrap_or_default();
+        let rtf = clipboard::contents("text/rtf", |data| String::from_utf8(data.data()).ok())
+            .await
+            .unwrap_or_default();
         self.expect(rtf.starts_with("{\\rtf1") && rtf.contains("WriteThen"), "and as RTF");
         self.press(&["ctrl+n"]).await;
         let third = self.newest(3).await;
@@ -545,12 +556,35 @@ impl Test {
         self.page(&third, "Show Clipboard", shown, json!(["from", "elsewhere"])).await;
         self.picture("clipboard").await;
         self.menu(&third, "Edit", "Hide Clipboard").await;
+        // Undo of Copy and Cut gives other programs back what they could paste before.
+        self.press(&["ctrl+a", "ctrl+c"]).await;
+        self.on_clipboard("copied", Some("from\nelsewhere")).await;
+        self.press(&["Right", "shift+Left", "ctrl+x"]).await;
+        self.on_clipboard("cut", Some("e")).await;
+        self.press(&["ctrl+z"]).await;
+        self.on_clipboard("Undo Cut", Some("from\nelsewhere")).await;
+        self.press(&["ctrl+a", "ctrl+c", "Right", "shift+Left", "ctrl+c"]).await;
+        self.on_clipboard("copied again", Some("e")).await;
+        gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).set_text("copied meanwhile");
+        self.menu(&third, "Edit", "Undo Copy").await;
+        self.page(&third, "Undo Copy", "writethen.session.text('undo_item')", json!("Redo Copy")).await;
+        self.on_clipboard("what another program copied meanwhile stays", Some("copied meanwhile")).await;
         self.press(&["ctrl+w"]).await;
         let question = "Save changes to the WriteNow document “Untitled” before closing?";
         self.answer(&third, question, "Don’t Save").await;
         self.windows(2).await;
         self.front(&second).await;
         self.press(&["ctrl+w"]).await;
+        self.windows(1).await;
+        self.press(&["ctrl+n"]).await;
+        let second = self.newest(2).await;
+        self.write("one").await;
+        self.press(&["ctrl+a", "ctrl+c"]).await;
+        self.on_clipboard("the first Copy of a document", Some("one")).await;
+        self.press(&["ctrl+z"]).await;
+        self.on_clipboard("undone, there is nothing", None).await;
+        self.press(&["ctrl+w"]).await;
+        self.answer(&second, question, "Don’t Save").await;
         self.windows(1).await;
         // Quit closes a window that has a dialog open, and the dialog goes with it.
         self.press(&["ctrl+n"]).await;
@@ -561,6 +595,119 @@ impl Test {
         self.windows(1).await;
         self.becomes("no dialog is left", true, async || open_dialog(FILES).is_none()).await;
         self.front(window).await;
+    }
+
+    async fn on_clipboard(&self, what: &str, text: Option<&str>) {
+        self.becomes(what, text.map(str::to_owned), async || clipboard::get().await.text).await;
+    }
+
+    /// RTF: opened, pasted from another program, and files dragged onto the window.
+    async fn rich_text(&self, window: &Window) {
+        const LOOKS: &str =
+            "writethen.view.lines.flatMap((l) => l.pieces.map((p) => [p.text, p.font, p.size, p.style]))";
+        let rich = json!([["Café ", "Times", 14, 0], ["bold", "Times", 14, 1]]);
+        // An é as one byte of the code page, and a zero at the end, as some programs give it.
+        let rtf = b"{\\rtf1\\ansi\\ansicpg1252{\\fonttbl{\\f0 Times;}}\\f0\\fs28 Caf\xe9 {\\b bold}\\par}";
+        let file = self.folder.join("rich.rtf");
+        fs::write(&file, rtf).unwrap();
+        self.expect(self.app.show_path(file.clone()).is_ok(), "an RTF file from the desktop");
+        let second = self.newest(2).await;
+        self.page(&second, "it is a new document", "document.title", json!("rich (WN4) – WriteThen")).await;
+        self.page(&second, "with its formats", LOOKS, rich.clone()).await;
+        self.press(&["ctrl+s"]).await;
+        self.save_as(Some("rich"), 0, None).await;
+        self.page(&second, "Save asks for a name", "document.title", json!("rich.wn – WriteThen")).await;
+        self.expect(fs::read(&file).unwrap() == rtf, "the RTF file is as it was");
+
+        let targets = [("text/rtf", 0), ("UTF8_STRING", 1)]
+            .map(|(name, n)| gtk::TargetEntry::new(name, gtk::TargetFlags::empty(), n));
+        gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).set_with_data(&targets, move |_, data, what| {
+            if what == 0 {
+                data.set(&data.target(), 8, &[rtf.as_slice(), b"\0"].concat());
+            } else {
+                data.set_text("Café bold");
+            }
+        });
+        self.press(&["ctrl+a", "BackSpace"]).await;
+        self.page(&second, "it is empty", TEXT, json!("")).await;
+        self.press(&["ctrl+v"]).await;
+        self.page(&second, "pasted with its formats", LOOKS, rich.clone()).await;
+        self.press(&["ctrl+a", "BackSpace"]).await;
+        self.page(&second, "it is empty again", TEXT, json!("")).await;
+        self.menu(&second, "Edit", "Paste").await;
+        self.page(&second, "from the menu too", LOOKS, rich).await;
+        self.menu(&second, "Edit", "Show Clipboard").await;
+        let shown = "document.getElementById('clipboard').hidden || writethen.clipboard.view?.lines.flatMap((l) => l.pieces.map((p) => p.style))";
+        self.page(&second, "Show Clipboard has them", shown, json!([0, 1])).await;
+        self.picture("rich-text").await;
+        self.menu(&second, "Edit", "Hide Clipboard").await;
+
+        let picture = self.picture("before-the-drop").await;
+        self.drag(&second, &[&picture]).await;
+        let pictures = "writethen.view.lines.flatMap((l) => l.pieces).filter((p) => p.graphic).length";
+        self.page(&second, "a picture dropped on the window is in the text", pictures, json!(1)).await;
+        self.drag(&second, &[&file, &self.folder.join("copy.wn")]).await;
+        self.windows(4).await;
+        for name in ["rich (WN4)", "copy.wn"] {
+            let title = json!(format!("{name} – WriteThen"));
+            let there = RefCell::new(None);
+            self.becomes(&format!("a dropped document has a window: {name}"), true, async || {
+                for shown in self.app.windows() {
+                    if shown.run("document.title").await.unwrap_or_default() == title {
+                        there.replace(Some(shown));
+                    }
+                }
+                there.borrow().is_some()
+            })
+            .await;
+            if let Some(shown) = there.into_inner() {
+                self.front(&shown).await;
+                shown.ask_to_close();
+                if name == "rich (WN4)" {
+                    let question = "Save changes to the WriteNow document “rich (WN4)” before closing?";
+                    self.answer(&shown, question, "Don’t Save").await;
+                }
+            }
+        }
+        self.windows(2).await;
+        self.front(&second).await;
+        self.press(&["ctrl+w"]).await;
+        self.answer(&second, "Save changes to the WriteNow document “rich.wn” before closing?", "Don’t Save")
+            .await;
+        self.windows(1).await;
+        self.front(window).await;
+    }
+
+    /// Drags files with the mouse from a window of another program, as far as WriteThen can tell.
+    async fn drag(&self, onto: &Window, files: &[&Path]) {
+        let from = gtk::Window::new(gtk::WindowType::Toplevel);
+        let handle = gtk::Button::with_label("Files");
+        from.add(&handle);
+        from.set_default_size(120, 40);
+        let targets = [gtk::TargetEntry::new("text/uri-list", gtk::TargetFlags::empty(), 0)];
+        handle.drag_source_set(gdk::ModifierType::BUTTON1_MASK, &targets, gdk::DragAction::COPY);
+        let uris: Vec<_> = files.iter().map(|file| glib::filename_to_uri(file, None).unwrap()).collect();
+        handle.connect_drag_data_get(move |_, _, data, _, _| {
+            data.set_uris(&uris.iter().map(|uri| uri.as_str()).collect::<Vec<_>>());
+        });
+        from.show_all();
+        pause(300).await;
+        let [x, y] = on_screen(&handle, &[60., 20.]);
+        let [across, down] = on_screen(&onto.web, &[400., 400.]);
+        let begin = ["mousemove", &x, &y, "mousedown", "1", "sleep", "0.1", "mousemove_relative", "20", "20"];
+        self.xdotool(&begin).await;
+        pause(200).await;
+        self.xdotool(&["mousemove", &across, &down]).await;
+        // The page says whether it takes them each time that the mouse moves.
+        for _ in 0..5 {
+            pause(200).await;
+            self.xdotool(&["mousemove_relative", "5", "5"]).await;
+        }
+        pause(200).await;
+        self.xdotool(&["mouseup", "1"]).await;
+        pause(300).await;
+        // SAFETY: nothing else has it.
+        unsafe { from.destroy() };
     }
 
     /// Prints to a file: its pages and their size in points, as pdfinfo tells them.

@@ -19,6 +19,8 @@ pub enum Ask {
     Find {
         name: String,
     },
+    /// The files that were just dropped on the window: `Given`s, with what each is.
+    Dropped,
     /// A file's bytes.
     Read {
         file: usize,
