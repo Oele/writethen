@@ -462,6 +462,51 @@ A block that WriteNow changed is written anew, behind the record, and there the 
 
 UC1 is the measurement: a document with such characters in the main text, a table's cell, a header, a footnote and a style's name, opened in WriteNow 4, closed, changed in several places, saved, saved under another name, reverted, put into another document and merged, each at least twice from a fresh boot. It opens with question marks and nothing else out of the ordinary, and it is in its place after closing.
 
+## The space between paragraphs (WriteThen's own)
+
+This section is not about WriteNow either. A paragraph in WriteThen can have space above and below it, as in Word; WriteNow has no such thing, and shows the document without. The space is in a second block of type 0x5754, behind that of the characters if there are both, just before the root. It is there only if a paragraph, a table or a style has space, and all that comes before it is as it would be without: the text, its records and the heights in the index blocks do not count the space. What does count it is a table's and its cells' rectangles, which are as high as the text in them, and the heights of header and footer. A reader finds the block by its first sixteen bytes. Its content:
+
+| Offset | Size | Meaning |
+|---|---|---|
+| 0 | 16 | the ASCII text `WriteThenSpacing` |
+| 16 | 4 | version: 1. A reader leaves another version alone |
+| 20 | 4 | CRC-32 of all that follows. A reader leaves a record alone where it is wrong |
+| 24 | | for each block of the file that has such space: |
+
+| Size | Meaning |
+|---|---|
+| 4 | the offset of that block in the file |
+| 4 | the length of its content, without its header |
+| 4 | CRC-32 of its content |
+| 4 | the number of runs, which follow |
+
+A **run** is a stretch of paragraphs with the same space, 14 bytes; runs are in order:
+
+| Size | Meaning |
+|---|---|
+| 4 | the number of the first one, from 0 |
+| 4 | how many they are |
+| 2 | the space above, in twips (twentieths of a point), 31 680 at most |
+| 2 | the space below |
+| 2 | flags: bit 0, none between it and a paragraph of the same style |
+
+The blocks are text and the style sheet. In a text a number counts the paragraphs, by their returns (0x0d), and the tables, by the record 0xfa that begins one, in the order they are in; a cell's paragraphs come after their table's number. A table has space as a paragraph has. In the style sheet it is the style's number, as in its index. What is not in a run has no space.
+
+**How much there is.** Between two paragraphs there is the larger one of the space below the upper and the space above the lower, in whole points; with "none between paragraphs of the same style" a paragraph's own does not count next to one of its style. Where a page or a column begins there is none, but for the first page of the text; above the first and below the last paragraph of a cell, a header, a footer or a footnote there is all of it. So the formats of Word have it (ECMA-376 part 1, 17.3.1.33; [MS-DOC] sprmPFContextualSpacing), and so LibreOffice lays such documents out (.docx files made for each of these cases, as a black box; at the top of a page as for those of Word 2013 and later). One case differs: between two footnotes LibreOffice has the larger one, WriteThen both.
+
+**Reading it.** A text that is still where it was, with the same length and checksum, has its space by the numbers. One that WriteNow wrote later stands behind the record. Its paragraphs are compared with those of the texts before the record, without their formats:
+
+- A paragraph whose text is there once, then as now, has its space, and so have those beside it for as long as they too are the same. So other fonts and rulers for all of the text change nothing.
+- What stands between two such paragraphs was changed there. If they are as many as there were, each has the space of the one in its place; if they are more or fewer, they have the space that all of those had, if it was one and the same.
+- Another one has the space that all paragraphs with the same text had.
+- What is left is new. It has the space of the one above if that is in the same style, as Return in WriteThen gives it, or that of its style.
+
+A style has its space again if there is one with its number and its name in the later style sheet. What is lost: the space of a paragraph that was joined with another, or that came in the place of several with different space; that of a changed paragraph in a text where nothing else is there only once, as in a header of empty lines and one with words (UC2 header); and all of it in a document that WriteNow makes new, such as one that this one was put into.
+
+WriteNow makes a cell's row and a header as high as their text is without the space (UC2 header: a header band of 71 points became 65). When WriteThen opens a document with such space it makes rows, headers and footers higher that are too low for it.
+
+UC2 is the measurement: a document with such space in the main text, around a table and in its cells, in a header, a footnote and a style, and with characters that Mac OS Roman lacks, so that it has both records. It was opened in WriteNow 4, closed, changed in several places (at the end, in the first line, a paragraph parted, two taken out, in a cell, in a header, another font and another alignment for all of it), saved once and three times, opened and saved again, saved under another name, closed with *Compact* checked, reverted, put into another document, and as WriteNow 2.2 opened, each twice from a fresh boot. WriteNow showed it as a document without space, and nothing else was out of the ordinary; both times gave the same pictures, and WriteThen read the same from both files. Each paragraph that had not been changed had its space, and so had the changed ones, but for the header's. Both records were in their places after closing, byte for byte, in every file but the new documents (insert, olderlook), which have none.
+
 ## Cross-check
 
 The text that `core/examples/wn2rtf --text` reads from each of the 41 F1 and F2 documents equals the output of libmwaw's `mwaw2text` for the same file (libmwaw used as a black box, as the ground rules allow).

@@ -157,6 +157,8 @@ WriteThen reads what WriteNow 4 made of these files (O1 and O2, 86 documents, an
 
 **Characters that Mac OS Roman lacks** are `?` here as well, with the record of [file-format.md](file-format.md), "The characters Mac OS Roman lacks". It is one more block, with the same content, after all the others at the end of the file; the length of the file in the header counts it. A block holds at most 65 535 bytes, so there can be several, each a record of its own; a block of text may be described in more than one, in order. Nothing changes a file of this format after it was written, as WriteNow 4 makes a new document of it; that one has the question marks, and the old file keeps the record. WriteNow 4 opened such a file like the others (UC1 olderlook, twice). What WriteNow 2.2 does with it is not known. As the copy is made for WriteNow, WriteThen tells the user once it is saved: "WriteNow shows question marks for 3 characters that it does not have. WriteThen still shows them in the copy."
 
+**The space between paragraphs** (WriteThen's own too) has the record of [file-format.md](file-format.md), "The space between paragraphs", in one more block or several behind those. There are no tables here, so the numbers count paragraphs alone; and no styles, so theirs is lost, but the paragraphs keep what they have. The document WriteNow 4 makes of it is without space (UC2 olderlook, twice).
+
 ## Left out
 
 A user can hardly notice these: WriteThen reads the old documents at hand as WriteNow 4 does ("Opening").
