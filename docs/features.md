@@ -121,6 +121,7 @@ The commands for styles are under Styles.
 | WriteNow's ⌘ keys for the menus' commands | yes | yes | yes | part | Web: browsers keep the keys of New, Plain Text, Insert New Footnote, Insert Table and Change Case. Safari leaves the page the last two, but keeps those of Open…, Merge Helper, Superscript, Subscript and the four that copy and paste a ruler or a font, size and style. The menus there do not show such a key; the page in a window of its own, once installed, has them all but New's. |
 | The keys that these commands have in most programs now (Modern) | yes | no | no | no | On the Mac ⇧⌘Z and ⌘Y are Redo, ⌘H Hide, ⌘M Minimize, ⇧⌘S Save As…, ⌘Return a page break and F7 Check Spelling. WriteNow's commands with such a key have another or none. A style that has ⇧⌘S or F7 keeps it. |
 | Arrow keys, also by word and to the edges | yes | yes | yes | yes | |
+| The system's own keys for text (Modern) | yes | no | no | no | By word and paragraph, to the ends of the document, deleting a word or up to the line's start. On the Mac AppKit says what a key does, so that key bindings of one's own work too: also ⌃A, ⌃E, ⌃K and the others with Control, but not ⌃T and ⌃Y. |
 | Home, End, Page Up and Page Down scroll | yes | yes | yes | yes | |
 | Selecting with Shift and the movement keys | yes | yes | yes | yes | |
 | A click places the insertion point | yes | yes | yes | yes | |

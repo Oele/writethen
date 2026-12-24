@@ -412,7 +412,8 @@ extension SelfTest {
 
     private func pressed(_ key: CGKeyCode, _ held: CGEventFlags) -> NSEvent? {
         let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true)
-        event?.flags = held
+        // An arrow says itself that it is one.
+        event?.flags = held.union(event?.flags.intersection([.maskNumericPad, .maskSecondaryFn]) ?? [])
         return event.flatMap { NSEvent(cgEvent: $0) }
     }
 
@@ -512,6 +513,100 @@ extension SelfTest {
         press(zero, false)
         expect(style() == "Nought" && zoom() == 0.5, "⌘0 is its style's: \(style() ?? ""), \(zoom())")
         controller.choose(.percent(100))
+    }
+
+    /// The keys that move the insertion point, select and delete: in Modern the Mac's, in Classic WriteNow's.
+    func textKeys() throws {
+        let look = Look.isClassic
+        defer { Look.isClassic = look }
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        defer { document.close() }
+        guard let controller = document.windowControllers.first as? DocumentWindowController else {
+            return expect(false, "a document has a window")
+        }
+        controller.comeToFront()
+        controller.act { $0.type("One two three\rFour five six\rSeven eight") }
+        let text = {
+            controller.session.text(lineBreaks: false).components(separatedBy: .newlines).filter { !$0.isEmpty }.joined(separator: "/")
+        }
+        /// Presses it with the insertion point before "ve six", and gives the text with a sign typed there then.
+        func after(_ key: CGKeyCode, _ held: CGEventFlags, types sign: String) -> String {
+            let before = text()
+            controller.act {
+                $0.key("Home")
+                for name in ["alt+Up", "alt+Up", "alt+Left", "Down"] + Array(repeating: "Right", count: 7) { $0.key(name) }
+            }
+            press(key, held, in: controller)
+            if !sign.isEmpty { controller.act { $0.type(sign) } }
+            defer { for _ in 0..<4 where text() != before { controller.undo() } }
+            return text()
+        }
+        func check(_ name: String, _ key: CGKeyCode, _ held: CGEventFlags, _ expected: String) {
+            let lines = expected.components(separatedBy: "/")
+            // Only the second line is given when the others stay as they are.
+            let whole = lines.count > 1 ? expected : "One two three/\(expected)/Seven eight"
+            let found = after(key, held, types: expected.contains("|") ? "|" : "")
+            expect(found == whole, "\(Look.isClassic ? "Classic" : "Modern"): \(name): \(found)")
+        }
+        let (left, right, down, up): (CGKeyCode, CGKeyCode, CGKeyCode, CGKeyCode) = (123, 124, 125, 126)
+        let (back, forward, home, end): (CGKeyCode, CGKeyCode, CGKeyCode, CGKeyCode) = (51, 117, 115, 119)
+        let (command, option, control, shift): (CGEventFlags, CGEventFlags, CGEventFlags, CGEventFlags) =
+            (.maskCommand, .maskAlternate, .maskControl, .maskShift)
+
+        Look.isClassic = false
+        let moves: [(String, CGKeyCode, CGEventFlags, String)] = [
+            ("←", left, [], "Four f|ive six"), ("→", right, [], "Four fiv|e six"),
+            ("⌥←", left, option, "Four |five six"), ("⌥→", right, option, "Four five| six"),
+            ("⌥↑", up, option, "|Four five six"), ("⌥↓", down, option, "Four five six|"),
+            ("⌘←", left, command, "|Four five six"), ("⌘→", right, command, "Four five six|"),
+            ("⌘↑", up, command, "|One two three/Four five six/Seven eight"),
+            ("⌘↓", down, command, "One two three/Four five six/Seven eight|"),
+            ("⌃A", 0, control, "|Four five six"), ("⌃E", 14, control, "Four five six|"),
+            ("⌃B", 11, control, "Four f|ive six"), ("⌃F", 3, control, "Four fiv|e six"),
+            ("⌃P", 35, control, after(up, [], types: "|")), ("⌃N", 45, control, after(down, [], types: "|")),
+            ("Home", home, [], "Four fi|ve six"), ("End", end, [], "Four fi|ve six"),
+        ]
+        for (name, key, held, expected) in moves { check(name, key, held, expected) }
+        let selects: [(String, CGKeyCode, CGEventFlags, String)] = [
+            ("⇧⌥→", right, option, "Four fi| six"), ("⇧⌥↑", up, option, "|ve six"), ("⇧⌘→", right, command, "Four fi|"),
+            ("⇧⌘↓", down, command, "One two three/Four fi|"), ("⇧End", end, [], "One two three/Four fi|"),
+            ("⇧⌃A", 0, control, "|ve six"),
+        ]
+        for (name, key, held, expected) in selects { check(name, key, held.union(shift), expected) }
+        let deletes: [(String, CGKeyCode, CGEventFlags, String)] = [
+            ("⌫", back, [], "Four fve six"), ("⇧⌫", back, shift, "Four fve six"), ("⌦", forward, [], "Four fie six"),
+            ("⌃H", 4, control, "Four fve six"), ("⌃D", 2, control, "Four fie six"),
+            ("⌥⌫", back, option, "Four ve six"), ("⌥⌦", forward, option, "Four fi six"),
+            ("⌘⌫", back, command, "ve six"), ("⌃K", 40, control, "Four fi"),
+        ]
+        for (name, key, held, expected) in deletes { check(name, key, held, expected) }
+
+        Look.isClassic = true
+        check("⌥⌫", back, option, "Four fie six")
+        check("⌃A", 0, control, "Four fi|ve six")
+        check("⌃K", 40, control, "Four five six")
+
+        // In a long document.
+        Look.isClassic = false
+        controller.act {
+            $0.key("document-end")
+            for _ in 0..<150 { $0.key("Return") }
+            $0.key("document-start")
+        }
+        let caret = { controller.shown.caret?.y ?? -1 }
+        let first = caret()
+        press(121, [], in: controller)
+        expect(controller.top > 100 && controller.shown.caret?.y ?? first == first, "Page Down only scrolls: \(controller.top), \(caret())")
+        controller.act { $0.key("Home") }
+        press(121, option, in: controller)
+        expect(caret() > first + 100, "⌥Page Down takes the insertion point along: \(first) to \(caret())")
+        press(116, option, in: controller)
+        expect(caret() == first, "and ⌥Page Up brings it back: \(caret())")
+        controller.act { for _ in 0..<60 { $0.key("Down") } }
+        press(37, control, in: controller)
+        let seen = controller.page.visibleRect
+        let place = controller.shown.caret.map { controller.page.inView($0).midY } ?? -1
+        expect(abs(place - seen.midY) < 10, "⌃L: the insertion point at \(place) in the middle of \(seen.minY) to \(seen.maxY)")
     }
 
     /// The commands that have today's keys in Modern and WriteNow's in Classic.

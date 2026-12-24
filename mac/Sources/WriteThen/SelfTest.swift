@@ -1329,6 +1329,7 @@ final class SelfTest {
         expect(off == 0, "the Font menu can be used: \(off ?? -1) off, the program in front: \(NSApp.isActive)")
         keysOfToday(controller)
         try commandsOfToday()
+        try textKeys()
     }
 
     /// The guide speaks of every command here, with the key it has, and opens from Help.

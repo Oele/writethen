@@ -314,6 +314,14 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         page.needsDisplay = true
     }
 
+    /// The insertion point, or the end of the selection that moves, comes to the middle of the window.
+    func centre() {
+        act { $0.goToSelection() }
+        guard let at = active.map(page.inView) else { return }
+        scroll(to: at.midY - scrollView.contentView.bounds.height / 2)
+        look()
+    }
+
     // MARK: Zoom
 
     /// The menu's next size, up or down.

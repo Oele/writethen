@@ -37,6 +37,87 @@ extension PageView {
     }
 }
 
+/// What the keys for text do in Modern: what they do in other programs for the Mac. AppKit says what each one means, so
+/// that it is right for the keys that somebody has chosen for himself too (~/Library/KeyBindings).
+extension PageView {
+    /// AppKit's names, without "AndModifySelection", and what they are for the core (`wt_key`).
+    private static let movements = [
+        "moveLeft": "Left", "moveRight": "Right", "moveUp": "Up", "moveDown": "Down",
+        "moveBackward": "Left", "moveForward": "Right",
+        "moveWordLeft": "word-left", "moveWordRight": "word-right",
+        "moveWordBackward": "word-left", "moveWordForward": "word-right",
+        "moveToLeftEndOfLine": "alt+Left", "moveToRightEndOfLine": "alt+Right",
+        "moveToBeginningOfLine": "alt+Left", "moveToEndOfLine": "alt+Right",
+        "moveToBeginningOfParagraph": "this-paragraph-start", "moveToEndOfParagraph": "this-paragraph-end",
+        "moveParagraphBackward": "paragraph-start", "moveParagraphForward": "paragraph-end",
+        "moveToBeginningOfDocument": "document-start", "moveToEndOfDocument": "document-end",
+        "pageUp": "page-up", "pageDown": "page-down",
+    ]
+    private static let others = [
+        "scrollPageUp": "Page_Up", "scrollPageDown": "Page_Down",
+        "scrollToBeginningOfDocument": "Home", "scrollToEndOfDocument": "End",
+        "deleteBackward": "BackSpace", "deleteForward": "Delete",
+        "deleteBackwardByDecomposingPreviousCharacter": "BackSpace",
+        "deleteWordBackward": "delete-word-left", "deleteWordForward": "delete-word-right",
+        "deleteToBeginningOfLine": "delete-line-start", "deleteToEndOfParagraph": "delete-paragraph-end",
+        "insertNewline": "Return", "insertNewlineIgnoringFieldEditor": "Return", "insertLineBreak": "Return",
+        "insertTab": "Tab", "insertTabIgnoringFieldEditor": "Tab",
+    ]
+    /// The Edit menu's commands, for somebody's own keys and the number pad's Clear.
+    private static let commands: Set<Selector> = [
+        #selector(undo), #selector(redo), #selector(cut), #selector(copy(_:)), #selector(paste), #selector(delete),
+        #selector(selectAll),
+    ]
+
+    private static func key(_ command: Selector) -> String? {
+        let name = NSStringFromSelector(command).dropLast()
+        let selects = "AndModifySelection"
+        if name.hasSuffix(selects) { return movements[String(name.dropLast(selects.count))].map { "shift+" + $0 } }
+        return movements[String(name)] ?? others[String(name)]
+    }
+
+    private static let moving: Set<NSEvent.SpecialKey> = [
+        .leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end, .pageUp, .pageDown,
+    ]
+    private static let deleting: Set<NSEvent.SpecialKey> = [.backspace, .delete, .deleteForward]
+
+    /// Whether AppKit has to say what a key does that has a name in the core too. In Classic it is not asked.
+    func movesOrDeletes(_ event: NSEvent) -> Bool {
+        guard !Look.isClassic, let key = event.specialKey else { return false }
+        // It has nothing for ⇧⌫, which deletes as without Shift.
+        let isShifted = event.modifierFlags.intersection([.command, .option, .control, .shift]) == .shift
+        return Self.moving.contains(key) || Self.deleting.contains(key) && !isShifted
+    }
+
+    func interpret(_ event: NSEvent) {
+        asked = []
+        interpretKeyEvents([event])
+        obey()
+        asked = nil
+    }
+
+    /// Does what AppKit has said so far.
+    func obey() {
+        guard let now = asked, !now.isEmpty else { return }
+        asked = []
+        obey(now)
+    }
+
+    /// Does all of it as one, or nothing if some of it is unknown here.
+    func obey(_ commands: [Selector]) {
+        let keys = commands.compactMap(Self.key)
+        if keys.count == commands.count {
+            controller?.act { session in
+                for key in keys where !session.key(key) { NSSound.beep() }
+            }
+        } else if commands == [#selector(centerSelectionInVisibleArea)] {
+            controller?.centre()
+        } else if let command = commands.first, commands.count == 1, Self.commands.contains(command) {
+            NSApp.sendAction(command, to: self, from: self)
+        }
+    }
+}
+
 extension DocumentWindowController {
     /// A menu's command by another key than its item has.
     func run(_ item: CommandItem) {

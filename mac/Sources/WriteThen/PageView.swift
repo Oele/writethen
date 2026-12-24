@@ -394,7 +394,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         if tab, event.modifierFlags.contains(.control), let controller {
             return Ways.go(back: event.modifierFlags.contains(.shift), from: self, in: controller)
         }
-        if composed.isEmpty, let name = name(of: event) {
+        if composed.isEmpty, !movesOrDeletes(event), let name = name(of: event) {
             // It comes here when Redo is dimmed. For the core it is Add to Style, which has another key in Modern.
             if !Look.isClassic, name == "alt+shift+z" { return redo(nil) }
             if tab, !event.isARepeat { tabDown = event.timestamp }
@@ -412,7 +412,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
             }
         } else {
             if event.timestamp - tabDown < 0.2 { controller?.session.holdTab(false) }
-            interpretKeyEvents([event])
+            interpret(event)
         }
     }
 
@@ -438,6 +438,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     func insertText(_ string: Any, replacementRange: NSRange) {
+        obey()
         composed = ""
         let typed = text(string).replacingOccurrences(of: "\n", with: "\r")
         guard !typed.isEmpty else { return needsDisplay = true }
@@ -470,8 +471,14 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         return window.convertToScreen(convert(inView(caret), to: nil))
     }
 
-    /// Keys that mean something in other text views and nothing here.
-    override func doCommand(by selector: Selector) {}
+    /// What AppKit has said a key means that is being interpreted, for some keys more than one thing; nil while none is.
+    var asked: [Selector]?
+
+    override func doCommand(by selector: Selector) {
+        // Keys that mean something in other text views and nothing in WriteNow.
+        guard !Look.isClassic else { return }
+        if asked == nil { obey([selector]) } else { asked?.append(selector) }
+    }
 
     // MARK: The Edit menu
 
