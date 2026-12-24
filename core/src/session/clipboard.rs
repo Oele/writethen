@@ -35,6 +35,14 @@ impl Clip {
     pub(super) fn brings_styles(&self) -> bool {
         matches!(self.source, Source::Document(_))
     }
+
+    /// The document it was copied from, with these styles, gives way to another.
+    pub(super) fn leave(&mut self, styles: &StyleSheet) {
+        if let Source::Here = self.source {
+            self.story.name_styles(self.own, style::BODY);
+            (self.own, self.source) = (style::BODY, Source::Document(styles.clone()));
+        }
+    }
 }
 
 /// Everything in a document's main text as a clip.

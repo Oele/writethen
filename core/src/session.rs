@@ -1323,6 +1323,10 @@ impl<M: Metrics> Session<M> {
         self.style_dialog = None;
         self.style_list = None;
         (self.paper, self.metrics.fractional) = (to.paper, to.paper.fractional);
+        // What was copied has the styles of the document as it was.
+        if let Some(clip) = &mut self.clipboard {
+            clip.leave(&self.rest.styles);
+        }
         self.rest = to;
         self.target = Part::Body;
         self.story = std::mem::take(&mut self.rest.body);
@@ -7219,6 +7223,37 @@ mod tests {
         assert_eq!((s.view_kind, s.document()), (ViewKind::Document, new));
         s.undo();
         assert_eq!((s.view_kind, s.document()), (ViewKind::HeaderFooter, changed));
+    }
+
+    /// Text cut before Revert to Saved brings the style it had, though the saved document has none of that
+    /// name, or another one with its number.
+    #[test]
+    fn copied_text_keeps_its_style_after_revert() {
+        for other in [false, true] {
+            let mut s = Session::new(ScreenMetrics::default());
+            if other {
+                s.new_paragraph_style();
+                s.name_style("Other");
+                s.key("Return").unwrap();
+            }
+            let saved = s.document();
+            let mut s = Session::new(ScreenMetrics::default());
+            s.type_text("Alpha\rBravo");
+            s.key("alt+a").unwrap();
+            s.new_paragraph_style();
+            s.name_style("Mine");
+            s.size(18);
+            s.key("Return").unwrap();
+            s.key("alt+x").unwrap();
+            s.revert(saved, Selection::caret(Position::new(0, 0)));
+            s.type_text("x\r");
+            s.paste();
+            let doc = s.document();
+            let pasted = &doc.body.paragraphs[1];
+            assert_eq!((pasted.text(), pasted.format_at(1).size), ("Alpha", 18));
+            let style = doc.styles.get(pasted.format.style).expect("a style");
+            assert_eq!(style.name, "Mine", "with another there: {other}");
+        }
     }
 
     #[test]
