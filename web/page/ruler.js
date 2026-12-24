@@ -2,7 +2,7 @@
 // tabs and line spacing. Positions are points from the ruler's 0 (wt_format_json).
 
 import { numberField } from "./numbers.js";
-import { dress, element, say } from "./words.js";
+import { dress, element, number, say } from "./words.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 const svg = (tag, attributes, ...children) => {
@@ -31,7 +31,7 @@ const held = (e) => (e.shiftKey ? 1 : e.metaKey || e.ctrlKey ? 2 : 0);
 export function buildRuler(place, act) {
   const buttons = document.createElement("div");
   buttons.className = "buttons";
-  const scale = dress(svg("svg", { class: "scale", height: 30, role: "group" }), { ariaLabel: "Margins and tabs" });
+  const scale = dress(svg("svg", { class: "scale", role: "group" }), { ariaLabel: "Margins and tabs" });
   place.append(buttons, scale);
   let shown; // the ruler drawn
   let left = 0; // where the paper's left edge is on the scale
@@ -62,7 +62,7 @@ export function buildRuler(place, act) {
     dress(b, { ariaLabel: title });
     b.querySelector("path").setAttribute("d", path);
     b.querySelector("path").setAttribute("transform", "translate(12 7)");
-    b.addEventListener("pointerdown", (e) => drag(e, (at, m) => at !== null && act((s) => s.call("ruler_tab", -1, at, k, held(m))), path));
+    b.addEventListener("pointerdown", (e) => drag(e, (at, m) => at !== null && act((s) => s.call("ruler_tab", -1, at, k, held(m))), path, title));
   });
   gap();
   const spacing = numberField(null, 1, 127, { decimals: true, ariaLabel: "Line spacing in points",
@@ -112,42 +112,75 @@ export function buildRuler(place, act) {
   // As the core does it (wt_format_json), so that what is dragged shows where it will land.
   const snap = (x) => Math.floor(Math.round(x / shown.step) * shown.step);
 
-  /** Follows the pointer with `path` and gives where it is let go, or null off the scale. */
-  function drag(e, done, path) {
+  /** In Modern what is held has its name on the scale, and its place there. A finger that only touches it sees the
+      name for a while: nothing else would tell it. */
+  function nameHeld(e, title) {
+    if (isClassic()) return { tell: () => {}, end: () => {} };
+    const text = svg("text", { y: 34, class: "held", "aria-hidden": true });
+    scale.querySelector(".held")?.remove();
+    const tell = (screenX, place) => {
+      text.textContent = place === undefined ? say(title) : `${say(title)} ${number(+(place / shown.number).toFixed(2))}`;
+      scale.append(text);
+      const { left, width } = scale.getBoundingClientRect();
+      text.setAttribute("x", Math.max(0, Math.min(screenX - left + 12, width - text.getComputedTextLength() - 4)));
+    };
+    tell(e.clientX);
+    return { tell, end: (moved) => (moved || e.pointerType === "mouse" ? text.remove() : setTimeout(() => text.remove(), 2000)) };
+  }
+
+  /** Follows the pointer with `path` and gives where it is let go, or null off the scale; `from` is where on the ruler
+      it was. */
+  function drag(e, done, path, title, from) {
     e.preventDefault();
     const target = e.currentTarget;
     target.setPointerCapture(e.pointerId);
     const ghost = svg("path", { d: path, class: "ghost" });
+    // What was taken beside the mark, or by its name, moves as far as the pointer does.
+    const grip = from === undefined || isClassic() ? 0 : e.clientX - scale.getBoundingClientRect().left - across(from);
     const at = (m) => {
       const r = scale.getBoundingClientRect();
       if (m.clientY < r.top - 12 || m.clientY > r.bottom + 12) return null;
-      const x = (m.clientX - r.left - left) / zoom - shown.origin;
+      const x = (m.clientX - grip - r.left - left) / zoom - shown.origin;
       return Math.min(Math.max(m.altKey ? Math.round(x) : snap(x), 0), shown.width);
     };
     let moved = false;
+    const name = nameHeld(e, title);
     const move = (m) => {
       moved ||= Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) > 2;
       const x = at(m);
-      if (!moved || x === null) return ghost.remove();
-      ghost.setAttribute("transform", `translate(${across(x)} 17)`);
+      if (!moved || x === null) {
+        if (moved) name.tell(m.clientX);
+        return ghost.remove();
+      }
+      ghost.setAttribute("transform", `translate(${across(x)} ${title === "First line" ? rowOfFirst() : 17})`);
       scale.append(ghost);
+      name.tell(scale.getBoundingClientRect().left + across(x), x);
     };
     const up = (m) => {
       target.removeEventListener("pointermove", move);
       target.removeEventListener("pointerup", up);
+      target.removeEventListener("pointercancel", up);
       ghost.remove();
-      if (moved) done(at(m), m);
+      name.end(moved);
+      if (moved && m.type === "pointerup") done(at(m), m);
     };
     target.addEventListener("pointermove", move);
     target.addEventListener("pointerup", up);
+    target.addEventListener("pointercancel", up);
   }
 
-  const handle = (x, y, title, path, done) => {
+  /** `place` is where the pointer can take it: x, y, width and height from its point on the scale. In Modern a margin
+      has its `name` beside it, on that side, which can be dragged as well. */
+  const handle = (x, y, title, path, done, place = [-6, -1, 12, 11], name = 0) => {
+    const [left, top, width, height] = place;
     const g = svg("g", {
       transform: `translate(${across(x)} ${y})`, class: "handle", tabindex: 0, role: "slider",
       "aria-valuemin": 0, "aria-valuemax": shown.width, "aria-valuenow": x, "aria-valuetext": +(x / shown.number).toFixed(2),
-    }, svg("title", {}, say(title)), svg("rect", { x: -6, y: -1, width: 12, height: 11 }), svg("path", { d: path }));
-    g.addEventListener("pointerdown", (e) => drag(e, done, path));
+    }, svg("title", {}, say(title)), svg("rect", { x: left, y: top, width, height }), svg("path", { d: path }));
+    if (name) {
+      g.append(svg("text", { class: "name", x: 10 * name, y: 9, "text-anchor": name < 0 ? "end" : "start", "aria-hidden": true }, say(title)));
+    }
+    g.addEventListener("pointerdown", (e) => drag(e, done, path, title, x));
     // The arrows move it as far as a drag would at least, with Option a point; Delete takes a tab away.
     g.addEventListener("keydown", (e) => {
       const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
@@ -165,6 +198,23 @@ export function buildRuler(place, act) {
     });
     return g;
   };
+  /** The names go where there is no room for them: off the scale, or over a tab. */
+  function fitNames() {
+    const { width } = scale.getBoundingClientRect();
+    const box = (e) => e.getBoundingClientRect();
+    const start = box(scale).left;
+    const others = [...scale.querySelectorAll(".handle rect")].map(box);
+    for (const name of scale.querySelectorAll(".name")) {
+      const { left, right, top, bottom } = box(name);
+      const own = box(name.parentNode.querySelector("rect"));
+      const covers = (r) => r.left !== own.left && r.left < right && r.right > left && r.top < bottom - 5 && r.bottom > top + 5;
+      if (left < start || right > start + width || others.some(covers)) name.remove();
+    }
+  }
+
+  const isClassic = () => document.documentElement.dataset.appearance === "classic";
+  const rowOfFirst = () => (isClassic() ? 23 : 26);
+
   /** The ruler is drawn anew after each change: the nearest of that name has the keyboard, or of all. The name may
       be in the language already. */
   function focusHandle(title, at) {
@@ -196,7 +246,8 @@ export function buildRuler(place, act) {
     if (document.activeElement !== spacing) spacing.number = shown.spacing;
     kind.value = shown.fixed ? "1" : "0";
     // Most keys change nothing here, and what has the keyboard keeps it.
-    const now = JSON.stringify([say("Left margin"), shown, left, zoom, paper.right, place.clientWidth, place.offsetHeight]);
+    const classic = isClassic();
+    const now = JSON.stringify([say("Left margin"), classic, shown, left, zoom, paper.right, place.clientWidth, place.offsetHeight]);
     if (now === drawnAs) return;
     drawnAs = now;
     lead(paper);
@@ -222,12 +273,16 @@ export function buildRuler(place, act) {
       parts.push(handle(t.at, 17, TABS[t.kind][0], TABS[t.kind][1], (to, e) =>
         act((s) => s.call("ruler_tab", t.at, to ?? -1, t.kind, held(e)))));
     }
+    // In Modern they are easier to take: the first line's has a row of its own, below the left margin's.
+    const [wide, below] = classic ? [] : [[-9, -1, 18, 10], [-9, 0, 18, 12]];
+    const round = classic ? "M0 0a3 3 0 1 0 .1 0z" : "M0 0a4 4 0 1 0 .1 0z";
     parts.push(
-      handle(shown.right, 17, "Right margin", "M0 0l5 7h-10z", marker(2)),
-      handle(shown.left, 17, "Left margin", "M0 0l5 7h-10z", marker(0)),
-      handle(shown.first, 23, "First line", "M0 0a3 3 0 1 0 .1 0z", marker(1)),
+      handle(shown.right, 17, "Right margin", "M0 0l5 7h-10z", marker(2), wide, classic ? 0 : 1),
+      handle(shown.left, 17, "Left margin", "M0 0l5 7h-10z", marker(0), wide, classic ? 0 : -1),
+      handle(shown.first, rowOfFirst(), "First line", round, marker(1), below, classic ? 0 : 1),
     );
     scale.replaceChildren(...parts);
+    if (!classic) fitNames();
     if (had) focusHandle(had.firstChild.textContent, +had.getAttribute("aria-valuenow"));
     align.forEach((b, k) => (b.ariaPressed = k === shown.alignment));
   };

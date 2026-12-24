@@ -249,7 +249,7 @@ for (const scale of [1, 2]) {
 pageTest("the ruler stands over the page, and goes in the same steps", async (tab) => {
   await tab.type("Alpha");
   const handle = async (title) => {
-    const box = await tab.page.locator("#ruler .handle").filter({ hasText: title }).first().boundingBox();
+    const box = await tab.page.locator("#ruler .handle").filter({ hasText: title }).locator("rect").first().boundingBox();
     return [box.x + box.width / 2, box.y + box.height / 2];
   };
   for (const [size, by] of [[50, 9], [75, 9], [150, 9], [200, -4.5]]) {

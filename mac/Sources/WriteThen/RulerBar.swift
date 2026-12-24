@@ -4,7 +4,7 @@ import Core
 /// The ruler: buttons for alignment, tabs and line spacing, over a scale with the margins'
 /// markers and the tab stops.
 final class RulerBar: NSView, NSTextFieldDelegate {
-    static var height: Double { Look.isClassic ? 68 : 62 }
+    static var height: Double { Look.isClassic ? 68 : 69 }
 
     /// Does something to the document.
     var act: (((Session) -> Void) -> Void)?
@@ -337,7 +337,7 @@ final class RulerHandle: KeyView {
 
 /// The scale in inches or centimetres. Its places are points from the ruler's 0, as the core gives them.
 final class RulerScale: NSView {
-    static let height = 31.0
+    static var height: Double { Look.isClassic ? 31 : 38 }
 
     enum Thing {
         case marker(Session.Marker)
@@ -388,7 +388,7 @@ final class RulerScale: NSView {
             addSubview(handle)
         }
         for (handle, (thing, place)) in zip(handles, now) {
-            handle.take(thing, at: place, path(thing, at: place).bounds.integral.insetBy(dx: -2, dy: -1))
+            handle.take(thing, at: place, reach(thing, at: place))
         }
         // What has the keyboard is somewhere else in the row now, or another one is the nearest.
         if let title { focus(title, at: place) }
@@ -432,7 +432,10 @@ final class RulerScale: NSView {
         let x = x(place)
         switch thing {
         case .tab(let shape, _): return shape.path(at: CGPoint(x: x, y: 17))
-        case .marker(.firstLine): return NSBezierPath(ovalIn: NSRect(x: x - 3, y: 24, width: 6, height: 6))
+        case .marker(.firstLine):
+            // In Modern it has a row of its own, below the left margin's.
+            let circle = Look.isClassic ? NSRect(x: x - 3, y: 24, width: 6, height: 6) : NSRect(x: x - 4, y: 27, width: 8, height: 8)
+            return NSBezierPath(ovalIn: circle)
         case .marker:
             let path = NSBezierPath()
             path.move(to: NSPoint(x: x, y: 17))
@@ -440,6 +443,33 @@ final class RulerScale: NSView {
             path.line(to: NSPoint(x: x - 5, y: 24))
             path.close()
             return path
+        }
+    }
+
+    /// Where the pointer can take it: in Modern the margins' have more room round them.
+    private func reach(_ thing: Thing, at place: Double) -> NSRect {
+        let drawn = path(thing, at: place).bounds.integral
+        guard !Look.isClassic, !thing.isTab else { return drawn.insetBy(dx: -2, dy: -1) }
+        if case .marker(.firstLine) = thing { return NSRect(x: drawn.midX - 9, y: 26, width: 18, height: 12) }
+        return NSRect(x: drawn.midX - 9, y: 16, width: 18, height: 10)
+    }
+
+    private var small: [NSAttributedString.Key: Any] { [.font: Look.now.numberFont, .foregroundColor: Look.now.numbers] }
+
+    /// In Modern the margins' names stand beside them, where there is room, and can be dragged as well.
+    private var names: [(thing: Thing, place: Double, text: String, frame: NSRect)] {
+        guard !Look.isClassic else { return [] }
+        let all = things
+        return all.compactMap { thing, place in
+            guard case .marker(let marker) = thing else { return nil }
+            let text = thing.title.said
+            let size = text.size(withAttributes: small)
+            let own = reach(thing, at: place)
+            let frame = NSRect(
+                x: marker == .left ? own.minX - size.width - 1 : own.maxX + 1, y: own.midY - size.height / 2,
+                width: size.width, height: size.height)
+            let covers = all.contains { other, at in other.isTab && reach(other, at: at).intersects(frame.insetBy(dx: 0, dy: 3)) }
+            return frame.minX < 0 || frame.maxX > bounds.width || covers ? nil : (thing, place, text, frame)
         }
     }
 
@@ -470,18 +500,32 @@ final class RulerScale: NSView {
             }
         }
         for (thing, place) in things { Look.fill(path(thing, at: place), look.ink) }
-        if let dragged, let at = dragged.at { Look.fill(path(dragged.thing, at: at), look.accent) }
+        guard let dragged else {
+            for name in names { name.text.draw(at: name.frame.origin, withAttributes: small) }
+            return
+        }
+        guard let at = dragged.at else { return }
+        Look.fill(path(dragged.thing, at: at), look.accent)
+        guard !Look.isClassic else { return }
+        // What is held has its name and its place beside it.
+        let text = "\(dragged.thing.title.said) \(ruler.inNumbers(at).said)"
+        var held = small
+        held[.foregroundColor] = look.accent
+        let size = text.size(withAttributes: held)
+        text.draw(at: NSPoint(x: max(0, min(x(at) + 12, bounds.width - size.width - 4)), y: 25), withAttributes: held)
     }
 
     override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         // The one drawn last lies on top.
-        let hit = things.last { path($0.0, at: $0.1).bounds.insetBy(dx: -2, dy: -1).contains(p) }
-        if let hit { drag(hit.0, from: event) }
+        let hit = things.last { reach($0.0, at: $0.1).contains(p) } ?? names.first { $0.frame.contains(p) }.map { ($0.thing, $0.place) }
+        guard let hit else { return }
+        // In Modern what was taken beside the mark, or by its name, moves as far as the pointer does.
+        drag(hit.0, from: event, grip: Look.isClassic ? 0 : p.x - x(hit.1))
     }
 
     /// Follows the mouse until it is let go, and gives the core where that is.
-    func drag(_ thing: Thing, from down: NSEvent) {
+    func drag(_ thing: Thing, from down: NSEvent, grip: Double = 0) {
         guard let window, let ruler else { return }
         var moved = false
         var last = down
@@ -490,19 +534,19 @@ final class RulerScale: NSView {
             let start = down.locationInWindow
             moved = moved || hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y) > 2
             if event.type == .leftMouseUp { break }
-            dragged = moved ? (thing, place(of: event, on: ruler)) : nil
+            dragged = moved ? (thing, place(of: event, on: ruler, grip)) : nil
             needsDisplay = true
         }
         dragged = nil
         needsDisplay = true
         guard moved else { return }
-        drop(thing, at: place(of: last, on: ruler), held: last.modifierFlags)
+        drop(thing, at: place(of: last, on: ruler, grip), held: last.modifierFlags)
     }
 
-    private func place(of event: NSEvent, on ruler: Format.Ruler) -> Double? {
+    private func place(of event: NSEvent, on ruler: Format.Ruler, _ grip: Double) -> Double? {
         let p = convert(event.locationInWindow, from: nil)
         guard p.y > -12, p.y < bounds.height + 12 else { return nil }
-        let place = (p.x - x(0)) / zoom
+        let place = (p.x - grip - x(0)) / zoom
         let free = event.modifierFlags.contains(.option)
         // What is dragged shows where it will land.
         return min(max(free ? place.rounded() : ruler.stepped(place), 0), ruler.width)

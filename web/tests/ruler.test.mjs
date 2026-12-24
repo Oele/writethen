@@ -6,7 +6,7 @@ async function middle(tab, what) {
   const box = await what.boundingBox();
   return [box.x + box.width / 2, box.y + box.height / 2];
 }
-const handle = (tab, title) => middle(tab, tab.page.locator("#ruler .handle").filter({ hasText: title }).first());
+const handle = (tab, title) => middle(tab, tab.page.locator("#ruler .handle").filter({ hasText: title }).locator("rect").first());
 const by = ([x, y], across) => [x + across, y];
 
 pageTest("the margins, a tab and the alignment", async (tab) => {
@@ -38,7 +38,7 @@ pageTest("the margins, a tab and the alignment", async (tab) => {
 /** Where the text of each line starts, on a ruler with a decimal tab at 90 points. */
 async function amounts(tab) {
   // The right margin is the last of them, by its place and not by its name.
-  const handles = await tab.page.locator("#ruler .handle").all();
+  const handles = await tab.page.locator("#ruler .handle rect").all();
   const right = (await Promise.all(handles.map((one) => middle(tab, one)))).reduce((a, b) => (b[0] > a[0] ? b : a));
   const { right: margin } = await tab.ruler();
   await tab.drag(await middle(tab, tab.page.locator("#ruler .well").nth(3)), by(right, 90 - margin));
@@ -299,4 +299,46 @@ pageTest("on a wide screen the ruler's buttons begin over the paper, and the tab
   await tab.answer("OK");
   const [bar, first] = await page.evaluate(() => ["#ruler", "#ruler button"].map((s) => document.querySelector(s).getBoundingClientRect().left));
   assert.equal(first - bar, 8, "in Classic they begin at the window's edge");
+});
+
+pageTest("the margins' marks have their names beside them, and the first line's is easy to take", async (tab) => {
+  await tab.page.setViewportSize({ width: 1200, height: 800 });
+  const names = () => tab.page.locator("#ruler .name").allTextContents();
+  const held = tab.page.locator("#ruler .held");
+  const { mouse } = tab.page;
+  await tab.type("Alpha");
+  await becomes("their names", names, ["Right margin", "Left margin", "First line"]);
+  // From below the circle and beside it, as a hand comes.
+  const [x, y] = await handle(tab, "First line");
+  await mouse.move(x + 7, y + 4);
+  await mouse.down();
+  await mouse.move(x + 25, y + 4);
+  await mouse.move(x + 43, y + 4);
+  assert.equal(await held.textContent(), "First line 1.5");
+  assert.equal(await tab.page.locator("#ruler .name").first().isVisible(), false);
+  await mouse.up();
+  await becomes("the first line alone", async () => { const r = await tab.ruler(); return [r.left, r.first]; }, [72, 108]);
+  assert.equal(await held.count(), 0);
+  // A name can be dragged as well.
+  const name = await middle(tab, tab.page.locator("#ruler .name", { hasText: "Right margin" }));
+  await tab.drag(name, by(name, -72));
+  await becomes("the right margin", async () => (await tab.ruler()).right, 468);
+  // A finger that touches a tab is told what it is.
+  await tab.page.evaluate(() => {
+    const tab = [...document.querySelectorAll("#ruler .handle")].find((g) => g.textContent.includes("Left tab"));
+    const { left, top } = tab.querySelector("rect").getBoundingClientRect();
+    tab.setPointerCapture = () => {};
+    for (const type of ["pointerdown", "pointerup"]) {
+      tab.dispatchEvent(new PointerEvent(type, { pointerType: "touch", pointerId: 5, clientX: left + 6, clientY: top + 4, bubbles: true }));
+    }
+  });
+  assert.equal(await held.textContent(), "Left tab");
+  await held.waitFor({ state: "detached" });
+  // There is no room for them in a narrow window, and none in Classic.
+  await tab.page.setViewportSize({ width: 500, height: 800 });
+  await becomes("only what fits", async () => (await names()).includes("Right margin"), false);
+  await tab.page.setViewportSize({ width: 1200, height: 800 });
+  await tab.look("Classic");
+  await becomes("none in Classic", names, []);
+  assert.equal(await tab.page.locator("#ruler .scale").evaluate((scale) => scale.clientHeight), 30);
 });

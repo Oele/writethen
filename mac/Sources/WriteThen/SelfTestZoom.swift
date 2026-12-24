@@ -294,10 +294,11 @@ extension SelfTest {
             return expect(false, "a tab on the ruler: \(tabs())")
         }
         let (page, clip) = (controller.page, controller.page.enclosingScrollView?.contentView.bounds ?? .zero)
+        var row = 21.0
         let event = { (kind: NSEvent.EventType, place: Double) in
             let x = page.inView(NSPoint(x: controller.format.ruler.origin + place, y: 0)).x - clip.minX
             return NSEvent.mouseEvent(
-                with: kind, location: scale.convert(NSPoint(x: x, y: 21), to: nil), modifierFlags: [], timestamp: 0,
+                with: kind, location: scale.convert(NSPoint(x: x, y: row), to: nil), modifierFlags: [], timestamp: 0,
                 windowNumber: scale.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
         }
         NSApp.postEvent(event(.leftMouseDragged, 216), atStart: false)
@@ -306,6 +307,16 @@ extension SelfTest {
         expect(tabs() == [216], "dragged at 200 %: \(tabs())")
         picture(controller, "5-zoom-200")
         controller.act { $0.dragTab(from: 216, to: nil, kind: 0) }
+        guard !Look.isClassic else { return }
+        // The first line's mark has a row of its own, and is taken beside it as well: eight pixels here.
+        let before = controller.format.ruler
+        row = 35
+        NSApp.postEvent(event(.leftMouseDragged, before.first + 40), atStart: false)
+        NSApp.postEvent(event(.leftMouseUp, before.first + 40), atStart: false)
+        scale.mouseDown(with: event(.leftMouseDown, before.first + 4))
+        let now = controller.format.ruler
+        expect(now.first == before.first + 36 && now.left == before.left, "the first line alone: \(before.first) to \(now.first)")
+        controller.act { $0.key("alt+z") }
     }
 
     /// Where the page is small a picture's handles are as large as ever, and the picture follows the hand.

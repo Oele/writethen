@@ -221,7 +221,7 @@ picture("tabs", { menus: true, height: 420 }, async (tab, texts) => {
   const middle = async (what) => { const b = await what.boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
   const left = await said(tab, "Left tab");
   for (let n = 0; n < 3; n++) {
-    const at = await middle(page.locator("#ruler .handle").filter({ hasText: left }).first());
+    const at = await middle(page.locator("#ruler .handle").filter({ hasText: left }).locator("rect").first());
     await tab.drag(at, [at[0], at[1] + 150]);
   }
   const from = await middle(page.locator("#ruler .well").nth(3));

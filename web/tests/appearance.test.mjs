@@ -105,7 +105,7 @@ pageTest("Classic: the ruler goes with the page, and the keyboard's place shows"
   const left = (name) => tab.page.locator(name).first().evaluate((e) => e.getBoundingClientRect().left);
   const zero = await left("#ruler .paper");
   assert.equal(zero, (await left("#view")) + (await tab.view()).pages[0].x, "0 on the ruler is the paper's left edge");
-  const handle = await tab.page.locator("#ruler .handle").filter({ hasText: "Left margin" }).boundingBox();
+  const handle = await tab.page.locator("#ruler .handle").filter({ hasText: "Left margin" }).locator("rect").boundingBox();
   const from = [handle.x + handle.width / 2, handle.y + handle.height / 2];
   await tab.drag(from, [from[0] + 36, from[1]]);
   await becomes("the left margin", async () => (await tab.ruler()).left, 108);
