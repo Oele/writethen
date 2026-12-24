@@ -68,10 +68,12 @@ impl<M: Metrics> Session<M> {
     pub fn guesses_here(&self) -> Vec<String> {
         let wrong = |word: &str| !self.is_spelled(word);
         let Some((from, _, word)) = self.word_here().filter(|w| wrong(&w.2)) else { return Vec::new() };
+        // Names tell nothing, and short words are the same in many languages.
+        let tells = |word: &str| word.chars().count() > 3 && word.chars().all(char::is_lowercase);
         let mut others = self.words_of(from.paragraph);
-        others.retain(|other| other.0 != from);
+        others.retain(|other| other.0 != from && tells(&other.2));
         let unknown = others.iter().filter(|other| wrong(&other.2)).count();
-        if self.spelling.words.is_empty() || unknown * 2 > others.len() {
+        if self.spelling.words.is_empty() || unknown > 1 && unknown * 3 > others.len() {
             return Vec::new();
         }
         let mut guesses = spelling::guesses(&word, &self.spelling.words);
@@ -241,5 +243,30 @@ mod tests {
         let mut s = with("vos");
         s.set_words(words());
         assert_eq!(s.guesses_here(), ["vow"], "a word alone may be a mistake");
+    }
+
+    /// A Dutch paragraph and an English one in the same document, with either list. The user's own words go
+    /// with the user, whichever it is.
+    #[test]
+    fn a_paragraph_in_the_other_language() {
+        let mut s = with("We hebben gisteren de trein gemist, maar het feest was erg gezelig");
+        let dutch = s.selection;
+        s.type_text("\rWe missed our train again, but the party was great and we had some wonderfull");
+        let english = s.selection;
+        let lists = [include_str!("../../../words/dutch.txt"), include_str!("../../../words/english.txt")];
+        for (k, list) in lists.into_iter().enumerate() {
+            s.set_words(Words::parse(list).into());
+            let first = [dutch, english].map(|at| {
+                s.select(at);
+                s.guesses_here().first().cloned()
+            });
+            let want = [Some("gezellig".to_owned()), Some("wonderfully".to_owned())];
+            assert_eq!((&first[k], &first[1 - k]), (&want[k], &None));
+        }
+        s.set_learned_words(["zork", "-party"].into_iter());
+        for list in lists {
+            s.set_words(Words::parse(list).into());
+            assert!(s.is_spelled("zork") && !s.is_spelled("party"));
+        }
     }
 }

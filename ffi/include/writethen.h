@@ -300,7 +300,9 @@ void wt_clear(WtSession *session);
 char *wt_count_json(WtSession *session);
 
 /* The Check Spelling window (Edit ▸ Check Spelling…). wt_words_new reads a word list, UTF-8 with a
-   word on each line (words/english.txt); sessions share it and keep it after wt_words_free.
+   word on each line (words/english.txt, or words/dutch.txt, which says itself that it is Dutch: then
+   compounds of its words are right too, and the guesses go by Dutch spelling); sessions share it and
+   keep it after wt_words_free. What was learned stays when a session gets another list.
    wt_words_count: how many words a text of the user's has as such a list, to go after the others;
    0 if it is something else.
    wt_spelling: 0 opens the window, 1 is Check, 2 Ignore, 3 Learn, 4 Forget, 5 its check box Check

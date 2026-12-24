@@ -1,0 +1,180 @@
+//! Check Spelling in Dutch, which WriteNow did not have. words/dutch.txt has the words, and marks at those
+//! that compounds are made of (words/make_dutch.py says how they were found).
+
+use super::{Words, changes, mark};
+
+/// Two vowels that would be read as one sound: a compound has a hyphen between them ("zee-eend").
+const CLASH: [&str; 16] =
+    ["aa", "ae", "ai", "au", "ee", "ei", "eu", "ie", "ii", "ij", "oe", "oi", "oo", "ou", "ui", "uu"];
+/// Two letters for one vowel, after which an s is written without an apostrophe ("cadeaus").
+const DIGRAPHS: [&str; 12] = ["aa", "au", "ee", "ei", "eu", "ie", "ij", "oe", "oo", "ou", "ui", "uu"];
+const VOWELS: &str = "aeiouyáàâäéèêëíìîïóòôöúùûü";
+
+/// What sounds the same or nearly so, or is often taken for it: the first guesses have either in the place
+/// of the other.
+const ALIKE: [(&str, &str); 39] = [
+    ("d", "t"),
+    ("dt", "d"),
+    ("dt", "t"),
+    ("ei", "ij"),
+    ("ou", "au"),
+    ("ouw", "ou"),
+    ("auw", "au"),
+    ("ch", "g"),
+    ("ch", "k"),
+    ("sch", "sg"),
+    ("sch", "s"),
+    ("sch", "sj"),
+    ("s", "z"),
+    ("f", "v"),
+    ("b", "p"),
+    ("c", "k"),
+    ("c", "s"),
+    ("qu", "kw"),
+    ("x", "ks"),
+    ("ph", "f"),
+    ("th", "t"),
+    ("ng", "n"),
+    ("i", "ie"),
+    ("i", "y"),
+    ("ie", "y"),
+    ("ij", "y"),
+    ("u", "oe"),
+    ("eu", "u"),
+    ("eau", "o"),
+    ("eau", "oo"),
+    ("e", "en"),
+    ("s", "'s"),
+    ("isch", "ies"),
+    ("lijk", "lik"),
+    ("tie", "sie"),
+    ("s", "sie"),
+    ("ctie", "xie"),
+    ("ies", "y's"),
+    ("kado", "cadeau"),
+];
+/// Letters that are the same but for what is on or under them.
+const SAME: [&str; 9] = ["aàáâä", "eèéêë", "iìíîï", "oòóôö", "uùúûü", "cç", "nñ", "2²", "3³"];
+
+/// Whether a word is right, given in lower case and as it is written.
+pub(super) fn is_right(words: &Words, word: &str, written: &str) -> bool {
+    // "IJs", and not what a keyboard makes of it.
+    let half_digraph = written.starts_with("Ij") && !words.written(word).starts_with("Ij");
+    // "veiligheids-" of "veiligheids- en gezondheidsregels".
+    let part = || written.ends_with('-') && words.entry(word).is_some_and(|e| e.has(mark::FIRST));
+    !half_digraph && knows(words, word, written.contains(char::is_uppercase)) || part()
+}
+
+/// Whether there is such a word, given in lower case; `capital` is whether it had one, for a name needs it.
+pub(super) fn knows(words: &Words, word: &str, capital: bool) -> bool {
+    if let Some(entry) = words.entry(word)
+        && !entry.has(mark::PART)
+    {
+        return !entry.has(mark::SLIP) && (capital || !entry.has(mark::CAPITAL));
+    }
+    is_compound(words, word) || has_apostrophe(words, word, capital) || is_number(word)
+}
+
+/// "foto's", "baby's" and "tv's".
+fn has_apostrophe(words: &Words, word: &str, capital: bool) -> bool {
+    word.strip_suffix("'s").is_some_and(|stem| {
+        let vowel = stem.ends_with(['a', 'i', 'o', 'u', 'y']) && !DIGRAPHS.iter().any(|d| stem.ends_with(d));
+        (vowel || !stem.contains(|c| VOWELS.contains(c))) && knows(words, stem, capital)
+    })
+}
+
+/// "5", "5e" and "20ste".
+fn is_number(word: &str) -> bool {
+    let end = word.trim_start_matches(|c: char| c.is_ascii_digit());
+    end.len() < word.len() && ["", "e", "de", "ste"].contains(&end)
+}
+
+/// Whether a word is one or two first parts and a last part.
+fn is_compound(words: &Words, word: &str) -> bool {
+    let last = |part: &str| words.entry(part).is_some_and(|e| e.has(mark::LAST));
+    seams(words, word).any(|i| {
+        let rest = &word[i..];
+        last(rest) || seams(words, rest).any(|j| j > 3 && last(&rest[j..]))
+    })
+}
+
+/// Where a first part ends and another part may start.
+fn seams<'a>(words: &'a Words, word: &'a str) -> impl Iterator<Item = usize> {
+    words.starts(word).filter(|(_, entry)| entry.has(mark::FIRST)).map(|(end, _)| end).filter(move |&i| {
+        let clash = |two: &&str| word[..i].ends_with(&two[..1]) && word[i..].starts_with(&two[1..]);
+        i < word.len() && !CLASH.iter().any(clash)
+    })
+}
+
+/// The guesses for a word in lower case, the likeliest first: two letters swapped, then what sounds alike,
+/// then the other changes of one letter, in the order they have in English. If none of that is a word, two
+/// things that sound alike. Names stand behind the other words, but a longer word that only lacks its
+/// capital does not: "Amsterdam".
+pub(super) fn guesses(letters: &str, words: &Words) -> Vec<String> {
+    let is_name = |word: &str| words.entry(word).is_some_and(|e| e.has(mark::CAPITAL));
+    let right = |word: &str| match word.split_once('-') {
+        Some((a, b)) => a.len() > 2 && b.len() > 2 && knows(words, a, true) && knows(words, b, true),
+        None => knows(words, word, true),
+    };
+    let (mut found, mut names) = (Vec::new(), Vec::new());
+    let mut add = |mut changed: Vec<String>| {
+        changed.retain(|w| right(w));
+        // The list's own words stand before compounds of them.
+        changed.sort_unstable_by_key(|w| (words.entry(w).is_none(), w.clone()));
+        for word in changed {
+            let behind = is_name(&word) && (word != letters || word.chars().count() < 5);
+            if !found.contains(&word) && !names.contains(&word) {
+                if behind { &mut names } else { &mut found }.push(word);
+            }
+        }
+        found.len() + names.len()
+    };
+    let [mut swapped, put_in, left_out, other] = changes(letters);
+    // Not two that are the same.
+    swapped.retain(|w| w != letters);
+    let alike = alike(letters);
+    let mut count = 0;
+    for changed in [swapped, alike.clone(), vec![letters.to_owned()], put_in, left_out, other] {
+        count = add(changed);
+    }
+    if count == 0 {
+        add(alike.iter().flat_map(|w| self::alike(w)).collect());
+    }
+    found.append(&mut names);
+    found
+}
+
+/// A word with one thing in it written as another that sounds alike: one of the pairs, a letter doubled
+/// or a double one single, or a hyphen between two vowels.
+fn alike(word: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for (a, b) in ALIKE.iter().flat_map(|&(a, b)| [(a, b), (b, a)]) {
+        out.extend(word.match_indices(a).map(|(i, _)| [&word[..i], b, &word[i + a.len()..]].concat()));
+    }
+    for (i, c) in word.char_indices() {
+        for other in SAME.iter().filter(|s| s.contains(c)).flat_map(|s| s.chars()).filter(|&o| o != c) {
+            out.push(format!("{}{other}{}", &word[..i], &word[i + c.len_utf8()..]));
+        }
+    }
+    let clash = |i: &usize| CLASH.iter().any(|two| word[i - 1..].starts_with(two));
+    out.extend(
+        (1..word.len())
+            .filter(|&i| word.is_char_boundary(i - 1))
+            .filter(clash)
+            .map(|i| [&word[..i], "-", &word[i..]].concat()),
+    );
+    let mut before = None;
+    for (i, c) in word.char_indices().filter(|(_, c)| c.is_alphabetic()) {
+        let next = i + c.len_utf8();
+        if before == Some(c) {
+            out.push([&word[..i], &word[next..]].concat());
+        } else if !word[next..].starts_with(c) {
+            out.push([&word[..next], &word[i..]].concat());
+        }
+        before = Some(c);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests;

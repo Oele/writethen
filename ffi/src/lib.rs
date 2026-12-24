@@ -1242,7 +1242,8 @@ pub unsafe extern "C" fn wt_count_json(session: *mut WtSession) -> *mut c_char {
 /// A word list for Check Spelling, which sessions can share.
 pub struct WtWords(Arc<Words>);
 
-/// Reads a word list: UTF-8 text with a word on each line, in any order (words/english.txt).
+/// Reads a word list: UTF-8 text with a word on each line, in any order (words/english.txt), or with the
+/// marks of words/dutch.txt.
 ///
 /// # Safety
 /// `list` must be a NUL-terminated string.

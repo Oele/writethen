@@ -999,7 +999,7 @@ impl<M: Metrics> Session<M> {
         self.show_wrong(first);
         if let Some(word) = right {
             (self.spelling.message, self.spelling.dimmed) = ("", 1);
-            self.spelling.guesses.insert(0, word);
+            self.spelling.guesses.insert(0, word.trim_end_matches('-').to_owned());
         }
     }
 
@@ -1041,9 +1041,8 @@ impl<M: Metrics> Session<M> {
 
     fn is_spelled(&self, word: &str) -> bool {
         let s = &self.spelling;
-        spelling::is_right(word, |w| {
-            s.words.has(w) && !s.forgotten.contains(w) || s.learned.contains(w) || s.ignored.contains(w)
-        })
+        let own = |w: &str| s.learned.contains(w) || s.ignored.contains(w);
+        spelling::is_right(word, &s.words, |w| s.forgotten.contains(w), own)
     }
 
     /// Selects a wrong word and gives its guesses, or says that there is none.
