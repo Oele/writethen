@@ -63,6 +63,7 @@ struct Look {
     static var isClassic = Kept.classic {
         didSet {
             guard isClassic != oldValue else { return }
+            MainMenu.shared.takeKeys()
             Panels.renew()
             Preview.renew()
             for window in NSDocumentController.shared.documents.flatMap(\.windowControllers) {

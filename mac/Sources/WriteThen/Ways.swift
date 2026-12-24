@@ -31,10 +31,7 @@ enum Ways {
         switch event.specialKey {
         case .f6? where held.isSubset(of: [.shift, .option]):
             // A style may have the key. With Option it goes on all the same.
-            let styles = controller.session.styles
-            if !held.contains(.option), (styles.paragraph + styles.character).contains(where: { $0.key?.label == "F6" }) {
-                return false
-            }
+            if !held.contains(.option), controller.session.styles.have("F6") { return false }
             go(back: back, from: view, in: controller)
         case .tab?, .backTab?:
             guard byKeys, held.isSubset(of: .shift), let view, let part = parts(of: controller).first(where: { $0.contains(view) }),

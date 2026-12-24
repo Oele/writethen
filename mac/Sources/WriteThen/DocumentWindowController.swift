@@ -315,6 +315,11 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         return (larger ? Zoom.sizes.first { $0 > now } : Zoom.sizes.last { $0 < now }).map { .percent($0) }
     }
 
+    /// By the menu or a key.
+    func zoom(larger: Bool) {
+        if let next = nextZoom(larger: larger) { choose(next) } else { NSSound.beep() }
+    }
+
     /// From the menu: the insertion point stays where it is in the window, or the middle does.
     func choose(_ next: Zoom) {
         let seen = scrollView.contentView.bounds

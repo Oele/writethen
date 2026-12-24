@@ -338,6 +338,8 @@ public struct Styles: Decodable {
     public struct Shown: Decodable { public let paragraph, character: String }
 
     public let paragraph, character: [Style]
+    /// Whether one of them has the key, as "⌘5" or "F6".
+    public func have(_ key: String) -> Bool { (paragraph + character).contains { $0.key?.label == key } }
     public let bar: Shown?
     public let dialog: Dialog?
     public let list: List?

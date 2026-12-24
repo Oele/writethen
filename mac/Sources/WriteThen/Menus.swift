@@ -9,18 +9,32 @@ final class CommandItem: NSMenuItem {
         var title: String?
     }
 
+    struct Key {
+        var sign = ""
+        var shift = false
+    }
+
     let command: (DocumentWindowController) -> Void
     private let look: (DocumentWindowController) -> State
+    private let keys: (classic: Key, modern: Key)
 
-    /// `key` is a letter or sign, with Command; `shift` with Shift as well.
+    /// `key` is a letter or sign, with Command; `shift` with Shift as well. `modern` is its key in Modern, where that
+    /// is another one.
     init(
-        _ title: String, _ key: String = "", shift: Bool = false,
+        _ title: String, _ key: String = "", shift: Bool = false, modern: Key? = nil,
         state: @escaping (DocumentWindowController) -> State = { _ in State() },
         command: @escaping (DocumentWindowController) -> Void
     ) {
-        (self.command, look) = (command, state)
-        super.init(title: title, action: #selector(DocumentWindowController.runCommand), keyEquivalent: key)
-        keyEquivalentModifierMask = shift ? [.command, .shift] : .command
+        let own = Key(sign: key, shift: shift)
+        (self.command, look, keys) = (command, state, (own, modern ?? own))
+        super.init(title: title, action: #selector(DocumentWindowController.runCommand), keyEquivalent: "")
+        takeKey()
+    }
+
+    /// Has the key of the look there is now.
+    func takeKey() {
+        let key = Look.isClassic ? keys.classic : keys.modern
+        (keyEquivalent, keyEquivalentModifierMask) = (key.sign, key.shift ? [.command, .shift] : .command)
     }
 
     required init(coder: NSCoder) { fatalError("made in code") }
@@ -54,6 +68,11 @@ final class MainMenu: NSObject, NSMenuDelegate {
         for menu in [fonts, paragraphStyles, characterStyles, sizes] { menu.delegate = self }
     }
 
+    /// The appearance has been changed: Modern has the keys of today for a few commands.
+    func takeKeys() {
+        for item in bar.items.flatMap({ $0.submenu?.items ?? [] }) { (item as? CommandItem)?.takeKey() }
+    }
+
     private func add(_ menu: NSMenu) {
         let item = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
         item.submenu = menu
@@ -83,10 +102,10 @@ final class MainMenu: NSObject, NSMenuDelegate {
     }
 
     private func item(
-        _ title: String, _ key: String = "", shift: Bool = false,
+        _ title: String, _ key: String = "", shift: Bool = false, modern: CommandItem.Key? = nil,
         checked: @escaping (DocumentWindowController) -> Bool = { _ in false }, _ change: @escaping (Session) -> Void
     ) -> NSMenuItem {
-        CommandItem(title, key, shift: shift, state: { .init(checked: checked($0)) }) { $0.act(change) }
+        CommandItem(title, key, shift: shift, modern: modern, state: { .init(checked: checked($0)) }) { $0.act(change) }
     }
 
     /// An item whose title looks as what it does to the text.
@@ -179,7 +198,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
             item("Table to Text") { $0.tableToText() }, line,
             item("Insert Page #") { $0.insert(.pageNumber) },
             CommandItem("Insert Date/Time…") { Dialogs.date($0) },
-            item("Insert Soft Hyphen", "-") { $0.insert(.softHyphen) }, line,
+            item("Insert Soft Hyphen", "-", modern: CommandItem.Key(sign: "-", shift: true)) { $0.insert(.softHyphen) }, line,
             CommandItem("Insert Horizontal Line…") { Dialogs.line($0) }, line,
             item("Page Break", "b", shift: true) { $0.insert(.pageBreak) },
             item("Column Break") { $0.insert(.columnBreak) },
@@ -292,21 +311,27 @@ final class MainMenu: NSObject, NSMenuDelegate {
             ) { $0.act { $0.toggleGraphics() } }, line,
             CommandItem("Go to Selection") { $0.act { $0.goToSelection() } },
             CommandItem("Go to Page…", "g", shift: true) { Dialogs.page($0) }, line,
-            CommandItem("Zoom In", ".", shift: true, state: { .init(enabled: $0.nextZoom(larger: true) != nil) }) { window in
-                if let next = window.nextZoom(larger: true) { window.choose(next) }
-            },
-            CommandItem("Zoom Out", ",", shift: true, state: { .init(enabled: $0.nextZoom(larger: false) != nil) }) { window in
-                if let next = window.nextZoom(larger: false) { window.choose(next) }
-            },
+            zooming("Zoom In", ".", modern: "+", larger: true), zooming("Zoom Out", ",", modern: "-", larger: false),
             holding(sizes),
         ])
+    }
+
+    private func zooming(_ title: String, _ key: String, modern: String, larger: Bool) -> NSMenuItem {
+        CommandItem(
+            title, key, shift: true, modern: CommandItem.Key(sign: modern), state: { .init(enabled: $0.nextZoom(larger: larger) != nil) }
+        ) { $0.zoom(larger: larger) }
     }
 
     /// View ▸ Zoom, also for the pop-up in the window's title bar. The present one stands among the others, also when a
     /// hand has made it.
     func zooms(_ front: DocumentWindowController?) -> [NSMenuItem] {
+        // It shows here, and PageView takes it.
+        let whole = front?.session.styles.have("⌘0") == true ? "" : "0"
         let choice = { (zoom: Zoom) in
-            CommandItem(zoom.title, state: { .init(checked: $0.zoom == zoom) }) { $0.choose(zoom) }
+            CommandItem(
+                zoom.title, modern: CommandItem.Key(sign: zoom == .percent(100) ? whole : ""),
+                state: { .init(checked: $0.zoom == zoom) }
+            ) { $0.choose(zoom) }
         }
         var sizes = Set(Zoom.sizes)
         if case .percent(let now)? = front?.zoom { sizes.insert(now) }
@@ -319,7 +344,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
             usual("Minimize", #selector(NSWindow.performMiniaturize)),
             usual("Zoom", #selector(NSWindow.performZoom)), line,
             CommandItem("Clean Up Windows…") { Windows.ask($0) },
-            CommandItem("Send Window Behind", "=", state: { _ in .init(enabled: Windows.all.count > 1) }) {
+            CommandItem("Send Window Behind", "=", modern: CommandItem.Key(), state: { _ in .init(enabled: Windows.all.count > 1) }) {
                 Windows.sendBehind($0)
             }, line,
             usual("Bring All to Front", #selector(NSApplication.arrangeInFront)),

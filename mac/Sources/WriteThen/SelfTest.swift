@@ -1327,7 +1327,7 @@ final class SelfTest {
         opened(fonts, "menu-font")
         let off = fonts?.items.filter { !$0.isEnabled && !$0.isSeparatorItem }.count
         expect(off == 0, "the Font menu can be used: \(off ?? -1) off, the program in front: \(NSApp.isActive)")
-        zoomKeys(controller)
+        keysOfToday(controller)
     }
 
     /// The guide speaks of every command here, with the key it has, and opens from Help.
@@ -1337,14 +1337,7 @@ final class SelfTest {
         let read = { (name: String) in try String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8) }
         let bold = try names.filter { $0 != "keys.html" }.flatMap { try read($0).components(separatedBy: "<b>").dropFirst() }
         let named = Set(bold.compactMap { $0.components(separatedBy: "</b>").first?.components(separatedBy: " ▸ ").last })
-        // The rows of the table that pictures.sh made from the page's menus: a key, and the command.
         let table = try read("keys.html").components(separatedBy: "<!-- end of keys -->")[0].split(separator: "\n")
-        var keys: [String: String] = [:]
-        for row in table where row.hasPrefix("<tr><td><kbd") {
-            let parts = row.replacingOccurrences(of: "<[^>]*>", with: "\t", options: .regularExpression).split(separator: "\t")
-            keys[String(parts[1])] = String(parts[0])
-        }
-        expect(keys.count > 30, "\(keys.count) keys in the guide")
         var there: [String: String] = [:]
         var unnamed: [String] = []
         func look(_ menu: NSMenu, _ above: String) {
@@ -1372,14 +1365,29 @@ final class SelfTest {
                 if isOwn, !title.hasSuffix(" Point"), !title.hasSuffix("%"), !named.contains(title) { unnamed.append(title) }
             }
         }
-        MainMenu.shared.bar.items.compactMap(\.submenu).forEach { look($0, "") }
-        expect(unnamed.isEmpty, "commands that the guide does not name: \(unnamed)")
         // The panels that a step before has used give some items another name, which has the same key.
         let other = ["Find Next": "Find/Replace…", "Check Next": "Check Spelling…", "Text to Table…": "Insert Table…",
                      "Hide Markers": "Show Markers", "Hide Invisibles": "Show Invisibles"]
-        let found = Dictionary(there.map { (other[$0.key] ?? $0.key, $0.value) }, uniquingKeysWith: { first, _ in first })
-        let wrong = keys.filter { found[$0.key] != $0.value }.map { "\($0.key) \($0.value), here \(found[$0.key] ?? "none")" }
-        expect(wrong.isEmpty, "keys that are others in the guide: \(wrong)")
+        for name in ["Classic", "Modern"] {
+            Look.isClassic = name == "Classic"
+            // The rows of the table that pictures.sh made from the page's menus: a key, the command, and the look that
+            // it is for, if the key is not the same in both.
+            var (keys, elsewhere): ([String: String], Set<String>) = ([:], [])
+            for row in table where row.hasPrefix("<tr><td><kbd") {
+                let parts = row.replacingOccurrences(of: "<[^>]*>", with: "\t", options: .regularExpression)
+                    .split(separator: "\t").map(String.init)
+                if parts.count > 2, parts[2] != name { elsewhere.insert(parts[1]) } else { keys[parts[1]] = parts[0] }
+            }
+            expect(keys.count > 30, "\(name): \(keys.count) keys in the guide")
+            (there, unnamed) = ([:], [])
+            MainMenu.shared.bar.items.compactMap(\.submenu).forEach { look($0, "") }
+            expect(unnamed.isEmpty, "\(name): commands that the guide does not name: \(unnamed)")
+            let found = Dictionary(there.map { (other[$0.key] ?? $0.key, $0.value) }, uniquingKeysWith: { first, _ in first })
+            let wrong = keys.filter { found[$0.key] != $0.value }.map { "\($0.key) \($0.value), here \(found[$0.key] ?? "none")" }
+            expect(wrong.isEmpty, "\(name): keys that are others in the guide: \(wrong)")
+            let more = elsewhere.filter { keys[$0] == nil && found[$0] != nil }
+            expect(more.isEmpty, "\(name): keys that the guide has for the other look only: \(more)")
+        }
 
         let guide = Guide.shared
         var visited: [URL] = []

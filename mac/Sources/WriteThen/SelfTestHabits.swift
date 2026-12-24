@@ -1,7 +1,8 @@
 import AppKit
 import Core
 
-/// What a program for the Mac is expected to do today: files dragged onto its text.
+/// What a program for the Mac is expected to do today: files dragged onto its text, and keys.
+/// Classic has only the first.
 extension SelfTest {
     /// Something dragged over a window by the mouse, as AppKit tells a view of it.
     private final class Drag: NSObject, NSDraggingInfo {
@@ -137,5 +138,78 @@ extension SelfTest {
         }
         expect(controller.top >= 60, "the text goes on under a picture at the window's edge: \(controller.top)")
         page.draggingExited(one)
+    }
+
+    // MARK: Keys
+
+    /// The keys that are others in Modern than in Classic, by the places they have on a keyboard.
+    func keysOfToday(_ controller: DocumentWindowController) {
+        let look = Look.isClassic
+        defer { Look.isClassic = look }
+        let press = { (key: CGKeyCode, shift: Bool) in
+            let pressed = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true)
+            pressed?.flags = shift ? [.maskCommand, .maskShift] : .maskCommand
+            guard let event = pressed.flatMap({ NSEvent(cgEvent: $0) }) else { return }
+            // As AppKit goes: the window in front, the menus, and then the text.
+            if controller.window?.performKeyEquivalent(with: event) == true { return }
+            if !MainMenu.shared.bar.performKeyEquivalent(with: event) { controller.page.keyDown(with: event) }
+        }
+        let zoom = { controller.page.zoom }
+        let (equals, minus, zero, comma, period): (CGKeyCode, CGKeyCode, CGKeyCode, CGKeyCode, CGKeyCode) = (24, 27, 29, 43, 47)
+        let (padPlus, padMinus, padZero): (CGKeyCode, CGKeyCode, CGKeyCode) = (69, 78, 82)
+
+        Look.isClassic = true
+        controller.choose(.percent(100))
+        press(period, true)
+        expect(zoom() == 1.25, "Classic: ⇧⌘. is Zoom In: \(zoom())")
+        press(comma, true)
+        press(comma, true)
+        expect(zoom() == 0.75, "⇧⌘, is Zoom Out: \(zoom())")
+        press(zero, false)
+        press(padPlus, false)
+        expect(zoom() == 0.75, "and Modern's keys do not zoom: \(zoom())")
+        let step = { controller.session.undoItem }
+        controller.act { $0.type("x") }
+        press(minus, false)
+        expect(step() == "Undo Soft Hyphen" && zoom() == 0.75, "⌘- is a soft hyphen: \(step())")
+
+        Look.isClassic = false
+        controller.choose(.percent(100))
+        let keys: [(CGKeyCode, Bool, Double, String)] = [
+            (equals, true, 1.25, "⌘+"), (equals, false, 1.5, "⌘="), (minus, false, 1.25, "⌘-"), (zero, false, 1, "⌘0"),
+            (padPlus, false, 1.25, "the pad's +"), (padPlus, false, 1.5, "and again"), (padMinus, false, 1.25, "the pad's -"),
+            (padZero, false, 1, "the pad's 0"),
+        ]
+        for (key, shift, size, name) in keys {
+            press(key, shift)
+            expect(zoom() == size, "Modern: \(name) shows \(size) as large: \(zoom())")
+        }
+        // The menus have them too, for the panels.
+        let plus = CGEvent(keyboardEventSource: nil, virtualKey: equals, keyDown: true)
+        plus?.flags = [.maskCommand, .maskShift]
+        let taken = plus.flatMap { NSEvent(cgEvent: $0) }.map { MainMenu.shared.bar.performKeyEquivalent(with: $0) }
+        expect(taken == true && zoom() == 1.25, "the menu's ⌘+: \(zoom())")
+
+        // At the smallest size ⌘- is still no soft hyphen; that has another key.
+        controller.choose(.percent(50))
+        controller.act { $0.type("x") }
+        press(minus, false)
+        expect(step() == "Undo Typing" && zoom() == 0.5, "nothing is smaller than half: \(step()), \(zoom())")
+        press(minus, true)
+        expect(step() == "Undo Soft Hyphen" && zoom() == 0.5, "⇧⌘- is a soft hyphen: \(step())")
+
+        // A style that has ⌘0 keeps it.
+        controller.act {
+            $0.newParagraphStyle()
+            $0.nameStyle("Nought")
+            $0.chooseInStyle(key: 0x30)
+            $0.key("Return")
+            $0.setParagraphStyle(1)
+        }
+        let style = { controller.session.styles.paragraph.first { $0.checked }?.name }
+        expect(style() == "Body Style", "another style first: \(style() ?? "")")
+        press(zero, false)
+        expect(style() == "Nought" && zoom() == 0.5, "⌘0 is its style's: \(style() ?? ""), \(zoom())")
+        controller.choose(.percent(100))
     }
 }

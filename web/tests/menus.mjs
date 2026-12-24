@@ -47,7 +47,7 @@ export async function pageMenus({ page }) {
 /** The commands in the source of the Mac's menu bar, whose self-test looks at the menus themselves. */
 export async function macCommands() {
   const source = await readFile(new URL("../../mac/Sources/WriteThen/Menus.swift", import.meta.url), "utf8");
-  const kinds = /\b(?:usual|CommandItem|pressing|item|raising|opacity)\(\s*"([^"\\]+)"|title: [^\n]*\? "([^"]+)"/g;
+  const kinds = /\b(?:usual|CommandItem|pressing|item|raising|zooming|opacity)\(\s*"([^"\\]+)"|title: [^\n]*\? "([^"]+)"/g;
   return new Set([...source.matchAll(kinds)].map(([, title, other]) => title ?? other)).add("Services");
 }
 

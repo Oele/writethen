@@ -377,21 +377,4 @@ extension SelfTest {
         choose(zoom: "75%", in: other)
         expect(controller.page.zoom == 1.25, "and each has its own: \(controller.page.zoom)")
     }
-
-    /// Zoom In and Zoom Out by the keys. A menu takes only what a keyboard makes of them.
-    func zoomKeys(_ controller: DocumentWindowController) {
-        controller.choose(.percent(100))
-        let press = { (key: CGKeyCode) in
-            let pressed = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true)
-            pressed?.flags = [.maskCommand, .maskShift]
-            pressed.flatMap { NSEvent(cgEvent: $0) }.map { _ = MainMenu.shared.bar.performKeyEquivalent(with: $0) }
-        }
-        let (period, comma): (CGKeyCode, CGKeyCode) = (47, 43)
-        press(period)
-        expect(controller.page.zoom == 1.25, "⇧⌘. is Zoom In: \(controller.page.zoom)")
-        press(comma)
-        press(comma)
-        expect(controller.page.zoom == 0.75, "⇧⌘, is Zoom Out: \(controller.page.zoom)")
-        controller.choose(.percent(100))
-    }
 }

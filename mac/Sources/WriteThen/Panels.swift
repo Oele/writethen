@@ -10,6 +10,10 @@ class ToolPanel: NSObject, NSWindowDelegate {
             if event.type == .keyDown, Ways.take(event, in: self) { return }
             super.sendEvent(event)
         }
+
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            super.performKeyEquivalent(with: event) || DocumentWindowController.front?.page.zooms(event) == true
+        }
     }
 
     let panel: NSPanel
