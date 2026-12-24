@@ -55,7 +55,7 @@ extension SelfTest {
             let (lines, now) = (controller.shown.lines, inkEnds(controller))
             // The page has as many of them as the core gives, and no more than that show.
             let far: Double = zip(now, ends).prefix(3).map { abs($0.0 - $0.1) }.max() ?? 99
-            expect(far <= 1, "\(size): the lines end \(far) points from where they do at 100 %")
+            expect(far <= max(1, 1 / page.zoom), "\(size): the lines end \(far) points from where they do at 100 %")
             guard let first = lines.first, let piece = first.pieces.first else { return expect(false, "\(size): a first line") }
             click(x: piece.x + 40, y: first.top + 8, count: 2, in: controller)
             controller.copy(with: "alt+c")

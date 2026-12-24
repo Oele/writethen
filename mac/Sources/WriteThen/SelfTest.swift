@@ -1167,11 +1167,13 @@ final class SelfTest {
         let scale = Double(image.pixelsWide) / page.bounds.width
         let place = page.inView(controller.shown.pages[0])
         let paper = Int(place.minX * scale)..<Int(place.maxX * scale)
+        // Where it is smaller than on paper a letter's stem is less than a dot wide, and grey.
+        let light = 1 - 0.6 * min(page.zoom, 1)
         return controller.shown.lines.map { line in
             let place = page.inView(Rect(x: 0, y: line.top, width: 1, height: line.height))
             let rows = Int(place.minY * scale)..<Int(place.maxY * scale)
             let ink = paper.last { x in
-                rows.contains { y in (image.colorAt(x: x, y: y)?.usingColorSpace(.deviceGray)?.whiteComponent ?? 1) < 0.4 }
+                rows.contains { y in (image.colorAt(x: x, y: y)?.usingColorSpace(.deviceGray)?.whiteComponent ?? 1) < light }
             }
             return (((Double(ink ?? paper.lowerBound) / scale) - page.paperLeft) / page.zoom).rounded()
         }
