@@ -2,8 +2,9 @@
 //! keys, clicks, drags, styles, breaks, notes, headers, tables, pictures and horizontal lines. After
 //! every step the view is made, and what the session keeps for it must be what it would be anew; every few
 //! steps all of the document must be on its printed pages, and it must be the same after being written and
-//! read, and after Undo and Redo. Says what went wrong with which seed and the steps before it; run that seed
-//! again with `wnmonkey 1 STEPS SEED`.
+//! read, and after Undo and Redo. Says what went wrong with which seed and the steps before it, and then ends
+//! with an error; a step that takes more than ten seconds is told and ends it at once. Run that seed again
+//! with `wnmonkey 1 STEPS SEED`; with WNMONKEY_TRACE=1 it says each step.
 
 use std::panic;
 use std::sync::{Arc, Mutex};
@@ -21,6 +22,9 @@ use writethen_core::spelling::Words;
 use writethen_core::table::line;
 use writethen_core::units::Twips;
 use writethen_core::wn2;
+
+#[path = "../src/watch.rs"]
+mod watch;
 
 static PLACE: Mutex<String> = Mutex::new(String::new());
 
@@ -427,8 +431,8 @@ fn define_style(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
             s.edit_listed_style();
         }
     }
-    for _ in 0..n.next(6) {
-        let what = n.next(7);
+    for k in 0..n.next(6) {
+        let what = n.next(8);
         match what {
             0 => s.size(n.of(&[9, 24])),
             1 => s.style(n.of(&[StyleCommand::Bold, StyleCommand::Italic, StyleCommand::Strike])),
@@ -450,7 +454,12 @@ fn define_style(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
                     .collect();
                 s.choose_base(n.of(&bases));
             }
-            _ => s.name_style(&format!("Style {}", n.next(1000))),
+            6 => {
+                let numbers: Vec<u8> = s.styles().numbers().chain([0]).collect();
+                s.choose_next(n.of(&numbers));
+            }
+            // Now and then with a name that another has.
+            _ => s.name_style(&format!("Style {}", n.next(if k > 3 { 2 } else { 1000 }))),
         }
         done.push(what.to_string());
     }
@@ -669,10 +678,11 @@ fn main() {
             eprintln!("{}", std::backtrace::Backtrace::force_capture());
         }
     }));
+    let watch = watch::Watch::new(std::time::Duration::from_secs(10));
     let mut wrong = 0;
     for seed in first..first + seeds {
         let mut numbers = Numbers {
-            state: (seed as u64 * 0x9e37_79b9_7f4a_7c15) | 1,
+            state: (seed as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1,
             kept: Document::from_text("Kept\rtext", false),
             saved: None,
         };
@@ -681,6 +691,7 @@ fn main() {
         session.set_words(words.clone());
         let outcome = panic::catch_unwind(panic::AssertUnwindSafe(|| {
             for k in 0..steps {
+                watch.on(format!("seed {seed}, step {k}, after {:?}", log.last()));
                 log.push("?".to_owned());
                 let done = step(&mut session, &mut numbers);
                 *log.last_mut().unwrap() = done;
@@ -736,4 +747,7 @@ fn main() {
         );
     }
     println!("{seeds} sessions of {steps} steps, {wrong} went wrong");
+    if wrong > 0 {
+        std::process::exit(1);
+    }
 }

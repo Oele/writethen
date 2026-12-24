@@ -5280,7 +5280,8 @@ impl<M: Metrics> Session<M> {
     /// After Return at the end of a paragraph whose style names another for the next
     /// paragraph ("Next paragraph use"), the new paragraph `p` takes that style: its ruler, and
     /// its characters for what is typed (ST4 nextuse: after a paragraph in a style of 18 points
-    /// with Header Style next, "Bravo" was centred Geneva 12 in Header Style).
+    /// with Header Style next, "Bravo" was centred Geneva 12 in Header Style). What was changed by hand
+    /// goes on in it, as when a style is edited (ST13 nexthand: bold and right-aligned).
     fn next_paragraph_style(&mut self, p: usize) {
         if p == 0 || !self.story.paragraphs[p].text().is_empty() {
             return;
@@ -5290,22 +5291,27 @@ impl<M: Metrics> Session<M> {
             0 => own,
             n => n,
         };
-        let next = self.rest.styles.get(before).map_or(0, |s| s.next);
-        let Some(style) = self.rest.styles.get(next).filter(|_| next != 0 && next != before).cloned() else {
+        let sheet = &self.rest.styles;
+        let next = sheet.get(before).map_or(0, |s| s.next);
+        let Some((was, now)) = sheet.get(before).zip(sheet.get(next)).filter(|_| next != before) else {
             return;
         };
-        let Some(para) = style.para.clone() else { return };
-        let chars = CharFormat { style: 0, ..style.chars.clone() };
-        let old = &self.story.paragraphs[p];
-        let mut paragraph = Paragraph::new(
-            "",
-            chars.clone(),
-            ParaFormat { style: if next == own { 0 } else { next }, ..para },
-        );
-        (paragraph.break_before, paragraph.keep) = (old.break_before, old.keep);
-        paragraph.keep_anew = old.keep_anew;
-        paragraph.table_before = old.table_before.clone();
-        self.story.paragraphs[p] = paragraph;
+        let (Some(was_para), Some(now_para)) = (&was.para, &now.para) else { return };
+        let follow = |f: &CharFormat| match f.style {
+            0 => follow_chars(f, &was.chars, &now.chars),
+            _ => CharFormat { style: 0, ..now.chars.clone() },
+        };
+        let chars = follow(&self.typing_format());
+        let paragraph = &mut self.story.paragraphs[p];
+        paragraph.format = follow_para(&paragraph.format, was_para, now_para);
+        // The paragraphs of cells name their style, also Table Style (ST13 nextcell).
+        let in_cell = matches!(self.target, Part::Cell(..));
+        paragraph.format.style = if next == own && !in_cell { 0 } else { next };
+        // Its mark too, where another paragraph follows (ST13 nextbetween).
+        let mark = paragraph.mark.as_ref().map(follow);
+        paragraph.mark = mark;
+        paragraph.forget_held();
+        paragraph.set_empty_format(&chars);
         self.typing = Some(chars);
     }
 
@@ -7074,6 +7080,41 @@ mod tests {
         s.select_listed_style(10);
         s.delete_listed_style();
         assert_eq!(s.styles().get(8).unwrap().next, 0);
+    }
+
+    /// Return behind a paragraph gives the style that its own names for the next one, with what was changed
+    /// by hand (ST4, ST13); the new paragraph's mark has it too, and in a cell the paragraph names it.
+    #[test]
+    fn style_of_the_next_paragraph() {
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text("alpha\rcharlie");
+        s.select(Selection::caret(Position::new(0, 5)));
+        s.new_paragraph_style();
+        s.type_text("One");
+        s.size(18);
+        s.choose_next(style::HEADER);
+        s.key("Return").unwrap();
+        s.style(StyleCommand::Bold);
+        s.change_ruler(crate::ruler::Change::Align(Alignment::Right), crate::ruler::DragKey::None);
+        s.select(Selection::caret(Position::new(0, 5)));
+        s.key("Return").unwrap();
+        let p = &s.story.paragraphs[1];
+        assert_eq!((p.format.style, p.format.alignment), (style::HEADER, Alignment::Right));
+        assert_eq!((p.format_at(0).size, p.format_at(0).bold), (12, true));
+        assert!(p.mark.as_ref().is_some_and(|m| m.size == 12));
+        // Table Style next, in a cell.
+        s.open_style(8);
+        s.choose_next(style::TABLE);
+        s.key("Return").unwrap();
+        s.key("alt+Down").unwrap();
+        s.insert_table_with(1, 2, 2);
+        s.type_text("a");
+        s.apply_paragraph_style(8);
+        s.key("Right").unwrap();
+        s.key("Return").unwrap();
+        let Part::Cell(..) = s.target else { panic!("{:?}", s.target) };
+        let styles: Vec<u8> = s.story.paragraphs.iter().map(|p| p.format.style).collect();
+        assert_eq!(styles, [8, style::TABLE]);
     }
 
     /// A style of the document's own can get another name, one that no other of its kind has (ST13).

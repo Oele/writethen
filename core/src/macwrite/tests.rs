@@ -551,11 +551,13 @@ fn can_be_kept(doc: &Document, metrics: &dyn Metrics, name: &str) {
 
 #[test]
 fn damaged_files() {
+    let watch = crate::watch::Watch::of_test();
     for file in [
         whole().file(),
         Made { main: whole().main.into_iter().filter(|p| p.1 == 0).collect(), ..whole() }.old_file(),
     ] {
         for cut in 0..file.len() {
+            watch.on(format!("cut at {cut}"));
             let _ = read(&file[..cut], &Even);
         }
         // Every byte changed in a few ways: some document that can be kept or none, never a panic.
@@ -563,12 +565,14 @@ fn damaged_files() {
             for value in [0, 0xff, 0x7f, 0x80, file[i] ^ 0x80, file[i] ^ 1] {
                 let mut bad = file.clone();
                 bad[i] = value;
+                watch.on(format!("byte {i} made {value:#x}"));
                 if let Some(doc) = read(&bad, &Even) {
                     can_be_kept(&doc, &Even, &format!("byte {i} made {value:#x}"));
                 }
             }
         }
     }
+    watch.on("entries that all lead to one text".to_owned());
     // Entries that all lead to one long text do not fill the memory.
     let mut bomb = Made { main: vec![text(&[b'\r'; 60_000]); 2], ..Made::default() }.file();
     let info = u32::from_be_bytes(bomb[264..268].try_into().unwrap()) as usize;
@@ -705,7 +709,9 @@ fn differ_in_file(a: &Document, b: &Document) -> Option<String> {
 #[test]
 fn made_up_documents_are_written() {
     let mut numbers = crate::rtf_read::tests::Numbers(0x9e37_79b9_7f4a_7c15);
+    let watch = crate::watch::Watch::of_test();
     for i in 0..600 {
+        watch.on(format!("document {i}"));
         let mut doc = numbers.document();
         let first = read(&write(&doc, &Even).unwrap().bytes, &Even).unwrap();
         let second = read(&write(&first, &Even).unwrap().bytes, &Even).unwrap();

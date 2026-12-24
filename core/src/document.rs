@@ -1451,6 +1451,21 @@ impl Document {
         self.styles.0.iter_mut().flatten().for_each(|style| _ = fit(&mut style.chars));
     }
 
+    /// Gives the text's markers and references their headers, footers and notes, empty ones, where there are
+    /// fewer of those: only a damaged file, in which another character became a marker, lacks some.
+    pub(crate) fn fit_stories(&mut self) {
+        let marks = self.body.marks();
+        for (list, count) in [(&mut self.headers, marks.headers), (&mut self.footers, marks.footers)] {
+            // The first is the one of a document without markers.
+            if count > 0 && list.len() <= count {
+                list.resize(count + 1, Story::header_footer());
+            }
+        }
+        if self.footnotes.len() < marks.notes {
+            self.footnotes.resize(marks.notes, Story::default());
+        }
+    }
+
     /// Its pictures, in all its stories.
     pub fn pictures(&self) -> Vec<&Arc<Graphic>> {
         fn of<'a>(story: &'a Story, all: &mut Vec<&'a Arc<Graphic>>) {

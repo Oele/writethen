@@ -28,6 +28,11 @@
 #               and Two without; Import Styles…; Edit Two: Next paragraph use held open
 #   nextgone    One, and Two with One as its Next paragraph use; One deleted; Edit Two: Next
 #               paragraph use held open, ⌘.
+#   nextbetween "Alpha" and "Charlie"; Alpha in One, 18 points, with Header Style as its Next paragraph
+#               use; Return behind Alpha: what the empty line between them has
+#   nexthand    the same with Alpha alone, made bold and right-aligned by hand before Return, and "Bravo"
+#   nextcell    "Alpha" in One, 18 points, with Table Style as its next and the key ⌘5; a table below it, with
+#               "Bravo" in its first cell; ⌘5, Return behind it and "Charlie"
 #   ringfile    the file of moved with One's record saying that it is based on Tre, so that the three
 #               are based on each other in a ring; opened, the Paragraph Styles submenu held open,
 #               Edit/Delete Style (ST13-ringfile-list), Size ▸ 18 in Body Style's dialog, OK
@@ -52,6 +57,7 @@ pnew() {
   m key Return; sleep 1.5
 }
 edit() { m key shift+alt+e; sleep 2; m click 260 "$1"; sleep 0.5; m click 396 352; sleep 2; }
+RIGHT='m click 73 36; sleep 0.8; m click 168 53; sleep 0.8'
 CHAIN='pnew One 304; pnew Two 368; pnew Tre 384'
 importing() { OPENDOC_MENU="200 9 240 203" "$H/opendoc" "Macintosh HD:ST13 source"; sleep 2; }
 # after_one NAME: a new paragraph style based on none, with One next.
@@ -132,6 +138,18 @@ variant importnext 'source_doc "pnew One 272 91; after_one Two"' 'm type Alpha' 
   'importing' 'edit 269' 'held 383 251 next' "$CANCEL"
 variant nextgone 'm type Alpha' 'pnew One 272' 'after_one Two' 'm key shift+alt+e; sleep 2' 'm click 260 253' \
   'm click 324 352; sleep 1' 'edit 253' 'held 383 251 next' "$CANCEL"
+# new18 Y [K]: One of 18 points, its Next paragraph use at Y, and its ⌘ Key at K.
+new18() {
+  m submenu 200 9 240 123 410 123; sleep 1.5
+  m type One; size 91
+  m pick 383 251 383 "$1"; sleep 0.8
+  if [ -n "${2:-}" ]; then m pick 265 229 265 "$2"; sleep 0.8; fi
+  m key Return; sleep 1.5
+}
+variant nextbetween 'm type Alpha; m key Return; m type Charlie' 'm click 80 70' 'new18 330' 'm click 300 75' 'm key Return'
+variant nexthand 'm type Alpha' 'new18 330' 'm key alt+a alt+b' "$RIGHT" 'm click 595 75' 'm key Right Right Right Right Right' 'shot hand' 'm key Return' 'm type Bravo'
+variant nextcell 'm type Alpha' 'new18 346 260' 'm click 300 75' 'm key shift+alt+t; sleep 1.5; m key Return; sleep 1.5' \
+  'm click 100 100' 'm type Bravo' 'shot cell' 'm key alt+5' 'm key Right' 'm key Return' 'm type Charlie'
 variant ringfile 'ring_file' 'shot open' 'm hold 200 9 ST13-ringfile-menu 240 123 > /dev/null' \
   'm key shift+alt+e; sleep 2' 'shot list' 'm click 260 173; m click 396 352; sleep 2' 'size 91' "$OK"
 "$H/wn" stop > /dev/null

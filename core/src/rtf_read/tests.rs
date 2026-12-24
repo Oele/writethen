@@ -755,7 +755,7 @@ fn differ(a: &Document, b: &Document, metrics: &dyn Metrics) -> Option<String> {
 pub(crate) struct Numbers(pub u64);
 
 impl Numbers {
-    fn below(&mut self, n: usize) -> usize {
+    pub(crate) fn below(&mut self, n: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
@@ -1060,7 +1060,9 @@ fn marked_end(mut p: Paragraph) -> Paragraph {
 #[test]
 fn made_up_documents_round_trip() {
     let mut numbers = Numbers(0x9e37_79b9_7f4a_7c15);
+    let watch = crate::watch::Watch::of_test();
     for i in 0..600 {
+        watch.on(format!("document {i}"));
         let doc = numbers.document();
         let rtf = to_rtf(&doc, &Even);
         let back = read(rtf.as_bytes(), &[], &Even).unwrap();
@@ -1104,10 +1106,12 @@ fn damaged_files_are_read() {
         "\\sbasedon8 ",
     ];
     let mut numbers = Numbers(0x2545_f491_4f6c_dd1d);
-    for _ in 0..300 {
+    let watch = crate::watch::Watch::of_test();
+    for i in 0..300 {
         let doc = numbers.document();
         let whole = to_rtf(&doc, &Even).into_bytes();
         for round in 0..3 {
+            watch.on(format!("document {i}, round {round}"));
             let mut bad = whole.clone();
             if round == 0 {
                 bad.truncate(numbers.below(whole.len()));

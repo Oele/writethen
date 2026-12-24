@@ -241,7 +241,9 @@ fn share(heights: &mut [i32], least: &[i32], total: i32) {
     let (mut total, mut have) = (total.max(least.iter().sum()), heights.iter().sum::<i32>());
     let last = heights.len() - 1;
     for (k, (h, least)) in heights.iter_mut().zip(least).enumerate() {
-        let part = if k == last { total } else { total * *h / have.max(1) };
+        // Lines of a damaged file can be so high that this takes more than 32 bits.
+        let part = i64::from(total) * i64::from(*h) / i64::from(have.max(1));
+        let part = if k == last { total } else { part as i32 };
         have -= *h;
         total -= part;
         *h = part.max(*least);
@@ -357,6 +359,20 @@ pub fn set_borders(table: &mut Table, styles: [Option<u8>; 6]) {
                 *own = [line::shared(style) | own[0] & 6, 0];
             }
         }
+    }
+}
+
+/// Puts the edges of a table and its cells in order, none left of the table or above it and each with a
+/// point between it and the one across, where a damaged file has them otherwise: a cell has a width and a
+/// height everywhere else. What WriteNow does with such a file is unknown.
+pub(crate) fn mend(table: &mut Table) {
+    let mend = |a: &mut i16, b: &mut i16| {
+        let (from, to) = ((*a).min(*b).clamp(0, i16::MAX - 2), (*a).max(*b));
+        (*a, *b) = (from, to.max(from + 2));
+    };
+    for r in table.cells.iter_mut().map(|c| &mut c.rect).chain([&mut table.rect]) {
+        mend(&mut r.top, &mut r.bottom);
+        mend(&mut r.left, &mut r.right);
     }
 }
 
@@ -643,6 +659,23 @@ mod tests {
     fn columns_share_their_lines() {
         let widths: Vec<i32> = (2..=8).map(|n| column_width(468, n)).collect();
         assert_eq!(widths, [234, 156, 117, 94, 78, 67, 59]);
+    }
+
+    /// A damaged file's edges come in order, and every cell has a width and a height; others stay.
+    #[test]
+    fn a_damaged_tables_edges() {
+        let whole = new_table(2, 2, Format(1), 468, &empty(), &Fixed);
+        let mut t = whole.clone();
+        mend(&mut t);
+        assert_eq!(t, whole);
+        t.cells[0].rect = CellRect { top: 22, left: 234, bottom: 0, right: 0 };
+        t.cells[1].rect = CellRect { top: 5, left: -40, bottom: 5, right: -30 };
+        t.cells[2].rect = CellRect { top: i16::MAX, left: i16::MIN, bottom: i16::MAX, right: i16::MAX };
+        mend(&mut t);
+        let rects: Vec<(i16, i16, i16, i16)> =
+            t.cells.iter().map(|c| (c.rect.top, c.rect.left, c.rect.bottom, c.rect.right)).collect();
+        let most = i16::MAX;
+        assert_eq!(rects[..3], [(0, 0, 22, 234), (5, 0, 7, 2), (most - 2, 0, most, most)]);
     }
 
     #[test]

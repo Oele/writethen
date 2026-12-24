@@ -197,3 +197,4 @@ T20 (each once; the core replays them) selected in "alpha bravo", a table and "b
 - What the higher bits of a line style mean (0x80 on a hairline and on every line inside a table; 0x20 and 0x40 on a hairline). WriteThen writes the same ones as WriteNow in every experiment, and draws the same lines.
 - Whether a dotted line's black pixels in the window go by the place in the table or in the window: it moves dots by a pixel. On paper they are WriteNow's.
 - The margins of 0 in the first table of Text to Table (above).
+- A style's margins in a cell: a style with margins of an inch, chosen in a cell 94 points wide, gave its paragraph margins of 21 points left and right there, and the first line kept its inch (ST13 nextcell, twice). WriteThen gives it the inch, and the text one letter to a line. By what rule WriteNow narrows them is open; a style that is deleted leaves an inch (spec/editing.md, ST9 delstyle).

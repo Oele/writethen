@@ -26,11 +26,15 @@ pub mod ruler;
 pub mod screen;
 pub mod session;
 pub mod spelling;
+#[cfg(test)]
+mod strange;
 pub mod style;
 pub mod table;
 mod unicode;
 pub mod units;
 pub mod view;
+#[cfg(test)]
+mod watch;
 #[doc(hidden)]
 pub mod whole;
 pub mod wn;

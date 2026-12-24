@@ -727,6 +727,7 @@ fn read_root(data: &[u8], at: usize) -> Result<Document, ReadError> {
     let mut body = vec![std::mem::take(&mut doc.body)];
     own(&mut body, style::BODY);
     doc.body = body.pop().expect("the body");
+    doc.fit_stories();
     doc.fit_sizes();
     Ok(doc)
 }
@@ -1024,6 +1025,7 @@ pub(crate) fn story(
                                     drop_last_mark(&mut last.story);
                                     hold_places(&mut last.story, &mut cell_places);
                                 }
+                                crate::table::mend(&mut t);
                                 let after = &mut story.paragraphs[pos.paragraph];
                                 after.table_before = Some(Box::new(t));
                                 after.format = ruler;

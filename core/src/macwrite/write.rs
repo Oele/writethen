@@ -144,7 +144,7 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Result<Written, Refused> 
     // The paper's own size, which the driver's rectangle can be a point off (F5 a4).
     let [top, left, ..] = doc.paper.reach;
     for (at, from, size) in [(20, top, doc.paper.height), (22, left, doc.paper.full_width())] {
-        let edge = size.as_points().round() as i16 - from;
+        let edge = (size.as_points().round() as i16).saturating_sub(from);
         out[GLOBALS + at..GLOBALS + at + 2].copy_from_slice(&edge.to_be_bytes());
     }
     for (number, window) in [footer, header, main].into_iter().enumerate() {

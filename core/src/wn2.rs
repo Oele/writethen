@@ -272,6 +272,7 @@ fn read_with(data: &[u8], header_at: usize) -> Result<Document, ReadError> {
     // WriteNow 4 writes "off" for every document without footnotes (O1), whose first one would get
     // no number.
     doc.numbering.auto_notes |= doc.footnotes.is_empty();
+    doc.fit_stories();
     doc.fit_sizes();
     Ok(doc)
 }
@@ -981,7 +982,9 @@ mod tests {
     #[test]
     fn damaged_files_are_refused_or_read() {
         let data = write(&full()).unwrap();
+        let watch = crate::watch::Watch::of_test();
         for cut in 0..data.len() {
+            watch.on(format!("cut at {cut}"));
             assert!(read(&data[..cut]).is_err() || cut > data.len() - 200, "cut at {cut}");
         }
         // Every byte changed in a few ways: an error or some document, never a panic.
@@ -989,6 +992,7 @@ mod tests {
             for value in [0, 0xff, 0xf0, 0xf7, data[i] ^ 0x80, data[i] ^ 1] {
                 let mut bad = data.clone();
                 bad[i] = value;
+                watch.on(format!("byte {i} made {value:#x}"));
                 // The second header would save the day.
                 if i < BLOCKS {
                     bad.copy_within(HEADERS[0]..HEADERS[0] + HEADER_LEN, HEADERS[1]);
@@ -996,6 +1000,7 @@ mod tests {
                 let _ = read_any(&bad);
             }
         }
+        watch.on("entries that all lead to one block".to_owned());
         // An index whose entries all lead to one block does not fill the memory.
         let mut bomb = vec![0; BLOCKS];
         for (content, pointer) in [

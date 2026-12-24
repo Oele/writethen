@@ -241,7 +241,9 @@ mod tests {
     #[test]
     fn all_of_it_is_on_paper() {
         let mut failures = Vec::new();
+        let watch = crate::watch::Watch::of_test();
         for seed in 1..=150u64 {
+            watch.on(format!("document {seed}"));
             let mut n = Numbers(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
             let doc = document(&mut n);
             let wrong = missing(&doc, &Sevens);

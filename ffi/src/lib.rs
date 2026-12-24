@@ -689,7 +689,7 @@ pub unsafe extern "C" fn wt_style_dialog_choose(session: *mut WtSession, key: i3
     }
 }
 
-/// The name in a new style's dialog, instead of typing it with wt_type.
+/// The name in a style's dialog, instead of typing it with wt_type; WriteNow's own styles keep theirs.
 ///
 /// # Safety
 /// `session` must be a live session; `name` must be a null-terminated UTF-8 string.
