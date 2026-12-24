@@ -50,6 +50,9 @@ final class SelfTest {
                 let sum = text.reduce(0) { $0 + Fonts.shared.width(of: $1, in: key) }
                 let drawn = Fonts.shared.line(text, key).width
                 if abs(sum - drawn) > 0.5 { expect(false, "\(name) \(style.rawValue): \(sum) laid out, \(drawn) drawn") }
+                // Each a point further from the next, and all of them a twentieth wider before that.
+                let wider = Fonts.shared.line(text, key, spread: 1, wide: 1.05).width - Double(text.count)
+                if abs(sum * 1.05 - wider) > 0.5 { expect(false, "\(name) \(style.rawValue): \(wider) drawn wider") }
             }
             let reach = Fonts.shared.reach(of: FontKey(name: name, size: 12, style: []))
             print("      \(name): \(Fonts.shared.face(FontKey(name: name, size: 12, style: [])).font.fontName), \(reach)")
@@ -214,6 +217,7 @@ final class SelfTest {
         try clusters()
         try textInPictures()
         try placesOnPaper()
+        try newYork()
         try fractionalWidths()
         try heldDrag()
         try merging()
@@ -1002,6 +1006,36 @@ final class SelfTest {
             expect(size == printed.paper.map { Int(($0 * scale).rounded()) }, "the paper's size \(name): \(size)")
             expect(zip(ink, place).allSatisfy { abs($0 - $1) < 2 }, "a line's place on paper \(name): \(ink) for \(place)")
         }
+        document.close()
+    }
+
+    /// New York, whose place another font takes: larger, so that its letters need not stand far apart, on lines as
+    /// high as before; and bold letters, drawn a little wider.
+    private func newYork() throws {
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
+        let text = "We have been busy here. John has finished painting the kitchen. "
+        for size in [12, 14, 18] {
+            controller.act {
+                $0.setFont("New York")
+                $0.setSize(size)
+                for bold in [false, true] {
+                    $0.setStyle(bold ? .bold : .plain)
+                    $0.type(text)
+                }
+                $0.setStyle(.plain)
+                $0.type("\r")
+            }
+        }
+        for piece in controller.shown.lines.flatMap(\.pieces) where piece.text.count > 20 {
+            let (word, bold) = (piece.spread[0], piece.style.contains(.bold))
+            let font = Fonts.shared.face(piece.fontKey).font
+            let name = "New York \(piece.size)\(bold ? " bold" : ""), \(font.fontName) \(font.pointSize)"
+            expect(font.pointSize > CGFloat(piece.size) && font.pointSize <= 1.2 * CGFloat(piece.size), "\(name) is larger")
+            expect(abs(word.by) < 0.35 && (bold ? 1...1.08 : 1...1).contains(word.wide), "\(name): \(word.by) apart, \(word.wide) times as wide")
+        }
+        expect(controller.shown.lines[0].height == 16, "a line of New York 12 is \(controller.shown.lines[0].height) high")
+        picture(controller, "4-new-york")
         document.close()
     }
 

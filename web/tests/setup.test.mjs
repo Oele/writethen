@@ -140,6 +140,59 @@ pageTest("Page Setup: Fractional Widths, and letters drawn, clicked and printed 
   assert.equal(await tab.field("Fractional Widths").isChecked(), true);
 });
 
+pageTest("New York in another font's letters, and bold ones: as wide as in WriteNow, without standing far apart", async (tab) => {
+  const text = "We have been busy here. John has finished painting it.";
+  await tab.page.evaluate((text) => window.writethen.act((s) => {
+    for (const font of ["New York", "Times"]) for (const size of [12, 14]) for (const style of [0, 1]) {
+      s.say("font", font);
+      s.call("size", size);
+      s.call("style", style);
+      s.say("type", text + "\r");
+    }
+  }), text);
+  const { lines } = await tab.view();
+  assert.deepEqual(lines.slice(0, 8).map((l) => l.pieces.map((p) => p.text).join("")), Array(8).fill(text));
+  // Another font's letters are larger, not the lines (spec/layout.md).
+  assert.deepEqual(lines.slice(0, 8).map((l) => l.height), Array(8).fill(16));
+  const sizes = await tab.page.evaluate(async () => {
+    const { textFont } = await import("./core.js");
+    return ["New York", "Times"].map((font) => parseFloat(textFont(font, 100, 0)));
+  });
+  assert.ok(sizes[0] > 100 && sizes[0] <= 120 && sizes[1] === 100, `${sizes}`);
+  // WriteNow's widths of an n and a w do not matter here: the line as a whole is as wide as its room.
+  const ends = await tab.page.evaluate(async () => {
+    const { drawPrinted } = await import("./draw.js");
+    const [page] = window.writethen.session.json("print_json").pages;
+    const canvas = new OffscreenCanvas(612 * 4, 300 * 4);
+    const c = canvas.getContext("2d", { willReadFrequently: true });
+    c.fillStyle = "white";
+    c.fillRect(0, 0, canvas.width, canvas.height);
+    c.scale(4, 4);
+    drawPrinted(c, page, () => null);
+    return page.lines.slice(0, 8).map((l) => {
+      const { data } = c.getImageData(0, (l.top + 5) * 4, 612 * 4, 7 * 4);
+      let last = 0;
+      for (let k = 0; k < data.length; k += 4) if (data[k] < 128) last = Math.max(last, (k / 4) % (612 * 4));
+      return last / 4;
+    });
+  });
+  for (const [n, line] of lines.slice(0, 8).entries()) {
+    const [{ x, font, size, style, words: [[, , spread, wide = 1]] }] = line.pieces;
+    const name = `${font} ${size}${style ? " bold" : ""}`;
+    assert.ok(Math.abs(spread) < 0.35, `${name}: ${spread} apart`);
+    assert.ok(style ? wide >= 1 && wide <= 1.08 : wide === 1, `${name}: ${wide} times as wide`);
+    if (font === "Times" && style) assert.ok(wide > 1.05, `${name}: ${wide} times as wide`);
+    await tab.page.evaluate((n) => window.writethen.act((s) => {
+      s.say("key", "alt+a");
+      s.say("key", "Left");
+      for (let k = 0; k < n; k++) s.say("key", "Down");
+      s.say("key", "alt+Right");
+    }), n);
+    const { caret } = await tab.view();
+    assert.ok(caret.x > x && Math.abs(ends[n] - caret.x) < 2, `${name}: drawn to ${ends[n]}, laid out to ${caret.x}`);
+  }
+});
+
 pageTest("Ruler Reduction takes the rulers along", async (tab) => {
   const reduce = async (percent) => {
     await page(tab);

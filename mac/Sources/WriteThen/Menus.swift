@@ -332,7 +332,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
                 $0.act { $0.setFont(name) }
             }
             if Kept.actualFonts {
-                let font = Fonts.shared.face(FontKey(name: name, size: size, style: [])).font
+                let font = Fonts.shared.face(FontKey(name: name, size: size, style: [])).font.withSize(CGFloat(size))
                 item.attributedTitle = NSAttributedString(string: name, attributes: [.font: font])
             }
             return item

@@ -193,7 +193,7 @@ impl Test {
     }
 
     /// Text is drawn as wide as the core lays it out: a line's last letter ends where its
-    /// characters' widths together say.
+    /// characters' widths together say, also where bold ones are drawn wider and further apart.
     pub async fn widths(&self, window: &Window) {
         let script = "Promise.all(['./core.js', './draw.js'].map((m) => import(m))).then(([{ widthOf }, { drawPrinted }]) => {
             const canvas = Object.assign(document.createElement('canvas'), { width: 1600, height: 60 });
@@ -204,9 +204,11 @@ impl Test {
               for (const size of [9, 12, 24])
                 for (const style of [0, 1, 2, 3, 16, 32, 64]) {
                   const text = 'Two of the AWAY fjords, “fifty-five” — WAVE. x\\u0301 👨\\u200d👩\\u200d👧 🇳🇱 👍🏽 To YéH';
-                  const ends = letters(text).reduce((x, ch) => x + widthOf(font, size, style, ch), 10);
+                  const [spread, wide] = style & 1 ? [0.5, 1.08] : [0, 1];
+                  const ends = letters(text).reduce((x, ch) => x + widthOf(font, size, style, ch) * wide + spread, 10);
+                  const words = style & 1 ? [[0, 0, spread, wide]] : undefined;
                   c.clearRect(0, 0, 1600, 60);
-                  drawPrinted(c, { boxes: [], rules: [], lines: [{ top: 0, baseline: 40, pieces: [{ text, x: 10, font, size, style, color: [0, 0, 0], vertical: 0 }] }] }, () => null);
+                  drawPrinted(c, { boxes: [], rules: [], lines: [{ top: 0, baseline: 40, pieces: [{ text, x: 10, words, font, size, style, color: [0, 0, 0], vertical: 0 }] }] }, () => null);
                   const { data } = c.getImageData(0, 0, 1600, 60);
                   let last = 0;
                   for (let k = 3; k < data.length; k += 4) if (data[k] > 60) last = Math.max(last, (k >> 2) % 1600);
@@ -218,6 +220,13 @@ impl Test {
         // Not in whole dots, so that lines break alike on every screen and on paper.
         let whole = "import('./core.js').then(({ widthOf }) => [...'abcdefgh'].every((ch) => Number.isInteger(widthOf('Times', 13, 0, ch))))";
         self.page(window, "its widths are the font's own", whole, json!(false)).await;
+        // What stands in for New York is as large as makes ordinary text as wide as there, half its size a letter.
+        let larger = "import('./core.js').then(({ textFont, widthOf }) => {
+            const text = 'We have been busy here. John has finished painting the kitchen.';
+            const each = [...text].reduce((sum, ch) => sum + widthOf('New York', 12, 0, ch), 0) / text.length / 12;
+            return [parseFloat(textFont('New York', 12, 0)) >= 12, parseFloat(textFont('Times', 12, 0)), each > 0.48 && each < 0.56];
+          })";
+        self.page(window, "New York's letters are as large as there", larger, json!([true, 12, true])).await;
     }
 
     pub async fn letter(&self, window: &Window) {

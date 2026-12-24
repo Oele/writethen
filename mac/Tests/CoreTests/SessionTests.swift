@@ -336,6 +336,14 @@ final class SessionTests: XCTestCase {
         piece = try XCTUnwrap(session.view.lines[0].pieces.first)
         XCTAssertEqual([piece.spread[0].x, piece.spread[0].by], [72, 0])
         XCTAssertEqual(session.view.caret?.x, 72 + 12)
+        // Bold is a point wider in WriteNow: the letters are, by as much as looks well, and the rest is between them.
+        var setup = session.pageSetup
+        setup.fractional = false
+        XCTAssertTrue(session.setPageSetup(setup))
+        session.key("alt+a")
+        session.setStyle(.bold)
+        piece = try XCTUnwrap(session.view.lines[0].pieces.first)
+        XCTAssertEqual([piece.spread[0].by, piece.spread[0].wide], [0.44, 1.08])
     }
 
     /// Page Setup's Fractional Widths on: text is as wide as the measurer says.

@@ -40,12 +40,14 @@ impl Piece {
 }
 
 /// A word of a piece, from byte `from` of its text: drawn `x` pixels right of the piece's start, its
-/// characters `spread` pixels further apart than they are wide ([`crate::layout::Word`]).
+/// characters `spread` pixels further apart than they are wide and `wide` times as wide as the font has them
+/// ([`crate::layout::Word`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spread {
     pub from: usize,
     pub x: f64,
     pub spread: f64,
+    pub wide: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -552,7 +554,8 @@ pub fn pieces(
         }
         let spread = |from, i, start| {
             let x = x_at(i).unwrap_or(start) - start;
-            Spread { from, x, spread: word.map_or(0.0, |w| w.spread) }
+            let (spread, wide) = word.map_or((0.0, 1.0), |w| (w.spread, w.wide));
+            Spread { from, x, spread, wide }
         };
         if let Some(graphic) = paragraph.graphic_at(i) {
             pieces.extend(open.take());
@@ -672,18 +675,23 @@ mod tests {
         assert_eq!(last.pieces[0].width, None);
     }
 
-    /// Every character 7 pixels wide, and drawn 5 pixels wide if it is an i, 7.5 if it is another letter.
+    /// Every character 7 pixels wide, and drawn 5 pixels wide if it is an i, 7.5 if it is another letter; bold
+    /// ones a quarter wider than their font has them.
     struct Drawn;
     impl Metrics for Drawn {
         fn advance(&self, _: &CharFormat, _: char) -> f64 {
             7.0
         }
-        fn drawn(&self, _: &CharFormat, c: char) -> Option<f64> {
-            Some(match c {
+        fn drawn(&self, format: &CharFormat, c: char) -> Option<(f64, f64)> {
+            let width = match c {
                 ' ' => 7.0,
                 'i' => 5.0,
                 _ => 7.5,
-            })
+            };
+            Some((width, if format.bold { 1.25 } else { 1.0 }))
+        }
+        fn cluster_advance(&self, _: &CharFormat, _: &str) -> f64 {
+            6.0
         }
     }
 
@@ -705,14 +713,22 @@ mod tests {
         assert_eq!(pieces.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(), ["of ini  i", "lo", "ng"]);
         assert_eq!(words(&pieces[0]), [(0, 0.0, -0.5), (3, 21.0, (2.0 - 0.5 + 2.0) / 3.0), (8, 56.0, 2.0)]);
         assert_eq!([words(&pieces[1]), words(&pieces[2])], [[(0, 0.0, -0.5)]; 2]);
+        assert!(
+            pieces.iter().all(|p| p.words.iter().all(|w| w.wide == if p.format.bold { 1.25 } else { 1.0 }))
+        );
+        // A letter with an accent of its own is laid out as wide as the font has it, and drawn a quarter wider
+        // than that among bold ones: the others make up for it.
+        let mut accent = Story::default();
+        accent.insert(Position::new(0, 0), "ne\u{301}", &bold);
+        assert_eq!(words(&shown(&accent, &Drawn)[0]), [(0, 0.0, (-0.5 - 6.0 * 0.25) / 2.0)]);
         // Where all characters are as much narrower than they are drawn, one word is enough.
         struct Closer;
         impl Metrics for Closer {
             fn advance(&self, _: &CharFormat, _: char) -> f64 {
                 6.75
             }
-            fn drawn(&self, _: &CharFormat, _: char) -> Option<f64> {
-                Some(7.0)
+            fn drawn(&self, _: &CharFormat, _: char) -> Option<(f64, f64)> {
+                Some((7.0, 1.0))
             }
         }
         assert!(shown(&story, &Closer).iter().all(|p| words(p) == [(0, 0.0, -0.25)]));

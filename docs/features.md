@@ -233,7 +233,7 @@ The commands for styles are under Styles.
 | Page Setup: starting page number | yes | yes | |
 | Page Setup: binding margins, alternating | yes | yes | |
 | Page Setup: page wrap factor | yes | yes | |
-| Page Setup: fractional widths | yes | yes | Off, as in a new document, the letters of Geneva, New York, Times, Helvetica, Courier and Monaco stand a little further apart or closer together, so that lines end near where they do in WriteNow; on, they are as wide as the font has them. |
+| Page Setup: fractional widths | yes | yes | Off, as in a new document, the letters of the old Macs' eight text fonts stand a little further apart or closer together, and bold ones are a little wider, so that lines end near where they do in WriteNow; on, they are as wide as the font has them. |
 | Print Preview, with Print and Done | yes | yes | |
 | Preview: one page or two | yes | yes | |
 | Preview: many pages | yes | yes | |

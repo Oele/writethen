@@ -86,7 +86,9 @@ struct Drawing {
 
     private func draw(_ piece: Piece, at baseline: Double) {
         let colour = piece.color.cg
-        let words = piece.spread.map { (line: Fonts.shared.line($0.text, piece.fontKey, spread: $0.by), x: $0.x) }
+        let words = piece.spread.map { word in
+            (line: Fonts.shared.line(word.text, piece.fontKey, spread: word.by, wide: word.wide), x: word.x)
+        }
         let put = { (ink: CGColor, by: Double, stroke: Double?) in
             for word in words {
                 let place = CGPoint(x: word.x + by, y: baseline + by)

@@ -2,8 +2,8 @@
 //! and laying out a long document asks for every one of them.
 //!
 //! Text is as wide as the shell's fonts are. But in the fonts that [`classic`] knows its characters stand a
-//! little further apart or closer together, so that lines break near where WriteNow breaks them, unless
-//! Page Setup's Fractional Widths is on (spec/layout.md).
+//! little further apart or closer together, and bold ones are a little wider, so that lines break near where
+//! WriteNow breaks them, unless Page Setup's Fractional Widths is on (spec/layout.md).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -32,9 +32,21 @@ struct Font {
     others: HashMap<char, f64>,
     clusters: HashMap<String, f64>,
     vertical: Option<(f64, f64)>,
-    /// How much further apart its characters stand than they are wide.
-    apart: Option<f64>,
+    room: Option<Room>,
 }
+
+/// What gives the characters of a font the room they have in WriteNow: each is drawn `wide` times as wide as
+/// the shell has it, and stands `apart` further from the next, or closer to it.
+#[derive(Clone, Copy)]
+struct Room {
+    wide: f64,
+    apart: f64,
+}
+
+/// The most that bold letters are widened. WriteNow makes a letter bold by drawing it a second time a pixel to
+/// the right, so its bold letters are wider than a bold font has them; with all of that between the letters,
+/// the text would look loose.
+const WIDEST: f64 = 1.08;
 
 impl Font {
     /// The width of a character asked for before.
@@ -67,7 +79,7 @@ impl ShellMetrics {
                 others: HashMap::new(),
                 clusters: HashMap::new(),
                 vertical: None,
-                apart: None,
+                room: None,
             }),
         }
         ask(fonts.last_mut().expect("the font just put there"))
@@ -90,38 +102,44 @@ impl ShellMetrics {
         })
     }
 
-    /// How much further apart than they are wide the characters of a font stand, or closer together, so that
-    /// ordinary text is as wide as in WriteNow; 0 in a font that has no number for it.
-    fn apart(&self, format: &CharFormat) -> f64 {
+    /// The room of a font's characters, so that ordinary text is as wide as in WriteNow; in a font that has no
+    /// number for it, that is their own width.
+    fn room(&self, format: &CharFormat) -> Room {
+        if let Some(room) = self.font(format, |font| font.room) {
+            return room;
+        }
         let count = classic::TEXT.chars().count() as f64;
         let average =
             |format: &CharFormat| classic::TEXT.chars().map(|c| self.width(format, c)).sum::<f64>() / count;
-        let apart = classic::average(format).map_or(0.0, |theirs| match classic::style(format) {
-            Some(wider) => theirs + wider - average(format),
-            None => {
+        let (wide, apart) = classic::average(format).map_or((1.0, 0.0), |plain| {
+            let Some(wider) = classic::style(format) else {
                 let (font, size) = (format.font.clone(), format.size);
-                theirs - average(&CharFormat { font, size, ..CharFormat::default() })
-            }
+                return (1.0, plain - average(&CharFormat { font, size, ..CharFormat::default() }));
+            };
+            let (theirs, ours) = (plain + wider, average(format));
+            let wide = if format.bold && ours > 0.0 { (theirs / ours).clamp(1.0, WIDEST) } else { 1.0 };
+            (wide, theirs - wide * ours)
         });
-        self.font(format, |font| font.apart = Some(apart));
-        apart
+        self.font(format, |font| *font.room.insert(Room { wide, apart }))
     }
 }
 
 impl Metrics for ShellMetrics {
     fn advance(&self, format: &CharFormat, c: char) -> f64 {
-        let (width, apart) = self.font(format, |font| (font.known(c), font.apart));
+        let (width, room) = self.font(format, |font| (font.known(c), font.room));
         let width = width.unwrap_or_else(|| self.width(format, c));
+        let room = room.unwrap_or_else(|| self.room(format));
         // What has no width of its own, such as an accent, stays where it is.
-        if width > 0.0 { (width + apart.unwrap_or_else(|| self.apart(format))).max(0.0) } else { width }
+        if width > 0.0 { (width * room.wide + room.apart).max(0.0) } else { width }
     }
 
     fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
         self.width(format, c)
     }
 
-    fn drawn(&self, format: &CharFormat, c: char) -> Option<f64> {
-        Some(self.width(format, c))
+    fn drawn(&self, format: &CharFormat, c: char) -> Option<(f64, f64)> {
+        let wide = self.room(format).wide;
+        Some((self.width(format, c) * wide, wide))
     }
 
     fn cluster_advance(&self, format: &CharFormat, cluster: &str) -> f64 {
@@ -246,13 +264,28 @@ mod tests {
         assert_eq!(wide(&format("Palatino", 9, true)), 1636.0 + (9.0f64 * 0.02 * 424.0).round());
         assert_eq!(wide(&format("Chicago", 12, true)), 2795.0 + 424.0);
         let times = format("Times", 14, false);
-        let apart = |c| metrics.advance(&times, c) - metrics.drawn(&times, c).unwrap();
-        assert!((apart('i') - apart('W')).abs() < 1e-9);
+        let drawn = |format: &CharFormat, c| metrics.drawn(format, c).unwrap();
+        let apart = |format: &CharFormat, c| metrics.advance(format, c) - drawn(format, c).0;
+        assert!((apart(&times, 'i') - apart(&times, 'W')).abs() < 1e-9);
         assert_eq!(metrics.advance(&times, '\u{301}'), 0.0);
+        let other = format("Garamond", 14, false);
         for c in ['i', 'W'] {
-            assert_eq!(metrics.fractional_advance(&times, c), metrics.drawn(&times, c).unwrap());
-            let other = format("Garamond", 14, false);
-            assert_eq!(metrics.advance(&other, c), metrics.drawn(&other, c).unwrap());
+            assert_eq!(drawn(&times, c), (metrics.fractional_advance(&times, c), 1.0));
+            assert_eq!(drawn(&other, c), (metrics.advance(&other, c), 1.0));
         }
+        // The letters of a bold font that is narrower than WriteNow's are drawn wider, by what is missing but
+        // no more than 8 in a hundred, and stand apart for the rest; those of a wider one closer together.
+        let bold = |font, size| {
+            let format = format(font, size, true);
+            let (width, wide) = drawn(&format, 'n');
+            assert_eq!(width, metrics.fractional_advance(&format, 'n') * wide);
+            (wide, apart(&format, 'n'))
+        };
+        let (wide, apart) = bold("Palatino", 12);
+        assert!(wide > 1.0 && wide < WIDEST && apart.abs() < 1e-9, "{wide} {apart}");
+        let (wide, apart) = bold("Chicago", 12);
+        assert!(wide == WIDEST && apart > 0.1, "{wide} {apart}");
+        let (wide, apart) = bold("Palatino", 14);
+        assert!(wide == 1.0 && apart < 0.0, "{wide} {apart}");
     }
 }

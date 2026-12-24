@@ -27,14 +27,14 @@ final class Fonts: TextMeasurer {
 
     private func makeFace(_ key: FontKey) -> Face {
         let manager = NSFontManager.shared
-        let size = CGFloat(key.size)
-        var font = plainFont(key.name, size)
+        let size = CGFloat(key.size) * Self.larger(key.name, CGFloat(key.size))
+        var font = Self.plainFont(key.name, size)
         var extra = 0.0
         for style: FontStyle in [.outline, .shadow, .extend] where key.style.contains(style) { extra += 1 }
         if key.style.contains(.condense) { extra -= 1 }
         var thickened = false
         if key.style.contains(.bold) {
-            let bold = manager.convert(font, toHaveTrait: .boldFontMask)
+            let bold = Self.boldFont(key.name, size) ?? manager.convert(font, toHaveTrait: .boldFontMask)
             if manager.traits(of: bold).contains(.boldFontMask) {
                 font = bold
             } else {
@@ -51,15 +51,11 @@ final class Fonts: TextMeasurer {
     }
 
     /// The font with a name from a document, or what comes nearest where the Mac has it no more.
-    private func plainFont(_ name: String, _ size: CGFloat) -> NSFont {
-        let known =
-            NSFontManager.shared.font(withFamily: name, traits: [], weight: 5, size: size)
-            ?? NSFont(name: name, size: size)
-        if let known { return known }
+    private static func plainFont(_ name: String, _ size: CGFloat) -> NSFont {
+        if let known = known(name, size) { return known }
         switch name {
         case "New York":
-            let serif = NSFont.systemFont(ofSize: size).fontDescriptor.withDesign(.serif)
-            return serif.flatMap { NSFont(descriptor: $0, size: size) } ?? NSFont.systemFont(ofSize: size)
+            return serif(size, .regular)
         case "Chicago":
             return NSFont.systemFont(ofSize: size, weight: .semibold)
         default:
@@ -67,10 +63,47 @@ final class Fonts: TextMeasurer {
         }
     }
 
+    /// The bold of a font that stands in for another, where the Font Manager would take a lighter one.
+    private static func boldFont(_ name: String, _ size: CGFloat) -> NSFont? {
+        if known(name, size) != nil { return nil }
+        switch name {
+        case "New York": return serif(size, .bold)
+        case "Chicago": return NSFont.systemFont(ofSize: size, weight: .black)
+        default: return nil
+        }
+    }
+
+    private static func known(_ name: String, _ size: CGFloat) -> NSFont? {
+        NSFontManager.shared.font(withFamily: name, traits: [], weight: 5, size: size) ?? NSFont(name: name, size: size)
+    }
+
+    private static func serif(_ size: CGFloat, _ weight: NSFont.Weight) -> NSFont {
+        let font = NSFont.systemFont(ofSize: size, weight: weight)
+        return font.fontDescriptor.withDesign(.serif).flatMap { NSFont(descriptor: $0, size: size) } ?? font
+    }
+
+    /// What stands in for a font may have small or narrow letters for its size, as the system's serif has for New
+    /// York: then it is set larger, by a fifth at most, so that ordinary text is as wide as in the old font
+    /// (spec/layout.md).
+    private static func larger(_ name: String, _ size: CGFloat) -> CGFloat {
+        guard let wide = widths[name] else { return 1 }
+        let string = CFAttributedStringCreate(
+            nil, ordinary as CFString, [kCTFontAttributeName: plainFont(name, size), kCTKernAttributeName: 0] as CFDictionary)!
+        let own = CTLineGetTypographicBounds(CTLineCreateWithAttributedString(string), nil, nil, nil)
+        return min(max(wide * size * CGFloat(ordinary.count) / CGFloat(own), 1), 1.2)
+    }
+
+    /// How wide a character of ordinary text is in these, in parts of the size.
+    private static let widths: [String: CGFloat] = [
+        "Chicago": 0.55, "Geneva": 0.48, "Monaco": 0.6, "New York": 0.51, "Palatino": 0.43,
+    ]
+    private static let ordinary =
+        "The meeting is on Saturday the 17th, from 9:30 until noon. There are chairs for forty people."
+
     /// A line of text without kerning or ligatures, as wide as its characters together.
-    /// `spread` moves each further from the one before.
-    func line(_ text: String, _ key: FontKey, spread: Double = 0) -> TextLine {
-        TextLine(text, face(key), spread)
+    /// `wide` draws them that much wider, and `spread` then moves each further from the one before.
+    func line(_ text: String, _ key: FontKey, spread: Double = 0, wide: Double = 1) -> TextLine {
+        TextLine(text, face(key), spread, wide)
     }
 
     func width(of character: Character, in key: FontKey) -> Double {
@@ -82,8 +115,9 @@ final class Fonts: TextMeasurer {
         return CTLineGetTypographicBounds(CTLineCreateWithAttributedString(string), nil, nil, nil) + face.extra
     }
 
+    /// By the size it has in the document: larger letters than that do not make a line higher.
     func reach(of key: FontKey) -> (above: Double, below: Double) {
-        let font = face(key).font as CTFont
+        let font = face(key).font.withSize(CGFloat(key.size)) as CTFont
         return (CTFontGetAscent(font).rounded(), CTFontGetDescent(font).rounded())
     }
 
@@ -101,12 +135,15 @@ final class Fonts: TextMeasurer {
 /// as soon as the characters are to be further apart than the font has them.
 struct TextLine {
     private let face: Fonts.Face
+    private let wide: Double
     private let runs: [(font: CTFont, glyphs: [CGGlyph], places: [CGPoint])]
     let width: Double
 
-    init(_ text: String, _ face: Fonts.Face, _ spread: Double) {
+    init(_ text: String, _ face: Fonts.Face, _ spread: Double, _ wide: Double) {
         self.face = face
-        let extra = face.extra + spread
+        self.wide = wide
+        // All of the line is widened when it is drawn, the room between its characters too.
+        let extra = face.extra + spread / wide
         // A kern of 0 switches kerning off.
         let attributes: [CFString: Any] = [
             kCTFontAttributeName: face.font, kCTKernAttributeName: 0, kCTLigatureAttributeName: 0,
@@ -134,16 +171,15 @@ struct TextLine {
             runs.append((used.map { $0 as! CTFont } ?? face.font as CTFont, glyphs, places))
         }
         self.runs = runs
-        width =
-            CTLineGetTypographicBounds(line, nil, nil, nil) + extra * Double(text.count)
+        width = (CTLineGetTypographicBounds(line, nil, nil, nil) + extra * Double(text.count)) * wide
     }
 
     /// Draws it with its baseline at `place`, in a view that has y going down. With `stroke`, a
     /// pen's width in points, it draws the outlines alone.
     func draw(in context: CGContext, at place: CGPoint, _ colour: CGColor, stroke: Double? = nil) {
         context.saveGState()
-        // Right side up, and slanted.
-        context.concatenate(CGAffineTransform(a: 1, b: 0, c: face.slant, d: -1, tx: place.x, ty: place.y))
+        // Right side up, widened, and slanted.
+        context.concatenate(CGAffineTransform(a: wide, b: 0, c: face.slant, d: -1, tx: place.x, ty: place.y))
         context.textMatrix = .identity
         context.setFillColor(colour)
         context.setStrokeColor(colour)

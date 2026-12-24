@@ -22,9 +22,10 @@ pub trait Metrics {
         self.advance(format, c)
     }
 
-    /// How wide `c` is drawn, if that is not its advance width: the characters of a word are then drawn as
-    /// much further apart, or closer together, as fills its room (see [`Word`]).
-    fn drawn(&self, _format: &CharFormat, _c: char) -> Option<f64> {
+    /// How wide `c` is drawn, if that is not its advance width, and how many times as wide as the font has it
+    /// that is: the characters of a word are then drawn as much further apart, or closer together, as fills
+    /// its room (see [`Word`]).
+    fn drawn(&self, _format: &CharFormat, _c: char) -> Option<(f64, f64)> {
         None
     }
 
@@ -81,7 +82,7 @@ impl<T: Metrics + ?Sized> Metrics for &T {
     fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
         (**self).fractional_advance(format, c)
     }
-    fn drawn(&self, format: &CharFormat, c: char) -> Option<f64> {
+    fn drawn(&self, format: &CharFormat, c: char) -> Option<(f64, f64)> {
         (**self).drawn(format, c)
     }
     fn cluster_advance(&self, format: &CharFormat, cluster: &str) -> f64 {
@@ -117,7 +118,7 @@ impl<T: Metrics + ?Sized> Metrics for Box<T> {
     fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
         (**self).fractional_advance(format, c)
     }
-    fn drawn(&self, format: &CharFormat, c: char) -> Option<f64> {
+    fn drawn(&self, format: &CharFormat, c: char) -> Option<(f64, f64)> {
         (**self).drawn(format, c)
     }
     fn cluster_advance(&self, format: &CharFormat, cluster: &str) -> f64 {
@@ -165,7 +166,7 @@ impl<M: Metrics> Metrics for Widths<M> {
     fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
         self.metrics.fractional_advance(format, c)
     }
-    fn drawn(&self, format: &CharFormat, c: char) -> Option<f64> {
+    fn drawn(&self, format: &CharFormat, c: char) -> Option<(f64, f64)> {
         if self.fractional { None } else { self.metrics.drawn(format, c) }
     }
     fn cluster_advance(&self, format: &CharFormat, cluster: &str) -> f64 {
@@ -204,7 +205,7 @@ impl<M: Metrics> Metrics for OnPaper<M> {
     fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
         self.0.fractional_advance(format, c)
     }
-    fn drawn(&self, format: &CharFormat, c: char) -> Option<f64> {
+    fn drawn(&self, format: &CharFormat, c: char) -> Option<(f64, f64)> {
         self.0.drawn(format, c)
     }
     fn cluster_advance(&self, format: &CharFormat, cluster: &str) -> f64 {
@@ -249,7 +250,7 @@ impl Metrics for Unnumbered<'_> {
             self.0.fractional_advance(format, c)
         }
     }
-    fn drawn(&self, format: &CharFormat, c: char) -> Option<f64> {
+    fn drawn(&self, format: &CharFormat, c: char) -> Option<(f64, f64)> {
         self.0.drawn(format, c)
     }
     fn cluster_advance(&self, format: &CharFormat, cluster: &str) -> f64 {
@@ -315,7 +316,7 @@ impl Metrics for Shown<'_> {
     fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
         self.wide(c, |c| self.metrics.fractional_advance(format, c))
     }
-    fn drawn(&self, format: &CharFormat, c: char) -> Option<f64> {
+    fn drawn(&self, format: &CharFormat, c: char) -> Option<(f64, f64)> {
         self.metrics.drawn(format, c)
     }
     fn cluster_advance(&self, format: &CharFormat, cluster: &str) -> f64 {
@@ -511,12 +512,13 @@ pub struct Line {
 }
 
 /// A stretch of a line in one format, up to and with the spaces after it, that starts at byte `at`. Its
-/// characters are drawn `spread` pixels further apart than they are wide, or closer together: so it ends
-/// where the layout says. The LaserWriter driver spreads the difference over a whole stretch of text (P17).
+/// characters are drawn `spread` pixels further apart than they are wide, or closer together, and `wide` times
+/// as wide as the font has them: so it ends where the layout says. The LaserWriter driver spreads the difference over a whole stretch of text (P17).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Word {
     pub at: usize,
     pub spread: f64,
+    pub wide: f64,
 }
 
 /// What fills the room of the tab at byte `at`: its leader, once in every `step` pixels (LD2). Where it
@@ -896,7 +898,7 @@ fn leaders(p: &Paragraph, metrics: &dyn Metrics, edges: &[(usize, f64)], rest: O
 /// The words among a line's edges, if their characters are not drawn as wide as they are laid out.
 fn words(p: &Paragraph, metrics: &dyn Metrics, edges: &[(usize, f64)]) -> Vec<Word> {
     // How much wider than it is drawn a character is laid out.
-    let more = |format, c| metrics.drawn(format, c).map(|drawn| metrics.advance(format, c) - drawn);
+    let more = |format, c| metrics.drawn(format, c).map(|(drawn, _)| metrics.advance(format, c) - drawn);
     let mut out: Vec<Word> = Vec::new();
     // Of the word so far: its format, how many characters it has, how much wider all of them are, and
     // whether its spaces have begun.
@@ -909,11 +911,12 @@ fn words(p: &Paragraph, metrics: &dyn Metrics, edges: &[(usize, f64)]) -> Vec<Wo
         let alone = c == '\t' || special::is_private(c);
         let same = before.is_some_and(|b| std::ptr::eq(b, format));
         if !same || alone || spaced && c != ' ' {
-            out.push(Word { at, spread: 0.0 });
+            let wide = metrics.drawn(format, c).map_or(1.0, |(_, wide)| wide);
+            out.push(Word { at, spread: 0.0, wide });
             (count, wider, spaced) = (0.0, 0.0, false);
         }
         before = (!alone).then_some(format);
-        // One that a reader sees and Unicode has as several is as wide as it is drawn.
+        // One that a reader sees and Unicode has as several is laid out as wide as the font has it.
         let several = chars.next().is_some();
         let (n, by) = match c {
             // A space that is as much wider as the letters are does not end the stretch.
@@ -931,7 +934,10 @@ fn words(p: &Paragraph, metrics: &dyn Metrics, edges: &[(usize, f64)]) -> Vec<Wo
             }
             // Every digit of a number is as wide as a 0.
             c if special::is_private(c) => (1, more(format, '0')),
-            _ if several => (1, Some(0.0)),
+            _ if several => {
+                let wide = out.last().map_or(1.0, |w| w.wide);
+                (1, Some(metrics.cluster_advance(format, &p.text()[at..next]) * (1.0 - wide)))
+            }
             c => (1, more(format, c)),
         };
         let Some(by) = by else { return Vec::new() };
@@ -940,7 +946,7 @@ fn words(p: &Paragraph, metrics: &dyn Metrics, edges: &[(usize, f64)]) -> Vec<Wo
             word.spread = wider / count;
         }
     }
-    if out.iter().all(|w| w.spread.abs() < 1e-6) { Vec::new() } else { out }
+    if out.iter().all(|w| w.spread.abs() < 1e-6 && w.wide == 1.0) { Vec::new() } else { out }
 }
 
 /// The edges after italic characters among a line's.

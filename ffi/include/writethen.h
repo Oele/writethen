@@ -273,7 +273,8 @@ void wt_insert(WtSession *session, int32_t what);
    Words. Where a piece's text is not laid out as wide as it is drawn, the piece has
    "words":[[from,x,spread],…]: a word that starts at UTF-16 unit "from" of "text" is drawn "x" points
    right of the piece's start, each of its characters "spread" points further from the next (closer, if it
-   is negative). It goes on to the next one's "from".
+   is negative). It goes on to the next one's "from". A fourth number, "wide", is how many times as wide as
+   the font has them its characters are drawn, before "spread": bold ones, up to 1.08.
 
    Pictures. A piece in wt_view_json's and wt_print_json's lines that is a picture has an empty
    "text" and "graphic":{"id":1,"frame":[top,left,bottom,right],"picture":[…]}: rectangles in

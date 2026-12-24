@@ -1,7 +1,7 @@
 // Draws what the core says a view shows (wt_view_json), in points; one point is one CSS pixel.
 
 import { look } from "./appearance.js";
-import { cssFont, extraWidth, joins, widthOf } from "./core.js";
+import { extraWidth, joins, textFont, widthOf } from "./core.js";
 
 const UNDERLINE = 4, OUTLINE = 8, SHADOW = 16;
 
@@ -208,16 +208,27 @@ export function drawPrinted(c, page, pictures) {
 }
 
 /** Puts a piece's text on the canvas, with `how` one of its two ways to, a word at a time where the core says
-    how far apart its letters stand: as wide as the core laid it out. */
+    how far apart its letters stand and how much wider they are: as wide as the core laid it out. */
 function putText(c, how, p, x, y) {
   for (const word of wordsOf(p)) {
-    c.letterSpacing = `${extraWidth(p.style) + word.spread}px`;
-    putWord(c, how, word, x + word.x, y);
+    c.letterSpacing = spacing(word);
+    if (word.wide === 1) {
+      putWord(c, how, word, x + word.x, y);
+      continue;
+    }
+    c.save();
+    c.translate(x + word.x, 0);
+    c.scale(word.wide, 1);
+    putWord(c, how, word, 0, y);
+    c.restore();
   }
 }
+/** The words of a piece, `spread` in points of the letters before they are widened. */
 const wordsOf = (p) => p.words
-  ? p.words.map(([from, x, spread], n) => ({ ...p, x, spread, text: p.text.slice(from, p.words[n + 1]?.[0]) }))
-  : [{ ...p, x: 0, spread: 0 }];
+  ? p.words.map(([from, x, spread, wide = 1], n) =>
+    ({ ...p, x, wide, spread: spread / wide, text: p.text.slice(from, p.words[n + 1]?.[0]) }))
+  : [{ ...p, x: 0, wide: 1, spread: 0 }];
+const spacing = (word) => `${extraWidth(word.style) + word.spread}px`;
 function putWord(c, how, p, x, y) {
   if (!joins(p.font, p.style)) return c[how](p.text, x, y);
   for (const letter of letters(p.text)) {
@@ -228,18 +239,18 @@ function putWord(c, how, p, x, y) {
 /** How wide a piece is drawn. */
 function pieceWidth(c, p) {
   const last = wordsOf(p).at(-1);
-  c.letterSpacing = `${extraWidth(p.style) + last.spread}px`;
-  const wide = joins(p.font, p.style)
+  c.letterSpacing = spacing(last);
+  const width = joins(p.font, p.style)
     ? letters(last.text).reduce((sum, one) => sum + widthOf(p.font, p.size, p.style, one) + last.spread, 0)
     : c.measureText(last.text).width;
-  return last.x + wide;
+  return last.x + width * last.wide;
 }
 /** What a reader sees as characters: a letter with its accents, a flag, a family. */
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const letters = (text) => Array.from(graphemes.segment(text), (s) => s.segment);
 
 function drawPiece(c, p, y) {
-  c.font = cssFont(p.font, p.size, p.style);
+  c.font = textFont(p.font, p.size, p.style);
   c.fillStyle = c.strokeStyle = rgb(p.color);
   if (p.style & (OUTLINE | SHADOW)) {
     if (p.style & SHADOW) putText(c, "fillText", p, p.x + 1.5, y + 1.5);

@@ -53,7 +53,8 @@ public struct Piece: Decodable {
     public let width: Double?
     /// Where its words stand, if that is not where the characters' own widths put them, as with Fractional
     /// Widths off: for each its place in `text`, in UTF-16, how far right of `x` it starts, and how much
-    /// further apart than they are wide its characters are drawn.
+    /// further apart than they are wide its characters are drawn. A fourth number is how many times as wide as
+    /// the font has them they are drawn, before that.
     public let words: [[Double]]?
     public let font: String
     public let size: Int
@@ -68,15 +69,15 @@ public struct Piece: Decodable {
 
     public var fontKey: FontKey { FontKey(name: font, size: size, style: style) }
 
-    /// The words to draw, each with its x and how much further apart its characters are drawn.
-    public var spread: [(text: String, x: Double, by: Double)] {
-        guard let words else { return [(text, x, 0)] }
+    /// The words to draw, each with its x, how much further apart its characters are drawn, and how much wider.
+    public var spread: [(text: String, x: Double, by: Double, wide: Double)] {
+        guard let words else { return [(text, x, 0, 1)] }
         let start = x
         let letters = Array(text.utf16)
         return words.indices.map { n in
             let end = n + 1 < words.count ? Int(words[n + 1][0]) : letters.count
             let word = String(decoding: letters[Int(words[n][0])..<end], as: UTF16.self)
-            return (word, start + words[n][1], words[n][2])
+            return (word, start + words[n][1], words[n][2], words[n].count > 3 ? words[n][3] : 1)
         }
     }
 }

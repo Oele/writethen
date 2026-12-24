@@ -31,7 +31,7 @@ use writethen_core::ruler::Change;
 use writethen_core::session::{Case, PageSetup, Session, TableItem, ViewKind};
 use writethen_core::spelling::Words;
 use writethen_core::units::Twips;
-use writethen_core::view::{Piece, View};
+use writethen_core::view::{Piece, Spread, View};
 use writethen_core::wn2;
 
 /// QuickDraw's style bits, as the shell's measuring functions get them.
@@ -2274,7 +2274,9 @@ fn pieces_json(height: f64, baseline: f64, pieces: &[Piece], pictures: &mut Pict
             let width = p.width.map_or(String::new(), |w| format!(r#","width":{w}"#));
             // The shells count a text's places in UTF-16.
             let place = |from: usize| p.text[..from].encode_utf16().count();
-            let words = p.words.iter().map(|w| format!("[{},{},{:.4}]", place(w.from), w.x, w.spread));
+            let wide = |w: &Spread| if w.wide == 1.0 { String::new() } else { format!(",{:.4}", w.wide) };
+            let words = p.words.iter();
+            let words = words.map(|w| format!("[{},{},{:.4}{}]", place(w.from), w.x, w.spread, wide(w)));
             let words = match words.collect::<Vec<_>>() {
                 words if words.is_empty() => String::new(),
                 words => format!(r#","words":[{}]"#, words.join(",")),

@@ -16,7 +16,7 @@ const FONTS = {
   Helvetica: 'Helvetica, Arial, "Liberation Sans", sans-serif',
   Monaco: 'Monaco, Menlo, Consolas, "DejaVu Sans Mono", monospace',
   "New York": '"New York", Georgia, "DejaVu Serif", serif',
-  Palatino: 'Palatino, "Palatino Linotype", "Book Antiqua", "TeX Gyre Pagella", serif',
+  Palatino: 'Palatino, "Palatino Linotype", "Book Antiqua", "TeX Gyre Pagella", P052, serif',
   // Only Apple's Symbol has its signs under the characters they are; elsewhere ® would be an arrow.
   Symbol: `${/Mac|iPhone|iPad/.test(navigator.platform) ? "Symbol, " : ""}"STIX Two Text", "Times New Roman", "Liberation Serif", serif`,
   "Zapf Dingbats": '"Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", serif',
@@ -27,6 +27,19 @@ export function cssFont(font, size, style) {
   const family = FONTS[font] ?? `"${font.replaceAll('"', "")}", sans-serif`;
   return `${style & ITALIC ? "italic " : ""}${style & BOLD ? "bold " : ""}${size}px ${family}`;
 }
+
+/** The font of a document's text. What stands in for a font may have small or narrow letters for its size, as
+    Georgia has for New York: then it is set larger, by a fifth at most, so that ordinary text is as wide as
+    in the old font (spec/layout.md). */
+export const textFont = (font, size, style) => cssFont(font, size * larger(font), style);
+// How wide a character of ordinary text is in these, in parts of the size.
+const WIDTHS = { Chicago: 0.55, Geneva: 0.48, Monaco: 0.6, "New York": 0.51, Palatino: 0.43 };
+const ORDINARY = "The meeting is on Saturday the 17th, from 9:30 until noon. There are chairs for forty people.";
+const larger = (font) => cached(`larger/${font}`, () => {
+  if (!WIDTHS[font]) return 1;
+  ruler.font = cssFont(font, 100, 0);
+  return Math.min(Math.max(WIDTHS[font] * 100 * ORDINARY.length / ruler.measureText(ORDINARY).width, 1), 1.2);
+});
 
 /** Room each character gets beside the font's own width: QuickDraw's styles widen by a point. */
 export function extraWidth(style) {
@@ -44,7 +57,7 @@ const cached = (key, make) => {
 };
 /** How wide what a reader sees as one character is in a format, as the core lays it out. */
 export const widthOf = (font, size, style, character) => cached(`${font}/${size}/${style}/${character}`, () => {
-  ruler.font = cssFont(font, size, style);
+  ruler.font = textFont(font, size, style);
   return ruler.measureText(character).width + extraWidth(style);
 });
 /** Whether the browser kerns a font's text or joins its letters though a canvas is told not to, as
