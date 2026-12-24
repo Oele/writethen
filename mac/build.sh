@@ -35,5 +35,6 @@ if [ -n "${BUILD:-}" ]; then plutil -replace CFBundleVersion -string "$BUILD" $A
 cp words/english.txt words/COPYRIGHT font/classic.ttf mac/WriteThen.icns core/LICENSE-UNICODE web/page/look-*.png $APP/Resources/
 rm -rf target/mac/WriteThen.app/Contents/Resources/guide
 bash docs/guide/build.sh $APP/Resources/guide
-codesign --force --sign - target/mac/WriteThen.app
+# With Apple's hardened runtime, as in what is published (mac/sign.sh), so that every test is a test of that too.
+codesign --force --options runtime --sign - target/mac/WriteThen.app
 echo "target/mac/WriteThen.app"
