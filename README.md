@@ -9,7 +9,7 @@ WriteThen is an open-source word processor that aims to behave like **WriteNow**
 - a C interface for the native application shells in [`ffi/`](ffi/);
 - a web page in [`web/`](web/) with the core as WebAssembly: writing, styles, tables, pictures, the ruler, notes, headers and footers, find and replace, spelling, page setup, print preview and printing, opening and saving WriteNow documents, RTF and text;
 - the macOS application in [`mac/`](mac/), in Swift with AppKit;
-- the Linux application in [`desktop/`](desktop/): the web page in windows of its own, with GTK and WebKitGTK, and with files, fonts, the clipboard and printers as a program has them.
+- the Linux application in [`desktop/`](desktop/): the web page in windows of its own, with GTK and WebKitGTK, and with files, fonts, the clipboard and printers as a program has them. One for Windows, with WebView2, is begun there too.
 
 ## Try it
 
@@ -37,7 +37,7 @@ npm install --prefix ~/playwright playwright-core@1.59.1
 WRITETHEN_PLAYWRIGHT=~/playwright/node_modules/playwright-core web/test.sh
 ```
 
-`desktop/test.sh` types and clicks through the Linux application on a screen that nobody sees; its first lines say what it needs. `desktop/flatpak.sh` makes the Flatpak of the package, and `desktop/flatpak-test.sh` tries that out.
+`desktop/test.sh` types and clicks through the Linux application on a screen that nobody sees; its first lines say what it needs. `desktop/flatpak.sh` makes the Flatpak of the package, and `desktop/flatpak-test.sh` tries that out. On Windows (Rust for MSVC, and Git Bash for `web/build.sh`), `cargo build --release -p writethen-desktop` makes the program and `target/release/writethen.exe --selftest FOLDER` tries it out: it takes over the keyboard and the mouse for a minute.
 
 GitHub runs all of them for every change, and publishes only what passes.
 

@@ -1,0 +1,416 @@
+//! The self-test on Windows: keys and the mouse come as Windows gives them, and the dialogs are its own.
+//! .github/workflows/check.yml starts it.
+
+use std::cell::Cell;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+use std::rc::Rc;
+use std::time::Instant;
+
+use serde_json::json;
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    BitBlt, CAPTUREBLT, ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject,
+    GetDC, ReleaseDC, SRCCOPY, SelectObject,
+};
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::{BOOL, w};
+
+use super::{Program, clipboard, spawn, title, turns};
+use crate::kept::Kept;
+use crate::selftest::{PATIENCE, Sheet, Test, copies, pause};
+use crate::window::{App, Window};
+
+pub fn run(folder: PathBuf) -> ExitCode {
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("a folder for the self-test");
+    let folder = std::path::absolute(folder).expect("that folder");
+    let test = Test {
+        app: App::new(Program::new(folder.join("web")), Kept::within(folder.join("kept")), true),
+        folder,
+        wrong: Cell::default(),
+        pictures: Cell::default(),
+    };
+    let right = Rc::new(Cell::new(None));
+    let result = right.clone();
+    spawn(async move {
+        test.everything().await;
+        result.set(Some(test.told()));
+    });
+    turns::until(|| right.get().is_some());
+    if right.get() == Some(true) { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+/// The windows on the screen that `list` goes through, with the names of their classes; the one in front
+/// first.
+fn shown(list: impl FnOnce(WNDENUMPROC, LPARAM)) -> Vec<(HWND, String)> {
+    unsafe extern "system" fn found(window: HWND, list: LPARAM) -> BOOL {
+        let mut class = [0; 40];
+        // SAFETY: the list is the one below.
+        unsafe {
+            if IsWindowVisible(window).as_bool() {
+                let length = GetClassNameW(window, &mut class) as usize;
+                let class = String::from_utf16_lossy(&class[..length]);
+                (*(list.0 as *mut Vec<_>)).push((window, class));
+            }
+        }
+        true.into()
+    }
+    let mut there: Vec<(HWND, String)> = Vec::new();
+    list(Some(found), LPARAM((&raw mut there) as isize));
+    there
+}
+
+/// The dialogs of Windows that are open.
+fn open_dialogs() -> Vec<HWND> {
+    // SAFETY: it is done with the list when it returns; so below.
+    let own = shown(|found, list| unsafe {
+        let _ = EnumThreadWindows(GetCurrentThreadId(), found, list);
+    });
+    // What Windows calls the class of all dialogs.
+    own.into_iter().filter(|(_, class)| class == "#32770").map(|(window, _)| window).collect()
+}
+
+/// The window of another process of this program, once it is there.
+fn window_of(process: u32) -> Option<HWND> {
+    let all = shown(|found, list| unsafe {
+        let _ = EnumWindows(found, list);
+    });
+    all.into_iter().filter(|(_, class)| class == "WriteThen").map(|(window, _)| window).find(|window| {
+        let mut its = 0;
+        unsafe { GetWindowThreadProcessId(*window, Some(&mut its)) };
+        its == process
+    })
+}
+
+/// Clicks on a point of a window.
+fn click(window: HWND, at: impl FnOnce(RECT) -> (i32, i32)) {
+    let mut place = RECT::default();
+    // SAFETY: with a rectangle.
+    unsafe {
+        let _ = GetWindowRect(window, &mut place);
+        let (x, y) = at(place);
+        let _ = SetCursorPos(x, y);
+    }
+    send(&[mouse(MOUSEEVENTF_LEFTDOWN), mouse(MOUSEEVENTF_LEFTUP)]);
+}
+
+fn send(inputs: &[INPUT]) {
+    // SAFETY: a list with its length.
+    unsafe { SendInput(inputs, size_of::<INPUT>() as i32) };
+}
+
+fn key(code: VIRTUAL_KEY, up: bool) -> INPUT {
+    let mut flags = KEYBD_EVENT_FLAGS::default();
+    if [VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_HOME, VK_END, VK_DELETE].contains(&code) {
+        flags |= KEYEVENTF_EXTENDEDKEY;
+    }
+    if up {
+        flags |= KEYEVENTF_KEYUP;
+    }
+    // SAFETY: it only asks.
+    let scan = unsafe { MapVirtualKeyW(code.0.into(), MAPVK_VK_TO_VSC) } as u16;
+    let ki = KEYBDINPUT { wVk: code, wScan: scan, dwFlags: flags, ..Default::default() };
+    INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki } }
+}
+
+/// A character without a key.
+fn unit(unit: u16, up: bool) -> INPUT {
+    let flags = if up { KEYEVENTF_UNICODE | KEYEVENTF_KEYUP } else { KEYEVENTF_UNICODE };
+    let ki = KEYBDINPUT { wScan: unit, dwFlags: flags, ..Default::default() };
+    INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki } }
+}
+
+fn mouse(flags: MOUSE_EVENT_FLAGS) -> INPUT {
+    INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 { mi: MOUSEINPUT { dwFlags: flags, ..Default::default() } },
+    }
+}
+
+/// The names that the steps have for keys.
+fn named(name: &str) -> VIRTUAL_KEY {
+    match name {
+        "ctrl" => VK_CONTROL,
+        "shift" => VK_SHIFT,
+        "alt" => VK_MENU,
+        "Return" => VK_RETURN,
+        "Escape" => VK_ESCAPE,
+        "BackSpace" => VK_BACK,
+        "Home" => VK_HOME,
+        "Right" => VK_RIGHT,
+        "Left" => VK_LEFT,
+        "Down" => VK_DOWN,
+        _ => VIRTUAL_KEY(name.to_uppercase().as_bytes()[0].into()),
+    }
+}
+
+impl Test {
+    /// Whether Windows is told not to log out.
+    pub async fn holds(&self, what: &str, wanted: bool) {
+        self.becomes(what, wanted, async || {
+            self.app.windows().iter().any(|window| {
+                // SAFETY: the question that Windows asks, and nothing more.
+                unsafe { SendMessageW(window.hwnd, WM_QUERYENDSESSION, None, None) }.0 == 0
+            })
+        })
+        .await;
+    }
+
+    pub async fn front(&self, window: &Window) {
+        self.becomes("the window has the keyboard", true, async || {
+            if !window.is_active() {
+                window.present();
+                pause(100).await;
+            }
+            // Windows does not let a program come forward by itself that the user was not in.
+            if !window.is_active() {
+                click(window.hwnd, |place| (place.left + 200, place.top + 15));
+            }
+            window.is_active() && window.run("document.hasFocus()").await == Ok(json!(true))
+        })
+        .await;
+    }
+
+    /// A picture of the whole screen.
+    pub async fn picture(&self, name: &str) -> PathBuf {
+        pause(400).await;
+        let number = self.pictures.get() + 1;
+        self.pictures.set(number);
+        let file = self.folder.join(format!("{number:02}-{name}.png"));
+        // SAFETY: what is made here goes here.
+        let png = unsafe {
+            let (width, height) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+            let screen = GetDC(None);
+            let (memory, bitmap) =
+                (CreateCompatibleDC(Some(screen)), CreateCompatibleBitmap(screen, width, height));
+            let before = SelectObject(memory, bitmap.into());
+            let done = BitBlt(memory, 0, 0, width, height, Some(screen), 0, 0, SRCCOPY | CAPTUREBLT);
+            SelectObject(memory, before);
+            let png = done.and_then(|()| clipboard::png(bitmap));
+            let _ = DeleteObject(bitmap.into());
+            let _ = DeleteDC(memory);
+            ReleaseDC(None, screen);
+            png
+        };
+        fs::write(&file, png.expect("a picture of the screen")).expect("a picture saved");
+        file
+    }
+
+    pub async fn type_line(&self, line: &str) {
+        for letter in line.encode_utf16() {
+            // SAFETY: it only asks.
+            let [code, shifts] = unsafe { VkKeyScanW(letter) }.to_le_bytes();
+            if shifts > 1 {
+                send(&[unit(letter, false), unit(letter, true)]);
+            } else {
+                let code = VIRTUAL_KEY(code.into());
+                let shift = |up| (shifts == 1).then(|| key(VK_SHIFT, up));
+                let keys = [shift(false), Some(key(code, false)), Some(key(code, true)), shift(true)];
+                send(&keys.into_iter().flatten().collect::<Vec<_>>());
+            }
+            pause(4).await;
+        }
+    }
+
+    pub async fn press(&self, keys: &[&str]) {
+        for held in keys {
+            let codes: Vec<_> = held.split('+').map(named).collect();
+            let down = codes.iter().map(|code| key(*code, false));
+            send(&down.chain(codes.iter().rev().map(|code| key(*code, true))).collect::<Vec<_>>());
+            pause(20).await;
+        }
+    }
+
+    /// Clicks on a point of a window's page.
+    pub async fn click_at(&self, window: &Window, across: f64, down: f64) {
+        let mut at = POINT { x: (across * window.scale()) as i32, y: (down * window.scale()) as i32 };
+        // SAFETY: with a point.
+        unsafe {
+            let _ = ClientToScreen(window.hwnd, &mut at);
+            let _ = SetCursorPos(at.x, at.y);
+        }
+        pause(20).await;
+        send(&[mouse(MOUSEEVENTF_LEFTDOWN), mouse(MOUSEEVENTF_LEFTUP)]);
+    }
+
+    /// Waits for a dialog with one of these titles, or with any, and until it has the keyboard.
+    async fn dialog(&self, titles: &[&str]) {
+        let start = Instant::now();
+        loop {
+            let first = open_dialogs().into_iter().next();
+            // SAFETY: it only asks.
+            if first.is_some_and(|first| unsafe { GetForegroundWindow() } == first)
+                && first.is_some_and(|first| titles.is_empty() || titles.contains(&title(first).as_str()))
+            {
+                // It fills its list of files first.
+                return pause(700).await;
+            }
+            if start.elapsed() > PATIENCE {
+                self.picture("no-dialog").await;
+                let there: Vec<_> = open_dialogs().into_iter().map(title).collect();
+                panic!("WRONG a dialog opens: {there:?} instead of {titles:?}");
+            }
+            pause(40).await;
+        }
+    }
+
+    async fn no_dialog(&self) {
+        self.becomes("the dialog is gone", 0, async || open_dialogs().len()).await;
+    }
+
+    /// Chooses a file in the dialog that opens.
+    pub async fn choose(&self, path: &Path) {
+        self.dialog(&[]).await;
+        self.type_line(path.to_str().expect("a name to type")).await;
+        self.press(&["Return"]).await;
+        self.no_dialog().await;
+    }
+
+    /// Fills in the Save As… dialog, and answers its question about a file that is there.
+    pub async fn save_as(&self, name: Option<&str>, kind: usize, replace: Option<bool>) {
+        self.dialog(&["Save As"]).await;
+        if let Some(name) = name {
+            // The name is selected.
+            self.type_line(name).await;
+        }
+        if kind > 0 {
+            // The list of types opens, and Return closes it.
+            self.press(&["alt+t", "alt+Down"]).await;
+            pause(400).await;
+            self.press(&["Home"]).await;
+            self.press(&vec!["Down"; kind]).await;
+            if kind == 1 {
+                self.picture("save-as").await;
+            }
+            self.press(&["Return"]).await;
+            pause(200).await;
+        }
+        self.press(&["Return"]).await;
+        if let Some(replace) = replace {
+            self.dialog(&["Confirm Save As"]).await;
+            self.expect(true, "it asks whether to replace the file");
+            self.press(&[if replace { "alt+y" } else { "alt+n" }]).await;
+            if !replace {
+                self.dialog(&["Save As"]).await;
+                self.press(&["Escape"]).await;
+            }
+        }
+        self.no_dialog().await;
+    }
+
+    /// Whether a dialog for files opens, or goes.
+    pub async fn file_dialog(&self, open: bool) {
+        self.becomes("a dialog for files", open, async || !open_dialogs().is_empty()).await;
+    }
+
+    /// Answers the question that the program asks without its page, once it is there. Windows does not tell
+    /// what is in it.
+    pub async fn decide(&self, yes: bool, _: &str) {
+        self.dialog(&["WriteThen"]).await;
+        self.picture("no-answer").await;
+        self.press(&[if yes { "alt+c" } else { "Escape" }]).await;
+        self.no_dialog().await;
+    }
+
+    /// Closes a window as its title bar does.
+    pub fn close(&self, window: &Window) {
+        // SAFETY: at worst the window is gone.
+        let _ =
+            unsafe { PostMessageW(Some(window.hwnd), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0)) };
+    }
+
+    pub async fn resize(&self, window: &Window, width: i32, height: i32) {
+        window.resize(width, height);
+        self.becomes("a small window", (width, height, false), async || window.size()).await;
+    }
+
+    /// Ends the page of a window as a fault in it would.
+    pub fn end_page(&self, window: &Window) {
+        let view = window.view.borrow().clone().expect("a page");
+        spawn(async move { drop(view.call(w!("Page.crash"), &json!({})).await) });
+    }
+
+    /// Another program copies a text.
+    pub fn copied_elsewhere(&self, text: &str) {
+        clipboard::elsewhere::put(None, text).expect("the clipboard");
+    }
+
+    /// The same with RTF, which has a zero behind it.
+    pub fn rich_elsewhere(&self, rtf: &'static [u8], text: &'static str) {
+        clipboard::elsewhere::put(Some(rtf), text).expect("the clipboard");
+    }
+
+    /// The RTF that other programs find on the clipboard.
+    pub async fn rtf(&self) -> String {
+        clipboard::elsewhere::rtf().unwrap_or_default()
+    }
+
+    /// The program cannot print yet.
+    pub async fn on_paper(&self, _: &Rc<Window>, _: &str) -> Option<Sheet> {
+        None
+    }
+
+    /// Files dragged onto a window: the program does not learn yet where they are.
+    pub async fn dropping(&self, _: &Window, _: &Path) {}
+
+    /// Starts the program itself, types in its window until it has a copy, and kills it.
+    pub async fn kill(&self, home: &Path, file: &Path) {
+        let program = std::env::current_exe().expect("this program");
+        let mut child = Command::new(program)
+            .arg(file)
+            .env("APPDATA", home.join("config"))
+            .env("LOCALAPPDATA", home.join("state"))
+            .spawn()
+            .expect("the program again");
+        let start = Instant::now();
+        // Its window cannot be asked anything: what is typed before it is there is lost.
+        while copies(home).is_empty() && start.elapsed() < PATIENCE {
+            if let Some(window) = window_of(child.id()) {
+                click(window, |place| ((place.left + place.right) / 2, (place.top + place.bottom) / 2));
+                pause(100).await;
+                self.type_line("x").await;
+            }
+            for _ in 0..50 {
+                pause(100).await;
+                if !copies(home).is_empty() {
+                    break;
+                }
+            }
+        }
+        // It learns nothing of that.
+        let _ = child.kill();
+        let _ = child.wait();
+        self.expect(copies(home).len() == 1, "a killed program leaves its copy");
+    }
+
+    async fn everything(&self) {
+        self.app.show(None);
+        let window = self.newest(1).await;
+        self.app.start_in(&self.folder);
+        self.widths(&window).await;
+        self.letter(&window).await;
+        self.saving(&window).await;
+        let file = self.folder.join("letter.wn");
+        let forbid = |now| {
+            let mut permissions = fs::metadata(&file).unwrap().permissions();
+            permissions.set_readonly(now);
+            fs::set_permissions(&file, permissions).unwrap();
+        };
+        self.refused(&window, "Access is denied", forbid).await;
+        self.windows_and_clipboard(&window).await;
+        self.rich_text(&window).await;
+        self.mac_write(&window).await;
+        self.fractional_widths(&window).await;
+        self.undone(&window).await;
+        self.preview(&window).await;
+        self.appearance(&window).await;
+        self.merging(&window).await;
+        self.outside(&window, "The system cannot find the file specified").await;
+        self.closing(window).await;
+        self.recovering().await;
+    }
+}

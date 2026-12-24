@@ -83,7 +83,7 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - [x] One file for other distributions: a Flatpak of that same program on GNOME's libraries, with no right but to show windows (`desktop/flatpak.sh`). The desktop's own dialogs give it the files.
 - `JSC_useConcurrentJIT=0` in `desktop/src/linux/mod.rs` can go when no system that the package is for has WebKitGTK 2.50 any more (Debian 12 and Ubuntu 22.04 have it). Between two instructions after a call its compiled WebAssembly has values below the stack pointer, where a signal writes over them; [WebKit's bug 299586](https://bugs.webkit.org/show_bug.cgi?id=299586) mended that, and 2.52 has it.
 - Open: whether Safari on an Intel Mac could have the same fault. It has not been tried. By reasoning only: macOS stops a thread from outside, without writing on its stack, and on Apple's own processors the stack pointer is set back in one instruction.
-- An application for Windows. The page and `host.js` can stay as they are, and so can the parts of `desktop/` that know no GTK: files, what is kept, and what the page may ask.
+- [ ] An application for Windows, from the same `desktop/`: its windows show the page with WebView2, the engine of Edge that is part of Windows. `desktop/src/windows/` and `desktop/src/linux/` have the same names for what each system does in its own way (windows, dialogs, clipboard, files); all the rest is one, most of the self-test too. GitHub's runner tries it out with real keys, the mouse and the system's dialogs (job `windows`), and nothing is published yet. It lacks printing, files dropped on a window, one running program for all documents, an icon and an installer.
 
 ## Open questions
 

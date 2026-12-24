@@ -1,5 +1,8 @@
-//! WriteThen for Linux: the web page in windows of its own, with what a page in a browser cannot do
-//! well. What the system does in its own way is in a folder with the system's name.
+//! WriteThen for Linux and Windows: the web page in windows of its own, with what a page in a browser
+//! cannot do well. What the system does in its own way is in a folder with the system's name.
+
+// Without a black window for what it prints. The tests are to be read.
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 
 mod ask;
 mod files;
@@ -9,6 +12,9 @@ mod recover;
 mod selftest;
 #[cfg(target_os = "linux")]
 #[path = "linux/mod.rs"]
+mod system;
+#[cfg(windows)]
+#[path = "windows/mod.rs"]
 mod system;
 mod window;
 

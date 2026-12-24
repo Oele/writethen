@@ -1,11 +1,17 @@
 //! Puts the web page into the program: the files of target/web, which web/build.sh makes, or of the
-//! folder WRITETHEN_PAGE names.
+//! folder WRITETHEN_PAGE names. On Windows also what the system is to know of the program.
 
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 fn main() {
+    if env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|kind| kind == "msvc") {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("windows/writethen.manifest");
+        println!("cargo::rerun-if-changed={}", manifest.display());
+        println!("cargo::rustc-link-arg=/MANIFEST:EMBED");
+        println!("cargo::rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
+    }
     println!("cargo::rerun-if-env-changed=WRITETHEN_PAGE");
     let folder = env::var_os("WRITETHEN_PAGE")
         .map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/web"), PathBuf::from);
@@ -32,7 +38,8 @@ fn list(folder: &Path, top: &Path, names: &mut Vec<String>) {
             list(&path, top, names);
         } else {
             println!("cargo::rerun-if-changed={}", path.display());
-            names.push(path.strip_prefix(top).unwrap().to_str().unwrap().to_owned());
+            let parts = path.strip_prefix(top).unwrap().iter().map(|part| part.to_str().unwrap());
+            names.push(parts.collect::<Vec<_>>().join("/"));
         }
     }
 }

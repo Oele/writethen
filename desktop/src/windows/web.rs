@@ -1,0 +1,329 @@
+//! The page in a window, shown by WebView2: the engine of Edge, which Windows 11 has and Windows 10 gets
+//! with its updates.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::Path;
+use std::rc::Rc;
+
+use futures_channel::oneshot;
+use serde_json::{Value, json};
+use webview2_com::Microsoft::Web::WebView2::Win32::*;
+use webview2_com::{
+    AddScriptToExecuteOnDocumentCreatedCompletedHandler, CallDevToolsProtocolMethodCompletedHandler,
+    ContextMenuRequestedEventHandler, CoreWebView2CustomSchemeRegistration, CoreWebView2EnvironmentOptions,
+    CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler,
+    DocumentTitleChangedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler,
+    PermissionRequestedEventHandler, ProcessFailedEventHandler, WebResourceRequestedEventHandler, take_pwstr,
+};
+use windows::Win32::Foundation::{E_ABORT, E_POINTER};
+use windows::Win32::System::Com::IStream;
+use windows::Win32::UI::Shell::SHCreateMemStream;
+use windows::Win32::UI::WindowsAndMessaging::{IsWindow, SetWindowTextW};
+use windows::core::{Error, HSTRING, Interface, PCWSTR, PWSTR, Result, w};
+
+use super::{Frame, spawn, turns};
+use crate::page::{self, Response};
+use crate::window::Window;
+
+/// The first version with what is used here: `ICoreWebView2CustomSchemeRegistration` is the newest.
+const OLDEST: &str = "110.0.1587.40";
+
+#[derive(Clone)]
+pub struct View {
+    pub controller: ICoreWebView2Controller,
+    page: ICoreWebView2,
+    /// Who waits for an answer of the page.
+    asked: Rc<RefCell<HashMap<usize, oneshot::Sender<Result<String>>>>>,
+}
+
+/// Starts the engine, or finds the one that runs. It keeps its files in `folder`.
+async fn environment(folder: &Path) -> Result<ICoreWebView2Environment10> {
+    let options = CoreWebView2EnvironmentOptions::default();
+    let scheme = CoreWebView2CustomSchemeRegistration::new(page::SCHEME.into());
+    // SAFETY: nothing else has them yet.
+    unsafe {
+        options.set_target_compatible_browser_version(OLDEST.into());
+        scheme.set_has_authority_component(true);
+        scheme.set_treat_as_secure(true);
+        // Else the page could not even ask itself anything.
+        scheme.set_allowed_origins(vec![page::HOME.trim_end_matches('/').into()]);
+        options.set_scheme_registrations(vec![Some(scheme.into())]);
+        // After a fault nothing of the document goes to Microsoft.
+        options.set_is_custom_crash_reporting_enabled(true);
+    }
+    let options: ICoreWebView2EnvironmentOptions = options.into();
+    let (sender, receiver) = oneshot::channel();
+    let handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |done, made| {
+        let _ = sender.send(done.and_then(|()| made.ok_or_else(|| E_POINTER.into())));
+        Ok(())
+    }));
+    // SAFETY: on the thread with the windows, as all of this.
+    unsafe {
+        CreateCoreWebView2EnvironmentWithOptions(None, &HSTRING::from(folder), &options, &handler)?;
+    }
+    receiver.await.map_err(|_| gone())??.cast()
+}
+
+fn gone() -> Error {
+    E_ABORT.into()
+}
+
+/// Puts the page in a window. `script` runs before the page's own.
+pub async fn begin(window: &Rc<Window>, script: &str) -> Result<()> {
+    let environment = environment(&window.app.system.web).await?;
+    let (sender, receiver) = oneshot::channel();
+    let handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |done, made| {
+        let _ = sender.send(done.and_then(|()| made.ok_or_else(|| E_POINTER.into())));
+        Ok(())
+    }));
+    // SAFETY: what is asked of WebView2 here has no conditions beside the thread.
+    unsafe {
+        let options = environment.CreateCoreWebView2ControllerOptions()?;
+        // It keeps nothing on the disk: that is for `Kept`.
+        options.SetIsInPrivateModeEnabled(true)?;
+        environment.CreateCoreWebView2ControllerWithOptions(window.hwnd, &options, &handler)?;
+    }
+    let controller = receiver.await.map_err(|_| gone())??;
+    let page = unsafe { controller.CoreWebView2()? };
+    settings(&page)?;
+    listen(window, &environment, &page)?;
+    let (sender, receiver) = oneshot::channel();
+    let handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |done, _| {
+        let _ = sender.send(done);
+        Ok(())
+    }));
+    unsafe { page.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(script), &handler)? };
+    receiver.await.map_err(|_| gone())??;
+    // It may have been closed meanwhile.
+    if !unsafe { IsWindow(Some(window.hwnd)) }.as_bool() {
+        return unsafe { controller.Close() };
+    }
+    window.view.replace(Some(View { controller, page: page.clone(), asked: Rc::default() }));
+    window.fill();
+    window.focus();
+    unsafe { page.Navigate(&HSTRING::from(page::HOME)) }
+}
+
+/// What a browser has round a page goes, with its keys: Ctrl+F and F5 are the page's or nobody's.
+fn settings(page: &ICoreWebView2) -> Result<()> {
+    unsafe {
+        let settings: ICoreWebView2Settings8 = page.Settings()?.cast()?;
+        settings.SetAreDevToolsEnabled(false)?;
+        settings.SetIsStatusBarEnabled(false)?;
+        settings.SetIsZoomControlEnabled(false)?;
+        settings.SetAreBrowserAcceleratorKeysEnabled(false)?;
+        settings.SetIsPinchZoomEnabled(false)?;
+        settings.SetIsSwipeNavigationEnabled(false)?;
+        // It offers to load the page anew.
+        settings.SetIsBuiltInErrorPageEnabled(false)?;
+        settings.SetIsGeneralAutofillEnabled(false)?;
+        settings.SetIsPasswordAutosaveEnabled(false)?;
+        // Which would ask Microsoft about addresses.
+        settings.SetIsReputationCheckingRequired(false)
+    }
+}
+
+/// A text that WebView2 gives.
+fn text(get: impl FnOnce(*mut PWSTR) -> Result<()>) -> String {
+    let mut text = PWSTR::null();
+    if get(&mut text).is_ok() { take_pwstr(text) } else { String::new() }
+}
+
+/// What happens to a page goes to the document in it.
+fn listen(window: &Rc<Window>, environment: &ICoreWebView2Environment10, page: &ICoreWebView2) -> Result<()> {
+    let mut token = 0;
+    let this = Rc::downgrade(window);
+    let environment = environment.clone();
+    let requested =
+        WebResourceRequestedEventHandler::create(Box::new(move |_, about| match (this.upgrade(), about) {
+            (Some(window), Some(about)) => serve(&window, &environment, about),
+            _ => Ok(()),
+        }));
+    let this = Rc::downgrade(window);
+    let starting = NavigationStartingEventHandler::create(Box::new(move |_, about| {
+        let (Some(window), Some(about)) = (this.upgrade(), about) else { return Ok(()) };
+        let address = text(|text| unsafe { about.Uri(text) });
+        let first = address == page::HOME && !window.loaded.replace(true);
+        unsafe { about.SetCancel(!first) }
+    }));
+    let this = Rc::downgrade(window);
+    let opening = NewWindowRequestedEventHandler::create(Box::new(move |_, about| {
+        let (Some(window), Some(about)) = (this.upgrade(), about) else { return Ok(()) };
+        let address = text(|text| unsafe { about.Uri(text) });
+        spawn(async move { window.browse(&address) });
+        unsafe { about.SetHandled(true) }
+    }));
+    // Its own menu would load the page anew and lose the document; in a field it is of use.
+    let menu = ContextMenuRequestedEventHandler::create(Box::new(move |_, about| {
+        let Some(about) = about else { return Ok(()) };
+        let mut editable = false.into();
+        unsafe {
+            about.ContextMenuTarget()?.IsEditable(&mut editable)?;
+            about.SetHandled(!editable.as_bool())
+        }
+    }));
+    let asking = PermissionRequestedEventHandler::create(Box::new(move |_, about| {
+        about.map_or(Ok(()), |about| unsafe { about.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY) })
+    }));
+    let hwnd = window.hwnd;
+    let titled = DocumentTitleChangedEventHandler::create(Box::new(move |page, _| {
+        let title = page.map(|page| text(|text| unsafe { page.DocumentTitle(text) })).unwrap_or_default();
+        // Before the page has one it is its address.
+        if title.is_empty() || title.starts_with(page::SCHEME) {
+            return Ok(());
+        }
+        unsafe { SetWindowTextW(hwnd, &HSTRING::from(title)) }
+    }));
+    let this = Rc::downgrade(window);
+    let failed = ProcessFailedEventHandler::create(Box::new(move |_, about| {
+        let (Some(window), Some(about)) = (this.upgrade(), about) else { return Ok(()) };
+        let mut kind = Default::default();
+        unsafe { about.ProcessFailedKind(&mut kind)? };
+        // Others start again by themselves, and one that is slow may come back.
+        if [
+            COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+            COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+        ]
+        .contains(&kind)
+        {
+            spawn(window.page_is_gone());
+        }
+        Ok(())
+    }));
+    unsafe {
+        page.add_WebResourceRequested(&requested, &mut token)?;
+        page.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?;
+        page.add_NavigationStarting(&starting, &mut token)?;
+        page.add_NewWindowRequested(&opening, &mut token)?;
+        page.cast::<ICoreWebView2_11>()?.add_ContextMenuRequested(&menu, &mut token)?;
+        page.add_PermissionRequested(&asking, &mut token)?;
+        page.add_DocumentTitleChanged(&titled, &mut token)?;
+        page.add_ProcessFailed(&failed, &mut token)
+    }
+}
+
+/// Answers the page: with a file of its own, or with what the program does for it. What is elsewhere is
+/// not there.
+fn serve(
+    window: &Rc<Window>,
+    environment: &ICoreWebView2Environment10,
+    about: ICoreWebView2WebResourceRequestedEventArgs,
+) -> Result<()> {
+    let request = unsafe { about.Request()? };
+    let address = text(|text| unsafe { request.Uri(text) });
+    let path = address.strip_prefix(page::HOME).unwrap_or("?");
+    let Some(ask) = path.strip_prefix("host/").map(str::to_owned) else {
+        return respond(environment, &about, Response::file(path));
+    };
+    // There is none when the page sends nothing.
+    let body = unsafe { request.Content() }.ok().map(|body| read(&body)).transpose()?;
+    let later = unsafe { about.GetDeferral()? };
+    let (window, environment) = (window.clone(), environment.clone());
+    spawn(async move {
+        let answer = window.app.answer(Some(window.clone()), &ask, body.unwrap_or_default()).await;
+        let done = respond(&environment, &about, answer).and_then(|()| unsafe { later.Complete() });
+        if let Err(error) = done {
+            eprintln!("writethen: an answer: {error}");
+        }
+    });
+    Ok(())
+}
+
+fn respond(
+    environment: &ICoreWebView2Environment10,
+    about: &ICoreWebView2WebResourceRequestedEventArgs,
+    answer: Response,
+) -> Result<()> {
+    let headers: Vec<_> = answer.headers().iter().map(|(name, value)| format!("{name}: {value}")).collect();
+    let headers = HSTRING::from(headers.join("\r\n"));
+    // Without any words here the page would wait for the answer for ever.
+    let status = if answer.status < 400 { w!("OK") } else { w!("Refused") };
+    unsafe {
+        let bytes = SHCreateMemStream(Some(&answer.bytes));
+        let answer =
+            environment.CreateWebResourceResponse(bytes.as_ref(), answer.status as i32, status, &headers)?;
+        about.SetResponse(&answer)
+    }
+}
+
+/// All that a stream has.
+pub fn read(stream: &IStream) -> Result<Vec<u8>> {
+    let (mut bytes, mut part) = (Vec::new(), vec![0u8; 1 << 16]);
+    loop {
+        let mut count = 0;
+        // SAFETY: `part` has the room that is told.
+        unsafe { stream.Read(part.as_mut_ptr().cast(), part.len() as u32, Some(&mut count)) }.ok()?;
+        if count == 0 {
+            return Ok(bytes);
+        }
+        bytes.extend_from_slice(&part[..count as usize]);
+    }
+}
+
+impl View {
+    /// Asks the engine something as the tools for developers do.
+    pub async fn call(&self, method: PCWSTR, about: &Value) -> std::result::Result<Value, String> {
+        let (sender, receiver) = oneshot::channel();
+        let (number, asked) = (turns::number(), self.asked.clone());
+        asked.borrow_mut().insert(number, sender);
+        let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |done, answer| {
+            let sender = asked.borrow_mut().remove(&number);
+            sender.map(|sender| sender.send(done.map(|()| answer)));
+            Ok(())
+        }));
+        let about = HSTRING::from(about.to_string());
+        let asked = unsafe { self.page.CallDevToolsProtocolMethod(method, &about, &handler) };
+        asked.map_err(|error| error.to_string())?;
+        let answer = receiver.await.map_err(|_| gone()).flatten().map_err(|error| error.to_string())?;
+        serde_json::from_str(&answer).map_err(|error| error.to_string())
+    }
+
+    /// Lets the page work out an expression, and waits for it if it is a promise: its value.
+    pub async fn run(&self, script: &str) -> std::result::Result<Value, String> {
+        // `ExecuteScript` waits for no promise.
+        let about = json!({ "expression": script, "awaitPromise": true, "returnByValue": true });
+        let mut answer = self.call(w!("Runtime.evaluate"), &about).await?;
+        match answer.get("exceptionDetails") {
+            Some(wrong) => {
+                let what = wrong.pointer("/exception/description").unwrap_or(&wrong["text"]);
+                Err(what.as_str().unwrap_or_default().to_owned())
+            }
+            None => Ok(answer["result"]["value"].take()),
+        }
+    }
+
+    /// Ends it, and what still waits for its answers: WebView2 leaves that alone.
+    pub fn close(&self) {
+        let _ = unsafe { self.controller.Close() };
+        drop(self.asked.take());
+    }
+}
+
+/// Said when there is no WebView2, or it does not start.
+pub fn why(error: &Error) -> String {
+    use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
+    if error.code() == ERROR_FILE_NOT_FOUND.to_hresult() {
+        "It needs Microsoft Edge WebView2, a part of Windows that this computer does not have, or only an old \
+         version of. Microsoft has it at https://developer.microsoft.com/microsoft-edge/webview2."
+            .into()
+    } else {
+        format!("Microsoft Edge WebView2 does not start: {}", error.message())
+    }
+}
+
+impl Frame {
+    /// Gives the page the room that the window has.
+    pub fn fill(&self) {
+        if let Some(view) = &*self.view.borrow() {
+            let _ = unsafe { view.controller.SetBounds(self.inside()) };
+        }
+    }
+
+    /// Gives the page the keyboard, if the window has it.
+    pub fn focus(&self) {
+        if let Some(view) = self.view.borrow().as_ref().filter(|_| self.is_active()) {
+            let _ = unsafe { view.controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC) };
+        }
+    }
+}
