@@ -244,7 +244,7 @@ impl Window {
     ) {
         let kept: Map<String, Value> =
             AT_START.iter().filter_map(|name| Some(((*name).into(), app.kept.get(name)?.into()))).collect();
-        let told = json!({ "kept": kept, "untitled": app.untitled() });
+        let told = json!({ "kept": kept, "untitled": app.untitled(), "mute": system::MUTE });
         let mut start = format!("window.writethenHost = {told};");
         if app.trial {
             start.push_str(FAULTS);
@@ -590,6 +590,10 @@ impl Window {
             Ask::Keep { name } => self.keep(&name, Some(&String::from_utf8_lossy(&body))),
             Ask::Forget { name } => self.keep(&name, None),
             Ask::Fonts => Answer::Json(json!(self.fonts())),
+            Ask::Say => {
+                self.say(&String::from_utf8_lossy(&body));
+                Answer::Nothing
+            }
             Ask::Copy => match serde_json::from_slice(&body) {
                 Ok(clip) => {
                     clipboard::put(clip);

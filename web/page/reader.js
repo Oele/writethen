@@ -6,22 +6,70 @@
 /** The styles by their bits in wt_format_json. */
 const STYLES = [["Bold", 1], ["Italic", 2], ["Outline", 8], ["Shadow", 16], ["Condense", 32], ["Extend", 64]];
 
+/** What of `before` has become something else in `now`: from where to where, and what is there instead. */
+function difference(before, now) {
+  const most = Math.min(now.length, before.length);
+  let [from, after] = [0, 0];
+  while (from < most && now[from] === before[from]) from++;
+  while (after < most - from && now.at(-1 - after) === before.at(-1 - after)) after++;
+  // Not between the two halves of a character.
+  if (/[\ud800-\udbff]/.test(before[from - 1] ?? "")) from--;
+  if (/[\udc00-\udfff]/.test(before[before.length - after] ?? "")) after--;
+  return { start: from, end: before.length - after, typed: now.slice(from, now.length - after) };
+}
+
+/** Takes the keyboard from `element` and gives it back after `change`, which nothing in the page hears of. */
+function anew(element, change = () => {}) {
+  const quiet = (e) => e.stopImmediatePropagation();
+  const kinds = ["blur", "focus", "focusin", "focusout"];
+  kinds.forEach((kind) => window.addEventListener(kind, quiet, true));
+  element.blur();
+  change();
+  element.focus({ preventScroll: true });
+  kinds.forEach((kind) => window.removeEventListener(kind, quiet, true));
+}
+
 /** `keys` is the field, `said` an element whose text is spoken when it changes. `session` gives the session,
-    and `act` does something with it and shows the result. */
-export function buildReader(keys, said, session, act) {
+    and `act` does something with it and shows the result. `mute` is host.js's. */
+export function buildReader(keys, said, session, act, mute) {
   let told = { text: "", start: 0, end: 0 }; // what the field was given last
   let composing = false;
   let moved = false; // whether it has just been said where the insertion point is
+  let filling = false;
 
   /** The field gets what is round the insertion point now, and where that has come to is said. */
   function show() {
     if (composing) return;
     const before = told;
     told = session().json("reading_json");
-    if (keys.value !== told.text) keys.value = told.text;
-    select();
     moved = told.place !== before.place;
+    if (keys.value !== told.text) fill();
+    select();
     if (moved) said.textContent = before.place ? told.place : "";
+  }
+  /** The field gets the text. WebKitGTK tells a reader of a field with another value that all of it is gone and
+      all of it has come, and Orca reads that out from beginning to end. So a small change is made as somebody's
+      typing would, and another page comes while the field is not there. What else has come, as a table's cell, is
+      to be read. */
+  function fill() {
+    const { start, end, typed } = difference(keys.value, told.text);
+    if (!mute || document.activeElement !== keys || (moved && !told.place.startsWith("Page"))) {
+      keys.value = told.text;
+    } else if (moved || typed.length > 200) {
+      anew(keys, () => {
+        keys.style.display = "none";
+        keys.offsetHeight;
+        keys.value = told.text;
+        keys.style.display = "";
+        keys.offsetHeight;
+      });
+    } else {
+      filling = true;
+      keys.setSelectionRange(start, end);
+      document.execCommand(typed ? "insertText" : "delete", false, typed);
+      filling = false;
+      if (keys.value !== told.text) keys.value = told.text;
+    }
   }
   function select() {
     keys.setSelectionRange(told.start, told.end, told.backward ? "backward" : "forward");
@@ -36,17 +84,10 @@ export function buildReader(keys, said, session, act) {
     if (length >= 0 && value.startsWith(text.slice(0, start)) && value.endsWith(text.slice(end))) {
       return { start, end, typed: value.slice(start, start + length) };
     }
-    const most = Math.min(value.length, text.length);
-    let [from, after] = [0, 0];
-    while (from < most && value[from] === text[from]) from++;
-    while (after < most - from && value.at(-1 - after) === text.at(-1 - after)) after++;
-    // Not between the two halves of a character.
-    if (/[\ud800-\udbff]/.test(text[from - 1] ?? "")) from--;
-    if (/[\udc00-\udfff]/.test(text[text.length - after] ?? "")) after--;
-    return { start: from, end: text.length - after, typed: value.slice(from, value.length - after) };
+    return difference(text, value);
   }
   function take() {
-    if (keys.value === told.text) return;
+    if (filling || keys.value === told.text) return;
     const { start, end, typed } = changed();
     act((s) => {
       if (start !== told.start || end !== told.end) s.call("read_at", start, end, 0);
@@ -89,4 +130,27 @@ export function buildReader(keys, said, session, act) {
 
   /** `backward`: whether what is selected ends at its start. */
   return { show, tell, get backward() { return !!told.backward; } };
+}
+
+/** For a program whose web view leaves a screen reader without some of it (host.js): `say` gets what is in the
+    elements that are to be read out when they change, and what has the keyboard is told anew when the window gets
+    that back, as after a dialog of the system's. */
+export function buildVoice(say) {
+  const LIVE = "[role=status], [aria-live]";
+  new MutationObserver((changes) => {
+    const changed = new Set(changes.map(({ target }) => (target.closest ? target : target.parentElement)?.closest(LIVE)));
+    for (const element of changed) {
+      if (!element?.checkVisibility()) continue;
+      const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      const words = [];
+      while (texts.nextNode()) if (texts.currentNode.data.trim()) words.push(texts.currentNode.data.trim());
+      if (words.length) say(words.join(", "));
+    }
+  }).observe(document.body, { subtree: true, childList: true, characterData: true, attributeFilter: ["hidden"] });
+
+  window.addEventListener("focus", () => setTimeout(() => {
+    const now = document.activeElement;
+    // A field with something typed in it would take that for finished.
+    if (now !== document.body && !now.matches("input:not([type=checkbox], [type=radio])")) anew(now);
+  }));
 }

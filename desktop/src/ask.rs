@@ -98,6 +98,8 @@ pub enum Ask {
     },
     /// The names of the computer's fonts.
     Fonts,
+    /// Has a screen reader say the body.
+    Say,
     /// Puts on the clipboard what the body holds: `Clip`.
     Copy,
     /// What is on the clipboard: `Found`.

@@ -1,6 +1,6 @@
 //! The self-test on Linux: xdotool types and clicks. desktop/test.sh starts it.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -9,6 +9,7 @@ use std::process::ExitCode;
 use std::rc::Rc;
 use std::time::Instant;
 
+use gtk::glib::subclass::SignalId;
 use gtk::prelude::*;
 use gtk::{ResponseType, gdk, gdk_pixbuf, gio, glib};
 use serde_json::json;
@@ -327,6 +328,7 @@ impl Test {
         self.permissions(&window).await;
         self.windows_and_clipboard(&window).await;
         self.keys(&window).await;
+        self.read_aloud(&window).await;
         self.rich_text(&window).await;
         self.mac_write(&window).await;
         // In a Flatpak the dialog is the desktop's, which is not the program's to answer.
@@ -382,6 +384,61 @@ impl Test {
         self.page(&window, "Tab goes on", place, json!("Table, row 1, column 2")).await;
         self.press(&["shift+Tab"]).await;
         self.page(&window, "Shift+Tab goes back", place, json!("Table, row 1, column 1")).await;
+        self.press(&["ctrl+w"]).await;
+        self.answer(
+            &window,
+            "Save changes to the WriteNow document “Untitled” before closing?",
+            "Don’t Save",
+        )
+        .await;
+        self.windows(1).await;
+        self.front(first).await;
+    }
+
+    /// What a screen reader is told beside what WebKitGTK tells it.
+    async fn read_aloud(&self, first: &Window) {
+        self.press(&["ctrl+n"]).await;
+        let window = self.newest(2).await;
+        let accessible = window.web.accessible().expect("something for a screen reader");
+        // Where ATK has it.
+        let tells = SignalId::lookup("announcement", accessible.type_()).is_some();
+        let said = Rc::new(RefCell::new(String::new()));
+        let heard = said.clone();
+        let listening = tells.then(|| {
+            accessible.connect_local("announcement", false, move |values| {
+                *heard.borrow_mut() = values[1].get().expect("words");
+                None
+            })
+        });
+        let told = async |what: &str, words: &str| {
+            if tells {
+                self.becomes(what, words.to_owned(), async || said.borrow().clone()).await;
+            }
+        };
+        self.write("One\ntwo").await;
+        self.press(&["ctrl+b"]).await;
+        told("how letters look is said", "Bold on").await;
+        self.press(&["ctrl+shift+b"]).await;
+        told("the page is said", "Page 2").await;
+        let field = "document.activeElement.value";
+        self.page(&window, "the field has that page", field, json!("")).await;
+        self.press(&["Up"]).await;
+        told("and the one before", "Page 1").await;
+        let there = "document.activeElement.value.startsWith('One\\ntwo')";
+        self.page(&window, "with its text", there, json!(true)).await;
+        self.press(&["ctrl+shift+t"]).await;
+        let dialog = "document.querySelector('#dialog[open]')?.ariaLabel ?? null";
+        self.page(&window, "a table", dialog, json!("Insert Table")).await;
+        self.press(&["Return"]).await;
+        self.page(&window, "Return takes the format that has the keyboard", dialog, json!(null)).await;
+        told("its cells", "Table, 15 cells selected").await;
+        self.write("a").await;
+        told("a cell", "Table, row 1, column 1").await;
+        self.press(&["ctrl+e"]).await;
+        told("a panel that opens", "Check Spelling").await;
+        if let Some(listening) = listening {
+            accessible.disconnect(listening);
+        }
         self.press(&["ctrl+w"]).await;
         self.answer(
             &window,

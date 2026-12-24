@@ -58,6 +58,9 @@ pub use print::print;
 pub use selftest::run as selftest;
 pub use turns::{aside, pause, spawn, within};
 
+/// Whether the page is to tell a screen reader itself what its view does not. WebView2 leaves nothing out.
+pub const MUTE: bool = false;
+
 /// What is to be done before anything else.
 pub fn prepare() {
     // Dialogs, the clipboard and WebView2 need it. It fails for a thread that has it in another way, and
@@ -425,6 +428,9 @@ impl Frame {
     pub fn title(&self) -> String {
         title(self.hwnd)
     }
+
+    /// Has a screen reader say something, which the page never asks for here.
+    pub fn say(&self, _: &str) {}
 
     /// How many dots of the screen each of the page's has.
     fn scale(&self) -> f64 {

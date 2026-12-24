@@ -263,6 +263,69 @@ pageTest("a panel that opens is said, as the text keeps the keyboard", async (ta
   assert.equal(await field(tab).getAttribute("aria-describedby"), null, "that was said once");
 });
 
+pageTest("in a program whose view tells a screen reader too little the page does it", async (tab) => {
+  const { page } = tab;
+  const told = [];
+  await page.addInitScript(() => (window.writethenHost = { kept: {}, mute: true }));
+  await page.route("**/host/**", async (route) => {
+    const { ask } = JSON.parse(decodeURIComponent(route.request().url().split("/host/")[1]));
+    if (ask === "say") told.push(route.request().postData());
+    await route.fulfill(ask === "fonts" ? { json: [] } : { status: 204 });
+  });
+  // The one that the page in a browser has would answer in WebKit, in place of the program.
+  await page.evaluate(async () => (await navigator.serviceWorker.ready).unregister());
+  await page.reload();
+  await tab.ready();
+  const last = () => told.at(-1);
+  // How the field changes, and whether anybody hears that it was without the keyboard for a moment.
+  const heard = await page.evaluateHandle(() => {
+    const heard = [];
+    const keys = document.getElementById("keys");
+    keys.addEventListener("input", (e) => heard.push(`${e.inputType} ${e.data}`));
+    for (const kind of ["blur", "focus"]) keys.addEventListener(kind, () => heard.push(kind));
+    return heard;
+  });
+  const lately = () => heard.evaluate((heard) => heard.splice(0));
+
+  await tab.type("One");
+  await lately();
+  await tab.press("Enter", "Tab");
+  assert.equal(await read(tab), "One\n\t|");
+  const [line, sign] = await lately();
+  assert.ok(/^insert(Text|LineBreak|Paragraph) /.test(line) && sign === "insertText \t", `typed in the field too: ${line}, ${sign}`);
+  assert.equal(await tab.text(), "One\n\t", "and not once more in the document");
+  await tab.press("⌘z");
+  assert.deepEqual([await read(tab), await tab.text()], ["|", ""]);
+  await tab.press("⌘b");
+  await becomes("how letters look", last, "Bold on");
+
+  await tab.type("One");
+  await tab.press("⇧⌘b");
+  await tab.type("Two");
+  await becomes("the page", last, "Page 2");
+  assert.equal(await read(tab), "Two|");
+  await lately();
+  await tab.press("ArrowUp");
+  await becomes("and the one before", last, "Page 1");
+  assert.match(await read(tab), /One/);
+  assert.deepEqual(await lately(), [], "another page comes in silence");
+  assert.equal(await focused(tab), text);
+  await tab.type("x");
+  assert.match(await tab.text(), /x/, "the field has the keyboard still");
+
+  // WebKitGTK's name for ⇧Tab.
+  await tab.press("⇧⌘t");
+  await tab.answer("OK");
+  await tab.press("Tab", "Tab", "Tab");
+  const place = async () => (await tab.told("reading_json")).place;
+  const before = await place();
+  await tab.press("Tab");
+  assert.notEqual(await place(), before);
+  await page.evaluate(() => document.activeElement.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Unidentified", code: "Tab", shiftKey: true, bubbles: true, cancelable: true })));
+  assert.equal(await place(), before);
+});
+
 /** The texts in the window that stand out too little from what is behind them: less than 4.5 to 1 (WCAG 2, 1.4.3).
     What is dimmed because it cannot be used does not count. */
 const faint = (tab) => tab.page.evaluate(() => {

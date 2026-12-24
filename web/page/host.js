@@ -111,6 +111,10 @@ export const host = start ? {
   write: ({ file }, bytes, own) => put({ ask: "write", file, own }, bytes),
   kept: async (name) => (await (await ask({ ask: "kept", name }))?.text()) ?? null,
   fonts: () => told({ ask: "fonts" }),
+  /** Whether the web view leaves a screen reader without some of what the page tells it (reader.js). */
+  mute: start.mute,
+  /** Has a screen reader say something. */
+  say: (text) => ask({ ask: "say" }, text),
   /** The clipboard: {all, text, rtf} to copy; to paste {all, text, rtf, image}, the last two in base 64. */
   copy: (clip) => askNow({ ask: "copy" }, JSON.stringify(clip)),
   clipboard: () => JSON.parse(askNow({ ask: "clipboard" }).text),

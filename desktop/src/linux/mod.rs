@@ -10,6 +10,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gtk::gdk::ModifierType;
+use gtk::glib::subclass::SignalId;
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use javascriptcore::ValueExt;
@@ -41,6 +42,9 @@ pub use print::print;
 pub use selftest::run as selftest;
 
 const ID: &str = "org.writethen.WriteThen";
+/// WebKitGTK tells a screen reader nothing of what changes in an element with role=status or aria-live, nor what
+/// has the keyboard when the window gets it back. The page does that itself (web/page/reader.js).
+pub const MUTE: bool = true;
 /// An option of WebKitGTK's JavaScript engine.
 const ENGINE: (&str, &str) = ("JSC_useConcurrentJIT", "0");
 
@@ -473,6 +477,15 @@ impl Frame {
     /// The names of the computer's fonts.
     pub fn fonts(&self) -> Vec<String> {
         self.gtk.pango_context().list_families().iter().map(|family| family.name().into()).collect()
+    }
+
+    /// Has a screen reader say something.
+    pub fn say(&self, text: &str) {
+        let Some(accessible) = self.web.accessible() else { return };
+        // ATK has it since 2.46.
+        if SignalId::lookup("announcement", accessible.type_()).is_some() {
+            accessible.emit_by_name::<()>("announcement", &[&text]);
+        }
     }
 
     /// Lets the page work out an expression, and waits for it if it is a promise: its value.

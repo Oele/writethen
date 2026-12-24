@@ -17,7 +17,7 @@ import { buildMerging } from "./merge.js";
 import { givePngs, pngOf } from "./png.js";
 import { applyPreferences, keepPreferences, preferences, readPreferences } from "./preferences.js";
 import { preview, printDocument } from "./print.js";
-import { buildReader } from "./reader.js";
+import { buildReader, buildVoice } from "./reader.js";
 import { FORMAT, buildRecovery } from "./recover.js";
 import { buildRuler } from "./ruler.js";
 import { buildSpelling } from "./spelling.js";
@@ -195,7 +195,8 @@ keys.addEventListener("blur", () => {
   if (document.hasFocus()) session.call("end_typing");
 });
 // What is typed comes in through the field that a screen reader reads.
-const reader = buildReader(keys, $("said"), () => session, act);
+const reader = buildReader(keys, $("said"), () => session, act, host?.mute);
+if (host?.mute) buildVoice(host.say);
 // The clipboard: this document keeps what it copied itself, and gives the system's clipboard
 // text, RTF and, for other documents of WriteThen, everything.
 const CLIP = "application/x-writethen";
