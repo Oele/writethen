@@ -77,9 +77,9 @@ final class RulerBar: NSView, NSTextFieldDelegate {
 
     required init?(coder: NSCoder) { fatalError("made in code") }
 
-    /// `paperLeft` is where the paper's left edge is in the window.
-    func show(_ ruler: Format.Ruler, paperLeft: Double) {
-        scale.show(ruler, paperLeft: paperLeft)
+    /// `paperLeft` is where the paper's left edge is in the window, and `zoom` how large the page shows there.
+    func show(_ ruler: Format.Ruler, paperLeft: Double, zoom: Double) {
+        scale.show(ruler, paperLeft: paperLeft, zoom: zoom)
         alignment.selectedSegment = ruler.alignment
         if spacing.currentEditor() == nil { spacing.doubleValue = ruler.spacing }
         kind.selectItem(at: ruler.fixed ? 1 : 0)
@@ -350,7 +350,7 @@ final class RulerScale: NSView {
 
     var act: (((Session) -> Void) -> Void)?
     private var ruler: Format.Ruler?
-    private var paperLeft = 0.0
+    private var (paperLeft, zoom) = (0.0, 1.0)
     /// What is being dragged, and where it is now; nil off the scale.
     private var dragged: (thing: Thing, at: Double?)?
     private var handles: [RulerHandle] = []
@@ -368,12 +368,12 @@ final class RulerScale: NSView {
 
     override var isFlipped: Bool { true }
 
-    func show(_ ruler: Format.Ruler, paperLeft: Double) {
+    func show(_ ruler: Format.Ruler, paperLeft: Double, zoom: Double) {
         // Most of what is done to the text changes nothing here.
-        if ruler == self.ruler, paperLeft == self.paperLeft { return }
+        if ruler == self.ruler, paperLeft == self.paperLeft, zoom == self.zoom { return }
         let had = handles.first { window?.firstResponder === $0 }
         let (title, place) = (had?.thing.title, going ?? had?.place ?? 0)
-        (self.ruler, self.paperLeft) = (ruler, paperLeft)
+        (self.ruler, self.paperLeft, self.zoom) = (ruler, paperLeft, zoom)
         let now = things
         while handles.count < now.count {
             let handle = RulerHandle(now[handles.count].0, at: 0, on: self)
@@ -419,7 +419,7 @@ final class RulerScale: NSView {
     /// A place as the scale has it, and its end for one beyond that.
     func inNumbers(_ place: Double) -> Double? { ruler.map { $0.inNumbers(min(place, $0.width)) } }
 
-    private func x(_ place: Double) -> Double { paperLeft + (ruler?.origin ?? 0) + place }
+    private func x(_ place: Double) -> Double { paperLeft + ((ruler?.origin ?? 0) + place) * zoom }
 
     private func path(_ thing: Thing, at place: Double) -> NSBezierPath {
         let x = x(place)
@@ -447,7 +447,7 @@ final class RulerScale: NSView {
         let look = Look.now
         Look.begin()
         look.paper.setFill()
-        NSRect(x: x(0), y: 0, width: ruler.width, height: 16).fill()
+        NSRect(x: x(0), y: 0, width: ruler.width * zoom, height: 16).fill()
         look.ink.setFill()
         let attributes: [NSAttributedString.Key: Any] = [.font: look.numberFont, .foregroundColor: look.numbers]
         let top = Look.isClassic ? -4.0 : 0
@@ -455,8 +455,10 @@ final class RulerScale: NSView {
         for n in 0...Int(ruler.width / tick) {
             let place = (Double(n) * tick).rounded(.down)
             let long = n % ruler.ticks == 0 ? 16.0 : 2 * n % ruler.ticks == 0 ? 7 : 4
+            // Closer than that the smallest are a grey band.
+            if long == 4, tick * zoom < 4 { continue }
             NSRect(x: x(place).rounded(), y: 16 - long, width: 1, height: long).fill()
-            if n % ruler.ticks == 0, place < ruler.width - 12 {
+            if n % ruler.ticks == 0, (ruler.width - place) * zoom > 12 {
                 String(n / ruler.ticks).draw(at: NSPoint(x: x(place) + 4, y: top), withAttributes: attributes)
             }
         }
@@ -493,7 +495,7 @@ final class RulerScale: NSView {
     private func place(of event: NSEvent, on ruler: Format.Ruler) -> Double? {
         let p = convert(event.locationInWindow, from: nil)
         guard p.y > -12, p.y < bounds.height + 12 else { return nil }
-        let place = p.x - x(0)
+        let place = (p.x - x(0)) / zoom
         let free = event.modifierFlags.contains(.option)
         // What is dragged shows where it will land.
         return min(max(free ? place.rounded() : ruler.stepped(place), 0), ruler.width)

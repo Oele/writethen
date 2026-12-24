@@ -31,6 +31,9 @@ final class SelfTest {
             try? FileManager.default.removeItem(at: Recovery.folder)
             // Here alone; what whoever runs this has chosen stays.
             Look.isClassic = false
+            let zoom = Kept.zoom
+            Kept.zoom = .percent(100)
+            defer { Kept.zoom = zoom }
             WordLists.own = folder.appendingPathComponent("default/Own Words.txt")
             try? WordLists.removeOwn()
             widths()
@@ -108,8 +111,9 @@ final class SelfTest {
             // The first line has a space and the paragraph's end, each at its place in the line.
             let line = controller.shown.lines[0]
             for sign in line.invisibles ?? [] {
-                let columns = Int((page.paperLeft + sign.x) * scale)..<Int((page.paperLeft + sign.x + sign.width) * scale)
-                let rows = Int((line.top + sign.y) * scale)..<Int((line.top + sign.y + sign.height) * scale)
+                let place = page.inView(Rect(x: sign.x, y: line.top + sign.y, width: sign.width, height: sign.height))
+                let columns = Int(place.minX * scale)..<Int(place.maxX * scale)
+                let rows = Int(place.minY * scale)..<Int(place.maxY * scale)
                 let drawn = rows.contains { y in columns.contains { signs.colorAt(x: $0, y: y) != blank.colorAt(x: $0, y: y) } }
                 expect(drawn, "a sign for a \(sign.kind) in the first line")
             }
@@ -247,6 +251,7 @@ final class SelfTest {
         try placesOnPaper()
         try newYork()
         try fractionalWidths()
+        try zoom()
         try heldDrag()
         try merging()
         try recovering()
@@ -929,7 +934,7 @@ final class SelfTest {
                 "its text \(place): a letter, nothing, black, and white letters on black: \(inks)")
         }
         let page = controller.page
-        let corner = CGPoint(x: page.paperLeft + piece.x, y: line.top + line.baseline - 80)
+        let corner = page.inView(NSPoint(x: piece.x, y: line.top + line.baseline - 80))
         if let image = page.bitmapImageRepForCachingDisplay(in: page.bounds) {
             page.cacheDisplay(in: page.bounds, to: image)
             check(image, corner, Double(image.pixelsWide) / page.bounds.width, "in the window")
@@ -1015,7 +1020,7 @@ final class SelfTest {
         controller.act { self.expect($0.insert(file: Data(start + words([0x8200]) + long(length) + body + after)), "a photograph") }
         if let place = controller.shown.lines.first, let bitmap = page.bitmapImageRepForCachingDisplay(in: page.bounds) {
             page.cacheDisplay(in: page.bounds, to: bitmap)
-            let corner = CGPoint(x: page.paperLeft + piece.x, y: place.top + place.baseline - 60)
+            let corner = page.inView(NSPoint(x: piece.x, y: place.top + place.baseline - 60))
             let scale = Double(bitmap.pixelsWide) / page.bounds.width
             let halves = [CGRect(x: 2, y: 2, width: 34, height: 56), CGRect(x: 44, y: 2, width: 34, height: 56)]
             let inks = halves.map { dark(bitmap, corner, scale, $0) }
@@ -1154,18 +1159,20 @@ final class SelfTest {
     }
 
     /// Where the ink of each line in the window ends, in points from the paper's left edge.
-    private func inkEnds(_ controller: DocumentWindowController) -> [Double] {
+    func inkEnds(_ controller: DocumentWindowController) -> [Double] {
         let page = controller.page
         guard let image = page.bitmapImageRepForCachingDisplay(in: page.bounds) else { return [] }
         page.cacheDisplay(in: page.bounds, to: image)
         let scale = Double(image.pixelsWide) / page.bounds.width
-        let paper = Int(page.paperLeft * scale)..<Int((page.paperLeft + controller.shown.pages[0].width) * scale)
+        let place = page.inView(controller.shown.pages[0])
+        let paper = Int(place.minX * scale)..<Int(place.maxX * scale)
         return controller.shown.lines.map { line in
-            let rows = Int(line.top * scale)..<Int((line.top + line.height) * scale)
+            let place = page.inView(Rect(x: 0, y: line.top, width: 1, height: line.height))
+            let rows = Int(place.minY * scale)..<Int(place.maxY * scale)
             let ink = paper.last { x in
                 rows.contains { y in (image.colorAt(x: x, y: y)?.usingColorSpace(.deviceGray)?.whiteComponent ?? 1) < 0.4 }
             }
-            return ((Double(ink ?? paper.lowerBound) / scale) - page.paperLeft).rounded()
+            return (((Double(ink ?? paper.lowerBound) / scale) - page.paperLeft) / page.zoom).rounded()
         }
     }
 
@@ -1311,6 +1318,7 @@ final class SelfTest {
         opened(fonts, "menu-font")
         let off = fonts?.items.filter { !$0.isEnabled && !$0.isSeparatorItem }.count
         expect(off == 0, "the Font menu can be used: \(off ?? -1) off, the program in front: \(NSApp.isActive)")
+        zoomKeys(controller)
     }
 
     /// The guide speaks of every command here, with the key it has, and opens from Help.
@@ -1337,6 +1345,7 @@ final class SelfTest {
                 ? MainMenu.shared.styleItems(controller.session.styles, paragraphs: menu.title == "Paragraph Styles") : menu.items
             for item in items where !item.isSeparatorItem {
                 if let sub = item.submenu {
+                    if sub.title == "Zoom" { sub.delegate?.menuNeedsUpdate?(sub) }
                     if sub.title != "Services" { look(sub, item.title + " ▸ ") }
                     continue
                 }
@@ -1351,7 +1360,7 @@ final class SelfTest {
                 }
                 // The system adds some of its own, and fonts, sizes and styles have names enough.
                 let isOwn = item is CommandItem && !isStyles && menu.title != "Font"
-                if isOwn, !title.hasSuffix(" Point"), !named.contains(title) { unnamed.append(title) }
+                if isOwn, !title.hasSuffix(" Point"), !title.hasSuffix("%"), !named.contains(title) { unnamed.append(title) }
             }
         }
         MainMenu.shared.bar.items.compactMap(\.submenu).forEach { look($0, "") }
@@ -1360,8 +1369,6 @@ final class SelfTest {
         let other = ["Find Next": "Find/Replace…", "Check Next": "Check Spelling…", "Text to Table…": "Insert Table…",
                      "Hide Markers": "Show Markers", "Hide Invisibles": "Show Invisibles"]
         let found = Dictionary(there.map { (other[$0.key] ?? $0.key, $0.value) }, uniquingKeysWith: { first, _ in first })
-        // The Mac has no zoom yet (docs/features.md).
-        for key in ["Zoom In", "Zoom Out"] where found[key] == nil { keys[key] = nil }
         let wrong = keys.filter { found[$0.key] != $0.value }.map { "\($0.key) \($0.value), here \(found[$0.key] ?? "none")" }
         expect(wrong.isEmpty, "keys that are others in the guide: \(wrong)")
 
@@ -1549,8 +1556,8 @@ final class SelfTest {
         page.setAccessibilitySelectedTextRange(NSRange(location: 7, length: 4))
         wait()
         expect(page.accessibilitySelectedText() == "Line" && window.hasSelection, "selected by a reader")
-        guard let place = window.shown.highlight.first?.cg, let screen = page.window else { return }
-        let onScreen = screen.convertToScreen(page.convert(place.offsetBy(dx: page.paperLeft, dy: 0), to: nil))
+        guard let place = window.shown.highlight.first, let screen = page.window else { return }
+        let onScreen = screen.convertToScreen(page.convert(page.inView(place), to: nil))
         let given = page.accessibilityFrame(for: NSRange(location: 7, length: 4))
         expect(abs(given.minX - onScreen.minX) < 1 && abs(given.minY - onScreen.minY) < 1, "and where that is: \(given)")
     }
@@ -1859,9 +1866,9 @@ final class SelfTest {
         if kind == .keyDown { controller.page.keyDown(with: event) } else { controller.page.keyUp(with: event) }
     }
 
-    private func click(x: Double, y: Double, count: Int, in controller: DocumentWindowController) {
+    func click(x: Double, y: Double, count: Int, in controller: DocumentWindowController) {
         let page = controller.page
-        let place = page.convert(NSPoint(x: x + page.paperLeft, y: y), to: nil)
+        let place = page.convert(page.inView(NSPoint(x: x, y: y)), to: nil)
         for clicks in 1...count {
             for kind: NSEvent.EventType in [.leftMouseDown, .leftMouseUp] {
                 let event = NSEvent.mouseEvent(

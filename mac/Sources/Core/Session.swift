@@ -309,6 +309,9 @@ public final class Session {
         wt_set_window_height(session, height)
     }
 
+    /// How high a part of the view the window shows.
+    public func setWindow(height: Double) { wt_set_window_height(session, height) }
+
     public func setClock(_ date: Date, calendar: Calendar = .current) {
         let c = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
         wt_set_clock(

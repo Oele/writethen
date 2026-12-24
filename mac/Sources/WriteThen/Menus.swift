@@ -46,11 +46,12 @@ final class MainMenu: NSObject, NSMenuDelegate {
     private let fonts = NSMenu(title: "Font")
     private let paragraphStyles = NSMenu(title: "Paragraph Styles")
     private let characterStyles = NSMenu(title: "Character Styles")
+    private let zooms = NSMenu(title: "Zoom")
 
     private override init() {
         super.init()
         for menu in [application, file, edit, format, custom, fonts, size, style, view, window, help] { add(menu) }
-        for menu in [fonts, paragraphStyles, characterStyles] { menu.delegate = self }
+        for menu in [fonts, paragraphStyles, characterStyles, zooms] { menu.delegate = self }
     }
 
     private func add(_ menu: NSMenu) {
@@ -290,8 +291,26 @@ final class MainMenu: NSObject, NSMenuDelegate {
                 "Hide Graphics", state: { .init(title: $0.session.hidesGraphics ? "Show Graphics" : "Hide Graphics") }
             ) { $0.act { $0.toggleGraphics() } }, line,
             CommandItem("Go to Selection") { $0.act { $0.goToSelection() } },
-            CommandItem("Go to Page…", "g", shift: true) { Dialogs.page($0) },
+            CommandItem("Go to Page…", "g", shift: true) { Dialogs.page($0) }, line,
+            CommandItem("Zoom In", ".", shift: true, state: { .init(enabled: $0.nextZoom(larger: true) != nil) }) { window in
+                if let next = window.nextZoom(larger: true) { window.choose(next) }
+            },
+            CommandItem("Zoom Out", ",", shift: true, state: { .init(enabled: $0.nextZoom(larger: false) != nil) }) { window in
+                if let next = window.nextZoom(larger: false) { window.choose(next) }
+            },
+            holding(zooms),
         ])
+    }
+
+    /// The present one stands among the others, also when a hand has made it.
+    private func fillZooms(_ front: DocumentWindowController?) {
+        let choice = { (zoom: Zoom) in
+            CommandItem(zoom.title, state: { .init(checked: $0.zoom == zoom) }) { $0.choose(zoom) }
+        }
+        var sizes = Set(Zoom.sizes)
+        if case .percent(let now)? = front?.zoom { sizes.insert(now) }
+        zooms.items = sizes.sorted().map { choice(.percent($0)) }
+            + [CommandItem("Fit Width", state: { .init(checked: $0.zoom == .fitWidth) }) { $0.choose(.fitWidth) }]
     }
 
     private var window: NSMenu {
@@ -322,6 +341,8 @@ final class MainMenu: NSObject, NSMenuDelegate {
         let front = NSApp.mainWindow?.windowController as? DocumentWindowController
         if menu === fonts {
             fillFonts(front)
+        } else if menu === zooms {
+            fillZooms(front ?? .front)
         } else if let front {
             menu.items = styleItems(front.session.styles, paragraphs: menu === paragraphStyles)
         } else {

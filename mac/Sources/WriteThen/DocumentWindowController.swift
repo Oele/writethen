@@ -40,8 +40,11 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     private(set) var ruler = RulerBar(frame: .zero)
     private let scrollView = NSScrollView()
     private(set) lazy var styleBar = StyleBar(self)
-    /// How far down the core knows the window to be.
+    /// How far down the core knows the window to be, in points on the paper.
     private var told = 0.0
+    /// What was chosen for the pages' size (Zoom.swift).
+    private(set) var zoom = Kept.zoom
+    private var hand = HandZoom()
     private var pictures: [Int: DrawnPicture] = [:]
     /// The general pasteboard's count when this document last knew what was on it.
     private static var pasteboard: (count: Int, owner: ObjectIdentifier?) = (-1, nil)
@@ -72,12 +75,15 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     func changeLook() {
         guard let window else { return }
         let typing = window.firstResponder === page
+        let place = page.onPaper(scrollView.contentView.bounds.origin).y
         // These two alone: AppKit tells a window's delegate of other things in the same way.
         for name in [NSView.boundsDidChangeNotification, NSView.frameDidChangeNotification] {
             NotificationCenter.default.removeObserver(self, name: name, object: scrollView.contentView)
         }
         (ruler, styleBar) = (RulerBar(frame: .zero), StyleBar(self))
         layOut(window)
+        page.fit()
+        scroll(to: down(to: place))
         tellWindow()
         refresh()
         if typing { window.makeFirstResponder(page) }
@@ -160,14 +166,17 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     }
 
     private func refresh() {
-        (shown, format, dimmedNow) = (session.view, session.format, nil)
-        page.fit()
-        page.tellReader()
+        (shown, format, dimmedNow) = (read(), session.format, nil)
         // The core scrolls to follow the insertion point.
-        if abs(shown.scroll - told) > 0.5 {
-            told = shown.scroll
-            scroll(to: told)
+        let place = abs(shown.scroll - told) > 0.5 ? shown.scroll : nil
+        // Other pages may be as wide as the window otherwise, and then it shows more or less of them.
+        if page.fit() { shown = read() }
+        page.tellReader()
+        if let place {
+            told = place
+            scroll(to: down(to: place))
         }
+        showCaret()
         showRuler()
         (document as? NSDocument)?.updateChangeCount(session.changed ? .changeDone : .changeCleared)
         let styles = session.styles
@@ -181,43 +190,127 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     private(set) var styling = false
 
     private func showRuler() {
-        ruler.show(format.ruler, paperLeft: page.paperLeft - scrollView.contentView.bounds.minX)
+        ruler.show(format.ruler, paperLeft: page.paperLeft - scrollView.contentView.bounds.minX, zoom: page.zoom)
     }
+
+    /// How much of the paper is as high as the window.
+    private var height: Double { scrollView.contentView.bounds.height / page.zoom }
+
+    /// The core's window is lower than this one by the grey above the first page: so what it keeps in there shows
+    /// while that does.
+    private var toldHeight: Double { max(height - page.margin / page.zoom, 0) }
+
+    /// What the core shows from where it is scrolled, as far down as the window may show.
+    private func read() -> View {
+        session.setWindow(height: height)
+        defer { session.setWindow(height: toldHeight) }
+        return session.view
+    }
+
+    /// Where the window is when the core has it at `place` on the paper. At the start the grey shows too.
+    private func down(to place: Double) -> Double { place > 0 ? page.inView(NSPoint(x: 0, y: place)).y : 0 }
 
     /// Tells the core what part of the document the window shows: also before it is saved, as the file
     /// says where the window was.
     func tellWindow() {
-        let window = scrollView.contentView.bounds
-        told = max(0, window.minY)
-        session.setWindow(top: told, height: window.height)
+        // The window goes by whole points of the screen, which is no news.
+        if abs(top - down(to: told)) >= 1 { told = max(0, page.onPaper(NSPoint(x: 0, y: top)).y) }
+        session.setWindow(top: told, height: toldHeight)
     }
 
     /// How far the window is scrolled.
     var top: Double { scrollView.contentView.bounds.minY }
 
-    func scroll(to y: Double) {
+    func scroll(to y: Double) { scroll(to: NSPoint(x: scrollView.contentView.bounds.minX, y: y)) }
+    func scroll(aside x: Double) { scroll(to: NSPoint(x: scrollView.contentView.bounds.minX + x, y: top)) }
+
+    /// As near to `place` as there is anything, on whole points: the lines are sharp there.
+    private func scroll(to place: NSPoint) {
         let clip = scrollView.contentView
-        let most = max(0, page.frame.height - clip.bounds.height)
-        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: min(max(0, y), most)))
+        let most = NSSize(width: page.frame.width - clip.bounds.width, height: page.frame.height - clip.bounds.height)
+        clip.scroll(to: NSPoint(x: max(0, min(place.x, most.width)).rounded(), y: max(0, min(place.y, most.height)).rounded()))
         scrollView.reflectScrolledClipView(clip)
+    }
+
+    /// Where the insertion point is, or the end of the selection that moves.
+    private var active: Rect? {
+        guard shown.caret == nil, let first = shown.highlight.first, let last = shown.highlight.last else { return shown.caret }
+        if went.last == last, went.first != first { return first }
+        return Rect(x: last.right, y: last.y, width: 0, height: last.height)
+    }
+
+    /// Where it was, and the selection's ends.
+    private var went: (at: Rect?, first: Rect?, last: Rect?) = (nil, nil, nil)
+
+    /// The core scrolls up and down to follow the insertion point. Where the page is wider than the window, this goes
+    /// along to its sides, once it has moved.
+    private func showCaret() {
+        let at = active
+        defer { went = (at, shown.highlight.first, shown.highlight.last) }
+        // A drag scrolls by itself.
+        guard let at, at != went.at, NSEvent.pressedMouseButtons == 0 else { return }
+        let (x, seen) = (page.inView(at).minX, scrollView.contentView.bounds)
+        if x < seen.minX || x + 2 > seen.maxX { scroll(aside: x - seen.midX) }
     }
 
     /// The core gives what the pages in the window show, and no others.
     @objc private func scrolled() {
-        let window = scrollView.contentView.bounds
-        let before = shown.pages(from: told, to: told + window.height)
-        if shown.pages(from: window.minY, to: window.maxY) != before {
-            tellWindow()
-            shown = session.view
-            page.needsDisplay = true
-        }
+        let now = page.onPaper(NSPoint(x: 0, y: top)).y
+        if shown.pages(from: now, to: now + height) != shown.pages(from: told, to: told + height) { look() }
         showRuler()
     }
 
     @objc private func resized() {
+        let place = page.onPaper(NSPoint(x: 0, y: top)).y
+        if page.fit() { scroll(to: down(to: place)) }
+        look()
+        showRuler()
+    }
+
+    /// Shows what is in the window now.
+    private func look() {
         tellWindow()
-        shown = session.view
+        shown = read()
+        page.needsDisplay = true
+    }
+
+    // MARK: Zoom
+
+    /// The menu's next size, up or down.
+    func nextZoom(larger: Bool) -> Zoom? {
+        let now = Int((page.zoom * 100).rounded())
+        return (larger ? Zoom.sizes.first { $0 > now } : Zoom.sizes.last { $0 < now }).map { .percent($0) }
+    }
+
+    /// From the menu: the insertion point stays where it is in the window, or the middle does.
+    func choose(_ next: Zoom) {
+        let seen = scrollView.contentView.bounds
+        var spot = NSPoint(x: seen.midX, y: seen.midY)
+        if let at = active.map(page.inView), seen.contains(at.origin) { spot = at.origin }
+        show(next, page.onPaper(spot), at: spot)
+        // From the document's start it still shows that, if the insertion point does too.
+        if seen.minY <= 0, active.map({ page.inView($0).maxY < seen.height }) ?? true { scroll(to: 0) }
+        Voice.say(next.title, in: window)
+    }
+
+    /// By a hand: `times` as large, and what is under the pointer stays there.
+    func zoom(by times: Double, at pointer: NSPoint) {
+        guard NSEvent.pressedMouseButtons == 0, let next = hand.step(times, from: page.zoom * 100) else { return }
+        let clip = scrollView.contentView
+        let spot = clip.convert(pointer, from: nil)
+        let place = hand.hold(page.onPaper(spot), [pointer, clip.bounds.origin])
+        show(.percent(next), place, at: spot)
+        hand.stepped([pointer, clip.bounds.origin])
+    }
+
+    /// Shows the pages so large from now on, with the paper's `place` where `spot` is in the window now.
+    private func show(_ next: Zoom, _ place: NSPoint, at spot: NSPoint) {
+        let seen = scrollView.contentView.bounds
+        (zoom, Kept.zoom) = (next, next)
         page.fit()
+        let there = page.inView(place)
+        scroll(to: NSPoint(x: seen.minX + there.x - spot.x, y: seen.minY + there.y - spot.y))
+        look()
         showRuler()
     }
 

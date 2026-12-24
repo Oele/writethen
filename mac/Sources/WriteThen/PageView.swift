@@ -55,21 +55,43 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     // MARK: Showing
 
+    /// How the pages lie on the desk: so many of the window's points to one of the paper (Zoom.swift), and so much grey
+    /// above the first page and below the last. The core knows nothing of either.
+    private(set) var (zoom, margin) = (1.0, 0.0)
+
     /// Where the paper's left edge is: in the middle of a window wider than it.
     var paperLeft: Double {
         guard let shown = controller?.shown else { return 0 }
-        return max(0, ((bounds.width - shown.size.width) / 2).rounded(.down))
+        let beside: Double = bounds.width - shown.size.width * zoom
+        return max(0, (beside / 2).rounded(.down))
     }
 
-    /// Takes the size of what the controller shows now.
-    func fit() {
-        guard let shown = controller?.shown, let clip = enclosingScrollView?.contentView else { return }
+    /// A place in this view as one on the paper, in the core's points from the first page's corner.
+    func onPaper(_ p: NSPoint) -> NSPoint { NSPoint(x: (p.x - paperLeft) / zoom, y: (p.y - margin) / zoom) }
+
+    /// And the other way round.
+    func inView(_ p: NSPoint) -> NSPoint { NSPoint(x: paperLeft + p.x * zoom, y: margin + p.y * zoom) }
+
+    func inView(_ r: Rect) -> NSRect {
+        NSRect(origin: inView(NSPoint(x: r.x, y: r.y)), size: NSSize(width: r.width * zoom, height: r.height * zoom))
+    }
+
+    /// Takes the size of what the controller shows now, and says whether the pages lie otherwise than before.
+    @discardableResult
+    func fit() -> Bool {
+        guard let controller, let clip = enclosingScrollView?.contentView else { return false }
+        let (before, whole, room) = ((zoom, margin), controller.shown.size, clip.bounds.size)
+        margin = Look.margin
+        zoom = controller.zoom.scale(of: whole.width, in: room.width)
+        let below = margin > 0 ? margin - controller.shown.band * zoom : 0
         let size = NSSize(
-            width: max(clip.bounds.width, shown.size.width), height: max(clip.bounds.height, shown.size.height))
+            width: max(room.width, (whole.width * zoom).rounded()),
+            height: max(room.height, (margin + whole.height * zoom + below).rounded()))
         if frame.size != size { setFrameSize(size) }
         window?.invalidateCursorRects(for: self)
         needsDisplay = true
         restartCaret()
+        return before != (zoom, margin)
     }
 
     /// Only what shows is drawn: the core gives no others than the pages in the window.
@@ -79,12 +101,15 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         guard let context = NSGraphicsContext.current?.cgContext, let controller else { return }
         let look = Look.now
         look.desk.fill(dirty, in: context)
-        context.translateBy(x: paperLeft, y: 0)
+        context.translateBy(x: paperLeft, y: margin)
+        context.scaleBy(x: zoom, y: zoom)
         let highlight = look.selection.map { (hasKeyboard ? $0.active : $0.inactive).usingColorSpace(.sRGB)?.cgColor }
         let hidden = controller.session.hidesGraphics
-        let drawing = Drawing(context: context) { hidden ? nil : controller.picture($0) }
+        let dots = zoom * convertToBacking(NSSize(width: 1, height: 1)).width
+        let drawing = Drawing(context: context, dots: dots, zoom: zoom) { hidden ? nil : controller.picture($0) }
         drawing.draw(
-            controller.shown, in: dirty.offsetBy(dx: -paperLeft, dy: 0),
+            controller.shown,
+            in: CGRect(origin: onPaper(dirty.origin), size: CGSize(width: dirty.width / zoom, height: dirty.height / zoom)),
             highlight: highlight.map { $0 ?? CGColor(gray: 0.8, alpha: 1) },
             caret: caretOn && hasKeyboard)
         if !composed.isEmpty, let caret = controller.shown.caret { drawComposed(at: caret, in: context) }
@@ -113,7 +138,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         blinking = Timer.scheduledTimer(withTimeInterval: 0.53, repeats: true) { [weak self] _ in
             guard let self, let caret = controller?.shown.caret, hasKeyboard else { return }
             caretOn.toggle()
-            setNeedsDisplay(caret.cg.offsetBy(dx: paperLeft, dy: 0).insetBy(dx: -1, dy: -1))
+            setNeedsDisplay(inView(caret).insetBy(dx: -1, dy: -1))
         }
     }
 
@@ -179,7 +204,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
                     .checkBox, "\(shown[n].footer ? "Footer" : "Header"): \(name)", in: self,
                     at: { [weak self] in
                         guard let self, let at = bar()?.rect else { return .zero }
-                        return NSRect(x: paperLeft + x, y: at.y + 3, width: 12, height: 12)
+                        return inView(Rect(x: x, y: at.y + 3, width: 12, height: 12))
                     }, isOn: { name == "Even" ? bar()?.even : bar()?.odd },
                     press: { [weak self] in
                         guard let at = bar()?.rect else { return }
@@ -217,7 +242,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         guard let window, let shown = controller?.shown else { return .zero }
         let selected = reading.selected
         let here = range.location <= selected.location + selected.length && selected.location <= range.location + range.length
-        let places = here ? (shown.caret.map { [$0] } ?? shown.highlight).map { $0.cg.offsetBy(dx: paperLeft, dy: 0) } : []
+        let places = here ? (shown.caret.map { [$0] } ?? shown.highlight).map(inView) : []
         let place = places.dropFirst().reduce(places.first ?? visibleRect) { $0.union($1) }
         return window.convertToScreen(convert(place, to: nil))
     }
@@ -225,13 +250,26 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     // MARK: The mouse
 
     private func place(_ event: NSEvent) -> (x: Double, y: Double) {
-        let p = convert(event.locationInWindow, from: nil)
-        return (p.x - paperLeft, p.y)
+        let p = onPaper(convert(event.locationInWindow, from: nil))
+        return (p.x - grip.x, p.y - grip.y)
+    }
+
+    /// Where a chosen picture's handle was taken, from its place for the core: as large as it shows it may stick out
+    /// of that.
+    private var grip = NSPoint.zero
+
+    private func takeHandle(_ event: NSEvent) {
+        let p = onPaper(convert(event.locationInWindow, from: nil))
+        let core = controller?.shown.chosen?.handles(at: zoom).first { $0.rect.contains(x: p.x, y: p.y) }?.core
+        grip = .zero
+        guard let core, !core.contains(x: p.x, y: p.y) else { return }
+        grip = NSPoint(x: p.x - core.cg.midX, y: p.y - core.cg.midY)
     }
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         unmarkText()
+        takeHandle(event)
         let (x, y) = place(event)
         pressed = event.locationInWindow
         controller?.act {
@@ -253,8 +291,8 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         pressed = nil
         following?.invalidate()
         follow(event)
-        // Held still above or below the window, it goes on scrolling (spec/mouse.md).
-        guard let shown = enclosingScrollView?.contentView.bounds, !(shown.minY..<shown.maxY).contains(place(event).y) else { return }
+        // Held still beside the window, it goes on scrolling (spec/mouse.md).
+        guard let shown = enclosingScrollView?.contentView.bounds, !shown.contains(convert(p, from: nil)) else { return }
         let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in self?.follow(event) }
         RunLoop.current.add(timer, forMode: .common)
         following = timer
@@ -263,6 +301,11 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     private var following: Timer?
 
     private func follow(_ event: NSEvent) {
+        // The core scrolls up and down.
+        if let shown = enclosingScrollView?.contentView.bounds {
+            let x = convert(event.locationInWindow, from: nil).x
+            if x < shown.minX { controller?.scroll(aside: -36) } else if x >= shown.maxX { controller?.scroll(aside: 36) }
+        }
         let (x, y) = place(event)
         controller?.act { $0.extend(x: x, y: y) }
     }
@@ -274,18 +317,32 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     override func resetCursorRects() {
         guard let shown = controller?.shown else { return }
-        let left = paperLeft
-        for page in shown.pages {
-            addCursor(Kept.thickPointer ? .thickIBeam : .iBeam, over: page.cg.offsetBy(dx: left, dy: 0))
-        }
+        for page in shown.pages { addCursor(Kept.thickPointer ? .thickIBeam : .iBeam, over: inView(page)) }
         guard let chosen = shown.chosen else { return }
-        addCursor(.arrow, over: chosen.frame.cg.offsetBy(dx: left, dy: 0))
-        for handle in chosen.handles {
+        addCursor(.arrow, over: inView(chosen.frame))
+        for handle in chosen.handles(at: zoom) {
             let cursor: NSCursor =
                 handle.kind == .right ? .resizeLeftRight : handle.kind == .bottom ? .resizeUpDown : .crosshair
-            addCursor(cursor, over: handle.rect.cg.offsetBy(dx: left, dy: 0))
+            addCursor(cursor, over: inView(handle.rect))
         }
     }
+
+    /// Two fingers on a trackpad.
+    override func magnify(with event: NSEvent) {
+        controller?.zoom(by: 1 + event.magnification, at: event.locationInWindow)
+    }
+
+    /// With ⌘ the wheel zooms, and so do two fingers that scroll. What they push on after they are gone does nothing.
+    override func scrollWheel(with event: NSEvent) {
+        guard event.modifierFlags.contains(.command) else { return super.scrollWheel(with: event) }
+        guard event.momentumPhase.isEmpty else { return }
+        let by: Double = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 10)
+        let hundredths = min(max(by, -12), 12)
+        controller?.zoom(by: exp(hundredths / 100), at: event.locationInWindow)
+    }
+
+    /// Without ⌘ scrolling is AppKit's own.
+    override class var isCompatibleWithResponsiveScrolling: Bool { true }
 
     // MARK: Keys
 
@@ -400,7 +457,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     /// Where the input method's window goes: under the insertion point.
     func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
         guard let window, let caret = controller?.shown.caret else { return .zero }
-        return window.convertToScreen(convert(caret.cg.offsetBy(dx: paperLeft, dy: 0), to: nil))
+        return window.convertToScreen(convert(inView(caret), to: nil))
     }
 
     /// Keys that mean something in other text views and nothing here.

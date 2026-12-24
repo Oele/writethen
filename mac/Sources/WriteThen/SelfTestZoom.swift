@@ -1,0 +1,282 @@
+import AppKit
+import Core
+
+/// View ▸ Zoom, and the grey above the first page and below the last.
+extension SelfTest {
+    /// What a window shows of its document, dot by dot.
+    private struct Seen {
+        let image: NSBitmapImageRep
+        let corner: NSPoint
+        let dots: Double
+
+        init?(_ page: PageView) {
+            page.window?.contentView?.layoutSubtreeIfNeeded()
+            let part = page.visibleRect
+            guard let image = page.bitmapImageRepForCachingDisplay(in: part) else { return nil }
+            page.cacheDisplay(in: part, to: image)
+            (self.image, corner, dots) = (image, part.origin, Double(image.pixelsWide) / part.width)
+        }
+
+        /// How light it is at a place of the page view, from 0 to 1.
+        func light(_ x: Double, _ y: Double) -> Double {
+            let colour = image.colorAt(x: Int((x - corner.x) * dots), y: Int((y - corner.y) * dots))
+            return Double(colour?.usingColorSpace(.deviceGray)?.whiteComponent ?? -1)
+        }
+    }
+
+    func zoom() throws {
+        let look = Look.isClassic
+        Look.isClassic = false
+        defer { Look.isClassic = look }
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        defer { document.close() }
+        guard let controller = document.windowControllers.first as? DocumentWindowController, let window = controller.window,
+            let clip = controller.page.enclosingScrollView?.contentView
+        else { return expect(false, "a document has a window") }
+        controller.comeToFront()
+        let page = controller.page
+        window.setContentSize(NSSize(width: 760, height: 640))
+        let text = ["Dear reader,"] + (1...70).map { "Line \($0) goes on for a while" }
+        controller.act { $0.type(text.joined(separator: "\r")) }
+        goToStart(controller)
+        wait()
+        try greyAbove(controller)
+
+        // The same lines, pages and file at every zoom, and the mouse on the right word.
+        let paper = { document.session.printed.pages.map { $0.lines.map { $0.pieces.map(\.text).joined() } } }
+        let (onPaper, ends) = (paper(), inkEnds(controller))
+        let file = try document.data(ofType: Document.writeNow)
+        for size in Zoom.sizes.map({ "\($0)%" }) + ["Fit Width"] {
+            choose(zoom: size, in: controller)
+            expect(controller.top == 0, "\(size): the document's start still shows: \(controller.top)")
+            expect(paper() == onPaper, "\(size): the same lines on the same pages")
+            let same = try document.data(ofType: Document.writeNow) == file
+            expect(same, "\(size): the same file")
+            let (lines, now) = (controller.shown.lines, inkEnds(controller))
+            // The page has as many of them as the core gives, and no more than that show.
+            let far: Double = zip(now, ends).prefix(3).map { abs($0.0 - $0.1) }.max() ?? 99
+            expect(far <= 1, "\(size): the lines end \(far) points from where they do at 100 %")
+            guard let first = lines.first, let piece = first.pieces.first else { return expect(false, "\(size): a first line") }
+            click(x: piece.x + 40, y: first.top + 8, count: 2, in: controller)
+            controller.copy(with: "alt+c")
+            let word = NSPasteboard.general.string(forType: .string)
+            expect(word == "reader", "\(size): a double click takes the word there: \(word ?? "nothing")")
+            for (name, go) in [("⌘↓", { controller.act { $0.key("alt+Down") } }), ("the start", { self.goToStart(controller) })] {
+                go()
+                let seen = clip.bounds.insetBy(dx: -1, dy: -1)
+                let caret = controller.shown.caret.map { page.inView($0) } ?? .zero
+                expect(seen.contains(caret), "\(size): \(name), and the insertion point shows: \(caret) in \(seen)")
+            }
+            // The file says where the window is.
+            controller.scroll(to: 0)
+            wait()
+        }
+        // Grey beside the page as above it, but less in a small window.
+        let beside = { (clip.bounds.width - page.zoom * controller.shown.size.width) / 2 }
+        expect(abs(beside() - clip.bounds.width / 40) < 1, "Fit Width: \(beside()) beside the page in \(clip.bounds.width)")
+        let before = page.zoom
+        window.setContentSize(NSSize(width: 900, height: 640))
+        wait()
+        expect(page.zoom > before && abs(beside() - page.margin) < 1, "and it follows the window: \(page.zoom), \(beside())")
+        expect(Kept.zoom == .fitWidth, "it is kept: \(Kept.zoom)")
+        picture(controller, "5-zoom-fit")
+
+        try sharpLines(controller)
+        rulerZoomed(controller)
+        handles(controller)
+        byHand(controller)
+        try nextWindow(controller)
+
+        // The other look shows the same place.
+        choose(zoom: "150%", in: controller)
+        controller.scroll(to: 900)
+        wait()
+        let place = { page.onPaper(clip.bounds.origin).y }
+        let modern = place()
+        Look.isClassic = true
+        wait()
+        expect(page.margin == 0 && abs(place() - modern) < 1, "Classic at the same place: \(modern), \(place())")
+        picture(controller, "5-zoom-classic")
+        controller.scroll(to: 0)
+        expect(Seen(page)?.light(page.paperLeft + 100, 2) == 1, "which has no grey above the page")
+        Look.isClassic = false
+        choose(zoom: "100%", in: controller)
+        expect(Kept.zoom == .percent(100), "and back")
+    }
+
+    /// The insertion point goes to the start of the text, from anywhere.
+    private func goToStart(_ controller: DocumentWindowController) {
+        controller.act {
+            $0.key("alt+a")
+            $0.key("Left")
+        }
+    }
+
+    /// By its item in View ▸ Zoom, which is filled when it opens.
+    private func choose(zoom title: String, in controller: DocumentWindowController) {
+        let menu = MainMenu.shared.bar.item(withTitle: "View")?.submenu?.item(withTitle: "Zoom")?.submenu
+        menu.map { $0.delegate?.menuNeedsUpdate?($0) }
+        guard let item = menu?.items.first(where: { $0.title == title }) as? CommandItem else {
+            return expect(false, "View ▸ Zoom has \(title)")
+        }
+        let voice = Voice.isOn
+        Voice.isOn = { true }
+        controller.runCommand(item)
+        Voice.isOn = voice
+        _ = controller.validateMenuItem(item)
+        expect(item.state == .on && Voice.said == title, "\(title) is chosen, and said: \(Voice.said)")
+        wait()
+    }
+
+    /// As much grey as beside the paper, at the start and at the end.
+    private func greyAbove(_ controller: DocumentWindowController) throws {
+        let page = controller.page
+        let x = page.paperLeft + 100
+        guard controller.top == 0, let start = Seen(page) else { return expect(false, "the start: \(controller.top)") }
+        let above = [2, 18, 22].map { start.light(x, $0) }
+        expect(above[0] < 0.7 && above[1] == above[0] && above[2] == 1, "grey above the first page: \(above)")
+        picture(controller, "5-grey-above")
+        controller.scroll(to: .infinity)
+        wait()
+        let (end, paper) = (page.frame.height, page.inView(controller.shown.pages.last ?? .init(x: 0, y: 0, width: 0, height: 0)))
+        expect(abs(end - paper.maxY - 20) <= 1, "and below the last: \(end), \(paper.maxY)")
+        let below = Seen(page).map { seen in [2, 18, 22].map { seen.light(x, end - $0) } } ?? []
+        expect(below == above, "as much grey: \(below)")
+        controller.scroll(to: 0)
+        wait()
+    }
+
+    /// A table's lines are on whole dots of the screen, and as dark as at 100 %.
+    private func sharpLines(_ controller: DocumentWindowController) throws {
+        controller.session.insertTable(format: 5, columns: 3, rows: 3)
+        controller.act { _ in }
+        for size in ["75%", "125%", "150%"] {
+            choose(zoom: size, in: controller)
+            controller.scroll(to: 0)
+            wait()
+            let lines = controller.shown.rules.filter { $0.width > 100 && $0.height <= 2 }
+            guard let line = lines.first, let seen = Seen(controller.page) else { return expect(false, "\(size): a table's line") }
+            let place = controller.page.inView(line)
+            let rows = 0..<Int((place.height + 8) * seen.dots)
+            let lights = rows.map { row in seen.light(place.midX, place.minY - 4 + (Double(row) + 0.5) / seen.dots) }
+            let known: [Double] = [0, lights[0], lights[lights.count - 1]]
+            let grey = lights.filter { light in !known.contains { abs($0 - light) < 0.02 } }
+            let black = lights.filter { $0 < 0.02 }
+            expect(grey.isEmpty && !black.isEmpty, "\(size): a table's line is black and not grey: \(lights)")
+        }
+        picture(controller, "5-zoom-150")
+        controller.act { $0.key("alt+z") }
+    }
+
+    /// A tab goes where the mouse lets it go on a scale that is twice as long.
+    private func rulerZoomed(_ controller: DocumentWindowController) {
+        goToStart(controller)
+        choose(zoom: "200%", in: controller)
+        controller.act { $0.dragTab(from: nil, to: 162, kind: 0) }
+        // A new document has some already.
+        let tabs = { controller.format.ruler.tabs.map(\.at).filter { $0 == 162 || $0 == 216 } }
+        guard let scale = controller.ruler.subviews.compactMap({ $0 as? RulerScale }).first, tabs() == [162] else {
+            return expect(false, "a tab on the ruler: \(tabs())")
+        }
+        let (page, clip) = (controller.page, controller.page.enclosingScrollView?.contentView.bounds ?? .zero)
+        let event = { (kind: NSEvent.EventType, place: Double) in
+            let x = page.inView(NSPoint(x: controller.format.ruler.origin + place, y: 0)).x - clip.minX
+            return NSEvent.mouseEvent(
+                with: kind, location: scale.convert(NSPoint(x: x, y: 21), to: nil), modifierFlags: [], timestamp: 0,
+                windowNumber: scale.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+        NSApp.postEvent(event(.leftMouseDragged, 216), atStart: false)
+        NSApp.postEvent(event(.leftMouseUp, 216), atStart: false)
+        scale.mouseDown(with: event(.leftMouseDown, 163))
+        expect(tabs() == [216], "dragged at 200 %: \(tabs())")
+        picture(controller, "5-zoom-200")
+        controller.act { $0.dragTab(from: 216, to: nil, kind: 0) }
+    }
+
+    /// Where the page is small a picture's handles are as large as ever, and the picture follows the hand.
+    private func handles(_ controller: DocumentWindowController) {
+        let page = controller.page
+        choose(zoom: "50%", in: controller)
+        goToStart(controller)
+        controller.act {
+            let pixels = Data(repeating: 128, count: 40 * 40 * 4)
+            self.expect($0.insert(pixels: pixels, width: 40, height: 40, across: 40, down: 40), "a picture")
+        }
+        guard let line = controller.shown.lines.first, let piece = line.pieces.first, piece.graphic != nil else {
+            return expect(false, "it is in the text")
+        }
+        click(x: piece.x + 20, y: line.top + line.baseline - 20, count: 2, in: controller)
+        guard let chosen = controller.shown.chosen, let corner = chosen.handles(at: page.zoom).first(where: { $0.kind == .corner })
+        else { return expect(false, "it is chosen") }
+        expect(corner.rect.width == 2 * corner.core.width, "a handle of \(corner.rect.width) points at 50 %")
+        picture(controller, "5-zoom-handles")
+        let from = page.inView(NSPoint(x: corner.rect.x + 0.5, y: corner.rect.y + 0.5))
+        let mouse = { (kind: NSEvent.EventType, by: Double) in
+            NSEvent.mouseEvent(
+                with: kind, location: page.convert(NSPoint(x: from.x + by, y: from.y + by), to: nil), modifierFlags: [], timestamp: 0,
+                windowNumber: controller.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+        page.mouseDown(with: mouse(.leftMouseDown, 0))
+        page.mouseDragged(with: mouse(.leftMouseDragged, 20))
+        page.mouseUp(with: mouse(.leftMouseUp, 20))
+        let wider = (controller.shown.chosen?.frame.width ?? 0) - chosen.frame.width
+        expect(abs(wider - 40) <= 1, "20 dots at 50 % are \(wider) points")
+        controller.act { $0.key("alt+z") }
+        controller.act { $0.key("alt+z") }
+    }
+
+    /// Two fingers on a trackpad, and the wheel with ⌘: what is under the pointer stays there.
+    private func byHand(_ controller: DocumentWindowController) {
+        let page = controller.page
+        choose(zoom: "100%", in: controller)
+        guard let clip = page.enclosingScrollView?.contentView else { return }
+        let spot = clip.convert(NSPoint(x: clip.bounds.minX + 400, y: clip.bounds.minY + 300), to: nil)
+        let under = { page.onPaper(page.convert(spot, from: nil)) }
+        let before = under()
+        for _ in 0..<20 { controller.zoom(by: 1.05, at: spot) }
+        let after = under()
+        expect((2.5...2.8).contains(page.zoom), "twenty steps of a hand: \(page.zoom)")
+        expect(hypot(after.x - before.x, after.y - before.y) < 1, "what is under the pointer stays: \(before), \(after)")
+        let title = "\(Int((page.zoom * 100).rounded()))%"
+        choose(zoom: title, in: controller)
+        controller.zoom(by: 0.1, at: spot)
+        expect(page.zoom == 0.5, "no smaller than 50 %: \(page.zoom)")
+        choose(zoom: "100%", in: controller)
+        for (flags, larger) in [(CGEventFlags.maskCommand, true), ([], false)] {
+            let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: 12, wheel2: 0, wheel3: 0)
+            wheel?.flags = flags
+            guard let event = wheel.flatMap({ NSEvent(cgEvent: $0) }) else { return expect(false, "a wheel") }
+            let was = page.zoom
+            page.scrollWheel(with: event)
+            expect((page.zoom > was) == larger, "the wheel \(larger ? "with" : "without") ⌘: \(was), \(page.zoom)")
+        }
+    }
+
+    /// The last choice is the next window's too.
+    private func nextWindow(_ controller: DocumentWindowController) throws {
+        choose(zoom: "125%", in: controller)
+        let next = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        defer { next.close() }
+        guard let other = next.windowControllers.first as? DocumentWindowController else { return }
+        expect(Kept.zoom == .percent(125) && other.page.zoom == 1.25, "the next window shows as large: \(other.page.zoom)")
+        choose(zoom: "75%", in: other)
+        expect(controller.page.zoom == 1.25, "and each has its own: \(controller.page.zoom)")
+    }
+
+    /// Zoom In and Zoom Out by the keys. A menu takes only what a keyboard makes of them.
+    func zoomKeys(_ controller: DocumentWindowController) {
+        controller.choose(.percent(100))
+        let press = { (key: CGKeyCode) in
+            let pressed = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true)
+            pressed?.flags = [.maskCommand, .maskShift]
+            pressed.flatMap { NSEvent(cgEvent: $0) }.map { _ = MainMenu.shared.bar.performKeyEquivalent(with: $0) }
+        }
+        let (period, comma): (CGKeyCode, CGKeyCode) = (47, 43)
+        press(period)
+        expect(controller.page.zoom == 1.25, "⇧⌘. is Zoom In: \(controller.page.zoom)")
+        press(comma)
+        press(comma)
+        expect(controller.page.zoom == 0.75, "⇧⌘, is Zoom Out: \(controller.page.zoom)")
+        controller.choose(.percent(100))
+    }
+}

@@ -9,6 +9,8 @@ public struct Rect: Decodable, Equatable {
 
     public var right: Double { x + width }
     public var bottom: Double { y + height }
+
+    public func contains(x: Double, y: Double) -> Bool { x >= self.x && x < right && y >= self.y && y < bottom }
 }
 
 /// Red, green and blue, 16 bits each.
@@ -164,6 +166,18 @@ public struct View: Decodable {
         }
         public let frame: Rect
         public let handles: [Handle]
+
+        /// The handles as they show, each with its place for the core: where the page is smaller than on paper they
+        /// are as large as there, for the hand, and stay at the frame's edge.
+        public func handles(at zoom: Double) -> [(kind: Handle.Kind, rect: Rect, core: Rect)] {
+            let grown = max(1 / zoom, 1)
+            return handles.map {
+                let (r, width, height) = ($0.rect, $0.rect.width * grown, $0.rect.height * grown)
+                let x = r.x + (r.width - width) / ($0.kind == .bottom ? 2 : 1)
+                let y = r.y + (r.height - height) / ($0.kind == .right ? 2 : 1)
+                return ($0.kind, Rect(x: x, y: y, width: width, height: height), r)
+            }
+        }
     }
 
     public let view: Kind
@@ -186,8 +200,11 @@ public struct View: Decodable {
     /// band after the last page as between two.
     public var size: (width: Double, height: Double) {
         let places = pages + bars.map(\.rect)
-        return (places.map(\.right).max() ?? 0, (places.map(\.bottom).max() ?? 0) + (bars.isEmpty ? 10 : 0))
+        return (places.map(\.right).max() ?? 0, (places.map(\.bottom).max() ?? 0) + band)
     }
+
+    /// What is after the last page, as between two.
+    public var band: Double { bars.isEmpty ? 10 : 0 }
 
     /// The pages that reach between `top` and `bottom`: the core gives the lines and all else of the
     /// pages in the window only.

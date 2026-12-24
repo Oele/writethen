@@ -71,6 +71,9 @@ struct Look {
         }
     }
 
+    /// The grey above the first page and below the last, on the screen: WriteNow has none.
+    static var margin: Double { isClassic ? 0 : 20 }
+
     // MARK: Drawing
 
     /// At the start of a view's drawing: Classic's edges and letters are not smoothed.
