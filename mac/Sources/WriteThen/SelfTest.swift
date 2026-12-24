@@ -1449,6 +1449,7 @@ final class SelfTest {
         expect(abs(window.top - 700) < 1 && abs(other.top - window.top) < 1, "it opens where it was: \(other.top)")
         type("!", in: other)
         expect(words(other.shown).last == "Line 150!", "and typing goes on there: \(words(other.shown).last ?? "")")
+        try placeOnScreen(file, other)
         let old = file.deletingLastPathComponent().appendingPathComponent("old long.wn")
         window.scroll(to: 700)
         try document.data(ofType: Document.Format.older.rawValue).write(to: old)
@@ -1458,6 +1459,32 @@ final class SelfTest {
         wait()
         expect(abs(third.top - 700) < 1, "one of WriteNow 2.2 too: \(third.top)")
         onlyTheWindow(window)
+    }
+
+    /// A file's window opens at the place on the screen it had, as large as it was, and in sight.
+    private func placeOnScreen(_ file: URL, _ first: DocumentWindowController) throws {
+        guard let screen = NSScreen.main?.visibleFrame else { return expect(false, "a screen") }
+        func opened() throws -> (Document, NSRect) {
+            let document = try Document(contentsOf: file, ofType: Document.writeNow)
+            document.makeWindowControllers()
+            document.showWindows()
+            wait()
+            return (document, document.windowControllers.first?.window?.frame ?? .zero)
+        }
+        let place = NSRect(x: screen.minX + 37, y: screen.minY + 41, width: 503, height: 407)
+        first.window?.setFrame(place, display: true)
+        wait()
+        let (second, there) = try opened()
+        expect(there == place, "a file's window is where it was: \(there)")
+        second.close()
+        let (third, still) = try opened()
+        expect(still == place, "and once more: \(still)")
+        third.close()
+        // As on a screen that is no longer there.
+        Kept.keep("5000 4000 503 407 4000 3000 1920 1080 ", of: file)
+        let (fourth, inSight) = try opened()
+        expect(screen.intersects(inSight) && inSight.size == place.size, "on another screen it is in sight: \(inSight)")
+        fourth.close()
     }
 
     /// The core gives what the pages in the window have: others come as it is scrolled, and what is selected

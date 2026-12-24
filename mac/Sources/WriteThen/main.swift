@@ -26,7 +26,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         !CommandLine.arguments.contains("--selftest") && !Recovery.isWaiting && NSDocumentController.shared.documents.isEmpty
     }
 
-    func applicationWillTerminate(_ notification: Notification) { Recovery.end() }
+    func applicationWillTerminate(_ notification: Notification) {
+        // One that was saved for the first time and not moved since.
+        for window in Windows.all { (window.windowController as? DocumentWindowController)?.keepPlace() }
+        Recovery.end()
+    }
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 }

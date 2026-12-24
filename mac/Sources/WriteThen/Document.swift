@@ -72,7 +72,9 @@ final class Document: NSDocument {
             (fileURL, fileType, fileModificationDate) = (nil, Self.writeNow, nil)
         }
         let back = autosavedContentsFileURL.map(takeBack)
-        addWindowController(DocumentWindowController(session: session))
+        let window = DocumentWindowController(session: session)
+        addWindowController(window)
+        window.putWhereItWas()
         // One made from an older document or another program's has yet to be saved: closing it asks.
         if session.changed { updateChangeCount(.changeDone) }
         // Its window is on the screen by then.

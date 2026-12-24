@@ -32,6 +32,23 @@ enum Kept {
         }
     }
 
+    /// Where the windows of the last hundred files were, the newest last: a file's path, and the place in AppKit's
+    /// words, which also say on what screen, so that it finds one near it on another.
+    private static var places: [[String]] {
+        get { UserDefaults.standard.array(forKey: "WindowPlaces") as? [[String]] ?? [] }
+        set { UserDefaults.standard.set(Array(newValue.suffix(100)), forKey: "WindowPlaces") }
+    }
+
+    static func place(of file: URL) -> String? {
+        places.last { $0.first == file.standardizedFileURL.path }?.last
+    }
+
+    static func keep(_ place: String, of file: URL) {
+        let path = file.standardizedFileURL.path
+        if places.last == [path, place] { return }
+        places = places.filter { $0.first != path } + [[path, place]]
+    }
+
     /// The Font menu shows every name in its own font.
     static var actualFonts: Bool {
         get { !UserDefaults.standard.bool(forKey: plain) }

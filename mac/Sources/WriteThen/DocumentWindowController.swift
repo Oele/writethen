@@ -239,11 +239,32 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     }
 
     func windowWillClose(_ notification: Notification) {
+        keepPlace()
         guard Self.front === self else { return }
         // Its panels go with it; the next document's come when it is in front.
         Self.front = nil
         for panel in [Panels.style, Panels.table] as [ToolPanel] { panel.update() }
     }
+
+    // MARK: Its place on the screen
+
+    /// The window of a file opens where it was the last time, and as large (WriteNow's Save Window Locations).
+    /// Any other opens a little below the last one, as AppKit has it.
+    func putWhereItWas() {
+        guard let window, let place = file.flatMap(Kept.place) else { return }
+        shouldCascadeWindows = false
+        window.setFrame(from: place)
+    }
+
+    func keepPlace() {
+        guard let window, let file, window.isVisible, !window.styleMask.contains(.fullScreen) else { return }
+        Kept.keep(window.frameDescriptor, of: file)
+    }
+
+    private var file: URL? { (document as? NSDocument)?.fileURL }
+
+    func windowDidMove(_ notification: Notification) { keepPlace() }
+    func windowDidResize(_ notification: Notification) { keepPlace() }
 
     // MARK: The clipboard
 

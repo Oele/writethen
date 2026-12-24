@@ -107,7 +107,7 @@ The commands for styles are under Styles.
 | Scrolling along with the typing | yes | yes | |
 | Clean Up Windows… | yes | - | Mac: in the Window menu. Web: a page has one document. |
 | Send Window Behind | yes | - | Mac: in the Window menu. Web: a page has one document. |
-| Save Window Locations (a preference) | part | - | Mac: remembers the last window's place and size, not each document's. Web: the browser has the windows. |
+| Save Window Locations (a preference) | yes | - | Mac: always, for the last hundred files. Web: the browser has the windows. |
 
 ## Typing and selecting
 
