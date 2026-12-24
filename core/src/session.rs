@@ -1698,6 +1698,10 @@ impl<M: Metrics> Session<M> {
         if matches!(self.target, Part::Cell(..)) {
             clip.story.flatten_tables(clip.cells);
         }
+        // Into a cell only the text comes from elsewhere: words without a space before them, a last paragraph
+        // without its mark (T21 clickword, mainline). From a cell all is as in the main text (cellword, celltab).
+        let only_text = matches!(self.target, Part::Cell(..)) && clip.own != style::TABLE;
+        clip.words &= !only_text;
         self.take_table();
         let mut at = self.selection.start();
         self.delete_selected();
@@ -1709,6 +1713,12 @@ impl<M: Metrics> Session<M> {
         let format = paragraph.format_typed_at(at.offset);
         let before = paragraph.text()[..at.offset].chars().next_back();
         let ruler = paragraph.format.clone();
+        // The paragraph it comes in gets its style's ruler then (clicklines, pastefit).
+        if only_text {
+            let width = self.ruler_width(self.target);
+            self.story.paragraphs[at.paragraph].format =
+                as_styled(&ruler, &self.rest.styles, self.own_style(), width);
+        }
         self.own_clip(&mut clip, &format, &ruler);
         clip.story.name_styles(clip.own, self.own_style());
         if self.target.in_main_text() {
@@ -1718,6 +1728,9 @@ impl<M: Metrics> Session<M> {
             at = self.story.insert(at, " ", &format);
         }
         let mut parts = std::mem::take(&mut clip.story.paragraphs);
+        if only_text && parts.len() > 1 && parts[parts.len() - 1].text().is_empty() {
+            parts.pop();
+        }
         if clip.cells {
             // The empty paragraph before the cells is only there to hold them (T13 cut).
             parts[0].format = self.story.paragraphs[at.paragraph].format.clone();
@@ -1736,7 +1749,7 @@ impl<M: Metrics> Session<M> {
                 p.break_before = Break::None;
             }
         }
-        at = self.put_in(at, parts);
+        at = self.put_in(at, parts, only_text);
         let after = self.story.paragraphs[at.paragraph].text()[at.offset..].chars().next();
         if clip.words && after.is_some_and(char::is_alphanumeric) {
             at = self.story.insert(at, " ", &format);
@@ -5178,7 +5191,7 @@ impl<M: Metrics> Session<M> {
                 p.keep = keep;
             }
         }
-        let end = self.put_in(at, parts);
+        let end = self.put_in(at, parts, matches!(self.target, Part::Cell(..)));
         self.caret(end);
         self.finish();
     }
@@ -5188,19 +5201,21 @@ impl<M: Metrics> Session<M> {
     /// are more and it comes at that paragraph's start; the others keep their own, and the text
     /// after `at` goes on in the last one. If that is empty, as after a paragraph's mark, the text
     /// after `at` keeps its own, or, at the end of the story with none, those of the one before
-    /// (E10, I1). A cell's text has one ruler.
-    fn put_in(&mut self, at: Position, mut parts: Vec<Paragraph>) -> Position {
+    /// (E10, I1). With `one_ruler`, as for a cell's text that comes from elsewhere, all get the ruler there.
+    fn put_in(&mut self, at: Position, mut parts: Vec<Paragraph>, one_ruler: bool) -> Position {
         let own = self.own_style();
         let sheet = &self.rest.styles;
         let fit = |p: &mut Paragraph, to: &ParaFormat| fit(p, to, sheet, own);
-        let story_ends = at.paragraph + 1 == self.story.paragraphs.len();
+        // The main text's last paragraph has no mark; a cell's has one (T21 celltab).
+        let in_cell = matches!(self.target, Part::Cell(..));
+        let story_ends = at.paragraph + 1 == self.story.paragraphs.len() && !in_cell;
         let paragraphs = &mut self.story.paragraphs;
         let here = paragraphs[at.paragraph].format.clone();
         let count = parts.len();
         let after_number =
             paragraphs[at.paragraph].text()[..at.offset].chars().eq([special::FOOTNOTE_NUMBER]);
         parts[..count - 1].iter_mut().for_each(Paragraph::end_with_mark);
-        if matches!(self.target, Part::Cell(..)) {
+        if one_ruler {
             parts.iter_mut().for_each(|p| fit(p, &here));
         } else if count > 1 && after_number {
             // At a note's start the first of several keeps its characters, but not its ruler (PA1
@@ -6827,7 +6842,7 @@ fn fit(p: &mut Paragraph, to: &ParaFormat, sheet: &StyleSheet, own: u8) {
 }
 
 /// A paragraph's ruler without what was changed by hand: its style's, or that of its story's own style `own`,
-/// as it comes to `width` (T21 remove).
+/// as it comes to `width` (T21 remove, paste…).
 fn as_styled(format: &ParaFormat, sheet: &StyleSheet, own: u8, width: Twips) -> ParaFormat {
     let style = if format.style == 0 { own } else { format.style };
     match sheet.get(style).and_then(|s| s.para.as_ref()) {
@@ -7115,6 +7130,58 @@ mod tests {
         s.delete_listed_style();
         s.key("Return").unwrap();
         assert_eq!(margins(&s), (style::BODY, [21, 72, 21]));
+    }
+
+    /// Text pasted in a cell (T21): from the main text it comes without a space before a word, a mark at its
+    /// end and a ruler, and the cell's own gives way to its style's; from another cell as everywhere.
+    #[test]
+    fn text_pasted_in_a_cell() {
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text("alpha bravo");
+        s.key("Return").unwrap();
+        s.key("shift+alt+t").unwrap();
+        s.key("Return").unwrap();
+        s.type_text("x");
+        s.key("shift+alt+r").unwrap();
+        s.key("Tab").unwrap();
+        s.type_text("y");
+        let cell = |s: &Session<_>, i: usize| {
+            let doc = s.document();
+            let table = doc.body.paragraphs.iter().find_map(|p| p.table_before.clone()).expect("a table");
+            let paragraphs = &table.cells[i].story.paragraphs;
+            paragraphs.iter().map(|p| (p.text().to_owned(), p.format.alignment)).collect::<Vec<_>>()
+        };
+        let copied = |s: &mut Session<_>, whole: bool| {
+            let mut clip = s.selected();
+            clip.words = !whole;
+            if whole {
+                clip.story.paragraphs.push(Paragraph::new("", CharFormat::default(), ParaFormat::default()));
+            }
+            clip
+        };
+        // "y", from a cell, behind "x": as a word, then as a paragraph with its mark.
+        s.key("shift+Left").unwrap();
+        let (word, line) = (copied(&mut s, false), copied(&mut s, true));
+        s.key("shift+Tab").unwrap();
+        s.key("Right").unwrap();
+        let right = |text: &str| (text.to_owned(), Alignment::Right);
+        s.clipboard = Some(word.clone());
+        s.paste();
+        assert_eq!(cell(&s, 0), [right("x y")]);
+        s.undo();
+        s.clipboard = Some(line.clone());
+        s.paste();
+        assert_eq!(cell(&s, 0), [right("xy"), right("")]);
+        s.undo();
+        // The same from the main text.
+        for mut clip in [word, line] {
+            clip.own = style::BODY;
+            s.clipboard = Some(clip);
+            s.paste();
+            assert_eq!(cell(&s, 0), [("xy".to_owned(), Alignment::Left)]);
+            s.undo();
+            assert_eq!(cell(&s, 0), [right("x")]);
+        }
     }
 
     /// Deleting a style leaves what was changed by hand (T21 gone, gonechar).
@@ -9610,7 +9677,7 @@ mod tests {
         for experiment in [
             "T1", "T1c", "T2", "T3", "T3b", "T3c", "T3e", "T3f", "T4", "T4b", "T4c", "T4d", "T4e", "T4f",
             "T4g", "T4h", "T5", "T7", "T8", "T9", "T10", "T11", "T12", "T13", "T14", "T15", "T16", "T17",
-            "T18", "T20", "ST9",
+            "T18", "T20", "T21", "ST9",
         ] {
             let Ok(dir) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut names: Vec<String> = dir

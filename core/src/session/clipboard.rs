@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use super::{Clip, Part, Session, adopt_attached, adopt_story, fit};
+use super::{Clip, Part, Session, adopt_attached, adopt_story, as_styled, fit};
 use crate::cluster::compose;
 use crate::document::{Attached, Break, Document, Marks, Paragraph, Position, Story, special};
 use crate::format::{CharFormat, ParaFormat};
@@ -177,7 +177,7 @@ impl<M: Metrics> Session<M> {
     /// piece a paragraph (PA1 tabs-22 to cells-3).
     pub(super) fn paste_in_cells(&mut self, mut clip: Clip) {
         let Part::Cell(home, p, _) = self.target else { return };
-        let in_text = self.target.in_main_text();
+        let (in_text, only_text) = (self.target.in_main_text(), clip.own != style::TABLE);
         let (states, chosen) = {
             let story = self.now(home);
             let Some(table) = story.paragraphs[p].table_before.as_deref() else { return };
@@ -213,7 +213,11 @@ impl<M: Metrics> Session<M> {
             for (i, (mut paragraphs, attached)) in cells.into_iter().enumerate() {
                 t.cells[i].format.state = states[i];
                 let Some(last) = paragraphs.len().checked_sub(1) else { continue };
-                let ruler = t.cells[i].story.paragraphs[0].format.clone();
+                let mut ruler = t.cells[i].story.paragraphs[0].format.clone();
+                // As in one cell (T21 pastemany; from cells assumed).
+                if only_text {
+                    ruler = as_styled(&ruler, &sheet, own, table::ruler_width(&t.cells[i]));
+                }
                 paragraphs[..last].iter_mut().for_each(Paragraph::end_with_mark);
                 for p in &mut paragraphs {
                     fit(p, &ruler, &sheet, own);

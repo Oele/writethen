@@ -147,6 +147,17 @@ The file has these margins; the style keeps its own. The same goes for:
 
 **Where the lines break.** The text's box is 3 points inside the cell on both sides, so that with margins of 0 a cell of 94 points has room for 88: 17 letters of 5 points (edges). Where the margins leave no room each line gets one letter. The first line, though, runs from its own place to the left margin if that is further right than the right one, but no further than the box: in a cell of 64 points with margins of 72, sixteen letters of 5 points took 8 lines with the first line at 10, nine of them in the first, and 13 with it at 36, four in the first; with the left margin at 44 a single letter (hangrows, hanging, splitmore). The text is not drawn beyond the box.
 
+## Pasting in a cell
+
+Text from the main text (T21, as above; cells of another document's text: PA1, [editing.md](editing.md)):
+
+- Only the text comes. Every paragraph of it, and the one it is pasted in, gets the style of the paragraph it is pasted in with that style's ruler, as it fits the cell: what was changed by hand in the ruler is gone, also after a single word (pasteword, pastelines, pasteinto, pastefit). The cell's other paragraphs stay as they are (pastefit). Over several chosen cells this is so for those that get text (pastemany).
+- Words get no space before them (clickword, freshword), and the mark at the end of what was copied does not come along: no empty paragraph after it (mainline, freshline, clicklines).
+
+From a cell to a cell it goes as in the main text: with the space, with the mark, and with the cell's ruler; pasted at the start of a paragraph the first of several paragraphs brings its own ruler (cellword, cellline, celltab). The empty paragraph after a mark at the cell's end keeps the ruler the cell had there.
+
+What WriteThen assumes: text from a header, a footer, a note, another document or another program goes as that of the main text.
+
 ## Choosing cells
 
 - A click in a cell puts the insertion point there and chooses it: it is saved with state 1, the others with 0 (T3c click). So do Tab and typing.
