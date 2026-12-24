@@ -10,18 +10,22 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use serde_json::Value;
-use windows::Win32::Foundation::{FILETIME, HWND, LPARAM, LRESULT, MAX_PATH, RECT, SYSTEMTIME, WPARAM};
+use windows::Win32::Foundation::{
+    FILETIME, HWND, LPARAM, LRESULT, MAX_PATH, POINT, RECT, SYSTEMTIME, WPARAM,
+};
 use windows::Win32::Globalization::{GetTimeFormatEx, TIME_NOSECONDS};
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWriteCreateFactory, IDWriteFactory,
 };
-use windows::Win32::Graphics::Gdi::{GetStockObject, HBRUSH, WHITE_BRUSH};
+use windows::Win32::Graphics::Gdi::{
+    GetStockObject, HBRUSH, MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint, WHITE_BRUSH,
+};
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::System::Shutdown::{ShutdownBlockReasonCreate, ShutdownBlockReasonDestroy};
 use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
-use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow};
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Shell::{
     ASSOCF_NONE, ASSOCSTR_CONTENTTYPE, AssocQueryStringW, FOLDERID_Documents, KF_FLAG_DEFAULT,
     PathCreateFromUrlW, SHARD_PATHW, SHAddToRecentDocs, SHGetKnownFolderPath, ShellExecuteW,
@@ -182,11 +186,19 @@ pub struct Program {
     printing: print::Printing,
     /// The files that were just dropped on a window, once the page has passed them on.
     dragged: RefCell<Option<Vec<PathBuf>>>,
+    /// The user was told that there is no WebView2.
+    missing: Cell<bool>,
 }
 
 impl Program {
     fn new(web: PathBuf) -> Self {
-        Self { web, held: Cell::default(), printing: Default::default(), dragged: RefCell::default() }
+        Self {
+            web,
+            held: Cell::default(),
+            printing: Default::default(),
+            dragged: RefCell::default(),
+            missing: Cell::default(),
+        }
     }
 
     /// The same for another program that is tried out in this one.
@@ -199,14 +211,16 @@ impl Program {
 
     /// The part of the screen that windows have, in the page's dots.
     pub fn room(&self) -> Option<(i32, i32)> {
-        let mut room = RECT::default();
-        // SAFETY: a rectangle is what it gives.
+        let room = room();
+        // The scale of the screen now: that of the whole program is from when it started.
+        let (mut across, mut down) = (0, 0);
+        // SAFETY: with places for the answers.
         unsafe {
-            SystemParametersInfoW(SPI_GETWORKAREA, 0, Some((&raw mut room).cast()), Default::default())
-                .ok()?;
-            let dots = |length: i32| (length * 96) / GetDpiForSystem() as i32;
-            Some((dots(room.right - room.left), dots(room.bottom - room.top)))
+            let screen = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
+            GetDpiForMonitor(screen, MDT_EFFECTIVE_DPI, &mut across, &mut down).ok()?;
         }
+        let dots = |length: i32| (length * 96) / across.max(96) as i32;
+        Some((dots(room.right - room.left), dots(room.bottom - room.top)))
     }
 
     /// Asks Windows not to log out while there is a window with changes, or no longer: it says so to the
@@ -236,6 +250,16 @@ impl Program {
         }
         Vec::new()
     }
+}
+
+/// The part of the screen that no taskbar has.
+fn room() -> RECT {
+    let mut room = RECT::default();
+    // SAFETY: a rectangle is what it gives.
+    let _ = unsafe {
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, Some((&raw mut room).cast()), Default::default())
+    };
+    room
 }
 
 /// A window with the page in it.
@@ -307,7 +331,7 @@ impl Frame {
             if let Err(error) = web::begin(&window, &window.script).await
                 && unsafe { IsWindow(Some(window.hwnd)) }.as_bool()
             {
-                dialogs::tell(Some(&window), "WriteThen cannot show this window.", &web::why(&error)).await;
+                web::tell(&window, &error).await;
                 window.close();
             }
         });
@@ -343,12 +367,10 @@ impl Frame {
     /// Gives it a size in the page's dots, on the screen as a whole.
     fn resize(&self, width: i32, height: i32) {
         let [width, height] = [width, height].map(|length| (f64::from(length) * self.scale()).round() as i32);
-        let (mut at, mut screen) = (RECT::default(), RECT::default());
+        let (mut at, screen) = (RECT::default(), room());
         // SAFETY: it is this window's own.
         unsafe {
             let _ = GetWindowRect(self.hwnd, &mut at);
-            let _ =
-                SystemParametersInfoW(SPI_GETWORKAREA, 0, Some((&raw mut screen).cast()), Default::default());
             let left = at.left.min(screen.right - width).max(screen.left);
             let top = at.top.min(screen.bottom - height).max(screen.top);
             let _ = SetWindowPos(self.hwnd, None, left, top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);

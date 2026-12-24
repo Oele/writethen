@@ -42,6 +42,9 @@ thread_local! {
 }
 /// The same window, for other threads.
 static POST: AtomicIsize = AtomicIsize::new(0);
+/// For tests, which have a thread each: only one can be that with the windows.
+#[cfg(test)]
+pub static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// The window that nobody sees.
 pub fn window() -> HWND {
@@ -207,6 +210,7 @@ mod tests {
 
     #[test]
     fn tasks_take_turns() {
+        let _alone = ALONE.lock();
         let told: Rc<RefCell<Vec<&str>>> = Rc::default();
         let (one, two) = (told.clone(), told.clone());
         spawn(async move {

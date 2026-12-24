@@ -11,10 +11,15 @@ use std::time::Instant;
 use serde_json::json;
 use windows::Data::Pdf::PdfPageRenderOptions;
 use windows::Storage::Streams::InMemoryRandomAccessStream;
+use windows::Win32::Devices::Display::{
+    DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_DEVICE_INFO_TYPE, DISPLAYCONFIG_PATH_INFO,
+    DisplayConfigGetDeviceInfo, DisplayConfigSetDeviceInfo, QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
+};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BitBlt, CAPTUREBLT, ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject,
-    GetDC, ReleaseDC, SRCCOPY, SelectObject,
+    BitBlt, CAPTUREBLT, CDS_FULLSCREEN, ChangeDisplaySettingsW, ClientToScreen, CreateCompatibleBitmap,
+    CreateCompatibleDC, DEVMODEW, DISP_CHANGE_SUCCESSFUL, DM_PELSHEIGHT, DM_PELSWIDTH, DeleteDC,
+    DeleteObject, GetDC, ReleaseDC, SRCCOPY, SelectObject,
 };
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_WICPixelFormat8bppGray, IWICImagingFactory, WICConvertBitmapSource,
@@ -122,6 +127,60 @@ fn dragged(files: &[HSTRING]) -> windows::core::Result<()> {
         let done = SHDoDragDrop(Some(from), &data?, None, DROPEFFECT_COPY | DROPEFFECT_LINK);
         DestroyWindow(from)?;
         done.map(|_| ())
+    }
+}
+
+/// By how many steps of 25 % the screen shows everything larger, once it does so by `new` steps. Nothing
+/// documented tells or sets this; the Settings of Windows do it so.
+fn enlarged(new: Option<i32>) -> Option<i32> {
+    #[repr(C)]
+    struct Steps {
+        about: DISPLAYCONFIG_DEVICE_INFO_HEADER,
+        /// From what Windows recommends: the fewest, those now, and the most; or the new ones.
+        values: [i32; 3],
+    }
+    const GET: i32 = -3;
+    const SET: i32 = -4;
+    let (mut paths, mut modes) = ([DISPLAYCONFIG_PATH_INFO::default(); 8], [Default::default(); 16]);
+    let (mut count, mut others) = (paths.len() as u32, modes.len() as u32);
+    // SAFETY: each has the room that is told.
+    unsafe {
+        let (path, mode) = (paths.as_mut_ptr(), modes.as_mut_ptr());
+        QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &mut count, path, &mut others, mode, None).ok().ok()?;
+        let screen = paths[..count as usize].first()?.sourceInfo;
+        let steps = |what, size, values| Steps {
+            about: DISPLAYCONFIG_DEVICE_INFO_HEADER {
+                r#type: DISPLAYCONFIG_DEVICE_INFO_TYPE(what),
+                size,
+                adapterId: screen.adapterId,
+                id: screen.id,
+            },
+            values,
+        };
+        let mut now = steps(GET, 32, [0; 3]);
+        let known = DisplayConfigGetDeviceInfo((&raw mut now).cast()) == 0;
+        let [fewest, before, _] = now.values;
+        let set = |new| {
+            let new = steps(SET, 24, [new + fewest, 0, 0]);
+            DisplayConfigSetDeviceInfo((&raw const new).cast()) == 0
+        };
+        (known && new.is_none_or(set)).then_some(new.unwrap_or(before - fewest))
+    }
+}
+
+/// Gives the screen this many dots for as long as the self-test wants, or its own again.
+fn screen(size: Option<(u32, u32)>) -> bool {
+    let mode = size.map(|(width, height)| DEVMODEW {
+        dmSize: size_of::<DEVMODEW>() as u16,
+        dmFields: DM_PELSWIDTH | DM_PELSHEIGHT,
+        dmPelsWidth: width,
+        dmPelsHeight: height,
+        ..Default::default()
+    });
+    let how = if mode.is_some() { CDS_FULLSCREEN } else { Default::default() };
+    // SAFETY: with a mode that is there until it returns.
+    unsafe {
+        ChangeDisplaySettingsW(mode.as_ref().map(|mode| mode as *const _), how) == DISP_CHANGE_SUCCESSFUL
     }
 }
 
@@ -484,16 +543,77 @@ impl Test {
             .await;
     }
 
-    /// Starts the program itself, with folders of its own.
+    /// On a screen with finer dots everything is as large as before, and sharper.
+    async fn finer_screen(&self, window: &Rc<Window>) {
+        let (size, before) = (window.size(), enlarged(None));
+        self.expect(
+            screen(Some((1920, 1080))) && enlarged(Some(2)).is_some(),
+            "a screen that shows all at 150 %",
+        );
+        self.page(window, "the page has its dots", "devicePixelRatio", json!(1.5)).await;
+        self.becomes("the window is as large as before", size, async || window.size()).await;
+        self.front(window).await;
+        self.widths(window).await;
+        self.press(&["ctrl+n"]).await;
+        let second = self.newest(2).await;
+        let (_, height) = self.app.system.room().unwrap_or_default();
+        self.becomes("and a new one has the room there is", (860, height, false), async || second.size())
+            .await;
+        let mut place = RECT::default();
+        let _ = unsafe { GetWindowRect(second.hwnd, &mut place) };
+        let bottom = super::room().bottom;
+        self.expect(place.bottom <= bottom, &format!("above the taskbar: {} of {bottom}", place.bottom));
+        self.write("Finer").await;
+        self.menu(&second, "File", "About WriteThen…").await;
+        self.picture("finer-screen").await;
+        self.button(&second, "OK").await;
+        self.press(&["ctrl+w"]).await;
+        let question = "Save changes to the WriteNow document “Untitled” before closing?";
+        self.answer(&second, question, "Don’t Save").await;
+        self.windows(1).await;
+        self.expect(enlarged(before).is_some() && screen(None), "the screen as it was");
+        self.page(window, "the page has its dots again", "devicePixelRatio", json!(1)).await;
+        self.becomes("the window is as large as before", size, async || window.size()).await;
+        self.front(window).await;
+    }
+
+    /// The program itself, with folders of its own.
+    fn again(&self, home: &Path) -> Command {
+        let mut program = Command::new(std::env::current_exe().expect("this program"));
+        program.current_dir(&self.folder);
+        program.env("APPDATA", home.join("config")).env("LOCALAPPDATA", home.join("state"));
+        program
+    }
+
     fn start(&self, home: &Path, file: Option<&Path>) -> Child {
-        let program = std::env::current_exe().expect("this program");
-        Command::new(program)
-            .args(file)
-            .current_dir(&self.folder)
-            .env("APPDATA", home.join("config"))
-            .env("LOCALAPPDATA", home.join("state"))
-            .spawn()
-            .expect("the program again")
+        self.again(home).args(file).spawn().expect("the program again")
+    }
+
+    async fn ends(&self, process: &mut Child) {
+        let mut left = 200;
+        while left > 0 && process.try_wait().is_ok_and(|ended| ended.is_none()) {
+            pause(50).await;
+            left -= 1;
+        }
+        let ended = process.try_wait().ok().flatten().and_then(|ended| ended.code());
+        self.expect(ended == Some(0), &format!("it ends well: {ended:?}"));
+    }
+
+    /// Starts the program itself where WebView2 seems not to be there: it says so once, and leaves the copy
+    /// of a document that was not saved alone.
+    async fn without_webview2(&self) {
+        let (home, file) = (self.folder.join("killed"), self.folder.join("letter.wn"));
+        self.kill(&home, &file).await;
+        // Where WebView2 looks for one that comes with a program.
+        let hidden = ("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", self.folder.join("nothing"));
+        let mut program = self.again(&home).arg("copy.wn").envs([hidden]).spawn().expect("the program again");
+        self.dialog(&["WriteThen"]).await;
+        let named = windows_of(program.id()).into_iter().any(|window| title(window) == "letter.wn");
+        self.expect(named, "the copy has its document's name");
+        self.picture("without-webview2").await;
+        self.press(&["Escape"]).await;
+        self.ends(&mut program).await;
+        self.expect(copies(&home).len() == 1, "the copy is still there");
     }
 
     /// Starts the program itself some times: the first has all the windows.
@@ -510,15 +630,6 @@ impl Test {
             })
             .await;
         };
-        let ends = async |process: &mut Child| {
-            let mut left = 200;
-            while left > 0 && process.try_wait().is_ok_and(|ended| ended.is_none()) {
-                pause(50).await;
-                left -= 1;
-            }
-            let ended = process.try_wait().ok().flatten().and_then(|ended| ended.code());
-            self.expect(ended == Some(0), &format!("it ends well: {ended:?}"));
-        };
         // Two at once, as Explorer does it: either may be the first.
         let mut both = ["letter.wn", "copy.wn"]
             .map(|file| self.start(&home, Some(Path::new(file))))
@@ -531,8 +642,8 @@ impl Test {
         let first = both.iter().position(|one| !windows_of(one.id()).is_empty()).unwrap_or_default();
         let mut first = both.remove(first);
         there(&first, &["copy.wn", "letter.wn"]).await;
-        ends(&mut both[0]).await;
-        ends(&mut self.start(&home, None)).await;
+        self.ends(&mut both[0]).await;
+        self.ends(&mut self.start(&home, None)).await;
         there(&first, &["Untitled", "copy.wn", "letter.wn"]).await;
         // SAFETY: it only asks.
         let front = title(unsafe { GetForegroundWindow() });
@@ -542,7 +653,7 @@ impl Test {
             // SAFETY: a message without anything in it.
             let _ = unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) };
         }
-        ends(&mut first).await;
+        self.ends(&mut first).await;
     }
 
     /// Starts the program itself, types in its window until it has a copy, and kills it.
@@ -592,8 +703,10 @@ impl Test {
         self.merging(&window).await;
         self.guide(&window).await;
         self.outside(&window, "The system cannot find the file specified").await;
+        self.finer_screen(&window).await;
         self.closing(window).await;
         self.recovering().await;
         self.one_program().await;
+        self.without_webview2().await;
     }
 }

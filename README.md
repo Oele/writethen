@@ -41,7 +41,7 @@ WRITETHEN_PLAYWRIGHT=~/playwright/node_modules/playwright-core web/test.sh
 
 The same tests run in Playwright's WebKit, which is close to Safari (`web/test.sh` says how), and on a Mac `web/tests/safari.mjs` tries the page out in Safari itself, which it quits and starts anew.
 
-`desktop/test.sh` types and clicks through the Linux application on a screen that nobody sees; its first lines say what it needs. `desktop/flatpak.sh` makes the Flatpak of the package, and `desktop/flatpak-test.sh` tries that out. On Windows, `desktop/windows/build.sh` makes the program, a zip with it and an installer; its first lines say what it needs. `target/release/writethen.exe --selftest FOLDER` tries the program out, for which it takes over the keyboard and the mouse for a minute, and `desktop/windows/test-setup.ps1` the installer.
+`desktop/test.sh` types and clicks through the Linux application on a screen that nobody sees; its first lines say what it needs. `desktop/flatpak.sh` makes the Flatpak of the package, and `desktop/flatpak-test.sh` tries that out. On Windows, `desktop/windows/build.sh` makes the program, a zip with it and an installer; its first lines say what it needs. `target/release/writethen.exe --selftest FOLDER` tries the program out, for which it takes over the keyboard, the mouse and the screen for some minutes, and `desktop/windows/test-setup.ps1` the installer.
 
 GitHub runs all of them for every change, and publishes only what passes.
 

@@ -224,7 +224,11 @@ impl App {
 
 impl Window {
     fn open(app: &Rc<App>, opened: Option<usize>, copy: Option<Arc<Copy>>) {
-        let title = opened.and_then(|file| app.files.borrow().path(file).map(name));
+        // Until the page is there. The file of a copy has a name that says nothing.
+        let title = match &copy {
+            Some(copy) => copy.about().map(|about| about.name),
+            None => opened.and_then(|file| app.files.borrow().path(file).map(name)),
+        };
         Self::make(app, title.as_deref().unwrap_or("WriteThen"), app.size(), false, opened, copy);
     }
 

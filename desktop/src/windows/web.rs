@@ -17,13 +17,13 @@ use webview2_com::{
     PermissionRequestedEventHandler, PrintToPdfStreamCompletedHandler, ProcessFailedEventHandler,
     WebMessageReceivedEventHandler, WebResourceRequestedEventHandler, take_pwstr,
 };
-use windows::Win32::Foundation::{E_ABORT, E_POINTER};
+use windows::Win32::Foundation::{E_ABORT, E_POINTER, ERROR_FILE_NOT_FOUND, ERROR_PRODUCT_UNINSTALLED};
 use windows::Win32::System::Com::IStream;
 use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::Win32::UI::WindowsAndMessaging::{IsWindow, SetWindowTextW};
 use windows::core::{Error, HSTRING, Interface, PCWSTR, PWSTR, Result, w};
 
-use super::{Frame, spawn, turns};
+use super::{Frame, dialogs, spawn, turns};
 use crate::page::{self, Response};
 use crate::window::Window;
 
@@ -39,13 +39,16 @@ pub struct View {
     asked: Rc<RefCell<HashMap<usize, oneshot::Sender<Result<String>>>>>,
 }
 
-/// Starts the engine, or finds the one that runs. It keeps its files in `folder`.
-async fn environment(folder: &Path) -> Result<ICoreWebView2Environment10> {
+/// Where Microsoft has the program that installs it, which a user may do.
+const GET: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
+
+/// Starts the engine, or finds the one that runs, not older than `oldest`. It keeps its files in `folder`.
+async fn environment(folder: &Path, oldest: &str) -> Result<ICoreWebView2Environment10> {
     let options = CoreWebView2EnvironmentOptions::default();
     let scheme = CoreWebView2CustomSchemeRegistration::new(page::SCHEME.into());
     // SAFETY: nothing else has them yet.
     unsafe {
-        options.set_target_compatible_browser_version(OLDEST.into());
+        options.set_target_compatible_browser_version(oldest.into());
         scheme.set_has_authority_component(true);
         scheme.set_treat_as_secure(true);
         // Else the page could not even ask itself anything.
@@ -64,7 +67,16 @@ async fn environment(folder: &Path) -> Result<ICoreWebView2Environment10> {
     unsafe {
         CreateCoreWebView2EnvironmentWithOptions(None, &HSTRING::from(folder), &options, &handler)?;
     }
-    receiver.await.map_err(|_| gone())??.cast()
+    let environment = receiver.await.map_err(|_| gone())??;
+    // An older one starts as well, whatever the options say.
+    let version = text(|text| unsafe { environment.BrowserVersionString(text) });
+    let mut order = 0;
+    // SAFETY: it only compares.
+    unsafe { CompareBrowserVersions(&HSTRING::from(version), &HSTRING::from(oldest), &mut order)? };
+    if order < 0 {
+        return Err(ERROR_FILE_NOT_FOUND.to_hresult().into());
+    }
+    environment.cast()
 }
 
 fn gone() -> Error {
@@ -73,7 +85,7 @@ fn gone() -> Error {
 
 /// Puts the page in a window. `script` runs before the page's own.
 pub async fn begin(window: &Rc<Window>, script: &str) -> Result<()> {
-    let environment = environment(&window.app.system.web).await?;
+    let environment = environment(&window.app.system.web, OLDEST).await?;
     let (sender, receiver) = oneshot::channel();
     let handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |done, made| {
         let _ = sender.send(done.and_then(|()| made.ok_or_else(|| E_POINTER.into())));
@@ -344,15 +356,26 @@ impl View {
     }
 }
 
-/// Said when there is no WebView2, or it does not start.
-pub fn why(error: &Error) -> String {
-    use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
-    if error.code() == ERROR_FILE_NOT_FOUND.to_hresult() {
-        "It needs Microsoft Edge WebView2, a part of Windows that this computer does not have, or only an old \
-         version of. Microsoft has it at https://developer.microsoft.com/microsoft-edge/webview2."
-            .into()
-    } else {
-        format!("Microsoft Edge WebView2 does not start: {}", error.message())
+/// Whether that is what is wrong when WebView2 is not there, or only an older one.
+fn is_missing(error: &Error) -> bool {
+    [ERROR_FILE_NOT_FOUND, ERROR_PRODUCT_UNINSTALLED].map(|code| code.to_hresult()).contains(&error.code())
+}
+
+/// Says why a window has no page.
+pub async fn tell(window: &Rc<Window>, error: &Error) {
+    if !is_missing(error) {
+        let what = format!("Microsoft Edge WebView2 does not start: {}", error.message());
+        return dialogs::tell(Some(window), "WriteThen cannot show this window.", &what).await;
+    }
+    // Once is enough when more windows open.
+    if window.app.system.missing.replace(true) {
+        return;
+    }
+    let more = "This part of Windows is not on this computer, or only an old version of it. Once it is \
+                installed, start WriteThen again.";
+    let question = "WriteThen needs Microsoft Edge WebView2.";
+    if dialogs::ask(window, question, more, "_Download from Microsoft").await {
+        window.browse(GET);
     }
 }
 
@@ -369,5 +392,27 @@ impl Frame {
         if let Some(view) = self.view.borrow().as_ref().filter(|_| self.is_active()) {
             let _ = unsafe { view.controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC) };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_old_webview2_is_as_good_as_none() {
+        let _alone = turns::ALONE.lock();
+        super::super::prepare();
+        let there: Rc<RefCell<Vec<_>>> = Rc::default();
+        let told = there.clone();
+        spawn(async move {
+            let folder = std::env::temp_dir().join("WriteThen WebView2");
+            for oldest in [OLDEST, "9999.0.0.0"] {
+                let done = environment(&folder, oldest).await.map(|_| ()).map_err(|error| is_missing(&error));
+                told.borrow_mut().push(done);
+            }
+        });
+        turns::until(|| there.borrow().len() == 2);
+        assert_eq!(*there.borrow(), [Ok(()), Err(true)]);
     }
 }
