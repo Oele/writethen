@@ -88,8 +88,13 @@ expect "with its text" grep -q "From the sandbox. More" "$FOLDER/printed.txt"
 mv "$ROOT/output.pdf" "$FOLDER/printed.pdf"
 expect "the window is back" front "one.wn – WriteThen"
 write "Not saved. "
-expect "a copy of what is not saved" grep -aqr "Not saved" "$HOME/.var/app/$ID/.local/state/writethen/unsaved"
-flatpak kill $ID; sleep 1
+unsaved=$HOME/.var/app/$ID/.local/state/writethen/unsaved
+# The copy itself, and not the file beside it that is to take its name.
+expect "a copy of what is not saved" grep -aqr --include="*.wn" "Not saved" "$unsaved"
+gone() { [ -z "$(flatpak ps --columns=application)" ]; }
+flatpak kill $ID
+expect "the program is gone" gone
+ls -laR "$unsaved" > "$FOLDER/unsaved.txt"
 flatpak run --die-with-parent $ID &
 expect "it comes back after a crash" front "one.wn – WriteThen"
 sleep 2; scrot "$FOLDER/back.png"; key Return; sleep 1; key ctrl+s
