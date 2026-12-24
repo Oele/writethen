@@ -1271,16 +1271,18 @@ impl Default for Numbering {
 pub(crate) const LARGEST_MADE: u16 = 127;
 
 impl Document {
-    /// Brings sizes that no page can hold down to the largest that fits: a damaged file can have any, and one
-    /// letter would be as high as many pages. Others stay as they are, also those between that WriteNow shows
-    /// though it makes none over [`LARGEST_MADE`] (BS1).
+    /// Takes a size that no page can hold for [`LARGEST_MADE`]: only a damaged file has one, and a letter would
+    /// be as high as many pages. Others stay as they are, also those between that WriteNow shows though it
+    /// makes none of them (BS1).
     pub(crate) fn fit_sizes(&mut self) {
         // A line of the old fonts is up to a third higher than its size, a letter no wider than that.
         let high = PageFrame::of(&self.paper).window() * 0.75;
         let most = (high.min(self.paper.column_width().as_points()) as u16).max(LARGEST_MADE);
         let mut fit = |format: &mut CharFormat| {
             let fits = format.size <= most;
-            format.size = format.size.min(most);
+            if !fits {
+                format.size = LARGEST_MADE;
+            }
             !fits
         };
         let bands = self.headers.iter_mut().chain(&mut self.footers).chain(&mut self.footnotes);
