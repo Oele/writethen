@@ -71,3 +71,12 @@ pageTest("the menus show the fonts and the styles as they look", async (tab) => 
   await open(tab);
   assert.doesNotMatch(await css("Courier", "fontFamily"), /Courier/);
 });
+
+pageTest("Symbol shows its own signs, and the text keeps its characters", async (tab) => {
+  await tab.menu("Font", "Symbol");
+  await tab.type("a >= b");
+  await tab.menu("Font", "Geneva");
+  await tab.type(" a");
+  await becomes("the window", () => tab.pieces((p) => [p.text, p.font]), [["α >= β", "Symbol"], [" a", "Geneva"]]);
+  assert.equal((await tab.text()).trim(), "a >= b a");
+});

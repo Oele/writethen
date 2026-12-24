@@ -190,6 +190,7 @@ final class SelfTest {
         classic(controller)
         try windows(controller)
         try preferences()
+        try symbols()
         try justified()
         try merging()
         controller.comeToFront()
@@ -454,6 +455,19 @@ final class SelfTest {
         wait { take?.isRunning != true }
     }
 
+    /// The screen with a menu open, which holds everything up until it closes.
+    private func opened(_ menu: NSMenu?, _ name: String) {
+        guard let menu else { return expect(false, "a menu for \(name)") }
+        let file = folder.appendingPathComponent("\(name).png").path
+        let timer = Timer(timeInterval: 1, repeats: false) { _ in
+            let take = try? Process.run(URL(fileURLWithPath: "/usr/sbin/screencapture"), arguments: ["-x", file])
+            take?.waitUntilExit()
+            menu.cancelTracking()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        menu.popUp(positioning: nil, at: NSPoint(x: 60, y: (NSScreen.main?.frame.height ?? 700) - 60), in: nil)
+    }
+
     /// What a view shows, to compare.
     private func pixels(_ view: NSView?) -> Data? {
         guard let view, let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
@@ -516,6 +530,23 @@ final class SelfTest {
         let frames = Windows.all.map(\.frame)
         expect(Windows.all.first === window && frames.count == before.count, "the same window is in front")
         expect(frames[0].maxX <= frames[1].minX && frames[0].width == frames[1].width, "beside each other: \(frames.prefix(2))")
+        document.close()
+    }
+
+    /// The signs of the Symbol font and of Zapf Dingbats.
+    private func symbols() throws {
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
+        for (font, text) in [("Symbol", "Symbol: a \u{b3} b, D"), ("Zapf Dingbats", " 4 ln")] {
+            controller.act { $0.setFont(font) }
+            type(text, in: controller)
+        }
+        wait()
+        let shown = words(controller.session.view).joined()
+        expect(shown == "Σψμβολ: α ≥ β, Δ ✔ ●■", "Symbol and Zapf Dingbats: \(shown)")
+        let widths = ["Symbol", "Zapf Dingbats"].map { Fonts.shared.width(of: $0 == "Symbol" ? "α" : "✔", in: FontKey(name: $0, size: 12, style: [])) }
+        expect(widths.allSatisfy { $0 > 3 && $0 < 14 }, "their widths: \(widths)")
+        picture(controller, "9-symbols")
         document.close()
     }
 
@@ -704,15 +735,12 @@ final class SelfTest {
         }
         list(MainMenu.shared.bar, 0)
         try out.write(to: folder.appendingPathComponent("menus.txt"), atomically: true, encoding: .utf8)
-        // An open menu cannot be photographed from here: the titles that have a look, one below the other.
         let (fonts, style) = (MainMenu.shared.bar.item(withTitle: "Font")?.submenu, MainMenu.shared.bar.item(withTitle: "Style")?.submenu)
         let items = (style?.items ?? []) + (style?.item(withTitle: "Underline")?.submenu?.items ?? []) + (fonts?.items.prefix(9) ?? [])
-        let looks = items.compactMap(\.attributedTitle)
-        expect(looks.count == 23, "\(looks.count) titles look as what they do")
-        let titles = NSStackView(views: looks.map { NSTextField(labelWithAttributedString: $0) })
-        (titles.orientation, titles.alignment, titles.spacing) = (.vertical, .leading, 4)
-        titles.frame = NSRect(origin: .zero, size: titles.fittingSize)
-        picture(titles, "menus")
+        expect(items.filter { $0.attributedTitle != nil }.count == 23, "23 titles look as what they do")
+        opened(fonts, "menu-font")
+        opened(style, "menu-style")
+        opened(style?.item(withTitle: "Underline")?.submenu, "menu-underline")
     }
 
     // MARK: Hands and eyes

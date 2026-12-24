@@ -18,6 +18,7 @@ const FONTS = {
   "New York": '"New York", Georgia, "DejaVu Serif", serif',
   Palatino: 'Palatino, "Palatino Linotype", "Book Antiqua", "TeX Gyre Pagella", serif',
   Symbol: 'Symbol, "Standard Symbols PS", serif',
+  "Zapf Dingbats": '"Zapf Dingbats", "ITC Zapf Dingbats", D050000L, "Segoe UI Symbol", serif',
   Times: 'Times, "Times New Roman", "Liberation Serif", serif',
 };
 

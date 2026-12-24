@@ -17,6 +17,7 @@ use writethen_core::find::FindOptions;
 use writethen_core::format::{Alignment, CharFormat, LineSpacing, TabKind, Underline, VerticalPosition};
 use writethen_core::graphic::{Graphic, Handle, HorizontalLine};
 use writethen_core::layout::Metrics;
+use writethen_core::mac_roman::shown_in;
 use writethen_core::navigate::Selection;
 use writethen_core::place::WindowPlace;
 use writethen_core::print::{self, Part};
@@ -86,16 +87,21 @@ impl ShellMetrics {
     }
 }
 
+/// The character that the shell's font of a format's name has the sign under.
+fn shown(format: &CharFormat, c: char) -> u32 {
+    u32::from(shown_in(&format.font, c))
+}
+
 impl Metrics for ShellMetrics {
     fn advance(&self, format: &CharFormat, c: char) -> f64 {
         let font = Self::font(format);
-        (self.0.advance)(self.0.context, font.as_ptr(), format.size, style_bits(format), u32::from(c))
+        (self.0.advance)(self.0.context, font.as_ptr(), format.size, style_bits(format), shown(format, c))
     }
 
     fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
         let Some(advance) = self.0.fractional_advance else { return self.advance(format, c) };
         let font = Self::font(format);
-        advance(self.0.context, font.as_ptr(), format.size, style_bits(format), u32::from(c))
+        advance(self.0.context, font.as_ptr(), format.size, style_bits(format), shown(format, c))
     }
 
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
@@ -1922,7 +1928,7 @@ fn pieces_json(height: f64, baseline: f64, pieces: &[Piece], pictures: &mut Pict
             format!(
                 r#"{{"x":{},"text":{}{width},"font":{},"size":{},"style":{},"color":[{},{},{}],"vertical":{},"underline":{},"strike":{}{graphic}}}"#,
                 p.x,
-                json_string(&p.text),
+                json_string(&p.text.chars().map(|c| shown_in(&f.font, c)).collect::<String>()),
                 json_string(&f.font),
                 f.size,
                 style_bits(f),
