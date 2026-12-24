@@ -7,10 +7,12 @@ export const LOOKS = [
     "Looks like the other programs of today.",
     "The page fills the window, with the ruler above it.",
     "What you select turns blue.",
+    // Once it is so: "Its keys and its Undo are those of other programs today.",
   ] },
   { name: "Classic", picture: "look-classic.png", lines: [
     "Looks like a program of 1990: black and white, with letters of its own.",
     "The document is a window on a desk, which you drag by its title.",
     "What you select turns white on black.",
+    // Once it is so: "Its keys and its Undo are those of WriteNow.",
   ] },
 ];
