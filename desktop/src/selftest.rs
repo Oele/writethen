@@ -585,7 +585,9 @@ impl Test {
         let lines = "writethen.act((s) => s.say('type', '\\r'.repeat(20))), window.shown = null,
             addEventListener('dragover', () => { shown = writethen.landing; }), 1";
         self.page(second, "more lines of text", lines, json!(1)).await;
-        let under = "window.line = writethen.view.lines.findLastIndex((l) => l.top <= writethen.pages.fromScreen(425, 425)[1]),
+        // From the start of the document: the window went along with what was typed, as far as its height made it.
+        let under = "document.getElementById('desk').scrollTop = 0,
+            window.line = writethen.view.lines.findLastIndex((l) => l.top <= writethen.pages.fromScreen(425, 425)[1]),
             line > 3 && line < 20";
         self.page(second, "lines of text under the mouse", under, json!(true)).await;
         self.drag(second, &[&picture]).await;
