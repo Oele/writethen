@@ -5938,7 +5938,7 @@ fn change_case_in(story: &mut Story, start: Position, end: Position, case: Case)
             if new == c || new.len_utf8() != c.len_utf8() || stays {
                 continue;
             }
-            let format = paragraph.format_at(at).clone();
+            let format = paragraph.format_after(at).clone();
             paragraph.delete(at..at + c.len_utf8());
             paragraph.insert(at, &new.to_string(), &format);
         }
@@ -6186,6 +6186,22 @@ mod tests {
         for p in &s.document().body.paragraphs {
             assert!(p.runs().iter().all(|r| r.format.style != made), "{p:?}");
         }
+    }
+
+    /// Each letter keeps its own format, also the first of a stretch.
+    #[test]
+    fn change_case_keeps_formats() {
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text("a ");
+        s.style(StyleCommand::Bold);
+        s.type_text("b");
+        s.style(StyleCommand::Plain);
+        s.type_text(" c");
+        s.key("alt+a").unwrap();
+        s.change_case(Case::Upper);
+        let p = &s.document().body.paragraphs[0];
+        let bold: Vec<(usize, bool)> = p.runs().iter().map(|r| (r.len, r.format.bold)).collect();
+        assert_eq!((p.text(), bold), ("A B C", vec![(2, false), (1, true), (2, false)]));
     }
 
     /// Copy, Clear and the alignment's keys are steps; Undo gives the clipboard back as well; a dialog
