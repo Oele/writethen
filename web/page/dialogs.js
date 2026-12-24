@@ -35,7 +35,8 @@ function show(name, content, buttons = ["Cancel", "OK"]) {
     form.append(...content);
     const row = element("div", { className: "buttons" });
     for (const label of buttons) {
-      const button = element("button", { textContent: label, value: label });
+      // Cancel leaves it whatever is in the fields.
+      const button = element("button", { textContent: label, value: label, formNoValidate: label === "Cancel" });
       if (label === buttons.at(-1)) {
         button.className = "default";
         // Return presses it: with nothing to fill in, the first button would have the keyboard.

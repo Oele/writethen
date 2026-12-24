@@ -7,9 +7,11 @@ final class Sheet {
         ? ClassicDialog(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
         : NSPanel(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
     private let window: NSWindow?
+    private let hasCancel: Bool
 
     init(_ title: String, on window: NSWindow?, _ rows: [NSView], buttons: [String] = ["Cancel", "OK"]) {
         self.window = window
+        hasCancel = buttons[0] == "Cancel"
         Dialogs.alignLabels(in: rows)
         let heading = Look.heading(title)
         let row = NSStackView()
@@ -61,7 +63,8 @@ final class Sheet {
     @objc private func press(_ sender: NSButton) { close(with: sender.tag) }
 
     func close(with answer: Int) {
-        guard panel.makeFirstResponder(nil) else { return NSSound.beep() }
+        // Cancel leaves it whatever is in the fields.
+        guard answer == 0 && hasCancel || panel.makeFirstResponder(nil) else { return NSSound.beep() }
         let answer = NSApplication.ModalResponse(answer)
         if let window { window.endSheet(panel, returnCode: answer) } else { NSApp.stopModal(withCode: answer) }
     }
