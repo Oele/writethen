@@ -22,6 +22,8 @@ use kept::Kept;
 use window::App;
 
 const ID: &str = "org.writethen.WriteThen";
+/// An option of WebKitGTK's JavaScript engine.
+const ENGINE: (&str, &str) = ("JSC_useConcurrentJIT", "0");
 const HELP: &str = "Usage: writethen [FILE]...
 A word processor that aims to behave like WriteNow, for its documents, RTF and text files.
 
@@ -29,6 +31,13 @@ A word processor that aims to behave like WriteNow, for its documents, RTF and t
   --version           tells the version";
 
 fn main() -> glib::ExitCode {
+    // In WebKitGTK 2.50 compiled WebAssembly keeps values below its stack, where a signal to the thread
+    // writes over them, and the engine sends one whenever another thread has compiled something. So in
+    // one of 200 pages the core stopped, or gave something else, in the time that somebody types a few
+    // lines. With this the page waits for the compiler and there are no such signals; it is not slower.
+    // The processes that show the pages read it.
+    // SAFETY: there are no other threads yet.
+    unsafe { std::env::set_var(ENGINE.0, ENGINE.1) };
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     match arguments.first().and_then(|first| first.to_str()) {
         Some("--help" | "-h") => println!("{HELP}"),

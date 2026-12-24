@@ -84,6 +84,29 @@ async fn command(words: &[&OsStr]) -> Result<String, String> {
     }
 }
 
+/// How many threads the busiest of the program's pages has to compile WebAssembly: many, unless the
+/// engine waits for them (`ENGINE` in main.rs), and none once they had nothing to do for a while. In a
+/// Flatpak the pages belong to another program.
+fn compilers() -> usize {
+    let own = format!("PPid:\t{}\n", std::process::id());
+    let processes = fs::read_dir("/proc").into_iter().flatten().flatten().map(|entry| entry.path());
+    let pages = processes.filter(|process| {
+        fs::read_to_string(process.join("status")).is_ok_and(|status| {
+            status.contains(&own) || Path::new("/.flatpak-info").exists() && status.contains("WebKitWebPro")
+        })
+    });
+    let threads = |process: PathBuf| {
+        let threads = fs::read_dir(process.join("task")).into_iter().flatten().flatten();
+        threads
+            .filter(|thread| {
+                // The end of "Wasm Worklist Helper Thread", which is all that Linux keeps.
+                fs::read_to_string(thread.path().join("comm")).is_ok_and(|name| name == "t Helper Thread\n")
+            })
+            .count()
+    };
+    pages.map(threads).max().unwrap_or(0)
+}
+
 /// Where a point of a widget is on the screen, as xdotool wants it.
 fn on_screen(widget: &impl IsA<gtk::Widget>, at: &[f64]) -> [String; 2] {
     let (_, x, y) = widget.window().expect("a window on the screen").origin();
@@ -148,7 +171,8 @@ impl Test {
     /// The newest window, once its page is there.
     async fn newest(&self, count: usize) -> Rc<Window> {
         let window = self.windows(count).await.pop().expect("a window");
-        self.page(&window, "its page is there", "!!globalThis.writethen", json!(true)).await;
+        self.page(&window, "its page is there", "!!globalThis.writethen || String(faults)", json!(true))
+            .await;
         self.front(&window).await;
         window
     }
@@ -355,6 +379,11 @@ impl Test {
         self.app.show(None);
         let window = self.newest(1).await;
         self.app.start_in(&self.folder);
+        let work = "Array.from({ length: 400 }, () => writethen.session.json('view_json')).length";
+        self.page(&window, "work for the engine", work, json!(400)).await;
+        pause(1000).await;
+        let compilers = compilers();
+        self.expect(compilers == 1, &format!("one thread compiles for a page: {compilers}"));
         self.widths(&window).await;
         self.letter(&window).await;
         self.saving(&window).await;
