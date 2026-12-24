@@ -9,19 +9,28 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use serde_json::json;
+use windows::Data::Pdf::PdfPageRenderOptions;
+use windows::Storage::Streams::InMemoryRandomAccessStream;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CAPTUREBLT, ClientToScreen, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject,
     GetDC, ReleaseDC, SRCCOPY, SelectObject,
 };
+use windows::Win32::Graphics::Imaging::{
+    CLSID_WICImagingFactory, GUID_WICPixelFormat8bppGray, IWICImagingFactory, WICConvertBitmapSource,
+    WICDecodeMetadataCacheOnDemand,
+};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IStream};
 use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::System::WinRT::CreateStreamOverRandomAccessStream;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, w};
 
+use super::print::{self, Chosen};
 use super::{Program, clipboard, spawn, title, turns};
 use crate::kept::Kept;
-use crate::selftest::{PATIENCE, Sheet, Test, copies, pause};
+use crate::selftest::{PATIENCE, Printed, Sheet, Test, copies, pause};
 use crate::window::{App, Window};
 
 pub fn run(folder: PathBuf) -> ExitCode {
@@ -96,6 +105,32 @@ fn click(window: HWND, at: impl FnOnce(RECT) -> (i32, i32)) {
         let _ = SetCursorPos(x, y);
     }
     send(&[mouse(MOUSEEVENTF_LEFTDOWN), mouse(MOUSEEVENTF_LEFTUP)]);
+}
+
+/// What Windows shows of a PDF file, a dot for each point. It waits.
+fn looked_at(pdf: &[u8]) -> windows::core::Result<Printed> {
+    let (page, pages) = print::first_page(pdf)?;
+    let size = page.Size()?;
+    let size = [size.Width, size.Height].map(|length| f64::from(length) * 0.75);
+    let [width, height] = size.map(|length| length.round() as u32);
+    let how = PdfPageRenderOptions::new()?;
+    how.SetDestinationWidth(width)?;
+    how.SetDestinationHeight(height)?;
+    let picture = InMemoryRandomAccessStream::new()?;
+    page.RenderWithOptionsToStreamAsync(&picture, &how)?.join()?;
+    // SAFETY: with as much room as is told.
+    unsafe {
+        let factory: IWICImagingFactory =
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let picture: IStream = CreateStreamOverRandomAccessStream(&picture)?;
+        let picture =
+            factory.CreateDecoderFromStream(&picture, std::ptr::null(), WICDecodeMetadataCacheOnDemand)?;
+        let picture = WICConvertBitmapSource(&GUID_WICPixelFormat8bppGray, &picture.GetFrame(0)?)?;
+        let mut light = vec![0; (width * height) as usize];
+        picture.CopyPixels(std::ptr::null(), width, &mut light)?;
+        let first = Sheet { width: width as usize, light };
+        Ok(Printed { pages: pages as usize, size: size.into(), first })
+    }
 }
 
 fn send(inputs: &[INPUT]) {
@@ -242,17 +277,21 @@ impl Test {
     async fn dialog(&self, titles: &[&str]) {
         let start = Instant::now();
         loop {
-            let first = open_dialogs().into_iter().next();
             // SAFETY: it only asks.
-            if first.is_some_and(|first| unsafe { GetForegroundWindow() } == first)
-                && first.is_some_and(|first| titles.is_empty() || titles.contains(&title(first).as_str()))
-            {
+            let front = unsafe { GetForegroundWindow() };
+            // The one that asks for a file to print to may be another process's.
+            let right = if titles.is_empty() {
+                open_dialogs().contains(&front)
+            } else {
+                titles.contains(&title(front).as_str()) && front != HWND::default()
+            };
+            if right {
                 // It fills its list of files first.
                 return pause(700).await;
             }
             if start.elapsed() > PATIENCE {
                 self.picture("no-dialog").await;
-                let there: Vec<_> = open_dialogs().into_iter().map(title).collect();
+                let there: Vec<_> = open_dialogs().into_iter().chain([front]).map(title).collect();
                 panic!("WRONG a dialog opens: {there:?} instead of {titles:?}");
             }
             pause(40).await;
@@ -345,14 +384,51 @@ impl Test {
         clipboard::elsewhere::put(Some(rtf), text).expect("the clipboard");
     }
 
+    /// The picture that other programs find there, as a PNG file.
+    pub async fn copied_picture(&self) -> Option<Vec<u8>> {
+        clipboard::elsewhere::png()
+    }
+
     /// The RTF that other programs find on the clipboard.
     pub async fn rtf(&self) -> String {
         clipboard::elsewhere::rtf().unwrap_or_default()
     }
 
-    /// The program cannot print yet.
-    pub async fn on_paper(&self, _: &Rc<Window>, _: &str) -> Option<Sheet> {
-        None
+    /// Prints with the dialog of Windows, all pages or some of them, to a file that is asked for in its turn.
+    pub async fn printed(&self, window: &Rc<Window>, name: &str, pages: Option<(u32, u32)>) -> Printed {
+        let file = self.folder.join(name).with_extension("pdf");
+        let printer =
+            Chosen::named("Microsoft Print to PDF", "PORTPROMPT:").expect("a printer for PDF files");
+        *self.app.system.printing.chosen.borrow_mut() = printer;
+        self.front(window).await;
+        self.press(&["ctrl+p"]).await;
+        self.dialog(&["Print"]).await;
+        if let Some((first, last)) = pages {
+            self.press(&["alt+g"]).await;
+            self.type_line(&format!("{first}-{last}")).await;
+        }
+        self.picture(&format!("print-{name}")).await;
+        window.ask_to_close();
+        pause(300).await;
+        self.windows(1).await;
+        self.press(&["Return"]).await;
+        self.dialog(&["Save Print Output As"]).await;
+        self.type_line(file.to_str().expect("a name to type")).await;
+        self.press(&["Return"]).await;
+        self.becomes("a PDF file", true, async || {
+            fs::read(&file).is_ok_and(|pdf| pdf.trim_ascii_end().ends_with(b"%%EOF"))
+        })
+        .await;
+        turns::aside(move || looked_at(&fs::read(file)?))
+            .await
+            .expect("a look")
+            .expect("a PDF file with a page")
+    }
+
+    /// Puts a file into the document, where its insertion point is.
+    pub async fn put_in(&self, window: &Rc<Window>, file: &Path) {
+        self.menu(window, "File", "Insert Document/Graphic…").await;
+        self.choose(file).await;
     }
 
     /// Files dragged onto a window: the program does not learn yet where they are.
@@ -405,8 +481,7 @@ impl Test {
         self.windows_and_clipboard(&window).await;
         self.rich_text(&window).await;
         self.mac_write(&window).await;
-        self.fractional_widths(&window).await;
-        self.undone(&window).await;
+        self.printing(&window).await;
         self.preview(&window).await;
         self.appearance(&window).await;
         self.merging(&window).await;

@@ -557,9 +557,9 @@ impl Window {
                 Err(error) => Answer::failed(error.to_string()),
             },
             Ask::Clipboard => Answer::Json(json!(clipboard::get().await)),
-            Ask::Print { width, height } => {
+            Ask::Print { width, height, pages } => {
                 self.printing.set(true);
-                let done = system::print(&self, width, height).await;
+                let done = system::print(&self, (width, height), pages).await;
                 self.printing.set(false);
                 done.into()
             }

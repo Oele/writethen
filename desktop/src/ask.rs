@@ -90,10 +90,11 @@ pub enum Ask {
     Copy,
     /// What is on the clipboard: `Found`.
     Clipboard,
-    /// Prints what the page has ready, on paper of this size in points.
+    /// Prints what the page has ready: so many pages, on paper of this size in points.
     Print {
         width: f64,
         height: f64,
+        pages: u32,
     },
     /// The window can go.
     Close,

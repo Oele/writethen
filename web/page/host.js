@@ -103,8 +103,12 @@ export const host = start ? {
   /** The clipboard: {all, text, rtf} to copy; to paste {all, text, rtf, image}, the last two in base 64. */
   copy: (clip) => askNow({ ask: "copy" }, JSON.stringify(clip)),
   clipboard: () => JSON.parse(askNow({ ask: "clipboard" }).text),
-  /** Prints the page's print view on paper of this size in points. */
-  print: (width, height) => ask({ ask: "print", width, height }),
+  /** Prints the page's print view, so many pages on paper of this size in points. */
+  print: (width, height, pages) => ask({ ask: "print", width, height, pages }),
+  /** Whether it prints one sheet at a time, and the present one: which page it is, from 0, and that it is the nth, from
+      0, of so many. */
+  sheets: start.sheet !== undefined,
+  sheet: () => start.sheet,
   close: () => ask({ ask: "close" }),
   /** The page cannot go on: the window can only close, and its document open again from the copy. */
   stopped: () => ask({ ask: "stopped" }),

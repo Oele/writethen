@@ -3,11 +3,9 @@
 import { drawPrinted } from "./draw.js";
 import { host } from "./host.js";
 
-/** One printed page as a canvas with `scale` pixels to the point. */
-function pageCanvas(session, { paper: [width, height] }, page, scale) {
-  const canvas = Object.assign(document.createElement("canvas"), {
-    width: Math.round(width * scale), height: Math.round(height * scale),
-  });
+/** One printed page as a canvas with `scale` pixels to the point; `whole` makes numbers of pixels whole. */
+function pageCanvas(session, { paper: [width, height] }, page, scale, whole = Math.round) {
+  const canvas = Object.assign(document.createElement("canvas"), { width: whole(width * scale), height: whole(height * scale) });
   const c = canvas.getContext("2d");
   c.scale(scale, scale);
   c.fillStyle = "#fff";
@@ -21,20 +19,56 @@ const AT_ONCE = 4;
 /** After so many milliseconds the page says that it is at work. */
 const LONG = 500;
 
-/** Prints through the browser, or the program round the page: every page a picture of 288 dots to the inch as large as the paper. */
+/** Tells how many pages are ready, if they take long: `begins` is for so many, `ready` for each of them. */
+function atWork() {
+  const told = document.getElementById("printing");
+  const bar = told.querySelector("progress");
+  let wait;
+  return {
+    begins: (count) => {
+      Object.assign(bar, { max: count, value: 0 });
+      wait = setTimeout(() => (told.hidden = false), LONG);
+    },
+    ready: () => (bar.value += 1),
+    ends: () => {
+      clearTimeout(wait);
+      told.hidden = true;
+    },
+  };
+}
+
+/** Prints through the browser, or the program round the page: every page a picture of 288 dots to the inch as large as
+    the paper. A program that prints one sheet at a time gets it drawn while it prints, which leaves text a text. */
 export async function printDocument(session) {
   const printed = session.json("print_json");
   const size = printed.paper.map((n) => (n * printed.scale) / 100);
   const box = document.getElementById("print");
   const style = document.createElement("style");
   style.textContent = `@page { size: ${size[0]}pt ${size[1]}pt; margin: 0 }
-    #print img { width: ${size[0]}pt; height: ${size[1]}pt }`;
+    #print > * { width: ${size[0]}pt; height: ${size[1]}pt }`;
+  const work = atWork();
+  if (host?.sheets) {
+    // Chromium rounds the size of what a canvas has drawn down to 64ths, and the whole page with it: so it gets just
+    // four pixels to each of CSS's, of which there are 96 to the inch.
+    const dots = (4 * 96 * printed.scale) / 7200;
+    const draw = () => {
+      const { sheet, nth, count } = host.sheet();
+      if (nth === 0) work.begins(count);
+      const canvas = pageCanvas(session, printed, printed.pages[sheet], dots, (n) => 4 * Math.floor(n / 4));
+      Object.assign(canvas.style, { width: `${canvas.width / 4}px`, height: `${canvas.height / 4}px` });
+      box.replaceChildren(style, canvas);
+      work.ready();
+    };
+    window.addEventListener("beforeprint", draw);
+    return host.print(...size, printed.pages.length).finally(() => {
+      window.removeEventListener("beforeprint", draw);
+      work.ends();
+      box.replaceChildren();
+    });
+  }
   const images = printed.pages.map((page) => Object.assign(new Image(), { alt: `Page ${page.number}` }));
-  const told = document.getElementById("printing");
-  const bar = Object.assign(told.querySelector("progress"), { max: images.length, value: 0 });
-  const tell = setTimeout(() => (told.hidden = false), LONG);
   let next = 0;
-  const work = async () => {
+  const some = async () => {
     while (next < images.length) {
       const k = next++;
       const canvas = pageCanvas(session, printed, printed.pages[k], 4);
@@ -42,21 +76,21 @@ export async function printDocument(session) {
       canvas.width = 0; // Its memory goes now, not when somebody looks for it.
       images[k].src = URL.createObjectURL(blob);
       await images[k].decode();
-      bar.value += 1;
+      work.ready();
     }
   };
+  work.begins(images.length);
   try {
-    await Promise.all(Array.from({ length: AT_ONCE }, work));
+    await Promise.all(Array.from({ length: AT_ONCE }, some));
   } finally {
-    clearTimeout(tell);
-    told.hidden = true;
+    work.ends();
   }
   box.replaceChildren(style, ...images);
   const done = () => {
     images.forEach((i) => URL.revokeObjectURL(i.src));
     box.replaceChildren();
   };
-  if (host) return host.print(...size).finally(done);
+  if (host) return host.print(...size, images.length).finally(done);
   window.addEventListener("afterprint", done, { once: true });
   window.print();
 }

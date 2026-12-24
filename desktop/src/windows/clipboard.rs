@@ -1,4 +1,5 @@
-//! The computer's clipboard: text and RTF for other programs, and everything for WriteThen's own windows.
+//! The computer's clipboard: text, RTF and a picture for other programs, and everything for WriteThen's own
+//! windows.
 
 use std::thread::sleep;
 use std::time::Duration;
@@ -29,6 +30,35 @@ const RTF: PCWSTR = w!("Rich Text Format");
 const PNG: PCWSTR = w!("PNG");
 const TEXT: u32 = CF_UNICODETEXT.0 as u32;
 
+/// Memory as Windows passes it from one to another.
+pub struct Memory(pub HGLOBAL);
+
+impl Memory {
+    pub fn new(bytes: &[u8]) -> Result<Self> {
+        // SAFETY: the memory is as large as what goes in.
+        unsafe {
+            let memory = GlobalAlloc(GMEM_MOVEABLE, bytes.len())?;
+            GlobalLock(memory).cast::<u8>().copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
+            let _ = GlobalUnlock(memory);
+            Ok(Self(memory))
+        }
+    }
+
+    /// All that it has, which may be more than was put in.
+    pub fn bytes(&self) -> Option<Vec<u8>> {
+        // SAFETY: it stays where it is while it is locked.
+        unsafe {
+            let start = GlobalLock(self.0).cast::<u8>();
+            if start.is_null() {
+                return None;
+            }
+            let bytes = std::slice::from_raw_parts(start, GlobalSize(self.0)).to_vec();
+            let _ = GlobalUnlock(self.0);
+            Some(bytes)
+        }
+    }
+}
+
 /// The clipboard, which one program has at a time.
 struct Clipboard;
 
@@ -47,11 +77,9 @@ impl Clipboard {
     }
 
     fn put(&self, format: u32, bytes: &[u8]) -> Result<()> {
-        // SAFETY: the memory is as large as what goes in, and the clipboard's once that has it.
+        let Memory(memory) = Memory::new(bytes)?;
+        // SAFETY: it is the clipboard's once that has it.
         unsafe {
-            let memory = GlobalAlloc(GMEM_MOVEABLE, bytes.len())?;
-            GlobalLock(memory).cast::<u8>().copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
-            let _ = GlobalUnlock(memory);
             SetClipboardData(format, Some(HANDLE(memory.0)))
                 .map(drop)
                 .inspect_err(|_| drop(GlobalFree(Some(memory))))
@@ -63,19 +91,10 @@ impl Clipboard {
         self.put(TEXT, &text.encode_utf16().chain([0]).flat_map(u16::to_ne_bytes).collect::<Vec<_>>())
     }
 
-    /// What there is in one form. The memory may be larger than that.
+    /// What there is in one form.
     fn get(&self, format: u32) -> Option<Vec<u8>> {
         // SAFETY: it is the clipboard's, and stays while this is open.
-        unsafe {
-            let memory = HGLOBAL(GetClipboardData(format).ok()?.0);
-            let start = GlobalLock(memory).cast::<u8>();
-            if start.is_null() {
-                return None;
-            }
-            let bytes = std::slice::from_raw_parts(start, GlobalSize(memory)).to_vec();
-            let _ = GlobalUnlock(memory);
-            Some(bytes)
-        }
+        Memory(HGLOBAL(unsafe { GetClipboardData(format) }.ok()?.0)).bytes()
     }
 
     fn text(&self) -> Option<String> {
@@ -184,5 +203,9 @@ pub mod elsewhere {
 
     pub fn rtf() -> Option<String> {
         String::from_utf8(trimmed(Clipboard::open().ok()?.get(named(RTF))?)).ok()
+    }
+
+    pub fn png() -> Option<Vec<u8>> {
+        Clipboard::open().ok()?.get(named(PNG))
     }
 }

@@ -36,10 +36,12 @@ use crate::window::{App, Window};
 pub mod clipboard;
 pub mod dialogs;
 pub mod disk;
+mod print;
 mod selftest;
 mod turns;
 mod web;
 
+pub use print::print;
 pub use selftest::run as selftest;
 pub use turns::{aside, pause, spawn, within};
 
@@ -163,22 +165,18 @@ pub fn browse(window: &Window, address: &str) -> Result<(), String> {
     if done.0 as isize > 32 { Ok(()) } else { Err(windows::core::Error::from_thread().message()) }
 }
 
-/// Prints what the page of a window shows for paper of this size in points.
-pub async fn print(_: &Rc<Window>, _: f64, _: f64) -> Result<(), String> {
-    Err("WriteThen cannot print on Windows yet.".into())
-}
-
 /// What all windows have of the system.
 pub struct Program {
     /// The folder where WebView2 has its files.
     web: PathBuf,
     /// The window for which Windows is not to log out just now.
     held: Cell<Option<HWND>>,
+    printing: print::Printing,
 }
 
 impl Program {
     fn new(web: PathBuf) -> Self {
-        Self { web, held: Cell::default() }
+        Self { web, held: Cell::default(), printing: Default::default() }
     }
 
     /// The same for another program that is tried out in this one.
@@ -271,7 +269,8 @@ impl Frame {
             hwnd: hwnd.expect("a window"),
             view: RefCell::default(),
             maximized,
-            script: script.to_owned(),
+            // It prints one sheet at a time.
+            script: format!("{script}window.writethenHost.sheet = {{}};"),
         };
         frame.resize(width, height);
         frame
@@ -301,14 +300,14 @@ impl Frame {
         unsafe { GetForegroundWindow() == self.hwnd }
     }
 
-    /// Puts it in front.
+    /// Puts it in front, or a dialog of its own if that is open.
     pub fn present(&self) {
         // SAFETY: it is this window's own.
         unsafe {
             if IsIconic(self.hwnd).as_bool() {
                 let _ = ShowWindow(self.hwnd, SW_RESTORE);
             }
-            let _ = SetForegroundWindow(self.hwnd);
+            let _ = SetForegroundWindow(GetLastActivePopup(self.hwnd));
         }
     }
 

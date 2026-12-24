@@ -10,13 +10,13 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use gtk::prelude::*;
-use gtk::{ResponseType, SelectionData, gdk, gdk_pixbuf, gio, glib};
+use gtk::{ResponseType, gdk, gdk_pixbuf, gio, glib};
 use serde_json::json;
 use webkit2gtk::WebViewExt;
 
 use super::{Program, clipboard};
 use crate::kept::Kept;
-use crate::selftest::{PATIENCE, Sheet, Test, copies, pause};
+use crate::selftest::{PATIENCE, Printed, Sheet, Test, copies, pause};
 use crate::window::{App, Window};
 
 const FILES: &str = "GtkFileChooserDialog";
@@ -284,6 +284,11 @@ impl Test {
         });
     }
 
+    /// The picture that other programs find there, as a PNG file.
+    pub async fn copied_picture(&self) -> Option<Vec<u8>> {
+        clipboard::contents("image/png", |data| Some(data.data())).await
+    }
+
     /// The RTF that other programs find on the clipboard.
     pub async fn rtf(&self) -> String {
         let rtf = clipboard::contents("text/rtf", |data| String::from_utf8(data.data()).ok());
@@ -306,7 +311,10 @@ impl Test {
         self.windows_and_clipboard(&window).await;
         self.rich_text(&window).await;
         self.mac_write(&window).await;
+        // In a Flatpak the dialog is the desktop's, which is not the program's to answer.
+        self.app.system.printing.unasked.set(Path::new("/.flatpak-info").exists());
         self.printing(&window).await;
+        self.preview(&window).await;
         self.appearance(&window).await;
         self.merging(&window).await;
         self.guide(&window).await;
@@ -400,13 +408,16 @@ impl Test {
         unsafe { from.destroy() };
     }
 
-    /// Prints to a file: its pages and their size in points, as pdfinfo tells them, and whether there is
-    /// something on the first.
-    async fn printed(&self, window: &Rc<Window>, name: &str) -> (String, bool) {
+    /// Prints to a file, all pages or some of them.
+    pub async fn printed(&self, window: &Rc<Window>, name: &str, pages: Option<(u32, u32)>) -> Printed {
         let file = self.folder.join(name).with_extension("pdf");
         let into = gtk::PrintSettings::new();
         into.set_printer("Print to File");
         into.set(gtk::PRINT_SETTINGS_OUTPUT_URI, Some(&glib::filename_to_uri(&file, None).unwrap()));
+        if let Some((first, last)) = pages {
+            into.set_print_pages(gtk::PrintPages::Ranges);
+            into.set_page_ranges(&[gtk::PageRange::new(first as i32 - 1, last as i32 - 1)]);
+        }
         *self.app.system.printing.settings.borrow_mut() = Some(into);
         self.front(window).await;
         self.press(&["ctrl+p"]).await;
@@ -423,10 +434,10 @@ impl Test {
         })
         .await;
         let told = command(&["pdfinfo".as_ref(), file.as_ref()]).await.unwrap_or_else(|message| message);
-        let of = |what: &str| {
-            told.lines().find_map(|line| line.strip_prefix(what)).unwrap_or("?").trim().to_owned()
-        };
-        let drawn = file.with_extension("");
+        let of = |what: &str| told.lines().find_map(|line| line.strip_prefix(what)).unwrap_or_default();
+        let mut numbers = of("Page size:").split(' ').filter_map(|part| part.parse::<f64>().ok());
+        let mut number = || numbers.next().unwrap_or_default();
+        let (size, drawn) = ((number(), number()), file.with_extension(""));
         let words = [
             "pdftoppm".as_ref(),
             "-singlefile".as_ref(),
@@ -436,105 +447,19 @@ impl Test {
             file.as_os_str(),
             drawn.as_os_str(),
         ];
-        self.expect(command(&words).await.is_ok(), "and drawn");
-        let picture = gdk_pixbuf::Pixbuf::from_file(drawn.with_extension("png"));
-        let ink = picture.is_ok_and(|page| page.read_pixel_bytes().iter().any(|part| *part < 99));
-        (format!("{} of {}", of("Pages:"), of("Page size:")), ink)
-    }
-
-    async fn printing(&self, window: &Rc<Window>) {
-        // In a Flatpak the dialog is the desktop's, which is not the program's to answer.
-        self.app.system.printing.unasked.set(Path::new("/.flatpak-info").exists());
-        let (pages, ink) = self.printed(window, "letter-printed").await;
-        self.expect(pages == "1 of 612 x 792 pts (letter)" && ink, &format!("printed: {pages}, ink: {ink}"));
-        // A4 lying down, three pages.
-        let setup = "writethen.act((s) => { s.setPageSetup({ ...s.pageSetup(), paperWidth: 842, paperHeight: 595 });
-            s.say('key', 'alt+Down'); s.call('insert', 2); s.say('type', 'Two'); s.call('insert', 2); s.say('type', 'Three'); }), 1";
-        self.page(window, "A4 lying down", setup, json!(1)).await;
-        let (pages, ink) = self.printed(window, "a4-printed").await;
-        self.expect(
-            pages.starts_with("3 of 84") && pages.contains(" x 595") && ink,
-            &format!("printed: {pages}, ink: {ink}"),
-        );
-        self.undone(window).await;
-        self.picture_text(window).await;
-        self.undone(window).await;
-        self.fractional_widths(window).await;
-        self.undone(window).await;
-        self.preview(window).await;
-    }
-
-    /// The same, with the first page as it is seen.
-    pub async fn on_paper(&self, window: &Rc<Window>, name: &str) -> Option<Sheet> {
-        self.printed(window, name).await;
-        let page = gdk_pixbuf::Pixbuf::from_file(self.folder.join(name).with_extension("png")).ok()?;
+        command(&words).await.expect("a picture of the page");
+        let page = gdk_pixbuf::Pixbuf::from_file(drawn.with_extension("png")).expect("the page");
         let (bytes, row, each) =
             (page.read_pixel_bytes(), page.rowstride() as usize, page.n_channels() as usize);
         let width = page.width() as usize;
         let light = (0..width * page.height() as usize).map(|n| bytes[n / width * row + n % width * each]);
-        Some(Sheet { width, light: light.collect() })
+        let first = Sheet { width, light: light.collect() };
+        Printed { pages: of("Pages:").trim().parse().unwrap_or_default(), size, first }
     }
 
-    /// The text of a QuickDraw picture is on the paper: a word that a white rectangle goes over but for its
-    /// first letter, and one turned to white on black (spec/pictures.md).
-    async fn picture_text(&self, window: &Rc<Window>) {
-        let words = |words: &[i16]| words.iter().flat_map(|n| n.to_be_bytes()).collect::<Vec<u8>>();
-        let says = |y, x| [&[0x28][..], &words(&[y, x]), &[6], b"HHHHHH"].concat();
-        let pict = [vec![0; 512], words(&[0, 0, 0, 80, 160]), vec![0x11, 1, 0x0d], words(&[24])];
-        let first = [says(30, 10), vec![0x32], words(&[8, 30, 34, 160])];
-        let second = [says(70, 10), vec![0x33], words(&[48, 0, 76, 160]), vec![0xff]];
-        let file = self.folder.join("words.pict");
-        fs::write(&file, [pict.concat(), first.concat(), second.concat()].concat()).unwrap();
-        window.run("writethen.act((s) => s.say('key', 'alt+Up')), 1").await.unwrap();
-        self.drag(window, &[&file]).await;
-        let place = "writethen.session.json('print_json').pages[0].lines.flatMap((l) => l.pieces.filter((p) => p.graphic).map((p) => [p.x, l.top + l.baseline - 80]))";
-        self.page(window, "a picture with text", &format!("{place}.length"), json!(1)).await;
-        self.picture("picture-text").await;
-        let place = window.run(place).await.unwrap_or_default();
-        let at = |n: usize| place[0][n].as_f64().unwrap_or_default() as i32;
-        let page = self.on_paper(window, "words-printed").await.expect("the page");
-        // How much of a rectangle of the picture is dark.
-        let dark = |[x, y, width, height]: [i32; 4]| {
-            let dots = (0..width * height).map(|n| (at(0) + x + n % width, at(1) + y + n / width));
-            let dark = dots.filter(|&(x, y)| page.light(x as usize, y as usize) < 128).count();
-            dark as f64 / f64::from(width * height)
-        };
-        let inks = [[8, 10, 20, 24], [32, 10, 100, 24], [135, 50, 20, 20], [10, 52, 60, 18]].map(dark);
-        self.expect(
-            (0.1..0.9).contains(&inks[0])
-                && inks[1] == 0.0
-                && inks[2] == 1.0
-                && (0.4..0.95).contains(&inks[3]),
-            &format!("a letter, nothing, black, and white letters on black are printed: {inks:?}"),
-        );
-
-        // Copied alone it is a picture for other programs too, sharper than the screen as it has text.
-        self.press(&["shift+Left", "ctrl+c"]).await;
-        self.becomes("a picture on the clipboard", true, async || {
-            let targets = clipboard::contents("TARGETS", SelectionData::targets).await.unwrap_or_default();
-            targets.iter().any(|target| target.name() == "image/png")
-        })
-        .await;
-        let png = clipboard::contents("image/png", |data| Some(data.data())).await.unwrap_or_default();
-        let file = self.folder.join("copied.png");
-        fs::write(&file, &png).unwrap();
-        let size = gdk_pixbuf::Pixbuf::from_file(&file).map(|image| (image.width(), image.height()));
-        self.expect(size == Ok((640, 320)), &format!("copied as a PNG file: {size:?}"));
-        // 288 pixels an inch, once: whatever the browser wrote of it itself would be before this.
-        let about = |name: &[u8]| png.windows(4).filter(|part| part == &name).count();
-        let inch = [11339_u32.to_be_bytes(), 11339_u32.to_be_bytes()].concat();
-        self.expect(about(b"pHYs") == 1 && png[41..49] == inch, "that says how large it is");
-        let targets = clipboard::contents("TARGETS", SelectionData::targets).await.unwrap_or_default();
-        let text = targets.iter().any(|target| target.name() == "UTF8_STRING");
-        let rtf = clipboard::contents("text/rtf", |data| String::from_utf8(data.data()).ok()).await;
-        let rtf = rtf.unwrap_or_default();
-        self.expect(
-            !text && rtf.contains("\\pngblip") && rtf.contains("\\macpict"),
-            "and in RTF, without text",
-        );
-        self.press(&["Right", "ctrl+v"]).await;
-        let ids = "((ids) => ids.length === 2 && ids[0] === ids[1])(writethen.view.lines.flatMap((l) => l.pieces).filter((p) => p.graphic).map((p) => p.graphic.id))";
-        self.page(window, "pasted it is the same picture", ids, json!(true)).await;
+    /// Puts a file into the document, where its insertion point is.
+    pub async fn put_in(&self, window: &Rc<Window>, file: &Path) {
+        self.drag(window, &[file]).await;
     }
 
     /// Starts the program itself, types in its window until it has a copy, and kills it.

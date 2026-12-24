@@ -204,6 +204,6 @@ dialog:has(.setup) { width: 40rem; max-width: 95vw; }
   body { display: block; height: auto; }
   body > * { display: none !important; }
   body > #print { display: block !important; }
-  #print img { display: block; break-after: page; }
-  #print img:last-child { break-after: auto; }
+  #print > :not(style) { display: block; break-after: page; }
+  #print > :last-child { break-after: auto; }
 }

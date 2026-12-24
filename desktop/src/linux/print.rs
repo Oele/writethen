@@ -10,9 +10,10 @@ use webkit2gtk::{PrintOperation, PrintOperationExt, PrintOperationResponse};
 
 use crate::window::Window;
 
-/// Prints what the page of a window shows for paper of this size in points.
-pub async fn print(window: &Rc<Window>, width: f64, height: f64) -> Result<(), String> {
-    window.app.system.printing.print(window, width, height).await
+/// Prints what the page of a window shows for paper, of this size in points. How many pages that are GTK
+/// finds itself.
+pub async fn print(window: &Rc<Window>, size: (f64, f64), _: u32) -> Result<(), String> {
+    window.app.system.printing.print(window, size).await
 }
 
 #[derive(Default)]
@@ -64,7 +65,7 @@ extern "C" fn gtk_print_job_get_rotate(_: *const std::ffi::c_void) -> std::ffi::
 
 impl Printing {
     /// Prints what the page shows for paper, and ends when that is with the printer.
-    pub async fn print(&self, window: &Rc<Window>, width: f64, height: f64) -> Result<(), String> {
+    pub async fn print(&self, window: &Rc<Window>, (width, height): (f64, f64)) -> Result<(), String> {
         let operation = PrintOperation::new(&window.web);
         operation.set_page_setup(&sheet(width, height));
         if let Some(settings) = &*self.settings.borrow() {

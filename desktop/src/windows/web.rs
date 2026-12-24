@@ -14,7 +14,8 @@ use webview2_com::{
     ContextMenuRequestedEventHandler, CoreWebView2CustomSchemeRegistration, CoreWebView2EnvironmentOptions,
     CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler,
     DocumentTitleChangedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler,
-    PermissionRequestedEventHandler, ProcessFailedEventHandler, WebResourceRequestedEventHandler, take_pwstr,
+    PermissionRequestedEventHandler, PrintToPdfStreamCompletedHandler, ProcessFailedEventHandler,
+    WebResourceRequestedEventHandler, take_pwstr,
 };
 use windows::Win32::Foundation::{E_ABORT, E_POINTER};
 use windows::Win32::System::Com::IStream;
@@ -26,12 +27,13 @@ use super::{Frame, spawn, turns};
 use crate::page::{self, Response};
 use crate::window::Window;
 
-/// The first version with what is used here: `ICoreWebView2CustomSchemeRegistration` is the newest.
-const OLDEST: &str = "110.0.1587.40";
+/// The first version with what is used here: `ICoreWebView2WebMessageReceivedEventArgs2` is the newest.
+const OLDEST: &str = "113.0.1774.30";
 
 #[derive(Clone)]
 pub struct View {
     pub controller: ICoreWebView2Controller,
+    environment: ICoreWebView2Environment10,
     page: ICoreWebView2,
     /// Who waits for an answer of the page.
     asked: Rc<RefCell<HashMap<usize, oneshot::Sender<Result<String>>>>>,
@@ -99,7 +101,7 @@ pub async fn begin(window: &Rc<Window>, script: &str) -> Result<()> {
     if !unsafe { IsWindow(Some(window.hwnd)) }.as_bool() {
         return unsafe { controller.Close() };
     }
-    window.view.replace(Some(View { controller, page: page.clone(), asked: Rc::default() }));
+    window.view.replace(Some(View { controller, environment, page: page.clone(), asked: Rc::default() }));
     window.fill();
     window.focus();
     unsafe { page.Navigate(&HSTRING::from(window.home())) }
@@ -290,6 +292,32 @@ impl View {
             }
             None => Ok(answer["result"]["value"].take()),
         }
+    }
+
+    /// What the page shows for paper of this size in points, as a PDF file.
+    pub async fn pdf(&self, (width, height): (f64, f64)) -> Result<Vec<u8>> {
+        let (sender, receiver) = oneshot::channel();
+        let handler = PrintToPdfStreamCompletedHandler::create(Box::new(move |done, file| {
+            let _ = sender.send(done.and_then(|()| read(&file.ok_or_else(|| Error::from(E_POINTER))?)));
+            Ok(())
+        }));
+        unsafe {
+            let how = self.environment.CreatePrintSettings()?;
+            how.SetPageWidth(width / 72.)?;
+            how.SetPageHeight(height / 72.)?;
+            for set in [
+                ICoreWebView2PrintSettings::SetMarginTop,
+                ICoreWebView2PrintSettings::SetMarginBottom,
+                ICoreWebView2PrintSettings::SetMarginLeft,
+                ICoreWebView2PrintSettings::SetMarginRight,
+            ] {
+                set(&how, 0.)?;
+            }
+            how.SetShouldPrintBackgrounds(true)?;
+            how.SetShouldPrintHeaderAndFooter(false)?;
+            self.page.cast::<ICoreWebView2_16>()?.PrintToPdfStream(&how, &handler)?;
+        }
+        receiver.await.map_err(|_| gone())?
     }
 
     /// Ends it, and what still waits for its answers: WebView2 leaves that alone.

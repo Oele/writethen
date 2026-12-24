@@ -5,6 +5,7 @@
 
 use std::cell::Cell;
 use std::fs;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -37,7 +38,14 @@ pub const ASKS: &str = "document.querySelector('#dialog[open] p')?.textContent ?
 /// The document as it would be saved, in base 64.
 pub const BYTES: &str = "btoa(Array.from(writethen.session.save(), (b) => String.fromCharCode(b)).join(''))";
 
-/// The first page of what was printed: how light each point of it is.
+/// What came out of a printer: how many pages, the size of the first in points, and what it shows.
+pub struct Printed {
+    pub pages: usize,
+    pub size: (f64, f64),
+    pub first: Sheet,
+}
+
+/// A page on paper: how light each point of it is.
 pub struct Sheet {
     pub width: usize,
     pub light: Vec<u8>,
@@ -45,7 +53,16 @@ pub struct Sheet {
 
 impl Sheet {
     pub fn light(&self, across: usize, down: usize) -> u8 {
-        self.light[down * self.width + across]
+        self.light.get(down * self.width + across).copied().unwrap_or_default()
+    }
+
+    /// The first and the last column and row that have ink, between these rows.
+    fn ink(&self, rows: Range<usize>) -> Option<[usize; 4]> {
+        let dots = rows.flat_map(|y| (0..self.width).map(move |x| (x, y)));
+        dots.filter(|&(x, y)| self.light(x, y) < 160).fold(None, |ink, (x, y)| {
+            let [left, right, top, bottom] = ink.unwrap_or([x, x, y, y]);
+            Some([left.min(x), right.max(x), top.min(y), bottom.max(y)])
+        })
     }
 }
 
@@ -533,6 +550,125 @@ impl Test {
         self.page(window, "Revert to Saved", undo, json!(0)).await;
     }
 
+    /// Prints with the system's dialog, and looks at what comes out.
+    pub async fn printing(&self, window: &Rc<Window>) {
+        let printed = self.printed(window, "letter-printed", None).await;
+        self.came_out(window, &printed, 1, (612., 792.), 0).await;
+        // A4 lying down, three pages; the second has its line far down.
+        let setup = "writethen.act((s) => { s.setPageSetup({ ...s.pageSetup(), paperWidth: 842, paperHeight: 595 });
+            s.say('key', 'alt+Down'); s.call('insert', 2); s.say('type', '\\r'.repeat(25) + 'Two'); s.call('insert', 2); s.say('type', 'Three'); }), 1";
+        self.page(window, "A4 lying down", setup, json!(1)).await;
+        let printed = self.printed(window, "a4-printed", None).await;
+        self.came_out(window, &printed, 3, (842., 595.), 0).await;
+        let printed = self.printed(window, "a4-two-printed", Some((2, 3))).await;
+        self.came_out(window, &printed, 2, (842., 595.), 1).await;
+        self.undone(window).await;
+        self.picture_text(window).await;
+        self.undone(window).await;
+        self.fractional_widths(window).await;
+        self.undone(window).await;
+    }
+
+    /// Whether so many pages came out, of this size in points, and whether the first of them, which is `page`
+    /// of the document, has its first line where the core puts that.
+    async fn came_out(
+        &self,
+        window: &Window,
+        printed: &Printed,
+        pages: usize,
+        size: (f64, f64),
+        page: usize,
+    ) {
+        let near = |one: f64, other: f64| (one - other).abs() < 1.;
+        self.expect(
+            printed.pages == pages && near(printed.size.0, size.0) && near(printed.size.1, size.1),
+            &format!("printed: {} of {} x {} points", printed.pages, printed.size.0, printed.size.1),
+        );
+        let line = format!(
+            "Promise.all([import('./core.js'), import('./draw.js')]).then(([{{ cssFont }}, {{ drawPrinted }}]) => {{
+                const line = writethen.session.json('print_json').pages[{page}].lines.find((l) => l.pieces[0]?.text);
+                const [p, c] = [line.pieces[0], document.createElement('canvas').getContext('2d')];
+                c.font = cssFont(p.font, p.size, p.style);
+                const m = c.measureText(p.text);
+                // The core tells how wide its words are to be, whatever the font: so as wide as on the screen.
+                Object.assign(c.canvas, {{ width: 900, height: 900 }});
+                drawPrinted(c, {{ boxes: [], rules: [], lines: [line] }});
+                const right = c.getImageData(0, 0, 900, 900).data.reduce((right, dot, n) =>
+                    n % 4 === 3 && dot > 95 ? Math.max(right, (n >> 2) % 900 + 1) : right, 0);
+                return [p.x - m.actualBoundingBoxLeft, right,
+                    line.top + line.baseline - m.actualBoundingBoxAscent, line.top + line.baseline];
+            }})"
+        );
+        let line = window.run(&line).await.unwrap_or_default();
+        let wanted = [0, 1, 2, 3].map(|n| line[n].as_f64().unwrap_or_default());
+        let rows = (wanted[2] as usize).saturating_sub(40)..wanted[3] as usize + 2;
+        let ink = printed.first.ink(rows).unwrap_or_default().map(|dot| dot as f64);
+        let ink = [ink[0], ink[1] + 1., ink[2], ink[3] + 1.];
+        // Its letters may go below the line.
+        let off: Vec<_> = ink.iter().zip(wanted).map(|(ink, wanted)| ink - wanted).collect();
+        self.expect(
+            off[..3].iter().all(|off| off.abs() < 1.6) && (-1.6..3.).contains(&off[3]),
+            &format!("the first line is where it belongs: {ink:?} for {wanted:.1?}"),
+        );
+    }
+
+    /// The text of a QuickDraw picture is on the paper: a word that a white rectangle goes over but for its
+    /// first letter, and one turned to white on black (spec/pictures.md).
+    pub async fn picture_text(&self, window: &Rc<Window>) {
+        let words = |words: &[i16]| words.iter().flat_map(|n| n.to_be_bytes()).collect::<Vec<u8>>();
+        let says = |y, x| [&[0x28][..], &words(&[y, x]), &[6], b"HHHHHH"].concat();
+        let pict = [vec![0; 512], words(&[0, 0, 0, 80, 160]), vec![0x11, 1, 0x0d], words(&[24])];
+        let first = [says(30, 10), vec![0x32], words(&[8, 30, 34, 160])];
+        let second = [says(70, 10), vec![0x33], words(&[48, 0, 76, 160]), vec![0xff]];
+        let file = self.folder.join("words.pict");
+        fs::write(&file, [pict.concat(), first.concat(), second.concat()].concat()).unwrap();
+        window.run("writethen.act((s) => s.say('key', 'alt+Up')), 1").await.unwrap();
+        self.put_in(window, &file).await;
+        let place = "writethen.session.json('print_json').pages[0].lines.flatMap((l) => l.pieces.filter((p) => p.graphic).map((p) => [p.x, l.top + l.baseline - 80]))";
+        self.page(window, "a picture with text", &format!("{place}.length"), json!(1)).await;
+        self.picture("picture-text").await;
+        let place = window.run(place).await.unwrap_or_default();
+        let at = |n: usize| place[0][n].as_f64().unwrap_or_default() as i32;
+        let page = self.printed(window, "words-printed", None).await.first;
+        // How much of a rectangle of the picture is dark.
+        let dark = |[x, y, width, height]: [i32; 4]| {
+            let dots = (0..width * height).map(|n| (at(0) + x + n % width, at(1) + y + n / width));
+            let dark = dots.filter(|&(x, y)| page.light(x as usize, y as usize) < 128).count();
+            dark as f64 / f64::from(width * height)
+        };
+        let inks = [[8, 10, 20, 24], [32, 10, 100, 24], [135, 50, 20, 20], [10, 52, 60, 18]].map(dark);
+        self.expect(
+            (0.1..0.9).contains(&inks[0])
+                && inks[1] == 0.0
+                && inks[2] == 1.0
+                && (0.4..0.95).contains(&inks[3]),
+            &format!("a letter, nothing, black, and white letters on black are printed: {inks:?}"),
+        );
+
+        // Copied alone it is a picture for other programs too, sharper than the screen as it has text.
+        self.press(&["shift+Left", "ctrl+c"]).await;
+        self.becomes("a picture on the clipboard", true, async || self.copied_picture().await.is_some())
+            .await;
+        let png = self.copied_picture().await.unwrap_or_default();
+        fs::write(self.folder.join("copied.png"), &png).unwrap();
+        let bytes = "Uint8Array.from(atob(DATA), (c) => c.charCodeAt())"
+            .replace("DATA", &json!(base64(&png)).to_string());
+        let size =
+            format!("createImageBitmap(new Blob([{bytes}])).then((image) => [image.width, image.height])");
+        self.page(window, "copied as a PNG file", &size, json!([640, 320])).await;
+        // 288 pixels an inch, once: whatever the browser wrote of it itself would be before this.
+        let about = |name: &[u8]| png.windows(4).filter(|part| part == &name).count();
+        let inch = [11339_u32.to_be_bytes(), 11339_u32.to_be_bytes()].concat();
+        let known = about(b"pHYs") == 1 && png.get(41..49) == Some(&inch);
+        self.expect(known, "that says how large it is");
+        self.on_clipboard("without text", None).await;
+        let rtf = self.rtf().await;
+        self.expect(rtf.contains("\\pngblip") && rtf.contains("\\macpict"), "and in RTF");
+        self.press(&["Right", "ctrl+v"]).await;
+        let ids = "((ids) => ids.length === 2 && ids[0] === ids[1])(writethen.view.lines.flatMap((l) => l.pieces).filter((p) => p.graphic).map((p) => p.graphic.id))";
+        self.page(window, "pasted it is the same picture", ids, json!(true)).await;
+    }
+
     /// Page Setup's Fractional Widths, off and on: rows of bars show in the window and on paper that characters
     /// are drawn as wide as they are laid out.
     pub async fn fractional_widths(&self, window: &Rc<Window>) {
@@ -560,17 +696,14 @@ impl Test {
             let at = |n: usize| place[n].as_f64().unwrap_or_default() as usize;
             // GTK would ask before it replaces a file.
             let name = if on == 1 { "bars-fractional" } else { "bars" };
-            let sheet = self.on_paper(window, &format!("{name}-printed")).await;
-            let ink = |sheet: Sheet| {
-                let mut dark = (at(0)..at(0) + 400).filter(|x| sheet.light(*x, at(1) - 4) < 200);
-                dark.next().zip(dark.next_back()).map_or(0., |(first, last)| (last - first) as f64)
-            };
-            let paper_ink = sheet.map(ink);
-            let paper = paper_ink.map_or("not".into(), |ink| ink.to_string());
+            let sheet = self.printed(window, &format!("{name}-printed"), None).await.first;
+            let mut dark = (at(0)..at(0) + 400).filter(|x| sheet.light(*x, at(1) - 4) < 200);
+            let paper_ink =
+                dark.next().zip(dark.next_back()).map_or(0., |(first, last)| (last - first) as f64);
             self.expect(
-                [Some(window_ink), paper_ink].iter().flatten().all(|ink| (ink - 49.0 * step).abs() < 1.6),
+                [window_ink, paper_ink].iter().all(|ink| (ink - 49.0 * step).abs() < 1.6),
                 &format!(
-                    "the last of 50 bars is {window_ink} from the first, {paper} on paper, for {}",
+                    "the last of 50 bars is {window_ink} from the first, {paper_ink} on paper, for {}",
                     49.0 * step
                 ),
             );
