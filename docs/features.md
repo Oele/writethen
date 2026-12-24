@@ -252,7 +252,7 @@ The commands for styles are under Styles.
 | Opening text files, with or without line breaks | yes | yes | |
 | Opening documents of WriteNow 1 to 3 | yes | yes | |
 | Opening MacWrite documents | yes | yes | Those of the versions before MacWrite II. |
-| Opening other word processors' documents | part | part | RTF, which most of them can save; not their own formats. |
+| Opening other word processors' documents | part | part | MacWrite, and RTF, which most others can save. Not MacWrite II, Word, Works and WordPerfect. |
 | Saving as text, with or without line breaks | yes | yes | |
 | Saving as RTF | yes | yes | |
 | Saving as MacWrite or Microsoft Works | no | no | The types are not in Save As… |
