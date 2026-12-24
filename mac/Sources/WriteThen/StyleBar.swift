@@ -13,7 +13,7 @@ final class StyleBar: NSStackView, NSMenuDelegate {
         super.init(frame: .zero)
         edgeInsets = NSEdgeInsets(top: 3, left: 10, bottom: 3, right: 10)
         spacing = 6
-        for (popup, title) in [(paragraph, "Paragraph style"), (character, "Character style")] {
+        for (popup, title) in [(paragraph, "Paragraph Style"), (character, "Character Style")] {
             Look.shrink([popup])
             popup.toolTip = title
             popup.setAccessibilityLabel(title)

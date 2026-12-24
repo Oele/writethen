@@ -59,14 +59,20 @@ final class ClipboardWindow: ToolPanel {
 }
 
 /// The document made of what was copied, or a picture of another program.
-private final class ClipView: NSView {
+private final class ClipView: KeyView {
     private(set) var shown: View?
     private var clip: Session?
     private var pages: [Int] = [] // that `shown` has the lines of
     private var image: NSImage?
     private var pictures: [Int: DrawnPicture] = [:]
 
-    override var isFlipped: Bool { true }
+    override var ring: NSRect { visibleRect }
+
+    // What is drawn, as text. A picture of another program has none.
+    override func isAccessibilityElement() -> Bool { shown != nil || image != nil }
+    override func accessibilityRole() -> NSAccessibility.Role? { shown == nil ? .image : .staticText }
+    override func accessibilityLabel() -> String? { shown == nil ? "Picture" : nil }
+    override func accessibilityValue() -> Any? { shown == nil ? nil : clip?.reading.text }
 
     func show(_ clip: Session?, _ image: NSImage?) {
         (self.clip, self.image, pictures) = (clip, image, [:])
@@ -102,6 +108,7 @@ private final class ClipView: NSView {
             image.draw(
                 in: bounds, from: NSRect.zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         }
+        drawRing()
     }
 
     private func picture(_ id: Int) -> DrawnPicture? {

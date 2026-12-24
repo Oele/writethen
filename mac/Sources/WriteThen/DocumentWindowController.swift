@@ -51,7 +51,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         session.setClock(Date())
         session.set(Kept.preferences)
         (shown, format) = (session.view, session.format)
-        let window = NSWindow(
+        let window = DocumentWindow(
             contentRect: NSRect(x: 0, y: 0, width: 660, height: 720),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init(window: window)
@@ -146,6 +146,17 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         session.setClock(Date())
         change(session)
         refresh()
+    }
+
+    /// The same for a command that may change how letters look, which nobody hears without being told.
+    func command(_ change: (Session) -> Void) { saying { act(change) } }
+
+    private func saying(_ work: () -> Void) {
+        let before = (format, page.place)
+        work()
+        // Where the insertion point has come to is said already.
+        guard Voice.isOn(), page.place == before.1, let looks = format.looks(since: before.0) else { return }
+        Voice.say(looks, in: window)
     }
 
     private func refresh() {
@@ -307,7 +318,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     func undo() {
         let item = session.undoItem
         let copies = ownsPasteboard && (item.hasSuffix(" Copy") || item.hasSuffix(" Cut"))
-        act { $0.key("alt+z") }
+        command { $0.key("alt+z") }
         if copies { shareClipboard() }
     }
 
@@ -365,7 +376,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
 
     // MARK: The menus' commands
 
-    @objc func runCommand(_ sender: NSMenuItem) { (sender as? CommandItem)?.command(self) }
+    @objc func runCommand(_ sender: NSMenuItem) { saying { (sender as? CommandItem)?.command(self) } }
 
     /// The titles of the menu items that are dimmed as things are, kept until something changes: every
     /// item asks whenever a menu opens.

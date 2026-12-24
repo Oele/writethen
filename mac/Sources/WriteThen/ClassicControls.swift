@@ -4,7 +4,7 @@ import AppKit
 // makes them.
 
 /// A push button, a check box or a radio button.
-final class ClassicButton: NSButton {
+final class ClassicButton: KeyButton {
     enum Kind { case push, check, radio }
 
     private let kind: Kind
@@ -38,7 +38,7 @@ final class ClassicButton: NSButton {
     }
 
     override func draw(_ dirty: NSRect) {
-        let focused = window?.firstResponder === self && window?.isKeyWindow == true
+        let focused = Look.hasKeys(self)
         Classic.plainly { context in
             switch kind {
             case .push:
@@ -79,7 +79,7 @@ final class ClassicButton: NSButton {
 }
 
 /// A box with a shadow and a triangle, and in it what is chosen. The menu it opens is macOS's.
-final class ClassicPopUp: NSPopUpButton {
+final class ClassicPopUp: KeyPopUp {
     override init(frame: NSRect, pullsDown: Bool) {
         super.init(frame: frame, pullsDown: pullsDown)
         focusRingType = .none
@@ -115,16 +115,32 @@ final class ClassicPopUp: NSPopUpButton {
                 Classic.draw(title, x: x, baseline: 15, room: box.width - x - 22, in: context)
             }
             Classic.triangle(.down, x: box.maxX - 17, y: 8, in: context)
-            if window?.firstResponder === self, window?.isKeyWindow == true {
-                Classic.dottedBox(box.insetBy(dx: 2, dy: 2), in: context)
-            }
+            if Look.hasKeys(self) { Classic.dottedBox(box.insetBy(dx: 2, dy: 2), in: context) }
             if !isEnabled { Classic.dim(bounds, in: context) }
         }
     }
 }
 
+/// Buttons side by side of which one is chosen, in both looks. The arrows choose the next one, as they do with
+/// radio buttons.
+class Segments: NSSegmentedControl {
+    /// The mouse leaves the keyboard where it is.
+    override var acceptsFirstResponder: Bool { isEnabled && NSApp.currentEvent?.type != .leftMouseDown }
+
+    override func keyDown(with event: NSEvent) {
+        let ways: [NSEvent.SpecialKey: Int] = [.leftArrow: -1, .upArrow: -1, .rightArrow: 1, .downArrow: 1]
+        guard let way = event.specialKey.flatMap({ ways[$0] }) else { return super.keyDown(with: event) }
+        var next = selectedSegment + way
+        while (0..<segmentCount).contains(next), !isEnabled(forSegment: next) { next += way }
+        guard (0..<segmentCount).contains(next) else { return }
+        selectedSegment = next
+        needsDisplay = true
+        sendAction(action, to: target)
+    }
+}
+
 /// Square buttons that share the lines between them; the one that is chosen is black.
-final class ClassicSegments: NSSegmentedControl {
+final class ClassicSegments: Segments {
     override var intrinsicContentSize: NSSize {
         NSSize(width: Classic.cell * Double(segmentCount) + 1, height: Classic.cell + 1)
     }
@@ -138,8 +154,21 @@ final class ClassicSegments: NSSegmentedControl {
                 let picture = Classic.boxed(image(forSegment: n), pressed: n == selectedSegment)
                 picture.draw(in: place, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
                 if !isEnabled || !isEnabled(forSegment: n) { Classic.dim(place.insetBy(dx: 1, dy: 1), in: context) }
+                if n == selectedSegment, Look.hasKeys(self) {
+                    Classic.dottedBox(place.insetBy(dx: 2, dy: 2), Classic.white, in: context)
+                }
             }
         }
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        needsDisplay = true
+        return super.becomeFirstResponder()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        needsDisplay = true
+        return super.resignFirstResponder()
     }
 
     override func mouseDown(with event: NSEvent) {

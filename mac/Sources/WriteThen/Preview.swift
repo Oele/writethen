@@ -34,8 +34,8 @@ final class Preview: NSWindowController, NSWindowDelegate {
         window.makeFirstResponder(open.sheets)
     }
 
-    private static func segments() -> NSSegmentedControl {
-        let segments = Look.segments(NSSegmentedControl(
+    private static func segments() -> Segments {
+        let segments = Look.segments(Segments(
             images: [NSImage(), NSImage(), NSImage()], trackingMode: .selectOne, target: nil, action: nil))
         (segments.segmentCount, segments.trackingMode) = (3, .selectOne)
         return segments
@@ -99,6 +99,7 @@ final class Preview: NSWindowController, NSWindowDelegate {
 
     /// Shows in the bar what the pages show.
     private func tell() {
+        if place.stringValue != sheets.places { Voice.say(sheets.places, in: window) }
         place.stringValue = sheets.places
         let (small, spreads) = (sheets.whole == nil, sheets.facing)
         let set = { (control: NSSegmentedControl, n: Int, symbol: String, title: String) in
@@ -123,13 +124,16 @@ final class Preview: NSWindowController, NSWindowDelegate {
         Self.kept = (Session.PreviewView(rawValue: Int32(views.selectedSegment)) ?? .one, facing.state == .on)
         (sheets.view, sheets.facing) = (Self.kept.view, Self.kept.facing)
         sheets.lay()
-        window?.makeFirstResponder(sheets)
+        leaveBar()
     }
 
     @objc private func take(_ sender: Any?) {
         sheets.tool = PreviewSheets.Tool(rawValue: tools.selectedSegment) ?? .magnifier
-        window?.makeFirstResponder(sheets)
+        leaveBar()
     }
+
+    /// The pages have the keyboard after a click in the bar, and not after a key there.
+    private func leaveBar() { if NSApp.currentEvent?.type != .keyDown { window?.makeFirstResponder(sheets) } }
 
     @objc private func finish(_ sender: Any?) { close() }
     override func cancelOperation(_ sender: Any?) { close() }
@@ -187,6 +191,9 @@ final class PreviewSheets: NSView {
         (printed, first) = (session.printed, session.selectionPage)
         super.init(frame: .zero)
         appearance = NSAppearance(named: .aqua)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("Pages")
     }
 
     required init?(coder: NSCoder) { fatalError("made in code") }
@@ -239,8 +246,22 @@ final class PreviewSheets: NSView {
         }
         needsDisplay = true
         window?.invalidateCursorRects(for: self)
+        if spots.map(\.page) != frames.map(\.page) {
+            spots = frames.map { page, _ in
+                let spot = Spot(
+                    .button, "Page \(printed.pages[page].number)", in: self,
+                    at: { [weak self] in self?.frames.first { $0.page == page }?.frame ?? .zero },
+                    press: { [weak self] in self?.click(page, at: 0.5, across: 0.5) })
+                return (page, spot)
+            }
+            NSAccessibility.post(element: self, notification: .layoutChanged)
+        }
         changed?()
     }
+
+    /// The pages that show, for a screen reader.
+    private var spots: [(page: Int, spot: Spot)] = []
+    override func accessibilityChildren() -> [Any]? { spots.map(\.spot) }
 
     private func scrollTo(_ point: NSPoint) {
         guard let clip else { return }

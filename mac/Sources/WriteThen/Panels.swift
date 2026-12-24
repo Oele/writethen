@@ -5,6 +5,11 @@ import Core
 class ToolPanel: NSObject, NSWindowDelegate {
     private final class Window: NSPanel {
         override func cancelOperation(_ sender: Any?) { performClose(sender) }
+
+        override func sendEvent(_ event: NSEvent) {
+            if event.type == .keyDown, Ways.take(event, in: self) { return }
+            super.sendEvent(event)
+        }
     }
 
     let panel: NSPanel
@@ -23,6 +28,7 @@ class ToolPanel: NSObject, NSWindowDelegate {
         panel.becomesKeyOnlyIfNeeded = true
         panel.isReleasedWhenClosed = false
         panel.delegate = self
+        panel.autorecalculatesKeyViewLoop = true
         Look.put(content, in: panel)
         Look.fit(panel, to: size ?? content.fittingSize)
         panel.setFrameAutosaveName(title)
@@ -352,6 +358,8 @@ final class MergeHelper: ToolPanel {
 
     init() {
         for popup in [command, field] { popup.widthAnchor.constraint(equalToConstant: 160).isActive = true }
+        command.setAccessibilityLabel("Insert Command")
+        field.setAccessibilityLabel("Insert Fieldname")
         super.init("Merge Helper", framed(stack([command, field], across: true, spacing: 12)))
         command.addItems(withTitles: ["Insert Command"] + Self.commands.map(\.0))
         for popup in [command, field] { (popup.target, popup.action) = (self, #selector(choose)) }
@@ -456,6 +464,7 @@ final class StylePanel: ToolPanel {
         list.addTableColumn(column)
         list.headerView = nil
         list.setAccessibilityLabel("Styles")
+        definition.setAccessibilityLabel("Definition")
         (list.dataSource, list.delegate) = (self, self)
         (list.target, list.doubleAction) = (self, #selector(edit))
         if Look.isClassic { (list.style, list.rowHeight, list.focusRingType) = (.plain, 18, .none) }
@@ -490,7 +499,10 @@ final class StylePanel: ToolPanel {
     }
 
     private func layOut(_ styles: Styles) {
-        let line = { (title: String, view: NSView) in stack([label(title, width: Look.isClassic ? 150 : 130), view], across: true) }
+        let line = { (title: String, view: NSView) in
+            view.setAccessibilityLabel(title.withoutColon)
+            return stack([label(title, width: Look.isClassic ? 150 : 130), view], across: true)
+        }
         var views: [NSView] = []
         var buttons = [Look.button("Cancel", self, #selector(press))]
         buttons[0].keyEquivalent = "\u{1b}"

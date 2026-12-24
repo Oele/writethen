@@ -31,6 +31,9 @@ final class Sheet {
         // On another window macOS rounds the corners: the outer line would be cut there, and is left out.
         let content = Look.isClassic ? ClassicFrame(stack, window == nil ? [1, 2, 2] : [0, 4, 2]) : stack
         if Look.isClassic { panel.appearance = NSAppearance(named: .aqua) }
+        // Nobody sees it, but a screen reader says it.
+        panel.title = title
+        panel.autorecalculatesKeyViewLoop = true
         panel.contentView = content
         panel.setContentSize(content.fittingSize)
     }
@@ -101,6 +104,11 @@ enum Question {
     }
 }
 
+extension String {
+    /// What stands before a field, as its name.
+    var withoutColon: String { hasSuffix(":") ? String(dropLast()) : self }
+}
+
 enum Dialogs {
     /// A whole number in a field, with what it is before it.
     private static func field(_ label: String, _ value: Int, _ range: ClosedRange<Int>) -> (row: NSView, field: NSTextField) {
@@ -115,7 +123,7 @@ enum Dialogs {
         let name = Look.label(label)
         name.widthAnchor.constraint(equalToConstant: Look.isClassic ? 170 : 160).isActive = true
         name.alignment = .right
-        field.setAccessibilityLabel(label)
+        field.setAccessibilityLabel(label.withoutColon)
         return (NSStackView(views: [name, field]), field)
     }
 
@@ -164,7 +172,7 @@ enum Dialogs {
         guard let window = controller.window else { return }
         let points = field("Points:", controller.format.size, 1...500)
         Sheet("Size", on: window, [points.row]).run(focus: points.field) {
-            if $0 == 1 { controller.act { $0.setSize(points.field.integerValue) } }
+            if $0 == 1 { controller.command { $0.setSize(points.field.integerValue) } }
         }
     }
 
@@ -179,6 +187,8 @@ enum Dialogs {
     static func date(_ controller: DocumentWindowController) {
         guard let window = controller.window else { return }
         let (what, how) = (choices(["Date", "Time"]), choices(["Fixed Text", "Updating Marker"]))
+        what.setAccessibilityLabel("What to insert")
+        how.setAccessibilityLabel("As")
         Sheet("Insert Date/Time", on: window, [what, how]).run {
             guard $0 == 1 else { return }
             controller.act { $0.insertDate(time: what.indexOfSelectedItem == 1, updating: how.indexOfSelectedItem == 1) }
@@ -225,7 +235,7 @@ enum Dialogs {
             sheet.close(with: 0)
             controller.act { use($0, colour) }
         }
-        sheet.run { _ in }
+        sheet.run(focus: palette) { _ in }
     }
 
     /// The table palette's Borders.
@@ -250,7 +260,7 @@ enum Dialogs {
         let name = Look.label(label)
         name.alignment = .right
         name.widthAnchor.constraint(equalToConstant: width + (Look.isClassic ? 10 : 0)).isActive = true
-        view.setAccessibilityLabel(label)
+        view.setAccessibilityLabel(label.withoutColon)
         return NSStackView(views: [name, view])
     }
 
@@ -280,6 +290,7 @@ enum Dialogs {
         let view = NSImageView()
         view.widthAnchor.constraint(equalToConstant: 300).isActive = true
         view.heightAnchor.constraint(equalToConstant: 30).isActive = true
+        view.setAccessibilityLabel("The line as it will look")
         let show = { view.image = picture(lines.indexOfSelectedItem, fills.indexOfSelectedItem, 290) }
         show()
         let watcher = ActionWatcher(show)
@@ -486,19 +497,42 @@ extension CGImage {
 }
 
 /// The eight table formats, each a small picture of a table of three by three.
-final class TableFormats: NSView {
-    private(set) var chosen = 1
+final class TableFormats: KeyView {
+    private(set) var chosen = 1 {
+        didSet {
+            needsDisplay = true
+            noteFocusRingMaskChanged()
+            NSAccessibility.post(element: spots[chosen - 1], notification: .focusedUIElementChanged)
+        }
+    }
+    private lazy var spots = (1...8).map { format in
+        Spot(
+            .radioButton, "Format \(format)", in: self, at: { [weak self] in self?.place(format) ?? .zero },
+            isOn: { [weak self] in self?.chosen == format }, press: { [weak self] in self?.chosen = format })
+    }
     private static let cell = NSSize(width: 64, height: 46)
 
     init() {
         super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.radioGroup)
+        setAccessibilityLabel("Format")
         widthAnchor.constraint(equalToConstant: 4 * 72 - 8).isActive = true
         heightAnchor.constraint(equalToConstant: 2 * 54 - 8).isActive = true
     }
 
     required init?(coder: NSCoder) { fatalError("made in code") }
 
-    override var isFlipped: Bool { true }
+    override var ring: NSRect { Look.isClassic ? place(chosen).insetBy(dx: 3, dy: 3) : place(chosen) }
+    override func accessibilityChildren() -> [Any]? { spots }
+    override var accessibilityFocusedUIElement: Any? { spots[chosen - 1] }
+
+    /// The arrows choose the one beside it, as they do with radio buttons.
+    override func keyDown(with event: NSEvent) {
+        let ways: [NSEvent.SpecialKey: Int] = [.leftArrow: -1, .rightArrow: 1, .upArrow: -4, .downArrow: 4]
+        guard let way = event.specialKey.flatMap({ ways[$0] }) else { return super.keyDown(with: event) }
+        if (1...8).contains(chosen + way) { chosen += way }
+    }
 
     private func place(_ format: Int) -> NSRect {
         let (column, row) = ((format - 1) % 4, (format - 1) / 4)
@@ -518,6 +552,7 @@ final class TableFormats: NSView {
             }
             drawTable(format, in: frame.insetBy(dx: 5, dy: 4))
         }
+        drawRing()
     }
 
     /// 1 all lines; 2 and 3 the first column's or row's cells in lines; 4 none; 5 and 7 a
@@ -548,16 +583,32 @@ final class TableFormats: NSView {
     override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         if let format = (1...8).first(where: { place($0).contains(p) }) { chosen = format }
-        needsDisplay = true
     }
 }
 
 /// The Color palette: the present colour is framed, and shows below with its name, or the one under the
-/// pointer does (PC1).
-final class Swatches: NSView {
+/// pointer does (PC1), or the one that the arrows have come to.
+final class Swatches: KeyView {
     var choose: ((Colour) -> Void)?
     private let palette: Palette
     private var over: Int? { didSet { if over != oldValue { needsDisplay = true } } }
+    /// Where the keyboard is.
+    private lazy var at = palette.colors.firstIndex { $0.color == palette.now.color } ?? 0 {
+        didSet {
+            over = nil
+            needsDisplay = true
+            noteFocusRingMaskChanged()
+            NSAccessibility.post(element: spots[at], notification: .focusedUIElementChanged)
+        }
+    }
+    /// Whether the arrows have been used.
+    private var moved = false
+    private lazy var spots = palette.colors.indices.map { n in
+        Spot(
+            .radioButton, palette.colors[n].name, in: self, at: { [weak self] in self?.place(n) ?? .zero },
+            isOn: { [weak self] in self.map { $0.palette.colors[n].color == $0.palette.now.color } },
+            press: { [weak self] in self?.take(n) })
+    }
     private static let side = 20.0
     private static let width = side * Double(Palette.columns)
     private var rows: Double { (Double(palette.colors.count) / Double(Palette.columns)).rounded(.up) }
@@ -565,6 +616,9 @@ final class Swatches: NSView {
     init(_ palette: Palette) {
         self.palette = palette
         super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.radioGroup)
+        setAccessibilityLabel("Colors")
         widthAnchor.constraint(equalToConstant: Self.width).isActive = true
         heightAnchor.constraint(equalToConstant: Self.side * rows + 62).isActive = true
         addTrackingArea(
@@ -573,10 +627,35 @@ final class Swatches: NSView {
 
     required init?(coder: NSCoder) { fatalError("made in code") }
 
-    override var isFlipped: Bool { true }
+    override var ring: NSRect { place(at) }
+    override func accessibilityChildren() -> [Any]? { spots }
+    override var accessibilityFocusedUIElement: Any? { spots[at] }
+
+    override func keyDown(with event: NSEvent) {
+        let ways: [NSEvent.SpecialKey: Int] = [
+            .leftArrow: -1, .rightArrow: 1, .upArrow: -Palette.columns, .downArrow: Palette.columns,
+        ]
+        if let way = event.specialKey.flatMap({ ways[$0] }) {
+            moved = true
+            if palette.colors.indices.contains(at + way) { at += way }
+        } else if event.presses, moved || event.characters == " " {
+            take(at)
+        } else {
+            // Return is Cancel's as long as no colour has been looked for.
+            super.keyDown(with: event)
+        }
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard moved, event.presses, window?.firstResponder === self else { return super.performKeyEquivalent(with: event) }
+        take(at)
+        return true
+    }
+
+    private func take(_ n: Int) { choose?(palette.colors[n].color) }
 
     /// The colour shown below the others.
-    var told: Palette.Entry { over.map { palette.colors[$0] } ?? palette.now }
+    var told: Palette.Entry { (over ?? (moved ? at : nil)).map { palette.colors[$0] } ?? palette.now }
 
     func place(_ n: Int) -> CGRect {
         let (row, column) = n.quotientAndRemainder(dividingBy: Palette.columns)
@@ -603,6 +682,12 @@ final class Swatches: NSView {
             context.setStrokeColor(look.accent.cgColor)
             context.stroke(place(n).insetBy(dx: 1 + half, dy: 1 + half), width: 3)
         }
+        if Look.isClassic, Look.hasKeys(self) {
+            // White under the dots, for the dark colours.
+            context.setStrokeColor(.white)
+            context.stroke(ring.insetBy(dx: 5.5, dy: 5.5), width: 1)
+            Classic.dottedBox(ring.insetBy(dx: 5, dy: 5), in: context)
+        }
         let top = Self.side * rows + 8
         fill(told.color, CGRect(x: Self.width / 4, y: top, width: Self.width / 2, height: 34))
         let name = NSAttributedString(
@@ -621,7 +706,7 @@ final class Swatches: NSView {
 
     override func mouseDown(with event: NSEvent) {
         point(at: convert(event.locationInWindow, from: nil))
-        if let over { choose?(palette.colors[over].color) }
+        if let over { take(over) }
     }
 }
 
@@ -646,6 +731,9 @@ final class MergeRange: NSStackView, NSTextFieldDelegate {
             field.widthAnchor.constraint(equalToConstant: 60).isActive = true
             field.setAccessibilityLabel(name)
         }
+        setAccessibilityElement(true)
+        setAccessibilityRole(.radioGroup)
+        setAccessibilityLabel("Range of records to merge")
         let row = NSStackView(views: [some, from, Look.label("To"), to])
         orientation = .vertical
         alignment = .leading

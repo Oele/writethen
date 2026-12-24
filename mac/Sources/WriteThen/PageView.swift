@@ -149,19 +149,51 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         return now
     }
 
+    /// The name of the place where the insertion point is; empty while nobody listens, as it has to be worked out.
+    var place: String { Voice.isOn() ? reading.place : "" }
+
     /// Something was done. Where the insertion point has come to is said, if that is another page, note or cell.
     func tellReader() {
         let before = kept?.place
         kept = nil
         NSAccessibility.post(element: self, notification: .valueChanged)
         NSAccessibility.post(element: self, notification: .selectedTextChanged)
-        guard NSWorkspace.shared.isVoiceOverEnabled, let window else { return }
-        let now = reading.place
-        guard let before, before != now else { return }
-        NSAccessibility.post(
-            element: window, notification: .announcementRequested,
-            userInfo: [.announcement: now, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        let now = place
+        if let before, !now.isEmpty, before != now { Voice.say(now, in: window) }
+        layBoxes()
     }
+
+    /// The boxes on the bars over headers and footers, which are drawn with the text.
+    private var boxes: [Spot] = []
+    private var bars: [Rect] = []
+
+    private func layBoxes() {
+        let shown = controller?.shown.bars ?? []
+        if shown.map(\.rect) == bars { return }
+        bars = shown.map(\.rect)
+        boxes = shown.indices.flatMap { n in
+            // They stand where the core takes their clicks (Drawing.swift).
+            [("Even", 113.0), ("Odd", 171.0)].map { name, x in
+                let bar = { [weak self] in self?.controller?.shown.bars.dropFirst(n).first }
+                return Spot(
+                    .checkBox, "\(shown[n].footer ? "Footer" : "Header"): \(name)", in: self,
+                    at: { [weak self] in
+                        guard let self, let at = bar()?.rect else { return .zero }
+                        return NSRect(x: paperLeft + x, y: at.y + 3, width: 12, height: 12)
+                    }, isOn: { name == "Even" ? bar()?.even : bar()?.odd },
+                    press: { [weak self] in
+                        guard let at = bar()?.rect else { return }
+                        self?.controller?.act {
+                            $0.click(x: x + 6, y: at.y + 9, count: 1)
+                            $0.release()
+                        }
+                    })
+            }
+        }
+        NSAccessibility.post(element: self, notification: .layoutChanged)
+    }
+
+    override func accessibilityChildren() -> [Any]? { boxes }
 
     override func accessibilityValue() -> Any? { reading.text }
     override func accessibilityNumberOfCharacters() -> Int { reading.text.utf16.count }
@@ -292,13 +324,24 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
             NSApp.sendAction(command, to: self, from: self)
             return
         }
+        let tab = event.specialKey == .tab || event.specialKey == .backTab
+        // A text has a use for the Tab key: ⌃Tab goes on to the next part of a window, as anywhere on the Mac.
+        if tab, event.modifierFlags.contains(.control), let controller {
+            return Ways.go(back: event.modifierFlags.contains(.shift), from: self, in: controller)
+        }
         if composed.isEmpty, let name = name(of: event) {
-            let tab = event.specialKey == .tab || event.specialKey == .backTab
             if tab, !event.isARepeat { tabDown = event.timestamp }
-            controller?.act {
-                if tab, !event.isARepeat { $0.holdTab(false) }
-                if !$0.key(name) { NSSound.beep() }
-                if tab { $0.holdTab(true) }
+            let press = { (session: Session) in
+                if tab, !event.isARepeat { session.holdTab(false) }
+                if !session.key(name) { NSSound.beep() }
+                if tab { session.holdTab(true) }
+            }
+            // With Command, or if it is a style's own, it may change how letters look. The arrows go through them.
+            let moves = [.leftArrow, .rightArrow, .upArrow, .downArrow].contains(event.specialKey)
+            if name.contains("F") || (event.modifierFlags.contains(.command) && !moves) {
+                controller?.command(press)
+            } else {
+                controller?.act(press)
             }
         } else {
             if event.timestamp - tabDown < 0.2 { controller?.session.holdTab(false) }

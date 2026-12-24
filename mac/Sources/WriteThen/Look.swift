@@ -96,22 +96,22 @@ struct Look {
 
     static func button(_ title: String, _ target: AnyObject? = nil, _ action: Selector? = nil) -> NSButton {
         if isClassic { return ClassicButton(.push, title, target, action) }
-        return NSButton(title: title, target: target, action: action)
+        return KeyButton(title: title, target: target, action: action)
     }
 
     static func checkBox(_ title: String, _ target: AnyObject? = nil, _ action: Selector? = nil) -> NSButton {
         if isClassic { return ClassicButton(.check, title, target, action) }
-        return NSButton(checkboxWithTitle: title, target: target, action: action)
+        return KeyButton(checkboxWithTitle: title, target: target, action: action)
     }
 
     static func radioButton(_ title: String, _ target: AnyObject? = nil, _ action: Selector? = nil) -> NSButton {
         if isClassic { return ClassicButton(.radio, title, target, action) }
-        return NSButton(radioButtonWithTitle: title, target: target, action: action)
+        return KeyButton(radioButtonWithTitle: title, target: target, action: action)
     }
 
     static func popUp(pullsDown: Bool = false) -> NSPopUpButton {
         if isClassic { return ClassicPopUp(frame: .zero, pullsDown: pullsDown) }
-        return NSPopUpButton(frame: .zero, pullsDown: pullsDown)
+        return KeyPopUp(frame: .zero, pullsDown: pullsDown)
     }
 
     static func field(_ text: String = "") -> NSTextField {
@@ -145,7 +145,7 @@ struct Look {
     }
 
     /// Buttons side by side of which one is chosen.
-    static func segments(_ modern: @autoclosure () -> NSSegmentedControl) -> NSSegmentedControl {
+    static func segments(_ modern: @autoclosure () -> Segments) -> Segments {
         isClassic ? ClassicSegments(frame: .zero) : modern()
     }
 
@@ -212,6 +212,12 @@ struct Look {
             corner.bottomAnchor.constraint(equalTo: scroll.bottomAnchor),
         ])
     }
+
+    /// Whether a view has the keyboard.
+    static func hasKeys(_ view: NSView) -> Bool { view.window.map { $0.firstResponder === view && isKey($0) } ?? false }
+
+    /// Whether what is typed goes to a window. (A variable for SelfTest.)
+    static var isKey: (NSWindow) -> Bool = { $0.isKeyWindow }
 
     // MARK: Windows
 

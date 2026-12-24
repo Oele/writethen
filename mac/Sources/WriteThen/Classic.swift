@@ -124,20 +124,26 @@ enum Classic {
         context.restoreGState()
     }
 
-    static func dottedLine(_ place: CGRect, in context: CGContext) {
-        context.setFillColor(black)
+    static func dottedLine(_ place: CGRect, _ colour: CGColor = black, in context: CGContext) {
+        context.setFillColor(colour)
         for x in stride(from: place.minX, to: place.maxX, by: 2) {
             context.fill(CGRect(x: x, y: place.minY, width: 1, height: 1))
         }
     }
 
     /// A dotted line round a place, where the keyboard is.
-    static func dottedBox(_ r: CGRect, in context: CGContext) {
-        dottedLine(CGRect(x: r.minX, y: r.minY, width: r.width, height: 1), in: context)
-        dottedLine(CGRect(x: r.minX, y: r.maxY - 1, width: r.width, height: 1), in: context)
+    static func dottedBox(_ r: CGRect, _ colour: CGColor = black, in context: CGContext) {
+        dottedLine(CGRect(x: r.minX, y: r.minY, width: r.width, height: 1), colour, in: context)
+        dottedLine(CGRect(x: r.minX, y: r.maxY - 1, width: r.width, height: 1), colour, in: context)
         for y in stride(from: r.minY, to: r.maxY, by: 2) {
             for x in [r.minX, r.maxX - 1] { context.fill(CGRect(x: x, y: y, width: 1, height: 1)) }
         }
+    }
+
+    /// The same round a place of a view, while that has the keyboard.
+    static func ring(_ place: CGRect, of view: NSView) {
+        guard Look.isClassic, Look.hasKeys(view) else { return }
+        plainly { dottedBox(place, in: $0) }
     }
 
     // MARK: Words

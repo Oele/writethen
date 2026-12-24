@@ -9,12 +9,15 @@ final class RulerBar: NSView, NSTextFieldDelegate {
     /// Does something to the document.
     var act: (((Session) -> Void) -> Void)?
     private let scale = RulerScale(frame: .zero)
-    private let alignment = Look.segments(NSSegmentedControl())
+    private let alignment = Look.segments(Segments())
     private let spacing = Look.field("16")
     private let kind = Look.popUp()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("Ruler")
         let looks = [
             ("text.alignleft", "Align left"), ("text.justify", "Justify"), ("text.aligncenter", "Centre"),
             ("text.alignright", "Align right"),
@@ -25,6 +28,7 @@ final class RulerBar: NSView, NSTextFieldDelegate {
             alignment.setImage(Look.icon(symbol, title), forSegment: n)
             alignment.setToolTip(title, forSegment: n)
         }
+        alignment.setAccessibilityLabel("Alignment")
         alignment.target = self
         alignment.action = #selector(align)
         let wells = NSStackView(views: TabShape.allCases.map { TabWell($0, scale) })
@@ -38,6 +42,7 @@ final class RulerBar: NSView, NSTextFieldDelegate {
         (spacing.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = true
         kind.addItems(withTitles: ["Flexible", "Fixed"])
         kind.toolTip = "Fixed spacing stays as it is; flexible spacing grows with larger type"
+        kind.setAccessibilityLabel("Kind of line spacing")
         kind.target = self
         kind.action = #selector(chooseKind)
         let closer = SpacingButton(-1, "Less line spacing") { [weak self] in self?.widen(by: -1, goingOn: $0) }
@@ -117,6 +122,7 @@ final class SpacingButton: NSButton {
         (bezelStyle, imagePosition, toolTip) = (.texturedRounded, .imageOnly, title)
         image = Self.lines(gap: points < 0 ? 2.5 : 4)
         image?.accessibilityDescription = title
+        setAccessibilityLabel(title)
         if Look.isClassic {
             let icon = Classic.icon(points < 0 ? "less space" : "more space")
             setButtonType(.momentaryChange)
@@ -135,6 +141,33 @@ final class SpacingButton: NSButton {
         started = false
         super.mouseDown(with: event)
         started = false
+    }
+
+    /// The mouse leaves the keyboard where it is.
+    override var acceptsFirstResponder: Bool { isEnabled && NSApp.currentEvent?.type != .leftMouseDown }
+
+    override func keyDown(with event: NSEvent) {
+        if event.presses { press(false) } else { super.keyDown(with: event) }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        press(false)
+        return true
+    }
+
+    override func draw(_ dirty: NSRect) {
+        super.draw(dirty)
+        Classic.ring(bounds.insetBy(dx: 2, dy: 2), of: self)
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        needsDisplay = true
+        return super.becomeFirstResponder()
+    }
+
+    override func resignFirstResponder() -> Bool {
+        needsDisplay = true
+        return super.resignFirstResponder()
     }
 
     @objc private func go() {
@@ -187,17 +220,19 @@ enum TabShape: Int, CaseIterable {
     }
 }
 
-/// Where new tab stops are dragged from onto the scale.
-final class TabWell: NSView {
+/// Where new tab stops are dragged from onto the scale. Return or the space bar puts one behind the last.
+final class TabWell: KeyView {
     private let shape: TabShape
     private weak var scale: RulerScale?
 
     init(_ shape: TabShape, _ scale: RulerScale) {
         (self.shape, self.scale) = (shape, scale)
         super.init(frame: .zero)
-        toolTip = "\(shape.title): drag it onto the ruler"
+        toolTip = "\(shape.title): drag it onto the ruler, or press Return"
         setAccessibilityElement(true)
+        setAccessibilityRole(.button)
         setAccessibilityLabel(shape.title)
+        setAccessibilityHelp("Drag it onto the ruler, or press Return")
         let side = Look.isClassic ? Classic.cell + 1 : 22
         widthAnchor.constraint(equalToConstant: side).isActive = true
         heightAnchor.constraint(equalToConstant: side).isActive = true
@@ -205,14 +240,92 @@ final class TabWell: NSView {
 
     required init?(coder: NSCoder) { fatalError("made in code") }
 
-    override var isFlipped: Bool { true }
+    override var ring: NSRect { Look.isClassic ? bounds.insetBy(dx: 2, dy: 2) : bounds }
 
     override func draw(_ dirty: NSRect) {
         if Look.isClassic { Classic.plainly { Classic.box(bounds, in: $0) } }
         Look.fill(shape.path(at: CGPoint(x: bounds.midX, y: Look.isClassic ? 8 : 7)), Look.now.ink)
+        drawRing()
     }
 
     override func mouseDown(with event: NSEvent) { scale?.drag(.tab(shape, from: nil), from: event) }
+
+    override func keyDown(with event: NSEvent) {
+        if event.presses { scale?.add(shape, held: event.modifierFlags) } else { super.keyDown(with: event) }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        scale?.add(shape, held: [])
+        return true
+    }
+}
+
+/// A margin's marker or a tab stop, for the keys and for a screen reader: the scale draws it and has the mouse.
+final class RulerHandle: KeyView {
+    private weak var scale: RulerScale?
+    private(set) var thing: RulerScale.Thing
+    private(set) var place: Double
+
+    init(_ thing: RulerScale.Thing, at place: Double, on scale: RulerScale) {
+        (self.scale, self.thing, self.place) = (scale, thing, place)
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.slider)
+    }
+
+    required init?(coder: NSCoder) { fatalError("made in code") }
+
+    func take(_ thing: RulerScale.Thing, at place: Double, _ frame: NSRect) {
+        (self.thing, self.place, self.frame) = (thing, place, frame)
+        toolTip = thing.title
+        setAccessibilityLabel(thing.title)
+        noteFocusRingMaskChanged()
+        needsDisplay = true
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirty: NSRect) { drawRing() }
+
+    /// The arrows move it by a step of a drag, with Option by a point; Delete takes a tab away.
+    override func keyDown(with event: NSEvent) {
+        let held = event.modifierFlags
+        switch event.specialKey {
+        case .leftArrow?, .downArrow?: scale?.move(self, by: -1, held: held)
+        case .rightArrow?, .upArrow?: scale?.move(self, by: 1, held: held)
+        case .delete?, .backspace?, .deleteForward?:
+            if thing.isTab { scale?.remove(self, held: held) } else { NSSound.beep() }
+        default: super.keyDown(with: event)
+        }
+    }
+
+    // In the numbers of the scale.
+    override func accessibilityValue() -> Any? { scale?.inNumbers(place).map { NSNumber(value: $0) } }
+    override func accessibilityValueDescription() -> String? {
+        scale?.inNumbers(place).map { String(format: "%g", $0) }
+    }
+    override func accessibilityMinValue() -> Any? { NSNumber(value: 0) }
+    override func accessibilityMaxValue() -> Any? { scale?.inNumbers(.infinity).map { NSNumber(value: $0) } }
+
+    override func accessibilityPerformIncrement() -> Bool {
+        scale?.move(self, by: 1, held: [])
+        return true
+    }
+
+    override func accessibilityPerformDecrement() -> Bool {
+        scale?.move(self, by: -1, held: [])
+        return true
+    }
+
+    override func accessibilityPerformDelete() -> Bool {
+        if thing.isTab { scale?.remove(self, held: []) }
+        return thing.isTab
+    }
+
+    override func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool {
+        if selector == #selector(accessibilityPerformDelete) { return thing.isTab }
+        return super.isAccessibilitySelectorAllowed(selector)
+    }
 }
 
 /// The scale in inches or centimetres. Its places are points from the ruler's 0, as the core gives them.
@@ -222,6 +335,17 @@ final class RulerScale: NSView {
     enum Thing {
         case marker(Session.Marker)
         case tab(TabShape, from: Double?)
+
+        var title: String {
+            switch self {
+            case .tab(let shape, _): return shape.title
+            case .marker(.left): return "Left margin"
+            case .marker(.firstLine): return "First line"
+            case .marker(.right): return "Right margin"
+            }
+        }
+
+        var isTab: Bool { if case .tab = self { return true } else { return false } }
     }
 
     var act: (((Session) -> Void) -> Void)?
@@ -229,13 +353,71 @@ final class RulerScale: NSView {
     private var paperLeft = 0.0
     /// What is being dragged, and where it is now; nil off the scale.
     private var dragged: (thing: Thing, at: Double?)?
+    private var handles: [RulerHandle] = []
+    /// Where the thing with the keyboard is going.
+    private var going: Double?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("Margins and tabs")
+    }
+
+    required init?(coder: NSCoder) { fatalError("made in code") }
 
     override var isFlipped: Bool { true }
 
     func show(_ ruler: Format.Ruler, paperLeft: Double) {
+        // Most of what is done to the text changes nothing here.
+        if ruler == self.ruler, paperLeft == self.paperLeft { return }
+        let had = handles.first { window?.firstResponder === $0 }
+        let (title, place) = (had?.thing.title, going ?? had?.place ?? 0)
         (self.ruler, self.paperLeft) = (ruler, paperLeft)
+        let now = things
+        while handles.count < now.count {
+            let handle = RulerHandle(now[handles.count].0, at: 0, on: self)
+            handles.append(handle)
+            addSubview(handle)
+        }
+        for (handle, (thing, place)) in zip(handles, now) {
+            handle.take(thing, at: place, path(thing, at: place).bounds.integral.insetBy(dx: -2, dy: -1))
+        }
+        // What has the keyboard is somewhere else in the row now, or another one is the nearest.
+        if let title { focus(title, at: place) }
+        while handles.count > now.count { handles.removeLast().removeFromSuperview() }
         needsDisplay = true
     }
+
+    // MARK: Keys
+
+    /// Gives the keyboard to the thing of that name there, or to the next best.
+    private func focus(_ title: String, at place: Double) {
+        let there = handles.prefix(things.count)
+        let named = there.filter { $0.thing.title == title }
+        let best = named.first { $0.place == place } ?? named.first ?? there.first { $0.place >= place } ?? there.last
+        guard let best, let window, window.firstResponder !== best else { return }
+        window.makeFirstResponder(best)
+    }
+
+    func add(_ shape: TabShape, held: NSEvent.ModifierFlags) {
+        guard let place = ruler?.nextTab else { return }
+        drop(.tab(shape, from: nil), at: place, held: held)
+        focus(shape.title, at: place)
+    }
+
+    func move(_ handle: RulerHandle, by way: Double, held: NSEvent.ModifierFlags) {
+        guard let to = ruler?.moved(handle.place, by: way, freely: held.contains(.option)), to != handle.place else { return }
+        going = to
+        defer { going = nil }
+        drop(handle.thing, at: to, held: held)
+        NSAccessibility.post(element: handle, notification: .valueChanged)
+    }
+
+    func remove(_ handle: RulerHandle, held: NSEvent.ModifierFlags) { drop(handle.thing, at: nil, held: held) }
+
+    /// A place as the scale has it, and its end for one beyond that.
+    func inNumbers(_ place: Double) -> Double? { ruler.map { $0.inNumbers(min(place, $0.width)) } }
 
     private func x(_ place: Double) -> Double { paperLeft + (ruler?.origin ?? 0) + place }
 
@@ -313,9 +495,8 @@ final class RulerScale: NSView {
         guard p.y > -12, p.y < bounds.height + 12 else { return nil }
         let place = p.x - x(0)
         let free = event.modifierFlags.contains(.option)
-        // As the core does it, so that what is dragged shows where it will land.
-        let stepped = ((place / ruler.step).rounded() * ruler.step).rounded(.down)
-        return min(max(free ? place.rounded() : stepped, 0), ruler.width)
+        // What is dragged shows where it will land.
+        return min(max(free ? place.rounded() : ruler.stepped(place), 0), ruler.width)
     }
 
     /// Lets a tab stop go on the scale or off it, or a margin's marker on it.
