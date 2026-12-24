@@ -51272,6 +51272,7 @@ Edgar
 Edgard
 Edgards
 Edgars
+Edge
 EDI
 ediacara
 ediacarium
@@ -53544,6 +53545,7 @@ Emmy's
 emo
 emoe
 emoes
+emoji+
 emojivariant
 +emolumenten+
 Emonds
@@ -108758,6 +108760,7 @@ leg
 legaalst
 +legaat+
 Legakker
+Legal
 +legale
 legalen
 legaler
@@ -190086,6 +190089,8 @@ trachtten
 +tracker
 +trackers
 +tracklist+
++trackpad+
++trackpads+
 +tracks
 tract+
 Tractatenblad
@@ -193241,6 +193246,7 @@ Uiterdijkenweg
 uiterland
 uiterlijk+
 uiterlijke
+uiterlijken
 +uiterlijkheden+
 Uitermark
 uitermate

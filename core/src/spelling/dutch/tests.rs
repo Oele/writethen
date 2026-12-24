@@ -38,6 +38,25 @@ fn right_and_wrong() {
     assert_eq!(wrong_ones(none, &words), none.split_whitespace().collect::<Vec<_>>());
 }
 
+/// A capital goes without the accent that its letter has.
+#[test]
+fn capitals_without_an_accent() {
+    let words = Words::parse(DUTCH);
+    let all = "E\u{e9}n \u{c9}\u{e9}n E\u{e9}n- E\u{e9}nmaal E\u{e9}nrichtingsverkeer V\u{f3}\u{f3}r";
+    assert_eq!(wrong_ones(all, &words), [""; 0]);
+    let none = "e\u{e9}n Vo\u{f3}r Ee\u{e9}n E\u{e9}";
+    assert_eq!(wrong_ones(none, &words), none.split(' ').collect::<Vec<_>>());
+}
+
+/// What was added to OpenTaal's words.
+#[test]
+fn more_words() {
+    let words = Words::parse(DUTCH);
+    let all = "emoji emoji's emojitoetsenbord trackpad trackpads trackpadgebruiker uiterlijken Edge Legal";
+    assert_eq!(wrong_ones(all, &words), [""; 0]);
+    assert_eq!(wrong_ones("edge legal", &words), ["edge", "legal"]);
+}
+
 /// Words that are in no list: two or three parts with what Dutch has between them.
 #[test]
 fn compounds() {

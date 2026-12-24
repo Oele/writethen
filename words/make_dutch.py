@@ -14,7 +14,8 @@ would let many of them pass: "veer", for one, makes "veer|trekken" of a slip in 
 Each line has a word: "kast" as it is, "+kast" if it may also be a last part, "kast+" a first one. "*"
 before it: a part that is no word itself; "-" before it: a slip that people make, which the parts would
 let pass. A capital in a word is to be there in the text too. Words that the core finds without the
-list are left out: compounds of its parts, "foto's" (dutch.rs has the rule) and numbers.
+list are left out: compounds of its parts, "foto's" (dutch.rs has the rule) and numbers. What OpenTaal
+does not have and WriteThen's users do need is in MORE, with its marks.
 """
 
 import random
@@ -41,6 +42,7 @@ TENS = "twintig dertig veertig vijftig zestig zeventig tachtig negentig".split()
 ONES = "een twee drie vier vijf zes zeven acht negen".split()
 TEENS = "tien elf twaalf dertien veertien vijftien zestien zeventien achttien negentien".split()
 NUMBERS = ONES + TEENS + TENS + [o + ("ën" if o[-1] == "e" else "en") + t for o in ONES for t in TENS]
+MORE = "emoji+ +trackpad+ +trackpads+ uiterlijken Edge Legal".split()
 HUNDREDS = ["honderd"] + [n + "honderd" for n in ONES[1:] + TEENS[1:]]
 
 
@@ -200,6 +202,7 @@ for word in small | set(names) | firsts | lasts:
     marks = ("*" * (word not in small and word not in names), "+" * (word in lasts), "+" * (word in firsts))
     if any(marks) or word in names or not (compound(word) or apostrophe(word)):
         out[word] = marks[0] + marks[1] + names.get(word, word) + marks[2]
+out |= {line.strip("+").lower(): line for line in MORE}
 print("# Dutch words for Check Spelling, made with make_dutch.py from OpenTaal's list 2.20.23; see COPYRIGHT.")
 print("#language nl")
 print("\n".join(out[w] for w in sorted(out)))

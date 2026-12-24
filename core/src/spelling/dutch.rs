@@ -62,7 +62,21 @@ pub(super) fn is_right(words: &Words, word: &str, written: &str) -> bool {
     let half_digraph = written.starts_with("Ij") && !words.written(word).starts_with("Ij");
     // "veiligheids-" of "veiligheids- en gezondheidsregels".
     let part = || written.ends_with('-') && words.entry(word).is_some_and(|e| e.has(mark::FIRST));
-    !half_digraph && knows(words, word, written.contains(char::is_uppercase)) || part()
+    let is_known = || knows(words, word, written.contains(char::is_uppercase));
+    !half_digraph && (is_known() || has_bare_capital(words, word, written)) || part()
+}
+
+/// "Eén" for "één": a capital goes without the accent of its letter.
+fn has_bare_capital(words: &Words, word: &str, written: &str) -> bool {
+    let accented = match written.chars().next() {
+        Some('A') => "àáâ",
+        Some('E') => "èéê",
+        Some('I') => "ìíî",
+        Some('O') => "òóô",
+        Some('U') => "ùúû",
+        _ => return false,
+    };
+    accented.chars().any(|letter| knows(words, &format!("{letter}{}", &word[1..]), true))
 }
 
 /// Whether there is such a word, given in lower case; `capital` is whether it had one, for a name needs it.
