@@ -223,8 +223,9 @@ final class MainMenu: NSObject, NSMenuDelegate {
             [.underlineStyle: single.rawValue, .underlineColor: NSColor.gray],
             [.underlineStyle: single.union(.patternDash).rawValue], [.underlineStyle: single.union(.patternDot).rawValue],
         ]
+        // In a menu, up is down for a shadow.
         let shadow = NSShadow()
-        (shadow.shadowOffset, shadow.shadowBlurRadius) = (NSSize(width: 1.5, height: -1.5), 0)
+        (shadow.shadowOffset, shadow.shadowBlurRadius) = (NSSize(width: 1.5, height: 1.5), 0)
         shadow.shadowColor = .gray.withAlphaComponent(0.6)
         let font = NSFont.menuFont(ofSize: 0)
         let bold = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)

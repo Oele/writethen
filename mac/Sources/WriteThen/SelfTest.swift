@@ -201,7 +201,7 @@ final class SelfTest {
         (operation.showsPrintPanel, operation.showsProgressPanel) = (false, false)
         expect(operation.run(), "printed")
         expect(FileManager.default.fileExists(atPath: pdf.path), "a PDF")
-        try menus()
+        try menus(controller)
     }
 
     /// The sheets and the panels, each opened from its menu item, with a picture.
@@ -537,7 +537,7 @@ final class SelfTest {
     private func symbols() throws {
         let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
         guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
-        for (font, text) in [("Symbol", "Symbol: a \u{b3} b, fj"), ("Zapf Dingbats", " 4 ln")] {
+        for (font, text) in [("Symbol", "Symbol: a ≥ b, fj"), ("Zapf Dingbats", " 4 ln")] {
             controller.act { $0.setFont(font) }
             type(text, in: controller)
         }
@@ -721,7 +721,10 @@ final class SelfTest {
     }
 
     /// Every menu, as text: what is in it and what is off.
-    private func menus() throws {
+    private func menus(_ controller: DocumentWindowController) throws {
+        // Without a window in front most of them are off.
+        controller.window?.makeKeyAndOrderFront(nil)
+        wait { NSApp.mainWindow === controller.window }
         var out = ""
         func list(_ menu: NSMenu, _ depth: Int) {
             menu.delegate?.menuNeedsUpdate?(menu)
@@ -738,6 +741,7 @@ final class SelfTest {
         let (fonts, style) = (MainMenu.shared.bar.item(withTitle: "Font")?.submenu, MainMenu.shared.bar.item(withTitle: "Style")?.submenu)
         let items = (style?.items ?? []) + (style?.item(withTitle: "Underline")?.submenu?.items ?? []) + (fonts?.items.prefix(9) ?? [])
         expect(items.filter { $0.attributedTitle != nil }.count == 23, "23 titles look as what they do")
+        expect(fonts?.items.allSatisfy { $0.isEnabled || $0.isSeparatorItem } == true, "the Font menu can be used")
         opened(fonts, "menu-font")
         opened(style, "menu-style")
         opened(style?.item(withTitle: "Underline")?.submenu, "menu-underline")
