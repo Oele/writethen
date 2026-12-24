@@ -355,6 +355,7 @@ impl Test {
         self.saving(&window).await;
         self.windows_and_clipboard(&window).await;
         self.rich_text(&window).await;
+        self.mac_write(&window).await;
         self.printing(&window).await;
         self.appearance(&window).await;
         self.merging(&window).await;
@@ -679,6 +680,27 @@ impl Test {
         self.front(window).await;
     }
 
+    /// A MacWrite document, opened and put in.
+    async fn mac_write(&self, window: &Window) {
+        let file = self.folder.join("old letter");
+        fs::write(&file, macwrite(&["Dear Ann,", "hello"])).unwrap();
+        self.expect(self.app.show_path(file.clone()).is_ok(), "a MacWrite document from the desktop");
+        let second = self.newest(2).await;
+        self.page(&second, "it is a new one", "document.title", json!("old letter (WN4) – WriteThen")).await;
+        self.page(&second, "with its text", TEXT, json!("Dear Ann,\nhello")).await;
+        self.picture("macwrite").await;
+        self.press(&["ctrl+w"]).await;
+        self.answer(
+            &second,
+            "Save changes to the WriteNow document “old letter (WN4)” before closing?",
+            "Don’t Save",
+        )
+        .await;
+        self.windows(1).await;
+        self.expect(fs::read(&file).unwrap() == macwrite(&["Dear Ann,", "hello"]), "the file is as it was");
+        self.front(window).await;
+    }
+
     /// Drags files with the mouse from a window of another program, as far as WriteThen can tell.
     async fn drag(&self, onto: &Window, files: &[&Path]) {
         let from = gtk::Window::new(gtk::WindowType::Toplevel);
@@ -944,4 +966,34 @@ impl Test {
         self.expect(after != before && after.starts_with(b"WriteNow"), "saved before it closed");
         self.expect(self.app.kept.get("window").is_some(), "the window's size is kept");
     }
+}
+
+/// A MacWrite document with these paragraphs in Geneva 12, and an empty header and footer (spec/macwrite.md).
+fn macwrite(paragraphs: &[&str]) -> Vec<u8> {
+    let words = |numbers: &[i16]| numbers.iter().flat_map(|n| n.to_be_bytes()).collect::<Vec<u8>>();
+    let text = |s: &str| {
+        let mut body = words(&[s.len() as i16 + 1]);
+        body.extend([s.as_bytes(), b"\r", if s.len().is_multiple_of(2) { b"\0" } else { b"" }].concat());
+        body.extend(words(&[6, 0, 12 << 8, 3]));
+        (16, body)
+    };
+    let ruler = (0, [words(&[10, 480, 0, 0, 10]), vec![0; 24]].concat());
+    let empty = vec![ruler.clone(), text("")];
+    let main: Vec<_> = [ruler].into_iter().chain(paragraphs.iter().map(|s| text(s))).collect();
+    let mut file = words(&[6, main.len() as i16, 2, 2, 0, 255, -256, 0, 1]);
+    file.resize(40, 0);
+    file.extend(words(&[3, 0, 72, 80, 0, 0, 752, 640, -36, -20, 756, 660]));
+    file.resize(40 + 120 + 3 * 46, 0);
+    for (window, paragraphs) in [(160, &empty), (206, &empty), (252, &main)] {
+        let mut entries = Vec::new();
+        for (height, body) in paragraphs {
+            entries.extend(words(&[*height, 0, 0, 0, 0, file.len() as i16, body.len() as i16, 0]));
+            file.extend(body);
+        }
+        let at = (file.len() as i16).to_be_bytes();
+        file[window + 14..window + 16].copy_from_slice(&at);
+        file[window + 24..window + 36].copy_from_slice(&words(&[-14, 0, -14, 0, -14, 0]));
+        file.extend(entries);
+    }
+    file
 }

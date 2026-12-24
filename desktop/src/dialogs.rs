@@ -37,8 +37,8 @@ pub async fn open(
     dialog.add_filter(all);
     if documents {
         let own = gtk::FileFilter::new();
-        own.set_name(Some("WriteNow, RTF and text documents"));
-        for pattern in ["*.wn", "*.WN", "*.rtf", "*.RTF"] {
+        own.set_name(Some("WriteNow, MacWrite, RTF and text documents"));
+        for pattern in ["*.wn", "*.WN", "*.mw", "*.MW", "*.rtf", "*.RTF"] {
             own.add_pattern(pattern);
         }
         for kind in ["application/x-writenow", "application/rtf", "text/rtf", "text/plain"] {
