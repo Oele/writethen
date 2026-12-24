@@ -4009,7 +4009,7 @@ impl<M: Metrics> Session<M> {
         let here = &self.story.paragraphs[self.selection.end().paragraph..];
         let kept = here[0].keep;
         let rest = here.windows(2).take_while(|p| !p[1].starts_block(&p[0])).count();
-        self.insert_typed("\r");
+        self.type_in("\r");
         let p = self.selection.start().paragraph;
         self.story.paragraphs[p].break_before = kind;
         if kept {
@@ -4776,6 +4776,7 @@ impl<M: Metrics> Session<M> {
     pub fn insert_merge_text(&mut self, text: &str) {
         self.replace_selection(text);
         self.caret(self.selection.end());
+        self.end_step();
     }
 
     /// The name in the letter's DATA command: the Merge Helper asks for no document then (MG4
@@ -4865,10 +4866,16 @@ impl<M: Metrics> Session<M> {
     }
 
     fn insert_typed(&mut self, text: &str) {
+        self.type_in(text);
+        self.end_step();
+    }
+
+    /// Types a text in a step that does not end with it.
+    fn type_in(&mut self, text: &str) {
         self.begin_typing(Typed::text(text));
         self.choose_place();
         text.chars().for_each(|c| self.put(c, None));
-        self.finish();
+        self.fit_all();
         self.typing_open = true;
     }
 

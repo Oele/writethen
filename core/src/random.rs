@@ -523,6 +523,19 @@ impl Trail {
             if again { &mut self.past } else { &mut self.future }.push(taken);
         } else {
             let same = known && (undo > undone || s.document().unchosen() == was.unchosen());
+            // Only typing and deleting go on in the step before.
+            let typing = [
+                "type",
+                "key Return",
+                "key Tab",
+                "key shift+Tab",
+                "key BackSpace",
+                "key Delete",
+                "key super+BackSpace",
+            ];
+            if !same && known && undo == undone && !typing.iter().any(|key| done.starts_with(key)) {
+                wrong = Some(format!("{done} changes the document without a step"));
+            }
             if let Some(step) = self.past.last_mut().filter(|_| !same) {
                 step.place = place;
             }
