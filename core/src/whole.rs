@@ -12,9 +12,9 @@ use crate::print::{Column, Home, Part, column, print};
 
 /// What is wrong with a document's pages, in words; nothing if all of its main text and notes is there.
 ///
-/// What may lie beyond the paper is a picture or a table wider than the text, a line with tabs, a line, a table or a picture
-/// that is itself taller than the paper has room for, and lines that were all to be kept on one page and are too many for it, which WriteNow puts
-/// there too (P15 keeplong). A document whose header and footer leave no room is not looked at.
+/// What may lie beyond the paper is a picture or a table wider than the text, a line with tabs, and a line, a
+/// table or a picture that is itself taller than the paper has room for. A document whose header and footer
+/// leave no room is not looked at.
 pub fn missing(doc: &Document, metrics: &dyn Metrics) -> Vec<String> {
     let mut wrong = Vec::new();
     let pages = print(doc, metrics);
@@ -77,11 +77,7 @@ pub fn missing(doc: &Document, metrics: &dyn Metrics) -> Vec<String> {
     }
     let Column { lines, notes, .. } = column(doc, metrics);
     let paper = frame.paper_height;
-    let run = |i: usize| {
-        let kept = lines.iter().filter(|l| l.kept.is_some() && l.kept == lines[i].kept);
-        if kept.clone().any(|l| l.table || l.picture.is_some()) { 0.0 } else { kept.map(|l| l.height).sum() }
-    };
-    let tall = |i: usize| lines[i].height > frame.printable() || run(i) > frame.window();
+    let tall = |i: usize| lines[i].height > frame.printable();
     let tall_note =
         |part: &NotePart| notes[part.note][part.lines.clone()].iter().any(|&h| h > frame.printable());
     for windows in paginate(&lines, &notes, &frame).chunk_by(|a, b| a.page == b.page) {

@@ -131,7 +131,7 @@ P15 (each variant once; the last after a first run that did not print) printed 1
 | lines 1 to 35, a kept paragraph of ten lines, lines 37 to 100 | 35 (80), 39 (84), 35 (77) |
 | the same, the paragraph not kept | 39 (84), 39 (84), 31 (73): the paragraph is parted |
 
-A run of kept paragraphs that does not fit below the page's lines starts a new page, as a page break before it would: the page before ends as a section's last page (80 points down) and the grid starts afresh at the run. A run that fits stays where it is. A run longer than a page is not parted: its 51 lines went on one page, centred, so that the first and last of them lie beyond the paper's edges.
+A run of kept paragraphs that does not fit below the page's lines starts a new page, as a page break before it would: the page before ends as a section's last page (80 points down) and the grid starts afresh at the run. A run that fits stays where it is. A run longer than a page is not parted: its 51 lines went on one page, centred, so that the first and last of them lie beyond the paper's edges. WriteThen keeps a run that is higher than the window, as long as the paper has room for it (45 of these lines on US Letter), and lays out a longer one as if it were not kept, so that all of it is printed ([deviations.md](../docs/deviations.md)).
 
 P18 (each variant once) kept other runs of 200 lines. After a run longer than a page the grid starts afresh at the next line:
 
@@ -142,7 +142,7 @@ P18 (each variant once) kept other runs of 200 lines. After a run longer than a 
 | lines 20 to 58 kept, 39 lines (keepexact) | 19 (80), 39 (84), 39 (84), 40 (76), 39 (84), 24 (74) |
 | lines 20 to 59 kept, 40 lines (keepforty) | 19 (80), 40 (76), 39 (84), 39 (84), 40 (76), 23 (78) |
 
-The run of 39 lines (624 points) fits the window of 631 and the grid goes on from it; that of 40 (640) does not, and the page after it holds nothing of the run's overhang. The core paginates all of these.
+The run of 39 lines (624 points) fits the window of 631 and the grid goes on from it; that of 40 (640) does not, and the page after it holds nothing of the run's overhang. The core paginates the last two so.
 
 ### Tables on pages (P20)
 
@@ -330,7 +330,7 @@ A line that is not kept, high because of its letters or its line spacing, goes t
 
 ### All of it, and on the paper
 
-The core's `whole` module looks at a document's printed pages: every line of the main text and the notes and of the tables in them is there once, and lies on the paper. Its test does so for documents of random paragraphs, kept runs, breaks, tables, pictures, notes, columns and margins, and `wnmonkey` for what its random sessions make. What may lie beyond the paper is a picture or a table wider than the text; a line with tabs whose stops lie beyond a narrow column; a line, picture or table that is itself taller than the room; and a kept run of text alone that is longer than a page, which WriteNow prints so (P15). A header and footer that leave no room for text, and what lies in them, are not looked at.
+The core's `whole` module looks at a document's printed pages: every line of the main text and the notes and of the tables in them is there once, and lies on the paper. Its test does so for documents of random paragraphs, kept runs, breaks, tables, pictures, notes, columns and margins, and `wnmonkey` for what its random sessions make. What may lie beyond the paper is a picture or a table wider than the text; a line with tabs whose stops lie beyond a narrow column; and a line, picture or table that is itself taller than the room. A header and footer that leave no room for text, and what lies in them, are not looked at.
 
 ## Left out
 

@@ -290,11 +290,10 @@ impl Open {
 }
 
 /// The runs of lines that are kept on one page, each line with its run's number: those of the document, but
-/// for one with tables or pictures that is too tall for a page. Its tables and its paragraphs with a picture
-/// are runs of their own, and the other lines go on the pages as they come: WriteNow prints lines of such a
-/// run on no page, or ends in a system error (P20 many, full, long, P21 threekept). A table that is itself
-/// taller than a page keeps the paragraph after it where the paper has room for both (P20 tall). A run of
-/// text alone stays one, however long (P15 keeplong).
+/// for one that is too tall for a page. Its tables and its paragraphs with a picture are runs of their own,
+/// and the other lines go on the pages as they come: WriteNow prints lines of such a run beyond the paper
+/// (P15 keeplong) or on no page, or ends in a system error (P20 many, full, long, P21 threekept). A table that
+/// is itself taller than a page keeps the paragraph after it where the paper has room for both (P20 tall).
 fn runs(lines: &[ColumnLine], frame: &PageFrame) -> Vec<Option<usize>> {
     let mut out = Vec::with_capacity(lines.len());
     for run in lines.chunk_by(|a, b| a.kept.is_some() && a.kept == b.kept) {
@@ -303,7 +302,7 @@ fn runs(lines: &[ColumnLine], frame: &PageFrame) -> Vec<Option<usize>> {
         let tables = run.iter().filter(|l| l.table).map(|l| l.height).fold(0.0, f64::max);
         let room = if tables > 0.0 && tables <= frame.window() { frame.window() } else { frame.room() };
         let solid = |l: &ColumnLine| l.table || l.picture.is_some();
-        if run[0].kept.is_none() || height(run) <= room || !run.iter().any(solid) {
+        if run[0].kept.is_none() || height(run) <= room {
             out.extend(run.iter().map(|l| l.kept.map(|_| from)));
             continue;
         }
@@ -321,10 +320,9 @@ fn runs(lines: &[ColumnLine], frame: &PageFrame) -> Vec<Option<usize>> {
 /// The windows of the lines from one break to the next. A run of kept lines that does not
 /// fit below the page's lines starts a new page as a page break before it would, the grid
 /// starting afresh (P15: lines 37 to 42 of 100 kept, and a kept paragraph of ten lines from
-/// line 36); the section then ends before it, and the run's first line is returned. The lines
-/// of a run are never parted: a run longer than a page is printed on one page, beyond its
-/// edges, and the grid starts afresh at the line after it (P15 keeplong, P18 keepafter); the
-/// section ends there too.
+/// line 36); the section then ends before it, and the run's first line is returned. After a run higher
+/// than the window, but not than the paper has room for, the grid starts afresh (P18 keepforty); the section
+/// ends there too.
 ///
 /// A line that does not fit goes to the next page, which reaches to the next line of the grid: the
 /// room that was left above it comes on top of the window. After a line of a third of a page
@@ -535,7 +533,8 @@ mod tests {
         );
     }
 
-    /// P18 keepafter, keepexact, keepforty: after a kept run longer than a page the grid starts afresh.
+    /// P18 keepexact, keepforty: after a kept run higher than the window the grid starts afresh. One that is
+    /// higher than the paper has room for, which WriteNow prints beyond it (keepafter), is not kept.
     #[test]
     fn kept_runs() {
         let pages = |kept: Range<usize>| {
@@ -543,7 +542,9 @@ mod tests {
             lines[kept.start - 1..kept.end - 1].iter_mut().for_each(|l| l.kept = Some(Kept { run: 0 }));
             summary(&paginate(&lines, &[], &LETTER))
         };
-        assert_eq!(pages(20..71), [(19, 80.0), (51, -12.0), (39, 84.0), (39, 84.0), (40, 76.0), (12, 78.0)]);
+        assert_eq!(pages(20..71), pages(200..200));
+        assert_eq!(pages(20..65), [(19, 80.0), (45, 36.0), (39, 84.0), (39, 84.0), (40, 76.0), (18, 78.0)]);
+        assert_eq!(pages(20..66), pages(200..200));
         assert_eq!(pages(20..59), [(19, 80.0), (39, 84.0), (39, 84.0), (40, 76.0), (39, 84.0), (24, 74.0)]);
         assert_eq!(pages(20..60), [(19, 80.0), (40, 76.0), (39, 84.0), (39, 84.0), (40, 76.0), (23, 78.0)]);
     }
@@ -775,9 +776,9 @@ mod tests {
                 let ours: Vec<(usize, f64)> = pages.iter().map(|p| (p.lines.len(), p.top - offset)).collect();
                 let mut theirs: Vec<(usize, f64)> = printed.into_iter().zip(clips).collect();
                 if experiment == "P15" && stem == "keeplong" {
-                    // The page of a kept run longer than a page draws no clip.
-                    let clip = theirs[1].1;
-                    theirs = vec![theirs[0], (printed_lines(&ps)[1].len(), ours[1].1), (30, clip)];
+                    // WriteNow has the 51 kept lines on one page, beyond the paper; here all are on it.
+                    theirs = ours.clone();
+                    assert_eq!(ours.iter().map(|page| page.0).collect::<Vec<_>>(), [39, 39, 22]);
                 }
                 if ours != theirs {
                     failures

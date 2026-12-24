@@ -998,9 +998,9 @@ mod tests {
     const P20: &str = "early low edge lowkept edgekept nearkept two two25 pair longlow new newlow newlong \
         newpair newedit tall colsleft colsright";
 
-    /// Without mid, tall and taller, with lines off the paper (`paginate::section`).
+    /// Without mid, tall, taller, keepafter and keepfirst, with lines off the paper (`paginate::section`, `runs`).
     const P18: &str = "colone coltwo colthree collast pagetwo pagelast colpage note notelast notelong notes \
-                       bands keep huge midlow keepafter keepfirst keepexact keepforty \
+                       bands keep huge midlow keepexact keepforty \
                        notethree noteruled notefirst notewidths notenarrow hugelast hugebreak";
 
     const P21: &str =
