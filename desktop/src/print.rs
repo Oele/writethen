@@ -14,7 +14,7 @@ use crate::window::Window;
 pub struct Printing {
     /// What was chosen in the dialog the last time: the printer above all.
     pub settings: RefCell<Option<PrintSettings>>,
-    /// A self-test prints without the dialog too.
+    /// The self-test prints without the dialog where that is not the program's own.
     pub unasked: Cell<bool>,
 }
 
@@ -46,6 +46,15 @@ fn sheet(width: f64, height: f64) -> PageSetup {
         set(&sheet, 0., Unit::Points);
     }
     sheet
+}
+
+/// WebKitGTK asks GTK whether to turn the pages of a sheet that lies, which GTK wants for a printer.
+/// Since version 2.46 it turns them the wrong way, so that nothing of them is on the paper. It gets
+/// this answer in place of GTK's, as a program's functions go before those of its libraries; CUPS
+/// turns such a page itself, as it does for other programs.
+#[unsafe(no_mangle)]
+extern "C" fn gtk_print_job_get_rotate(_: *const std::ffi::c_void) -> std::ffi::c_int {
+    0
 }
 
 impl Printing {

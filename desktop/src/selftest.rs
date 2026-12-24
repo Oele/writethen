@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gtk::prelude::*;
-use gtk::{ResponseType, gdk, gio, glib};
+use gtk::{ResponseType, gdk, gdk_pixbuf, gio, glib};
 use serde_json::{Value, json};
 
 use crate::clipboard;
@@ -742,19 +742,19 @@ impl Test {
         unsafe { from.destroy() };
     }
 
-    /// Prints to a file: its pages and their size in points, as pdfinfo tells them.
-    async fn printed(&self, window: &Rc<Window>, name: &str) -> (String, PathBuf) {
-        let file = self.folder.join(name);
+    /// Prints to a file: its pages and their size in points, as pdfinfo tells them, and whether there is
+    /// something on the first.
+    async fn printed(&self, window: &Rc<Window>, name: &str) -> (String, bool) {
+        let file = self.folder.join(name).with_extension("pdf");
         let into = gtk::PrintSettings::new();
         into.set_printer("Print to File");
-        into.set(gtk::PRINT_SETTINGS_OUTPUT_FILE_FORMAT, Some("pdf"));
         into.set(gtk::PRINT_SETTINGS_OUTPUT_URI, Some(&glib::filename_to_uri(&file, None).unwrap()));
         *self.app.printing.settings.borrow_mut() = Some(into);
         self.front(window).await;
         self.press(&["ctrl+p"]).await;
         if !self.app.printing.unasked.get() {
             let dialog: gtk::Dialog = self.dialog("GtkPrintUnixDialog").await;
-            self.picture("print").await;
+            self.picture(&format!("print-{name}")).await;
             window.ask_to_close();
             pause(300).await;
             self.windows(1).await;
@@ -768,29 +768,36 @@ impl Test {
         let of = |what: &str| {
             told.lines().find_map(|line| line.strip_prefix(what)).unwrap_or("?").trim().to_owned()
         };
-        (format!("{} of {}", of("Pages:"), of("Page size:")), file)
-    }
-
-    async fn printing(&self, window: &Rc<Window>) {
-        let (pages, file) = self.printed(window, "letter.pdf").await;
-        self.expect(pages == "1 of 612 x 792 pts (letter)", &format!("printed: {pages}"));
-        let picture = self.folder.join("printed");
+        let drawn = file.with_extension("");
         let words = [
             "pdftoppm".as_ref(),
+            "-singlefile".as_ref(),
             "-r".as_ref(),
             "72".as_ref(),
             "-png".as_ref(),
             file.as_os_str(),
-            picture.as_ref(),
+            drawn.as_os_str(),
         ];
         self.expect(command(&words).await.is_ok(), "and drawn");
-        self.app.printing.unasked.set(true);
+        let picture = gdk_pixbuf::Pixbuf::from_file(drawn.with_extension("png"));
+        let ink = picture.is_ok_and(|page| page.read_pixel_bytes().iter().any(|part| *part < 99));
+        (format!("{} of {}", of("Pages:"), of("Page size:")), ink)
+    }
+
+    async fn printing(&self, window: &Rc<Window>) {
+        // In a Flatpak the dialog is the desktop's, which is not the program's to answer.
+        self.app.printing.unasked.set(Path::new("/.flatpak-info").exists());
+        let (pages, ink) = self.printed(window, "letter-printed").await;
+        self.expect(pages == "1 of 612 x 792 pts (letter)" && ink, &format!("printed: {pages}, ink: {ink}"));
         // A4 lying down, three pages.
         let setup = "writethen.act((s) => { s.setPageSetup({ ...s.pageSetup(), paperWidth: 842, paperHeight: 595 });
             s.say('key', 'alt+Down'); s.call('insert', 2); s.say('type', 'Two'); s.call('insert', 2); s.say('type', 'Three'); }), 1";
         self.page(window, "A4 lying down", setup, json!(1)).await;
-        let (pages, _) = self.printed(window, "a4.pdf").await;
-        self.expect(pages.starts_with("3 of 84") && pages.contains(" x 595"), &format!("printed: {pages}"));
+        let (pages, ink) = self.printed(window, "a4-printed").await;
+        self.expect(
+            pages.starts_with("3 of 84") && pages.contains(" x 595") && ink,
+            &format!("printed: {pages}, ink: {ink}"),
+        );
         let undo = "writethen.act((s) => { for (let k = 0; k < 9 && s.call('changed'); k++) s.call('revert'); }), writethen.session.call('changed')";
         self.page(window, "Revert to Saved", undo, json!(0)).await;
         self.menu(window, "File", "Print Preview").await;
