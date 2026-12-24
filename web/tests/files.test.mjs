@@ -292,11 +292,16 @@ pageTest("Save As Default Document", async (tab) => {
   await tab.type("Ann");
   await tab.shows("Dear Ann,\nYours");
   assert.deepEqual(await tab.pieces((p) => p.style), [1, 1]);
+  // A text file looks as what one would type there, without its words.
+  await tab.choose("#file", "note.txt", "Milk");
+  await tab.answer("No");
+  await tab.answer("Don’t Save");
+  await tab.shows("Milk");
+  assert.deepEqual(await tab.pieces((p) => p.style), [1]);
 
   await tab.menu("File", "Save As Default Document");
   await tab.answer("Restore Original");
   await tab.menu("File", "New");
-  await tab.answer("Don’t Save");
   await tab.shows("");
 });
 

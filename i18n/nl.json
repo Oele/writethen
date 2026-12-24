@@ -353,7 +353,9 @@
     "Footer, {1}": "Voettekst, {1 unit}",
     "The page cannot be set up that way.": "Zo kan de pagina niet worden ingesteld.",
     "Are you sure you want to change the page wrap factor?": "Weet je zeker dat je de vrije ruimte onderaan de pagina wilt wijzigen?",
-    "The column width is narrower than it used to be.  You may want to reduce your left and right ruler margins.": "De kolom is smaller dan eerst. Misschien wil je de linker- en rechtermarge op de liniaal kleiner maken."
+    "The column width is narrower than it used to be.  You may want to reduce your left and right ruler margins.": "De kolom is smaller dan eerst. Misschien wil je de linker- en rechtermarge op de liniaal kleiner maken.",
+    "There is hardly any room left for the text between its margins. Drag the margins on the ruler further apart, or choose fewer columns or larger paper.": "Er is bijna geen ruimte meer voor de tekst tussen de marges. Sleep de marges op de liniaal verder uit elkaar, of kies minder kolommen of groter papier.",
+    "A table or a picture is wider than this paper, and what is beyond the edge will not be printed. Make it narrower, or choose larger paper.": "Een tabel of afbeelding is breder dan dit papier, en wat buiten de rand valt wordt niet afgedrukt. Maak die smaller, of kies groter papier."
   },
   "Saving and opening": {
     "Untitled": "Naamloos",

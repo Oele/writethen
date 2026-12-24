@@ -31,6 +31,7 @@ use writethen_core::navigate::Selection;
 use writethen_core::pict::{self, Layer, Picture};
 use writethen_core::place::WindowPlace;
 use writethen_core::print::{self, Part};
+use writethen_core::region::Region;
 use writethen_core::rtf_read::{self, Image};
 use writethen_core::ruler::{Change, DragKey};
 use writethen_core::screen::Beside;
@@ -156,10 +157,36 @@ impl Pictures {
     }
 }
 
-/// A new, empty document.
+/// A new, empty document as WriteNow makes it.
 #[unsafe(no_mangle)]
 pub extern "C" fn wt_session_new(metrics: WtMetrics) -> *mut WtSession {
     start(Session::new(ShellMetrics::new(metrics)))
+}
+
+/// A new, empty document for a region, the two letters of a country: with its paper, and margins of an inch or
+/// 2.5 cm.
+///
+/// # Safety
+/// `region` must be a NUL-terminated string, or null for WriteNow's.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_session_new_for(region: *const c_char, metrics: WtMetrics) -> *mut WtSession {
+    start(Session::open(Document::for_region(unsafe { self::region(region) }), ShellMetrics::new(metrics)))
+}
+
+/// Whether a region measures in centimetres, for a ruler that nobody has chosen the unit of.
+///
+/// # Safety
+/// `region` must be a NUL-terminated string, or null for WriteNow's.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_region_has_centimetres(region: *const c_char) -> bool {
+    unsafe { self::region(region) }.centimetres
+}
+
+unsafe fn region(code: *const c_char) -> Region {
+    if code.is_null() {
+        return Region::US;
+    }
+    Region::of(&unsafe { CStr::from_ptr(code) }.to_string_lossy())
 }
 
 /// Opens a WriteNow document from its bytes (the data fork), with the window where it was when it was
@@ -224,32 +251,62 @@ pub unsafe extern "C" fn wt_session_new_from(
     len: usize,
     metrics: WtMetrics,
 ) -> *mut WtSession {
-    if data.is_null() {
-        return std::ptr::null_mut();
-    }
-    let bytes = unsafe { std::slice::from_raw_parts(data, len) };
-    writethen_core::wn::read(bytes).map_or(std::ptr::null_mut(), |doc| {
-        // Only the selection: how far the default document was scrolled does not count (DD1).
-        let selection = writethen_core::wn::place(bytes).map(|at| at.in_main_text());
-        let at = WindowPlace::start(&doc.paper);
-        let at = WindowPlace { selection: selection.unwrap_or(at.selection), ..at };
+    unsafe { default_document(data, len) }.map_or(std::ptr::null_mut(), |(doc, at)| {
         start(Session::open_at(doc, ShellMetrics::new(metrics), &at))
     })
 }
 
+/// The default document, and where its insertion point is.
+unsafe fn default_document(data: *const u8, len: usize) -> Option<(Document, WindowPlace)> {
+    if data.is_null() {
+        return None;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(data, len) };
+    let doc = writethen_core::wn::read(bytes).ok()?;
+    // Only the selection: how far the default document was scrolled does not count (DD1).
+    let selection = writethen_core::wn::place(bytes).map(|at| at.in_main_text());
+    let at = WindowPlace::start(&doc.paper);
+    let at = WindowPlace { selection: selection.unwrap_or(at.selection), ..at };
+    Some((doc, at))
+}
+
 /// Opens a text file, given as UTF-8, as a new document. Each line is a paragraph, or, with
-/// `line_breaks` not 0, only an empty line parts paragraphs (WriteNow asks which).
+/// `line_breaks` not 0, only an empty line parts paragraphs (WriteNow asks which). It gets a region's paper
+/// and margins, as `wt_session_new_for` has it.
 ///
 /// # Safety
-/// `text` must be a NUL-terminated string.
+/// `text` must be a NUL-terminated string, and `region` one or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_session_open_text(
     text: *const c_char,
     line_breaks: i32,
+    region: *const c_char,
     metrics: WtMetrics,
 ) -> *mut WtSession {
     let Some(doc) = (unsafe { text_document(text, line_breaks) }) else { return std::ptr::null_mut() };
-    start(Session::open(doc, ShellMetrics::new(metrics)))
+    let (new, metrics) = (Document::for_region(unsafe { self::region(region) }), ShellMetrics::new(metrics));
+    let at = WindowPlace::start(&new.paper);
+    start(Session::open_text_like(new, &at, doc, metrics))
+}
+
+/// The same for who has a default document, from the bytes `wt_default_document` gave: the text looks as what
+/// one would type in a new document. Null if they cannot be read.
+///
+/// # Safety
+/// `data` must point at `len` readable bytes and `text` be a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_session_open_text_like(
+    data: *const u8,
+    len: usize,
+    text: *const c_char,
+    line_breaks: i32,
+    metrics: WtMetrics,
+) -> *mut WtSession {
+    let default = unsafe { default_document(data, len) };
+    let Some(((like, at), doc)) = default.zip(unsafe { text_document(text, line_breaks) }) else {
+        return std::ptr::null_mut();
+    };
+    start(Session::open_text_like(like, &at, doc, ShellMetrics::new(metrics)))
 }
 
 unsafe fn text_document(text: *const c_char, line_breaks: i32) -> Option<Document> {
@@ -3646,6 +3703,37 @@ mod tests {
     }
 
     #[test]
+    fn regions() {
+        unsafe {
+            let paper = |s: *mut WtSession| {
+                let mut w = WtPageSetup::default();
+                wt_page_setup(s, &mut w);
+                let own = wt_default_document(s, &mut 0) as *const u8;
+                assert!(!own.is_null());
+                wt_session_free(s);
+                (w.paper_width, w.paper_height)
+            };
+            assert_eq!(paper(wt_session_new_for(c"US".as_ptr(), metrics())), (612.0, 792.0));
+            assert_eq!(paper(wt_session_new_for(std::ptr::null(), metrics())), (612.0, 792.0));
+            assert_eq!(paper(wt_session_new_for(c"NL".as_ptr(), metrics())), (595.0, 842.0));
+            assert_eq!(
+                paper(wt_session_open_text(c"One".as_ptr(), 0, c"NL".as_ptr(), metrics())),
+                (595.0, 842.0)
+            );
+            let default = wt_session_new_for(c"NL".as_ptr(), metrics());
+            let mut len = 0;
+            let bytes = wt_default_document(default, &mut len);
+            let like = wt_session_open_text_like(bytes, len, c"One".as_ptr(), 0, metrics());
+            assert!(take(wt_reading_json(like)).contains("One"));
+            assert_eq!(paper(like), (595.0, 842.0));
+            assert!(wt_session_open_text_like(bytes, 3, c"One".as_ptr(), 0, metrics()).is_null());
+            wt_session_free(default);
+            assert!(wt_region_has_centimetres(c"CA".as_ptr()));
+            assert!(!wt_region_has_centimetres(c"US".as_ptr()));
+        }
+    }
+
+    #[test]
     fn page_setup() {
         let s = wt_session_new(metrics());
         unsafe {
@@ -3755,7 +3843,7 @@ mod tests {
             doc.body.paragraphs.iter().map(|p| p.text()).collect::<Vec<_>>().join("\n")
         };
         unsafe {
-            let source = wt_session_open_text(c"Two\nlines".as_ptr(), 0, metrics());
+            let source = wt_session_open_text(c"Two\nlines".as_ptr(), 0, std::ptr::null(), metrics());
             assert_eq!(text(source), "Two\nlines");
             let mut len = 0;
             let bytes = wt_save(source, &mut len);
@@ -3871,9 +3959,15 @@ mod tests {
             let letter = wt_session_open_text(
                 c"«DATA people»«ASK Word =?Which»«Word» «Name»«Street»".as_ptr(),
                 0,
+                std::ptr::null(),
                 metrics(),
             );
-            let data = wt_session_open_text(c"Name\tCity\nAnn\tParis\nBob\tRome".as_ptr(), 0, metrics());
+            let data = wt_session_open_text(
+                c"Name\tCity\nAnn\tParis\nBob\tRome".as_ptr(),
+                0,
+                std::ptr::null(),
+                metrics(),
+            );
             let mut len = 0;
             let bytes = wt_save(data, &mut len);
             assert_eq!(take(wt_field_names(bytes, len)), r#"["name","city"]"#);

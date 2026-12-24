@@ -502,6 +502,19 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(session.format.ruler.ticks, 5)
     }
 
+    func testTheRegion() {
+        let paper = { (session: Session) in [session.pageSetup.paperWidth, session.pageSetup.paperHeight] }
+        XCTAssertEqual(paper(Session(measurer: Even())), [612, 792])
+        let own = Session(measurer: Even(), region: "NL")
+        XCTAssertEqual(paper(own), [595, 842])
+        XCTAssertEqual(paper(Session(text: "One", lineBreaks: false, measurer: Even(), region: "NL")), [595, 842])
+        let like = Session(text: "One", lineBreaks: false, like: own.defaultDocument, measurer: Even())
+        XCTAssertEqual(like.map(paper), [595, 842])
+        XCTAssertEqual(like?.view.lines[0].pieces.map(\.text), ["One"])
+        XCTAssertTrue(Session.hasCentimetres("NL"))
+        XCTAssertFalse(Session.hasCentimetres("US"))
+    }
+
     func testTheSpacingButtons() {
         let session = Session(measurer: Even())
         session.type("Alpha")

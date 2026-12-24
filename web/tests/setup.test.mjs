@@ -5,6 +5,8 @@ const setup = (tab) => tab.page.evaluate(() => window.writethen.session.pageSetu
 const page = (tab) => tab.menu("File", "Page Setup…");
 const NARROWER = "The column width is narrower than it used to be.  You may want to reduce your left and right ruler margins.";
 
+const HARDLY = "There is hardly any room left for the text between its margins. Drag the margins on the ruler further apart, or choose fewer columns or larger paper.";
+
 pageTest("Page Setup: paper, binding margins and heights", async (tab) => {
   await tab.type("Alpha");
   const before = await setup(tab);
@@ -20,14 +22,73 @@ pageTest("Page Setup: paper, binding margins and heights", async (tab) => {
   await tab.answer("OK");
   await tab.asked("Are you sure you want to change the page wrap factor?");
   await tab.answer("OK");
-  await tab.asked(NARROWER);
-  await tab.answer("OK");
+  // The margins went along: there is nothing to say.
+  await tab.asked(null);
   await becomes("the settings", () => setup(tab), {
     ...before, paperWidth: 595, paperHeight: 842, bindingLeft: 36, alternate: 1, fixedBands: 1, header: 108, wrap: 30,
   });
   // On the screen the page is narrower by the binding margins (spec/printing.md).
   await becomes("the page in the window", async () => (await tab.view()).pages[0].width, 595 - 36);
 });
+
+pageTest("Page Setup: narrower columns, and what is told of them", async (tab) => {
+  const columns = async (n) => {
+    await page(tab);
+    await tab.field("Columns").fill(n);
+    await tab.answer("OK");
+  };
+  await columns("3");
+  await tab.asked(HARDLY);
+  await tab.answer("OK");
+  await columns("1");
+  await tab.asked(null);
+  await tab.look("Classic");
+  await columns("2");
+  await tab.asked(NARROWER);
+  await tab.answer("OK");
+});
+
+// Where the language and the clock are, the paper and the unit; the last has a browser that was never set.
+for (const [locale, timezoneId, paper, ticks, left, right] of [
+  ["en-NL", "Europe/Amsterdam", [595, 842], 5, 70, 524],
+  ["en-US", "Europe/Amsterdam", [595, 842], 5, 70, 524],
+  ["en-CA", "America/Toronto", [612, 792], 5, 70, 541],
+  ["en-US", "Asia/Manila", [612, 792], 8, 72, 540],
+]) {
+  pageTest(`a new document in ${locale} and ${timezoneId}: its paper, margins and unit`, async (tab) => {
+    const shown = async () => {
+      const [{ paperWidth, paperHeight }, ruler] = [await setup(tab), await tab.ruler()];
+      return [paperWidth, paperHeight, ruler.ticks, ruler.left, ruler.right];
+    };
+    assert.deepEqual(await shown(), [...paper, ticks, left, right]);
+    await tab.menu("File", "New");
+    assert.deepEqual(await shown(), [...paper, ticks, left, right]);
+  }, { locale, timezoneId });
+}
+
+pageTest("Preferences: a unit of one's own, and the usual one again", async (tab) => {
+  const unit = async (label) => {
+    await tab.menu("File", "WriteThen Preferences…");
+    await tab.field("Ruler increments").selectOption({ label });
+    await tab.answer("OK");
+  };
+  const ticks = async () => (await tab.ruler()).ticks;
+  await tab.look("Classic");
+  assert.equal(await ticks(), 5, "another choice leaves it as it was");
+  await unit("Inches");
+  await becomes("inches", ticks, 8);
+  await tab.reload();
+  assert.equal(await ticks(), 8);
+  await unit("Centimeters");
+  await becomes("centimetres", ticks, 5);
+  assert.equal(await tab.page.evaluate(() => JSON.parse(localStorage["writethen.preferences"]).unit), null);
+  // Kept before a region counted: true is a choice, false may be none.
+  for (const [centimetres, zone] of [[false, 5], [true, 5]]) {
+    await tab.page.evaluate((centimetres) => localStorage.setItem("writethen.preferences", JSON.stringify({ centimetres })), centimetres);
+    await tab.reload();
+    assert.equal(await ticks(), zone);
+  }
+}, { locale: "en-NL", timezoneId: "Europe/Amsterdam" });
 
 pageTest("Page Setup: Cancel, and a page wrap factor taken back", async (tab) => {
   const before = await setup(tab);

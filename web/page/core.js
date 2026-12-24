@@ -1,5 +1,7 @@
 // The core as WebAssembly: strings in and out, and text measured with the browser's fonts.
 
+import { region } from "./region.js";
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const BOLD = 1, ITALIC = 2, OUTLINE = 8, SHADOW = 16, CONDENSE = 32, EXTEND = 64;
@@ -270,8 +272,13 @@ export async function loadCore(url, stopped) {
     static languages() {
       return JSON.parse(take(wasm.wt_languages_json()));
     }
+    /** A new, empty document, on the paper that people have here. */
     static create() {
-      return new Session(wasm.web_new());
+      return new Session(withString(region(), (p) => wasm.web_new(p)));
+    }
+    /** Whether people here measure in centimetres. */
+    static centimetres() {
+      return !!withString(region(), (p) => wasm.wt_region_has_centimetres(p));
     }
     /** A list for `setWords`, from a text with a word on each line. */
     static words(text) {
@@ -321,7 +328,12 @@ export async function loadCore(url, stopped) {
       return true;
     }
     static openText(text, breaks) {
-      return new Session(withString(text, (p) => wasm.web_open_text(p, breaks ? 1 : 0)));
+      return new Session(withString(text, (p) => withString(region(), (r) => wasm.web_open_text(p, breaks ? 1 : 0, r))));
+    }
+    /** The same as a new document after the default one, given its bytes; null if those cannot be read. */
+    static openTextLike(like, text, breaks) {
+      const at = withBytes(like, (d, n) => withString(text, (p) => wasm.web_open_text_like(d, n, p, breaks ? 1 : 0)));
+      return at ? new Session(at) : null;
     }
     close() {
       wasm.wt_session_free(this.at);

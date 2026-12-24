@@ -111,6 +111,8 @@ export const host = start ? {
   saveAs: (name, types) => told({ ask: "save-as", name, types }),
   /** Puts bytes there; with `own` it is the document's file from then on. */
   write: ({ file }, bytes, own) => put({ ask: "write", file, own }, bytes),
+  /** The region that the system was set to, as in "NL", or "". */
+  region: () => start.region,
   kept: async (name) => (await (await ask({ ask: "kept", name }))?.text()) ?? null,
   fonts: () => told({ ask: "fonts" }),
   /** Whether the web view leaves a screen reader without some of what the page tells it (reader.js). */

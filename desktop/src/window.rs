@@ -265,11 +265,14 @@ impl Window {
     ) {
         let kept: Map<String, Value> =
             AT_START.iter().filter_map(|name| Some(((*name).into(), app.kept.get(name)?.into()))).collect();
+        // The self-test measures US Letter, wherever it runs.
+        let region = if app.trial { "US".to_owned() } else { system::region() };
         let told = json!({
             "kept": kept,
             "untitled": app.untitled(),
             "languages": app.languages,
             "mute": system::MUTE,
+            "region": region,
         });
         let mut start = format!("window.writethenHost = {told};");
         if app.trial {

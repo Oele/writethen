@@ -379,6 +379,11 @@ pub struct PageSetup {
 /// The alert after a Page Setup that makes the columns narrower (P8, P12).
 const NARROWER: &str = "The column width is narrower than it used to be.  You may want to reduce your left \
                         and right ruler margins.";
+/// What is told instead in today's habits, and only where something has to be done (docs/deviations.md).
+const NO_ROOM: &str = "There is hardly any room left for the text between its margins. Drag the margins on the ruler \
+                       further apart, or choose fewer columns or larger paper.";
+const BEYOND_THE_PAPER: &str = "A table or a picture is wider than this paper, and what is beyond the edge will not be \
+                                printed. Make it narrower, or choose larger paper.";
 
 /// The Find/Replace window (spec/dialogs.md, spec/find.md).
 #[derive(Clone, Debug, Default)]
@@ -659,13 +664,35 @@ impl<M: Metrics> Session<M> {
         session
     }
 
+    /// Opens a text file that is to look like the user's default document, whose selection is `at`: with its paper and
+    /// styles, and in the font and with the ruler that typing there would have. Its words, headers and notes stay out.
+    pub fn open_text_like(document: Document, at: &WindowPlace, text: Document, metrics: M) -> Session<M> {
+        let mut like = Session::open_at(document, metrics, at);
+        let chars = like.typing_format();
+        let format = like.story.paragraphs[like.selection.start().paragraph].format.clone();
+        let mut doc =
+            Document { paper: like.paper, styles: like.rest.styles, body: text.body, ..Document::default() };
+        doc.numbering = like.rest.numbering;
+        if !doc.paper.fixed_bands {
+            // They were as high as its own needed.
+            (doc.paper.header, doc.paper.footer) = (Paper::LETTER.header, Paper::LETTER.footer);
+        }
+        for p in &mut doc.body.paragraphs {
+            p.format = format.clone();
+            p.change_format_on(0, |_| chars.clone());
+        }
+        like.metrics.fractional = doc.paper.fractional;
+        Session::open(doc, like.metrics.metrics)
+    }
+
     /// File ▸ Page Setup's settings.
     pub fn page_setup(&self) -> PageSetup {
         PageSetup { paper: self.paper, numbering: self.rest.numbering }
     }
 
     /// OK in File ▸ Page Setup. False, with nothing changed, for a Page Wrap Factor that WriteNow
-    /// refuses (P9: 6 to 64 points are taken) or a Ruler Reduction (D3 clean: 25 to 400). A narrower column brings an alert (P8, P12).
+    /// refuses (P9: 6 to 64 points are taken) or a Ruler Reduction (D3 clean: 25 to 400). A narrower column brings an
+    /// alert (P8, P12); in today's habits only one that leaves too little room.
     /// Turning Set Header/Footer Height off gives header and footer the room a new document has,
     /// or what they need (P17 unsethf; with more in them than that, assumed). It is a step for Undo
     /// (US1 nsetup, US4).
@@ -711,10 +738,35 @@ impl<M: Metrics> Session<M> {
             self.paper.footer = room(self.paper.footer, footer);
         }
         if self.paper.column_width() < before.column_width() {
-            self.alert = Some(NARROWER.to_owned());
+            self.alert = match self.habits {
+                Habits::WriteNow => Some(NARROWER.to_owned()),
+                Habits::Today => {
+                    let (now, then) = (self.paper.column_width(), before.column_width());
+                    self.too_narrow(now).filter(|told| self.too_narrow(then) != Some(told)).map(str::to_owned)
+                }
+            };
         }
         self.end_step();
         true
+    }
+
+    /// What is wrong with the main text in columns of this width: margins with less than an inch between them, or a
+    /// table or a picture that goes beyond the column.
+    fn too_narrow(&self, column: Twips) -> Option<&'static str> {
+        let story = self.now(Home::Body);
+        let paragraphs = &story.paragraphs;
+        let room = |f: &ParaFormat| (column - f.left_margin - f.right_margin).0;
+        if paragraphs.iter().any(|p| room(&p.format) < Twips::inches(1).0) {
+            return Some(NO_ROOM);
+        }
+        let column = column.as_points();
+        let beyond = |p: &Paragraph| {
+            let table =
+                p.table_before.as_deref().is_some_and(|t| t.left(column) + f64::from(t.rect.right) > column);
+            let left = p.format.left_margin.min(p.format.first_line).as_points();
+            table || p.runs().iter().any(|r| r.graphic.as_ref().is_some_and(|g| left + g.width() > column))
+        };
+        paragraphs.iter().any(beyond).then_some(BEYOND_THE_PAPER)
     }
 
     /// Another Ruler Reduction: every ruler goes along, the styles' too (D3 again, mixed).

@@ -134,6 +134,7 @@ const NOT_SHOWN: &[&str] = &[
     "Own Words.txt",
     "Picture {1}.png",
     "PlainFontMenu",
+    "RulerUnit",
     "StraightQuotationMarks",
     "TXT.rtf",
     "SpellingLanguage",

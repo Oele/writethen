@@ -60,10 +60,13 @@ fn metrics() -> WtMetrics {
     WtMetrics { context: std::ptr::null_mut(), advance, vertical, cluster_advance: Some(cluster_advance) }
 }
 
-/// A new, empty document.
+/// A new, empty document for a region: see `wt_session_new_for`.
+///
+/// # Safety
+/// `region` must be a NUL-terminated string.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_new() -> *mut WtSession {
-    writethen_ffi::wt_session_new(metrics())
+pub unsafe extern "C" fn web_new(region: *const c_char) -> *mut WtSession {
+    unsafe { writethen_ffi::wt_session_new_for(region, metrics()) }
 }
 
 /// Opens a WriteNow 4 document; null if it cannot be read.
@@ -87,10 +90,28 @@ pub unsafe extern "C" fn web_new_from(data: *const u8, len: usize) -> *mut WtSes
 /// Opens a text file: see `wt_session_open_text`.
 ///
 /// # Safety
-/// `text` must be a NUL-terminated string.
+/// `text` and `region` must be NUL-terminated strings.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_open_text(text: *const c_char, line_breaks: i32) -> *mut WtSession {
-    unsafe { writethen_ffi::wt_session_open_text(text, line_breaks, metrics()) }
+pub unsafe extern "C" fn web_open_text(
+    text: *const c_char,
+    line_breaks: i32,
+    region: *const c_char,
+) -> *mut WtSession {
+    unsafe { writethen_ffi::wt_session_open_text(text, line_breaks, region, metrics()) }
+}
+
+/// The same as a new document after the default one: see `wt_session_open_text_like`.
+///
+/// # Safety
+/// `data` must point at `len` bytes from `web_alloc`, and `text` be a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_open_text_like(
+    data: *const u8,
+    len: usize,
+    text: *const c_char,
+    line_breaks: i32,
+) -> *mut WtSession {
+    unsafe { writethen_ffi::wt_session_open_text_like(data, len, text, line_breaks, metrics()) }
 }
 
 /// Opens an RTF file: see `wt_rtf_open`.

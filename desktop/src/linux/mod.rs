@@ -50,6 +50,29 @@ pub const MUTE: bool = true;
 /// An option of WebKitGTK's JavaScript engine.
 const ENGINE: (&str, &str) = ("JSC_useConcurrentJIT", "0");
 
+/// The region that the system has its paper and measures of, by two letters, or nothing.
+pub fn region() -> String {
+    let set = |name: &&str| env::var(name).ok().filter(|value| !value.is_empty());
+    region_of(&["LC_ALL", "LC_PAPER", "LANG"].iter().find_map(set).unwrap_or_default())
+}
+
+/// That of a locale, as "NL" of "nl_NL.UTF-8".
+fn region_of(locale: &str) -> String {
+    let region = locale
+        .split(['.', '@'])
+        .next()
+        .and_then(|name| name.split_once('_'))
+        .map_or("", |(_, region)| region);
+    region.to_owned()
+}
+
+#[cfg(test)]
+#[test]
+fn regions() {
+    let locales = ["nl_NL.UTF-8", "en_US", "de_CH@euro", "C.UTF-8", "en", ""];
+    assert_eq!(locales.map(region_of), ["NL", "US", "CH", "", "", ""]);
+}
+
 /// What is to be done before anything else.
 pub fn prepare() {
     // In WebKitGTK 2.50 compiled WebAssembly keeps values below its stack, where a signal to the thread

@@ -9,7 +9,7 @@ import { asked } from "./site.mjs";
 export async function asProgram(tab) {
   const { page } = tab;
   asked.length = 0;
-  await page.addInitScript(() => (window.writethenHost = { kept: {} }));
+  await page.addInitScript(() => (window.writethenHost = { region: "US", kept: {} }));
   await page.reload();
   await tab.ready();
   return asked;

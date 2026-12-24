@@ -178,7 +178,7 @@ pageTest("who has Classic already is asked with that, and who has chosen by anot
 
 pageTest("in a program one window asks, which the program tells it", async (tab) => {
   const { page } = tab;
-  await page.addInitScript(() => (window.writethenHost = { kept: {} }));
+  await page.addInitScript(() => (window.writethenHost = { region: "US", kept: {} }));
   asked.length = 0;
   await tab.open();
   await becomes("the question", async () => asked.includes("asks-look"), true);

@@ -11,6 +11,12 @@ export function newDocument(Session) {
   return (start && Session.startingWith(bytesOf(start))) || Session.create();
 }
 
+/** A text file's document, which looks as a new one would. */
+export function textDocument(Session, text, breaks) {
+  const start = kept(KEPT);
+  return (start && Session.openTextLike(bytesOf(start), text, breaks)) || Session.openText(text, breaks);
+}
+
 /** Asks as WriteNow does. The way back to a document as WriteThen makes one is a button of its own:
     WriteNow has none. */
 export async function saveAsDefault(session, name) {

@@ -268,7 +268,7 @@ pageTest("a panel that opens is said, as the text keeps the keyboard", async (ta
 pageTest("in a program whose view tells a screen reader too little the page does it", async (tab) => {
   const { page } = tab;
   const told = [];
-  await page.addInitScript(() => (window.writethenHost = { kept: {}, mute: true }));
+  await page.addInitScript(() => (window.writethenHost = { region: "US", kept: {}, mute: true }));
   await page.route("**/host/**", async (route) => {
     const { ask } = JSON.parse(decodeURIComponent(route.request().url().split("/host/")[1]));
     if (ask === "say") told.push(route.request().postData());

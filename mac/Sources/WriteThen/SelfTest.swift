@@ -32,6 +32,8 @@ final class SelfTest {
             try? FileManager.default.removeItem(at: Recovery.folder)
             // Here alone; what whoever runs this has chosen stays.
             Look.isClassic = false
+            // US Letter and inches, wherever this Mac is.
+            Kept.region = "US"
             let zoom = Kept.zoom
             Kept.zoom = .percent(100)
             defer { Kept.zoom = zoom }
@@ -1662,6 +1664,26 @@ final class SelfTest {
         expect(after.first == "X" + text[0] && after.count == text.count, "a new document after it: \(after)")
         answer(.alertThirdButtonReturn)
         expect(try made() == ["X"], "Restore Original")
+        try paperOfTheRegion()
+    }
+
+    /// A new document and a text file's are on the paper that people have here, with their margins.
+    private func paperOfTheRegion() throws {
+        func margins(_ session: Session) -> [Double] {
+            let (setup, ruler) = (session.pageSetup, session.format.ruler)
+            return [setup.paperWidth, setup.paperHeight, ruler.left, ruler.right]
+        }
+        expect(margins(DefaultDocument.session()) == [612, 792, 72, 540], "US Letter: \(margins(DefaultDocument.session()))")
+        let kept = Kept.preferences
+        var usual = kept
+        usual.centimetres = false
+        Kept.preferences = usual
+        Kept.region = "NL"
+        defer { (Kept.region, Kept.preferences) = ("US", kept) }
+        expect(Kept.preferences.centimetres, "and centimetres elsewhere")
+        for session in [DefaultDocument.session(), DefaultDocument.session(text: "One\nTwo", lineBreaks: false)] {
+            expect(margins(session) == [595, 842, 70, 524], "A4: \(margins(session))")
+        }
     }
 
     /// The copy that is kept of a changed document, and what comes of one that a program left that was

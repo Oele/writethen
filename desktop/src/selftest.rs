@@ -659,8 +659,6 @@ impl Test {
         // Standing: WebKitGTK counts pages in whole pixels, and a sheet too many comes easily.
         let setup = "writethen.act((s) => s.setPageSetup({ ...s.pageSetup(), paperWidth: 595, paperHeight: 842 })), 1";
         self.page(window, "A4 standing", setup, json!(1)).await;
-        let narrower = "The column width is narrower than it used to be.  You may want to reduce your left and right ruler margins.";
-        self.answer(window, narrower, "OK").await;
         let printed = self.printed(window, "a4-standing-printed", Pages::All).await;
         self.came_out(window, &printed, 3, (595., 842.), 0).await;
         self.undone(window).await;
@@ -1549,6 +1547,7 @@ impl Test {
         let notes = self.newest(2).await;
         self.answer(&notes, "Does the text file “notes.txt” have line breaks inserted?", "Yes").await;
         self.page(&notes, "its lines are joined", TEXT, json!("One Two\n\nThree")).await;
+        self.paper_of_the_region(&notes).await;
         self.press(&["ctrl+w"]).await;
         self.windows(1).await;
         fs::write(self.folder.join("noise"), [0, 1, 2, 3]).unwrap();
@@ -1556,6 +1555,25 @@ impl Test {
         let noise = self.newest(2).await;
         self.answer(&noise, "“noise” is not a WriteNow document or a text file.", "OK").await;
         self.windows(1).await;
+    }
+
+    /// A new document is on the paper that people have where the system says the computer is.
+    async fn paper_of_the_region(&self, window: &Window) {
+        let region = system::region();
+        self.expect(
+            region.len() == 2 || region.is_empty() || region.len() == 3,
+            &format!("region: “{region}”"),
+        );
+        for (region, paper) in [("NL", [595, 842]), ("US", [612, 792])] {
+            let made = format!(
+                "writethenHost.region = '{region}', ((s) => {{
+                    const {{ paperWidth, paperHeight }} = s.pageSetup();
+                    s.close();
+                    return [paperWidth, paperHeight];
+                }})(writethen.session.constructor.create())"
+            );
+            self.page(window, &format!("a new document in {region}"), &made, json!(paper)).await;
+        }
     }
 
     pub async fn closing(&self, window: Rc<Window>) {

@@ -315,7 +315,7 @@ final class Document: NSDocument {
         } else if let text = TextFile.text(data), typeName != Self.writeNow || fileURL == nil {
             let name = fileURL?.lastPathComponent ?? displayName ?? "Text"
             guard let breaks = TextFile.askLineBreaks(name) else { throw CocoaError(.userCancelled) }
-            session = Session(text: text, lineBreaks: breaks, measurer: Fonts.shared)
+            session = DefaultDocument.session(text: text, lineBreaks: breaks)
             madeName = (name as NSString).deletingPathExtension
         } else {
             throw CocoaError(.fileReadCorruptFile)

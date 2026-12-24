@@ -3,19 +3,30 @@ import Core
 
 /// What WriteThen Preferences… sets, for every document and the next time too.
 enum Kept {
-    private static let (quotes, centimetres, drops) = ("StraightQuotationMarks", "Centimetres", "DropChangesByHand")
+    private static let (quotes, unit, drops) = ("StraightQuotationMarks", "RulerUnit", "DropChangesByHand")
+    /// Its key while the unit was kept for whoever had not chosen it too.
+    private static let once = "Centimetres"
     private static let (thick, look, plain) = ("ThickTextPointer", "ClassicAppearance", "PlainFontMenu")
+
+    /// Where the computer is, by the system's settings: a new document's paper and the ruler's unit go by it. SelfTest
+    /// has one of its own.
+    static var region = Locale.current.region?.identifier ?? ""
 
     static var preferences: Preferences {
         get {
             let kept = UserDefaults.standard
             return Preferences(
-                straightQuotes: kept.bool(forKey: quotes), centimetres: kept.bool(forKey: centimetres),
+                straightQuotes: kept.bool(forKey: quotes),
+                centimetres: kept.string(forKey: unit).map { $0 == "cm" }
+                    ?? (kept.bool(forKey: once) || Session.hasCentimetres(region)),
                 dropsChanges: kept.bool(forKey: drops))
         }
         set {
             UserDefaults.standard.set(newValue.straightQuotes, forKey: quotes)
-            UserDefaults.standard.set(newValue.centimetres, forKey: centimetres)
+            // Only another than is usual here.
+            let own = newValue.centimetres == Session.hasCentimetres(region) ? nil : newValue.centimetres ? "cm" : "in"
+            UserDefaults.standard.set(own, forKey: unit)
+            UserDefaults.standard.removeObject(forKey: once)
             UserDefaults.standard.set(newValue.dropsChanges, forKey: drops)
             for window in NSDocumentController.shared.documents.flatMap(\.windowControllers) {
                 (window as? DocumentWindowController)?.act { $0.set(newValue) }

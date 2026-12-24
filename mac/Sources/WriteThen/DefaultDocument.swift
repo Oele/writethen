@@ -15,7 +15,16 @@ enum DefaultDocument {
         if let kept = try? Data(contentsOf: file), let made = Session(startingWith: kept, measurer: Fonts.shared) {
             return made
         }
-        return Session(measurer: Fonts.shared)
+        return Session(measurer: Fonts.shared, region: Kept.region)
+    }
+
+    /// A text file's, which looks as a new one would.
+    static func session(text: String, lineBreaks: Bool) -> Session {
+        if let kept = try? Data(contentsOf: file),
+            let made = Session(text: text, lineBreaks: lineBreaks, like: kept, measurer: Fonts.shared) {
+            return made
+        }
+        return Session(text: text, lineBreaks: lineBreaks, measurer: Fonts.shared, region: Kept.region)
     }
 
     /// Asks as WriteNow does. The way back to a document as WriteThen makes one is a button of

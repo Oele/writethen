@@ -14,8 +14,8 @@ use windows::Win32::Foundation::{
     FILETIME, HWND, LPARAM, LRESULT, MAX_PATH, POINT, RECT, SYSTEMTIME, WPARAM,
 };
 use windows::Win32::Globalization::{
-    GetTimeFormatEx, GetUserPreferredUILanguages, MUI_LANGUAGE_NAME, SetProcessPreferredUILanguages,
-    TIME_NOSECONDS,
+    GetTimeFormatEx, GetUserDefaultGeoName, GetUserPreferredUILanguages, MUI_LANGUAGE_NAME,
+    SetProcessPreferredUILanguages, TIME_NOSECONDS,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWriteCreateFactory, IDWriteFactory,
@@ -64,6 +64,14 @@ pub use turns::{aside, pause, spawn, within};
 
 /// Whether the page is to tell a screen reader itself what its view does not. WebView2 leaves nothing out.
 pub const MUTE: bool = false;
+
+/// The country or region of the system's settings, by two letters; a number stands for more than one.
+pub fn region() -> String {
+    let mut name = [0; 8];
+    // SAFETY: it writes no more than there is room for, and says how much with the 0 at its end.
+    let len = unsafe { GetUserDefaultGeoName(&mut name) }.max(1) as usize;
+    String::from_utf16_lossy(&name[..len - 1])
+}
 
 /// What is to be done before anything else.
 pub fn prepare() {

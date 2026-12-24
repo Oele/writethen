@@ -7,7 +7,7 @@ import { texts } from "./pdf.mjs";
 async function inProgram(tab) {
   const { page } = tab;
   let print;
-  await page.addInitScript(() => (window.writethenHost = { kept: {}, sheet: {} }));
+  await page.addInitScript(() => (window.writethenHost = { region: "US", kept: {}, sheet: {} }));
   await page.route("**/host/**", async (route) => {
     const what = JSON.parse(decodeURIComponent(route.request().url().split("/host/")[1]));
     if (what.ask === "print") await print(what);

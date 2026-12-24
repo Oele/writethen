@@ -9,7 +9,7 @@ import {
   saveDialog, sizeDialog, tableDialog, windowsDialog,
 } from "./dialogs.js";
 import { buildClipboard } from "./clipboard.js";
-import { newDocument, saveAsDefault } from "./default.js";
+import { newDocument, saveAsDefault, textDocument } from "./default.js";
 import { buildFind } from "./find.js";
 import { findOthers } from "./fonts.js";
 import { Unreadable, contents, host } from "./host.js";
@@ -17,7 +17,7 @@ import { MAC, MOVED, OF_STYLES, moveOf, signOf } from "./keys.js";
 import { TOOLS, buildMenus } from "./menus.js";
 import { buildMerging } from "./merge.js";
 import { givePngs, pngOf } from "./png.js";
-import { applyPreferences, isLookChosen, keepPreferences, lookIsChosen, preferences, readPreferences } from "./preferences.js";
+import { applyPreferences, isLookChosen, keepPreferences, lookIsChosen, preferences, readPreferences, usualUnit } from "./preferences.js";
 import { preview, printDocument } from "./print.js";
 import { buildReader, buildVoice } from "./reader.js";
 import { FORMAT, buildRecovery } from "./recover.js";
@@ -38,6 +38,7 @@ readWords(Session, MAC);
 ending = lastWords();
 
 let session = newDocument(Session);
+usualUnit(Session.centimetres());
 applyPreferences(session);
 /** What a document is called that has no name yet. */
 let untitled = say(host?.untitled ?? "Untitled");
@@ -628,7 +629,7 @@ async function open(file) {
     return false;
   }
   const breaks = await askLineBreaks(file.name);
-  return breaks !== null && use(Session.openText(text, breaks), file.name.replace(/\.te?xt$/i, ""), null);
+  return breaks !== null && use(textDocument(Session, text, breaks), file.name.replace(/\.te?xt$/i, ""), null);
 }
 /** The day, if it is not today, and the time of a moment. */
 function moment(time) {

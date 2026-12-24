@@ -51,6 +51,11 @@ char *wt_say(const char *text, const char *context);
 typedef struct WtSession WtSession;
 
 WtSession *wt_session_new(WtMetrics metrics);
+/* The same for a region, a country's two letters as in "NL": on its paper, with margins of an inch or
+   2.5 cm. NULL is WriteNow's: US Letter. wt_region_has_centimetres: what the ruler has there until the
+   user chooses. */
+WtSession *wt_session_new_for(const char *region, WtMetrics metrics);
+bool wt_region_has_centimetres(const char *region);
 /* NULL if the bytes are not a WriteNow or MacWrite document. wt_is_older: whether they are one of
    WriteNow 2.2 or older, or of MacWrite, which opens as a new document that nobody has saved yet
    (spec/file-format-2.md, spec/macwrite.md). */
@@ -59,8 +64,12 @@ bool wt_is_older(const uint8_t *data, size_t len);
 /* A new document after the default one, from wt_default_document's bytes; NULL as above. */
 WtSession *wt_session_new_from(const uint8_t *data, size_t len, WtMetrics metrics);
 /* A text file, as UTF-8. Each line is a paragraph; with line_breaks not 0 its lines were broken by
-   hand, and only an empty line parts paragraphs. WriteNow asks which it is. */
-WtSession *wt_session_open_text(const char *text, int32_t line_breaks, WtMetrics metrics);
+   hand, and only an empty line parts paragraphs. WriteNow asks which it is. The document is as a new
+   one for the region; wt_session_open_text_like has it as one after the default document, from
+   wt_default_document's bytes, without that one's words; NULL if they cannot be read. */
+WtSession *wt_session_open_text(const char *text, int32_t line_breaks, const char *region, WtMetrics metrics);
+WtSession *wt_session_open_text_like(const uint8_t *data, size_t len, const char *text, int32_t line_breaks,
+                                     WtMetrics metrics);
 
 /* RTF, a file or what another program put on the clipboard (spec/import.md). wt_rtf_new: NULL if it is
    none. wt_rtf_image gives its PNG and JPEG pictures, from 0 until NULL; the shell decodes each and gives

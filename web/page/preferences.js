@@ -4,19 +4,30 @@ import { showAppearance } from "./appearance.js";
 import { keep, kept } from "./host.js";
 
 const [KEPT, CHOSEN] = ["writethen.preferences", "writethen.look-chosen"];
-/** `classic` is the look: Classic, or else Modern. */
-let now = { straight: false, centimetres: false, classic: false, thick: false, drop: false, plainFonts: false };
+/** `classic` is the look: Classic, or else Modern. `unit` is the ruler's, "cm" or "in" where the user wants another than is usual here. */
+let now = { straight: false, unit: null, classic: false, thick: false, drop: false, plainFonts: false };
+
+/** What people measure with here: see Session.centimetres. */
+let usual = false;
 
 /** Those that were kept: at first, and when another window has changed them. */
 export function readPreferences() {
-  try { now = { ...now, ...JSON.parse(kept(KEPT)) }; } catch { /* not ours */ }
+  try {
+    // `centimetres` was once kept for who had chosen it and for who had not.
+    const { centimetres, ...rest } = JSON.parse(kept(KEPT)) ?? {};
+    now = { ...now, ...(centimetres && { unit: "cm" }), ...rest };
+  } catch { /* not ours */ }
   show();
 }
-export const preferences = () => now;
+export function preferences() {
+  const { unit, ...rest } = now;
+  return { ...rest, centimetres: unit ? unit === "cm" : usual };
+}
+export const usualUnit = (centimetres) => (usual = centimetres);
 
-export function keepPreferences(chosen) {
+export function keepPreferences({ centimetres, ...chosen }) {
   if (chosen.classic !== now.classic) lookIsChosen();
-  now = chosen;
+  now = { ...chosen, unit: centimetres === usual ? null : centimetres ? "cm" : "in" };
   show();
   keep(KEPT, JSON.stringify(now));
 }
@@ -34,6 +45,6 @@ readPreferences();
 
 /** Tells a document's session. */
 export function applyPreferences(session) {
-  session.call("set_preferences", +now.straight, +now.centimetres, +now.drop);
+  session.call("set_preferences", +now.straight, +preferences().centimetres, +now.drop);
   session.call("set_habits", +!now.classic);
 }

@@ -170,6 +170,34 @@ fn the_clipboard_stays() {
     assert!(s.styles().numbers().any(|n| s.styles().get(n).unwrap().name == "Loud"));
 }
 
+/// Another paper: the right margin stays where it was from the edge, and only what no longer fits is told of.
+#[test]
+fn another_paper() {
+    let set = |s: &mut S, width: i32, columns: u8| {
+        let mut setup = s.page_setup();
+        (setup.paper.width, setup.paper.columns) = (Twips::points(width), columns);
+        assert!(s.set_page_setup(setup));
+        s.alert.take()
+    };
+    let mut s = today();
+    typed(&mut s, "One");
+    assert_eq!(set(&mut s, 595, 1), None);
+    assert_eq!(s.story.paragraphs[0].format.right_margin, Twips::inches(1));
+    assert_eq!(set(&mut s, 200, 1).as_deref(), Some(NO_ROOM));
+    // It was so before.
+    assert_eq!(set(&mut s, 190, 1), None);
+    assert_eq!(set(&mut s, 612, 1), None);
+    // One as wide as the text.
+    s.open_table_dialog();
+    s.insert_table();
+    assert_eq!(set(&mut s, 595, 1), None);
+    assert_eq!(set(&mut s, 500, 1).as_deref(), Some(BEYOND_THE_PAPER));
+    assert_eq!(set(&mut s, 595, 3).as_deref(), Some(NO_ROOM));
+    s.set_habits(Habits::WriteNow);
+    assert_eq!(set(&mut s, 612, 1), None);
+    assert_eq!(set(&mut s, 595, 1).as_deref(), Some(NARROWER));
+}
+
 /// Styles, the page setup and the boxes for even and odd pages, which WriteNow's Undo knows or not.
 #[test]
 fn everything_in_the_document_comes_back() {

@@ -14,11 +14,15 @@ public final class Session {
         (self.session, self.measured) = (session, measured)
     }
 
-    /// A new, empty document.
-    public convenience init(measurer: TextMeasurer) {
+    /// A new, empty document for a region, as in "NL": on its paper, with margins of an inch or 2.5 cm. Without one
+    /// it is WriteNow's.
+    public convenience init(measurer: TextMeasurer, region: String? = nil) {
         let measured = MeasuredText(measurer)
-        self.init(wt_session_new(measured.functions), measured)
+        self.init(wt_session_new_for(region, measured.functions), measured)
     }
+
+    /// Whether people in a region measure in centimetres.
+    public static func hasCentimetres(_ region: String) -> Bool { wt_region_has_centimetres(region) }
 
     /// Opens a document of WriteNow or MacWrite; nil if it cannot be read.
     public convenience init?(document: Data, measurer: TextMeasurer) {
@@ -45,10 +49,22 @@ public final class Session {
         self.init(session, measured)
     }
 
-    /// Opens a text file; with `lineBreaks` its lines were broken by hand.
-    public convenience init(text: String, lineBreaks: Bool, measurer: TextMeasurer) {
+    /// Opens a text file as a new document for a region; with `lineBreaks` its lines were broken by hand.
+    public convenience init(text: String, lineBreaks: Bool, measurer: TextMeasurer, region: String? = nil) {
         let measured = MeasuredText(measurer)
-        self.init(wt_session_open_text(text, lineBreaks ? 1 : 0, measured.functions), measured)
+        self.init(wt_session_open_text(text, lineBreaks ? 1 : 0, region, measured.functions), measured)
+    }
+
+    /// The same as a new document that starts with what another's `defaultDocument` was, without that one's words;
+    /// nil if it was not that.
+    public convenience init?(text: String, lineBreaks: Bool, like document: Data, measurer: TextMeasurer) {
+        let measured = MeasuredText(measurer)
+        let session = document.withUnsafeBytes {
+            wt_session_open_text_like(
+                $0.bindMemory(to: UInt8.self).baseAddress, $0.count, text, lineBreaks ? 1 : 0, measured.functions)
+        }
+        guard let session else { return nil }
+        self.init(session, measured)
     }
 
     deinit { wt_session_free(session) }

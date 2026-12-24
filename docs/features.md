@@ -32,7 +32,7 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 | Merge… | yes | yes | yes | part | Linux: as a Flatpak it asks for the data document. Web: a page cannot look for that, so it asks for each document that the letter names; the letters take the letter's place, as the page has one document. |
 | Merge Helper | yes | yes | yes | yes | |
 | Save As Default Document | yes | yes | yes | yes | With a button to go back to WriteThen's own, which WriteNow lacks. |
-| WriteNow Preferences… | part | part | part | part | It has the language, that of the spelling, the quotation marks, the ruler's unit, the pointer, what happens to changes by hand, the fonts in the Font menu, and Look & Feel. The others have rows under their subjects, or are for an old Mac. |
+| WriteNow Preferences… | part | part | part | part | It has the language, that of the spelling, the quotation marks, the ruler's unit, which is the region's until one chooses, the pointer, what happens to changes by hand, the fonts in the Font menu, and Look & Feel. The others have rows under their subjects, or are for an old Mac. |
 | Opening a document from the desktop | yes | yes | yes | part | Mac: from the Finder. Web: when it is installed as an application, in Chrome or Edge. |
 | Working without a network | yes | yes | yes | yes | Web: after the first visit. |
 | Bringing back what was not saved, after a crash, a power cut or a kill | yes | yes | yes | yes | WriteNow lacks it. A document with changes that are not saved has a copy, made a few seconds after a change and every half minute at the latest; it goes when the document is saved, closed without saving, or again as it was saved. The next start opens each copy as a changed document with its name, says so in a sentence, and can throw it away. On the web page and on Linux it is the same when only the core stops, by a fault: the page then asks it nothing more, and the copy opens in a new page or window. The copies stay on the computer: Mac: in `Application Support/WriteThen/Unsaved` in the user's Library, which backups pass over; Linux: in `~/.local/state/writethen/unsaved`; both for the user alone; Web: in the browser's storage for the page (IndexedDB), of which a private window may have none. Mac and Linux: Save goes to the document's old file if nobody has changed that since, else it asks for a name. |
@@ -239,7 +239,7 @@ The commands for styles are under Styles.
 | Print… | yes | yes | yes | yes | |
 | Print in the printer's full sharpness | yes | yes | yes | yes | Linux and web: but for a page with a picture that inverts what is under it, as some old QuickDraw pictures do. That one goes to the printer as a picture of 288 dots to the inch. |
 | Odd or even pages only, and reverse order | yes | yes | yes | part | Windows: on a tab of WriteThen's own in the dialog. Web: as far as the browser's dialog has them. |
-| Page Setup: paper, landscape, reduce or enlarge | yes | yes | yes | yes | |
+| Page Setup: paper, landscape, reduce or enlarge | yes | yes | yes | yes | A new document has the paper of the region: A4, or US Letter in North America and where else it is used. |
 | Page Setup: number of columns | yes | yes | yes | yes | |
 | Page Setup: starting page number | yes | yes | yes | yes | |
 | Page Setup: binding margins, alternating | yes | yes | yes | yes | |
