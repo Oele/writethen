@@ -1,31 +1,34 @@
-<h1>Styles</h1>
-<p>A style is a look with a name. Say that every heading in a report is in Helvetica 18, bold, with some room above it. You could set that by hand forty times. With a style called Heading you set it once; and when you would rather have 16 point, you change the style and all forty follow.</p>
-<p>There are two sorts. A <em>paragraph style</em> has a font, a size and so on, and a ruler: it is for whole paragraphs. A <em>character style</em> has no ruler and is for words within them.</p>
+<h1>Styles: one look with a name</h1>
+<p>You need styles only for longer texts. Say that a report has forty headings, all in 18 points and bold. You could set that forty times. Or you make a style, call it Heading, and use it forty times. If you would rather have 16 points later, you change the style, and all forty change.</p>
+<p>In WriteThen you find styles in the menu <em>Custom</em>. The menu Style is only for bold, italic and the like.</p>
 <h2>Make one</h2>
 <ol>
-<li>Make one paragraph look the way you want, with the menus and the ruler, and leave the insertion point in it.</li>
+<li>Make one paragraph look the way you want, and leave the insertion point in it.</li>
 <li>Choose <b>Custom ▸ Paragraph Styles ▸ New…</b>.</li>
 <li>Type a name, and click <i>OK</i>.</li>
 </ol>
-<figure><img src="pictures/style.png" width="478" alt="The panel for a new paragraph style: its name, a key, the style for the next paragraph, the style it is based on, and the definition in words."><figcaption>A new style. The definition on the right says in words what it does.</figcaption></figure>
-<p>While this panel is open, the menus Font, Size and Style and the ruler change the style, not the text. The panel has some more to choose, now or later:</p>
-<ul>
-<li><i>Key</i> gives the style a key of its own, so that you need no menu.</li>
-<li><i>Next paragraph use</i> says what comes after it. After a heading you want ordinary text, so choose Body Style there.</li>
-<li><i>Base this style on</i> makes a style that follows another one and differs from it only where you say so. The boxes under <i>Affects</i> show in what it differs.</li>
-</ul>
-<p><b>Custom ▸ Character Styles ▸ New…</b> does the same for words. In that panel the Style menu has two items more: a style that is <b>Style ▸ Opaque</b> takes away other looks, such as italics, and one that is <b>Style ▸ Transparent</b> leaves them there.</p>
+<figure><img src="pictures/style.png" width="478" alt="The panel for a new paragraph style: its name, a key, the style for the next paragraph, the style it is based on, and the definition in words."><figcaption>A new style. At the right it says in words what the style does.</figcaption></figure>
 <h2>Use it</h2>
-<p>Put the insertion point in a paragraph, or select several, and choose the style by its name in the menu Custom, or with its key. Once a document has a style of its own, there are also two pop-up menus at the bottom of the window, one for paragraphs and one for words. A new document has Body Style for the text, and styles for headers, footers, footnotes and tables.</p>
+<p>Click in a paragraph, or select several, and choose the style by its name in the menu Custom. Once you have made a style, two small menus stand at the bottom of the window as well. The first is for paragraphs, the second for words.</p>
 <h2>Change it</h2>
-<p>There are three ways, and in each of them all text in the style follows.</p>
+<ol>
+<li>Change one paragraph that has the style, by hand.</li>
+<li>With the insertion point in it, choose <b>Custom ▸ Add to Style</b>. The style now looks like that paragraph, and so does all its text.</li>
+</ol>
+<p>Or choose <b>Custom ▸ Edit/Delete Style…</b>, click the style in the list, and then <i>Edit…</i>. While the panel of a style is open, the menus Font, Size and Style and the ruler change the style, and not your text. Here you can give it another name too. <kbd>⌥</kbd> held down while you choose a style in the menu opens the same panel.</p>
+<p>What you changed by hand in one place, a word in italics for instance, stays as it is. The <a href="preferences.html">preferences</a> can change that.</p>
+<h2>More in the panel</h2>
 <ul>
-<li>Change one paragraph by hand, leave it selected, and choose <b>Custom ▸ Add to Style</b>. The style now looks like that paragraph.</li>
-<li>Choose <b>Custom ▸ Edit/Delete Style…</b>, click the style in the list, and then <i>Edit…</i>. There a style of your own can get another name too.</li>
-<li>Hold <kbd>⌥</kbd> while you choose the style.</li>
+<li><i>Key</i> gives the style a key of its own. If a command had that key, it is now the style's.</li>
+<li><i>Next paragraph use</i> is the style of the paragraph after it. After a heading you want ordinary text, so choose Body Style there.</li>
+<li><i>Base this style on</i> makes a style that follows another. When that one changes, this one changes with it, but for what you set yourself. The boxes under <i>Affects</i> show what that is.</li>
 </ul>
-<p>What you changed by hand in some places, a word in italics for instance, stays as it is. The <a href="preferences.html">preferences</a> can change that.</p>
+<h2>Styles for words</h2>
+<p>A paragraph style is for whole paragraphs. For words within them, such as the titles of books, there is <b>Custom ▸ Character Styles ▸ New…</b>. In its panel the menu Style has two more items. With <b>Style ▸ Opaque</b> the style takes away other looks of the words, italics for instance. With <b>Style ▸ Transparent</b> it leaves them.</p>
 <h2>Tidy up</h2>
-<p><b>Custom ▸ Paragraph Styles ▸ Remove Changes</b> takes away what was changed by hand in the selected paragraphs and gives them their style's own look again. <b>Custom ▸ Character Styles ▸ Remove Changes</b> does that for the selected words, and <b>Custom ▸ Character Styles ▸ No Character Style</b> takes the style itself off them. A style that you do not need any more goes with <i>Delete</i> in <b>Custom ▸ Edit/Delete Style…</b>; its text gets the look of ordinary text.</p>
-<h2>Styles from another document</h2>
-<p><b>Custom ▸ Import Styles…</b> gets the styles of another document into this one. If both have a style of the same name, the new one wins, and your text follows it.</p>
+<ul>
+<li><b>Custom ▸ Paragraph Styles ▸ Remove Changes</b> takes away what you changed by hand in the selected paragraphs. <b>Custom ▸ Character Styles ▸ Remove Changes</b> does that for selected words.</li>
+<li><b>Custom ▸ Character Styles ▸ No Character Style</b> takes a style off words.</li>
+<li>To delete a style, choose <b>Custom ▸ Edit/Delete Style…</b>, click it, and then <i>Delete</i>. Its text becomes ordinary text.</li>
+<li><b>Custom ▸ Import Styles…</b> gets the styles of another document. If both have a style of the same name, you get the look of the other one.</li>
+</ul>

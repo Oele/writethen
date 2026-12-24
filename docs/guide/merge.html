@@ -1,33 +1,38 @@
 <h1>One letter to many people</h1>
-<p>You write the letter once, and WriteThen makes one for each person on a list, with the name and the address filled in. That is called merging. It needs two documents.</p>
+<p>You write a letter once, and WriteThen makes one for each person on a list, with the name filled in. That is called <em>merging</em>. It needs two documents: a list and a letter.</p>
 <h2>The list</h2>
-<p>Make a new document. The first paragraph has the names of the <em>fields</em>, and every paragraph after it has one person, with tabs or commas between the parts:</p>
+<p>Make a new document. The first line says what is on the list, and each line after it has one person. Put commas or tabs between the parts:</p>
 <pre>Name, City, Amount
 Rosa Alder, Leeds, 40
 Tom Birch, York, 25
 Ines Cole, Leeds, 60</pre>
-<p>Put a part that has a comma of its own between quotation marks: <span class="typed">"Birch, Tom"</span>. Save the list under a short name, such as <em>people</em>, in the same folder as the letter. A text file from a spreadsheet will do as well.</p>
+<p>Name, City and Amount are the <em>fields</em> of this list. If a part has a comma of its own, put it between quotation marks: <span class="typed">"Birch, Tom"</span>. Save the list under a short name, such as <em>people</em>, beside the letter, and close it. A text file from a spreadsheet will do as well.</p>
 <h2>The letter</h2>
-<p>In the letter, a field stands between the signs « and ». You need not look for those on the keyboard:</p>
 <ol>
-<li>Write the letter, and put the insertion point where the first field should come.</li>
-<li>Choose <b>File ▸ Merge Helper</b>, and pick the list. The helper puts the command <span class="typed">«DATA people»</span> at the start of the letter, so that the letter knows its list.</li>
-<li>Go to each place where something is to be filled in, and choose the field from <i>Insert Fieldname</i>.</li>
+<li>Write the letter, and leave out what differs from person to person.</li>
+<li>Choose <b>File ▸ Merge Helper</b>, and pick the list. If WriteThen asks about line breaks, click <i>No</i>. At the start of the letter you now see the word DATA with the name of the list, between the signs « and ». That tells the letter which list it has. It is not printed.</li>
+<li>Click where a name should come, and choose the field from <i>Insert Fieldname</i>, at the bottom of the window. You see <span class="typed">«name»</span>. Do the same for the other places.</li>
 </ol>
-<figure><img src="pictures/merge.png" width="672" alt="A letter with fields between angle quotation marks, and the Merge Helper with its two menus."><figcaption>A letter with its fields, and the Merge Helper.</figcaption></figure>
-<p>Give a field the font and style that you want to see: what is filled in looks like the « before it.</p>
+<figure><img src="pictures/merge.png" width="672" alt="A letter with fields between angle quotation marks, and the Merge Helper with its two menus."><figcaption>A letter with its fields, and below it the Merge Helper.</figcaption></figure>
+<p>What is filled in gets the font and the size of the sign « before it.</p>
 <h2>Merge</h2>
-<p>Choose <b>File ▸ Merge…</b>. <i>New Document</i> makes one document with all letters in it, each on a new page, so that you can read them before you print. <i>Printer</i> prints them at once. With <i>From</i> and <i>To</i> you make the letters for some of the people only.</p>
-<p>A page in a browser may not look into your folders. It asks for the list each time.</p>
-<h2>Different words for some of them</h2>
-<p><i>Insert Command</i> in the Merge Helper has more. The most useful one compares a field with something:</p>
+<ol>
+<li>Save the letter.</li>
+<li>Choose <b>File ▸ Merge…</b>, and click <i>New Document</i>. All letters come in one new document, each on a page of its own.</li>
+<li>Read them, and print them.</li>
+</ol>
+<p><i>Printer</i> prints them at once. With <i>From</i> and <i>To</i> you make only some of the letters: from the second person to the fourth, for instance.</p>
+<p>A page in a browser may not look into your folders, so there WriteThen may ask for the list again. The new document comes in the place of the letter.</p>
+<h2>Different words for some people</h2>
+<p><i>Insert Command</i> in the Merge Helper puts more in the letter. The most useful one compares a field with something:</p>
 <pre>«IF Amount &gt; 50»Thank you for your generous gift.«ELSE»Thank you for your gift.«ENDIF»</pre>
 <table>
-<tr><td><i>IF</i>, <i>IF ELSE</i></td><td>Text for some of the letters. Compare with =, &lt;&gt; (is not), &gt;, &lt;, &gt;= and &lt;=. More and less are for numbers.</td></tr>
-<tr><td><i>SET</i></td><td>Gives a word a value for all letters: <span class="typed">«SET day = Monday»</span>, and then <span class="typed">«day»</span> in the text. With <span class="typed">=?</span> WriteThen asks you once what it is.</td></tr>
+<tr><td><i>IF</i>, <i>IF ELSE</i></td><td>Text for some of the letters. Compare with = (is), &lt;&gt; (is not), and for numbers &gt; (more), &lt; (less), &gt;= and &lt;=.</td></tr>
+<tr><td><i>SET</i></td><td>Gives a word its value in all letters: <span class="typed">«SET day = Monday»</span>, and then <span class="typed">«day»</span> in the text. With <span class="typed">=?</span> WriteThen asks you once.</td></tr>
 <tr><td><i>ASK</i></td><td>Asks you in every letter.</td></tr>
 <tr><td><i>INCLUDE</i></td><td>Puts another document in.</td></tr>
-<tr><td><i>OMIT</i></td><td>Leaves this letter out; within an IF, for those you do not want to write to.</td></tr>
+<tr><td><i>OMIT</i></td><td>Leaves this letter out. Use it within an IF.</td></tr>
 <tr><td><i>NEXT</i></td><td>Goes on with the next person on the same page, for labels.</td></tr>
 </table>
-<p>If something is wrong, such as a field that the list does not have, WriteThen says what. <i>Continue</i> goes on, and leaves a note in the letter at that place; <i>Stop Merge</i> stops.</p>
+<h2>If something is wrong</h2>
+<p>WriteThen says what, for instance when the letter has a field that the list does not have. <i>Stop Merge</i> stops, so that you can mend it. <i>Continue</i> goes on, and leaves a note at that place in the letters.</p>

@@ -169,6 +169,12 @@ test("the guide's contents have their groups", async () => {
   }
 });
 
+// It describes Modern. Who has Classic reads in one place what is otherwise there, and in the table of keys.
+test("the guide speaks of Classic in few places", async () => {
+  const named = Object.entries(await pages(FOLDER)).filter(([, text]) => /\bClassic\b/.test(text)).map(([name]) => name);
+  assert.deepEqual(named.sort(), ["index.html", "keys.html", "letter.html", "preferences.html", "writenow.html"]);
+});
+
 pageTest("the guide on a narrow window", async (tab) => {
   for (const name of Object.keys(await pages(FOLDER))) {
     await tab.page.goto(new URL(`guide/${name}`, tab.page.url().replace(/guide\/.*/, "")).href);
