@@ -135,7 +135,12 @@ jobs:
     timeout-minutes: 20
     strategy:
       matrix:
-        system: ["debian:12", "ubuntu:24.04"]
+        include:
+          - system: "debian:12"
+          - system: "ubuntu:24.04"
+          - system: "ubuntu:26.04"
+            wayland: "1"
+            more: labwc grim
     container: ${{ matrix.system }}
     steps:
       - uses: actions/checkout@v7
@@ -147,10 +152,13 @@ jobs:
       - run: |
           apt-get update
           apt-get install -y --no-install-recommends ./WriteThen-amd64.deb \
-            dbus fonts-liberation openbox poppler-utils x11-utils x11-xkb-utils xdotool xvfb
+            dbus fonts-liberation openbox poppler-utils x11-utils x11-xkb-utils xdotool xvfb $MORE
         env:
           DEBIAN_FRONTEND: noninteractive
+          MORE: ${{ matrix.more }}
       - run: bash desktop/test.sh /usr/bin/writethen
+        env:
+          WRITETHEN_WAYLAND: ${{ matrix.wayland }}
         timeout-minutes: 8
   publish-web:
     needs: [core]

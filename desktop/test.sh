@@ -4,17 +4,21 @@
 # a window manager (openbox or xfwm4), xdotool, xprop (x11-utils), setxkbmap (x11-xkb-utils), pdfinfo and
 # pdftoppm (poppler-utils) and dbus-run-session.
 # WRITETHEN_DISPLAY names a display that is there already, in place of one for the occasion.
+# WRITETHEN_WAYLAND=1 tries it under Wayland, in place of X11: that needs labwc (0.9), which has a
+# window of its own on that screen, xwininfo (x11-utils) and grim.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PROGRAM=$(realpath "${1:-target/release/writethen}")
 mkdir -p target/desktop
 FOLDER=$(realpath -m "${2:-target/desktop/selftest}")
 HOME_=$(mktemp -d target/desktop/home.XXXXXX)
+# With a short name, as the name of a socket in it may have 107 letters.
+RUN=$(mktemp -d)
 stop() {
   # The desktop's helpers may have mounted something there, and go a moment later than the program.
-  fusermount3 -u "$HOME_/run/doc" 2> /dev/null || true
+  fusermount3 -u "$RUN/doc" 2> /dev/null || true
   [ -z "${server:-}" ] || kill "$server" 2> /dev/null || true
-  rm -rf "$HOME_" 2> /dev/null || { sleep 1; rm -rf "$HOME_"; }
+  rm -rf "$HOME_" "$RUN" 2> /dev/null || { sleep 1; rm -rf "$HOME_" "$RUN"; }
 }
 trap stop EXIT
 if [ -z "${WRITETHEN_DISPLAY:-}" ]; then
@@ -24,17 +28,36 @@ if [ -z "${WRITETHEN_DISPLAY:-}" ]; then
   WRITETHEN_DISPLAY=:$(cat "$HOME_/display")
 fi
 for manager in openbox xfwm4; do command -v $manager > /dev/null && break; done
+[ -z "${WRITETHEN_WAYLAND:-}" ] || manager=labwc
 # Nothing of whoever runs this is read or changed.
-mkdir -m 700 "$HOME_/run"
 home=$(realpath "$HOME_")
+# A program does not learn where Wayland has its windows, so all of them are in the corner here.
+mkdir -p "$home/config/labwc"
+cat > "$home/config/labwc/rc.xml" << END
+<labwc_config><windowRules><windowRule identifier="*">
+  <action name="SetDecorations" decorations="none" forceSSD="yes"/><action name="MoveTo" x="0" y="0"/>
+</windowRule></windowRules></labwc_config>
+END
 status=0
 env -u WAYLAND_DISPLAY WRITETHEN_DEBUGGER="${WRITETHEN_DEBUGGER:-}" DISPLAY="$WRITETHEN_DISPLAY" GDK_BACKEND=x11 GDK_SCALE="${GDK_SCALE:-1}" GSETTINGS_BACKEND=memory \
   GIO_USE_VFS=local GTK_USE_PORTAL=0 NO_AT_BRIDGE=1 LC_ALL=C.UTF-8 HOME="$home" XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" \
-  XDG_CACHE_HOME="$home/cache" XDG_STATE_HOME="$home/state" XDG_RUNTIME_DIR="$home/run" \
+  XDG_CACHE_HOME="$home/cache" XDG_STATE_HOME="$home/state" XDG_RUNTIME_DIR="$RUN" \
+  WLR_BACKENDS=x11 WLR_RENDERER=pixman XKB_DEFAULT_LAYOUT=us XKB_DEFAULT_VARIANT=altgr-intl \
   dbus-run-session -- bash -c '"$1" > /dev/null 2>&1 & manager=$!; status=0
-    for _ in $(seq 100); do xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id" && break; sleep 0.1; done
+    ready() {
+      case $1 in
+        labwc) xwininfo -root -tree | grep -q " 1024x768+" && [ -S "$XDG_RUNTIME_DIR/wayland-0" ] ;;
+        *) xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id" ;;
+      esac
+    }
+    for _ in $(seq 100); do ready "$1" && break; sleep 0.1; done
     # A keyboard with an é. The screen forgets it when nothing is on it, so not before the window manager.
     setxkbmap us -variant altgr-intl
+    if [ "$1" = labwc ]; then
+      screen=$(xwininfo -root -tree | sed -n "s/^ *\(0x[0-9a-f]*\) .* 1024x768+.*/\1/p")
+      xdotool windowmove "$screen" 0 0 windowsize "$screen" 1280 1100 windowfocus "$screen"
+      export GDK_BACKEND=wayland WAYLAND_DISPLAY=wayland-0
+    fi
     timeout --kill-after=10 "${WRITETHEN_PATIENCE:-400}" $WRITETHEN_DEBUGGER "$2" --selftest "$3" || status=$?; kill $manager; exit $status' \
   test "$manager" "$PROGRAM" "$FOLDER" 2> "$home/errors" || status=$?
 [ $status = 0 ] || grep -v 'dbus-daemon\|portal\|^$' "$home/errors" || true
