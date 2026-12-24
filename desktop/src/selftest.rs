@@ -581,11 +581,13 @@ impl Test {
     async fn dropping(&self, second: &Window, file: &Path) {
         let picture = self.picture("before-the-drop").await;
         // It shows its place while it is over the text, and goes there: 425 down in the window, not to the end.
-        let lines = "writethen.act((s) => s.say('type', '\\r'.repeat(30))), window.shown = null,
-            addEventListener('dragover', () => { shown = writethen.landing; }),
-            window.line = writethen.view.lines.findLastIndex((l) => l.top <= writethen.pages.fromScreen(425, 425)[1]),
-            line > 3 && line < 30";
-        self.page(second, "lines of text under the mouse", lines, json!(true)).await;
+        // All lines are on the first page, however high the font makes them: a page's text does not begin at its top.
+        let lines = "writethen.act((s) => s.say('type', '\\r'.repeat(20))), window.shown = null,
+            addEventListener('dragover', () => { shown = writethen.landing; }), 1";
+        self.page(second, "more lines of text", lines, json!(1)).await;
+        let under = "window.line = writethen.view.lines.findLastIndex((l) => l.top <= writethen.pages.fromScreen(425, 425)[1]),
+            line > 3 && line < 20";
+        self.page(second, "lines of text under the mouse", under, json!(true)).await;
         self.drag(second, &[&picture]).await;
         let there = "writethen.view.lines.findIndex((l) => l.pieces.some((p) => p.graphic)) === line";
         self.page(
