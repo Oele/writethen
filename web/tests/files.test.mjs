@@ -40,6 +40,26 @@ pageTest("Save As… in each type", async (tab) => {
   await tab.shows(text);
 });
 
+/** spec/file-format.md, "The characters Mac OS Roman lacks". */
+pageTest("Letters and signs that WriteNow has not come back from a file", async (tab) => {
+  const text = "Naar Łódź → 😀, 12 €\nПривет?";
+  await tab.type("Naar Łódź → 😀, 12 €");
+  await tab.press("Enter");
+  await tab.type("Привет?");
+  await tab.shows(text);
+  assert.equal((await saveAs(tab, "Letter", "Text")).content.toString(), text);
+  await tab.press("⌘a");
+  assert.equal(await tab.selected(), text, "copied");
+  for (const type of ["WriteNow", "WriteNow 2.2"]) {
+    const { content } = await saveAs(tab, "Letter", type);
+    assert.ok(content.includes("Naar ?\x97d? ? ?, 12 \xdb\r??????", "latin1"), `what WriteNow sees of a ${type} file`);
+    await tab.menu("File", "New");
+    await tab.shows("");
+    await tab.choose("#file", "Letter.wn", content);
+    await tab.shows(text);
+  }
+});
+
 pageTest("New, Open and Save ask what they have to", async (tab) => {
   await tab.type("One");
   await tab.menu("File", "New");

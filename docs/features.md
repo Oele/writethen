@@ -247,6 +247,7 @@ The commands for styles are under Styles.
 | Opening WriteNow 4 documents | yes | yes | |
 | Saving WriteNow 4 documents | yes | yes | |
 | A document opens where it was when it was saved: the place, the selection, the view | yes | yes | The window's size and its place on the screen are not taken from the file. |
+| Characters that WriteNow has not (ł, →, Greek, emoji), kept in a saved document | yes | yes | WriteNow shows a question mark for each. An emoji made of several characters is as many for the insertion point, and takes the room of all of them. |
 | Opening text files, with or without line breaks | yes | yes | |
 | Opening documents of WriteNow 1 to 3 | yes | yes | |
 | Opening other word processors' documents | part | part | RTF, which most of them can save; not their own formats. |

@@ -701,6 +701,11 @@ pub mod special {
         matches!(c, FOOTNOTE | HEADER | FOOTER | PAGE_NUMBER | DATE | TIME | SOFT_HYPHEN)
     }
 
+    /// Whether `c` is one of these but the soft hyphen, which is a character of its own.
+    pub fn is_private(c: char) -> bool {
+        (FOOTNOTE..=GRAPHIC).contains(&c) || (field(0)..=field(0xff)).contains(&c)
+    }
+
     /// The character for WriteNow field number `n`.
     pub fn field(n: u8) -> char {
         char::from_u32(FIELD_BASE + u32::from(n)).expect("private use")

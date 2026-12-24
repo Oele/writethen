@@ -11,9 +11,10 @@ use crate::graphic::Graphic;
 use crate::place::WindowPlace;
 use crate::session::ViewKind;
 use crate::style::style_bits;
+use crate::unicode::{Coded, Recorded, Written};
 use crate::units::Twips;
 use crate::wn::{self, Block, ReadError, record};
-use crate::wn_write::{leader_byte, para_fields, print_record, put_text, record};
+use crate::wn_write::{para_fields, print_record, put_leader, put_text, record};
 
 /// The two copies of the header, and how long each is. The blocks follow them.
 const HEADERS: [usize; 2] = [0x008, 0x104];
@@ -144,6 +145,17 @@ fn block(data: &[u8], at: usize) -> Result<&[u8], ReadError> {
     data.get(at + 2..at + 2 + len).ok_or(ReadError::Truncated)
 }
 
+/// What the file says of characters that Mac OS Roman lacks: the records among its blocks.
+fn unicode(data: &[u8]) -> Recorded<'_> {
+    let mut at = BLOCKS;
+    let blocks = std::iter::from_fn(|| {
+        let (start, content) = (at, block(data, at).ok()?);
+        at += 2 + content.len();
+        Some((start, 0, content))
+    });
+    Recorded::find(blocks)
+}
+
 /// The content of the block a header's pointer at `at` leads to: a byte of flags, then where the
 /// block is.
 fn pointed<'a>(data: &'a [u8], header: &[u8], at: usize) -> Result<&'a [u8], ReadError> {
@@ -186,6 +198,7 @@ fn read_with(data: &[u8], header_at: usize) -> Result<Document, ReadError> {
     let main = pointed(data, header, at::MAIN_TEXT)?;
     let mut texts = Texts {
         data,
+        unicode: unicode(data),
         paper: paper(data, header),
         across: match wn::u16_at(header, at::RESOLUTION + 2)? {
             n @ 36..=300 => n.into(),
@@ -285,6 +298,7 @@ impl State {
 /// What is needed to turn the texts into WriteNow 4's.
 struct Texts<'a> {
     data: &'a [u8],
+    unicode: Recorded<'a>,
     paper: Paper,
     /// Dots per inch across, which is what widths count in.
     across: i32,
@@ -296,14 +310,19 @@ struct Texts<'a> {
 }
 
 impl Texts<'_> {
-    fn story(
+    fn story<'b>(
         &self,
-        blocks: &[(Break, bool, Vec<u8>)],
+        blocks: &'b [(Break, bool, Coded)],
         alignment: Alignment,
         held: &mut wn::Held,
     ) -> Result<Story, ReadError> {
-        let blocks: Vec<Block> =
-            blocks.iter().map(|(brk, keep, text)| (*brk, *keep, text.as_slice())).collect();
+        let block = |(brk, keep, text): &'b (Break, bool, Coded)| Block {
+            brk: *brk,
+            keep: *keep,
+            text: &text.bytes,
+            chars: text.chars.as_slice().into(),
+        };
+        let blocks: Vec<Block> = blocks.iter().map(block).collect();
         let picture = |n: u16| self.pictures.get(usize::from(n)).cloned().unwrap_or_default();
         // Five quarters of an inch, in the document's own dots: 90, or 100 where 80 go in an inch.
         // With more columns a sixteenth of one: 14 points of 234 (O1 columns2), 17 of 274 (O2) and
@@ -332,13 +351,16 @@ impl Texts<'_> {
     }
 
     /// The text of the block at `at` as WriteNow 4 would have it.
-    fn translate(&mut self, at: usize, state: &mut State) -> Result<Vec<u8>, ReadError> {
+    fn translate(&mut self, at: usize, state: &mut State) -> Result<Coded, ReadError> {
         let text = block(self.data, at)?;
+        let chars = self.unicode.chars(at, text);
         self.read += text.len();
         if self.read > self.data.len() {
             return Err(ReadError::Missing("text of its own for each index entry"));
         }
         let mut out = Vec::with_capacity(text.len());
+        // Where the characters are that the bytes do not tell.
+        let mut places = Vec::new();
         let mut at = 0;
         while let Some(&b) = text.get(at) {
             if b < record::FIRST_START {
@@ -346,6 +368,7 @@ impl Texts<'_> {
                     state.changed = false;
                     self.char_record(&mut out, state);
                 }
+                places.extend(wn::recorded(&chars, at).map(|c| (out.len(), c)));
                 out.push(b);
                 at += 1;
                 // An escaped character's second byte.
@@ -356,6 +379,7 @@ impl Texts<'_> {
                 continue;
             }
             at += 1;
+            let leader = wn::recorded(&chars, at).filter(|_| b == old::LEADER);
             let mut fields = Vec::new();
             while *text.get(at).ok_or(ReadError::Truncated)? != record::END {
                 fields.push(wn::next_byte(text, &mut at).ok_or(ReadError::Truncated)?);
@@ -378,7 +402,10 @@ impl Texts<'_> {
                         self.char_record(&mut out, state);
                     }
                     match (b, f) {
-                        (old::LEADER, _) => record(&mut out, record::LEADER, f),
+                        (old::LEADER, _) => {
+                            places.extend(leader.map(|c| (out.len() + 1, c)));
+                            record(&mut out, record::LEADER, f);
+                        }
                         (record::GRAPHIC, &[h0, h1, w0, w1, ref pict @ ..]) => {
                             let (height, width) =
                                 (u16::from_be_bytes([h0, h1]), u16::from_be_bytes([w0, w1]));
@@ -398,7 +425,7 @@ impl Texts<'_> {
                 _ => {}
             }
         }
-        Ok(out)
+        Ok(Coded { bytes: out, chars: places })
     }
 
     fn char_record(&mut self, out: &mut Vec<u8>, state: &State) {
@@ -496,7 +523,7 @@ pub fn write(doc: &Document) -> Option<Vec<u8>> {
 
 /// The same with the window's place, of which these files keep how far it is scrolled.
 pub fn write_at(doc: &Document, place: &WindowPlace) -> Option<Vec<u8>> {
-    let mut out = Out(vec![0; BLOCKS]);
+    let mut out = Out { data: vec![0; BLOCKS], unicode: Written::default() };
     let mut body = doc.body.clone();
     body.flatten_tables(false);
 
@@ -519,7 +546,7 @@ pub fn write_at(doc: &Document, place: &WindowPlace) -> Option<Vec<u8>> {
     // An index has room for some ten thousand blocks.
     let most = BLOCK_TEXT.max(length / 5000);
     // The block being filled: its flags, its bytes, how many of them are text, how high it is.
-    let mut now = (0, Vec::new(), 0, 0.0);
+    let mut now = (0, Coded::default(), 0, 0.0);
     let mut kept = false;
     let (mut notes, mut attached) = (Vec::new(), Vec::new());
     let (mut headers, mut footers) = (0, 0);
@@ -527,14 +554,15 @@ pub fn write_at(doc: &Document, place: &WindowPlace) -> Option<Vec<u8>> {
     for (i, p) in body.paragraphs.iter().enumerate() {
         let (flags, bytes) = encoder.paragraph(p);
         let (_, filled, text, height) = &now;
-        let full =
-            *text >= most || *height >= BLOCK_HEIGHT || filled.len() + bytes.len() > usize::from(u16::MAX);
+        let full = *text >= most
+            || *height >= BLOCK_HEIGHT
+            || filled.bytes.len() + bytes.bytes.len() > usize::from(u16::MAX);
         if i > 0 && (full || p.break_before != Break::None || p.keep != kept) {
-            let (flags, filled, ..) = std::mem::replace(&mut now, (0, Vec::new(), 0, 0.0));
-            main.push((flags, out.block(&filled)?));
+            let (flags, filled, ..) = std::mem::replace(&mut now, (0, Coded::default(), 0, 0.0));
+            main.push((flags, out.coded(&filled)?));
             main.append(&mut attached);
         }
-        if now.1.is_empty() {
+        if now.1.bytes.is_empty() {
             let brk = match p.break_before {
                 Break::None => 0,
                 // There is no column break; WriteNow 4 makes it a page break too (O1 columnbreak).
@@ -544,7 +572,7 @@ pub fn write_at(doc: &Document, place: &WindowPlace) -> Option<Vec<u8>> {
             kept = p.keep;
         }
         now.0 |= flags;
-        now.1.extend(bytes);
+        now.1.append(bytes);
         now.2 += p.text().len() + 1;
         now.3 += rough_height(p, &doc.paper);
         // What the markers bring in: the text in its own index, and an entry in the main one after
@@ -575,7 +603,7 @@ pub fn write_at(doc: &Document, place: &WindowPlace) -> Option<Vec<u8>> {
             if note { &mut notes } else { &mut bands }.push(entry);
         }
     }
-    main.push((now.0, out.block(&now.1)?));
+    main.push((now.0, out.coded(&now.1)?));
     main.append(&mut attached);
 
     let pointers = [
@@ -586,8 +614,13 @@ pub fn write_at(doc: &Document, place: &WindowPlace) -> Option<Vec<u8>> {
         out.block(&[0, 8, 0, 0, 0, 0])?,
         out.block(&print_record(&doc.paper)[8..])?,
     ];
-    let header = make_header(doc, place, pointers, main[0].1, out.0.len() as u32);
-    let mut data = out.0;
+    // Nothing points at these, so they may lie anywhere (UC1).
+    let mut data = out.data;
+    for record in out.unicode.records(usize::from(u16::MAX)) {
+        data.extend((record.len() as u16).to_be_bytes());
+        data.extend(record);
+    }
+    let header = make_header(doc, place, pointers, main[0].1, data.len() as u32);
     for at in HEADERS {
         data[at..at + HEADER_LEN].copy_from_slice(&header);
     }
@@ -675,22 +708,36 @@ fn rough_height(p: &Paragraph, paper: &Paper) -> f64 {
 }
 
 /// The file being written: room for the headers, then the blocks.
-struct Out(Vec<u8>);
+struct Out {
+    data: Vec<u8>,
+    unicode: Written,
+}
 
 impl Out {
     /// Adds a block; None if it is too long, or too far into the file, for the format.
     fn block(&mut self, content: &[u8]) -> Option<u32> {
-        let at = u32::try_from(self.0.len()).ok().filter(|&at| at <= 0xff_ffff)?;
-        self.0.extend(u16::try_from(content.len()).ok()?.to_be_bytes());
-        self.0.extend(content);
+        let at = u32::try_from(self.data.len()).ok().filter(|&at| at <= 0xff_ffff)?;
+        self.data.extend(u16::try_from(content.len()).ok()?.to_be_bytes());
+        self.data.extend(content);
+        Some(at)
+    }
+
+    /// Adds a block of text.
+    fn coded(&mut self, content: &Coded) -> Option<u32> {
+        let at = self.block(&content.bytes)?;
+        self.unicode.note(at, &content.bytes, &content.chars);
         Some(at)
     }
 
     fn story(&mut self, story: &Story, width: Twips) -> Option<(u8, u32)> {
         let mut encoder = Encoder::new(width);
-        let (flags, texts): (Vec<u8>, Vec<Vec<u8>>) =
-            story.paragraphs.iter().map(|p| encoder.paragraph(p)).unzip();
-        Some((flags.iter().fold(0, |all, f| all | f), self.block(&texts.concat())?))
+        let (mut flags, mut text) = (0, Coded::default());
+        for p in &story.paragraphs {
+            let (more, bytes) = encoder.paragraph(p);
+            flags |= more;
+            text.append(bytes);
+        }
+        Some((flags, self.coded(&text)?))
     }
 
     fn index(&mut self, entries: &[(u8, u32)]) -> Option<u32> {
@@ -719,35 +766,35 @@ impl Encoder {
     }
 
     /// A paragraph's bytes, and the flags of an entry whose block has them.
-    fn paragraph(&mut self, p: &Paragraph) -> (u8, Vec<u8>) {
-        let (mut flags, mut out) = (flag::IN_USE, Vec::new());
+    fn paragraph(&mut self, p: &Paragraph) -> (u8, Coded) {
+        let (mut flags, mut out) = (flag::IN_USE, Coded::default());
         if self.para.as_ref() != Some(&p.format) {
             self.para = Some(p.format.clone());
-            record(&mut out, record::PARA, &self.para_fields(&p.format));
+            record(&mut out.bytes, record::PARA, &self.para_fields(&p.format));
             flags |= flag::PARA_RECORDS;
         }
         let mut at = 0;
         for run in p.runs() {
             let text = &p.text()[at..at + run.len];
             at += run.len;
-            flags |= self.chars(&mut out, &run.format);
+            flags |= self.chars(&mut out.bytes, &run.format);
             match (&run.graphic, run.leader) {
                 (None, Some(leader)) => {
-                    text.chars().for_each(|_| record(&mut out, old::LEADER, &[leader_byte(leader)]))
+                    text.chars().for_each(|_| put_leader(&mut out, old::LEADER, leader, &run.format.font))
                 }
-                (None, None) => put_text(&mut out, text),
+                (None, None) => put_text(&mut out, text, &run.format.font),
                 (Some(g), _) => text.chars().for_each(|_| {
                     // As large as it is drawn: a part cut off comes back (O1, rightin).
                     let [top, left, bottom, right] = g.picture();
                     let size = [bottom - top, right - left].map(|n| (n.max(1.0) as u16).to_be_bytes());
-                    record(&mut out, record::GRAPHIC, &[size.as_flattened(), g.pict()].concat());
+                    record(&mut out.bytes, record::GRAPHIC, &[size.as_flattened(), g.pict()].concat());
                 }),
             }
         }
         if let Some(mark) = &p.mark {
-            flags |= self.chars(&mut out, mark);
+            flags |= self.chars(&mut out.bytes, mark);
         }
-        out.push(b'\r');
+        out.bytes.push(b'\r');
         (flags, out)
     }
 

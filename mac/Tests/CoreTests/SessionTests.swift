@@ -99,6 +99,24 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(again.view.lines.map { $0.pieces.map(\.text).joined() }, ["One", "Two"])
     }
 
+    /// What Mac OS Roman lacks is a question mark in the file's text and stands in a record beside it.
+    func testOtherCharactersAreReadBack() throws {
+        let text = "Naar Łódź → 😀, 12 €"
+        let session = Session(measurer: Even())
+        session.type(text)
+        XCTAssertNotNil(session.file.range(of: Data("d? ? ?, 12 ".utf8)))
+        for file in [session.file, try XCTUnwrap(session.olderFile)] {
+            let again = try XCTUnwrap(Session(document: file, measurer: Even()))
+            XCTAssertEqual(again.text(lineBreaks: false), text)
+        }
+        let other = Session(measurer: Even())
+        XCTAssertTrue(session.key("alt+a") && session.key("alt+c"))
+        XCTAssertEqual(session.clipboardText, text)
+        XCTAssertTrue(other.setClipboard(try XCTUnwrap(session.clipboard)))
+        other.key("alt+v")
+        XCTAssertEqual(other.text(lineBreaks: false), text)
+    }
+
     func testPastingInAnotherDocument() throws {
         let (one, other) = (Session(measurer: Even()), Session(measurer: Even()))
         XCTAssertNil(one.clipboard)

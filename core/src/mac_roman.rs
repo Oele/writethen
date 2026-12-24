@@ -114,11 +114,7 @@ const DINGBATS: [char; 224] = [
 /// has a sign of its own (SY1): the Mac's `a` in Symbol was an alpha. Today's fonts have those signs
 /// under their own characters, so text for a screen or a printer goes through here.
 pub fn shown_in(font: &str, c: char) -> char {
-    let signs = match font {
-        "Symbol" => &SYMBOL,
-        "Zapf Dingbats" => &DINGBATS,
-        _ => return c,
-    };
+    let Some(signs) = signs(font) else { return c };
     let sign = encode_char(c).and_then(|code| signs.get(usize::from(code).checked_sub(0x20)?));
     sign.copied().filter(|&sign| sign != '\0').unwrap_or(c)
 }
@@ -129,6 +125,30 @@ pub fn sign(c: char) -> Option<(&'static str, char)> {
         let at = signs.iter().position(|&s| s == c && s != '\0')?;
         Some((font, decode_byte(0x20 + at as u8)))
     })
+}
+
+/// The signs of a font that has its own for every code.
+fn signs(font: &str) -> Option<&'static [char; 224]> {
+    match font {
+        "Symbol" => Some(&SYMBOL),
+        "Zapf Dingbats" => Some(&DINGBATS),
+        _ => None,
+    }
+}
+
+/// The byte that stands for a character in a font: Mac OS Roman's, or in Symbol and Zapf Dingbats the one
+/// that shows it there. None if there is none.
+pub fn code_in(font: &str, c: char) -> Option<u8> {
+    encode_char(c).or_else(|| {
+        let at = signs(font)?.iter().position(|&s| s == c && s != '\0')?;
+        Some(0x20 + at as u8)
+    })
+}
+
+/// Whether the byte shows `c` in Symbol or Zapf Dingbats.
+pub fn is_sign(byte: u8, c: char) -> bool {
+    let shown = |signs: &[char; 224]| byte >= 0x20 && signs[usize::from(byte) - 0x20] == c;
+    shown(&SYMBOL) || shown(&DINGBATS)
 }
 
 /// Encodes a string, replacing characters Mac OS Roman lacks with '?'.

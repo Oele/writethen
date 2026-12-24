@@ -81,8 +81,11 @@ const KEYS: [&str; 36] = [
     "alt+z",
     "alt+period",
 ];
-const WORDS: [&str; 9] = [
+const WORDS: [&str; 12] = [
     "a",
+    "→",
+    "Łódź ? ",
+    "Привет 😀",
     " ",
     "Alpha bravo ",
     "\"quoted\"",

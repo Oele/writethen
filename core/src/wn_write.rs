@@ -15,10 +15,10 @@ use crate::document::{
 use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind};
 use crate::graphic::Graphic;
 use crate::layout::{Frame, Metrics, Widths, lay_out};
-use crate::mac_roman;
 use crate::place::WindowPlace;
 use crate::session::ViewKind;
 use crate::style::{self, StyleSheet};
+use crate::unicode::{Coded, Written};
 use crate::units::Twips;
 use crate::wn::tail;
 
@@ -94,7 +94,7 @@ pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &WindowPlace) -> V
             .unwrap_or(paragraphs.len());
         let group = &paragraphs[from..to];
         let b = encoder.block(group, &mut tables);
-        let at = out.block(kind::TEXT, &b.bytes);
+        let at = out.coded(kind::TEXT, &b.text);
         b.ends(at, &mut ends);
         let mut e = b.entry(at, heights[from..to].iter().sum::<f64>() as u32);
         let brk = match group[0].break_before {
@@ -131,7 +131,7 @@ pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &WindowPlace) -> V
     let mut hf_blocks = Vec::new();
     for (story, style) in &hf_stories {
         let b = Encoder::new(*style, &doc.styles, sought).block(&story.paragraphs, &mut tables);
-        let at = out.block(kind::TEXT, &b.bytes);
+        let at = out.coded(kind::TEXT, &b.text);
         hf_index.push(b.entry(at, story_height(story, doc, metrics)));
         hf_blocks.push(at);
         b.ends(at, &mut ends);
@@ -140,7 +140,7 @@ pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &WindowPlace) -> V
     let mut footnote_blocks = Vec::new();
     for story in &doc.footnotes {
         let b = Encoder::new(FOOTNOTE_STYLE, &doc.styles, sought).block(&story.paragraphs, &mut tables);
-        let at = out.block(kind::TEXT, &b.bytes);
+        let at = out.coded(kind::TEXT, &b.text);
         footnote_index.push(b.entry(at, story_height(story, doc, metrics)));
         footnote_blocks.push(at);
         b.ends(at, &mut ends);
@@ -206,9 +206,14 @@ pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &WindowPlace) -> V
     let settings_at = out.block(kind::SETTINGS, &settings);
     let styles = style_sheet(&doc.styles, &mut tables);
     let colors_at = out.block(kind::COLORS, &tables.color_table());
-    let styles_at = out.block(kind::STYLES, &styles);
-    let fonts_at = out.block(kind::FONTS, &tables.font_table());
+    let styles_at = out.coded(kind::STYLES, &styles);
+    let fonts_at = out.coded(kind::FONTS, &tables.font_table());
     let unknown7_at = out.block(kind::UNKNOWN_7, &[0; 8]);
+    // What the characters are that Mac OS Roman lacks, in a block that nothing points at: WriteNow leaves
+    // it where it is, as it does with the blocks of the document as it was before (UC1).
+    for record in std::mem::take(&mut out.unicode).records(usize::MAX) {
+        out.block(kind::UNICODE, &record);
+    }
 
     let mut root = Vec::new();
     // The previous root: none (a new document's template has this entry too).
@@ -256,6 +261,8 @@ mod kind {
     pub const SETTINGS_13: u16 = 13;
     pub const PICTURE: u16 = 14;
     pub const PRINT_RECORD: u16 = 15;
+    /// WriteThen's own: "WT".
+    pub const UNICODE: u16 = 0x5754;
 }
 
 fn put_u16(v: &mut Vec<u8>, n: u16) {
@@ -282,6 +289,7 @@ fn entry(flags: u32, (offset, len): (u32, u32)) -> Vec<u8> {
 /// The file being written: the 0x30 bytes of file header, then the chain of blocks.
 struct Out {
     data: Vec<u8>,
+    unicode: Written,
 }
 
 impl Out {
@@ -289,7 +297,14 @@ impl Out {
         let mut data = vec![0; 0x30];
         data[..8].copy_from_slice(b"WriteNow");
         data[8..12].copy_from_slice(&[0, 2, 0, 1]);
-        Out { data }
+        Out { data, unicode: Written::default() }
+    }
+
+    /// Appends a block with characters that Mac OS Roman may lack.
+    fn coded(&mut self, kind: u16, content: &Coded) -> (u32, u32) {
+        let at = self.block(kind, &content.bytes);
+        self.unicode.note(at.0, &content.bytes, &content.chars);
+        at
     }
 
     /// Appends a block; returns its offset and length (header included).
@@ -364,14 +379,15 @@ impl Tables {
         FIRST_PICTURE + i as u16
     }
 
-    fn font_table(&self) -> Vec<u8> {
+    fn font_table(&self) -> Coded {
         table(self.fonts.iter().map(|name| {
             let mut e = Vec::new();
             put_u16(&mut e, family_number(name));
             // Two zero bytes, four bytes that differ per font in saved documents (0 in a new
             // document's table), four zero bytes.
             e.extend([0; 10]);
-            e.extend(pascal(name));
+            let mut e = Coded::from(e);
+            e.append(Coded::name(name));
             (0, e)
         }))
     }
@@ -383,8 +399,9 @@ impl Tables {
                 put_u16(&mut e, v);
             }
             e.push(0); // an empty name
-            (0x0300_0000, e)
+            (0x0300_0000, e.into())
         }))
+        .bytes
     }
 }
 
@@ -413,40 +430,34 @@ fn family_number(name: &str) -> u16 {
     }
 }
 
-fn pascal(s: &str) -> Vec<u8> {
-    let mut bytes = mac_roman::encode(s);
-    bytes.truncate(255);
-    [vec![bytes.len() as u8], bytes].concat()
-}
-
 /// A table block (fonts, colours, styles): the number of entries, 4 zero bytes, per entry its
 /// flags and the offset of its record from the entry itself, then the records, each padded to
 /// a multiple of 4 bytes. Entries with the same record share it when `records` repeats one.
 /// An entry without a record (a deleted style) points at the end of the block (ES1).
-fn table(records: impl Iterator<Item = (u32, Vec<u8>)>) -> Vec<u8> {
-    let records: Vec<(u32, Vec<u8>)> = records.collect();
-    let mut body: Vec<u8> = Vec::new();
+fn table(records: impl Iterator<Item = (u32, Coded)>) -> Coded {
+    let records: Vec<(u32, Coded)> = records.collect();
+    let mut body = Coded::default();
     let mut starts = Vec::new();
-    let mut stored: Vec<(Vec<u8>, usize)> = Vec::new();
+    let mut stored: Vec<(&Coded, usize)> = Vec::new();
     for (_, r) in &records {
-        if r.is_empty() {
+        if r.bytes.is_empty() {
             starts.push(usize::MAX);
             continue;
         }
-        let start = match stored.iter().find(|(s, _)| s == r) {
+        let start = match stored.iter().find(|(s, _)| *s == r) {
             Some(&(_, at)) => at,
             None => {
-                let at = body.len();
-                body.extend(r);
-                body.resize(body.len().div_ceil(4) * 4, 0);
-                stored.push((r.clone(), at));
+                let at = body.bytes.len();
+                body.append(r.clone());
+                body.bytes.resize(body.bytes.len().next_multiple_of(4), 0);
+                stored.push((r, at));
                 at
             }
         };
         starts.push(start);
     }
     let index_len = 8 + 8 * records.len();
-    let starts: Vec<usize> = starts.into_iter().map(|s| s.min(body.len())).collect();
+    let starts: Vec<usize> = starts.into_iter().map(|s| s.min(body.bytes.len())).collect();
     let mut out = Vec::new();
     put_u32(&mut out, records.len() as u32);
     put_u32(&mut out, 0);
@@ -454,7 +465,8 @@ fn table(records: impl Iterator<Item = (u32, Vec<u8>)>) -> Vec<u8> {
         put_u32(&mut out, *flags);
         put_u32(&mut out, (index_len + start - (8 + 8 * i)) as u32);
     }
-    out.extend(body);
+    let mut out = Coded::from(out);
+    out.append(body);
     out
 }
 
@@ -524,10 +536,10 @@ pub(crate) fn record(out: &mut Vec<u8>, start: u8, fields: &[u8]) {
 
 /// A text block's content, and which kinds of format record it holds.
 struct TextBlock {
-    bytes: Vec<u8>,
+    text: Coded,
     char_records: bool,
     para_records: bool,
-    /// Where in `bytes` the selection's ends are, if they are in this block.
+    /// Where in its bytes the selection's ends are, if they are in this block.
     found: [Option<usize>; 2],
 }
 
@@ -587,9 +599,10 @@ impl<'a> Encoder<'a> {
         for (sought, found) in self.sought.iter().zip(&mut b.found) {
             let Some((paragraph, at)) = sought else { continue };
             if found.is_none() && std::ptr::eq(*paragraph, p) && (from..=from + text.len()).contains(at) {
-                let mut before = Vec::new();
-                put_text(&mut before, text.get(..at - from).unwrap_or(text));
-                *found = Some(b.bytes.len() + before.len());
+                let mut before = Coded::default();
+                let font = &p.format_at(from + 1).font;
+                put_text(&mut before, text.get(..at - from).unwrap_or(text), font);
+                *found = Some(b.text.bytes.len() + before.bytes.len());
             }
         }
     }
@@ -598,14 +611,14 @@ impl<'a> Encoder<'a> {
     fn hold(&self, p: &Paragraph, held: usize, b: &mut TextBlock) {
         for (sought, found) in self.sought.iter().zip(&mut b.found) {
             if sought.is_some_and(|(paragraph, at)| std::ptr::eq(paragraph, p) && at == held) {
-                *found = Some(b.bytes.len());
+                *found = Some(b.text.bytes.len());
             }
         }
     }
 
     fn block(&mut self, paragraphs: &[Paragraph], tables: &mut Tables) -> TextBlock {
         let mut b =
-            TextBlock { bytes: Vec::new(), char_records: false, para_records: false, found: [None; 2] };
+            TextBlock { text: Coded::default(), char_records: false, para_records: false, found: [None; 2] };
         for p in paragraphs {
             if let Some(t) = &p.table_before {
                 self.table(t, &mut b, tables);
@@ -625,22 +638,22 @@ impl<'a> Encoder<'a> {
     /// A table (T1): its record, each cell's record and paragraphs, and the end record. The
     /// format records carry on from the text before into the cells and from cell to cell.
     fn table(&mut self, t: &Table, b: &mut TextBlock, tables: &mut Tables) {
-        record(&mut b.bytes, record_kind::TABLE, &cell_fields(1, &t.format, &t.rect, tables));
+        record(&mut b.text.bytes, record_kind::TABLE, &cell_fields(1, &t.format, &t.rect, tables));
         for cell in &t.cells {
-            record(&mut b.bytes, record_kind::TABLE, &cell_fields(2, &cell.format, &cell.rect, tables));
+            record(&mut b.text.bytes, record_kind::TABLE, &cell_fields(2, &cell.format, &cell.rect, tables));
             self.after_table = true;
             for p in &cell.story.paragraphs {
                 self.paragraph(p, b, tables);
             }
         }
-        record(&mut b.bytes, record_kind::TABLE, &[0]);
+        record(&mut b.text.bytes, record_kind::TABLE, &[0]);
         self.after_table = true;
     }
 
     fn char_record(&mut self, b: &mut TextBlock, t: &mut Tables, f: &CharFormat, char_style: u8, para: u8) {
         let mut fields = char_fields(f, t);
         fields.extend([char_style, f.style, para, 0]);
-        record(&mut b.bytes, 0xff, &fields);
+        record(&mut b.text.bytes, 0xff, &fields);
         b.char_records = true;
         self.chars = (f.clone(), char_style, para);
     }
@@ -661,7 +674,7 @@ impl<'a> Encoder<'a> {
             if (self.first && style != BODY) || *wanted != self.para {
                 let mut fields = vec![para_style];
                 fields.extend(para_fields(wanted));
-                record(&mut b.bytes, 0xfc, &fields);
+                record(&mut b.text.bytes, 0xfc, &fields);
                 b.para_records = true;
                 self.para = wanted.clone();
             }
@@ -694,15 +707,15 @@ impl<'a> Encoder<'a> {
                         (Some(g), _) => text.char_indices().for_each(|(i, _)| {
                             self.seek(p, at + i, "", b);
                             let number = tables.picture(g);
-                            record(&mut b.bytes, record_kind::GRAPHIC, &g.to_record(number));
+                            record(&mut b.text.bytes, record_kind::GRAPHIC, &g.to_record(number));
                         }),
                         (None, Some(leader)) => text.char_indices().for_each(|(i, _)| {
                             self.seek(p, at + i, "", b);
-                            record(&mut b.bytes, record_kind::LEADER, &[leader_byte(leader)]);
+                            put_leader(&mut b.text, record_kind::LEADER, leader, &run.format.font);
                         }),
                         (None, None) => {
                             self.seek(p, at, text, b);
-                            put_text(&mut b.bytes, text);
+                            put_text(&mut b.text, text, &run.format.font);
                         }
                     }
                     at = stop;
@@ -730,7 +743,7 @@ impl<'a> Encoder<'a> {
             if let Some(mark) = p.mark.as_ref().filter(|m| **m != self.chars.0) {
                 self.char_record(b, tables, mark, 0, para_style);
             }
-            b.bytes.push(0x0d);
+            b.text.bytes.push(0x0d);
         }
     }
 }
@@ -753,24 +766,31 @@ fn cell_fields(kind: u8, f: &CellFormat, r: &CellRect, tables: &mut Tables) -> V
     v
 }
 
-/// The byte for the character that fills a tab's room.
-pub(crate) fn leader_byte(leader: char) -> u8 {
-    mac_roman::encode_char(leader).unwrap_or(b'?')
+/// A record for a tab whose room is filled with `leader`, with the start byte `start`.
+pub(crate) fn put_leader(out: &mut Coded, start: u8, leader: char, font: &str) {
+    out.bytes.push(start);
+    let byte = out.code(font, leader);
+    put_escaped(&mut out.bytes, &[byte]);
+    out.bytes.push(0xf7);
 }
 
-pub(crate) fn put_text(out: &mut Vec<u8>, text: &str) {
+/// Appends text in `font`.
+pub(crate) fn put_text(out: &mut Coded, text: &str, font: &str) {
     for c in text.chars() {
         match c {
-            '\u{ad}' => out.push(0xf3),
-            special::FOOTNOTE => out.push(0xf4),
-            special::HEADER => out.push(0xf5),
-            special::FOOTER => out.push(0xf6),
+            '\u{ad}' => out.bytes.push(0xf3),
+            special::FOOTNOTE => out.bytes.push(0xf4),
+            special::HEADER => out.bytes.push(0xf5),
+            special::FOOTER => out.bytes.push(0xf6),
             // Without its picture there is nothing to write.
             special::GRAPHIC => {}
             c if (special::FIELD_BASE..special::FIELD_BASE + 0x100).contains(&u32::from(c)) => {
-                record(out, 0xfd, &[(u32::from(c) - special::FIELD_BASE) as u8]);
+                record(&mut out.bytes, 0xfd, &[(u32::from(c) - special::FIELD_BASE) as u8]);
             }
-            c => put_escaped(out, &[mac_roman::encode_char(c).unwrap_or(b'?')]),
+            c => {
+                let byte = out.code(font, c);
+                put_escaped(&mut out.bytes, &[byte]);
+            }
         }
     }
 }
@@ -803,15 +823,15 @@ fn paragraph_height(p: &Paragraph, doc: &Document, metrics: &dyn Metrics) -> f64
 /// The style sheet (spec/file-format.md): entries 0 and 1 both Body Style's record, then one
 /// per style. WriteNow's own styles keep a stored name (Table Style's) after the paragraph part;
 /// a style made with New… has it first, from 0x24 (ST1).
-fn style_sheet(styles: &StyleSheet, tables: &mut Tables) -> Vec<u8> {
-    let records: Vec<(u32, Vec<u8>)> = styles
+fn style_sheet(styles: &StyleSheet, tables: &mut Tables) -> Coded {
+    let records: Vec<(u32, Coded)> = styles
         .0
         .iter()
         .enumerate()
         .map(|(i, s)| {
             let number = (i + 1) as u8;
             // An unused number's entry has flags 0x80000000 and no record (ES1).
-            let Some(s) = s else { return (0x8000_0000, Vec::new()) };
+            let Some(s) = s else { return (0x8000_0000, Coded::default()) };
             let next = if s.next == 0 { number } else { s.next };
             let mut r = vec![s.code, s.key, s.based_on, next, s.byte4, 0, 0, 0, 0, 0, 0, 0];
             put_u32(&mut r, s.char_sets);
@@ -828,10 +848,10 @@ fn style_sheet(styles: &StyleSheet, tables: &mut Tables) -> Vec<u8> {
             }
             let mut char_part = char_fields(&s.chars, tables);
             char_part.extend(s.tail);
-            let name = s.stored_name.then(|| pascal(&s.name));
+            let name = s.stored_name.then(|| Coded::name(&s.name));
             let name_first = !s.name_last;
             let (name_at, char_at) = match &name {
-                Some(n) if name_first => (0x24, 0x24 + n.len().next_multiple_of(4)),
+                Some(n) if name_first => (0x24, 0x24 + n.bytes.len().next_multiple_of(4)),
                 Some(_) => (0x24 + char_part.len() + para_part.len(), 0x24),
                 None => (0, 0x24),
             };
@@ -839,15 +859,13 @@ fn style_sheet(styles: &StyleSheet, tables: &mut Tables) -> Vec<u8> {
             put_u16(&mut r, char_at as u16);
             put_u16(&mut r, if s.para.is_some() { (char_at + char_part.len()) as u16 } else { 0 });
             put_u16(&mut r, 0);
-            if let Some(n) = name.as_ref().filter(|_| name_first) {
-                r.extend(n);
-                r.resize(char_at, 0);
-            }
-            r.extend(char_part);
-            r.extend(para_part);
-            if let Some(n) = name.filter(|_| !name_first) {
-                r.extend(n);
-            }
+            let mut r = Coded::from(r);
+            let (first, last) = if name_first { (name, None) } else { (None, name) };
+            r.append(first.unwrap_or_default());
+            r.bytes.resize(char_at, 0);
+            r.bytes.extend(char_part);
+            r.bytes.extend(para_part);
+            r.append(last.unwrap_or_default());
             (s.flags, r)
         })
         .collect();
@@ -1262,7 +1280,10 @@ mod tests {
 
     #[test]
     fn tables_share_records_and_point_at_them() {
-        let t = table([(1, vec![1, 2, 3]), (2, vec![1, 2, 3]), (3, vec![9])].into_iter());
+        let t = table(
+            [(1, vec![1, 2, 3]), (2, vec![1, 2, 3]), (3, vec![9])].map(|(f, r)| (f, r.into())).into_iter(),
+        )
+        .bytes;
         // Three entries, the first two sharing the padded record after the index.
         assert_eq!(&t[..8], &[0, 0, 0, 3, 0, 0, 0, 0]);
         assert_eq!(u32::from_be_bytes(t[12..16].try_into().unwrap()), 32 - 8);

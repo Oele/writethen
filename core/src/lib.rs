@@ -26,6 +26,7 @@ pub mod session;
 pub mod spelling;
 pub mod style;
 pub mod table;
+mod unicode;
 pub mod units;
 pub mod view;
 pub mod wn;

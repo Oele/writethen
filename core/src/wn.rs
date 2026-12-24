@@ -7,6 +7,7 @@
 //! Character styles on text and keep-together are not read yet.
 //! Where the spec is still a guess, so is this code; such places say so.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
 
@@ -23,6 +24,7 @@ use crate::place::WindowPlace;
 use crate::print::Part;
 use crate::session::ViewKind;
 use crate::style::{self, Style, StyleKind, StyleSheet};
+use crate::unicode::{Chars, Recorded};
 use crate::units::Twips;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -48,6 +50,8 @@ impl fmt::Display for ReadError {
 impl std::error::Error for ReadError {}
 
 const SIGNATURE: &[u8] = b"WriteNow";
+/// Where the chain of blocks starts.
+const CHAIN: usize = 0x30;
 /// The pointer to the current root block.
 const ROOT_POINTER: usize = 0x10;
 const HEADER: usize = 16;
@@ -78,7 +82,7 @@ const KEEP: u32 = 0x0100_0000;
 /// The block starts with a table (T1); WriteNow sets Keep on such blocks too.
 const TABLE: u32 = 0x0020_0000;
 
-mod kind {
+pub(crate) mod kind {
     pub const ROOT: u16 = 0;
     pub const INDEX: u16 = 1;
     pub const TEXT: u16 = 2;
@@ -109,12 +113,21 @@ pub(crate) fn u32_at(d: &[u8], at: usize) -> Result<u32, ReadError> {
     d.get(at..at + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]])).ok_or(ReadError::Truncated)
 }
 
-/// A Pascal string at `at`: a length byte and that many Mac OS Roman characters. Returns the
-/// string and the offset after it.
-fn pascal_at(d: &[u8], at: usize) -> Result<(String, usize), ReadError> {
+/// The bytes of a Pascal string at `at`: a length byte and that many Mac OS Roman characters.
+fn pascal_bytes(d: &[u8], at: usize) -> Result<&[u8], ReadError> {
     let len = usize::from(*d.get(at).ok_or(ReadError::Truncated)?);
-    let bytes = d.get(at + 1..at + 1 + len).ok_or(ReadError::Truncated)?;
-    Ok((mac_roman::decode(bytes), at + 1 + len))
+    d.get(at + 1..at + 1 + len).ok_or(ReadError::Truncated)
+}
+
+/// The string itself, with the characters of the block that its bytes do not tell.
+fn pascal_at(d: &[u8], at: usize, chars: &[(usize, char)]) -> Result<String, ReadError> {
+    let bytes = pascal_bytes(d, at)?.iter().enumerate();
+    Ok(bytes.map(|(i, &b)| recorded(chars, at + 1 + i).unwrap_or(mac_roman::decode_byte(b))).collect())
+}
+
+/// The character of the byte at `at`, if it is one the byte does not tell.
+pub(crate) fn recorded(chars: &[(usize, char)], at: usize) -> Option<char> {
+    chars.binary_search_by_key(&at, |c| c.0).ok().map(|i| chars[i].1)
 }
 
 /// The content of the block at `at`, after checking its type.
@@ -133,17 +146,29 @@ fn slot_block<'a>(
     slot: usize,
     kind: u16,
 ) -> Result<Option<&'a [u8]>, ReadError> {
+    Ok(slot_place(data, root, slot, kind)?.map(|(_, content)| content))
+}
+
+/// The same with where the block is.
+fn slot_place<'a>(
+    data: &'a [u8],
+    root: &[u8],
+    slot: usize,
+    kind: u16,
+) -> Result<Option<(usize, &'a [u8])>, ReadError> {
     let entry = SLOTS + 12 * slot;
     if u32_at(root, entry)? & UNUSED != 0 {
         return Ok(None);
     }
-    block(data, u32_at(root, entry + 4)? as usize, kind).map(Some)
+    let at = u32_at(root, entry + 4)? as usize;
+    Ok(Some((at, block(data, at, kind)?)))
 }
 
 /// The blocks an index block lists, in order, with the break before each. Its entries are 16
 /// bytes: flags, offset, length, and the height of the text in pixels.
-fn indexed<'a>(data: &'a [u8], index: &[u8], kind: u16) -> Result<Vec<Block<'a>>, ReadError> {
+fn indexed<'a>(data: &'a [u8], index: &[u8], unicode: &Recorded) -> Result<Vec<Block<'a>>, ReadError> {
     let mut out = Vec::new();
+    let mut read = 0;
     for entry in index.as_chunks::<16>().0 {
         let flags = u32_at(entry, 0)?;
         if flags & UNUSED == 0 {
@@ -153,10 +178,28 @@ fn indexed<'a>(data: &'a [u8], index: &[u8], kind: u16) -> Result<Vec<Block<'a>>
                 _ => Break::Page,
             };
             let keep = flags & (KEEP | TABLE) == KEEP;
-            out.push((brk, keep, block(data, u32_at(entry, 4)? as usize, kind)?));
+            let at = u32_at(entry, 4)? as usize;
+            let text = block(data, at, kind::TEXT)?;
+            // No more than the file has: entries that all lead to one long block would fill the memory.
+            read += text.len();
+            if read > data.len() {
+                return Err(ReadError::Missing("text of its own for each index entry"));
+            }
+            out.push(Block { brk, keep, text, chars: unicode.text(at, text).into() });
         }
     }
     Ok(out)
+}
+
+/// What the file says of characters that Mac OS Roman lacks: the records in its chain of blocks.
+fn unicode(data: &[u8]) -> Recorded<'_> {
+    let mut at = CHAIN;
+    let blocks = std::iter::from_fn(|| {
+        let start = at;
+        at = start.checked_add(u32_at(data, start).ok()? as usize)?.max(start + HEADER);
+        Some((start, u16_at(data, start + 12).ok()?, data.get(start + HEADER..at)?))
+    });
+    Recorded::find(blocks)
 }
 
 /// The main text's blocks as stored: each entry's flags, height and content.
@@ -209,12 +252,52 @@ fn table_entries(content: &[u8]) -> Result<Vec<usize>, ReadError> {
         .collect()
 }
 
-fn fonts(content: &[u8]) -> Result<Vec<String>, ReadError> {
-    table_entries(content)?
-        .into_iter()
-        // Family number (2), zero (2), unknown (4), zero (4), then the name.
-        .map(|at| pascal_at(content, at + 12).map(|(name, _)| name))
-        .collect()
+fn fonts(content: &[u8], chars: &[(usize, char)]) -> Result<Vec<String>, ReadError> {
+    font_names(content)?.into_iter().map(|at| pascal_at(content, at, chars)).collect()
+}
+
+/// Where the fonts' names are.
+fn font_names(content: &[u8]) -> Result<Vec<usize>, ReadError> {
+    // Family number (2), zero (2), unknown (4), zero (4), then the name.
+    Ok(table_entries(content)?.into_iter().map(|at| at + 12).collect())
+}
+
+/// Where the styles' names are; 0 for one without.
+fn style_names(content: &[u8]) -> Result<Vec<usize>, ReadError> {
+    let name =
+        |at: usize| u16_at(content, at + 0x1c).map_or(0, |n| if n == 0 { 0 } else { at + usize::from(n) });
+    Ok(table_entries(content)?.into_iter().map(name).collect())
+}
+
+/// The characters that Mac OS Roman lacks in the names of a table of fonts or styles, whose places
+/// `names` gives. In a table that WriteNow wrote later they are those of the names that are as they were
+/// in the table before the record.
+fn name_chars(
+    data: &[u8],
+    unicode: &Recorded,
+    (at, content): (usize, &[u8]),
+    names: impl Fn(&[u8]) -> Result<Vec<usize>, ReadError>,
+) -> Chars {
+    if !unicode.is_later(at) {
+        return unicode.chars(at, content);
+    }
+    let kind = u16_at(data, at + 12).unwrap_or_default();
+    let mut out = Vec::new();
+    for (at, before) in unicode.before(kind) {
+        let chars = unicode.chars(at, before);
+        let (Ok(old), Ok(new)) = (names(before), names(content)) else { continue };
+        for (old, new) in old.into_iter().zip(new) {
+            let name = pascal_bytes(before, old);
+            if old > 0 && new > 0 && name.is_ok() && name == pascal_bytes(content, new) {
+                let end = old + 1 + name.map_or(0, <[u8]>::len);
+                let own = &chars[chars.partition_point(|c| c.0 < old)..chars.partition_point(|c| c.0 < end)];
+                out.extend(own.iter().map(|&(i, c)| (i - old + new, c)));
+            }
+        }
+    }
+    out.sort_unstable();
+    out.dedup_by_key(|c| c.0);
+    out
 }
 
 fn colors(content: &[u8]) -> Result<Vec<Rgb>, ReadError> {
@@ -233,7 +316,12 @@ fn colors(content: &[u8]) -> Result<Vec<Rgb>, ReadError> {
 
 /// The style sheet: a table whose entries 0 and 1 are both Body Style, then one entry per
 /// style in the order of their numbers (spec/file-format.md, "Style sheet").
-fn styles(content: &[u8], fonts: &[String], colors: &[Rgb]) -> Result<StyleSheet, ReadError> {
+fn styles(
+    content: &[u8],
+    recorded_chars: &[(usize, char)],
+    fonts: &[String],
+    colors: &[Rgb],
+) -> Result<StyleSheet, ReadError> {
     let count = u32_at(content, 0)? as usize;
     let starts = table_entries(content)?;
     let defaults = StyleSheet::default();
@@ -252,11 +340,11 @@ fn styles(content: &[u8], fonts: &[String], colors: &[Rgb]) -> Result<StyleSheet
         r.get(4).ok_or(ReadError::Truncated)?;
         let (name_at, char_at, para_at) = (field(0x1c)?, field(0x1e)?, field(0x20)?);
         let name = if name_at != 0 {
-            pascal_at(r, name_at)?.0
+            pascal_at(content, at + name_at, recorded_chars)?
         } else {
             defaults.get(number).map_or_else(|| format!("Style {number}"), |s| s.name.clone())
         };
-        let chars =
+        let format =
             r.get(char_at..).and_then(|c| char_format(c, fonts, colors)).ok_or(ReadError::Truncated)?;
         let (para, origin) = if para_at == 0 {
             (None, 0)
@@ -266,7 +354,7 @@ fn styles(content: &[u8], fonts: &[String], colors: &[Rgb]) -> Result<StyleSheet
             let para = para_format(fields).ok_or(ReadError::Truncated)?;
             (Some(ParaFormat { style: 0, ..para }), fields[0])
         };
-        let chars = CharFormat { style: 0, ..chars };
+        let chars = CharFormat { style: 0, ..format };
         let tail = r.get(char_at + 10..char_at + 16).ok_or(ReadError::Truncated)?;
         sheet.push(Some(Style {
             kind: if para_at != 0 { StyleKind::Paragraph } else { StyleKind::Character },
@@ -454,8 +542,9 @@ fn place_in(data: &[u8], root_at: usize, doc: &Document) -> Option<WindowPlace> 
 
 /// The selection and the story it is in.
 fn selected(data: &[u8], root: &[u8], doc: &Document) -> Option<(Part, Selection)> {
+    let unicode = unicode(data);
     let blocks = |slot: usize| match slot_block(data, root, slot, kind::INDEX) {
-        Ok(Some(index)) => indexed(data, index, kind::TEXT).unwrap_or_default(),
+        Ok(Some(index)) => indexed(data, index, &unicode).unwrap_or_default(),
         _ => Vec::new(),
     };
     let settings = slot_block(data, root, slot::SETTINGS, kind::SETTINGS).ok().flatten();
@@ -464,10 +553,11 @@ fn selected(data: &[u8], root: &[u8], doc: &Document) -> Option<(Part, Selection
     // in a table's cell, and then with the table's end after that.
     let position = |blocks: &[Block], offset: usize| -> Option<(Option<(usize, usize)>, Position)> {
         let (last, before) = blocks.split_last()?;
-        let text = last.2.get(..offset.checked_sub(HEADER)?)?;
+        let text = last.text.get(..offset.checked_sub(HEADER)?)?;
+        let chars = Cow::Borrowed(&last.chars[..last.chars.partition_point(|c| c.0 < text.len())]);
         [&[1][..], &[1, record::TABLE, 0, record::END]].into_iter().find_map(|end| {
             let text = [text, end].concat();
-            let blocks = [before, &[(last.0, last.1, &text)]].concat();
+            let blocks = [before, &[Block { text: &text, chars: chars.clone(), ..*last }]].concat();
             let mut story =
                 story(&blocks, &[], &[], &pictures, Default::default(), &mut Held::default()).ok()?;
             let mut cell = None;
@@ -485,18 +575,18 @@ fn selected(data: &[u8], root: &[u8], doc: &Document) -> Option<(Part, Selection
     let end = |at: usize| -> Option<(Part, Position)> {
         let (in_block, offset) = (u32_at(root, at).ok()? as usize, u32_at(root, at + 4).ok()? as usize);
         let find = |blocks: &[Block]| {
-            blocks.iter().position(|b| b.2.as_ptr() as usize == data.as_ptr() as usize + in_block + HEADER)
+            blocks.iter().position(|b| b.text.as_ptr() as usize == data.as_ptr() as usize + in_block + HEADER)
         };
         if let Some(k) = find(&main) {
             let (cell, at) = position(&main[..=k], offset)?;
             return Some((cell.map_or(Part::Body, |(p, c)| Part::Cell(p, c)), at));
         }
         let (part, block) = match (find(&bands), find(&notes)) {
-            (Some(k), _) => (*doc.bands().get(k)?, bands[k]),
-            (None, Some(k)) => (Part::Footnote(k), notes[k]),
+            (Some(k), _) => (*doc.bands().get(k)?, &bands[k]),
+            (None, Some(k)) => (Part::Footnote(k), &notes[k]),
             _ => return None,
         };
-        Some((part, position(&[block], offset)?.1))
+        Some((part, position(std::slice::from_ref(block), offset)?.1))
     };
     let (start, end) = (end(SELECTION[0])?, end(SELECTION[1])?);
     (start.0 == end.0).then_some((start.0, Selection { anchor: start.1, active: end.1, goal_x: None }))
@@ -512,8 +602,9 @@ fn root_offset(data: &[u8]) -> Result<usize, ReadError> {
 /// The document a root block describes.
 fn read_root(data: &[u8], at: usize) -> Result<Document, ReadError> {
     let root = block(data, at, kind::ROOT)?;
-    let fonts = match slot_block(data, root, slot::FONTS, kind::FONTS)? {
-        Some(b) => fonts(b)?,
+    let unicode = unicode(data);
+    let fonts = match slot_place(data, root, slot::FONTS, kind::FONTS)? {
+        Some(b) => fonts(b.1, &name_chars(data, &unicode, b, font_names))?,
         None => vec![CharFormat::default().font],
     };
     let colors = match slot_block(data, root, slot::COLORS, kind::COLORS)? {
@@ -522,7 +613,7 @@ fn read_root(data: &[u8], at: usize) -> Result<Document, ReadError> {
     };
     let blocks = |slot: usize| -> Result<Vec<Block>, ReadError> {
         match slot_block(data, root, slot, kind::INDEX)? {
-            Some(index) => indexed(data, index, kind::TEXT),
+            Some(index) => indexed(data, index, &unicode),
             None => Ok(Vec::new()),
         }
     };
@@ -538,8 +629,8 @@ fn read_root(data: &[u8], at: usize) -> Result<Document, ReadError> {
     // Text before a story's first record has the story's paragraph style: its ruler and its
     // characters as the style sheet says (ES1: Body Style edited to 18 points made such text
     // 18 points).
-    let sheet = match slot_block(data, root, slot::STYLES, kind::STYLES)? {
-        Some(b) => styles(b, &fonts, &colors)?,
+    let sheet = match slot_place(data, root, slot::STYLES, kind::STYLES)? {
+        Some(b) => styles(b.1, &name_chars(data, &unicode, b, style_names), &fonts, &colors)?,
         None => StyleSheet::default(),
     };
     let start = |number: u8| -> (ParaFormat, CharFormat) {
@@ -685,8 +776,17 @@ pub(crate) fn laser_writer_scale(record: &[u8]) -> Option<u16> {
     u16_at(record, 50).ok().filter(|&n| driver == 3 && n > 0)
 }
 
-/// A text block: the break before it, whether it is kept on one page, its bytes.
-pub(crate) type Block<'a> = (Break, bool, &'a [u8]);
+/// A text block.
+#[derive(Clone)]
+pub(crate) struct Block<'a> {
+    /// The break before it.
+    pub brk: Break,
+    /// Whether it is kept on one page.
+    pub keep: bool,
+    pub text: &'a [u8],
+    /// Its characters that Mac OS Roman lacks, with where their bytes are in `text`.
+    pub chars: Cow<'a, [(usize, char)]>,
+}
 
 /// A table or cell record's fields (T1): its kind, state, a zero, the fill's colour, four
 /// borders of two bytes, six zeros, the rectangle, two zeros.
@@ -777,25 +877,25 @@ pub(crate) fn story(
     let mut pos = Position::new(0, 0);
     // A table being read, with the position in its last cell (T1).
     let mut table: Option<(Table, Position)> = None;
-    let mut pending: Vec<u8> = Vec::new();
+    let mut pending = String::new();
     // Places where typing has a format of its own, in the main text and in the last cell.
     let (mut places, mut cell_places) = (Vec::new(), Vec::new());
-    let flush = |story: &mut Story, pos: &mut Position, pending: &mut Vec<u8>, format: &CharFormat| {
+    let flush = |story: &mut Story, pos: &mut Position, pending: &mut String, format: &CharFormat| {
         if !pending.is_empty() {
-            *pos = story.insert(*pos, &mac_roman::decode(pending), format);
+            *pos = story.insert(*pos, pending, format);
             pending.clear();
         }
     };
     // The paragraphs of kept blocks: from where such a block starts to where the next starts.
     let mut kept = Vec::new();
     let mut open: Option<usize> = None;
-    for &(brk, keep, text) in blocks {
+    for Block { brk, keep, text, chars } in blocks {
         flush(&mut story, &mut pos, &mut pending, &format);
         kept.extend(open.take().map(|first| first..pos.paragraph));
-        if brk != Break::None {
-            story.paragraphs[pos.paragraph].break_before = brk;
+        if *brk != Break::None {
+            story.paragraphs[pos.paragraph].break_before = *brk;
         }
-        if keep {
+        if *keep {
             open = Some(pos.paragraph);
         }
         let mut at = 0;
@@ -820,6 +920,8 @@ pub(crate) fn story(
                 *p = s.insert(*p, c.encode_utf8(&mut [0; 4]), &format);
                 continue;
             }
+            // One that the byte does not tell; a leader's byte comes first in its record.
+            let unicode = recorded(chars, if start == record::LEADER { at + 1 } else { at });
             if start >= record::FIRST_START {
                 at += 1;
                 let mut fields = Vec::new();
@@ -867,7 +969,7 @@ pub(crate) fn story(
                         }
                     }
                     record::LEADER => {
-                        *p = match mac_roman::decode(&fields).chars().next() {
+                        *p = match fields.first().map(|&b| unicode.unwrap_or(mac_roman::decode_byte(b))) {
                             Some(leader) => s.insert_leader(*p, leader, &format),
                             None => s.insert(*p, "\t", &format),
                         }
@@ -923,7 +1025,7 @@ pub(crate) fn story(
                 continue;
             }
             match next_byte(text, &mut at) {
-                Some(b) => pending.push(b),
+                Some(b) => pending.push(unicode.unwrap_or(mac_roman::decode_byte(b))),
                 None => break,
             }
         }
@@ -961,7 +1063,8 @@ mod tests {
         let mut held = Held::default();
         let fonts = ["Geneva".to_owned(), "Times".to_owned()];
         let mut read = |text: &[u8]| {
-            story(&[(Break::None, false, text)], &fonts, &[Rgb::BLACK], &|_| Vec::new(), start(), &mut held)
+            let block = Block { brk: Break::None, keep: false, text, chars: Cow::default() };
+            story(&[block], &fonts, &[Rgb::BLACK], &|_| Vec::new(), start(), &mut held)
                 .unwrap()
                 .paragraphs
                 .remove(0)

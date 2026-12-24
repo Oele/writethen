@@ -30,7 +30,9 @@ From offset 0x30 to the end of the data in use, the file is an unbroken chain of
 | 12 | 2 | block type |
 | 14 | 2 | 0 |
 
-The data fork is longer than the chain: every small document seen so far had exactly 4096 bytes, zeros after the last block.
+**After the last block.** While a document is open the data fork is longer than the chain: small documents have 4096 bytes then, and larger ones a multiple of 2048 too, with zeros or what was in the Mac's memory after the last block. Closing the document cuts the file off at the end of the chain, also when nothing was changed (UC1 look, afterlook). So WriteNow does not read or keep what a program puts after the last block: a record there was gone after the document had been opened and closed (UC1 afterlook, twice), and its first save writes over it.
+
+**Blocks that nothing points at.** WriteNow leaves them alone: the old ones of its own, and one of a type that it does not have. UC1 (each variant twice, with a block of type 0x5754 before the root of a file that WriteThen wrote) found that block again, byte for byte and in its place, in the file after opening and closing, after one save and after three, with the document closed and opened in between, in what Save As made, after Revert to Backup, after all of the text had got another font, and after closing with *Compact* checked. In each of these WriteNow only added blocks behind the ones that were there.
 
 The blocks a new document starts with sit in the same place in every document: the first root at 0x30, then the default header, footer and main text, their index blocks, and the settings, colour, style and font blocks, up to 0x78b. Blocks written by a save follow; the last block written is the new root.
 
@@ -407,6 +409,44 @@ WP1 had WriteNow open eight of its own documents that WriteThen had read and wri
 
 What it does not need: the print record (all zeros opened), the heights in the index blocks (zeros opened), the six bytes after a paragraph style's character fields (zeros opened), and the header fields and padding F4 tested. With the scroll position at 0, the window opened at the top of the page instead of at the text.
 
+## The characters Mac OS Roman lacks (WriteThen's own)
+
+This section is not about WriteNow. The text of a document is Mac OS Roman, and today's users type and paste other characters: ł, →, Cyrillic, emoji. WriteThen writes a `?` for each in the text, which is what WriteNow shows, and beside it a record of what they are, in a block that nothing points at (see "Blocks" above for what WriteNow does with it). A program that reads WriteNow documents can put the characters back with it; one that does not know it has the question marks.
+
+One character in the text is one code point: a family emoji of five code points is `?????`. In the fonts Symbol and Zapf Dingbats, a sign that the font has gets the byte that shows it there, so that WriteNow shows an α as an α. The Euro is the byte 0xdb, which was ¤ when WriteNow was made. The record has both of these too.
+
+The block has type 0x5754 ("WT") and stands just before the root, after all that it describes. It is there only if the document needs it. A reader looks for it by its first sixteen bytes, in the chain of blocks from 0x30. Its content:
+
+| Offset | Size | Meaning |
+|---|---|---|
+| 0 | 16 | the ASCII text `WriteThenUnicode` |
+| 16 | 4 | version: 1. A reader leaves another version alone |
+| 20 | 4 | CRC-32 (that of ZIP and PNG files) of all that follows. A reader leaves a record alone where it is wrong |
+| 24 | | for each block of the file that has such characters: |
+
+| Size | Meaning |
+|---|---|
+| 4 | the offset of that block in the file |
+| 4 | the length of its content, without its header |
+| 4 | CRC-32 of its content |
+| 4 | the number of runs, which follow |
+
+A **run** is a stretch of such characters, one after another:
+
+| Size | Meaning |
+|---|---|
+| 4 | where the first one's byte is in the block's content |
+| 2 | how many bytes the characters take here |
+| | the characters in UTF-8. Each belongs to the byte after the one before it |
+
+A character that the text has as two bytes, with the escape 0xf0, has a run of its own, at the escape. A run has at most 1000 characters. Runs are in order. The blocks are text, the font table and the style sheet: names have such characters too, and so have the characters that fill tabs (0xfb).
+
+**Reading it.** WriteNow may have changed the document since, and leaves the record as it is. So a reader takes a block's characters only where a block is at that offset with that length and checksum, and a character only where the byte can stand for it: `?`, 0xdb for the Euro, a sign's byte. It refuses what a program keeps for itself, for WriteThen U+E000 to U+E003 and U+E010 to U+E10F.
+
+A block that WriteNow changed is written anew, behind the record, and there the record no longer says which `?` was what. The old block is still in the file. WriteThen looks up each paragraph of the new block in the blocks before the record, by its bytes without the formats: if there is one with the same bytes, it has its characters again. That goes only for a paragraph with at least eight other characters, and not if two old ones differ just in what the question marks were, so a `?` typed in WriteNow is taken for something else only in a paragraph that is, all of it, like one that was there. A font's or a style's name comes back if the entry with the same number still has the same bytes. What is left is a `?`: in the paragraphs changed in WriteNow, and in short ones in the same block.
+
+UC1 is the measurement: a document with such characters in the main text, a table's cell, a header, a footnote and a style's name, opened in WriteNow 4, closed, changed in several places, saved, saved under another name, reverted, put into another document and merged, each at least twice from a fresh boot. It opens with question marks and nothing else out of the ordinary, and it is in its place after closing.
+
 ## Cross-check
 
 The text that `core/examples/wn2rtf --text` reads from each of the 41 F1 and F2 documents equals the output of libmwaw's `mwaw2text` for the same file (libmwaw used as a black box, as the ground rules allow).
@@ -414,7 +454,7 @@ The text that `core/examples/wn2rtf --text` reads from each of the 41 F1 and F2 
 ## Open questions
 
 - The meaning of the block header's second and third fields (WriteNow does not need them, F4), block type 7, root slots 3 and 9.
-- What *Compact* changes: presumably it rewrites the file without the old blocks.
+- What *Compact* changes. A document of 3917 bytes, a third of it old blocks, was the same with it and without (UC1 compact, edit).
 - When WriteNow splits a typed text without breaks over several blocks before it gets too tall. H2's document of 24 horizontal lines, two pages long, had its main text in two, the second one's entry without the break bit.
 - Paragraph format record bytes 10 to 15 and 17: always 0 so far.
 - The style sheet's bit masks, and the record of a style made with Paragraph Styles ▸ New….
