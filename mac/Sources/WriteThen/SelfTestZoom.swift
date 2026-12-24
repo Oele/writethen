@@ -174,11 +174,19 @@ extension SelfTest {
         let document = Document()
         document.makeWindowControllers()
         document.showWindows()
-        defer { document.close() }
+        wait()
+        let before = DocumentWindowController.front
+        defer {
+            document.close()
+            before?.comeToFront()
+        }
         guard let controller = document.windowControllers.first as? DocumentWindowController, let window = controller.window,
             let row = controller.ruler.subviews.first(where: { $0 is NSStackView })
         else { return expect(false, "a window with a ruler") }
+        // Panels belong to the window in front, which AppKit does not make it while another program is.
+        controller.comeToFront()
         controller.act { $0.insertTable(format: 1, columns: 2, rows: 2) }
+        expect(Panels.table.isOpen, "a table's tools")
         let (page, tools) = (controller.page, Panels.table.panel)
         // Where the first page is on the screen.
         let paper = { () -> NSRect in
@@ -204,10 +212,10 @@ extension SelfTest {
         }
         choose(zoom: "100%", in: controller)
         // They go along with the window.
-        let before = tools.frame.origin
+        let at = tools.frame.origin
         window.setFrameOrigin(NSPoint(x: window.frame.minX + 30, y: window.frame.minY - 20))
         wait()
-        let by = NSPoint(x: tools.frame.minX - before.x, y: tools.frame.minY - before.y)
+        let by = NSPoint(x: tools.frame.minX - at.x, y: tools.frame.minY - at.y)
         expect(abs(by.x - 30) <= 1 && abs(by.y + 20) <= 1, "with the window: \(by)")
     }
 
