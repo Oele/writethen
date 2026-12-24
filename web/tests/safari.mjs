@@ -455,17 +455,22 @@ try {
         const x = e + a * parseFloat(word.getAttribute("x"));
         // Not getComputedTextLength: in WebKit that is without the space between letters.
         const end = e + a * word.getEndPositionOfChar(word.getNumberOfChars() - 1).x;
-        return { x, end, y: f + a * word.getAttribute("y") };
+        return { x, end, y: f + a * word.getAttribute("y"), text: word.textContent, look: word.style.cssText + word.getAttribute("stroke") };
       });
-      // How many pixels a word ends from where the next one on the line begins.
-      const off = words.slice(1).flatMap((word, n) => (word.y === words[n].y && word.x > words[n].x ? [Math.abs(word.x - words[n].end)] : []));
-      return { are: pages.map((page) => page.localName), words: words.length, off: Math.max(...off) };
+      // How many pixels a word ends from where the next one on the line begins: in one look, and where another begins,
+      // which has the place that the layout gave it.
+      const off = (same) => words.slice(1).flatMap((word, n) => {
+        const before = words[n];
+        if (word.y !== before.y || word.x <= before.x || (word.look === before.look) !== same) return [];
+        return [[Math.abs(word.x - before.end), before.text + word.text, before.look]];
+      }).sort(([a], [b]) => b - a);
+      return { are: pages.map((page) => page.localName), words: words.length, off: off(true).slice(0, 3), between: off(false).slice(0, 3) };
     });
     await picture("printed");
     await there(() => (document.getElementById("print").style = ""));
     console.log(`       ${JSON.stringify(made)}`);
     assert.deepEqual(made.are, ["svg", "svg"], "text, and no pictures of it");
-    assert.ok(made.words > 60 && made.off < 1, "each word is as wide as it was laid out");
+    assert.ok(made.words > 60 && made.off[0][0] < 1 && made.between[0][0] < 3, "each word is as wide as it was laid out");
     let file;
     try {
       const paper = { page: { width: 21.59, height: 27.94 }, margin: { top: 0, bottom: 0, left: 0, right: 0 }, shrinkToFit: false };

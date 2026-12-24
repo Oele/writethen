@@ -56,7 +56,9 @@ printf '[preferred]\ndefault=gtk\n' > "$XDG_CONFIG_HOME/xdg-desktop-portal/porta
 cd "$HOME/letters"
 flatpak run --die-with-parent $ID &
 expect "a window" front "Untitled – WriteThen"
-sleep 2; write "From the sandbox."; key ctrl+s
+# At its first start it asks which look one wants: the one that is chosen there.
+sleep 3; scrot "$FOLDER/first-look.png"; key Return
+sleep 1; write "From the sandbox."; key ctrl+s
 answer "Save As" "$PWD/one.wn"
 expect "saved" grep -aq "From the sandbox" one.wn
 expect "the window has its name" front "one.wn – WriteThen"
