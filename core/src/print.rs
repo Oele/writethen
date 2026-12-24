@@ -317,8 +317,9 @@ pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
     let kept = doc.body.kept_runs();
     for (i, p) in doc.body.paragraphs.iter().enumerate() {
         if let Some(t) = &p.table_before {
-            let notes = note.min(doc.footnotes.len())..(note + t.notes()).min(doc.footnotes.len());
-            note += t.notes();
+            let before = note;
+            note += p.table_marks().notes;
+            let notes = before.min(doc.footnotes.len())..note.min(doc.footnotes.len());
             lines.push(ColumnLine {
                 top: y,
                 height: t.height(),
@@ -632,15 +633,18 @@ pub fn pieces(doc: &Document, page: &PrintedPage, line: &PrintedLine, metrics: &
     let story = line.story(doc);
     let paragraph = &story.paragraphs[line.paragraph];
     let first_note = usize::from(doc.numbering.first_note.max(1));
-    let mut note = first_note - 1
-        + paragraph.notes_to(line.range.start)
-        + match line.part {
+    // For the few lines that have one: it goes through all of the text before them.
+    let notes_before = || {
+        let story = match line.part {
             Part::Body => doc.body.notes_before(line.paragraph, None),
             Part::Cell(Home::Body, p, c) => {
                 doc.body.notes_before(p, Some(c)) + story.notes_before(line.paragraph, None)
             }
             _ => 0,
         };
+        first_note - 1 + paragraph.notes_to(line.range.start) + story
+    };
+    let mut note = None;
     let laid = line.laid();
     let auto = doc.numbering.auto_notes;
     view::pieces(paragraph, &laid, line.last, |c| match c {
@@ -649,8 +653,9 @@ pub fn pieces(doc: &Document, page: &PrintedPage, line: &PrintedLine, metrics: &
         // Without Auto-Number Footnotes, references and notes show no number (P14).
         special::FOOTNOTE | special::FOOTNOTE_NUMBER if !auto => Some(String::new()),
         special::FOOTNOTE => {
-            note += 1;
-            Some(note.to_string())
+            let number = note.unwrap_or_else(notes_before) + 1;
+            note = Some(number);
+            Some(number.to_string())
         }
         special::FOOTNOTE_NUMBER => match line.part.home() {
             Home::Footnote(n) => Some((n + first_note).to_string()),

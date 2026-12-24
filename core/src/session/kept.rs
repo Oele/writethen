@@ -11,7 +11,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::{Home, Part, Session};
-use crate::document::{Numbering, Paper, Paragraph, Story};
+use crate::clock::Clock;
+use crate::document::{Numbering, Paper, Paragraph, Story, special};
 use crate::layout::{Frame, Line, Metrics, Numbers, lay_out_in};
 use crate::navigate::Layout;
 use crate::print::StoryLines;
@@ -25,8 +26,6 @@ pub(super) struct Shows {
     pub auto_notes: bool,
     pub markers: bool,
     pub fractional: bool,
-    pub date: String,
-    pub time: String,
 }
 
 type Lines = Arc<Vec<Line>>;
@@ -40,6 +39,8 @@ type Heights = Arc<Vec<Vec<f64>>>;
 #[derive(Default)]
 pub(super) struct Kept {
     shows: Shows,
+    /// What the date and time in it are of.
+    clock: Clock,
     /// The lines of paragraphs, by the width and whether page numbers are icons; of those that show numbers,
     /// with each set of them.
     lines: HashMap<(Twips, bool), HashMap<Paragraph, Vec<Numbered>>>,
@@ -118,6 +119,18 @@ fn in_use((_, lines): &Numbered) -> bool {
 const SPARE: usize = 1_000;
 
 impl Kept {
+    /// The date or time that markers show is another: what has one goes.
+    fn forget_dated(&mut self) {
+        let dated = |p: &Paragraph| p.has(special::DATE) || p.has(special::TIME);
+        let is_dated = |story: &Story| story.paragraphs.iter().any(dated);
+        for lines in self.lines.values_mut() {
+            lines.retain(|p, _| !dated(p));
+        }
+        self.layouts.retain(|_, kept| !is_dated(&kept.story));
+        self.notes.take_if(|kept| kept.notes.iter().any(is_dated));
+        // The pages are known by the layout they were made of.
+    }
+
     /// Forgets the lines that are in none of the layouts kept, when they have become many.
     fn tidy(&mut self) {
         let count: usize = self.lines.values().map(HashMap::len).sum();
@@ -135,18 +148,20 @@ impl Kept {
 }
 
 impl<M: Metrics> Session<M> {
-    /// What is kept, nothing if it was made for another date or with Show Markers the other way.
+    /// What is kept, nothing if it was made with Show Markers the other way.
     fn kept(&self) -> RefMut<'_, Kept> {
         let shows = Shows {
             auto_notes: self.rest.numbering.auto_notes,
             markers: self.show_markers,
             fractional: self.metrics.fractional,
-            date: self.clock.date_text(),
-            time: self.clock.time_text(),
         };
         let mut kept = self.kept.borrow_mut();
+        if kept.clock != self.clock {
+            kept.forget_dated();
+            kept.clock = self.clock;
+        }
         if kept.shows != shows {
-            *kept = Kept { shows, ..Kept::default() };
+            *kept = Kept { shows, clock: self.clock, ..Kept::default() };
         }
         kept
     }
@@ -179,7 +194,7 @@ impl<M: Metrics> Session<M> {
             return there.layout.clone();
         }
         let page_icons = !part.in_main_text();
-        let (date, time) = (&kept.shows.date, &kept.shows.time);
+        let (date, time) = (&self.clock.date_text(), &self.clock.time_text());
         let shown = &self.shown(page_icons, date, time);
         #[expect(clippy::mutable_key_type, reason = "a paragraph is equal, and has its hash, by its content")]
         let lines = kept.lines.entry((width, page_icons)).or_default();
@@ -408,6 +423,21 @@ mod tests {
             assert_eq!(work(s, key("alt+z")), [0, 1, 1], "Undo: as it was before typing");
             assert_eq!(work(s, key("alt+a")), [0, 0, 0], "Select All");
         }
+    }
+
+    /// Each minute the clock goes on, which is nothing to a text without a date or time.
+    #[test]
+    fn the_clock_changes_what_shows_it() {
+        let s = &mut long(900);
+        let minute = |minute| move |s: &mut Session<Even>| s.clock.minute = minute;
+        assert_eq!(work(s, minute(1)), [0, 0, 0]);
+        s.type_text(&special::TIME.to_string());
+        s.rest.footnotes[7].paragraphs[0].insert(2, &special::DATE.to_string(), &CharFormat::default());
+        s.window_view();
+        assert_eq!(work(s, minute(2)), [1, 1, 1]);
+        s.check_kept();
+        assert_eq!(work(s, |s| s.clock.day += 9), [1, 1, 1], "two digits");
+        s.check_kept();
     }
 
     /// A long document's lines are not kept in every form they ever had.
