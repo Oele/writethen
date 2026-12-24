@@ -32,9 +32,27 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           path: target/web
-  # The web page in Safari, by Safari's own driver, on both processors; and all its tests in Playwright's
-  # WebKit, which is close to it, on Apple's.
+  # All tests of the web page in Playwright's WebKit, which is close to Safari and needs no Mac.
+  webkit:
+    runs-on: ubuntu-24.04
+    continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown && rustup default stable
+      - env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/target/browsers
+          WRITETHEN_PLAYWRIGHT: ${{ github.workspace }}/target/playwright/node_modules/playwright-core
+        run: |
+          npm install --prefix target/playwright --ignore-scripts --no-audit --no-fund playwright-core@1.65.1
+          node "$WRITETHEN_PLAYWRIGHT/cli.js" install --with-deps webkit
+          WRITETHEN_BROWSER=$(echo "$PLAYWRIGHT_BROWSERS_PATH"/webkit-*/pw_run.sh) bash web/test.sh
+  # The web page in Safari itself, by Safari's own driver. What waits a quarter of an hour for a Mac is cancelled
+  # by GitHub, and counts as a run that went wrong: trials of what no Mac shows are named try/windows….
   safari:
+    if: ${{ !startsWith(github.ref, 'refs/heads/try/windows') }}
     runs-on: macos-15-intel
     continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
     concurrency:
@@ -60,16 +78,16 @@ jobs:
       - if: ${{ !cancelled() && runner.arch == 'ARM64' }}
         timeout-minutes: 10
         env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/browsers
-          WRITETHEN_PLAYWRIGHT: ${{ runner.temp }}/playwright/node_modules/playwright-core
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/target/browsers
+          WRITETHEN_PLAYWRIGHT: ${{ github.workspace }}/target/playwright/node_modules/playwright-core
         run: |
-          npm install --prefix "$RUNNER_TEMP/playwright" --ignore-scripts --no-audit --no-fund playwright-core@1.65.1
+          npm install --prefix target/playwright --ignore-scripts --no-audit --no-fund playwright-core@1.65.1
           node "$WRITETHEN_PLAYWRIGHT/cli.js" install webkit
           WRITETHEN_BROWSER=$(echo "$PLAYWRIGHT_BROWSERS_PATH"/webkit-*/pw_run.sh) bash web/test.sh
-  # Not on main: GitHub often has no Mac with Apple's processor to spare, and cancels the job after a quarter of
-  # an hour, which counts as a run that went wrong.
+  # The same on Apple's processor, and the tests in its WebKit. Only on branches try/safari…: GitHub seldom has
+  # such a Mac to spare.
   safari-arm:
-    if: ${{ startsWith(github.ref, 'refs/heads/try/') }}
+    if: ${{ startsWith(github.ref, 'refs/heads/try/safari') }}
     runs-on: macos-15
     continue-on-error: true
     concurrency:
@@ -79,6 +97,7 @@ jobs:
     steps: *safari
   # The macOS application, which tries itself out and leaves pictures of what it shows.
   mac:
+    if: ${{ !startsWith(github.ref, 'refs/heads/try/windows') }}
     runs-on: macos-15-intel
     continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
     # One at a time: of the runs that wait, only the newest stays, and on a trial it does not wait.
@@ -305,8 +324,9 @@ jobs:
           path: target/desktop/WriteThen.flatpak
           retention-days: 5
   publish-web:
-    needs: [core, safari]
-    if: github.ref == 'refs/heads/main'
+    needs: [core, webkit, safari]
+    # Without Safari's word when there was no Mac for it, but not against it.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.core.result == 'success' && needs.webkit.result == 'success' && needs.safari.result != 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency: publish-web
