@@ -21,6 +21,7 @@ enum {
     WT_EXTEND = 64,
 };
 
+/* How wide and high the shell's fonts are. A session asks for each once, and keeps the answer. */
 typedef struct WtMetrics {
     void *context;
     /* The width of one character (a Unicode scalar value), in points. */

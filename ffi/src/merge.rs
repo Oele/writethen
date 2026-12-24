@@ -1,6 +1,7 @@
 //! File ▸ Merge… and the Merge Helper: the calls around the core's `merge` module.
 
-use crate::{ShellMetrics, WtMetrics, WtSession, into_c, json_string, start, text, text_document};
+use crate::metrics::ShellMetrics;
+use crate::{WtMetrics, WtSession, into_c, json_string, start, text, text_document};
 use std::ffi::c_char;
 use writethen_core::document::Document;
 use writethen_core::format::CharFormat;
@@ -30,7 +31,7 @@ pub unsafe extern "C" fn wt_merge_new(
     let Some(merge) = Merge::new(letter.document(), number(from), number(to)) else {
         return std::ptr::null_mut();
     };
-    Box::into_raw(Box::new(WtMerge(merge, ShellMetrics(metrics), String::new())))
+    Box::into_raw(Box::new(WtMerge(merge, ShellMetrics::new(metrics), String::new())))
 }
 
 /// Goes on until the merge is done or needs something, as JSON: {"kind":"document","name":"…",

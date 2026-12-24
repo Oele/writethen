@@ -8,7 +8,9 @@
 //! interface is declared in `include/writethen.h`.
 
 mod merge;
+mod metrics;
 pub use merge::*;
+use metrics::ShellMetrics;
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::sync::Arc;
@@ -16,7 +18,6 @@ use writethen_core::document::{Document, Numbering, Paper, Position};
 use writethen_core::find::FindOptions;
 use writethen_core::format::{Alignment, CharFormat, LineSpacing, TabKind, Underline, VerticalPosition};
 use writethen_core::graphic::{Graphic, Handle, HorizontalLine};
-use writethen_core::layout::Metrics;
 use writethen_core::mac_roman::shown_in;
 use writethen_core::macwrite;
 use writethen_core::navigate::Selection;
@@ -44,7 +45,7 @@ pub const WT_EXTEND: u8 = 64;
 /// Setup's Fractional Widths on (null: `advance`'s); `cluster_advance` the width, as it is drawn, of
 /// what a reader sees as one character though it is several, such as a letter with an accent of its own
 /// or an emoji of five (null: `advance`'s of all of them). All get `context` back as their first
-/// argument.
+/// argument. A session asks for each once, and keeps the answer.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct WtMetrics {
@@ -93,55 +94,6 @@ fn style_bits(f: &CharFormat) -> u8 {
     bits
 }
 
-struct ShellMetrics(WtMetrics);
-
-impl ShellMetrics {
-    fn font(f: &CharFormat) -> CString {
-        CString::new(f.font.replace('\0', "")).unwrap_or_default()
-    }
-}
-
-/// The character that the shell's font of a format's name has the sign under.
-fn shown(format: &CharFormat, c: char) -> u32 {
-    u32::from(shown_in(&format.font, c))
-}
-
-impl Metrics for ShellMetrics {
-    fn advance(&self, format: &CharFormat, c: char) -> f64 {
-        let font = Self::font(format);
-        (self.0.advance)(self.0.context, font.as_ptr(), format.size, style_bits(format), shown(format, c))
-    }
-
-    fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
-        let Some(advance) = self.0.fractional_advance else { return self.advance(format, c) };
-        let font = Self::font(format);
-        advance(self.0.context, font.as_ptr(), format.size, style_bits(format), shown(format, c))
-    }
-
-    fn cluster_advance(&self, format: &CharFormat, cluster: &str) -> f64 {
-        let Some(advance) = self.0.cluster_advance else {
-            return cluster.chars().map(|c| self.advance(format, c)).sum();
-        };
-        let shown: String = cluster.chars().map(|c| shown_in(&format.font, c)).collect();
-        let (font, shown) = (Self::font(format), CString::new(shown).unwrap_or_default());
-        advance(self.0.context, font.as_ptr(), format.size, style_bits(format), shown.as_ptr())
-    }
-
-    fn vertical(&self, format: &CharFormat) -> (f64, f64) {
-        let font = Self::font(format);
-        let (mut ascent, mut descent) = (0.0, 0.0);
-        (self.0.vertical)(
-            self.0.context,
-            font.as_ptr(),
-            format.size,
-            style_bits(format),
-            &mut ascent,
-            &mut descent,
-        );
-        (ascent, descent)
-    }
-}
-
 /// A session: one document being edited, the pictures the shell knows, the document as it was
 /// saved last, and what Revert goes back to.
 pub struct WtSession(Session<ShellMetrics>, Pictures, Document, Kept);
@@ -184,7 +136,7 @@ impl Pictures {
 /// A new, empty document.
 #[unsafe(no_mangle)]
 pub extern "C" fn wt_session_new(metrics: WtMetrics) -> *mut WtSession {
-    start(Session::new(ShellMetrics(metrics)))
+    start(Session::new(ShellMetrics::new(metrics)))
 }
 
 /// Opens a WriteNow document from its bytes (the data fork), with the window where it was when it was
@@ -199,7 +151,7 @@ pub unsafe extern "C" fn wt_session_open(data: *const u8, len: usize, metrics: W
         return std::ptr::null_mut();
     }
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
-    let metrics = ShellMetrics(metrics);
+    let metrics = ShellMetrics::new(metrics);
     if let Some(doc) = macwrite::read(bytes, &metrics) {
         return unsaved(Session::open(doc, metrics));
     }
@@ -258,7 +210,7 @@ pub unsafe extern "C" fn wt_session_new_from(
         let selection = writethen_core::wn::place(bytes).map(|at| at.in_main_text());
         let at = WindowPlace::start(&doc.paper);
         let at = WindowPlace { selection: selection.unwrap_or(at.selection), ..at };
-        start(Session::open_at(doc, ShellMetrics(metrics), &at))
+        start(Session::open_at(doc, ShellMetrics::new(metrics), &at))
     })
 }
 
@@ -274,7 +226,7 @@ pub unsafe extern "C" fn wt_session_open_text(
     metrics: WtMetrics,
 ) -> *mut WtSession {
     let Some(doc) = (unsafe { text_document(text, line_breaks) }) else { return std::ptr::null_mut() };
-    start(Session::open(doc, ShellMetrics(metrics)))
+    start(Session::open(doc, ShellMetrics::new(metrics)))
 }
 
 unsafe fn text_document(text: *const c_char, line_breaks: i32) -> Option<Document> {
@@ -353,7 +305,7 @@ pub unsafe extern "C" fn wt_rtf_set_image(
 /// `rtf` must be live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_rtf_open(rtf: *const WtRtf, metrics: WtMetrics) -> *mut WtSession {
-    let metrics = ShellMetrics(metrics);
+    let metrics = ShellMetrics::new(metrics);
     let read = unsafe { rtf.as_ref() }.and_then(|r| rtf_read::read(&r.data, &r.decoded, &metrics));
     let Some(doc) = read else { return std::ptr::null_mut() };
     unsaved(Session::open(doc, metrics))
@@ -2018,7 +1970,7 @@ pub unsafe extern "C" fn wt_export(session: *mut WtSession, kind: i32) -> *mut c
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_clipboard_session(session: *mut WtSession, metrics: WtMetrics) -> *mut WtSession {
     let clip = unsafe { self::session(session) }.and_then(|s| s.clipboard_document());
-    clip.map_or(std::ptr::null_mut(), |doc| start(Session::open(doc, ShellMetrics(metrics))))
+    clip.map_or(std::ptr::null_mut(), |doc| start(Session::open(doc, ShellMetrics::new(metrics))))
 }
 
 /// What the session copied or cut last, for the system's clipboard: 0 as text (UTF-8), 1 as RTF.
@@ -2580,7 +2532,7 @@ mod tests {
                 wt_session_free(b);
                 (scroll, text)
             });
-            let start = Session::new(ShellMetrics(metrics())).scroll;
+            let start = Session::new(ShellMetrics::new(metrics())).scroll;
             let at_the_end = format!("{}!", text.strip_suffix('0').unwrap()).replace('\r', "\n");
             let at_the_start = format!("!{text}").replace('\r', "\n");
             assert_eq!(opened, [(700.0, at_the_end.clone()), (700.0, at_the_start), (start, at_the_end)]);
