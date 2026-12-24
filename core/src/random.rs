@@ -41,7 +41,7 @@ impl Numbers {
     }
 }
 
-const KEYS: [&str; 36] = [
+const KEYS: [&str; 60] = [
     "Return",
     "BackSpace",
     "Delete",
@@ -78,6 +78,30 @@ const KEYS: [&str; 36] = [
     "alt+v",
     "alt+z",
     "alt+period",
+    "word-left",
+    "word-right",
+    "word-next",
+    "paragraph-start",
+    "paragraph-end",
+    "paragraph-next",
+    "document-start",
+    "document-end",
+    "shift+word-left",
+    "shift+word-next",
+    "shift+paragraph-end",
+    "shift+document-start",
+    "shift+document-end",
+    "delete-word-left",
+    "delete-word-right",
+    "delete-word-next",
+    "delete-line-start",
+    "delete-paragraph-end",
+    "this-paragraph-start",
+    "shift+this-paragraph-end",
+    "page-up",
+    "page-down",
+    "shift+page-up",
+    "shift+page-down",
 ];
 const WORDS: [&str; 20] = [
     "a",

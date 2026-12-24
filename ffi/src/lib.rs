@@ -431,7 +431,8 @@ pub unsafe extern "C" fn wt_hold_tab(session: *mut WtSession, held: i32) {
 
 /// A key with its modifiers, named as `harness/m` logs them: "Left", "shift+Right",
 /// "BackSpace", "Delete", "Return", "Tab", "alt+z" (⌘Z: `alt` is Command, `super` is
-/// Option). Returns 0, or -1 for a key the core does not know.
+/// Option), or by the core's own name for what today's keys do and WriteNow's do not, such as
+/// "word-left" (writethen.h has them all). Returns 0, or -1 for a key the core does not know.
 ///
 /// # Safety
 /// `session` must be a live session and `key` a NUL-terminated string.
@@ -3042,6 +3043,30 @@ mod tests {
             assert_eq!((take(wt_export(b, 0)), wt_changed(b)), ("One".into(), false));
             wt_session_free(b);
         }
+    }
+
+    /// The names of today's keys that the header tells of are known, in both habits.
+    #[test]
+    fn todays_keys() {
+        let header = include_str!("../include/writethen.h");
+        let table =
+            header.split("What today's keys do").nth(1).unwrap().split("With something").next().unwrap();
+        let names = table.lines().filter_map(|line| line.strip_prefix("     \"")?.split('"').next());
+        let (deletes, moves): (Vec<&str>, Vec<&str>) = names.partition(|name| name.starts_with("delete"));
+        assert_eq!((moves.len(), deletes.len()), (14, 5));
+        let s = wt_session_new(metrics());
+        let key = |name: &str| unsafe { wt_key(s, CString::new(name).unwrap().as_ptr()) };
+        for today in [false, true] {
+            unsafe { wt_set_habits(s, today) };
+            for name in &moves {
+                assert_eq!((key(name), key(&format!("shift+{name}"))), (0, 0), "{name}");
+            }
+            for name in &deletes {
+                assert_eq!(key(name), 0, "{name}");
+            }
+        }
+        assert_eq!(key("word-up"), -1);
+        unsafe { wt_session_free(s) };
     }
 
     #[test]

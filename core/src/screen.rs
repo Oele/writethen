@@ -280,17 +280,28 @@ impl PageView {
     /// the page and in the column whose area holds it. Below a page's text it lies at its last line's end, not
     /// on the next page (PA1 break-where, break-left).
     pub fn to_column(&self, x: f64, y: f64) -> (f64, f64) {
-        let page = self.pages.partition_point(|&top| top <= y).saturating_sub(1);
-        let column = (x / self.column_pitch).floor().max(0.0) as usize;
-        let on_page: Vec<&Window> = self.windows.iter().filter(|w| w.page == page).collect();
-        let Some(w) = on_page.iter().find(|w| w.column == column).or(on_page.last()) else {
-            return (x, y);
-        };
-        let next =
-            self.windows.iter().map(|n| n.grid).filter(|&grid| grid > w.grid).fold(f64::INFINITY, f64::min);
+        let Some((w, next)) = self.window_at(x, y) else { return (x, y) };
         let x = x - w.column as f64 * self.column_pitch;
         let y = w.grid + (y - w.origin);
         if y < next { (x, y) } else { (f64::from(i16::MAX), next - 0.5) }
+    }
+
+    /// The y in the column of the line at a point of the view, or of the nearest one in the page's column; None
+    /// on a page without text.
+    pub fn line_near(&self, x: f64, y: f64) -> Option<f64> {
+        let (w, next) = self.window_at(x, y)?;
+        Some((w.grid + (y - w.origin).max(0.0)).min(next - 0.5))
+    }
+
+    /// The part of the column that is on the page at `y`, in the page's column at `x` or its last one, and
+    /// where the next part starts.
+    fn window_at(&self, x: f64, y: f64) -> Option<(&Window, f64)> {
+        let page = self.pages.partition_point(|&top| top <= y).saturating_sub(1);
+        let column = (x / self.column_pitch).floor().max(0.0) as usize;
+        let mut on_page = self.windows.iter().filter(|w| w.page == page);
+        let w = on_page.clone().find(|w| w.column == column).or(on_page.next_back())?;
+        let later = self.windows.iter().map(|n| n.grid).filter(|&grid| grid > w.grid);
+        Some((w, later.fold(f64::INFINITY, f64::min)))
     }
 
     /// What the pages show besides the main text: each page's header and footer, and its

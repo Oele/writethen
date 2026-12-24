@@ -30,6 +30,8 @@ mod history;
 #[cfg(test)]
 mod history_tests;
 mod kept;
+#[cfg(test)]
+mod keys_tests;
 mod menus;
 #[cfg(test)]
 mod notes_tests;
@@ -4480,6 +4482,64 @@ impl<M: Metrics> Session<M> {
         self.select(Selection { anchor: start, active: end, goal_x: None });
     }
 
+    /// Delete and ⌦, or ⌥Delete.
+    fn delete_by_key(&mut self, forward: bool) {
+        let homes = self.homes_of(self.view_kind);
+        let more = homes.last() != Some(&self.target.home());
+        if self.refuses_pieces() {
+        } else if forward && more && self.table().is_none() && self.selection.start() == self.story.end() {
+            // Before the next header or note (SA2 delend, headend); Backspace behind one does
+            // nothing (backstart, headback).
+            self.alert = Some(SEVERAL_STORIES.to_owned());
+        } else if self.chosen_cells() > 1 {
+            // The chosen cells are emptied, and the first one stays chosen (T5 cellbs).
+            self.begin_typing(Typed::deleted(None));
+            self.clear_cells();
+            self.go_to_first_chosen();
+            self.finish();
+            self.typing_open = true;
+        } else if self.meets_table(forward) {
+            // A table is not deleted that way, nor the text around it joined (T5).
+        } else if self.deletes_marker(forward) {
+            self.alert = Some(DELETE_MARKER_ALERT.to_owned());
+            self.pending = Some(Pending::Delete { forward });
+        } else {
+            let place = self.place_in_window();
+            self.delete(forward);
+            self.keep_place(place);
+        }
+    }
+
+    /// Deletes all up to where one of today's movements goes from the insertion point, or the selection if
+    /// there is one: a step by itself in today's habits.
+    fn delete_to(&mut self, mv: Move) {
+        let forward = !mv.back();
+        if !self.selection.is_empty() || self.pieces().is_some() || self.chosen_cells() > 1 {
+            return self.delete_by_key(forward);
+        }
+        let from = self.selection.active;
+        let to = navigate::move_selection(&self.story, &self.layout(), self.selection, mv, false).active;
+        if to == from {
+            // At a paragraph's end that goes too.
+            if mv == Move::ThisParagraphEnd {
+                self.delete_by_key(forward);
+            }
+            return;
+        }
+        let range = Selection { anchor: from, active: to, goal_x: None };
+        self.select(range);
+        if self.deletes_marker(forward) {
+            // What the alert is about stays selected.
+            return self.delete_by_key(forward);
+        }
+        self.caret(from);
+        let place = self.place_in_window();
+        self.begin_typing(Typed::deleted(None));
+        self.select(range);
+        self.take_out(forward);
+        self.keep_place(place);
+    }
+
     /// Deletes (forward or not), as Delete and ⌦ do.
     fn delete(&mut self, forward: bool) {
         let at = self.selection.active;
@@ -4487,6 +4547,11 @@ impl<M: Metrics> Session<M> {
         let next = if forward { behind.chars().next() } else { before.chars().next_back() };
         let gone = self.selection.is_empty().then_some(next.unwrap_or('\r'));
         self.begin_typing(Typed::deleted(gone));
+        self.take_out(forward);
+    }
+
+    /// What deleting does in a step that has begun.
+    fn take_out(&mut self, forward: bool) {
         self.take_space();
         // The table alone, or the mark of the paragraph above it, which stays (assumed).
         if (self.take_table() || self.takes_mark()) && self.selection.is_empty() {
@@ -5441,6 +5506,7 @@ impl<M: Metrics> Session<M> {
             ("Right", true, false) => Some(Move::LineEnd),
             ("Up", true, false) => Some(Move::Top),
             ("Down", true, false) => Some(Move::Bottom),
+            (name, false, false) => Move::named(name),
             _ => None,
         };
         // From several chosen cells ← goes to the start of the first, → to the end of the last
@@ -5450,14 +5516,14 @@ impl<M: Metrics> Session<M> {
         }
         if let Some(mv) = mv.filter(|_| self.chosen_cells() > 1) {
             self.leave_chosen(mv.back());
-            if !matches!(mv, Move::Up | Move::Down) {
+            if !matches!(mv, Move::Up | Move::Down) && !mv.leaves() {
                 return Ok(());
             }
         }
         if let Some(mv) = mv {
             // From a selection made with Shift the keys go on from the end that moved (K7 wordback, K4
-            // shiftup); ← and → always end it at its start or end.
-            let goes_on = self.keyed == Some(self.selection) && !mv.level();
+            // shiftup); ← and → always end it at its start or end. Today's keys go on from there.
+            let goes_on = self.keyed == Some(self.selection) && !mv.level() && !mv.of_today();
             if let Some(pieces) = self.pieces().filter(|_| !shift) {
                 // From one over several headers or notes too (SA1 left, right, down).
                 let (home, at) = match pieces[if mv.back() { 0 } else { pieces.len() - 1 }] {
@@ -5472,6 +5538,11 @@ impl<M: Metrics> Session<M> {
                 }
             } else if goes_on && !shift {
                 self.select(Selection { anchor: self.selection.active, ..self.selection });
+            } else if mv.of_today() && !shift {
+                self.marked = None;
+                if !self.selection.is_empty() {
+                    self.caret(self.selection.leave(mv));
+                }
             }
             self.reveal(if shift { self.selection.active } else { self.selection.leave(mv) });
             if self.cross_story(mv, shift)
@@ -5482,8 +5553,12 @@ impl<M: Metrics> Session<M> {
                 self.keyed = shift.then_some(self.selection);
                 return Ok(());
             }
-            match window::to_edge(mv).filter(|_| self.table().is_none()) {
+            let in_table = self.table().is_some();
+            match window::to_edge(mv).filter(|_| !in_table) {
                 Some(down) => self.move_to_edge(down, shift),
+                None if mv.pages() => self.go_a_page(!mv.back(), shift),
+                // With Shift a selection in a cell ends there.
+                None if mv.leaves() && !(shift && in_table) => self.go_to_end(!mv.back(), shift),
                 None => {
                     let layout = self.layout();
                     let moved = navigate::move_selection(&self.story, &layout, self.selection, mv, shift);
@@ -5524,6 +5599,11 @@ impl<M: Metrics> Session<M> {
             ("F3", false, false, _) => self.copy(),
             ("F4", false, false, _) => self.paste(),
             _ if function_key(name).is_some() => {}
+            ("delete-word-left", false, false, false) => self.delete_to(Move::PreviousWord),
+            ("delete-word-right", false, false, false) => self.delete_to(Move::WordEnd),
+            ("delete-word-next", false, false, false) => self.delete_to(Move::NextWord),
+            ("delete-line-start", false, false, false) => self.delete_to(Move::LineStart),
+            ("delete-paragraph-end", false, false, false) => self.delete_to(Move::ThisParagraphEnd),
             ("0" | "5" | "6" | "7" | "8" | "9", true, true, _) => {}
             // Page Setup… is the shell's.
             ("u", true, false, true) => {}
@@ -5531,35 +5611,7 @@ impl<M: Metrics> Session<M> {
             // ⌥Delete deletes forward, like ⌦ (K1, K2).
             // Shift changes nothing for the keys that type or delete (K6).
             ("BackSpace", false, _, _) | ("Delete", false, false, _) => {
-                let forward = name == "Delete" || option;
-                let homes = self.homes_of(self.view_kind);
-                let more = homes.last() != Some(&self.target.home());
-                if self.refuses_pieces() {
-                } else if forward
-                    && more
-                    && self.table().is_none()
-                    && self.selection.start() == self.story.end()
-                {
-                    // Before the next header or note (SA2 delend, headend); Backspace behind one does
-                    // nothing (backstart, headback).
-                    self.alert = Some(SEVERAL_STORIES.to_owned());
-                } else if self.chosen_cells() > 1 {
-                    // The chosen cells are emptied, and the first one stays chosen (T5 cellbs).
-                    self.begin_typing(Typed::deleted(None));
-                    self.clear_cells();
-                    self.go_to_first_chosen();
-                    self.finish();
-                    self.typing_open = true;
-                } else if self.meets_table(forward) {
-                    // A table is not deleted that way, nor the text around it joined (T5).
-                } else if self.deletes_marker(forward) {
-                    self.alert = Some(DELETE_MARKER_ALERT.to_owned());
-                    self.pending = Some(Pending::Delete { forward });
-                } else {
-                    let place = self.place_in_window();
-                    self.delete(forward);
-                    self.keep_place(place);
-                }
+                self.delete_by_key(name == "Delete" || option);
             }
             ("d", true, false, false) => self.show(ViewKind::Document),
             ("h", true, false, true) => self.insert_header_footer(false),
@@ -6083,7 +6135,7 @@ impl<M: Metrics> Session<M> {
     fn cross_story(&mut self, mv: Move, shift: bool) -> bool {
         if self.view_kind == ViewKind::Document
             || self.table().is_some()
-            || !(mv.level() || matches!(mv, Move::Up | Move::Down))
+            || !(mv.along() || matches!(mv, Move::Up | Move::Down))
             || (mv.level() && !shift && !self.selection.is_empty())
         {
             return false;
@@ -6091,7 +6143,7 @@ impl<M: Metrics> Session<M> {
         let layout = self.layout();
         let from = if shift { self.selection.active } else { self.selection.leave(mv) };
         let back = mv.back();
-        let goes = if mv.level() {
+        let goes = if mv.along() {
             from == if back { Position::new(0, 0) } else { self.story.end() }
         } else {
             layout.step(from.paragraph, layout.line_of(from), if back { -1 } else { 1 }).is_none()
@@ -6103,12 +6155,9 @@ impl<M: Metrics> Session<M> {
         let next = if back { k.checked_sub(1) } else { Some(k + 1).filter(|&j| j < homes.len()) };
         let Some(next) = next.map(|j| homes[j]) else { return false };
         let there = self.layout_of(next.into());
-        let (at, goal_x) = if mv.level() {
+        let (at, goal_x) = if mv.along() {
             let story = self.story_at(next);
-            let edge = if back { story.end() } else { Position::new(0, 0) };
-            let word = matches!(mv, Move::WordLeft | Move::WordRight);
-            let on = || navigate::move_selection(story, &there, Selection::caret(edge), mv, false).active;
-            (if word { on() } else { edge }, None)
+            (navigate::enter(story, if back { story.paragraphs.len() - 1 } else { 0 }, mv), None)
         } else {
             let x = self.selection.goal_x.unwrap_or_else(|| layout.x_of(from));
             let p = if back { there.paragraphs.len() - 1 } else { 0 };
@@ -6191,8 +6240,10 @@ impl<M: Metrics> Session<M> {
                 let paragraph = active.paragraph;
                 let end = self.story.paragraphs.len() - 1;
                 let at_edge = match mv {
-                    Move::Left | Move::WordLeft => active == Position::new(0, 0),
-                    Move::Right | Move::WordRight => active == self.story.end(),
+                    Move::Left | Move::WordLeft | Move::PreviousWord => active == Position::new(0, 0),
+                    Move::Right | Move::WordRight | Move::WordEnd | Move::NextWord => {
+                        active == self.story.end()
+                    }
                     Move::Up | Move::WordUp => paragraph == 0 && layout.line_of(active) == 0,
                     Move::Down | Move::WordDown => {
                         paragraph == end && layout.line_of(active) + 1 == layout.paragraphs[end].len()
@@ -6210,10 +6261,10 @@ impl<M: Metrics> Session<M> {
         let in_row = |r: &crate::document::CellRect| r.top <= f.top && f.top < r.bottom - 1;
         let in_column = |r: &crate::document::CellRect| r.left <= f.left && f.left < r.right - 1;
         let next = match mv {
-            Move::Left | Move::WordLeft => cells
+            Move::Left | Move::WordLeft | Move::PreviousWord => cells
                 .filter(|(_, n)| in_row(&n.rect) && n.rect.left < f.left)
                 .max_by_key(|(_, n)| n.rect.left),
-            Move::Right | Move::WordRight => cells
+            Move::Right | Move::WordRight | Move::WordEnd | Move::NextWord => cells
                 .filter(|(_, n)| in_row(&n.rect) && n.rect.left > f.left)
                 .min_by_key(|(_, n)| n.rect.left),
             Move::Up | Move::WordUp => cells
@@ -6243,6 +6294,7 @@ impl<M: Metrics> Session<M> {
             Move::Right | Move::WordRight => (true, false),
             Move::Up | Move::WordUp => (false, true),
             Move::Down | Move::WordDown => (false, false),
+            _ if mv.along() => (true, mv.back()),
             _ => return false,
         };
         if shift || !self.selection.is_empty() {
@@ -6321,11 +6373,9 @@ impl<M: Metrics> Session<M> {
             (_, false) => 0,
         };
         self.select(if level {
-            let end = self.story.paragraphs[paragraph].text().len();
-            let at = Position::new(paragraph, if back { end } else { 0 });
-            // On to the last word's start (T20 optleft, optleftword), but → only into the cell (cellopt).
-            let on = mv == Move::WordLeft;
-            Selection::caret(if on { navigate::word_left(&self.story, at) } else { at })
+            // ⌥← on to the last word's start (T20 optleft, optleftword), but ⌥→ only into the cell (cellopt).
+            let mv = if mv == Move::WordRight { Move::Right } else { mv };
+            Selection::caret(navigate::enter(&self.story, paragraph, mv))
         } else {
             let layout = self.layout();
             let line = if back { layout.paragraphs[paragraph].len() - 1 } else { 0 };

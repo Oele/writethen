@@ -81,7 +81,12 @@ WriteThen copies what WriteNow 4.0.2 does, also where that is unusual. The cases
 | Ticking *Even* or *Odd* over a header is no step (V10 boxundo). | It is one. |
 | Redo selects what was selected when the step was undone. The window goes back to where it was when the step began. | Undo and Redo put the insertion point where it was just before the step or just after it, in the view it was made in. The window moves only if that does not show. |
 | A command that changes nothing is a step. | It is none, and what could be redone still can. |
+| ⌘↑ and ⌘↓ go to the window's first and last line, ⌥↑ and ⌥↓ a line up or down and to a word's edge; ⌥← and ⌥→ only end a selection, and ⌥→ passes over a letter behind a full stop ([keyboard.md](../spec/keyboard.md)). | There are keys for the start and end of the document, for paragraphs and for words, each also to select. They go on from a selection's start or end, and by words a full stop is like any other sign. |
+| Page Up and Page Down scroll, and the insertion point stays. | They do so on the Mac. There are keys that take the insertion point along, at the same height in the window, which on Windows and Linux are Page Up and Page Down themselves. |
+| Nothing deletes a word at once. | There are keys for it, back and on, for all back to the start of the line and for all up to the end of the paragraph. Each time is a step for Undo. |
 
 The steps share what they have in common with each other and with the text. What only they still have may take 64 MB; then the oldest ones go, but never the last. In 300 pages 600 words typed here and there took less than 1 MB, and changes of all of the text 1.5 MB each, so that 44 of those are kept. A letter takes as long as in WriteNow's habits (`core/examples/wnspeed.rs`).
+
+The names by which a shell gives the core these keys are in `ffi/include/writethen.h`, at `wt_key`, with the keys of the Mac, Windows and Linux that they are for. They work in both habits: which keys there are is the shell's choice.
 
 A document that Undo or Redo has brought back to what was saved has no changes, in both habits (`wt_changed`), and the copy that is kept for a crash is made as before. Which cells of a table are chosen makes no difference there, though it is in the file.

@@ -102,6 +102,8 @@ pub(super) struct History {
     given_up: Steps,
     /// What was typed or deleted last in the step going on, with the count of all of it.
     typed: Option<Typed>,
+    /// Whether the last step is still there: it began, and was not found to change nothing.
+    kept: bool,
 }
 
 /// Takes from the start and the end of a list what is the same in the one above it.
@@ -232,7 +234,7 @@ impl Default for History {
     fn default() -> History {
         let steps = Steps::default;
         let limits = (MOST_STEPS, MOST_ROOM);
-        History { limits, past: steps(), future: steps(), given_up: steps(), typed: None }
+        History { limits, past: steps(), future: steps(), given_up: steps(), typed: None, kept: false }
     }
 }
 
@@ -374,6 +376,7 @@ impl<M: Metrics> Session<M> {
         let spot = other.spot.clone();
         history.past.push(Step { name, other, scroll: self.scroll, spot, shared: None, room: 0 });
         history.past.limit(history.limits);
+        history.kept = true;
         self.typing_open = false;
         self.note_needs();
     }
@@ -420,7 +423,7 @@ impl<M: Metrics> Session<M> {
     /// The end of a step. In today's habits one that changed nothing is none, and what could be redone
     /// before it still can.
     pub(super) fn end_step(&mut self) {
-        if self.habits == Habits::WriteNow {
+        if self.habits == Habits::WriteNow || !self.history.kept {
             return;
         }
         let changed = !self.history.past.0.back().is_some_and(|step| self.is_as(&step.other));
@@ -429,7 +432,7 @@ impl<M: Metrics> Session<M> {
         if !changed {
             history.past.pop();
             history.future = std::mem::take(&mut history.given_up);
-            history.typed = None;
+            (history.typed, history.kept) = (None, false);
         } else if let Some(step) = history.past.0.back_mut() {
             step.spot = spot;
         }
@@ -496,7 +499,7 @@ impl<M: Metrics> Session<M> {
         let then = std::mem::replace(&mut step.other, now);
         let scroll = std::mem::replace(&mut step.scroll, self.scroll);
         let history = &mut self.history;
-        (history.typed, history.given_up) = (None, Steps::default());
+        (history.typed, history.given_up, history.kept) = (None, Steps::default(), false);
         if again { &mut history.past } else { &mut history.future }.push(step);
 
         (self.target, self.view_kind) = (then.spot.target, then.spot.view);

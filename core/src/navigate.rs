@@ -200,6 +200,25 @@ pub enum Move {
     /// ⌘↑ and ⌘↓ in a table's cell: its first or last line, keeping the horizontal position.
     Top,
     Bottom,
+    /// What other programs have today and WriteNow has not, or not so (docs/deviations.md). They go on from
+    /// a selection's start or end: to the start of the word before, to the end of the next word,
+    PreviousWord,
+    WordEnd,
+    /// or to its start, but no further than the paragraph's end;
+    NextWord,
+    /// to the start or the end of the paragraph, or of the one before or after it, or to the next one's start;
+    ParagraphStart,
+    ParagraphEnd,
+    NextParagraph,
+    /// to those of the paragraph, and no further;
+    ThisParagraphStart,
+    ThisParagraphEnd,
+    /// a window's height up or down, with the window;
+    PageUp,
+    PageDown,
+    /// and to the start and the end of the main text, or of all headers, footers or notes.
+    DocumentStart,
+    DocumentEnd,
 }
 
 impl Move {
@@ -207,6 +226,53 @@ impl Move {
     pub fn back(self) -> bool {
         use Move::*;
         matches!(self, Left | WordLeft | LineStart | Up | WordUp | Top)
+            || matches!(self, PreviousWord | ParagraphStart | ThisParagraphStart | PageUp | DocumentStart)
+    }
+
+    /// One of those that WriteNow has not, by the name its key has here (`Session::key`).
+    pub fn named(name: &str) -> Option<Move> {
+        Some(match name {
+            "word-left" => Move::PreviousWord,
+            "word-right" => Move::WordEnd,
+            "word-next" => Move::NextWord,
+            "paragraph-start" => Move::ParagraphStart,
+            "paragraph-end" => Move::ParagraphEnd,
+            "paragraph-next" => Move::NextParagraph,
+            "this-paragraph-start" => Move::ThisParagraphStart,
+            "this-paragraph-end" => Move::ThisParagraphEnd,
+            "page-up" => Move::PageUp,
+            "page-down" => Move::PageDown,
+            "document-start" => Move::DocumentStart,
+            "document-end" => Move::DocumentEnd,
+            _ => return None,
+        })
+    }
+
+    /// Whether it is one of those.
+    pub fn of_today(self) -> bool {
+        use Move::*;
+        let stays = matches!(self, ThisParagraphStart | ThisParagraphEnd);
+        stays || self.goes_on() || self.leaves()
+    }
+
+    /// Whether it is one of those that go along the text from one paragraph to the next.
+    fn goes_on(self) -> bool {
+        use Move::*;
+        matches!(self, PreviousWord | WordEnd | NextWord | ParagraphStart | ParagraphEnd | NextParagraph)
+    }
+
+    /// Whether it goes by the window or to the text's ends, and so out of a cell or a note at once.
+    pub fn leaves(self) -> bool {
+        self.pages() || matches!(self, Move::DocumentStart | Move::DocumentEnd)
+    }
+
+    pub fn pages(self) -> bool {
+        matches!(self, Move::PageUp | Move::PageDown)
+    }
+
+    /// Whether it goes along the text, and so from the end of a cell or a note to the start of the next.
+    pub fn along(self) -> bool {
+        self.level() || self.goes_on()
     }
 
     /// ← and →, also with ⌥: without Shift they only end a selection (K7).
@@ -319,6 +385,81 @@ fn word_right(story: &Story, mut pos: Position) -> Position {
     pos
 }
 
+/// Whether a table stands where one paragraph ends and the next one starts.
+fn table_between(story: &Story, from: Position, to: Position) -> bool {
+    from.paragraph != to.paragraph
+        && story.paragraphs[from.paragraph.max(to.paragraph)].table_before.is_some()
+}
+
+/// Where one of today's movements goes from a place in a story. By words it stops at a table, from where the
+/// next one goes into it, but not with a selection to be made longer (`over`), which takes the table along.
+fn move_today(story: &Story, mut pos: Position, mv: Move, over: bool) -> Position {
+    let end = |p: usize| Position::new(p, story.paragraphs[p].text().len());
+    let step = |pos: Position| {
+        let to = if mv.back() { back(story, pos) } else { forward(story, pos) };
+        to.filter(|&to| over || !table_between(story, pos, to))
+    };
+    match mv {
+        Move::PreviousWord | Move::WordEnd => {
+            let word = |pos| if mv.back() { word_before(story, pos) } else { word_after(story, pos) };
+            while !word(pos) {
+                match step(pos) {
+                    Some(to) => pos = to,
+                    None => return pos,
+                }
+            }
+            while word(pos) {
+                pos = step(pos).expect("a character of the word");
+            }
+            pos
+        }
+        Move::NextWord if pos == end(pos.paragraph) => step(pos).unwrap_or(pos),
+        Move::NextWord => {
+            let last = end(pos.paragraph);
+            for word in [true, false] {
+                while pos != last && word_after(story, pos) == word {
+                    pos = step(pos).expect("a character before the end");
+                }
+            }
+            pos
+        }
+        Move::ParagraphStart => match pos.offset {
+            0 => Position::new(pos.paragraph.saturating_sub(1), 0),
+            _ => Position::new(pos.paragraph, 0),
+        },
+        Move::ParagraphEnd | Move::NextParagraph => {
+            let last = pos.paragraph + 1 == story.paragraphs.len();
+            match mv {
+                _ if last => end(pos.paragraph),
+                Move::NextParagraph => Position::new(pos.paragraph + 1, 0),
+                _ if pos == end(pos.paragraph) => end(pos.paragraph + 1),
+                _ => end(pos.paragraph),
+            }
+        }
+        Move::ThisParagraphStart => Position::new(pos.paragraph, 0),
+        Move::ThisParagraphEnd => end(pos.paragraph),
+        mv if mv.back() => Position::new(0, 0),
+        _ => story.end(),
+    }
+}
+
+/// Where a movement along the text ends that comes from outside to the start of a paragraph, or, going back,
+/// to its end.
+pub(crate) fn enter(story: &Story, paragraph: usize, mv: Move) -> Position {
+    let (start, end) =
+        (Position::new(paragraph, 0), Position::new(paragraph, story.paragraphs[paragraph].text().len()));
+    match mv {
+        Move::WordLeft => word_left(story, end),
+        Move::WordRight => word_right(story, start),
+        Move::PreviousWord => move_today(story, end, mv, false),
+        Move::WordEnd => move_today(story, start, mv, false),
+        Move::ParagraphEnd => end,
+        Move::ParagraphStart => start,
+        mv if mv.back() => end,
+        _ => start,
+    }
+}
+
 /// After ⌥↑ or ⌥↓: inside a word, on to its end; at its start or end or the paragraph's (K7 align-oup),
 /// stay; elsewhere on to the start of the next word (K4 words1 to words8; K2 has the horizontal position halfway across
 /// the space after a word twice, which the ends in those are not).
@@ -388,6 +529,7 @@ pub fn move_selection(story: &Story, layout: &Layout, sel: Selection, mv: Move, 
             // elsewhere the session looks for the window's lines.
             if (from.paragraph, layout.line_of(from)) == (p, l) { from } else { layout.nearest(p, l, x) }
         }
+        _ => move_today(story, from, mv, extend),
     };
     if extend {
         Selection { anchor: sel.anchor, active: to, goal_x }

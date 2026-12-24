@@ -3,7 +3,7 @@
 use super::*;
 
 /// Every character 10 pixels wide.
-struct Tens;
+pub(super) struct Tens;
 
 impl Metrics for Tens {
     fn advance(&self, _: &CharFormat, _: char) -> f64 {

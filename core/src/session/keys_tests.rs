@@ -1,0 +1,309 @@
+//! What today's keys do and WriteNow's do not (docs/deviations.md).
+
+use super::notes_tests::Tens;
+use super::*;
+
+type S = Session<Tens>;
+
+/// Where the end of the selection is that moves after each key, as paragraph and offset.
+fn after(s: &mut S, keys: &[&str]) -> Vec<(usize, usize)> {
+    let at = |s: &S| (s.selection.active.paragraph, s.selection.active.offset);
+    keys.iter().map(|k| (s.key(k).unwrap(), at(s)).1).collect()
+}
+
+fn select(s: &mut S, from: (usize, usize), to: (usize, usize)) {
+    let at = |(paragraph, offset)| Position::new(paragraph, offset);
+    s.select(Selection { anchor: at(from), active: at(to), goal_x: None });
+}
+
+fn with(text: &str) -> S {
+    let mut s = Session::new(Tens);
+    s.type_text(text);
+    select(&mut s, (0, 0), (0, 0));
+    s
+}
+
+#[test]
+fn by_words_and_paragraphs() {
+    let mut s = with("One e.g. two\r\r(three) four");
+    assert_eq!(
+        after(&mut s, &["word-right"; 7]),
+        [(0, 3), (0, 5), (0, 7), (0, 12), (2, 6), (2, 12), (2, 12)]
+    );
+    assert_eq!(after(&mut s, &["word-left"; 7]), [(2, 8), (2, 1), (0, 9), (0, 6), (0, 4), (0, 0), (0, 0)]);
+    assert_eq!(
+        after(&mut s, &["word-next"; 9]),
+        [(0, 4), (0, 6), (0, 9), (0, 12), (1, 0), (2, 0), (2, 1), (2, 8), (2, 12)]
+    );
+    assert_eq!(after(&mut s, &["paragraph-start"; 4]), [(2, 0), (1, 0), (0, 0), (0, 0)]);
+    assert_eq!(after(&mut s, &["paragraph-end"; 4]), [(0, 12), (1, 0), (2, 12), (2, 12)]);
+    s.key("document-start").unwrap();
+    assert_eq!(after(&mut s, &["paragraph-next"; 3]), [(1, 0), (2, 0), (2, 12)]);
+    assert_eq!(after(&mut s, &["document-start", "document-end"]), [(0, 0), (2, 12)]);
+}
+
+/// With Shift the other end stays; without it they go on from a selection's start or end.
+#[test]
+fn selecting_and_from_a_selection() {
+    let mut s = with("One two three\rfour");
+    select(&mut s, (0, 5), (0, 5));
+    after(&mut s, &["shift+word-right", "shift+word-right"]);
+    assert_eq!((s.selection.anchor, s.selection.active), (Position::new(0, 5), Position::new(0, 13)));
+    assert_eq!(after(&mut s, &["shift+document-start"]), [(0, 0)]);
+    assert_eq!(s.selection.anchor, Position::new(0, 5));
+    after(&mut s, &["shift+document-end"]);
+    assert_eq!((s.selection.anchor, s.selection.active), (Position::new(0, 5), Position::new(1, 4)));
+    // Made with the keys, so that WriteNow's would go on from its other end.
+    assert_eq!(after(&mut s, &["word-left"]), [(0, 4)]);
+    assert!(s.selection.is_empty());
+    select(&mut s, (0, 2), (0, 5));
+    assert_eq!(after(&mut s, &["word-right"]), [(0, 7)]);
+    select(&mut s, (0, 2), (0, 5));
+    assert_eq!(after(&mut s, &["paragraph-start"]), [(0, 0)]);
+    select(&mut s, (0, 9), (0, 2));
+    assert_eq!(after(&mut s, &["paragraph-end"]), [(0, 13)]);
+    select(&mut s, (0, 9), (0, 9));
+    after(&mut s, &["shift+paragraph-end", "shift+paragraph-end"]);
+    assert_eq!((s.selection.anchor, s.selection.active), (Position::new(0, 9), Position::new(1, 4)));
+}
+
+#[test]
+fn to_the_paragraphs_own_ends() {
+    let mut s = with("One two\rthree");
+    select(&mut s, (0, 4), (0, 4));
+    assert_eq!(after(&mut s, &["this-paragraph-end"; 2]), [(0, 7), (0, 7)]);
+    assert_eq!(after(&mut s, &["this-paragraph-start"; 2]), [(0, 0), (0, 0)]);
+    select(&mut s, (0, 4), (0, 4));
+    assert_eq!(after(&mut s, &["shift+this-paragraph-end"]), [(0, 7)]);
+    assert_eq!(s.selection.anchor, Position::new(0, 4));
+    // What is deleted up to there, and then the return.
+    select(&mut s, (0, 3), (0, 3));
+    after(&mut s, &["delete-paragraph-end"]);
+    assert_eq!(s.story.text(), "One\rthree");
+    after(&mut s, &["delete-paragraph-end"]);
+    assert_eq!((s.story.text(), s.selection.active), ("Onethree".to_owned(), Position::new(0, 3)));
+    after(&mut s, &["delete-paragraph-end"; 2]);
+    assert_eq!(s.story.text(), "One");
+}
+
+/// By as much as Page Up and Page Down scroll, which is 501 of the window's 521 points; the lines are 16.
+#[test]
+fn by_pages() {
+    let text = (0..100).map(|n| format!("{n:03} abc")).collect::<Vec<_>>().join("\r");
+    let mut s = with(&text);
+    select(&mut s, (3, 5), (3, 5));
+    s.scroll_to(100.0);
+    let (scroll, top) = (s.scroll, s.view().caret.unwrap().y);
+    // Within the first page; the insertion point stays where it is in the window.
+    assert_eq!(after(&mut s, &["page-down"]), [(34, 5)]);
+    assert_eq!(s.view().caret.unwrap().y - s.scroll, top - scroll);
+    let there = after(&mut s, &["page-down"; 6]);
+    assert!(there.windows(2).all(|p| p[0].0 < p[1].0 || p[1] == (99, 7)), "{there:?}");
+    // On the last line, and then at its end.
+    assert_eq!(there[4..], [(99, 7), (99, 7)]);
+    let back = after(&mut s, &["page-up"; 6]);
+    assert!(back.windows(2).all(|p| p[0].0 > p[1].0 || p[1] == (0, 0)), "{back:?}");
+    assert_eq!((back[5], s.scroll), ((0, 0), 0.0));
+    // With Shift.
+    select(&mut s, (1, 2), (1, 2));
+    assert_eq!(after(&mut s, &["shift+page-down"]), [(32, 2)]);
+    assert_eq!(s.selection.anchor, Position::new(1, 2));
+    assert_eq!(after(&mut s, &["shift+page-up"; 2]), [(1, 2), (0, 2)]);
+    // From a selection's end.
+    select(&mut s, (1, 2), (4, 1));
+    assert_eq!(after(&mut s, &["page-down"]), [(35, 1)]);
+}
+
+/// In columns they stay in the column, in a table they go from cell to cell, and among notes from one to the
+/// next.
+#[test]
+fn by_pages_elsewhere() {
+    let lines = |count: usize| "x\r".repeat(count);
+    let mut s = with(&lines(200));
+    let mut setup = s.page_setup();
+    setup.paper.columns = 2;
+    assert!(s.set_page_setup(setup));
+    s.alert = None;
+    let caret = |s: &S| s.view().caret.unwrap();
+    // On the second column's first line.
+    let second = (0..200).find(|&p| {
+        select(&mut s, (p, 0), (p, 0));
+        caret(&s).x > 200.0
+    });
+    let (x, y) = (caret(&s).x, caret(&s).y);
+    after(&mut s, &["page-down"; 2]);
+    assert_eq!(caret(&s).x, x);
+    assert!(caret(&s).y > y + 900.0);
+    after(&mut s, &["page-up"; 2]);
+    assert_eq!((caret(&s).x, Some(s.selection.active.paragraph)), (x, second));
+
+    let mut s = with("above\rbelow");
+    select(&mut s, (1, 0), (1, 0));
+    s.insert_table_with(1, 2, 25);
+    s.retarget(Part::Body);
+    select(&mut s, (0, 3), (0, 3));
+    let mut go = |key| (after(&mut s, &[key])[0], s.target);
+    let (first, Part::Cell(Home::Body, 1, cell)) = go("page-down") else { panic!("not in the table") };
+    assert_eq!((first, cell % 2), ((0, 0), 0));
+    assert!(cell > 30);
+    assert_eq!(go("page-down"), ((1, 3), Part::Body));
+    let (_, Part::Cell(Home::Body, 1, up)) = go("page-up") else { panic!("not in the table") };
+    assert!(up < cell);
+    // With Shift not out of the cell, and over the table from outside.
+    s.type_text("one\rtwo");
+    assert_eq!(after(&mut s, &["shift+page-up"; 2]), [(0, 3), (0, 0)]);
+    assert_eq!((s.target, s.selection.anchor), (Part::Cell(Home::Body, 1, up), Position::new(1, 3)));
+    s.key("document-start").unwrap();
+    assert_eq!((after(&mut s, &["shift+page-down"]), s.target), (vec![(1, 0)], Part::Body));
+
+    let mut s = Session::new(Tens);
+    for _ in 0..4 {
+        s.insert_footnote();
+        s.type_text(&lines(20));
+        s.show(ViewKind::Document);
+    }
+    s.show(ViewKind::Footnotes);
+    s.key("document-start").unwrap();
+    let mut go = |key| (after(&mut s, &[key]), s.target.home()).1;
+    let notes = [go("page-down"), go("page-down"), go("page-down"), go("page-up")];
+    assert_eq!(notes, [1, 2, 3, 2].map(Home::Footnote));
+}
+
+/// A table is gone through cell by cell, as with the arrows. Selecting stays in the cell.
+#[test]
+fn in_a_table() {
+    let mut s = with("above\rbelow");
+    select(&mut s, (1, 0), (1, 0));
+    s.insert_table_with(1, 2, 1);
+    let cell = |c| Part::Cell(Home::Body, 1, c);
+    for (c, text) in [(0, "a b"), (1, "c\rd")] {
+        s.retarget(cell(c));
+        s.caret(Position::new(0, 0));
+        s.type_text(text);
+    }
+    let body = Part::Body;
+    let mut go = |keys: &[&str]| -> Vec<(Part, usize, usize)> {
+        let go = |k: &&str| (after(&mut s, &[k])[0], s.target);
+        keys.iter().map(go).map(|((p, offset), part)| (part, p, offset)).collect()
+    };
+    assert_eq!(go(&["document-start"]), [(body, 0, 0)]);
+    let words =
+        [(body, 0, 5), (cell(0), 0, 1), (cell(0), 0, 3), (cell(1), 0, 1), (cell(1), 1, 1), (body, 1, 5)];
+    assert_eq!(go(&["word-right"; 6]), words);
+    let words =
+        [(body, 1, 0), (cell(1), 1, 0), (cell(1), 0, 0), (cell(0), 0, 2), (cell(0), 0, 0), (body, 0, 0)];
+    assert_eq!(go(&["word-left"; 6]), words);
+    let words = [(body, 0, 5), (cell(0), 0, 0), (cell(0), 0, 2), (cell(0), 0, 3), (cell(1), 0, 0)];
+    assert_eq!(go(&["word-next"; 5]), words);
+    let ends = [(cell(1), 0, 1), (cell(1), 1, 1), (body, 1, 5)];
+    assert_eq!(go(&["paragraph-end"; 3]), ends);
+    let starts = [(body, 1, 0), (cell(1), 1, 0), (cell(1), 0, 0), (cell(0), 0, 0), (body, 0, 0)];
+    assert_eq!(go(&["paragraph-start"; 5]), starts);
+    assert_eq!(go(&["document-end", "word-left", "word-left"])[2], (cell(1), 1, 0));
+    // With Shift to the cell's ends, and then it is chosen with the next one.
+    assert_eq!(go(&["shift+document-start"]), [(cell(1), 0, 0)]);
+    assert_eq!(go(&["shift+document-end"]), [(cell(1), 1, 1)]);
+    go(&["shift+document-start", "shift+word-left"]);
+    assert_eq!(s.chosen_cells(), 2);
+    // From several chosen cells they go to the first one's start or the last one's end.
+    after(&mut s, &["word-right"]);
+    assert_eq!((s.target, s.chosen_cells()), (cell(1), 1));
+    // Selecting in the text takes the table along.
+    s.key("document-start").unwrap();
+    assert_eq!(after(&mut s, &["shift+word-right"; 2]), [(0, 5), (1, 5)]);
+    assert_eq!(s.target, body);
+}
+
+/// In the views of headers, footers and notes they go on from one into the next.
+#[test]
+fn over_notes() {
+    let mut s = Session::new(Tens);
+    for text in ["one two", "three\rfour"] {
+        s.insert_footnote();
+        s.type_text(text);
+        s.show(ViewKind::Document);
+    }
+    s.show(ViewKind::Footnotes);
+    let n = special::FOOTNOTE_NUMBER.len_utf8();
+    let mut go = |key: &str| {
+        let (_, offset) = after(&mut s, &[key])[0];
+        let Part::Footnote(note) = s.target else { panic!("{:?}", s.target) };
+        (note, s.selection.active.paragraph, offset)
+    };
+    assert_eq!(go("document-end"), (1, 1, 4));
+    assert_eq!(go("document-start"), (0, 0, 0));
+    assert_eq!([go("word-right"), go("word-right")], [(0, 0, n + 3), (0, 0, n + 7)]);
+    assert_eq!([go("word-right"), go("word-right")], [(1, 0, n + 5), (1, 1, 4)]);
+    assert_eq!(
+        [go("paragraph-start"), go("paragraph-start"), go("paragraph-start")],
+        [(1, 1, 0), (1, 0, 0), (0, 0, 0)]
+    );
+    assert_eq!([go("paragraph-end"), go("word-next")], [(0, 0, n + 7), (1, 0, 0)]);
+    assert_eq!(go("shift+document-start"), (0, 0, 0));
+    assert_eq!(s.pieces().map(|p| p.len()), Some(2));
+}
+
+#[test]
+fn deleting_words() {
+    let mut s = with("One two three\rfour");
+    s.set_habits(Habits::Today);
+    select(&mut s, (0, 9), (0, 9));
+    after(&mut s, &["delete-word-left"]);
+    assert_eq!((s.story.text(), s.undo_item()), ("One two hree\rfour".to_owned(), "Undo Typing".to_owned()));
+    after(&mut s, &["delete-word-left"; 2]);
+    assert_eq!(s.story.text(), "hree\rfour");
+    after(&mut s, &["delete-word-left"]);
+    after(&mut s, &["delete-word-right"]);
+    assert_eq!(s.story.text(), "\rfour");
+    // Over the end of a paragraph too.
+    after(&mut s, &["delete-word-right"]);
+    assert_eq!(s.story.text(), "");
+    // Each is a step, and the insertion point is where it was before.
+    assert_eq!(s.steps(), [6, 0]);
+    for text in ["\rfour", "hree\rfour", "One hree\rfour", "One two hree\rfour", "One two three\rfour"] {
+        s.undo();
+        assert!(s.selection.is_empty());
+        assert_eq!(s.story.text(), text);
+    }
+    assert_eq!(s.selection.active, Position::new(0, 9));
+    after(&mut s, &["delete-word-next"]);
+    assert_eq!(s.story.text(), "One two t\rfour");
+    select(&mut s, (0, 4), (0, 4));
+    after(&mut s, &["delete-word-next"]);
+    assert_eq!(s.story.text(), "One t\rfour");
+    after(&mut s, &["delete-line-start"]);
+    assert_eq!(s.story.text(), "t\rfour");
+    // What is selected goes instead.
+    select(&mut s, (0, 0), (1, 2));
+    after(&mut s, &["delete-word-left"]);
+    assert_eq!(s.story.text(), "ur");
+}
+
+/// Not a table, nor out of a cell; and a header's, footer's or note's place only after a question.
+#[test]
+fn what_deleting_words_leaves() {
+    let mut s = with("above\rbelow");
+    select(&mut s, (1, 0), (1, 0));
+    s.insert_table_with(1, 2, 1);
+    let before = s.document().unchosen();
+    let ends = [(Part::Body, (1, 0)), (Part::Cell(Home::Body, 1, 1), (0, 0))];
+    for (part, at) in ends {
+        s.retarget(part);
+        select(&mut s, at, at);
+        after(&mut s, &["delete-word-left", "delete-line-start"]);
+        assert!(s.document().unchosen() == before);
+    }
+    s.retarget(Part::Body);
+    select(&mut s, (0, 5), (0, 5));
+    after(&mut s, &["delete-word-right", "delete-word-next"]);
+    assert!(s.document().unchosen() == before);
+    s.insert_footnote();
+    s.show(ViewKind::Document);
+    s.key("delete-word-left").unwrap();
+    assert!(s.alert.is_some() && s.rest.footnotes.len() == 1);
+    s.key("alt+period").unwrap();
+    assert_eq!(s.story.paragraphs[0].text().len(), 5 + special::FOOTNOTE.len_utf8());
+    s.key("delete-word-left").unwrap();
+    s.key("Return").unwrap();
+    assert_eq!((s.story.paragraphs[0].text(), s.rest.footnotes.len()), ("", 0));
+}

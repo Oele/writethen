@@ -4,7 +4,7 @@
 use super::{Home, Part, Session, ViewKind};
 use crate::document::Position;
 use crate::layout::Metrics;
-use crate::navigate::Move;
+use crate::navigate::{Move, Selection};
 
 /// What a page up or down leaves in the window of what it showed.
 const OVERLAP: f64 = 20.0;
@@ -13,15 +13,19 @@ const OVERLAP: f64 = 20.0;
 type Span = (f64, f64);
 
 impl<M: Metrics> Session<M> {
-    /// How far the window can be scrolled.
-    fn scroll_end(&self) -> f64 {
-        let height = if self.view_kind == ViewKind::Document {
+    /// How tall all pages are, or all headers, footers or notes in their view.
+    fn view_end(&self) -> f64 {
+        if self.view_kind == ViewKind::Document {
             let pages = self.pages();
             pages.pages.len() as f64 * (pages.page_height + crate::screen::BAND)
         } else {
             self.stack().1.end
-        };
-        (height - self.window_height).max(0.0)
+        }
+    }
+
+    /// How far the window can be scrolled.
+    fn scroll_end(&self) -> f64 {
+        (self.view_end() - self.window_height).max(0.0)
     }
 
     /// Scrolls the window to have `y` at its top, as far as the pages go.
@@ -99,20 +103,15 @@ impl<M: Metrics> Session<M> {
 
     /// The line `at` is on, in the view.
     fn line_span(&self, at: Position) -> Span {
-        let layout = self.layout();
-        let line = &layout.paragraphs[at.paragraph][layout.line_of(at)];
-        let y = layout.tops[at.paragraph] + line.top;
-        let home = self.target.home();
-        // In the story its table stands in.
-        let y = y + match self.target {
-            Part::Cell(_, p, c) => {
-                let story = self.now(home);
-                let table = story.paragraphs[p].table_before.as_deref().expect("a table");
-                let cell = f64::from(table.cells[c].rect.top) + crate::table::INSET;
-                self.layout_of(home.into()).tops[p] - table.height() + cell
-            }
-            _ => 0.0,
-        };
+        self.span_of(self.target, at.paragraph, self.layout().line_of(at))
+    }
+
+    /// A line of a story or a cell, in the view.
+    fn span_of(&self, part: Part, paragraph: usize, line: usize) -> Span {
+        let layout = self.layout_of(part);
+        let line = &layout.paragraphs[paragraph][line];
+        let home = part.home();
+        let y = self.down_in_story(part, layout.tops[paragraph] + line.top);
         let top = if home == Home::Body {
             self.pages().place(y).1
         } else {
@@ -121,6 +120,19 @@ impl<M: Metrics> Session<M> {
             story.map_or(0.0, |k| stack.tops[k]) + y
         };
         (top, top + line.height)
+    }
+
+    /// How far down in its story a point of a cell's text lies.
+    fn down_in_story(&self, part: Part, y: f64) -> f64 {
+        y + match part {
+            Part::Cell(home, p, c) => {
+                let story = self.now(home);
+                let table = story.paragraphs[p].table_before.as_deref().expect("a table");
+                let cell = f64::from(table.cells[c].rect.top) + crate::table::INSET;
+                self.layout_of(home.into()).tops[p] - table.height() + cell
+            }
+            _ => 0.0,
+        }
     }
 
     /// Before a key moves the insertion point or types, and after any other step: when the line
@@ -226,6 +238,109 @@ impl<M: Metrics> Session<M> {
         self.select_over(if extend { self.anchor() } else { active }, active, Some(x));
         self.show_line();
         self.low = down && self.line_span(self.selection.active).1 == self.scroll + self.window_height;
+    }
+
+    /// The insertion point goes as far up or down as Page Up and Page Down scroll, keeping the horizontal
+    /// position, and the window with it; over white further on, to the first line that comes. On the text's
+    /// first or last line it goes to the text's start or end. With `extend` a selection in a cell stays in
+    /// it, and one in the text goes over tables.
+    pub(super) fn go_a_page(&mut self, down: bool, extend: bool) {
+        let page = (self.window_height - OVERLAP).max(OVERLAP);
+        let page = if down { page } else { -page };
+        let layout = self.layout();
+        let from = self.selection.active;
+        let own = (self.target, from.paragraph, layout.line_of(from));
+        let x = self.selection.goal_x.unwrap_or_else(|| layout.x_of(from));
+        let (top, bottom) = self.line_span(from);
+        let in_cell = extend && self.table().is_some();
+        let line = &layout.paragraphs[own.1][own.2];
+        let to = if in_cell {
+            let (p, l) = layout.line_at(layout.tops[own.1] + line.top + line.height / 2.0 + page);
+            Some((own.0, p, l, x))
+        } else {
+            // A point of the page's column that the line is in.
+            let column = if self.view_kind == ViewKind::Document {
+                let down = self.down_in_story(own.0, layout.tops[own.1] + line.top);
+                self.pages().place(down).0 + 1.0
+            } else {
+                0.0
+            };
+            let x = x + self.left_of_text();
+            let further = |&(part, p, l, _): &(Part, usize, usize, f64)| {
+                let there = self.span_of(part, p, l).0;
+                if down { there > top } else { there < top }
+            };
+            let mut y = (top + bottom) / 2.0 + page;
+            let mut to = None;
+            while to.is_none() && (0.0..self.view_end()).contains(&y) {
+                to = self.line_in_view((column, y), x, !extend).filter(further);
+                y += page;
+            }
+            to
+        };
+        let (part, p, l, x) = to.unwrap_or_else(|| {
+            let (home, p, l) = self.text_edge(down);
+            (home.into(), p, l, x + self.left_of_text())
+        });
+        let there = self.layout_of(part);
+        let at = match (part, p, l) == own {
+            false => there.nearest(p, l, x),
+            true if down => self.story.end(),
+            true => Position::new(0, 0),
+        };
+        if in_cell {
+            self.select(Selection { active: at, goal_x: Some(x), ..self.selection });
+        } else if let Part::Cell(..) = part {
+            self.retarget(part);
+            self.choose_cell();
+            self.select(Selection { anchor: at, active: at, goal_x: Some(x) });
+        } else {
+            let at = (part.home(), at);
+            self.select_over(if extend { self.anchor() } else { at }, at, Some(x));
+        }
+        self.scroll_to(self.scroll + self.line_span(self.selection.active).0 - top);
+        self.show_line();
+    }
+
+    /// How far right the text being edited starts in its story: in a table's cell.
+    fn left_of_text(&self) -> f64 {
+        let (Part::Cell(home, _, c), Some(table)) = (self.target, self.table()) else { return 0.0 };
+        let left = table.left(self.width_of(home.into()).as_points());
+        left + f64::from(table.cells[c].rect.left) + crate::table::INSET
+    }
+
+    /// The line at a point of the view, for headers and notes at its height only, and `x`, from the left of
+    /// the story, as counted in the text the line is in: a table's cell, with `cells`, or the story. None on
+    /// a page without text.
+    fn line_in_view(
+        &self,
+        (column, y): (f64, f64),
+        x: f64,
+        cells: bool,
+    ) -> Option<(Part, usize, usize, f64)> {
+        let (home, down) = if self.view_kind == ViewKind::Document {
+            (Home::Body, self.pages().line_near(column, y)?)
+        } else {
+            let (part, down) = self.stories_at(y)?;
+            (part.home(), down)
+        };
+        let cell = if cells { self.cell_at(home, x, down) } else { None };
+        let (part, x, down) = match cell {
+            Some((p, c, x, down)) => (Part::Cell(home, p, c), x, down),
+            None => (home.into(), x, down),
+        };
+        let (p, l) = self.layout_of(part).line_at(down);
+        Some((part, p, l, x))
+    }
+
+    /// To the start or the end of all that the view has, in today's habits.
+    pub(super) fn go_to_end(&mut self, last: bool, extend: bool) {
+        let homes = self.homes_of(self.view_kind);
+        let home = homes[if last { homes.len() - 1 } else { 0 }];
+        let end = self.now(home).end();
+        let at = (home, if last { end } else { Position::new(0, 0) });
+        self.select_over(if extend { self.anchor() } else { at }, at, None);
+        self.show_line();
     }
 
     /// The view's first or last line: its story, paragraph and number.

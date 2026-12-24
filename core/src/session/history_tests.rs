@@ -1,15 +1,7 @@
 //! Undo in many steps and Redo, as in today's habits (docs/deviations.md).
 
+use super::notes_tests::Tens;
 use super::*;
-
-/// Every character 10 pixels wide.
-struct Tens;
-
-impl Metrics for Tens {
-    fn advance(&self, _: &CharFormat, _: char) -> f64 {
-        10.0
-    }
-}
 
 type S = Session<Tens>;
 

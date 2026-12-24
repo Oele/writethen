@@ -77,7 +77,35 @@ void wt_hold_tab(WtSession *session, int32_t held);
    wt_saved does the same. */
 void wt_end_typing(WtSession *session);
 /* Key names as the lab harness logs them: "Left", "shift+Right", "alt+z" (alt = Command,
-   super = Option). 0, or -1 for a key the core does not know. */
+   super = Option). 0, or -1 for a key the core does not know.
+   What today's keys do and WriteNow's do not has names of the core's own, which work in both habits
+   (wt_set_habits); a shell gives them for its system's keys:
+     name                    goes to                                                 Mac            Windows, Linux
+     "alt+Left"              the line's start (WriteNow's own)                       Cmd-Left       Home
+     "alt+Right"             the line's end (WriteNow's own)                         Cmd-Right      End
+     "word-left"             the word's start, or that of the one before             Opt-Left       Ctrl-Left
+     "word-right"            the word's end, or that of the next one                 Opt-Right
+     "word-next"             the next word's start, or the paragraph's end                          Ctrl-Right
+     "paragraph-start"       the paragraph's start, or that of the one before        Opt-Up         Ctrl-Up
+     "paragraph-end"         the paragraph's end, or that of the next one            Opt-Down
+     "paragraph-next"        the next paragraph's start                                             Ctrl-Down
+     "this-paragraph-start"  the paragraph's start, and stays there                  Ctrl-A
+     "this-paragraph-end"    the paragraph's end, and stays there                    Ctrl-E
+     "page-up"               a window's height up, and the window with it            Opt-Page Up    Page Up
+     "page-down"             the same down                                           Opt-Page Down  Page Down
+     "document-start"        the start of the main text, or of all headers or notes  Cmd-Up         Ctrl-Home
+     "document-end"          its end                                                 Cmd-Down       Ctrl-End
+   With "shift+" before the name they select up to there. In a table's cell those by words and paragraphs go
+   on into the next cell, and out of the table, as the arrows do; with "shift+document-start", "-end",
+   "shift+page-up" and "-down" a selection made in a cell ends with it. In the views of headers, footers and
+   notes they go on into the next one. These delete:
+     "delete-word-left"      back to where "word-left" goes                          Opt-Delete     Ctrl-Backspace
+     "delete-word-right"     on to where "word-right" goes                           Opt-Fn-Delete
+     "delete-word-next"      on to where "word-next" goes                                           Ctrl-Delete
+     "delete-line-start"     back to the line's start                                Cmd-Delete
+     "delete-paragraph-end"  on to the paragraph's end; there, the return            Ctrl-K
+   With something selected they delete that. "BackSpace" and "Delete" delete a character. "Prior", "Next",
+   "Home" and "End" only scroll. */
 int32_t wt_key(WtSession *session, const char *key);
 /* Points from the paper's left edge and from the top of the view (see wt_view_json). */
 void wt_click(WtSession *session, double x, double y, uint8_t count);
