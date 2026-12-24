@@ -1516,7 +1516,12 @@ final class SelfTest {
         let text = { page.accessibilityValue() as? String ?? "" }
         expect(page.accessibilityRole() == .textArea && page.accessibilitySelectedText() == "150", "the selection is read")
         expect(text().hasSuffix("Line 150") && !text().contains("Line 1\n"), "the page with it is read: \(text().prefix(20))")
-        toStart(window)
+        window.scroll(to: 0)
+        wait()
+        // ⌘↑ would go back to the page with the selection first.
+        if let line = window.shown.lines.first, let piece = line.pieces.first {
+            click(x: piece.x + 1, y: line.top + 8, count: 1, in: window)
+        }
         expect(text().hasPrefix("Line 1\nLine 2\n"), "and the first page, line by line: \(text().prefix(20))")
         expect(page.accessibilitySelectedTextRange() == NSRange(location: 0, length: 0), "with the insertion point")
         let second = page.accessibilityRange(forLine: 1)
