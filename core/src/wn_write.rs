@@ -34,7 +34,7 @@ const HOLDS_PARA_RECORDS: u32 = 0x0400_0000;
 const PAGE_BREAK: u32 = 0x1000_0000;
 const COLUMN_BREAK: u32 = 0x0800_0000;
 const KEEP: u32 = 0x0100_0000;
-/// The block starts with a table (T1).
+/// The block has a table (T1).
 const TABLE: u32 = 0x0020_0000;
 /// Main text index entries for a footnote, header or footer that a marker in the main text
 /// brings in. The unused bit is set, so a reader that skips unused entries skips these.
@@ -80,16 +80,14 @@ pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &WindowPlace) -> V
     let mut encoder = Encoder::new(BODY, &doc.styles, sought);
     let paragraphs = &doc.body.paragraphs;
     let heights: Vec<f64> = paragraphs.iter().map(|p| paragraph_height(p, doc, metrics)).collect();
+    let window = crate::paginate::PageFrame::of(&doc.paper).window();
     let mut from = 0;
     while from < paragraphs.len() {
         let mut height = heights[from];
         let to = (from + 1..paragraphs.len())
             .find(|&i| {
                 height += heights[i];
-                height > BLOCK_HEIGHT
-                    || paragraphs[i].break_before != Break::None
-                    || paragraphs[i].keep != paragraphs[from].keep
-                    || paragraphs[i].table_before.is_some()
+                height > BLOCK_HEIGHT || paragraphs[i].starts_block(&paragraphs[i - 1])
             })
             .unwrap_or(paragraphs.len());
         let group = &paragraphs[from..to];
@@ -102,12 +100,14 @@ pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &WindowPlace) -> V
             Break::Page => PAGE_BREAK,
             Break::Column => PAGE_BREAK | COLUMN_BREAK,
         };
-        // A block that starts with a table has the table bit and Keep (T1).
-        let keep = match (&group[0].table_before, group[0].keep) {
-            (Some(_), _) => TABLE | KEEP,
-            (None, true) => KEEP,
-            (None, false) => 0,
+        // A block with a table has Keep too (T1). WriteNow ends in a system error when it prints one with a
+        // paragraph that is too tall for a page (P20 long), but not without Keep (newlong). Other tables need it:
+        // where they do not fit on the page, WriteNow prints lines off the paper without it (newfull, newtall).
+        let text = |p: &Paragraph, height: &f64| {
+            height - p.table_before.as_ref().map_or(0.0, |t| f64::from(t.rect.bottom))
         };
+        let long = group.iter().zip(&heights[from..to]).any(|(p, height)| text(p, height) > window);
+        let keep = if group[0].keep || b.table && !long { KEEP } else { 0 };
         let flags = u32::from_be_bytes([e[0], e[1], e[2], e[3]]) | brk | keep;
         set_u32(&mut e, 0, flags);
         main_index.push((e, group.iter().flat_map(Paragraph::markers).collect::<Vec<char>>()));
@@ -541,6 +541,7 @@ struct TextBlock {
     text: Coded,
     char_records: bool,
     para_records: bool,
+    table: bool,
     /// Where in its bytes the selection's ends are, if they are in this block.
     found: [Option<usize>; 2],
 }
@@ -561,6 +562,9 @@ impl TextBlock {
         }
         if self.para_records {
             flags |= HOLDS_PARA_RECORDS;
+        }
+        if self.table {
+            flags |= TABLE;
         }
         let mut e = entry(flags, (at, len));
         put_u32(&mut e, height);
@@ -619,8 +623,13 @@ impl<'a> Encoder<'a> {
     }
 
     fn block(&mut self, paragraphs: &[Paragraph], tables: &mut Tables) -> TextBlock {
-        let mut b =
-            TextBlock { text: Coded::default(), char_records: false, para_records: false, found: [None; 2] };
+        let mut b = TextBlock {
+            text: Coded::default(),
+            char_records: false,
+            para_records: false,
+            table: paragraphs.iter().any(|p| p.table_before.is_some()),
+            found: [None; 2],
+        };
         for p in paragraphs {
             if let Some(t) = &p.table_before {
                 self.table(t, &mut b, tables);
@@ -1769,6 +1778,131 @@ mod tests {
             seen += 1;
         }
         assert!(seen == 0 || seen >= 19);
+    }
+
+    /// A table and the paragraph after it are a block, with a flag of its own and Keep on Same Page, and nothing
+    /// else is in it unless that was asked for (P20). WriteNow puts all of a kept block on one page.
+    #[test]
+    fn blocks_with_tables() {
+        const PLAIN: u32 = USED;
+        const KEPT: u32 = USED | KEEP;
+        const WITH_TABLE: u32 = USED | KEEP | TABLE;
+        let table = |rows: usize| {
+            let empty = Paragraph::new("", CharFormat::default(), ParaFormat::default());
+            Some(Box::new(crate::table::new_table(2, rows, crate::table::Format(1), 468, &empty, &Mono)))
+        };
+        let blocks = |doc: &Document| -> [Vec<u32>; 3] {
+            let data = write(doc, &Mono);
+            let again = crate::wn::read(&data).unwrap();
+            let keeps = |doc: &Document| doc.body.paragraphs.iter().map(|p| p.keep).collect::<Vec<_>>();
+            assert_eq!(keeps(&again), keeps(doc));
+            let records = HOLDS_CHAR_RECORDS | HOLDS_PARA_RECORDS;
+            text_entries(&data).map(|e| e.iter().map(|e| e.0 & !records).collect())
+        };
+        let mut doc = Document::from_text(&["line"; 60].join("\r"), false);
+        doc.body.paragraphs[10].table_before = table(3);
+        assert_eq!(blocks(&doc)[0], [PLAIN, WITH_TABLE, PLAIN]);
+        // Two below each other; the second after a page break.
+        doc.body.paragraphs[11].table_before = table(3);
+        assert_eq!(blocks(&doc)[0], [PLAIN, WITH_TABLE, WITH_TABLE, PLAIN]);
+        doc.body.paragraphs[11].break_before = Break::Page;
+        assert_eq!(blocks(&doc)[0], [PLAIN, WITH_TABLE, WITH_TABLE | PAGE_BREAK, PLAIN]);
+        // Kept with the lines beside it, or only beside kept ones.
+        doc.body.paragraphs[11] = doc.body.paragraphs[12].clone();
+        doc.body.paragraphs[8..12].iter_mut().for_each(|p| p.keep = true);
+        assert_eq!(blocks(&doc)[0], [PLAIN, WITH_TABLE, PLAIN]);
+        doc.body.paragraphs[10].keep = false;
+        assert_eq!(blocks(&doc)[0], [PLAIN, KEPT, WITH_TABLE, KEPT, PLAIN]);
+        // Too tall for a page with the paragraph after it.
+        doc.body.paragraphs[8..12].iter_mut().for_each(|p| p.keep = false);
+        doc.body.paragraphs[10].insert(0, &"word ".repeat(800), &CharFormat::default());
+        assert_eq!(blocks(&doc)[0], [PLAIN, USED | TABLE, PLAIN]);
+        // A table that is taller than a page by itself.
+        doc.body.paragraphs[10] = doc.body.paragraphs[12].clone();
+        doc.body.paragraphs[10].table_before = table(31);
+        assert_eq!(blocks(&doc)[0], [PLAIN, WITH_TABLE, PLAIN]);
+        // Headers, footers and notes are a block each.
+        let mut doc = Document::from_text("text", false);
+        doc.body.insert(Position::new(0, 4), &special::FOOTNOTE.to_string(), &CharFormat::default());
+        doc.headers = vec![Story::header_footer()];
+        doc.headers[0].paragraphs[2].table_before = table(2);
+        doc.footnotes = vec![Story {
+            paragraphs: vec![Paragraph::new("", CharFormat::default(), ParaFormat::default()); 3],
+        }];
+        doc.footnotes[0].paragraphs[1].table_before = table(1);
+        assert_eq!(blocks(&doc), [vec![PLAIN], vec![USED | TABLE, PLAIN], vec![USED | TABLE]]);
+    }
+
+    /// A file of the first WriteThen, with all the text after the table in the table's block: nobody asked to
+    /// keep that on one page.
+    #[test]
+    fn text_after_a_table_was_not_kept() {
+        let mut doc = Document::from_text("above\rbelow\rmore\rlast", false);
+        let empty = Paragraph::new("", CharFormat::default(), ParaFormat::default());
+        let table = crate::table::new_table(2, 1, crate::table::Format(1), 468, &empty, &Mono);
+        doc.body.paragraphs[1].table_before = Some(Box::new(table));
+        doc.body.paragraphs[1..].iter_mut().for_each(|p| p.keep = true);
+        let read = crate::wn::read(&write(&doc, &Mono)).unwrap();
+        assert_eq!(text_entries(&write(&doc, &Mono))[0].len(), 2);
+        assert!(read.body.paragraphs.iter().all(|p| !p.keep));
+    }
+
+    /// The text blocks' entries in the three indexes, of the main text, the headers and footers and the notes:
+    /// flags and height.
+    fn text_entries(data: &[u8]) -> [Vec<(u32, u32)>; 3] {
+        let u32_at = |at: usize| u32::from_be_bytes(data[at..at + 4].try_into().unwrap());
+        let root = u32_at(0x14) as usize;
+        [0, 1, 2].map(|slot| {
+            let at = root + HEADER + 0x14 + 12 * slot;
+            if u32_at(at) & UNUSED_BIT != 0 {
+                return Vec::new();
+            }
+            let index = u32_at(at + 4) as usize;
+            let entries = (index + HEADER..index + u32_at(index) as usize).step_by(16);
+            entries.map(|e| (u32_at(e), u32_at(e + 12))).filter(|e| e.0 & UNUSED_BIT == 0).collect()
+        })
+    }
+
+    /// Every document with a table that WriteNow saved in the lab: the same text blocks as WriteNow made, with
+    /// the same flags, in each of the three indexes. One with a paragraph too tall for a page has no Keep, and
+    /// newfull and newtall were made without it.
+    #[test]
+    fn lab_table_blocks_as_writenow() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let Ok(dirs) = std::fs::read_dir(std::path::Path::new(&lab).join("docs")) else { return };
+        let (mut seen, mut failures) = (0, Vec::new());
+        let mut paths: Vec<_> = dirs
+            .flatten()
+            .filter_map(|d| std::fs::read_dir(d.path()).ok())
+            .flat_map(|d| d.flatten().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|e| e == "wn"))
+            .collect();
+        paths.sort();
+        for path in paths {
+            let theirs = std::fs::read(&path).unwrap();
+            let Ok(doc) = crate::wn::read(&theirs) else { continue };
+            // The blocks of the first WriteThen, which WriteNow left as they were, and one of WriteNow's that
+            // could be such a block.
+            let name = path.with_extension("");
+            if ["P20/written", "P20/writtenlow", "T11/pastmain"].iter().any(|n| name.ends_with(n)) {
+                continue;
+            }
+            let stories =
+                [&doc.body].into_iter().chain(&doc.headers).chain(&doc.footers).chain(&doc.footnotes);
+            if !stories.flat_map(|s| &s.paragraphs).any(|p| p.table_before.is_some()) {
+                continue;
+            }
+            // Not the "holds records" bits, nor one whose meaning is unknown.
+            let parted = ["P20/long", "P20/newfull", "P20/newtall"];
+            let mask = if parted.iter().any(|n| name.ends_with(n)) { 0x2540_0000 } else { 0x2440_0000 };
+            let flags = |d: &[u8]| text_entries(d).map(|e| e.iter().map(|e| e.0 & !mask).collect::<Vec<_>>());
+            let (ours, theirs) = (flags(&write(&doc, &Mono)), flags(&theirs));
+            if ours != theirs {
+                failures.push(format!("{}: WriteNow {theirs:x?}, ours {ours:x?}", path.display()));
+            }
+            seen += 1;
+        }
+        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
     /// The blocks a new document starts with, which every document WriteNow saved keeps

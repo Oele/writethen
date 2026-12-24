@@ -79,8 +79,6 @@ const PAGE_BREAK: u32 = 0x1000_0000;
 const COLUMN_BREAK: u32 = 0x0800_0000;
 /// Keep on Same Page (F3, MK2).
 const KEEP: u32 = 0x0100_0000;
-/// The block starts with a table (T1); WriteNow sets Keep on such blocks too.
-const TABLE: u32 = 0x0020_0000;
 
 pub(crate) mod kind {
     pub const ROOT: u16 = 0;
@@ -177,7 +175,7 @@ fn indexed<'a>(data: &'a [u8], index: &[u8], unicode: &Recorded) -> Result<Vec<B
                 f if f & COLUMN_BREAK != 0 => Break::Column,
                 _ => Break::Page,
             };
-            let keep = flags & (KEEP | TABLE) == KEEP;
+            let keep = flags & KEEP != 0;
             let at = u32_at(entry, 4)? as usize;
             let text = block(data, at, kind::TEXT)?;
             // No more than the file has: entries that all lead to one long block would fill the memory.
@@ -887,12 +885,14 @@ pub(crate) fn story(
             pending.clear();
         }
     };
-    // The paragraphs of kept blocks: from where such a block starts to where the next starts.
+    // The paragraphs of kept blocks: from where such a block starts to where the next starts, and whether the
+    // next is one of its own for a reason: a break or another kept block.
     let mut kept = Vec::new();
     let mut open: Option<usize> = None;
     for Block { brk, keep, text, chars } in blocks {
         flush(&mut story, &mut pos, &mut pending, &format);
-        kept.extend(open.take().map(|first| first..pos.paragraph));
+        let parted = *brk != Break::None || *keep;
+        kept.extend(open.take().map(|first| (first..pos.paragraph, parted)));
         if *brk != Break::None {
             story.paragraphs[pos.paragraph].break_before = *brk;
         }
@@ -1033,15 +1033,23 @@ pub(crate) fn story(
     }
     let (s, p) = target(&mut story, &mut pos, &mut table);
     flush(s, p, &mut pending, &format);
-    kept.extend(open.map(|first| first..pos.paragraph + 1));
-    for range in kept {
-        for p in story.paragraphs.iter_mut().take(range.end).skip(range.start) {
-            p.keep = true;
-        }
-    }
+    kept.extend(open.map(|first| (first..pos.paragraph + 1, true)));
     // A paragraph follows every table, so the mark before it stays.
     if story.paragraphs.last().is_none_or(|p| p.table_before.is_none()) {
         drop_last_mark(&mut story);
+    }
+    for (range, parted) in kept {
+        let range = range.start..range.end.min(story.paragraphs.len());
+        let mut tables = range.clone().filter(|&p| story.paragraphs[p].table_before.is_some());
+        // A table and the paragraph after it are such a block without being asked (P20). The first WriteThen
+        // put all the text behind a table in its block, up to a break or another kept one.
+        let first = tables.next() == Some(range.start) && tables.next().is_none();
+        if first && (range.len() == 1 || parted) {
+            continue;
+        }
+        for p in story.paragraphs.iter_mut().take(range.end).skip(range.start) {
+            p.keep = true;
+        }
     }
     hold_places(&mut story, &mut places);
     Ok(story)

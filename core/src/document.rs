@@ -57,11 +57,20 @@ pub struct Paragraph {
     /// A page or column break before the paragraph (main text only).
     pub break_before: Break,
     /// Format ▸ Keep on Same Page (MK2; main text only): the kept paragraphs next to each
-    /// other are one block in the file.
+    /// other are one block in the file. A table and the paragraph after it are kept together
+    /// without it (P20); with it the table is one run with kept paragraphs beside it.
     pub keep: bool,
     /// A table between this paragraph and the one before it (Format ▸ Insert Table, T1; main
     /// text only).
     pub table_before: Option<Box<Table>>,
+}
+
+/// A run of paragraphs that are kept on one page (see [`Story::kept_runs`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Kept {
+    pub run: usize,
+    /// Whether it has a table.
+    pub table: bool,
 }
 
 /// A table (T1): cells, each with a story of its own and a rectangle on the table's grid.
@@ -436,6 +445,14 @@ impl Paragraph {
             .filter(|(at, f)| !self.text.is_empty() && f != self.format_at(*at) && Some(f) != after(*at))
             .filter(|(at, _)| cluster::is_edge(&self.text, *at));
         self.held = kept.collect();
+    }
+
+    /// Whether the main text has a block of its own from here on in the file, after `before`: at a break, where
+    /// Keep on Same Page changes, and round a table with the paragraph after it, unless that is kept with the
+    /// ones beside it (P20). Long texts have more blocks.
+    pub fn starts_block(&self, before: &Paragraph) -> bool {
+        let table = self.table_before.is_some() || before.table_before.is_some();
+        self.break_before != Break::None || self.keep != before.keep || table && !self.keep
     }
 
     /// The format typing in an empty paragraph gets; a paragraph with text keeps its runs.
@@ -1006,6 +1023,22 @@ impl Story {
                 p.change_format(from..end.offset, |f| change(style, f));
             }
         }
+    }
+
+    /// The run each paragraph belongs to of those that stay on one page: kept paragraphs next to each other,
+    /// and a table with the paragraph after it, which is a run of its own (P20 low, edge, newpair) unless that
+    /// paragraph is kept with the ones beside it (lowkept, edgekept).
+    pub fn kept_runs(&self) -> Vec<Option<Kept>> {
+        let paragraphs = &self.paragraphs;
+        let mut out = Vec::with_capacity(paragraphs.len());
+        while let Some(first) = paragraphs.get(out.len()) {
+            let run = out.len();
+            let end = (run + 1..paragraphs.len()).find(|&i| paragraphs[i].starts_block(&paragraphs[i - 1]));
+            let block = &paragraphs[run..end.unwrap_or(paragraphs.len())];
+            let table = block.iter().any(|p| p.table_before.is_some());
+            out.extend(block.iter().map(|_| (first.keep || table).then_some(Kept { run, table })));
+        }
+        out
     }
 
     /// The place behind its last character.

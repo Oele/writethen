@@ -3947,10 +3947,11 @@ impl<M: Metrics> Session<M> {
         }
         let chosen = self.ruler_paragraphs();
         self.begin(if keep { "Keep on Same Page" } else { "Allow to Cross Page" });
+        // A table and the paragraph after it are kept together as they are; chosen with others they become one
+        // run with those (P20 lowkept).
+        let alone = chosen.start() == chosen.end();
         for p in &mut self.story.paragraphs[chosen.clone()] {
-            // The file has no place for it on a paragraph after a table, whose block always
-            // has the flag (spec/file-format.md).
-            p.keep = keep && p.table_before.is_none();
+            p.keep = keep && !(alone && p.table_before.is_some());
         }
         self.select_paragraphs(chosen);
         self.finish();
@@ -4939,15 +4940,12 @@ impl<M: Metrics> Session<M> {
         // comes further on does not matter: breaksthird).
         let paragraphs = &mut self.story.paragraphs;
         let (keep, here) = (paragraphs[at.paragraph].keep, paragraphs[at.paragraph].format.clone());
-        let block_start = |p: &Paragraph, before: &Paragraph| {
-            p.break_before != Break::None || p.keep != before.keep || p.table_before.is_some()
-        };
         let starts =
-            |ps: &[Paragraph]| (1..ps.len()).filter(|&i| block_start(&ps[i], &ps[i - 1])).collect::<Vec<_>>();
+            |ps: &[Paragraph]| (1..ps.len()).filter(|&i| ps[i].starts_block(&ps[i - 1])).collect::<Vec<_>>();
         let block_end = at.paragraph
             + 1
             + (at.paragraph + 1..paragraphs.len())
-                .take_while(|&i| !block_start(&paragraphs[i], &paragraphs[i - 1]))
+                .take_while(|&i| !paragraphs[i].starts_block(&paragraphs[i - 1]))
                 .count();
         let inner = starts(&body.paragraphs);
         let mut parts = body.paragraphs;

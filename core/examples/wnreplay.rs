@@ -1,5 +1,5 @@
 //! Replays a harness log (harness/m's M_LOG) in WriteThen and writes the document as a WriteNow
-//! file: `cargo run --example wnreplay LOG OUT`. A line `insert NAME` (with a tab) puts the
+//! file: `cargo run --example wnreplay LOG OUT [IN]`, in a new document or in IN. A line `insert NAME` (with a tab) puts the
 //! picture NAME from the lab's shared folder G1 in the text, a PICT file as experiment G1 makes
 //! them; `insertdoc NAME` the document NAME from sources/I1 (no text files). Text is measured with the lab's screen fonts ($WRITETHEN_LAB/metrics.txt).
 
@@ -9,13 +9,24 @@ use writethen_core::{pict, session::Session, wn, wn_write};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [log, out] = args.as_slice() else {
-        eprintln!("usage: wnreplay LOG OUT");
-        std::process::exit(2);
+    let (log, out, source) = match args.as_slice() {
+        [log, out] => (log, out, None),
+        [log, out, source] => (log, out, Some(source)),
+        _ => {
+            eprintln!("usage: wnreplay LOG OUT [IN]");
+            std::process::exit(2);
+        }
     };
     let lab = std::path::PathBuf::from(std::env::var("WRITETHEN_LAB").expect("WRITETHEN_LAB"));
     let metrics = std::fs::read_to_string(lab.join("metrics.txt")).expect("the lab's metrics.txt");
-    let mut session = Session::new(ScreenMetrics::parse(&metrics));
+    let metrics = ScreenMetrics::parse(&metrics);
+    let mut session = match source {
+        Some(path) => {
+            let file = std::fs::read(path).expect("the document");
+            Session::open(wn::read(&file).expect("a WriteNow document"), metrics)
+        }
+        None => Session::new(metrics),
+    };
     for line in std::fs::read_to_string(log).expect("the log").lines() {
         if let Some(name) = line.strip_prefix("insert\t") {
             // A PICT file starts with 512 bytes that are not part of the picture.

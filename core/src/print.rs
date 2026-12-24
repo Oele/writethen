@@ -314,6 +314,7 @@ pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
     let mut y = 0.0;
     let mut note = 0;
     let numbers = Numbers::of(&doc.numbering);
+    let kept = doc.body.kept_runs();
     for (i, p) in doc.body.paragraphs.iter().enumerate() {
         if let Some(t) = &p.table_before {
             let notes = note.min(doc.footnotes.len())..(note + t.notes()).min(doc.footnotes.len());
@@ -322,7 +323,8 @@ pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
                 top: y,
                 height: t.height(),
                 break_before: p.break_before,
-                kept: false,
+                kept: kept[i],
+                table: true,
                 notes,
             });
             y += t.height();
@@ -337,7 +339,8 @@ pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
                 top: y,
                 height: line.height,
                 break_before: if k == 0 && p.table_before.is_none() { p.break_before } else { Break::None },
-                kept: p.keep,
+                kept: kept[i],
+                table: false,
                 notes,
             });
             y += line.height;
@@ -666,7 +669,7 @@ pub fn line_text(doc: &Document, page: &PrintedPage, line: &PrintedLine, metrics
 mod tests {
     use super::*;
 
-    /// T1c, T2 and T4d: the cells WriteNow printed, against ours: each filled rectangle and each
+    /// T1c, T2, T4d and P20: the cells WriteNow printed, against ours: each filled rectangle and each
     /// line, in the order drawn.
     #[test]
     fn lab_table_boxes() {
@@ -679,7 +682,8 @@ mod tests {
             .map(|k| ("T1c", format!("g{k}")))
             .chain(["text", "heading", "tabend", "shifttab", "f7big", "f8big"].map(|n| ("T2", n.to_owned())))
             .chain(["print", "print-note"].map(|n| ("TH1", n.to_owned())))
-            .chain(["s2", "s4", "s5", "s6"].map(|s| ("T4d", format!("print-{s}"))));
+            .chain(["s2", "s4", "s5", "s6"].map(|s| ("T4d", format!("print-{s}"))))
+            .chain(P20.split_whitespace().map(|n| ("P20", n.to_owned())));
         let mut seen = 0;
         for (experiment, name) in printouts {
             let dir = lab.join("docs").join(experiment);
@@ -693,58 +697,62 @@ mod tests {
                 continue;
             };
             let ps = crate::mac_roman::decode(&ps).replace('\r', "\n");
-            let page = ps.split("%%Page: 1 1").nth(1).unwrap_or_default();
-            // "42 65 94 22 rF" in the grey "1 G" (white) or "0 G" set, which gS saves and gR
-            // restores; a page starts black.
-            let mut theirs = Vec::new();
-            let (mut white, mut saved) = (false, Vec::new());
-            for line in page.lines() {
-                let words: Vec<&str> = line.split_whitespace().collect();
-                for (i, w) in words.iter().enumerate() {
-                    match *w {
-                        "gS" => saved.push(white),
-                        "gR" => white = saved.pop().unwrap_or(false),
-                        "G" if i > 0 => white = words[i - 1] == "1",
-                        "rF" if i >= 4 => {
-                            let n = |s: &str| s.parse::<f64>().unwrap();
-                            let [x, y, w, h] = [0, 1, 2, 3].map(|k| n(words[i - 4 + k]));
-                            theirs.push((x + 30.0, y + 31.0, w, h, white));
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            // "42 66 -1 1 198 65 1 42 65 @a": the level line from 42,65 to 198,66;
-            // "-1 -1 198 87 1 1 197 65 @b": the upright one from 197,65 to 198,87.
-            // Dotted ones have a pen of half a point, and a pattern of rows or columns.
-            let lines: Vec<Stroke> = page
-                .lines()
-                .filter(|l| l.ends_with("@a") || l.ends_with("@b"))
-                .map(|l| {
-                    let n: Vec<f64> = l.split(' ').filter_map(|w| w.parse().ok()).collect();
-                    let [x0, y0, x1, y1] =
-                        if n.len() == 9 { [n[7], n[8], n[4], n[1]] } else { [n[6], n[7], n[2], n[3]] };
-                    let (width, height) = (x1 - x0, y1 - y0);
-                    let dotted = width.min(height) == 0.5;
-                    let mut line = Stroke { x: x0 + 30.0, y: y0 + 31.0, width, height, dotted };
-                    if dotted {
-                        line.start_black();
-                    }
-                    line
-                })
-                // The rule above a note.
-                .filter(|l| l.width != 117.5)
-                .collect();
             let doc = crate::wn::read(&wn).unwrap();
             let pages = print(&doc, &metrics);
-            let ours: Vec<(f64, f64, f64, f64, bool)> =
-                pages[0].boxes.iter().map(|b| (b.x, b.y, b.width, b.height, b.fill == Rgb::WHITE)).collect();
-            assert_eq!(ours, theirs, "{experiment} {name}");
-            let drawn: Vec<Stroke> = pages[0].boxes.iter().flat_map(CellBox::strokes).collect();
-            for (k, (ours, theirs)) in drawn.iter().zip(&lines).enumerate() {
-                assert_eq!(ours, theirs, "{experiment} {name}: line {k}");
+            for (number, page) in ps.split("%%Page: ").skip(1).enumerate() {
+                // "42 65 94 22 rF" in the grey "1 G" (white) or "0 G" set, which gS saves and gR
+                // restores; a page starts black.
+                let mut theirs = Vec::new();
+                let (mut white, mut saved) = (false, Vec::new());
+                for line in page.lines() {
+                    let words: Vec<&str> = line.split_whitespace().collect();
+                    for (i, w) in words.iter().enumerate() {
+                        match *w {
+                            "gS" => saved.push(white),
+                            "gR" => white = saved.pop().unwrap_or(false),
+                            "G" if i > 0 => white = words[i - 1] == "1",
+                            "rF" if i >= 4 => {
+                                let n = |s: &str| s.parse::<f64>().unwrap();
+                                let [x, y, w, h] = [0, 1, 2, 3].map(|k| n(words[i - 4 + k]));
+                                theirs.push((x + 30.0, y + 31.0, w, h, white));
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                // "42 66 -1 1 198 65 1 42 65 @a": the level line from 42,65 to 198,66;
+                // "-1 -1 198 87 1 1 197 65 @b": the upright one from 197,65 to 198,87.
+                // Dotted ones have a pen of half a point, and a pattern of rows or columns.
+                let lines: Vec<Stroke> = page
+                    .lines()
+                    .filter(|l| l.ends_with("@a") || l.ends_with("@b"))
+                    .map(|l| {
+                        let n: Vec<f64> = l.split(' ').filter_map(|w| w.parse().ok()).collect();
+                        let [x0, y0, x1, y1] =
+                            if n.len() == 9 { [n[7], n[8], n[4], n[1]] } else { [n[6], n[7], n[2], n[3]] };
+                        let (width, height) = (x1 - x0, y1 - y0);
+                        let dotted = width.min(height) == 0.5;
+                        let mut line = Stroke { x: x0 + 30.0, y: y0 + 31.0, width, height, dotted };
+                        if dotted {
+                            line.start_black();
+                        }
+                        line
+                    })
+                    // The rule above a note.
+                    .filter(|l| l.width != 117.5)
+                    .collect();
+                let ours: Vec<(f64, f64, f64, f64, bool)> = pages[number]
+                    .boxes
+                    .iter()
+                    .map(|b| (b.x, b.y, b.width, b.height, b.fill == Rgb::WHITE))
+                    .collect();
+                assert_eq!(ours, theirs, "{experiment} {name}");
+                let drawn: Vec<Stroke> = pages[number].boxes.iter().flat_map(CellBox::strokes).collect();
+                for (k, (ours, theirs)) in drawn.iter().zip(&lines).enumerate() {
+                    assert_eq!(ours, theirs, "{experiment} {name}: line {k}");
+                }
+                assert_eq!(drawn.len(), lines.len(), "{experiment} {name}");
             }
-            assert_eq!(drawn.len(), lines.len(), "{experiment} {name}");
             seen += 1;
         }
         eprintln!("{seen} printed tables");
@@ -984,6 +992,10 @@ mod tests {
         [f[0].max(p[0]), f[1].max(p[1]), f[2].min(p[2]), f[3].min(p[3])]
     }
 
+    /// Tables on pages (P20), but for those with lines that WriteNow prints on no page or off the paper.
+    const P20: &str = "early low edge lowkept edgekept nearkept two two25 pair longlow new newlow newlong \
+        newpair newedit tall";
+
     const P18: &str = "colone coltwo colthree collast pagetwo pagelast colpage note notelast notelong notes \
                        bands keep huge tall taller keepafter keepfirst keepexact keepforty \
                        notethree noteruled notefirst notewidths notenarrow hugelast hugebreak";
@@ -1022,6 +1034,7 @@ mod tests {
                 .chain(["body", "header", "shown"].map(|n| ("P16", n, "", 0)))
                 .chain(["print", "print-note"].map(|n| ("TH1", n, "", 0)))
                 .chain(P18.split_whitespace().map(|n| ("P18", n, n, 0)))
+                .chain(P20.split_whitespace().map(|n| ("P20", n, "", 0)))
                 .chain(
                     ["refbreaks", "refdown", "refplaces", "pages", "pagebreaks", "pagewide"]
                         .map(|n| ("P19", n, n, 0)),

@@ -144,6 +144,35 @@ P18 (each variant once) kept other runs of 200 lines. After a run longer than a 
 
 The run of 39 lines (624 points) fits the window of 631 and the grid goes on from it; that of 40 (640) does not, and the page after it holds nothing of the run's overhang. The core paginates all of these.
 
+### Tables on pages (P20)
+
+P20 put tables of three rows, 64 points high, in P8's document of 100 lines with Insert Table, which leaves an empty line below each (every variant once; long, new, newlow, newlong, newpair and written at least twice). A table and the paragraph after it stay on one page, without being asked, as a kept run does:
+
+| Document | Pages: lines, and where the table is |
+|---|---|
+| a table behind line 10 (early) | 34 with the table, 39, 27 |
+| behind line 37 (low) | 37; the table, the empty line and 34; 29 |
+| behind line 35: it fits, the line below it does not (edge) | 35; the table, the empty line and 34; 31 |
+| as low, line 37, the table and the empty line kept (lowkept) | 36; line 37, the table, the empty line and 33; 30 |
+| as edge, line 35, the table and the empty line kept (edgekept) | 34; line 35, the table, the empty line and 33; 32 |
+| between lines 30 and 31, line 31 a paragraph of 21 lines (longlow) | 30; the table and the whole paragraph and 14; 15 |
+
+Two tables, the second in the line below the first, are one block in the file and one run: behind line 33, where the first alone would fit, both went to the next page (pair). With the same two in a block each, in a file of WriteThen's, the first stayed on the first page (newpair).
+
+What does not fit on a page goes wrong. The run comes on a page of its own, in the middle of the paper, and the lines after it go on as if it had ended with the page's window of 631 points, so that some of them are on no page:
+
+| Document | The table | On no page |
+|---|---|---|
+| a table of 30 rows, 631 points, and the empty line behind line 10 (full) | whole | line 49 |
+| one of 31 rows, 652 points (tallin) | whole | lines 48 and 49 |
+| nine tables of 64 points and their empty lines (many) | whole | lines 44 to 49 |
+
+With a paragraph taller than a page in the run printing ends in a system error of type 10, on the first page, and the Mac has to be restarted: a table followed by a paragraph of 61 lines (long), and that paragraph without a table after Keep on Same Page (longkept, once).
+
+The file's flag for the block decides it (0x01000000, see [file-format.md](file-format.md)). Without it the document of long printed whole, the paragraph parted as any other (newlong). But a table then goes to the next page as a tall line does (P18 tall, below): full's table, 631 points, began 152 points above the paper's top, and ten of the 28 lines under it were below its end (newfull); of the one of 652 points alone in a document, whose rows are all on paper with the flag (tall), the upper 227 points were off it (newtall).
+
+The core keeps a table with the paragraph after it, each table by itself unless a file says that they are one run. A run with a table that is too tall for a page is parted: the table goes on a page by itself, and the lines round it follow as they come, so that all of them are on paper. Only a table that is itself taller than a page keeps the paragraph after it, if the paper has room for both. From the files that WriteNow saved it gets every line and every cell of these printouts, but for full, tallin and many.
+
 ## Headers, footers and page numbers (P6)
 
 Experiment P6 (each variant once) printed 100 lines with a header and a footer of four centred paragraphs, as WriteNow makes them, the header's text in its last paragraph and the footer's in its first (written by WriteThen's writer), and F3's one-page documents with a header, a footer and a page number field as WriteNow saved them.

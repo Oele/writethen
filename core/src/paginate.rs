@@ -135,9 +135,10 @@ pub struct ColumnLine {
     pub height: f64,
     /// The break before the line's paragraph, if the line starts it.
     pub break_before: Break,
-    /// The line's paragraph is kept on one page (Keep on Same Page); kept lines next to each
-    /// other are one run.
-    pub kept: bool,
+    /// The run the line belongs to of those that are kept on one page.
+    pub kept: Option<crate::document::Kept>,
+    /// Whether it is a table.
+    pub table: bool,
     /// The footnotes whose references are on the line, as indices into the note heights.
     pub notes: Range<usize>,
 }
@@ -145,7 +146,7 @@ pub struct ColumnLine {
 impl ColumnLine {
     /// A line without footnote references.
     pub fn plain(top: f64, height: f64, break_before: Break) -> ColumnLine {
-        ColumnLine { top, height, break_before, kept: false, notes: 0..0 }
+        ColumnLine { top, height, break_before, kept: None, table: false, notes: 0..0 }
     }
 }
 
@@ -306,21 +307,40 @@ fn section(
         });
     };
     let mut stop = None;
+    // Where the last run ends that is parted all the same.
+    let mut parted = range.start;
     for i in range.clone() {
         if stop == Some(i) {
             break;
         }
         let line = &lines[i];
         let bottom = line.top + line.height;
-        let in_run = line.kept && i > range.start && lines[i - 1].kept;
-        if line.kept && !in_run {
-            let end = (i..range.end).find(|&j| !lines[j].kept).unwrap_or(range.end);
-            let below = lines[end - 1].top + lines[end - 1].height;
-            if below > boundary - page.used && i > page.first {
+        let in_run = line.kept.is_some() && i > parted && lines[i - 1].kept == line.kept;
+        if let Some(kept) = line.kept.filter(|_| !in_run && i >= parted) {
+            let mut end = (i..range.end).find(|&j| lines[j].kept != line.kept).unwrap_or(range.end);
+            let height = |end: usize| lines[end - 1].top + lines[end - 1].height - line.top;
+            // With a table WriteNow loses text on paper or ends in a system error (P20 many, full, long). It is
+            // parted: the table by itself, the lines round it as they come. A table that is itself taller than a
+            // page keeps the paragraph after it where the paper has room for both (tall).
+            let mut alone = false;
+            if kept.table && height(end) > window {
+                let whole = line.table && line.height > window && height(end) <= frame.paper_height;
+                match (i..end).find(|&j| lines[j].table) {
+                    Some(table) if table == i => {
+                        alone = true;
+                        end = if whole { end } else { i + 1 };
+                        parted = end;
+                    }
+                    table => parted = table.unwrap_or(end),
+                }
+            }
+            let below = line.top + height(end);
+            if parted > i && !alone {
+                // Lines of a run that is parted before or after its table.
+            } else if below > boundary - page.used && i > page.first {
                 stop = Some(i);
                 break;
-            }
-            if below > boundary && end > i + 1 {
+            } else if below > boundary && (end > i + 1 || alone) {
                 boundary = below;
                 stop = (end < range.end).then_some(end);
             }
@@ -370,6 +390,7 @@ fn section(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::document::Kept;
 
     const LETTER: PageFrame =
         PageFrame { paper_height: 792.0, header: 65.0, footer: 65.0, wrap: 24.0, columns: 1 };
@@ -462,12 +483,59 @@ mod tests {
     fn kept_runs() {
         let pages = |kept: Range<usize>| {
             let mut lines = column(200, 16.0);
-            lines[kept.start - 1..kept.end - 1].iter_mut().for_each(|l| l.kept = true);
+            lines[kept.start - 1..kept.end - 1]
+                .iter_mut()
+                .for_each(|l| l.kept = Some(Kept { run: 0, table: false }));
             summary(&paginate(&lines, &[], &LETTER))
         };
         assert_eq!(pages(20..71), [(19, 80.0), (51, -12.0), (39, 84.0), (39, 84.0), (40, 76.0), (12, 78.0)]);
         assert_eq!(pages(20..59), [(19, 80.0), (39, 84.0), (39, 84.0), (40, 76.0), (39, 84.0), (24, 74.0)]);
         assert_eq!(pages(20..60), [(19, 80.0), (40, 76.0), (39, 84.0), (39, 84.0), (40, 76.0), (23, 78.0)]);
+    }
+
+    /// P20 early, low, edge, longlow, newpair, newlong: a table and the paragraph after it, which has `below`
+    /// lines, are on one page, unless they are too tall for one. The counts are of lines, a table being one.
+    #[test]
+    fn tables_with_the_paragraph_after_them() {
+        let counts = |behind: usize, tables: usize, below: usize, after: usize| {
+            let mut lines = Vec::new();
+            let mut y = 0.0;
+            let mut add = |height: f64, run: Option<usize>| {
+                let (kept, table) = (run.map(|run| Kept { run, table: true }), height == 64.0);
+                lines.push(ColumnLine { kept, table, ..ColumnLine::plain(y, height, Break::None) });
+                y += height;
+            };
+            (0..behind).for_each(|_| add(16.0, None));
+            for run in 0..tables {
+                add(64.0, Some(run));
+                (0..below).for_each(|_| add(16.0, Some(run)));
+            }
+            (0..after).for_each(|_| add(16.0, None));
+            summary(&paginate(&lines, &[], &LETTER)).iter().map(|page| page.0).collect::<Vec<_>>()
+        };
+        assert_eq!(counts(10, 1, 1, 90), [36, 39, 27]);
+        assert_eq!(counts(37, 1, 1, 63), [37, 36, 29]);
+        assert_eq!(counts(35, 1, 1, 65), [35, 36, 31]);
+        assert_eq!(counts(30, 1, 21, 29), [30, 36, 15]);
+        assert_eq!(counts(33, 2, 1, 67), [35, 36, 33]);
+        assert_eq!(counts(10, 1, 60, 30), [36, 39, 26]);
+    }
+
+    /// P20 tall: a table of 652 points and the line after it are on one page in the middle of the paper. With
+    /// more after it than the paper has room for the table is alone, and so is one of 631 points (full), whose
+    /// next line WriteNow keeps with it and then prints a line further on nowhere.
+    #[test]
+    fn table_taller_than_a_page() {
+        let pages = |table: f64, below: usize| {
+            let mut lines = column(3 + below, 16.0);
+            (lines[1].height, lines[1].table) = (table, true);
+            lines[2..].iter_mut().for_each(|l| l.top += table - 16.0);
+            lines[1..2 + below].iter_mut().for_each(|l| l.kept = Some(Kept { run: 1, table: true }));
+            summary(&paginate(&lines, &[], &LETTER))
+        };
+        assert_eq!(pages(652.0, 1), [(1, 80.0), (2, 62.0), (1, 80.0)]);
+        assert_eq!(pages(652.0, 20), [(1, 80.0), (1, 70.0), (21, 80.0)]);
+        assert_eq!(pages(631.0, 1), [(1, 80.0), (1, 80.0), (2, 80.0)]);
     }
 
     /// P7, P10: 100 lines of 16 points; a line with a footnote reference is 18 points tall; a
@@ -487,7 +555,8 @@ mod tests {
                 top: y,
                 height,
                 break_before: Break::None,
-                kept: false,
+                kept: None,
+                table: false,
                 notes: first..notes.len(),
             });
             y += height;

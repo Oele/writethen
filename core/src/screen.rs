@@ -119,6 +119,7 @@ impl PageView {
         let mut markers = Vec::new();
         let mut note = 0;
         let mut text_lines = Vec::new();
+        let kept = story.kept_runs();
         for (p, paragraph) in story.paragraphs.iter().enumerate() {
             // A table is one line of the column: it goes on a page whole (T2 long).
             if let Some(t) = &paragraph.table_before {
@@ -131,7 +132,8 @@ impl PageView {
                     top: layout.tops[p] - t.height(),
                     height: t.height(),
                     break_before: paragraph.break_before,
-                    kept: false,
+                    kept: kept[p],
+                    table: true,
                     notes: range,
                 });
             }
@@ -152,7 +154,8 @@ impl PageView {
                     top: layout.tops[p] + line.top,
                     height: line.height,
                     break_before: if starts { paragraph.break_before } else { Break::None },
-                    kept: paragraph.keep,
+                    kept: kept[p],
+                    table: false,
                     notes: range,
                 });
             }
