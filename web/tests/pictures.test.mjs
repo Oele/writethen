@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { crc32, deflateSync } from "node:zlib";
-import { becomes, pageTest } from "./page.mjs";
+import { becomes, pageTest, png } from "./page.mjs";
 
 /** A black rectangle as a QuickDraw picture, version 1. */
 function pict(width, height) {
@@ -10,22 +9,6 @@ function pict(width, height) {
   const picture = [...words(frame), 0x11, 1, 0x31, ...words(frame), 0xff];
   return Buffer.from([...new Array(512).fill(0), ...words([picture.length + 2]), ...picture]);
 }
-/** A red image as a PNG file. */
-function png(width, height) {
-  const chunk = (type, data) => {
-    const body = Buffer.concat([Buffer.from(type), data]);
-    const [length, check] = [data.length, crc32(body)].map((n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n >>> 0); return b; });
-    return Buffer.concat([length, body, check]);
-  };
-  const head = Buffer.alloc(13);
-  head.writeUInt32BE(width, 0);
-  head.writeUInt32BE(height, 4);
-  head.set([8, 2], 8);
-  const row = Buffer.concat([Buffer.from([0]), Buffer.concat(Array(width).fill(Buffer.from([255, 0, 0])))]);
-  const rows = deflateSync(Buffer.concat(Array(height).fill(row)));
-  return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", head), chunk("IDAT", rows), chunk("IEND", Buffer.alloc(0))]);
-}
-
 /** The pictures in the window: where their frames lie in the document. */
 const pictures = async (tab) => (await tab.view()).lines.flatMap((line) => line.pieces.filter((p) => p.graphic).map((p) => {
   const [top, left, bottom, right] = p.graphic.frame;

@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
+import { crc32, deflateSync } from "node:zlib";
 
 /** How long something may take to come about, in milliseconds: the computer may be busy. */
 const PATIENCE = 20_000;
@@ -184,6 +185,22 @@ export class Tab {
   asked(message) {
     return becomes("the dialog's message", () => this.asks(), message);
   }
+}
+
+/** A red image as a PNG file. */
+export function png(width, height) {
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const [length, check] = [data.length, crc32(body)].map((n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n >>> 0); return b; });
+    return Buffer.concat([length, body, check]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head.set([8, 2], 8);
+  const row = Buffer.concat([Buffer.from([0]), Buffer.concat(Array(width).fill(Buffer.from([255, 0, 0])))]);
+  const rows = deflateSync(Buffer.concat(Array(height).fill(row)));
+  return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", head), chunk("IDAT", rows), chunk("IEND", Buffer.alloc(0))]);
 }
 
 /** A test with the page in a new browser profile. A fault in the page fails it. */

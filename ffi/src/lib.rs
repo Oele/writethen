@@ -21,6 +21,7 @@ use writethen_core::mac_roman::shown_in;
 use writethen_core::navigate::Selection;
 use writethen_core::place::WindowPlace;
 use writethen_core::print::{self, Part};
+use writethen_core::rtf_read::{self, Image};
 use writethen_core::ruler::Change;
 use writethen_core::session::{Case, PageSetup, Session, TableItem, ViewKind};
 use writethen_core::spelling::Words;
@@ -247,6 +248,125 @@ unsafe fn text_document(text: *const c_char, line_breaks: i32) -> Option<Documen
     }
     let text = unsafe { CStr::from_ptr(text) }.to_string_lossy();
     Some(Document::from_text(&text, line_breaks != 0))
+}
+
+/// An RTF file on its way into a document (spec/import.md).
+pub struct WtRtf {
+    data: Vec<u8>,
+    /// Its PNG and JPEG pictures, for the shell to decode, and what it made of them.
+    images: Vec<Vec<u8>>,
+    decoded: Vec<Option<Image>>,
+}
+
+/// Takes a file or what another program put on the clipboard: null if it is no RTF. Free with wt_rtf_free.
+///
+/// # Safety
+/// `data` must point at `len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_rtf_new(data: *const u8, len: usize) -> *mut WtRtf {
+    if data.is_null() {
+        return std::ptr::null_mut();
+    }
+    let data = unsafe { std::slice::from_raw_parts(data, len) };
+    if !rtf_read::is_rtf(data) {
+        return std::ptr::null_mut();
+    }
+    let images = rtf_read::images(data);
+    let decoded = images.iter().map(|_| None).collect();
+    Box::into_raw(Box::new(WtRtf { data: data.to_vec(), images, decoded }))
+}
+
+/// The bytes of its PNG or JPEG picture `index`, from 0; null after the last. The shell decodes each and
+/// gives it back with wt_rtf_set_image before it uses the RTF; pictures it does not are left out. The bytes
+/// stay the RTF's.
+///
+/// # Safety
+/// `rtf` must be live and `len` valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_rtf_image(rtf: *const WtRtf, index: usize, len: *mut usize) -> *const u8 {
+    let Some(image) = unsafe { rtf.as_ref() }.and_then(|r| r.images.get(index)) else {
+        return std::ptr::null();
+    };
+    unsafe { *len = image.len() };
+    image.as_ptr()
+}
+
+/// Picture `index` as pixels, as wt_insert_image takes them.
+///
+/// # Safety
+/// `rtf` must be live and `rgba` point at 4 × width × height bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_rtf_set_image(
+    rtf: *mut WtRtf,
+    index: usize,
+    rgba: *const u8,
+    width: u32,
+    height: u32,
+) {
+    let Some(place) = unsafe { rtf.as_mut() }.and_then(|r| r.decoded.get_mut(index)) else { return };
+    if rgba.is_null() || !(1..=4000).contains(&width) || !(1..=4000).contains(&height) {
+        return;
+    }
+    let (width, height) = (width as usize, height as usize);
+    let rgba = unsafe { std::slice::from_raw_parts(rgba, 4 * width * height) }.to_vec();
+    *place = Some(Image { width, height, rgba });
+}
+
+/// Opens it as a new document, which counts as changed: WriteNow asks about it when it is closed at once
+/// (RT3 close).
+///
+/// # Safety
+/// `rtf` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_rtf_open(rtf: *const WtRtf, metrics: WtMetrics) -> *mut WtSession {
+    let metrics = ShellMetrics(metrics);
+    let read = unsafe { rtf.as_ref() }.and_then(|r| rtf_read::read(&r.data, &r.decoded, &metrics));
+    let Some(doc) = read else { return std::ptr::null_mut() };
+    let new = start(Session::open(doc, metrics));
+    unsafe { (*new).2 = Document::default() };
+    new
+}
+
+/// File ▸ Insert Document/Graphic… with it.
+///
+/// # Safety
+/// `rtf` must be live and `session` a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_rtf_insert(rtf: *const WtRtf, session: *mut WtSession) {
+    let (Some(r), Some(s)) = (unsafe { rtf.as_ref() }, unsafe { self::session(session) }) else { return };
+    if let Some(doc) = rtf_read::read(&r.data, &r.decoded, s.metrics()) {
+        s.insert_document(doc);
+    }
+}
+
+/// Gives Paste it, as the clipboard of another program had it. `text` is the same without formats, or null:
+/// whether that ends with a line end tells whether the last paragraph was copied whole.
+///
+/// # Safety
+/// `rtf` must be live, `session` a live session and `text` a NUL-terminated string or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_rtf_set_clipboard(
+    rtf: *const WtRtf,
+    session: *mut WtSession,
+    text: *const c_char,
+) {
+    let (Some(r), Some(s)) = (unsafe { rtf.as_ref() }, unsafe { self::session(session) }) else { return };
+    let ended = !text.is_null() && {
+        let text = unsafe { CStr::from_ptr(text) }.to_bytes();
+        matches!(text.last(), Some(b'\n' | b'\r'))
+    };
+    if let Some(doc) = rtf_read::read_clipping(&r.data, &r.decoded, s.metrics()) {
+        s.set_clipboard_document(doc, ended);
+    }
+}
+
+/// # Safety
+/// `rtf` must come from wt_rtf_new and not be used afterwards.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_rtf_free(rtf: *mut WtRtf) {
+    if !rtf.is_null() {
+        drop(unsafe { Box::from_raw(rtf) });
+    }
 }
 
 /// # Safety
@@ -600,7 +720,7 @@ pub unsafe extern "C" fn wt_style_remove(session: *mut WtSession, character: boo
     }
 }
 
-/// Custom ▸ Import Styles… from the WriteNow document in `data`: false if it cannot be read.
+/// Custom ▸ Import Styles… from the WriteNow document or RTF file in `data`: false if it cannot be read.
 ///
 /// # Safety
 /// `session` must be a live session; `data` must point to `len` readable bytes.
@@ -611,13 +731,10 @@ pub unsafe extern "C" fn wt_import_styles(session: *mut WtSession, data: *const 
         return false;
     }
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
-    match writethen_core::wn::read(bytes) {
-        Ok(doc) => {
-            s.import_styles(&doc.styles);
-            true
-        }
-        Err(_) => false,
-    }
+    let read = rtf_read::read(bytes, &[], s.metrics()).or_else(|| writethen_core::wn::read(bytes).ok());
+    let Some(doc) = read else { return false };
+    s.import_styles(&doc.styles);
+    true
 }
 
 /// An Affects box clicked in the style dialog: 0 to 4 Font, Size,
@@ -2777,6 +2894,49 @@ mod tests {
         }
     }
 
+    /// RTF opened, put in the text and pasted, with a picture that the shell decodes.
+    #[test]
+    fn rtf_files() {
+        let text = |s: *mut WtSession| {
+            let doc = unsafe { &*s }.0.document();
+            doc.body.paragraphs.iter().map(|p| p.text()).collect::<Vec<_>>().join("\n")
+        };
+        let rtf = b"{\\rtf1\\ansi{\\fonttbl{\\f0 Times;}}\\pard caf\\'e9 {\\b bold}{\\pict\\pngblip 0102}\\par two\\par}";
+        unsafe {
+            assert!(wt_rtf_new(c"{rt".as_ptr().cast(), 3).is_null());
+            assert!(wt_rtf_new(std::ptr::null(), 0).is_null());
+            let r = wt_rtf_new(rtf.as_ptr(), rtf.len());
+            let mut len = 0;
+            let image = wt_rtf_image(r, 0, &mut len);
+            assert_eq!(std::slice::from_raw_parts(image, len), [1, 2]);
+            assert!(wt_rtf_image(r, 1, &mut len).is_null());
+            let bare = wt_rtf_open(r, metrics());
+            assert_eq!(text(bare), "café bold\ntwo");
+            assert!(wt_changed(bare));
+
+            wt_rtf_set_image(r, 0, [90; 4 * 4 * 8].as_ptr(), 4, 8);
+            wt_rtf_set_image(r, 1, [90; 4].as_ptr(), 1, 1);
+            let whole = wt_rtf_open(r, metrics());
+            assert_eq!(text(whole), "café bold\u{e003}\ntwo");
+
+            let s = wt_session_new(metrics());
+            wt_type(s, c"One ".as_ptr());
+            wt_rtf_insert(r, s);
+            assert_eq!(text(s), "One café bold\u{e003}\ntwo");
+            assert_eq!(take(wt_undo_item(s)), "Undo Insert");
+            for (copied, pasted) in [(c"two", "two"), (c"two\r\n", "two\n")] {
+                let s = wt_session_new(metrics());
+                wt_rtf_set_clipboard(r, s, copied.as_ptr());
+                wt_key(s, c"alt+v".as_ptr());
+                assert_eq!(text(s), format!("café bold\u{e003}\n{pasted}"));
+                assert_eq!((*s).0.document().body.paragraphs[0].format_at(1).font, "Times");
+                wt_session_free(s);
+            }
+            wt_rtf_free(r);
+            [bare, whole, s].into_iter().for_each(|s| wt_session_free(s));
+        }
+    }
+
     /// A table through the FFI: inserted, the palette shown and every cell drawn chosen; a
     /// row added; the removal of a whole row asking first; the colour on the chosen cells.
     #[test]
@@ -2839,6 +2999,8 @@ mod tests {
             assert_eq!(take(wt_field_names(bytes, len)), r#"["name","city"]"#);
             assert_eq!(take(wt_field_names_text(c"\"A \"\"b\"\"\",,c".as_ptr(), 0)), r#"["a \"b\"","c"]"#);
             assert!(wt_field_names([1, 2, 3].as_ptr(), 3).is_null());
+            let rtf = b"{\\rtf1 Name\\tab City\\par Ann\\tab Paris\\par}";
+            assert_eq!(take(wt_field_names(rtf.as_ptr(), rtf.len())), r#"["name","city"]"#);
             assert!(wt_merge_new(letter, 2, 1, metrics()).is_null());
             let merge = wt_merge_new(letter, 2, -1, metrics());
             assert_eq!(take(wt_merge_step(merge)), r#"{"kind":"document","name":"people","data":true}"#);

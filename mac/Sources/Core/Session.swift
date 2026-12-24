@@ -243,7 +243,7 @@ public final class Session {
         wt_style_list(session, action.rawValue, UInt8(clamping: number))
     }
 
-    /// Custom ▸ Import Styles… from a WriteNow 4 document; false if it cannot be read.
+    /// Custom ▸ Import Styles… from a WriteNow 4 document or an RTF file; false if it cannot be read.
     public func importStyles(from document: Data) -> Bool {
         document.withUnsafeBytes { wt_import_styles(session, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
     }

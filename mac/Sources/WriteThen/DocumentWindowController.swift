@@ -7,6 +7,28 @@ extension NSPasteboard.PasteboardType {
     static let writeThen = NSPasteboard.PasteboardType("org.writethen.clipping")
 }
 
+extension Session {
+    /// Gives Paste the text on the pasteboard, of another document or another program; false if it has none.
+    func take(_ board: NSPasteboard) -> Bool {
+        if let clipping = board.data(forType: .writeThen), setClipboard(clipping) { return true }
+        let text = board.string(forType: .string)
+        if let richText = board.data(forType: .rtf).flatMap({ RichText($0) }) {
+            setClipboard(richText, text: text)
+        } else if let text {
+            setClipboard(text: text)
+        } else {
+            return false
+        }
+        return true
+    }
+}
+
+extension RichText {
+    convenience init?(_ data: Data) {
+        self.init(data) { NSBitmapImageRep(data: $0)?.cgImage?.pixels }
+    }
+}
+
 /// A document's window: the ruler over the text, and its styles under it. Everything done to the
 /// document goes through `act`, which then shows what the core says.
 final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
@@ -236,13 +258,9 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     func paste() {
         let board = NSPasteboard.general
         if Self.pasteboard.count != board.changeCount || Self.pasteboard.owner != ObjectIdentifier(session) {
-            if let clipping = board.data(forType: .writeThen), session.setClipboard(clipping) {
-            } else if let text = board.string(forType: .string) {
-                session.setClipboard(text: text)
-            } else if let image = NSImage(pasteboard: board) {
+            if !session.take(board) {
+                guard let image = NSImage(pasteboard: board) else { return NSSound.beep() }
                 return insert(image)
-            } else {
-                return NSSound.beep()
             }
         }
         act { $0.key("alt+v") }
@@ -253,20 +271,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     /// Puts an image in the text as large as it is, or as wide as an empty page's text.
     private func insert(_ image: NSImage) {
         guard let source = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return NSSound.beep() }
-        let kept = min(1, 2000 / Double(max(source.width, source.height)))
-        let (width, height) = (
-            max(1, Int(Double(source.width) * kept)), max(1, Int(Double(source.height) * kept))
-        )
-        var pixels = Data(count: 4 * width * height)
-        pixels.withUnsafeMutableBytes {
-            let context = CGContext(
-                data: $0.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 4 * width,
-                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-            // The core's pictures lie on white paper.
-            context?.setFillColor(CGColor(gray: 1, alpha: 1))
-            context?.fill(CGRect(x: 0, y: 0, width: width, height: height))
-            context?.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
-        }
+        let (pixels, width, height) = source.pixels
         let points = min(1, 468 / image.size.width)
         act {
             _ = $0.insert(
@@ -289,6 +294,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     private func insert(_ url: URL) {
         do {
             let data = try Data(contentsOf: url)
+            if let richText = RichText(data) { return act { $0.insert(richText) } }
             var done = false
             act { done = $0.insert(file: data) }
             if done { return }

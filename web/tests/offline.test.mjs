@@ -21,7 +21,7 @@ pageTest("the description for installing it", async (tab) => {
   const { page } = tab;
   const described = await page.evaluate(async () => (await fetch(document.querySelector("link[rel=manifest]").href)).json());
   assert.equal(described.name, "WriteThen");
-  assert.deepEqual(Object.values(described.file_handlers[0].accept).flat(), [".wn", ".txt", ".text"]);
+  assert.deepEqual(Object.values(described.file_handlers[0].accept).flat(), [".wn", ".rtf", ".txt", ".text"]);
   const icon = await page.evaluate(async (icon) => (await fetch(icon)).ok, described.icons[0].src);
   assert.equal(icon, true);
 });
@@ -37,8 +37,11 @@ pageTest("a file the computer opens with it", async (tab) => {
   await tab.answer("No");
   await tab.shows("From the desktop");
   await tab.type("X");
-  // A changed document asks first.
-  await launch("other.txt", "Another");
+  // A changed document asks, once.
+  await launch("letter.rtf", "{\\rtf1 Another}");
   await tab.answer("Cancel");
   await tab.shows("XFrom the desktop");
+  await launch("letter.rtf", "{\\rtf1 Another}");
+  await tab.answer("Don’t Save");
+  await tab.shows("Another");
 });

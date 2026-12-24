@@ -163,6 +163,7 @@ final class SelfTest {
             expect(text(window) == text(controller), "with the same words: \(text(window))")
         }
 
+        try richText(document, controller)
         goingBack(again, other, file)
         try whereItWas(folder.appendingPathComponent("long.wn"))
         try startingWith(other)
@@ -549,6 +550,51 @@ final class SelfTest {
         expect(widths.allSatisfy { $0 > 3 && $0 < 14 }, "their widths: \(widths)")
         picture(controller, "9-symbols")
         document.close()
+    }
+
+    /// The letter as an RTF file and back, and RTF of another program, with a picture, pasted.
+    private func richText(_ letter: Document, _ written: DocumentWindowController) throws {
+        let words = { (c: DocumentWindowController) in
+            c.session.text(lineBreaks: false).split(whereSeparator: \.isWhitespace).map(String.init)
+        }
+        let file = folder.appendingPathComponent("letter.rtf")
+        let bytes = try letter.data(ofType: Document.Format.rtf.rawValue)
+        try bytes.write(to: file)
+        let document = try Document(contentsOf: file, ofType: Document.Format.rtf.rawValue)
+        document.makeWindowControllers()
+        expect(
+            document.fileURL == nil && document.fileType == Document.writeNow && document.isDocumentEdited
+                && document.displayName == "letter (WN4)",
+            "an RTF file opens as a new document: \(document.displayName ?? "")")
+        guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
+        document.showWindows()
+        expect(words(controller) == words(written), "with the same words: \(words(controller))")
+        let bold = controller.shown.lines.flatMap(\.pieces).filter { $0.style == .bold }.map(\.text)
+        expect(bold.contains("WriteThen"), "and their looks: \(bold)")
+        picture(controller, "3-rtf")
+
+        let image = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 20, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+            isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        let hex = (image?.representation(using: .png, properties: [:]) ?? Data()).map { String(format: "%02x", $0) }.joined()
+        let copied = """
+            {\\rtf1\\ansi\\ansicpg1252{\\fonttbl{\\f0\\fswiss Helvetica;}}\\f0\\fs28 plain {\\b caf\\'e9}\
+            {\\pict\\pngblip\\picwgoal800\\pichgoal400 \(hex)}}
+            """
+        let board = NSPasteboard.general
+        board.clearContents()
+        board.setData(Data(copied.utf8), forType: .rtf)
+        board.setString("plain café", forType: .string)
+        toStart(controller)
+        controller.paste()
+        let pieces = controller.shown.lines[0].pieces
+        expect(
+            pieces.prefix(2).map(\.text) == ["plain ", "café"] && pieces[0].font == "Helvetica" && pieces[1].style == .bold,
+            "pasted with its formats: \(pieces.map(\.text))")
+        expect(pieces.contains { $0.graphic != nil && $0.width == 40 }, "and its picture: \(pieces.map(\.width))")
+        expect((try? Data(contentsOf: file)) == bytes, "the RTF file is as it was")
+        document.close()
+        written.comeToFront()
     }
 
     /// The preferences about changes by hand and the pointer.

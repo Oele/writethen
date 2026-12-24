@@ -2,7 +2,7 @@ import AppKit
 import Core
 import UniformTypeIdentifiers
 
-/// A WriteNow 4 document, or an older one or a text file opened as one. (The name for Info.plist.)
+/// A WriteNow 4 document, or an older one, an RTF or a text file opened as one. (The name for Info.plist.)
 @objc(WTDocument)
 final class Document: NSDocument {
     static let writeNow = Format.writeNow.rawValue
@@ -47,9 +47,15 @@ final class Document: NSDocument {
         windowControllers.first as? DocumentWindowController
     }
 
-    /// The name of a document made from a text file or from a document of WriteNow 2.2 or older. It
+    /// The name of a document made from a text or RTF file or from a document of WriteNow 2.2 or older. It
     /// is a new document then, and the file stays as it was: Save asks where to put the document.
     private var madeName: String?
+
+    /// What WriteNow calls the document it makes of an older one or an RTF file (spec/file-format-2.md).
+    private func nameMade(without end: String) -> String {
+        let name = fileURL?.lastPathComponent ?? displayName ?? "Document"
+        return (name.lowercased().hasSuffix(end) ? String(name.dropLast(end.count)) : name) + " (WN4)"
+    }
 
     override var displayName: String! {
         get { fileURL == nil ? madeName ?? super.displayName : super.displayName }
@@ -62,7 +68,7 @@ final class Document: NSDocument {
             (fileURL, fileType, fileModificationDate) = (nil, Self.writeNow, nil)
         }
         addWindowController(DocumentWindowController(session: session))
-        // One made from an older document has yet to be saved: closing it asks.
+        // One made from an older document or an RTF file has yet to be saved: closing it asks.
         if session.changed { updateChangeCount(.changeDone) }
     }
 
@@ -169,11 +175,10 @@ final class Document: NSDocument {
     override func read(from data: Data, ofType typeName: String) throws {
         if let opened = Session(document: data, measurer: Fonts.shared) {
             session = opened
-            if Session.isOlder(data) {
-                let name = fileURL?.lastPathComponent ?? displayName ?? "Document"
-                // What WriteNow calls it (spec/file-format-2.md).
-                madeName = (name.hasSuffix(".wn") ? String(name.dropLast(3)) : name) + " (WN4)"
-            }
+            if Session.isOlder(data) { madeName = nameMade(without: ".wn") }
+        } else if let richText = RichText(data) {
+            session = Session(richText, measurer: Fonts.shared)
+            madeName = nameMade(without: ".rtf")
         } else if let text = TextFile.text(data), typeName != Self.writeNow || fileURL == nil {
             let name = fileURL?.lastPathComponent ?? displayName ?? "Text"
             guard let breaks = TextFile.askLineBreaks(name) else { throw CocoaError(.userCancelled) }

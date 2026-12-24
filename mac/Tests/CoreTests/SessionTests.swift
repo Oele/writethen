@@ -101,6 +101,29 @@ final class SessionTests: XCTestCase {
         XCTAssertNil(Session(measurer: Even()).clipboardSession(measurer: Even()))
     }
 
+    func testRichText() throws {
+        XCTAssertNil(RichText(Data("no RTF".utf8)) { _ in nil })
+        let rtf = Data("{\\rtf1 One {\\b two}{\\pict\\pngblip 0102}\\par}".utf8)
+        var asked: [Data] = []
+        let richText = try XCTUnwrap(RichText(rtf) {
+            asked.append($0)
+            return (Data(repeating: 9, count: 4 * 4 * 8), 4, 8)
+        })
+        XCTAssertEqual(asked, [Data([1, 2])])
+        let opened = Session(richText, measurer: Even())
+        XCTAssertTrue(opened.changed)
+        XCTAssertEqual(opened.view.lines[0].pieces.map(\.text).prefix(2), ["One ", "two"])
+        XCTAssertNotNil(opened.view.lines[0].pieces.last?.graphic)
+        let session = Session(measurer: Even())
+        session.insert(richText)
+        XCTAssertEqual(session.undoItem, "Undo Insert")
+        session.setClipboard(richText, text: "One two\n")
+        session.key("alt+v")
+        session.type("x")
+        XCTAssertEqual(session.view.lines.last?.pieces.map(\.text), ["x"])
+        XCTAssertTrue(session.importStyles(from: rtf))
+    }
+
     func testANewDocumentAfterTheDefault() throws {
         let one = Session(measurer: Even())
         one.type("ab")

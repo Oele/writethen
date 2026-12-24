@@ -19,7 +19,7 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 | Open… | yes | yes | |
 | Opening a document from the Finder | yes | - | Web: a page cannot be the program a file belongs to. |
 | Several documents open at once, with a list of them | yes | part | Web: one document in a browser tab; New and Open… replace it. |
-| Insert Document/Graphic… with a document or a text file | yes | yes | |
+| Insert Document/Graphic… with a document, an RTF or a text file | yes | yes | |
 | Close, with a question to save the changes first | yes | yes | Web: New and Open… ask it; when the tab is closed the browser asks in its own words. |
 | Save | yes | part | Web: every save downloads a copy, as a page cannot write over a file. |
 | Save As… | yes | yes | |
@@ -41,7 +41,7 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 | Cut, Copy and Paste | yes | yes | |
 | Copying with formats to another WriteThen document | yes | yes | Web: between its tabs in one browser. |
 | Copying with formats to other programs | yes | part | Web: RTF, as far as the browser passes it on. |
-| Pasting text from other programs | yes | yes | |
+| Pasting text from other programs, with its formats | yes | part | Web: with ⌘V, as far as the browser passes RTF on; Paste in the menu gets the text alone. |
 | Clear and Select All | yes | yes | |
 | Show Clipboard | yes | yes | It stays in front of the document. Web: what another program copied shows when the browser lets the page look. |
 | Count… and Count Selection… | yes | yes | |
@@ -247,7 +247,7 @@ The commands for styles are under Styles.
 | A document opens where it was when it was saved: the place, the selection, the view | yes | yes | The window's size and its place on the screen are not taken from the file. |
 | Opening text files, with or without line breaks | yes | yes | |
 | Opening documents of WriteNow 1 to 3 | yes | yes | |
-| Opening other word processors' documents | no | no | Only WriteNow documents and text files can be opened. |
+| Opening other word processors' documents | part | part | RTF, which most of them can save; not their own formats. |
 | Saving as text, with or without line breaks | yes | yes | |
 | Saving as RTF | yes | yes | |
 | Saving as MacWrite or Microsoft Works | no | no | The types are not in Save As… |

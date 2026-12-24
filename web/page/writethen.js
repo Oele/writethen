@@ -172,6 +172,14 @@ function paste(all, text) {
   }
   act((s) => s.say("key", "alt+v"));
 }
+/** Pastes another program's text with its formats. */
+async function pasteRtf(rtf, text) {
+  const done = text !== copied.text && (await Session.rtf(new TextEncoder().encode(rtf), pixels, (r) => r.give(session, text)));
+  if (done) {
+    copied = {};
+    act((s) => s.say("key", "alt+v"));
+  } else paste("", text);
+}
 /** Pastes a picture of another program, which has no text beside it. */
 async function pasteImage(image) {
   const done = await insertImage(session, image);
@@ -224,9 +232,10 @@ for (const [event, key] of [["copy", "alt+c"], ["cut", "alt+x"]]) {
 }
 keys.addEventListener("paste", (e) => {
   e.preventDefault();
-  const [all, text] = [CLIP, "text/plain"].map((type) => e.clipboardData.getData(type));
+  const [all, text, rtf] = [CLIP, "text/plain", "text/rtf"].map((type) => e.clipboardData.getData(type));
   const image = !all && !text && [...e.clipboardData.files].find((file) => file.type.startsWith("image/"));
   if (image) pasteImage(image);
+  else if (rtf && !all) pasteRtf(rtf, text);
   else paste(all, text);
 });
 
@@ -314,14 +323,27 @@ async function open(file) {
   // WriteNow makes a new document of an old one, with this name (spec/file-format-2.md).
   if (next && Session.older(bytes)) return use(next, `${file.name.replace(/\.wn$/i, "")} (WN4)`, false);
   if (next) return use(next, file.name, true);
+  // An RTF file stays as it is: WriteNow makes a new document of it too (spec/import.md).
+  const title = `${file.name.replace(/\.rtf$/i, "")} (WN4)`;
+  if (await Session.rtf(bytes, pixels, (rtf) => use(rtf.open(), title, false))) return;
   const text = textOf(bytes);
   if (text === null) return alertBox(`“${file.name}” is not a WriteNow document or a text file.`, ["OK"]);
   const breaks = await askLineBreaks(file.name);
   if (breaks !== null) use(Session.openText(text, breaks), file.name.replace(/\.te?xt$/i, ""), false);
 }
+// A file dropped on the window: a picture goes in the text, another file opens.
+window.addEventListener("dragover", (e) => e.dataTransfer.types.includes("Files") && e.preventDefault());
+window.addEventListener("drop", (e) => {
+  const [file] = e.dataTransfer.files;
+  if (!file) return;
+  e.preventDefault();
+  if ($("dialog").open) return;
+  if (file.type.startsWith("image/")) insertFile(file);
+  else open(file);
+});
 // A file that the computer opens with WriteThen, where it is installed as an application.
 window.launchQueue?.setConsumer(async ({ files }) => {
-  if (files.length && await leave()) open(await files[0].getFile());
+  if (files.length) open(await files[0].getFile());
 });
 
 /** A text file's text, in UTF-8 or else Mac OS Roman; null for a file with other bytes in it. */
@@ -340,25 +362,32 @@ async function askLineBreaks(name) {
   return answer === "No" ? false : answer === "Yes" ? true : null;
 }
 
+/** An image as pixels, 2000 at most either way. */
+function drawn(image) {
+  const kept = Math.min(1, 2000 / Math.max(image.width, image.height));
+  const [width, height] = [image.width, image.height].map((n) => Math.max(1, Math.round(n * kept)));
+  const c = Object.assign(document.createElement("canvas"), { width, height }).getContext("2d");
+  c.drawImage(image, 0, 0, width, height);
+  return c.getImageData(0, 0, width, height);
+}
+/** The same of an image file's bytes; null if the browser cannot read it. */
+const pixels = (bytes) => createImageBitmap(new Blob([bytes])).then(drawn, () => null);
+
 /** Puts an image into a document, as large as it is, or as wide as an empty page's text if it is
  *  wider: whether the browser can read it. */
 async function insertImage(into, file) {
   const image = await createImageBitmap(file).catch(() => null);
   if (!image) return false;
-  const [most, room] = [2000, 468];
-  const kept = Math.min(1, most / Math.max(image.width, image.height));
-  const [width, height] = [image.width, image.height].map((n) => Math.max(1, Math.round(n * kept)));
-  const c = Object.assign(document.createElement("canvas"), { width, height }).getContext("2d");
-  c.drawImage(image, 0, 0, width, height);
-  const points = Math.min(1, room / image.width);
+  const points = Math.min(1, 468 / image.width);
   const [across, down] = [image.width, image.height].map((n) => Math.max(1, Math.round(n * points)));
-  return into.insertImage(c.getImageData(0, 0, width, height), across, down);
+  return into.insertImage(drawn(image), across, down);
 }
 
 /** A document, a picture or a text file. */
 async function insertFile(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const done = session.insertDocument(bytes) || session.insertPict(bytes) || (await insertImage(session, new Blob([bytes])));
+  const done = session.insertDocument(bytes) || (await Session.rtf(bytes, pixels, (rtf) => rtf.insert(session)))
+    || session.insertPict(bytes) || (await insertImage(session, new Blob([bytes])));
   const text = done ? null : textOf(bytes);
   if (text !== null) {
     const breaks = await askLineBreaks(file.name);
@@ -374,7 +403,7 @@ $("styles-file").addEventListener("change", async (e) => {
   if (!file) return;
   const done = session.importStyles(new Uint8Array(await file.arrayBuffer()));
   refresh();
-  if (!done) alertBox(`“${file.name}” is not a WriteNow 4 document.`, ["OK"]);
+  if (!done) alertBox(`“${file.name}” is not a WriteNow 4 document or an RTF file.`, ["OK"]);
 });
 
 function download(content, title, type) {
@@ -439,10 +468,8 @@ spelling.ready(session);
 async function readToMerge(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const known = Session.open(bytes);
-  if (known) {
-    known.close();
-    return { bytes };
-  }
+  known?.close();
+  if (known || (await Session.rtf(bytes, () => null, () => {}))) return { bytes };
   const text = textOf(bytes);
   if (text === null) await alertBox(`“${file.name}” is not a WriteNow document or a text file.`, ["OK"]);
   const breaks = text === null ? null : await askLineBreaks(file.name);

@@ -130,6 +130,28 @@ export async function loadCore(url) {
     }
   }
 
+  /** RTF, a file or from the clipboard, on its way into a document; `close` frees it. */
+  class Rtf {
+    constructor(at) {
+      this.at = at;
+    }
+    /** A new document with it. */
+    open() {
+      return new Session(wasm.web_rtf_open(this.at));
+    }
+    /** File ▸ Insert Document/Graphic… with it. */
+    insert(session) {
+      wasm.wt_rtf_insert(this.at, session.at);
+    }
+    /** What Paste is to put in; `text` is the same without formats. */
+    give(session, text) {
+      withString(text, (p) => wasm.wt_rtf_set_clipboard(this.at, session.at, p));
+    }
+    close() {
+      wasm.wt_rtf_free(this.at);
+    }
+  }
+
   class Session {
     pictures = new Map();
     constructor(at) {
@@ -190,6 +212,25 @@ export async function loadCore(url) {
     static startingWith(bytes) {
       const at = withBytes(bytes, (p, n) => wasm.web_new_from(p, n));
       return at ? new Session(at) : null;
+    }
+    /** Calls `use` with the bytes as RTF: whether they are any. `decode` makes ImageData of the bytes of a
+        PNG or JPEG file, or null. */
+    static async rtf(bytes, decode, use) {
+      const at = withBytes(bytes, (p, n) => wasm.wt_rtf_new(p, n));
+      if (!at) return false;
+      for (let k = 0; ; k++) {
+        const size = wasm.web_alloc(4);
+        const from = wasm.wt_rtf_image(at, k, size);
+        const length = new DataView(wasm.memory.buffer).getUint32(size, true);
+        wasm.web_free(size, 4);
+        if (!from) break;
+        const image = await decode(new Uint8Array(wasm.memory.buffer).slice(from, from + length));
+        if (image) withBytes(image.data, (p) => wasm.wt_rtf_set_image(at, k, p, image.width, image.height));
+      }
+      const rtf = new Rtf(at);
+      await use(rtf);
+      rtf.close();
+      return true;
     }
     static openText(text, breaks) {
       return new Session(withString(text, (p) => wasm.web_open_text(p, breaks ? 1 : 0)));

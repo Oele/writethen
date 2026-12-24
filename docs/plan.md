@@ -39,6 +39,8 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - [x] The ruler ([spec/ruler.md](../spec/ruler.md), R1, R2): markers, tabs, snapping, line spacing, Undo; all 22 logs of R2 replay. Several paragraphs with rulers of their own (R3), the spacing buttons held down (R4), centimetres and Ruler Reduction (D3).
 - [x] Scrolling ([spec/screen.md](../spec/screen.md), [spec/keyboard.md](../spec/keyboard.md), K4, K5): how far keys, clicks and typing move the window, ⌘↑ and ⌘↓ in a long document, Go to Page… and Go to Selection. The session shows every line of the 283 pictures where WriteNow drew it.
 - [x] Saving as text and RTF ([spec/export.md](../spec/export.md), X1, X2): the core gives the same text as WriteNow, and Save As… in both shells saves a copy, as WriteNow does.
+- [x] Opening RTF ([spec/import.md](../spec/import.md), RT1 to RT3): the core reads (`core/src/rtf_read.rs`) all 61 files as WriteNow does, but for what WriteNow loses. Both shells open, insert and paste it. What WriteThen writes as RTF comes back the same: every document in the lab, and 25,000 made-up ones. 24,000 damaged files, no panic.
+- [ ] Other word processors' own formats: see the list of types in [spec/import.md](../spec/import.md).
 - [x] Documents of WriteNow 2.2 and older ([spec/file-format-2.md](../spec/file-format-2.md), O1 to O5): both shells open them and save as WriteNow 2.2. The core (`core/src/wn2.rs`) reads what WriteNow 4 made of 132 such files as WriteNow does, 18 of them written by WriteNow 1 or 2 themselves and 6 by WriteNow 3; 2.2 files it writes open in WriteNow with the same content.
 - What each command does.
 - Behaviour per area: typing and selection, keyboard navigation, ruler and paragraph formatting, character formatting, styles, undo, find and replace, views (document, page, header, footer, footnote), pagination, columns, footnotes, headers and footers, tables, graphics, spelling, printing.
@@ -70,7 +72,7 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 
 - Close the gaps until the scenarios pass.
 - [x] A document opens where its window was when it was saved, with what was selected and in the view it had, as in WriteNow ([spec/screen.md](../spec/screen.md), "Where a document opens"). The window's own size and place on the screen are the platform's.
-- [ ] Web (WebAssembly), started early because it is a quick way to try the core with a real mouse and keyboard: `web/` builds the core and a page around it, with menus, styles, tables and their palette, pictures and horizontal lines, the ruler, opening and saving. Find/Replace, Page Setup, Print Preview, printing and the style dialogs work too. Insert Document/Graphic… and Open… take text files too. Checking spelling too.
+- [ ] Web (WebAssembly), started early because it is a quick way to try the core with a real mouse and keyboard: `web/` builds the core and a page around it, with menus, styles, tables and their palette, pictures and horizontal lines, the ruler, opening and saving. Find/Replace, Page Setup, Print Preview, printing and the style dialogs work too. Insert Document/Graphic… and Open… take RTF and text files too, and a file can be dropped on the window. Checking spelling too.
 - [x] The web page can be installed as an application and works without a network, which gives Linux and Windows a WriteThen now.
 - Applications of their own for Linux and Windows, Linux first. Whether a cross-platform toolkit fits better for those is decided when we get there.
 

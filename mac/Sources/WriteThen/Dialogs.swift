@@ -460,6 +460,23 @@ extension CGImage {
             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
             provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
+
+    /// An image as the core's pixels, 2000 at most either way.
+    var pixels: RichText.Pixels {
+        let kept = min(1, 2000 / Double(max(width, height)))
+        let (across, down) = (max(1, Int(Double(width) * kept)), max(1, Int(Double(height) * kept)))
+        var pixels = Data(count: 4 * across * down)
+        pixels.withUnsafeMutableBytes {
+            let context = CGContext(
+                data: $0.baseAddress, width: across, height: down, bitsPerComponent: 8, bytesPerRow: 4 * across,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            // The core's pictures lie on white paper.
+            context?.setFillColor(CGColor(gray: 1, alpha: 1))
+            context?.fill(CGRect(x: 0, y: 0, width: across, height: down))
+            context?.draw(self, in: CGRect(x: 0, y: 0, width: across, height: down))
+        }
+        return (pixels, across, down)
+    }
 }
 
 /// The eight table formats, each a small picture of a table of three by three.

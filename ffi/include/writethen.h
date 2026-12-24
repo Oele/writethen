@@ -46,6 +46,22 @@ WtSession *wt_session_new_from(const uint8_t *data, size_t len, WtMetrics metric
 /* A text file, as UTF-8. Each line is a paragraph; with line_breaks not 0 its lines were broken by
    hand, and only an empty line parts paragraphs. WriteNow asks which it is. */
 WtSession *wt_session_open_text(const char *text, int32_t line_breaks, WtMetrics metrics);
+
+/* RTF, a file or what another program put on the clipboard (spec/import.md). wt_rtf_new: NULL if it is
+   none. wt_rtf_image gives its PNG and JPEG pictures, from 0 until NULL; the shell decodes each and gives
+   the pixels back with wt_rtf_set_image, as for wt_insert_image, before it uses the RTF. The bytes stay the
+   RTF's, and pictures the shell cannot read are left out.
+   wt_rtf_open opens it as a new document that nobody has saved yet, wt_rtf_insert is File ▸ Insert
+   Document/Graphic…, and wt_rtf_set_clipboard gives it to Paste; its text is the same without formats, or
+   NULL, and tells whether the last paragraph was copied whole. */
+typedef struct WtRtf WtRtf;
+WtRtf *wt_rtf_new(const uint8_t *data, size_t len);
+const uint8_t *wt_rtf_image(const WtRtf *rtf, size_t index, size_t *len);
+void wt_rtf_set_image(WtRtf *rtf, size_t index, const uint8_t *rgba, uint32_t width, uint32_t height);
+WtSession *wt_rtf_open(const WtRtf *rtf, WtMetrics metrics);
+void wt_rtf_insert(const WtRtf *rtf, WtSession *session);
+void wt_rtf_set_clipboard(const WtRtf *rtf, WtSession *session, const char *text);
+void wt_rtf_free(WtRtf *rtf);
 void wt_session_free(WtSession *session);
 
 void wt_type(WtSession *session, const char *text);
@@ -99,7 +115,7 @@ void wt_style_affects(WtSession *session, int32_t index);
    as it is; a style being edited keeps its base); wt_style_dialog_name sets a new style's name,
    wt_style_transparent a character style's Opaque or Transparent. wt_add_to_style is
    Custom ▸ Add to Style (⇧⌘Z); wt_style_remove the Paragraph (false) or Character (true)
-   Styles submenu's Remove; wt_import_styles Import Styles… from a WriteNow document's bytes
+   Styles submenu's Remove; wt_import_styles Import Styles… from a WriteNow document's or RTF file's bytes
    (false if unreadable). */
 char *wt_style_keys_json(WtSession *session);
 void wt_style_dialog_choose(WtSession *session, int32_t key, int32_t next, int32_t base);
@@ -377,7 +393,7 @@ char *wt_export(WtSession *session, int32_t kind);
    WriteNow does nothing then. wt_merge_step goes on until something is needed (wt_string_free):
    {"kind":"document","name":"…","data":true} the document a DATA command names, or with false an
    INCLUDE command, to give with wt_merge_document (bytes of a
-   WriteNow 4 document, false if they are none; NULL: not found) or wt_merge_text (see
+   WriteNow document or of an RTF file, false if they are none; NULL: not found) or wt_merge_text (see
    wt_session_open_text); {"kind":"ask","message":"…","before":"…"} an answer, shown the one
    before it, to give with wt_merge_answer; {"kind":"problem","message":"…"} tells of an error in
    the letter: WriteNow asks whether to stop or continue; {"kind":"done"}. wt_merge_finish frees

@@ -52,10 +52,7 @@ final class ClipboardWindow: ToolPanel {
         guard board.changeCount != count else { return }
         count = board.changeCount
         let holder = Session(measurer: Fonts.shared)
-        if let clipping = board.data(forType: .writeThen), holder.setClipboard(clipping) {
-        } else if let text = board.string(forType: .string) {
-            holder.setClipboard(text: text)
-        }
+        _ = holder.take(board)
         let copied = holder.clipboardSession(measurer: Fonts.shared)
         clip.show(copied, copied == nil ? NSImage(pasteboard: board) : nil)
     }
