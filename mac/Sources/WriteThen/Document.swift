@@ -71,9 +71,12 @@ final class Document: NSDocument {
             NSDocumentController.shared.noteNewRecentDocumentURL(source)
             (fileURL, fileType, fileModificationDate) = (nil, Self.writeNow, nil)
         }
+        let back = autosavedContentsFileURL.map(takeBack)
         addWindowController(DocumentWindowController(session: session))
         // One made from an older document or another program's has yet to be saved: closing it asks.
         if session.changed { updateChangeCount(.changeDone) }
+        // Its window is on the screen by then.
+        if let back { DispatchQueue.main.async { self.tell(back) } }
     }
 
     /// Nothing is saved before the user says so, as in WriteNow.
@@ -90,6 +93,82 @@ final class Document: NSDocument {
             if let older = session.olderFile { older } else { throw Self.tooLong }
         case .rtf: Data(session.rtf.utf8)
         case .writeNow, nil: session.file
+        }
+    }
+
+    // MARK: Bringing back (Recovery)
+
+    /// The copy that is kept of this document while it is changed.
+    private(set) var copy: UnsavedCopy?
+
+    /// AppKit asks for this a while after a change. Its own way would put the copy of a document that has a
+    /// file beside that file.
+    override func autosave(withImplicitCancellability cancellable: Bool, completionHandler: @escaping (Error?) -> Void) {
+        for case let window as DocumentWindowController in windowControllers { window.tellWindow() }
+        // What comes from now on is for the next time.
+        super.updateChangeCount(.changeAutosaved)
+        // The user can do nothing about a full disk that does not show when saving, and works on as before.
+        guard session.changed, let document = session.unsavedCopy(),
+            let copy = copy ?? (try? UnsavedCopy(in: Recovery.folder, name: displayName, file: fileURL))
+        else { return completionHandler(nil) }
+        self.copy = copy
+        Recovery.disk.async {
+            let done = (try? copy.keep(document)) != nil
+            DispatchQueue.main.async {
+                // So macOS knows it too, when it opens the windows of the last time again.
+                if done, self.copy === copy { self.autosavedContentsFileURL = copy.url }
+                completionHandler(nil)
+            }
+        }
+    }
+
+    /// The document was saved or given up.
+    func forgetCopy() {
+        guard let copy else { return }
+        copy.remove()
+        (self.copy, autosavedContentsFileURL) = (nil, nil)
+    }
+
+    override func updateChangeCount(_ change: NSDocument.ChangeType) {
+        super.updateChangeCount(change)
+        if change == .changeCleared { forgetCopy() }
+    }
+
+    override func close() {
+        forgetCopy()
+        super.close()
+    }
+
+    /// This document was read from such a copy: it has the name, and its file if that is what it was. What to
+    /// tell the user.
+    private func takeBack(from url: URL) -> String {
+        let made = UnsavedCopy.made(url) ?? Date()
+        copy = UnsavedCopy.take(url)
+        if copy != nil { UnsavedCopy.trying(url, true) }
+        let name = copy?.about.name ?? fileURL?.lastPathComponent ?? displayName ?? "Untitled"
+        var file = copy?.about.file?.same
+        // A document has one window.
+        if let there = file.flatMap(NSDocumentController.shared.document(for:)), there !== self { file = nil }
+        let moved = file == nil && copy?.about.file != nil
+        let attributes = file.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.resolvingSymlinksInPath().path) }
+        (fileURL, fileType, fileModificationDate) = (file, Self.writeNow, attributes?[.modificationDate] as? Date)
+        if file == nil { madeName = name }
+        session.broughtBack(from: file.flatMap { try? Data(contentsOf: $0) })
+        return UnsavedCopy.message(name, made: made, moved: moved)
+    }
+
+    private func tell(_ message: String) {
+        // That it is told shows that the document can be shown.
+        if let copy { UnsavedCopy.trying(copy.url, false) }
+        guard let window = windowControllers.first?.window else { return }
+        Question.ask(message, ["OK", "Discard"], on: window) { answer in
+            guard answer == 1 else { return }
+            self.updateChangeCount(.changeCleared)
+            // After the sheet.
+            RunLoop.main.perform {
+                self.close()
+                if NSDocumentController.shared.documents.isEmpty { NSDocumentController.shared.newDocument(nil) }
+            }
         }
     }
 
@@ -167,7 +246,10 @@ final class Document: NSDocument {
         }
         super.save(to: url, ofType: typeName, for: copy ? .saveToOperation : operation) { [session] error in
             // Here and not in updateChangeCount(withToken:for:), which macOS does not call.
-            if error == nil, !copy, operation != .saveToOperation { session.markSaved() }
+            if error == nil, !copy, operation != .saveToOperation, operation != .autosaveElsewhereOperation {
+                session.markSaved()
+                self.forgetCopy()
+            }
             completionHandler(error)
         }
     }

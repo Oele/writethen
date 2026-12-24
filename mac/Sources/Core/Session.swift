@@ -363,6 +363,14 @@ public final class Session {
     public var defaultDocument: Data { bytes(wt_default_document) ?? Data() }
     public var changed: Bool { wt_changed(session) }
     public func markSaved() { wt_saved(session) }
+    /// `file` for the copy that is kept of a changed document; nil while it is as it was the last time.
+    public func unsavedCopy() -> Data? { bytes(wt_copy) }
+    /// The document, just opened from such a copy, counts as changed; `file` is what the file has that it
+    /// was saved in, if there is one.
+    public func broughtBack(from file: Data?) {
+        guard let file else { return wt_brought_back(session, nil, 0) }
+        file.withUnsafeBytes { wt_brought_back(session, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+    }
 
     /// What File ▸ Revert does now: to the saved document while there are changes, else to the one
     /// saved the time before.

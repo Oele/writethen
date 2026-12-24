@@ -22,6 +22,8 @@ final class SelfTest {
             // Not the one of whoever runs this, and none left by a run before.
             DefaultDocument.file = folder.appendingPathComponent("default/WriteThen Default Document.wn")
             try? DefaultDocument.restore()
+            Recovery.folder = folder.appendingPathComponent("unsaved", isDirectory: true)
+            try? FileManager.default.removeItem(at: Recovery.folder)
             // Here alone; what whoever runs this has chosen stays.
             Look.isClassic = false
             WordLists.own = folder.appendingPathComponent("default/Own Words.txt")
@@ -206,6 +208,7 @@ final class SelfTest {
         try clusters()
         try heldDrag()
         try merging()
+        try recovering()
         controller.comeToFront()
 
         let pdf = folder.appendingPathComponent("letter.pdf")
@@ -1054,6 +1057,102 @@ final class SelfTest {
         expect(after.first == "X" + text[0] && after.count == text.count, "a new document after it: \(after)")
         answer(.alertThirdButtonReturn)
         expect(try made() == ["X"], "Restore Original")
+    }
+
+    /// The copy that is kept of a changed document, and what comes of one that a program left that was
+    /// killed. One run cannot kill itself: it puts the same files there, which nobody holds.
+    private func recovering() throws {
+        let (documents, files) = (NSDocumentController.shared, FileManager.default)
+        documents.autosavingDelay = 0.5
+        defer { documents.autosavingDelay = Recovery.delay }
+        let place = folder.appendingPathComponent("recovering", isDirectory: true)
+        try? files.removeItem(at: place)
+        try files.createDirectory(at: place, withIntermediateDirectories: true)
+        let file = place.appendingPathComponent("unsaved.wn")
+        let written = Session(measurer: Fonts.shared)
+        written.type("As it was saved.")
+        try written.file.write(to: file)
+        let before = try Data(contentsOf: file)
+
+        let document = try Document(contentsOf: file, ofType: Document.writeNow)
+        document.makeWindowControllers()
+        documents.addDocument(document)
+        document.showWindows()
+        guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
+        wait()
+        expect(document.copy == nil, "a document without changes has no copy")
+        toStart(controller)
+        type("Not saved. ", in: controller)
+        wait { document.autosavedContentsFileURL != nil }
+        guard let copy = document.copy, copy.url == document.autosavedContentsFileURL else {
+            return expect(false, "a changed document has a copy")
+        }
+        let modes = try [Recovery.folder, copy.url].map { try files.attributesOfItem(atPath: $0.path)[.posixPermissions] as? Int }
+        expect(modes == [0o700, 0o600], "a copy, for the user alone: \(modes)")
+        expect(try Data(contentsOf: file) == before && files.contentsOfDirectory(atPath: place.path) == ["unsaved.wn"], "the file is as it was, and alone")
+        expect(document.isDocumentEdited && controller.session.revertItem == .saved, "the document is still a changed one")
+        let known = copy.url.deletingPathExtension().appendingPathExtension("json")
+        let (left, about) = (try Data(contentsOf: copy.url), try Data(contentsOf: known))
+        type("More. ", in: controller)
+        wait { (try? Data(contentsOf: copy.url)) != left }
+        expect(try Data(contentsOf: copy.url) != left, "a new copy after more changes")
+        var exported = false
+        document.save(to: place.appendingPathComponent("unsaved.txt"), ofType: Document.Format.text.rawValue, for: .saveAsOperation) { _ in
+            exported = true
+        }
+        wait { exported }
+        expect(exported && document.isDocumentEdited && files.fileExists(atPath: copy.url.path), "which stays when the text is saved elsewhere")
+        choose("File", "Revert to Saved", in: controller)
+        expect(!document.isDocumentEdited && !files.fileExists(atPath: copy.url.path), "no copy once nothing is unsaved")
+        type("Given up. ", in: controller)
+        wait { document.autosavedContentsFileURL != nil }
+        document.close()
+        wait()
+        let there = try files.contentsOfDirectory(atPath: Recovery.folder.path)
+        expect(document.copy == nil && !there.contains(copy.url.lastPathComponent), "nor of what was given up")
+
+        /// Opens what such a program left: the document, its window and the question.
+        func back(_ name: String) throws -> (Document, DocumentWindowController, NSWindow)? {
+            let url = Recovery.folder.appendingPathComponent(name).appendingPathExtension("wn")
+            try left.write(to: url)
+            try about.write(to: Recovery.folder.appendingPathComponent(name).appendingPathExtension("json"))
+            Recovery.bringBack()
+            let found = { documents.documents.first { ($0 as? Document)?.copy?.url.lastPathComponent == url.lastPathComponent } }
+            wait { found()?.windowControllers.first?.window?.attachedSheet != nil }
+            guard let document = found() as? Document, let sheet = document.windowControllers.first?.window?.attachedSheet,
+                let controller = document.windowControllers.first as? DocumentWindowController
+            else {
+                expect(false, "\(name): it is brought back, with a message")
+                return nil
+            }
+            expect(text(sheet.contentView).contains("“\(document.displayName!)” was brought back as it was "), "\(name): it says so")
+            return (document, controller, sheet)
+        }
+        func text(_ view: NSView?) -> String {
+            ((view as? NSTextField)?.stringValue ?? "") + (view?.subviews ?? []).map(text).joined(separator: " ")
+        }
+        guard let (first, window, sheet) = try back("killed") else { return }
+        wait()
+        shot(window.window, "9-brought-back")
+        picture(sheet.contentView, "9-brought-back-question")
+        window.window?.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+        expect(first.fileURL?.lastPathComponent == "unsaved.wn" && first.isDocumentEdited, "with its file, and changed")
+        expect(words(window.shown).first == "Not saved. As it was saved.", "with what was typed: \(words(window.shown))")
+        expect(window.session.revertItem == .saved, "and Revert to Saved")
+        save(first, to: file)
+        expect(!first.isDocumentEdited && first.copy == nil, "saved, and the copy is gone")
+        expect(try Data(contentsOf: file) != before, "in its file")
+        first.close()
+
+        // That file has been changed since that copy was made.
+        guard let (second, other, question) = try back("moved") else { return }
+        expect(second.fileURL == nil && second.isDocumentEdited, "without its file, which is not what it was: \(second.displayName!)")
+        expect(other.session.revertItem == .none, "and never saved")
+        expect(text(question.contentView).contains("Save asks for a name."), "which it says too")
+        other.window?.endSheet(question, returnCode: .alertSecondButtonReturn)
+        wait { !documents.documents.contains(second) }
+        let names = try files.contentsOfDirectory(atPath: Recovery.folder.path)
+        expect(!documents.documents.contains(second) && !names.contains("moved.wn") && !names.contains("moved.json"), "Discard: \(names)")
     }
 
     private func save(_ document: Document, to file: URL) {

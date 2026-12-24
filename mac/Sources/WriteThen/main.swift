@@ -3,6 +3,8 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = MainMenu.shared.bar
+        NSDocumentController.shared.autosavingDelay = Recovery.delay
+        if !CommandLine.arguments.contains("--selftest") { Recovery.start() }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -17,7 +19,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
-        !CommandLine.arguments.contains("--selftest")
+        !CommandLine.arguments.contains("--selftest") && !Recovery.isWaiting
+    }
+
+    /// Whoever quits was asked about every document, or about all of them at once.
+    func applicationWillTerminate(_ notification: Notification) {
+        for case let document as Document in NSDocumentController.shared.documents { document.forgetCopy() }
     }
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
