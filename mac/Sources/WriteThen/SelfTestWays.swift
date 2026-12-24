@@ -111,8 +111,13 @@ extension SelfTest {
             expect(handle.accessibilityPerformIncrement() && made()?.at ?? 0 > step + 1, "\(look): moved by a screen reader")
             expect(handle.accessibilityFrame().width > 0, "\(look): it has a place: \(handle.accessibilityFrame())")
         }
+        let gone: Double = handle()?.place ?? 0
         key("Delete", .delete, in: window)
         expect(ruler().tabs.count == before && handle() != nil, "\(look): Delete takes it away: \(ruler().tabs.count), \(at())")
+        let handles = (handle()?.superview?.subviews ?? []).compactMap { $0 as? RulerHandle }
+        let nearest = handles.map { abs($0.place - gone) }.min()
+        let away = handle().map { abs($0.place - gone) }
+        expect(away == nearest, "\(look): the nearest one has the keyboard: \(at()), of \(handles.map(\.place)) from \(gone)")
 
         // The margins.
         tab(to: "Left margin", in: window)

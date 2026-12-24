@@ -391,12 +391,12 @@ final class RulerScale: NSView {
 
     // MARK: Keys
 
-    /// Gives the keyboard to the thing of that name there, or to the next best.
+    /// Gives the keyboard to the nearest thing of that name, or of all.
     private func focus(_ title: String, at place: Double) {
         let there = handles.prefix(things.count)
         let named = there.filter { $0.thing.title == title }
-        let best = named.first { $0.place == place } ?? named.first ?? there.first { $0.place >= place } ?? there.last
-        guard let best, let window, window.firstResponder !== best else { return }
+        let nearest = (named.isEmpty ? Array(there) : named).min { abs($0.place - place) < abs($1.place - place) }
+        guard let best = nearest, let window, window.firstResponder !== best else { return }
         window.makeFirstResponder(best)
     }
 
