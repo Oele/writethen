@@ -5,15 +5,17 @@ import Core
 /// key events and menu items, saves it, opens it again and prints it to PDF, with a picture
 /// after every step. Ends with status 1 if anything is not as it should be.
 final class SelfTest {
-    private let folder: URL
+    let folder: URL
     private var wrong = 0
+    /// What a screen reader found in the windows so far (SelfTestWays.swift).
+    var names = ""
 
     init(_ folder: URL) { self.folder = folder }
 
     /// What a save says that made a copy and leaves the document unsaved.
     private static func isCopy(_ error: Error?) -> Bool { (error as? CocoaError)?.code == .userCancelled }
 
-    private func expect(_ right: Bool, _ what: String) {
+    func expect(_ right: Bool, _ what: String) {
         print("\(right ? "ok   " : "WRONG") \(what)")
         if !right { wrong += 1 }
     }
@@ -228,6 +230,12 @@ final class SelfTest {
         dialogs(controller)
         try guide(controller)
         classic(controller)
+        for look in [false, true] {
+            Look.isClassic = look
+            try withoutMouse()
+        }
+        colours()
+        inTheDark(controller)
         try windows(controller)
         try preferences()
         try symbols()
@@ -1265,10 +1273,10 @@ final class SelfTest {
     }
 
     /// Lets the windows do what they do in time of their own.
-    private func wait() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5)) }
+    func wait() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5)) }
 
     /// Waits until something is done, ten seconds at most.
-    private func wait(until done: () -> Bool) {
+    func wait(until done: () -> Bool) {
         let limit = Date(timeIntervalSinceNow: 10)
         while !done(), Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
     }
@@ -1827,7 +1835,7 @@ final class SelfTest {
         expect(controller.top == last, "until it is let go")
     }
 
-    private func type(_ text: String, in controller: DocumentWindowController) {
+    func type(_ text: String, in controller: DocumentWindowController) {
         for character in text {
             press(String(character), character == "\r" ? .carriageReturn : character == "\t" ? .tab : nil, in: controller)
         }
@@ -1865,7 +1873,7 @@ final class SelfTest {
         }
     }
 
-    private func choose(_ menu: String, _ title: String, in controller: DocumentWindowController) {
+    func choose(_ menu: String, _ title: String, in controller: DocumentWindowController) {
         let items = MainMenu.shared.bar.item(withTitle: menu)?.submenu?.items ?? []
         items.forEach { _ = controller.validateMenuItem($0) }
         guard let item = items.first(where: { $0.title == title }) as? CommandItem else {
@@ -1874,15 +1882,16 @@ final class SelfTest {
         controller.runCommand(item)
     }
 
-    private func picture(_ controller: DocumentWindowController, _ name: String) {
+    func picture(_ controller: DocumentWindowController, _ name: String) {
         picture(controller.window?.contentView, name)
     }
 
-    private func picture(_ content: NSView?, _ name: String) {
+    func picture(_ content: NSView?, _ name: String) {
         guard let content, let image = content.bitmapImageRepForCachingDisplay(in: content.bounds)
         else { return expect(false, "a picture of \(name)") }
         content.layoutSubtreeIfNeeded()
         content.cacheDisplay(in: content.bounds, to: image)
         try? image.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("\(name).png"))
+        namesAll(in: content.window, name)
     }
 }
