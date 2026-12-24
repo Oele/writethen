@@ -709,7 +709,7 @@ final class SelfTest {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString("Ame\u{301}lie", forType: .string)
         controller.act { $0.key("alt+a") }
-        choose("Edit", "Paste", in: controller)
+        controller.paste()
         let name = words(controller.shown)[0]
         expect(name.unicodeScalars.count == 6 && name == "Amélie", "pasted with one character for é: \(name)")
         picture(controller, "4-clusters")
