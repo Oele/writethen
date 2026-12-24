@@ -28,7 +28,7 @@ use windows::Win32::UI::Shell::{
     UrlCreateFromPathW,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{HSTRING, PWSTR, Result as Done, w};
+use windows::core::{HSTRING, PCWSTR, PWSTR, Result as Done, w};
 
 use crate::kept::Kept;
 use crate::window::{App, Window};
@@ -256,9 +256,12 @@ impl Frame {
     pub fn new(_: &App, title: &str, (width, height, maximized): (i32, i32, bool), script: &str) -> Self {
         // SAFETY: `heard` is there as long as the program.
         let hwnd = unsafe {
+            let program = GetModuleHandleW(None).expect("this program").into();
+            const ICON: PCWSTR = PCWSTR(std::ptr::without_provenance(1));
             let class = WNDCLASSW {
                 lpfnWndProc: Some(heard),
-                hInstance: GetModuleHandleW(None).expect("this program").into(),
+                hInstance: program,
+                hIcon: LoadIconW(Some(program), ICON).unwrap_or_default(),
                 hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
                 hbrBackground: HBRUSH(GetStockObject(WHITE_BRUSH).0),
                 lpszClassName: w!("WriteThen"),

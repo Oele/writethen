@@ -237,16 +237,19 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --component clippy --target wasm32-unknown-unknown && rustup default stable
-      - run: bash web/build.sh && cargo build --release --locked -p writethen-desktop
+      - run: bash desktop/windows/build.sh
         env:
-          WRITETHEN_VERSION: "0.1, build ${{ github.run_number }}"
+          BUILD: ${{ github.run_number }}
       - run: cargo clippy -p writethen-desktop --all-targets -- -D warnings
       - run: cargo test -p writethen-desktop
-      # The runner's own window goes out of the way first.
+      # The program as it is handed out. The runner's own window goes out of the way first.
       - run: |
           powershell -Command "(New-Object -ComObject Shell.Application).MinimizeAll()"
-          ./target/release/writethen.exe --selftest target/desktop/selftest
+          python -m zipfile -e target/desktop/WriteThen-windows-x64.zip "$RUNNER_TEMP/unpacked"
+          "$RUNNER_TEMP/unpacked/WriteThen.exe" --selftest target/desktop/selftest
         timeout-minutes: 12
+      - run: powershell -File desktop/windows/test-setup.ps1 target/desktop/WriteThen-windows-x64-setup.exe target/desktop/selftest/letter.wn target/desktop/selftest
+        timeout-minutes: 8
       - uses: actions/upload-artifact@v7
         if: always()
         continue-on-error: true
@@ -257,6 +260,11 @@ jobs:
             !target/desktop/selftest/web
             !target/desktop/selftest/killed/state/WriteThen/web
           if-no-files-found: ignore
+          retention-days: 5
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-package
+          path: target/desktop/WriteThen-windows-x64*
           retention-days: 5
   # The same package on other systems: whether its libraries are there, and whether it works with them.
   linux-elsewhere:
