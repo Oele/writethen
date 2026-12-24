@@ -48,7 +48,7 @@ fn text() {
 fn looks() {
     let of = |change: fn(&CharFormat) -> CharFormat| {
         let run = runs("ab", (1, 2), change);
-        let (_, run) = run.split_once("<w:rPr>").unwrap();
+        let (_, run) = run.rsplit_once("<w:rPr>").unwrap();
         run.split_once("</w:rPr>").unwrap().0.to_owned()
     };
     assert_eq!(of(|f| CharFormat { bold: true, italic: true, ..f.clone() }), "<w:b/><w:bCs/><w:i/><w:iCs/>");

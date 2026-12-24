@@ -21,7 +21,7 @@ use crate::rtf::{BELOW_BAND, COLUMN_MARGIN, MARGIN};
 use crate::style;
 use crate::units::Twips;
 pub(crate) use styles::OWN_STYLES;
-use styles::Styles;
+use styles::{Height, Styles};
 use xml::escape;
 use zip::ZipWriter;
 
@@ -29,8 +29,11 @@ use zip::ZipWriter;
 pub(crate) const PROGRAM: &str = "WriteThen";
 /// The colour of an underline that WriteNow has in grey, single or thick.
 pub(crate) const GRAY: &str = "808080";
-/// Default tab stops this far apart are none.
-const NO_TABS: i32 = 31_680;
+/// Word's largest measure, 22 inches: its largest paper, and as far as a tab stop can be. Default tab stops
+/// this far apart are none.
+const FARTHEST: i32 = 31_680;
+/// How many stretches of text beside a raised one are looked at for the size of the text around it.
+const BESIDE: usize = 8;
 
 const HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
 const SPACES: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" \
@@ -119,7 +122,7 @@ fn settings(doc: &Document) -> String {
     if doc.paper.alternate {
         out.push_str("<w:mirrorMargins/>");
     }
-    write!(out, "<w:defaultTabStop w:val=\"{NO_TABS}\"/>").unwrap();
+    write!(out, "<w:defaultTabStop w:val=\"{FARTHEST}\"/>").unwrap();
     if has_facing_pages(doc) {
         out.push_str("<w:evenAndOddHeaders/>");
     }
@@ -212,7 +215,8 @@ impl Writer<'_> {
         let out = &mut self.out;
         out.push_str("<w:sectPr>");
         let [inside, outside] = paper.binding.map(|b| b.0);
-        let (width, height) = (paper.width.0 + inside + outside, paper.height.0);
+        let [width, height] =
+            [paper.width.0 + inside + outside, paper.height.0].map(|side| side.clamp(144, FARTHEST));
         write!(out, "<w:pgSz w:w=\"{width}\" w:h=\"{height}\"").unwrap();
         if width > height {
             out.push_str(" w:orient=\"landscape\"");
@@ -288,7 +292,7 @@ impl Writer<'_> {
         // The mark's own format, which an empty line is as high as and the next text may go on with.
         let mark = p.mark.as_ref().or(p.runs().last().map(|r| &r.format));
         if let Some(mark) = mark {
-            let of_mark = self.styles.props(mark, n, false);
+            let of_mark = self.styles.props(mark, n, Height::Differs);
             if !of_mark.is_empty() {
                 write!(says, "<w:rPr>{of_mark}</w:rPr>").unwrap();
             }
@@ -296,6 +300,8 @@ impl Writer<'_> {
         if !says.is_empty() {
             write!(self.out, "<w:pPr>{says}</w:pPr>").unwrap();
         }
+        // LibreOffice raises all text of the paragraph that says nothing of it as the mark is.
+        let raised_mark = mark.is_some_and(|f| f.vertical != VerticalPosition::Normal);
         let mut offset = 0;
         for (i, run) in p.runs().iter().enumerate() {
             if run.len == 0 {
@@ -303,8 +309,12 @@ impl Writer<'_> {
             }
             let text = &p.text()[offset..offset + run.len];
             offset += run.len;
-            let props = self.styles.props(&run.format, n, self.is_raised_by_name(p, i));
-            self.run(text, &run.format, &props);
+            let height = match self.is_raised_by_name(p, i) {
+                true => Height::ByName,
+                false if raised_mark => Height::Said,
+                false => Height::Differs,
+            };
+            self.run(text, &run.format, &self.styles.props(&run.format, n, height));
         }
         self.out.push_str("</w:p>");
     }
@@ -319,8 +329,8 @@ impl Writer<'_> {
             return false;
         }
         let level = |f: &&CharFormat| f.vertical == VerticalPosition::Normal;
-        let beside = p.runs()[..run].iter().rev().map(|r| &r.format).find(level);
-        let beside = beside.or_else(|| p.runs()[run..].iter().map(|r| &r.format).find(level));
+        let beside = p.runs()[..run].iter().rev().take(BESIDE).map(|r| &r.format).find(level);
+        let beside = beside.or_else(|| p.runs()[run..].iter().take(BESIDE).map(|r| &r.format).find(level));
         beside.is_none_or(|f| f.size == format.size)
     }
 
@@ -477,10 +487,12 @@ impl Ruler {
     fn new(f: &ParaFormat, origin: Twips) -> Ruler {
         let mut tabs: Vec<_> = f.tabs.iter().map(|t| ((t.position - origin).0, t.kind)).collect();
         tabs.dedup_by_key(|(at, _)| *at);
+        tabs.retain(|(at, _)| at.abs() <= FARTHEST);
+        let within = |measure: Twips| measure.0.clamp(-FARTHEST, FARTHEST);
         Ruler {
-            left: (f.left_margin - origin).0,
-            first: (f.first_line - f.left_margin).0,
-            right: (f.right_margin - origin).0,
+            left: within(f.left_margin - origin),
+            first: within(f.first_line - f.left_margin),
+            right: within(f.right_margin - origin),
             alignment: f.alignment,
             spacing: Some(f.line_spacing),
             tabs,

@@ -517,6 +517,7 @@ fn text_only(doc: &Document, metrics: &dyn Metrics) -> Document {
 /// - a leader of `=`, which becomes dots;
 /// - control characters, but for tabs and the ends of lines; the Apple that Chicago has under one of them is the
 ///   one that every font of the Mac has;
+/// - what is farther than 22 inches from the page's margin;
 /// - a name that two styles have, whatever their capitals, or one of Word's own: the second gets a number.
 fn as_word_holds_it(doc: &Document) -> Document {
     let mut doc = doc.clone();
@@ -524,6 +525,11 @@ fn as_word_holds_it(doc: &Document) -> Document {
         if style.kind == StyleKind::Character && style.char_defines & affects::STYLE == 0 {
             style.make_transparent();
         }
+    }
+    let farthest = Twips(1440 + 22 * 1440);
+    let of_styles = doc.styles.0.iter_mut().flatten().filter_map(|s| s.para.as_mut());
+    for ruler in of_styles.chain(doc.body.paragraphs.iter_mut().map(|p| &mut p.format)) {
+        ruler.tabs.retain(|t| t.position <= farthest);
     }
     let mut taken: HashSet<String> = OWN_STYLES.iter().map(|own| own.word_name.to_lowercase()).collect();
     for style in doc.styles.0.iter_mut().skip(OWN_STYLES.len()).flatten() {
@@ -595,6 +601,25 @@ fn lab_round_trips() {
         failures.extend(differs(&doc, &back.document, &metrics).map(|d| format!("{name} {d}")));
     }
     none_differs(seen, &failures);
+}
+
+/// A paragraph of millions of characters, and one with a new format for every letter, take no time.
+#[test]
+fn long_paragraphs() {
+    let watch = crate::watch::Watch::of_test();
+    watch.on("a long paragraph".to_owned());
+    let doc = opened(&p(&"alpha bravo ".repeat(200_000)), &[]).document;
+    assert_eq!(doc.body.paragraphs[0].text().len(), 12 * 200_000 - 1);
+    let run = |i: usize| {
+        format!(
+            "<w:r><w:rPr><w:vertAlign w:val=\"superscript\"/><w:sz w:val=\"{}\"/></w:rPr><w:t>a</w:t></w:r>",
+            20 + i % 9 * 2
+        )
+    };
+    let body = format!("<w:p>{}</w:p>", (0..100_000).map(run).collect::<String>());
+    let doc = opened(&body, &[]).document;
+    assert_eq!(doc.body.paragraphs[0].runs().len(), 100_000);
+    to_docx(&doc, &Even, None);
 }
 
 /// Damaged files are read as far as they go: whatever comes of it can be shown, printed and saved.

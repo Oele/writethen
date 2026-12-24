@@ -287,6 +287,17 @@ impl Says {
     }
 }
 
+/// How a text says that it is raised or lowered.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Height {
+    /// As everything else, where it differs from its styles.
+    Differs,
+    /// In any case.
+    Said,
+    /// As Word's own superscript and subscript.
+    ByName,
+}
+
 pub(super) struct Styles {
     /// By number, from 0, which is none.
     names: Vec<Option<Named>>,
@@ -402,8 +413,8 @@ impl Styles {
     }
 
     /// What a `w:rPr` says of text in a paragraph of style `n`: its character style, and what differs from what
-    /// that and the paragraph's give it. `by_name` if it is raised or lowered as Word's superscript is.
-    pub(super) fn props(&self, f: &CharFormat, n: u8, by_name: bool) -> String {
+    /// that and the paragraph's give it.
+    pub(super) fn props(&self, f: &CharFormat, n: u8, height: Height) -> String {
         let mut out = String::new();
         let under = self.sheet.get(n).map_or(&self.default, |s| &s.chars);
         let style = usize::from(f.style);
@@ -415,12 +426,16 @@ impl Styles {
             _ => Says::all(under),
         };
         let mut says = Says::all(f).beside(&known);
-        if by_name {
+        match height {
+            Height::Differs => {}
+            Height::Said => says.vertical = Some(f.vertical),
             // Not raised twice where its style raises it too.
-            let level = Some(VerticalPosition::Normal);
-            says.vertical = if known.vertical == level { None } else { level };
+            Height::ByName => {
+                let level = Some(VerticalPosition::Normal);
+                says.vertical = if known.vertical == level { None } else { level };
+            }
         }
-        says.write(&mut out, by_name.then_some(f.vertical.shift() > 0));
+        says.write(&mut out, (height == Height::ByName).then_some(f.vertical.shift() > 0));
         out
     }
 
