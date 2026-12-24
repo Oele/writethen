@@ -62,17 +62,14 @@ pageTest("Classic's window is dragged by its title, sized at its corner, and the
 
   await tab.reload();
   assert.deepEqual(await windowIs(tab), sized, "after a reload");
-  // Without the page's script, which the browser has kept too.
-  await tab.page.evaluate(async () => {
-    for (const worker of (await navigator.serviceWorker?.getRegistrations()) ?? []) await worker.unregister();
-    for (const name of await caches.keys()) await caches.delete(name);
-  });
+  // Without the page's script. (No worker, which would have kept it: taken away while it is still being installed,
+  // WebKit's hangs.)
   await tab.page.route("**/writethen.js", (route) => route.abort());
   await tab.page.reload();
   assert.equal(await tab.page.evaluate(() => typeof window.writethen), "undefined");
   assert.deepEqual(await windowIs(tab), sized, "from the first paint on");
   tab.faults.length = 0; // The script that was kept away.
-}, { width: 1400, height: 900 });
+}, { width: 1400, height: 900, worker: "block" });
 
 pageTest("Classic's window: how far a hand can go", async (tab) => {
   await classic(tab);

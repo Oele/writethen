@@ -199,10 +199,11 @@ export function png(width, height) {
   return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", head), chunk("IDAT", rows), chunk("IEND", Buffer.alloc(0))]);
 }
 
-/** A test with the page in a new browser profile. A fault in the page fails it. */
-export function pageTest(name, body, { width = 1000, height = 640, scale = 1, skip = false } = {}) {
+/** A test with the page in a new browser profile. A fault in the page fails it. With `worker` "block" the browser
+    keeps no files of the page. */
+export function pageTest(name, body, { width = 1000, height = 640, scale = 1, skip = false, worker = "allow" } = {}) {
   test(name, { skip }, async () => {
-    const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, permissions: WEBKIT ? ["clipboard-read"] : ["clipboard-read", "clipboard-write"] });
+    const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, serviceWorkers: worker, permissions: WEBKIT ? ["clipboard-read"] : ["clipboard-read", "clipboard-write"] });
     const tabs = [];
     const known = (page) => {
       const tab = new Tab(page);
