@@ -1766,13 +1766,15 @@ final class SelfTest {
         expect(off("View") == ["Header/Footer View", "Footnote View"], "views without anything: \(off("View"))")
         controller.act { $0.key("alt+a") }
         expect(off("Edit") == [], "off with a selection: \(off("Edit"))")
-        // Nothing may take a style away under its dialog.
+        // Nothing may take a style away under its dialog. That is there for the document in front.
+        controller.comeToFront()
         controller.act { $0.newParagraphStyle() }
         expect(off("Edit").contains("Undo Typing"), "no Undo with a style's dialog: \(off("Edit"))")
         let custom = off("Custom")
         expect(custom.contains("Edit/Delete Style…") && custom.contains("Import Styles…"), "nor in Custom: \(custom)")
         press("F1", .f1, in: controller)
-        expect(controller.session.undoItem == "Undo Typing" && Panels.style.isOpen, "and F1 undoes nothing")
+        let (item, open) = (controller.session.undoItem, Panels.style.isOpen)
+        expect(item == "Undo Typing" && open, "and F1 undoes nothing: \(item), the dialog is open: \(open)")
         controller.act { $0.key("alt+period") }
         choose("Format", "Insert New Header", in: controller)
         let new = ["Insert New Header", "Insert New Footer", "Insert New Footnote", "Table to Text"]
