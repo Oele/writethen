@@ -287,11 +287,16 @@ extension SelfTest {
 
     /// The contrast of WCAG 2: from 1 to 21.
     private func contrast(_ one: NSColor, _ other: NSColor) -> Double {
-        let light = { (colour: NSColor) -> Double in
+        func linear(_ part: CGFloat) -> Double {
+            let part = Double(part)
+            return part <= 0.04045 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4)
+        }
+        func light(_ colour: NSColor) -> Double {
             guard let c = colour.usingColorSpace(.sRGB) else { return 0 }
-            let parts = [c.redComponent, c.greenComponent, c.blueComponent].map(Double.init)
-                .map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
-            return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+            let red = 0.2126 * linear(c.redComponent)
+            let green = 0.7152 * linear(c.greenComponent)
+            let blue = 0.0722 * linear(c.blueComponent)
+            return red + green + blue
         }
         let (a, b) = (light(one), light(other))
         return (max(a, b) + 0.05) / (min(a, b) + 0.05)
@@ -300,7 +305,8 @@ extension SelfTest {
     /// `colour` as it comes out over another.
     private func over(_ ground: NSColor, _ colour: NSColor) -> NSColor {
         guard let c = colour.usingColorSpace(.sRGB), let g = ground.usingColorSpace(.sRGB) else { return colour }
-        let mixed = { (a: CGFloat, b: CGFloat) in a * c.alphaComponent + b * (1 - c.alphaComponent) }
+        let alpha = c.alphaComponent
+        func mixed(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a * alpha + b * (1 - alpha) }
         return NSColor(
             srgbRed: mixed(c.redComponent, g.redComponent), green: mixed(c.greenComponent, g.greenComponent),
             blue: mixed(c.blueComponent, g.blueComponent), alpha: 1)
