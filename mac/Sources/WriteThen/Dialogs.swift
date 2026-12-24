@@ -111,7 +111,12 @@ enum Question {
         let alert = NSAlert()
         alert.messageText = text.said
         alert.informativeText = more?.said ?? ""
-        for title in buttons { alert.addButton(withTitle: title.said) }
+        for title in buttons {
+            let button = alert.addButton(withTitle: title.said)
+            // Its first button would have Return, also where that is Cancel, which has Escape.
+            if title == "Cancel" { button.keyEquivalent = "\u{1b}" }
+            button.hasDestructiveAction = title == "Delete"
+        }
         return alert
     }
 }

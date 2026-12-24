@@ -214,6 +214,7 @@ final class SelfTest {
             expect(text(window) == text(controller), "with the same words: \(text(window))")
         }
 
+        try asksFirst()
         try bands()
         try dimmed()
         try richText(document, controller)
@@ -1895,6 +1896,40 @@ final class SelfTest {
         controller.redo()
         expect(controller.shown.view == .footnotes, "⇧⌘Z: the note")
         controller.act { $0.key("alt+z") }
+    }
+
+    /// In a new document: what goes with deleted text is said first, and Return does not delete it.
+    private func asksFirst() throws {
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        guard let controller = document.windowControllers.first as? DocumentWindowController, let window = controller.window
+        else { return }
+        controller.act { $0.type("Alpha") }
+        choose("Format", "Insert New Footnote", in: controller)
+        controller.act { $0.type("Note") }
+        choose("View", "Document View", in: controller)
+        for deletes in [false, true] {
+            controller.act { $0.key("alt+a") }
+            controller.act { $0.key("BackSpace") }
+            let said = controller.shown.alert
+            expect(said == "This also deletes the footnote that belongs to this text.", "a note goes too: \(said ?? "nothing")")
+            wait { window.attachedSheet != nil }
+            guard let sheet = window.attachedSheet else { return expect(false, "and it is asked") }
+            picture(sheet.contentView, "6-deletes-note")
+            let answers = buttons(in: sheet.contentView)
+            expect(answers.map(\.title) == ["Cancel", "Delete"], "with Cancel first: \(answers.map(\.title))")
+            expect(!answers.contains { $0.title == "Delete" && $0.keyEquivalent == "\r" }, "Return does not delete")
+            window.endSheet(sheet, returnCode: deletes ? .alertSecondButtonReturn : .alertFirstButtonReturn)
+            wait { window.attachedSheet == nil }
+            let left = words(controller.shown).joined()
+            expect(left.contains("Alpha") == !deletes, "\(deletes ? "deleted" : "still there"): \(left)")
+        }
+        document.close()
+    }
+
+    /// The buttons with a title, in their order in the view.
+    private func buttons(in view: NSView?) -> [NSButton] {
+        (view?.subviews ?? []).flatMap { ($0 as? NSButton).map { [$0] } ?? buttons(in: $0) }
+            .filter { !$0.title.isEmpty && !$0.isHidden && $0.bezelStyle != .helpButton }
     }
 
     /// In a new document: a header's table is typed in, and a header and a footer change together.

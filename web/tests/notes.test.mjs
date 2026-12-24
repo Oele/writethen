@@ -111,3 +111,25 @@ pageTest("text stands behind a note's number of two digits, not on it", async (t
   await tab.menu("View", "Footnote View");
   assert.deepEqual([await numbers(), await overlaps()], [1, []]);
 });
+
+pageTest("what goes with deleted text is said first, and Return does not delete it", async (tab) => {
+  const asked = (label) => tab.dialog.locator("p", { hasText: label }).waitFor();
+  await tab.type("Alpha");
+  await tab.menu("Format", "Insert New Footnote");
+  await tab.type("Note");
+  await tab.menu("View", "Document View");
+  await tab.press("⌘a", "Backspace");
+  await asked("This also deletes the footnote that belongs to this text.");
+  await tab.page.keyboard.press("Enter");
+  await tab.dialog.waitFor({ state: "hidden" });
+  assert.match((await tab.lines()).join(""), /^Alpha/);
+  await tab.press("⌘a", "Backspace");
+  await tab.answer("Delete");
+  await becomes("deleted", async () => (await tab.lines()).join(""), "");
+  await tab.press("⌘z");
+  await tab.look("Classic");
+  await tab.press("⌘a", "Backspace");
+  await asked("This operation will delete a header, footer, or footnote marker.");
+  await tab.page.keyboard.press("Enter");
+  await becomes("OK", async () => (await tab.lines()).join(""), "");
+});

@@ -113,6 +113,12 @@ enum Pending {
 /// The alert that deleting a marker brings (V3).
 pub const DELETE_MARKER_ALERT: &str = "This operation will delete a header, footer, or footnote marker.";
 
+/// The same in today's habits, which say what goes with the text.
+pub const FOOTNOTE_GOES: &str = "This also deletes the footnote that belongs to this text.";
+pub const HEADER_GOES: &str = "This also deletes the header that begins here, on every page that has it.";
+pub const FOOTER_GOES: &str = "This also deletes the footer that begins here, on every page that has it.";
+pub const SEVERAL_GO: &str = "This also deletes the headers, footers and footnotes that belong to this text.";
+
 /// The alert for pasting text with notes, headers or footers into one (PA1 note-head to
 /// tablenote-head).
 pub const MARKERS_ONLY_IN_TEXT: &str = "Text containing header, footer, or footnote definitions cannot be inserted in views other than Document View.";
@@ -129,6 +135,9 @@ pub const TABLE_TOO_WIDE: &str = "The selected columns cannot be added to the ta
 /// T3e selrow); its OK removes the table (T3c delrow, delcol).
 pub const TABLE_DELETE_ALL: &str =
     "This operation will delete the entire table, because an entire row or column is selected.";
+/// The same in today's habits.
+pub const ALL_COLUMNS: &str = "This deletes the whole table, as cells in all of its columns are chosen.";
+pub const ALL_ROWS: &str = "This deletes the whole table, as cells in all of its rows are chosen.";
 
 /// The alert for a table taller than a page (T2 long).
 pub const TABLE_TOO_TALL: &str =
@@ -3736,7 +3745,9 @@ impl<M: Metrics> Session<M> {
                 self.finish();
             }
             3 | 4 if crate::table::removal_takes_all(table, tool == 3) => {
-                self.alert = Some(TABLE_DELETE_ALL.to_owned());
+                let today = if tool == 3 { ALL_COLUMNS } else { ALL_ROWS };
+                let told = if self.habits == Habits::Today { today } else { TABLE_DELETE_ALL };
+                self.alert = Some(told.to_owned());
                 self.pending =
                     Some(Pending::DeleteTable(p, if tool == 3 { "Delete Column" } else { "Delete Row" }));
             }
@@ -4144,7 +4155,7 @@ impl<M: Metrics> Session<M> {
             return;
         }
         if !self.selection.is_empty() && self.deletes_marker(false) {
-            self.alert = Some(DELETE_MARKER_ALERT.to_owned());
+            self.alert = Some(self.marker_alert(false));
             self.pending = Some(Pending::Break(kind));
             return;
         }
@@ -4529,8 +4540,13 @@ impl<M: Metrics> Session<M> {
     /// Whether deleting (forward or not) now would delete a header or footer marker or a
     /// footnote reference from the main text.
     fn deletes_marker(&self, forward: bool) -> bool {
+        self.marks_deleted(forward) != Marks::default()
+    }
+
+    /// Which ones those are.
+    fn marks_deleted(&self, forward: bool) -> Marks {
         if !self.target.in_main_text() {
-            return false;
+            return Marks::default();
         }
         if let Part::Cell(home, p, _) = self.target
             && self.chosen_cells() > 1
@@ -4538,11 +4554,26 @@ impl<M: Metrics> Session<M> {
             // The markers in all of them (assumed).
             let story = self.now(home);
             let cells = story.paragraphs[p].table_before.iter().flat_map(|t| &t.cells);
-            let marks: Marks = cells.filter(|c| c.format.state != 0).map(|c| c.story.marks()).sum();
-            return marks != Marks::default();
+            return cells.filter(|c| c.format.state != 0).map(|c| c.story.marks()).sum();
         }
         let (from, to) = self.delete_range(forward);
-        self.marks_to(from) != self.marks_to(to)
+        self.marks_to(to) - self.marks_to(from)
+    }
+
+    /// What is said before that: WriteNow's words, or in today's habits what goes with the text.
+    fn marker_alert(&self, forward: bool) -> String {
+        if self.habits == Habits::WriteNow {
+            return DELETE_MARKER_ALERT.to_owned();
+        }
+        match self.marks_deleted(forward) {
+            Marks { headers: 0, footers: 0, notes: 1 } => FOOTNOTE_GOES.to_owned(),
+            Marks { headers: 0, footers: 0, notes } => {
+                format!("This also deletes the {notes} footnotes that belong to this text.")
+            }
+            Marks { headers: 1, footers: 0, notes: 0 } => HEADER_GOES.to_owned(),
+            Marks { headers: 0, footers: 1, notes: 0 } => FOOTER_GOES.to_owned(),
+            _ => SEVERAL_GO.to_owned(),
+        }
     }
 
     /// What deleting would take: the selection, or the character before (after) the insertion
@@ -4653,7 +4684,7 @@ impl<M: Metrics> Session<M> {
         } else if self.meets_table(forward) {
             // A table is not deleted that way, nor the text around it joined (T5).
         } else if self.deletes_marker(forward) {
-            self.alert = Some(DELETE_MARKER_ALERT.to_owned());
+            self.alert = Some(self.marker_alert(forward));
             self.pending = Some(Pending::Delete { forward });
         } else {
             let place = self.place_in_window();
@@ -5094,7 +5125,7 @@ impl<M: Metrics> Session<M> {
             && !self.selection.is_empty()
             && self.deletes_marker(false)
         {
-            self.alert = Some(DELETE_MARKER_ALERT.to_owned());
+            self.alert = Some(self.marker_alert(false));
             self.pending = Some(Pending::Type(c.text().to_owned()));
             return;
         }

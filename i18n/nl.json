@@ -636,12 +636,19 @@
   },
   "Alerts": {
     "This operation will delete a header, footer, or footnote marker.": "Hiermee verwijder je de markering van een koptekst, voettekst of voetnoot.",
+    "This also deletes the footnote that belongs to this text.": "Hiermee verwijder je ook de voetnoot die bij deze tekst hoort.",
+    "This also deletes the {1} footnotes that belong to this text.": "Hiermee verwijder je ook de {1} voetnoten die bij deze tekst horen.",
+    "This also deletes the header that begins here, on every page that has it.": "Hiermee verwijder je ook de koptekst die hier begint, op elke pagina waar die staat.",
+    "This also deletes the footer that begins here, on every page that has it.": "Hiermee verwijder je ook de voettekst die hier begint, op elke pagina waar die staat.",
+    "This also deletes the headers, footers and footnotes that belong to this text.": "Hiermee verwijder je ook de kopteksten, voetteksten en voetnoten die bij deze tekst horen.",
     "Text containing header, footer, or footnote definitions cannot be inserted in views other than Document View.": "Tekst met kopteksten, voetteksten of voetnoten kun je alleen invoegen in de weergave Document.",
     "The selection goes over more than one header, footer or footnote. Delete or replace the text of one at a time.": "De selectie loopt over meer dan één koptekst, voettekst of voetnoot. Verwijder of vervang de tekst van één tegelijk.",
     "There is another style with this name. Please give this one a name of its own.": "Er is al een stijl met deze naam. Geef deze een eigen naam.",
     "The selected columns cannot be added to the table, because it would make the table too wide to fit on the current page.": "De geselecteerde kolommen kunnen er niet bij: de tabel wordt dan te breed voor de pagina.",
     "The selected rows cannot be added to the table, because it would make the table too tall to fit on the current page.": "De geselecteerde rijen kunnen er niet bij: de tabel wordt dan te hoog voor de pagina.",
     "This operation will delete the entire table, because an entire row or column is selected.": "Hiermee verwijder je de hele tabel, want er is een hele rij of kolom geselecteerd.",
+    "This deletes the whole table, as cells in all of its columns are chosen.": "Hiermee verwijder je de hele tabel, want er zijn cellen in alle kolommen gekozen.",
+    "This deletes the whole table, as cells in all of its rows are chosen.": "Hiermee verwijder je de hele tabel, want er zijn cellen in alle rijen gekozen.",
     "This operation cannot be completed, because it would make the table too tall to fit on the page.": "Dit kan niet: de tabel wordt dan te hoog voor de pagina."
   },
   "What a screen reader says": {

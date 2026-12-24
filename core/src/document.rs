@@ -1450,6 +1450,18 @@ impl std::ops::Add for Marks {
     }
 }
 
+impl std::ops::Sub for Marks {
+    type Output = Marks;
+
+    fn sub(self, other: Marks) -> Marks {
+        Marks {
+            headers: self.headers - other.headers,
+            footers: self.footers - other.footers,
+            notes: self.notes - other.notes,
+        }
+    }
+}
+
 impl std::iter::Sum for Marks {
     fn sum<I: Iterator<Item = Marks>>(marks: I) -> Marks {
         marks.fold(Marks::default(), std::ops::Add::add)

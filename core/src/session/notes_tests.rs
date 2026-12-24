@@ -681,3 +681,33 @@ fn joined_cells_are_worked_on() {
     s.type_text("z");
     assert_eq!(cells(&s.document().body), ["a", "z", "c"]);
 }
+
+/// Before a marker or a reference is deleted, today's habits say what goes with it.
+#[test]
+fn what_goes_with_the_text_is_said() {
+    let told = |s: &mut S| {
+        keys(s, &["alt+a", "BackSpace"]);
+        let told = s.alert.clone();
+        keys(s, &["alt+period"]);
+        told.unwrap()
+    };
+    let mut s = two_notes();
+    assert_eq!(told(&mut s), DELETE_MARKER_ALERT);
+    s.set_habits(Habits::Today);
+    assert_eq!(told(&mut s), "This also deletes the 2 footnotes that belong to this text.");
+    keys(&mut s, &["Right", "BackSpace"]);
+    assert_eq!(s.alert.as_deref(), Some(FOOTNOTE_GOES));
+    keys(&mut s, &["Return"]);
+    assert_eq!((s.alert.clone(), s.document().footnotes.len()), (None, 1));
+    s.insert_header_footer(false);
+    s.show(ViewKind::Document);
+    assert_eq!(told(&mut s), SEVERAL_GO);
+    for (footer, goes) in [(false, HEADER_GOES), (true, FOOTER_GOES)] {
+        let mut s = Session::new(Tens);
+        s.set_habits(Habits::Today);
+        s.type_text("Alpha");
+        s.insert_header_footer(footer);
+        s.show(ViewKind::Document);
+        assert_eq!(told(&mut s), goes);
+    }
+}

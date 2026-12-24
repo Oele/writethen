@@ -188,7 +188,7 @@ The commands for styles are under Styles.
 | Numbering of footnotes, with a starting number, or none | yes | yes | yes | yes | |
 | Long footnotes that go on on the next page | yes | yes | yes | yes | |
 | A double click on the page opens the header, footer or note it hits | yes | yes | yes | yes | |
-| A question before a marker is deleted | yes | yes | yes | yes | |
+| A question before a marker is deleted | yes | yes | yes | yes | In Modern it says what goes with the text, and Return does not delete it. |
 | Tables in headers, footers and notes | yes | yes | yes | yes | |
 | Changing the look of several headers, footers or notes at once | yes | yes | yes | yes | ⌘A, a drag or a Shift-click selects them. |
 

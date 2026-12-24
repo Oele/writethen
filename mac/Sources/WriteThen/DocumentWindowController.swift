@@ -375,11 +375,13 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         return picture
     }
 
-    /// The core has something to say, and waits for OK or Cancel.
+    /// The core has something to say, and waits for OK or Cancel. In Modern Return does not delete what somebody may not
+    /// know of.
     private func answer(_ message: String) {
         guard let window, window.attachedSheet == nil else { return }
-        Question.ask(message, shown.alertCancels ? ["OK", "Cancel"] : ["OK"], on: window) { [weak self] in
-            let key = $0 == 0 ? "Return" : "alt+period"
+        let buttons = !shown.alertCancels ? ["OK"] : Look.isClassic ? ["OK", "Cancel"] : ["Cancel", "Delete"]
+        Question.ask(message, buttons, on: window) { [weak self] in
+            let key = buttons.indices.contains($0) && buttons[$0] != "Cancel" ? "Return" : "alt+period"
             self?.act { $0.key(key) }
         }
     }
