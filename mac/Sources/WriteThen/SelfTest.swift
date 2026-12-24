@@ -94,8 +94,25 @@ final class SelfTest {
         controller.session.insertTable(format: 5, columns: 3, rows: 3)
         controller.act { _ in }
         for cell in ["Heading", "One", "Two", "Three"] { type(cell + "\t", in: controller) }
+        let page = controller.page
+        page.scroll(.zero)
+        let blank = page.bitmapImageRepForCachingDisplay(in: page.bounds)
+        blank.map { page.cacheDisplay(in: page.bounds, to: $0) }
         choose("View", "Show Invisibles", in: controller)
         picture(controller, "2-table")
+        if let blank, let signs = page.bitmapImageRepForCachingDisplay(in: page.bounds) {
+            page.cacheDisplay(in: page.bounds, to: signs)
+            let scale = Double(signs.pixelsWide) / page.bounds.width
+            // The first line has a space and the paragraph's end, each at its place in the line.
+            let line = controller.shown.lines[0]
+            for sign in line.invisibles ?? [] {
+                let columns = Int((page.paperLeft + sign.x) * scale)..<Int((page.paperLeft + sign.x + sign.width) * scale)
+                let rows = Int((line.top + sign.y) * scale)..<Int((line.top + sign.y + sign.height) * scale)
+                let drawn = rows.contains { y in columns.contains { signs.colorAt(x: $0, y: y) != blank.colorAt(x: $0, y: y) } }
+                expect(drawn, "a sign for a \(sign.kind) in the first line")
+            }
+            expect(line.invisibles?.count == 2, "two signs in the first line")
+        }
         choose("View", "Hide Invisibles", in: controller)
 
         // The mouse: a double click takes the word, and a copy goes to other programs.

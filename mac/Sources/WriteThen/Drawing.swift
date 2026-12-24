@@ -79,7 +79,7 @@ struct Drawing {
             context.setFillColor(grey)
             context.setStrokeColor(grey)
             context.setLineWidth(1)
-            draw(sign)
+            draw(sign, y: line.top + sign.y)
         }
         for icon in line.icons ?? [] { draw(icon, y: line.top + icon.y) }
     }
@@ -138,21 +138,21 @@ struct Drawing {
         }
     }
 
-    private func draw(_ sign: Line.Invisible) {
+    private func draw(_ sign: Line.Invisible, y top: Double) {
         switch sign.kind {
         case .space:
-            context.fill(CGRect(x: sign.x, y: sign.y, width: 1, height: 1))
+            context.fill(CGRect(x: sign.x, y: top, width: 1, height: 1))
         case .tab:
-            let r = CGRect(x: sign.x, y: sign.y, width: sign.width, height: sign.height).insetBy(dx: 0.5, dy: 0.5)
+            let r = CGRect(x: sign.x, y: top, width: sign.width, height: sign.height).insetBy(dx: 0.5, dy: 0.5)
             context.addLines(between: [
-                CGPoint(x: r.minX, y: sign.y), CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.maxX, y: r.maxY),
-                CGPoint(x: r.maxX, y: sign.y),
+                CGPoint(x: r.minX, y: top), CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.maxX, y: r.maxY),
+                CGPoint(x: r.maxX, y: top),
             ])
             context.strokePath()
         case .paragraph:
             let (left, right) = (sign.x + 0.5, sign.x + sign.width - 0.5)
-            let y = sign.y + sign.height - 2.5
-            context.addLines(between: [CGPoint(x: right, y: sign.y), CGPoint(x: right, y: y), CGPoint(x: left, y: y)])
+            let y = top + sign.height - 2.5
+            context.addLines(between: [CGPoint(x: right, y: top), CGPoint(x: right, y: y), CGPoint(x: left, y: y)])
             context.addLines(between: [
                 CGPoint(x: left + 2.5, y: y - 2.5), CGPoint(x: left, y: y), CGPoint(x: left + 2.5, y: y + 2.5),
             ])

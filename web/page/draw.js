@@ -181,7 +181,8 @@ function drawLine(c, line, pictures) {
   }
   c.strokeStyle = c.fillStyle = "#8a8a8a";
   c.lineWidth = 1;
-  for (const i of line.invisibles ?? []) {
+  for (const sign of line.invisibles ?? []) {
+    const i = { ...sign, y: line.top + sign.y };
     if (i.kind === "space") c.fillRect(i.x, i.y, 1, 1);
     else if (i.kind === "tab") {
       c.beginPath();

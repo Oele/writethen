@@ -26,6 +26,29 @@ pageTest("typing with sizes, styles and underlines", async (tab) => {
   assert.ok((await tab.view()).lines.length > 2, "the sentence wraps");
 });
 
+// The core says where the signs are, from the top of their line (spec/screen.md, "Show Invisibles").
+pageTest("Show Invisibles draws its signs at the text", async (tab) => {
+  /** For each sign whether something is drawn at its place. */
+  const drawn = (lines) => tab.page.evaluate((lines) => {
+    const canvas = document.getElementById("view");
+    const [scale, top] = [canvas.width / canvas.clientWidth, document.getElementById("desk").scrollTop];
+    return lines.map((line) => line.invisibles.map((sign) => {
+      const place = [sign.x, line.top + sign.y - top, sign.width, sign.height].map((n) => Math.round(n * scale));
+      const { data } = canvas.getContext("2d").getImageData(...place);
+      return data.some((light, k) => k % 4 < 3 && light < 250);
+    }));
+  }, lines);
+  await tab.type("one two");
+  await tab.press("Enter", "Tab");
+  await tab.type("three");
+  await tab.press("⌘;");
+  await becomes("the signs", async () => (await tab.view()).lines.map((l) => l.invisibles.map((i) => i.kind)), [["space", "paragraph"], ["tab", "paragraph"]]);
+  const { lines } = await tab.view();
+  await becomes("the signs drawn", () => drawn(lines), [[true, true], [true, true]]);
+  await tab.menu("View", "Hide Invisibles");
+  await becomes("no signs", () => drawn(lines), [[false, false], [false, false]]);
+});
+
 pageTest("what is typed is drawn", async (tab) => {
   /** How many pixels of the first line are dark, and how many are neither dark nor white. */
   const ink = () => tab.page.evaluate(() => {
