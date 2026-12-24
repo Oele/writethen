@@ -415,7 +415,7 @@ impl Test {
                   const text = 'Two of the AWAY fjords, “fifty-five” — WAVE. x\\u0301 👨\\u200d👩\\u200d👧 🇳🇱 👍🏽 To YéH';
                   const ends = letters(text).reduce((x, ch) => x + widthOf(font, size, style, ch), 10);
                   c.clearRect(0, 0, 1600, 60);
-                  drawPrinted(c, { boxes: [], lines: [{ top: 0, baseline: 40, pieces: [{ text, x: 10, font, size, style, color: [0, 0, 0], vertical: 0 }] }] }, () => null);
+                  drawPrinted(c, { boxes: [], rules: [], lines: [{ top: 0, baseline: 40, pieces: [{ text, x: 10, font, size, style, color: [0, 0, 0], vertical: 0 }] }] }, () => null);
                   const { data } = c.getImageData(0, 0, 1600, 60);
                   let last = 0;
                   for (let k = 3; k < data.length; k += 4) if (data[k] > 60) last = Math.max(last, (k >> 2) % 1600);
