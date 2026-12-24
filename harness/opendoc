@@ -33,6 +33,12 @@ IFS=: read -ra parts <<< "$1"
 if [ -n "${OPENDOC_MENU:-}" ]; then m menu $OPENDOC_MENU; else m key alt+o; fi
 look wait-dark $FRAME 100 15
 sleep 0.3
+# OPENDOC_TYPE=rtf chooses RTF in the list of types first: the list scrolled to its end, the second
+# of the four rows it shows (RT1).
+if [ "${OPENDOC_TYPE:-}" = rtf ]; then
+  for _ in $(seq 1 16); do m click 445 399; sleep 0.2; done
+  m click 340 366; sleep 0.5
+fi
 h=$(look hash $POPUP)
 m key alt+d
 look wait-other "$h" $POPUP 3 || true   # no change if the dialog was already at the desktop

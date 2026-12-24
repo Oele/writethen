@@ -220,7 +220,7 @@ MK1 (each variant once, logged; the core's session replays the eleven logs to th
 
 ## Inserting documents
 
-File ▸ Insert Document/Graphic… with a document puts its text in the place of the selection. Experiment I1 did so 41 times, each variant once, with documents of WriteThen's and of WriteNow's making in short texts, and typed "#" after it. The core replays all of them to the same text, formats, rulers, styles, notes and headers.
+File ▸ Insert Document/Graphic… with a document puts its text in the place of the selection (RTF does the same, see [import.md](import.md)). Experiment I1 did so 41 times, each variant once, with documents of WriteThen's and of WriteNow's making in short texts, and typed "#" after it. The core replays all of them to the same text, formats, rulers, styles, notes and headers.
 
 - The document's first paragraph goes on in the paragraph it is put in, whose style and ruler stay (mid, one), but at the start of a paragraph it keeps its own (start), unless it is the document's only one (onestart). The paragraphs after it keep theirs. The rest of the split paragraph follows the document's last paragraph and gets that one's style and ruler (mid). The insertion point stands after the text put in, and "#" typed there has the format of its last character.
 - Text that goes to another paragraph's style follows it as after Edit… (see "Editing and deleting styles"): what it had as its old style has it becomes as the new one has it, and what was changed by hand stays. So "Source" in a style of 18 points became Geneva 12 in a Geneva 12 paragraph (styled), and "Centred one", 18 points and bold by hand, became Times 18 bold in a paragraph in Times 24 (intimes).
