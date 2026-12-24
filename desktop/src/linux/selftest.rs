@@ -506,6 +506,11 @@ impl Test {
 
         // Copied alone it is a picture for other programs too, sharper than the screen as it has text.
         self.press(&["shift+Left", "ctrl+c"]).await;
+        self.becomes("a picture on the clipboard", true, async || {
+            let targets = clipboard::contents("TARGETS", SelectionData::targets).await.unwrap_or_default();
+            targets.iter().any(|target| target.name() == "image/png")
+        })
+        .await;
         let png = clipboard::contents("image/png", |data| Some(data.data())).await.unwrap_or_default();
         let file = self.folder.join("copied.png");
         fs::write(&file, &png).unwrap();
