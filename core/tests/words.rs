@@ -82,7 +82,11 @@ const NOT_SHOWN: &[&str] = &[
     "Right",
     "Shift+",
     "Tab",
+    "+Plus",
     "+Tab",
+    "AndModifySelection",
+    "ContextMenu",
+    "Ctrl+V",
     "Unidentified",
     "Up",
     // Names that are the same everywhere.
@@ -92,6 +96,7 @@ const NOT_SHOWN: &[&str] = &[
     "WriteThen",
     "WriteThen Default Document.wn",
     "{1} – WriteThen",
+    "{1}{2} – WriteThen",
     "– WriteThen",
     "WriteThen {1}",
     // For who writes the program.

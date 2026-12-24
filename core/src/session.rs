@@ -855,9 +855,9 @@ impl<M: Metrics> Session<M> {
             let selection = self.selected_text();
             hits.retain(|&hit| selection.iter().any(|&(part, s)| takes(part, s, hit)));
         }
-        let within = if selected { " in the selection" } else { "" };
         let Some(&(last, ..)) = hits.last() else {
-            self.alert = Some(format!("Text not found{within}."));
+            let nothing = if selected { "Text not found in the selection." } else { "Text not found." };
+            self.alert = Some(nothing.to_owned());
             return;
         };
         self.begin("Replace");
@@ -915,8 +915,10 @@ impl<M: Metrics> Session<M> {
         }
         self.finish();
         self.alert = Some(match hits.len() {
-            1 if today => format!("1 occurrence was replaced{within}."),
-            n => format!("{n} occurrences were replaced{within}."),
+            1 if selected => "1 occurrence was replaced in the selection.".to_owned(),
+            1 if today => "1 occurrence was replaced.".to_owned(),
+            n if selected => format!("{n} occurrences were replaced in the selection."),
+            n => format!("{n} occurrences were replaced."),
         });
     }
 

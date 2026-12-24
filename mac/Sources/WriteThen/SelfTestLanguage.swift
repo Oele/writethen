@@ -33,9 +33,22 @@ extension SelfTest {
             controller.choose(.percent(100))
             controller.act { $0.insertDate(time: false, updating: true) }
             wait()
-            let first = MainMenu.shared.bar.items[2].submenu?.items.first
-            first.map { _ = controller.page.validateMenuItem($0) }
-            expect(first?.title == "Herstel invoegen", "\(look): Undo says what it undoes: \(first?.title ?? "")")
+            let edit = MainMenu.shared.bar.items[2].submenu
+            let undone = { () -> [String] in
+                let two = edit?.items.prefix(2).filter { !$0.isHidden && !$0.isSeparatorItem } ?? []
+                return two.map { item in
+                    _ = controller.page.validateMenuItem(item)
+                    return item.title
+                }
+            }
+            let modern = look == "modern"
+            expect(undone() == ["Herstel invoegen"] + (modern ? ["Opnieuw niet mogelijk"] : []), "\(look): Undo says what it undoes: \(undone())")
+            if modern {
+                controller.act { $0.undo() }
+                expect(undone().last == "Opnieuw invoegen", "and Redo what it does again: \(undone())")
+                controller.act { $0.redo() }
+                pointerMenus(controller)
+            }
             controller.act { $0.key("alt+shift+h") }
             picture(window.contentView?.superview, "\(look)-dutch-1-window")
             controller.act { $0.key("alt+z") }
@@ -99,12 +112,31 @@ extension SelfTest {
     /// A new document has its name from macOS, in the language that WriteThen was started in.
     private func isEnglish(_ text: String) -> Bool { text != "Untitled" && Language.isEnglish(text) }
 
+    /// The menu of the right mouse button, for a word in a table that is no English one.
+    private func pointerMenus(_ controller: DocumentWindowController) {
+        guard let window = controller.window else { return }
+        controller.act {
+            $0.insertTable(format: 1, columns: 2, rows: 1)
+            $0.type("een")
+        }
+        defer { (0..<2).forEach { _ in controller.act { $0.undo() } } }
+        guard let caret = controller.shown.caret else { return expect(false, "the insertion point is in the table") }
+        let place = controller.page.inView(NSPoint(x: caret.x + 2, y: caret.y + 4))
+        let click = NSEvent.mouseEvent(
+            with: .rightMouseDown, location: controller.page.convert(place, to: nil), modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+        let titles = click.flatMap { controller.page.menu(for: $0) }?.items.filter { !$0.isSeparatorItem }.map(\.title) ?? []
+        let known = ["Spelling", "Knip", "Selecteer alles", "Splits cellen in rijen", "Randen…"]
+        expect(titles.filter(known.contains) == known, "the menu for a word in a table, with guesses: \(titles)")
+        expect(!titles.contains(where: isEnglish), "and all of it is Dutch: \(titles.filter(isEnglish))")
+    }
+
     /// Every item that WriteThen has made itself; macOS adds some in its own language.
     private func menusSpeak() {
         var english: [String] = []
         func look(_ menu: NSMenu) {
             for item in menu.items {
-                if item is CommandItem, isEnglish(item.title) { english.append(item.title) }
+                if item is KeyedItem, isEnglish(item.title) { english.append(item.title) }
                 if let sub = item.submenu, sub.name != "Services" { look(sub) }
             }
         }

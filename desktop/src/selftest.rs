@@ -870,9 +870,9 @@ impl Test {
         self.page(&second, "Ctrl+H begins at the words to replace with", field, json!("Replace with:")).await;
         self.picture("find-and-replace").await;
         self.press(&["Escape", "ctrl+shift+s"]).await;
-        self.file_dialog(true).await;
+        self.file_dialog(Some("Save As")).await;
         self.press(&["Escape"]).await;
-        self.file_dialog(false).await;
+        self.file_dialog(None).await;
         self.front(&second).await;
         self.press(&["ctrl+w"]).await;
         let question = "Save changes to the WriteNow document “Untitled” before closing?";
@@ -1224,7 +1224,7 @@ impl Test {
         for shown in [&second, window] {
             says(shown, ["File", "Edit"]).await;
         }
-        title(&second, "Untitled").await;
+        title(&second, "• Untitled").await;
         self.becomes("nothing is kept", None, async || self.app.kept.get(CHOSEN)).await;
         self.press(&["ctrl+w"]).await;
         self.answer(

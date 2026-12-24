@@ -90,6 +90,11 @@ pageTest("a Dutch computer has a page in Dutch, in both looks", async (tab) => {
   // The names of the styles, the date and what Undo says come from the core.
   await tab.page.evaluate(() => window.writethen.act((s) => { s.call("character_style", -1); s.say("key", "Return"); s.call("insert_table", 1, 2, 2); }));
   await look("the table's tools");
+  const inMenu = () => tab.page.locator("#context button").allTextContents();
+  await tab.page.keyboard.press("Shift+F10");
+  await look("the menu in a table");
+  assert.deepEqual((await inMenu()).slice(-4), ["Cellen splitsen in kolommen", "Cellen samenvoegen", "Vulling…", "Randen…"]);
+  await tab.page.keyboard.press("Escape");
   await tab.press("ArrowLeft");
   await everything(tab, look);
   await tab.page.evaluate(() => { document.documentElement.dataset.appearance = "classic"; });
@@ -107,12 +112,15 @@ pageTest("the language is chosen in the preferences, at once and for the next ti
   await tab.field("Language").selectOption({ label: "Nederlands" });
   await tab.answer("OK");
   assert.deepEqual(await bar(tab), DUTCH);
-  assert.equal(await tab.title(), "Naamloos – WriteThen");
+  assert.equal(await tab.title(), "• Naamloos – WriteThen");
+  assert.equal(await tab.page.locator("#menus .name").evaluate((e) => e.innerText.replaceAll("\n", "")), "Naamloos – Bewerkt");
   assert.deepEqual(await wrong(tab), [], "what was open too");
   assert.equal(await tab.page.locator("#find .default").textContent(), "Zoeken");
   assert.equal(await tab.page.locator("#ruler select").evaluate((s) => s.selectedOptions[0].textContent), "Flexibel");
   await tab.menu("Bewerken", "Typen ongedaan maken");
   await tab.shows("");
+  await tab.menu("Bewerken", "Typen opnieuw uitvoeren");
+  await tab.shows("Beans ");
   // The date is in the language too, and the document's own from then on.
   await tab.page.evaluate(() => window.writethen.act((s) => {
     s.call("set_clock", 2027, 3, 1, 9, 5);

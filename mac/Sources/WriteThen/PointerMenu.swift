@@ -63,8 +63,8 @@ extension PageView {
         var items: [NSMenuItem] = []
         let guesses: [String] = controller.session.guesses
         if !guesses.isEmpty {
-            items.append(NSMenuItem(title: "Spelling", action: nil, keyEquivalent: ""))
-            for guess in guesses { items.append(CommandItem(guess) { $0.act { $0.put(guess: guess) } }) }
+            items.append(NSMenuItem(name: "Spelling"))
+            for guess in guesses { items.append(CommandItem(shown: guess) { $0.act { $0.put(guess: guess) } }) }
             items.append(.separator())
         }
         items.append(contentsOf: editing)
@@ -78,14 +78,14 @@ extension PageView {
 
     private var editing: [NSMenuItem] {
         [
-            NSMenuItem(title: "Cut", action: #selector(cut), keyEquivalent: ""),
-            NSMenuItem(title: "Copy", action: #selector(copy(_:)), keyEquivalent: ""),
-            NSMenuItem(title: "Paste", action: #selector(paste), keyEquivalent: ""),
-            NSMenuItem(title: "Clear", action: #selector(delete), keyEquivalent: ""),
+            NSMenuItem(name: "Cut", #selector(cut)),
+            NSMenuItem(name: "Copy", #selector(copy(_:))),
+            NSMenuItem(name: "Paste", #selector(paste)),
+            NSMenuItem(name: "Clear", #selector(delete)),
         ]
     }
 
     private var everything: [NSMenuItem] {
-        [.separator(), NSMenuItem(title: "Select All", action: #selector(selectAll), keyEquivalent: "")]
+        [.separator(), NSMenuItem(name: "Select All", #selector(selectAll))]
     }
 }

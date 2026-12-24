@@ -361,7 +361,7 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
     return title;
   };
   for (const [name, items] of Object.entries(MENUS)) add(bar, name, items);
-  const [nameOf, edited] = [element("span"), element("span", { textContent: " – Edited" })];
+  const [nameOf, edited] = [element("span"), element("span")];
   const about = element("div", { className: "name", ariaHidden: "true" }, nameOf, edited);
   const pops = element("div", { id: "pop-ups", role: "none" });
   bar.append(about, pops);
@@ -375,6 +375,7 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
   });
   const tell = (name, isEdited) => {
     nameOf.textContent = name;
+    edited.textContent = ` – ${say("Edited")}`;
     edited.hidden = !isEdited;
     shows.forEach((show) => show());
   };

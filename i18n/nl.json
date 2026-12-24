@@ -64,6 +64,7 @@
   "Edit": {
     "Edit": ["Bewerken", "Wijzig"],
     "Can't Undo": ["Kan niet ongedaan maken", "Herstel niet mogelijk"],
+    "Can't Redo": ["Kan niet opnieuw uitvoeren", "Opnieuw niet mogelijk"],
     "Undo {1}": ["{1 Step} ongedaan maken", "Herstel {1 step}"],
     "Redo {1}": ["{1 Step} opnieuw uitvoeren", "Opnieuw {1 step}"],
     "Cut": ["Knippen", "Knip"],
@@ -124,7 +125,9 @@
     "Revert [step]": "terugzetten",
     "Scaling [step]": "afbeelding schalen",
     "Cropping [step]": "afbeelding bijsnijden",
-    "Picture Positioning [step]": "afbeelding verschuiven"
+    "Picture Positioning [step]": "afbeelding verschuiven",
+    "Original Size [step]": "oorspronkelijke grootte terugzetten",
+    "Even/Odd Change [step]": "even/oneven wijzigen"
   },
   "Format": {
     "Format": "Opmaak",
@@ -386,7 +389,11 @@
     "Replace, then Find": ["Vervangen, dan zoeken", "Vervang, zoek dan"],
     "Replace All": ["Alles vervangen", "Vervang alles"],
     "Text not found.": "Tekst niet gevonden.",
-    "{1} occurrences were replaced.": "{1} keer vervangen."
+    "Text not found in the selection.": "Tekst niet gevonden in de selectie.",
+    "1 occurrence was replaced.": "1 keer vervangen.",
+    "1 occurrence was replaced in the selection.": "1 keer vervangen in de selectie.",
+    "{1} occurrences were replaced.": "{1} keer vervangen.",
+    "{1} occurrences were replaced in the selection.": "{1} keer vervangen in de selectie."
   },
   "Check Spelling": {
     "Check Spelling": ["Spelling controleren", "Controleer spelling"],
@@ -489,6 +496,14 @@
     "Right [tab]": "Rechts",
     "Decimal [tab]": "Decimaal"
   },
+  "The menu at the pointer": {
+    "Context menu": ["Snelmenu", "Contextueel menu"],
+    "Edit Header": ["Koptekst bewerken", "Wijzig koptekst"],
+    "Edit Footer": ["Voettekst bewerken", "Wijzig voettekst"],
+    "Edit Footnote": ["Voetnoot bewerken", "Wijzig voetnoot"],
+    "Original Size": "Oorspronkelijke grootte",
+    "Spelling": "Spelling"
+  },
   "The table's tools": {
     "Table": "Tabel",
     "Add Columns": ["Kolommen toevoegen", "Voeg kolommen toe"],
@@ -553,6 +568,8 @@
     "Looks like a program of 1990: black and white, with letters of its own.": "Ziet eruit als een programma uit 1990: zwart-wit, met eigen letters.",
     "The page lies on a pattern of dots, in a window with lines in its title.": "De pagina ligt op een stippelpatroon, in een venster met lijnen in de titelbalk.",
     "What you select turns white on black.": "Wat je selecteert, wordt wit op zwart.",
+    "Its keys and its Undo are those of other programs today.": ["Sneltoetsen en Ongedaan maken werken zoals in andere programma’s van nu.", "Sneltoetsen en Herstel werken zoals in andere programma’s van nu."],
+    "Its keys and its Undo are those of WriteNow.": ["Sneltoetsen en Ongedaan maken werken zoals in WriteNow.", "Sneltoetsen en Herstel werken zoals in WriteNow."],
     "Compare Modern and Classic…": ["Modern en Klassiek vergelijken…", "Vergelijk Modern en Klassiek…"],
     "Modern or Classic?": "Modern of Klassiek?",
     "WriteThen comes in two looks. A document is the same in both, line for line and page for page.": "WriteThen heeft twee uiterlijken. In beide is een document tot op de regel hetzelfde.",
@@ -635,6 +652,8 @@
     "What you select turns blue.": "Wat je selecteert, wordt blauw.",
     "The document is a window on a desk, which you drag by its title.": "Het document is een venster op een bureau; je versleept het aan de titel.",
     "At the top right of the window you can go from one to the other whenever you like, or in the menu File, under WriteThen Preferences…": "Wisselen kan altijd: rechtsboven in het venster of in het menu Bestand bij Voorkeuren…",
+    "Edited": "Bewerkt",
+    "The browser does not let WriteThen see the clipboard here. {1} pastes what is on it.": "De browser laat WriteThen hier niet zien wat er op het klembord staat. Met {1} plak je het toch.",
     "WriteThen cannot read the picture on the clipboard.": "WriteThen kan de afbeelding op het klembord niet lezen.",
     "Save changes to the WriteNow document “{1}” before closing?": ["Wijzigingen in het WriteNow-document “{1}” opslaan voor het sluiten?", "Bewaar je de wijzigingen in het WriteNow-document “{1}” voor het sluiten?"],
     "Don’t Save": ["Niet opslaan", "Bewaar niet"],
