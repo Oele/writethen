@@ -27,7 +27,7 @@ pageTest("a screen reader finds the text, line by line, and what is selected", a
   // It stands where the insertion point is, for a magnifier.
   const line = (await tab.view()).lines[1];
   const [canvas, at] = [await tab.page.locator("#view").boundingBox(), await field(tab).boundingBox()];
-  const top = await tab.page.locator("#desk").evaluate((d) => d.scrollTop);
+  const top = await tab.page.evaluate(() => window.writethen.pages.top);
   assert.ok(Math.abs(at.x - canvas.x - line.pieces[0].x) < 2 && Math.abs(at.y + top - canvas.y - line.top) < 2);
 });
 

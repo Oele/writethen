@@ -20,7 +20,7 @@ const paper = (tab) => tab.page.evaluate(() => {
   const pixels = new Uint32Array(canvas.getContext("2d").getImageData(0, 0, width, height).data.buffer);
   const [{ x, width: across }] = view.pages;
   const { caret } = view;
-  const top = document.getElementById("desk").scrollTop;
+  const { top } = window.writethen.pages;
   const rows = [];
   for (let y = 0; y < Math.min(height, 200); y++) {
     const row = Array.from(pixels.subarray(y * width + x, y * width + x + across));

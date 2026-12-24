@@ -91,7 +91,7 @@ pageTest("Print Preview: the magnifier, the hand and the way back", async (tab) 
   await press("Go to the page");
   await sheet(4).click();
   await tab.page.locator("#preview").waitFor({ state: "hidden" });
-  const shown = () => tab.page.locator("#desk").evaluate((desk, page) => desk.scrollTop / page, PAGE);
+  const shown = async () => (await tab.scrolled()) / PAGE;
   await becomes("page 5 in the document", shown, 4);
   await tab.type("#"); // The insertion point stayed on page 12.
   await becomes("typing", async () => (await shown()) > 10, true);

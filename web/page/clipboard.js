@@ -33,9 +33,9 @@ export function buildClipboard(panel, read, focusText) {
     scroller.scrollTo(0, 0);
     if (clip) look();
     canvas.ariaLabel = clip ? clip.json("reading_json").text : "";
-    const { width, height } = view ? viewSize(view) : { width: 1, height: 1 };
+    const { width, height, band } = view ? viewSize(view) : { width: 1, height: 1, band: 0 };
     space.style.width = `${width}px`;
-    space.style.height = `${height}px`;
+    space.style.height = `${height + band}px`;
     // The margins are less interesting than the text.
     const left = Math.min(...(view?.lines ?? []).flatMap((l) => l.pieces.slice(0, 1).map((p) => p.x)));
     scroller.scrollTo(Math.max(Number.isFinite(left) ? left - 14 : 0, 0), Math.max((view?.lines[0]?.top ?? 0) - 4, 0));

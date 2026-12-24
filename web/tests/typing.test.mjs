@@ -31,7 +31,7 @@ pageTest("Show Invisibles draws its signs at the text", async (tab) => {
   /** For each sign whether something is drawn at its place. */
   const drawn = (lines) => tab.page.evaluate((lines) => {
     const canvas = document.getElementById("view");
-    const [scale, top] = [canvas.width / canvas.clientWidth, document.getElementById("desk").scrollTop];
+    const [scale, top] = [canvas.width / canvas.clientWidth, window.writethen.pages.top];
     return lines.map((line) => line.invisibles.map((sign) => {
       const place = [sign.x, line.top + sign.y - top, sign.width, sign.height].map((n) => Math.round(n * scale));
       const { data } = canvas.getContext("2d").getImageData(...place);
@@ -57,7 +57,7 @@ pageTest("what is typed is drawn", async (tab) => {
     const scale = canvas.width / canvas.clientWidth;
     const line = view.lines[0];
     // The canvas shows the part of the page in the window.
-    const [x, y] = [line.pieces[0].x, line.top - document.getElementById("desk").scrollTop].map((n) => n * scale);
+    const [x, y] = [line.pieces[0].x, line.top - window.writethen.pages.top].map((n) => n * scale);
     const { data } = canvas.getContext("2d").getImageData(x, y, 200 * scale, line.height * scale);
     let [dark, tinted] = [0, 0];
     for (let k = 0; k < data.length; k += 4) {
@@ -248,7 +248,7 @@ pageTest("what a reader sees as one character is one for the keys and the mouse"
   /** Where a place in the canvas is in the window. */
   const at = (x, y) => tab.page.evaluate(([x, y]) => {
     const box = document.getElementById("view").getBoundingClientRect();
-    return [box.x + x, box.y + y - document.getElementById("desk").scrollTop];
+    return [box.x + x, box.y + y - window.writethen.pages.top];
   }, [x, y]);
   for (const one of SEVERAL) {
     await tab.press("⌘a");

@@ -32,19 +32,19 @@ const sizes = async (tab) => (await pictures(tab)).map((p) => [p.width, p.height
 /** A place in the document as one in the window. */
 const place = (tab, x, y) => tab.page.evaluate(([x, y]) => {
   const { left, top } = document.getElementById("view").getBoundingClientRect();
-  return [left + x, top + y - document.getElementById("desk").scrollTop];
+  return [left + x, top + y - window.writethen.pages.top];
 }, [x, y]);
 /** The colour drawn at a place in the document. */
 const colour = (tab, x, y) => tab.page.evaluate(([x, y]) => {
   const scale = window.devicePixelRatio || 1;
-  const at = [x, y - document.getElementById("desk").scrollTop].map((n) => n * scale);
+  const at = [x, y - window.writethen.pages.top].map((n) => n * scale);
   return [...document.getElementById("view").getContext("2d").getImageData(...at, 1, 1).data].slice(0, 3).join();
 }, [x, y]);
 
 /** How much of a rectangle of the document is dark, from 0 to 1. */
 const ink = (tab, x, y, width, height) => tab.page.evaluate(([x, y, width, height]) => {
   const scale = window.devicePixelRatio || 1;
-  const at = [x, y - document.getElementById("desk").scrollTop, width, height].map((n) => n * scale);
+  const at = [x, y - window.writethen.pages.top, width, height].map((n) => n * scale);
   const { data } = document.getElementById("view").getContext("2d").getImageData(...at);
   return data.filter((_, i) => i % 4 === 1 && data[i] < 128).length / (data.length / 4);
 }, [x, y, width, height]);

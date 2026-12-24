@@ -40,12 +40,12 @@ function inkEnds(tab) {
   return tab.page.evaluate(() => {
     const { view } = window.writethen;
     const canvas = document.getElementById("view");
-    const [box, desk] = [canvas.getBoundingClientRect(), document.getElementById("desk")];
+    const [box, { top: above }] = [canvas.getBoundingClientRect(), window.writethen.pages];
     const scale = canvas.width / box.width;
     const left = Math.max(0, Math.floor((box.width - view.pages[0].width) / 2));
     const c = canvas.getContext("2d");
     return view.lines.map((line) => {
-      const [top, height] = [Math.round((line.top - desk.scrollTop) * scale), Math.round(line.height * scale)];
+      const [top, height] = [Math.round((line.top - above) * scale), Math.round(line.height * scale)];
       const across = Math.round(view.pages[0].width * scale);
       const { data } = c.getImageData(Math.round(left * scale), top, across, height);
       let end = 0;

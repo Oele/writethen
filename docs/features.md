@@ -284,4 +284,5 @@ WriteNow has none of this but the keys of its commands.
 | Feature | Mac | Linux | Windows | Web | Note |
 |---|---|---|---|---|---|
 | The choice between a Modern and a Classic look | yes | yes | yes | yes | Mac: the menus, the panels to open, save and print, and a window's title, buttons and corners are macOS's in both. |
+| Grey round the pages, also above the first and below the last (Modern) | no | yes | yes | yes | Mac: only beside them and between them. |
 | A thick text cursor (a preference) | yes | yes | yes | yes | |

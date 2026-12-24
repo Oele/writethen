@@ -717,7 +717,7 @@ impl Test {
         // From the first bar's ink to the last one's.
         let seen = "(() => {
             const [line, canvas, scale] = [writethen.view.lines[0], document.getElementById('view'), devicePixelRatio];
-            const [x, y] = [line.pieces[0].x, line.top + line.baseline - 4 - document.getElementById('desk').scrollTop];
+            const [x, y] = [line.pieces[0].x, line.top + line.baseline - 4 - writethen.pages.top];
             const { data } = canvas.getContext('2d').getImageData(x * scale, y * scale, 400 * scale, 1);
             const dark = Array.from({ length: 400 * scale }, (_, k) => k).filter((k) => data[4 * k + 3] > 40 && data[4 * k] < 200);
             return (dark.at(-1) - dark[0]) / scale;

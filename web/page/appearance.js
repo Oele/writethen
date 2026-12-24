@@ -5,10 +5,10 @@
 
 const MODERN = {
   selection: "#b3d0f7", pictures: "rgb(120 170 240 / 45%)", marker: "#2456a6",
-  bar: "#dcdcd7", ink: "#1c1c1a", font: "12px system-ui, sans-serif",
+  bar: "#dcdcd7", ink: "#1c1c1a", font: "12px system-ui, sans-serif", margin: 20,
 };
-/** The selection is inverted, and a line runs round the paper. */
-const CLASSIC = { edge: "#000", marker: "#000", bar: "#fff", ink: "#000", font: '16px "WriteThen Classic", sans-serif' };
+/** The selection is inverted, and a line runs round the paper, which begins at the window's top. */
+const CLASSIC = { margin: 0, edge: "#000", marker: "#000", bar: "#fff", ink: "#000", font: '16px "WriteThen Classic", sans-serif' };
 const root = document.documentElement;
 
 export const look = () => (root.dataset.appearance === "classic" ? CLASSIC : MODERN);

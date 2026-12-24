@@ -37,7 +37,7 @@ const select = (tab, from, to, change) => tab.page.evaluate(async ([from, to]) =
 const call = (tab, name, ...args) => tab.page.evaluate(([name, args]) => window.writethen.act((s) => s.call(name, ...args)), [name, args]);
 const font = (tab, name) => tab.page.evaluate((name) => window.writethen.act((s) => s.say("font", name)), name);
 const press = (tab, ...keys) => tab.page.evaluate((keys) => window.writethen.act((s) => keys.forEach((k) => s.say("key", k))), keys);
-const scroll = (tab, top) => tab.page.evaluate((top) => (document.getElementById("desk").scrollTop = top), top);
+const scroll = (tab, top) => tab.scrollTo(top);
 /** Where something is, with some room round it. */
 async function round(tab, selector, room = 0) {
   const boxes = await tab.page.locator(selector).evaluateAll((all) => all.map((e) => e.getBoundingClientRect().toJSON()));
@@ -58,8 +58,7 @@ async function letter(tab) {
 
 picture("window", { height: 470 }, async (tab) => {
   await letter(tab);
-  await press(tab, "alt+a", "Right");
-  await scroll(tab, 0);
+  await press(tab, "alt+a", "Right", "Home");
 });
 
 picture("letter", { height: 300 }, async (tab) => {

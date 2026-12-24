@@ -112,6 +112,10 @@ export class Tab {
     const name = download.suggestedFilename();
     return { name: WEBKIT && process.platform === "linux" ? name.replaceAll("_", " ") : name, content: await readFile(await download.path()) };
   }
+  /** Scrolls by hand, so that this height in the view is at the window's top. */
+  scrollTo(y) {
+    return this.page.evaluate((y) => (window.writethen.pages.top = y), y);
+  }
   /** Types without the keyboard, for a long text. */
   fill(text) {
     return this.page.evaluate((text) => window.writethen.act((s) => s.say("type", text.replaceAll("\n", "\r"))), text);
@@ -126,6 +130,10 @@ export class Tab {
   /** What the window shows (wt_view_json). */
   view() {
     return this.page.evaluate(() => window.writethen.view);
+  }
+  /** How far the window is scrolled, as the core has it. */
+  async scrolled() {
+    return (await this.told("view_json")).scroll;
   }
   /** The main text, a line to each paragraph. */
   text() {

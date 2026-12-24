@@ -83,7 +83,7 @@ pageTest("Page Setup: Fractional Widths, and letters drawn, clicked and printed 
   const bars = (printed) => tab.page.evaluate(async (printed) => {
     const { drawPrinted } = await import("./draw.js");
     const { view, session } = window.writethen;
-    let [canvas, line, top] = [document.getElementById("view"), view.lines[0], document.getElementById("desk").scrollTop];
+    let [canvas, line, top] = [document.getElementById("view"), view.lines[0], window.writethen.pages.top];
     const scale = printed ? 4 : devicePixelRatio;
     if (printed) {
       const [page] = session.json("print_json").pages;
@@ -106,7 +106,7 @@ pageTest("Page Setup: Fractional Widths, and letters drawn, clicked and printed 
     const { lines: [line] } = await tab.view();
     const at = await tab.page.evaluate(([x, y]) => {
       const { left, top } = document.getElementById("view").getBoundingClientRect();
-      return [left + x, top + y - document.getElementById("desk").scrollTop];
+      return [left + x, top + y - window.writethen.pages.top];
     }, [line.pieces[0].x + x, line.top + 8]);
     await tab.page.mouse.click(...at);
   };

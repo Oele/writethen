@@ -7,8 +7,7 @@ const UNDERLINE = 4, OUTLINE = 8, SHADOW = 16;
 
 const rgb = ([r, g, b]) => `rgb(${r >> 8} ${g >> 8} ${b >> 8})`;
 
-/** The size of everything the view holds, with the band after the last page as between two: how far
-    it can be scrolled. */
+/** The size of everything the view holds, and the `band` that is after the last page as between two. */
 export function viewSize(view) {
   let width = 0, height = 0;
   for (const p of view.pages) {
@@ -16,7 +15,7 @@ export function viewSize(view) {
     height = Math.max(height, p.y + p.height);
   }
   for (const b of view.bars) height = Math.max(height, b.rect.y + b.rect.height);
-  return { width, height: height + (view.bars.length ? 0 : 10) };
+  return { width, height, band: view.bars.length ? 0 : 10 };
 }
 
 /** The pages that a window `height` tall shows, `top` down in the view, as a text to compare: the core gives
@@ -40,7 +39,8 @@ export function drawView(canvas, view, top, width, height, caretOn, pictures) {
   c.translate(0, -top);
   c.fontKerning = "none";
   c.textRendering = "optimizeSpeed";
-  const shown = { top, bottom: top + height };
+  // Nothing is above the first page; WriteNow has a line there, behind the ruler.
+  const shown = { top: Math.max(top, 0), bottom: top + height };
   const visible = (r) => r.y < shown.bottom && r.y + r.height > shown.top;
   const fill = (r) => visible(r) && c.fillRect(r.x, r.y, r.width, r.height);
 

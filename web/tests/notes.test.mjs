@@ -7,7 +7,7 @@ const besides = async (tab) => (await tab.view()).decorations.map((line) => line
 const middle = (tab, line, among = "lines") => tab.page.evaluate(([n, among]) => {
   const { left, top } = document.getElementById("view").getBoundingClientRect();
   const line = window.writethen.view[among][n];
-  return [left + line.pieces.at(-1).x, top + line.top + line.baseline - 3 - document.getElementById("desk").scrollTop];
+  return [left + line.pieces.at(-1).x, top + line.top + line.baseline - 3 - window.writethen.pages.top];
 }, [line, among]);
 
 pageTest("a table in a header is typed in", async (tab) => {
@@ -39,7 +39,7 @@ pageTest("a double click on a header on the page opens it", async (tab) => {
   await tab.type("Head");
   await tab.menu("View", "Document View");
   await tab.press("Home");
-  await becomes("the page's top", () => tab.page.evaluate(() => document.getElementById("desk").scrollTop), 0);
+  await becomes("the page's top", () => tab.scrolled(), 0);
   const at = await middle(tab, (await besides(tab)).indexOf("Head"), "decorations");
   await tab.page.mouse.click(...at);
   await tab.type(" bravo");

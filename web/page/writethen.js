@@ -1,7 +1,8 @@
 // WriteThen in a web page: menus, keys, mouse and dialogs round the core.
 
 import { base64, bytesOf, loadCore } from "./core.js";
-import { drawView, pagesShown, viewSize } from "./draw.js";
+import { buildDesk } from "./desk.js";
+import { drawView } from "./draw.js";
 import {
   TYPES, aboutDialog, alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, dismiss, focusText,
   focusTextAgain, lineDialog, pageDialog, pageSetupDialog, pickFile, preferencesDialog, saveDialog, sizeDialog, tableDialog,
@@ -38,8 +39,8 @@ let unsaved = false; // whether it is one that was made elsewhere and has never 
 let toldChanged = false; // whether the program round the page knows of changes that are not saved
 let view;
 let format;
-let scrolled = 0; // how far the core knows the window to be scrolled
 let caretOn = true;
+const pages = buildDesk(desk, space, () => session);
 /** Whoever asks the computer for less motion has an insertion point that does not blink. */
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 still.addEventListener("change", () => refresh());
@@ -49,13 +50,8 @@ still.addEventListener("change", () => refresh());
 function refresh() {
   const now = new Date();
   session.call("set_clock", now.getFullYear(), now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes());
-  view = session.json("view_json");
+  view = pages.show();
   format = session.json("format_json");
-  const { width, height } = viewSize(view);
-  space.style.width = `${width}px`;
-  document.documentElement.style.setProperty("--paper", space.style.width);
-  space.style.height = `${height}px`;
-  if (view.scroll !== scrolled) desk.scrollTop = scrolled = view.scroll;
   palette.hidden = !view.palette;
   if (view.palette) palette.querySelector("[data-tool='7']").disabled = session.call("chosen_cells") < 2;
   $("name").textContent = name;
@@ -80,19 +76,20 @@ function refresh() {
 /** The field that has the keyboard goes to the insertion point: a screen magnifier shows where that is, and an
     input method opens its window there. */
 function followCaret() {
-  const [{ x, y }, { left, top, right, bottom }] = [canvas, desk].map((e) => e.getBoundingClientRect());
+  const { left, top, right, bottom } = desk.getBoundingClientRect();
   const at = view.caret ?? view.highlight.at(-1);
   if (!at) return;
+  const [x, y] = pages.toScreen(at.x, at.y);
   const within = (n, from, to) => Math.min(Math.max(n, from), to);
-  keys.style.left = `${within(x + at.x, left, right - 1)}px`;
-  keys.style.top = `${within(y + at.y - desk.scrollTop, top, bottom - 1)}px`;
+  keys.style.left = `${within(x, left, right - 1)}px`;
+  keys.style.top = `${within(y, top, bottom - 1)}px`;
 }
 
 function draw() {
   if (over) return;
   const pictures = session.call("graphics_hidden", 1) ? null : (id) => session.picture(id);
   const focused = caretOn && document.activeElement === keys;
-  drawView(canvas, view, desk.scrollTop, space.clientWidth, desk.clientHeight, focused, pictures);
+  drawView(canvas, view, pages.top, space.clientWidth, desk.clientHeight, focused, pictures);
 }
 
 /** Runs one of the core's commands and shows the result. */
@@ -332,10 +329,7 @@ keys.addEventListener("paste", (e) => {
 });
 
 // The mouse.
-const place = (e) => {
-  const r = canvas.getBoundingClientRect();
-  return [e.clientX - r.left, e.clientY - r.top + desk.scrollTop];
-};
+const place = (e) => pages.fromScreen(e.clientX, e.clientY);
 canvas.addEventListener("pointerdown", (e) => {
   if (e.button !== 0) return;
   e.preventDefault();
@@ -374,20 +368,13 @@ canvas.addEventListener("lostpointercapture", () => clearInterval(following));
 canvas.addEventListener("pointerup", () => act((s) => s.call("release")));
 
 desk.addEventListener("scroll", () => {
-  const pages = () => pagesShown(view, scrolled, desk.clientHeight);
-  const before = pages();
-  scrolled = desk.scrollTop;
-  session.call("set_scroll", scrolled);
-  if (pages() !== before) view = session.json("view_json");
+  view = pages.scroll();
   draw();
   followCaret();
   showRuler(format, space.getBoundingClientRect().left);
 });
 // After the menus and the ruler are there.
-const resized = new ResizeObserver(() => {
-  session.call("set_window_height", desk.clientHeight);
-  refresh();
-});
+const resized = new ResizeObserver(() => refresh());
 document.fonts.addEventListener("loadingdone", draw);
 keys.addEventListener("focus", draw);
 keys.addEventListener("blur", draw);
@@ -411,8 +398,7 @@ function put(next, title, own) {
   spelling.ready(session);
   merging.ready();
   applyPreferences(session);
-  session.call("set_window_height", desk.clientHeight);
-  desk.scrollTop = scrolled = 0;
+  pages.reset();
   refresh();
   focusText();
 }
@@ -900,7 +886,7 @@ recovery = buildRecovery({
 resized.observe(desk);
 refresh();
 focusText();
-window.writethen = { get session() { return session; }, get view() { return view; }, act, clipboard };
+window.writethen = { get session() { return session; }, get view() { return view; }, act, clipboard, pages };
 const asked = await host?.opened();
 if (asked?.back) await recovery.bring(asked.back);
 // A window that was opened for a file is of no use without it.
