@@ -65,6 +65,7 @@ final class UnsavedTests: XCTestCase {
         copy = nil
         // Killed before there was anything.
         copy = try UnsavedCopy(in: copies, name: "Untitled", file: nil)
+        try Data("half".utf8).write(to: copy!.url.appendingPathExtension("new"))
         copy = nil
         // Of a later version, and broken.
         for (name, about) in [("later", #"{"format":2,"name":"Plan","pages":[]}"#), ("broken", "{")] {

@@ -49,6 +49,8 @@ public final class UnsavedCopy: @unchecked Sendable {
     deinit { close(lock) }
 
     private static func aboutFile(_ url: URL) -> URL { url.deletingPathExtension().appendingPathExtension("json") }
+    /// What is being written. A program that is killed meanwhile leaves it.
+    private static func newFile(_ url: URL) -> URL { url.appendingPathExtension("new") }
 
     /// A place for the copy of another document; `file` is the one it was saved in.
     public init(in folder: URL, name: String, file: URL?) throws {
@@ -109,7 +111,7 @@ public final class UnsavedCopy: @unchecked Sendable {
 
     /// Writes it anew, whole or not at all. It takes as long as the disk needs: not for the main queue.
     public func keep(_ document: Data) throws {
-        let beside = url.appendingPathExtension("new")
+        let beside = Self.newFile(url)
         defer {
             unlink(beside.path)
             // It may have been given up meanwhile.
@@ -142,6 +144,7 @@ public final class UnsavedCopy: @unchecked Sendable {
 
     public static func remove(_ url: URL) {
         trying(url, false)
+        unlink(newFile(url).path)
         unlink(url.path)
         unlink(aboutFile(url).path)
     }
