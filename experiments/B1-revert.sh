@@ -1,9 +1,10 @@
 #!/bin/bash
 # B1: File ▸ Revert to Saved and Revert to Backup, and what the disk holds. A new document, "One " typed,
-# is saved as "B1 <variant>" (all but unsaved); then the steps. WriteNow asks nothing. Pictures
+# is saved as "B1 <variant>" (all but unsaved and never); then the steps. WriteNow asks nothing. Pictures
 # B1-<variant>-<step>: the window or the File menu held open; the files on the Mac's disk go to
 # docs/B1/<variant>.list, the file at the end to <variant>.wn.
 #   unsaved    nothing saved: the menu; typed: the menu
+#   never      nothing saved, "One " typed: Revert to Saved, the menu, ⌘Z, ⌘Z
 #   once       after the first save: the menu, Revert to Backup, the menu
 #   twice      "Two " typed, ⌘S; the same, and Revert once more
 #   thrice     "Two ", ⌘S, "Three ", ⌘S; the same
@@ -35,19 +36,20 @@ variant() {
   local c; name=$1; shift
   if [ "$ONLY" != "  " ] && [[ "$ONLY" != *" $name "* ]]; then return; fi
   "$H/wn" stop > /dev/null; "$H/wn" start > /dev/null; m close; m new; sleep 0.5
-  if [ "$name" != unsaved ]; then
+  if [ "$name" != unsaved ] && [ "$name" != never ]; then
     m type "One "; sleep 0.5
     "$H/savedoc" "B1 $name" "$OUT/$name.first" > /dev/null || echo "$name: not saved"
   fi
   for c in "$@"; do eval "$c"; sleep 0.5; done
   "$PY" "$H/getfile" --list > "$OUT/$name.list" || true
-  [ "$name" = unsaved ] || "$PY" "$H/getfile" "B1 $name" "$OUT/$name.wn" > /dev/null || echo "$name: no file"
+  [ "$name" = unsaved ] || [ "$name" = never ] || "$PY" "$H/getfile" "B1 $name" "$OUT/$name.wn" > /dev/null || echo "$name: no file"
   echo "$name done"
 }
 mkdir -p "$OUT"
 TWO='m type "Two "; save'
 THREE='m type "Three "; save'
 variant unsaved 'menu menu' 'm type "One "' 'menu typed'
+variant never 'm type "One "' 'revert done' 'menu after' 'm key alt+z; sleep 1; shot undone' 'm key alt+z; sleep 1; shot redone'
 variant once 'menu menu' 'revert done' 'menu after'
 variant twice "$TWO" 'menu menu' 'revert done' 'menu after' 'revert done2' 'menu after2'
 variant thrice "$TWO" "$THREE" 'menu menu' 'revert done' 'menu after' 'revert done2' 'menu after2'

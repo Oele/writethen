@@ -106,8 +106,8 @@ pub struct WtSession(Session<ShellMetrics>, Pictures, Document, Kept);
 /// shell has a copy of.
 #[derive(Default)]
 struct Kept {
-    /// Where the selection was when the document was saved last; None for one never saved, which has
-    /// nothing to go back to.
+    /// Where the selection was when the document was saved last; None for one never saved, which goes
+    /// back to what it began as (B1 never).
     saved: Option<Selection>,
     /// The document as it was saved the time before, and its selection then.
     backup: Option<(Document, Selection)>,
@@ -2128,7 +2128,7 @@ pub unsafe extern "C" fn wt_brought_back(session: *mut WtSession, file: *const u
 pub unsafe extern "C" fn wt_revert_item(session: *mut WtSession) -> i32 {
     let changed = unsafe { wt_changed(session) };
     match unsafe { session.as_ref() } {
-        Some(WtSession(_, _, _, kept)) if kept.saved.is_some() && changed => 1,
+        Some(WtSession(_, _, _, kept)) if changed && !kept.brought_back => 1,
         Some(WtSession(_, _, _, kept)) if kept.saved.is_some() && kept.backup.is_some() => 2,
         _ => 0,
     }
@@ -2144,8 +2144,8 @@ pub unsafe extern "C" fn wt_revert(session: *mut WtSession) {
     let item = unsafe { wt_revert_item(session) };
     let Some(WtSession(s, _, saved, kept)) = (unsafe { session.as_mut() }) else { return };
     match (item, kept.saved, &kept.backup) {
-        (1, Some(at), _) => {
-            s.revert(saved.clone(), at);
+        (1, at, _) => {
+            s.revert(saved.clone(), at.unwrap_or(Selection::caret(Position::new(0, 0))));
             *saved = s.document();
         }
         (2, _, Some((backup, at))) => s.revert(backup.clone(), *at),
@@ -2853,9 +2853,14 @@ mod tests {
         let c = |s: &str| CString::new(s).unwrap();
         let a = wt_session_new(metrics());
         unsafe {
-            wt_type(a, c("One").as_ptr());
+            // Never saved: to the empty document, and back with Undo.
             assert_eq!(wt_revert_item(a), 0);
+            wt_type(a, c("One").as_ptr());
+            assert_eq!(wt_revert_item(a), 1);
             wt_revert(a);
+            assert_eq!((take(wt_export(a, 0)), wt_revert_item(a)), (String::new(), 0));
+            assert_eq!(wt_key(a, c("alt+z").as_ptr()), 0);
+            assert_eq!(take(wt_export(a, 0)), "One");
             wt_saved(a);
             assert_eq!(wt_revert_item(a), 2);
             wt_type(a, c(" Two").as_ptr());
