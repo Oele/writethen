@@ -162,6 +162,5 @@ WriteThen reads what WriteNow 4 made of these files (O1 and O2, 86 documents, an
 - The words marked *unknown* above, the flag 0x08 of index entries before all.
 - What a column break was in WriteNow 2.2, if it had one: no old document has shown one.
 - Whether it is the number of columns or their width that gives headers without a ruler a margin of a sixteenth of the column: the documents with one column all had one of 530 points or more, those with more columns had 306 or less.
-- The tab with a leader (0xfa here, 0xfb in WriteNow 3 and 4): WriteNow 4 draws it, in its own sample documents too. WriteThen reads it as a plain tab and loses the leader. How WriteNow 4 makes one is not known.
 - Whether WriteNow 4 takes an old document as the data document of a merge or for Insert Document/Graphic…; WriteThen does.
 

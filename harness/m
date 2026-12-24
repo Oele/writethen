@@ -25,6 +25,8 @@
 #   m pick X Y X2 Y2         press on a pop-up menu in a dialog, glide to the item at X2,Y2, release
 #   m key KEY...             xdotool key names; alt = Command, e.g. alt+a is Command-A
 #   m type TEXT              type text
+#   m lead [MOD+Tab] KEY...  press Tab, or Tab with MOD, then the keys while Tab is held, and let go of
+#                            it: how a tab gets a leader. The key "wait" holds Tab for 1.5 seconds
 #   m new                    File > New, waiting until the empty window is drawn (no window open before)
 #   m close                  File > Close of a document without unsaved changes, waiting until it is gone
 #   m discard                the same as closeany
@@ -45,7 +47,7 @@ PY=${WRITETHEN_PYTHON:-python3}
 cmd=$1; shift
 if [ -n "${M_LOG:-}" ]; then
   case $cmd in
-    type|key|click|dclick|tclick|sclick|drag|drag2|jump|ddrag|menu|submenu|osubmenu|color|pick) printf '%s\t%s\n' "$cmd" "$*" >> "$M_LOG";;
+    type|key|click|dclick|tclick|sclick|drag|drag2|jump|ddrag|menu|submenu|osubmenu|color|pick|lead) printf '%s\t%s\n' "$cmd" "$*" >> "$M_LOG";;
     dragshot) printf 'drag\t%s %s %s %s\n' "$1" "$2" "$3" "$4" >> "$M_LOG";;
   esac
 fi
@@ -142,6 +144,15 @@ case $cmd in
       keys+=("$k")
     done
     xdotool key --delay 80 "${keys[@]}";;
+  lead)
+    mod=; case ${1:-} in *+Tab) mod=${1%+Tab}; shift;; esac
+    trap 'xdotool keyup Tab' EXIT
+    if [ -n "$mod" ]; then xdotool keydown "$mod"; sleep 0.05; fi
+    xdotool keydown Tab; sleep 0.15
+    if [ -n "$mod" ]; then xdotool keyup "$mod"; sleep 0.05; fi
+    for k in "$@"; do
+      if [ "$k" = wait ]; then sleep 1.5; else xdotool key --delay 40 "$k"; sleep 0.15; fi
+    done;;
   new) # File > New, and wait until the new, empty window is drawn: typing earlier loses the
     # first characters. Expects no document window open before.
     xdotool key --delay 80 alt+n

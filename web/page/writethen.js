@@ -111,8 +111,18 @@ keys.addEventListener("keydown", (e) => {
     return;
   }
   e.preventDefault();
-  act((s) => s.say("key", shortcut));
+  act((s) => {
+    if (key === "Tab" && !e.repeat) s.call("hold_tab", 0);
+    s.say("key", shortcut);
+    if (key === "Tab") s.call("hold_tab", 1);
+  });
 });
+// A character typed before the Tab key is let go is that tab's leader (spec/keyboard.md). While
+// Command is held a Mac does not tell that another key is let go.
+const letTabGo = () => session.call("hold_tab", 0);
+keys.addEventListener("keyup", (e) => e.key === "Tab" && letTabGo());
+keys.addEventListener("keydown", (e) => e.key === "Meta" && letTabGo());
+keys.addEventListener("blur", letTabGo);
 keys.addEventListener("input", (e) => {
   if (e.isComposing) return;
   const text = keys.value;

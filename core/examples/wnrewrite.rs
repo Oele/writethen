@@ -12,7 +12,8 @@
 //! and footer, which no marker brings in, so WriteNow prints them but its Header/Footer View
 //! stays disabled (V2). `--odd-header TEXT` adds a header for odd pages only, brought in by a
 //! marker at the start of the text, as Insert New Header there with Even unchecked makes it
-//! (V6). `--marks` gives text in `<bold italic 18|...>` that format. `--fractional` turns Page Setup's Fractional Widths on, `--columns N` sets Page
+//! (V6). `--marks` gives text in `<bold italic 18|...>` that format, and the tabs in `<fill=.|...>` a
+//! leader of full stops. `--fractional` turns Page Setup's Fractional Widths on, `--columns N` sets Page
 //! Setup's Number of Columns, `--wrap N` its Page Wrap Factor in points. With
 //! $WRITETHEN_LAB set, the heights the index blocks record come from the lab's screen font
 //! metrics; otherwise from a rough guess. `--older` writes WriteNow 2.2 instead of 4. The window's place
@@ -114,15 +115,30 @@ fn set_place(p: &mut Paragraph, word: &str) {
     }
 }
 
-/// Text in `<bold italic 18|...>` gets that font, size and styles, the marks go.
+/// Text in `<bold italic 18|...>` gets that font, size and styles, the marks go; the tabs in
+/// `<fill=.|...>` get that leader, or a space with `fill=space`.
 fn format_marks(p: &mut Paragraph) {
     while let Some(from) = p.text().find('<') {
         let Some((name, rest)) = p.text()[from + 1..].split_once('|') else { return };
         let Some(len) = rest.find('>') else { return };
-        let Some(format) = format_named(name, p.format_at(from + 1)) else { return };
+        let words = || name.split(' ');
+        let look = words().filter(|w| !w.starts_with("fill=")).collect::<Vec<_>>().join(" ");
+        let fill = words().find_map(|w| w.strip_prefix("fill="));
+        let fill = fill.and_then(|f| if f == "space" { Some(' ') } else { f.chars().next() });
+        let before = p.format_at(from + 1).clone();
+        let format = if look.is_empty() { Some(before) } else { format_named(&look, &before) };
+        let Some(format) = format else { return };
         let start = from + 1 + name.len() + 1;
         p.delete(start + len..start + len + 1);
         p.change_format(start..start + len, |_| format.clone());
+        if let Some(fill) = fill {
+            let tabs: Vec<usize> =
+                p.text()[start..start + len].match_indices('\t').map(|t| start + t.0).collect();
+            for at in tabs {
+                p.delete(at..at + 1);
+                p.insert_leader(at, fill, &format);
+            }
+        }
         p.delete(from..start);
     }
 }

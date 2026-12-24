@@ -43,6 +43,12 @@ pub trait Metrics {
         false
     }
 
+    /// The advance width of the font's widest character: a tab's leader stands once in each such
+    /// width (LD2).
+    fn widest(&self, format: &CharFormat) -> f64 {
+        (0x20..=0xff).map(|b| self.advance(format, crate::mac_roman::decode_byte(b))).fold(0.0, f64::max)
+    }
+
     /// How far text in `format` reaches above and below its baseline, in pixels.
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
         let size = f64::from(format.size);
@@ -65,6 +71,9 @@ impl<T: Metrics + ?Sized> Metrics for &T {
     }
     fn field(&self, c: char) -> Option<String> {
         (**self).field(c)
+    }
+    fn widest(&self, format: &CharFormat) -> f64 {
+        (**self).widest(format)
     }
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
         (**self).vertical(format)
@@ -89,6 +98,9 @@ impl<T: Metrics + ?Sized> Metrics for Box<T> {
     }
     fn field(&self, c: char) -> Option<String> {
         (**self).field(c)
+    }
+    fn widest(&self, format: &CharFormat) -> f64 {
+        (**self).widest(format)
     }
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
         (**self).vertical(format)
@@ -126,6 +138,9 @@ impl<M: Metrics> Metrics for Widths<M> {
     fn field(&self, c: char) -> Option<String> {
         self.metrics.field(c)
     }
+    fn widest(&self, format: &CharFormat) -> f64 {
+        self.metrics.widest(format)
+    }
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
         self.metrics.vertical(format)
     }
@@ -143,6 +158,9 @@ impl<M: Metrics> Metrics for OnPaper<M> {
     }
     fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
         self.0.fractional_advance(format, c)
+    }
+    fn widest(&self, format: &CharFormat) -> f64 {
+        self.0.widest(format)
     }
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
         self.0.vertical(format)
@@ -176,6 +194,9 @@ impl Metrics for Unnumbered<'_> {
         } else {
             self.0.fractional_advance(format, c)
         }
+    }
+    fn widest(&self, format: &CharFormat) -> f64 {
+        self.0.widest(format)
     }
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
         self.0.vertical(format)
@@ -230,6 +251,9 @@ impl Metrics for Shown<'_> {
     }
     fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
         self.wide(c, |c| self.metrics.fractional_advance(format, c))
+    }
+    fn widest(&self, format: &CharFormat) -> f64 {
+        self.metrics.widest(format)
     }
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
         self.metrics.vertical(format)
@@ -312,6 +336,8 @@ impl Frame {
 pub struct Line {
     pub range: Range<usize>,
     pub edges: Vec<(usize, f64)>,
+    /// What fills the room of its tabs.
+    pub leaders: Vec<Leader>,
     /// The top of the line, from the top of its paragraph.
     pub top: f64,
     pub height: f64,
@@ -319,6 +345,33 @@ pub struct Line {
     pub baseline: f64,
     /// The edges in and at the end of italic text.
     pub slants: Vec<Slant>,
+}
+
+/// What fills the room of the tab at byte `at`: its leader, once in every `step` pixels (LD2). Where it
+/// stands goes by the place on the paper, which a line in a column or in a table's cell does not know.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Leader {
+    pub at: usize,
+    pub room: f64,
+    /// The advance width of the font's widest character.
+    pub step: f64,
+    /// The first one stands further than this from the tab's start: half of what the leader leaves
+    /// free of its step.
+    pub gap: f64,
+}
+
+impl Leader {
+    /// Where the leader stands when the tab starts at `x`, and the steps count from `origin`: so
+    /// those of lines below each other are in columns. The last one's step ends before the text
+    /// after the tab.
+    pub fn places(&self, x: f64, origin: f64) -> Vec<f64> {
+        if self.step < 1.0 {
+            return Vec::new();
+        }
+        let first = ((x + self.gap - origin) / self.step).floor() + 1.0;
+        let place = |k| origin + (first + f64::from(k)) * self.step;
+        (0..).map(place).take_while(|at| at + self.step < x + self.room).collect()
+    }
 }
 
 /// A character edge after an italic character, in byte `at`: the insertion point and the ends of
@@ -434,7 +487,11 @@ pub fn lay_out(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame) -> Vec<Line>
         let top = lines.last().map_or(0.0, |l: &Line| l.top + l.height);
         let (height, baseline) = line_height(p, metrics, start..end);
         let slants = slants(p, metrics, &edges);
-        lines.push(Line { range: start..end, edges, top, height, baseline, slants });
+        // In the window, not on paper, a leader also fills the rest of a line; there one more fits
+        // that ends on the right margin (LD2 stops).
+        let rest = (filled && !metrics.on_paper()).then_some(frame.right + 1.0);
+        let leaders = leaders(p, metrics, &edges, rest);
+        lines.push(Line { range: start..end, edges, leaders, top, height, baseline, slants });
         // A tab that takes the rest of the line has an empty line after it (L17 breaks).
         if end >= text.len() && !filled {
             break;
@@ -628,6 +685,22 @@ fn lay_line(
     let counted = start + shown.len();
     align(text, &mut edges, counted, frame.right - hang - tab, p.format.alignment, last(end));
     (end, edges, filled)
+}
+
+/// The leaders in a line's tabs. `rest` is where the room of the last one ends if it takes the rest of
+/// the line.
+fn leaders(p: &Paragraph, metrics: &dyn Metrics, edges: &[(usize, f64)], rest: Option<f64>) -> Vec<Leader> {
+    let mut out = Vec::new();
+    for (i, edge) in edges.windows(2).enumerate() {
+        let [(at, from), (_, to)] = *edge else { continue };
+        let Some(leader) = p.leader_at(at) else { continue };
+        let to = rest.filter(|_| i + 2 == edges.len()).unwrap_or(to);
+        let format = format_of(p, at);
+        let step = metrics.widest(format);
+        let gap = (step - metrics.advance(format, leader)) / 2.0;
+        out.push(Leader { at, room: to - from, step, gap });
+    }
+    out
 }
 
 /// The edges after italic characters among a line's.
@@ -866,6 +939,9 @@ pub struct ScreenMetrics {
     bitmaps: HashMap<(i32, u16, u8), (u32, Vec<i32>)>,
     /// (family, size, style) to the bitmap font's ascent and descent.
     bitmap_vertical: HashMap<(i32, u16, u8), (i32, i32)>,
+    /// (family, size, style) to what the font says its widest character is; at size 0 in the
+    /// outline font's units.
+    widest: HashMap<(i32, u16, u8), i32>,
     /// (family, style) to the units per em and the advance of each code from 0.
     outlines: HashMap<(i32, u8), (f64, Vec<i32>)>,
     /// (family, style) to the units per em, ascender and descender (negative).
@@ -912,6 +988,9 @@ impl ScreenMetrics {
                     let key = (n(1), n(2) as u16, n(3) as u8);
                     m.bitmaps.insert(key, (n(7) as u32, list(8)));
                     m.bitmap_vertical.insert(key, (n(4), n(5)));
+                }
+                Some(&"widest") if f.len() > 4 => {
+                    m.widest.insert((n(1), n(2) as u16, n(3) as u8), n(4));
                 }
                 Some(&"vertical") if f.len() > 5 => {
                     m.outline_vertical.insert((n(1), n(2) as u8), (f64::from(n(3)), n(4), n(5)));
@@ -968,6 +1047,16 @@ impl ScreenMetrics {
         let Some(extras) = self.extras.get(&family) else { return 0.0 };
         let sum: i32 = (0..7).filter(|b| added & (1 << b) != 0).filter_map(|b| extras.get(b + 1)).sum();
         f64::from(sum) * f64::from(size) / 4096.0
+    }
+
+    /// How much wider the styles `added` make a character without Fractional Widths.
+    fn added(&self, family: i32, size: u16, added: u8) -> f64 {
+        let flags = self.flags.get(&family).copied().unwrap_or(WHOLE_EXTRAS);
+        if flags & WHOLE_EXTRAS == 0 && flags & OWN_EXTRAS != 0 {
+            (self.own_extra(family, size, added) + 0.5).floor()
+        } else {
+            whole_extra(added)
+        }
     }
 
     /// Ascent and descent of the font of exactly this style at this size, like `width`.
@@ -1029,18 +1118,28 @@ impl Metrics for ScreenMetrics {
         (f64::from(ascent), f64::from(descent))
     }
 
+    /// What the bitmap font says its widest character is, or the outline font, rounded up; the
+    /// styles add to it what they add to a character (LD2).
+    fn widest(&self, format: &CharFormat) -> f64 {
+        let Some(&family) = self.families.get(&format.font) else { return 0.0 };
+        let wanted = width_styles(format);
+        let (style, bitmap) = self.drawn(family, format.size, wanted);
+        let of = |size: u16| self.widest.get(&(family, size, style)).copied().map_or(0.0, f64::from);
+        let font = if bitmap {
+            of(format.size)
+        } else {
+            let upem = self.outlines.get(&(family, style)).map_or(1.0, |o| o.0);
+            (of(0) * f64::from(format.size) / upem).ceil()
+        };
+        font + self.added(family, format.size, wanted & !style)
+    }
+
     fn advance(&self, format: &CharFormat, c: char) -> f64 {
         let Some((family, code)) = self.family_and_code(format, c) else { return 0.0 };
         let wanted = width_styles(format);
         let drawn = self.drawn(family, format.size, wanted);
-        let added = wanted & !drawn.0;
-        let flags = self.flags.get(&family).copied().unwrap_or(WHOLE_EXTRAS);
-        let extra = if flags & WHOLE_EXTRAS == 0 && flags & OWN_EXTRAS != 0 {
-            (self.own_extra(family, format.size, added) + 0.5).floor()
-        } else {
-            whole_extra(added)
-        };
-        self.width(family, format.size, drawn, code, false) + extra
+        self.width(family, format.size, drawn, code, false)
+            + self.added(family, format.size, wanted & !drawn.0)
     }
 
     fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
@@ -1540,9 +1639,86 @@ pub(crate) mod tests {
                 if let Some(last) = pages.last_mut().and_then(|p| p.last_mut()) {
                     last.2.push_str(&crate::mac_roman::decode(&text));
                 }
+            } else if let (Some(open), Some(close)) = (line.find('<'), line.rfind('>'))
+                && let Ok(text) = (open + 1..close)
+                    .step_by(2)
+                    .map(|i| u8::from_str_radix(line.get(i..i + 2).unwrap_or(""), 16))
+                    .collect::<Result<Vec<u8>, _>>()
+                && let Some(last) = pages.last_mut().and_then(|p| p.last_mut())
+            {
+                // Text with characters beyond ASCII is in hexadecimal.
+                last.2.push_str(&crate::mac_roman::decode(&text));
             }
         }
         pages
+    }
+
+    /// LD2 places, small: dots in Geneva 12, 3 pixels wide and 15 apart.
+    #[test]
+    fn a_leader_stands_in_columns() {
+        let leader = |room: f64| Leader { at: 0, room, step: 15.0, gap: 6.0 };
+        let places = |from: f64, to: f64| leader(to - from).places(from, 0.0);
+        assert_eq!(places(107.0, 216.0), [120.0, 135.0, 150.0, 165.0, 180.0, 195.0]);
+        assert_eq!(places(107.0, 225.0).last(), Some(&195.0));
+        assert_eq!(places(107.0, 226.0).last(), Some(&210.0));
+        assert_eq!(places(97.0, 216.0).first(), Some(&105.0));
+        assert_eq!(places(102.0, 216.0).first(), Some(&120.0));
+        assert!(places(72.0, 105.0).is_empty());
+        assert!(Leader { step: 0.0, ..leader(100.0) }.places(0.0, 0.0).is_empty(), "a font without widths");
+    }
+
+    /// LD2: where WriteNow printed the leaders of tabs. LaserWriter 8 gets a leader as one string, a
+    /// space after each character, and it counts the steps from the edge of the part of the paper
+    /// that the printer can print on, 30 points in.
+    #[test]
+    fn lab_leaders_ld2() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let Ok(entries) = std::fs::read_dir(lab.join("docs/LD2")) else { return };
+        let mut failures = Vec::new();
+        let mut seen = 0;
+        for path in entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "ps")) {
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            let doc = crate::wn::read(&std::fs::read(path.with_extension("wn")).unwrap()).unwrap();
+            let ps = crate::mac_roman::decode(&std::fs::read(&path).unwrap());
+            let mut printed: Vec<(f64, usize)> = Vec::new();
+            for (x, _, text) in printed_lines(&ps).into_iter().flatten() {
+                let chars: Vec<char> = text.chars().collect();
+                let leader =
+                    chars.len().is_multiple_of(2) && chars.chunks(2).all(|c| c[1] == ' ' && c[0] == chars[0]);
+                if leader && !chars.is_empty() {
+                    printed.push((x + 30.0, chars.len() / 2));
+                }
+            }
+            let mut ours: Vec<(f64, usize, String)> = Vec::new();
+            for page in crate::print::print(&doc, &metrics) {
+                let mut lines: Vec<_> = page.lines.iter().collect();
+                lines.sort_by(|a, b| a.top.total_cmp(&b.top));
+                for line in lines {
+                    for l in &line.leaders {
+                        let x = line.edges.iter().find(|e| e.0 == l.at).unwrap().1;
+                        let places = l.places(x, 30.0);
+                        if let Some(first) = places.first() {
+                            let text = doc.body.paragraphs[line.paragraph].text();
+                            ours.push((*first, places.len(), format!("{text:?} from {x}: {l:?}")));
+                        }
+                    }
+                }
+            }
+            seen += ours.len();
+            if ours.len() != printed.len() {
+                failures.push(format!("{name}: {} leaders printed, ours {}", printed.len(), ours.len()));
+            }
+            for (theirs, ours) in printed.iter().zip(&ours) {
+                if *theirs != (ours.0, ours.1) {
+                    failures.push(format!("{name}: {theirs:?}, ours {ours:?}"));
+                }
+            }
+        }
+        eprintln!("compared {seen} printed leaders");
+        assert!(failures.is_empty(), "{} of {seen}:\n{}", failures.len(), failures.join("\n"));
     }
 
     /// P2: what WriteNow printed with LaserWriter 8 to PostScript. Every line starts at the

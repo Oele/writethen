@@ -686,13 +686,17 @@ impl<'a> Encoder<'a> {
                         self.char_record(b, tables, &run.format, char_style, para_style);
                     }
                     self.first = false;
-                    match &run.graphic {
-                        Some(g) => text.char_indices().for_each(|(i, _)| {
+                    match (&run.graphic, run.leader) {
+                        (Some(g), _) => text.char_indices().for_each(|(i, _)| {
                             self.seek(p, at + i, "", b);
                             let number = tables.picture(g);
                             record(&mut b.bytes, record_kind::GRAPHIC, &g.to_record(number));
                         }),
-                        None => {
+                        (None, Some(leader)) => text.char_indices().for_each(|(i, _)| {
+                            self.seek(p, at + i, "", b);
+                            record(&mut b.bytes, record_kind::LEADER, &[leader_byte(leader)]);
+                        }),
+                        (None, None) => {
                             self.seek(p, at, text, b);
                             put_text(&mut b.bytes, text);
                         }
@@ -729,6 +733,7 @@ impl<'a> Encoder<'a> {
 
 mod record_kind {
     pub const TABLE: u8 = 0xfa;
+    pub const LEADER: u8 = 0xfb;
     pub const GRAPHIC: u8 = 0xfe;
 }
 
@@ -742,6 +747,11 @@ fn cell_fields(kind: u8, f: &CellFormat, r: &CellRect, tables: &mut Tables) -> V
     }
     v.extend(&f.rest[6..]);
     v
+}
+
+/// The byte for the character that fills a tab's room.
+pub(crate) fn leader_byte(leader: char) -> u8 {
+    mac_roman::encode_char(leader).unwrap_or(b'?')
 }
 
 pub(crate) fn put_text(out: &mut Vec<u8>, text: &str) {
@@ -1053,6 +1063,32 @@ mod tests {
         for data in [&new, &text, &opened, &cured] {
             assert_eq!(flags(data), [[0, 0]; 2]);
         }
+    }
+
+    /// Tabs with a leader, plain ones between them, also at a block's end and in characters that a
+    /// file escapes.
+    #[test]
+    fn leaders_are_read_back() {
+        let mut doc = Document::from_text("Alpha\tbravo\rcharlie", false);
+        let bold = CharFormat { bold: true, ..CharFormat::default() };
+        for (p, at, leader, format) in [
+            (0, 0, '.', CharFormat::default()),
+            (0, 1, '-', CharFormat::default()),
+            (0, 4, '•', bold),
+            (1, 7, '\u{f8ff}', CharFormat::default()),
+            (1, 8, 'Ò', CharFormat::default()),
+            (1, 9, '\r', CharFormat::default()),
+        ] {
+            doc.body.insert_leader(crate::document::Position::new(p, at), leader, &format);
+        }
+        let again = round_trip(&doc);
+        assert_eq!(again.body, round_trip(&again).body);
+        let leaders = |d: &Document| -> Vec<Vec<Option<char>>> {
+            let of = |p: &Paragraph| p.text().char_indices().map(|(i, _)| p.leader_at(i)).collect();
+            d.body.paragraphs.iter().map(of).collect()
+        };
+        assert_eq!((again.body.text(), leaders(&again)), (doc.body.text(), leaders(&doc)));
+        assert_eq!(leaders(&doc)[1][7..], [Some('\u{f8ff}'), Some('Ò'), Some('\r')]);
     }
 
     /// DD1, WP1: the selection's place, in every paragraph of a text with styles, breaks, pictures and

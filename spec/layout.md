@@ -90,6 +90,21 @@ Experiment L7 (each variant run once) drags the default stops at 1.5" and 2" off
 
 Text at a centre, right or decimal stop moves left as it grows, until it reaches the tab, and a character fits as long as the text so moved ends before the right margin (L17 tabs2: at a centre stop 1/2" before the margin, the first two words of a long text stand centred on the stop and the rest is on the next lines). The spaces where the line breaks do not count in the text's width; spaces before a tab, at the paragraph's end or right after the tab do. A decimal stop aligns on the first full stop, wherever it is ("Mr. 12.5", "12.34.56", "abc.def"), and not on a comma: "1234,56" stands as at a right stop (L17 tabs).
 
+### Leaders (LD2)
+
+A tab can have a character that fills its room (LD1, [keyboard.md](keyboard.md)). LD2 opened 13 documents that WriteThen had written, with 450 leaders in all, photographed them and printed them; each once.
+
+- The leader stands once in every *step*, which is as wide as the font says its widest character is: 15 pixels in Geneva 12, 12 in Times 12, 7 in Monaco 12. For a bitmap font that is the number in its header, for a TrueType size the one in its hhea table, scaled and rounded up (Geneva 13: 18, Geneva 36: 48). The styles add to it what they add to a character: 1 for bold, outline and extend, 2 for shadow, 1 less for condense (styles). It does not depend on the leader (signs), nor on Fractional Widths (f-fonts, f-sizes, f-stops).
+- The steps count from the left edge of the paper, not from the tab, the margin, the column (cols) or the cell (LD1 cell2, cell3), so the leaders of lines below each other are in columns. Each stands at the left of its step.
+- The first one stands further from the tab's start than half of what the leader leaves free of its step: more than 6 pixels for a full stop in Geneva 12, 3 of 15 wide, and more than 2 for a "W" (starts: from every pixel of a step, in six fonts and sizes).
+- The last one's step ends before the text after the tab, and not right at it: before a tab stop at 225 the last full stop is at 195, before one at 226 at 210 (places, starts). A room smaller than that stays empty (small).
+- A tab that takes the rest of a line that has no stop has its leader up to the right margin, there also in a step that ends on the margin, but on paper it has none (stops).
+- In centred and right-aligned paragraphs, where a tab is a space, a leader has no room (aligned; LD1 center, right).
+- The leader is in the tab's own font, size, colour and style: raised it stands higher, and the underlining of an underlined one goes on from the first to the end of the last one's step (styles).
+- On paper the steps count from the left edge of what the printer can print on, 30 points in from the paper's with LaserWriter 8. Where 30 is no whole number of steps, the leaders stand elsewhere than in the window. WriteThen's pages have no such edge, so there they count from the paper's.
+
+The core has all 450 where WriteNow printed them, first place and number, when it counts from 30 points; the places in the window were compared in the photographs.
+
 ## Alignment
 
 Measured in screenshots and, in L17 (align, align2, halves, tabs3, justify), on paper: F2's centred and right-aligned "Alpha bravo charlie." (124 pixels wide, one line, each run once) and L2's justified paragraph, compared word by word with the same lines left-aligned in L1.
@@ -157,4 +172,5 @@ One height is fickle (L17 heights, spaces). Where a line ends at a space of anot
 
 - Whether a picture between italic and plain text keeps the italic text's room.
 - A missing character in a TrueType size; how the widths of sizes above 24 points without a bitmap font, where hdmx has no entry, are rounded.
+- Where leaders stand in a window that is scrolled sideways, and in the Header/Footer and Footnote views.
 - Whether WriteNow uses printer metrics anywhere (it has a LaserWriter 8 chosen in the lab).

@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use crate::document::{Break, Document, Story, Table, special};
 use crate::format::Rgb;
-use crate::layout::{Frame, Line, Metrics, OnPaper, Widths, lay_out_in};
+use crate::layout::{Frame, Leader, Line, Metrics, OnPaper, Widths, lay_out_in};
 use crate::paginate::{ColumnLine, PageFrame, RULE_ABOVE_NOTES, paginate};
 use crate::view::{self, Piece};
 
@@ -118,12 +118,48 @@ pub struct PrintedLine {
     pub range: Range<usize>,
     /// Each character edge's byte offset and its position from the paper's left edge.
     pub edges: Vec<(usize, f64)>,
+    pub leaders: Vec<Leader>,
     /// The line is its paragraph's last.
     pub last: bool,
     /// Points from the paper's top edge.
     pub top: f64,
     pub height: f64,
     pub baseline: f64,
+}
+
+impl PrintedLine {
+    /// A laid-out line at `top`, `shift` points to the right.
+    pub(crate) fn new(
+        part: Part,
+        (paragraph, line, last): (usize, &Line, bool),
+        top: f64,
+        shift: f64,
+    ) -> PrintedLine {
+        PrintedLine {
+            part,
+            paragraph,
+            range: line.range.clone(),
+            edges: line.edges.iter().map(|&(at, x)| (at, x + shift)).collect(),
+            leaders: line.leaders.clone(),
+            last,
+            top,
+            height: line.height,
+            baseline: line.baseline,
+        }
+    }
+
+    /// The line as the layout gave it, but at the top of nothing and without its slants.
+    pub(crate) fn laid(&self) -> Line {
+        Line {
+            range: self.range.clone(),
+            edges: self.edges.clone(),
+            leaders: self.leaders.clone(),
+            top: 0.0,
+            height: self.height,
+            baseline: self.baseline,
+            slants: Vec::new(),
+        }
+    }
 }
 
 /// One printed page: its number and its lines, header first, then the main text, then the
@@ -183,16 +219,9 @@ pub fn table_cells(
         let (dx, dy) = (left + crate::table::INSET, top + crate::table::INSET);
         for (k, lines) in layout.paragraphs.iter().enumerate() {
             for (l, line) in lines.iter().enumerate() {
-                out.push(PrintedLine {
-                    part: Part::Cell(paragraph, c),
-                    paragraph: k,
-                    range: line.range.clone(),
-                    edges: line.edges.iter().map(|&(at, e)| (at, e + dx)).collect(),
-                    last: l + 1 == lines.len(),
-                    top: dy + layout.tops[k] + line.top,
-                    height: line.height,
-                    baseline: line.baseline,
-                });
+                let top = dy + layout.tops[k] + line.top;
+                let line = (k, line, l + 1 == lines.len());
+                out.push(PrintedLine::new(Part::Cell(paragraph, c), line, top, dx));
             }
         }
     }
@@ -327,7 +356,6 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
             for window in windows.iter().filter(|w| w.page == k) {
                 // A column's lines lie its number of column widths to the right (P12).
                 let shift = window.column as f64 * column_width;
-                let shifted = |edges: &[(usize, f64)]| edges.iter().map(|&(at, x)| (at, x + shift)).collect();
                 for n in window.lines.clone() {
                     let top = window.line_y(n, column[n].top);
                     let (paragraph, line) = match &body[n] {
@@ -339,34 +367,18 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
                             continue;
                         }
                     };
-                    lines.push(PrintedLine {
-                        part: Part::Body,
-                        paragraph,
-                        range: line.range.clone(),
-                        edges: shifted(&line.edges),
-                        last: body.get(n + 1).is_none_or(|next| {
-                            next.paragraph() != paragraph || matches!(next, Item::Table(_))
-                        }),
-                        top,
-                        height: line.height,
-                        baseline: line.baseline,
-                    });
+                    let last = body
+                        .get(n + 1)
+                        .is_none_or(|next| next.paragraph() != paragraph || matches!(next, Item::Table(_)));
+                    lines.push(PrintedLine::new(Part::Body, (paragraph, line, last), top, shift));
                 }
                 if let Some(mut y) = window.notes_top {
                     rule = rule.or(Some(y - RULE_ABOVE_NOTES));
                     for part in &window.notes {
                         let story = story_lines(&doc.footnotes[part.note], doc, metrics);
                         for (paragraph, last, line) in story.skip(part.lines.start).take(part.lines.len()) {
-                            lines.push(PrintedLine {
-                                part: Part::Footnote(part.note),
-                                paragraph,
-                                range: line.range.clone(),
-                                edges: shifted(&line.edges),
-                                last,
-                                top: y,
-                                height: line.height,
-                                baseline: line.baseline,
-                            });
+                            let note = Part::Footnote(part.note);
+                            lines.push(PrintedLine::new(note, (paragraph, &line, last), y, shift));
                             y += line.height;
                         }
                     }
@@ -387,8 +399,8 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
             }
             let number = k + usize::from(doc.numbering.first_page);
             let shift = doc.paper.shift(number).as_points();
-            for (_, x) in lines.iter_mut().flat_map(|l| &mut l.edges) {
-                *x += shift;
+            for line in &mut lines {
+                line.edges.iter_mut().for_each(|(_, x)| *x += shift);
             }
             for b in &mut boxes {
                 b.x += shift;
@@ -426,16 +438,7 @@ pub(crate) fn band(
     let mut y = 0.0;
     for (paragraph, last, line) in story_lines(story, doc, metrics) {
         if y < height {
-            out.push(PrintedLine {
-                part,
-                paragraph,
-                range: line.range.clone(),
-                edges: line.edges.clone(),
-                last,
-                top: top + y,
-                height: line.height,
-                baseline: line.baseline,
-            });
+            out.push(PrintedLine::new(part, (paragraph, &line, last), top + y, 0.0));
         }
         y += line.height;
     }
@@ -465,14 +468,7 @@ pub fn pieces(doc: &Document, page: &PrintedPage, line: &PrintedLine, metrics: &
             Part::Cell(p, c) => doc.body.notes_before(p, Some(c)) + story.notes_before(line.paragraph, None),
             _ => 0,
         };
-    let laid = Line {
-        range: line.range.clone(),
-        edges: line.edges.clone(),
-        top: 0.0,
-        height: line.height,
-        baseline: line.baseline,
-        slants: Vec::new(),
-    };
+    let laid = line.laid();
     let auto = doc.numbering.auto_notes;
     view::pieces(paragraph, &laid, line.last, |c| match c {
         c if markers && special::is_marker(c) => Some(String::new()),
@@ -651,8 +647,12 @@ mod tests {
                     rows(n, page.map(|(x, y, t)| (x + 30.0, y + 31.0, t, false)))
                 })
                 .collect();
-            // The driver prints these from the Symbol font, which holds them for every font.
-            let without = |s: String| s.replace(['°', '±', '≤', '≥', '÷', '≠', '∞'], "").replace('µ', "m");
+            // The driver prints these from the Symbol font, which holds them for every font, at codes
+            // that are other characters in Mac Roman.
+            let symbols = [('°', '∞'), ('≤', '£'), ('÷', '∏'), ('≠', 'π'), ('∞', '•'), ('µ', 'm')];
+            let driven = |s: String| -> String {
+                s.chars().map(|c| symbols.iter().find(|(a, _)| *a == c).map_or(c, |(_, b)| *b)).collect()
+            };
             let fickle = |line: &PrintedLine| {
                 let p = &doc.body.paragraphs[line.paragraph];
                 let shown = p.text()[line.range.clone()].trim_end_matches(' ').len();
@@ -674,7 +674,7 @@ mod tests {
                         let raised = pieces.first().map_or(0, |p| p.format.vertical.shift());
                         let y = line.top + line.baseline - f64::from(raised);
                         let fickle = fickle(line);
-                        pieces.into_iter().map(move |p| (p.x, y, without(p.text), fickle))
+                        pieces.into_iter().map(move |p| (p.x, y, driven(p.text), fickle))
                     });
                     let mut rows = rows(n, parts);
                     // The driver prints a long row of em dashes some other way.

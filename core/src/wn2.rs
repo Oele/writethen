@@ -13,7 +13,7 @@ use crate::session::ViewKind;
 use crate::style::style_bits;
 use crate::units::Twips;
 use crate::wn::{self, Block, ReadError, record};
-use crate::wn_write::{para_fields, print_record, put_text, record};
+use crate::wn_write::{leader_byte, para_fields, print_record, put_text, record};
 
 /// The two copies of the header, and how long each is. The blocks follow them.
 const HEADERS: [usize; 2] = [0x008, 0x104];
@@ -378,8 +378,7 @@ impl Texts<'_> {
                         self.char_record(&mut out, state);
                     }
                     match (b, f) {
-                        // What fills the tab's room is not in the model.
-                        (old::LEADER, _) => out.push(b'\t'),
+                        (old::LEADER, _) => record(&mut out, record::LEADER, f),
                         (record::GRAPHIC, &[h0, h1, w0, w1, ref pict @ ..]) => {
                             let (height, width) =
                                 (u16::from_be_bytes([h0, h1]), u16::from_be_bytes([w0, w1]));
@@ -732,9 +731,12 @@ impl Encoder {
             let text = &p.text()[at..at + run.len];
             at += run.len;
             flags |= self.chars(&mut out, &run.format);
-            match &run.graphic {
-                None => put_text(&mut out, text),
-                Some(g) => text.chars().for_each(|_| {
+            match (&run.graphic, run.leader) {
+                (None, Some(leader)) => {
+                    text.chars().for_each(|_| record(&mut out, old::LEADER, &[leader_byte(leader)]))
+                }
+                (None, None) => put_text(&mut out, text),
+                (Some(g), _) => text.chars().for_each(|_| {
                     // As large as it is drawn: a part cut off comes back (O1, rightin).
                     let [top, left, bottom, right] = g.picture();
                     let size = [bottom - top, right - left].map(|n| (n.max(1.0) as u16).to_be_bytes());
@@ -817,6 +819,9 @@ mod tests {
         }
         let graphic = Graphic::new(100, 60, vec![0, 0xf7, 0xff, 0xf0, 7]);
         doc.body.insert_graphic(Position::new(1, 0), Arc::new(graphic), &plain);
+        for leader in ['.', '.', '•', '\r', '\u{f8ff}'] {
+            doc.body.insert_leader(Position::new(3, 2), leader, &plain);
+        }
         let p = &mut doc.body.paragraphs;
         p[1].format = ParaFormat {
             left_margin: Twips::points(100),
@@ -980,7 +985,7 @@ mod tests {
                     let record = g.to_record(0);
                     lines.push(format!("{:?} {:?}", &record[..24], g.pict()));
                 }
-                let runs = p.runs().iter().map(|r| (r.len, &r.format, r.graphic.is_some()));
+                let runs = p.runs().iter().map(|r| (r.len, &r.format, r.graphic.is_some(), r.leader));
                 let runs: Vec<_> = runs.collect();
                 lines.push(format!("{n}: {:?} {runs:?} {:?}", p.text(), (&p.format, p.break_before, p.keep)));
             }

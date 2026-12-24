@@ -23,7 +23,12 @@ const HIGH: [char; 128] = [
 
 /// Decodes Mac OS Roman bytes. Every byte has a character, so this cannot fail.
 pub fn decode(bytes: &[u8]) -> String {
-    bytes.iter().map(|&b| if b < 0x80 { char::from(b) } else { HIGH[usize::from(b - 0x80)] }).collect()
+    bytes.iter().map(|&b| decode_byte(b)).collect()
+}
+
+/// The character a Mac OS Roman byte stands for.
+pub fn decode_byte(b: u8) -> char {
+    if b < 0x80 { char::from(b) } else { HIGH[usize::from(b - 0x80)] }
 }
 
 /// Encodes one character, or `None` if Mac OS Roman has no such character.

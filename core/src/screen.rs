@@ -263,16 +263,12 @@ impl PageView {
                     let story = print::story_lines(&doc.footnotes[part.note], doc, metrics);
                     let mut out = Vec::new();
                     for (paragraph, last, line) in story.skip(part.lines.start).take(part.lines.len()) {
-                        out.push(PrintedLine {
-                            part: Part::Footnote(part.note),
-                            paragraph,
-                            range: line.range.clone(),
-                            edges: line.edges.clone(),
-                            last,
-                            top: y,
-                            height: line.height,
-                            baseline: line.baseline,
-                        });
+                        out.push(PrintedLine::new(
+                            Part::Footnote(part.note),
+                            (paragraph, &line, last),
+                            y,
+                            0.0,
+                        ));
                         y += line.height;
                     }
                     add(shift, out);
@@ -301,15 +297,7 @@ impl PageView {
                             &doc.body.paragraphs[p].table_before.as_ref().expect("a table").cells[c].story
                         }
                     };
-                    let laid = crate::layout::Line {
-                        range: line.range.clone(),
-                        edges: line.edges.clone(),
-                        top: 0.0,
-                        height: line.height,
-                        baseline: line.baseline,
-                        slants: Vec::new(),
-                    };
-                    icons = crate::view::icons(&story.paragraphs[line.paragraph], &laid, |_| true);
+                    icons = crate::view::icons(&story.paragraphs[line.paragraph], &line.laid(), |_| true);
                     for icon in &mut icons {
                         icon.rect.x += shift;
                     }

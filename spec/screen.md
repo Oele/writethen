@@ -68,7 +68,7 @@ MK1 (each of twelve variants once, Geneva 12) made a document with one marker or
 View ▸ Show Invisibles (⌘;; the item then reads Hide Invisibles) shows spaces, tabs and paragraph ends; it is independent of Show Markers and both can be on. MK2 (once) and MK3 (four variants once each, Geneva 12 and 36) photographed it. Nothing it shows takes room: the text stays where it was.
 
 - A space: a dot of one pixel in the middle of the space (half its width, rounded down, from its start), 3 pixels above the baseline, in 12 and 36 point alike.
-- A tab: a bracket open at the top, from 2 pixels after the tab's start to 2 pixels before its end, 3 rows tall with its bottom on the row above the baseline, drawn in 50 % grey (every other pixel). A tab of a pixel showed nothing.
+- A tab: a bracket open at the top, from 2 pixels after the tab's start to 2 pixels before its end, 3 rows tall with its bottom on the row above the baseline, drawn in 50 % grey (every other pixel). A tab of a pixel showed nothing. A tab with a leader has both, the bracket and its leader (LD1 signs, once).
 - A paragraph end: a bent arrow pointing left, 9 pixels wide and 8 tall, its tip a pixel after the paragraph's text and its bottom on the row above the baseline, the same in 36 point. The last paragraph, which has no paragraph mark in the file, shows it too, and an empty paragraph shows it at the line's start.
 
 The core's view gives each sign's place (`view::Invisible`); in the five documents photographed, every sign is where WriteNow drew it.

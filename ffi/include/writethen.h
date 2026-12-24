@@ -49,6 +49,10 @@ WtSession *wt_session_open_text(const char *text, int32_t line_breaks, WtMetrics
 void wt_session_free(WtSession *session);
 
 void wt_type(WtSession *session, const char *text);
+/* The Tab key is held from now on (after "Tab" through wt_key), or with 0 it is let go or the window
+   loses the keyboard. The first character typed while it is held fills that tab's room, a leader, and
+   each further one that of a tab more. */
+void wt_hold_tab(WtSession *session, int32_t held);
 /* Key names as the lab harness logs them: "Left", "shift+Right", "alt+z" (alt = Command,
    super = Option). 0, or -1 for a key the core does not know. */
 int32_t wt_key(WtSession *session, const char *key);

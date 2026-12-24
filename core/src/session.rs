@@ -226,6 +226,8 @@ pub struct Session<M: Metrics> {
     /// time (H2 mixed).
     pub line: HorizontalLine,
     pub line_open: bool,
+    /// Whether the Tab key is held: what is typed meanwhile gives tabs their leaders (LD1).
+    pub tab_held: bool,
     /// The mouse button is down: what [`Self::extend_view`] does then is a drag, else a
     /// Shift-click.
     pressed: bool,
@@ -567,6 +569,7 @@ impl<M: Metrics> Session<M> {
             scaling: None,
             line: HorizontalLine::default(),
             line_open: false,
+            tab_held: false,
             table_dialog: None,
             borders_dialog: None,
             marked: None,
@@ -3330,8 +3333,8 @@ impl<M: Metrics> Session<M> {
             let mut pieces = Vec::new();
             for p in &story.paragraphs {
                 let cells = p.table_before.iter().flat_map(|t| &t.cells);
-                pieces.extend(cells.flat_map(|c| &c.story.paragraphs).map(|q| (q.text().to_owned(), true)));
-                pieces.push((p.text().to_owned(), true));
+                pieces.extend(cells.flat_map(|c| &c.story.paragraphs).map(|q| (q.counted_text(), true)));
+                pieces.push((p.counted_text(), true));
             }
             pieces
         };
@@ -4281,8 +4284,12 @@ impl<M: Metrics> Session<M> {
     }
 
     /// Types text over the selection. Straight quotes become curly ones, as WriteNow's Smart
-    /// Quotes (on in a new document) makes them.
+    /// Quotes (on in a new document) makes them. While Tab is held, the text gives tabs their leaders.
     pub fn type_text(&mut self, text: &str) {
+        if self.tab_held { self.type_leaders(text) } else { self.type_usual(text) }
+    }
+
+    fn type_usual(&mut self, text: &str) {
         if self.find.front {
             self.find_field().push_str(text);
             return;
@@ -4340,6 +4347,47 @@ impl<M: Metrics> Session<M> {
         text.chars().for_each(|c| self.put(c, None));
         self.finish();
         self.typing_open = true;
+    }
+
+    /// Types text while the Tab key is still held (LD1): right after a tab its first character
+    /// becomes that tab's leader, which fills its room, and each further one that of a tab more
+    /// (three, word). Anywhere else, as after Tab went to the next cell, it is typed as usual
+    /// (cell, left).
+    fn type_leaders(&mut self, text: &str) {
+        for c in text.chars() {
+            let at = self.selection.active;
+            let line = self.story.paragraphs.get(at.paragraph).map_or("", |p| p.text());
+            let after_tab = self.selection.is_empty() && line[..at.offset].ends_with('\t');
+            let elsewhere = self.find.front
+                || self.alert.is_some()
+                || self.page_dialog.is_some()
+                || self.table_dialog.is_some()
+                || self.style_dialog.is_some();
+            if elsewhere || !after_tab || c == '\t' {
+                self.type_usual(c.encode_utf8(&mut [0; 4]));
+                continue;
+            }
+            let place = self.place_in_window();
+            self.begin_typing();
+            let (tab, format) = (at.offset - 1, self.typing_format());
+            // A space becomes a non-breaking one (space).
+            let leader = if c == ' ' { '\u{a0}' } else { c };
+            let paragraph = &mut self.story.paragraphs[at.paragraph];
+            let end = if paragraph.leader_at(tab).is_none() {
+                let own = paragraph.format_after(tab).clone();
+                paragraph.delete(tab..at.offset);
+                paragraph.insert_leader(tab, leader, &own);
+                at.offset
+            } else {
+                paragraph.insert_leader(at.offset, leader, &format);
+                at.offset + 1
+            };
+            self.selection = Selection::caret(Position::new(at.paragraph, end));
+            self.typing = Some(format);
+            self.finish();
+            self.typing_open = true;
+            self.keep_place(place);
+        }
     }
 
     /// In a table: what is typed or inserted goes into one cell.
@@ -4710,6 +4758,10 @@ impl<M: Metrics> Session<M> {
         if matches!(self.target, Part::Cell(..)) && matches!(key, "Tab" | "shift+Tab") {
             self.tab_to_cell(key == "shift+Tab");
             self.show_line();
+            return Ok(());
+        }
+        // Only there does it repeat while it is held (LD1 holdtab, cellhold).
+        if self.tab_held && name == "Tab" {
             return Ok(());
         }
         if key == "alt+shift+t" {
@@ -5533,6 +5585,22 @@ impl<M: Metrics> Session<M> {
                     self.key(key)?;
                 }
             }
+            // Tab, or Tab with another key, and what is pressed before it is let go (LD1).
+            "lead" => {
+                let mut keys = args.split(' ').filter(|k| !k.is_empty()).peekable();
+                self.key(keys.next_if(|k| k.ends_with("+Tab")).unwrap_or("Tab"))?;
+                self.tab_held = true;
+                let mut keys = keys.filter(|key| *key != "wait");
+                let pressed = keys.try_for_each(|key| match typed_by(key) {
+                    Some(c) => {
+                        self.type_text(c.encode_utf8(&mut [0; 4]));
+                        Ok(())
+                    }
+                    None => self.key(key),
+                });
+                self.tab_held = false;
+                pressed?;
+            }
             // The Change Case dialog's buttons (E4).
             "click" if self.change_case_dialog => {
                 let case = match (n(0)?, n(1)?) {
@@ -5924,6 +5992,22 @@ pub fn smart_quote(before: Option<char>, c: char) -> char {
     }
 }
 
+/// The character a key types, by its name in the harness's logs.
+fn typed_by(key: &str) -> Option<char> {
+    let (shift, name) = key.strip_prefix("shift+").map_or((false, key), |name| (true, name));
+    let mut letters = name.chars();
+    Some(match (key, letters.next(), letters.next()) {
+        ("period", ..) => '.',
+        ("minus", ..) => '-',
+        ("space", ..) => ' ',
+        ("super+8", ..) => '•',
+        ("shift+super+k", ..) => '\u{f8ff}',
+        (_, Some(letter), None) if shift => letter.to_ascii_uppercase(),
+        (_, Some(letter), None) => letter,
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6031,6 +6115,35 @@ mod tests {
         assert_eq!((cells(&s).len(), s.undo_item()), (4, "Undo Duplicate Row".to_owned()));
         s.undo();
         assert_eq!(cells(&s), ["a", ""]);
+    }
+
+    /// LD1: what is typed while Tab is held gives tabs their leaders; a held Tab repeats in a cell only.
+    #[test]
+    fn a_held_tab_gets_a_leader() {
+        let mut s = Session::new(ScreenMetrics::default());
+        let leaders = |s: &Session<ScreenMetrics>| -> Vec<Option<char>> {
+            let doc = s.document();
+            let p = &doc.body.paragraphs[0];
+            p.text().char_indices().filter(|(_, c)| *c == '\t').map(|(i, _)| p.leader_at(i)).collect()
+        };
+        s.apply("lead\tperiod minus").unwrap();
+        s.apply("type\t.").unwrap();
+        assert_eq!((s.story.text(), leaders(&s)), ("\t\t.".to_owned(), vec![Some('.'), Some('-')]));
+        assert_eq!((s.count().words, s.count().characters), (0, 2), "Count… passes over them");
+        s.key("BackSpace").unwrap();
+        s.key("BackSpace").unwrap();
+        assert_eq!(leaders(&s), [Some('.')]);
+        assert_eq!(s.undo_item(), "Undo Typing");
+        s.undo();
+        assert_eq!(s.story.text(), "");
+        for key in ["Tab", "Tab", "Tab"] {
+            s.key(key).unwrap();
+            s.tab_held = true;
+        }
+        assert_eq!(leaders(&s), [None], "it does not repeat");
+        s.tab_held = false;
+        s.key("Tab").unwrap();
+        assert_eq!(leaders(&s), [None, None]);
     }
 
     /// WP1: a document opens where its window was, or as near as there is something.
@@ -6836,6 +6949,81 @@ mod tests {
         assert!(seen >= 159, "only {seen} logs replayed");
         assert!(unsupported.is_empty(), "not replayable:\n{}", unsupported.join("\n"));
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// Replays LD1's logs, characters typed while Tab is held, and compares the tabs and their
+    /// leaders, in cells and headers too, with the documents WriteNow saved. Not the logs that use
+    /// what the replay does not know, and the one where Tab repeats.
+    #[test]
+    fn lab_replay_leaders() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let shown = |story: &Story| -> String {
+            let paragraph = |p: &Paragraph| -> String {
+                let leader = |i| p.leader_at(i).map(|l| format!("<{l}>")).unwrap_or_default();
+                p.text().char_indices().map(|(i, c)| format!("{c}{}", leader(i))).collect()
+            };
+            let cells = |p: &Paragraph| -> String {
+                let cells = p.table_before.iter().flat_map(|t| &t.cells);
+                cells.flat_map(|c| &c.story.paragraphs).map(|p| paragraph(p) + "|").collect()
+            };
+            story.paragraphs.iter().map(|p| cells(p) + &paragraph(p) + "\n").collect()
+        };
+        let all = |doc: &Document| -> Vec<String> {
+            std::iter::once(&doc.body).chain(doc.headers.iter().skip(1)).map(shown).collect()
+        };
+        let Ok(entries) = std::fs::read_dir(lab.join("docs/LD1")) else { return };
+        let (mut failures, mut seen) = (Vec::new(), 0);
+        for path in entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "log"))
+        {
+            let Ok(saved) = std::fs::read(path.with_extension("wn")) else { continue };
+            let name = path.file_stem().unwrap().to_string_lossy();
+            if matches!(&*name, "count" | "find" | "cellhold" | "holdx") {
+                continue;
+            }
+            let mut session = Session::new(&metrics);
+            let log = std::fs::read_to_string(&path).unwrap();
+            seen += 1;
+            if let Err(e) = log.lines().try_for_each(|line| session.apply(line)) {
+                failures.push(format!("{name}: {e}"));
+                continue;
+            }
+            let (want, got) = (all(&crate::wn::read(&saved).unwrap()), all(&session.document()));
+            if got != want {
+                failures.push(format!("{name}:\n  WriteNow {want:?}\n  ours     {got:?}"));
+            }
+        }
+        eprintln!("replayed {seen} logs with leaders");
+        assert!(failures.is_empty(), "of {seen} differ:\n{}", failures.join("\n"));
+    }
+
+    /// LD1: where the dots of a tab without a stop stand in the cells of a table, measured in the shots,
+    /// and in the main text.
+    #[test]
+    fn lab_leaders_on_screen() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let row = |from: i32, to: i32| (from..=to).step_by(15).map(f64::from).collect::<Vec<_>>();
+        for (name, want) in [
+            ("dot", row(180, 405)),
+            ("over", row(120, 120)),
+            ("cellopt", row(105, 135)),
+            ("cell2", row(195, 225)),
+            ("cell3", row(285, 330)),
+            ("center", Vec::new()),
+        ] {
+            let Ok(log) = std::fs::read_to_string(lab.join(format!("docs/LD1/{name}.log"))) else { continue };
+            let mut session = Session::new(&metrics);
+            log.lines().try_for_each(|line| session.apply(line)).unwrap();
+            let view = session.view();
+            let drawn = view.lines.iter().flat_map(|l| &l.pieces).flat_map(crate::view::Piece::drawn);
+            let dots: Vec<f64> = drawn.filter(|p| p.text == ".").map(|p| p.x).collect();
+            assert_eq!(dots, want, "{name}");
+        }
     }
 
     /// Replays the ruler's experiments (R2, R3) and compares each paragraph's ruler and text with the

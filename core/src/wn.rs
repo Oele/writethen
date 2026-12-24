@@ -300,8 +300,7 @@ pub(crate) mod record {
     /// A table's start (1), a cell's (2) or the table's end (0) (T1).
     pub const TABLE: u8 = 0xfa;
     pub const GRAPHIC: u8 = 0xfe;
-    /// A tab whose room is filled with a character, the record's one byte (O2): in documents
-    /// WriteNow 3 wrote.
+    /// A tab whose room is filled with a character, the record's one byte (O2, LD1).
     pub const LEADER: u8 = 0xfb;
     /// Bytes from here up start a record.
     pub const FIRST_START: u8 = 0xf8;
@@ -867,8 +866,12 @@ pub(crate) fn story(
                             *p = s.insert(*p, special::field(n).encode_utf8(&mut [0; 4]), &format);
                         }
                     }
-                    // What fills it is not in the model.
-                    record::LEADER => *p = s.insert(*p, "\t", &format),
+                    record::LEADER => {
+                        *p = match mac_roman::decode(&fields).chars().next() {
+                            Some(leader) => s.insert_leader(*p, leader, &format),
+                            None => s.insert(*p, "\t", &format),
+                        }
+                    }
                     record::GRAPHIC => {
                         if let Some(g) = Graphic::from_record(&fields, pictures) {
                             *p = s.insert_graphic(*p, Arc::new(g), &format);

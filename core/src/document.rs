@@ -16,11 +16,13 @@ pub struct Run {
     pub format: CharFormat,
     /// The picture its characters, each a `special::GRAPHIC`, stand for.
     pub graphic: Option<Arc<Graphic>>,
+    /// The character that fills the room of its characters, which are tabs (LD1).
+    pub leader: Option<char>,
 }
 
 impl Run {
     fn text(len: usize, format: CharFormat) -> Run {
-        Run { len, format, graphic: None }
+        Run { len, format, graphic: None, leader: None }
     }
 }
 
@@ -223,6 +225,11 @@ impl Paragraph {
         self.insert_run(at, &s, run);
     }
 
+    /// Puts a tab at `at` whose room is filled with `leader`.
+    pub fn insert_leader(&mut self, at: usize, leader: char, format: &CharFormat) {
+        self.insert_run(at, "\t", Run { leader: Some(leader), ..Run::text(1, format.clone()) });
+    }
+
     /// Puts another picture in the place of the one that starts at `at`.
     pub fn set_graphic(&mut self, at: usize, graphic: Arc<Graphic>) {
         let mut end = 0;
@@ -235,17 +242,33 @@ impl Paragraph {
         }
     }
 
+    /// The run of the character that starts at `at`.
+    fn run_at(&self, at: usize) -> Option<&Run> {
+        let mut end = 0;
+        self.runs.iter().find(|run| {
+            end += run.len;
+            at < end
+        })
+    }
+
     /// The picture that starts at `at`.
     pub fn graphic_at(&self, at: usize) -> Option<&Arc<Graphic>> {
-        let mut end = 0;
-        self.runs
-            .iter()
-            .find(|run| {
-                end += run.len;
-                at < end
-            })?
-            .graphic
-            .as_ref()
+        self.run_at(at)?.graphic.as_ref()
+    }
+
+    /// The character that fills the room of the tab that starts at `at`.
+    pub fn leader_at(&self, at: usize) -> Option<char> {
+        self.run_at(at)?.leader
+    }
+
+    /// The text without its tabs that have a leader: Count… passes over them (LD1).
+    pub fn counted_text(&self) -> String {
+        let mut at = 0;
+        let runs = self.runs.iter().map(|run| {
+            at += run.len;
+            if run.leader.is_some() { "" } else { &self.text[at - run.len..at] }
+        });
+        runs.collect()
     }
 
     fn insert_run(&mut self, at: usize, s: &str, run: Run) {
@@ -459,7 +482,13 @@ impl Paragraph {
                 continue;
             }
             match merged.last_mut() {
-                Some(last) if last.format == run.format && last.graphic == run.graphic => last.len += run.len,
+                Some(last)
+                    if last.format == run.format
+                        && last.graphic == run.graphic
+                        && last.leader == run.leader =>
+                {
+                    last.len += run.len
+                }
                 _ => merged.push(run),
             }
         }
@@ -762,6 +791,12 @@ impl Story {
     pub fn insert_graphic(&mut self, at: Position, graphic: Arc<Graphic>, format: &CharFormat) -> Position {
         self.paragraphs[at.paragraph].insert_graphic(at.offset, graphic, format);
         Position::new(at.paragraph, at.offset + special::GRAPHIC.len_utf8())
+    }
+
+    /// Puts a tab at `at` whose room is filled with `leader`; returns the position after it.
+    pub fn insert_leader(&mut self, at: Position, leader: char, format: &CharFormat) -> Position {
+        self.paragraphs[at.paragraph].insert_leader(at.offset, leader, format);
+        Position::new(at.paragraph, at.offset + 1)
     }
 
     /// Deletes from `from` to `to`, joining paragraphs when the range spans paragraph marks.

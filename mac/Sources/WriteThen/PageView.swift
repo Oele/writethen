@@ -114,6 +114,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     /// The window has got or lost the keyboard.
     func keyboardChanged() {
+        controller?.session.holdTab(false)
         needsDisplay = true
         restartCaret()
     }
@@ -124,6 +125,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     override func resignFirstResponder() -> Bool {
+        controller?.session.holdTab(false)
         needsDisplay = true
         return true
     }
@@ -223,10 +225,26 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
             return
         }
         if composed.isEmpty, let name = name(of: event) {
-            controller?.act { if !$0.key(name) { NSSound.beep() } }
+            let tab = event.specialKey == .tab || event.specialKey == .backTab
+            controller?.act {
+                if tab, !event.isARepeat { $0.holdTab(false) }
+                if !$0.key(name) { NSSound.beep() }
+                if tab { $0.holdTab(true) }
+            }
         } else {
             interpretKeyEvents([event])
         }
+    }
+
+    /// A character typed before the Tab key is let go is that tab's leader (spec/keyboard.md).
+    override func keyUp(with event: NSEvent) {
+        if event.specialKey == .tab || event.specialKey == .backTab { controller?.session.holdTab(false) }
+    }
+
+    /// While Command is held the system does not tell that another key is let go.
+    override func flagsChanged(with event: NSEvent) {
+        if event.modifierFlags.contains(.command) { controller?.session.holdTab(false) }
+        super.flagsChanged(with: event)
     }
 
     // MARK: Typing (NSTextInputClient)

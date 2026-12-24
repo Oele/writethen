@@ -98,8 +98,14 @@ fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
     match n.next(63) {
         0..=9 => {
             let word = n.of(&WORDS);
+            // Now and then as a leader: before Tab is let go.
+            if n.next(8) == 0 {
+                let _ = s.key("Tab");
+                s.tab_held = true;
+            }
             s.type_text(word);
-            format!("type {word:?}")
+            let held = std::mem::take(&mut s.tab_held);
+            format!("type {word:?}{}", if held { " while Tab is held" } else { "" })
         }
         10..=19 => {
             let key = n.of(&KEYS);

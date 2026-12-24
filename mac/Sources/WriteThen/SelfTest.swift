@@ -192,6 +192,7 @@ final class SelfTest {
         try preferences()
         try symbols()
         try justified()
+        try leaders()
         try merging()
         controller.comeToFront()
 
@@ -591,6 +592,23 @@ final class SelfTest {
         document.close()
     }
 
+    /// A character typed before the Tab key is let go fills that tab's room (spec/keyboard.md).
+    private func leaders() throws {
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
+        type("\t\tSoup", in: controller)
+        send(.keyDown, "", .tab, in: controller)
+        type(".", in: controller)
+        send(.keyUp, "", .tab, in: controller)
+        type("2.", in: controller)
+        let pieces = controller.shown.lines[0].pieces
+        expect(pieces.first?.text == "Soup" && pieces.last?.text == "2.", "typed: \(pieces.map(\.text))")
+        let dots = pieces.dropFirst().dropLast()
+        expect(!dots.isEmpty && dots.allSatisfy { $0.text == "." }, "with a leader: \(dots.map(\.x))")
+        picture(controller, "4-leader")
+        document.close()
+    }
+
     /// Where the ink of each line in the window ends, in points from the paper's left edge.
     private func inkEnds(_ controller: DocumentWindowController) -> [Double] {
         let page = controller.page
@@ -892,12 +910,20 @@ final class SelfTest {
     }
 
     private func press(_ name: String, _ key: NSEvent.SpecialKey?, in controller: DocumentWindowController) {
+        send(.keyDown, name, key, in: controller)
+        send(.keyUp, name, key, in: controller)
+    }
+
+    private func send(
+        _ kind: NSEvent.EventType, _ name: String, _ key: NSEvent.SpecialKey?, in controller: DocumentWindowController
+    ) {
         let typed = key.map { String($0.unicodeScalar) } ?? name
         let event = NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            with: kind, location: .zero, modifierFlags: [], timestamp: 0,
             windowNumber: controller.window?.windowNumber ?? 0, context: nil, characters: typed,
             charactersIgnoringModifiers: typed, isARepeat: false, keyCode: 0)
-        if let event { controller.page.keyDown(with: event) }
+        guard let event else { return }
+        if kind == .keyDown { controller.page.keyDown(with: event) } else { controller.page.keyUp(with: event) }
     }
 
     private func click(x: Double, y: Double, count: Int, in controller: DocumentWindowController) {

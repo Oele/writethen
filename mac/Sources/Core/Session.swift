@@ -54,6 +54,9 @@ public final class Session {
 
     public func type(_ text: String) { wt_type(session, text) }
 
+    /// Whether the Tab key is held: what is typed meanwhile gives tabs their leaders.
+    public func holdTab(_ held: Bool) { wt_hold_tab(session, held ? 1 : 0) }
+
     /// A key by the name the core knows it by: "Left", "shift+Right", "alt+z" (alt is Command,
     /// super Option). Whether it knows the key.
     @discardableResult

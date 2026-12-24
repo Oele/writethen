@@ -8,11 +8,11 @@ use crate::document::{Paragraph, Story};
 use crate::format::{Alignment, CharFormat, Rgb};
 use crate::graphic::Graphic;
 use crate::graphic::Handle;
-use crate::layout::Line;
+use crate::layout::{Leader, Line};
 use crate::navigate::{Layout, Selection};
 
-/// A piece of a line in one format, drawn from `x` on the line's baseline. Tabs are not in
-/// it: the piece after a tab starts where the tab ends.
+/// A piece of a line in one format, drawn from `x` on the line's baseline. A tab is in it only with a
+/// leader: the piece after a tab starts where the tab ends.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Piece {
     pub x: f64,
@@ -23,6 +23,18 @@ pub struct Piece {
     pub format: CharFormat,
     /// A picture instead of text, its lower left corner at `x` on the baseline.
     pub graphic: Option<Arc<Graphic>>,
+    /// The piece is a tab that `text` fills: see [`Piece::drawn`].
+    pub leader: Option<Leader>,
+}
+
+impl Piece {
+    /// What to draw, once the piece has its place on the paper: itself, or a tab's leader as often as
+    /// it stands in its room, each with the step to the next as its width.
+    pub fn drawn(&self) -> Vec<Piece> {
+        let Some(leader) = self.leader else { return vec![self.clone()] };
+        let one = |x| Piece { x, width: Some(leader.step), leader: None, ..self.clone() };
+        leader.places(self.x, 0.0).into_iter().map(one).collect()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -452,15 +464,7 @@ fn tables(
         for l in lines {
             let crate::print::Part::Cell(_, c) = l.part else { continue };
             let cell = &table.cells[c];
-            let laid = Line {
-                range: l.range,
-                edges: l.edges,
-                top: 0.0,
-                height: l.height,
-                baseline: l.baseline,
-                slants: Vec::new(),
-            };
-            let pieces = pieces(&cell.story.paragraphs[l.paragraph], &laid, l.last, |c| {
+            let pieces = pieces(&cell.story.paragraphs[l.paragraph], &l.laid(), l.last, |c| {
                 let before = note;
                 note += usize::from(c == crate::document::special::FOOTNOTE);
                 special(p, before, c)
@@ -516,7 +520,7 @@ pub fn pieces(
             pieces.extend(open.take());
             let x = x_at(i).unwrap_or(0.0);
             let (format, graphic) = (format.clone(), Some(graphic.clone()));
-            pieces.push(Piece { x, text: String::new(), width: None, format, graphic });
+            pieces.push(Piece { x, text: String::new(), width: None, format, graphic, leader: None });
             continue;
         }
         let shown = match special(c) {
@@ -530,6 +534,17 @@ pub fn pieces(
         };
         if shown.is_empty() || c == '\t' {
             pieces.extend(open.take());
+            // A leader that is a space or a Return shows nothing (LD1).
+            if let Some(leader) = paragraph.leader_at(i).filter(|l| !l.is_control() && !l.is_whitespace()) {
+                pieces.extend(line.leaders.iter().find(|l| l.at == i).map(|l| Piece {
+                    x: x_at(i).unwrap_or(0.0),
+                    text: leader.to_string(),
+                    width: Some(l.room),
+                    format: format.clone(),
+                    graphic: None,
+                    leader: Some(*l),
+                }));
+            }
             continue;
         }
         match open.as_mut() {
@@ -537,7 +552,8 @@ pub fn pieces(
             _ => {
                 pieces.extend(open.take());
                 let x = x_at(i).unwrap_or(0.0);
-                open = Some(Piece { x, text: shown, width: None, format: format.clone(), graphic: None });
+                let format = format.clone();
+                open = Some(Piece { x, text: shown, width: None, format, graphic: None, leader: None });
             }
         }
         if justified && c == ' ' {

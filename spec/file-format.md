@@ -170,7 +170,7 @@ The text is stored as Mac OS Roman characters, paragraphs ending in a carriage r
 | 0xf6 | a new footer starts here |
 | 0xf7 | end of a record |
 | 0xfa | start of a table record (below) |
-| 0xfb | a tab with a leader, in documents of WriteNow 3: one byte follows, the character that fills the tab's room (a full stop in a menu's dotted lines), then 0xf7. WriteNow 2.2 has 0xfa for it |
+| 0xfb | a tab with a leader, in place of the tab: one byte follows, the character that fills the tab's room (a full stop in a menu's dotted lines), then 0xf7. A space is 0xca, the non-breaking one (LD1, [keyboard.md](keyboard.md)). WriteNow 2.2 has 0xfa for it |
 | 0xfc | start of a paragraph format record |
 | 0xfd | start of a field record |
 | 0xfe | start of a picture record (below) |

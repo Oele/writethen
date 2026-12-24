@@ -46,6 +46,21 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(frames(.small, 5)[4], [0, 130, 185, 130])
     }
 
+    func testACharacterTypedWhileTabIsHeldFillsItsRoom() {
+        let session = Session(measurer: Even())
+        session.type("One")
+        session.key("Tab")
+        session.holdTab(true)
+        session.type(".")
+        session.holdTab(false)
+        session.type("two.")
+        let texts = session.view.lines[0].pieces.map(\.text)
+        XCTAssertEqual([texts.first, texts.last], ["One", "two."])
+        XCTAssertGreaterThan(texts.count, 2)
+        XCTAssertTrue(texts.dropFirst().dropLast().allSatisfy { $0 == "." })
+        XCTAssertEqual(session.text(lineBreaks: false), "One\ttwo.")
+    }
+
     func testAFileIsReadBack() throws {
         let session = Session(measurer: Even())
         session.type("One\rTwo")

@@ -110,6 +110,7 @@ The commands for styles are under Styles.
 | Typing, with quotation marks made curly | yes | yes | |
 | Straight quotation marks (a preference) | yes | yes | |
 | Accented letters with dead keys | yes | yes | |
+| Tab leaders, such as dots: a character typed before Tab is let go | yes | yes | |
 | WriteNow's ⌘ keys for the menus' commands | yes | part | Web: browsers keep the keys of New, Plain Text, Insert New Footnote, Insert Table and Change Case. |
 | Arrow keys, also by word and to the edges | yes | yes | |
 | Home, End, Page Up and Page Down scroll | yes | yes | |

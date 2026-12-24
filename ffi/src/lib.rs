@@ -280,6 +280,19 @@ pub unsafe extern "C" fn wt_type(session: *mut WtSession, text: *const c_char) {
     }
 }
 
+/// Tells that the Tab key is held from now on (after "Tab" through [`wt_key`]), or with 0 that it is
+/// let go or the window loses the keyboard. The first character typed while it is held fills that
+/// tab's room, a leader, and each further one that of a tab more.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_hold_tab(session: *mut WtSession, held: i32) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.tab_held = held != 0;
+    }
+}
+
 /// A key with its modifiers, named as `harness/m` logs them: "Left", "shift+Right",
 /// "BackSpace", "Delete", "Return", "Tab", "alt+z" (⌘Z: `alt` is Command, `super` is
 /// Option). Returns 0, or -1 for a key the core does not know.
@@ -1087,7 +1100,8 @@ pub unsafe extern "C" fn wt_undo_item(session: *mut WtSession) -> *mut c_char {
 /// "rules", "bars" and "alert" as writethen.h says. `style` holds the WT_ bits;
 /// `vertical` is how many points up the text is, negative for down; `underline` is 0 for none, 1 to 7 for the Underline submenu's items; colours are 16-bit RGB. Positions are
 /// points in the page view: pages as large as the paper, one below the other with a grey
-/// band of 10 between them; `scroll` is how far down the window shows it.
+/// band of 10 between them; `scroll` is how far down the window shows it. A tab's leader is a piece
+/// for each time it stands, its `width` the step to the next.
 ///
 /// # Safety
 /// `session` must be a live session.
@@ -1915,6 +1929,7 @@ fn json_string(s: &str) -> String {
 fn pieces_json(height: f64, baseline: f64, pieces: &[Piece], pictures: &mut Pictures) -> String {
     let pieces: Vec<String> = pieces
         .iter()
+        .flat_map(Piece::drawn)
         .map(|p| {
             let f = &p.format;
             let graphic = p.graphic.as_deref().map_or(String::new(), |g| {

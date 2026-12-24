@@ -40,6 +40,7 @@ WriteThen keeps it with its own files on the Mac and in the browser on the web. 
 - A table comes where it stands in the text: the cells of a row are separated by tabs, rows by a carriage return, and so are the paragraphs within a cell (`above`, `A1⇥B1`, `A2⇥B2`, `b2`, `below`).
 - A date inserted as Fixed Text is text. A date or time that updates and a page number are left out: "On Wed, Dec 23, 2026 and ." and "Page ".
 - Only the main text is written: footnotes, headers and footers are left out, and so are the footnotes' markers (`notes`, `header`). Saved while Footnote View shows a note, the file holds that note and nothing of the main text (`view`).
+- A tab with a leader is left out, tab and all: "one……two" is "onetwo" (LD1 asText and asBreaks, once each; the clipboard's text was empty for such a tab alone). WriteThen writes a tab there.
 - Soft hyphens are left out. Curly quotation marks, dashes and the non-breaking space are the characters they are.
 
 ## Text with line breaks
@@ -52,6 +53,7 @@ The same, with a carriage return after every line as well. A line keeps the spac
 - A page break is `\page`, a column break `\column`, a soft hyphen `\-`, an updating time `\time`, a page number `\chpgn`.
 - A table is not kept as one: its cells come as paragraphs of their own, with stray `\chdate`, `\time` and `\chpgn` codes before them.
 - A horizontal line is a picture, `\pict\macpict`.
+- A tab with a leader is a plain `\tab` (LD1 asRtf, once).
 
 WriteThen writes the same text. The core gives it as Unicode with line feeds, for the shell to save as UTF-8, since nothing today expects Mac OS Roman. Its RTF differs on purpose where WriteNow loses something: tables are written as RTF tables, with their widths, borders, merged cells and fills.
 

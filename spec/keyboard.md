@@ -97,6 +97,20 @@ With a selection, ← puts the insertion point at its start and → at its end (
 
 ⌥Delete deletes forward, one character, like ⌦.
 
+## A character typed while Tab is held (LD1)
+
+A character typed before the Tab key is let go does not come after the tab: it fills the tab's room, a *leader*, as the dots between a dish and its price. LD1 typed "one" at the stop at 2", held Tab while it pressed other keys, let go and typed "two"; 42 variants, each once after a fresh boot, saved and photographed. What the leader looks like is in [layout.md](layout.md).
+
+- Any character will do: a full stop, a letter, a capital, a bullet (⌥8). A space, saved as a non-breaking one, and a Return, saved as itself, show nothing.
+- Each further character makes one more tab, with itself as the leader: ". - ." during one Tab makes three tabs, and so does "abc" (three, word). Who types fast makes one by accident: the first letter of the next word before Tab is let go.
+- A character typed after Tab was let go is text (later). It makes no difference how long Tab is held before or after the character (hold, holdafter). Tab does not repeat while it is held, as other keys do (holdtab, holdx).
+- ⇧Tab and ⌥Tab do the same (shift, option). Tab with ⌘B leaves a plain tab and turns bold on (bold); with ← a plain tab, the insertion point before it (left).
+- In a table's cell Tab goes to the next cell and the character is typed there (cell); held, it goes on from cell to cell (cellhold). ⌥Tab with a character makes a tab with a leader in the cell (cellopt).
+- The step is Typing, one with what is typed before and after it (undo, undotab). Delete takes the tab with its leader away (gone), and so it does while Tab is still held (delete). Typed over, copied and pasted it is as any character (retype, plain, copy).
+- Change Case leaves a letter that is a leader as it is (case). Count… passes over the tab: "one……two" is one word of six characters (count, [count.md](count.md)).
+
+The core replays 38 of the logs to the same text and leaders.
+
 ## Return, Tab and Delete with another key held (K6)
 
 Typed between words in a new document, once each: ⇧Return and ⌥Return end the paragraph as Return does, ⇧Tab and ⌥Tab put in a tab, and ⇧Delete deletes backwards. There is no way to start a line without a new paragraph. The keypad's Enter does nothing, nor do ⌘Return and ⌘Enter. (In a table's cell Tab and ⇧Tab go to the next cell and the one before.) ⇧ with ⌦ and ⌥Delete is untested; the core lets it change nothing.

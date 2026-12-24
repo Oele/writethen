@@ -142,3 +142,39 @@ pageTest("a table, with Tab from cell to cell and its palette", async (tab) => {
   await tab.dialog.getByRole("button", { name: "Light Yellow", exact: true }).click();
   assert.equal(await fill(), "Light Yellow");
 });
+
+pageTest("a character typed before Tab is let go fills its room", async (tab) => {
+  const { keyboard } = tab.page;
+  /** The first line's pieces, the leaders' characters after each other as one. */
+  const shown = async () => (await tab.lines())[0].replace(/(.)\1{2,}/g, "[$1]");
+  // From the third stop, at 2 inches, the tab goes to the one at 6.
+  await tab.press("Tab", "Tab");
+  await tab.type("Soup");
+  await keyboard.down("Tab");
+  await tab.type(".");
+  await keyboard.up("Tab");
+  await tab.type("2.");
+  await becomes("a dotted line", shown, "Soup[.]2.");
+  await tab.shows("\t\tSoup\t2.");
+  const [first, second] = (await tab.view()).lines[0].pieces.filter((p) => p.text === ".");
+  assert.ok(second.x > first.x);
+  // Taken back with the rest of the typing, and there again.
+  await tab.press("⌘z");
+  await tab.shows("");
+  await tab.press("⌘z");
+  await becomes("the dotted line again", shown, "Soup[.]2.");
+  // The next Tab is an ordinary one, and so is one whose key was let go before the character.
+  await tab.press("Enter", "Tab");
+  await tab.type(".x");
+  await tab.shows("\t\tSoup\t2.\n\t.x");
+  assert.equal((await tab.lines())[1], ".x");
+  // The window loses the keyboard while the key is down: it is as if it was let go.
+  await tab.press("Enter");
+  await keyboard.down("Tab");
+  await tab.page.evaluate(() => document.activeElement.blur());
+  await tab.page.evaluate(() => window.writethen.act(() => {}));
+  await tab.type("y");
+  await keyboard.up("Tab");
+  await tab.shows("\t\tSoup\t2.\n\t.x\n\ty");
+  assert.equal((await tab.lines())[2], "y");
+});
