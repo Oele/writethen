@@ -10,6 +10,9 @@ final class SelfTest {
 
     init(_ folder: URL) { self.folder = folder }
 
+    /// What a save says that made a copy and leaves the document unsaved.
+    private static func isCopy(_ error: Error?) -> Bool { (error as? CocoaError)?.code == .userCancelled }
+
     private func expect(_ right: Bool, _ what: String) {
         print("\(right ? "ok   " : "WRONG") \(what)")
         if !right { wrong += 1 }
@@ -125,7 +128,7 @@ final class SelfTest {
         let copy = folder.appendingPathComponent("letter.txt")
         var saved = false
         document.save(to: copy, ofType: Document.Format.text.rawValue, for: .saveAsOperation) { error in
-            self.expect(error == nil, "saved as text: \(error?.localizedDescription ?? "")")
+            self.expect(Self.isCopy(error), "saved as text: \(error?.localizedDescription ?? "")")
             saved = true
         }
         wait { saved }
@@ -157,7 +160,7 @@ final class SelfTest {
         let edited = document.isDocumentEdited
         saved = false
         document.save(to: old, ofType: Document.Format.older.rawValue, for: .saveAsOperation) { error in
-            self.expect(error == nil, "saved as WriteNow 2.2: \(error?.localizedDescription ?? "")")
+            self.expect(Self.isCopy(error), "saved as WriteNow 2.2: \(error?.localizedDescription ?? "")")
             saved = true
         }
         wait { saved }
@@ -629,7 +632,7 @@ final class SelfTest {
         let copy = folder.appendingPathComponent("macwrite copy.mw")
         var saved = false
         document.save(to: copy, ofType: Document.Format.macWrite.rawValue, for: .saveAsOperation) { error in
-            self.expect(error == nil, "saved as MacWrite: \(error?.localizedDescription ?? "")")
+            self.expect(Self.isCopy(error), "saved as MacWrite: \(error?.localizedDescription ?? "")")
             saved = true
         }
         wait { saved }
@@ -658,7 +661,7 @@ final class SelfTest {
         controller.act { $0.type("→ 👍🏽 ") }
         let copy = folder.appendingPathComponent("macwrite lost.mw")
         document.save(to: copy, ofType: Document.Format.macWrite.rawValue, for: .saveAsOperation) { error in
-            self.expect(error == nil, "saved with question marks: \(error?.localizedDescription ?? "")")
+            self.expect(Self.isCopy(error), "saved with question marks: \(error?.localizedDescription ?? "")")
         }
         wait { window.attachedSheet != nil }
         let said =

@@ -266,7 +266,9 @@ final class Document: NSDocument {
             }
             let made = Format(rawValue: typeName)
             let said = error == nil && (made == .macWrite || made == .older) ? session.saidOfCopy : nil
-            completionHandler(error)
+            // The document has not been saved. macOS would close one that was asked about on closing, and what the
+            // copy lacks would be gone; of a cancelled save it says nothing, and leaves the document open.
+            completionHandler(copy ? error ?? CocoaError(.userCancelled) : error)
             // After the sheet of the save panel: this is one too.
             if let said { RunLoop.main.perform { self?.tell(said) } }
         }
