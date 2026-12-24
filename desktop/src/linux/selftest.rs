@@ -463,9 +463,10 @@ impl Test {
         self.page(&window, "a table", dialog, json!("Insert Table")).await;
         self.press(&["Return"]).await;
         self.page(&window, "Return takes the format that has the keyboard", dialog, json!(null)).await;
-        told("its cells", "Table, 15 cells selected").await;
+        told("its first cell", "Table, row 1, column 1").await;
         self.write("a").await;
-        told("a cell", "Table, row 1, column 1").await;
+        self.press(&["Tab"]).await;
+        told("the next one", "Table, row 1, column 2").await;
         self.press(&["ctrl+e"]).await;
         told("a panel that opens", "Check Spelling").await;
         if let Some(listening) = listening {

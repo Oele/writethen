@@ -885,6 +885,7 @@ impl Test {
         self.file_dialog(None).await;
         self.front(&second).await;
         self.paragraph_space(&second).await;
+        self.ruler_and_table(&second).await;
         self.press(&["ctrl+w"]).await;
         let question = "Do you want to save the changes to “Untitled”?";
         self.answer(&second, question, "Don’t Save").await;
@@ -916,6 +917,44 @@ impl Test {
         let highlight = "writethen.view.highlight.map((r) => r.height)";
         self.page(window, "with the highlight between them", highlight, json!([16, 8, 16])).await;
         self.picture("paragraph-space-selected").await;
+    }
+
+    /// The first line's mark and the line between two columns, dragged by the mouse, and what is said before a note
+    /// goes with its text.
+    async fn ruler_and_table(&self, window: &Window) {
+        let at = async |script: &str| {
+            let at = window.run(script).await.unwrap_or_default();
+            [0, 1].map(|n| at[n].as_f64().unwrap_or_default())
+        };
+        self.press(&["ctrl+a"]).await;
+        self.write("Above").await;
+        let first = "(({ first, left }) => first - left)(writethen.session.json('format_json').ruler)";
+        self.page(window, "the first line begins at the margin", first, json!(0)).await;
+        let mark = "(({ right, bottom }) => [right - 3, bottom - 3])([...document.querySelectorAll('#ruler .handle')]
+            .find((g) => g.querySelector('title').textContent === 'First line').querySelector('rect').getBoundingClientRect())";
+        let [x, y] = at(mark).await;
+        self.pull(window, [x, y], [x + 36., y]).await;
+        self.page(window, "its mark is taken beside it", first, json!(36)).await;
+        self.press(&["ctrl+shift+n"]).await;
+        self.write("Below").await;
+        self.press(&["ctrl+d", "BackSpace"]).await;
+        self.answer(window, "This also deletes the footnote that belongs to this text.", "Cancel").await;
+        self.press(&["ctrl+shift+t", "Return"]).await;
+        let place = "writethen.session.json('reading_json').place";
+        self.page(window, "a new table begins in its first cell", place, json!("Table, row 1, column 1"))
+            .await;
+        let edge = "writethen.view.columns[0].x";
+        let before = window.run(edge).await.unwrap_or_default().as_f64().unwrap_or_default();
+        let line = "(({ columns: [{ x, y }] }) => writethen.pages.toScreen(x + 2, y + 8))(writethen.view)";
+        let [x, y] = at(line).await;
+        self.pull(window, [x, y], [x + 40., y + 3.]).await;
+        let moved = format!("Math.abs({edge} - {before} - 40) < 2");
+        self.page(window, "a column gets wider", &moved, json!(true)).await;
+        self.click(window, "Borders", "document.querySelector('#palette button:last-of-type')").await;
+        let now = "[...document.querySelectorAll('#dialog[open] select')].map((select) => select.value)";
+        self.page(window, "the lines that a cell has", now, json!(["1", "1", "1", "1", "1"])).await;
+        self.picture("borders").await;
+        self.press(&["Escape"]).await;
     }
 
     /// The end of the View menu: the documents' windows, and what puts them elsewhere.
