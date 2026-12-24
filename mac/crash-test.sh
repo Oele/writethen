@@ -25,32 +25,50 @@ wrong() {
   screencapture -x "$OUT/$ROUND-$STEP-wrong.png"
 }
 
-# Clicks Delete in the save panel in which macOS asks about a new document: another process draws that, and the
-# application itself cannot reach it. Whoever runs this may have to allow it.
-click_delete() {
-  osascript - "$PID" >> "$LOG" 2>&1 << 'END'
-on run {pid}
+# Clicks a button in the save panel in which macOS asks about a new document (`press button Delete`), or chooses
+# a format in WriteThen's menu there (`press format Text`), as its user does: another process draws that panel, and
+# the application itself cannot reach its buttons. Whoever runs this may have to allow it.
+press() {
+  osascript - "$PID" "$@" >> "$LOG" 2>&1 << 'END'
+on run {pid, sought, wanted}
   with timeout of 20 seconds
     tell application "System Events"
       set seen to ""
+      set pulledDown to false
       repeat with one in (get windows of (first process whose unix id is (pid as integer)))
         repeat with panel in (get sheets of (contents of one))
           -- In a variable first: it cannot be gone through as it is.
           set parts to entire contents of (contents of panel)
           repeat with part in parts
             try
-              if role of part is "AXButton" then
-                if name of part is "Delete" then
+              if sought is "button" and role of part is "AXButton" then
+                if name of part is wanted then
                   click part
-                  return "      System Events has clicked Delete"
+                  return "      System Events has clicked " & wanted
                 end if
                 set seen to seen & " " & (name of part)
+              else if sought is "format" and role of part is "AXPopUpButton" then
+                set seen to seen & " " & (value of part)
+                if value of part is "WriteNow" then
+                  set formats to contents of part
+                  click formats
+                  set pulledDown to true
+                  delay 0.5
+                  click menu item wanted of menu 1 of formats
+                  return "      System Events has chosen " & wanted
+                end if
+              end if
+            on error problem
+              if pulledDown then
+                -- Escape, or the menu would hold everything up.
+                key code 53
+                return "      System Events cannot choose " & wanted & ": " & problem
               end if
             end try
           end repeat
         end repeat
       end repeat
-      return "      System Events sees no Delete, but:" & seen
+      return "      System Events sees no " & wanted & ", but:" & seen
     end tell
   end timeout
 end run
@@ -58,7 +76,7 @@ END
 }
 
 # Waits until a command succeeds, that many seconds at most, and does what the application asks for meanwhile:
-# a picture, or that click.
+# a picture, or something in a save panel.
 within() {
   local limit=$((SECONDS + $1))
   shift
@@ -68,9 +86,10 @@ within() {
       screencapture -x "$OUT/$ROUND-$(cat "$OUT/look").png"
       rm -f "$OUT/look"
     fi
-    if [ -e "$OUT/delete" ]; then
-      click_delete
-      rm -f "$OUT/delete"
+    if [ -e "$OUT/press" ]; then
+      read -r sought wanted < "$OUT/press"
+      press "$sought" "$wanted"
+      rm -f "$OUT/press"
     fi
     sleep 0.1
   done
@@ -80,7 +99,7 @@ within() {
 begin() {
   STEP=$1
   PID=
-  rm -f "$OUT/pid" "$OUT/ready" "$OUT/look" "$OUT/delete" "$OUT/left"
+  rm -f "$OUT/pid" "$OUT/ready" "$OUT/look" "$OUT/press" "$OUT/left"
   # As the Finder does: started by a shell it would not be a program like any other for macOS.
   open -n "$COPY" --args --selftest-crash "$STEP" --folder "$OUT"
   if ! within 60 test -s "$OUT/pid"; then
@@ -144,6 +163,12 @@ for ROUND in closed kept; do
   end
   begin review
   end
+  # Asked whether to keep a document, its user saves a copy in another format. Whether windows are opened again
+  # does not matter for that, and once is enough.
+  if [ "$ROUND" = closed ]; then
+    begin copy
+    end
+  fi
   # Asked to by another program, as the Dock does it.
   if begin quit; then
     osascript -l JavaScript -e "ObjC.import('AppKit')" \

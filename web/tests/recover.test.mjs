@@ -34,6 +34,10 @@ const changed = ({ page }) => page.evaluate(() => window.writethen.session.call(
 pageTest("a crash of the tab", async (tab, open) => {
   await tab.type("Dear Ann");
   await kept(tab, "Untitled");
+  // Saved in another format it is still an unsaved document.
+  await tab.menu("File", "Save As…");
+  await tab.dialog.getByLabel("Text", { exact: true }).check();
+  await tab.saved(() => tab.answer("Save"));
   await crash(tab);
   // Closed without an answer it stays for the next time.
   const seen = await open();

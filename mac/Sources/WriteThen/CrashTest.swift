@@ -87,6 +87,8 @@ final class CrashTest {
             quit { self.begin { NSApp.terminate(nil) } }
             guard click(["Review Changes"]) else { return }
             for _ in 1...2 where !dontSave() { begin { NSApp.terminate(nil) } }
+        case "copy":
+            copy()
         case "quit":
             // The script does it, as the Dock would.
             quit {}
@@ -145,11 +147,7 @@ final class CrashTest {
         wait { self.filed?.windowControllers.isEmpty == false }
         let before = try? Data(contentsOf: file)
         main { self.type(first, in: self.filed) }
-        let written = wait {
-            self.documents.count == 2 && self.documents.allSatisfy { document in
-                document.autosavedContentsFileURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
-            }
-        }
+        let written = wait { self.documents.count == 2 && self.documents.allSatisfy(self.isKept) }
         expect(written && copies.filter { $0.hasSuffix(".wn") }.count == 2, "two changed documents, with copies: \(main { self.list }), \(copies)")
         expect(before != nil && before == (try? Data(contentsOf: file)), "the file is as it was")
     }
@@ -198,6 +196,75 @@ final class CrashTest {
         begin { self.send(dock) }
         wait { !self.windows.isEmpty }
         expect(main { self.windows.count == 1 && self.documents.map(self.text) == [""] }, "the Dock gives an empty one: \(main { self.list })")
+    }
+
+    /// Asked on closing or quitting whether to keep a new document, its user saves it in another format. That is
+    /// a copy, which lacks what the format has no place for: the document stays open and unsaved. In WriteThen's
+    /// own format it closes.
+    private func copy() {
+        nothing()
+        let (one, two) = ("Not in its own file.", "Nor is this.")
+        open([one])
+        closeWindow(of: one)
+        var written = save("closing", as: "Text")
+        expect(written == one, "there is a copy as Text: \(written ?? "none")")
+        _ = stays([one], "closed and saved as Text")
+
+        open([one, two])
+        begin { NSApp.terminate(nil) }
+        guard click(["Review Changes"]) else { return }
+        written = save("quitting", as: "MacWrite")
+        expect(written == one || written == two, "there is a copy as MacWrite: \(written ?? "none")")
+        let stopped = stays([one, two], "quit and saved as MacWrite")
+        say("ready")
+        guard stopped else { return }
+
+        closeWindow(of: one)
+        written = save("own", as: "WriteNow")
+        wait { self.documents.count == 1 }
+        expect(main { self.documents.map(self.text) == [two] }, "saved in its own format it closes: \(main { self.list })")
+        expect(written == one && copies.count == 2, "and is in its file, without a copy for after a crash: \(written ?? "none"), \(copies)")
+        main {
+            for document in self.documents {
+                document.updateChangeCount(.changeCleared)
+                document.close()
+            }
+        }
+        begin { NSApp.terminate(nil) }
+    }
+
+    /// New documents with these texts, next to those that are there, and each with its copy for after a crash.
+    private func open(_ texts: [String]) {
+        main {
+            for text in texts where !self.documents.contains(where: { self.text($0) == text }) {
+                let empty = { self.documents.first { self.text($0).isEmpty } }
+                if empty() == nil { NSDocumentController.shared.newDocument(nil) }
+                self.type(text, in: empty())
+            }
+        }
+        expect(wait { self.documents.count == texts.count && self.documents.allSatisfy(self.isKept) }, "open: \(main { self.list })")
+    }
+
+    private func closeWindow(of text: String) {
+        begin { self.documents.first { self.text($0) == text }?.windowControllers.first?.window?.performClose(nil) }
+    }
+
+    /// Whether the documents with these texts, and no others, are open and unsaved, and nothing is asked.
+    private func stays(_ texts: [String], _ what: String) -> Bool {
+        // By then a window that was to close has done so, and AppKit has gone on with the next one.
+        sleep(2)
+        look(what)
+        let right = main {
+            self.asking.isEmpty && self.windows.count == texts.count && Set(self.documents.map(self.text)) == Set(texts)
+                && self.documents.allSatisfy { $0.isDocumentEdited && $0.fileURL == nil && self.isKept($0) }
+        }
+        expect(right, "\(what), it stays open and unsaved: \(main { self.list }), \(copies), and asks \(main { self.asked })")
+        return right
+    }
+
+    /// Whether there is a copy for after a crash.
+    private func isKept(_ document: Document) -> Bool {
+        document.autosavedContentsFileURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
     }
 
     /// Quits with two changed documents.
@@ -347,8 +414,7 @@ final class CrashTest {
         guard let asked = main({ panel() }) else { return click(titles) }
         sleep(1)
         look("Delete")
-        say("delete")
-        wait(40) { !self.isThere("delete") }
+        press("button Delete")
         if wait(5, until: { !self.asking.contains { $0 === asked } }) {
             expect(true, "Delete")
             return true
@@ -360,6 +426,58 @@ final class CrashTest {
             self.other?.close()
         }
         return false
+    }
+
+    /// Has the script choose something in that save panel: "button Delete", or "format Text" for a format of
+    /// WriteThen's own menu there.
+    private func press(_ what: String) {
+        say("press", what)
+        for _ in 0..<400 where isThere("press") { usleep(100_000) }
+    }
+
+    /// Saves the new document that macOS asks about, with a name in the test's folder and a format of that menu.
+    /// The text that is in the file then. What the script cannot reach is done from here, which the log tells.
+    private func save(_ name: String, as format: String) -> String? {
+        let panel = { self.asking.lazy.compactMap { $0 as? NSSavePanel }.first }
+        wait { panel() != nil || self.button(["Save"]) != nil }
+        // A macOS that asks first has the panel after that.
+        if main({ panel() }) == nil { _ = click(["Save"]) }
+        wait { panel() != nil }
+        guard let asked = main({ panel() }) else {
+            expect(false, "a save panel: \(main { self.asked })")
+            return nil
+        }
+        sleep(1)
+        main { (asked.directoryURL, asked.nameFieldStringValue) = (self.folder, name) }
+        let menu = { self.all(NSPopUpButton.self, in: asked.accessoryView).first }
+        if main({ menu()?.titleOfSelectedItem }) != format {
+            press("format \(format)")
+            if !wait(2, until: { menu()?.titleOfSelectedItem == format }) {
+                print("      \(step): the script cannot choose \(format), and it is chosen without it")
+                main {
+                    guard let formats = menu() else { return }
+                    formats.selectItem(withTitle: format)
+                    formats.sendAction(formats.action, to: formats.target)
+                }
+            }
+        }
+        look("\(name) Save")
+        press("button Save")
+        let isOver = { !self.asking.contains { $0 === asked } }
+        if !wait(5, until: isOver) {
+            print("      \(step): the script cannot click Save, and it is pressed without it")
+            begin { asked.ok(nil) }
+            wait(until: isOver)
+        }
+        let file = { (try? FileManager.default.contentsOfDirectory(atPath: self.folder.path))?.first { $0.hasPrefix(name + ".") } }
+        wait(5) { file() != nil }
+        guard let there = file(), let data = try? Data(contentsOf: folder.appendingPathComponent(there)) else {
+            print("      \(step): no file \(name), and the panel had \(main { asked.url?.path ?? "none" })")
+            return nil
+        }
+        print("      \(step): \(there)")
+        let text = main { Session(document: data, measurer: Fonts.shared)?.text(lineBreaks: false) } ?? String(data: data, encoding: .utf8)
+        return text?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     // MARK: Documents
