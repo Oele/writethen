@@ -529,6 +529,7 @@ int32_t wt_set_page_setup(WtSession *session, const WtPageSetup *setup);
    cells. wt_table_borders: tool 9, the Borders dialog's OK with six line styles, for the top,
    right, bottom and left edges and, with several cells chosen, the level and the upright lines
    inside: -1 to leave a line, 0 none, 225 a hairline, 1 a line, 3 thick, 5 double, 17 dotted.
+   wt_table_border: the style that line 0 to 5 of them has now, -1 where the cells differ.
    wt_chosen_cells: how many cells are chosen, 0 outside a table. Clicks in cells (wt_click)
    and drags across them (wt_extend) choose cells; Tab and shift+Tab (wt_key) move between
    them. */
@@ -539,6 +540,7 @@ void wt_table_to_text(WtSession *session);
 int32_t wt_table_tool(WtSession *session, int32_t tool);
 void wt_table_fill(WtSession *session, uint16_t red, uint16_t green, uint16_t blue);
 void wt_table_borders(WtSession *session, const int32_t styles[6]);
+int32_t wt_table_border(WtSession *session, uint32_t line);
 size_t wt_chosen_cells(WtSession *session);
 void wt_string_free(char *s);
 

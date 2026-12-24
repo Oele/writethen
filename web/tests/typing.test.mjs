@@ -196,6 +196,7 @@ pageTest("a table, with Tab from cell to cell and its palette", async (tab) => {
     return tab.dialog.locator(".swatches [aria-current]").getAttribute("aria-label");
   };
   assert.equal(await fill(), "White");
+  assert.equal(await tab.dialog.locator(".heading").innerText(), "Fill");
   await tab.dialog.getByRole("button", { name: "Light Yellow", exact: true }).click();
   assert.equal(await fill(), "Light Yellow");
 });

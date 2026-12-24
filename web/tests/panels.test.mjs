@@ -98,3 +98,29 @@ pageTest("a table's columns are made wider with the mouse, and make room for ano
   await tab.look("Classic");
   assert.deepEqual(await columns(), []);
 });
+
+pageTest("the borders of cells, with a picture of them", async (tab) => {
+  const { page } = tab;
+  const of = (label) => tab.dialog.locator("label").filter({ has: page.locator("span", { hasText: new RegExp(`^${label}$`) }) }).locator("select");
+  const all = () => tab.dialog.locator("select").evaluateAll((selects) => selects.map((select) => select.selectedOptions[0].textContent));
+  const paths = () => tab.dialog.locator(".cells svg path").count();
+  await page.evaluate(() => window.writethen.act((s) => s.call("insert_table", 1, 2, 2)));
+  const borders = () => page.getByTitle("Borders…").click();
+  await borders();
+  assert.deepEqual(await all(), ["Line", "Line", "Line", "Line", "Line"], "all round and each edge as they are");
+  const before = await paths();
+  await of("All round").selectOption({ label: "Double" });
+  assert.deepEqual(await all(), ["Double", "Double", "Double", "Double", "Double"]);
+  assert.equal(await paths(), before + 4, "the picture has them");
+  await of("Left").selectOption({ label: "None" });
+  assert.deepEqual(await all(), ["Different", "Double", "Double", "Double", "None"]);
+  await tab.answer("OK");
+  assert.equal(await tab.undoes(), "Undo Set Cell Border");
+  await borders();
+  assert.deepEqual(await all(), ["Different", "Double", "Double", "Double", "None"], "and so it is now");
+  await tab.answer("Cancel");
+  await tab.look("Classic");
+  await borders();
+  assert.deepEqual([...new Set(await all())], ["Leave as it is"]);
+  await tab.answer("Cancel");
+});

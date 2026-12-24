@@ -2424,6 +2424,16 @@ pub unsafe extern "C" fn wt_table_borders(session: *mut WtSession, styles: *cons
     s.set_borders(std::array::from_fn(style));
 }
 
+/// The style that one of those six lines has now, or -1 where the chosen cells differ in it.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_table_border(session: *mut WtSession, line: u32) -> i32 {
+    let styles = unsafe { self::session(session) }.map(|s| s.borders()).unwrap_or_default();
+    styles.get(line as usize).copied().flatten().map_or(-1, i32::from)
+}
+
 /// How many cells are chosen in the table the insertion point is in: 0 outside a table. With
 /// more than one, the Borders dialog also offers the lines inside.
 ///
@@ -4117,6 +4127,7 @@ mod tests {
             assert_eq!(wt_table_tool(s, 4), 0);
             let json = take(wt_view_json(s));
             assert!(json.contains(r#""alert":"This operation will delete the entire table"#), "{json}");
+            assert_eq!([wt_table_border(s, 0), wt_table_border(s, 4), wt_table_border(s, 9)], [1, 1, -1]);
             assert_eq!(wt_key(s, c"alt+period".as_ptr()), 0);
             // As many rows more as are chosen, the new ones chosen: typing goes into the first.
             assert_eq!(wt_table_tool(s, 2), 0);

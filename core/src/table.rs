@@ -310,6 +310,18 @@ pub mod line {
         if style == DOUBLE { 0x82 } else { style & !0x40 | 0x80 }
     }
 
+    /// Whether a saved line is of a style of [`STYLES`], as it is on the cell's own edge, beside it or inside.
+    pub fn is_like(saved: u8, style: u8) -> bool {
+        match style {
+            HAIRLINE => is_hairline(saved),
+            DOTTED => is_dotted(saved),
+            _ if is_hairline(saved) || is_dotted(saved) => false,
+            // A line beside another's double one keeps the pixel on the edge, and one inside the other.
+            DOUBLE => matches!(saved & 7, 2 | 5),
+            _ => saved & 7 == style,
+        }
+    }
+
     /// Whether a style is a hairline, a quarter of a point on paper; also what a neighbour keeps
     /// of one.
     pub fn is_hairline(style: u8) -> bool {
@@ -367,6 +379,25 @@ pub fn set_borders(table: &mut Table, styles: [Option<u8>; 6]) {
             }
         }
     }
+}
+
+/// The lines that the chosen cells have now, as [`set_borders`] takes them: one of [`line::STYLES`], or None where they
+/// differ, or where there is none inside one cell.
+pub fn borders(table: &Table) -> [Option<u8>; 6] {
+    let Some(r) = chosen_span(table) else { return [None; 6] };
+    let mut found: [Vec<u8>; 6] = Default::default();
+    for cell in table.cells.iter().filter(|c| c.is_chosen()) {
+        let n = cell.rect;
+        let edge = [n.top == r.top, n.right == r.right, n.bottom == r.bottom, n.left == r.left];
+        for (side, edge) in edge.into_iter().enumerate() {
+            let style = line::STYLES.into_iter().find(|s| line::is_like(cell.format.borders[side][0], *s));
+            found[if edge { side } else { 4 + side % 2 }].extend(style);
+        }
+    }
+    found.map(|styles| {
+        let first = styles.first().copied();
+        first.filter(|first| styles.iter().all(|style| style == first))
+    })
 }
 
 /// Puts the edges of a table and its cells in order, none left of the table or above it and each with a

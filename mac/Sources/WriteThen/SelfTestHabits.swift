@@ -268,6 +268,15 @@ extension SelfTest {
         choose("Borders…", x: x, line: cell)
         wait()
         guard let sheet = window.attachedSheet else { return expect(false, "Borders… opens its dialog") }
+        picture(sheet.contentView, "6-borders")
+        let chosen = popUps(in: sheet.contentView).map { $0.titleOfSelectedItem ?? "" }
+        expect(chosen == ["Line", "Line", "Line", "Line", "Line"], "all round and for each edge what it is: \(chosen)")
+        if let round = popUps(in: sheet.contentView).first {
+            round.selectItem(withTitle: "Dotted")
+            _ = round.target?.perform(round.action, with: round)
+        }
+        let now = popUps(in: sheet.contentView).map { $0.titleOfSelectedItem ?? "" }
+        expect(now == ["Dotted", "Dotted", "Dotted", "Dotted", "Dotted"], "all round goes to each: \(now)")
         expect(page.menu(for: mouse(.rightMouseDown, x, cell, [])) == nil, "no menu under a dialog")
         window.endSheet(sheet, returnCode: NSApplication.ModalResponse(0))
         wait()
@@ -290,6 +299,10 @@ extension SelfTest {
         expect(controller.shown.caret == before, "and the insertion point stays")
         if let item = header?.items.first, let action = item.action { _ = NSApp.sendAction(action, to: item.target, from: item) }
         expect(controller.shown.view == .headerfooter, "it opens: \(controller.shown.view)")
+    }
+
+    private func popUps(in view: NSView?) -> [NSPopUpButton] {
+        (view as? NSPopUpButton).map { [$0] } ?? (view?.subviews ?? []).flatMap { popUps(in: $0) }
     }
 
     /// Undo and Redo, by their keys and in the Edit menu: one step in Classic, and in Modern many.

@@ -3919,6 +3919,11 @@ impl<M: Metrics> Session<M> {
         crate::count::Count { of, ..crate::count::count(pieces.iter().map(|(t, end)| (t.as_str(), *end))) }
     }
 
+    /// The lines that the chosen cells have ([`crate::table::borders`]).
+    pub fn borders(&self) -> [Option<u8>; 6] {
+        self.table().map_or([None; 6], crate::table::borders)
+    }
+
     /// How many cells are chosen in the table the insertion point is in; 0 outside a table.
     pub fn chosen_cells(&self) -> usize {
         self.table().map_or(0, crate::table::chosen)

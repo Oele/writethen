@@ -171,3 +171,33 @@ fn as_writenow_has_it() {
     s.table_tool(1).unwrap();
     assert_eq!(s.alert.as_deref(), Some(TABLE_TOO_WIDE));
 }
+
+/// What the Borders dialog of Modern begins with.
+#[test]
+fn the_lines_that_cells_have() {
+    use crate::table::line;
+    let mut s = with_table(2, 2);
+    let one = Some(line::SINGLE);
+    assert_eq!(s.borders(), [one, one, one, one, None, None]);
+    s.set_borders([
+        Some(line::DOUBLE),
+        Some(line::DOTTED),
+        Some(line::HAIRLINE),
+        Some(line::NONE),
+        None,
+        None,
+    ]);
+    let now = [Some(line::DOUBLE), Some(line::DOTTED), Some(line::HAIRLINE), Some(line::NONE), None, None];
+    assert_eq!(s.borders(), now);
+    // With all four chosen the edges differ, and each line inside is one.
+    s.choose_from(0, 3);
+    let [top, right, bottom, left, level, upright] = s.borders();
+    assert_eq!((top, right, bottom, left), (None, one, one, None));
+    assert_eq!((level, upright), (None, None));
+    for style in line::STYLES {
+        s.set_borders([Some(style); 6]);
+        assert_eq!(s.borders(), [Some(style); 6], "{style}");
+    }
+    s.key("document-start").unwrap();
+    assert_eq!(s.borders(), [None; 6]);
+}

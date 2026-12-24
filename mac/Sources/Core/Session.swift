@@ -368,6 +368,9 @@ public final class Session {
         wt_table_borders(session, all)
     }
 
+    /// What those are now, without a change where the chosen cells differ.
+    public var borders: [Border] { (0..<6).map { Border(rawValue: wt_table_border(session, $0)) ?? .unchanged } }
+
     // MARK: Views
 
     public func show(_ kind: View.Kind) {

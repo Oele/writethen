@@ -162,7 +162,7 @@ The commands for styles are under Styles.
 | Adding and removing columns and rows | yes | yes | yes | yes | |
 | Cutting cells in two and joining them | yes | yes | yes | yes | |
 | A colour behind the cells | yes | yes | yes | yes | |
-| Borders, in six line styles | yes | yes | yes | yes | A pop-up menu for each edge instead of a picture to click. |
+| Borders, in six line styles | yes | yes | yes | yes | A pop-up menu for each edge instead of a picture to click. In Modern with a picture of the cells as they will be, and one for all round. |
 
 ## Pictures and lines
 

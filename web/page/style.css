@@ -124,6 +124,8 @@ dialog .buttons button.default { background: var(--choice); border-color: var(--
 .formats button { padding: .3rem; border: 2px solid transparent; border-radius: 6px; line-height: 0; }
 .formats button[aria-pressed=true] { border-color: var(--choice); }
 .formats svg { width: 64px; height: 44px; }
+.cells { text-align: center; }
+.cells svg { width: 198px; fill: none; stroke: #000; }
 .arrangements { display: flex; justify-content: center; gap: .4rem; }
 .arrangements button { padding: .5rem; border: 1px solid var(--edge); border-radius: 6px; line-height: 0; }
 .arrangements button:is(:hover, :focus-visible) { border-color: var(--choice); background: #dfe8f6; }

@@ -1061,11 +1061,12 @@ const commands = {
   tool: async (n) => {
     if (n < 8) return act((s) => s.call("table_tool", n));
     if (n === 8) {
-      const c = await colourDialog(session.json("palette_json", true));
+      const c = await colourDialog(session.json("palette_json", true), "Fill");
       if (c) act((s) => s.call("table_fill", ...c));
       return;
     }
-    const styles = await bordersDialog(session.call("chosen_cells") > 1);
+    const now = preferences().classic ? null : Array.from({ length: 6 }, (_, line) => session.call("table_border", line));
+    const styles = await bordersDialog(session.call("chosen_cells") > 1, now);
     if (styles) act((s) => s.borders(styles));
   },
   preferences: () => preferencesDialog(preferences()).then((chosen) => {

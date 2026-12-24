@@ -297,12 +297,55 @@ enum Dialogs {
         ]
         let several = controller.session.chosenCells > 1
         let sides = ["Top:", "Right:", "Bottom:", "Left:"] + (several ? ["Level lines inside:", "Upright lines inside:"] : [])
+        guard Look.isClassic else { return borders(controller, on: window, several, sides, names) }
         let lines = sides.map { _ in choices(Session.Border.allCases.map { names[$0] ?? "" }) }
         let rows = zip(sides, lines).map { labelled($0, $1) }
         Sheet("Borders", on: window, rows).run {
             guard $0 == 1 else { return }
             let chosen = lines.map { Session.Border.allCases[max(0, $0.indexOfSelectedItem)] }
             controller.act { $0.setBorders(chosen) }
+        }
+    }
+
+    /// The same in Modern: with what the lines are now, and a picture of the cells.
+    private static func borders(
+        _ controller: DocumentWindowController, on window: NSWindow, _ several: Bool, _ sides: [String],
+        _ names: [Session.Border: String]
+    ) {
+        let now = controller.session.borders
+        let styles = Session.Border.allCases.filter { $0 != .unchanged }
+        // The last item is there while the lines differ only.
+        let list = { choices(styles.map { names[$0] ?? "" } + ["Different"]) }
+        let choose = { (popup: NSPopUpButton, style: Session.Border) in
+            popup.lastItem?.isHidden = style != .unchanged
+            popup.selectItem(at: styles.firstIndex(of: style) ?? styles.count)
+        }
+        let chosen = { (popup: NSPopUpButton) -> Session.Border in
+            styles.indices.contains(popup.indexOfSelectedItem) ? styles[popup.indexOfSelectedItem] : .unchanged
+        }
+        let (round, lines) = (list(), sides.map { _ in list() })
+        zip(lines, now).forEach { choose($0, $1) }
+        let picture = CellsPicture(several)
+        let tell = {
+            picture.styles = lines.map(chosen)
+            let around = Set(picture.styles.prefix(4))
+            choose(round, around.count == 1 ? around.first! : .unchanged)
+        }
+        tell()
+        let one = ActionWatcher(tell)
+        let all = ActionWatcher {
+            let style = chosen(round)
+            if style != .unchanged { lines.prefix(4).forEach { choose($0, style) } }
+            tell()
+        }
+        (round.target, round.action) = (all, #selector(ActionWatcher.fire))
+        for line in lines { (line.target, line.action) = (one, #selector(ActionWatcher.fire)) }
+        let rows = [labelled("All round:", round)] + zip(sides, lines).map { labelled($0, $1) }
+        Sheet("Borders", on: window, [picture] + rows).run {
+            _ = (one, all)
+            guard $0 == 1 else { return }
+            let changed = zip(lines, now).map { chosen($0) == $1 ? .unchanged : chosen($0) }
+            controller.act { $0.setBorders(changed) }
         }
     }
 
@@ -770,6 +813,66 @@ final class TableFormats: KeyView {
     override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         if let format = (1...8).first(where: { place($0).contains(p) }) { chosen = format }
+    }
+}
+
+/// The chosen cells with the lines that they would get: one cell, or four for several.
+final class CellsPicture: NSView {
+    /// As the Borders dialog has them; those that stay as they are and differ are grey.
+    var styles: [Session.Border] = [] { didSet { needsDisplay = true } }
+    private let several: Bool
+
+    init(_ several: Bool) {
+        self.several = several
+        super.init(frame: .zero)
+        widthAnchor.constraint(equalToConstant: 198).isActive = true
+        heightAnchor.constraint(equalToConstant: 132).isActive = true
+        setAccessibilityElement(false)
+    }
+
+    required init?(coder: NSCoder) { fatalError("made in code") }
+
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirty: NSRect) {
+        let frame = bounds.insetBy(dx: 9, dy: 9)
+        NSColor.white.setFill()
+        frame.fill()
+        // Some words in each.
+        NSColor(white: 0.8, alpha: 1).setFill()
+        for corner in several ? [(0.0, 0.0), (0.5, 0), (0, 0.5), (0.5, 0.5)] : [(0, 0)] {
+            for (down, width) in [(13.0, 63.0), (25, 63), (37, 39)] {
+                let start = NSPoint(x: frame.minX + corner.0 * frame.width + 12, y: frame.minY + corner.1 * frame.height + down)
+                NSRect(origin: start, size: NSSize(width: width, height: 5)).fill()
+            }
+        }
+        let ends = [
+            (frame.minX, frame.minY, frame.maxX, frame.minY), (frame.maxX, frame.minY, frame.maxX, frame.maxY),
+            (frame.minX, frame.maxY, frame.maxX, frame.maxY), (frame.minX, frame.minY, frame.minX, frame.maxY),
+            (frame.minX, frame.midY, frame.maxX, frame.midY), (frame.midX, frame.minY, frame.midX, frame.maxY),
+        ]
+        for ((x, y, toX, toY), style) in zip(ends, styles) {
+            let line = { (width: Double, aside: Double, dashed: Bool) in
+                let level = y == toY
+                let path = NSBezierPath()
+                path.move(to: NSPoint(x: x + (level ? 0 : aside), y: y + (level ? aside : 0)))
+                path.line(to: NSPoint(x: toX + (level ? 0 : aside), y: toY + (level ? aside : 0)))
+                path.lineWidth = width
+                if dashed { path.setLineDash([2, 2], count: 2, phase: 0) }
+                path.stroke()
+            }
+            (style == .unchanged ? NSColor(white: 0.65, alpha: 1) : .black).setStroke()
+            switch style {
+            case .none: break
+            case .hairline: line(0.5, 0, false)
+            case .single, .unchanged: line(2, 0, false)
+            case .thick: line(6, 0, false)
+            case .dotted: line(2, 0, true)
+            case .double:
+                line(2, -2.5, false)
+                line(2, 2.5, false)
+            }
+        }
     }
 }
 

@@ -316,6 +316,8 @@
   },
   "Borders of cells": {
     "Borders": "Randen",
+    "All round": "Rondom",
+    "Different": "Verschillend",
     "Top": "Boven",
     "Right": "Rechts",
     "Bottom": "Onder",

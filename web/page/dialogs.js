@@ -511,12 +511,12 @@ export async function lineDialog(picture, now) {
   return (await shown) === "OK" ? chosen : null;
 }
 
-/** The Color palette, as wt_palette_json tells of it: the present colour is marked, and shows below
-    with its name, or the one under the pointer does. Resolves to a colour as the core takes it. */
-export async function colourDialog({ colors, now }) {
+/** The Color palette, as wt_palette_json tells of it, for letters or to fill cells: the present colour is marked, and
+    shows below with its name, or the one under the pointer does. Resolves to a colour as the core takes it. */
+export async function colourDialog({ colors, now }, name = "Color") {
   const css = (c) => `rgb(${c.map((part) => part >> 8).join()})`;
-  const [swatch, name] = [element("div"), element("div")];
-  const tell = (entry) => ([swatch.style.background, name.textContent] = [css(entry.color), entry.name]);
+  const [swatch, below] = [element("div"), element("div")];
+  const tell = (entry) => ([swatch.style.background, below.textContent] = [css(entry.color), entry.name]);
   const grid = element("div", { className: "swatches" });
   for (const [k, entry] of colors.entries()) {
     const button = element("button", { value: k, ariaLabel: entry.name });
@@ -528,15 +528,73 @@ export async function colourDialog({ colors, now }) {
   grid.onpointerleave = () => tell(now);
   tell(now);
   arrows(grid);
-  const answer = await show("Color", [title("Color"), grid, element("div", { className: "now" }, swatch, name)], ["Cancel"]);
+  const answer = await show(name, [title(name), grid, element("div", { className: "now" }, swatch, below)], ["Cancel"]);
   return colors[answer]?.color ?? null;
 }
 
-/** Six styles, for the top, right, bottom, left, level and upright lines; -1 leaves one. */
-export async function bordersDialog(several) {
-  const styles = [["Leave as it is", -1], ["None", 0], ["Hairline", 225], ["Line", 1], ["Thick", 3], ["Double", 5], ["Dotted", 17]];
+const LINES = [["None", 0], ["Hairline", 225], ["Line", 1], ["Thick", 3], ["Double", 5], ["Dotted", 17]];
+
+/** The chosen cells with these lines round and between them: one cell, or four for several. */
+function cellsPicture(styles, several) {
+  const [left, top, right, bottom, x, y] = [6, 6, 126, 82, 66, 44];
+  const ends = [[left, top, right, top], [right, top, right, bottom], [left, bottom, right, bottom], [left, top, left, bottom],
+    ...(several ? [[left, y, right, y], [x, top, x, bottom]] : [])];
+  const line = ([x1, y1, x2, y2], width, more = "") => `<path d="M${x1} ${y1}L${x2} ${y2}" stroke-width="${width}" ${more}/>`;
+  const aside = ([x1, y1, x2, y2], by) => (y1 === y2 ? [x1, y1 + by, x2, y2 + by] : [x1 + by, y1, x2 + by, y2]);
+  const drawn = (place, style) => ({
+    [-1]: () => line(place, 1.5, 'stroke="#aaa"'),
+    0: () => "",
+    225: () => line(place, 0.5),
+    1: () => line(place, 1.5),
+    3: () => line(place, 4),
+    5: () => line(aside(place, -1.75), 1.25) + line(aside(place, 1.75), 1.25),
+    17: () => line(place, 1.5, 'stroke-dasharray="1.5 1.5"'),
+  })[style]();
+  // Some words in each.
+  const cells = several ? [[left, top], [x, top], [left, y], [x, y]] : [[left, top]];
+  const words = cells.map(([a, b]) => [10, 18, 26].map((down, n) => line([a + 8, b + down, a + (n < 2 ? 50 : 34), b + down], 3, 'stroke="#ccc"')));
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 132 88");
+  svg.innerHTML = `<path d="M${left} ${top}H${right}V${bottom}H${left}z" fill="#fff" stroke="none"/>${words.flat().join("")}${
+    ends.map((place, n) => drawn(place, styles[n])).join("")}`;
+  return svg;
+}
+
+/** Six styles, for the top, right, bottom, left, level and upright lines; -1 leaves one. With what they are `now`, -1
+    where the cells differ, the dialog shows that, and a picture of the cells. */
+export async function bordersDialog(several, now) {
   const lines = ["Top", "Right", "Bottom", "Left", ...(several ? ["Level lines inside", "Upright lines inside"] : [])];
-  const choices = lines.map(() => element("select", {}, ...styles.map(([textContent, value]) => element("option", { textContent, value }))));
-  const answer = await show("Cell Borders", [title("Cell Borders"), fields(...lines.map((l, k) => field(l, choices[k])))]);
-  return answer === "OK" ? Array.from({ length: 6 }, (_, k) => +(choices[k]?.value ?? -1)) : null;
+  const list = (styles) => element("select", {}, ...styles.map(([textContent, value]) => element("option", { textContent, value })));
+  if (!now) {
+    const choices = lines.map(() => list([["Leave as it is", -1], ...LINES]));
+    const answer = await show("Cell Borders", [title("Cell Borders"), fields(...lines.map((l, k) => field(l, choices[k])))]);
+    return answer === "OK" ? Array.from({ length: 6 }, (_, k) => +(choices[k]?.value ?? -1)) : null;
+  }
+  const differ = () => element("option", { textContent: "Different", value: -1 });
+  const choices = lines.map((_, k) => {
+    const select = list(LINES);
+    if (now[k] < 0) select.prepend(differ());
+    select.value = now[k];
+    return select;
+  });
+  const round = list(LINES);
+  const picture = element("div", { className: "cells", ariaHidden: "true" });
+  const tell = () => {
+    const styles = choices.map((select) => +select.value);
+    picture.replaceChildren(cellsPicture(styles, several));
+    round.querySelector("[value='-1']")?.remove();
+    const one = styles.slice(0, 4).every((style) => style === styles[0]);
+    if (!one) round.prepend(differ());
+    round.value = one ? styles[0] : -1;
+  };
+  round.onchange = () => {
+    if (+round.value < 0) return;
+    for (const select of choices.slice(0, 4)) select.value = round.value;
+    tell();
+  };
+  for (const select of choices) select.onchange = tell;
+  tell();
+  const answer = await show("Borders", [title("Borders"), picture,
+    fields(field("All round", round), ...lines.map((l, k) => field(l, choices[k])))]);
+  return answer === "OK" ? now.map((style, k) => (choices[k] && +choices[k].value !== style ? +choices[k].value : -1)) : null;
 }
