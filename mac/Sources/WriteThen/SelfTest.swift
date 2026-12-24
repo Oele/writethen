@@ -904,9 +904,11 @@ final class SelfTest {
         // A photograph of 80 by 60, and what stands in for it.
         guard let photo = NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: 80, pixelsHigh: 60, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
-            isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+            isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0), let bytes = photo.bitmapData
         else { return }
-        for y in 0..<60 { for x in 0..<80 { photo.setColor(x < 40 ? .black : .white, atX: x, y: y) } }
+        for y in 0..<60 {
+            for x in 0..<320 { bytes[y * photo.bytesPerRow + x] = x < 160 && x % 4 < 3 ? 0 : 255 }
+        }
         let jpeg = [UInt8](photo.representation(using: .jpeg, properties: [.compressionFactor: 0.9]) ?? Data())
         let long = { (n: Int) in words([n >> 16, n & 0xffff]) }
         let zeros = { [UInt8](repeating: 0, count: $0) }
