@@ -42,7 +42,8 @@ button { font: inherit; color: inherit; background: none; border: 0; }
 .items button.checked::before { content: "✓"; position: absolute; left: .7rem; }
 .items hr { border: 0; border-top: 1px solid var(--line); margin: .3rem 0; }
 .items h2 { font-size: .8rem; font-weight: 600; color: #6b6b66; margin: .4rem .9rem .1rem; }
-#desk { overflow: auto; background: #8b8b87; outline: 0; }
+#desk { overflow: auto; background: #8b8b87; }
+[tabindex="-1"] { outline: 0; }
 #space { position: relative; margin: 0 auto; }
 #view { position: sticky; top: 0; display: block; cursor: text; touch-action: pan-y; }
 .thick-pointer #view { cursor: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='20' fill='none'><path d='M3 2.5h3l2 1.5 2-1.5h3M8 4v12M3 17.5h3l2-1.5 2 1.5h3' stroke='%23fff' stroke-width='5'/><path d='M3 2.5h3l2 1.5 2-1.5h3M8 4v12M3 17.5h3l2-1.5 2 1.5h3' stroke='%23000' stroke-width='3'/></svg>") 8 10, text; }

@@ -97,9 +97,11 @@ export function buildStyles(panel, session, run, focus, mac) {
       run((s) => s.say("key", `alt+${e.key.toLowerCase()}`));
       return;
     }
-    if (e.key !== "Escape") return;
+    const enter = e.key === "Enter" && e.target === panel;
+    if (!enter && e.key !== "Escape") return;
     e.preventDefault();
-    leave((s) => (s.json("styles_json").list ? s.call("style_list", 3, 0) : s.say("key", "alt+period")));
+    if (enter) panel.querySelector("form").requestSubmit();
+    else leave((s) => (s.json("styles_json").list ? s.call("style_list", 3, 0) : s.say("key", "alt+period")));
   });
   return () => {
     const styles = session().json("styles_json");

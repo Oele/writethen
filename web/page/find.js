@@ -49,8 +49,9 @@ export function buildFind(panel, run, close, mac) {
     press(1);
   });
   // While the panel has the keyboard ⌘F is Find Next (spec/menus.md, "Dimmed items"), and ⌘G finds again.
-  form.addEventListener("keydown", (e) => {
+  panel.addEventListener("keydown", (e) => {
     if (e.key === "Escape") hide();
+    else if (e.key === "Enter" && e.target === panel) press(1);
     else if ((mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && "fg".includes(e.key.toLowerCase())) press(1);
     else return;
     e.preventDefault();

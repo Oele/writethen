@@ -50,6 +50,12 @@ function show(content, buttons = ["Cancel", "OK"]) {
     box.onclose = () => box.open || answer("Cancel");
     dismiss = () => answer("Cancel");
     box.showModal();
+    form.tabIndex = -1; // Not before: it is the first there that can have the keyboard.
+    form.addEventListener("keydown", (e) => {
+      if (e.target !== form || e.key !== "Enter") return;
+      e.preventDefault();
+      form.requestSubmit(hidden);
+    });
   });
 }
 
