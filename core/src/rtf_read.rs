@@ -14,7 +14,9 @@ use std::sync::Arc;
 
 use crate::cluster;
 use crate::code_page;
-use crate::document::{Break, Document, Numbering, Pages, Paper, Paragraph, Position, Story, Table, special};
+use crate::document::{
+    Break, Document, LARGEST_MADE, Numbering, Pages, Paper, Paragraph, Position, Story, Table, special,
+};
 use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Tab, TabKind, Underline, VerticalPosition,
 };
@@ -1110,8 +1112,9 @@ impl<'a> Reader<'a> {
 
     fn make_format(&self, c: &Chars) -> CharFormat {
         let (font, bold, italic) = self.font_named(c.font);
-        // RT2 sizes: half points are dropped, and sizes go from 4 to 127.
-        let size = (c.size / 2).clamp(4, 127) as u16;
+        // RT2 sizes: half points are dropped, and sizes go from 4 to 127. WriteThen's own come back as they were.
+        let (least, most) = if self.ours { (1, 5000) } else { (4, LARGEST_MADE) };
+        let size = (c.size / 2).clamp(least, most.into()) as u16;
         let mut format = CharFormat {
             font: font.to_owned(),
             size,
@@ -1816,6 +1819,7 @@ impl<'a> Reader<'a> {
             let notes = std::mem::take(&mut self.notes);
             let mut document = Document { body, footnotes: notes, ..Document::default() };
             unstyle(&mut document);
+            document.fit_sizes();
             return document;
         }
         let styles = self.sheet();
@@ -1847,6 +1851,7 @@ impl<'a> Reader<'a> {
             stories.push(story);
             list.push(pages);
         }
+        document.fit_sizes();
         self.fit_bands(&mut document);
         let later = std::mem::take(&mut self.later);
         if !later.is_empty() {

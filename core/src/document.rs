@@ -7,6 +7,7 @@ use std::sync::Arc;
 use crate::cluster;
 use crate::format::{Alignment, CharFormat, ParaFormat, Rgb};
 use crate::graphic::Graphic;
+use crate::paginate::PageFrame;
 use crate::print::Part;
 use crate::units::Twips;
 
@@ -1004,6 +1005,21 @@ impl Story {
         self.paragraphs[from.paragraph].join(last);
     }
 
+    /// Gives `change` every character format there is, also those in tables; it says whether it changed it.
+    fn each_format(&mut self, change: &mut dyn FnMut(&mut CharFormat) -> bool) {
+        for p in &mut self.paragraphs {
+            for cell in p.table_before.iter_mut().flat_map(|t| &mut t.cells) {
+                cell.story.each_format(change);
+            }
+            let runs = p.runs.iter_mut().map(|run| &mut run.format);
+            let all = runs.chain(&mut p.mark).chain(p.held.iter_mut().map(|(_, format)| format));
+            // All of them, not only until the first that changes.
+            if all.map(&mut *change).fold(false, |some, changed| some | changed) {
+                p.normalize();
+            }
+        }
+    }
+
     /// Changes the format of the characters between two places and of the paragraphs' marks among them;
     /// `change` also gets the style of the paragraph each is in. An empty line at the story's end takes it
     /// too when that is where they end (SA2 lastempty, headfoot).
@@ -1206,7 +1222,27 @@ impl Default for Numbering {
     }
 }
 
+/// The largest size that WriteNow makes: ⌘K stops there (BS1 largest).
+pub(crate) const LARGEST_MADE: u16 = 127;
+
 impl Document {
+    /// Brings sizes that no page can hold down to the largest that fits: a damaged file can have any, and one
+    /// letter would be as high as many pages. Others stay as they are, also those between that WriteNow shows
+    /// though it makes none over [`LARGEST_MADE`] (BS1).
+    pub(crate) fn fit_sizes(&mut self) {
+        // A line of the old fonts is up to a third higher than its size, a letter no wider than that.
+        let high = PageFrame::of(&self.paper).window() * 0.75;
+        let most = (high.min(self.paper.column_width().as_points()) as u16).max(LARGEST_MADE);
+        let mut fit = |format: &mut CharFormat| {
+            let fits = format.size <= most;
+            format.size = format.size.min(most);
+            !fits
+        };
+        let bands = self.headers.iter_mut().chain(&mut self.footers).chain(&mut self.footnotes);
+        std::iter::once(&mut self.body).chain(bands).for_each(|story| story.each_format(&mut fit));
+        self.styles.0.iter_mut().flatten().for_each(|style| _ = fit(&mut style.chars));
+    }
+
     /// Its pictures, in all its stories.
     pub fn pictures(&self) -> Vec<&Arc<Graphic>> {
         fn of<'a>(story: &'a Story, all: &mut Vec<&'a Arc<Graphic>>) {

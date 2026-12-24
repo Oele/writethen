@@ -2781,8 +2781,8 @@ impl<M: Metrics> Session<M> {
     }
 
     /// Size ▸ Larger (⌘K) and Smaller (⌘J): one point more or less for every character, not
-    /// the next size in the menu (E3: 12 to 13, three times to 15; 12 to 11; 9 to 8). The
-    /// limits are untested; this keeps sizes from 1 to 127.
+    /// the next size in the menu (E3: 12 to 13, three times to 15; 12 to 11; 9 to 8), up to
+    /// 127 (BS1 largest). How far down WriteNow goes is untested; this stops at 1.
     pub fn grow(&mut self, by: i16) {
         self.change_chars("Size Change", move |_, f| f.size = (f.size as i16 + by).clamp(1, 127) as u16);
     }

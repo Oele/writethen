@@ -764,6 +764,7 @@ fn read_root(data: &[u8], at: usize) -> Result<Document, ReadError> {
     if let Ok(first) = u16_at(root, 0x144) {
         doc.numbering.first_note = first.saturating_add(1);
     }
+    doc.fit_sizes();
     Ok(doc)
 }
 

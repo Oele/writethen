@@ -1222,6 +1222,38 @@ mod tests {
         }
     }
 
+    /// A damaged file can say any size (BS1): what WriteNow shows stays, but for what no page can hold.
+    #[test]
+    fn sizes_that_fit_a_page() {
+        let letters = |sizes: &[u16]| {
+            let mut doc = Document::from_text(&"x".repeat(sizes.len()), false);
+            for (i, &size) in sizes.iter().enumerate() {
+                doc.body.paragraphs[0].change_format(i..i + 1, |f| CharFormat { size, ..f.clone() });
+            }
+            doc
+        };
+        let sizes = |doc: &Document| -> Vec<u16> {
+            round_trip(doc).body.paragraphs[0].runs().iter().map(|run| run.format.size).collect()
+        };
+        // 473 points give a line of 631, which is what a page of US Letter holds.
+        let mut doc = letters(&[12, 128, 300, 473, 474, 24950]);
+        assert_eq!(sizes(&doc), [12, 128, 300, 473], "the last three are one run");
+        // Wherever they are said.
+        let huge = CharFormat { size: 24950, ..CharFormat::default() };
+        doc.styles.get_mut(style::BODY).unwrap().chars.size = 1000;
+        doc.body.paragraphs[0].mark = Some(huge.clone());
+        doc.body.paragraphs.push(Paragraph::new("", huge, ParaFormat::default()));
+        let back = round_trip(&doc);
+        assert_eq!(back.styles.get(style::BODY).unwrap().chars.size, 473);
+        assert_eq!(back.body.paragraphs[0].mark.as_ref().unwrap().size, 473);
+        assert_eq!(back.body.paragraphs[1].runs()[0].format.size, 473);
+        // However little a page holds, the sizes that WriteNow makes stay.
+        doc.paper.height = Twips::inches(1);
+        assert_eq!(sizes(&doc), [12, 127]);
+        // Read again it is the same.
+        assert_eq!(round_trip(&back), back);
+    }
+
     #[test]
     fn plain_text_round_trips() {
         let mut doc = Document::default();

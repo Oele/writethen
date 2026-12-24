@@ -252,7 +252,7 @@ The fourteen bytes of a format record:
 | Offset | Size | Meaning | Values seen |
 |---|---|---|---|
 | 0 | 2 | font: index into the font table (0 = the first font) | 0, 1, 2 |
-| 2 | 2 | size in points | 9, 12, 24 |
+| 2 | 2 | size in points | 9, 12, 24; see below |
 | 4 | 1 | style bits: 0x01 bold, 0x02 italic, 0x04 underline (single), 0x08 outline, 0x10 shadow, 0x20 condense, 0x40 extend | each alone, bold+italic = 0x03 |
 | 5 | 1 | 0x80 strike thru | |
 | 6 | 1 | underline kind other than single: 0x02 double, 0x04 thick, 0x08 gray, 0x10 charcoal, 0x20 dashed, 0x40 dotted | each alone |
@@ -262,6 +262,8 @@ The fourteen bytes of a format record:
 | 11 | 1 | character style made with New…, 0 for none | 8 on text in Character Style-1 (CS1) |
 | 12 | 1 | the paragraph style of the text | 1 Body, 2 Header, 4 Footnote |
 | 13 | 1 | 0 | |
+
+**Sizes.** The menus and ⌘K make no size over 127 (BS1 largest). A file can have any, as a damaged one may: WriteNow shows, prints and keeps 128, 129, 200, 255 and 256 points as they are, and shows and prints 300 and 1000; a line of two letters in 24,950 points takes 105 points on paper (BS1 big, huge). A paragraph of more than 17,000 letters in 24,950 points it does not open: "That operation can't be completed because a resulting paragraph would be too tall.", and then WriteNow stops with an error of type 3 (BS1 damaged). Each document was opened three times, with the same outcome. WriteThen keeps the sizes that a page can hold. A larger one becomes the largest of which a line still fits, 473 points on US Letter, taking a line to be a third higher than its size and no letter wider than that; nothing up to 127 is touched, however small the page is.
 
 The QuickDraw style bits are those of the classic Mac OS `Style` type, which suggests WriteNow kept the system's own text style and added a byte for strike thru and one for the extra underline kinds.
 

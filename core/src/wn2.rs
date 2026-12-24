@@ -272,6 +272,7 @@ fn read_with(data: &[u8], header_at: usize) -> Result<Document, ReadError> {
     // WriteNow 4 writes "off" for every document without footnotes (O1), whose first one would get
     // no number.
     doc.numbering.auto_notes |= doc.footnotes.is_empty();
+    doc.fit_sizes();
     Ok(doc)
 }
 
