@@ -51,16 +51,34 @@ export async function macCommands() {
   return new Set([...source.matchAll(kinds)].map(([, title, other]) => title ?? other)).add("Services");
 }
 
+/** What the program says in another language for its English texts: what elsewhere and what on a Mac, for each. A
+    command's path through the menus is a text too, `Edit ▸ Undo`, with what the item is called without a step. */
+export const inLanguage = (tab, code, texts) => tab.page.evaluate(([code, texts]) => {
+  const Session = window.writethen.session.constructor;
+  const said = (text, ...contexts) => ["", ...contexts].map((context) => Session.said(text, context)).find((one) => one !== null) ?? text;
+  const capital = (text) => text[0].toUpperCase() + text.slice(1);
+  const item = (name) => /^(Undo|Redo)$/.test(name)
+    ? capital(said(`${name} Typing`).replace(new RegExp(said("Typing", "step"), "i"), "").trim())
+    : said(name, "style");
+  const [elsewhere, mac] = [false, true].map((isMac) => {
+    Session.speak(code, isMac);
+    return texts.map((text) => text.split(" ▸ ").map(item).join(" ▸ "));
+  });
+  Session.speak("en", false);
+  return texts.map((_, n) => [elsewhere[n], mac[n]]);
+}, [code, texts]);
+
 /** The Mac's own that have a key: Menus.swift has them so, and the self-test says whether it is right. */
 const MAC_KEYS = [["Settings…", "⌘,"], ["Hide WriteThen", "⌘H", "Modern"], ["Minimize", "⌘M", "Modern"]];
+const ON_THE_MAC = { en: "On the Mac only", nl: "Alleen op de Mac" };
 
 /** What an item is called that has the last step's name in it. */
 export const plain = (label) => label.replace(/^(?:Can't )?(Undo|Redo)\b.*/, "$1");
 
-/** The table of keys in docs/guide/keys.html, of what the program's menus have on a Mac. A row for one of the looks
-    alone says which in a third cell, which the Mac's self-test reads too; `data-elsewhere` is what stands there on
-    another computer (guide.js), if that is something else. */
-export async function keysTable(tab) {
+/** The table of keys in docs/guide/keys.html, of what the program's menus have on a Mac; `code` is the language of the
+    guide. A row for one of the looks alone says which in a third cell, which the Mac's self-test reads too;
+    `data-elsewhere` is what stands there on another computer (guide.js), if that is something else. */
+export async function keysTable(tab, code = "en") {
   const label = ([, heading, item]) => [heading, plain(item)].filter(Boolean).join(" ▸ ");
   const read = async () => {
     const items = (await pageMenus(tab)).map((item) => [item[0], label(item), item[3]]);
@@ -73,11 +91,6 @@ export async function keysTable(tab) {
   await tab.look("Classic");
   const classic = await read();
   await tab.look("Modern");
-  const row = ([label, keys, look, other = look]) => {
-    const mark = look ? `<td${other === look ? "" : ` data-elsewhere="${other}"`}>${look}</td>` : "";
-    return `<tr><td><kbd${keys === "⌘?" ? ' class="help"' : ""}>${keys}</kbd></td><td>${label}</td>${mark}</tr>`;
-  };
-  const part = (title, rows) => [`<tr><th colspan="3">${title}</th></tr>`, ...rows.map(row)];
   // All items of Classic are in Modern too.
   const parts = [...new Set(modern.items.map(([title]) => title))].map((title) => [title, modern.items.filter((item) => item[0] === title).flatMap(([, label, now]) => {
     const then = classic.key(title, label);
@@ -85,6 +98,20 @@ export async function keysTable(tab) {
     const both = !now && elsewhere.key(title, label) === then.replace("⇧⌘", "Ctrl+Shift+").replace("⌘", "Ctrl+");
     return [[label, now, "Modern"], [label, then, "Classic", both ? "" : "Classic"]];
   }).filter(([, keys]) => keys)]);
-  const rows = [...parts.filter(([, items]) => items.length), ["On the Mac only", MAC_KEYS]].flatMap(([title, items]) => part(title, items));
+  const all = [...parts.filter(([, items]) => items.length), [null, MAC_KEYS]];
+  const texts = [...new Set(all.flatMap(([title, items]) => [title, ...items.flatMap(([label, , look, other]) => [label, look, other])]).filter(Boolean))];
+  const words = new Map((await inLanguage(tab, code, texts)).map((said, n) => [texts[n], said]));
+  const cell = (start, text, end, other = text) => {
+    const [mac, elsewhere] = [words.get(text)[1], other && words.get(other)[0]];
+    return `<${start}${mac === elsewhere ? "" : ` data-elsewhere="${elsewhere}"`}>${mac}</${end}>`;
+  };
+  const row = (start) => ([label, keys, look, other]) =>
+    `${start}<td><kbd${keys === "⌘?" ? ' class="help"' : ""}>${keys}</kbd></td>${cell("td", label, "td")}${look ? cell("td", look, "td", other) : ""}</tr>`;
+  const head = (title) => (title ? cell('th colspan="3"', title, "th") : `<th colspan="3">${ON_THE_MAC[code]}</th>`);
+  const rows = all.flatMap(([title, items]) => {
+    // guide.js hides the Mac's own elsewhere.
+    const start = title ? "<tr>" : '<tr class="mac">';
+    return [`${start}${head(title)}</tr>`, ...items.map(row(start))];
+  });
   return ["<table class=\"keys\">", ...rows, "</table>"].join("\n");
 }

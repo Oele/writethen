@@ -29,6 +29,7 @@ extension SelfTest {
         expect(listed() == before && NSApp.windowsMenu?.title == "Venster", "the Window menu lists the window as before: \(listed()), \(before)")
         menusSpeak()
         wordsInDutch(controller)
+        guideSpeaks()
         for look in ["modern", "classic"] {
             Look.isClassic = look == "classic"
             controller.choose(.percent(100))
@@ -170,6 +171,22 @@ extension SelfTest {
         }
         look(MainMenu.shared.bar)
         expect(english.isEmpty, "the menus are Dutch: \(english)")
+    }
+
+    /// The guide opens in the language that is spoken by then, whatever it was left at, and has the Mac's own words.
+    private func guideSpeaks() {
+        let guide = Guide.shared
+        guide.open(nil)
+        wait { guide.window.title == "WriteThen-gids" && !guide.page.isLoading }
+        expect(guide.window.title == "WriteThen-gids", "the guide in Dutch: \(guide.window.title)")
+        let commands = askGuide("[...document.querySelectorAll('main td b')].slice(0, 2).map((b) => b.textContent).join()") as? String
+        expect(commands == "Wijzig ▸ Herstel,Weergave ▸ Zoom in", "its commands: \(commands ?? "")")
+        expect(askGuide("document.images[0].naturalWidth > 0") as? Bool == true, "its pictures")
+        pictureOfGuide("guide-dutch")
+        _ = askGuide("document.querySelector('.languages a').click()")
+        wait { guide.window.title == "WriteThen Guide" }
+        expect(guide.window.title == "WriteThen Guide", "and from there in English: \(guide.window.title)")
+        guide.window.close()
     }
 
     /// Of every picture that is taken while WriteThen speaks another language.

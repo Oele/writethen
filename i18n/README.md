@@ -31,3 +31,16 @@ is on the right; the preferences show it by the name under `English [name]`. The
 
 What a user wrote, such as a file's name or a style's, is no text of the program's and is not looked
 up, nor are the commands of a merge («IF», «SET»).
+
+## The guide
+
+The guide in another language is in `docs/guide/xx/`, with a page for each English one of the same name; its first page
+has to be there, and in place of a page that is not there yet the reader gets the English one. What stands round
+the pages is in `docs/guide/build.sh`, and what is written in the pictures in `docs/guide/pictures.mjs`.
+
+- Say it as somebody would who writes in that language, and not word for word. What the pages do have in common is
+  tested: the commands, the buttons, the keys, the links and the pictures (`web/tests/guide.test.mjs`).
+- Commands have the names that a Mac has, because the Mac application runs no scripts in the guide. Where the others
+  say it in another way, that is beside it: `<b data-elsewhere="Bestand ▸ Opslaan">Archief ▸ Bewaar</b>`.
+- The first line of a page has git's name for the English text that it follows. `docs/guide/behind.sh` shows what has
+  changed in English since, and `docs/guide/behind.sh nl/find` marks a page as good again.

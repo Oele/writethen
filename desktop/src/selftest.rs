@@ -37,6 +37,8 @@ pub async fn pause(milliseconds: u64) {
 /// Text in the window, a line to each paragraph.
 pub const TEXT: &str = "writethen.session.text('export', 0)";
 const SAVE: &str = "Save changes to the WriteNow document “letter.wn” before closing?";
+/// What a page of the guide is called.
+const HEADING: &str = "document.querySelector('h1')?.textContent";
 pub const ASKS: &str = "document.querySelector('#dialog[open] p')?.textContent ?? null";
 /// The document as it would be saved, in base 64.
 pub const BYTES: &str = "btoa(Array.from(writethen.session.save(), (b) => String.fromCharCode(b)).join(''))";
@@ -1232,6 +1234,16 @@ impl Test {
         self.end_page(&third);
         self.decide(true, "Wat er is veranderd sinds het document is opgeslagen, gaat dan verloren.").await;
         self.windows(2).await;
+        // The guide is in the language that is spoken by then, also if it is open.
+        self.front(&second).await;
+        self.press(&["F1"]).await;
+        let guide = self.windows(3).await.pop().expect("a window");
+        self.page(&guide, "the guide in Dutch", HEADING, json!("WriteThen-gids")).await;
+        let commands = "[...document.querySelectorAll('main td b')].slice(0, 2).map((b) => b.textContent)";
+        let known = json!(["Bewerken ▸ Ongedaan maken", "Beeld ▸ Inzoomen"]);
+        self.page(&guide, "its commands", commands, known).await;
+        self.becomes("its title", "WriteThen-gids".into(), async || guide.title()).await;
+        self.picture("dutch-guide").await;
         self.front(&second).await;
         self.write("Dag").await;
         self.press(&["ctrl+w"]).await;
@@ -1246,6 +1258,12 @@ impl Test {
         }
         title(&second, "• Untitled").await;
         self.becomes("nothing is kept", None, async || self.app.kept.get(CHOSEN)).await;
+        self.press(&["F1"]).await;
+        self.page(&guide, "the guide in English again", HEADING, json!("WriteThen Guide")).await;
+        self.front(&guide).await;
+        self.press(&["ctrl+w"]).await;
+        self.windows(2).await;
+        self.front(&second).await;
         self.press(&["ctrl+w"]).await;
         self.answer(
             &second,
@@ -1449,7 +1467,6 @@ impl Test {
 
     /// The guide has one window of its own, which is no document's.
     pub async fn guide(&self, window: &Window) {
-        const HEADING: &str = "document.querySelector('h1')?.textContent";
         self.front(window).await;
         self.press(&["F1"]).await;
         let guide = self.windows(2).await.pop().expect("a window");

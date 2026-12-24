@@ -25,6 +25,11 @@ pub fn speak(chosen: Option<&str>, computers: &[String]) {
     *SPOKEN.write().unwrap() = language(code.unwrap_or("en"));
 }
 
+/// The code of that language, "en" for English.
+pub fn code() -> &'static str {
+    SPOKEN.read().unwrap().code()
+}
+
 pub fn say(text: &str) -> String {
     SPOKEN.read().unwrap().say(text, "")
 }
@@ -47,6 +52,7 @@ mod tests {
         ] {
             speak(chosen, &computers(codes));
             assert_eq!(["Untitled", "Untitled 2"].map(say), there, "{chosen:?} {codes:?}");
+            assert_eq!(code(), if there == dutch { "nl" } else { "en" }, "{chosen:?} {codes:?}");
         }
         speak(Some("en"), &[]);
     }

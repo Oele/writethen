@@ -1,10 +1,11 @@
 // The guide (docs/guide): that it speaks of all there is and of nothing else, and that it opens.
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { asProgram, keysTable, macCommands, pageMenus, plain } from "./menus.mjs";
+import { asProgram, inLanguage, keysTable, macCommands, pageMenus, plain } from "./menus.mjs";
 import { becomes, pageTest } from "./page.mjs";
 
 const FOLDER = fileURLToPath(new URL("../../docs/guide/", import.meta.url));
@@ -13,6 +14,9 @@ const pages = async (folder) => {
   const names = (await readdir(folder)).filter((name) => name.endsWith(".html"));
   return Object.fromEntries(await Promise.all(names.map(async (name) => [name, await readFile(folder + name, "utf8")])));
 };
+/** The other languages: a folder each, by the code. */
+const OTHERS = (await readdir(FOLDER, { withFileTypes: true })).filter((one) => one.isDirectory() && one.name !== "pictures").map((one) => one.name);
+const folderOf = (language) => (language === "en" ? "" : `${language}/`);
 /** The commands the text names, `Menu ▸ Command`, without the table of all keys. */
 const named = async () => {
   const { "keys.html": keys, ...rest } = await pages(FOLDER);
@@ -66,11 +70,77 @@ test("the guide names every command of the Mac's menus", async () => {
   assert.deepEqual(commands.filter((one) => !names.has(one)), []);
 });
 
-pageTest("the guide's table of keys is that of the menus", async (tab) => {
-  const table = await keysTable(tab);
-  const { "keys.html": page } = await pages(FOLDER);
-  assert.ok(page.includes(table), `docs/guide/pictures.sh keys writes it anew:\n${table}`);
-});
+for (const language of ["en", ...OTHERS]) {
+  pageTest(`the guide's table of keys is that of the menus, ${language}`, async (tab) => {
+    const table = await keysTable(tab, language);
+    const { "keys.html": page } = await pages(FOLDER + folderOf(language));
+    assert.ok(page.includes(table), `docs/guide/pictures.sh keys writes it anew:\n${table}`);
+  });
+}
+
+/** What a page has of its parts that is not a matter of words, on a Mac and elsewhere: a set of each. */
+function parts(text, isMac) {
+  // What is there for the other kind of computer alone.
+  const other = isMac ? /<(\w+)[^>]* class="[^"]*\belsewhere\b[^>]*>[^]*?<\/\1>/g : /<(\w+)[^>]* class="[^"]*\bmac\b[^>]*>[^]*?<\/\1>/g;
+  const part = text.replace(other, "").replace(/<!-- keys[^]*<!-- end of keys -->/, "");
+  const all = (pattern) => [...new Set([...part.matchAll(pattern)].map((found) => found.slice(1).join("")))].sort();
+  const named = (tag) => {
+    const found = [...part.matchAll(new RegExp(`<${tag}(?: data-elsewhere="([^"]*)")?>([^<]*)</${tag}>`, "g"))];
+    return [...new Set(found.map(([, elsewhere, mac]) => ((isMac ? null : elsewhere) ?? mac).replaceAll("&amp;", "&")))].sort();
+  };
+  return {
+    commands: named("b"), labels: named("i"), keys: all(/<kbd[^>]*>([^<]*)</g),
+    links: all(/<a href="([^"]*)"/g), places: all(/ id="([^"]*)"/g), pictures: all(/<img src="([^"]*)" (width="\d+")/g),
+    headings: [text.match(/<h2/g)?.length],
+  };
+}
+
+for (const language of OTHERS) {
+  pageTest(`the guide in another language has what the English one has, ${language}`, async (tab) => {
+    const [english, there] = [await pages(FOLDER), await pages(FOLDER + folderOf(language))];
+    assert.ok(there["index.html"] && there["keys.html"]);
+    assert.deepEqual(Object.keys(there).filter((name) => !english[name]), [], "pages that there are not in English");
+    const texts = Object.values(english).flatMap((text) => [...text.matchAll(/<[bi]>([^<]*)<\/[bi]>/g)].map(([, name]) => name.replaceAll("&amp;", "&")));
+    const words = await inLanguage(tab, language, texts);
+    const said = (names, isMac) => [...new Set(names.map((name) => words[texts.indexOf(name)][Number(isMac)]))].sort();
+    let compared = 0;
+    for (const [name, text] of Object.entries(there)) {
+      // Git's own name for the English text that it follows.
+      const mark = text.match(/^<!-- English: ([0-9a-f]{40}) -->\n<h1>/)?.[1];
+      assert.ok(mark, `${language}/${name} begins with the mark of the English page (docs/guide/behind.sh)`);
+      const bytes = Buffer.from(english[name]);
+      if (mark !== createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex")) {
+        console.log(`${language}/${name} is behind the English page: docs/guide/behind.sh`);
+        continue;
+      }
+      compared++;
+      for (const isMac of [true, false]) {
+        const { commands, labels, ...rest } = parts(english[name], isMac);
+        const wanted = { commands: said(commands, isMac), labels: said(labels, isMac), ...rest };
+        assert.deepEqual(parts(text, isMac), wanted, `${language}/${name}, ${isMac ? "on a Mac" : "elsewhere"}`);
+      }
+    }
+    assert.ok(compared, "a page that is not behind");
+  });
+
+  test(`what the guide says of other computers is the program's, ${language}`, async () => {
+    const table = Object.values(JSON.parse(await readFile(new URL(`../../i18n/${language}.json`, import.meta.url), "utf8"))).flatMap(Object.values);
+    // Undo and Redo by themselves, without a step.
+    const bare = (text) => text.replace(/\{1 [^}]*\}/, "").replace(/[…:]$/, "").trim().toLowerCase();
+    const pairs = new Set(table.filter(Array.isArray).map(([elsewhere, mac]) => `${bare(mac)}/${bare(elsewhere)}`));
+    for (const [name, text] of Object.entries(await pages(FOLDER + folderOf(language)))) {
+      for (const [, elsewhere, mac] of text.matchAll(/ data-elsewhere="([^"]+)">([^<]*)</g)) {
+        const isKnown = (one, other) => pairs.has(`${bare(one)}/${bare(other)}`);
+        // A name can have a comma in it, and there are cells with two names.
+        const [others, macs] = isKnown(mac, elsewhere) ? [[], []] : [elsewhere, mac].map((path) => path.split(/ ▸ |, /));
+        assert.equal(others.length, macs.length, `${name}: ${mac}`);
+        const strange = macs.filter((one, n) => one !== others[n] && !isKnown(one, others[n]));
+        // The one step that is named: Undo Typing.
+        assert.deepEqual(strange.filter((one) => !/typen/.test(one)), [], `${name}: ${mac} is not ${elsewhere}`);
+      }
+    }
+  });
+}
 
 test("the guide's buttons and fields are the program's", async () => {
   const folders = [new URL("../page/", import.meta.url), new URL("../../mac/Sources/WriteThen/", import.meta.url), new URL("../../ffi/src/", import.meta.url)];
@@ -81,36 +151,43 @@ test("the guide's buttons and fields are the program's", async () => {
   assert.deepEqual([...labels].filter((label) => !quoted(label).test(source)), []);
 });
 
-test("every link and picture of the guide is there", async () => {
-  const all = await pages(MADE);
-  assert.deepEqual(Object.keys(all).sort(), Object.keys(await pages(FOLDER)).sort(), "a page that build.sh does not know");
-  const files = new Set((await readdir(MADE, { recursive: true })).map((name) => name.replaceAll("\\", "/")));
-  // The page's own, beside the guide.
-  files.add("../icon.svg");
-  const used = new Set();
-  for (const [name, text] of Object.entries(all)) {
-    for (const [, address] of text.matchAll(/(?:href|src)="([^"]*)"/g)) {
-      if (address.startsWith("https://")) continue;
-      const [file, part] = address.split("#");
-      assert.ok(!file || files.has(file), `${name}: ${address}`);
-      if (part) assert.ok(all[file || name].includes(`id="${part}"`), `${name}: ${address}`);
-      used.add(file);
+for (const language of ["en", ...OTHERS]) {
+  const [from, made] = [FOLDER + folderOf(language), MADE + folderOf(language)];
+  test(`every link and picture of the guide is there, ${language}`, async () => {
+    const all = await pages(made);
+    assert.deepEqual(Object.keys(all).sort(), Object.keys(await pages(from)).sort(), "a page that build.sh does not know");
+    const files = new Set((await readdir(MADE, { recursive: true })).map((name) => `/guide/${name.replaceAll("\\", "/")}`));
+    // The page's own, beside the guide.
+    files.add("/icon.svg");
+    const places = Object.fromEntries((await Promise.all(["en", ...OTHERS].map(async (one) =>
+      Object.entries(await pages(MADE + folderOf(one))).map(([name, text]) => [`/guide/${folderOf(one)}${name}`, text])))).flat());
+    const used = new Set();
+    for (const [name, text] of Object.entries(all)) {
+      const here = `/guide/${folderOf(language)}${name}`;
+      for (const [, address] of text.matchAll(/(?:href|src)="([^"]*)"/g)) {
+        if (address.startsWith("https://")) continue;
+        const { pathname, hash } = new URL(address, `http://writethen.test${here}`);
+        assert.ok(files.has(pathname), `${name}: ${address}`);
+        if (hash) assert.ok(places[pathname].includes(`id="${hash.slice(1)}"`), `${name}: ${address}`);
+        used.add(pathname);
+      }
+      // In a program's window a link to elsewhere goes to the browser only so.
+      assert.equal(text.match(/href="https:/g)?.length, text.match(/href="https:[^"]*" target="_blank" rel="noopener"/g)?.length, name);
+      for (const [, picture, width, alt] of text.matchAll(/<img src="([^"]*)" width="(\d+)" alt="([^"]*)"/g)) {
+        // Two pixels to the point, as pictures.mjs makes them.
+        assert.equal((await readFile(made + picture)).readUInt32BE(16), 2 * width, `${name}: ${picture} is as wide as it says`);
+        assert.ok(alt, `${name}: ${picture} is told in words`);
+      }
+      assert.equal(text.match(/<img/g)?.length ?? 0, text.match(/<img src="[^"]*" width="\d+" alt="[^"]+"/g)?.length ?? 0, name);
     }
-    // In a program's window a link to elsewhere goes to the browser only so.
-    assert.equal(text.match(/href="https:/g)?.length, text.match(/href="https:[^"]*" target="_blank" rel="noopener"/g)?.length, name);
-    for (const [, picture, width, alt] of text.matchAll(/<img src="([^"]*)" width="(\d+)" alt="([^"]*)"/g)) {
-      // Two pixels to the point, as pictures.mjs makes them.
-      assert.equal((await readFile(MADE + picture)).readUInt32BE(16), 2 * width, `${name}: ${picture} is as wide as it says`);
-      assert.ok(alt, `${name}: ${picture} is told in words`);
-    }
-    assert.equal(text.match(/<img/g)?.length ?? 0, text.match(/<img src="[^"]*" width="\d+" alt="[^"]+"/g)?.length ?? 0, name);
-  }
-  const script = await readFile(FOLDER + "pictures.mjs", "utf8");
-  const made = [...script.matchAll(/^picture\("([^"]+)"/gm)].map(([, name]) => `pictures/${name}.png`);
-  const shown = [...used].filter((file) => file.startsWith("pictures/"));
-  assert.deepEqual([...files].filter((file) => file.startsWith("pictures/")).sort(), made.sort(), "pictures that the script does not make");
-  assert.deepEqual(shown.sort(), made, "pictures in no page");
-});
+    const script = await readFile(FOLDER + "pictures.mjs", "utf8");
+    const known = [...script.matchAll(/^picture\("([^"]+)"/gm)].map(([, name]) => `/guide/${folderOf(language)}pictures/${name}.png`);
+    const [there, shown] = [files, used].map((all) => [...all].filter((file) => file.startsWith(`/guide/${folderOf(language)}pictures/`)).sort());
+    assert.deepEqual(there.filter((file) => !known.includes(file)), [], "pictures that the script does not make");
+    assert.deepEqual(shown, there, "pictures in no page");
+    if (language === "en") assert.deepEqual(there, known.sort(), "pictures that are not made");
+  });
+}
 
 /** Its key where the test runs. */
 const HELP = process.platform === "darwin" ? "Meta+?" : "F1";
@@ -145,6 +222,54 @@ pageTest("Help opens the guide in a tab of its own", async (tab, open) => {
   await tab.shows("mine");
 });
 
+pageTest("Help opens the guide in the language of the program", async (tab, open) => {
+  const { page } = tab;
+  const guide = await opened(tab, open, () => tab.menu("Help", "WriteThen-gids"));
+  const at = () => new URL(guide.page.url()).pathname;
+  const [title, lang] = [await guide.title(), await guide.page.evaluate(() => document.documentElement.lang)];
+  assert.deepEqual([at(), title, lang], ["/guide/nl/index.html", "WriteThen-gids", "nl"]);
+  // Each page leads to the same one in the other language and back; one that is not there yet is the English one.
+  await guide.page.locator("nav a").filter({ hasText: "Tabellen" }).click();
+  await becomes("the page", at, "/guide/nl/tables.html");
+  await guide.page.locator(".languages a").click();
+  await becomes("the page", at, "/guide/tables.html");
+  await guide.page.locator(".languages a").click();
+  await becomes("the page", at, "/guide/nl/tables.html");
+  assert.ok(await guide.page.locator("img").evaluate((img) => img.decode().then(() => img.naturalWidth > 0)), "its picture");
+  const here = await pages(FOLDER);
+  const there = await pages(FOLDER + "nl/");
+  const missing = Object.keys(here).filter((name) => !there[name]);
+  assert.equal(await guide.page.locator("nav a").count(), Object.keys(here).length);
+  assert.equal(await guide.page.locator("nav a").filter({ hasText: "(Engels)" }).count(), missing.length);
+  // As it was left, until the program speaks another language.
+  await tab.press(HELP);
+  await page.waitForTimeout(300);
+  assert.equal(at(), "/guide/nl/tables.html");
+  await tab.menu("Bestand", "Voorkeuren voor WriteThen…");
+  await tab.dialog.getByLabel("Taal").selectOption("en");
+  await tab.answer("OK");
+  await tab.menu("Help", "WriteThen Guide");
+  await becomes("the page", at, "/guide/index.html");
+}, { locale: "nl-NL" });
+
+pageTest("the guide has each language of the program", async (tab) => {
+  const languages = await tab.page.evaluate(() => window.writethen.session.constructor.languages().map(({ code }) => code));
+  assert.deepEqual(languages.filter((code) => code !== "en").sort(), OTHERS.toSorted());
+});
+
+pageTest("the guide has the commands of the computer it is read on", async (tab) => {
+  const commands = async () => {
+    await tab.page.goto(new URL("/guide/nl/safe.html", tab.page.url()).href);
+    return [...await tab.page.locator("main b").allTextContents(), ...await tab.page.locator("main i").allTextContents()];
+  };
+  await tab.page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "Linux x86_64", configurable: true }));
+  const elsewhere = await commands();
+  for (const one of ["Bewerken ▸ Ongedaan maken", "Bestand ▸ Opslaan als…", "Weggooien"]) assert.ok(elsewhere.includes(one), one);
+  await tab.page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "MacIntel" }));
+  const mac = await commands();
+  for (const one of ["Wijzig ▸ Herstel", "Archief ▸ Bewaar als…", "Gooi weg"]) assert.ok(mac.includes(one), one);
+});
+
 pageTest("the guide has the keys of the computer it is read on", async (tab) => {
   const on = (platform) => tab.page.addInitScript((value) => Object.defineProperty(navigator, "platform", { value, configurable: true }), platform);
   const keys = async (name) => {
@@ -161,23 +286,30 @@ pageTest("the guide has the keys of the computer it is read on", async (tab) => 
 });
 
 test("the guide's contents have their groups", async () => {
-  const all = await pages(MADE);
-  const groups = (await readFile(FOLDER + "build.sh", "utf8")).match(/^group\(\)[^]*?^}/m)[0].match(/echo "[^"]+"/g).map((one) => one.slice(6, -1));
-  assert.ok(groups.length > 1);
-  for (const [name, text] of Object.entries(all)) {
-    assert.deepEqual([...text.split("<nav")[1].matchAll(/<h2>([^<]*)<\/h2>/g)].map(([, heading]) => heading), groups, name);
+  const script = await readFile(FOLDER + "build.sh", "utf8");
+  for (const language of ["en", ...OTHERS]) {
+    const words = script.match(new RegExp(`^    ${language}\\)[^]*?;;`, "m"))[0];
+    const groups = [...words.matchAll(/ [a-z]+="([^"]+)"/g)].map(([, heading]) => heading);
+    assert.equal(groups.length, 3);
+    for (const [name, text] of Object.entries(await pages(MADE + folderOf(language)))) {
+      assert.deepEqual([...text.split("<nav")[1].matchAll(/<h2>([^<]*)<\/h2>/g)].map(([, heading]) => heading), groups, name);
+    }
   }
 });
 
 // It describes Modern. Who has Classic reads in one place what is otherwise there, and in the table of keys.
 test("the guide speaks of Classic in few places", async () => {
-  const named = Object.entries(await pages(FOLDER)).filter(([, text]) => /\bClassic\b/.test(text)).map(([name]) => name);
-  assert.deepEqual(named.sort(), ["index.html", "keys.html", "letter.html", "preferences.html", "writenow.html"]);
+  const few = ["index.html", "keys.html", "letter.html", "preferences.html", "writenow.html"];
+  for (const language of ["en", ...OTHERS]) {
+    const all = Object.entries(await pages(FOLDER + folderOf(language)));
+    assert.deepEqual(all.filter(([, text]) => /\b(Classic|Klassiek)\b/.test(text)).map(([name]) => name).sort(), few.filter((name) => all.some(([one]) => one === name)));
+  }
 });
 
 pageTest("the guide on a narrow window", async (tab) => {
-  for (const name of Object.keys(await pages(FOLDER))) {
-    await tab.page.goto(new URL(`guide/${name}`, tab.page.url().replace(/guide\/.*/, "")).href);
+  const names = await Promise.all(["en", ...OTHERS].map(async (one) => Object.keys(await pages(FOLDER + folderOf(one))).map((name) => folderOf(one) + name)));
+  for (const name of names.flat()) {
+    await tab.page.goto(new URL(`/guide/${name}`, tab.page.url()).href);
     const { scrollWidth, clientWidth } = await tab.page.evaluate(() => {
       const { scrollWidth, clientWidth } = document.documentElement;
       return { scrollWidth, clientWidth };
@@ -205,9 +337,9 @@ pageTest("as a program it asks for the guide's window", async (tab) => {
   await tab.menu("Help", "WriteThen Guide");
   await becomes("what is asked", () => asked.filter((what) => what === "guide").length, 2);
   // There the guide closes its window with a key.
-  await tab.page.goto(new URL("guide/index.html", tab.page.url()).href);
-  await tab.page.locator("h1").waitFor();
-  for (const key of ["Escape", "Control+w"]) {
+  for (const [page, key] of [["index", "Escape"], ["index", "Control+w"], ["nl/index", "Escape"]]) {
+    await tab.page.goto(new URL(`/guide/${page}.html`, tab.page.url()).href);
+    await tab.page.locator("h1").waitFor();
     const before = asked.filter((what) => what === "close").length;
     await tab.page.keyboard.press(key);
     await becomes(key, () => asked.filter((what) => what === "close").length, before + 1);

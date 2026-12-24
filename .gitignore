@@ -6,5 +6,6 @@ run/
 *.png
 # WriteThen's own page, which docs/guide/pictures.mjs makes; web/tests/guide.test.mjs lets no others in.
 !/docs/guide/pictures/*.png
+!/docs/guide/*/pictures/*.png
 !/web/page/look-*.png
 /target/

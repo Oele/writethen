@@ -7,13 +7,18 @@ include!(concat!(env!("OUT_DIR"), "/page.rs"));
 /// The page's address. Nothing outside the program answers to it.
 pub const SCHEME: &str = "writethen";
 pub const HOME: &str = "writethen://page/";
-/// Where the guide is, and its first page there.
+/// Where the guide is.
 pub const GUIDE: &str = "writethen://page/guide/";
-pub const FIRST: &str = "index.html";
 
 /// Nothing but what the program itself has: the page can reach neither the network nor other files.
 pub const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; \
      img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'";
+
+/// The guide's first page in a language, by its code: the other languages than English have a folder there.
+pub fn first(language: &str) -> String {
+    let folder = if language == "en" { String::new() } else { format!("{language}/") };
+    format!("{GUIDE}{folder}index.html")
+}
 
 /// What the page gets when it asks for something.
 pub struct Response {
@@ -67,6 +72,10 @@ mod tests {
         assert!(file("writethen_web.wasm").unwrap().0.starts_with(b"\0asm"));
         assert!(file("words/english.txt").is_some() && file("words/dutch.txt").is_some());
         assert_eq!(file("guide/pictures/window.png").unwrap().1, "image/png");
+        let languages = writethen_core::words::Language::all();
+        for code in languages.iter().map(|(code, _)| *code).chain(["en"]) {
+            assert!(file(first(code).strip_prefix(HOME).unwrap()).is_some(), "the guide in {code}");
+        }
         assert!(file("../Cargo.toml").is_none());
     }
 }

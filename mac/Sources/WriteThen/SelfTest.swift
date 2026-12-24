@@ -1378,6 +1378,23 @@ final class SelfTest {
         try findingAgain()
     }
 
+    /// What a script says in the guide's page.
+    func askGuide(_ script: String) -> Any? {
+        var (answer, isDone): (Any?, Bool) = (nil, false)
+        Guide.shared.page.evaluateJavaScript(script) { (answer, isDone) = ($0, true); _ = $1 }
+        wait { isDone }
+        return answer
+    }
+
+    func pictureOfGuide(_ name: String) {
+        var image: NSImage?
+        Guide.shared.page.takeSnapshot(with: nil) { taken, _ in image = taken }
+        wait { image != nil }
+        let bitmap = image?.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0) }
+        let png = bitmap?.representation(using: .png, properties: [:])
+        expect((try? png?.write(to: folder.appendingPathComponent("\(name).png"))) != nil, "a picture of the guide: \(name)")
+    }
+
     /// The guide speaks of every command here, with the key it has, and opens from Help.
     private func guide(_ controller: DocumentWindowController) throws {
         guard let folder = Guide.folder else { return expect(false, "the application has a folder for the guide") }
@@ -1422,7 +1439,7 @@ final class SelfTest {
             // The rows of the table that pictures.sh made from the page's menus: a key, the command, and the look that
             // it is for, if the key is not the same in both.
             var (keys, elsewhere): ([String: String], Set<String>) = ([:], [])
-            for row in table where row.hasPrefix("<tr><td><kbd") {
+            for row in table where row.hasPrefix("<tr") && row.contains("><td><kbd") {
                 let parts = row.replacingOccurrences(of: "<[^>]*>", with: "\t", options: .regularExpression)
                     .split(separator: "\t").map(String.init)
                 if parts.count > 2, parts[2] != name { elsewhere.insert(parts[1]) } else { keys[parts[1]] = parts[0] }
@@ -1449,25 +1466,14 @@ final class SelfTest {
         open()
         wait { guide.window.title == "WriteThen Guide" && !guide.page.isLoading && guide.page.title == "WriteThen Guide" }
         expect(guide.window.isVisible && guide.page.title == "WriteThen Guide", "the guide opens: \(guide.page.title ?? "")")
-        let run = { (script: String) -> Any? in
-            var (answer, isDone): (Any?, Bool) = (nil, false)
-            guide.page.evaluateJavaScript(script) { (answer, isDone) = ($0, true); _ = $1 }
-            self.wait { isDone }
-            return answer
-        }
+        let run = askGuide
         _ = run("document.querySelector('nav a[href=\"tables.html\"]').click()")
         wait { guide.window.title.hasPrefix("Tables") }
         expect(guide.window.title == "Tables – WriteThen Guide", "its pages: \(guide.window.title)")
         expect(run("document.images[0].naturalWidth > 0") as? Bool == true, "its pictures")
         let hasSigns = run("[...document.querySelectorAll('kbd')].some((key) => key.textContent === '⇧Tab')")
         expect(hasSigns as? Bool == true, "a Mac's keys")
-        var image: NSImage?
-        guide.page.takeSnapshot(with: nil) { taken, _ in image = taken }
-        wait { image != nil }
-        if let tiff = image?.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff) {
-            try bitmap.representation(using: .png, properties: [:])?.write(to: self.folder.appendingPathComponent("guide.png"))
-        }
-        expect(image != nil, "a picture of the guide")
+        pictureOfGuide("guide")
         // Closed and opened again it is where it was; a link to elsewhere is for the browser.
         guide.window.performClose(nil)
         expect(!guide.window.isVisible, "it closes")

@@ -19,7 +19,7 @@ use crate::page::{self, Response};
 use crate::places::Place;
 use crate::recover::{About, Copies, Copy, Original};
 use crate::system::{self, Frame, Program, clipboard, dialogs};
-use crate::words::{CHOSEN, COMPUTERS, say, speak};
+use crate::words::{CHOSEN, COMPUTERS, code, say, speak};
 
 /// The program: what its windows share.
 pub struct App {
@@ -41,6 +41,8 @@ pub struct App {
     pub trial: bool,
     /// The last link that was followed.
     pub visited: RefCell<Option<String>>,
+    /// The language that the guide was opened in.
+    guide_in: Cell<&'static str>,
 }
 
 /// The document's file, and how it was when it was read or written here.
@@ -111,6 +113,7 @@ impl App {
             folder: RefCell::default(),
             trial,
             visited: RefCell::default(),
+            guide_in: Cell::default(),
         });
         Program::connect(&app);
         app
@@ -144,10 +147,17 @@ impl App {
         }
     }
 
-    /// The window with the guide, as it was left if it is open.
+    /// The window with the guide, as it was left if it is open and the language is the same.
     fn show_guide(self: &Rc<Self>) {
+        let is_same = self.guide_in.replace(code()) == code();
         match self.windows().into_iter().find(|window| window.guide) {
-            Some(window) => window.present(),
+            Some(window) => {
+                window.present();
+                if !is_same {
+                    let script = format!("location.href = {}", json!(window.home()));
+                    system::spawn(async move { drop(window.run(&script).await) });
+                }
+            }
             None => {
                 let place = Place::of_size(GUIDE, false, self.system.room());
                 Window::make(self, &say("WriteThen Guide"), place, true, None, None);
@@ -289,7 +299,7 @@ impl Window {
 
     /// The address it starts at.
     pub fn home(&self) -> String {
-        if self.guide { format!("{}{}", page::GUIDE, page::FIRST) } else { page::HOME.into() }
+        if self.guide { page::first(code()) } else { page::HOME.into() }
     }
 
     /// Whether its page may go to an address: a document's to where it starts, once, and the guide's to

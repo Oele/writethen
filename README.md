@@ -49,7 +49,7 @@ The same tests run in Playwright's WebKit, which is close to Safari (`web/test.s
 
 GitHub runs all of them for every change, and publishes only what passes.
 
-The guide is in [`docs/guide/`](docs/guide/), and each program takes it from there. `docs/guide/pictures.sh` makes its pictures and its table of keys from the page, with the same Node and Chrome; `web/tests/guide.test.mjs` fails when a command of the menus is missing in it.
+The guide is in [`docs/guide/`](docs/guide/), and each program takes it from there. `docs/guide/pictures.sh` makes its pictures and its table of keys from the page, with the same Node and Chrome; `web/tests/guide.test.mjs` fails when a command of the menus is missing in it. The Dutch pages are in `docs/guide/nl/`, and `docs/guide/behind.sh` says which of them are behind the English ones ([i18n/README.md](i18n/README.md) has more).
 
 ## How it works
 

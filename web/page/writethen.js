@@ -899,7 +899,10 @@ const print = () => printDocument(session).then(focusTextAgain);
 // A browser puts the title on the paper and in the name of a PDF file, where it is only the name.
 window.addEventListener("beforeprint", () => (document.title = `${name} – WriteThen`));
 window.addEventListener("afterprint", tellChanges);
-/** The guide has a tab of its own, always the same one, and stays open there at the page it is at. */
+/** The language that the guide was opened in from here; none yet. */
+let guideIn = null;
+/** The guide has a tab of its own, always the same one, and stays open there at the page it is at, unless WriteThen
+    speaks another language by now. */
 function openGuide() {
   const tab = window.open("", "writethen-guide");
   if (!tab) return;
@@ -909,7 +912,11 @@ function openGuide() {
   } catch {
     // A link of the guide has led to another site.
   }
-  if (!there) tab.location = new URL("guide/index.html", location.href).href;
+  const { lang } = document.documentElement;
+  if (!there || (guideIn ?? lang) !== lang) {
+    tab.location = new URL(`guide/${lang === "en" ? "" : `${lang}/`}index.html`, location.href).href;
+  }
+  guideIn = lang;
   tab.focus();
 }
 

@@ -1,4 +1,4 @@
-// Shows keys as the reader's computer has them. The pages have them as on a Mac.
+// Shows keys and commands as the reader's computer has them. The pages have them as on a Mac.
 if (!/Mac|iPhone|iPad/.test(navigator.platform)) {
   const HELD = { "⌘": "Ctrl+", "⌥": "Alt+", "⇧": "Shift+" };
   const NAMES = { "⌫": "Backspace", "⌦": "Delete", Return: "Enter" };
@@ -20,6 +20,6 @@ if (window.writethenHost) {
     const ask = e.key === "Escape" ? "close" : e.ctrlKey && { w: "close", q: "quit" }[e.key.toLowerCase()];
     if (!ask) return;
     e.preventDefault();
-    fetch(`../host/${encodeURIComponent(JSON.stringify({ ask }))}`, { method: "POST" });
+    fetch(`/host/${encodeURIComponent(JSON.stringify({ ask }))}`, { method: "POST" });
   });
 }

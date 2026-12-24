@@ -294,7 +294,7 @@ WriteNow has none of this but the keys of its commands.
 | Menus, dialogs, messages and what a screen reader hears in the computer's language: English or Dutch | yes | yes | yes | yes | Mac: what macOS adds to the menus and its panels to open, save and print are in macOS's own language. Linux, Windows: the system's part of a dialog is Dutch if the system has that. |
 | The language chosen in Preferences, at once and for the next time | yes | yes | yes | yes | Mac, Linux, Windows: the system's own dialogs follow at the next start. |
 | Dates and times inserted in that language, and decimal commas in it | yes | yes | yes | yes | |
-| The guide in Dutch | no | no | no | no | It is English. |
+| The guide in Dutch | part | part | part | part | Fourteen of the twenty pages. In place of the others the Dutch guide has the English ones, and says so. |
 
 ## Look & Feel
 

@@ -1,4 +1,5 @@
 import AppKit
+import Core
 import WebKit
 
 /// The guide (docs/guide), which the application has among its own files, in one window of its own.
@@ -40,10 +41,16 @@ final class Guide: NSObject, WKNavigationDelegate {
     /// Opens a link to somewhere else; the self-test only looks at what it is.
     var browse: (URL) -> Void = { NSWorkspace.shared.open($0) }
 
-    /// Shows the window, at the page where it was left.
+    /// The language it was opened in.
+    private var language: String?
+
+    /// Shows the window, at the page where it was left unless WriteThen speaks another language by now. The other
+    /// languages than English have a folder of their own.
     @objc func open(_ sender: Any?) {
-        if page.url == nil, let folder = Self.folder {
-            page.loadFileURL(folder.appendingPathComponent("index.html"), allowingReadAccessTo: folder)
+        if language != Language.code, let folder = Self.folder {
+            language = Language.code
+            let first = Language.code == "en" ? "index.html" : "\(Language.code)/index.html"
+            page.loadFileURL(folder.appendingPathComponent(first), allowingReadAccessTo: folder)
         }
         window.makeKeyAndOrderFront(nil)
     }
@@ -53,8 +60,10 @@ final class Guide: NSObject, WKNavigationDelegate {
         decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
     ) {
         let url = action.request.url
-        let isOwn = url?.isFileURL == true
-            && url?.deletingLastPathComponent().resolvingSymlinksInPath().path == Self.folder?.resolvingSymlinksInPath().path
+        var isOwn = false
+        if let url, url.isFileURL, let folder = Self.folder {
+            isOwn = url.resolvingSymlinksInPath().path.hasPrefix(folder.resolvingSymlinksInPath().path + "/")
+        }
         decisionHandler(isOwn ? .allow : .cancel)
         if let url, url.scheme == "https" { browse(url) }
     }
