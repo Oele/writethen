@@ -25,6 +25,9 @@ use history::{History, Typed};
 use kept::Kept;
 
 mod clipboard;
+mod columns;
+#[cfg(test)]
+mod columns_tests;
 mod export;
 #[cfg(test)]
 mod find_tests;
@@ -296,6 +299,8 @@ pub struct Session<M: Metrics> {
     framed: Option<Selection>,
     /// The drag of a chosen picture's handle going on.
     scaling: Option<Scaling>,
+    /// The drag of a line between two columns of a table going on.
+    column: Option<columns::Drag>,
     /// The Insert Horizontal Line… dialog's choices: open while `line_open`, and kept for the next
     /// time (H2 mixed).
     pub line: HorizontalLine,
@@ -645,6 +650,7 @@ impl<M: Metrics> Session<M> {
             date_time_open: false,
             framed: None,
             scaling: None,
+            column: None,
             line: HorizontalLine::default(),
             line_open: false,
             tab_held: false,
@@ -3582,8 +3588,11 @@ impl<M: Metrics> Session<M> {
 
     /// Puts a new table in the selection's place, or gives the alert that it is too tall.
     fn place_table(&mut self, name: &'static str, mut table: crate::document::Table) {
-        for cell in &mut table.cells {
-            cell.format.state = crate::table::state::SHOWN;
+        // WriteNow chooses them all. In today's habits the first word goes into the first cell, and shows it.
+        if self.habits == Habits::Today {
+            crate::table::choose(&mut table, 0..1);
+        } else {
+            table.cells.iter_mut().for_each(|cell| cell.format.state = crate::table::state::SHOWN);
         }
         if table.height() > crate::paginate::PageFrame::of(&self.paper).between() {
             self.alert = Some(TABLE_TOO_TALL.to_owned());
@@ -3728,7 +3737,13 @@ impl<M: Metrics> Session<M> {
             // leaves no room (T3, T3c, T3e).
             1 => {
                 let width = i32::from(table.rect.right) + i32::from(span.right - span.left) - 1;
-                if width > self.width_of(home.into()).as_points().round() as i32 {
+                let today = self.habits == Habits::Today;
+                if let Some(room) = today.then(|| self.with_columns(home, table, span)).flatten() {
+                    self.begin("Duplicate Column");
+                    self.restructure(|t, _| crate::table::add_columns_right(t, span));
+                    self.edit_table(|t, metrics| crate::table::squeeze(t, room, metrics));
+                    self.finish();
+                } else if today || width > self.width_of(home.into()).as_points().round() as i32 {
                     self.alert = Some(TABLE_TOO_WIDE.to_owned());
                     // It leaves the whole columns chosen (T14 toowide; T10 add).
                     self.edit_table(|t, _| crate::table::choose_columns(t));
@@ -4818,6 +4833,7 @@ impl<M: Metrics> Session<M> {
             _ => self.stories_view(visible),
         };
         self.frame_chosen(&mut view);
+        self.show_columns(&mut view, visible);
         view
     }
 
@@ -5900,6 +5916,7 @@ impl<M: Metrics> Session<M> {
             bars: stack.bars,
             fills: Vec::new(),
             dotted: Vec::new(),
+            columns: Vec::new(),
             chosen: None,
             selected: false,
         };
@@ -6090,7 +6107,7 @@ impl<M: Metrics> Session<M> {
 
     fn click_story(&mut self, x: f64, y: f64, count: u8) {
         (self.pressed, self.beside) = (true, false);
-        if count == 1 && self.press_chosen(x, y) {
+        if count == 1 && (self.press_chosen(x, y) || self.press_column(x, y)) {
             return;
         }
         if self.view_kind == ViewKind::HeaderFooter && self.toggle_pages(x, y) {
@@ -6221,8 +6238,9 @@ impl<M: Metrics> Session<M> {
 
     /// The mouse button goes up: `extend_to` is a Shift-click from here on, no longer a drag.
     pub fn release(&mut self) {
-        (self.pressed, self.beside) = (false, false);
         self.finish_scaling();
+        self.finish_column();
+        (self.pressed, self.beside) = (false, false);
     }
 
     /// Shift-click, or the end of a drag, at screen coordinates.
@@ -6244,6 +6262,9 @@ impl<M: Metrics> Session<M> {
     fn extend_story(&mut self, x: f64, y: f64) {
         if let Some(s) = &mut self.scaling {
             s.by = ((x - s.from.0).round() as i32, (y - s.from.1).round() as i32);
+            return;
+        }
+        if self.drag_column(x) {
             return;
         }
         let home = self.target.home();

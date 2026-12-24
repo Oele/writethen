@@ -330,6 +330,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     override func resetCursorRects() {
         guard let shown = controller?.shown else { return }
         for page in shown.pages { addCursor(Kept.thickPointer ? .thickIBeam : .iBeam, over: inView(page)) }
+        for line in shown.columns { addCursor(.resizeLeftRight, over: inView(line)) }
         guard let chosen = shown.chosen else { return }
         addCursor(.arrow, over: inView(chosen.frame))
         for handle in chosen.handles(at: zoom) {

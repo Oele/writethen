@@ -215,6 +215,7 @@ final class SelfTest {
         }
 
         try asksFirst()
+        try columns()
         try bands()
         try dimmed()
         try richText(document, controller)
@@ -1932,6 +1933,37 @@ final class SelfTest {
             expect(left.contains("Alpha") == !deletes, "\(deletes ? "deleted" : "still there"): \(left)")
         }
         document.close()
+    }
+
+    /// In a new document: a line between two columns is dragged, and a new column gets its room from the others.
+    private func columns() throws {
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        defer { document.close() }
+        guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
+        controller.act { $0.insertTable(format: 1, columns: 3, rows: 1) }
+        expect(controller.session.chosenCells == 1, "a new table begins in its first cell")
+        type("One", in: controller)
+        let lines = { controller.shown.columns.map(\.x) }
+        let before = lines()
+        guard before.count == 3, let line = controller.shown.columns.first else {
+            return expect(false, "lines to drag: \(before)")
+        }
+        let page = controller.page
+        let mouse = { (kind: NSEvent.EventType, by: Double) in
+            NSEvent.mouseEvent(
+                with: kind, location: page.convert(page.inView(NSPoint(x: line.x + 2 + by, y: line.y + 4)), to: nil),
+                modifierFlags: [], timestamp: 0, windowNumber: controller.window?.windowNumber ?? 0, context: nil, eventNumber: 0,
+                clickCount: 1, pressure: 1)!
+        }
+        page.mouseDown(with: mouse(.leftMouseDown, 0))
+        page.mouseDragged(with: mouse(.leftMouseDragged, 40))
+        picture(controller, "6-column")
+        page.mouseUp(with: mouse(.leftMouseUp, 40))
+        expect(lines() == [before[0] + 40, before[1], before[2]], "the line is where it was dragged: \(before), \(lines())")
+        expect(controller.session.undoItem == "Undo Set Column Width", "a step: \(controller.session.undoItem)")
+        controller.act { $0.use(.addColumns) }
+        let now = lines()
+        expect(controller.shown.alert == nil && now.count == 4 && now[3] <= before[2] + 2, "one more column: \(now)")
     }
 
     /// The buttons with a title, in their order in the view.

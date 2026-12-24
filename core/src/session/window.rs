@@ -165,7 +165,7 @@ impl<M: Metrics> Session<M> {
     /// goes as fast as the machine; the shells call this twenty times a second.
     pub(super) fn follow_pointer(&mut self, y: f64) {
         const STEP: f64 = 36.0;
-        if self.scaling.is_some() {
+        if self.scaling.is_some() || self.column.is_some() {
         } else if y < self.scroll {
             self.scroll_to(self.scroll - STEP);
         } else if y >= self.scroll + self.window_height {

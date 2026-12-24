@@ -186,6 +186,8 @@ public struct View: Decodable {
     public let caret: Rect?
     public let bars: [Bar]
     public let fills: [Fill]
+    /// Where a line between two columns of a table can be taken and dragged, in today's habits.
+    public let columns: [Rect]
     public let chosen: Chosen?
     /// Whether anything is selected, though it may not be among what is shown.
     public let selected: Bool

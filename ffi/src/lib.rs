@@ -3041,6 +3041,7 @@ fn view_json(
         .iter()
         .map(|(r, c)| format!(r#"{{"rect":{},"color":[{},{},{}]}}"#, rect_json(r), c.red, c.green, c.blue))
         .collect();
+    let columns: Vec<String> = view.columns.iter().map(rect_json).collect();
     let bars: Vec<String> = view
         .bars
         .iter()
@@ -3075,7 +3076,7 @@ fn view_json(
         },
     );
     format!(
-        r#"{{"view":"{}","lines":[{}],"highlight":[{}],"caret":{},"pages":[{}],"decorations":[{}],"rules":[{}],"dotted":[{}],"bars":[{}],"fills":[{}],"chosen":{},"selected":{},"scroll":{},"alert":{},"palette":{}}}"#,
+        r#"{{"view":"{}","lines":[{}],"highlight":[{}],"caret":{},"pages":[{}],"decorations":[{}],"rules":[{}],"dotted":[{}],"bars":[{}],"fills":[{}],"columns":[{}],"chosen":{},"selected":{},"scroll":{},"alert":{},"palette":{}}}"#,
         kind,
         lines.join(","),
         highlight.join(","),
@@ -3086,6 +3087,7 @@ fn view_json(
         dotted.join(","),
         bars.join(","),
         fills.join(","),
+        columns.join(","),
         chosen,
         view.selected,
         scroll,
@@ -3751,7 +3753,7 @@ mod tests {
             // The first line lies the header (65) and the Page Wrap Factor (24) down the page.
             assert!(json.starts_with(r#"{"view":"document","lines":[{"top":89,"#), "{json}");
             assert!(
-                json.ends_with(r#""pages":[{"x":0,"y":0,"width":612,"height":792}],"decorations":[],"rules":[],"dotted":[],"bars":[],"fills":[],"chosen":null,"selected":true,"scroll":85,"alert":null,"palette":false}"#),
+                json.ends_with(r#""pages":[{"x":0,"y":0,"width":612,"height":792}],"decorations":[],"rules":[],"dotted":[],"bars":[],"fills":[],"columns":[],"chosen":null,"selected":true,"scroll":85,"alert":null,"palette":false}"#),
                 "{json}"
             );
             // Smart quotes turn the straight ones curly.

@@ -58,3 +58,43 @@ pageTest("and in a dialog", async (tab) => {
   await tab.press("Enter");
   await becomes("the table", async () => (await tab.text()).includes("\t\t\t\t"), true);
 });
+
+pageTest("a table's columns are made wider with the mouse, and make room for another", async (tab) => {
+  const columns = async () => (await tab.view()).columns.map((line) => line.x);
+  const { mouse } = tab.page;
+  const pointer = () => tab.page.locator("#view").evaluate((canvas) => canvas.style.cursor);
+  const at = async (n) => {
+    const line = (await tab.view()).columns[n];
+    return tab.page.evaluate(([x, y]) => window.writethen.pages.toScreen(x, y), [line.x + 2, line.y + 4]);
+  };
+  await tab.menu("Format", "Insert Table…");
+  await tab.field("Columns").fill("3");
+  await tab.field("Rows").fill("1");
+  await tab.answer("OK");
+  await tab.type("One");
+  await tab.shows("\nOne\t\t\n");
+  const [first, second, end] = await columns();
+  await mouse.move(...(await at(0)));
+  assert.equal(await pointer(), "col-resize");
+  const [x, y] = await at(0);
+  await tab.drag([x, y], [x + 50, y]);
+  assert.deepEqual(await columns(), [first + 50, second, end]);
+  assert.equal(await tab.undoes(), "Undo Set Column Width");
+  await tab.press("⌘z");
+  assert.deepEqual(await columns(), [first, second, end]);
+  await tab.page.getByTitle("Add Columns").click();
+  await becomes("four columns", async () => (await columns()).length, 4);
+  assert.ok((await columns())[3] <= end + 2 && (await columns())[0] < first, "in the same room");
+  assert.equal(await tab.dialog.isVisible(), false);
+  // The whole table goes only after a question.
+  await tab.press("⌘z", "⌘z", "⌘z");
+  await tab.menu("Format", "Insert Table…");
+  await tab.field("Columns").fill("1");
+  await tab.answer("OK");
+  await tab.page.getByTitle("Remove Columns").click();
+  await tab.dialog.locator("p", { hasText: "This deletes the whole table, as cells in all of its columns are chosen." }).waitFor();
+  await tab.answer("Cancel");
+  assert.equal((await columns()).length, 1);
+  await tab.look("Classic");
+  assert.deepEqual(await columns(), []);
+});

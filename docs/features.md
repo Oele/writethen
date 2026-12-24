@@ -153,6 +153,7 @@ The commands for styles are under Styles.
 | Feature | Mac | Linux | Windows | Web | Note |
 |---|---|---|---|---|---|
 | Insert Table, in eight formats | yes | yes | yes | yes | |
+| A column's width, by dragging the line beside it (Modern) | yes | yes | yes | yes | WriteNow has none, and Classic neither. By the mouse only. |
 | Text to Table and Table to Text | yes | yes | yes | yes | |
 | A table's own margins and alignment, which stay when those of the text around it change | yes | yes | yes | yes | |
 | Typing in cells, with rows that grow | yes | yes | yes | yes | |

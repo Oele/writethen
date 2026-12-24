@@ -293,7 +293,9 @@ uint32_t wt_selection_page(WtSession *session);
    and footers' bars, from the top of the window's text area. "fills" are table cells,
    [{"rect":{…},"color":[r,g,b]}], to be filled before the rest is drawn; the cells' lines are
    among the "rules" (black) and "dotted" (a pixel wide, every other pixel black, from the
-   first), and their text among the "lines". "alert" is the message of an alert
+   first), and their text among the "lines". "columns" are places where, in today's habits, a line
+   between two columns of a table can be taken and dragged with wt_click, wt_extend and wt_release; the
+   line shows where it is among the "rules". "alert" is the message of an alert
    waiting for "Return" (OK) or "alt+period" (Cancel) through wt_key, or null. "palette" says
    whether the table palette shows (the insertion point is in a table); its tools go to
    wt_table_tool, wt_table_fill and wt_table_borders.

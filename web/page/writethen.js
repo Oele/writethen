@@ -426,7 +426,7 @@ canvas.addEventListener("pointermove", (e) => {
   if (!canvas.hasPointerCapture(e.pointerId)) {
     const at = place(e);
     const handle = handleAt(...at)?.kind ?? (view.chosen && isIn(view.chosen.frame, ...at) && "inside");
-    canvas.style.cursor = CURSORS[handle] ?? "";
+    canvas.style.cursor = CURSORS[handle] ?? (view.columns.some((line) => isIn(line, ...at)) ? "col-resize" : "");
     return;
   }
   if (moved(e) < 2) return;

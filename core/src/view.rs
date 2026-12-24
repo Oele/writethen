@@ -174,6 +174,8 @@ pub struct View {
     pub fills: Vec<(Rect, Rgb)>,
     /// Table cells' dotted lines, a pixel wide, every other pixel black, from the first (T4b).
     pub dotted: Vec<Rect>,
+    /// Where a line between two columns of a table can be taken and dragged, in today's habits.
+    pub columns: Vec<Rect>,
     /// A picture chosen with a double click, shown with a dotted frame and handles instead of
     /// a highlight.
     pub chosen: Option<Chosen>,
@@ -421,6 +423,7 @@ pub fn view_with(
         bars: Vec::new(),
         fills: Vec::new(),
         dotted: Vec::new(),
+        columns: Vec::new(),
         chosen: None,
     };
     tables(&mut view, story, layout, within, metrics, |p, note, c| {

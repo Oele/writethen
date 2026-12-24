@@ -1,0 +1,173 @@
+//! Tables in today's habits: columns made wider and narrower, and what a new table begins with.
+
+use super::notes_tests::Tens;
+use super::*;
+
+type S = Session<Tens>;
+
+/// A document with a table of this size, the insertion point in its first cell.
+fn with_table(columns: usize, rows: usize) -> S {
+    let mut s = Session::new(Tens);
+    s.set_habits(Habits::Today);
+    s.type_text("Alpha");
+    s.insert_table_with(1, columns, rows);
+    s
+}
+
+fn table(s: &S) -> crate::document::Table {
+    s.document().body.paragraphs.iter().find_map(|p| p.table_before.as_deref().cloned()).expect("a table")
+}
+
+/// The left edges of the first row's cells, and the last one's right.
+fn edges(s: &S) -> Vec<i16> {
+    let t = table(s);
+    let first = t.cells.iter().filter(|c| c.rect.top == 0);
+    first.map(|c| c.rect.left).chain([t.rect.right]).collect()
+}
+
+/// Drags the line at the right of a column by so much, and says where it can be taken.
+fn drag(s: &mut S, column: usize, by: f64) -> crate::view::Rect {
+    let line = s.view().columns[column];
+    let (x, y) = (line.x + 2.0, line.y + 5.0);
+    s.click_view(x, y, 1);
+    s.extend_view(x + by / 2.0, y);
+    s.extend_view(x + by, y + 3.0);
+    line
+}
+
+#[test]
+fn a_new_table_begins_in_its_first_cell() {
+    let mut s = with_table(3, 2);
+    assert_eq!((s.chosen_cells(), s.target), (1, Part::Cell(Home::Body, 1, 0)));
+    s.type_text("one");
+    assert_eq!(table(&s).cells[0].story.text(), "one");
+}
+
+#[test]
+fn a_line_between_two_columns_is_dragged() {
+    let mut s = with_table(3, 2);
+    assert_eq!(edges(&s), [0, 155, 310, 466]);
+    let lines = s.view().columns;
+    assert_eq!(lines.len(), 3);
+    assert!(lines.iter().all(|line| line.width == 5.0 && line.height == f64::from(table(&s).rect.bottom)));
+    let taken = drag(&mut s, 0, 40.0);
+    // While it moves only the line shows where it is.
+    let rule = s.view().rules.last().copied().unwrap();
+    assert_eq!((rule.x, rule.y, rule.width), (taken.x + 42.0, taken.y, 1.0));
+    assert_eq!(edges(&s), [0, 155, 310, 466]);
+    s.release();
+    assert_eq!(edges(&s), [0, 195, 310, 466]);
+    assert_eq!(s.undo_item(), "Undo Set Column Width");
+    s.undo();
+    assert_eq!(edges(&s), [0, 155, 310, 466]);
+    // As far as a letter needs, and no wider than the margins allow.
+    drag(&mut s, 1, 1000.0);
+    s.release();
+    assert_eq!(edges(&s), [0, 155, 441, 466]);
+    drag(&mut s, 0, -1000.0);
+    s.release();
+    assert_eq!(edges(&s), [0, 24, 441, 466]);
+    drag(&mut s, 2, 1000.0);
+    s.release();
+    assert_eq!(edges(&s), [0, 24, 441, 468]);
+    drag(&mut s, 2, -1000.0);
+    s.release();
+    assert_eq!(edges(&s), [0, 24, 441, 466]);
+}
+
+/// In the middle, a table gets wider on both sides, and its line stays under the hand.
+#[test]
+fn the_end_of_a_table_in_the_middle() {
+    let mut s = with_table(2, 1);
+    drag(&mut s, 1, -100.0);
+    s.release();
+    s.show(ViewKind::Document);
+    let p = s.document().body.paragraphs.iter().position(|p| p.table_before.is_some()).unwrap();
+    s.key("document-start").unwrap();
+    s.select(Selection { anchor: Position::new(0, 0), active: Position::new(p, 0), goal_x: None });
+    s.change_ruler(crate::ruler::Change::Align(Alignment::Center), crate::ruler::DragKey::None);
+    assert_eq!(table(&s).ruler.alignment, Alignment::Center);
+    let before = s.view().columns;
+    let width = table(&s).rect.right;
+    drag(&mut s, 1, 20.0);
+    s.release();
+    let after = s.view().columns;
+    assert_eq!((table(&s).rect.right, after[1].x), (width + 40, before[1].x + 20.0));
+}
+
+/// The rows are as high as the text needs then, and a click on the line is one in the text.
+#[test]
+fn rows_go_by_the_new_width() {
+    let mut s = with_table(2, 1);
+    s.type_text("one two three four five");
+    let height = |s: &S| table(s).rect.bottom;
+    let before = height(&s);
+    drag(&mut s, 0, -150.0);
+    s.release();
+    let narrow = height(&s);
+    assert!(narrow > before, "{before} {narrow}");
+    drag(&mut s, 0, 150.0);
+    s.release();
+    assert_eq!(height(&s), before);
+    s.key("alt+a").unwrap();
+    let steps = s.steps();
+    let line = s.view().columns[0];
+    s.click_view(line.x + 1.0, line.y + 8.0, 1);
+    s.release();
+    assert_eq!((s.steps(), s.selection.is_empty()), (steps, true));
+}
+
+/// From the text outside, and in a header; a line that a joined cell covers is there above and below it.
+#[test]
+fn lines_of_another_table() {
+    let mut s = with_table(2, 3);
+    s.key("Tab").unwrap();
+    s.key("Tab").unwrap();
+    s.key("shift+Tab").unwrap();
+    s.key("document-start").unwrap();
+    assert!(!s.palette_shown());
+    drag(&mut s, 0, 20.0);
+    s.release();
+    assert_eq!(edges(&s), [0, 253, 467]);
+    assert!(s.palette_shown());
+
+    s.show(ViewKind::Document);
+    s.key("document-start").unwrap();
+    s.insert_header_footer(false);
+    s.insert_table_with(1, 2, 1);
+    drag(&mut s, 0, 20.0);
+    s.release();
+    let header = s.document().headers[1].clone();
+    let t = header.paragraphs.iter().find_map(|p| p.table_before.as_deref()).expect("its table");
+    assert_eq!(t.cells[0].rect.right - 1, 253);
+}
+
+#[test]
+fn new_columns_get_their_room_from_the_others() {
+    let mut s = with_table(3, 2);
+    s.type_text("one");
+    s.table_tool(1).unwrap();
+    assert_eq!((s.alert.as_deref(), table(&s).cells.len()), (None, 8));
+    let e = edges(&s);
+    assert_eq!((e.len(), e[4]), (5, 468), "{e:?}");
+    assert!(e.windows(2).all(|w| (w[1] - w[0] - 117).abs() < 2), "{e:?}");
+    // Until a cell has no room for a letter.
+    while s.alert.is_none() {
+        assert!(table(&s).cells.len() < 100);
+        s.table_tool(1).unwrap();
+    }
+    assert_eq!(s.alert.as_deref(), Some(TABLE_TOO_WIDE));
+    assert!(table(&s).cells.iter().all(|c| c.rect.right - c.rect.left > 24));
+}
+
+/// WriteNow's habits have none of this.
+#[test]
+fn as_writenow_has_it() {
+    let mut s = with_table(3, 2);
+    s.set_habits(Habits::WriteNow);
+    assert!(s.view().columns.is_empty());
+    s.table_tool(1).unwrap();
+    s.table_tool(1).unwrap();
+    s.table_tool(1).unwrap();
+    assert_eq!(s.alert.as_deref(), Some(TABLE_TOO_WIDE));
+}

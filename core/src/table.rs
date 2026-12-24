@@ -561,6 +561,71 @@ pub fn add_columns_right(table: &mut Table, span: CellRect) {
     table.rect.right += span.right - 1 - span.left;
 }
 
+/// The least that a column is made narrower to by hand, or to make room for others: a letter fits in it. One that
+/// is narrower already stays so.
+const LEAST: i16 = 24;
+
+/// The upright lines right of the cells, by how far they are from the table's left edge, each with where it starts
+/// and ends: one that a joined cell covers is there twice.
+pub fn column_lines(table: &Table) -> Vec<(i16, i16, i16)> {
+    let mut lines: Vec<_> =
+        table.cells.iter().map(|c| (c.rect.right - 1, c.rect.top, c.rect.bottom)).collect();
+    lines.sort_unstable();
+    lines.dedup_by(|below, above| {
+        let on = below.0 == above.0 && below.1 < above.2;
+        if on {
+            above.2 = above.2.max(below.2);
+        }
+        on
+    });
+    lines
+}
+
+/// How far to the left and to the right such a line can go: the cells beside it keep their other sides.
+pub fn line_reach(table: &Table, line: i16) -> [i16; 2] {
+    let left = table.cells.iter().map(|c| c.rect).filter(|r| r.right - 1 == line);
+    let right = table.cells.iter().map(|c| c.rect).filter(|r| r.left == line);
+    let least = left.map(|r| line.min(r.left + LEAST)).max().unwrap_or(line);
+    [least, right.map(|r| line.max(r.right - 1 - LEAST)).min().unwrap_or(i16::MAX)]
+}
+
+/// Moves such a line, with the edges of all cells on it.
+pub fn move_line(table: &mut Table, line: i16, to: i16) {
+    if table.rect.right - 1 == line {
+        table.rect.right = to + 1;
+    }
+    for r in table.cells.iter_mut().map(|c| &mut c.rect) {
+        if r.right - 1 == line {
+            r.right = to + 1;
+        }
+        if r.left == line {
+            r.left = to;
+        }
+    }
+}
+
+/// Where a line of a table goes when that becomes this wide, each column by as much for its width.
+fn squeezed(table: &Table, width: i16) -> impl Fn(i16) -> i16 + use<> {
+    let (now, new) = (i32::from(table.rect.right - 1).max(1), i32::from(width.min(table.rect.right) - 1));
+    move |line| ((i32::from(line) * new + now / 2) / now) as i16
+}
+
+/// Whether [`squeeze`] leaves each cell room for its text.
+pub fn fits(table: &Table, width: i16) -> bool {
+    let to = squeezed(table, width);
+    let mut cells = table.cells.iter().map(|c| c.rect);
+    cells.all(|r| to(r.right - 1) - to(r.left) >= LEAST.min(r.right - 1 - r.left))
+}
+
+/// Makes a table that is wider than this as wide, and its rows as high as the cells' text then needs.
+pub fn squeeze(table: &mut Table, width: i16, metrics: &dyn Metrics) {
+    let to = squeezed(table, width);
+    for r in table.cells.iter_mut().map(|c| &mut c.rect).chain([&mut table.rect]) {
+        (r.left, r.right) = (to(r.left), to(r.right - 1) + 1);
+    }
+    refit(table, metrics, &[]);
+}
+
 /// The table palette's tool 2 (T3c addrow, T4h pairadd): empty copies of the rows the chosen cells span go
 /// below them, as high as those (T10 add), and the cells below move down. The new cells are the chosen ones.
 pub fn add_rows_below(table: &mut Table, span: CellRect, metrics: &dyn Metrics) {

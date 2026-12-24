@@ -43,9 +43,9 @@ pageTest("where the insertion point comes to is said", async (tab) => {
   assert.equal(await said(tab), "Page 2");
   await tab.press("⇧⌘t");
   await tab.answer("OK");
-  assert.equal(await said(tab), "Table, 15 cells selected", "as a new one is");
+  assert.equal(await said(tab), "Table, row 1, column 1", "where a new one begins");
   await tab.press("Tab", "Tab");
-  assert.match(await said(tab), /^Table, row \d, column \d$/);
+  assert.equal(await said(tab), "Table, row 1, column 3");
 });
 
 pageTest("what is done to the field is done to the document", async (tab) => {
@@ -233,7 +233,7 @@ pageTest("Return in Insert Table takes the format that has the keyboard", async 
   await tab.press("⇧⌘t", "⇧Tab", "ArrowRight", "Enter");
   assert.equal(await tab.page.getByRole("dialog").count(), 0);
   assert.equal(await focused(tab), text);
-  assert.equal((await tab.told("reading_json")).place, "Table, 15 cells selected");
+  assert.equal((await tab.told("reading_json")).place, "Table, row 1, column 1");
 });
 
 pageTest("the preview and the clipboard have names", async (tab) => {

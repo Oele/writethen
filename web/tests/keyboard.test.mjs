@@ -146,7 +146,7 @@ pageTest("what is typed in a dialog that opens takes the place of what its first
   await tab.press("Tab");
   await tab.type("4");
   await tab.press("Enter");
-  assert.equal(await cells(), "Table, 8 cells selected");
+  assert.equal(await cells(), "Table, row 1, column 1");
   await tab.press("⌘s");
   await tab.type("Report");
   assert.equal((await tab.saved(() => tab.press("Enter"))).name, "Report.wn");
