@@ -64,9 +64,11 @@ final class ClassicWindow: NSView {
             let places = drawn.sorted { $0.minX < $1.minX }
             for (n, place) in places.enumerated() {
                 // As far as the next one, where only the ends of lines would be left.
-                let next = n + 1 < places.count ? places[n + 1].minX : .infinity
-                let end = next - place.maxX < 28 ? next : place.maxX + 7
-                context.fill(CGRect(x: place.minX - 7, y: 0, width: end - place.minX + 7, height: title - 1))
+                let next: CGFloat = n + 1 < places.count ? places[n + 1].minX : .infinity
+                let left: CGFloat = place.minX - 7
+                let right: CGFloat = next - place.maxX < 28 ? next : place.maxX + 7
+                let width: CGFloat = right - left
+                context.fill(CGRect(x: left, y: 0, width: width, height: CGFloat(title) - 1))
             }
         }
     }

@@ -450,11 +450,16 @@ try {
       const box = document.getElementById("print");
       const pages = [...box.querySelectorAll(":scope > :not(style)")];
       Object.assign(box.style, { display: "block", position: "fixed", inset: 0, zIndex: 99, overflow: "auto", background: "#fff" });
+      const ruler = document.createElement("canvas").getContext("2d");
       const words = [...pages[0].querySelectorAll("text")].map((word) => {
         const { a, e, f } = word.getCTM();
         const x = e + a * parseFloat(word.getAttribute("x"));
-        // Not getComputedTextLength: in WebKit that is without the space between letters.
-        const end = e + a * word.getEndPositionOfChar(word.getNumberOfChars() - 1).x;
+        // Where the last letter begins, and its width: the length of a text and the end of a letter are without the
+        // space after it in Safari.
+        const { fontStyle, fontWeight, fontSize, fontFamily, letterSpacing } = word.style;
+        const font = [fontStyle, fontWeight, fontSize, fontFamily].join(" ");
+        const last = Object.assign(ruler, { font }).measureText(word.textContent.at(-1)).width + parseFloat(letterSpacing);
+        const end = e + a * (word.getStartPositionOfChar(word.getNumberOfChars() - 1).x + last);
         return { x, end, y: f + a * word.getAttribute("y"), text: word.textContent, look: word.style.cssText + word.getAttribute("stroke") };
       });
       // How many pixels a word ends from where the next one on the line begins: in one look, and where another begins,
