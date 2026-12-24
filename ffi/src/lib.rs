@@ -1420,7 +1420,7 @@ pub unsafe extern "C" fn wt_words_free(words: *mut WtWords) {
     }
 }
 
-/// Gives a session the words Check Spelling knows.
+/// Gives a session the words Check Spelling knows, in the place of all that it had.
 ///
 /// # Safety
 /// `session` must be a live session and `words` come from `wt_words_new`.
@@ -1429,6 +1429,28 @@ pub unsafe extern "C" fn wt_set_words(session: *mut WtSession, words: *const WtW
     if let (Some(s), Some(words)) = unsafe { (self::session(session), words.as_ref()) } {
         s.set_words(words.0.clone());
     }
+}
+
+/// Another language's words beside those: each paragraph goes by the list that knows more of its words, where they do
+/// not tell by that of the paragraph before, and at the start of a document by the first.
+///
+/// # Safety
+/// `session` must be a live session and `words` come from `wt_words_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_add_words(session: *mut WtSession, words: *const WtWords) {
+    if let (Some(s), Some(words)) = unsafe { (self::session(session), words.as_ref()) } {
+        s.add_words(words.0.clone());
+    }
+}
+
+/// 1 if the paragraph with the insertion point, or with `anywhere` one of the document, is in none of the languages
+/// that the session has the words of: then another list may help.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_in_another_language(session: *mut WtSession, anywhere: bool) -> i32 {
+    unsafe { self::session(session) }.map_or(0, |s| s.is_in_another_language(anywhere).into())
 }
 
 /// What Learn and Forget have done, a word on each line, for the shell to keep and give to its other
@@ -3929,6 +3951,31 @@ mod tests {
             wt_words_free(words);
             wt_session_free(s);
             wt_session_free(other);
+        }
+    }
+
+    /// A list for another language beside the first, once a paragraph calls for it.
+    #[test]
+    fn spelling_in_two_languages() {
+        unsafe {
+            let lists = [c"the\nquick\nfox\ncold", c"#language nl\nhet\nsnelle\nbruine\nkoude"]
+                .map(|list| wt_words_new(list.as_ptr()));
+            let s = wt_session_new(metrics());
+            wt_set_words(s, lists[0]);
+            wt_type(s, c"the quick fox\nhet snelle bruine coude".as_ptr());
+            assert_eq!([false, true].map(|anywhere| wt_in_another_language(s, anywhere)), [1, 1]);
+            wt_key(s, c"alt+Up".as_ptr());
+            assert_eq!([false, true].map(|anywhere| wt_in_another_language(s, anywhere)), [0, 1]);
+            wt_add_words(s, lists[1]);
+            assert_eq!(wt_in_another_language(s, true), 0);
+            wt_spelling(s, 1);
+            assert!(take(wt_spelling_json(s)).contains(r#""guesses":["koude"]"#));
+            wt_add_words(s, std::ptr::null());
+            assert_eq!(wt_in_another_language(std::ptr::null_mut(), true), 0);
+            wt_session_free(s);
+            for list in lists {
+                wt_words_free(list);
+            }
         }
     }
 

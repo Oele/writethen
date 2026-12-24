@@ -280,7 +280,7 @@ export async function loadCore(url, stopped) {
     static centimetres() {
       return !!withString(region(), (p) => wasm.wt_region_has_centimetres(p));
     }
-    /** A list for `setWords`, from a text with a word on each line. */
+    /** One for `setWords`, from a text with a word on each line. */
     static words(text) {
       return withString(text, (p) => wasm.wt_words_new(p));
     }
@@ -368,9 +368,10 @@ export async function loadCore(url, stopped) {
     say(name, s) {
       return withString(s, (p) => wasm[`wt_${name}`](this.at, p));
     }
-    /** The words Check Spelling knows, from `Session.words`. */
-    setWords(list) {
-      wasm.wt_set_words(this.at, list);
+    /** The words Check Spelling knows: lists from `Session.words`, one for a language. */
+    setWords([first, ...others]) {
+      wasm.wt_set_words(this.at, first);
+      for (const list of others) wasm.wt_add_words(this.at, list);
     }
     text(name, ...args) {
       return take(wasm[`wt_${name}`](this.at, ...args));

@@ -1380,7 +1380,15 @@ impl Test {
         self.press(&["ctrl+e"]).await;
         self.page(&second, "the panel is open", "document.getElementById('spelling').hidden", json!(false))
             .await;
-        self.page(&second, "English first", language, json!("en")).await;
+        self.page(&second, "in whatever a paragraph is in", language, json!("")).await;
+        // The first word calls for the Dutch words, which are read then; and Check goes on to the wrong one.
+        let writes = "writethen.act((s) => { s.say('type', 'De kinderen zitten in de treinn naar huis.');
+            s.say('key', 'alt+Up'); }), 1";
+        let guesses = "writethen.session.json('spelling_json').guesses.includes('trein')";
+        self.page(&second, "a Dutch paragraph", writes, json!(1)).await;
+        let checks = "[...document.querySelectorAll('#spelling button')].find((b) => b.textContent === 'Check').click(), 1";
+        self.page(&second, "Check", checks, json!(1)).await;
+        self.page(&second, "guesses in Dutch by themselves", guesses, json!(true)).await;
         self.page(&second, "Dutch", &chooses("nl"), json!("nl")).await;
         self.becomes("it is kept", Some("nl".to_owned()), async || {
             self.app.kept.get("writethen.spelling-language")
@@ -1389,8 +1397,8 @@ impl Test {
         self.page(window, "the other window has it too", language, json!("nl")).await;
         self.page(&second, "guesses in Dutch", knows, json!("verkeersveiligheid")).await;
         self.picture("spelling-in-dutch").await;
-        self.page(&second, "English again", &chooses("en"), json!("en")).await;
-        self.page(window, "there too", language, json!("en")).await;
+        self.page(&second, "as it was", &chooses(""), json!("")).await;
+        self.page(window, "there too", language, json!("")).await;
         self.press(&["ctrl+w"]).await;
         self.answer(&second, "Do you want to save the changes to “Untitled”?", "Don’t Save").await;
         self.windows(1).await;

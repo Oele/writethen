@@ -40,7 +40,7 @@ final class SelfTest {
             WordLists.own = folder.appendingPathComponent("default/Own Words.txt")
             try? WordLists.removeOwn()
             let language = WordLists.chosen
-            WordLists.chosen = "en"
+            WordLists.chosen = nil
             defer { WordLists.chosen = language }
             widths()
             try letter()
@@ -596,7 +596,9 @@ final class SelfTest {
             popUp.selectItem(withTitle: name)
             popUp.sendAction(popUp.action, to: popUp.target)
         }
-        expect(popUp.itemTitles == ["English", "Nederlands"] && popUp.titleOfSelectedItem == "English", "the languages: \(popUp.itemTitles)")
+        expect(popUp.itemTitles == ["Automatic", "English", "Nederlands"], "the languages: \(popUp.itemTitles)")
+        expect(popUp.titleOfSelectedItem == "Automatic", "nothing is chosen: \(popUp.titleOfSelectedItem ?? "")")
+        choose("English")
         expect(check() == "fiets", "a Dutch word is not in the English list: \(word())")
         choose("Nederlands")
         let state = controller.session.spellingState
@@ -611,6 +613,24 @@ final class SelfTest {
         expect(check() == "fiets", "English again: \(word())")
         toStart(controller)
         for _ in "Those fiets wiell " { controller.act { $0.key("Delete") } }
+        choose("Automatic")
+        eachInItsLanguage(controller, check: check)
+    }
+
+    /// Without a choice a paragraph is checked in the language that it is in, also one written while the window is open.
+    private func eachInItsLanguage(_ controller: DocumentWindowController, check: () -> String) {
+        let texts = ["The rain came down and the wind was colld.", "De regen kwam naar beneden en de wind was kouwd."]
+        toStart(controller)
+        for text in texts {
+            type(text, in: controller)
+            controller.act { $0.key("Return") }
+        }
+        expect(check() == "colld", "a wrong word in the English one")
+        expect(controller.session.spellingState.guesses.contains("cold"), "with English guesses: \(controller.session.spellingState)")
+        Panels.spelling.run(.check)
+        expect(controller.session.spellingState.guesses.contains("koud"), "and in the Dutch one: \(controller.session.spellingState)")
+        toStart(controller)
+        for _ in texts.joined() + "12" { controller.act { $0.key("Delete") } }
     }
 
     /// Load… in Check Spelling: a list of the user's beside those of the languages.

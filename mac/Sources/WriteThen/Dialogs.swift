@@ -364,8 +364,8 @@ enum Dialogs {
         let language = choices(["As the computer has it"] + languages.map(\.name))
         let spoken = Kept.language.flatMap { code in languages.firstIndex { $0.code == code } }.map { $0 + 1 } ?? 0
         language.selectItem(at: spoken)
-        let spelling = choices(WordLists.languages.map(\.name))
-        let checked = WordLists.number
+        let spelling = choices(WordLists.choices)
+        let checked = WordLists.choice
         spelling.selectItem(at: checked)
         let keeps = check("Keep changes by hand when a style is edited", !now.dropsChanges)
         let fonts = check("Actual fonts in the Font menu", Kept.actualFonts)
@@ -386,7 +386,7 @@ enum Dialogs {
                 let chosen = language.indexOfSelectedItem
                 if chosen != spoken { Kept.language = chosen == 0 ? nil : languages[chosen - 1].code }
                 let words = spelling.indexOfSelectedItem
-                if words != checked { Panels.spelling.check(in: WordLists.languages[words].code) }
+                if words != checked { Panels.spelling.check(in: words) }
             }
         }
     }

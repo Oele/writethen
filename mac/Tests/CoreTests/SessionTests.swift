@@ -104,7 +104,7 @@ final class SessionTests: XCTestCase {
 
     func testWhatIsUnderThePointer() throws {
         let session = Session(measurer: Even())
-        session.setWords(Words("the\nquick\nbrown\nfox"))
+        session.setWords([Words("the\nquick\nbrown\nfox")])
         session.type("the quik brown fox")
         let line = session.view.lines[0]
         XCTAssertNil(session.point(x: 72 + 6 * 6, y: line.top + 5))
@@ -429,9 +429,23 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(session.view.alert, "Text not found.")
     }
 
+    func testEachParagraphInItsLanguage() {
+        let session = Session(measurer: Even())
+        let english = Words("the\nquick\nbrown\nfiets\n")
+        session.setWords([english])
+        session.type("the quick brown fietz\nsnelle bruine fietz")
+        XCTAssertTrue(session.isInAnotherLanguage(anywhere: false))
+        session.setWords([english, Words("#language nl\nsnelle\nbruine\nfiep\nfier\nfietsen\n")])
+        XCTAssertFalse(session.isInAnotherLanguage(anywhere: true))
+        session.spelling(.check)
+        XCTAssertEqual(session.spellingState.guesses, ["fiets"])
+        session.spelling(.check)
+        XCTAssertEqual(session.spellingState.guesses.contains("fiets"), false)
+    }
+
     func testCheckingSpelling() {
         let session = Session(measurer: Even())
-        session.setWords(Words("the\nquick\nfox\n"))
+        session.setWords([Words("the\nquick\nfox\n")])
         session.type("the quick fxo ")
         session.key("Home")
         session.key("alt+Up")

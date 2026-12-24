@@ -1000,7 +1000,7 @@ const commands = {
   findAgain: () => (session.json("find_json").find ? act((s) => s.find(undefined, undefined, -1, 1)) : commands.find()),
   "alt+g": () => commands.findAgain(),
   spelling: () => openly("spelling", async () =>
-    (await spelling.open()) || alertBox("The word list could not be loaded.", ["OK"])),
+    (await spelling.open()) === false && alertBox("The word list could not be loaded.", ["OK"])),
   "alt+e": () => commands.spelling(),
   changeCase: () => caseDialog().then((c) => c !== null && act((s) => s.call("change_case", c))),
   "alt+shift+w": () => commands.changeCase(),
@@ -1073,7 +1073,7 @@ const commands = {
     keepLanguage(language);
     inLanguage();
     act(applyPreferences);
-    if (checked) spelling.checkIn(checked);
+    if (checked !== null) spelling.checkIn(checked);
     else spelling.follow();
   }),
   look: lookLike,

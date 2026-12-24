@@ -259,7 +259,7 @@ final class SpellingPanel: ToolPanel {
         Look.align(buttons + [loading, removing], least: 90)
         let columns = stack([left, guesses], across: true, spacing: 14)
         columns.alignment = .top
-        language.addItems(withTitles: WordLists.languages.map(\.name))
+        language.addItems(withTitles: WordLists.choices.map(\.said))
         language.setAccessibilityLabel("Language".said)
         let languages = stack([label("Language:"), language], across: true)
         super.init("Check Spelling", framed(stack([columns, message, after, languages], spacing: 10)))
@@ -273,26 +273,28 @@ final class SpellingPanel: ToolPanel {
         (removing.target, removing.action) = (self, #selector(removeWords))
     }
 
-    /// Gives a document the words before it is checked.
-    @discardableResult static func prepare(_ controller: DocumentWindowController) -> Bool {
-        guard let words = WordLists.words else { return false }
-        controller.session.setWords(words)
+    /// Gives a document the words before it is checked: those for the paragraph, or for the text `anywhere`.
+    @discardableResult static func prepare(_ controller: DocumentWindowController, anywhere: Bool = false) -> Bool {
+        guard WordLists.give(controller.session, anywhere: anywhere) else { return false }
         controller.session.learnedWords = UserDefaults.standard.string(forKey: Self.kept) ?? ""
         return true
     }
 
     private static func prepareAll() {
         for window in NSDocumentController.shared.documents.flatMap(\.windowControllers) {
-            if let window = window as? DocumentWindowController { prepare(window) }
+            if let window = window as? DocumentWindowController { prepare(window, anywhere: window.session.spellingState.open) }
         }
     }
 
-    @objc private func chooseLanguage() { check(in: WordLists.languages[language.indexOfSelectedItem].code) }
+    @objc private func chooseLanguage() { check(in: language.indexOfSelectedItem) }
 
-    /// Checks in another language from now on, and looks up again what is selected.
-    func check(in language: String) {
-        WordLists.chosen = language
-        guard isOpen else { return }
+    /// Checks in another of the languages from now on, by its number in the pop-up, and looks up again what is selected.
+    func check(in language: Int) {
+        WordLists.choice = language
+        if isOpen { lookAgain() }
+    }
+
+    private func lookAgain() {
         Self.prepareAll()
         front?.act {
             $0.spelling(.close)
@@ -302,7 +304,7 @@ final class SpellingPanel: ToolPanel {
     }
 
     override func open() {
-        guard let front, Self.prepare(front) else { return NSSound.beep() }
+        guard let front, Self.prepare(front, anywhere: true) else { return NSSound.beep() }
         front.act { $0.spelling(.open) }
         super.open()
         update()
@@ -313,8 +315,14 @@ final class SpellingPanel: ToolPanel {
     }
 
     func run(_ action: Session.SpellingAction) {
-        guard let front, front.session.spellingState.open || Self.prepare(front) else { return NSSound.beep() }
+        guard let front, front.session.spellingState.open || Self.prepare(front, anywhere: true) else { return NSSound.beep() }
         front.act { $0.spelling(action) }
+        // A word may be wrong only because the paragraph was written in another language since the panel opened.
+        if WordLists.isOneLeft, front.session.isInAnotherLanguage(anywhere: false) {
+            lookAgain()
+            // It is right after all.
+            if front.session.spellingState.dimmed == 1 { front.act { $0.spelling(.check) } }
+        }
         if action == .learn || action == .forget {
             UserDefaults.standard.set(front.session.learnedWords, forKey: Self.kept)
         }
@@ -368,7 +376,7 @@ final class SpellingPanel: ToolPanel {
         guard let state = front?.session.spellingState else { return }
         after.state = state.check_after_replace ? .on : .off
         (removing.isHidden, removing.toolTip) = (WordLists.name == nil, WordLists.name)
-        language.selectItem(at: WordLists.number)
+        language.selectItem(at: WordLists.choice)
         message.stringValue = (state.message ?? "").said
         guesses.views.forEach { $0.removeFromSuperview() }
         for (n, guess) in state.guesses.enumerated() {

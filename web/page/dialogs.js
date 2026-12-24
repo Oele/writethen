@@ -319,7 +319,7 @@ export async function pageSetupDialog(now, unit, centimetres) {
 }
 
 /** WriteThen Preferences…: the settings as chosen, from those in `now`. The language of the interface can be "", the
-    computer's; that of the spelling is there only if it is another than before. */
+    computer's, and so can that of the spelling, for each paragraph's own; it is null if it is as before. */
 export async function preferencesDialog(now) {
   const all = languages();
   const chosen = all.findIndex(({ code }) => code === chosenLanguage());

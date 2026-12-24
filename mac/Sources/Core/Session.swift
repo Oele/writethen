@@ -264,7 +264,14 @@ public final class Session {
 
     public enum SpellingAction: Int32 { case open, check, ignore, learn, forget, checkAfterReplace, close }
 
-    public func setWords(_ words: Words) { wt_set_words(session, words.words) }
+    /// The words to check with, a list for each language. Each paragraph goes by the one that knows more of its words;
+    /// where they do not tell, by that of the paragraph before, and at the start by the first.
+    public func setWords(_ lists: [Words]) {
+        lists.first.map { wt_set_words(session, $0.words) }
+        lists.dropFirst().forEach { wt_add_words(session, $0.words) }
+    }
+    /// Whether the paragraph with the insertion point, or one `anywhere`, is in none of the lists' languages.
+    public func isInAnotherLanguage(anywhere: Bool) -> Bool { wt_in_another_language(session, anywhere) != 0 }
     public func spelling(_ action: SpellingAction) { wt_spelling(session, action.rawValue) }
     public func useGuess(_ index: Int) { wt_use_guess(session, UInt32(clamping: index)) }
     public var spellingState: SpellingState { decoded(wt_spelling_json(session)) }

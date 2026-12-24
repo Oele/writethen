@@ -34,6 +34,7 @@ mod history_tests;
 mod kept;
 #[cfg(test)]
 mod keys_tests;
+mod languages;
 mod menus;
 #[cfg(test)]
 mod notes_tests;
@@ -412,7 +413,8 @@ pub struct SpellingWindow {
     pub message: &'static str,
     /// What was selected when it was last used.
     at: Option<(Part, Selection)>,
-    words: Arc<Words>,
+    /// Where there are more than one, each paragraph goes by the one that knows more of its words.
+    lists: Vec<Arc<Words>>,
     learned: BTreeSet<String>,
     /// The words of the lists that Forget has taken away.
     forgotten: BTreeSet<String>,
@@ -428,7 +430,7 @@ impl Default for SpellingWindow {
             dimmed: 0,
             message: "",
             at: None,
-            words: Arc::default(),
+            lists: vec![Arc::default()],
             learned: BTreeSet::new(),
             forgotten: BTreeSet::new(),
             ignored: BTreeSet::new(),
@@ -1009,11 +1011,6 @@ impl<M: Metrics> Session<M> {
         chosen.map(whole).collect()
     }
 
-    /// The words Check Spelling knows: a list with one on each line (words/english.txt).
-    pub fn set_words(&mut self, words: Arc<Words>) {
-        self.spelling.words = words;
-    }
-
     /// What Learn and Forget have done to the lists, for the shell to keep and give to its other
     /// documents, where WriteNow knows it too (SP1 forget, SP4 forgetnew): the words Learn has added,
     /// and with a hyphen before them those that Forget has taken away.
@@ -1052,7 +1049,10 @@ impl<M: Metrics> Session<M> {
                 .find(|(start, end, _)| *end > selection.start() && *start < selection.end());
             first.map(|(start, end, word)| (part, start, end, word))
         });
-        let right = first.as_ref().filter(|(.., word)| self.is_spelled(word)).map(|(.., word)| word.clone());
+        let right = first
+            .as_ref()
+            .filter(|(part, start, _, word)| self.is_spelled(word, self.list_at(*part, start.paragraph)))
+            .map(|(.., word)| word.clone());
         self.show_wrong(first);
         if let Some(word) = right {
             (self.spelling.message, self.spelling.dimmed) = ("", 1);
@@ -1081,37 +1081,26 @@ impl<M: Metrics> Session<M> {
             .iter()
             .position(|(part, range)| *part == self.target && range.contains(&from.paragraph))
             .unwrap_or(0);
-        let wrong_in = |k: usize, near: &dyn Fn(Position) -> bool| {
-            let (part, paragraphs) = places[k].clone();
-            let place = Place { story: self.story_of(part), paragraphs };
-            spelling::words(&place)
-                .into_iter()
-                .find(|(_, end, word)| near(*end) && !self.is_spelled(word))
-                .map(|(start, end, word)| (part, start, end, word))
+        let mut lists = self.lists_in(&places);
+        let mut wrong_in = |k: usize, near: &dyn Fn(Position) -> bool| {
+            let (part, mut paragraphs) = places[k].clone();
+            paragraphs.find_map(|p| {
+                let words = self.words_in(part, p);
+                if !words.iter().any(|(_, end, _)| near(*end)) {
+                    return None;
+                }
+                let list = lists.of(k, p, &words);
+                words
+                    .into_iter()
+                    .find(|(_, end, word)| near(*end) && !self.is_spelled(word, list))
+                    .map(|(start, end, word)| (part, start, end, word))
+            })
         };
         let others = (at + 1..places.len()).chain(0..at);
         let found = wrong_in(at, &|end| end > from)
             .or_else(|| others.into_iter().find_map(|k| wrong_in(k, &|_| true)))
             .or_else(|| wrong_in(at, &|end| end <= from));
         self.show_wrong(found);
-    }
-
-    fn is_spelled(&self, word: &str) -> bool {
-        let s = &self.spelling;
-        let own = |w: &str| s.learned.contains(w) || s.ignored.contains(w);
-        spelling::is_right(word, &s.words, |w| s.forgotten.contains(w), own)
-    }
-
-    /// The guesses for a word, without those that Forget has taken away (SP4 forgetguess) and in today's
-    /// habits without coarse ones.
-    fn guesses_for(&self, word: &str) -> Vec<String> {
-        let s = &self.spelling;
-        let mut guesses = spelling::guesses(word, &s.words);
-        guesses.retain(|g| {
-            let coarse = self.habits == Habits::Today && spelling::is_coarse(g, word, &s.words);
-            !coarse && !s.forgotten.contains(&spelling::plain(g))
-        });
-        guesses
     }
 
     /// Selects a wrong word and gives its guesses, or says that there is none.
@@ -1127,7 +1116,7 @@ impl<M: Metrics> Session<M> {
         self.select(Selection { anchor: start, active: end, goal_x: None });
         self.typing = None;
         self.typing_open = false;
-        let guesses = self.guesses_for(&word);
+        let guesses = self.guesses_for(&word, self.list_at(part, start.paragraph));
         self.spelling.message = if guesses.is_empty() { "No guesses." } else { "" };
         (self.spelling.guesses, self.spelling.dimmed) = (guesses, 0);
         self.spelling.at = Some((self.target, self.selection));
@@ -1177,7 +1166,7 @@ impl<M: Metrics> Session<M> {
         let s = &mut self.spelling;
         s.learned.remove(&word);
         s.ignored.remove(&word);
-        if s.words.has(&word) {
+        if s.lists.iter().any(|list| list.has(&word)) {
             s.forgotten.insert(word);
         }
         (s.message, s.dimmed) = ("", 0);

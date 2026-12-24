@@ -341,7 +341,13 @@ typedef struct WtWords WtWords;
 WtWords *wt_words_new(const char *list);
 size_t wt_words_count(const char *list);
 void wt_words_free(WtWords *words);
+/* wt_set_words takes a list in the place of all there were, wt_add_words puts one for another language beside it: then
+   each paragraph goes by the list that knows more of its words, where they do not tell by that of the paragraph before,
+   and at the start of a document by the first. wt_in_another_language: 1 if the paragraph with the insertion point, or
+   one anywhere, is in none of the languages of the lists, so that another may help. */
 void wt_set_words(WtSession *session, const WtWords *words);
+void wt_add_words(WtSession *session, const WtWords *words);
+int32_t wt_in_another_language(WtSession *session, bool anywhere);
 void wt_spelling(WtSession *session, int32_t action);
 void wt_use_guess(WtSession *session, uint32_t index);
 char *wt_spelling_json(WtSession *session);

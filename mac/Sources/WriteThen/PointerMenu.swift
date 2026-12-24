@@ -58,7 +58,7 @@ extension PageView {
             }
             return editing + [.separator(), whole]
         }
-        if !controller.session.spellingState.open { SpellingPanel.prepare(controller) }
+        if !controller.session.spellingState.open || WordLists.isOneLeft { SpellingPanel.prepare(controller) }
         // A step at a time: GitHub's compiler gives up on all of it in one.
         var items: [NSMenuItem] = []
         let guesses: [String] = controller.session.guesses

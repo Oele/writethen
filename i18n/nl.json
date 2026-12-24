@@ -436,6 +436,7 @@
     "Check": ["Controleren", "Controleer"],
     "Ignore": ["Negeren", "Negeer"],
     "Learn": ["Leren", "Leer"],
+    "Automatic": "Automatisch",
     "Forget": ["Vergeten", "Vergeet"],
     "Load": ["Laden", "Laad"],
     "Remove": ["Verwijderen", "Verwijder"],

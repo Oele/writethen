@@ -229,7 +229,7 @@ The commands for styles are under Styles.
 | Guesses to click, and Check after replace | yes | yes | yes | yes | |
 | Ignore | yes | yes | yes | yes | |
 | Learn and Forget, also for the next documents | yes | yes | yes | yes | |
-| The language to check in: English or Dutch | yes | yes | yes | yes | A pop-up in the window and in Preferences, for all documents. WriteNow had a dictionary for English only. |
+| The language to check in: English or Dutch | yes | yes | yes | yes | Each paragraph in the one that it is in, or all in the one chosen, in the window or in Preferences. WriteNow had a dictionary for English only. |
 | Load… another dictionary | part | part | part | part | A text with a word on each line, beside the list of either language and kept for the next time. Not the dictionaries made for WriteNow. |
 
 ## Printing and preview

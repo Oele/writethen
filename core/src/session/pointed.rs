@@ -2,12 +2,10 @@
 
 use super::{Part, Session};
 use crate::document::Position;
-use crate::find::Place;
 use crate::graphic::Graphic;
 use crate::layout::Metrics;
 use crate::navigate::Selection;
 use crate::screen::Beside;
-use crate::spelling;
 use crate::view::Rect;
 
 /// So many guesses there is room for in a menu that is about other things too.
@@ -50,33 +48,30 @@ impl<M: Metrics> Session<M> {
         graphic.is_some_and(|g| (0.0..g.width()).contains(&(x - layout.x_of(at))))
     }
 
-    fn words_of(&self, paragraph: usize) -> Vec<(Position, Position, String)> {
-        spelling::words(&Place { story: &self.story, paragraphs: paragraph..paragraph + 1 })
-    }
-
     /// The word the insertion point is in or beside, or that has the selection.
     fn word_here(&self) -> Option<(Position, Position, String)> {
         let (start, end) = (self.selection.start(), self.selection.end());
         if start.paragraph != end.paragraph || self.pieces().is_some() || self.chosen_cells() > 1 {
             return None;
         }
-        self.words_of(start.paragraph).into_iter().find(|(from, to, _)| *from <= start && end <= *to)
+        self.words_in(self.target, start.paragraph)
+            .into_iter()
+            .find(|(from, to, _)| *from <= start && end <= *to)
     }
 
     /// The first guesses for the word there, if it is wrong. The text does not show which words are, so there are
     /// none where most others of the paragraph are in no list either: that is another language.
     pub fn guesses_here(&self) -> Vec<String> {
-        let wrong = |word: &str| !self.is_spelled(word);
-        let Some((from, _, word)) = self.word_here().filter(|w| wrong(&w.2)) else { return Vec::new() };
-        // Names tell nothing, and short words are the same in many languages.
-        let tells = |word: &str| word.chars().count() > 3 && word.chars().all(char::is_lowercase);
-        let mut others = self.words_of(from.paragraph);
-        others.retain(|other| other.0 != from && tells(&other.2));
-        let unknown = others.iter().filter(|other| wrong(&other.2)).count();
-        if self.spelling.words.is_empty() || unknown > 1 && unknown * 3 > others.len() {
+        let Some((from, _, word)) = self.word_here() else { return Vec::new() };
+        let list = self.list_at(self.target, from.paragraph);
+        let others = self.words_in(self.target, from.paragraph);
+        if self.spelling.lists[list].is_empty()
+            || self.is_spelled(&word, list)
+            || self.is_foreign(&others, Some(from), list)
+        {
             return Vec::new();
         }
-        let mut guesses = self.guesses_for(&word);
+        let mut guesses = self.guesses_for(&word, list);
         guesses.truncate(GUESSES);
         guesses
     }
@@ -254,7 +249,7 @@ mod tests {
             let has = |habits| session(list, text, habits).guesses_here().iter().any(|g| g == coarse);
             assert_eq!((has(Habits::WriteNow), has(Habits::Today)), (true, false), "{text}");
             // In a text the word is right.
-            assert!(session(list, text, Habits::Today).is_spelled(coarse), "{coarse}");
+            assert!(session(list, text, Habits::Today).is_spelled(coarse, 0), "{coarse}");
         }
         // The window of Check Spelling has the same guesses.
         for (habits, there) in [(Habits::WriteNow, true), (Habits::Today, false)] {
@@ -303,7 +298,7 @@ mod tests {
         s.set_learned_words(["zork", "-party"].into_iter());
         for list in lists {
             s.set_words(Words::parse(list).into());
-            assert!(s.is_spelled("zork") && !s.is_spelled("party"));
+            assert!(s.is_spelled("zork", 0) && !s.is_spelled("party", 0));
         }
     }
 }

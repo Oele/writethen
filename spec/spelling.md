@@ -51,6 +51,24 @@ What is still called wrong is nearly all foreign words, terms and names. Of the 
 
 A right click gives no guesses in a paragraph that is in another language. It is one if more than a third of its other words are unknown, and at least two, counting only words of four letters and more without a capital: "de", "in" and "was" are words in both languages. With the list of its own language that took 0.08% of 6,000 Dutch paragraphs for another, and 0.04% of 4,700 English ones; with the other list it knew 99.98% and 98.9% of them for what they are.
 
+### In more than one language (WriteThen's own)
+
+The language can be chosen. Until it is, each paragraph goes by the list that knows more of its words, without its words with a capital, which may be names, unless the others do not tell. Where that does not tell either ("12", "water") it is the language of the paragraph before in the document, and at its start that of WriteThen's own texts. What was learned, ignored and forgotten is so in all of them, and so are the words of the user's list.
+
+Measured over 6,000 paragraphs of Dutch and 4,700 of English (Wikipedia and Wikinews), and over their first words alone:
+
+| The language found | Dutch | English |
+|---|---|---|
+| in whole paragraphs | 100% | 100% |
+| in the first twelve words | 99.9% | 99.1% |
+| in the first six | 99.2% | 92.7% |
+| in the first four | 93.8% | 83.2% |
+| in the first two | 67.6% | 58.7% |
+
+Most of the rest were ties, which the paragraph before decides. The wrong list knew more for 0.8% of the English sixes, and never for more than 1.6%.
+
+The words of the other language are read, and on the web fetched, only when a text calls for them: when Check Spelling opens on a document with a paragraph that is in another language by the rule above, when Check stops in one, or at a right click in one. On the web and in the program for Linux and Windows, which shows the same page, that right click does not wait for them: the guesses are there at the next.
+
 ## Experiments
 
 - SP1: [experiments/SP1-spelling.sh](../experiments/SP1-spelling.sh)

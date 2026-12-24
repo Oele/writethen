@@ -66,12 +66,12 @@ extension SelfTest {
         let kept = WordLists.chosen
         defer { WordLists.chosen = kept }
         WordLists.chosen = nil
-        expect(WordLists.language == "nl", "the words are Dutch too: \(WordLists.language)")
-        for (name, code) in [("Nederlands", nil), ("English", "en"), ("Nederlands", "nl")] {
+        expect(WordLists.checked == ["nl", "en"], "the Dutch words go first: \(WordLists.checked)")
+        for (name, code) in [("Automatisch", nil), ("English", "en"), ("Nederlands", "nl"), ("Automatisch", nil)] {
             choose("File", "WriteThen Preferences…", in: controller)
             wait()
             guard let window = controller.window, let sheet = window.attachedSheet, let content = sheet.contentView,
-                let popUp = popUps(in: content).first(where: { $0.itemTitles == ["English", "Nederlands"] })
+                let popUp = popUps(in: content).first(where: { $0.itemTitles == ["Automatisch", "English", "Nederlands"] })
             else { return expect(false, "a pop-up in the preferences") }
             popUp.selectItem(withTitle: name)
             window.endSheet(sheet, returnCode: NSApplication.ModalResponse(1))
