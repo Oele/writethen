@@ -14,6 +14,7 @@ use writethen_core::format::{Alignment, Rgb};
 use writethen_core::graphic::{Graphic, HorizontalLine};
 use writethen_core::layout::ScreenMetrics;
 use writethen_core::navigate::Selection;
+use writethen_core::paginate;
 use writethen_core::session::{Case, Session, StyleCommand, TableItem, ViewKind};
 use writethen_core::spelling::Words;
 use writethen_core::table::line;
@@ -463,7 +464,13 @@ fn round_trip(doc: &Document, metrics: &ScreenMetrics) -> Result<(), String> {
         let at = (0..256).find(differs).unwrap_or(0);
         return Err(format!("written and read: {:?} {:?}", doc.styles.0.get(at), back.styles.0.get(at)));
     }
-    if let Some(d) = differ(doc, &back) {
+    let mut said = doc.clone();
+    let window = paginate::PageFrame::of(&doc.paper).window();
+    let blocks = writethen_core::wn::main_text_blocks(&bytes).map_err(|e| format!("blocks: {e:?}"))?;
+    if blocks.iter().any(|(_, height, _)| f64::from(*height) > window) {
+        unkeep_with_table(&mut said, &back);
+    }
+    if let Some(d) = differ(&said, &back) {
         return Err(format!("written and read: {d}"));
     }
     // WriteNow 2.2 keeps less, but of what is left it loses nothing.
@@ -484,6 +491,23 @@ fn round_trip(doc: &Document, metrics: &ScreenMetrics) -> Result<(), String> {
     }
     let second = older(&first)?.ok_or("too large for WriteNow 2.2 the second time")?;
     differ(&first, &second).map_or(Ok(()), |d| Err(format!("as WriteNow 2.2 again: {d}")))
+}
+
+/// Takes Keep on Same Page off the runs that start with a table where the read document has none: files of
+/// the first WriteThen have such runs that nobody asked for, so one that is higher than a page is read as not
+/// kept (`wn::read`). On the pages it goes on as if it were not kept anyway.
+fn unkeep_with_table(doc: &mut Document, back: &Document) {
+    let paragraphs = &mut doc.body.paragraphs;
+    let mut from = 0;
+    while from < paragraphs.len() {
+        let starts = |&i: &usize| paragraphs[i].starts_block(&paragraphs[i - 1]);
+        let to = (from + 1..paragraphs.len()).find(starts).unwrap_or(paragraphs.len());
+        let gone = back.body.paragraphs.get(from..to).is_some_and(|run| run.iter().all(|p| !p.keep));
+        if gone && paragraphs[from].table_before.is_some() {
+            paragraphs[from..to].iter_mut().for_each(|p| p.keep = false);
+        }
+        from = to;
+    }
 }
 
 /// Whether the window's place is found again in the file the document is saved in, and is the same when
