@@ -84,7 +84,7 @@ mod old {
 }
 
 /// Mac OS font family numbers, which is how these versions name a font.
-const FONTS: [(u8, &str); 24] = [
+pub(crate) const FONTS: [(u8, &str); 24] = [
     (3, "Geneva"),
     (0, "Chicago"),
     // The application font: Geneva on every Mac of the time.

@@ -291,10 +291,11 @@ enum PictureKind {
 
 /// A header or footer that applies from its marker on; those of a title page's section but its own
 /// from the second page on.
-struct Band {
-    footer: bool,
-    pages: Pages,
-    story: Story,
+#[derive(Clone)]
+pub(crate) struct Band {
+    pub footer: bool,
+    pub pages: Pages,
+    pub story: Story,
 }
 
 /// A section's page, in twips.
@@ -1835,25 +1836,9 @@ impl<'a> Reader<'a> {
 
     /// Gives headers and footers the height their text needs, or more if the margins say so.
     fn fit_bands(&self, document: &mut Document) {
-        let (width, given) = (document.paper.column_width(), self.paper());
-        let most = Twips(document.paper.height.0 * 2 / 5);
-        let tall = |story: &Story| {
-            let height = crate::navigate::Layout::new(story, self.metrics, width).height() + 1.0;
-            Twips(height.round().min(10_000.0) as i32 * 20).min(most)
-        };
+        let (paper, given) = (document.paper, self.paper());
         let fit = |stories: &mut [Story], given_height: Twips| {
-            // The empty lines before the first header take no more room than there is for the others
-            // (RT2 bands) or than the margin gives.
-            let of_others = stories[1..].iter().map(tall).max();
-            let most = if given.fixed_bands { Some(given_height) } else { of_others };
-            while let Some(most) = most
-                && stories[0].paragraphs.len() > 1
-                && tall(&stories[0]) > most
-            {
-                stories[0].paragraphs.pop();
-                stories[0].paragraphs.last_mut().expect("one of several").mark = None;
-            }
-            stories.iter().map(tall).max().unwrap_or_default()
+            fit_band(stories, given.fixed_bands.then_some(given_height), &paper, self.metrics)
         };
         let need = (fit(&mut document.headers, given.header), fit(&mut document.footers, given.footer));
         let paper = &mut document.paper;
@@ -1867,9 +1852,34 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// How high the headers or the footers need to be. The empty lines of the first one, which no marker
+/// brings in, take no more room than there is for the others (RT2 bands) or than `most`.
+pub(crate) fn fit_band(
+    stories: &mut [Story],
+    most: Option<Twips>,
+    paper: &Paper,
+    metrics: &dyn Metrics,
+) -> Twips {
+    // Two fifths of the page, in whole points as a document has it.
+    let highest = Twips::points(paper.height.0 / 50);
+    let tall = |story: &Story| {
+        let height = crate::navigate::Layout::new(story, metrics, paper.column_width()).height() + 1.0;
+        Twips(height.round().min(10_000.0) as i32 * 20).min(highest)
+    };
+    let most = most.or_else(|| stories[1..].iter().map(tall).max());
+    while let Some(most) = most
+        && stories[0].paragraphs.len() > 1
+        && tall(&stories[0]) > most
+    {
+        stories[0].paragraphs.pop();
+        stories[0].paragraphs.last_mut().expect("one of several").mark = None;
+    }
+    stories.iter().map(tall).max().unwrap_or_default()
+}
+
 /// Puts the headers and footers that a title page does not have where the second page starts. If there
 /// is none, there is no place for them.
-fn from_second_page(document: &mut Document, bands: Vec<Band>, metrics: &dyn Metrics) {
+pub(crate) fn from_second_page(document: &mut Document, bands: Vec<Band>, metrics: &dyn Metrics) {
     let pages = crate::print::print(document, metrics);
     let first = pages.get(1).and_then(|page| {
         let body = page.lines.iter().filter(|l| l.part == crate::print::Part::Body);

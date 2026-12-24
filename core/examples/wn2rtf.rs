@@ -1,5 +1,5 @@
-//! Converts a WriteNow document to RTF, or with --text to plain text (paragraphs on lines). An RTF file is
-//! read and written anew.
+//! Converts a WriteNow or MacWrite document to RTF, or with --text to plain text (paragraphs on lines). An
+//! RTF file is read and written anew.
 //!
 //!     cargo run --example wn2rtf -- [--text] FILE.wn
 
@@ -28,7 +28,8 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let read = match writethen_core::rtf_read::read(&data, &[], &EvenWidths) {
+    let other = writethen_core::rtf_read::read(&data, &[], &EvenWidths);
+    let read = match other.or_else(|| writethen_core::macwrite::read(&data, &EvenWidths)) {
         Some(doc) => Ok(doc),
         None => writethen_core::wn2::read_any(&data),
     };

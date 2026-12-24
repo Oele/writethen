@@ -1,10 +1,10 @@
-//! Prints what WriteThen reads from WriteNow files and, with the lab's metrics, from RTF: each
-//! paragraph's ruler and runs, and the main text's block heights. For looking at experiment results;
-//! `cargo run --example wndump FILE...`.
+//! Prints what WriteThen reads from WriteNow files and, with the lab's metrics, from RTF and MacWrite
+//! documents: each paragraph's ruler and runs, and the main text's block heights. For looking at
+//! experiment results; `cargo run --example wndump FILE...`.
 
 use writethen_core::document::Break;
 use writethen_core::layout::ScreenMetrics;
-use writethen_core::{rtf_read, style::StyleSheet, wn, wn2};
+use writethen_core::{macwrite, rtf_read, style::StyleSheet, wn, wn2};
 
 fn main() {
     for path in std::env::args().skip(1) {
@@ -19,10 +19,12 @@ fn main() {
         if let Ok(h) = wn::main_text_heights(&data) {
             println!("   block heights {h:?}");
         }
-        let read = if rtf_read::is_rtf(&data) {
+        let read = if rtf_read::is_rtf(&data) || macwrite::is_macwrite(&data) {
             let lab = std::env::var("WRITETHEN_LAB").expect("WRITETHEN_LAB");
             let metrics = std::fs::read_to_string(format!("{lab}/metrics.txt")).expect("metrics.txt in it");
-            rtf_read::read(&data, &[], &ScreenMetrics::parse(&metrics)).ok_or("no RTF".to_owned())
+            let metrics = ScreenMetrics::parse(&metrics);
+            let read = rtf_read::read(&data, &[], &metrics).or_else(|| macwrite::read(&data, &metrics));
+            read.ok_or("damaged".to_owned())
         } else {
             wn2::read_any(&data).map_err(|e| format!("{e:?}"))
         };
@@ -103,7 +105,7 @@ fn story(indent: &str, s: &writethen_core::document::Story) {
             );
             let mut at = 0;
             for r in p.runs() {
-                let text: String = p.text()[at..at + r.len].chars().take(80).collect();
+                let text: String = p.text()[at..at + r.len].chars().take(120).collect();
                 let c = &r.format;
                 let mut style = Vec::new();
                 for (on, name) in [
