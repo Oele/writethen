@@ -1013,7 +1013,7 @@ impl Pages {
 
 /// A whole document. `headers[0]` and `footers[0]` apply from the first page; each
 /// [`special::HEADER`] or [`special::FOOTER`] in the body starts the next one in its list.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct Document {
     pub body: Story,
     pub headers: Vec<Story>,
@@ -1027,6 +1027,34 @@ pub struct Document {
     pub numbering: Numbering,
     pub styles: crate::style::StyleSheet,
 }
+
+/// Whether they have the same content. Editing fills in what a document was read or made without, so
+/// what one of them leaves out counts as what it stands for.
+impl PartialEq for Document {
+    fn eq(&self, other: &Document) -> bool {
+        // By name, so that no new field is forgotten here.
+        let Document {
+            body,
+            headers: _,
+            footers: _,
+            footnotes,
+            paper,
+            header_pages: _,
+            footer_pages: _,
+            numbering,
+            styles,
+        } = self;
+        *body == other.body
+            && *footnotes == other.footnotes
+            && *paper == other.paper
+            && *numbering == other.numbering
+            && *styles == other.styles
+            && self.has_the_bands_of(other, false)
+            && self.has_the_bands_of(other, true)
+    }
+}
+
+impl Eq for Document {}
 
 /// How many markers of each kind a text holds, or how many come before a place in it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1106,6 +1134,17 @@ impl Document {
     pub fn pages(&self, footer: bool, i: usize) -> Pages {
         let list = if footer { &self.footer_pages } else { &self.header_pages };
         list.get(i).copied().unwrap_or_default()
+    }
+
+    /// Whether the headers (`footer` false) or footers and the pages they are for are the same.
+    fn has_the_bands_of(&self, other: &Document, footer: bool) -> bool {
+        let [ours, theirs] = [self, other].map(|doc| if footer { &doc.footers } else { &doc.headers });
+        let same = match (ours.as_slice(), theirs.as_slice()) {
+            // The first one is there without a marker, and then it is empty.
+            ([], [first]) | ([first], []) => *first == Story::header_footer(),
+            (ours, theirs) => ours == theirs,
+        };
+        same && (0..ours.len().max(theirs.len())).all(|i| self.pages(footer, i) == other.pages(footer, i))
     }
 
     /// The story a part is, if there is one.
@@ -1236,6 +1275,24 @@ mod tests {
 
     fn bold() -> CharFormat {
         CharFormat { bold: true, ..CharFormat::default() }
+    }
+
+    #[test]
+    fn what_is_left_out_is_what_it_stands_for() {
+        let doc = |headers: usize, pages: &[Pages]| Document {
+            headers: vec![Story::header_footer(); headers],
+            header_pages: pages.to_vec(),
+            ..Document::default()
+        };
+        assert_eq!(doc(0, &[]), doc(1, &[Pages::Both]));
+        assert_eq!(doc(2, &[Pages::Both]), doc(2, &[]));
+        assert_eq!(doc(2, &[Pages::Both, Pages::Odd]), doc(2, &[Pages::Both, Pages::Odd]));
+        assert_ne!(doc(2, &[Pages::Both, Pages::Odd]), doc(2, &[]));
+        assert_ne!(doc(1, &[]), doc(2, &[]));
+        let mut written = doc(1, &[]);
+        written.headers[0].insert(Position::new(0, 0), "A", &CharFormat::default());
+        assert_ne!(written, doc(0, &[]));
+        assert_ne!(written, doc(1, &[]));
     }
 
     #[test]

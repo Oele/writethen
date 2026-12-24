@@ -2506,6 +2506,53 @@ mod tests {
         }
     }
 
+    /// Editing leaves traces that are no change, such as the list of the pages each header is for.
+    #[test]
+    fn what_is_put_back_by_hand_is_no_change() {
+        let c = |s: &str| CString::new(s).unwrap();
+        // Keys, and = before what is typed. Return answers the question before a marker is deleted.
+        let ways = [
+            "=x BackSpace",
+            "Return BackSpace",
+            "=x Return =y BackSpace BackSpace BackSpace",
+            "shift+Left alt+x alt+v",
+            "alt+shift+h alt+d BackSpace Return",
+            "alt+shift+h =Top alt+d BackSpace Return",
+            "alt+shift+f alt+d BackSpace Return",
+            "alt+shift+n =Note alt+d BackSpace Return",
+        ];
+        for saved_before in [false, true] {
+            for way in ways {
+                unsafe {
+                    let mut s = wt_session_new(metrics());
+                    wt_type(s, c("One\rTwo").as_ptr());
+                    if saved_before {
+                        let mut len = 0;
+                        let bytes = wt_save(s, &mut len);
+                        wt_session_free(s);
+                        s = wt_session_open(bytes, len, metrics());
+                        wt_bytes_free(bytes, len);
+                    } else {
+                        wt_saved(s);
+                    }
+                    let steps: Vec<_> = way.split(' ').collect();
+                    for (k, step) in steps.iter().enumerate() {
+                        match step.strip_prefix('=') {
+                            Some(text) => wt_type(s, c(text).as_ptr()),
+                            None => assert_eq!(wt_key(s, c(step).as_ptr()), 0, "{step}"),
+                        }
+                        if k == 0 && !step.starts_with("shift") {
+                            assert!(wt_changed(s), "{way}, begun");
+                        }
+                    }
+                    assert_eq!(take(wt_export(s, 0)), "One\nTwo", "{way}");
+                    assert!(!wt_changed(s), "{way}, {saved_before}");
+                    wt_session_free(s);
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_copy_brings_a_document_back() {
         let c = |s: &str| CString::new(s).unwrap();
@@ -2556,6 +2603,11 @@ mod tests {
             wt_brought_back(b, file.as_ptr(), file.len());
             assert_eq!((wt_changed(b), wt_revert_item(b)), (true, 1));
             assert_eq!(take(wt_undo_item(b)), "Can't Undo");
+            for _ in " Two".chars() {
+                assert!(wt_changed(b));
+                wt_key(b, c("BackSpace").as_ptr());
+            }
+            assert_eq!((take(wt_export(b, 0)), wt_changed(b)), ("One".into(), false));
             wt_type(b, c(" Three").as_ptr());
             wt_revert(b);
             assert_eq!((take(wt_export(b, 0)), wt_changed(b)), ("One".into(), false));
