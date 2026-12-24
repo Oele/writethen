@@ -6,17 +6,20 @@
 
 use super::file::{ENTRY, GLOBALS, PARAGRAPHS, RECORD, WINDOW, status};
 use super::{ICON, ORIGIN, ROOM, blank_lines, line_height, room};
+use crate::cluster::Once;
 use crate::document::{Break, Document, Paragraph, Position, Story, Table, special};
 use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Tab, TabKind, Underline};
 use crate::graphic::Graphic;
 use crate::layout::Metrics;
 use crate::mac_roman;
 use crate::navigate::Layout;
-use crate::print::Part as PagePart;
 use crate::units::Twips;
 
 /// How long a text may be: its length and that of its formats are words.
 const MOST_TEXT: usize = 30_000;
+
+/// How many paragraphs a window can have: the length of their list is a word.
+const MOST_PARTS: usize = u16::MAX as usize / ENTRY;
 
 /// A ruler's tab stops.
 const MOST_TABS: usize = 10;
@@ -46,6 +49,8 @@ struct Window {
     top: f64,
     /// Whether it is the main text.
     main: bool,
+    /// How many question marks stand for something else.
+    unknown: usize,
 }
 
 struct Writer<'a> {
@@ -53,19 +58,82 @@ struct Writer<'a> {
     metrics: &'a dyn Metrics,
 }
 
-/// Writes `doc` as MacWrite. None if it is too long for the format's numbers.
-pub fn write(doc: &Document, metrics: &dyn Metrics) -> Option<Vec<u8>> {
+/// A MacWrite file, and what a reader would miss in it that the format has no place for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Written {
+    pub bytes: Vec<u8>,
+    /// How many question marks stand for a character that Mac OS Roman lacks.
+    pub unknown: usize,
+    /// Whether some pages have another header, and another footer, than the one that all have in the file.
+    pub others: [bool; 2],
+}
+
+impl Written {
+    /// What the user is told once the copy is saved, if there is anything to tell.
+    pub fn said(&self) -> Option<String> {
+        let marks = match self.unknown {
+            0 => None,
+            1 => {
+                Some("1 character that MacWrite does not have became a question mark in the copy.".to_owned())
+            }
+            n => {
+                Some(format!("{n} characters that MacWrite does not have became question marks in the copy."))
+            }
+        };
+        let bands = match self.others {
+            [false, false] => None,
+            [true, false] => Some("one header for all pages, so the copy has only the first"),
+            [false, true] => Some("one footer for all pages, so the copy has only the first"),
+            [true, true] => {
+                Some("one header and one footer for all pages, so the copy has only the first ones")
+            }
+        };
+        let said: Vec<String> =
+            marks.into_iter().chain(bands.map(|bands| format!("MacWrite has {bands}."))).collect();
+        (!said.is_empty()).then(|| said.join(" ") + " The document itself has not changed.")
+    }
+}
+
+/// Why a document cannot be a MacWrite file, in words for the user.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// It has more paragraphs than the file's list of them can.
+    Paragraphs,
+    /// A paragraph or a picture is too large.
+    Paragraph,
+    /// The file would be too long.
+    Length,
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(match self {
+            Refused::Paragraphs => {
+                "This document is too long for MacWrite, which has room for 4,095 paragraphs, pictures and changes of the ruler."
+            }
+            Refused::Paragraph => crate::wn2::TOO_LARGE,
+            Refused::Length => "This document is too long for MacWrite.",
+        })
+    }
+}
+
+/// Writes `doc` as MacWrite, if the format's numbers have room for it.
+pub fn write(doc: &Document, metrics: &dyn Metrics) -> Result<Written, Refused> {
     let writer = Writer { doc, metrics };
     let main = writer.main();
-    let (bands, title) = writer.bands();
+    let Bands { stories: bands, title, others } = writer.bands();
     let shown = bands.each_ref().map(Option::is_some);
     let [header, footer] = [false, true].map(|footer| writer.band(footer, bands[usize::from(footer)]));
+    let unknown = [&main, &header, &footer].iter().map(|window| window.unknown).sum();
+    if [&main, &header, &footer].iter().any(|window| window.parts.len() > MOST_PARTS) {
+        return Err(Refused::Paragraphs);
+    }
 
-    let word = |n: usize| u16::try_from(n).ok().map(u16::to_be_bytes);
+    let word = |n: usize| u16::try_from(n).map(u16::to_be_bytes);
     let mut out = vec![0; PARAGRAPHS];
     out[..2].copy_from_slice(&6u16.to_be_bytes());
     for (at, window) in [(2, &main), (4, &header), (6, &footer)] {
-        out[at..at + 2].copy_from_slice(&word(window.parts.len())?);
+        out[at..at + 2].copy_from_slice(&(window.parts.len() as u16).to_be_bytes());
     }
     for (at, on) in [(8, title), (11, shown[1]), (12, shown[0])] {
         out[at] = if on { 0xff } else { 0 };
@@ -82,12 +150,13 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Option<Vec<u8>> {
     for (number, window) in [footer, header, main].into_iter().enumerate() {
         let (mut entries, mut heights) = (Vec::new(), Vec::new());
         for part in window.parts {
-            let at = u32::try_from(out.len()).ok().filter(|at| at >> 24 == 0)?.to_be_bytes();
+            let at = u32::try_from(out.len()).ok().filter(|at| at >> 24 == 0);
+            let at = at.ok_or(Refused::Length)?.to_be_bytes();
             entries.extend([part.height, part.top].map(i16::to_be_bytes).concat());
             entries.extend([part.page, 0, 0, 0, part.status, at[1], at[2], at[3]]);
-            entries.extend(word(part.content.len())?);
+            entries.extend(word(part.content.len()).or(Err(Refused::Paragraph))?);
             entries.extend([0, 0]);
-            heights.extend(word(part.lines.len())?);
+            heights.extend(word(part.lines.len()).or(Err(Refused::Paragraph))?);
             heights.extend(&part.lines);
             heights.resize(heights.len().next_multiple_of(2), 0);
             out.extend(&part.content);
@@ -97,8 +166,8 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Option<Vec<u8>> {
         // An insertion point at the start, and a window that shows it.
         let mut variables = vec![0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
         for array in [entries, heights] {
-            variables.extend(u32::try_from(out.len()).ok()?.to_be_bytes());
-            variables.extend(word(array.len())?);
+            variables.extend(u32::try_from(out.len()).or(Err(Refused::Length))?.to_be_bytes());
+            variables.extend(word(array.len()).or(Err(Refused::Length))?);
             out.extend(array);
         }
         for (icon, across) in window.icons.into_iter().zip([30, 236, 442]) {
@@ -110,10 +179,19 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Option<Vec<u8>> {
         out[at..at + WINDOW].copy_from_slice(&variables);
     }
     // The places that are free: none before the file's end, which every document names.
-    let at = u32::try_from(out.len()).ok()?;
+    let at = u32::try_from(out.len()).or(Err(Refused::Length))?;
     out[18..26].copy_from_slice(&[&at.to_be_bytes()[..], &[0, 8, 0, 8]].concat());
     out.extend([at + 8, 0].map(u32::to_be_bytes).concat());
-    Some(out)
+    Ok(Written { bytes: out, unknown, others })
+}
+
+/// The header and the footer that the pages have in the file.
+struct Bands<'a> {
+    stories: [Option<&'a Story>; 2],
+    /// Whether the first page is without.
+    title: bool,
+    /// Whether some pages of the document have another header, and another footer.
+    others: [bool; 2],
 }
 
 impl Writer<'_> {
@@ -124,13 +202,23 @@ impl Writer<'_> {
             if p.break_before == Break::Page {
                 window.page_break(self);
             }
-            for row in p.table_before.iter().flat_map(|table| rows(table)) {
-                self.paragraph(&row, &mut window, &mut notes);
-            }
-            self.paragraph(p, &mut window, &mut notes);
+            self.with_table(p, &mut window, &mut notes);
         }
         window.end();
         window
+    }
+
+    /// Writes a paragraph after the rows of the table that stands before it.
+    fn with_table(
+        &self,
+        p: &Paragraph,
+        window: &mut Window,
+        notes: &mut dyn Iterator<Item = (&Story, usize)>,
+    ) {
+        for row in p.table_before.iter().flat_map(|table| rows(table)) {
+            self.paragraph(&row, window, notes);
+        }
+        self.paragraph(p, window, notes);
     }
 
     /// Writes a paragraph, and then the footnotes that it names.
@@ -183,7 +271,7 @@ impl Writer<'_> {
                     p.delete(at..at + special::FOOTNOTE_NUMBER.len_utf8());
                     p.insert(at, &number, &format);
                 }
-                self.paragraph(&p, window, &mut std::iter::empty());
+                self.with_table(&p, window, &mut std::iter::empty());
             }
         }
     }
@@ -218,14 +306,22 @@ impl Writer<'_> {
         window.put_icons(&fields, &layout, self.across(Twips(0)));
         let (mut letters, mut runs): (Vec<u8>, Vec<(usize, [u8; 4])>) = Default::default();
         let mut at = 0;
+        let mut unknown = Once::new(text.text());
         for run in text.runs() {
             let look = look(&run.format);
             if runs.last().is_none_or(|last| last.1 != look) {
                 runs.push((letters.len(), look));
             }
-            let codes =
-                text.text()[at..at + run.len].chars().map(|c| mac_roman::code_in(&run.format.font, c));
-            letters.extend(codes.map(|code| code.unwrap_or(b'?')));
+            for (i, c) in text.text()[at..at + run.len].char_indices() {
+                match mac_roman::code_in(&run.format.font, c) {
+                    Some(code) => letters.push(code),
+                    None if unknown.is_new(at + i) => {
+                        letters.push(b'?');
+                        window.unknown += 1;
+                    }
+                    None => {}
+                }
+            }
             at += run.len;
         }
         let end = look(&end);
@@ -322,35 +418,27 @@ impl Writer<'_> {
         window.part(-height, 0, content, Vec::new());
     }
 
-    /// The header and the footer that the pages have, and whether the first page is without: MacWrite has
-    /// one of each for all pages.
-    fn bands(&self) -> ([Option<&Story>; 2], bool) {
+    /// MacWrite has one header and one footer for all pages: the first ones with words.
+    fn bands(&self) -> Bands<'_> {
         let doc = self.doc;
         let marks = doc.body.marks();
-        let whole = |story: &Story| story.paragraphs.iter().any(|p| !p.text().trim().is_empty());
-        let mut bands = [None; 2];
-        let mut first = false;
-        for (k, (stories, marks)) in
-            [(&doc.headers, marks.headers), (&doc.footers, marks.footers)].into_iter().enumerate()
-        {
-            let own = stories.first().filter(|story| whole(story));
-            first |= own.is_some();
-            bands[k] = own.or_else(|| stories.iter().skip(1).take(marks).find(|story| whole(story)));
-        }
-        let title = bands.iter().any(Option::is_some) && !first && {
-            let pages = crate::print::print(doc, self.metrics);
-            let end = |page: &crate::print::PrintedPage| {
-                let body = page.lines.iter().filter(|l| l.part == PagePart::Body);
-                body.map(|l| Position::new(l.paragraph, l.range.end)).max()
-            };
-            pages.len() > 1
-                && pages.first().and_then(end).is_some_and(|end| {
-                    let p = &doc.body.paragraphs[end.paragraph];
-                    let marks = doc.body.marks_before(end.paragraph, None) + p.marks_to(end.offset);
-                    marks.headers + marks.footers == 0
-                })
+        let whole = |story: &&Story| {
+            let words = |p: &Paragraph| !p.text().trim().is_empty();
+            let mut cells = story.paragraphs.iter().flat_map(|p| &p.table_before).flat_map(|t| &t.cells);
+            story.paragraphs.iter().any(words) || cells.any(|cell| cell.story.paragraphs.iter().any(words))
         };
-        (bands, title)
+        let lists = [(&doc.headers, marks.headers), (&doc.footers, marks.footers)];
+        let stories = lists.map(|(stories, marks)| stories.iter().take(1 + marks).find(whole));
+        if marks.headers + marks.footers == 0 || stories == [None; 2] {
+            return Bands { stories, title: false, others: [false; 2] };
+        }
+        let own = |&[header, footer]: &[usize; 2]| {
+            [doc.headers.get(header), doc.footers.get(footer)].map(|story| story.filter(whole))
+        };
+        let pages: Vec<_> = crate::print::bands(doc, self.metrics).iter().map(own).collect();
+        let title = pages.len() > 1 && pages[0] == [None; 2];
+        let others = [0, 1].map(|k| pages[usize::from(title)..].iter().any(|page| page[k] != stories[k]));
+        Bands { stories, title, others }
     }
 
     /// A header or footer; for one that is not there, an empty one that is not shown.
@@ -370,7 +458,7 @@ impl Writer<'_> {
         }
         let mut window = Window { page: 1, ..Window::default() };
         for p in &paragraphs {
-            self.paragraph(p, &mut window, &mut std::iter::empty());
+            self.with_table(p, &mut window, &mut std::iter::empty());
         }
         window.end();
         window

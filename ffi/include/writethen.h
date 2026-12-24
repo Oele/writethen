@@ -379,10 +379,14 @@ void wt_string_free(char *s);
    another than when it was made, opened or last given to wt_saved.
    wt_default_document: the WriteNow 4 bytes with the place of the selection, for File > Save As
    Default Document; the shell keeps them and gives them to wt_session_new_from for every new
-   document. */
+   document.
+   wt_copy_said: what to tell the user about the last copy of wt_save_older or wt_save_macwrite, once
+   it is saved: what the format does not have of the document, or, if there is no copy, why; NULL if
+   there is nothing to tell. */
 uint8_t *wt_save(WtSession *session, size_t *len);
 uint8_t *wt_save_older(WtSession *session, size_t *len);
 uint8_t *wt_save_macwrite(WtSession *session, size_t *len);
+char *wt_copy_said(WtSession *session);
 uint8_t *wt_default_document(WtSession *session, size_t *len);
 bool wt_changed(WtSession *session);
 void wt_saved(WtSession *session);

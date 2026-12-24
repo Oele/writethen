@@ -707,12 +707,12 @@ fn made_up_documents_are_written() {
     let mut numbers = crate::rtf_read::tests::Numbers(0x9e37_79b9_7f4a_7c15);
     for i in 0..600 {
         let mut doc = numbers.document();
-        let first = read(&write(&doc, &Even).unwrap(), &Even).unwrap();
-        let second = read(&write(&first, &Even).unwrap(), &Even).unwrap();
+        let first = read(&write(&doc, &Even).unwrap().bytes, &Even).unwrap();
+        let second = read(&write(&first, &Even).unwrap().bytes, &Even).unwrap();
         assert_eq!(differ_in_file(&first, &second), None, "document {i}");
         // Nothing of the text is lost, notes and tables included; their numbers come twice.
         doc.numbering.auto_notes = false;
-        let first = read(&write(&doc, &Even).unwrap(), &Even).unwrap();
+        let first = read(&write(&doc, &Even).unwrap().bytes, &Even).unwrap();
         assert_eq!(written(&doc, true), written(&first, false), "document {i}");
     }
 }
@@ -742,7 +742,7 @@ fn lab_documents_put_in() {
 
 /// A document written as MacWrite and read again.
 fn written_and_read(doc: &Document) -> Document {
-    read(&write(doc, &Even).expect("a file"), &Even).expect("MacWrite")
+    read(&write(doc, &Even).expect("a file").bytes, &Even).expect("MacWrite")
 }
 
 fn paragraphs(text: &str) -> Vec<Paragraph> {
@@ -827,9 +827,135 @@ fn what_macwrite_has_not() {
     assert_eq!(words(&back.body), "??xab");
     let kept = CharFormat { underline: Underline::Single, size: 127, ..CharFormat::default() };
     assert_eq!(*back.body.paragraphs[0].format_at(1), kept);
-    // There are 4095 paragraphs at most.
-    assert!(write(&Document::from_text(&"a\n".repeat(4090), false), &Even).is_some());
-    assert!(write(&Document::from_text(&"a\n".repeat(4100), false), &Even).is_none());
+}
+
+/// What the user is told after a copy was saved.
+fn told(doc: &Document) -> Option<String> {
+    write(doc, &Even).unwrap().said()
+}
+
+#[test]
+fn question_marks_are_told() {
+    assert_eq!(told(&Document::from_text("café a\u{ad}b €", false)), None);
+    let one = "1 character that MacWrite does not have became a question mark in the copy. \
+        The document itself has not changed.";
+    // Each of these is one, however many code points it has.
+    for sign in ["ł", "👍🏽", "❤️", "👨‍👩‍👧", "🇳🇱"] {
+        let doc = Document::from_text(&format!("a{sign}b"), false);
+        assert_eq!(told(&doc).as_deref(), Some(one), "{sign}");
+        assert_eq!(words(&written_and_read(&doc).body), "a?b");
+    }
+    // The letter below an accent stays.
+    assert_eq!(words(&written_and_read(&Document::from_text("x\u{304}y", false)).body), "x?y");
+    // Those of notes, tables, headers and footers count, and Symbol has signs of its own.
+    let mut doc = with_header(paragraphs("→"));
+    doc.footnotes = vec![Story { paragraphs: paragraphs("łł") }];
+    doc.body.paragraphs[0].insert(0, &special::FOOTNOTE.to_string(), &CharFormat::default());
+    let symbol = CharFormat { font: "Symbol".to_owned(), ..CharFormat::default() };
+    doc.body.paragraphs[0].insert(0, "α→", &symbol);
+    let three = "3 characters that MacWrite does not have became question marks in the copy. ";
+    assert!(told(&doc).unwrap().starts_with(three));
+    // WriteNow 2.2 has a record of what they are, which only WriteThen reads.
+    let older = crate::wn2::said(&doc).unwrap();
+    assert_eq!(
+        older,
+        "WriteNow shows question marks for 3 characters that it does not have. \
+         WriteThen still shows them in the copy."
+    );
+    assert_eq!(crate::wn2::said(&Document::from_text("café a\u{ad}b €", false)), None);
+}
+
+#[test]
+fn headers_that_are_left_out_are_told() {
+    let said = |doc: &Document| {
+        let said = told(doc);
+        said.map(|said| said.replace(" The document itself has not changed.", ""))
+    };
+    // Three pages, with a header from the page on that has the marker.
+    let pages = |headers: &[(usize, &str, Pages)], footers: &[(usize, &str, Pages)]| {
+        let mut doc = Document::from_text("one\ntwo\nthree", false);
+        for p in &mut doc.body.paragraphs[1..] {
+            p.break_before = Break::Page;
+        }
+        (doc.headers, doc.footers) = (vec![Story::header_footer()], vec![Story::header_footer()]);
+        (doc.header_pages, doc.footer_pages) = (vec![Pages::Both], vec![Pages::Both]);
+        for (list, marker) in [(headers, special::HEADER), (footers, special::FOOTER)] {
+            for &(page, text, on) in list {
+                doc.body.paragraphs[page].insert(0, &marker.to_string(), &CharFormat::default());
+                let (stories, pages) = match marker {
+                    special::HEADER => (&mut doc.headers, &mut doc.header_pages),
+                    _ => (&mut doc.footers, &mut doc.footer_pages),
+                };
+                let mut paragraphs = paragraphs(text);
+                paragraphs[0].mark = None;
+                stories.push(Story { paragraphs });
+                pages.push(on);
+            }
+        }
+        doc
+    };
+    let both = Pages::Both;
+    for (headers, footers) in [
+        (vec![], vec![]),
+        (vec![(0, "same", both)], vec![(0, "foot", both)]),
+        // A first page without them, and a marker for more of the same.
+        (vec![(1, "same", both), (2, "same", both)], vec![(1, "foot", both)]),
+        (vec![(0, "", both), (1, "same", both)], vec![]),
+    ] {
+        assert_eq!(said(&pages(&headers, &footers)), None, "{headers:?} {footers:?}");
+    }
+    let one = |what| Some(format!("MacWrite has {what}."));
+    let header = one("one header for all pages, so the copy has only the first");
+    for headers in [
+        vec![(0, "a", both), (2, "b", both)],
+        vec![(0, "a", both), (2, "", both)],
+        vec![(0, "a", Pages::Odd)],
+        // The footer has the first page, and the header not.
+        vec![(1, "a", both)],
+    ] {
+        let doc = pages(&headers, &[(0, "foot", both)]);
+        assert_eq!(said(&doc), header, "{headers:?}");
+    }
+    let two = [(0, "a", both), (1, "b", both)];
+    assert_eq!(said(&pages(&[], &two)), one("one footer for all pages, so the copy has only the first"));
+    let mut doc = pages(&two, &two);
+    let ones = "MacWrite has one header and one footer for all pages, so the copy has only the first ones.";
+    assert_eq!(said(&doc).as_deref(), Some(ones));
+    doc.body.insert(Position::new(0, 0), "ł", &CharFormat::default());
+    let marks = "1 character that MacWrite does not have became a question mark in the copy.";
+    assert_eq!(said(&doc), Some(format!("{marks} {ones}")));
+}
+
+#[test]
+fn a_document_that_is_refused() {
+    let refused = |doc: &Document| write(doc, &Even).unwrap_err();
+    // Its paragraphs are too many, or the changes of the ruler between them.
+    let mut doc = Document::from_text(&"a\n".repeat(4090), false);
+    assert!(write(&doc, &Even).is_ok());
+    for p in doc.body.paragraphs.iter_mut().step_by(2) {
+        p.format.left_margin = Twips::points(36);
+    }
+    assert_eq!(refused(&doc), Refused::Paragraphs);
+    // A picture of 70 000 bytes.
+    let mut session = crate::session::Session::new(&Even);
+    session.insert_graphic(Graphic::new(40, 40, vec![0; 70_000]));
+    assert_eq!(refused(&session.document()), Refused::Paragraph);
+}
+
+/// The words of tables in a header and in a footnote come as in the main text.
+#[test]
+fn tables_in_headers_and_notes() {
+    let mut session = crate::session::Session::new(&Even);
+    session.insert_table_with(2, 2, 2);
+    session.type_text("A1\tB1");
+    let with_table = session.document().body;
+    let mut doc = with_header(paragraphs("x"));
+    doc.headers[1] = with_table.clone();
+    doc.footnotes = vec![with_table];
+    doc.body.paragraphs[0].insert(0, &special::FOOTNOTE.to_string(), &CharFormat::default());
+    let back = written_and_read(&doc);
+    assert!(words(&back.headers[1]).contains("A1\tB1"), "{:?}", words(&back.headers[1]));
+    assert!(words(&back.body).contains("A1\tB1"), "{:?}", words(&back.body));
 }
 
 /// The text lies as far from the paper's edge as with the binding margin.
@@ -883,7 +1009,7 @@ fn lab_documents_as_writenow_writes() {
             continue;
         }
         let theirs = read(&theirs, &metrics).expect(name);
-        let ours = read(&write(&doc, &metrics).unwrap(), &metrics).expect(name);
+        let ours = read(&write(&doc, &metrics).unwrap().bytes, &metrics).expect(name);
         let said = |doc| said(doc).iter().map(|s| s.replace("New York", "Geneva")).collect::<Vec<_>>();
         failures.extend(differ(&said(&ours), &said(&theirs)).map(|d| format!("{name}, {d}")));
         seen += 1;
@@ -906,7 +1032,7 @@ fn lab_documents_as_macwrite() {
                 continue;
             }
             let doc = read(&std::fs::read(&path).unwrap(), &metrics).unwrap();
-            let bytes = write(&doc, &metrics).expect("a file");
+            let bytes = write(&doc, &metrics).expect("a file").bytes;
             let back = read(&bytes, &metrics).unwrap_or_else(|| panic!("{}", path.display()));
             let d = differ_in_file(&doc, &back);
             failures.extend(d.map(|d| format!("{}, {d}", path.display())));

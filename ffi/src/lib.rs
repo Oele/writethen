@@ -29,6 +29,7 @@ use writethen_core::session::{Case, PageSetup, Session, TableItem, ViewKind};
 use writethen_core::spelling::Words;
 use writethen_core::units::Twips;
 use writethen_core::view::{Piece, View};
+use writethen_core::wn2;
 
 /// QuickDraw's style bits, as the shell's measuring functions get them.
 pub const WT_BOLD: u8 = 1;
@@ -111,6 +112,8 @@ struct Kept {
     brought_back: bool,
     /// The document as `wt_copy` gave it last.
     copied: Option<Document>,
+    /// What wt_copy_said tells.
+    said: Option<String>,
 }
 
 fn start(session: Session<ShellMetrics>) -> *mut WtSession {
@@ -160,14 +163,14 @@ pub unsafe extern "C" fn wt_session_open(data: *const u8, len: usize, metrics: W
     if let Some(doc) = macwrite::read(bytes, &metrics) {
         return unsaved(Session::open(doc, metrics));
     }
-    let Ok(doc) = writethen_core::wn2::read_any(bytes) else { return std::ptr::null_mut() };
-    if !writethen_core::wn2::is_old(bytes) {
+    let Ok(doc) = wn2::read_any(bytes) else { return std::ptr::null_mut() };
+    if !wn2::is_old(bytes) {
         let at = writethen_core::wn::place(bytes).unwrap_or(WindowPlace::start(&doc.paper));
         let session = Session::open_at(doc, metrics, &at);
         let backup = writethen_core::wn::backup(bytes).map(|(doc, at)| (doc, at.in_main_text()));
         return begin(session, Kept { saved: Some(at.in_main_text()), backup, ..Kept::default() });
     }
-    let at = writethen_core::wn2::place(bytes, &doc);
+    let at = wn2::place(bytes, &doc);
     let mut session = Session::open_older(doc, metrics);
     session.go_to(&at);
     unsaved(session)
@@ -192,7 +195,7 @@ pub unsafe extern "C" fn wt_is_older(data: *const u8, len: usize) -> bool {
         return false;
     }
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
-    writethen_core::wn2::is_old(bytes) || macwrite::is_macwrite(bytes)
+    wn2::is_old(bytes) || macwrite::is_macwrite(bytes)
 }
 
 /// A new document made after the default one, from the bytes `wt_default_document` gave; null if they
@@ -1549,8 +1552,7 @@ pub unsafe extern "C" fn wt_insert_document(session: *mut WtSession, data: *cons
         return -1;
     }
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
-    let doc =
-        macwrite::read_to_insert(bytes, s.metrics()).or_else(|| writethen_core::wn2::read_any(bytes).ok());
+    let doc = macwrite::read_to_insert(bytes, s.metrics()).or_else(|| wn2::read_any(bytes).ok());
     let Some(doc) = doc else { return -1 };
     s.insert_document(doc);
     0
@@ -1866,8 +1868,10 @@ pub unsafe extern "C" fn wt_save(session: *mut WtSession, len: *mut usize) -> *m
 /// `session` must be a live session and `len` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_save_older(session: *mut WtSession, len: *mut usize) -> *mut u8 {
-    let older = unsafe { self::session(session) }
-        .and_then(|s| writethen_core::wn2::write_at(&s.document(), &s.place()));
+    let Some(WtSession(s, _, _, kept)) = (unsafe { session.as_mut() }) else { return std::ptr::null_mut() };
+    let doc = s.document();
+    let older = wn2::write_at(&doc, &s.place());
+    kept.said = if older.is_some() { wn2::said(&doc) } else { Some(wn2::TOO_LARGE.to_owned()) };
     older.map_or(std::ptr::null_mut(), |bytes| unsafe { give_bytes(bytes, len) })
 }
 
@@ -1877,9 +1881,28 @@ pub unsafe extern "C" fn wt_save_older(session: *mut WtSession, len: *mut usize)
 /// `session` must be a live session and `len` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_save_macwrite(session: *mut WtSession, len: *mut usize) -> *mut u8 {
-    let written = unsafe { self::session(session) }
-        .and_then(|s| writethen_core::macwrite::write(&s.document(), s.metrics()));
-    written.map_or(std::ptr::null_mut(), |bytes| unsafe { give_bytes(bytes, len) })
+    let Some(WtSession(s, _, _, kept)) = (unsafe { session.as_mut() }) else { return std::ptr::null_mut() };
+    let (bytes, said) = match macwrite::write(&s.document(), s.metrics()) {
+        Ok(copy) => {
+            let said = copy.said();
+            (Some(copy.bytes), said)
+        }
+        Err(refused) => (None, Some(refused.to_string())),
+    };
+    kept.said = said;
+    bytes.map_or(std::ptr::null_mut(), |bytes| unsafe { give_bytes(bytes, len) })
+}
+
+/// What to tell the user about the last copy of wt_save_older or wt_save_macwrite: once it is saved, what
+/// the format does not have of it, or why there is none; null if there is nothing to tell. Free with
+/// wt_string_free.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_copy_said(session: *mut WtSession) -> *mut c_char {
+    let said = unsafe { session.as_ref() }.and_then(|session| session.3.said.clone());
+    said.map_or(std::ptr::null_mut(), into_c)
 }
 
 /// File ▸ Save As Default Document: the document as `wt_save` gives it, with the place of the
@@ -1959,7 +1982,7 @@ pub unsafe extern "C" fn wt_brought_back(session: *mut WtSession, file: *const u
     let at = writethen_core::wn::place(bytes).unwrap_or(WindowPlace::start(&was.paper)).in_main_text();
     let backup = writethen_core::wn::backup(bytes).map(|(doc, at)| (doc, at.in_main_text()));
     *saved = was;
-    *kept = Kept { saved: Some(at), backup, brought_back: false, copied };
+    *kept = Kept { saved: Some(at), backup, copied, ..Kept::default() };
 }
 
 /// What the File menu's Revert item does now: 1 Revert to Saved, for a document that is changed; 2
@@ -2704,13 +2727,14 @@ mod tests {
             wt_type(a, c("One\rTwo").as_ptr());
             let mut len = 0;
             let bytes = wt_save_macwrite(a, &mut len);
-            assert!(wt_is_older(bytes, len) && wt_changed(a));
+            assert!(wt_is_older(bytes, len) && wt_changed(a) && wt_copy_said(a).is_null());
             let opened = wt_session_open(bytes, len, metrics());
             wt_bytes_free(bytes, len);
             assert_eq!(take(wt_export(opened, 0)), "One\nTwo");
             wt_session_free(opened);
             wt_type(a, c(&"\r".repeat(4100)).as_ptr());
             assert!(wt_save_macwrite(a, &mut len).is_null());
+            assert!(take(wt_copy_said(a)).starts_with("This document is too long for MacWrite, "));
             wt_session_free(a);
         }
     }

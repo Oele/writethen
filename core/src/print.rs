@@ -6,7 +6,7 @@ use std::ops::Range;
 use crate::document::{Break, Document, Story, Table, special};
 use crate::format::Rgb;
 use crate::layout::{Frame, Leader, Line, Metrics, OnPaper, Widths, lay_out_in};
-use crate::paginate::{ColumnLine, PageFrame, RULE_ABOVE_NOTES, paginate};
+use crate::paginate::{ColumnLine, Page, PageFrame, RULE_ABOVE_NOTES, paginate};
 use crate::view::{self, Piece};
 
 /// Which story a printed line belongs to.
@@ -383,36 +383,13 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
     let frame = PageFrame::of(&doc.paper);
     let Column { lines: column, body, notes } = column(doc, metrics);
     let windows = paginate(&column, &notes, &frame);
-    // Which header and footer each page shows.
-    let page_of = |line: usize| windows.iter().find(|w| w.lines.contains(&line)).map_or(0, |w| w.page);
-    let (mut header_from, mut footer_from) = (Vec::new(), Vec::new());
-    for (n, item) in body.iter().enumerate() {
-        // A marker in a table's cell counts too (T6 header).
-        let marks = match item {
-            Item::Line(i, line) => {
-                let p = &doc.body.paragraphs[*i];
-                let (before, to) = (p.marks_to(line.range.start), p.marks_to(line.range.end));
-                (to.headers - before.headers, to.footers - before.footers)
-            }
-            Item::Table(p) => {
-                let marks = doc.body.paragraphs[*p].table_before.as_ref().expect("a table").marks();
-                (marks.headers, marks.footers)
-            }
-        };
-        for (from, count) in [(&mut header_from, marks.0), (&mut footer_from, marks.1)] {
-            for _ in 0..count {
-                from.push((page_of(n), from.len() + 1));
-            }
-        }
-    }
-    let in_force = |from: &[(usize, usize)], footer: bool, page: usize| in_force(doc, from, footer, page);
+    let bands = bands_of(doc, &body, &windows);
     let height = doc.paper.height.as_points();
     let column_width = doc.paper.column_width().as_points();
-    let count = windows.last().map_or(0, |w| w.page + 1);
-    (0..count)
+    (0..bands.len())
         .map(|k| {
             let mut placed = Placed::default();
-            let header = in_force(&header_from, false, k);
+            let [header, footer] = bands[k];
             if let Some(story) = doc.headers.get(header) {
                 band(
                     &mut placed,
@@ -455,7 +432,6 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
                     }
                 }
             }
-            let footer = in_force(&footer_from, true, k);
             if let Some(story) = doc.footers.get(footer) {
                 let top = height - doc.paper.footer.as_points();
                 band(
@@ -480,6 +456,41 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
             }
             PrintedPage { number, shift, rule, lines, boxes }
         })
+        .collect()
+}
+
+/// Which header and footer each page shows, as indices into the document's.
+pub(crate) fn bands(doc: &Document, metrics: &dyn Metrics) -> Vec<[usize; 2]> {
+    let metrics = &OnPaper(Widths { metrics, fractional: doc.paper.fractional });
+    let Column { lines, body, notes } = column(doc, metrics);
+    bands_of(doc, &body, &paginate(&lines, &notes, &PageFrame::of(&doc.paper)))
+}
+
+fn bands_of(doc: &Document, body: &[Item], windows: &[Page]) -> Vec<[usize; 2]> {
+    let page_of = |line: usize| windows.iter().find(|w| w.lines.contains(&line)).map_or(0, |w| w.page);
+    let (mut header_from, mut footer_from) = (Vec::new(), Vec::new());
+    for (n, item) in body.iter().enumerate() {
+        // A marker in a table's cell counts too (T6 header).
+        let marks = match item {
+            Item::Line(i, line) => {
+                let p = &doc.body.paragraphs[*i];
+                let (before, to) = (p.marks_to(line.range.start), p.marks_to(line.range.end));
+                (to.headers - before.headers, to.footers - before.footers)
+            }
+            Item::Table(p) => {
+                let marks = doc.body.paragraphs[*p].table_before.as_ref().expect("a table").marks();
+                (marks.headers, marks.footers)
+            }
+        };
+        for (from, count) in [(&mut header_from, marks.0), (&mut footer_from, marks.1)] {
+            for _ in 0..count {
+                from.push((page_of(n), from.len() + 1));
+            }
+        }
+    }
+    let count = windows.last().map_or(0, |w| w.page + 1);
+    (0..count)
+        .map(|k| [in_force(doc, &header_from, false, k), in_force(doc, &footer_from, true, k)])
         .collect()
 }
 

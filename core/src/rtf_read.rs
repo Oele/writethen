@@ -1904,7 +1904,13 @@ pub(crate) fn from_second_page(document: &mut Document, bands: Vec<Band>, metric
         let body = page.lines.iter().filter(|l| l.part == crate::print::Part::Body);
         body.map(|l| Position::new(l.paragraph, l.range.start)).min()
     });
-    let Some(at) = first else { return };
+    let Some(mut at) = first else { return };
+    // In a word that is parted there, a marker before the page's first character would stay on the line
+    // before.
+    let text = document.body.paragraphs[at.paragraph].text();
+    if text[..at.offset].ends_with(|c: char| !c.is_whitespace()) {
+        at.offset = crate::cluster::end(text, at.offset);
+    }
     let marks = document.body.marks_before(at.paragraph, None)
         + document.body.paragraphs[at.paragraph].marks_to(at.offset);
     let mut attached = crate::document::Attached::default();

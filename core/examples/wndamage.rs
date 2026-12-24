@@ -89,8 +89,9 @@ fn main() {
                 let _ = writethen_core::wn_write::write(&session.document(), &metrics);
                 let _ = writethen_core::wn2::write(&session.document());
                 let written = writethen_core::macwrite::write(&session.document(), &metrics);
-                let _ =
-                    written.map(|bytes| writethen_core::macwrite::read(&bytes, &metrics).expect("MacWrite"));
+                let _ = written.map(|copy| {
+                    (copy.said(), writethen_core::macwrite::read(&copy.bytes, &metrics).expect("MacWrite"))
+                });
                 true
             }));
             match outcome {

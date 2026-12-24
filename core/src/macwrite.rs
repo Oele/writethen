@@ -25,7 +25,7 @@ use crate::units::Twips;
 use file::{File, Item, Ruler, Window};
 
 pub use file::is_macwrite;
-pub use write::write;
+pub use write::{Refused, Written, write};
 
 /// Where a ruler's 0 is: an inch from the paper's left edge.
 const ORIGIN: Twips = Twips(1440);

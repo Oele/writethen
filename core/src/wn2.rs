@@ -5,9 +5,11 @@
 //! with shorter records. So the reader rewrites them as WriteNow 4's and leaves the rest to its
 //! reader.
 
+use crate::cluster::Once;
 use crate::document::{Break, Document, Numbering, Pages, Paper, Paragraph, Story, special};
 use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Tab, TabKind, Underline};
 use crate::graphic::Graphic;
+use crate::mac_roman;
 use crate::place::WindowPlace;
 use crate::session::ViewKind;
 use crate::style::style_bits;
@@ -519,6 +521,38 @@ const BLOCK_HEIGHT: f64 = 16384.0;
 /// with the pictures in it, or the whole is too long for the format's 16 and 24 bit lengths.
 pub fn write(doc: &Document) -> Option<Vec<u8>> {
     write_at(doc, &WindowPlace::start(&doc.paper))
+}
+
+/// What WriteNow says of a document that `write` has no room for.
+pub const TOO_LARGE: &str = "This operation cannot be completed because a picture or paragraph is too large.";
+
+/// What the user is told once the copy is saved, if there is anything to tell: WriteNow has question marks for
+/// the characters that Mac OS Roman lacks, though the file has a record of what they are.
+pub fn said(doc: &Document) -> Option<String> {
+    let of = |stories: &[Story]| -> usize { stories.iter().flat_map(|s| &s.paragraphs).map(unknown).sum() };
+    let own = of(std::slice::from_ref(&doc.body));
+    let (count, still) = match own + of(&doc.headers) + of(&doc.footers) + of(&doc.footnotes) {
+        0 => return None,
+        1 => ("1 character that it does not have".to_owned(), "it"),
+        n => (format!("{n} characters that it does not have"), "them"),
+    };
+    Some(format!("WriteNow shows question marks for {count}. WriteThen still shows {still} in the copy."))
+}
+
+/// How many characters of a paragraph, and of the table before it, Mac OS Roman lacks.
+fn unknown(p: &Paragraph) -> usize {
+    let cells = p.table_before.iter().flat_map(|table| &table.cells).flat_map(|cell| &cell.story.paragraphs);
+    let (mut at, mut once) = (0, Once::new(p.text()));
+    let mut own = 0;
+    for run in p.runs() {
+        for (i, c) in p.text()[at..at + run.len].char_indices() {
+            let own_code = special::is_private(c) || c == special::SOFT_HYPHEN;
+            let lacks = !own_code && mac_roman::code_in(&run.format.font, c).is_none();
+            own += usize::from(lacks && once.is_new(at + i));
+        }
+        at += run.len;
+    }
+    own + cells.map(unknown).sum::<usize>()
 }
 
 /// The same with the window's place, of which these files keep how far it is scrolled.

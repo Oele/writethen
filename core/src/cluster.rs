@@ -123,6 +123,29 @@ pub fn clusters(text: &str) -> impl Iterator<Item = Cluster<'_>> {
     clusters_from(text, 0)
 }
 
+/// Counts a character once, however many code points it has: asked for some of a text's code points, from
+/// the first on, it knows the ones that belong to the same character as the last.
+pub struct Once<'a> {
+    ends: Box<dyn Iterator<Item = usize> + 'a>,
+    /// Where the character ends that was asked for last.
+    end: usize,
+}
+
+impl Once<'_> {
+    pub fn new(text: &str) -> Once<'_> {
+        Once { ends: Box::new(clusters(text).map(|cluster| cluster.end)), end: 0 }
+    }
+
+    /// Whether the code point at `at` is of another character than the one asked for before.
+    pub fn is_new(&mut self, at: usize) -> bool {
+        let new = at >= self.end;
+        if new {
+            self.end = self.ends.find(|&end| end > at).unwrap_or(usize::MAX);
+        }
+        new
+    }
+}
+
 /// Text with one character for a letter and its accents, where Unicode has one: Mac OS Roman has é, not e
 /// and an accent. macOS gives the names of files with the two apart.
 pub fn compose(text: &str) -> Cow<'_, str> {

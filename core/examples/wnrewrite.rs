@@ -339,7 +339,7 @@ fn main() {
     }
     let bytes = match (older, to_macwrite) {
         (true, _) => wn2::write_at(&doc, &place).expect("short enough for WriteNow 2.2"),
-        (_, true) => macwrite::write(&doc, metrics).expect("short enough for MacWrite"),
+        (_, true) => macwrite::write(&doc, metrics).expect("short enough for MacWrite").bytes,
         _ => wn_write::write_at(&doc, metrics, &place),
     };
     if let Err(e) = std::fs::write(output, bytes) {
