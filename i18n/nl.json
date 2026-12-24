@@ -267,7 +267,12 @@
     "Small, in rows": "Klein, in rijen",
     "Does the text file “{1}” have line breaks inserted?": "Staan er in het tekstbestand “{1}” harde regeleinden?",
     "Replace existing WriteThen Default Document with “{1}”?": "Wil je het standaarddocument vervangen door “{1}”?",
-    "Restore Original": ["Origineel herstellen", "Herstel origineel"]
+    "Restore Original": ["Origineel herstellen", "Herstel origineel"],
+    "Do you want every new document to begin like “{1}”, with all its words?": "Wil je dat elk nieuw document begint zoals “{1}”, met alle tekst erin?",
+    "Its styles, paper and margins go with it. Choose this command once more to begin empty again.": "De stijlen, het papier en de marges gaan mee. Kies deze opdracht nog eens om weer leeg te beginnen.",
+    "Now they begin like the document for which you chose this before.": "Nu beginnen ze zoals het document waarvoor je dit eerder koos.",
+    "Begin Like This": ["Zo beginnen", "Begin zo"],
+    "Begin Empty Again": ["Weer leeg beginnen", "Begin weer leeg"]
   },
   "Colours": {
     "Color": "Kleur",

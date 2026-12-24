@@ -1008,7 +1008,7 @@ const commands = {
   goToPage: () => pageDialog(session.call("go_to_page", 0)).then((n) => n && act((s) => s.call("go_to_page", n))),
   "alt+shift+g": () => commands.goToPage(),
   new: () => (host ? host.show() : use(newDocument(Session), untitled, null)),
-  saveAsDefault: () => saveAsDefault(session, name),
+  saveAsDefault: () => saveAsDefault(session, name, preferences().classic),
   open: openFile,
   save: () => save(),
   saveAs,

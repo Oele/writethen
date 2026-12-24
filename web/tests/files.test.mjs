@@ -310,7 +310,7 @@ pageTest("Revert to Saved, and without changes Revert to Backup", async (tab) =>
 });
 
 pageTest("Save As Default Document", async (tab) => {
-  const question = (name) => `Replace existing WriteThen Default Document with “${name}”?`;
+  const question = (name) => `Do you want every new document to begin like “${name}”, with all its words?`;
   // Not by way of ArrowUp: where that lands depends on how wide the browser's letters are.
   const beforeComma = Array(",\nYours".length).fill("ArrowLeft");
   await tab.press("⌘b");
@@ -327,7 +327,7 @@ pageTest("Save As Default Document", async (tab) => {
   await tab.type("Dear ,\nYours");
   await tab.press(...beforeComma);
   await tab.menu("File", "Save As Default Document");
-  await tab.answer("Replace");
+  await tab.answer("Begin Like This");
   await tab.reload();
   await tab.shows("Dear ,\nYours");
   assert.equal(await tab.title(), "Untitled – WriteThen");
@@ -344,9 +344,17 @@ pageTest("Save As Default Document", async (tab) => {
   assert.deepEqual(await tab.pieces((p) => p.style), [1]);
 
   await tab.menu("File", "Save As Default Document");
-  await tab.answer("Restore Original");
+  await tab.answer("Begin Empty Again");
   await tab.menu("File", "New");
   await tab.shows("");
+
+  // In Classic it asks as WriteNow does.
+  await tab.look("Classic");
+  await tab.menu("File", "Save As Default Document");
+  await tab.asked("Replace existing WriteThen Default Document with “Untitled”?");
+  await tab.answer("Replace");
+  await tab.menu("File", "Save As Default Document");
+  await tab.answer("Restore Original");
 });
 
 pageTest("a document opens with its window where it was when it was saved", async (tab) => {

@@ -1694,13 +1694,13 @@ final class SelfTest {
         }
         toStart(controller)
         let text = words(controller.shown)
-        answer(.alertFirstButtonReturn)
-        expect(try made() == ["X"], "Cancel keeps no default document")
         answer(.alertSecondButtonReturn)
+        expect(try made() == ["X"], "Cancel keeps no default document")
+        answer(.alertFirstButtonReturn)
         let after = try made()
         expect(after.first == "X" + text[0] && after.count == text.count, "a new document after it: \(after)")
         answer(.alertThirdButtonReturn)
-        expect(try made() == ["X"], "Restore Original")
+        expect(try made() == ["X"], "Begin Empty Again")
         try paperOfTheRegion()
     }
 

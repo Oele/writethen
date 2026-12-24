@@ -17,13 +17,17 @@ export function textDocument(Session, text, breaks) {
   return (start && Session.openTextLike(bytesOf(start), text, breaks)) || Session.openText(text, breaks);
 }
 
-/** Asks as WriteNow does. The way back to a document as WriteThen makes one is a button of its own:
-    WriteNow has none. */
-export async function saveAsDefault(session, name) {
-  const more = kept(KEPT) ? ["Restore Original"] : [];
-  const answer = await alertBox(`Replace existing WriteThen Default Document with “${name}”?`, ["Cancel", "Replace", ...more]);
-  const text = answer === "Replace" ? base64(session.bytes("default_document")) : null;
-  if ((text || answer === "Restore Original") && !(await keep(KEPT, text))) {
+/** Asks as WriteNow does, or in Modern in words that say what it is. The way back to a document as WriteThen makes one
+    is a button of its own: WriteNow has none. */
+export async function saveAsDefault(session, name, classic) {
+  const [there, yes, back] = [!!kept(KEPT), ...(classic ? ["Replace", "Restore Original"] : ["Begin Like This", "Begin Empty Again"])];
+  const answer = classic
+    ? await alertBox(`Replace existing WriteThen Default Document with “${name}”?`, ["Cancel", yes, ...(there ? [back] : [])])
+    : await alertBox(`Do you want every new document to begin like “${name}”, with all its words?`, [yes, "Cancel", ...(there ? [back] : [])],
+      there ? "Now they begin like the document for which you chose this before."
+        : "Its styles, paper and margins go with it. Choose this command once more to begin empty again.");
+  const text = answer === yes ? base64(session.bytes("default_document")) : null;
+  if ((text || answer === back) && !(await keep(KEPT, text))) {
     alertBox(host ? "WriteThen cannot keep it: there is no room for it, or none is allowed."
       : "The browser does not keep it: there is no room for it, or none is allowed.", ["OK"]);
   }

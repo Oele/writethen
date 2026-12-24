@@ -73,15 +73,19 @@ final class Sheet {
 /// A question or a message of WriteThen's: macOS's alert, or a dialog of Classic. The answer is the
 /// number of the button, 0 for the first, which Return presses.
 enum Question {
-    /// `then` gets the place of the button in `buttons`, and a number below zero when the question went away without one.
-    static func ask(_ text: String, _ buttons: [String] = ["OK"], on window: NSWindow, then: @escaping (Int) -> Void = { _ in }) {
+    /// `more` is said below it, in macOS's alert alone. `then` gets the place of the button in `buttons`, and a number
+    /// below zero when the question went away without one.
+    static func ask(
+        _ text: String, more: String? = nil, _ buttons: [String] = ["OK"], on window: NSWindow,
+        then: @escaping (Int) -> Void = { _ in }
+    ) {
         if Look.isClassic {
             // Its last button is the one for Return.
             Sheet(text, on: window, [], buttons: buttons.reversed()).run { button in
                 then(buttons.indices.contains(button) ? buttons.count - 1 - button : -1)
             }
         } else {
-            alert(text, buttons).beginSheetModal(for: window) { then($0.rawValue - first) }
+            alert(text, more: more, buttons).beginSheetModal(for: window) { then($0.rawValue - first) }
         }
     }
 
@@ -103,9 +107,10 @@ enum Question {
 
     private static let first = NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
 
-    private static func alert(_ text: String, _ buttons: [String]) -> NSAlert {
+    private static func alert(_ text: String, more: String? = nil, _ buttons: [String]) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = text.said
+        alert.informativeText = more?.said ?? ""
         for title in buttons { alert.addButton(withTitle: title.said) }
         return alert
     }
