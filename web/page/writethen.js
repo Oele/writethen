@@ -22,7 +22,10 @@ import { buildStyleBar, buildStyles } from "./styles.js";
 
 const $ = (id) => document.getElementById(id);
 const [desk, space, canvas, keys, palette] = ["desk", "space", "view", "keys", "palette"].map($);
-const Session = await loadCore("writethen_web.wasm");
+let blink;
+let recovery; // what keeps a copy of the document, once the page is there
+let over = false; // whether the core has stopped
+const Session = await loadCore("writethen_web.wasm", stopped);
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
 let session = newDocument(Session);
@@ -35,7 +38,6 @@ let view;
 let format;
 let scrolled = 0; // how far the core knows the window to be scrolled
 let caretOn = true;
-let blink;
 
 /** Asks the core what to show and shows it. The core scrolls to follow the insertion point
     and a drag. */
@@ -69,6 +71,7 @@ function refresh() {
 }
 
 function draw() {
+  if (over) return;
   const pictures = session.call("graphics_hidden", 1) ? null : (id) => session.picture(id);
   const focused = caretOn && document.activeElement === keys;
   drawView(canvas, view, desk.scrollTop, space.clientWidth, desk.clientHeight, focused, pictures);
@@ -130,6 +133,7 @@ keys.addEventListener("keydown", (e) => {
   if (e.key === "Meta" || (e.key.length === 1 && e.timeStamp - tabDown < 200)) letTabGo();
 });
 keys.addEventListener("blur", () => {
+  if (over) return;
   letTabGo();
   // To a dialog or a panel, not to another program: what is typed next is another step for Undo
   // (spec/editing.md).
@@ -414,6 +418,26 @@ async function open(file) {
   const breaks = await askLineBreaks(file.name);
   return breaks !== null && use(Session.openText(text, breaks), file.name.replace(/\.te?xt$/i, ""), null);
 }
+/** “at 14:05”, with the day if that was another. */
+function moment(time) {
+  const when = new Date(time);
+  const day = when.toDateString() === new Date().toDateString() ? "" : `on ${when.toLocaleDateString("en-GB", { dateStyle: "long" })} `;
+  return `${day}at ${when.toLocaleTimeString([], { timeStyle: "short" })}`;
+}
+
+/** The core has stopped, and the page with it. The document comes back from its copy, in a new page. */
+async function stopped() {
+  over = true;
+  clearInterval(blink);
+  const made = recovery?.stop();
+  if (host) return host.stopped();
+  dismiss();
+  const lost = made ? `The document opens again as it was ${moment(made)}.`
+    : "What was changed since the document was last saved is lost.";
+  await alertBox(`Something went wrong in WriteThen, and it cannot go on. ${lost}`, ["OK"]);
+  location.reload();
+}
+
 /** Shows a document from the copy that was kept of it; see buildRecovery. */
 async function bringBack(copy, trying) {
   if (copy.tried) {
@@ -432,9 +456,7 @@ async function bringBack(copy, trying) {
   put(next, copy.name, copy.own);
   named = copy.named;
   await trying(false);
-  const when = new Date(copy.when);
-  const day = when.toDateString() === new Date().toDateString() ? "" : `on ${when.toLocaleDateString("en-GB", { dateStyle: "long" })} `;
-  const message = `“${name}” was brought back as it was ${day}at ${when.toLocaleTimeString([], { timeStyle: "short" })}, before it could be saved.`
+  const message = `“${name}” was brought back as it was ${moment(copy.when)}, before it could be saved.`
     + (copy.moved ? " Its file is not what it was: Save asks for a name." : "");
   if ((await alertBox(message, ["OK", "Discard"])) !== "Discard") return true;
   put(newDocument(Session), "Untitled", null);
@@ -757,6 +779,7 @@ TOOLS.forEach(([title, path], k) => {
 
 /** The window closes, after the question about what was changed. */
 async function close() {
+  if (over) return host.stopped();
   dismiss();
   if (!(await leave())) return;
   recovery.forget();
@@ -769,12 +792,12 @@ if (host) {
     spelling.learned(session);
     act(applyPreferences);
   });
-  window.addEventListener("unhandledrejection", ({ reason }) => alertBox(reason.message, ["OK"]));
+  window.addEventListener("unhandledrejection", ({ reason }) => over || alertBox(reason.message, ["OK"]));
 } else {
   navigator.serviceWorker?.register("worker.js");
-  window.addEventListener("beforeunload", (e) => changed() && e.preventDefault());
+  window.addEventListener("beforeunload", (e) => !over && changed() && e.preventDefault());
 }
-const recovery = buildRecovery({
+recovery = buildRecovery({
   changed, copy: () => session.unsavedCopy(), about: () => ({ name, named }), show: bringBack,
   untouched: () => !launched && untouched(),
 });

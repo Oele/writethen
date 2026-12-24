@@ -1138,6 +1138,32 @@ impl Test {
         .await;
         let window = test.newest(1).await;
         test.page(&window, "it was brought back too", said, json!(back)).await;
+        test.button(&window, "OK").await;
+
+        // Only the core stops: it is asked for more room than there can be, and panics.
+        let before = copies(&home).first().and_then(|copy| fs::read(copy).ok());
+        test.write("Still more. ").await;
+        test.becomes("a newer copy", true, async || {
+            copies(&home).first().and_then(|copy| fs::read(copy).ok()) != before
+        })
+        .await;
+        let fault = "(() => { try { writethen.session.insertPict({ length: -1 }); } catch { return 1; } })()";
+        test.page(&window, "the core stops", fault, json!(1)).await;
+        let question: gtk::MessageDialog = test.dialog("GtkMessageDialog").await;
+        question.response(ResponseType::Cancel);
+        test.becomes("the question is gone", true, async || open_dialog("GtkMessageDialog").is_none()).await;
+        test.page(&window, "and nothing more is wrong", "globalThis.faults", json!([])).await;
+        test.press(&["ctrl+w"]).await;
+        let question: gtk::MessageDialog = test.dialog("GtkMessageDialog").await;
+        let more = question.secondary_text().unwrap_or_default();
+        test.expect(more.starts_with("The document then opens again as it was at "), &more);
+        question.response(ResponseType::Accept);
+        test.becomes("another window", true, async || {
+            test.app.windows().first().is_some_and(|now| now.gtk != window.gtk)
+        })
+        .await;
+        let window = test.newest(1).await;
+        test.page(&window, "it was brought back again", said, json!(back)).await;
         test.button(&window, "Discard").await;
         test.page(
             &window,

@@ -93,6 +93,8 @@ export const host = start ? {
   /** Prints the page's print view on paper of this size in points. */
   print: (width, height) => ask({ ask: "print", width, height }),
   close: () => ask({ ask: "close" }),
+  /** The page cannot go on: the window can only close, and its document open again from the copy. */
+  stopped: () => ask({ ask: "stopped" }),
   quit: () => ask({ ask: "quit" }),
   /** `ask` is called when the window is to close; it calls `close` if it may. */
   onclose: (ask) => (start.onclose = () => void ask()),

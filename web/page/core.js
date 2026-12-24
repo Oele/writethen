@@ -60,7 +60,9 @@ export const joins = (font, style) => cached(`joins/${font}/${style & 3}`, () =>
 export const base64 = (bytes) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
 export const bytesOf = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
-export async function loadCore(url) {
+/** `stopped` is called when the core throws: it has stopped in the middle of something, by a fault of its
+    own or of the browser's engine. Nothing it says is to be believed after that, so it is asked nothing. */
+export async function loadCore(url, stopped) {
   let wasm;
   const text = (at, length) => decoder.decode(new Uint8Array(wasm.memory.buffer, at, length));
   const page = {
@@ -76,7 +78,19 @@ export async function loadCore(url) {
     },
   };
   const { instance } = await WebAssembly.instantiateStreaming(fetch(url), { page });
-  wasm = instance.exports;
+  let fault = null;
+  const guarded = (f) => (...args) => {
+    if (fault) throw fault;
+    try {
+      return f(...args);
+    } catch (error) {
+      fault = error;
+      stopped();
+      throw error;
+    }
+  };
+  wasm = Object.fromEntries(Object.entries(instance.exports).map(([name, value]) =>
+    [name, typeof value === "function" ? guarded(value) : value]));
 
   const withString = (s, f) => {
     const bytes = encoder.encode(s + "\0");

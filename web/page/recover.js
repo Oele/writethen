@@ -148,12 +148,14 @@ export function buildRecovery({ changed, copy, about, untouched, show }) {
   let last = Promise.resolve();
   let offered = false; // the user has not answered yet whether to keep what was brought back
   let asked = false; // the browser has asked whether the page may go, and nothing was done since
+  let made = null; // when the copy that is there was made
+  let over = false;
 
   /** One after the other, and nothing goes wrong. */
   const then = (job) => (last = last.then(job).catch(() => {}));
 
   function make() {
-    if (since === null || place.broken) return;
+    if (over || since === null || place.broken) return;
     if (busy || asked) return wait(QUIET);
     since = null;
     if (!changed()) return forget();
@@ -161,7 +163,8 @@ export function buildRecovery({ changed, copy, about, untouched, show }) {
     if (!bytes) return;
     [there, busy] = [true, true];
     const called = about();
-    then(() => place.put(bytes, called)).then(() => (busy = false));
+    const now = Date.now();
+    then(() => place.put(bytes, called).then(() => (made = now))).then(() => (busy = false));
   }
   function wait(time) {
     clearTimeout(timer);
@@ -183,14 +186,14 @@ export function buildRecovery({ changed, copy, about, untouched, show }) {
     clearTimeout(timer);
     since = null;
     if (!there) return;
-    there = false;
+    [there, made] = [false, null];
     then(() => place.drop());
   }
 
   /** Shows a copy that was left behind, which is this page's from now on: whether it, or a new document,
       has the window now. */
   async function bring(left) {
-    [there, offered] = [true, true];
+    [there, offered, made] = [true, true, left.when];
     const keeps = await show(left, (now) => place.trying(now));
     offered = false;
     if (keeps === null) {
@@ -215,12 +218,20 @@ export function buildRecovery({ changed, copy, about, untouched, show }) {
     if (await browser.more()) window.open(location.href, "_blank", "noopener");
   }
 
+  /** The page can only be left, and not because the user is done with the document: the copy stays as it
+      is. When it was made, or null. */
+  function stop() {
+    clearTimeout(timer);
+    over = true;
+    return made;
+  }
+
   // It may be the last that is heard of a page on a telephone.
   document.addEventListener("visibilitychange", () => document.hidden && make());
   if (!host) {
-    window.addEventListener("beforeunload", () => (asked = changed() && !offered));
+    window.addEventListener("beforeunload", () => (asked = !over && changed() && !offered));
     window.addEventListener("pagehide", (e) => {
-      if (!browser.id || (changed() && !asked)) return;
+      if (over || !browser.id || (changed() && !asked)) return;
       try {
         if (e.persisted) localStorage.setItem(CLOSED + browser.id, "");
         else browser.close().catch(() => {});
@@ -228,5 +239,5 @@ export function buildRecovery({ changed, copy, about, untouched, show }) {
     });
     window.addEventListener("pageshow", (e) => e.persisted && browser.id && browser.reopen());
   }
-  return { touched, forget, bring, look: () => look().catch(() => {}) };
+  return { touched, forget, bring, stop, look: () => look().catch(() => {}) };
 }

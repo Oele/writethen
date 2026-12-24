@@ -699,6 +699,10 @@ impl Window {
                 });
                 Answer::Nothing
             }
+            Ask::Stopped => {
+                glib::spawn_future_local(self.page_is_gone());
+                Answer::Nothing
+            }
             Ask::Quit => {
                 app.windows().iter().for_each(Window::ask_to_close);
                 Answer::Nothing

@@ -45,6 +45,8 @@ pub enum Ask {
     Save {
         replace: bool,
     },
+    /// The page cannot go on, or was asked to close since.
+    Stopped,
     /// Keeps the body as the copy of the document, which has changed, for after a crash.
     KeepCopy {
         name: String,

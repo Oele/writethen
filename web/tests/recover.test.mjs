@@ -67,6 +67,47 @@ pageTest("a crash of the tab", async (tab, open) => {
   await kept(last);
 });
 
+/** The core stops: it is asked for more room than there can be, and panics. */
+const fault = ({ page }) => page.evaluate(() => {
+  try { window.writethen.session.insertPict({ length: -1 }); } catch (error) { return String(error); }
+});
+const wentWrong = (tab, lost) => becomes("the message", async () =>
+  (await tab.asks())?.replace(/ at \d\d?:\d\d( [AP]M)?\./, " at TIME.") ?? null,
+`Something went wrong in WriteThen, and it cannot go on. ${lost}`);
+
+pageTest("the core stops", async (tab) => {
+  await tab.type("Dear Cy");
+  await kept(tab, "Untitled");
+  // Also while something else is asked.
+  await tab.menu("File", "Page Setup…");
+  assert.match(await fault(tab), /unreachable/);
+  await wentWrong(tab, "The document opens again as it was at TIME.");
+  // Nothing is asked of it any more, though its memory would still answer.
+  const again = await tab.page.evaluate(() => {
+    try { return window.writethen.session.call("changed"); } catch (error) { return String(error); }
+  });
+  assert.match(again, /unreachable/);
+  const loaded = tab.page.waitForEvent("load");
+  await tab.answer("OK");
+  await loaded;
+  await tab.ready();
+  await broughtBack(tab, "Untitled");
+  await tab.answer("OK");
+  await tab.shows("Dear Cy");
+  assert.equal(await changed(tab), 1);
+  // What was brought back is kept too, without a change to it.
+  await fault(tab);
+  await wentWrong(tab, "The document opens again as it was at TIME.");
+  await shut(tab, false);
+});
+
+pageTest("the core stops before there is a copy", async (tab) => {
+  await fault(tab);
+  await wentWrong(tab, "What was changed since the document was last saved is lost.");
+  await tab.answer("OK");
+  await becomes("a new document", () => tab.page.evaluate(() => window.writethen?.session.at > 0).catch(() => false), true);
+});
+
 browserTest("a crash of the browser", async (tab, restart) => {
   await tab.type("Dear Bob");
   await kept(tab, "Untitled");
