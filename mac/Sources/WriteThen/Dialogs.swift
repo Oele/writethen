@@ -70,10 +70,13 @@ final class Sheet {
 /// A question or a message of WriteThen's: macOS's alert, or a dialog of Classic. The answer is the
 /// number of the button, 0 for the first, which Return presses.
 enum Question {
+    /// `then` gets the place of the button in `buttons`, and a number below zero when the question went away without one.
     static func ask(_ text: String, _ buttons: [String] = ["OK"], on window: NSWindow, then: @escaping (Int) -> Void = { _ in }) {
         if Look.isClassic {
             // Its last button is the one for Return.
-            Sheet(text, on: window, [], buttons: buttons.reversed()).run { then(buttons.count - 1 - $0) }
+            Sheet(text, on: window, [], buttons: buttons.reversed()).run { button in
+                then(buttons.indices.contains(button) ? buttons.count - 1 - button : -1)
+            }
         } else {
             alert(text, buttons).beginSheetModal(for: window) { then($0.rawValue - first) }
         }
