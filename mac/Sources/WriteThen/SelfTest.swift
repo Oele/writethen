@@ -565,7 +565,8 @@ final class SelfTest {
         document.close()
     }
 
-    /// A MacWrite document made here (spec/macwrite.md): opened, put in and its styles taken over.
+    /// A MacWrite document made here (spec/macwrite.md): opened, put in, its styles taken over, and saved
+    /// as MacWrite.
     private func macWrite() throws {
         func words(_ numbers: Int...) -> Data {
             Data(numbers.flatMap { [UInt8(truncatingIfNeeded: $0 >> 8), UInt8(truncatingIfNeeded: $0)] })
@@ -620,6 +621,27 @@ final class SelfTest {
         controller.act { done = [$0.insert(file: file), $0.importStyles(from: file)] }
         expect(done == [true, true] && shown() == ["Dear Ann,", "hello"], "put in the place of itself: \(shown())")
         expect((try? Data(contentsOf: url)) == file, "the file is as it was")
+        let copy = folder.appendingPathComponent("macwrite copy.mw")
+        var saved = false
+        document.save(to: copy, ofType: Document.Format.macWrite.rawValue, for: .saveAsOperation) { error in
+            self.expect(error == nil, "saved as MacWrite: \(error?.localizedDescription ?? "")")
+            saved = true
+        }
+        wait { saved }
+        expect(document.fileURL == nil && document.isDocumentEdited, "which is a copy")
+        let attributes = try FileManager.default.attributesOfItem(atPath: copy.path)
+        let codes = [FileAttributeKey.hfsTypeCode, .hfsCreatorCode].map { (attributes[$0] as? NSNumber)?.uint32Value }
+        expect(codes == [0x574f_5244, 0x4d41_4341], "of the type WORD and the creator MACA: \(codes)")
+        let again = try Document(contentsOf: copy, ofType: "public.data")
+        again.makeWindowControllers()
+        expect(again.displayName == "macwrite copy (WN4)", "it opens as a new document: \(again.displayName ?? "")")
+        if let window = again.windowControllers.first as? DocumentWindowController {
+            let pieces = window.shown.lines.flatMap(\.pieces)
+            expect(
+                pieces.map(\.text).joined() == "Dear Ann,hello"
+                    && pieces.filter { $0.style == .bold && $0.font == "Times" && $0.size == 14 }.map(\.text) == ["Ann"],
+                "with its text and its looks: \(pieces)")
+        }
         document.close()
     }
 

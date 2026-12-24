@@ -84,6 +84,8 @@ final class Document: NSDocument {
         return switch Format(rawValue: typeName) {
         case .text: Data(session.text(lineBreaks: false).utf8)
         case .lines: Data(session.text(lineBreaks: true).utf8)
+        case .macWrite:
+            if let macWrite = session.macWriteFile { macWrite } else { throw Self.tooLong }
         case .older:
             if let older = session.olderFile { older } else { throw Self.tooLong }
         case .rtf: Data(session.rtf.utf8)
@@ -101,6 +103,7 @@ final class Document: NSDocument {
         case writeNow = "org.writethen.writenow4"
         case text = "public.plain-text"
         case lines = "org.writethen.text-with-line-breaks"
+        case macWrite = "org.writethen.macwrite"
         case older = "org.writethen.writenow2"
         case rtf = "public.rtf"
 
@@ -109,6 +112,7 @@ final class Document: NSDocument {
             case .writeNow: "WriteNow"
             case .text: "Text"
             case .lines: "Text with line breaks"
+            case .macWrite: "MacWrite"
             case .older: "WriteNow 2.2"
             case .rtf: "RTF"
             }
@@ -118,6 +122,7 @@ final class Document: NSDocument {
             switch self {
             // A document's bytes tell its version, so an old one has the same extension.
             case .writeNow, .older: UTType(exportedAs: Self.writeNow.rawValue)
+            case .macWrite: UTType(importedAs: rawValue)
             case .text, .lines: .plainText
             case .rtf: .rtf
             }
@@ -171,6 +176,21 @@ final class Document: NSDocument {
         forType typeName: String, saveOperation: NSDocument.SaveOperationType
     ) -> String? {
         Format(rawValue: typeName)?.type.preferredFilenameExtension
+    }
+
+    /// A MacWrite document gets its type and creator, by which the programs of an old Macintosh know it.
+    override func fileAttributesToWrite(
+        to url: URL, ofType typeName: String, for saveOperation: NSDocument.SaveOperationType,
+        originalContentsURL absoluteOriginalContentsURL: URL?
+    ) throws -> [String: Any] {
+        var attributes = try super.fileAttributesToWrite(
+            to: url, ofType: typeName, for: saveOperation, originalContentsURL: absoluteOriginalContentsURL)
+        if Format(rawValue: typeName) == .macWrite {
+            for (key, code) in [(FileAttributeKey.hfsTypeCode, "WORD"), (FileAttributeKey.hfsCreatorCode, "MACA")] {
+                attributes[key.rawValue] = NSNumber(value: code.utf8.reduce(UInt32(0)) { $0 << 8 | UInt32($1) })
+            }
+        }
+        return attributes
     }
 
     override class var writableTypes: [String] { Format.allCases.map(\.rawValue) }

@@ -44,7 +44,7 @@
 			<key>CFBundleTypeRole</key><string>Viewer</string>
 			<key>LSHandlerRank</key><string>Alternate</string>
 			<key>LSItemContentTypes</key>
-			<array><string>public.plain-text</string><string>public.data</string></array>
+			<array><string>public.plain-text</string><string>org.writethen.macwrite</string><string>public.data</string></array>
 			<key>NSDocumentClass</key><string>WTDocument</string>
 		</dict>
 	</array>
@@ -66,6 +66,16 @@
 			<key>UTTypeConformsTo</key><array><string>public.data</string><string>public.content</string></array>
 			<key>UTTypeTagSpecification</key>
 			<dict><key>com.apple.ostype</key><array><string>nX^d</string></array></dict>
+		</dict>
+	</array>
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key><string>org.writethen.macwrite</string>
+			<key>UTTypeDescription</key><string>MacWrite document</string>
+			<key>UTTypeConformsTo</key><array><string>public.data</string><string>public.content</string></array>
+			<key>UTTypeTagSpecification</key>
+			<dict><key>public.filename-extension</key><array><string>mw</string></array></dict>
 		</dict>
 	</array>
 </dict>

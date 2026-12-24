@@ -1914,6 +1914,17 @@ pub unsafe extern "C" fn wt_save_older(session: *mut WtSession, len: *mut usize)
     older.map_or(std::ptr::null_mut(), |bytes| unsafe { give_bytes(bytes, len) })
 }
 
+/// The same as MacWrite, which keeps less still (spec/macwrite.md); null if it is too long for that.
+///
+/// # Safety
+/// `session` must be a live session and `len` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_save_macwrite(session: *mut WtSession, len: *mut usize) -> *mut u8 {
+    let written = unsafe { self::session(session) }
+        .and_then(|s| writethen_core::macwrite::write(&s.document(), s.metrics()));
+    written.map_or(std::ptr::null_mut(), |bytes| unsafe { give_bytes(bytes, len) })
+}
+
 /// File ▸ Save As Default Document: the document as `wt_save` gives it, with the place of the
 /// selection, for `wt_session_new_from`. It does not count as saved.
 ///
@@ -2573,6 +2584,26 @@ mod tests {
             let at_the_end = format!("{}!", text.strip_suffix('0').unwrap()).replace('\r', "\n");
             let at_the_start = format!("!{text}").replace('\r', "\n");
             assert_eq!(opened, [(700.0, at_the_end.clone()), (700.0, at_the_start), (start, at_the_end)]);
+            wt_session_free(a);
+        }
+    }
+
+    /// A copy as MacWrite opens as a new document, and the document itself has not been saved.
+    #[test]
+    fn saving_as_macwrite() {
+        let c = |s: &str| CString::new(s).unwrap();
+        let a = wt_session_new(metrics());
+        unsafe {
+            wt_type(a, c("One\rTwo").as_ptr());
+            let mut len = 0;
+            let bytes = wt_save_macwrite(a, &mut len);
+            assert!(wt_is_older(bytes, len) && wt_changed(a));
+            let opened = wt_session_open(bytes, len, metrics());
+            wt_bytes_free(bytes, len);
+            assert_eq!(take(wt_export(opened, 0)), "One\nTwo");
+            wt_session_free(opened);
+            wt_type(a, c(&"\r".repeat(4100)).as_ptr());
+            assert!(wt_save_macwrite(a, &mut len).is_null());
             wt_session_free(a);
         }
     }

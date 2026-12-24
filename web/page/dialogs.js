@@ -285,7 +285,7 @@ export async function pageDialog(next) {
 }
 
 /** What Save As… offers, in WriteNow's order, and what the names of such files end with. */
-export const TYPES = [["WriteNow", ".wn"], ["Text", ".txt"], ["Text with line breaks", ".txt"], ["WriteNow 2.2", ".wn"], ["RTF", ".rtf"]]
+export const TYPES = [["WriteNow", ".wn"], ["Text", ".txt"], ["Text with line breaks", ".txt"], ["MacWrite", ".mw"], ["WriteNow 2.2", ".wn"], ["RTF", ".rtf"]]
   .map(([label, extension]) => ({ label, extension }));
 
 /** Save As…: the name to save under and as what, a number in TYPES. */

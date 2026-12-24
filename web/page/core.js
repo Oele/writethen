@@ -319,6 +319,10 @@ export async function loadCore(url) {
     saveOlder() {
       return this.bytes("save_older");
     }
+    /** As MacWrite; null if it is too long for that. */
+    saveMacWrite() {
+      return this.bytes("save_macwrite");
+    }
     /** Calls one that gives bytes; null if it has none. */
     bytes(name) {
       const size = wasm.web_alloc(4);

@@ -528,6 +528,7 @@ async function saveAs() {
   const [type, content] = [
     ["text/plain;charset=utf-8", () => session.text("export", 0)],
     ["text/plain;charset=utf-8", () => session.text("export", 1)],
+    ["application/octet-stream", () => session.saveMacWrite()],
     ["application/octet-stream", () => session.saveOlder()],
     ["application/rtf", () => session.text("export", 2)],
   ][chosen.type - 1];

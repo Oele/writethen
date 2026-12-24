@@ -357,6 +357,8 @@ public final class Session {
     public var file: Data { bytes(wt_save) ?? Data() }
     /// The same as WriteNow 2.2; nil if it is too long for that.
     public var olderFile: Data? { bytes(wt_save_older) }
+    /// The same as MacWrite; nil if it is too long for that.
+    public var macWriteFile: Data? { bytes(wt_save_macwrite) }
     /// The same with the place of the selection, for new documents to start with.
     public var defaultDocument: Data { bytes(wt_default_document) ?? Data() }
     public var changed: Bool { wt_changed(session) }

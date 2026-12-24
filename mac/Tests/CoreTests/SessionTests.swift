@@ -99,6 +99,18 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(again.view.lines.map { $0.pieces.map(\.text).joined() }, ["One", "Two"])
     }
 
+    func testAMacWriteFileIsReadBack() throws {
+        let session = Session(measurer: Even())
+        session.type("One\rTwo → 3")
+        let file = try XCTUnwrap(session.macWriteFile)
+        XCTAssertTrue(session.changed && Session.isOlder(file))
+        let again = try XCTUnwrap(Session(document: file, measurer: Even()))
+        // The format has no place for what Mac OS Roman lacks.
+        XCTAssertEqual(again.view.lines.map { $0.pieces.map(\.text).joined() }, ["One", "Two ? 3"])
+        session.type(String(repeating: "\r", count: 4100))
+        XCTAssertNil(session.macWriteFile)
+    }
+
     /// What Mac OS Roman lacks is a question mark in the file's text and stands in a record beside it.
     func testOtherCharactersAreReadBack() throws {
         let text = "Naar Łódź → 😀, 12 €"

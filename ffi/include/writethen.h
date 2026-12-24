@@ -373,14 +373,15 @@ void wt_table_borders(WtSession *session, const int32_t styles[6]);
 size_t wt_chosen_cells(WtSession *session);
 void wt_string_free(char *s);
 
-/* The document as WriteNow 4 bytes, or as WriteNow 2.2 ones, which keep less (NULL if it is too
-   long for those); give them back with wt_bytes_free. wt_changed: whether the document is another
-   than when it was made, opened or last given to wt_saved.
+/* The document as WriteNow 4 bytes, or as WriteNow 2.2 or MacWrite ones, which keep less (NULL if it
+   is too long for those); give them back with wt_bytes_free. wt_changed: whether the document is
+   another than when it was made, opened or last given to wt_saved.
    wt_default_document: the WriteNow 4 bytes with the place of the selection, for File > Save As
    Default Document; the shell keeps them and gives them to wt_session_new_from for every new
    document. */
 uint8_t *wt_save(WtSession *session, size_t *len);
 uint8_t *wt_save_older(WtSession *session, size_t *len);
+uint8_t *wt_save_macwrite(WtSession *session, size_t *len);
 uint8_t *wt_default_document(WtSession *session, size_t *len);
 bool wt_changed(WtSession *session);
 void wt_saved(WtSession *session);

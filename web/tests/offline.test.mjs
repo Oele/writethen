@@ -21,7 +21,7 @@ pageTest("the description for installing it", async (tab) => {
   const { page } = tab;
   const described = await page.evaluate(async () => (await fetch(document.querySelector("link[rel=manifest]").href)).json());
   assert.equal(described.name, "WriteThen");
-  assert.deepEqual(Object.values(described.file_handlers[0].accept).flat(), [".wn", ".rtf", ".txt", ".text"]);
+  assert.deepEqual(Object.values(described.file_handlers[0].accept).flat(), [".wn", ".mw", ".rtf", ".txt", ".text"]);
   const icon = await page.evaluate(async (icon) => (await fetch(icon)).ok, described.icons[0].src);
   assert.equal(icon, true);
 });

@@ -1,4 +1,4 @@
-// MacWrite documents: opened, put in, their styles taken over, merged and dropped (spec/macwrite.md).
+// MacWrite documents: opened, put in, their styles taken over, merged, dropped and saved (spec/macwrite.md).
 
 import assert from "node:assert/strict";
 import { macwrite, ruler, text } from "./macwrite.mjs";
@@ -67,6 +67,44 @@ pageTest("a MacWrite document dropped on the window", async (tab) => {
   assert.deepEqual(await drop(tab, "letter.mw", "", letter), [true, true]);
   await becomes("the title", () => tab.title(), "letter (WN4) – WriteThen");
   await tab.shows("Dear Ann,\ncafé");
+});
+
+/** File ▸ Save As… with the type MacWrite. */
+async function saveMacWrite(tab, name) {
+  await tab.menu("File", "Save As…");
+  await nameField(tab).fill(name);
+  await type(tab, "MacWrite").check();
+}
+
+pageTest("a document saved as MacWrite opens as a new one", async (tab) => {
+  await tab.type("Dear ");
+  await tab.press("⌘b");
+  await tab.type("Ann");
+  await tab.press("⌘b");
+  await tab.menu("Font", "Times");
+  await tab.type(", café");
+  await saveMacWrite(tab, "letter");
+  const copy = await tab.saved(() => tab.answer("Save"));
+  assert.equal(copy.name, "letter.mw");
+  assert.deepEqual([copy.content.readUInt16BE(0), copy.content.includes("Dear Ann, caf\x8e", 0, "latin1")], [6, true]);
+  // That was a copy: the document has not been saved.
+  assert.equal(await tab.title(), "Untitled – WriteThen");
+  await tab.menu("File", "New");
+  await tab.asked(SAVE("Untitled"));
+  await tab.answer("Don’t Save");
+  await tab.shows("");
+
+  await tab.choose("#file", "letter.mw", copy.content);
+  await becomes("the title", () => tab.title(), "letter (WN4) – WriteThen");
+  assert.deepEqual(await looks(tab), [["Dear ", "Geneva", 12, 0], ["Ann", "Geneva", 12, 1], [", café", "Times", 12, 0]]);
+});
+
+pageTest("a document too long for MacWrite", async (tab) => {
+  await tab.fill("x\n".repeat(4100));
+  await saveMacWrite(tab, "long");
+  await tab.answer("Save");
+  await tab.asked("This operation cannot be completed because a picture or paragraph is too large.");
+  await tab.answer("OK");
 });
 
 pageTest("a file cut off in the middle", async (tab) => {
