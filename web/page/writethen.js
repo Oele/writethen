@@ -4,7 +4,7 @@ import { base64, bytesOf, loadCore } from "./core.js";
 import { drawView, pagesShown, viewSize } from "./draw.js";
 import {
   TYPES, aboutDialog, alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, dismiss, focusText,
-  lineDialog, pageDialog, pageSetupDialog, pickFile, preferencesDialog, saveDialog, sizeDialog, tableDialog,
+  focusTextAgain, lineDialog, pageDialog, pageSetupDialog, pickFile, preferencesDialog, saveDialog, sizeDialog, tableDialog,
 } from "./dialogs.js";
 import { buildClipboard } from "./clipboard.js";
 import { newDocument, saveAsDefault } from "./default.js";
@@ -689,7 +689,7 @@ async function readToMerge(file) {
 }
 const merging = buildMerging($("merge"), { Session, session: () => session, act, read: readToMerge, focusText });
 
-const print = () => printDocument(session).then(focusText);
+const print = () => printDocument(session).then(focusTextAgain);
 /** The guide has a tab of its own, always the same one, and stays open there at the page it is at. */
 function openGuide() {
   const tab = window.open("", "writethen-guide");

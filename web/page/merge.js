@@ -1,7 +1,7 @@
 // File ▸ Merge… and Merge Helper (spec/merge.md): a letter and a data document make one document with
 // a letter for each record.
 
-import { alertBox, askDialog, chooseDialog, mergeDialog } from "./dialogs.js";
+import { alertBox, askDialog, chooseDialog, focusTextAgain, mergeDialog } from "./dialogs.js";
 import { host } from "./host.js";
 
 const COMMANDS = [
@@ -69,7 +69,7 @@ export function buildMerging(panel, { Session, session, act, read, focusText }) 
     if (!chosen.printer) return use(merged);
     if (!stopped) await print(merged);
     merged.close();
-    focusText();
+    focusTextAgain();
   }
 
   /** Asks for the data document and puts the command that names it at the letter's start. */

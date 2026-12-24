@@ -11,6 +11,10 @@ export function focusText() {
   keys.focus({ preventScroll: true });
   keys.setSelectionRange(keys.selectionStart, keys.selectionEnd, keys.selectionDirection);
 }
+/** The same after what took a while, unless the user has gone on to something else. */
+export function focusTextAgain() {
+  if ([keys, document.body].includes(document.activeElement)) focusText();
+}
 
 /** Leaves the open dialog as its Cancel button does. */
 export let dismiss = () => {};

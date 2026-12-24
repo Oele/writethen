@@ -143,9 +143,13 @@ pageTest("printing says that it is at work when that lasts", async (tab) => {
   await tab.press("⌘p");
   await told.waitFor();
   assert.match(await told.innerText(), /^Preparing the pages…/);
+  // Meanwhile somebody goes on to something else, which keeps the keyboard.
+  await tab.press("⇧⌘p");
   await tab.page.evaluate(() => window.goOn());
   await tab.page.waitForFunction(() => window.printed);
   const { pages } = await tab.page.evaluate(() => window.printed);
   assert.deepEqual(pages.map(([name]) => name), Array.from({ length: 10 }, (_, k) => `Page ${k + 1}`), "in their order");
   assert.equal(await told.isVisible(), false);
+  await tab.press("Enter");
+  await tab.page.locator("#preview").waitFor({ state: "hidden" });
 });
