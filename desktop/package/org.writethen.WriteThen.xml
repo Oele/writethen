@@ -9,4 +9,9 @@
     </magic>
     <glob pattern="*.wn"/>
   </mime-type>
+  <mime-type type="application/x-macwrite">
+    <comment>MacWrite document</comment>
+    <generic-icon name="x-office-document"/>
+    <glob pattern="*.mw"/>
+  </mime-type>
 </mime-info>

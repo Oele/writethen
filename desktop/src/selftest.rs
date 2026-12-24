@@ -494,18 +494,26 @@ impl Test {
         })
         .await;
         self.menu(window, "File", "Save As…").await;
-        self.save_as(None, 4, None).await;
+        self.save_as(None, 5, None).await;
         self.becomes("a copy as RTF", true, async || {
             fs::read_to_string(self.folder.join("letter.rtf"))
                 .is_ok_and(|text| text.starts_with("{\\rtf1") && text.contains("WriteThen"))
         })
         .await;
+        self.menu(window, "File", "Save As…").await;
+        self.save_as(None, 3, None).await;
+        self.becomes("a copy as MacWrite", true, async || {
+            fs::read(self.folder.join("letter.mw")).is_ok_and(|file| {
+                file.starts_with(&[0, 6]) && file.windows(12).any(|words| words == b"Dear reader,")
+            })
+        })
+        .await;
         fs::write(self.folder.join("letter.rtf"), "kept").unwrap();
         self.menu(window, "File", "Save As…").await;
-        self.save_as(None, 4, Some(false)).await;
+        self.save_as(None, 5, Some(false)).await;
         self.expect(fs::read(self.folder.join("letter.rtf")).unwrap() == b"kept", "not replaced");
         self.menu(window, "File", "Save As…").await;
-        self.save_as(None, 4, Some(true)).await;
+        self.save_as(None, 5, Some(true)).await;
         self.becomes("replaced", true, async || {
             fs::read(self.folder.join("letter.rtf")).unwrap().starts_with(b"{\\rtf1")
         })

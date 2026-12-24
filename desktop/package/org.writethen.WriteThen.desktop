@@ -8,6 +8,6 @@ Icon=org.writethen.WriteThen
 Terminal=false
 Categories=Office;WordProcessor;GTK;
 Keywords=document;letter;text;WriteNow;
-MimeType=application/x-writenow;application/rtf;text/rtf;
+MimeType=application/x-writenow;application/x-macwrite;application/rtf;text/rtf;
 StartupNotify=true
 StartupWMClass=org.writethen.WriteThen

@@ -41,7 +41,9 @@ pub async fn open(
         for pattern in ["*.wn", "*.WN", "*.mw", "*.MW", "*.rtf", "*.RTF"] {
             own.add_pattern(pattern);
         }
-        for kind in ["application/x-writenow", "application/rtf", "text/rtf", "text/plain"] {
+        for kind in
+            ["application/x-writenow", "application/x-macwrite", "application/rtf", "text/rtf", "text/plain"]
+        {
             own.add_mime_type(kind);
         }
         dialog.add_filter(own);
@@ -178,13 +180,14 @@ mod tests {
 
     #[test]
     fn a_type_has_its_extension() {
-        let types: Vec<_> = [".wn", ".txt", ".txt", ".wn", ".rtf"]
+        let types: Vec<_> = [".wn", ".txt", ".txt", ".mw", ".wn", ".rtf"]
             .map(|extension| Type { label: String::new(), extension: extension.into() })
             .into();
         for (name, wanted, becomes) in [
             ("Untitled", 0, "Untitled.wn"),
             ("letter.wn", 1, "letter.txt"),
-            ("letter.WN", 4, "letter.rtf"),
+            ("letter.WN", 5, "letter.rtf"),
+            ("letter.wn", 3, "letter.mw"),
             ("letter.txt", 0, "letter.wn"),
             ("Version 1.5", 0, "Version 1.5.wn"),
             (".wn", 0, ".wn.wn"),
