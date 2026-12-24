@@ -591,7 +591,10 @@ final class SelfTest {
         expect(
             pieces.prefix(2).map(\.text) == ["plain ", "café"] && pieces[0].font == "Helvetica" && pieces[1].style == .bold,
             "pasted with its formats: \(pieces.map(\.text))")
-        expect(pieces.contains { $0.graphic != nil && $0.width == 40 }, "and its picture: \(pieces.map(\.width))")
+        let frames = pieces.compactMap(\.graphic?.frame)
+        expect(
+            frames.count == 1 && frames[0][3] - frames[0][1] == 40 && frames[0][2] - frames[0][0] == 20,
+            "and its picture: \(frames)")
         expect((try? Data(contentsOf: file)) == bytes, "the RTF file is as it was")
         document.close()
         written.comeToFront()
