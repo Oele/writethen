@@ -137,13 +137,11 @@ final class SelfTest {
         choose("Edit", "Hide Clipboard", in: controller)
         expect(!Panels.clipboard.isOpen, "Hide Clipboard")
         controller.copy(with: "alt+c")
-        // Undo gives back what was on the clipboard before a copy.
         click(x: first.pieces[0].x + 45, y: first.top + 8, count: 2, in: controller)
         controller.copy(with: "alt+c")
         expect(NSPasteboard.general.string(forType: .string) == "reader", "copied another word")
-        controller.undo()
-        expect(NSPasteboard.general.string(forType: .string) == "Dear", "Undo Copy: the first one again")
         click(x: first.pieces[0].x + 4, y: first.top + 8, count: 2, in: controller)
+        controller.copy(with: "alt+c")
         let raised = { controller.shown.lines[0].pieces[0].vertical }
         choose("Style", "Superscript", in: controller)
         expect(raised() > 1, "Superscript from the menu: \(raised()) points up")
@@ -260,6 +258,7 @@ final class SelfTest {
             Look.isClassic = look
             try dropping()
             try pointerMenu()
+            try manySteps()
         }
         try merging()
         try recovering()
@@ -1346,7 +1345,7 @@ final class SelfTest {
             let isStyles = ["Paragraph Styles", "Character Styles"].contains(menu.title)
             let items = isStyles
                 ? MainMenu.shared.styleItems(controller.session.styles, paragraphs: menu.title == "Paragraph Styles") : menu.items
-            for item in items where !item.isSeparatorItem {
+            for item in items where !item.isSeparatorItem && !item.isHidden {
                 if let sub = item.submenu {
                     if sub.title == "Zoom" { sub.delegate?.menuNeedsUpdate?(sub) }
                     if sub.title != "Services" { look(sub, item.title + " ▸ ") }
@@ -1354,7 +1353,8 @@ final class SelfTest {
                 }
                 // Their names go with the document; Quit has the program's name on a Mac alone.
                 let changing = [
-                    #selector(PageView.undo): "Undo", #selector(NSApplication.terminate): "Quit",
+                    #selector(PageView.undo): "Undo", #selector(PageView.redo): "Redo",
+                    #selector(NSApplication.terminate): "Quit",
                 ]
                 let title = item.action.flatMap { changing[$0] } ?? item.title
                 if !item.keyEquivalent.isEmpty, item.keyEquivalentModifierMask.isSubset(of: [.command, .shift]) {
@@ -1734,7 +1734,7 @@ final class SelfTest {
         press("F5", .f5, in: controller)
     }
 
-    /// ⌘Z goes back to the view a step was made in, and once more to the one it was chosen in.
+    /// ⌘Z goes back to the view a step was chosen in, and Redo to the one it was made in.
     private func undoElsewhere(_ controller: DocumentWindowController) {
         // An insertion point: with a selection there is no new footnote.
         controller.act { $0.key("Left") }
@@ -1744,8 +1744,8 @@ final class SelfTest {
         expect(controller.shown.view == .footnotes, "and shows")
         controller.act { $0.key("alt+z") }
         expect(controller.shown.view == .document && words(controller.shown) == text, "⌘Z: the main text without it")
-        controller.act { $0.key("alt+z") }
-        expect(controller.shown.view == .footnotes, "⌘Z again: the note")
+        controller.redo()
+        expect(controller.shown.view == .footnotes, "⇧⌘Z: the note")
         controller.act { $0.key("alt+z") }
     }
 

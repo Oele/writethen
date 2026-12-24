@@ -32,7 +32,7 @@ extension RichText {
 /// A document's window: the ruler over the text, and its styles under it. Everything done to the
 /// document goes through `act`, which then shows what the core says.
 final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMenuItemValidation {
-    private(set) var session: Session { didSet { session.set(Kept.preferences) } }
+    private(set) var session: Session { didSet { prepare() } }
     private(set) var shown: View
     private(set) var format: Format
     private var dimmedNow: Set<String>?
@@ -56,12 +56,12 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     init(session: Session) {
         self.session = session
         session.setClock(Date())
-        session.set(Kept.preferences)
         (shown, format) = (session.view, session.format)
         let window = DocumentWindow(
             contentRect: NSRect(x: 0, y: 0, width: 660, height: 720),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         super.init(window: window)
+        prepare()
         window.delegate = self
         window.minSize = NSSize(width: 420, height: 240)
         window.setFrameAutosaveName("Document")
@@ -75,9 +75,16 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
 
     required init?(coder: NSCoder) { fatalError("made in code") }
 
-    /// The look has been changed: the same window with other controls.
+    /// What the program knows and a document does not: the preferences, and whose habits the look has.
+    private func prepare() {
+        session.set(Kept.preferences)
+        session.setHabits(ofToday: !Look.isClassic)
+    }
+
+    /// The look has been changed: the same window with other controls, and of the steps to undo the last one.
     func changeLook() {
         guard let window else { return }
+        prepare()
         let typing = window.firstResponder === page
         let place = page.onPaper(scrollView.contentView.bounds.origin).y
         // These two alone: AppKit tells a window's delegate of other things in the same way.
@@ -453,14 +460,17 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         Self.pasteboard = (NSPasteboard.general.changeCount, ObjectIdentifier(session))
     }
 
-    /// ⌘Z. Undone, Copy and Cut give back what was on the clipboard before (spec/editing.md), to
+    /// ⌘Z. In Classic Copy and Cut, undone, give back what was on the clipboard before (spec/editing.md), to
     /// other programs too, unless something was copied there in the meantime.
     func undo() {
         let item = session.undoItem
-        let copies = ownsPasteboard && (item.hasSuffix(" Copy") || item.hasSuffix(" Cut"))
-        command { $0.key("alt+z") }
+        let copies = Look.isClassic && ownsPasteboard && (item.hasSuffix(" Copy") || item.hasSuffix(" Cut"))
+        command { $0.undo() }
         if copies { shareClipboard() }
     }
+
+    /// ⇧⌘Z in Modern. In Classic ⌘Z does it.
+    func redo() { command { $0.redo() } }
 
     func paste() {
         let board = NSPasteboard.general

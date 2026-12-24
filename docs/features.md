@@ -42,7 +42,7 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 
 | Feature | Mac | Linux | Windows | Web | Note |
 |---|---|---|---|---|---|
-| Undo and Redo, with the name of the step | yes | yes | yes | yes | One step, as in WriteNow; Copy is one too, and Undo then gives back what was on the clipboard. |
+| Undo and Redo, with the name of the step | yes | yes | yes | yes | One step, as in WriteNow; Copy is one too, and Undo then gives back what was on the clipboard. Mac: in Modern many steps, and Redo is an item of its own. |
 | Cut, Copy and Paste | yes | yes | yes | yes | |
 | Copying with formats to another WriteThen document | yes | yes | yes | yes | Web: between its tabs in one browser. |
 | Copying with formats to other programs | yes | yes | yes | part | Web: RTF, as far as the browser passes it on. |
@@ -289,6 +289,6 @@ WriteNow has none of this but the keys of its commands.
 | The choice between Modern and Classic, in Preferences | yes | yes | yes | yes | Mac: the menus, the panels to open, save and print, and a window's title, buttons and corners are macOS's in both. |
 | The same choice at the top right of the window, beside how large the pages show with the sizes to choose | yes | yes | yes | yes | In the menu bar, and as the menus without a mouse. Mac: in the title bar, as the last part of the window for F6. |
 | A window at the first start with a picture of both, to choose one | yes | yes | yes | yes | Once, for whoever has never chosen, after the document is there and in one window. *Compare Modern and Classic…* at the top right shows it again. |
-| Grey round the pages, also above the first and below the last (Modern) | no | yes | yes | yes | Mac: only beside them and between them. |
+| Grey round the pages, also above the first and below the last (Modern) | yes | yes | yes | yes | |
 | Classic's window, dragged by its title, sized at its corner and zoomed | - | yes | yes | yes | Mac: its windows are macOS's in both looks. Elsewhere it stays on the desk that is drawn round it, and on a small screen it is all of it. |
 | A thick text cursor (a preference) | yes | yes | yes | yes | |

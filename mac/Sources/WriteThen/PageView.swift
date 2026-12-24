@@ -394,6 +394,8 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
             return Ways.go(back: event.modifierFlags.contains(.shift), from: self, in: controller)
         }
         if composed.isEmpty, let name = name(of: event) {
+            // It comes here when Redo is dimmed. For the core it is Add to Style, which has another key in Modern.
+            if !Look.isClassic, name == "alt+shift+z" { return redo(nil) }
             if tab, !event.isARepeat { tabDown = event.timestamp }
             let press = { (session: Session) in
                 if tab, !event.isARepeat { session.holdTab(false) }
@@ -473,6 +475,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     // MARK: The Edit menu
 
     @objc func undo(_ sender: Any?) { controller?.undo() }
+    @objc func redo(_ sender: Any?) { controller?.redo() }
     @objc func cut(_ sender: Any?) { controller?.copy(with: "alt+x") }
     @objc func copy(_ sender: Any?) { controller?.copy(with: "alt+c") }
     @objc func paste(_ sender: Any?) { controller?.paste() }
@@ -485,6 +488,9 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         case #selector(undo):
             item.title = controller.session.undoItem
             return item.title != "Can't Undo" && !controller.styling
+        case #selector(redo):
+            item.title = controller.session.redoItem
+            return item.title != "Can't Redo" && !controller.styling
         default: return !controller.dimmed.contains(item.title)
         }
     }

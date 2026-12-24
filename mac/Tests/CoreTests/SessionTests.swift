@@ -152,6 +152,50 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(session.undoItem, "Redo Typing")
     }
 
+    /// The habits of today: a step for each word, Redo as an item of its own, and Copy is none.
+    func testManyStepsForUndo() {
+        let session = Session(measurer: Even())
+        let text = { session.view.lines[0].pieces.map(\.text).joined() }
+        session.setHabits(ofToday: true)
+        XCTAssertEqual([session.undoItem, session.redoItem], ["Can't Undo", "Can't Redo"])
+        for letter in "One two three" { session.type(String(letter)) }
+        session.undo()
+        session.undo()
+        XCTAssertEqual(text(), "One ")
+        XCTAssertEqual([session.undoItem, session.redoItem], ["Undo Typing", "Redo Typing"])
+        session.redo()
+        session.redo()
+        session.redo()
+        XCTAssertEqual(text(), "One two three")
+        XCTAssertEqual(session.redoItem, "Can't Redo")
+        session.markSaved()
+        session.type("!")
+        XCTAssertTrue(session.changed)
+        session.undo()
+        XCTAssertFalse(session.changed)
+        session.undo()
+        XCTAssertTrue(session.changed)
+        session.redo()
+        XCTAssertFalse(session.changed)
+        XCTAssertTrue(session.key("Left") && session.key("super+shift+Left") && session.key("alt+c"))
+        XCTAssertEqual(session.undoItem, "Undo Typing")
+        XCTAssertTrue(session.key("alt+x"))
+        XCTAssertEqual([text(), session.undoItem], ["One two e", "Undo Cut"])
+        session.undo()
+        XCTAssertEqual(text(), "One two three")
+        XCTAssertNotNil(session.clipboard)
+
+        // WriteNow's have one step, which ⌘Z does again.
+        session.setHabits(ofToday: false)
+        XCTAssertEqual([session.undoItem, session.redoItem], ["Undo Typing", "Can't Redo"])
+        session.undo()
+        XCTAssertEqual([session.undoItem, text()], ["Redo Typing", "One two "])
+        session.redo()
+        XCTAssertEqual(text(), "One two ")
+        session.undo()
+        XCTAssertEqual(text(), "One two three")
+    }
+
     /// The core has the arithmetic, and its tests.
     func testWindowsAreArranged() {
         let frames = Arrangement.beside.frames([630, 630], on: (740, 555), smallest: (185, 130), title: 10)

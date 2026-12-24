@@ -1,8 +1,8 @@
 import AppKit
 import Core
 
-/// What a program for the Mac is expected to do today: files dragged onto its text, a menu at the pointer, and keys.
-/// Classic has only the first.
+/// What a program for the Mac is expected to do today: files dragged onto its text, a menu at the pointer, many steps
+/// to undo, and keys. Classic has only the first.
 extension SelfTest {
     /// Something dragged over a window by the mouse, as AppKit tells a view of it.
     private final class Drag: NSObject, NSDraggingInfo {
@@ -288,6 +288,150 @@ extension SelfTest {
         expect(controller.shown.view == .headerfooter, "it opens: \(controller.shown.view)")
     }
 
+    /// Undo and Redo, by their keys and in the Edit menu: one step in Classic, and in Modern many.
+    func manySteps() throws {
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        defer { document.close() }
+        guard let controller = document.windowControllers.first as? DocumentWindowController else {
+            return expect(false, "a document has a window")
+        }
+        controller.comeToFront()
+        let (classic, look) = (Look.isClassic, Look.isClassic ? "Classic" : "Modern")
+        let (z, x): (CGKeyCode, CGKeyCode) = (6, 7)
+        let text = { self.words(in: controller).joined(separator: "|") }
+        let menu = MainMenu.shared.bar.item(withTitle: "Edit")?.submenu
+        /// What the menu's items say and whether they can be chosen; Redo's is nil where it does not show.
+        func item(_ action: Selector) -> String? {
+            guard let item = menu?.items.first(where: { $0.action == action }), !item.isHidden else { return nil }
+            return controller.page.validateMenuItem(item) ? item.title : "(\(item.title))"
+        }
+        func expectItems(_ undo: String, _ redo: String, _ what: String) {
+            let found = (item(#selector(PageView.undo)), item(#selector(PageView.redo)))
+            expect(found == (undo, classic ? nil : redo), "\(look): Edit \(what): \(found)")
+        }
+
+        expectItems("(Can't Undo)", "(Can't Redo)", "in a new document")
+        for letter in "One two three" { controller.act { $0.type(String(letter)) } }
+        expectItems("Undo Typing", "(Can't Redo)", "after typing")
+        press(z, in: controller)
+        if classic {
+            expect(text() == "", "Classic: ⌘Z takes back what was typed: \(text())")
+            expectItems("Redo Typing", "", "after that")
+            press(z, in: controller)
+            expect(text() == "One two three", "Classic: and ⌘Z puts it back: \(text())")
+        } else {
+            expect(text() == "One two ", "Modern: ⌘Z takes back a word: \(text())")
+            expectItems("Undo Typing", "Redo Typing", "after that")
+            press(z, in: controller)
+            expect(text() == "One ", "and one more: \(text())")
+            press(z, Self.shifted, in: controller)
+            expect(text() == "One two ", "⇧⌘Z puts one back: \(text())")
+            press(z, Self.shifted, in: controller)
+            expect(text() == "One two three", "and the other: \(text())")
+            press(z, Self.shifted, in: controller)
+            expectItems("Undo Typing", "(Can't Redo)", "and there is no more")
+        }
+
+        // What was saved is not changed, however one comes back to it.
+        let file = folder.appendingPathComponent("steps \(look).wn")
+        var isSaved = false
+        document.save(to: file, ofType: Document.writeNow, for: .saveOperation) { error in
+            self.expect(error == nil, "\(look): saved: \(error?.localizedDescription ?? "")")
+            isSaved = true
+        }
+        wait { isSaved }
+        controller.act { $0.type("!") }
+        expect(document.isDocumentEdited, "\(look): typing changes it")
+        controller.undo()
+        expect(!document.isDocumentEdited, "\(look): and Undo brings back what was saved")
+        if !classic {
+            controller.undo()
+            expect(document.isDocumentEdited, "one more is another text than was saved: \(text())")
+            controller.redo()
+            expect(!document.isDocumentEdited, "and Redo brings it back: \(text())")
+        }
+
+        // The clipboard goes along in Classic, where Copy is a step.
+        let copied = { NSPasteboard.general.string(forType: .string) }
+        controller.act { $0.key("alt+a") }
+        controller.copy(with: "alt+c")
+        controller.act { $0.key("Left") }
+        controller.act { $0.key("super+shift+Right") }
+        controller.copy(with: "alt+c")
+        expect(copied() == "One", "\(look): copied a word: \(copied() ?? "")")
+        if classic {
+            expectItems("Undo Copy", "", "after Copy")
+            controller.undo()
+            expect(copied() == "One two three", "Classic: Undo Copy brings back what was there before: \(copied() ?? "")")
+            controller.undo()
+        } else {
+            expect(controller.session.undoItem == "Undo Typing", "Modern: Copy is no step: \(controller.session.undoItem)")
+        }
+        controller.copy(with: "alt+x")
+        expect(copied() == "One" && text() == " two three", "\(look): cut: \(text())")
+        controller.act { $0.key("alt+a") }
+        controller.copy(with: "alt+c")
+        controller.undo()
+        if classic {
+            expect(copied() == "One" && text() == " two three", "Classic: Undo Copy: \(text())")
+        } else {
+            let board = copied()
+            expect(board == " two three" && text() == "One two three", "Modern: Undo Cut leaves the clipboard: \(board ?? "")")
+        }
+
+        // Add to Style has ⇧⌘Z in Classic and ⇧⌘X in Modern, where ⇧⌘Z never does it.
+        let style = { controller.session.styles.paragraph.first { $0.checked }?.name }
+        controller.act {
+            $0.key("alt+a")
+            $0.setStyle(.italic)
+        }
+        if !classic {
+            press(z, Self.shifted, in: controller)
+            let last = controller.session.undoItem
+            expect(last == "Undo Style Change", "with nothing to redo ⇧⌘Z does nothing: \(last)")
+        }
+        press(classic ? z : x, Self.shifted, in: controller)
+        expect(controller.session.undoItem == "Undo Add to Style", "\(look): \(controller.session.undoItem) of \(style() ?? "")")
+
+        // The other look and back: the last step stays.
+        let last = controller.session.undoItem
+        Look.isClassic = !classic
+        Look.isClassic = classic
+        expect(controller.session.undoItem == last, "\(look): the last step stays: \(controller.session.undoItem)")
+        controller.undo()
+        if !classic { expectItems("(Can't Undo)", "Redo Add to Style", "after the other look") }
+    }
+
+    /// A key with Command, as AppKit goes: the window in front, the menus, and then the text.
+    private func press(_ key: CGKeyCode, _ held: CGEventFlags = .maskCommand, in controller: DocumentWindowController) {
+        guard let event = pressed(key, held), controller.window?.performKeyEquivalent(with: event) != true else { return }
+        if !menusTake(event, for: controller) { controller.page.keyDown(with: event) }
+    }
+
+    private static let shifted: CGEventFlags = [.maskCommand, .maskShift]
+
+    private func pressed(_ key: CGKeyCode, _ held: CGEventFlags) -> NSEvent? {
+        let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true)
+        event?.flags = held
+        return event.flatMap { NSEvent(cgEvent: $0) }
+    }
+
+    /// Whether a key is a command's in the menus, which then has been carried out. They look for the window in front,
+    /// and on some computers there is none during the self-test: so they are told.
+    private func menusTake(_ event: NSEvent, for controller: DocumentWindowController) -> Bool {
+        func items(_ menu: NSMenu) -> [NSMenuItem] { menu.items.flatMap { [$0] + ($0.submenu.map(items) ?? []) } }
+        var told: [NSMenuItem] = []
+        for item in items(MainMenu.shared.bar) where item.target == nil && item.submenu == nil {
+            guard let action = item.action,
+                let target = ([controller.page, controller] as [NSResponder]).first(where: { $0.responds(to: action) })
+            else { continue }
+            item.target = target
+            told.append(item)
+        }
+        defer { told.forEach { $0.target = nil } }
+        return MainMenu.shared.bar.performKeyEquivalent(with: event)
+    }
+
     private func words(in controller: DocumentWindowController) -> [String] {
         controller.shown.lines.map { $0.pieces.map(\.text).joined() }
     }
@@ -312,14 +456,7 @@ extension SelfTest {
     func keysOfToday(_ controller: DocumentWindowController) {
         let look = Look.isClassic
         defer { Look.isClassic = look }
-        let press = { (key: CGKeyCode, shift: Bool) in
-            let pressed = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true)
-            pressed?.flags = shift ? [.maskCommand, .maskShift] : .maskCommand
-            guard let event = pressed.flatMap({ NSEvent(cgEvent: $0) }) else { return }
-            // As AppKit goes: the window in front, the menus, and then the text.
-            if controller.window?.performKeyEquivalent(with: event) == true { return }
-            if !MainMenu.shared.bar.performKeyEquivalent(with: event) { controller.page.keyDown(with: event) }
-        }
+        let press = { (key: CGKeyCode, shift: Bool) in self.press(key, shift ? Self.shifted : .maskCommand, in: controller) }
         let zoom = { controller.page.zoom }
         let (equals, minus, zero, comma, period): (CGKeyCode, CGKeyCode, CGKeyCode, CGKeyCode, CGKeyCode) = (24, 27, 29, 43, 47)
         let (padPlus, padMinus, padZero): (CGKeyCode, CGKeyCode, CGKeyCode) = (69, 78, 82)
@@ -351,9 +488,7 @@ extension SelfTest {
             expect(zoom() == size, "Modern: \(name) shows \(size) as large: \(zoom())")
         }
         // The menus have them too, for the panels.
-        let plus = CGEvent(keyboardEventSource: nil, virtualKey: equals, keyDown: true)
-        plus?.flags = [.maskCommand, .maskShift]
-        let taken = plus.flatMap { NSEvent(cgEvent: $0) }.map { MainMenu.shared.bar.performKeyEquivalent(with: $0) }
+        let taken = pressed(equals, Self.shifted).map { menusTake($0, for: controller) }
         expect(taken == true && zoom() == 1.25, "the menu's ⌘+: \(zoom())")
 
         // At the smallest size ⌘- is still no soft hyphen; that has another key.

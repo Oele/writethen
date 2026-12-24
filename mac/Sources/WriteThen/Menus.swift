@@ -61,15 +61,19 @@ final class MainMenu: NSObject, NSMenuDelegate {
     private let paragraphStyles = NSMenu(title: "Paragraph Styles")
     private let characterStyles = NSMenu(title: "Character Styles")
     private let sizes = NSMenu(title: "Zoom")
+    /// Modern alone has it: in Classic Undo becomes Redo itself.
+    private lazy var redo = usual("Can't Redo", #selector(PageView.redo), "z", shift: true)
 
     private override init() {
         super.init()
         for menu in [application, file, edit, format, custom, fonts, size, style, view, window, help] { add(menu) }
         for menu in [fonts, paragraphStyles, characterStyles, sizes] { menu.delegate = self }
+        takeKeys()
     }
 
-    /// The appearance has been changed: Modern has the keys of today for a few commands.
+    /// The look has been changed: Modern has the keys of today for a few commands, and Redo.
     func takeKeys() {
+        redo.isHidden = Look.isClassic
         for item in bar.items.flatMap({ $0.submenu?.items ?? [] }) { (item as? CommandItem)?.takeKey() }
     }
 
@@ -161,7 +165,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
 
     private var edit: NSMenu {
         menu("Edit", [
-            usual("Can't Undo", #selector(PageView.undo), "z"), line,
+            usual("Can't Undo", #selector(PageView.undo), "z"), redo, line,
             usual("Cut", #selector(NSText.cut), "x"), usual("Copy", #selector(NSText.copy(_:)), "c"),
             usual("Paste", #selector(NSText.paste), "v"), usual("Clear", #selector(NSText.delete)),
             usual("Select All", #selector(NSResponder.selectAll), "a"), line,
@@ -213,7 +217,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
             pressing("Copy Font-Size-Style", "alt+3", "3"), pressing("Paste Font-Size-Style", "alt+4", "4"), line,
             holding(paragraphStyles), holding(characterStyles), line,
             item("Edit/Delete Style…", "e", shift: true) { $0.openStyleList() },
-            item("Add to Style", "z", shift: true) { $0.addToStyle() },
+            item("Add to Style", "z", shift: true, modern: .init(sign: "x", shift: true)) { $0.addToStyle() },
             CommandItem("Import Styles…") { Dialogs.importStyles($0) },
         ])
     }

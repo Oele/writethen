@@ -70,7 +70,7 @@ WriteThen copies what WriteNow 4.0.2 does, also where that is unusual. The cases
 
 ## The habits of today
 
-*Classic* has WriteNow's habits, also where nobody has them any more. *Modern* is to have those of today's programs in the cases below; the specification stays about WriteNow. A session of the core has WriteNow's until a shell chooses the others (`wt_set_habits`), which it can do at any time: the text, the selection and what the window shows stay as they are, and of the steps for Undo the last one stays, or, if it was undone, the first that Redo would do. No shell chooses them yet.
+*Classic* has WriteNow's habits, also where nobody has them any more. *Modern* is to have those of today's programs in the cases below; the specification stays about WriteNow. A session of the core has WriteNow's until a shell chooses the others (`wt_set_habits`), which it can do at any time: the text, the selection and what the window shows stay as they are, and of the steps for Undo the last one stays, or, if it was undone, the first that Redo would do. The application for the Mac does so for Modern, the others do not yet.
 
 | WriteNow | Today |
 |---|---|
