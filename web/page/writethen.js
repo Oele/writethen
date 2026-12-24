@@ -566,18 +566,20 @@ async function saveAs() {
     refresh();
     return host ? markSaved() : save();
   }
-  const [type, content] = [
-    ["text/plain;charset=utf-8", () => session.text("export", 0)],
-    ["text/plain;charset=utf-8", () => session.text("export", 1)],
-    ["application/octet-stream", () => session.saveMacWrite()],
-    ["application/octet-stream", () => session.saveOlder()],
-    ["application/rtf", () => session.text("export", 2)],
+  const text = (kind) => ({ copy: session.text("export", kind) });
+  const [type, made] = [
+    ["text/plain;charset=utf-8", () => text(0)],
+    ["text/plain;charset=utf-8", () => text(1)],
+    ["application/octet-stream", () => session.copy("macwrite")],
+    ["application/octet-stream", () => session.copy("older")],
+    ["application/rtf", () => text(2)],
   ][chosen.type - 1];
-  const saved = content();
-  if (!saved) return failed({ message: "This operation cannot be completed because a picture or paragraph is too large." });
-  const wrong = host?.write(chosen, saved, false);
+  const { copy, said } = made();
+  if (copy === null) return failed({ message: said });
+  const wrong = host?.write(chosen, copy, false);
   if (wrong) return failed(wrong);
-  if (!host) download(saved, /\.\w+$/.test(chosen.name) ? chosen.name : chosen.name + TYPES[chosen.type].extension, type);
+  if (!host) download(copy, /\.\w+$/.test(chosen.name) ? chosen.name : chosen.name + TYPES[chosen.type].extension, type);
+  if (said) await alertBox(said, ["OK"]);
   return false;
 }
 
@@ -773,7 +775,7 @@ if (host) {
   window.addEventListener("beforeunload", (e) => changed() && e.preventDefault());
 }
 const recovery = buildRecovery({
-  changed, copy: () => session.copy(), about: () => ({ name, named }), show: bringBack,
+  changed, copy: () => session.unsavedCopy(), about: () => ({ name, named }), show: bringBack,
   untouched: () => !launched && untouched(),
 });
 resized.observe(desk);

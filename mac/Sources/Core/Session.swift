@@ -359,6 +359,9 @@ public final class Session {
     public var olderFile: Data? { bytes(wt_save_older) }
     /// The same as MacWrite; nil if it is too long for that.
     public var macWriteFile: Data? { bytes(wt_save_macwrite) }
+    /// What to tell the user about the last of these two, once it is saved: what it does not have of the
+    /// document, or, if it is nil, why. Nil if there is nothing to tell.
+    public var saidOfCopy: String? { taken(wt_copy_said(session)) }
     /// The same with the place of the selection, for new documents to start with.
     public var defaultDocument: Data { bytes(wt_default_document) ?? Data() }
     public var changed: Bool { wt_changed(session) }

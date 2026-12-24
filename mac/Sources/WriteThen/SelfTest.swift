@@ -647,7 +647,39 @@ final class SelfTest {
                     && pieces.filter { $0.style == .bold && $0.font == "Times" && $0.size == 14 }.map(\.text) == ["Ann"],
                 "with its text and its looks: \(pieces)")
         }
+        try saysWhatIsLost(document, controller)
         document.close()
+    }
+
+    /// A copy with question marks for what MacWrite does not have, and one that is too long for it.
+    private func saysWhatIsLost(_ document: Document, _ controller: DocumentWindowController) throws {
+        guard let window = controller.window else { return }
+        expect(window.attachedSheet == nil, "nothing is said of a copy that has everything")
+        controller.act { $0.type("→ 👍🏽 ") }
+        let copy = folder.appendingPathComponent("macwrite lost.mw")
+        document.save(to: copy, ofType: Document.Format.macWrite.rawValue, for: .saveAsOperation) { error in
+            self.expect(error == nil, "saved with question marks: \(error?.localizedDescription ?? "")")
+        }
+        wait { window.attachedSheet != nil }
+        let said =
+            "2 characters that MacWrite does not have became question marks in the copy. The document itself has not changed."
+        expect(document.session.saidOfCopy == said, "it says so: \(document.session.saidOfCopy ?? "")")
+        if let sheet = window.attachedSheet {
+            picture(sheet.contentView, "3-macwrite-lost")
+            window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+            wait()
+        }
+        expect(window.attachedSheet == nil, "once")
+        expect(try Data(contentsOf: copy).range(of: Data("? ? ".utf8)) != nil, "the question marks are there")
+        controller.act { $0.type(String(repeating: "\r", count: 4100)) }
+        do {
+            _ = try document.data(ofType: Document.Format.macWrite.rawValue)
+            expect(false, "a document of 4100 paragraphs is too long")
+        } catch {
+            expect(
+                error.localizedDescription.hasPrefix("This document is too long for MacWrite"),
+                "a document that is too long: \(error.localizedDescription)")
+        }
     }
 
     /// The letter as an RTF file and back, and RTF of another program, with a picture, pasted.

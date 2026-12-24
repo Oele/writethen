@@ -40,6 +40,10 @@ pageTest("Save As… in each type", async (tab) => {
   await tab.shows(text);
 });
 
+pageTest("An empty document as text", async (tab) => {
+  assert.equal((await saveAs(tab, "Nothing", "Text")).content.length, 0);
+});
+
 /** spec/file-format.md, "The characters Mac OS Roman lacks". */
 pageTest("Letters and signs that WriteNow has not come back from a file", async (tab) => {
   const text = "Naar Łódź → 😀, 12 €\nПривет?";
@@ -53,6 +57,10 @@ pageTest("Letters and signs that WriteNow has not come back from a file", async 
   for (const type of ["WriteNow", "WriteNow 2.2"]) {
     const { content } = await saveAs(tab, "Letter", type);
     assert.ok(content.includes("Naar ?\x97d? ? ?, 12 \xdb\r??????", "latin1"), `what WriteNow sees of a ${type} file`);
+    if (type === "WriteNow 2.2") {
+      await tab.asked("WriteNow shows question marks for 10 characters that it does not have. WriteThen still shows them in the copy.");
+      await tab.answer("OK");
+    }
     await tab.menu("File", "New");
     await tab.shows("");
     await tab.choose("#file", "Letter.wn", content);

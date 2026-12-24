@@ -107,8 +107,12 @@ final class SessionTests: XCTestCase {
         let again = try XCTUnwrap(Session(document: file, measurer: Even()))
         // The format has no place for what Mac OS Roman lacks.
         XCTAssertEqual(again.view.lines.map { $0.pieces.map(\.text).joined() }, ["One", "Two ? 3"])
+        XCTAssertEqual(
+            session.saidOfCopy,
+            "1 character that MacWrite does not have became a question mark in the copy. The document itself has not changed.")
         session.type(String(repeating: "\r", count: 4100))
         XCTAssertNil(session.macWriteFile)
+        XCTAssertEqual(session.saidOfCopy?.hasPrefix("This document is too long for MacWrite, "), true)
     }
 
     /// What Mac OS Roman lacks is a question mark in the file's text and stands in a record beside it.

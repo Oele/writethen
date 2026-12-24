@@ -103,8 +103,18 @@ pageTest("a document too long for MacWrite", async (tab) => {
   await tab.fill("x\n".repeat(4100));
   await saveMacWrite(tab, "long");
   await tab.answer("Save");
-  await tab.asked("This operation cannot be completed because a picture or paragraph is too large.");
+  await tab.asked("This document is too long for MacWrite, which has room for 4,095 paragraphs, pictures and changes of the ruler.");
   await tab.answer("OK");
+});
+
+pageTest("what a MacWrite copy lacks is said once it is saved", async (tab) => {
+  await tab.fill("a → b 👨‍👩‍👧, café");
+  await saveMacWrite(tab, "signs");
+  const copy = await tab.saved(() => tab.answer("Save"));
+  assert.ok(copy.content.includes("a ? b ?, caf\x8e", 0, "latin1"));
+  await tab.asked("2 characters that MacWrite does not have became question marks in the copy. The document itself has not changed.");
+  await tab.answer("OK");
+  await tab.shows("a → b 👨‍👩‍👧, café");
 });
 
 pageTest("a file cut off in the middle", async (tab) => {

@@ -739,6 +739,16 @@ impl Test {
         self.page(&second, "it is a new one", "document.title", json!("old letter (WN4) – WriteThen")).await;
         self.page(&second, "with its text", TEXT, json!("Dear Ann,\nhello")).await;
         self.picture("macwrite").await;
+        // What a copy as MacWrite lacks is said once it is there.
+        second.run("writethen.session.say('type', '→')").await.unwrap();
+        self.menu(&second, "File", "Save As…").await;
+        self.save_as(Some("lost"), 3, None).await;
+        let said = "1 character that MacWrite does not have became a question mark in the copy. \
+            The document itself has not changed.";
+        self.page(&second, "it says what is lost", ASKS, json!(said)).await;
+        self.expect(self.folder.join("lost.mw").exists(), "of a copy that is there");
+        self.picture("macwrite-lost").await;
+        self.answer(&second, said, "OK").await;
         self.press(&["ctrl+w"]).await;
         self.answer(
             &second,

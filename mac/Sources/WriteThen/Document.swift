@@ -76,7 +76,7 @@ final class Document: NSDocument {
         // One made from an older document or another program's has yet to be saved: closing it asks.
         if session.changed { updateChangeCount(.changeDone) }
         // Its window is on the screen by then.
-        if let back { DispatchQueue.main.async { self.tell(back) } }
+        if let back { DispatchQueue.main.async { self.tell(broughtBack: back) } }
     }
 
     /// Nothing is saved before the user says so, as in WriteNow.
@@ -88,9 +88,9 @@ final class Document: NSDocument {
         case .text: Data(session.text(lineBreaks: false).utf8)
         case .lines: Data(session.text(lineBreaks: true).utf8)
         case .macWrite:
-            if let macWrite = session.macWriteFile { macWrite } else { throw Self.tooLong }
+            if let macWrite = session.macWriteFile { macWrite } else { throw refused }
         case .older:
-            if let older = session.olderFile { older } else { throw Self.tooLong }
+            if let older = session.olderFile { older } else { throw refused }
         case .rtf: Data(session.rtf.utf8)
         case .writeNow, nil: session.file
         }
@@ -160,7 +160,7 @@ final class Document: NSDocument {
         return UnsavedCopy.message(name, made: made, moved: moved)
     }
 
-    private func tell(_ message: String) {
+    private func tell(broughtBack message: String) {
         // That it is told shows that the document can be shown.
         if let copy { UnsavedCopy.trying(copy.url, false) }
         guard let window = windowControllers.first?.window else { return }
@@ -177,8 +177,19 @@ final class Document: NSDocument {
 
     // MARK: Saving
 
-    private static let tooLong = CocoaError(
-        .fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "This operation cannot be completed because a picture or paragraph is too large."])
+    /// Why there is no copy.
+    private var refused: CocoaError {
+        CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: session.saidOfCopy ?? "This document is too long."])
+    }
+
+    /// Tells what a copy does not have of the document, on its window if it is there still.
+    private func tell(_ said: String) {
+        if let window = controller?.window, window.isVisible {
+            Question.ask(said, on: window)
+        } else {
+            _ = Question.ask(said, ["OK"])
+        }
+    }
 
     /// WriteNow's types in Save As…, by the names `data(ofType:)` gets.
     enum Format: String, CaseIterable {
@@ -247,13 +258,17 @@ final class Document: NSDocument {
             let message = "That document is currently in use. Save with a different name."
             return completionHandler(CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: message]))
         }
-        super.save(to: url, ofType: typeName, for: copy ? .saveToOperation : operation) { [session] error in
+        super.save(to: url, ofType: typeName, for: copy ? .saveToOperation : operation) { [weak self, session] error in
             // Here and not in updateChangeCount(withToken:for:), which macOS does not call.
             if error == nil, !copy, operation != .saveToOperation, operation != .autosaveElsewhereOperation {
                 session.markSaved()
-                self.forgetCopy()
+                self?.forgetCopy()
             }
+            let made = Format(rawValue: typeName)
+            let said = error == nil && (made == .macWrite || made == .older) ? session.saidOfCopy : nil
             completionHandler(error)
+            // After the sheet of the save panel: this is one too.
+            if let said { RunLoop.main.perform { self?.tell(said) } }
         }
     }
 

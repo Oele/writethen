@@ -57,6 +57,19 @@ pageTest("a paragraph too large for WriteNow 2.2", async (tab) => {
   await tab.answer("OK");
 });
 
+pageTest("WriteNow shows question marks for what Mac OS Roman lacks", async (tab) => {
+  await tab.fill("café →");
+  const { content } = await saveOlder(tab, "signs");
+  await tab.asked("WriteNow shows question marks for 1 character that it does not have. WriteThen still shows it in the copy.");
+  await tab.answer("OK");
+  await tab.press("⌘a");
+  await tab.type("x");
+  await tab.choose("#file", "signs.wn", content);
+  await tab.asked(SAVE("Untitled"));
+  await tab.answer("Don’t Save");
+  await tab.shows("café →");
+});
+
 pageTest("an older document as the data document of a merge", async (tab) => {
   await tab.fill("Name\tCity\nAnn\tParis\nBob\tRome");
   const people = await saveOlder(tab, "people");

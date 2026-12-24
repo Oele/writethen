@@ -316,7 +316,7 @@ export async function loadCore(url) {
       return this.bytes("save");
     }
     /** The same for the copy that is kept of a changed document; null while it is as the last time. */
-    copy() {
+    unsavedCopy() {
       return this.bytes("copy");
     }
     /** The document, just opened from such a copy, counts as changed; `file` is what the file has that it
@@ -325,13 +325,10 @@ export async function loadCore(url) {
       if (file) withBytes(file, (p, n) => wasm.wt_brought_back(this.at, p, n));
       else wasm.wt_brought_back(this.at, 0, 0);
     }
-    /** As WriteNow 2.2; null if it is too long for that. */
-    saveOlder() {
-      return this.bytes("save_older");
-    }
-    /** As MacWrite; null if it is too long for that. */
-    saveMacWrite() {
-      return this.bytes("save_macwrite");
+    /** A copy as WriteNow 2.2 ("older") or "macwrite", null if it is too long for that; and what to tell the
+        user, if there is anything: why there is none, or what it lacks. */
+    copy(format) {
+      return { copy: this.bytes(`save_${format}`), said: this.text("copy_said") };
     }
     /** Calls one that gives bytes; null if it has none. */
     bytes(name) {

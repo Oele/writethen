@@ -7,7 +7,7 @@ What WriteNow 4.0.2 writes when File ▸ Save As… is set to Text, Text with li
 Experiment X2 (six variants, once each but for MacWrite) typed "Bold and plain" with a bold first word, saved it in one of the formats, typed " more" and pressed ⌘S.
 
 - Saved as WriteNow, the window takes the file's name, Save in the File menu is off until something changes, and ⌘S writes the file without a question. Revert to Saved now reads Revert to Backup.
-- Saved as Text, Text with line breaks, RTF or MacWrite (which was tried later, twice), only a copy is written. The window is still called Untitled-1, Save stays on, and ⌘S brings the Save As dialog with "Untitled-1" and WriteNow chosen. Nothing warned that the bold is lost in the text.
+- Saved as Text, Text with line breaks, RTF or MacWrite (which was tried later, twice), only a copy is written. The window is still called Untitled-1, Save stays on, and ⌘S brings the Save As dialog with "Untitled-1" and WriteNow chosen. Nothing warned that the bold is lost in the text. WriteThen does not either; it tells when characters became question marks ([macwrite.md](macwrite.md), [file-format-2.md](file-format-2.md)), which happens in none of these but MacWrite: its text is UTF-8 and its RTF has every character by its number.
 - Saving a document as Text under the name it already has is refused: *That document is currently in use. Save with a different name.*
 
 ## Revert to Saved and Revert to Backup
