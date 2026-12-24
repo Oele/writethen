@@ -45,6 +45,14 @@ cat > "$home/config/labwc/rc.xml" << END
   <action name="SetDecorations" decorations="none" forceSSD="yes"/><action name="MoveTo" x="0" y="0"/>
 </windowRule></windowRules></labwc_config>
 END
+# On such a screen xfwm4 takes F6 and F10 for its own Alt+F6 and Alt+F10, so it has no keys here.
+mkdir -p "$home/config/xfce4/xfconf/xfce-perchannel-xml"
+cat > "$home/config/xfce4/xfconf/xfce-perchannel-xml/xfce4-keyboard-shortcuts.xml" << END
+<?xml version="1.0" encoding="UTF-8"?>
+<channel name="xfce4-keyboard-shortcuts" version="1.0"><property name="xfwm4" type="empty">
+  <property name="custom" type="empty"><property name="override" type="bool" value="true"/></property>
+</property></channel>
+END
 status=0
 env -u WAYLAND_DISPLAY WRITETHEN_DEBUGGER="${WRITETHEN_DEBUGGER:-}" DISPLAY="$WRITETHEN_DISPLAY" GDK_BACKEND=x11 GDK_SCALE="${GDK_SCALE:-1}" GSETTINGS_BACKEND=memory \
   GIO_USE_VFS=local GTK_USE_PORTAL=0 NO_AT_BRIDGE=1 LC_ALL=C.UTF-8 HOME="$home" XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" \

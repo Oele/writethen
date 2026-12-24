@@ -257,6 +257,15 @@ impl Test {
         self.open_menu(window, "Style").await;
         self.picture("styles").await;
         self.press(&["Escape"]).await;
+        // The page has these keys, not the desktop's own menu bar.
+        let focused = "document.activeElement.textContent || document.activeElement.title";
+        self.press(&["F10"]).await;
+        self.page(window, "F10 goes to the menus", focused, json!("File")).await;
+        self.press(&["Escape", "F6"]).await;
+        self.page(window, "F6 goes to the ruler", focused, json!("Align left")).await;
+        self.press(&["Escape"]).await;
+        let read = "document.activeElement.value.endsWith('Large\\nTimes has serifs.')";
+        self.page(window, "a screen reader finds the text", read, json!(true)).await;
     }
 
     pub async fn saving(&self, window: &Window) {
