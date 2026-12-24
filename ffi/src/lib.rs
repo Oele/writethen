@@ -32,7 +32,7 @@ use writethen_core::print::{self, Part};
 use writethen_core::rtf_read::{self, Image};
 use writethen_core::ruler::Change;
 use writethen_core::screen::Beside;
-use writethen_core::session::{Case, PageSetup, Session, TableItem, ViewKind};
+use writethen_core::session::{Case, Habits, PageSetup, Session, TableItem, ViewKind};
 use writethen_core::spelling::Words;
 use writethen_core::units::Twips;
 use writethen_core::view::{Piece, Spread, View};
@@ -1332,6 +1332,51 @@ pub unsafe extern "C" fn wt_undo_item(session: *mut WtSession) -> *mut c_char {
     unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| into_c(s.undo_item()))
 }
 
+/// The habits of today, with many steps to undo and to redo, or WriteNow's, which a session has at first
+/// (docs/deviations.md). It can be changed at any time; the document stays as it is, and of the steps only
+/// the last one is left.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_set_habits(session: *mut WtSession, today: bool) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.set_habits(if today { Habits::Today } else { Habits::WriteNow });
+    }
+}
+
+/// What a second item says in today's habits: "Redo Typing" or "Can't Redo", as it always is in WriteNow's.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_redo_item(session: *mut WtSession) -> *mut c_char {
+    unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| into_c(s.redo_item()))
+}
+
+/// Takes back the step that wt_undo_item names, as the key "alt+z" does; in WriteNow's habits it is done
+/// again the next time.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_undo(session: *mut WtSession) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.undo();
+    }
+}
+
+/// Does the step again that wt_redo_item names.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_redo(session: *mut WtSession) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.redo();
+    }
+}
+
 /// The view as JSON: `{"lines":[{"top":…,"height":…,"baseline":…,"pieces":[{"x":…,
 /// "text":"…","font":"Geneva","size":12,"style":0,"color":[0,0,0],"vertical":0,"underline":0,
 /// "strike":false}]}],"highlight":[{"x":…,"y":…,"width":…,"height":…}],"caret":{…} or null,
@@ -1566,7 +1611,7 @@ pub unsafe extern "C" fn wt_page_setup(session: *mut WtSession, out: *mut WtPage
 
 /// OK in File ▸ Page Setup: 0, or -1 if a setting cannot be (nothing then changes). A narrower
 /// column brings the view's "alert". Another Ruler Reduction, 25 to 400, takes all
-/// rulers along and drops the step to undo.
+/// rulers along.
 ///
 /// # Safety
 /// `session` must be a live session, `setup` point at settings.
@@ -2203,14 +2248,16 @@ pub unsafe extern "C" fn wt_default_document(session: *mut WtSession, len: *mut 
     unsafe { give_bytes(writethen_core::wn_write::write_at(&s.document(), s.metrics(), &at), len) }
 }
 
-/// Whether the document is another than when it was made, opened or last given to `wt_saved`.
+/// Whether the document is another than when it was made, opened or last given to `wt_saved`: also not after
+/// Undo or Redo has brought back what it was then. Which cells are chosen in a table makes no difference.
 ///
 /// # Safety
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_changed(session: *mut WtSession) -> bool {
-    unsafe { session.as_ref() }
-        .is_some_and(|WtSession(s, _, saved, kept)| kept.brought_back || s.document() != *saved)
+    let Some(WtSession(s, _, saved, kept)) = (unsafe { session.as_ref() }) else { return false };
+    let now = s.document();
+    kept.brought_back || (now != *saved && now.unchosen() != saved.unchosen())
 }
 
 /// Tells that the document has been saved as it is now.
@@ -2994,6 +3041,69 @@ mod tests {
             wt_revert(b);
             assert_eq!((take(wt_export(b, 0)), wt_changed(b)), ("One".into(), false));
             wt_session_free(b);
+        }
+    }
+
+    #[test]
+    fn todays_habits_undo_many_steps() {
+        let c = |s: &str| CString::new(s).unwrap();
+        let a = wt_session_new(metrics());
+        unsafe {
+            let items = |a| (take(wt_undo_item(a)), take(wt_redo_item(a)));
+            let text = |a| take(wt_export(a, 0));
+            wt_type(a, c("One ").as_ptr());
+            // The step of WriteNow's habits is the first of today's.
+            wt_set_habits(a, true);
+            assert_eq!(items(a), ("Undo Typing".into(), "Can't Redo".into()));
+            wt_type(a, c("two ").as_ptr());
+            wt_saved(a);
+            wt_type(a, c("three").as_ptr());
+            assert!(wt_changed(a));
+            // Back to what was saved it is unchanged, further on not, and the other way round.
+            for (step, changed, now) in [
+                (wt_undo as unsafe extern "C" fn(_), false, "One two "),
+                (wt_undo, true, "One "),
+                (wt_undo, true, ""),
+                (wt_undo, true, ""),
+                (wt_redo, true, "One "),
+                (wt_redo, false, "One two "),
+                (wt_redo, true, "One two three"),
+                (wt_redo, true, "One two three"),
+                (wt_undo, false, "One two "),
+            ] {
+                step(a);
+                assert_eq!((text(a).as_str(), wt_changed(a)), (now, changed));
+            }
+            assert_eq!(items(a), ("Undo Typing".into(), "Redo Typing".into()));
+            // Something else ends what could be redone.
+            wt_type(a, c("3").as_ptr());
+            assert_eq!(items(a), ("Undo Typing".into(), "Can't Redo".into()));
+            wt_revert(a);
+            assert_eq!((text(a).as_str(), wt_changed(a)), ("One two ", false));
+            wt_undo(a);
+            assert_eq!((text(a).as_str(), wt_changed(a)), ("One two 3", true));
+            wt_redo(a);
+            assert_eq!((text(a).as_str(), wt_changed(a)), ("One two ", false));
+
+            // Which cell is chosen makes no difference, but a word in it does.
+            wt_insert_table(a, 1, 2, 2);
+            wt_saved(a);
+            wt_key(a, c("shift+Tab").as_ptr());
+            assert!(!wt_changed(a));
+            wt_type(a, c("cell").as_ptr());
+            assert!(wt_changed(a));
+            wt_undo(a);
+            assert!(!wt_changed(a));
+            // In WriteNow's habits the last step is left, which goes back and forth.
+            wt_set_habits(a, false);
+            assert_eq!(items(a), ("Undo Insert Table".into(), "Can't Redo".into()));
+            wt_undo(a);
+            assert_eq!(items(a), ("Redo Insert Table".into(), "Can't Redo".into()));
+            wt_redo(a);
+            assert_eq!(wt_chosen_cells(a), 0);
+            wt_undo(a);
+            assert!(!wt_changed(a));
+            wt_session_free(a);
         }
     }
 

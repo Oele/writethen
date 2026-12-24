@@ -67,3 +67,21 @@ WriteThen copies what WriteNow 4.0.2 does, also where that is unusual. The cases
 | When a line higher than about 100 points, of large letters or with a wide line spacing, goes to the next page, lines after it can be beyond the paper's end and lost (P18 mid, tall, taller). | The page ends earlier, and every line is on paper. |
 | Text behind a page break is neither shown nor printed when a footnote before it goes on for pages after its reference's (P18 hugebreak, twice). | It is shown and printed after the note's end. |
 | A drag held above or below the window scrolls as fast as the Mac can (M4 scroll). | It scrolls 36 points twenty times a second. |
+
+## The habits of today
+
+*Classic* has WriteNow's habits, also where nobody has them any more. *Modern* is to have those of today's programs in the cases below; the specification stays about WriteNow. A session of the core has WriteNow's until a shell chooses the others (`wt_set_habits`), which it can do at any time: the text, the selection and what the window shows stay as they are, and of the steps for Undo the last one stays, or, if it was undone, the first that Redo would do. No shell chooses them yet.
+
+| WriteNow | Today |
+|---|---|
+| Undo takes back the last step, and then becomes Redo, which does it again ([editing.md](../spec/editing.md)). | Undo takes back one step after the other, at least the last thousand unless they changed very much (see below), and Redo does them again, the last one undone first. A new change ends what could be redone. |
+| All typing and deleting between two moves of the insertion point is one step. | A step is about a word with the spaces after it, or, when deleting backwards, before it. Return is one of its own. So are deleting after typing and typing after deleting. A text without spaces is parted after 20 characters. |
+| A soft hyphen, a page number and a break become part of what is typed around them. Several alignments by key are one step, and so is all that is done with the ruler while it is active. | Each command is a step. What a held spacing button does is one. |
+| Copy is a step. Undo after Copy or Cut brings back what was on the clipboard. | Copy is none, and what was copied or cut last stays on the clipboard. |
+| Ticking *Even* or *Odd* over a header is no step (V10 boxundo). | It is one. |
+| Redo selects what was selected when the step was undone. The window goes back to where it was when the step began. | Undo and Redo put the insertion point where it was just before the step or just after it, in the view it was made in. The window moves only if that does not show. |
+| A command that changes nothing is a step. | It is none, and what could be redone still can. |
+
+The steps share what they have in common with each other and with the text. What only they still have may take 64 MB; then the oldest ones go, but never the last. In 300 pages 600 words typed here and there took less than 1 MB, and changes of all of the text 1.5 MB each, so that 44 of those are kept. A letter takes as long as in WriteNow's habits (`core/examples/wnspeed.rs`).
+
+A document that Undo or Redo has brought back to what was saved has no changes, in both habits (`wt_changed`), and the copy that is kept for a crash is made as before. Which cells of a table are chosen makes no difference there, though it is in the file.

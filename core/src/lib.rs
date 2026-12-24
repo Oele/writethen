@@ -21,6 +21,8 @@ pub mod pict;
 pub mod place;
 pub mod preview;
 pub mod print;
+#[cfg(test)]
+mod random;
 pub mod rtf;
 pub mod rtf_read;
 pub mod ruler;

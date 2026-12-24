@@ -1,6 +1,6 @@
 //! wnspeed PAGES [OUT]: how long the core takes over what people do in a document of that many pages,
 //! made up of paragraphs with styles, notes, tables and pictures, and how much memory. OUT gets the
-//! document, to open it in the shells.
+//! document, to open it in the shells. With WNSPEED_TODAY=1 in today's habits, with many steps to undo.
 
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -10,7 +10,7 @@ use writethen_core::document::{Document, Paragraph, Story, special};
 use writethen_core::format::{Alignment, CharFormat, ParaFormat, VerticalPosition};
 use writethen_core::graphic::Graphic;
 use writethen_core::layout::Metrics;
-use writethen_core::session::{Session, StyleCommand, ViewKind};
+use writethen_core::session::{Habits, Session, StyleCommand, ViewKind};
 use writethen_core::table::{self, Format};
 use writethen_core::{wn, wn_write};
 
@@ -166,6 +166,10 @@ fn main() {
     drop(view);
     let s = &mut session;
     s.window_height = 700.0;
+    let today = std::env::var_os("WNSPEED_TODAY").is_some();
+    if today {
+        s.set_habits(Habits::Today);
+    }
 
     let go = |s: &mut Session<Rough>, p: usize| {
         let top = s.page_view().pages[p];
@@ -222,6 +226,25 @@ fn main() {
             1000.0 * from.elapsed().as_secs_f64(),
             memory("VmRSS")
         );
+    }
+    if today {
+        let steps = |s: &Session<Rough>| {
+            let [undo, redo] = s.steps();
+            println!("{undo} steps to undo, {redo} to redo; {} MB", memory("VmRSS"));
+        };
+        steps(s);
+        time("a word somewhere", 600, s, |s, k| {
+            if k % 5 == 0 {
+                go(s, k * 7 % pages);
+            }
+            s.type_text("n ");
+        });
+        steps(s);
+        time("undoing them", 600, s, |s, _| s.undo());
+        time("doing them again", 600, s, |s, _| s.redo());
+        s.key("alt+a").expect("a key");
+        time("bold for all, 20 times", 20, s, |s, _| s.style(StyleCommand::Bold));
+        steps(s);
     }
     println!("at most {} MB", memory("VmHWM"));
 }

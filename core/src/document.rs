@@ -1,6 +1,7 @@
 //! The document: stories (the main text, headers, footers, footnotes), each a list of
 //! paragraphs with their text, runs of character formatting and ruler.
 
+use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::{Deref, DerefMut, Range, RangeInclusive};
 use std::sync::{Arc, OnceLock};
@@ -333,6 +334,23 @@ impl Paragraph {
     /// are the same it may say no.
     pub fn is_copy_of(&self, other: &Paragraph) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    /// About how many bytes it takes, with its cells and pictures, but for what is among the `known` ones, to
+    /// which it adds what it has.
+    pub(crate) fn room(&self, known: &mut HashSet<*const ()>) -> usize {
+        if !known.insert(Arc::as_ptr(&self.0).cast()) {
+            return 0;
+        }
+        let mut room = size_of::<Shared>() + self.text.len() + self.runs.len() * size_of::<Run>();
+        for graphic in self.runs.iter().filter_map(|run| run.graphic.as_ref()) {
+            let pict = graphic.shared_pict();
+            room += if known.insert(pict.as_ptr().cast()) { pict.len() } else { 0 };
+        }
+        for cell in self.table_before.iter().flat_map(|table| &table.cells) {
+            room += size_of::<Cell>() + cell.story.paragraphs.iter().map(|p| p.room(known)).sum::<usize>();
+        }
+        room
     }
 
     /// Takes out the markers that bring in a header, a footer or a note.
@@ -1355,6 +1373,23 @@ impl PartialEq for Document {
 }
 
 impl Eq for Document {}
+
+impl Document {
+    /// The document without which cells are chosen in its tables. That is in the file, but a click changes it.
+    pub fn unchosen(&self) -> Document {
+        let mut doc = self.clone();
+        let bands = doc.headers.iter_mut().chain(&mut doc.footers);
+        let stories = bands.chain(&mut doc.footnotes).chain([&mut doc.body]);
+        for p in stories.flat_map(|s| &mut s.paragraphs) {
+            // Only a paragraph that is changed is no copy any more.
+            if p.table_before.as_ref().is_some_and(|table| table.cells.iter().any(Cell::is_chosen)) {
+                let cells = p.table_before.iter_mut().flat_map(|table| &mut table.cells);
+                cells.for_each(|cell| cell.format.state = 0);
+            }
+        }
+        doc
+    }
+}
 
 /// How many markers of each kind a text holds, or how many come before a place in it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

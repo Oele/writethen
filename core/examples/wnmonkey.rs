@@ -2,7 +2,8 @@
 //! keys, clicks, drags, styles, breaks, notes, headers, tables, pictures and horizontal lines. After
 //! every step the view is made, and what the session keeps for it must be what it would be anew; every few
 //! steps all of the document must be on its printed pages, and it must be the same after being written and
-//! read, and after Undo and Redo. Says what went wrong with which seed and the steps before it, and then ends
+//! read, and after Undo and Redo; every second session is in today's habits, and is undone and done again from
+//! one end to the other. Says what went wrong with which seed and the steps before it, and then ends
 //! with an error; a step that takes more than ten seconds is told and ends it at once. Run that seed again
 //! with `wnmonkey 1 STEPS SEED`; with WNMONKEY_TRACE=1 it says each step.
 
@@ -10,464 +11,23 @@ use std::panic;
 use std::sync::{Arc, Mutex};
 
 use writethen_core::cluster::is_edge;
-use writethen_core::document::{Break, Document, Paper, Story};
-use writethen_core::find::FindOptions;
-use writethen_core::format::{Alignment, Rgb};
-use writethen_core::graphic::{Graphic, HorizontalLine};
+use writethen_core::document::{Break, Document, Story};
 use writethen_core::layout::ScreenMetrics;
 use writethen_core::navigate::Selection;
-use writethen_core::paginate;
-use writethen_core::session::{Case, Session, StyleCommand, TableItem, ViewKind};
+use writethen_core::session::{Habits, Session};
 use writethen_core::spelling::Words;
-use writethen_core::table::line;
-use writethen_core::units::Twips;
-use writethen_core::wn2;
+use writethen_core::{
+    document, find, format, graphic, layout, navigate, paginate, print, ruler, session, table, units, wn2,
+};
 
+use random::{Numbers, Trail, parted, step};
+
+#[path = "../src/random.rs"]
+mod random;
 #[path = "../src/watch.rs"]
 mod watch;
 
 static PLACE: Mutex<String> = Mutex::new(String::new());
-
-/// A small generator of the same numbers every run (xorshift).
-struct Numbers {
-    state: u64,
-    /// A document to put in the text later.
-    kept: Document,
-    /// What Revert goes back to.
-    saved: Option<(Document, Selection)>,
-}
-
-impl Numbers {
-    fn next(&mut self, below: usize) -> usize {
-        self.state ^= self.state << 13;
-        self.state ^= self.state >> 7;
-        self.state ^= self.state << 17;
-        (self.state % below.max(1) as u64) as usize
-    }
-
-    fn of<T: Copy>(&mut self, list: &[T]) -> T {
-        list[self.next(list.len())]
-    }
-}
-
-const KEYS: [&str; 36] = [
-    "Return",
-    "BackSpace",
-    "Delete",
-    "Tab",
-    "shift+Tab",
-    "Left",
-    "Right",
-    "Up",
-    "Down",
-    "alt+Left",
-    "alt+Right",
-    "alt+Up",
-    "alt+Down",
-    "super+Left",
-    "super+Right",
-    "super+Up",
-    "super+Down",
-    "shift+Left",
-    "shift+Right",
-    "shift+Up",
-    "shift+Down",
-    "shift+alt+Left",
-    "shift+alt+Right",
-    "shift+super+Left",
-    "shift+super+Right",
-    "super+BackSpace",
-    "alt+a",
-    "alt+b",
-    "alt+i",
-    "alt+h",
-    "alt+l",
-    "alt+x",
-    "alt+c",
-    "alt+v",
-    "alt+z",
-    "alt+period",
-];
-const WORDS: [&str; 20] = [
-    "a",
-    "→",
-    "Łódź ? ",
-    "Привет 😀",
-    " ",
-    "Alpha bravo ",
-    "\"quoted\"",
-    "x-y",
-    "caf\u{e9}",
-    "supercalifragilistic ",
-    "1.5",
-    "the quick brown fox jumps ",
-    // What is one character for a reader and several for Unicode, and parts of such.
-    "👨\u{200d}👩\u{200d}👧",
-    "🇳🇱🇧🇪",
-    "👍🏽 x\u{301}y",
-    "\u{1112}\u{1161}\u{11ab}",
-    "\u{301}",
-    "\u{200d}",
-    "👩",
-    "🇳",
-];
-
-fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
-    let (x, y) = (n.next(620) as f64, n.next(900) as f64);
-    match n.next(65) {
-        0..=9 => {
-            let word = n.of(&WORDS);
-            // Now and then as a leader: before Tab is let go.
-            if n.next(8) == 0 {
-                let _ = s.key("Tab");
-                s.tab_held = true;
-            }
-            s.type_text(word);
-            let held = std::mem::take(&mut s.tab_held);
-            format!("type {word:?}{}", if held { " while Tab is held" } else { "" })
-        }
-        10..=19 => {
-            let key = n.of(&KEYS);
-            let _ = s.key(key);
-            format!("key {key}")
-        }
-        63 | 64 => {
-            // A screen reader puts the insertion point somewhere, or selects.
-            let count = s.reading().text.encode_utf16().count();
-            let (start, end) = (n.next(count + 2), n.next(count + 2));
-            let end = if n.next(2) == 0 { start } else { end.max(start) };
-            s.read_at(start..end, n.next(2) == 0);
-            format!("read at {start} to {end}")
-        }
-        20..=22 => {
-            let count = 1 + n.next(3) as u8;
-            s.click_view(x, y, count);
-            format!("click {x} {y} {count}")
-        }
-        23..=24 => {
-            // A drag, or with the button up a Shift-click.
-            let up = n.next(2) == 0;
-            if up {
-                s.release();
-            }
-            s.extend_view(x, y);
-            format!("extend {x} {y} {up}")
-        }
-        25 => {
-            let command = n.of(&[
-                StyleCommand::Plain,
-                StyleCommand::Bold,
-                StyleCommand::Superscript,
-                StyleCommand::Subscript,
-                StyleCommand::NoScript,
-            ]);
-            s.style(command);
-            format!("style {command:?}")
-        }
-        26 => {
-            let size = n.of(&[9, 12, 24, 72]);
-            s.size(size);
-            format!("size {size}")
-        }
-        27 => {
-            let kind = n.of(&[Break::Page, Break::Column]);
-            s.insert_break(kind);
-            format!("break {kind:?}")
-        }
-        28 => {
-            let keep = n.next(2) == 0;
-            s.keep_on_page(keep);
-            format!("keep {keep}")
-        }
-        29 => {
-            s.insert_footnote();
-            "footnote".to_owned()
-        }
-        30 => {
-            let footer = n.next(2) == 0;
-            s.insert_header_footer(footer);
-            format!("header/footer {footer}")
-        }
-        31 => {
-            let kind = n.of(&[
-                ViewKind::Document,
-                ViewKind::HeaderFooter,
-                ViewKind::HeaderFooter,
-                ViewKind::Footnotes,
-            ]);
-            s.show(kind);
-            format!("show {kind:?}")
-        }
-        32 | 33 => {
-            let (format, columns, rows) = (1 + n.next(8) as u8, 1 + n.next(4), 1 + n.next(4));
-            s.insert_table_with(format, columns, rows);
-            format!("table {format} {columns} {rows}")
-        }
-        34 | 35 => {
-            let tool = 1 + n.next(7) as i32;
-            format!("tool {tool} {:?}", s.table_tool(tool))
-        }
-        36 => {
-            s.fill_cells(Rgb { red: 0x4444, green: 0, blue: 0 });
-            "fill".to_owned()
-        }
-        37 => {
-            let styles = std::array::from_fn(|_| (n.next(2) == 0).then(|| n.of(&line::STYLES)));
-            s.set_borders(styles);
-            format!("borders {styles:?}")
-        }
-        38 => {
-            s.change_case(Case::Upper);
-            "case".to_owned()
-        }
-        39 => match s.table_item() {
-            TableItem::FromText => {
-                let format = 1 + n.next(8) as u8;
-                s.text_to_table(format);
-                format!("text to table {format}")
-            }
-            item => {
-                s.table_to_text();
-                format!("table to text {item:?}")
-            }
-        },
-        40 => {
-            s.clear();
-            "clear".to_owned()
-        }
-        41 => {
-            let (width, height) = (1 + n.next(700), 1 + n.next(120));
-            let rgba = vec![90; 4 * width * height];
-            let points = (width as u16, height as u16);
-            s.insert_graphic(Graphic::from_rgba(width, height, &rgba, points).expect("a picture"));
-            format!("picture {width} {height}")
-        }
-        42 => {
-            s.line = HorizontalLine {
-                line: n.next(usize::from(HorizontalLine::LINES)) as u8,
-                fill: n.next(usize::from(HorizontalLine::FILLS)) as u8,
-            };
-            s.insert_horizontal_line();
-            format!("line {:?}", s.line)
-        }
-        43 | 44 => {
-            // A double click on a picture, and a drag of one of its handles.
-            let view = s.view();
-            let pictures: Vec<(f64, f64)> = view
-                .lines
-                .iter()
-                .flat_map(|l| l.pieces.iter().map(move |p| (l, p)))
-                .filter(|(_, p)| p.graphic.is_some())
-                .map(|(l, p)| (p.x + 1.0, l.top + l.baseline - 2.0))
-                .collect();
-            if pictures.is_empty() {
-                return "no picture".to_owned();
-            }
-            let (x, y) = n.of(&pictures);
-            s.click_view(x, y, 2);
-            s.release();
-            let Some(chosen) = s.view().chosen else { return format!("double click {x} {y}") };
-            let (handle, at) = chosen.handles[n.next(chosen.handles.len())];
-            let (x, y) = if n.next(4) == 0 { (x, y) } else { (at.x + 4.0, at.y + 4.0) };
-            let (dx, dy) = (n.next(300) as f64 - 150.0, n.next(300) as f64 - 150.0);
-            s.click_view(x, y, 1);
-            s.extend_view(x + dx, y + dy);
-            s.release();
-            format!("scale {handle:?} from {x} {y} by {dx} {dy}")
-        }
-        45 | 46 => {
-            let o = FindOptions {
-                backward: n.next(3) == 0,
-                wrap_around: n.next(2) == 0,
-                whole_word: n.next(3) == 0,
-                match_case: n.next(3) == 0,
-            };
-            s.find.options = o;
-            s.find.find_text = n.of(&["a", "alpha", "the", "E", "x-y", " ", ""]).to_owned();
-            s.find.replace_text = n.of(&["", "b", "alpha beta", "caf\u{e9}"]).to_owned();
-            let action = n.next(4);
-            match action {
-                0 | 1 => s.find_next(),
-                2 => s.replace(),
-                _ => s.replace_all(),
-            }
-            format!("find {action} {:?} for {:?} {o:?}", s.find.replace_text, s.find.find_text)
-        }
-        47 => {
-            let (across, down) = n.of(&[(612.0, 792.0), (595.0, 842.0), (842.0, 595.0), (499.0, 708.0)]);
-            let mut setup = s.page_setup();
-            let paper = &mut setup.paper;
-            *paper = Paper { columns: paper.columns, ..Paper::of_size(across, down, 100).expect("a size") };
-            paper.binding = [Twips::points(n.of(&[0, 18, 72])), Twips::points(n.of(&[0, 36]))];
-            paper.width = Twips(paper.width.0 - paper.binding[0].0 - paper.binding[1].0);
-            paper.alternate = n.next(2) == 0;
-            paper.fixed_bands = n.next(3) == 0;
-            paper.fractional = n.next(2) == 0;
-            if paper.fixed_bands {
-                (paper.header, paper.footer) =
-                    (Twips::points(n.of(&[20, 108])), Twips::points(n.of(&[0, 36])));
-            }
-            paper.columns = n.of(&[1, 1, 2, 3]);
-            paper.wrap = Twips::points(n.of(&[6, 24, 64]));
-            setup.numbering.first_page = n.next(9) as u16;
-            let taken = s.set_page_setup(setup);
-            let _ = writethen_core::print::print(&s.document(), s.metrics());
-            format!("page setup {setup:?} {taken}")
-        }
-        48..=50 => define_style(s, n),
-        51 => {
-            let numbers: Vec<u8> = s.styles().numbers().collect();
-            let number = n.of(&numbers);
-            s.apply_paragraph_style(number);
-            format!("paragraph style {number}")
-        }
-        52 => {
-            let menu = s.character_styles_menu();
-            let number = menu[n.next(menu.len())].0;
-            s.apply_character_style(number);
-            format!("character style {number}")
-        }
-        53 => {
-            let which = n.next(3);
-            match which {
-                0 => s.add_to_style(),
-                1 => s.remove_paragraph_changes(),
-                _ => s.remove_character_changes(),
-            }
-            format!("add to style or remove {which}")
-        }
-        56 => {
-            s.open_spelling();
-            s.check_spelling();
-            let guess = n.next(3);
-            s.use_guess(guess);
-            format!("check spelling, guess {guess}")
-        }
-        57 => {
-            match n.next(3) {
-                0 => s.ignore_word(),
-                1 => s.learn_word(),
-                _ => s.forget_word(),
-            }
-            "ignore, learn or forget".to_owned()
-        }
-        54 if n.next(3) == 0 => {
-            s.import_styles(&n.kept.styles);
-            format!("import {} styles", n.kept.styles.numbers().count())
-        }
-        54 => {
-            s.insert_document(n.kept.clone());
-            format!("insert document of {} paragraphs", n.kept.body.paragraphs.len())
-        }
-        55 => {
-            n.kept = s.document();
-            n.kept.body.paragraphs.truncate(12);
-            // Now and then with styles that the document it goes into does not have.
-            for number in n.kept.styles.numbers().skip(7).collect::<Vec<_>>() {
-                if n.next(2) == 0
-                    && let Some(style) = n.kept.styles.get_mut(number)
-                {
-                    style.name.push('x');
-                }
-            }
-            "keep document".to_owned()
-        }
-        58 => {
-            s.set_clipboard_text("One\r\ntwo\t\u{e000}three\n\n");
-            s.paste();
-            "paste another program's text".to_owned()
-        }
-        // Copied and pasted as if from another document: from the kept one, or from this one.
-        59 => {
-            let mut other = Session::open(n.kept.clone(), s.metrics());
-            other.key("alt+a").unwrap();
-            other.copy();
-            let done = other.clipboard().is_some_and(|c| s.set_clipboard(&c));
-            s.paste();
-            format!("paste the kept document {done}")
-        }
-        60 => {
-            s.copy();
-            let done = s.clipboard().is_some_and(|c| s.set_clipboard(&c));
-            let _ = (s.clipboard_rtf(&|_| None), s.clipboard_picture(), s.clipboard_text());
-            let _ = s.clipboard_rtfd(&|_| Some("Picture 1.png".into()));
-            s.paste();
-            format!("copy and paste as another document {done}")
-        }
-        61 => match (n.next(3), n.saved.clone()) {
-            (0, Some((saved, at))) => {
-                s.revert(saved, at);
-                "revert".to_owned()
-            }
-            _ => {
-                n.saved = Some((s.document(), s.main_place()));
-                "save".to_owned()
-            }
-        },
-        _ => {
-            s.undo();
-            "undo".to_owned()
-        }
-    }
-}
-
-/// A new style or an edited one, defined in its dialog, or a style deleted.
-fn define_style(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
-    let mut done = Vec::new();
-    let kind = n.next(4);
-    match kind {
-        0 => s.new_paragraph_style(),
-        1 => s.new_character_style(),
-        _ => {
-            s.edit_delete_style();
-            let rows: Vec<u8> = s.style_list_rows().into_iter().flatten().collect();
-            let number = n.of(&rows);
-            s.select_listed_style(number);
-            done.push(format!("style {number}"));
-            if kind == 2 && s.listed_style_deletable() {
-                s.delete_listed_style();
-                return format!("delete {}", done[0]);
-            }
-            s.edit_listed_style();
-        }
-    }
-    for k in 0..n.next(6) {
-        let what = n.next(8);
-        match what {
-            0 => s.size(n.of(&[9, 24])),
-            1 => s.style(n.of(&[StyleCommand::Bold, StyleCommand::Italic, StyleCommand::Strike])),
-            2 => s.toggle_affects(n.next(11)),
-            3 => s.set_transparent(n.next(2) == 0),
-            4 => {
-                let to = n.of(&[Alignment::Center, Alignment::Right]);
-                s.change_ruler(
-                    writethen_core::ruler::Change::Align(to),
-                    writethen_core::ruler::DragKey::None,
-                );
-            }
-            5 => {
-                let kind = s.style_dialog.as_ref().map(|d| d.kind);
-                let own = |s: &Session<&ScreenMetrics>, k: u8| s.styles().get(k).map(|s| s.kind) == kind;
-                let bases: Vec<u8> = std::iter::once(0)
-                    .chain(s.style_list_rows().into_iter().flatten().filter(|&k| own(s, k)))
-                    .filter(|&k| !matches!(k, 5 | 6))
-                    .collect();
-                s.choose_base(n.of(&bases));
-            }
-            6 => {
-                let numbers: Vec<u8> = s.styles().numbers().chain([0]).collect();
-                s.choose_next(n.of(&numbers));
-            }
-            // Now and then with a name that another has.
-            _ => s.name_style(&format!("Style {}", n.next(if k > 3 { 2 } else { 1000 }))),
-        }
-        done.push(what.to_string());
-    }
-    let lines = s.style_definition().len();
-    let key = n.of(&["Return", "Return", "Return", "alt+period"]);
-    let _ = s.key(key);
-    format!("define {kind} {} {lines} {key}", done.join(" "))
-}
 
 /// What a screen reader is given goes round the selection, and the text it is told is selected is that.
 fn check_reading(s: &Session<&ScreenMetrics>) {
@@ -618,16 +178,6 @@ fn selection_in_text(s: &Session<&ScreenMetrics>) -> Result<(), String> {
     Ok(())
 }
 
-/// The document without which cells are chosen, which Undo need not put back.
-fn unchosen(mut doc: Document) -> Document {
-    let bands = doc.headers.iter_mut().chain(&mut doc.footers);
-    let stories = bands.chain(&mut doc.footnotes).chain([&mut doc.body]);
-    for table in stories.flat_map(|s| &mut s.paragraphs).filter_map(|p| p.table_before.as_deref_mut()) {
-        table.cells.iter_mut().for_each(|c| c.format.state = 0);
-    }
-    doc
-}
-
 /// The first place where two documents' descriptions differ.
 fn differ(a: &Document, b: &Document) -> Option<String> {
     // The first header and footer are those of a document without any, which a file always has.
@@ -651,13 +201,7 @@ fn differ(a: &Document, b: &Document) -> Option<String> {
         }
         format!("{body:?} {:?} {} {}", d.footnotes, own(&d.headers), own(&d.footers))
     };
-    let (a, b) = (all(a), all(b));
-    let at = a.bytes().zip(b.bytes()).position(|(a, b)| a != b).or((a.len() != b.len()).then_some(0))?;
-    let cut = |s: &str| {
-        let bytes = &s.as_bytes()[at.saturating_sub(300).min(s.len())..(at + 100).min(s.len())];
-        String::from_utf8_lossy(bytes).into_owned()
-    };
-    Some(format!("\n    {}\n    {}", cut(&a), cut(&b)))
+    parted(&all(a), &all(b))
 }
 
 fn main() {
@@ -681,19 +225,25 @@ fn main() {
     let watch = watch::Watch::new(std::time::Duration::from_secs(10));
     let mut wrong = 0;
     for seed in first..first + seeds {
-        let mut numbers = Numbers {
-            state: (seed as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1,
-            kept: Document::from_text("Kept\rtext", false),
-            saved: None,
-        };
+        let mut numbers = Numbers::new(seed as u64);
         let mut log: Vec<String> = Vec::new();
         let mut session = Session::new(&metrics);
         session.set_words(words.clone());
+        // Every second one in today's habits, where each step is one of many to undo.
+        let today = seed % 2 == 0;
+        if today {
+            session.set_habits(Habits::Today);
+        }
+        let mut trail = Trail::default();
         let outcome = panic::catch_unwind(panic::AssertUnwindSafe(|| {
             for k in 0..steps {
                 watch.on(format!("seed {seed}, step {k}, after {:?}", log.last()));
                 log.push("?".to_owned());
-                let done = step(&mut session, &mut numbers);
+                let done = if today {
+                    trail.follow(&mut session, |s| step(s, &mut numbers))?
+                } else {
+                    step(&mut session, &mut numbers)
+                };
                 *log.last_mut().unwrap() = done;
                 if trace {
                     let (a, b) = (session.selection.anchor, session.selection.active);
@@ -722,17 +272,20 @@ fn main() {
                     }
                     round_trip(&doc, &metrics)?;
                     place_comes_back(&session, &metrics)?;
+                    if today {
+                        continue;
+                    }
                     log.push("undo, redo".to_owned());
                     session.undo();
                     selection_in_text(&session)?;
                     session.undo();
                     selection_in_text(&session)?;
-                    if let Some(d) = differ(&unchosen(doc), &unchosen(session.document())) {
+                    if let Some(d) = differ(&doc.unchosen(), &session.document().unchosen()) {
                         return Err(format!("Undo and Redo: {d}"));
                     }
                 }
             }
-            Ok(())
+            if today { trail.back_and_on(&mut session) } else { Ok(()) }
         }));
         let what = match outcome {
             Ok(Ok(())) => continue,

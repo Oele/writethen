@@ -238,6 +238,18 @@ uint32_t wt_selection_page(WtSession *session);
    "y":…,"width":…,"height":…}], y from the line's top too: a space's one-pixel dot, a tab's bracket open at the top (in
    50 % grey), a paragraph end's bent arrow pointing left (9 by 8). */
 char *wt_undo_item(WtSession *session);
+/* Whose habits the session has: WriteNow's at first, with one step to undo and to redo in turns, or, with
+   `today`, those of today (docs/deviations.md, "The habits of today"): many steps to undo and to redo. It
+   can be changed at any time, and changes nothing in the document, the selection or the window; of the
+   steps only the last one stays.
+   wt_undo takes back the step that wt_undo_item names ("Undo Typing"), as "alt+z" through wt_key does, and
+   wt_redo, in today's habits only, does the one again that wt_redo_item names ("Redo Typing"); "Can't Undo"
+   and "Can't Redo" are to be dimmed. In today's habits Copy is no step, and Undo of a Cut leaves on the
+   clipboard what was cut. Both show what they changed, in the view it was made in. */
+void wt_set_habits(WtSession *session, bool today);
+void wt_undo(WtSession *session);
+char *wt_redo_item(WtSession *session);
+void wt_redo(WtSession *session);
 /* The titles of the menu items that are dimmed as things are, ["Cut",…], by WriteNow's names; their
    keys do nothing either. */
 char *wt_dimmed_json(WtSession *session);
@@ -410,7 +422,7 @@ typedef struct {
     uint32_t alternate;                 /* the binding margins' Alternate */
     uint32_t fractional;                /* Fractional Widths */
     uint32_t ruler;                     /* Ruler Reduction, percent, 25 to 400; another one takes
-                                           all rulers along and drops the step to undo */
+                                           all rulers along */
 } WtPageSetup;
 void wt_page_setup(WtSession *session, WtPageSetup *setup);
 /* OK in the dialog: 0, or -1 if a setting cannot be; nothing changes then. A changed wrap factor
@@ -443,7 +455,8 @@ void wt_string_free(char *s);
 
 /* The document as WriteNow 4 bytes, or as WriteNow 2.2 or MacWrite ones, which keep less (NULL if it
    is too long for those); give them back with wt_bytes_free. wt_changed: whether the document is
-   another than when it was made, opened or last given to wt_saved.
+   another than when it was made, opened or last given to wt_saved; it is not when Undo or Redo has
+   brought back what it was then.
    wt_default_document: the WriteNow 4 bytes with the place of the selection, for File > Save As
    Default Document; the shell keeps them and gives them to wt_session_new_from for every new
    document.

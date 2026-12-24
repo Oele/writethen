@@ -7,9 +7,7 @@ use std::sync::Arc;
 
 use crate::cluster::{self, clusters, compose};
 use crate::definition::Definition;
-use crate::document::{
-    Attached, Break, Document, Marks, Numbering, Pages, Paper, Paragraph, Position, Story, special,
-};
+use crate::document::{Attached, Break, Document, Marks, Pages, Paper, Paragraph, Position, Story, special};
 use crate::find::{self, FindOptions, Place};
 use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind, Underline, VerticalPosition,
@@ -23,10 +21,14 @@ use crate::screen::{self, Beside, BlockKind, PageView, Stack};
 use crate::spelling::{self, Words};
 use crate::style::{self, Style, StyleKind, StyleSheet};
 use crate::units::Twips;
+use history::{History, Typed};
 use kept::Kept;
 
 mod clipboard;
 mod export;
+mod history;
+#[cfg(test)]
+mod history_tests;
 mod kept;
 mod menus;
 #[cfg(test)]
@@ -35,6 +37,7 @@ mod pointed;
 mod reader;
 mod window;
 
+pub use history::Habits;
 pub use kept::Work;
 pub use reader::Reading;
 
@@ -195,8 +198,9 @@ pub struct Session<M: Metrics> {
     ruler: Option<std::ops::RangeInclusive<usize>>,
     /// The "Line spacing:" dialog a click on the active ruler's value opens: what is typed.
     spacing_dialog: Option<String>,
-    /// The one step Undo can take back, or put back after it was undone (spec/editing.md).
-    undo: Option<UndoStep>,
+    habits: Habits,
+    /// What Undo can take back, and what was undone.
+    history: History,
     /// Whether the next typed character continues the Typing step: true until the selection
     /// is moved or another command runs.
     typing_open: bool,
@@ -478,6 +482,17 @@ impl Stories {
             footer_pages: doc.footer_pages.clone(),
         }
     }
+
+    fn are_of(&self, doc: &Document) -> bool {
+        let Stories { headers, footers, footnotes, header_pages, footer_pages } = self;
+        (headers, footers, footnotes) == (&doc.headers, &doc.footers, &doc.footnotes)
+            && (header_pages, footer_pages) == (&doc.header_pages, &doc.footer_pages)
+    }
+
+    fn put_in(self, doc: &mut Document) {
+        (doc.headers, doc.footers, doc.footnotes) = (self.headers, self.footers, self.footnotes);
+        (doc.header_pages, doc.footer_pages) = (self.header_pages, self.footer_pages);
+    }
 }
 
 /// Where a selection that goes from one header, footer or note into another began (SA1). The session's
@@ -488,41 +503,6 @@ struct Across {
     anchor: Position,
     /// The story being edited and the selection in it: with another one there it is over.
     with: (Part, Selection),
-}
-
-/// All of the document that a step may change, and where the insertion point is: a step undone from
-/// another story or view goes back to its own (T17, E11).
-struct Snapshot {
-    story: Story,
-    selection: Selection,
-    across: Option<Across>,
-    target: Part,
-    /// The stories besides the one in `story`.
-    body: Story,
-    stories: Stories,
-    view: ViewKind,
-    /// The main text's selection, part and scroll while another view shows.
-    main: (Selection, Part, f64),
-    /// The header's and the footer's height, which follow what is typed in them (HB1 undone).
-    bands: [Twips; 2],
-    /// For a step that changes the styles: them.
-    styles: Option<StyleSheet>,
-    /// For a step that changes Page Setup too: it does, and Revert.
-    setup: Option<(Paper, Numbering)>,
-    /// For Copy, a step too (US1 ncopy), and Cut: what was on the clipboard.
-    clipboard: Option<Option<Clip>>,
-}
-
-struct UndoStep {
-    /// What the Edit menu calls it: "Typing", "Style Change", "Cut", "Paste".
-    name: &'static str,
-    /// What ⌘Z exchanges the present state with: the one before the step, or, once undone, the one
-    /// it was undone in (E2 clickredo, undomove).
-    other: Snapshot,
-    undone: bool,
-    /// How far the window was scrolled when the step started, or when it was undone or redone
-    /// last: ⌘Z scrolls back there (K5 undo, undostay, redo).
-    scroll: f64,
 }
 
 /// Edit ▸ Change Case…: the dialog's three buttons.
@@ -612,7 +592,8 @@ impl<M: Metrics> Session<M> {
             metrics: Widths { metrics, fractional: paper.fractional },
             ruler: None,
             spacing_dialog: None,
-            undo: None,
+            habits: Habits::default(),
+            history: History::default(),
             typing_open: false,
             clipboard: None,
             copied_chars: None,
@@ -688,8 +669,8 @@ impl<M: Metrics> Session<M> {
         setup.paper.columns = setup.paper.columns.max(1);
         let before = self.paper;
         self.begin_styles("Page Setup");
-        if let Some(step) = &mut self.undo {
-            step.other.setup = Some((self.paper, self.rest.numbering));
+        if let Some(before) = self.history.before() {
+            before.setup = Some((self.paper, self.rest.numbering));
         }
         if !setup.paper.fixed_bands {
             (setup.paper.header, setup.paper.footer) = if before.fixed_bands {
@@ -719,6 +700,7 @@ impl<M: Metrics> Session<M> {
         if self.paper.column_width() < before.column_width() {
             self.alert = Some(NARROWER.to_owned());
         }
+        self.end_step();
         true
     }
 
@@ -1107,34 +1089,13 @@ impl<M: Metrics> Session<M> {
         if self.find.replace_focused { &mut self.find.replace_text } else { &mut self.find.find_text }
     }
 
-    fn snapshot(&self) -> Snapshot {
-        Snapshot {
-            story: self.story.clone(),
-            selection: self.selection,
-            across: self.across,
-            target: self.target,
-            body: self.rest.body.clone(),
-            stories: Stories::of(&self.rest),
-            view: self.view_kind,
-            main: (self.main_selection, self.main_part, self.main_scroll),
-            bands: [self.paper.header, self.paper.footer],
-            styles: None,
-            setup: None,
-            clipboard: None,
-        }
-    }
-
-    /// Starts an undoable step with what is there now as the state Undo goes back to.
-    fn begin(&mut self, name: &'static str) {
-        // An alert still unanswered was about what the text was before.
-        (self.alert, self.pending) = (None, None);
-        self.undo = Some(UndoStep { name, other: self.snapshot(), undone: false, scroll: self.scroll });
-        self.typing_open = false;
-        self.note_needs();
-    }
-
     /// The end of a step: tables, headers and the window follow what it did.
     fn finish(&mut self) {
+        self.fit_all();
+        self.end_step();
+    }
+
+    fn fit_all(&mut self) {
         self.settle();
         if matches!(self.target, Part::Cell(..)) {
             let before = std::mem::take(&mut self.needs);
@@ -1150,11 +1111,9 @@ impl<M: Metrics> Session<M> {
             homes.iter().any(|h| matches!(h, Home::Header(_))),
             homes.iter().any(|h| matches!(h, Home::Footer(_))),
         ];
-        let other = self.undo.as_ref().map(|step| &step.other.stories);
-        let came =
-            |now: &Vec<Story>, before: Option<&Vec<Story>>| before.is_some_and(|b| b.len() != now.len());
-        let headers = came(&self.rest.headers, other.map(|s| &s.headers));
-        let footers = came(&self.rest.footers, other.map(|s| &s.footers));
+        let now = [self.rest.headers.len(), self.rest.footers.len()];
+        let before = self.history.bands_before().unwrap_or(now);
+        let [headers, footers] = [now[0] != before[0], now[1] != before[1]];
         self.fit_bands(edited[0] || headers, edited[1] || footers);
         self.clicked = None;
         self.reveal(self.selection.start());
@@ -1179,102 +1138,10 @@ impl<M: Metrics> Session<M> {
             (edge(anchor, anchor >= active), edge(active, active >= anchor));
     }
 
-    /// Starts a step that changes the document's styles (ST8: Undo takes a new style away
-    /// again, and gives an edited or deleted one and the text in it back).
-    fn begin_styles(&mut self, name: &'static str) {
-        self.begin(name);
-        if let Some(step) = &mut self.undo {
-            step.other.styles = Some(self.rest.styles.clone());
-        }
-    }
-
-    /// Starts a Typing step unless the last step is one that typing may still continue: Typing, or a
-    /// soft hyphen, page number or break just put in, which becomes part of it (US1 bhyphen, bpagenum,
-    /// bbreak).
-    fn begin_typing(&mut self) {
-        match &mut self.undo {
-            Some(step) if self.typing_open && !step.undone => step.name = "Typing",
-            _ => self.begin("Typing"),
-        }
-        self.note_needs();
-    }
-
     /// Before an edit in a table: what its cells' texts need, so that [`Self::finish`] can tell
     /// which rows may shrink.
     fn note_needs(&mut self) {
         self.needs = self.edit_table(|t, m| crate::table::needs(t, m)).unwrap_or_default();
-    }
-
-    /// What is typed next is a step of its own. Saving, a dialog, also when it is cancelled, and
-    /// another window in front do that (US1 bsave, bcount, bsetup, bclip); what the shell does of
-    /// these it has to tell.
-    pub fn end_typing(&mut self) {
-        self.typing_open = false;
-    }
-
-    /// Gives the step of what was just typed another name; typing goes on with it.
-    fn name_typed(&mut self, name: &'static str) {
-        if let Some(step) = self.undo.as_mut().filter(|_| self.typing_open) {
-            step.name = name;
-        }
-    }
-
-    /// What the first item of the Edit menu says.
-    pub fn undo_item(&self) -> String {
-        match &self.undo {
-            None => "Can't Undo".to_owned(),
-            Some(step) => format!("{} {}", if step.undone { "Redo" } else { "Undo" }, step.name),
-        }
-    }
-
-    /// ⌘Z: takes the last step back, or puts it back after it was undone. What there is now and what
-    /// was then change places, the selection, the story and the view too: undoing typing leaves the
-    /// insertion point where the typing started, undoing a cut or a replacement selects the text
-    /// again, and redoing puts back the selection there was when it was undone (E2, T17, E11). Not
-    /// while a style's dialog or the list of styles is open, as in WriteNow (ST1b): what they show
-    /// may be gone then.
-    pub fn undo(&mut self) {
-        if self.style_dialog.is_some() || self.style_list.is_some() {
-            return;
-        }
-        let Some(mut step) = self.undo.take() else { return };
-        (self.alert, self.pending) = (None, None);
-        let mut now = self.snapshot();
-        now.styles = step.other.styles.is_some().then(|| self.rest.styles.clone());
-        now.setup = step.other.setup.is_some().then_some((self.paper, self.rest.numbering));
-        now.clipboard = step.other.clipboard.is_some().then(|| self.clipboard.clone());
-        let then = std::mem::replace(&mut step.other, now);
-        step.undone = !step.undone;
-        std::mem::swap(&mut self.scroll, &mut step.scroll);
-        self.undo = Some(step);
-        self.low = false;
-        (self.story, self.selection, self.target) = (then.story, then.selection, then.target);
-        self.across = then.across;
-        // What the palette's tools did to a table goes back with its text (T4c undo), and a
-        // table inserted goes (T5 undoinsert).
-        self.rest.body = then.body;
-        let (rest, s) = (&mut self.rest, then.stories);
-        (rest.headers, rest.footers, rest.footnotes) = (s.headers, s.footers, s.footnotes);
-        (rest.header_pages, rest.footer_pages) = (s.header_pages, s.footer_pages);
-        self.view_kind = then.view;
-        (self.main_selection, self.main_part, self.main_scroll) = then.main;
-        [self.paper.header, self.paper.footer] = then.bands; // HB1 undone, ST9 undobody, PR1 undo
-        if let Some((paper, numbering)) = then.setup {
-            if let Some(copied) = &mut self.copied_ruler {
-                crate::ruler::reduce(copied, self.paper.ruler, paper.ruler);
-            }
-            (self.paper, self.metrics.fractional, self.rest.numbering) = (paper, paper.fractional, numbering);
-        }
-        if let Some(clipboard) = then.clipboard {
-            self.clipboard = clipboard;
-        }
-        self.ruler = None; // R2 undotwo
-        self.clicked = None;
-        self.typing = None;
-        self.typing_open = false;
-        if let Some(styles) = then.styles {
-            self.rest.styles = styles;
-        }
     }
 
     /// Opens a document with its window where it was when it was saved (WP1): what it showed, the
@@ -1340,8 +1207,8 @@ impl<M: Metrics> Session<M> {
     /// with the selection `at` it had then. The view stays, if the document has one like it (B1 header).
     pub fn revert(&mut self, to: Document, at: Selection) {
         self.begin_styles("Revert");
-        if let Some(step) = &mut self.undo {
-            step.other.setup = Some((self.paper, self.rest.numbering));
+        if let Some(before) = self.history.before() {
+            before.setup = Some((self.paper, self.rest.numbering));
         }
         let view = self.view_kind;
         self.show(ViewKind::Document);
@@ -1357,8 +1224,9 @@ impl<M: Metrics> Session<M> {
         self.story = std::mem::take(&mut self.rest.body);
         self.select(at);
         (self.typing, self.ruler) = (None, None);
-        self.finish();
+        self.fit_all();
         self.show(view);
+        self.end_step();
     }
 
     /// The selection as a story of its own, for the clipboard.
@@ -1608,21 +1476,26 @@ impl<M: Metrics> Session<M> {
     }
 
     /// ⌘C: a step, which Undo takes back with the clipboard as it was (US1 ncopy, US4 copytwo).
-    /// With nothing selected it does nothing (US1 bcopy).
+    /// With nothing selected it does nothing (US1 bcopy). In today's habits it is no step.
     pub fn copy(&mut self) {
         let any = !self.selection.is_empty() || self.pieces().is_some();
         let copied = self.selected_cells().or_else(|| any.then(|| self.selected()));
         if let Some(copied) = copied {
-            self.begin("Copy");
+            if self.habits == Habits::WriteNow {
+                self.begin("Copy");
+            }
             self.put_on_clipboard(copied);
         }
     }
 
-    /// A step has started that Undo is to take back with the clipboard as it was: Copy, Cut.
+    /// A step has started that Undo is to take back with the clipboard as it was: Copy, Cut. In today's habits
+    /// what was copied last stays.
     fn put_on_clipboard(&mut self, clip: Clip) {
-        let before = self.clipboard.replace(clip);
-        if let Some(step) = &mut self.undo {
-            step.other.clipboard = Some(before);
+        let copied = self.clipboard.replace(clip);
+        if self.habits == Habits::WriteNow
+            && let Some(before) = self.history.before()
+        {
+            before.clipboard = Some(copied);
         }
     }
 
@@ -3146,10 +3019,12 @@ impl<M: Metrics> Session<M> {
 
     /// ⇧⌘L, ⇧⌘C, ⇧⌘R and ⇧⌘J, which only WriteNow's help tells of: another alignment for the
     /// paragraphs the selection touches, which are selected first. More of them in a row are one
-    /// step for Undo, which leaves the paragraphs selected (US1 ncenter, ncenterright; US4 align…).
+    /// step for Undo, which leaves the paragraphs selected (US1 ncenter, ncenterright; US4 align…); each is one
+    /// in today's habits.
     fn align_by_key(&mut self, alignment: Alignment) {
-        let open = self.aligned == Some(self.selection)
-            && self.undo.as_ref().is_some_and(|u| u.name == "Ruler Change" && !u.undone);
+        let open = self.habits == Habits::WriteNow
+            && self.aligned == Some(self.selection)
+            && self.history.last_is("Ruler Change");
         if !open {
             if self.chosen_cells() < 2 {
                 self.on_pieces(|s| s.select_paragraphs(s.ruler_paragraphs()));
@@ -3183,7 +3058,7 @@ impl<M: Metrics> Session<M> {
             return;
         }
         let open =
-            self.ruler.is_some() && self.undo.as_ref().is_some_and(|u| u.name == "Ruler Change" && !u.undone);
+            self.habits == Habits::WriteNow && self.ruler.is_some() && self.history.last_is("Ruler Change");
         if !open && !self.ruler_step {
             self.begin("Ruler Change");
         }
@@ -3222,7 +3097,9 @@ impl<M: Metrics> Session<M> {
         if going_on {
             self.ruler = Some(self.ruler_paragraphs());
         }
+        self.ruler_step = going_on && self.habits == Habits::Today && self.history.last_is("Ruler Change");
         self.change_ruler(crate::ruler::Change::SpaceBy(by), key);
+        self.ruler_step = false;
         self.ruler = active;
     }
 
@@ -4026,6 +3903,7 @@ impl<M: Metrics> Session<M> {
             self.retarget(Part::Cell(home, p, first));
             self.choose_cell();
             self.select_cell_text();
+            self.end_step();
             return;
         }
         let next = if back { c.checked_sub(1) } else { Some(c + 1).filter(|&n| n < count) };
@@ -4140,6 +4018,7 @@ impl<M: Metrics> Session<M> {
         }
         self.finish();
         self.name_typed(if kind == Break::Page { "Page Break" } else { "Column Break" }); // US1 npage, ncolumn
+        self.typing_open &= self.habits == Habits::WriteNow;
     }
 
     /// Format ▸ Keep on Same Page (⇧⌘K) or, with `keep` false, Allow to Cross Page (⇧⌘A), in
@@ -4180,8 +4059,10 @@ impl<M: Metrics> Session<M> {
 
     fn name_inserted(&mut self, text: &str) {
         self.name_typed(if text.starts_with(special::SOFT_HYPHEN) { "Soft Hyphen" } else { "Insert" });
-        // What is typed after a date or time, which a dialog put in, is another step (US1 jdate).
-        if !text.starts_with([special::SOFT_HYPHEN, special::PAGE_NUMBER]) {
+        // What is typed after a date or time, which a dialog put in, is another step (US1 jdate), and in
+        // today's habits after any command.
+        let goes_on = text.starts_with([special::SOFT_HYPHEN, special::PAGE_NUMBER]);
+        if !goes_on || self.habits == Habits::Today {
             self.end_typing();
         }
     }
@@ -4428,6 +4309,7 @@ impl<M: Metrics> Session<M> {
         self.select(Selection::caret(Position::new(0, special::FOOTNOTE_NUMBER.len_utf8())));
         self.typing = Some(typed);
         self.show_from_quarter();
+        self.end_step();
     }
 
     /// Format ▸ Insert New Header (⇧⌘H) or Insert New Footer (⇧⌘F): a marker at the insertion
@@ -4461,6 +4343,7 @@ impl<M: Metrics> Session<M> {
         let paragraph = if footer { 0 } else { self.story.paragraphs.len() - 1 };
         self.caret(Position::new(paragraph, 0));
         self.show_from_quarter();
+        self.end_step();
     }
 
     /// A new header or footer: four empty paragraphs in its style.
@@ -4599,7 +4482,11 @@ impl<M: Metrics> Session<M> {
 
     /// Deletes (forward or not), as Delete and ⌦ do.
     fn delete(&mut self, forward: bool) {
-        self.begin_typing();
+        let at = self.selection.active;
+        let (before, behind) = self.story.paragraphs[at.paragraph].text().split_at(at.offset);
+        let next = if forward { behind.chars().next() } else { before.chars().next_back() };
+        let gone = self.selection.is_empty().then_some(next.unwrap_or('\r'));
+        self.begin_typing(Typed::deleted(gone));
         self.take_space();
         // The table alone, or the mark of the paragraph above it, which stays (assumed).
         if (self.take_table() || self.takes_mark()) && self.selection.is_empty() {
@@ -4978,7 +4865,7 @@ impl<M: Metrics> Session<M> {
     }
 
     fn insert_typed(&mut self, text: &str) {
-        self.begin_typing();
+        self.begin_typing(Typed::text(text));
         self.choose_place();
         text.chars().for_each(|c| self.put(c, None));
         self.finish();
@@ -5006,7 +4893,7 @@ impl<M: Metrics> Session<M> {
                 continue;
             }
             let place = self.place_in_window();
-            self.begin_typing();
+            self.begin_typing(Typed::text(typed.text()));
             let (tab, format) = (at.offset - 1, self.typing_format());
             // A space becomes a non-breaking one (space).
             let leader = if c == ' ' { '\u{a0}' } else { c };
@@ -5651,7 +5538,7 @@ impl<M: Metrics> Session<M> {
                     self.alert = Some(SEVERAL_STORIES.to_owned());
                 } else if self.chosen_cells() > 1 {
                     // The chosen cells are emptied, and the first one stays chosen (T5 cellbs).
-                    self.begin_typing();
+                    self.begin_typing(Typed::deleted(None));
                     self.clear_cells();
                     self.go_to_first_chosen();
                     self.finish();
@@ -5845,8 +5732,12 @@ impl<M: Metrics> Session<M> {
                 (Pages::Both | Pages::Odd, false) => Pages::Even,
                 _ => Pages::Both,
             };
+            // No step of its own in WriteNow: ⌘Z for the one before brings the box back too (V10 boxundo).
+            if self.habits == Habits::Today {
+                self.begin("Even/Odd Change");
+            }
             self.rest.pages_mut(footer)[i] = next;
-            // No step of its own: ⌘Z for the one before brings the box back too (V10 boxundo).
+            self.end_step();
             return true;
         }
         false
@@ -6580,10 +6471,7 @@ impl<M: Metrics> Session<M> {
                 self.ruler.get_or_insert(paragraphs);
             }
             "key" if args == "alt+b" && self.ruler_blocks_menus() => {}
-            "key"
-                if args == "alt+z"
-                    && self.ruler_blocks_menus()
-                    && self.undo.as_ref().is_none_or(|u| u.name == "Typing") => {}
+            "key" if args == "alt+z" && self.ruler_blocks_menus() && self.history.is_typing() => {}
             "key" if self.ruler_blocks_menus() && matches!(args, "BackSpace" | "Return" | "Left") => {
                 self.click(0, CONTENT_TOP, 1);
                 self.end_typing();
