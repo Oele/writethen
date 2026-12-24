@@ -56,6 +56,85 @@ Format ▸ Insert Horizontal Line… asks for a Line and a Fill ([dialogs.md](di
 
 The Line pop-up has 24 items: a hairline (a quarter of a point on paper, drawn as a line, whatever the Fill), one line of 1, 2, 3, 4, 8, 10, 12 or 14 points, seven kinds of two lines and seven of three, with several thicknesses and distances. Every item leaves 4 white rows above and below, so the pictures are 9 to 22 points high. The core's `graphic.rs` lists the rows of each. The dialog starts with the line of 1 point and keeps the last choice; the Fill is black at first; after it come QuickDraw patterns of 8 by 8 pixels, laid from the picture's top, and from the 22nd item on ornaments (more than 41 fills in all). The ornaments are artwork of WriteNow's; WriteThen offers the 21 patterns before them.
 
+## What a picture holds
+
+A QuickDraw picture (PICT) is a list of operations. Apple published all of them, for version 1 with one byte for an operation and version 2 with two, in *Inside Macintosh: Imaging With QuickDraw*, appendix A, and the two of QuickTime in *Inside Macintosh: QuickTime*. Which of them pictures of the time use was counted in two sets, neither of them in the repository: the 335 different pictures in WriteNow and MacWrite documents of the time (314 of version 1), and 887 picture files of CD-ROMs of the time, most of version 2. A picture counts once in the first number; the second is how often the operation comes.
+
+| Operations | In documents | On CD-ROMs | WriteThen |
+|---|---|---|---|
+| Clip | 335 / 558 | 883 / 3915 | drawn by it, whatever its shape |
+| Bitmaps and pixel maps, packed (PackBitsRect, PackBitsRgn) | 304 / 704 | 580 / 1211 | drawn, in 1, 2, 4 and 8 bits |
+| Not packed (BitsRect, BitsRgn) | 22 / 60 | 33 / 161 | drawn |
+| Without a colour table (DirectBitsRect, DirectBitsRgn) | none | 80 / 82 | drawn, in 16 and 32 bits |
+| Lines | 10 / 348 | 189 / 50 247 | drawn |
+| Rectangles | 15 / 284 | 135 / 3154 | drawn |
+| Rounded rectangles; ovals; arcs | 7 / 116; 8 / 105; 1 / 29 | 19 / 89; 35 / 767; 18 / 178 | drawn |
+| Polygons; regions | none; 3 / 15 | 112 / 5618; 32 / 865 | drawn |
+| Text (LongText, DHText, DVText, DHDVText) | 16 / 299 | 194 / 5083 | drawn, see below |
+| Its font; the font's name | 9 / 10; none | 207 / 348; 100 / 140 | taken |
+| Its size; its face | 16 / 42; 6 / 27 | 207 / 817; 173 / 610 | taken |
+| Its ratio (TxRatio) | 8 / 8 | 52 / 118 | taken; it is nearly always one to one |
+| Its mode (1, 2 or 3) and the space of its spaces (SpExtra) | none | 5 / 29 | taken |
+| The space of its characters (ChExtra, lineJustify) | none | none | taken |
+| Fractional widths and the like (glyphState) | none | 89 / 89 | passed over |
+| Pen and patterns of 8 by 8 | 15 / 75 | 284 / 13 129 | taken |
+| Patterns of more colours | none | none | drawn with the two-colour pattern that each has for old Macs |
+| Origin | none | 10 / 793 | taken |
+| Colours: the eight old ones; any other | none; 1 / 4 | 12 / 243; 155 / 4222 | taken |
+| Highlight colour and the like | 11 / 11 | 304 / 333 | passed over |
+| Comments | 154 / 2087 | 338 / 39 962 | passed over: they are for printers |
+| QuickTime's compressed images | none | 64 / 72 | JPEG drawn, see below |
+| QuickTime's uncompressed images | none | none | passed over |
+
+The texts hold 503 carriage returns, 13 tabs and hardly another control character.
+
+## Text in a picture
+
+Experiment PT1 inserted 15 pictures made for it, four of them with the corner dragged as well, each variant twice from a fresh boot with the same photographs. What is said here is what WriteNow showed, and WriteThen does the same unless it says otherwise.
+
+**Where it stands.** LongText names the baseline's start. The three short operations move on from where the last text *began*, not from where it ended, and a line or a change of the origin between them does not matter (PT1 moves).
+
+**Its font.** Without a font it is Chicago, and size 0 is 12 points. A number that no font has shows Geneva. The operation fontName gives a number a name, also a number that the system uses for another font; it does not choose the font, and a name nobody has shows Geneva as well (PT1 fonts, names). WriteThen knows the numbers of WriteNow's own list; a named font that a computer lacks is replaced as in the text of a document.
+
+**Its room.** SpExtra widens the spaces only. ChExtra widens all other characters by its number times the font's size, and so does the first number of lineJustify; its second, the total, does nothing on the screen (PT1 extra, extra2). TxRatio stretches the text both ways from its start (PT1 ratio).
+
+**Characters.** A Return shows nothing and takes no room, a tab and a zero are like a space. Delete and 1, 2, 3 and 31 show a box (PT1 signs), which WriteThen leaves out.
+
+**Modes** (PT1 modes, modes2), with a text in a foreground and a background colour, over white and over something dark:
+
+| Mode | The letters | The box around them |
+|---|---|---|
+| 0 srcCopy | the foreground | the background |
+| 1 srcOr, and 9 | the foreground | as it was |
+| 2 srcXor | turned into the opposite of what was there | as it was |
+| 3 srcBic | the background | as it was |
+| 4 notSrcCopy | the background | the foreground |
+| 5 notSrcOr | as it was | the foreground |
+| 6 notSrcXor | as it was | turned into the opposite |
+| 7 notSrcBic | as it was | the background |
+| 33 | black | black |
+| 36 transparent | the foreground, but black where the background is not white | as it was; the background's colour white, in the same case |
+| 49 grayishTextOr | half way between the two colours | as it was |
+
+WriteThen draws 5 as 4 and 7 as 0, for its letters are not holes; and 6 as 2, 33 and 36 as 1. None of the real pictures has any of these.
+
+**Order and clip.** Text lies over what was drawn before it and under what comes after (PT1 order). The clip cuts it by the pixel, whatever its shape (PT1 clipped); WriteThen cuts text by the rectangle around the clip.
+
+**Scaled.** With the corner dragged, letters, spaces and places all scale with the picture (PT1 fonts, ratio and extra, smaller and larger).
+
+**Other fonts than the Mac's.** The picture says where each text starts, so where today's fonts are wider or narrower, nothing is off but the text itself. A text that would run into the next one on its baseline, or out of the part that shows, is made narrower by WriteThen, to seven tenths of its width at most, and only if it is over by more than 2 points. With the Mac's own widths 169 of the 5119 texts in the real pictures are made narrower, most of them in a font that the Mac of the experiments lacks too.
+
+### QuickTime's images
+
+The Mac of the experiments has QuickTime, and shows a JPEG image where its matrix puts it (PT1 jpeg, twice). After the image comes what stands in for it on a Mac without QuickTime, words like "QuickTime and a decompressor are needed", and with the image drawn these are not shown. The real pictures have two forms, and WriteThen passes over both when it could draw the image: the operation PnSize with 174 as its height, whose width then is the number of bytes to pass over (all 41 that have it end right behind the words), or a bitmap of 1 bit on the same place, 69 by 44 points large and reading "QuickTime" (31).
+
+Of the images in the CD-ROM's pictures 59 are JPEG, all of them baseline, 13 are "smc ", 5 "rpza" and one "8BPS". WriteThen draws JPEG; of the others the words show. JPEG is the public standard ITU T.81; WriteThen's decoder is its own, and 26 of the photographs were compared with another decoder's: no more than 3 of 255 levels off.
+
+### Left open
+
+- PT1 off: a picture whose frame begins at 107, 57 and that has no Clip operation showed nothing in WriteNow, twice, but for the frame's right edge at times. All real ones but the broken ones have a Clip. WriteThen draws it.
+- What the modes from 32 on do on a Mac with fewer colours.
+
 ## Raised and lowered text
 
 Style ▸ Superscript and Subscript are here because pictures follow the same rule. Experiments L8 (9 variants), L9 (9) and L10 (6), each variant once:
