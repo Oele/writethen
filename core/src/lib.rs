@@ -31,6 +31,8 @@ pub mod table;
 mod unicode;
 pub mod units;
 pub mod view;
+#[doc(hidden)]
+pub mod whole;
 pub mod wn;
 pub mod wn2;
 pub mod wn_write;

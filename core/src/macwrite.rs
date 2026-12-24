@@ -73,6 +73,12 @@ fn story(mut paragraphs: Vec<Paragraph>) -> Story {
         Some(last) => last.mark = None,
         None => return Story::default(),
     }
+    let mut kept = false;
+    for p in &mut paragraphs {
+        // Each picture is kept by itself.
+        p.keep_anew = p.keep && kept && p.break_before == Break::None;
+        kept = p.keep;
+    }
     Story { paragraphs }
 }
 
@@ -383,6 +389,7 @@ impl<'a> Reader<'a> {
         let mut story = story(paragraphs);
         for p in &mut story.paragraphs {
             (p.break_before, p.keep) = (Break::None, false);
+            p.keep_anew = false;
         }
         self.icons(window, &tops, &mut story);
         let blank = Paragraph::from_pieces(

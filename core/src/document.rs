@@ -5,7 +5,7 @@ use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
 
 use crate::cluster;
-use crate::format::{Alignment, CharFormat, ParaFormat, Rgb};
+use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb};
 use crate::graphic::Graphic;
 use crate::paginate::PageFrame;
 use crate::print::Part;
@@ -57,10 +57,13 @@ pub struct Paragraph {
     pub format: ParaFormat,
     /// A page or column break before the paragraph (main text only).
     pub break_before: Break,
-    /// Format ▸ Keep on Same Page (MK2; main text only): the kept paragraphs next to each
-    /// other are one block in the file. A table and the paragraph after it are kept together
-    /// without it (P20); with it the table is one run with kept paragraphs beside it.
+    /// Format ▸ Keep on Same Page (MK2; main text only): the kept paragraphs next to each other are one
+    /// run, a block in the file, unless `keep_anew` parts them. A table and the paragraph after it are kept
+    /// together without it (P20); with it the table is one run with kept paragraphs beside it.
     pub keep: bool,
+    /// A run of its own starts here, though the paragraph before is kept too: two pictures below each other
+    /// are each kept by themselves (P21, MK7).
+    pub keep_anew: bool,
     /// A table between this paragraph and the one before it (Format ▸ Insert Table, T1; main
     /// text only).
     pub table_before: Option<Box<Table>>,
@@ -70,8 +73,6 @@ pub struct Paragraph {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Kept {
     pub run: usize,
-    /// Whether it has a table.
-    pub table: bool,
 }
 
 /// A table (T1): cells, each with a story of its own and a rectangle on the table's grid.
@@ -232,6 +233,7 @@ impl Paragraph {
             format,
             break_before: Break::None,
             keep: false,
+            keep_anew: false,
             table_before: None,
         }
     }
@@ -453,7 +455,8 @@ impl Paragraph {
     /// ones beside it (P20). Long texts have more blocks.
     pub fn starts_block(&self, before: &Paragraph) -> bool {
         let table = self.table_before.is_some() || before.table_before.is_some();
-        self.break_before != Break::None || self.keep != before.keep || table && !self.keep
+        let keep = self.keep != before.keep || self.keep && self.keep_anew;
+        self.break_before != Break::None || keep || table && !self.keep
     }
 
     /// The format typing in an empty paragraph gets; a paragraph with text keeps its runs.
@@ -532,6 +535,7 @@ impl Paragraph {
             format: self.format.clone(),
             break_before: Break::None,
             keep: self.keep && !empty,
+            keep_anew: false,
             table_before: None,
         };
         tail.normalize();
@@ -951,8 +955,12 @@ impl Story {
         let mut pos = at;
         for (i, piece) in s.split(['\r', '\n']).enumerate() {
             if i > 0 {
+                let run_goes_on = matches!(&self.paragraphs[pos.paragraph..],
+                    [head, next, ..] if head.keep && !next.starts_block(head));
                 let head = &mut self.paragraphs[pos.paragraph];
                 let mut tail = head.split_off(pos.offset);
+                // Inside of a run it is kept too (MK7 returnrun).
+                tail.keep |= run_goes_on;
                 // The Return's format goes on after it.
                 head.mark = Some(format.clone());
                 tail.set_empty_format(format);
@@ -992,10 +1000,11 @@ impl Story {
         }
         if from.offset == 0 {
             let last = &self.paragraphs[to.paragraph];
-            let (format, keep) = (last.format.clone(), last.keep);
+            let (format, keep, anew) = (last.format.clone(), last.keep, last.keep_anew);
             let first = &mut self.paragraphs[from.paragraph];
             // The file has no place for Keep on Same Page after a table.
             (first.format, first.keep) = (format, keep && first.table_before.is_none());
+            first.keep_anew |= anew;
         }
         let first_len = self.paragraphs[from.paragraph].text().len();
         self.paragraphs[from.paragraph].delete(from.offset..first_len);
@@ -1041,6 +1050,42 @@ impl Story {
         }
     }
 
+    /// Keeps these paragraphs on one page: one run, together with the runs that their first and last were in
+    /// (MK7 joined, grow, again). A run that only lies next to them stays another (apart, up). A single one
+    /// with a table before it is kept with that as it is; the file has no place for more, unless the
+    /// paragraphs beside it are kept with it (P20 lowkept).
+    pub fn keep_on_page(&mut self, chosen: RangeInclusive<usize>) {
+        let edges = [*chosen.start(), chosen.end() + 1];
+        let joined = edges.map(|p| {
+            let before = p.checked_sub(1).and_then(|before| self.paragraphs.get(before));
+            before.zip(self.paragraphs.get(p)).is_some_and(|(a, b)| a.keep && b.keep && !b.keep_anew)
+        });
+        let alone = chosen.start() == chosen.end();
+        for p in &mut self.paragraphs[chosen] {
+            (p.keep, p.keep_anew) = (!alone || p.table_before.is_none(), false);
+        }
+        for (p, joined) in edges.into_iter().zip(joined) {
+            if p > 0 && p < self.paragraphs.len() {
+                let both = self.paragraphs[p - 1].keep && self.paragraphs[p].keep;
+                self.paragraphs[p].keep_anew = both && !joined;
+            }
+        }
+    }
+
+    /// Lets these paragraphs cross a page again, but not one with a picture higher than its line spacing, which
+    /// is a run of its own then (P21 loose, looserun, keptloose, loosebox; not loosethin, MK7 hline).
+    pub fn allow_to_cross(&mut self, chosen: RangeInclusive<usize>) {
+        for p in &mut self.paragraphs[chosen.clone()] {
+            let (LineSpacing::Fixed(spacing) | LineSpacing::Flexible(spacing)) = p.format.line_spacing;
+            let high = |g: &Graphic| g.ascent() + g.descent() > spacing.as_points();
+            let picture = p.runs.iter().any(|run| run.graphic.as_deref().is_some_and(high));
+            p.keep &= p.table_before.is_none() && picture;
+        }
+        for i in (*chosen.start()).max(1)..=(chosen.end() + 1).min(self.paragraphs.len() - 1) {
+            self.paragraphs[i].keep_anew = self.paragraphs[i].keep && self.paragraphs[i - 1].keep;
+        }
+    }
+
     /// The run each paragraph belongs to of those that stay on one page: kept paragraphs next to each other,
     /// and a table with the paragraph after it, which is a run of its own (P20 low, edge, newpair) unless that
     /// paragraph is kept with the ones beside it (lowkept, edgekept).
@@ -1052,7 +1097,7 @@ impl Story {
             let end = (run + 1..paragraphs.len()).find(|&i| paragraphs[i].starts_block(&paragraphs[i - 1]));
             let block = &paragraphs[run..end.unwrap_or(paragraphs.len())];
             let table = block.iter().any(|p| p.table_before.is_some());
-            out.extend(block.iter().map(|_| (first.keep || table).then_some(Kept { run, table })));
+            out.extend(block.iter().map(|_| (first.keep || table).then_some(Kept { run })));
         }
         out
     }

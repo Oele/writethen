@@ -1629,10 +1629,15 @@ impl<M: Metrics> Session<M> {
             // The empty paragraph before the cells is only there to hold them (T13 cut).
             parts[0].format = self.story.paragraphs[at.paragraph].format.clone();
         }
-        for p in &mut parts {
-            // Keep on Same Page stays as it is around the text (E10 kept), and the file has no
-            // place for it after a table.
-            p.keep = self.story.paragraphs[at.paragraph].keep && p.table_before.is_none();
+        // Keep on Same Page stays as it is around the text in its first block (E10 kept); those after it bring
+        // their own (MK7 copy). The file has no place for it after a table.
+        let first_block =
+            1 + (1..parts.len()).take_while(|&i| !body || !parts[i].starts_block(&parts[i - 1])).count();
+        for (i, p) in parts.iter_mut().enumerate() {
+            if i < first_block {
+                (p.keep, p.keep_anew) = (self.story.paragraphs[at.paragraph].keep, false);
+            }
+            p.keep &= p.table_before.is_none();
             if !body {
                 p.break_before = Break::None;
             }
@@ -3930,9 +3935,16 @@ impl<M: Metrics> Session<M> {
 
     fn type_break(&mut self, kind: Break) {
         self.end_typing();
+        let here = &self.story.paragraphs[self.selection.end().paragraph..];
+        let kept = here[0].keep;
+        let rest = here.windows(2).take_while(|p| !p[1].starts_block(&p[0])).count();
         self.insert_typed("\r");
         let p = self.selection.start().paragraph;
         self.story.paragraphs[p].break_before = kind;
+        if kept {
+            // The rest of a kept run is not kept behind it (MK7 broken, brokenmid, brokentwo, brokenend).
+            self.story.allow_to_cross(p..=p + rest);
+        }
         self.finish();
         self.name_typed(if kind == Break::Page { "Page Break" } else { "Column Break" }); // US1 npage, ncolumn
     }
@@ -3947,11 +3959,10 @@ impl<M: Metrics> Session<M> {
         }
         let chosen = self.ruler_paragraphs();
         self.begin(if keep { "Keep on Same Page" } else { "Allow to Cross Page" });
-        // A table and the paragraph after it are kept together as they are; chosen with others they become one
-        // run with those (P20 lowkept).
-        let alone = chosen.start() == chosen.end();
-        for p in &mut self.story.paragraphs[chosen.clone()] {
-            p.keep = keep && !(alone && p.table_before.is_some());
+        if keep {
+            self.story.keep_on_page(chosen.clone());
+        } else {
+            self.story.allow_to_cross(chosen.clone());
         }
         self.select_paragraphs(chosen);
         self.finish();
@@ -4868,8 +4879,9 @@ impl<M: Metrics> Session<M> {
             self.select(Selection { anchor: Position::new(0, 0), active: end, goal_x: None });
         }
         if self.target == Part::Body {
-            let paragraph = &mut self.story.paragraphs[self.selection.active.paragraph];
-            paragraph.keep = paragraph.table_before.is_none();
+            // A run of its own (P21 two), unless its paragraph is in one (MK7 picture).
+            let p = self.selection.active.paragraph;
+            self.story.keep_on_page(p..=p);
         }
         self.finish();
     }
@@ -4912,7 +4924,7 @@ impl<M: Metrics> Session<M> {
         }
         if !in_body {
             for p in &mut body.paragraphs {
-                (p.break_before, p.keep) = (Break::None, false);
+                (p.break_before, p.keep, p.keep_anew) = (Break::None, false, false);
             }
         }
         if !self.target.in_main_text() {
@@ -4950,7 +4962,7 @@ impl<M: Metrics> Session<M> {
         let inner = starts(&body.paragraphs);
         let mut parts = body.paragraphs;
         for p in &mut parts[..inner.first().copied().unwrap_or(last + 1).min(last + 1)] {
-            p.keep = keep;
+            (p.keep, p.keep_anew) = (keep, false);
         }
         if in_body
             && let Some(&start) = inner.last()
@@ -5132,6 +5144,7 @@ impl<M: Metrics> Session<M> {
             ParaFormat { style: if next == own { 0 } else { next }, ..para },
         );
         (paragraph.break_before, paragraph.keep) = (old.break_before, old.keep);
+        paragraph.keep_anew = old.keep_anew;
         paragraph.table_before = old.table_before.clone();
         self.story.paragraphs[p] = paragraph;
         self.typing = Some(chars);
@@ -8089,6 +8102,8 @@ mod tests {
         let (h, w): (u16, u16) = match name {
             "box" => (60, 100),
             "wide" => (40, 600),
+            "high" => (300, 200),
+            "thin" => (9, 100),
             _ => panic!("no picture {name}"),
         };
         let rect = |t: u16, l: u16, b: u16, r: u16| [t, l, b, r].map(u16::to_be_bytes).concat();
@@ -8110,22 +8125,23 @@ mod tests {
     }
 
     /// Replays the experiments with pictures, horizontal lines, Keep on Same Page and raised text
-    /// (G1, G2, G3, H1, H2, MK4, MK5, MK6, L8, L9, L10) and compares the main text, its formats and pictures with the documents
-    /// WriteNow saved.
+    /// (G1, G2, G3, H1, H2, MK4 to MK7, P21, L8, L9, L10) and compares the main text, its formats, kept
+    /// runs and pictures with the documents WriteNow saved.
     #[test]
     fn lab_replay_graphics() {
         let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
         let lab = std::path::Path::new(&lab);
         let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
         let metrics = ScreenMetrics::parse(&metrics);
-        let mut paths: Vec<_> = ["G1", "G2", "G3", "G4", "H1", "H2", "MK4", "MK5", "MK6", "L8", "L9", "L10"]
-            .iter()
-            .filter_map(|e| std::fs::read_dir(lab.join("docs").join(e)).ok())
-            .flat_map(|d| d.flatten().map(|e| e.path()))
-            .collect();
+        let mut paths: Vec<_> =
+            ["G1", "G2", "G3", "G4", "H1", "H2", "MK4", "MK5", "MK6", "MK7", "P21", "L8", "L9", "L10"]
+                .iter()
+                .filter_map(|e| std::fs::read_dir(lab.join("docs").join(e)).ok())
+                .flat_map(|d| d.flatten().map(|e| e.path()))
+                .collect();
         paths.sort();
         fn describe(story: &Story, out: &mut Vec<String>) {
-            for p in &story.paragraphs {
+            for (i, p) in story.paragraphs.iter().enumerate() {
                 for cell in p.table_before.iter().flat_map(|t| &t.cells) {
                     out.push(format!("cell {:?}", cell.rect));
                     describe(&cell.story, out);
@@ -8145,7 +8161,8 @@ mod tests {
                         format!("{}:{} {} {:?} {graphic:?}", r.len, f.font, f.size, f.vertical)
                     })
                     .collect();
-                let keep = if p.keep { " keep" } else { "" };
+                let apart = i > 0 && p.starts_block(&story.paragraphs[i - 1]);
+                let keep = if p.keep { [" keep", " keep anew"][usize::from(apart)] } else { "" };
                 out.push(format!("{:?}{keep} {:?} {runs:?}", p.break_before, p.text()));
             }
         }
@@ -8154,7 +8171,12 @@ mod tests {
             let name = path.strip_prefix(lab.join("docs")).unwrap().display().to_string();
             let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
             let want = crate::wn::read(&data).unwrap();
-            let mut session = Session::new(&metrics);
+            let mut session = if name.starts_with("P21") {
+                let source = std::fs::read(lab.join("sources/P8/lines100")).unwrap();
+                Session::open(crate::wn::read(&source).unwrap(), &metrics)
+            } else {
+                Session::new(&metrics)
+            };
             let log = std::fs::read_to_string(path).unwrap();
             seen += 1;
             let replayed = log.lines().try_for_each(|line| match line.strip_prefix("insert\t") {

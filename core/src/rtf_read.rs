@@ -1044,15 +1044,14 @@ impl<'a> Reader<'a> {
         let mut paragraphs: Vec<Paragraph> = Vec::with_capacity(builder.done.len());
         let (mut kept, mut kept_with) = (false, false);
         for done in builder.done {
-            // The kept paragraphs next to each other are one block: of two that are each to stay whole
-            // only the first can.
             let mut p = done.paragraph;
             if p.break_before != Break::None {
                 (kept, kept_with) = (false, false);
             }
-            let keep = done.keep_next || kept_with || done.keep && !kept;
+            let keep = done.keep_next || kept_with || done.keep;
             // The file has no place for Keep on Same Page after a table.
             p.keep = keep && p.table_before.is_none() && self.stories.len() == 1 && self.last_story();
+            p.keep_anew = p.keep && kept && !kept_with;
             (kept, kept_with) = (p.keep, done.keep_next);
             paragraphs.push(p);
         }

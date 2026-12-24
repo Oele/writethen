@@ -1,7 +1,7 @@
 //! wnmonkey SEEDS STEPS [FIRST]: does random things in sessions, as a shell would: typing,
-//! keys, clicks, drags, styles, breaks, notes, headers, tables, pictures and horizontal lines. After every step the view
-//! is made; every few steps the document must be the same after being written and read, and
-//! after Undo and Redo. Says what went wrong with which seed and the steps before it; run
+//! keys, clicks, drags, styles, breaks, notes, headers, tables, pictures and horizontal lines. After
+//! every step the view is made; every few steps all of the document must be on its printed pages, and it
+//! must be the same after being written and read, and after Undo and Redo. Says what went wrong with which seed and the steps before it; run
 //! that seed again with `wnmonkey 1 STEPS SEED`.
 
 use std::panic;
@@ -556,11 +556,31 @@ fn unchosen(mut doc: Document) -> Document {
 fn differ(a: &Document, b: &Document) -> Option<String> {
     // The first header and footer are those of a document without any, which a file always has.
     let own = |bands: &[Story]| format!("{:?}", bands.iter().skip(1).collect::<Vec<_>>());
-    let all =
-        |d: &Document| format!("{:?} {:?} {} {}", d.body, d.footnotes, own(&d.headers), own(&d.footers));
+    let all = |d: &Document| {
+        let mut body = d.body.clone();
+        // A table and the paragraph after it are kept together, whether that says so or not, and a run
+        // starts anew only where one is before it.
+        let edges: Vec<bool> = std::iter::once(true)
+            .chain(body.paragraphs.windows(2).map(|p| p[1].starts_block(&p[0])))
+            .chain([true])
+            .collect();
+        for i in 0..body.paragraphs.len() {
+            let p = &mut body.paragraphs[i];
+            p.keep &= p.table_before.is_none() || !edges[i] || !edges[i + 1];
+        }
+        for i in 0..body.paragraphs.len() {
+            let after_kept = i > 0 && body.paragraphs[i - 1].keep;
+            let p = &mut body.paragraphs[i];
+            p.keep_anew &= p.keep && after_kept && p.break_before == Break::None;
+        }
+        format!("{body:?} {:?} {} {}", d.footnotes, own(&d.headers), own(&d.footers))
+    };
     let (a, b) = (all(a), all(b));
     let at = a.bytes().zip(b.bytes()).position(|(a, b)| a != b).or((a.len() != b.len()).then_some(0))?;
-    let cut = |s: &str| s.chars().skip(at.saturating_sub(120)).take(200).collect::<String>();
+    let cut = |s: &str| {
+        let bytes = &s.as_bytes()[at.saturating_sub(300).min(s.len())..(at + 100).min(s.len())];
+        String::from_utf8_lossy(bytes).into_owned()
+    };
     Some(format!("\n    {}\n    {}", cut(&a), cut(&b)))
 }
 
@@ -611,6 +631,9 @@ fn main() {
                     if doc.body.notes() != doc.footnotes.len() {
                         let (refs, notes) = (doc.body.notes(), doc.footnotes.len());
                         return Err(format!("references and notes: {refs} and {notes}"));
+                    }
+                    if let Some(first) = writethen_core::whole::missing(&doc, &metrics).first() {
+                        return Err(format!("not all of it is printed: {first}"));
                     }
                     round_trip(&doc, &metrics)?;
                     place_comes_back(&session, &metrics)?;

@@ -325,6 +325,7 @@ pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
                 break_before: p.break_before,
                 kept: kept[i],
                 table: true,
+                picture: None,
                 notes,
             });
             y += t.height();
@@ -341,6 +342,7 @@ pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
                 break_before: if k == 0 && p.table_before.is_none() { p.break_before } else { Break::None },
                 kept: kept[i],
                 table: false,
+                picture: p.text().contains(special::GRAPHIC).then_some(i),
                 notes,
             });
             y += line.height;
@@ -996,9 +998,13 @@ mod tests {
     const P20: &str = "early low edge lowkept edgekept nearkept two two25 pair longlow new newlow newlong \
         newpair newedit tall";
 
+    /// Without mid, tall and taller, with lines off the paper (`paginate::section`).
     const P18: &str = "colone coltwo colthree collast pagetwo pagelast colpage note notelast notelong notes \
-                       bands keep huge tall taller keepafter keepfirst keepexact keepforty \
+                       bands keep huge midlow keepafter keepfirst keepexact keepforty \
                        notethree noteruled notefirst notewidths notenarrow hugelast hugebreak";
+
+    const P21: &str =
+        "high25 high35 high10 box37 two three twokept loose looserun keptloose loosebox loosethin";
 
     /// P6 and P7: every line WriteNow drew, page by page, against ours: the text and the
     /// baseline in the driver's coordinates (31 points below the paper's top).
@@ -1035,6 +1041,7 @@ mod tests {
                 .chain(["print", "print-note"].map(|n| ("TH1", n, "", 0)))
                 .chain(P18.split_whitespace().map(|n| ("P18", n, n, 0)))
                 .chain(P20.split_whitespace().map(|n| ("P20", n, "", 0)))
+                .chain(P21.split_whitespace().map(|n| ("P21", n, "", 0)))
                 .chain(
                     ["refbreaks", "refdown", "refplaces", "pages", "pagebreaks", "pagewide"]
                         .map(|n| ("P19", n, n, 0)),

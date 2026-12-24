@@ -49,6 +49,22 @@ impl PageFrame {
         (self.paper_height - self.header - self.footer - self.wrap - BEYOND_WRAP).max(36.0)
     }
 
+    /// Whether header and footer leave room for the text (see `window`).
+    pub fn has_room(&self) -> bool {
+        self.paper_height - self.header - self.footer - self.wrap - BEYOND_WRAP >= 36.0
+    }
+
+    /// How high a page's stretch may be, in the middle of the room between header and footer, to stay as far
+    /// from the paper's edges as printers of WriteNow's time could print.
+    pub fn printable(&self) -> f64 {
+        2.0 * (self.middle().min(self.paper_height - self.middle()) - UNPRINTED)
+    }
+
+    /// How high a page's stretch may be: that, or its window.
+    fn room(&self) -> f64 {
+        self.printable().max(self.window())
+    }
+
     /// The middle of the room between header and footer, from the paper's top: where each
     /// page's stretch of the column is centred.
     pub fn middle(&self) -> f64 {
@@ -56,6 +72,8 @@ impl PageFrame {
     }
 }
 
+/// The LaserWriter's edge on US Letter, above and below (P1).
+const UNPRINTED: f64 = 31.0;
 /// The room between the end of a page's text window and its footnotes (P6, P7).
 pub const NOTES_GAP: f64 = 6.0;
 /// The footnote rule lies this far above the notes' top, half a point thick (P6, P7).
@@ -139,6 +157,8 @@ pub struct ColumnLine {
     pub kept: Option<crate::document::Kept>,
     /// Whether it is a table.
     pub table: bool,
+    /// The paragraph it belongs to, if that has a picture.
+    pub picture: Option<usize>,
     /// The footnotes whose references are on the line, as indices into the note heights.
     pub notes: Range<usize>,
 }
@@ -146,7 +166,7 @@ pub struct ColumnLine {
 impl ColumnLine {
     /// A line without footnote references.
     pub fn plain(top: f64, height: f64, break_before: Break) -> ColumnLine {
-        ColumnLine { top, height, break_before, kept: None, table: false, notes: 0..0 }
+        ColumnLine { top, height, break_before, kept: None, table: false, picture: None, notes: 0..0 }
     }
 }
 
@@ -166,11 +186,11 @@ impl ColumnLine {
 /// and every note after it, continues at the top of the next page's notes (P10: a note of 30
 /// lines printed 29 of them on its line's page and the last on the next). A page that has
 /// notes or references prints `NOTES_GAP` and its notes below its text, as part of its
-/// stretch. A line taller than the window starts a page, whose window then reaches to the
-/// next break of the grid below its bottom (untested in WriteNow). An empty column gives one
-/// empty page.
+/// stretch. A line taller than the window starts a page, and mostly has it alone (`section`). An
+/// empty column gives one empty page.
 pub fn paginate(lines: &[ColumnLine], notes: &[Vec<f64>], frame: &PageFrame) -> Vec<Page> {
     let mut pages: Vec<Page> = Vec::new();
+    let runs = runs(lines, frame);
     let mut from = 0;
     loop {
         let breaks = |i: usize| lines[i].break_before != Break::None;
@@ -184,7 +204,7 @@ pub fn paginate(lines: &[ColumnLine], notes: &[Vec<f64>], frame: &PageFrame) -> 
         };
         let mut windows = Vec::new();
         // A kept run that does not fit ends the section early, as a break before it would.
-        let to = section(lines, from..next, notes, frame, &mut windows).unwrap_or(next);
+        let to = section(lines, &runs, from..next, notes, frame, &mut windows).unwrap_or(next);
         for window in &mut windows {
             if column == frame.columns {
                 (page, column) = (page + 1, 0);
@@ -264,6 +284,35 @@ impl Open {
     }
 }
 
+/// The runs of lines that are kept on one page, each line with its run's number: those of the document, but
+/// for one with tables or pictures that is too tall for a page. Its tables and its paragraphs with a picture
+/// are runs of their own, and the other lines go on the pages as they come: WriteNow prints lines of such a
+/// run on no page, or ends in a system error (P20 many, full, long, P21 threekept). A table that is itself
+/// taller than a page keeps the paragraph after it where the paper has room for both (P20 tall). A run of
+/// text alone stays one, however long (P15 keeplong).
+fn runs(lines: &[ColumnLine], frame: &PageFrame) -> Vec<Option<usize>> {
+    let mut out = Vec::with_capacity(lines.len());
+    for run in lines.chunk_by(|a, b| a.kept.is_some() && a.kept == b.kept) {
+        let from = out.len();
+        let height = |lines: &[ColumnLine]| lines.iter().map(|l| l.height).sum::<f64>();
+        let tables = run.iter().filter(|l| l.table).map(|l| l.height).fold(0.0, f64::max);
+        let room = if tables > 0.0 && tables <= frame.window() { frame.window() } else { frame.room() };
+        let solid = |l: &ColumnLine| l.table || l.picture.is_some();
+        if run[0].kept.is_none() || height(run) <= room || !run.iter().any(solid) {
+            out.extend(run.iter().map(|l| l.kept.map(|_| from)));
+            continue;
+        }
+        for piece in
+            run.chunk_by(|a, b| !a.table && !b.table && a.picture.is_some() && a.picture == b.picture)
+        {
+            let whole = solid(&piece[0]) && height(piece) <= frame.room();
+            let id = whole.then_some(out.len());
+            out.extend(piece.iter().map(|_| id));
+        }
+    }
+    out
+}
+
 /// The windows of the lines from one break to the next. A run of kept lines that does not
 /// fit below the page's lines starts a new page as a page break before it would, the grid
 /// starting afresh (P15: lines 37 to 42 of 100 kept, and a kept paragraph of ten lines from
@@ -271,8 +320,14 @@ impl Open {
 /// of a run are never parted: a run longer than a page is printed on one page, beyond its
 /// edges, and the grid starts afresh at the line after it (P15 keeplong, P18 keepafter); the
 /// section ends there too.
+///
+/// A line that does not fit goes to the next page, which reaches to the next line of the grid: the
+/// room that was left above it comes on top of the window. After a line of a third of a page
+/// WriteNow puts lines beyond the paper so (P18 mid, tall); here the grid starts afresh when the page
+/// would be higher than the paper has room for.
 fn section(
     lines: &[ColumnLine],
+    runs: &[Option<usize>],
     range: Range<usize>,
     heights: &[Vec<f64>],
     frame: &PageFrame,
@@ -306,61 +361,56 @@ fn section(
             spread: 0.0,
         });
     };
+    // The page after one that ends at `grid`, from line `first` at `start` on, and where it ends.
+    let next = |first: usize, start: f64, grid: f64| {
+        let grid = if grid + window - start > frame.room() { start } else { grid };
+        (Open::new(first, start, grid), grid + window)
+    };
     let mut stop = None;
-    // Where the last run ends that is parted all the same.
-    let mut parted = range.start;
+    // Where the run ends that the line is in.
+    let mut run_bottom = origin;
     for i in range.clone() {
         if stop == Some(i) {
             break;
         }
         let line = &lines[i];
         let bottom = line.top + line.height;
-        let in_run = line.kept.is_some() && i > parted && lines[i - 1].kept == line.kept;
-        if let Some(kept) = line.kept.filter(|_| !in_run && i >= parted) {
-            let mut end = (i..range.end).find(|&j| lines[j].kept != line.kept).unwrap_or(range.end);
-            let height = |end: usize| lines[end - 1].top + lines[end - 1].height - line.top;
-            // With a table WriteNow loses text on paper or ends in a system error (P20 many, full, long). It is
-            // parted: the table by itself, the lines round it as they come. A table that is itself taller than a
-            // page keeps the paragraph after it where the paper has room for both (tall).
-            let mut alone = false;
-            if kept.table && height(end) > window {
-                let whole = line.table && line.height > window && height(end) <= frame.paper_height;
-                match (i..end).find(|&j| lines[j].table) {
-                    Some(table) if table == i => {
-                        alone = true;
-                        end = if whole { end } else { i + 1 };
-                        parted = end;
-                    }
-                    table => parted = table.unwrap_or(end),
-                }
-            }
-            let below = line.top + height(end);
-            if parted > i && !alone {
-                // Lines of a run that is parted before or after its table.
-            } else if below > boundary - page.used && i > page.first {
+        let in_run = runs[i].is_some() && i > range.start && runs[i - 1] == runs[i];
+        // The end of a run that starts here.
+        let run = (runs[i].is_some() && !in_run)
+            .then(|| (i..range.end).find(|&j| runs[j] != runs[i]).unwrap_or(range.end));
+        if !in_run {
+            run_bottom = run.map_or(bottom, |end| lines[end - 1].top + lines[end - 1].height);
+        }
+        while !in_run && run_bottom > boundary - page.used {
+            if run.is_some() && i > page.first {
                 stop = Some(i);
                 break;
-            } else if below > boundary && (end > i + 1 || alone) {
-                boundary = below;
-                stop = (end < range.end).then_some(end);
             }
-        }
-        // A page whose notes leave no room for the line has them alone (P18 huge).
-        while bottom > boundary - page.used && (i > page.first || !page.notes.is_empty()) && !in_run {
-            finish(&page, i, line.top, out);
-            let grid = boundary - page.used;
-            boundary += window - page.used;
-            page = Open::new(i, line.top, grid);
-            page.place_waiting(&mut pending, heights, boundary - line.top);
-        }
-        if i == page.first {
-            while bottom > boundary - page.used {
+            // A page whose notes leave no room for the line has them alone (P18 huge).
+            if i > page.first || !page.notes.is_empty() {
+                finish(&page, i, line.top, out);
+                (page, boundary) = next(i, line.top, boundary - page.used);
+                page.place_waiting(&mut pending, heights, boundary - line.top);
+                continue;
+            }
+            // More than a page.
+            while run.is_none() && bottom > boundary {
                 boundary += window;
             }
+            if run.is_some() || boundary - page.start > frame.room() {
+                boundary = run_bottom;
+            }
+            stop = run.filter(|&end| end < range.end);
+            break;
+        }
+        if stop == Some(i) {
+            break;
         }
         for n in line.notes.clone() {
             page.references = true;
-            let from = if pending.is_empty() { page.place(n, 0, &heights[n], boundary - bottom) } else { 0 };
+            let room = boundary - run_bottom;
+            let from = if pending.is_empty() { page.place(n, 0, &heights[n], room) } else { 0 };
             if from < heights[n].len() {
                 pending.push((n, from));
             }
@@ -371,15 +421,17 @@ fn section(
     while !pending.is_empty() {
         let below = lines[last - 1].top + lines[last - 1].height;
         finish(&page, last, below, out);
-        let grid = boundary - page.used;
-        boundary += window - page.used;
-        page = Open::new(last, below, grid);
+        (page, boundary) = next(last, below, boundary - page.used);
         page.place_waiting(&mut pending, heights, boundary - below);
         if page.notes.is_empty() {
             // A note's line taller than a page.
-            for (n, from) in pending.drain(..) {
-                page.add(n, from..heights[n].len());
-                page.used += heights[n][from..].iter().sum::<f64>();
+            let (n, from) = pending[0];
+            page.add(n, from..from + 1);
+            page.used = heights[n][from];
+            boundary = below + page.used.max(window);
+            pending[0].1 += 1;
+            if from + 1 == heights[n].len() {
+                pending.remove(0);
             }
         }
     }
@@ -483,9 +535,7 @@ mod tests {
     fn kept_runs() {
         let pages = |kept: Range<usize>| {
             let mut lines = column(200, 16.0);
-            lines[kept.start - 1..kept.end - 1]
-                .iter_mut()
-                .for_each(|l| l.kept = Some(Kept { run: 0, table: false }));
+            lines[kept.start - 1..kept.end - 1].iter_mut().for_each(|l| l.kept = Some(Kept { run: 0 }));
             summary(&paginate(&lines, &[], &LETTER))
         };
         assert_eq!(pages(20..71), [(19, 80.0), (51, -12.0), (39, 84.0), (39, 84.0), (40, 76.0), (12, 78.0)]);
@@ -501,7 +551,7 @@ mod tests {
             let mut lines = Vec::new();
             let mut y = 0.0;
             let mut add = |height: f64, run: Option<usize>| {
-                let (kept, table) = (run.map(|run| Kept { run, table: true }), height == 64.0);
+                let (kept, table) = (run.map(|run| Kept { run }), height == 64.0);
                 lines.push(ColumnLine { kept, table, ..ColumnLine::plain(y, height, Break::None) });
                 y += height;
             };
@@ -530,7 +580,7 @@ mod tests {
             let mut lines = column(3 + below, 16.0);
             (lines[1].height, lines[1].table) = (table, true);
             lines[2..].iter_mut().for_each(|l| l.top += table - 16.0);
-            lines[1..2 + below].iter_mut().for_each(|l| l.kept = Some(Kept { run: 1, table: true }));
+            lines[1..2 + below].iter_mut().for_each(|l| l.kept = Some(Kept { run: 1 }));
             summary(&paginate(&lines, &[], &LETTER))
         };
         assert_eq!(pages(652.0, 1), [(1, 80.0), (2, 62.0), (1, 80.0)]);
@@ -557,6 +607,7 @@ mod tests {
                 break_before: Break::None,
                 kept: None,
                 table: false,
+                picture: None,
                 notes: first..notes.len(),
             });
             y += height;
@@ -636,6 +687,8 @@ mod tests {
         assert_eq!((ends.len(), ends[3].lines.clone(), notes_of(&ends)), (4, 10..20, 80));
     }
 
+    /// The page after one with a tall line would reach beyond the paper (P18 mid, tall): the grid starts
+    /// afresh at the line then.
     #[test]
     fn a_line_taller_than_the_window() {
         let lines: Vec<ColumnLine> = [(0.0, 16.0), (16.0, 700.0), (716.0, 16.0), (732.0, 600.0)]
@@ -643,7 +696,7 @@ mod tests {
             .map(|&(top, height)| ColumnLine::plain(top, height, Break::None))
             .collect();
         let pages = paginate(&lines, &[], &LETTER);
-        assert_eq!(pages.iter().map(|p| p.lines.clone()).collect::<Vec<_>>(), [0..1, 1..3, 3..4]);
+        assert_eq!(pages.iter().map(|p| p.lines.clone()).collect::<Vec<_>>(), [0..1, 1..2, 2..4]);
     }
 
     /// The page's height in WriteNow's points and where the driver's origin lies below the

@@ -448,3 +448,33 @@ fn numbers_of_two_digits() {
     let cell = printed[1].lines.iter().find(|l| matches!(l.part, crate::print::Part::Cell(_, _, 0))).unwrap();
     assert_eq!(cell.edges.last().unwrap().1, caret + 30.0);
 }
+
+/// Three pictures below each other, each kept on one page with its line and each a run of its own (P21 three):
+/// two on the first page and one on the next, in the document and in the file.
+#[test]
+fn pictures_below_each_other() {
+    let mut s = Session::new(Tens);
+    for i in 0..3 {
+        if i > 0 {
+            s.type_text("\r");
+        }
+        s.insert_graphic(Graphic::new(200, 300, Vec::new()));
+    }
+    let on_pages = |doc: &Document| -> Vec<Vec<usize>> {
+        let pages = crate::print::print(doc, &Tens);
+        let body = |page: &crate::print::PrintedPage| {
+            let lines = page.lines.iter().filter(|l| l.part == crate::print::Part::Body);
+            lines.map(|l| l.paragraph).collect()
+        };
+        pages.iter().map(body).collect()
+    };
+    let doc = s.document();
+    assert_eq!(on_pages(&doc), [vec![0, 1], vec![2]]);
+    let again = crate::wn::read(&crate::wn_write::write(&doc, &Tens)).unwrap();
+    assert_eq!(on_pages(&again), [vec![0, 1], vec![2]]);
+    // WriteThen's older files have them as one run.
+    let mut older = doc;
+    older.body.paragraphs.iter_mut().for_each(|p| p.keep_anew = false);
+    assert!(older.body.kept_runs().iter().all(|kept| kept.is_some_and(|k| k.run == 0)));
+    assert_eq!(on_pages(&older), [vec![0, 1], vec![2]]);
+}

@@ -270,7 +270,7 @@ impl<'a> Writer<'a> {
             out.push_str("\\pard");
             if p.keep {
                 out.push_str("\\keep");
-                if story.paragraphs.get(i + 1).is_some_and(|next| next.keep) {
+                if story.paragraphs.get(i + 1).is_some_and(|next| next.keep && !next.keep_anew) {
                     out.push_str("\\keepn");
                 }
             }

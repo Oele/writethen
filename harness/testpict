@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """testpict DIR: writes the test pictures of the experiments into DIR, a folder of the shared
-volume: "box", 100 by 60 points, and "wide", 600 by 40, larger than a page's text. Each is a PICT
-file of version 1 with a frame, a grey upper left quarter and a line from the middle to the lower
-right corner. Their type and creator go into DIR/.finf, where Basilisk II looks for them."""
+volume: "box", 100 by 60 points, "wide", 600 by 40, larger than a page's text, "high", 200 by 300,
+and "thin", 100 by 9, as high as a horizontal line of WriteNow's. Each is a PICT file of version 1 with
+a frame, a grey upper left quarter and a line from the middle to the lower right corner. Their type and creator go into DIR/.finf, where Basilisk II looks for them."""
 import os
 import struct
 import sys
@@ -31,3 +31,5 @@ def pict(name, height, width):
 
 pict('box', 60, 100)
 pict('wide', 40, 600)
+pict('high', 300, 200)
+pict('thin', 9, 100)

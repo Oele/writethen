@@ -134,6 +134,7 @@ impl PageView {
                     break_before: paragraph.break_before,
                     kept: kept[p],
                     table: true,
+                    picture: None,
                     notes: range,
                 });
             }
@@ -156,6 +157,7 @@ impl PageView {
                     break_before: if starts { paragraph.break_before } else { Break::None },
                     kept: kept[p],
                     table: false,
+                    picture: paragraph.text().contains(special::GRAPHIC).then_some(p),
                     notes: range,
                 });
             }

@@ -169,7 +169,7 @@ What does not fit on a page goes wrong. The run comes on a page of its own, in t
 
 With a paragraph taller than a page in the run printing ends in a system error of type 10, on the first page, and the Mac has to be restarted: a table followed by a paragraph of 61 lines (long), and that paragraph without a table after Keep on Same Page (longkept, once).
 
-The file's flag for the block decides it (0x01000000, see [file-format.md](file-format.md)). Without it the document of long printed whole, the paragraph parted as any other (newlong). But a table then goes to the next page as a tall line does (P18 tall, below): full's table, 631 points, began 152 points above the paper's top, and ten of the 28 lines under it were below its end (newfull); of the one of 652 points alone in a document, whose rows are all on paper with the flag (tall), the upper 227 points were off it (newtall).
+The file's flag for the block decides it (0x01000000, see [file-format.md](file-format.md)). Without it the document of long printed whole, the paragraph parted as any other (newlong). But a table then goes to the next page as a tall line does (P18 tall and mid, below): full's table, 631 points, began 152 points above the paper's top, and ten of the 28 lines under it were below its end (newfull); of the one of 652 points alone in a document, whose rows are all on paper with the flag (tall), the upper 227 points were off it (newtall).
 
 The core keeps a table with the paragraph after it, each table by itself unless a file says that they are one run. A run with a table that is too tall for a page is parted: the table goes on a page by itself, and the lines round it follow as they come, so that all of them are on paper. Only a table that is itself taller than a page keeps the paragraph after it, if the paper has room for both. From the files that WriteNow saved it gets every line and every cell of these printouts, but for full, tallin and many.
 
@@ -278,8 +278,10 @@ P18 (each variant once) printed one-line paragraphs of Geneva 12, 100 where noth
 | 10 lines, a note of 80 paragraphs on the last (hugelast) | 10 and 29 of the note (79); 39 of it (84); its last 12 (300) |
 | 20 lines, the same on line 10, a page break before line 11 (hugebreak, twice) | the same three pages and an empty one: lines 11 to 20 are not printed |
 | three columns, a note on line 10 (notethree) | 36, line 10 being two, and the note in three \| 39 \| 26 (75) |
-| line 10 of 700 points, more than a page's window (tall) | 9; 27; 39; 25 |
-| the same of 900 points, more than the paper (taller) | 9; 14; 40; 37 |
+| line 10 of 700 points, more than a page's window (tall) | 9; 27, some beyond the paper; 39; 25 |
+| the same of 900 points, more than the paper (taller) | 9; 14, some beyond the paper; 40; 37 |
+| line 25 of 300 points (mid) | 24; 37, three beyond the paper; 39 |
+| line 35 of 200 points (midlow) | 34; 33; 33 |
 
 - A column break goes on at the top of the next column, a page break at that of the next page's first column; both end a section and start the grid afresh. In the last column, and in a document of one column, a column break starts a new page.
 - All that holds for a page holds for a column: a note goes at the foot of the column its reference is in, a kept run that does not fit goes to the next column, and what does not fit of a long note goes to the foot of the next column.
@@ -288,9 +290,9 @@ P18 (each variant once) printed one-line paragraphs of Geneva 12, 100 where noth
 - In a column that is spread to the height of the page's tallest, the notes' lines and the gap above them are spread along with the text's (notelong).
 - Headers and footers are as with one column: across the paper, once a page.
 - A note that fills the pages after its reference has them alone: the text goes on below the note's end. With no text left, the last page is centred on the note's lines (hugelast). Text behind a page break after such a note is lost to WriteNow: the window's last page is as empty as the paper, though the text is in the document (hugebreak); WriteThen shows and prints it. WriteNow draws the rule on such pages through the note's first line, 8 points lower than above notes with text on the page; WriteThen keeps it above the line.
-- A line taller than a page has the top of a page, and the lines below it follow as far as the grid it leaves lets them. What lies beyond the paper is not printed.
+- A line taller than a page has the top of a page, and the lines below it follow as far as the grid it leaves lets them. What lies beyond the paper is not printed. WriteThen differs there: "Pictures and tall lines on pages" below.
 
-The core's `print` tests get every line and rule of these, but for the rule of the pages with a note alone and the text of hugebreak that WriteNow leaves out.
+The core's `print` tests get every line and rule of these, but for mid, tall and taller, the rule of the pages with a note alone and the text of hugebreak that WriteNow leaves out.
 
 ### The room of numbers (P18 notewidths and notenarrow, P19)
 
@@ -300,7 +302,36 @@ Documents in Geneva 12 whose paragraphs' rulers grow or shrink by a point from l
 - Placed, a number has the width of its own digits: the text goes on right behind them, and a right-aligned or centred line stands where the text with that number does (refplaces, pages).
 - Numbers of four digits were not tried; the core gives them their own width for both.
 
+### Pictures and tall lines on pages (P21, P18)
+
+P21 put pictures 200 points wide and 300 high ("high") before the text of lines of P8's document, with Insert Document/Graphic (each variant once, threekept and looserun twice). A line with one is 304 points high; 39 lines of 16 fill a page.
+
+| Pictures | Pages: lines |
+|---|---|
+| line 25 (high25; loose, with Allow to Cross Page after it) | 24; 21, from 25; 39; 16 |
+| line 35 (high35) | 34; 21; 39; 6 |
+| line 25, "box" of 100 by 60, or "thin" of 100 by 9, allowed to cross the page (loosebox, loosethin) | 36; 39; 25 and 39; 39; 22 |
+| line 10 (high10) | 21; 39; 40 |
+| line 37, "box" of 100 by 60 (box37) | 36; 36; 28 |
+| lines 25 and 26 (two) | 24; 3; 39; 34 |
+| lines 3, 4 and 5 (three) | 3; 3; 39; 40; 15 |
+| lines 25, 26 and 27, all chosen and allowed to cross the page (looserun) | 24; 2; 21; 39; 14 |
+| lines 3 and 4, kept together, then allowed to cross the page (keptloose) | 3; 21; 39; 37 |
+| lines 3 and 4, chosen together and kept: a run of 608 points (twokept) | 2; 3; 39; 40; 16 |
+| lines 3, 4 and 5, chosen together and kept: a run of 912 points (threekept) | none: printing ends in a system error of type 3 |
+
+- A picture's paragraph is a kept run of its own, also next to another ([file-format.md](file-format.md)), so it goes to the next page when it does not fit, with the grid starting afresh, and pictures below each other are parted.
+- Allow to Cross Page does not reach it: after the command each picture's paragraph is still kept, by itself (loose, looserun, keptloose, loosebox). One with a picture of 9 points, which leaves its line 16 points high, is let go (loosethin), and so is a horizontal line's (MK7 hline, once). Between 9 and 60 points nothing was tried: WriteThen lets go what is not higher than the paragraph's line spacing.
+- WriteThen parts a kept run with pictures that is taller than the paper has room for: each paragraph with a picture is a run of its own there, and the other lines go on the pages as they come. Before, it wrote pictures below each other as one run, so its older files have such runs of their own; three pictures of 300 points came on one page, 916 of 792 points.
+
+A line that is not kept, high because of its letters or its line spacing, goes to the next page too, but the grid goes on: that page reaches to the grid's next line, and so is higher by what was left empty above the line. WriteNow then prints beyond the paper: with line 25 of 300 points, 247 of them left over (P18 mid, once), the second page has lines 25 to 61, the last three below the paper's end; with line 10 of 700 or 900 points (tall, taller) ten lines and more. With line 35 of 200 points, 87 left over (midlow, once), all is on the paper. WriteThen does as WriteNow while the page stays 31 points from the paper's edges, where a LaserWriter prints; if it would not, the grid starts afresh at the line, and a line taller than the page's window has a page by itself.
+
+### All of it, and on the paper
+
+The core's `whole` module looks at a document's printed pages: every line of the main text and the notes and of the tables in them is there once, and lies on the paper. Its test does so for documents of random paragraphs, kept runs, breaks, tables, pictures, notes, columns and margins, and `wnmonkey` for what its random sessions make. What may lie beyond the paper is a picture or a table wider than the text; a line with tabs whose stops lie beyond a narrow column; a line, picture or table that is itself taller than the room; and a kept run of text alone that is longer than a page, which WriteNow prints so (P15). A header and footer that leave no room for text, and what lies in them, are not looked at.
+
 ## Left out
 
+- A table wider than its column, after the number of columns or the paper was changed: WriteThen prints it as wide as it is, beyond the paper if need be. What WriteNow does is not tried; it warns of the narrower column when the setting is made (P12).
 - The Print dialog's Reverse order, Odd Only and Even Only: they choose among pages that are made already, and the system's Print dialog, which WriteThen shows, has its own.
 - Whether another printer driver (ImageWriter, StyleWriter) changes the 7 points beyond the Page Wrap Factor: there are no such printers any more.

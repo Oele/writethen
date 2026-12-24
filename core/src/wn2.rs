@@ -592,7 +592,7 @@ pub fn write_at(doc: &Document, place: &WindowPlace) -> Option<Vec<u8>> {
         let full = *text >= most
             || *height >= BLOCK_HEIGHT
             || filled.bytes.len() + bytes.bytes.len() > usize::from(u16::MAX);
-        if i > 0 && (full || p.break_before != Break::None || p.keep != kept) {
+        if i > 0 && (full || p.break_before != Break::None || p.keep != kept || p.keep && p.keep_anew) {
             let (flags, filled, ..) = std::mem::replace(&mut now, (0, Coded::default(), 0, 0.0));
             main.push((flags, out.coded(&filled)?));
             main.append(&mut attached);

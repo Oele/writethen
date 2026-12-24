@@ -1048,8 +1048,12 @@ pub(crate) fn story(
         if first && (range.len() == 1 || parted) {
             continue;
         }
+        let anew = range.start > 0 && story.paragraphs[range.start - 1].keep;
         for p in story.paragraphs.iter_mut().take(range.end).skip(range.start) {
             p.keep = true;
+        }
+        if let Some(first) = story.paragraphs.get_mut(range.start) {
+            first.keep_anew = anew && first.break_before == Break::None;
         }
     }
     hold_places(&mut story, &mut places);

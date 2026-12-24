@@ -6,7 +6,7 @@ What WriteNow 4.0.2 does with pictures in the text (File ▸ Insert Document/Gra
 
 - An inserted picture takes the place of the selection and stands on the baseline like a letter, as wide as it is. The insertion point is after it. The Edit menu says "Undo Insert".
 - It takes the font size chosen for typing, but not Superscript or Subscript (H2 size24, L8 picture). Made Superscript afterwards, with the text around it, it moves up as text does (G2 sup).
-- Its paragraph gets Keep on Same Page (G1, G2; the file's index). A horizontal line does not do that.
+- Its paragraph gets Keep on Same Page (G1, G2; the file's index), as a run of its own unless it is in one already (P21, MK7 picture), and Allow to Cross Page does not take it away, unless the picture is no higher than a line of text (P21 loose, loosebox, loosethin). A horizontal line does not do that. How pictures come on pages is in [printing.md](printing.md).
 - The arrow keys step over it, Backspace deletes it ("Undo Typing"), Shift-Left selects it (it shows inverted), and Cut, Copy and Paste work as with text (G1 back, G2 arrows, copy, cut). Centred and justified lines treat it as a word (G2 center, justify).
 - A picture that no longer fits on the line goes to the next one (G2 break). One wider than the column gets a line of its own, with the spaces after it hanging there, and runs on over the right margin (G1 wide).
 - In a table's cell the cell is left chosen after the insertion, so that what is typed next replaces the picture (G2 cell). In a header it works as in the main text (G2 header).

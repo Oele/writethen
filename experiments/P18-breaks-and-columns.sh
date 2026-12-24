@@ -28,6 +28,7 @@
 #   hugebreak  20 lines, the same on line 010 and a page break before line 011
 #   tall       100 lines, line 010 of 700 points, more than a page's window
 #   taller     the same with 900 points, more than the paper
+#   mid, midlow   line 025 of 300 points, line 035 of 200: less than a page, more than is left of it
 #   keepafter  200 lines, lines 020 to 070 kept, a run longer than a page (P15 keeplong had 100)
 #   keepfirst  200 lines, lines 001 to 050 kept
 #   keepexact  200 lines, lines 020 to 058 kept, 39 lines
@@ -44,7 +45,7 @@ SHARED=$LAB/shared/P18
 SOURCES=$LAB/sources/P18
 m() { "$H/m" "$@"; }
 
-VARIANTS=${*:-colone coltwo colthree collast pagetwo pagelast colpage note notethree noteruled notefirst notewidths notenarrow notelast notelong notes bands keep huge hugelast hugebreak tall taller keepafter keepfirst keepexact keepforty}
+VARIANTS=${*:-colone coltwo colthree collast pagetwo pagelast colpage note notethree noteruled notefirst notewidths notenarrow notelast notelong notes bands keep huge hugelast hugebreak tall taller mid midlow keepafter keepfirst keepexact keepforty}
 mkdir -p "$OUT" "$SHARED/.finf" "$SOURCES/.finf"
 for v in $VARIANTS; do
   [ -n "${P18_FILES:-}" ] || [ ! -s "$SOURCES/$v" ] || continue
@@ -60,7 +61,7 @@ kept = {'keep': range(37, 43), 'keepafter': range(20, 71), 'keepfirst': range(1,
 notes = {'note': {10: 1, 50: 1}, 'notethree': {10: 1}, 'noteruled': {10: 1}, 'notefirst': {10: 1, 11: 1}, 'notewidths': dict.fromkeys(range(1, 25), 2),
          'notenarrow': dict.fromkeys(range(1, 25), 2), 'notelast': {45: 5}, 'notelong': {10: 30}, 'notes': {10: 1, 50: 20},
          'huge': {10: 120}, 'hugelast': {10: 80}, 'hugebreak': {10: 80}}.get(v, {})
-high = {'tall': 700, 'taller': 900}.get(v)
+high = {'tall': (10, 700), 'taller': (10, 900), 'mid': (25, 300), 'midlow': (35, 200)}.get(v)
 lines = []
 for i in range(1, count + 1):
     line = 'Line %03d' % i
@@ -70,8 +71,8 @@ for i in range(1, count + 1):
                        ('notenarrow', i): '{end=%.5f}' % (1 + (74 - i) / 72)}.get((v, i), '') + '|'.join('Note 010 part 001' if v in ('notewidths', 'notenarrow') else 'Note %03d part %03d' % (i, k) for k in range(1, notes[i] + 1))
     if i in kept:
         line = '~' + line
-    if high and i == 10:
-        line = 'flexible=%d|%s' % (high, line)
+    if high and i == high[0]:
+        line = 'flexible=%d|%s' % (high[1], line)
     if i in page:
         line = '\f' + line
     if i in column:
@@ -81,7 +82,7 @@ open(os.path.join(out, v + '.txt'), 'w').write('\n'.join(lines))
 open(os.path.join(out, '.finf', v), 'wb').write(b'nX^2nX^n' + b'\x01\x00' + b'\0' * 22)
 PYEOF
   case $v in
-    colone | noteruled | notefirst | notewidths | notenarrow | huge* | tall | taller | keepa* | keepf* | keepe*) options=() ;;
+    colone | noteruled | notefirst | notewidths | notenarrow | huge* | tall | taller | mid* | keepa* | keepf* | keepe*) options=() ;;
     colpage | notethree) options=(--columns 3) ;;
     bands) options=(--columns 2 --header 'Page #' --footer '- # -') ;;
     *) options=(--columns 2) ;;
