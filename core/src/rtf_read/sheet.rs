@@ -11,7 +11,7 @@ const DEEPEST: usize = 12;
 
 /// A style as the file has it.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Entry<'a> {
+pub(crate) struct Entry<'a> {
     pub(super) name: String,
     /// The name has ended.
     pub(super) ended: bool,
@@ -21,7 +21,11 @@ pub(super) struct Entry<'a> {
 }
 
 impl<'a> Entry<'a> {
-    pub(super) fn word(&mut self, word: &'a str, n: Option<i32>) {
+    pub(crate) fn new(name: String) -> Entry<'a> {
+        Entry { name, ended: true, ..Entry::default() }
+    }
+
+    pub(crate) fn word(&mut self, word: &'a str, n: Option<i32>) {
         if self.words.len() < MOST_WORDS {
             self.words.push((word, n));
         }
@@ -87,7 +91,7 @@ impl<'a> Entry<'a> {
 impl<'a> Reader<'a> {
     /// Gives the styles read so far their numbers: WriteNow's own keep theirs, the others come after
     /// them in the file's order (RT2 styles).
-    pub(super) fn number_styles(&mut self) {
+    pub(crate) fn number_styles(&mut self) {
         for i in 0..self.entries.len() {
             if self.entries[i].number.is_some() {
                 continue;
@@ -136,8 +140,13 @@ impl<'a> Reader<'a> {
 
     /// What a style looks like on text that is `under` without it, by its own words after those of the
     /// styles it is based on.
-    pub(super) fn styled(&self, n: Option<i32>, character: bool, under: (Chars, Para)) -> (Chars, Para) {
+    pub(crate) fn styled(&self, n: Option<i32>, character: bool, under: (Chars, Para)) -> (Chars, Para) {
         self.replay(&self.chain(n, character), under)
+    }
+
+    /// A paragraph style of the file and those it is based on, the nearest first.
+    pub(crate) fn bases_of(&self, n: i32) -> Vec<i32> {
+        self.chain(Some(n), false).into_iter().filter_map(|i| self.entries[i].value("s")).collect()
     }
 
     /// The places in `entries` of a style and of those it is based on.

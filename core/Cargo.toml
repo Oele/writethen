@@ -10,3 +10,5 @@ repository.workspace = true
 # What a reader sees as one character (UAX 29), and é for e and an accent of its own (UAX 15).
 unicode-segmentation = "1.13"
 unicode-normalization = { version = "0.1.25", default-features = false }
+# A .docx is a ZIP file, whose parts are deflated.
+miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"] }

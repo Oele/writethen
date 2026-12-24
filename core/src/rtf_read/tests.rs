@@ -7,7 +7,7 @@ use crate::rtf::{to_rtf, to_rtf_with, to_rtfd};
 use crate::style::{StyleKind, StyleSheet};
 
 /// Every character is half as wide as it is high, in whole pixels.
-struct Even;
+pub(crate) struct Even;
 
 impl Metrics for Even {
     fn advance(&self, format: &CharFormat, _: char) -> f64 {
@@ -95,8 +95,8 @@ fn signs() {
     );
     // What stands before the items of a list.
     assert_eq!(
-        font("\\f2\\'a7\\u61692?\\'41 \\f0 x"),
-        [run("n4", "Zapf Dingbats".to_owned()), run("• x", "Times".to_owned())]
+        font("\\f2\\'6e\\u61692?\\'4a\\'ff \\f0 x"),
+        [run("n4", "Zapf Dingbats".to_owned()), run("☺• x", "Times".to_owned())]
     );
     // The menus' signs are Chicago's.
     let rtf = "{\\rtf1{\\fonttbl{\\f0 Chicago;}{\\f1 Times;}}\\u8984?Q\\f1\\u8984?\\u10003?}";
@@ -757,7 +757,7 @@ fn marked(doc: &Document) -> Document {
 }
 
 /// The first line in which two descriptions differ.
-fn differ(a: &Document, b: &Document, metrics: &dyn Metrics) -> Option<String> {
+pub(crate) fn differ(a: &Document, b: &Document, metrics: &dyn Metrics) -> Option<String> {
     let styles: Vec<u8> = a.styles.numbers().collect();
     let (a, b) = (said(&marked(a), &styles, metrics), said(b, &styles, metrics));
     let n = (0..a.len().max(b.len())).find(|&i| a.get(i) != b.get(i))?;
@@ -780,11 +780,11 @@ impl Numbers {
         (self.0 % n.max(1) as u64) as usize
     }
 
-    fn of<T: Clone>(&mut self, list: &[T]) -> T {
+    pub(crate) fn of<T: Clone>(&mut self, list: &[T]) -> T {
         list[self.below(list.len())].clone()
     }
 
-    fn one_in(&mut self, n: usize) -> bool {
+    pub(crate) fn one_in(&mut self, n: usize) -> bool {
         self.below(n) == 0
     }
 
@@ -1055,11 +1055,11 @@ impl Numbers {
         let width = doc.paper.column_width();
         let others = doc.headers.iter_mut().chain(&mut doc.footers).chain(&mut doc.footnotes);
         for p in others.chain([&mut doc.body]).flat_map(|s| &mut s.paragraphs) {
-            led_to_stops(p, width);
+            led_to_stops(p, width, &Even);
             let Some(table) = p.table_before.as_deref_mut() else { continue };
             for cell in &mut table.cells {
                 let width = crate::table::text_width(cell);
-                cell.story.paragraphs.iter_mut().for_each(|p| led_to_stops(p, width));
+                cell.story.paragraphs.iter_mut().for_each(|p| led_to_stops(p, width, &Even));
             }
             crate::table::refit(table, &Even, &[]);
         }
@@ -1068,10 +1068,10 @@ impl Numbers {
 }
 
 /// Takes the leader off tabs that go to none of the paragraph's own stops.
-fn led_to_stops(p: &mut Paragraph, width: Twips) {
+pub(crate) fn led_to_stops(p: &mut Paragraph, width: Twips, metrics: &dyn Metrics) {
     let own = |p: &Paragraph, stop: Option<Twips>| p.format.tabs.iter().any(|t| Some(t.position) == stop);
     loop {
-        let stops = crate::layout::stops(p, &Even, width);
+        let stops = crate::layout::stops(p, metrics, width);
         let astray = stops.iter().find(|(at, stop)| p.leader_at(*at).is_some() && !own(p, *stop));
         let Some(&(at, _)) = astray else { return };
         let format = p.format_after(at).clone();
@@ -1175,13 +1175,12 @@ fn damaged_files_are_read() {
     }
 }
 
-/// Every document the lab's WriteNow saved.
-#[test]
-fn lab_round_trips() {
-    let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+/// Every document the lab's WriteNow saved, with its name, and the metrics of its fonts; None without a lab.
+pub(crate) fn of_the_lab() -> Option<(crate::layout::ScreenMetrics, impl Iterator<Item = (String, Document)>)>
+{
+    let lab = std::env::var("WRITETHEN_LAB").ok()?;
     let metrics = std::fs::read_to_string(format!("{lab}/metrics.txt")).unwrap();
     let metrics = crate::layout::ScreenMetrics::parse(&metrics);
-    let (mut seen, mut failures) = (0, Vec::new());
     let mut files: Vec<_> = std::fs::read_dir(format!("{lab}/docs"))
         .unwrap()
         .flatten()
@@ -1190,15 +1189,15 @@ fn lab_round_trips() {
         .filter(|f| f.extension().is_some_and(|e| e == "wn"))
         .collect();
     files.sort();
-    for file in files {
-        let Ok(doc) = crate::wn2::read_any(&std::fs::read(&file).unwrap()) else { continue };
-        seen += 1;
-        let back = read(to_rtf(&doc, &metrics).as_bytes(), &[], &metrics).unwrap();
-        if let Some(d) = differ(&doc, &back, &metrics) {
-            let name = file.strip_prefix(&lab).unwrap().display().to_string();
-            failures.push(format!("{name} {d}"));
-        }
-    }
+    let documents = files.into_iter().filter_map(move |file| {
+        let doc = crate::wn2::read_any(&std::fs::read(&file).unwrap()).ok()?;
+        Some((file.strip_prefix(&lab).unwrap().display().to_string(), doc))
+    });
+    Some((metrics, documents))
+}
+
+/// Fails if one of the lab's documents differed, and says how some of them did.
+pub(crate) fn none_differs(seen: usize, failures: &[String]) {
     eprintln!("{seen} documents, {} differ", failures.len());
     for f in failures.iter().step_by(failures.len() / 25 + 1) {
         eprintln!("{}", f.chars().take(1500).collect::<String>());
@@ -1237,4 +1236,16 @@ fn space_between_paragraphs() {
     assert_eq!(back.body.paragraphs.iter().map(|p| p.format.room).collect::<Vec<_>>(), expected);
     let plain = to_rtf(&opened(r"{\rtf1 a\par b}"), &Even);
     assert!(written.contains("\\sa160") && !plain.contains("\\sb0") && !plain.contains("\\sa0"));
+}
+
+#[test]
+fn lab_round_trips() {
+    let Some((metrics, documents)) = of_the_lab() else { return };
+    let (mut seen, mut failures) = (0, Vec::new());
+    for (name, doc) in documents {
+        seen += 1;
+        let back = read(to_rtf(&doc, &metrics).as_bytes(), &[], &metrics).unwrap();
+        failures.extend(differ(&doc, &back, &metrics).map(|d| format!("{name} {d}")));
+    }
+    none_differs(seen, &failures);
 }

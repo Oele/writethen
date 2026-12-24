@@ -149,6 +149,12 @@ fn signs(font: &str) -> Option<&'static [char; 224]> {
     }
 }
 
+/// The character that stands for a sign in Symbol or Zapf Dingbats: the other way round from [`shown_in`].
+pub fn letter_of(font: &str, sign: char) -> Option<char> {
+    let at = signs(font)?.iter().position(|&s| s == sign && s != '\0')?;
+    Some(decode_byte(0x20 + at as u8))
+}
+
 /// The byte that stands for a character in a font: Mac OS Roman's, or in Symbol and Zapf Dingbats the one
 /// that shows it there. None if there is none.
 pub fn code_in(font: &str, c: char) -> Option<u8> {

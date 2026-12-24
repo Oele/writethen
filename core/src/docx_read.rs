@@ -1,0 +1,1296 @@
+//! Reading Word's documents of today, .docx (docs/docx.md says what comes in and what does not).
+//!
+//! Word's XML says of a text what RTF says of it, in the same measures and nearly the same words. So this
+//! walks through the XML and tells the [`Reader`] of RTF what stands there; that makes the document. What
+//! differs is here: the package of files (docx/zip.rs, docx/xml.rs), styles that say only what differs from the
+//! ones they are based on, numbered lists, tracked changes, text boxes and formulas.
+//!
+//! Whatever has no place in a document comes as text where that makes sense; [`LeftOut`] counts the rest.
+//! Damaged files are read as far as they go. A part of the file is no larger than it can be by its size in the
+//! file, and paragraphs, elements within elements and stories within stories have limits.
+
+mod lists;
+mod package;
+mod styles;
+
+use std::collections::{HashMap, HashSet};
+
+use crate::document::{Break, Document, Pages, Paragraph, special};
+use crate::docx::xml::{Element, Event, Node, Ns, Xml};
+use crate::format::{Rgb, Underline};
+use crate::layout::Metrics;
+use crate::rtf_read::{
+    Chars, Dest, Ends, Font, Image, MOST_PARAGRAPHS, Para, Reader, Reads, Section, apply, field_kind, plain,
+};
+use lists::{Label, Lists};
+use package::Package;
+pub use package::{Kind, kind};
+use styles::Styles;
+
+/// A text box in a table in a text box…: beyond this many, what is in them goes on with the last.
+const DEEPEST: usize = 24;
+/// Characters in a file; what comes after them is left out. The Bible has four million.
+const MOST_CHARACTERS: usize = 20_000_000;
+/// Characters of a formula or a field's instruction.
+const LONGEST: usize = 10_000;
+
+/// RTF's words, and one or two of our own, for what an element says.
+type Words = Vec<(&'static str, Option<i32>)>;
+
+/// Why a file is not opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// It needs a password.
+    Locked,
+    /// It is a document of Word 97 to 2003, or of an older one.
+    OldWord,
+    /// It is a file of today's Office, but no text: a sheet or a presentation.
+    NoText,
+    /// Nothing in it can be read.
+    Damaged,
+}
+
+/// A document that was read, and what it does not have of the file.
+pub struct Opened {
+    pub document: Document,
+    pub left_out: LeftOut,
+}
+
+/// What of a file did not come into the document, or not as it was.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LeftOut {
+    pub comments: usize,
+    /// Stretches of text that a tracked change took out.
+    pub deletions: usize,
+    pub pictures: usize,
+    /// Charts, and drawings that are no pictures.
+    pub drawings: usize,
+    /// Documents within the document.
+    pub documents: usize,
+    /// Addresses that a link goes to and its text does not show.
+    pub links: usize,
+    /// Formulas, which came as text.
+    pub formulas: usize,
+    /// Some of the file could not be read.
+    pub damaged: bool,
+}
+
+/// Reads a .docx. `images` are the pictures of [`images`], decoded.
+pub fn read(data: &[u8], images: &[Option<Image>], metrics: &dyn Metrics) -> Result<Opened, Refusal> {
+    read_for(Reads::Document, data, images, metrics)
+}
+
+fn read_for(
+    reads: Reads,
+    data: &[u8],
+    images: &[Option<Image>],
+    metrics: &dyn Metrics,
+) -> Result<Opened, Refusal> {
+    match kind(data) {
+        Some(Kind::Docx) => {}
+        Some(Kind::Locked) => return Err(Refusal::Locked),
+        Some(Kind::OldWord) => return Err(Refusal::OldWord),
+        None => return Err(Refusal::Damaged),
+    }
+    let package = Package::open(data)?;
+    let mut walker = Walker::new(&package, images, metrics);
+    walker.names.r.reads = reads;
+    walker.document();
+    let mut left_out = walker.left_out;
+    left_out.damaged |= package.damaged.get();
+    let document = walker.names.r.document();
+    Ok(Opened { document, left_out })
+}
+
+/// Whether an element that is on or off is on.
+fn on(node: &Element) -> bool {
+    !matches!(node.val(), Some("0" | "false" | "off"))
+}
+
+/// A measure in twentieths of a point, or with its unit as the Strict form may have it.
+fn twips(text: &str) -> Option<i32> {
+    let text = text.trim();
+    let end = text.find(|c: char| c.is_ascii_alphabetic() || c == '%').unwrap_or(text.len());
+    let (n, unit) = text.split_at(end);
+    let n: f64 = n.trim().parse().ok()?;
+    let of = match unit {
+        "" => 1.0,
+        "pt" => 20.0,
+        "in" => 1440.0,
+        "cm" => 1440.0 / 2.54,
+        "mm" => 144.0 / 2.54,
+        "pc" | "pi" => 240.0,
+        _ => return None,
+    };
+    n.is_finite().then(|| (n * of).round().clamp(-1e6, 1e6) as i32)
+}
+
+/// The same of sizes, which are in half points.
+fn half_points(text: &str) -> Option<i32> {
+    let unit = text.trim().ends_with(|c: char| c.is_ascii_alphabetic());
+    twips(text).map(|n| if unit { n / 10 } else { n })
+}
+
+/// Whether a font has signs in the place of letters.
+fn has_signs(font: &str) -> bool {
+    matches!(font, "Symbol" | "Webdings" | "MT Extra") || font.starts_with("Wingdings")
+}
+
+/// What a `w:pPr` says, but for its style, its list and its section.
+fn para_words(node: &Node) -> Words {
+    let mut words = Words::new();
+    let mut to_right = false;
+    for n in node.children.iter().filter(|n| n.ns == Ns::W) {
+        let switch = |word| Some((word, Some(i32::from(on(n)))));
+        let said = match n.name {
+            "keepNext" => switch("keepn"),
+            "keepLines" => switch("keep"),
+            "pageBreakBefore" => switch("pagebb"),
+            "bidi" => {
+                to_right = on(n);
+                None
+            }
+            _ => None,
+        };
+        words.extend(said);
+        let measure = |name: &str| n.get(name).and_then(twips);
+        match n.name {
+            "ind" => {
+                words.extend(measure("left").or_else(|| measure("start")).map(|v| ("li", Some(v))));
+                words.extend(measure("right").or_else(|| measure("end")).map(|v| ("ri", Some(v))));
+                let first = measure("hanging").map(|v| -v).or_else(|| measure("firstLine"));
+                words.extend(first.map(|v| ("fi", Some(v))));
+            }
+            "spacing" => {
+                if let Some(line) = measure("line") {
+                    let (line, times) = match n.get("lineRule") {
+                        Some("exact") => (-line.abs(), 0),
+                        Some("atLeast") => (line, 0),
+                        _ => (line, 1),
+                    };
+                    words.extend([("sl", Some(line)), ("slmult", Some(times))]);
+                }
+            }
+            "tabs" => {
+                for tab in n.children.iter().filter(|t| t.is(Ns::W, "tab")) {
+                    let Some(at) = tab.get("pos").and_then(twips) else { continue };
+                    let kind = match tab.val() {
+                        Some("clear") => {
+                            words.push(("txclear", Some(at)));
+                            continue;
+                        }
+                        Some("center") => Some("tqc"),
+                        Some("right" | "end") => Some("tqr"),
+                        Some("decimal") => Some("tqdec"),
+                        // An upright line, which is no stop.
+                        Some("bar") => continue,
+                        _ => None,
+                    };
+                    let leader = match tab.get("leader") {
+                        Some("dot") => Some("tldot"),
+                        Some("hyphen") => Some("tlhyph"),
+                        Some("underscore" | "heavy") => Some("tlul"),
+                        Some("middleDot") => Some("tlmdot"),
+                        _ => None,
+                    };
+                    // It takes the place of the style's.
+                    words.push(("txclear", Some(at)));
+                    words.extend(kind.into_iter().chain(leader).map(|word| (word, None)));
+                    words.push(("tx", Some(at)));
+                }
+            }
+            _ => {}
+        }
+    }
+    let aligned = node.child("jc").and_then(|n| n.val());
+    let word = match (aligned, to_right) {
+        (Some("center"), _) => Some("qc"),
+        (
+            Some("both" | "distribute" | "lowKashida" | "mediumKashida" | "highKashida" | "thaiDistribute"),
+            _,
+        ) => Some("qj"),
+        // What is left in a text from right to left is where its lines start.
+        (Some("right" | "end"), false) | (Some("left" | "start") | None, true) => Some("qr"),
+        (Some(_), _) => Some("ql"),
+        (None, false) => None,
+    };
+    words.extend(word.map(|word| (word, None)));
+    words
+}
+
+/// The names in a file, for which RTF has numbers, and the reader that knows them by those.
+struct Names<'r> {
+    r: Reader<'r>,
+    fonts: HashMap<String, i32>,
+    /// The fonts of headings and of text in the file's theme.
+    theme: [Option<String>; 2],
+    /// Those that the file says to have signs.
+    signs: HashSet<String>,
+    /// The text's language, two letters or three; none if the file does not say.
+    language: String,
+}
+
+impl Names<'_> {
+    fn font(&mut self, name: &str) -> i32 {
+        if let Some(&n) = self.fonts.get(name) {
+            return n;
+        }
+        // Only a damaged file has so many.
+        if self.fonts.len() > 10_000 {
+            return 0;
+        }
+        let n = self.fonts.len() as i32;
+        self.fonts.insert(name.to_owned(), n);
+        let signs = has_signs(name) || self.signs.contains(name);
+        self.r.fonts.insert(n, Font { name: name.to_owned(), signs, ..Font::default() });
+        n
+    }
+
+    /// The number of a colour; 0 for the text's own.
+    fn color(&mut self, value: &str) -> i32 {
+        let part = |at: usize| u16::from_str_radix(value.get(at..at + 2)?, 16).ok().map(|n| n * 257);
+        let (Some(red), Some(green), Some(blue)) = (part(0), part(2), part(4)) else { return 0 };
+        let color = Some(Rgb { red, green, blue });
+        let at = self.r.colors.iter().skip(1).position(|c| *c == color).map(|at| at + 1);
+        at.unwrap_or_else(|| {
+            if self.r.colors.len() < 10_000 {
+                self.r.colors.push(color);
+            }
+            self.r.colors.len() - 1
+        }) as i32
+    }
+
+    /// The font that a `w:rFonts` names for letters.
+    fn font_of(&mut self, node: &Node, script: bool) -> Option<i32> {
+        let themed = |names: [&str; 2]| {
+            let name = names.into_iter().find_map(|name| node.get(name))?;
+            self.theme[usize::from(!name.starts_with("major"))].clone()
+        };
+        let named = |names: [&str; 2]| names.into_iter().find_map(|n| node.get(n)).map(str::to_owned);
+        let name = if script {
+            themed(["cstheme", "csTheme"]).or_else(|| named(["cs", "cs"]))
+        } else {
+            themed(["asciiTheme", "hAnsiTheme"]).or_else(|| named(["ascii", "hAnsi"]))
+        };
+        let name = name.filter(|name| !name.trim().is_empty())?;
+        Some(self.font(name.trim()))
+    }
+
+    /// What a `w:rPr` says, but for its style.
+    fn run_words(&mut self, node: &Node) -> Words {
+        let mut words = Words::new();
+        let has = |name: &str| node.child(name).is_some_and(|n| on(n));
+        // Arabic and Hebrew have sizes and looks of their own.
+        let script = has("rtl") || has("cs");
+        for n in node.children.iter().filter(|n| n.ns == Ns::W) {
+            let is = Some(i32::from(on(n)));
+            let value = |of: fn(&str) -> Option<i32>| n.val().and_then(of);
+            let said = match n.name {
+                "rFonts" => self.font_of(n, script).map(|f| ("f", Some(f))),
+                "b" if !script => Some(("b", is)),
+                "i" if !script => Some(("i", is)),
+                "sz" if !script => value(half_points).map(|v| ("fs", Some(v))),
+                "bCs" if script => Some(("b", is)),
+                "iCs" if script => Some(("i", is)),
+                "szCs" if script => value(half_points).map(|v| ("fs", Some(v))),
+                "outline" => Some(("outl", is)),
+                "shadow" => Some(("shad", is)),
+                "vanish" => Some(("v", is)),
+                "color" => {
+                    let n = n.val().map_or(0, |v| self.color(v));
+                    Some(("cf", Some(n)))
+                }
+                "spacing" => value(twips).map(|v| ("expndtw", Some(v))),
+                "position" => value(half_points).map(|v| ("up", Some(v))),
+                "u" => n.val().map(|kind| (underline(kind, n.get("color")), None)),
+                "vertAlign" => match n.val() {
+                    Some("superscript") => Some(("super", None)),
+                    Some("subscript") => Some(("sub", None)),
+                    _ => Some(("super", Some(0))),
+                },
+                _ => None,
+            };
+            words.extend(said);
+        }
+        let struck = ["strike", "dstrike"].map(|name| node.child(name).map(|n| on(n)));
+        if struck != [None, None] {
+            words.push(("strike", Some(i32::from(struck.contains(&Some(true))))));
+        }
+        words
+    }
+}
+
+fn underline(kind: &str, color: Option<&str>) -> &'static str {
+    // As WriteThen writes the two that Word has not got.
+    let gray = color.is_some_and(|c| c.eq_ignore_ascii_case(crate::docx::GRAY));
+    match kind {
+        "none" => "ulnone",
+        "single" if gray => "ulgray",
+        "thick" if gray => "ulcharcoal",
+        "double" | "wavyDouble" => "uldb",
+        "thick" | "wavyHeavy" => "ulth",
+        "dotted" | "dottedHeavy" => "uld",
+        "dash" | "dashedHeavy" | "dashLong" | "dashLongHeavy" | "dotDash" | "dashDotHeavy" | "dotDotDash"
+        | "dashDotDotHeavy" => "uldash",
+        _ => "ul",
+    }
+}
+
+/// What an element's end means.
+enum End {
+    Nothing,
+    Paragraph,
+    Run,
+    /// A field in one element.
+    Field,
+    Link,
+    /// Whether one of the forms of the same thing, which need different programs, has been read.
+    Alternate(bool),
+    /// What Japanese has above a word stands behind it.
+    Ruby,
+    /// A drawing, and how much was found in drawings before it.
+    Drawing(usize),
+}
+
+/// A paragraph while it is walked through, and what holds beyond it in the same story.
+struct Flow {
+    open: bool,
+    /// The characters of its style, and of its mark.
+    base: Chars,
+    mark: Chars,
+    /// What a list puts before it, until something is there to stand before.
+    label: Option<Label>,
+    /// A letter that is higher than its line, a paragraph of its own in Word, for the text that follows.
+    initial: Option<String>,
+    is_initial: bool,
+    /// Its mark was taken out, and the text goes on in the next one.
+    joined: bool,
+    /// A section ends with it.
+    ends_section: bool,
+    /// A page or column break that nothing has come after yet.
+    breaks: Option<Break>,
+    /// The next text is a note's mark of the writer's own, in the place of its number.
+    own_mark: bool,
+    /// The text boxes that hang on it, as text.
+    boxes: Vec<Paragraph>,
+    fields: Vec<Field>,
+}
+
+impl Flow {
+    fn new() -> Flow {
+        Flow {
+            open: false,
+            base: plain(0),
+            mark: plain(0),
+            label: None,
+            initial: None,
+            is_initial: false,
+            joined: false,
+            ends_section: false,
+            breaks: None,
+            own_mark: false,
+            boxes: Vec::new(),
+            fields: Vec::new(),
+        }
+    }
+}
+
+/// A field whose end has not come.
+struct Field {
+    instruction: String,
+    /// Text among the instruction, which is another field's result.
+    among: String,
+    /// What follows is its result.
+    shows: bool,
+    /// Where text went before it.
+    dest: Dest,
+    /// Whether the box of a form is checked.
+    checked: Option<bool>,
+}
+
+/// A section: its page, the first note's number, and the headers and footers it names, each with its kind.
+struct Sect {
+    page: Section,
+    first_note: Option<i32>,
+    bands: Vec<(bool, String, String)>,
+}
+
+impl Sect {
+    /// The page of a file that says nothing of it.
+    fn new() -> Sect {
+        let page =
+            Section { left: 1440, right: 1440, top: Some(1440), bottom: Some(1440), ..Section::default() };
+        Sect { page, first_note: None, bands: Vec::new() }
+    }
+}
+
+struct Walker<'p> {
+    names: Names<'p>,
+    package: &'p Package,
+    /// The part that is being read.
+    part: &'p package::Text,
+    styles: Styles,
+    lists: Lists,
+    sections: Vec<Sect>,
+    /// How many sections have begun.
+    section: usize,
+    flow: Flow,
+    /// Those of the stories around this one.
+    outer: Vec<Flow>,
+    /// The address that a link goes to, and its text so far.
+    link: Option<(String, String)>,
+    ruby: Option<String>,
+    /// The notes, endnotes or not, each at its start.
+    notes: HashMap<(bool, String), Xml<'p>>,
+    /// How many text boxes, pictures and the like have been found in drawings.
+    drawn: usize,
+    depth: usize,
+    characters: usize,
+    left_out: LeftOut,
+}
+
+impl<'p> Walker<'p> {
+    fn new(package: &'p Package, images: &'p [Option<Image>], metrics: &'p dyn Metrics) -> Walker<'p> {
+        let mut r = Reader::new(&[], images, metrics);
+        (r.inherits, r.literal, r.ours) = (true, true, package.ours);
+        // The text's own colour.
+        r.colors.push(None);
+        let mut names = Names {
+            r,
+            fonts: HashMap::new(),
+            theme: package.theme(),
+            signs: package.sign_fonts(),
+            language: package.language(),
+        };
+        let lists = Lists::read(&package.numbering, &mut names);
+        let mut used = HashSet::new();
+        let mut sections = Vec::new();
+        let others = package.bands.values().chain([&package.footnotes, &package.endnotes]);
+        others.for_each(|part| survey(&part.text, &mut used, &mut Vec::new()));
+        survey(&package.document.text, &mut used, &mut sections);
+        let styles = Styles::read(&package.styles, &used, &lists, &mut names);
+        let mut walker = Walker {
+            names,
+            package,
+            part: &package.document,
+            styles,
+            lists,
+            sections,
+            section: 0,
+            flow: Flow::new(),
+            outer: Vec::new(),
+            link: None,
+            ruby: None,
+            notes: HashMap::new(),
+            drawn: 0,
+            depth: 0,
+            characters: 0,
+            left_out: LeftOut::default(),
+        };
+        if walker.sections.is_empty() {
+            walker.sections.push(Sect::new());
+        }
+        walker.settings();
+        walker.find_notes();
+        walker
+    }
+
+    fn settings(&mut self) {
+        let r = &mut self.names.r;
+        r.default_tab = 720;
+        r.first_note = 1;
+        let mut xml = Xml::new(&self.package.settings);
+        while let Some(event) = xml.next() {
+            let Event::Start(e) = event else { continue };
+            if e.ns != Ns::W || e.name == "settings" {
+                continue;
+            }
+            let node = xml.node(e);
+            match node.name {
+                "evenAndOddHeaders" => r.facing = on(&node),
+                "mirrorMargins" => r.mirrored = on(&node),
+                "defaultTabStop" => r.default_tab = node.val().and_then(twips).unwrap_or(720),
+                "footnotePr" => r.first_note = start_of_notes(&node).unwrap_or(1),
+                _ => {}
+            }
+        }
+        if let Some(n) = self.sections.first().and_then(|s| s.first_note) {
+            r.first_note = n;
+        }
+    }
+
+    fn find_notes(&mut self) {
+        for (end, part) in [(false, &self.package.footnotes), (true, &self.package.endnotes)] {
+            let mut xml = Xml::new(&part.text);
+            while let Some(event) = xml.next() {
+                let Event::Start(e) = event else { continue };
+                if e.is(Ns::W, "footnote") || e.is(Ns::W, "endnote") {
+                    // The line between the text and the notes is one too.
+                    if e.get("type").is_none_or(|t| t == "normal")
+                        && let Some(id) = e.get("id")
+                    {
+                        self.notes.insert((end, id.to_owned()), xml.clone());
+                    }
+                    xml.skip();
+                }
+            }
+            self.left_out.damaged |= xml.broken;
+        }
+    }
+
+    fn document(&mut self) {
+        self.begin_section();
+        let mut xml = Xml::new(&self.package.document.text);
+        self.walk(&mut xml);
+        self.left_out.damaged |= xml.broken;
+    }
+
+    fn begin_section(&mut self) {
+        let at = self.section;
+        self.section += 1;
+        let Some(sect) = self.sections.get(at) else { return };
+        self.names.r.section = sect.page;
+        let (titled, facing) = (sect.page.title_page, self.names.r.facing);
+        let before = at.checked_sub(1).map_or(&[][..], |i| &self.sections[i].bands);
+        // Those of the section before go on.
+        let new: Vec<_> = sect.bands.iter().filter(|band| !before.contains(band)).cloned().collect();
+        for (footer, kind, part) in new {
+            let pages = match kind.as_str() {
+                "even" if facing => Pages::Even,
+                "default" if facing => Pages::Odd,
+                "default" => Pages::Both,
+                "first" if titled => Pages::Both,
+                _ => continue,
+            };
+            let Some(part) = self.package.bands.get(&part) else { continue };
+            let first = kind == "first";
+            self.begin_story(Ends::Band { footer, pages, first });
+            let around = std::mem::replace(&mut self.part, part);
+            let mut xml = Xml::new(&part.text);
+            self.walk(&mut xml);
+            self.left_out.damaged |= xml.broken;
+            self.part = around;
+            self.names.r.end_band(footer, pages, first);
+            self.end_story();
+        }
+    }
+
+    // Stories.
+
+    /// Begins a story of its own: what is being read goes on after [`Self::end_story`].
+    fn begin_story(&mut self, ends: Ends) {
+        let r = &mut self.names.r;
+        r.stack.push(r.state.clone());
+        r.begin_story(ends);
+        self.outer.push(std::mem::replace(&mut self.flow, Flow::new()));
+    }
+
+    fn end_story(&mut self) {
+        let r = &mut self.names.r;
+        r.state = r.stack.pop().expect("a story began");
+        self.flow = self.outer.pop().expect("a story began");
+    }
+
+    fn note(&mut self, end: bool, e: &Element) {
+        let r = &self.names.r;
+        if !r.in_body() || r.state.dest != Dest::Text {
+            return;
+        }
+        let Some(mut xml) = e.get("id").and_then(|id| self.notes.remove(&(end, id.to_owned()))) else {
+            return;
+        };
+        self.put(special::FOOTNOTE);
+        self.flow.own_mark = e.get("customMarkFollows").is_some_and(|v| !matches!(v, "0" | "false" | "off"));
+        self.begin_story(Ends::Note);
+        let part = if end { &self.package.endnotes } else { &self.package.footnotes };
+        let around = std::mem::replace(&mut self.part, part);
+        self.walk(&mut xml);
+        self.part = around;
+        let story = self.names.r.end_story();
+        self.names.r.notes.push(story);
+        self.end_story();
+    }
+
+    /// The text of a box stands behind the paragraph that it hangs on.
+    fn text_box(&mut self, xml: &mut Xml<'p>) {
+        let ends = self.names.r.innermost();
+        self.begin_story(ends);
+        self.walk(xml);
+        let story = self.names.r.end_story();
+        self.end_story();
+        if story.paragraphs.iter().any(|p| !p.text().is_empty()) {
+            self.drawn += 1;
+            self.flow.boxes.extend(story.paragraphs);
+        }
+    }
+
+    // The walk.
+
+    /// Reads until the element that the XML is in ends, or all of it.
+    fn walk(&mut self, xml: &mut Xml<'p>) {
+        self.depth += 1;
+        let mut ends: Vec<End> = Vec::new();
+        while let Some(event) = xml.next() {
+            match event {
+                Event::Text(_) => {}
+                Event::End => match ends.pop() {
+                    Some(end) => self.end(end),
+                    None => break,
+                },
+                Event::Start(e) => {
+                    let end = self.start(xml, e, ends.last_mut());
+                    ends.extend(end);
+                }
+            }
+            if self.names.r.paragraphs > MOST_PARAGRAPHS || self.characters > MOST_CHARACTERS {
+                self.left_out.damaged = true;
+                break;
+            }
+        }
+        // What waited for a paragraph that never came.
+        self.end_paragraph();
+        if std::mem::take(&mut self.flow.joined) {
+            self.flow.open = true;
+        } else if self.flow.initial.is_some() {
+            self.begin_paragraph();
+        }
+        self.end_paragraph();
+        self.depth -= 1;
+    }
+
+    /// Reads the start of an element and gives what its end means; None if it has been read to its end.
+    fn start(&mut self, xml: &mut Xml<'p>, e: Element<'p>, around: Option<&mut End>) -> Option<End> {
+        match e.ns {
+            Ns::W => self.word(xml, e),
+            Ns::M if matches!(e.name, "oMath" | "oMathPara") => {
+                let formula = formula(xml, e.name, 0);
+                self.left_out.formulas += 1;
+                self.names.r.state.chars = self.flow.base;
+                self.text(&formula);
+                None
+            }
+            Ns::Mc if e.name == "AlternateContent" => Some(End::Alternate(false)),
+            Ns::Mc => {
+                // The same for programs that know more, and for those that know less.
+                let known =
+                    |of: &str| matches!(of, "wps" | "wpg" | "wpc" | "w14" | "w15" | "w16se" | "wp14" | "a14");
+                let needs = e.get_in(Ns::None, "Requires").unwrap_or_default();
+                let fits = e.name != "Choice" || needs.split_whitespace().all(known);
+                if let Some(End::Alternate(read)) = around {
+                    if *read || !fits {
+                        xml.skip();
+                        return None;
+                    }
+                    *read = true;
+                }
+                Some(End::Nothing)
+            }
+            _ => self.drawing(xml, &e),
+        }
+    }
+
+    fn word(&mut self, xml: &mut Xml<'p>, e: Element<'p>) -> Option<End> {
+        match e.name {
+            "p" => {
+                self.begin_paragraph();
+                return Some(End::Paragraph);
+            }
+            "r" => {
+                self.names.r.state.chars = self.flow.base;
+                return Some(End::Run);
+            }
+            "pPr" => {
+                let node = xml.node(e);
+                self.paragraph_format(&node);
+                return None;
+            }
+            "rPr" => {
+                let node = xml.node(e);
+                self.names.r.state.chars = self.run_chars(self.flow.base, &node);
+                return None;
+            }
+            "t" => {
+                let text = text_of(xml);
+                // Without the word, spaces at the ends are only the file's looks.
+                let kept = e.get_in(Ns::Xml, "space") == Some("preserve");
+                let text = if kept { &text } else { text.trim_matches([' ', '\t', '\r', '\n']) };
+                if !self.flow.own_mark {
+                    self.text(text);
+                }
+                return None;
+            }
+            "instrText" => {
+                let text = text_of(xml);
+                if let Some(field) = self.flow.fields.last_mut().filter(|f| f.instruction.len() < LONGEST) {
+                    field.instruction.push_str(&text);
+                }
+                return None;
+            }
+            "fldChar" => {
+                let node = xml.node(e);
+                match node.get("fldCharType") {
+                    Some("begin") => self.begin_field(String::new(), checked(&node)),
+                    Some("separate") => self.show_field(),
+                    Some("end") => self.end_field(),
+                    _ => {}
+                }
+                return None;
+            }
+            "fldSimple" => {
+                self.begin_field(e.get("instr").unwrap_or_default().to_owned(), None);
+                self.show_field();
+                return Some(End::Field);
+            }
+            "hyperlink" => {
+                let to = e.get_in(Ns::R, "id").and_then(|id| self.part.outside(id));
+                self.link = to.map(|to| (to.to_owned(), String::new()));
+                return Some(End::Link);
+            }
+            // Text that a tracked change took out.
+            "del" => {
+                self.left_out.deletions += 1;
+                xml.skip();
+                return None;
+            }
+            // Text that one took elsewhere, where it stands too, and what is no text.
+            "moveFrom" | "sdtPr" | "sdtEndPr" | "sectPr" | "background" | "rubyPr" | "tblPr" | "tblGrid"
+            | "trPr" | "tcPr" | "tblPrEx" | "smartTagPr" | "customXmlPr" | "delText" => {
+                xml.skip();
+                return None;
+            }
+            "ruby" => return Some(End::Ruby),
+            "rt" => {
+                let ruby = shown_text(xml);
+                self.ruby = Some(ruby).filter(|r| !r.trim().is_empty());
+                return None;
+            }
+            "txbxContent" if self.depth < DEEPEST => {
+                self.text_box(xml);
+                return None;
+            }
+            "drawing" | "pict" | "object" => return Some(End::Drawing(self.drawn)),
+            "tab" | "ptab" => self.put('\t'),
+            "noBreakHyphen" => self.put('\u{2011}'),
+            "softHyphen" => self.put(special::SOFT_HYPHEN),
+            "cr" => self.line(),
+            "br" => match e.get("type") {
+                Some("page") => self.page_break(Break::Page),
+                Some("column") => self.page_break(Break::Column),
+                _ => self.line(),
+            },
+            "sym" => self.sign(&e),
+            "pgNum" => self.put(special::PAGE_NUMBER),
+            "footnoteReference" => self.note(false, &e),
+            "endnoteReference" => self.note(true, &e),
+            "footnoteRef" | "endnoteRef" => self.put(special::FOOTNOTE_NUMBER),
+            "commentReference" => self.left_out.comments += 1,
+            "altChunk" | "subDoc" => self.left_out.documents += 1,
+            _ => {}
+        }
+        Some(End::Nothing)
+    }
+
+    /// What is not Word's own vocabulary: mostly drawings, in the forms of today and of before 2010.
+    fn drawing(&mut self, xml: &mut Xml<'p>, e: &Element) -> Option<End> {
+        match (e.ns, e.name) {
+            (Ns::A, "blip") | (Ns::V, "imagedata") => {
+                self.drawn += 1;
+                self.left_out.pictures += 1;
+            }
+            // Settings of objects, some of which are texts.
+            (Ns::O, _) => {
+                xml.skip();
+                return None;
+            }
+            _ => {}
+        }
+        Some(End::Nothing)
+    }
+
+    fn end(&mut self, end: End) {
+        match end {
+            End::Nothing | End::Alternate(_) => {}
+            End::Paragraph => self.end_paragraph(),
+            End::Run => {
+                self.names.r.state.chars = self.flow.base;
+                self.flow.own_mark = false;
+            }
+            End::Field => self.end_field(),
+            End::Link => self.end_link(),
+            End::Ruby => {
+                if let Some(ruby) = self.ruby.take() {
+                    self.text(&format!("({})", ruby.trim()));
+                }
+            }
+            End::Drawing(before) => self.left_out.drawings += usize::from(self.drawn == before),
+        }
+    }
+
+    // Paragraphs.
+
+    fn begin_paragraph(&mut self) {
+        // One within another is a damaged file's.
+        self.end_paragraph();
+        let (_, chars, para) = self.styles.paragraph(None, &self.names);
+        self.flow.open = true;
+        self.flow.joined = false;
+        (self.flow.base, self.flow.mark) = (chars, chars);
+        (self.names.r.state.chars, self.names.r.state.para) = (chars, para);
+    }
+
+    fn paragraph_format(&mut self, node: &Node) {
+        if !self.flow.open {
+            return;
+        }
+        let id = node.child("pStyle").and_then(|n| n.val());
+        let (n, base, mut para) = self.styles.paragraph(id, &self.names);
+        let is = |name: &str| node.child(name).is_some_and(|n| on(n));
+        let marks = node.child("rPr");
+        self.flow.joined = marks.is_some_and(|m| m.child("del").is_some() || m.child("moveFrom").is_some());
+        self.flow.is_initial = node
+            .child("framePr")
+            .and_then(|f| f.get("dropCap"))
+            .is_some_and(|kind| matches!(kind, "drop" | "margin"));
+        self.flow.ends_section = node.child("sectPr").is_some();
+
+        let of_style = self.styles.item(n, &self.names).cloned().unwrap_or_default();
+        let own = node.child("numPr").map(styles::Item::read).unwrap_or_default();
+        let level = own.level.or(of_style.level).unwrap_or(0);
+        let list = own.list.as_ref().or(of_style.list.as_ref());
+        let mut chars = Chars { hidden: false, ..base };
+        if let Some(list) = list {
+            if own != styles::Item::default()
+                && let Some(level) = self.lists.level(list, level)
+            {
+                level.para.iter().for_each(|&(word, n)| _ = apply(word, n, &mut chars, &mut para));
+            }
+            if !self.flow.joined || is("numPr") {
+                self.flow.label = self.lists.next(list, level);
+            }
+        }
+        para_words(node).into_iter().for_each(|(word, n)| _ = apply(word, n, &mut chars, &mut para));
+        self.flow.base = base;
+        self.flow.mark = marks.map_or(base, |m| self.run_chars(base, m));
+        (self.names.r.state.chars, self.names.r.state.para) = (base, para);
+    }
+
+    /// Characters of a paragraph that look like `base` by themselves, with what a `w:rPr` says.
+    fn run_chars(&mut self, base: Chars, node: &Node) -> Chars {
+        let style = node.child("rStyle").and_then(|n| n.val());
+        let mut chars = style.map_or(base, |id| self.styles.character(id, base, &self.names));
+        let words = self.names.run_words(node);
+        words.into_iter().for_each(|(word, n)| _ = apply(word, n, &mut chars, &mut Para::default()));
+        chars
+    }
+
+    fn end_paragraph(&mut self) {
+        if !self.flow.open {
+            return;
+        }
+        // A field whose end is missing would take the rest of the text with it.
+        while self.flow.fields.last().is_some_and(|f| f.shows) && self.names.r.state.dest == Dest::Result {
+            self.end_field();
+        }
+        if let Some(field) = self.flow.fields.last_mut().filter(|f| !f.shows && !f.among.is_empty()) {
+            let among = std::mem::take(&mut field.among);
+            self.end_field();
+            self.text(&among);
+        }
+        self.flow.open = false;
+        let ends_section = std::mem::take(&mut self.flow.ends_section);
+        if self.flow.joined && !ends_section {
+            return;
+        }
+        if std::mem::take(&mut self.flow.is_initial) {
+            let pieces = std::mem::take(&mut self.names.r.builder().pieces);
+            let text: String = pieces.into_iter().map(|p| p.text).collect();
+            self.flow.initial = Some(text).filter(|t| !t.is_empty());
+            return;
+        }
+        let breaks = self.flow.breaks.take();
+        self.before();
+        let r = &mut self.names.r;
+        r.state.chars = self.flow.mark;
+        match breaks {
+            // The end of a paragraph after a break stands before it, and is nothing if nothing else does.
+            Some(kind) => {
+                if !r.builder().pieces.is_empty() {
+                    r.end_paragraph();
+                }
+                r.page_break(kind);
+            }
+            None => r.end_paragraph(),
+        }
+        let boxes = std::mem::take(&mut self.flow.boxes);
+        boxes.into_iter().for_each(|p| self.names.r.put_paragraph(p));
+        if ends_section {
+            self.names.r.end_section();
+            self.begin_section();
+        }
+    }
+
+    /// Before anything stands in the paragraph: what was waiting for it.
+    fn before(&mut self) {
+        if let Some(kind) = self.flow.breaks.take() {
+            self.names.r.page_break(kind);
+        }
+        if let Some(label) = self.flow.label.take()
+            && self.names.r.builder().pieces.is_empty()
+        {
+            let (mut chars, own) = (self.flow.mark, self.names.r.state.chars);
+            label.chars.iter().for_each(|&(word, n)| _ = apply(word, n, &mut chars, &mut Para::default()));
+            // Not in the style of the first letters after it.
+            self.names.r.state.chars =
+                Chars { hidden: false, underline: Underline::None, style: None, ..chars };
+            label.text.chars().chain(label.after.chars()).for_each(|c| self.names.r.put_text(c));
+            self.names.r.state.chars = own;
+        }
+        if let Some(initial) = self.flow.initial.take() {
+            initial.chars().for_each(|c| self.names.r.put_text(c));
+        }
+    }
+
+    // Text.
+
+    fn put(&mut self, c: char) {
+        self.characters += 1;
+        let r = &mut self.names.r;
+        if r.state.dest == Dest::Instruction {
+            if let Some(field) = self.flow.fields.last_mut().filter(|f| f.among.len() < LONGEST) {
+                field.among.push(c);
+            }
+            return;
+        }
+        self.before();
+        let r = &mut self.names.r;
+        match r.state.dest {
+            Dest::Text => r.put_text(c),
+            // The field stands where its last result did, and looks the same.
+            _ => r.put(c),
+        }
+    }
+
+    fn text(&mut self, text: &str) {
+        if let Some((_, shown)) = self.link.as_mut().filter(|(_, shown)| shown.len() < LONGEST) {
+            shown.push_str(text);
+        }
+        for c in text.chars() {
+            match c {
+                '\n' | '\r' => self.put(' '),
+                // The document has its own use for these, which only the file's own font could show.
+                c if special::is_private(c) => self.put(char::REPLACEMENT_CHARACTER),
+                c => self.put(c),
+            }
+        }
+    }
+
+    /// A line that ends within the paragraph.
+    fn line(&mut self) {
+        if self.names.r.state.dest == Dest::Text {
+            self.before();
+            self.names.r.word("line", None, false);
+        }
+    }
+
+    fn page_break(&mut self, kind: Break) {
+        let r = &self.names.r;
+        if r.in_body() && !r.in_cell() && r.state.dest == Dest::Text {
+            // Two of them have an empty page between them.
+            self.before();
+            self.flow.breaks = Some(kind);
+        }
+    }
+
+    /// A sign by the code that it has in its font.
+    fn sign(&mut self, e: &Element) {
+        let code = e.get("char").and_then(|c| u32::from_str_radix(c, 16).ok());
+        let Some(c) = code.and_then(char::from_u32).filter(|&c| !special::is_private(c)) else { return };
+        let of_font = matches!(c, '\u{f020}'..='\u{f0ff}');
+        let around = self.names.r.state.chars;
+        if let Some(font) = e.get("font") {
+            let n = self.names.font(font);
+            if of_font && let Some(font) = self.names.r.fonts.get_mut(&n) {
+                font.signs = true;
+            }
+            self.names.r.state.chars.font = n;
+        }
+        self.put(c);
+        self.names.r.state.chars = around;
+    }
+
+    // Fields and links.
+
+    fn begin_field(&mut self, instruction: String, checked: Option<bool>) {
+        let r = &mut self.names.r;
+        let dest = std::mem::replace(&mut r.state.dest, Dest::Instruction);
+        r.fields.push(None);
+        self.flow.fields.push(Field { instruction, among: String::new(), shows: false, dest, checked });
+    }
+
+    /// What follows is the field's result.
+    fn show_field(&mut self) {
+        let Some(field) = self.flow.fields.last_mut().filter(|f| !f.shows) else { return };
+        field.shows = true;
+        let r = &mut self.names.r;
+        r.state.dest = field.dest;
+        if let Some(to) = address(&field.instruction) {
+            self.link = Some((to.to_owned(), String::new()));
+        }
+        if let (Dest::Text, Some(c)) = (field.dest, field_kind(&field.instruction)) {
+            r.state.dest = Dest::Result;
+            if let Some(field) = r.fields.last_mut() {
+                *field = Some(c);
+            }
+        }
+    }
+
+    fn end_field(&mut self) {
+        let Some(field) = self.flow.fields.pop() else { return };
+        let r = &mut self.names.r;
+        let waiting = r.fields.pop().flatten();
+        r.state.dest = field.dest;
+        if address(&field.instruction).is_some() {
+            self.end_link();
+        }
+        // There was no result to take its place.
+        let kind = waiting.or_else(|| field_kind(&field.instruction).filter(|_| !field.shows));
+        if let Some(c) = kind {
+            return self.put(c);
+        }
+        if field.shows {
+            return;
+        }
+        let instruction = field.instruction.trim();
+        let (word, rest) = instruction.split_once(char::is_whitespace).unwrap_or((instruction, ""));
+        match word.to_ascii_uppercase().as_str() {
+            "FORMCHECKBOX" => self.put(if field.checked == Some(true) { '☒' } else { '☐' }),
+            // A formula of before 2007.
+            "EQ" => {
+                self.left_out.formulas += 1;
+                self.text(rest.trim());
+            }
+            // Its text stands behind the name of what it does.
+            "MACROBUTTON" => {
+                let text = rest.trim_start().split_once(char::is_whitespace).map_or("", |(_, text)| text);
+                self.text(text.trim());
+            }
+            "SYMBOL" => {
+                let mut words = rest.split_whitespace();
+                let code = words.next().and_then(|n| n.parse::<u8>().ok());
+                let font = rest.split_once("\\f").and_then(|(_, f)| f.split('"').nth(1));
+                if let Some(code) = code {
+                    let around = self.names.r.state.chars;
+                    let font = self.names.font(font.unwrap_or("Symbol"));
+                    self.names.r.state.chars.font = font;
+                    self.put(char::from_u32(0xf000 + u32::from(code)).unwrap_or(' '));
+                    self.names.r.state.chars = around;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The address of a link is lost if its text does not show it.
+    fn end_link(&mut self) {
+        let Some((to, shown)) = self.link.take() else { return };
+        let bare = |s: &str| {
+            let s = s.trim().to_lowercase();
+            let s =
+                ["mailto:", "https://", "http://"].iter().fold(s.as_str(), |s, p| s.trim_start_matches(p));
+            s.trim_end_matches('/').to_owned()
+        };
+        if !bare(&to).is_empty() && !bare(&shown).contains(&bare(&to)) && !shown.trim().is_empty() {
+            self.left_out.links += 1;
+        }
+    }
+}
+
+/// Looks through a part for the styles that its text has and for its sections, whose settings stand at their
+/// ends and are needed from their starts on.
+fn survey(text: &str, used: &mut HashSet<String>, sections: &mut Vec<Sect>) {
+    let mut xml = Xml::new(text);
+    while let Some(event) = xml.next() {
+        let Event::Start(e) = event else { continue };
+        match (e.ns, e.name) {
+            (Ns::W, "pStyle" | "rStyle" | "tblStyle") => {
+                if let Some(id) = e.val().filter(|id| !used.contains(*id)) {
+                    used.insert(id.to_owned());
+                }
+            }
+            // What a tracked change made of another one.
+            (Ns::W, "sectPrChange") => xml.skip(),
+            (Ns::W, "sectPr") => {
+                let node = xml.node(e);
+                sections.push(sect(&node, sections.last()));
+            }
+            _ => {}
+        }
+    }
+}
+
+fn sect(node: &Node, before: Option<&Sect>) -> Sect {
+    let Sect { mut page, mut first_note, mut bands } = Sect::new();
+    for n in node.children.iter().filter(|n| n.ns == Ns::W) {
+        let measure = |name: &str| n.get(name).and_then(twips);
+        let side = |name: &str| measure(name).map(|v| v.clamp(-31_680, 31_680));
+        match n.name {
+            "headerReference" | "footerReference" => {
+                if let Some(id) = n.get_in(Ns::R, "id") {
+                    let kind = n.get("type").unwrap_or("default").to_owned();
+                    bands.push((n.name == "footerReference", kind, id.to_owned()));
+                }
+            }
+            "pgSz" => {
+                page.size = [measure("w").unwrap_or(page.size[0]), measure("h").unwrap_or(page.size[1])];
+            }
+            "pgMar" => {
+                page.left = side("left").unwrap_or(1440).max(0);
+                page.right = side("right").unwrap_or(1440).max(0);
+                page.top = side("top").or(page.top);
+                page.bottom = side("bottom").or(page.bottom);
+                page.header = side("header").unwrap_or(720).max(0);
+                page.footer = side("footer").unwrap_or(720).max(0);
+                page.gutter = side("gutter").unwrap_or(0).max(0);
+            }
+            "cols" => {
+                let each = n.children.iter().filter(|c| c.is(Ns::W, "col")).count() as i32;
+                let count = n.get("num").and_then(|n| n.parse().ok()).unwrap_or(1);
+                page.columns = if each > 1 { each } else { count }.max(1);
+                page.gap = measure("space").unwrap_or(720).max(0);
+            }
+            "titlePg" => page.title_page = on(n),
+            "type" => {
+                page.starts = match n.val() {
+                    Some("continuous") => Break::None,
+                    Some("nextColumn") => Break::Column,
+                    _ => Break::Page,
+                }
+            }
+            "pgNumType" => {
+                page.first_page = n.get("start").and_then(|n| n.parse().ok()).unwrap_or(page.first_page);
+            }
+            "footnotePr" => first_note = start_of_notes(n),
+            _ => {}
+        }
+    }
+    // A header that a section does not name is that of the one before.
+    for band in before.iter().flat_map(|s| &s.bands) {
+        if !bands.iter().any(|b| (b.0, &b.1) == (band.0, &band.1)) {
+            bands.push(band.clone());
+        }
+    }
+    Sect { page, first_note, bands }
+}
+
+/// The number that notes begin with, in a `w:footnotePr`.
+fn start_of_notes(node: &Node) -> Option<i32> {
+    node.child("numStart")?.val()?.parse().ok()
+}
+
+/// Whether the box of a form's field is checked.
+fn checked(node: &Node) -> Option<bool> {
+    let check = node.child("ffData")?.child("checkBox")?;
+    check.child("checked").or_else(|| check.child("default")).map(|n| on(n))
+}
+
+/// The address in the instruction of a link that goes outside the document.
+fn address(instruction: &str) -> Option<&str> {
+    let rest = instruction.trim_start().strip_prefix("HYPERLINK")?.trim_start();
+    let address = match rest.strip_prefix('"') {
+        Some(quoted) => quoted.split('"').next()?,
+        None => rest.split_whitespace().next()?,
+    };
+    (!address.is_empty() && !address.starts_with('\\')).then_some(address)
+}
+
+/// The text of the element that has just started, up to its end.
+fn text_of(xml: &mut Xml) -> String {
+    let mut out = String::new();
+    let depth = xml.depth();
+    while xml.depth() >= depth
+        && let Some(event) = xml.next()
+    {
+        if let Event::Text(text) = event {
+            out.push_str(&text);
+        }
+    }
+    out
+}
+
+/// The text of the `w:t` in the element that has just started.
+fn shown_text(xml: &mut Xml) -> String {
+    let mut out = String::new();
+    let depth = xml.depth();
+    while xml.depth() >= depth
+        && let Some(event) = xml.next()
+    {
+        if matches!(&event, Event::Start(e) if e.is(Ns::W, "t")) {
+            out.push_str(&text_of(xml));
+        }
+    }
+    out
+}
+
+/// A formula in a line, up to the end of the element that has just started: as one types it for Word to build it
+/// up, a/b and x^2.
+fn formula(xml: &mut Xml, name: &str, depth: usize) -> String {
+    if depth > 40 {
+        return text_of(xml);
+    }
+    if name == "t" {
+        return text_of(xml);
+    }
+    let mut parts: Vec<(&str, String)> = Vec::new();
+    // The signs that its settings name.
+    let mut signs: Vec<(&str, String)> = Vec::new();
+    while let Some(event) = xml.next() {
+        match event {
+            Event::Text(_) => {}
+            Event::End => break,
+            Event::Start(e) if e.ns == Ns::M && e.name.ends_with("Pr") => {
+                let node = xml.node(e);
+                signs.extend(node.children.iter().map(|n| (n.name, n.val().unwrap_or_default().to_owned())));
+            }
+            Event::Start(e) if e.is(Ns::W, "rPr") || e.is(Ns::W, "del") => xml.skip(),
+            Event::Start(e) => {
+                let part = formula(xml, e.name, depth + 1);
+                parts.push((e.name, part));
+            }
+        }
+    }
+    let of = |name: &str| parts.iter().find(|(n, _)| *n == name).map_or("", |(_, p)| p.as_str());
+    let sign = |name: &str, usual: &'static str| -> String {
+        signs.iter().find(|(n, _)| *n == name).map_or(usual, |(_, s)| s.as_str()).to_owned()
+    };
+    // What is longer than a letter or a number needs brackets.
+    let whole = |s: &str| {
+        let one = s.chars().count() < 2 || s.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ','));
+        if one { s.to_owned() } else { format!("({s})") }
+    };
+    let behind =
+        |mark: &str, s: &str| if s.is_empty() { String::new() } else { format!("{mark}{}", whole(s)) };
+    let several = |name: &str, between: &str| {
+        let all: Vec<&str> = parts.iter().filter(|(n, _)| *n == name).map(|(_, p)| p.as_str()).collect();
+        all.join(between)
+    };
+    let low_high = || behind("_", of("sub")) + &behind("^", of("sup"));
+    match name {
+        "f" => format!("{}/{}", whole(of("num")), whole(of("den"))),
+        "sSup" | "sSub" | "sSubSup" => whole(of("e")) + &low_high(),
+        "sPre" => low_high() + &whole(of("e")),
+        "rad" => format!("{}√{}", of("deg"), whole(of("e"))),
+        "d" => sign("begChr", "(") + &several("e", &sign("sepChr", "|")) + &sign("endChr", ")"),
+        "nary" => sign("chr", "∫") + &low_high() + " " + of("e"),
+        "limLow" => of("e").to_owned() + &behind("_", of("lim")),
+        "limUpp" => of("e").to_owned() + &behind("^", of("lim")),
+        "func" => format!("{} {}", of("fName"), of("e")),
+        "mr" => several("e", ", "),
+        "m" => format!("({})", several("mr", "; ")),
+        "eqArr" => several("e", "; "),
+        "oMathPara" => several("oMath", "; "),
+        _ => parts.into_iter().map(|(_, p)| p).collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests;

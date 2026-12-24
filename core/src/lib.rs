@@ -8,6 +8,8 @@ pub mod code_page;
 pub mod count;
 pub mod definition;
 pub mod document;
+pub mod docx;
+pub mod docx_read;
 pub mod find;
 pub mod foreign;
 pub mod format;

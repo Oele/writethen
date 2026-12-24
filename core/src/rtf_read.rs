@@ -4,7 +4,7 @@
 //! they go. Everything read is bounded by the file's own size, but for paragraphs, of which there
 //! are at most [`MOST_PARAGRAPHS`].
 
-mod sheet;
+pub(crate) mod sheet;
 mod tables;
 mod tokens;
 
@@ -33,7 +33,7 @@ use tokens::{Token, Tokens};
 /// Groups within groups beyond this many go on with the formats of the last one.
 const DEEPEST: usize = 256;
 /// What comes after this many paragraphs is left out.
-const MOST_PARAGRAPHS: usize = 400_000;
+pub(crate) const MOST_PARAGRAPHS: usize = 400_000;
 /// Default tab stops this far apart are none: WriteNow writes so.
 const NO_TABS: i32 = 31_680;
 /// Nothing is farther from anything, in twips: 44 inches.
@@ -104,7 +104,7 @@ impl Metrics for NoMetrics {
 
 /// What a file is read for.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Reads {
+pub(crate) enum Reads {
     Document,
     Clipping,
     /// The pictures alone, which go into `found`.
@@ -113,48 +113,48 @@ enum Reads {
 
 /// How characters look, in RTF's terms.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-struct Chars {
-    font: i32,
+pub(crate) struct Chars {
+    pub(crate) font: i32,
     /// In half points.
-    size: i32,
-    bold: bool,
-    italic: bool,
-    outline: bool,
-    shadow: bool,
-    strike: bool,
-    hidden: bool,
-    capitals: bool,
-    small_capitals: bool,
-    underline: Underline,
+    pub(crate) size: i32,
+    pub(crate) bold: bool,
+    pub(crate) italic: bool,
+    pub(crate) outline: bool,
+    pub(crate) shadow: bool,
+    pub(crate) strike: bool,
+    pub(crate) hidden: bool,
+    pub(crate) capitals: bool,
+    pub(crate) small_capitals: bool,
+    pub(crate) underline: Underline,
     /// Space between letters, in twips.
-    expand: i32,
-    color: i32,
+    pub(crate) expand: i32,
+    pub(crate) color: i32,
     /// How far up, in half points; down if negative.
-    up: i32,
+    pub(crate) up: i32,
     /// 1 for superscript, -1 for subscript.
-    script: i8,
-    style: Option<i32>,
+    pub(crate) script: i8,
+    pub(crate) style: Option<i32>,
 }
 
 /// A paragraph's ruler, in RTF's terms.
 #[derive(Clone, Debug, PartialEq)]
-struct Para {
-    left: i32,
-    first: i32,
-    right: i32,
-    alignment: Alignment,
-    spacing: i32,
+pub(crate) struct Para {
+    pub(crate) left: i32,
+    pub(crate) first: i32,
+    pub(crate) right: i32,
+    pub(crate) alignment: Alignment,
+    pub(crate) spacing: i32,
     /// The spacing is a multiple of a line's height, 240 being one.
-    multiple: bool,
-    tabs: Rc<Vec<Stop>>,
+    pub(crate) multiple: bool,
+    pub(crate) tabs: Rc<Vec<Stop>>,
     /// The next tab stop.
-    tab: Stop,
-    style: Option<i32>,
-    keep: bool,
-    keep_next: bool,
-    new_page: bool,
-    in_table: bool,
-    room: Room,
+    pub(crate) tab: Stop,
+    pub(crate) style: Option<i32>,
+    pub(crate) keep: bool,
+    pub(crate) keep_next: bool,
+    pub(crate) new_page: bool,
+    pub(crate) in_table: bool,
+    pub(crate) room: Room,
 }
 
 impl Default for Para {
@@ -180,7 +180,7 @@ impl Default for Para {
 
 /// A tab stop, and what fills the room before it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Stop {
+pub(crate) struct Stop {
     at: i32,
     kind: TabKind,
     leader: Option<char>,
@@ -188,7 +188,7 @@ struct Stop {
 
 /// Where a group's text goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Dest {
+pub(crate) enum Dest {
     Text,
     Skip,
     Fonts,
@@ -209,7 +209,7 @@ enum Dest {
 
 /// What ends with a group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Ends {
+pub(crate) enum Ends {
     Nothing,
     Picture,
     Field,
@@ -219,30 +219,30 @@ enum Ends {
 }
 
 #[derive(Clone, Debug)]
-struct State {
-    dest: Dest,
+pub(crate) struct State {
+    pub(crate) dest: Dest,
     ends: Ends,
-    chars: Chars,
-    para: Para,
+    pub(crate) chars: Chars,
+    pub(crate) para: Para,
     /// How many characters stand after a `\u` for programs without Unicode.
     fallback: usize,
 }
 
 /// A font of the font table.
 #[derive(Clone, Debug, Default)]
-struct Font {
-    name: String,
+pub(crate) struct Font {
+    pub(crate) name: String,
     /// Bold and italic as part of the font's name.
-    bold: bool,
-    italic: bool,
+    pub(crate) bold: bool,
+    pub(crate) italic: bool,
     /// Its codes stand for signs: `\fcharset2`.
-    signs: bool,
-    page: Option<i32>,
+    pub(crate) signs: bool,
+    pub(crate) page: Option<i32>,
 }
 
 /// A stretch of text in one format, or a picture.
-struct Piece {
-    text: String,
+pub(crate) struct Piece {
+    pub(crate) text: String,
     chars: Chars,
     graphic: Option<Arc<Graphic>>,
 }
@@ -256,10 +256,10 @@ struct Done {
 
 /// A story while it is read.
 #[derive(Default)]
-struct Builder {
+pub(crate) struct Builder {
     done: Vec<Done>,
     /// The paragraph being read.
-    pieces: Vec<Piece>,
+    pub(crate) pieces: Vec<Piece>,
     break_before: Break,
     /// It goes on after a line break: its first line starts where the others do.
     goes_on: bool,
@@ -304,21 +304,21 @@ pub(crate) struct Band {
 
 /// A section's page, in twips.
 #[derive(Clone, Copy, Debug)]
-struct Section {
-    size: [i32; 2],
-    left: i32,
-    right: i32,
-    gutter: i32,
-    top: Option<i32>,
-    bottom: Option<i32>,
+pub(crate) struct Section {
+    pub(crate) size: [i32; 2],
+    pub(crate) left: i32,
+    pub(crate) right: i32,
+    pub(crate) gutter: i32,
+    pub(crate) top: Option<i32>,
+    pub(crate) bottom: Option<i32>,
     /// From the paper's edge to the header and the footer.
-    header: i32,
-    footer: i32,
-    columns: i32,
-    gap: i32,
-    title_page: bool,
-    starts: Break,
-    first_page: i32,
+    pub(crate) header: i32,
+    pub(crate) footer: i32,
+    pub(crate) columns: i32,
+    pub(crate) gap: i32,
+    pub(crate) title_page: bool,
+    pub(crate) starts: Break,
+    pub(crate) first_page: i32,
 }
 
 impl Default for Section {
@@ -351,16 +351,16 @@ enum Edge {
     Row(usize),
 }
 
-struct Reader<'a> {
+pub(crate) struct Reader<'a> {
     tokens: Tokens<'a>,
     images: &'a [Option<Image>],
     metrics: &'a dyn Metrics,
-    reads: Reads,
+    pub(crate) reads: Reads,
     found: Vec<Vec<u8>>,
     /// How many images there have been.
     seen: usize,
-    state: State,
-    stack: Vec<State>,
+    pub(crate) state: State,
+    pub(crate) stack: Vec<State>,
     /// Open groups beyond the deepest.
     over: usize,
     /// The last thing read was `\*`: a destination that may be skipped.
@@ -372,41 +372,43 @@ struct Reader<'a> {
     pair: bool,
     page: i32,
     /// LibreOffice leaves out of the text what its style says.
-    inherits: bool,
+    pub(crate) inherits: bool,
     /// WriteThen wrote it.
-    ours: bool,
-    default_font: i32,
-    default_tab: i32,
-    facing: bool,
+    pub(crate) ours: bool,
+    /// Characters stay what they are, also those that Mac OS Roman lacks: a .docx has a text of today.
+    pub(crate) literal: bool,
+    pub(crate) default_font: i32,
+    pub(crate) default_tab: i32,
+    pub(crate) facing: bool,
     /// On even pages the margins change places.
-    mirrored: bool,
-    first_note: i32,
+    pub(crate) mirrored: bool,
+    pub(crate) first_note: i32,
     /// The document's section settings, the present section's and the first one's.
     document: Section,
-    section: Section,
+    pub(crate) section: Section,
     first_section: Option<Section>,
     new_section: bool,
-    fonts: BTreeMap<i32, Font>,
+    pub(crate) fonts: BTreeMap<i32, Font>,
     font: Option<i32>,
     name: String,
-    colors: Vec<Option<Rgb>>,
+    pub(crate) colors: Vec<Option<Rgb>>,
     color: [Option<i32>; 3],
-    entries: Vec<Entry<'a>>,
+    pub(crate) entries: Vec<Entry<'a>>,
     /// The document's numbers of the file's styles, of characters or not, and their places in
     /// `entries`; and the next free number.
     numbers: HashMap<(bool, i32), (u8, usize)>,
     next_number: u8,
     /// The body, and a header, footer or footnote on top of it.
     stories: Vec<Builder>,
-    paragraphs: usize,
-    notes: Vec<Story>,
+    pub(crate) paragraphs: usize,
+    pub(crate) notes: Vec<Story>,
     bands: Vec<Band>,
     /// How many bands apply from the start of the next text.
     waiting: Vec<bool>,
     later: Vec<Band>,
     /// The format of a `\chftn` in the text that a note may follow.
     reference: Option<Chars>,
-    fields: Vec<Option<char>>,
+    pub(crate) fields: Vec<Option<char>>,
     instruction: String,
     shape_name: String,
     picture: Option<Picture>,
@@ -417,7 +419,7 @@ struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    fn new(data: &'a [u8], images: &'a [Option<Image>], metrics: &'a dyn Metrics) -> Reader<'a> {
+    pub(crate) fn new(data: &'a [u8], images: &'a [Option<Image>], metrics: &'a dyn Metrics) -> Reader<'a> {
         let chars = plain(0);
         let generator = tokens::generator(data);
         Reader {
@@ -437,6 +439,7 @@ impl<'a> Reader<'a> {
             page: 1252,
             inherits: LIBRE_OFFICE.iter().any(|name| generator.starts_with(name)),
             ours: generator.starts_with(b"WriteThen"),
+            literal: false,
             default_font: 0,
             default_tab: 720,
             facing: false,
@@ -614,7 +617,11 @@ impl<'a> Reader<'a> {
         // Word's Unicode codes for signs are Symbol's unless the font says otherwise.
         match self.signs(font).unwrap_or(SYMBOL) {
             own if own < 0 => self.piece(mac_roman::decode_byte(code), Chars { font: own, ..chars }),
-            _ => self.letter(code_page::wingding(code), Chars { font: self.default_font, ..chars }),
+            _ => {
+                let name = self.fonts.get(&font).map_or("", |f| &f.name);
+                let sign = code_page::sign_in(name, code).unwrap_or('•');
+                self.letter(sign, Chars { font: self.default_font, ..chars });
+            }
         }
     }
 
@@ -641,7 +648,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn put(&mut self, c: char) {
+    pub(crate) fn put(&mut self, c: char) {
         self.put_in(c, self.state.chars);
     }
 
@@ -674,7 +681,8 @@ impl<'a> Reader<'a> {
         }
         // Control characters mean nothing, but a WriteNow document can have them; the model has uses of its
         // own for private ones.
-        let private = ('\u{e000}'..='\u{f8fe}').contains(&c);
+        let private =
+            if self.literal { special::is_private(c) } else { ('\u{e000}'..='\u{f8fe}').contains(&c) };
         let control = c.is_control() && c != '\t' && (!self.ours || matches!(c, '\0' | '\r' | '\n'));
         if private || control {
             return;
@@ -687,9 +695,64 @@ impl<'a> Reader<'a> {
         self.letter(c, chars);
     }
 
+    /// A character of a .docx, which has codes in the place of letters where the font has signs, or something
+    /// that is none.
+    pub(crate) fn put_text(&mut self, c: char) {
+        let chars = self.state.chars;
+        let own = self.signs(chars.font);
+        let code = match c {
+            '\u{f020}'..='\u{f0ff}' => c as u8,
+            '!'..='~' if own.is_some() => c as u8,
+            c if special::is_private(c) => return self.piece(c, chars),
+            c => return self.put(c),
+        };
+        let name = self.fonts.get(&chars.font).map_or("", |f| &f.name);
+        match (own, code_page::sign_in(name, code)) {
+            (Some(own), _) if own < 0 => {
+                self.piece(mac_roman::decode_byte(code), Chars { font: own, ..chars })
+            }
+            (_, Some(sign)) => self.letter(sign, Chars { font: self.default_font, ..chars }),
+            // Only its font can show it.
+            _ => self.piece(c, chars),
+        }
+    }
+
+    /// Puts a character in the paragraph as it is, or as the letter that stands for it in a font of signs.
+    fn letter_as_is(&mut self, c: char, chars: Chars) {
+        let name = self.fonts.get(&chars.font).map_or("", |f| &f.name);
+        if name == "Chicago"
+            && let Some(code) = mac_roman::in_chicago(c)
+        {
+            return self.piece(code, chars);
+        }
+        let (c, font) = match self.signs(chars.font) {
+            None => (c, chars.font),
+            Some(own) if own < 0 => match mac_roman::letter_of(name, c) {
+                Some(letter) => (letter, own),
+                // A letter that would be shown as another sign.
+                None if mac_roman::shown_in(name, c) != c => (c, self.default_font),
+                None => (c, own),
+            },
+            Some(_) => (c, self.default_font),
+        };
+        self.piece(c, Chars { font, ..chars });
+    }
+
+    /// Puts a paragraph after the ones that have been read.
+    pub(crate) fn put_paragraph(&mut self, mut paragraph: Paragraph) {
+        paragraph.end_with_mark();
+        if self.in_cell() {
+            return self.builder().cell.push(paragraph);
+        }
+        self.builder().done.push(Done { paragraph, keep: false, keep_next: false });
+    }
+
     /// Puts a character in the paragraph, in a font of signs if a WriteNow document has it only there:
     /// α is the `a` of Symbol (SY1).
     fn letter(&mut self, c: char, chars: Chars) {
+        if self.literal {
+            return self.letter_as_is(c, chars);
+        }
         self.take_back_sign(c, chars);
         let c = match c {
             '\u{2000}'..='\u{200a}' | '\u{202f}' | '\u{205f}' | '\u{3000}' => ' ',
@@ -796,23 +859,23 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn builder(&mut self) -> &mut Builder {
+    pub(crate) fn builder(&mut self) -> &mut Builder {
         self.stories.last_mut().expect("the body stays")
     }
 
-    fn in_body(&self) -> bool {
+    pub(crate) fn in_body(&self) -> bool {
         self.stories.len() == 1
     }
 
     // Paragraphs.
 
     /// Whether what is read is in a table's cell.
-    fn in_cell(&self) -> bool {
+    pub(crate) fn in_cell(&self) -> bool {
         let builder = self.stories.last().expect("the body stays");
         self.state.para.in_table || !builder.cells.is_empty() || !builder.cell.is_empty()
     }
 
-    fn end_paragraph(&mut self) {
+    pub(crate) fn end_paragraph(&mut self) {
         if self.reads == Reads::Images {
             return;
         }
@@ -977,7 +1040,7 @@ impl<'a> Reader<'a> {
     }
 
     /// A page or column break here: the paragraph goes on after it.
-    fn page_break(&mut self, kind: Break) {
+    pub(crate) fn page_break(&mut self, kind: Break) {
         if !self.in_body() || self.in_cell() {
             return;
         }
@@ -993,7 +1056,7 @@ impl<'a> Reader<'a> {
         self.builder().break_before = kind;
     }
 
-    fn end_section(&mut self) {
+    pub(crate) fn end_section(&mut self) {
         if !self.in_body() {
             return;
         }
@@ -1037,7 +1100,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Ends the story on top and takes it off.
-    fn end_story(&mut self) -> Story {
+    pub(crate) fn end_story(&mut self) -> Story {
         self.end_text();
         let builder = self.stories.pop().expect("a story");
         if self.stories.is_empty() {
@@ -1287,7 +1350,7 @@ impl<'a> Reader<'a> {
 
     // Headers, footers and footnotes.
 
-    fn begin_story(&mut self, ends: Ends) {
+    pub(crate) fn begin_story(&mut self, ends: Ends) {
         self.state.ends = ends;
         self.state.dest = Dest::Text;
         self.state.para = Para::default();
@@ -1304,7 +1367,7 @@ impl<'a> Reader<'a> {
         self.begin_story(Ends::Band { footer, pages, first });
     }
 
-    fn end_band(&mut self, footer: bool, pages: Pages, first: bool) {
+    pub(crate) fn end_band(&mut self, footer: bool, pages: Pages, first: bool) {
         let mut story = self.end_story();
         let empty = story.paragraphs.iter().all(|p| p.text().is_empty());
         let same = |b: &Band| b.footer == footer;
@@ -1360,34 +1423,24 @@ impl<'a> Reader<'a> {
 
     fn end_instruction(&mut self) {
         let instruction = std::mem::take(&mut self.instruction);
+        if let Some(c) = field_kind(&instruction) {
+            if let Some(field) = self.fields.last_mut() {
+                *field = Some(c);
+            }
+            return;
+        }
         let mut words = instruction.split_whitespace();
-        let kind = words.next().map(str::to_ascii_uppercase);
-        let c = match kind.as_deref() {
-            Some("PAGE") => special::PAGE_NUMBER,
-            // A date in letters that ask for hours is a time.
-            Some("DATE") if instruction.contains(['h', 'H']) && !instruction.contains(['d', 'y']) => {
-                special::TIME
+        if words.next().is_some_and(|kind| kind.eq_ignore_ascii_case("SYMBOL"))
+            && let Some(code) = words.next().and_then(|n| n.parse::<u8>().ok())
+        {
+            // Unless it is another font's.
+            let signs = !instruction.contains("\\f") || instruction.contains("Symbol");
+            let chars = Chars { font: self.default_font, ..self.state.chars };
+            self.state.dest = Dest::Text;
+            match signs {
+                true => self.piece(mac_roman::decode_byte(code), Chars { font: SYMBOL, ..chars }),
+                false => self.letter(code_page::sign_in("Wingdings", code).unwrap_or('•'), chars),
             }
-            Some("DATE") => special::DATE,
-            Some("TIME") if instruction.contains(['d', 'y']) => special::DATE,
-            Some("TIME") => special::TIME,
-            Some("SYMBOL") => {
-                if let Some(code) = words.next().and_then(|n| n.parse::<u8>().ok()) {
-                    // Unless it is another font's.
-                    let signs = !instruction.contains("\\f") || instruction.contains("Symbol");
-                    let chars = Chars { font: self.default_font, ..self.state.chars };
-                    self.state.dest = Dest::Text;
-                    match signs {
-                        true => self.piece(mac_roman::decode_byte(code), Chars { font: SYMBOL, ..chars }),
-                        false => self.letter(code_page::wingding(code), chars),
-                    }
-                }
-                return;
-            }
-            _ => return,
-        };
-        if let Some(field) = self.fields.last_mut() {
-            *field = Some(c);
         }
     }
 
@@ -1484,7 +1537,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn word(&mut self, word: &'a str, n: Option<i32>, starred: bool) {
+    pub(crate) fn word(&mut self, word: &'a str, n: Option<i32>, starred: bool) {
         let dest = self.state.dest;
         if dest == Dest::Upr && word == "ud" {
             return self.to(Dest::Text);
@@ -1564,7 +1617,7 @@ impl<'a> Reader<'a> {
     }
 
     /// Which story the text is in.
-    fn innermost(&self) -> Ends {
+    pub(crate) fn innermost(&self) -> Ends {
         let story = |ends: &Ends| matches!(ends, Ends::Note | Ends::Band { .. });
         let open = std::iter::once(&self.state).chain(self.stack.iter().rev()).map(|s| s.ends);
         open.into_iter().find(story).unwrap_or(Ends::Nothing)
@@ -1813,7 +1866,7 @@ impl<'a> Reader<'a> {
 
     // The document.
 
-    fn document(mut self) -> Document {
+    pub(crate) fn document(mut self) -> Document {
         let paper = self.paper();
         let page = self.first_section.unwrap_or(self.section);
         let body = self.end_story();
@@ -1937,6 +1990,20 @@ pub(crate) fn from_second_page(document: &mut Document, bands: Vec<Band>, metric
     document.attach(marks, attached);
 }
 
+/// What a document has for a field with this instruction, if it is one that is kept up to date.
+pub(crate) fn field_kind(instruction: &str) -> Option<char> {
+    let kind = instruction.split_whitespace().next()?.to_ascii_uppercase();
+    Some(match kind.as_str() {
+        "PAGE" => special::PAGE_NUMBER,
+        // A date in letters that ask for hours is a time.
+        "DATE" if instruction.contains(['h', 'H']) && !instruction.contains(['d', 'y']) => special::TIME,
+        "DATE" => special::DATE,
+        "TIME" if instruction.contains(['d', 'y']) => special::DATE,
+        "TIME" => special::TIME,
+        _ => return None,
+    })
+}
+
 /// Takes the styles off all text, for a document whose style sheet has not got them.
 fn unstyle(document: &mut Document) {
     let own = [
@@ -1974,7 +2041,7 @@ fn story_of(mut paragraphs: Vec<Paragraph>) -> Story {
 }
 
 /// The characters after `\plain`: 12 points in the default font.
-fn plain(font: i32) -> Chars {
+pub(crate) fn plain(font: i32) -> Chars {
     Chars {
         font,
         size: 24,
@@ -2058,7 +2125,7 @@ fn skipped(word: &str) -> bool {
 
 /// The words for characters and paragraphs that do not depend on anything else, in the text and in a
 /// style.
-fn apply(word: &str, n: Option<i32>, c: &mut Chars, p: &mut Para) -> bool {
+pub(crate) fn apply(word: &str, n: Option<i32>, c: &mut Chars, p: &mut Para) -> bool {
     let on = n != Some(0);
     let value = n.unwrap_or(0).clamp(-FAR, FAR);
     let underline = |kind: Underline| if on { kind } else { Underline::None };
@@ -2080,6 +2147,11 @@ fn apply(word: &str, n: Option<i32>, c: &mut Chars, p: &mut Para) -> bool {
         "uldash" | "uldashd" | "uldashdd" | "ulldash" | "ulthdash" | "ulthldash" | "ulthdashd"
         | "ulthdashdd" => c.underline = underline(Underline::Dashed),
         "ulnone" => c.underline = Underline::None,
+        // Words of our own, as docx_read.rs has them: Word's two underlines in grey, and a tab stop that a style
+        // has and this has not.
+        "ulgray" => c.underline = Underline::Gray,
+        "ulcharcoal" => c.underline = Underline::Charcoal,
+        "txclear" => Rc::make_mut(&mut p.tabs).retain(|t| t.at != value),
         "expnd" => c.expand = value * 5,
         "expndtw" => c.expand = value,
         "cf" => c.color = value,

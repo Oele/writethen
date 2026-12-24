@@ -24,10 +24,10 @@ use crate::units::Twips;
 
 /// The page margin that paragraph indents are given relative to, and what stands for it in a column:
 /// half the room between two columns that WriteNow takes when a file says nothing (RT2 page).
-const MARGIN: Twips = Twips::inches(1);
-const COLUMN_MARGIN: Twips = Twips(180);
+pub(crate) const MARGIN: Twips = Twips::inches(1);
+pub(crate) const COLUMN_MARGIN: Twips = Twips(180);
 /// The text starts this far below the header, which itself starts as far from the paper's edge (P1).
-const BELOW_BAND: i32 = 300;
+pub(crate) const BELOW_BAND: i32 = 300;
 
 /// The PNG file of a whole picture, where the application gives one: the core cannot draw text.
 pub type Pngs<'a> = &'a dyn Fn(&Graphic) -> Option<Arc<[u8]>>;
