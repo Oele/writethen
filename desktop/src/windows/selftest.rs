@@ -353,8 +353,8 @@ impl Test {
         }
     }
 
-    /// Clicks on a point of a window's page.
-    pub async fn click_at(&self, window: &Window, across: f64, down: f64) {
+    /// Brings the mouse to a point of a window's page.
+    async fn point_at(&self, window: &Window, across: f64, down: f64) {
         let mut at = POINT { x: (across * window.scale()) as i32, y: (down * window.scale()) as i32 };
         // SAFETY: with a point.
         unsafe {
@@ -362,7 +362,25 @@ impl Test {
             let _ = SetCursorPos(at.x, at.y);
         }
         pause(20).await;
+    }
+
+    /// Clicks on a point of a window's page.
+    pub async fn click_at(&self, window: &Window, across: f64, down: f64) {
+        self.point_at(window, across, down).await;
         send(&[mouse(MOUSEEVENTF_LEFTDOWN), mouse(MOUSEEVENTF_LEFTUP)]);
+    }
+
+    /// Drags with the mouse from one point of a window's page to another.
+    pub async fn pull(&self, window: &Window, from: [f64; 2], to: [f64; 2]) {
+        self.point_at(window, from[0], from[1]).await;
+        send(&[mouse(MOUSEEVENTF_LEFTDOWN)]);
+        for part in [0.5, 1.] {
+            pause(100).await;
+            let [across, down] = [0, 1].map(|n| from[n] + (to[n] - from[n]) * part);
+            self.point_at(window, across, down).await;
+        }
+        pause(100).await;
+        send(&[mouse(MOUSEEVENTF_LEFTUP)]);
     }
 
     /// Waits for a dialog with one of these titles, or with any, and until it has the keyboard.

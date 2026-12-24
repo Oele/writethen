@@ -22,6 +22,7 @@ import { FORMAT, buildRecovery } from "./recover.js";
 import { buildRuler } from "./ruler.js";
 import { buildSpelling } from "./spelling.js";
 import { buildStyleBar, buildStyles } from "./styles.js";
+import { buildWindow } from "./window.js";
 
 const $ = (id) => document.getElementById(id);
 const [desk, space, canvas, keys, palette] = ["desk", "space", "view", "keys", "palette"].map($);
@@ -822,6 +823,8 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault();
   e.stopPropagation();
 }, true);
+
+buildWindow($("window"), $("title"), $("zoom-box"), $("size-box"), $("menus"));
 
 // The table palette.
 const TOOLS = [

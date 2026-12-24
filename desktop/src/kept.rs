@@ -1,6 +1,6 @@
 //! What WriteThen keeps for the next time, in the folders the system gives programs for it: the
-//! preferences, the default document and the user's words, by the names the page has for them, and the
-//! size of the window.
+//! preferences, the default document, the user's words and where Classic's window is, by the names the page
+//! has for them, and the size of the window.
 
 use std::path::PathBuf;
 use std::{fs, io};
@@ -15,7 +15,8 @@ pub struct Kept {
 }
 
 /// What a window gets as it opens; the page asks for the others when it needs them.
-pub const AT_START: [&str; 3] = ["writethen.preferences", "writethen.default-document", "writethen.learned"];
+pub const AT_START: [&str; 4] =
+    ["writethen.preferences", "writethen.window", "writethen.default-document", "writethen.learned"];
 pub const WINDOW: &str = "window";
 
 impl Kept {
@@ -41,6 +42,8 @@ impl Kept {
             "writethen.default-document" => self.data.join("default-document"),
             "writethen.learned" => self.data.join("learned-words"),
             "writethen.own-words" => self.data.join("own-words.json"),
+            // Where Classic draws its own window in this one.
+            "writethen.window" => self.state.join("classic-window.json"),
             WINDOW => self.state.join("window.json"),
             _ => return None,
         })

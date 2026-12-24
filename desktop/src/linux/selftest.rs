@@ -166,6 +166,17 @@ impl Test {
         self.xdotool(&["mousemove", &across, &down, "click", "1"]).await;
     }
 
+    /// Drags with the mouse from one point of a window's page to another.
+    pub async fn pull(&self, window: &Window, from: [f64; 2], to: [f64; 2]) {
+        let [across, down] = on_screen(&window.web, &from);
+        self.xdotool(&["mousemove", &across, &down, "mousedown", "1"]).await;
+        for part in [0.5, 1.] {
+            let [across, down] = on_screen(&window.web, &[0, 1].map(|n| from[n] + (to[n] - from[n]) * part));
+            self.xdotool(&["mousemove", &across, &down, "sleep", "0.1"]).await;
+        }
+        self.xdotool(&["mouseup", "1"]).await;
+    }
+
     pub async fn press(&self, keys: &[&str]) {
         // By its name xdotool holds Alt down with it.
         let keys = keys.iter().map(|key| if *key == "F1" { "67" } else { key });

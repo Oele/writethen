@@ -791,6 +791,7 @@ impl Test {
         self.windows(1).await;
         self.front(window).await;
         self.picture("classic").await;
+        self.classic_window(window).await;
         self.menu(window, "File", "About WriteThen…").await;
         self.picture("classic-about").await;
         self.click(window, "Source code", "document.querySelector('.about a')").await;
@@ -824,6 +825,38 @@ impl Test {
         self.page(window, "at once", "(writethenHost.onkept('writethen.preferences', '{\"classic\":false}'), document.documentElement.dataset.appearance ?? null)", json!(null)).await;
         self.front(window).await;
         self.picture("small").await;
+    }
+
+    /// The window that Classic draws is dragged by its title and sized at its corner, and the next one is
+    /// where it was then.
+    async fn classic_window(&self, window: &Window) {
+        const PLACE: &str = "(({ left, top, right, bottom }) => [left, top, right, bottom].map(Math.round))
+            (document.getElementById('window').getBoundingClientRect())";
+        let place = async || {
+            let place = window.run(PLACE).await.unwrap_or_default();
+            [0, 1, 2, 3].map(|n| place[n].as_f64().unwrap_or_default())
+        };
+        let [left, top, right, bottom] = place().await;
+        self.pull(window, [left + 60., top + 10.], [left + 40., top + 60.]).await;
+        let moved = [left - 20., top + 50., right - 20., bottom];
+        self.becomes("dragged by its title", moved, place).await;
+        let [left, top, right, bottom] = moved;
+        self.pull(window, [right - 8., bottom - 8.], [right - 48., bottom - 68.]).await;
+        let sized = [left, top, right - 40., bottom - 60.];
+        self.becomes("sized at its corner", sized, place).await;
+        self.picture("classic-window").await;
+        self.click(window, "the zoom box", "document.getElementById('zoom-box')").await;
+        let largest = "document.getElementById('window').getBoundingClientRect().left";
+        self.page(window, "as large as it can be", largest, json!(12)).await;
+        self.click(window, "the zoom box", "document.getElementById('zoom-box')").await;
+        self.becomes("and back", sized, place).await;
+        self.becomes("it is kept", true, async || self.app.kept.get("writethen.window").is_some()).await;
+        self.press(&["ctrl+n"]).await;
+        let next = self.newest(2).await;
+        self.page(&next, "the next one is there too", PLACE, json!(sized.map(|n| n as i64))).await;
+        self.press(&["ctrl+w"]).await;
+        self.windows(1).await;
+        self.front(window).await;
     }
 
     pub async fn merging(&self, window: &Window) {

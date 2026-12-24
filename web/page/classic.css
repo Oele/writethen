@@ -9,10 +9,15 @@ html[data-appearance=classic] {
   --line: #000;
   --ink: #000;
   --choice: #000;
-  /* The desk round the window, how wide the window is and what is left beside it. */
+  /* The window (window.js): where and as large as it was made by hand, or as wide as the paper, in the middle and
+     down to the desk's end. It stays on the desk, which shows round it, and gets lower where it would run off. */
   --edge: 12px;
-  --window: min(100vw - 2 * var(--edge), max(36rem, var(--paper) + 18px));
-  --beside: calc((100vw - var(--window)) / 2);
+  --window: min(100vw - 2 * var(--edge), var(--window-width, max(36rem, var(--paper) + 18px)));
+  --x: clamp(var(--edge), var(--window-left, (100vw - var(--window)) / 2), 100vw - var(--edge) - var(--window));
+  --y: clamp(var(--edge), var(--window-top, 0px), 100% - 14rem);
+  --tall: min(var(--window-height, 100%), 100% - var(--y));
+  &[data-largest] { --window: calc(100vw - 2 * var(--edge)); --y: var(--edge); --tall: calc(100% - var(--y)); }
+  --beside: calc(100vw - var(--x) - var(--window));
   --dot: 1px;
   --grey: repeating-conic-gradient(#000 0 25%, #fff 0 50%) 0 0 / calc(2 * var(--dot)) calc(2 * var(--dot));
   --light: conic-gradient(#000 25%, #fff 0) 0 0 / calc(2 * var(--dot)) calc(2 * var(--dot));
@@ -35,14 +40,16 @@ html[data-appearance=classic] {
 
   /* A layer of its own is drawn without the coloured edges that letters get on many screens. */
   body, dialog { will-change: transform; }
-  body { grid-template: auto auto auto minmax(0, 1fr) / 100%; padding-bottom: var(--edge); background: var(--grey); justify-items: center; }
+  body { grid-template: auto minmax(0, 1fr) / 100%; padding-bottom: var(--edge); background: var(--grey); justify-items: center; }
+  body > * { grid-column: 1; }
   /* A page's own letters are the same in both appearances. */
   canvas { -webkit-font-smoothing: auto; }
   ::selection { background: #000; color: #fff; }
 
   /* The menu bar. */
   header { display: contents; }
-  #menus { justify-self: stretch; padding: 0 .5rem; background: #fff; border-bottom: 1px solid; z-index: 6; }
+  /* As high before the menus are in it, for the window under it. */
+  #menus { justify-self: stretch; min-height: 23px; padding: 0 .5rem; background: #fff; border-bottom: 1px solid; z-index: 6; }
   .menu > button { padding: 1px 9px; }
   .menu > button:hover { background: none; }
   .menu.open > button { background: #000; color: #fff; }
@@ -57,10 +64,18 @@ html[data-appearance=classic] {
   .items h2 { margin: 0 .6rem 0 .3rem; font: inherit; color: #000; }
   .items hr { margin: 5px 0; border-top-style: dotted; }
 
-  /* The window: a title bar, the ruler, the page with its scroll bar and the styles, as wide as the
-     paper; the panels are windows of their own. */
-  #title, #ruler, #desk, #style-bar { width: var(--window); border: 0 solid; border-width: 0 1px; box-shadow: 1px 1px 0 #000; }
-  #title { margin-top: var(--edge); border-width: 1px; }
+  /* The window: a title bar, the ruler, the page with its scroll bars and the styles; the panels are windows of
+     their own. */
+  #window { position: relative; left: var(--x); top: var(--y); width: var(--window); height: var(--tall); justify-self: start;
+    display: grid; grid-template: auto auto minmax(0, 1fr) auto / 100%; border: 1px solid; box-shadow: 1px 1px 0 #000; background: #fff; }
+  #window > * { grid-column: 1 !important; }
+  #title::before { flex-basis: 48px; } /* The name in the middle, though there is a box on one side only. */
+  #title { border-bottom: 1px solid; cursor: default; touch-action: none; user-select: none; }
+  /* The zoom box, right of the name, and the size box in the corner. */
+  #zoom-box { position: relative; order: 1; flex: none; display: block; width: 13px; height: 13px; margin-right: 7px; padding: 0; border: 1px solid; background: #fff; box-shadow: 0 0 0 1px #fff; }
+  #zoom-box::before { content: ""; position: absolute; left: -1px; top: -1px; width: 8px; height: 8px; border: 1px solid; }
+  #zoom-box:active { background: #000; }
+  #size-box { position: absolute; right: 0; bottom: 0; display: block; width: 16px; height: 16px; border: 0 solid; border-width: 1px 0 0 1px; background: #fff var(--grow); cursor: nwse-resize; touch-action: none; }
   #title, #styles h2, #clipboard h2 { display: flex; align-items: center; gap: 8px; height: 21px; padding: 0 2px; background: #fff; font: inherit; }
   :is(#title, #styles h2, #clipboard h2)::before, :is(#title, #styles h2, #clipboard h2)::after { content: ""; flex: 1 0 20px; height: var(--striped); background: var(--stripes); }
   #name { flex: 0 1 auto; padding: 0; color: #000; }
@@ -71,16 +86,16 @@ html[data-appearance=classic] {
   #ruler .buttons select { margin: 0; }
   #ruler svg, #palette svg, .panel svg { width: 24px; height: 24px; shape-rendering: crispEdges; stroke-width: 1; }
   #ruler svg.scale { width: 100%; height: 30px; box-sizing: content-box; border: 0 solid; border-width: 1px 0; font: inherit; font-feature-settings: "ss01"; }
-  #ruler { border-bottom: 0; }
+  #ruler { border: 0; }
   #ruler .ticks { stroke: #000; }
   #ruler text { fill: #000; }
-  #desk { overflow-y: scroll; background: var(--light); border-bottom-width: 1px; }
-  #style-bar { padding: 3px; gap: 6px; border-bottom-width: 1px; }
+  #desk { overflow: scroll; background: var(--light); }
+  #style-bar { padding: 3px; gap: 6px; border: 0; border-top: 1px solid; }
   #style-bar select { font-size: inherit; }
 
   #palette, #styles, #clipboard { background: #fff; border-radius: 0; box-shadow: 1px 1px 0 #000; }
   /* Beside the window where there is room, or else on the page, left of the scroll bar. */
-  #palette { right: calc(var(--beside) + 26px - clamp(0px, (var(--beside) - 44px) * 1000, 66px)); top: 8.5rem; }
+  #palette { position: absolute; top: 6.4rem; right: calc(26px - clamp(0px, (var(--beside) - 44px) * 1000, 66px)); }
   #palette button { padding: 1px; }
   #palette button + button { border-top: 1px solid; }
   #palette button:hover:enabled { background: #fff; }
@@ -178,7 +193,16 @@ html[data-appearance=classic] ::-webkit-scrollbar-button:horizontal:increment { 
 html[data-appearance=classic] ::-webkit-scrollbar-corner { background: #fff; border: 0 solid #000; border-width: 1px 0 0 1px; }
 html[data-appearance=classic] ::-webkit-resizer { background: #fff var(--grow); border: 0 solid #000; border-width: 1px 0 0 1px; }
 
+/* On a small screen the window is all of it. */
 @media (max-width: 40rem), (max-height: 30rem) {
-  html[data-appearance=classic] { --edge: 0px; }
-  html[data-appearance=classic] #palette { top: 11rem; }
+  html[data-appearance=classic] {
+    --edge: 0px;
+    --window: min(100vw, max(36rem, var(--paper) + 18px));
+    --x: calc((100vw - var(--window)) / 2);
+    --y: 0px;
+    --tall: 100%;
+    #desk { overflow-x: auto; }
+    #zoom-box, #size-box { display: none; }
+    #palette { top: 9rem; }
+  }
 }

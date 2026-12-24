@@ -156,7 +156,7 @@ export function buildRuler(place, act) {
   let drawnAs = "";
   return function show(format, paperLeft) {
     shown = format.ruler;
-    left = paperLeft - place.offsetLeft - place.clientLeft;
+    left = paperLeft - scale.getBoundingClientRect().left;
     if (document.activeElement !== spacing) spacing.value = shown.spacing;
     kind.value = shown.fixed ? "1" : "0";
     // Most keys change nothing here, and what has the keyboard keeps it.

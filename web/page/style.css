@@ -8,11 +8,17 @@
   font: 14px/1.4 system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
-body { margin: 0; height: 100dvh; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; color: var(--ink); }
-header { display: flex; align-items: center; background: var(--bar); border-bottom: 1px solid var(--line); }
-#menus { display: flex; flex-wrap: wrap; }
-#title { display: contents; }
-#name { flex: 1 1 0; min-width: 0; padding: 0 1rem 0 0; text-align: right; color: #5c5c57; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body { margin: 0; height: 100dvh; display: grid; grid-template: auto auto minmax(0, 1fr) auto / auto minmax(0, 1fr); color: var(--ink); }
+body > *, #window > * { grid-column: 1 / -1; }
+header { grid-column: 1; }
+header, #title { display: flex; align-items: center; background: var(--bar); border-bottom: 1px solid var(--line); }
+#menus { display: flex; flex-wrap: wrap; user-select: none; }
+/* The document's window: here the whole page, in Classic one of its own (classic.css, window.js). */
+#window { display: contents; }
+#window > #title { grid-column: 2; }
+#title { justify-content: flex-end; }
+#name { min-width: 0; padding: 0 1rem 0 0; color: #5c5c57; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#zoom-box, #size-box { display: none; }
 .menu { position: relative; }
 .menu > button { padding: .45rem .7rem; }
 button { font: inherit; color: inherit; background: none; border: 0; }
