@@ -1,7 +1,8 @@
 #!/bin/bash
 # Makes target/desktop/WriteThen.flatpak, one file for every distribution that has Flatpak, of the
-# program that is in the package: `desktop/flatpak.sh [PACKAGE]`. It needs flatpak and dpkg-deb, and
-# nothing from the network; who installs the file gets GNOME's runtime from Flathub with it.
+# program that is in the package: `desktop/flatpak.sh [PACKAGE]`. It needs flatpak, dpkg-deb and what
+# reads SVG for GTK (librsvg2-common), as flatpak looks at the icon, and nothing from the network; who
+# installs the file gets GNOME's runtime from Flathub with it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ID=org.writethen.WriteThen

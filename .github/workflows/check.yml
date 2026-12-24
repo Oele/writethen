@@ -204,7 +204,7 @@ jobs:
         with:
           name: package
       - run: |
-          bash .github/packages.sh flatpak fuse3 xdg-desktop-portal-gtk \
+          bash .github/packages.sh flatpak fuse3 librsvg2-common xdg-desktop-portal-gtk \
             dbus fonts-liberation openbox poppler-utils scrot x11-utils x11-xkb-utils xdotool xvfb
         timeout-minutes: 20
       - run: bash desktop/flatpak.sh WriteThen-amd64.deb
