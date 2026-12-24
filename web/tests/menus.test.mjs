@@ -54,3 +54,21 @@ pageTest("Count… counts what the view shows", async (tab) => {
   await tab.press("⌘a");
   assert.deepEqual(await counted("Count Selection…"), ["Counting words in selected text…", "2"]);
 });
+
+pageTest("on a narrow window the document's name gives way before the menus take a second line", async (tab) => {
+  const bar = () => tab.page.evaluate(() => {
+    const [menus, one] = [document.getElementById("menus"), document.querySelector("#menus .menu")];
+    return [Math.round(menus.clientHeight / one.clientHeight), document.documentElement.scrollWidth <= innerWidth];
+  });
+  for (const [width, lines] of [[900, 1], [560, 1], [360, 2]]) {
+    await tab.page.setViewportSize({ width, height: 500 });
+    assert.deepEqual(await bar(), [lines, true], `${width} wide`);
+    for (const title of ["File", "Style", "Help"]) {
+      const button = tab.page.locator("#menus .menu > button").filter({ hasText: new RegExp(`^${title}$`) });
+      await button.click();
+      const { x, width: across } = await tab.page.locator("#menus .open .items").boundingBox();
+      assert.ok(x >= 0 && x + across <= width, `${title} from ${x} to ${x + across} in ${width}`);
+      await button.click();
+    }
+  }
+});

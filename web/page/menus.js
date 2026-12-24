@@ -167,6 +167,10 @@ export function buildMenus(bar, session, commands, mac) {
       return button;
     }));
     menu.classList.add("open");
+    // The last ones would go over the edge of a narrow window.
+    list.style.left = "";
+    const over = list.getBoundingClientRect().right - document.documentElement.clientWidth;
+    if (over > 0) list.style.left = `${-over}px`;
   };
   for (const [title, items] of Object.entries(MENUS)) {
     const menu = Object.assign(document.createElement("div"), { className: "menu" });
