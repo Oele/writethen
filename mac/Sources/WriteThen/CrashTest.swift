@@ -435,8 +435,9 @@ final class CrashTest {
         for _ in 0..<400 where isThere("press") { usleep(100_000) }
     }
 
-    /// Saves the new document that macOS asks about, with a name in the test's folder and a format of that menu.
-    /// The text that is in the file then. What the script cannot reach is done from here, which the log tells.
+    /// Saves the new document that macOS asks about in a format of that menu, where the panel proposes to: it does
+    /// not listen to another folder or name from here. The text that is in the file then, which goes after that.
+    /// What the script cannot reach is done from here, which the log tells.
     private func save(_ name: String, as format: String) -> String? {
         let panel = { self.asking.lazy.compactMap { $0 as? NSSavePanel }.first }
         wait { panel() != nil || self.button(["Save"]) != nil }
@@ -448,7 +449,6 @@ final class CrashTest {
             return nil
         }
         sleep(1)
-        main { (asked.directoryURL, asked.nameFieldStringValue) = (self.folder, name) }
         let menu = { self.all(NSPopUpButton.self, in: asked.accessoryView).first }
         if main({ menu()?.titleOfSelectedItem }) != format {
             press("format \(format)")
@@ -469,13 +469,17 @@ final class CrashTest {
             begin { asked.ok(nil) }
             wait(until: isOver)
         }
-        let file = { (try? FileManager.default.contentsOfDirectory(atPath: self.folder.path))?.first { $0.hasPrefix(name + ".") } }
-        wait(5) { file() != nil }
-        guard let there = file(), let data = try? Data(contentsOf: folder.appendingPathComponent(there)) else {
-            print("      \(step): no file \(name), and the panel had \(main { asked.url?.path ?? "none" })")
+        guard let file = main({ asked.url }) else {
+            print("      \(step): the panel has no file")
             return nil
         }
-        print("      \(step): \(there)")
+        wait(5) { FileManager.default.fileExists(atPath: file.path) }
+        guard let data = try? Data(contentsOf: file) else {
+            print("      \(step): there is no \(file.path)")
+            return nil
+        }
+        try? FileManager.default.removeItem(at: file)
+        print("      \(step): \(file.path)")
         let text = main { Session(document: data, measurer: Fonts.shared)?.text(lineBreaks: false) } ?? String(data: data, encoding: .utf8)
         return text?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
