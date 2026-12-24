@@ -37,13 +37,18 @@ struct Look {
         }
     }
 
+    /// Softer than the ink, and still 4.5 to 1 on the paper: macOS's own second colour is not.
+    private static let softer = NSColor(name: nil) {
+        NSColor(white: $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? 1 : 0, alpha: 0.7)
+    }
+
     private static let modern = Look(
         desk: .plain(CGColor(gray: 0.55, alpha: 1)), table: .plain(CGColor(gray: 0.55, alpha: 1)),
         selection: (.selectedTextBackgroundColor, .unemphasizedSelectedTextBackgroundColor), edge: nil,
         marker: CGColor(srgbRed: 0.14, green: 0.34, blue: 0.65, alpha: 1), bar: CGColor(gray: 0.86, alpha: 1),
-        barFont: .systemFont(ofSize: 12), paper: .textBackgroundColor, ink: .labelColor, numbers: .secondaryLabelColor,
+        barFont: .systemFont(ofSize: 12), paper: .textBackgroundColor, ink: .labelColor, numbers: softer,
         accent: .controlAccentColor, sheet: CGColor(gray: 0.2, alpha: 1), shadow: CGColor(gray: 0, alpha: 0.4),
-        swatch: CGColor(gray: 0.6, alpha: 1), numberFont: .systemFont(ofSize: 9),
+        swatch: CGColor(gray: 0.5, alpha: 1), numberFont: .systemFont(ofSize: 9),
         smallFont: .systemFont(ofSize: NSFont.smallSystemFontSize))
 
     private static let classic = Look(
