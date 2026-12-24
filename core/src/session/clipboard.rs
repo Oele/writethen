@@ -209,7 +209,7 @@ impl<M: Metrics> Session<M> {
                 paragraphs[..last].iter_mut().for_each(Paragraph::end_with_mark);
                 for p in &mut paragraphs {
                     fit(p, &ruler, &sheet, own);
-                    (p.break_before, p.keep) = (Break::None, false);
+                    (p.break_before, p.keep, p.keep_anew) = (Break::None, false, false);
                 }
                 t.cells[i].story = Story { paragraphs };
                 brought.push((i, attached));

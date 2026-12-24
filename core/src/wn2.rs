@@ -322,6 +322,8 @@ impl Texts<'_> {
         let block = |(brk, keep, text): &'b (Break, bool, Coded)| Block {
             brk: *brk,
             keep: *keep,
+            height: 0,
+            long: false,
             text: &text.bytes,
             chars: text.chars.as_slice().into(),
         };

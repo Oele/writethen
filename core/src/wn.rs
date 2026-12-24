@@ -20,6 +20,7 @@ use crate::format::{
 use crate::graphic::Graphic;
 use crate::mac_roman;
 use crate::navigate::Selection;
+use crate::paginate::PageFrame;
 use crate::place::WindowPlace;
 use crate::print::Part;
 use crate::session::ViewKind;
@@ -183,7 +184,8 @@ fn indexed<'a>(data: &'a [u8], index: &[u8], unicode: &Recorded) -> Result<Vec<B
             if read > data.len() {
                 return Err(ReadError::Missing("text of its own for each index entry"));
             }
-            out.push(Block { brk, keep, text, chars: unicode.text(at, text).into() });
+            let chars = unicode.text(at, text).into();
+            out.push(Block { brk, keep, height: u32_at(entry, 12)?, long: false, text, chars });
         }
     }
     Ok(out)
@@ -623,7 +625,7 @@ fn read_root(data: &[u8], at: usize) -> Result<Document, ReadError> {
     let pictures = |n| picture(data, table.unwrap_or_default(), n);
 
     // The main text may be split over several blocks, at page and column breaks.
-    let main = blocks(slot::MAIN_TEXT)?;
+    let mut main = blocks(slot::MAIN_TEXT)?;
     if main.is_empty() {
         return Err(ReadError::Missing("text"));
     }
@@ -639,10 +641,13 @@ fn read_root(data: &[u8], at: usize) -> Result<Document, ReadError> {
         let s = sheet.get(number).or(defaults.get(number)).expect("WriteNow's own styles");
         (s.para.clone().unwrap_or_default(), s.chars.clone())
     };
-    let mut doc = Document {
-        body: story(&main, &fonts, &colors, &pictures, start(style::BODY), &mut Held::default())?,
-        ..Document::default()
-    };
+    let mut doc = Document::default();
+    // The print record is the first of the settings blocks.
+    let record = table.and_then(|t| block(data, u32_at(t, 12).ok()? as usize, kind::PRINT_RECORD).ok());
+    page_setup(&mut doc, root, record);
+    let window = PageFrame::of(&doc.paper).window();
+    main.iter_mut().for_each(|b| b.long = f64::from(b.height) > window);
+    doc.body = story(&main, &fonts, &colors, &pictures, start(style::BODY), &mut Held::default())?;
 
     // Headers and footers: first the ones from the first page, then one for each marker in the
     // main text, in the order of the markers (an assumption: only one marker of each kind has
@@ -720,7 +725,12 @@ fn read_root(data: &[u8], at: usize) -> Result<Document, ReadError> {
     let mut body = vec![std::mem::take(&mut doc.body)];
     own(&mut body, style::BODY);
     doc.body = body.pop().expect("the body");
+    doc.fit_sizes();
+    Ok(doc)
+}
 
+/// What the root and the print record keep of Page Setup.
+fn page_setup(doc: &mut Document, root: &[u8], record: Option<&[u8]>) {
     // From Page Setup in the root's tail: the page's height and width, the header's and footer's
     // heights and the Page Wrap Factor, in points.
     let points = |at: usize| u16_at(root, at).ok().filter(|&v| v > 0).map(|v| Twips::points(v.into()));
@@ -730,9 +740,7 @@ fn read_root(data: &[u8], at: usize) -> Result<Document, ReadError> {
     if let Some(width) = points(0x138) {
         doc.paper.width = width;
     }
-    // Reduce or Enlarge is in the print record (F5 reduce75), the first of the settings blocks,
-    // after 8 bytes.
-    let record = table.and_then(|t| block(data, u32_at(t, 12).ok()? as usize, kind::PRINT_RECORD).ok());
+    // Reduce or Enlarge is in the print record (F5 reduce75), after 8 bytes.
     if let Some(scale) = record.and_then(|r| laser_writer_scale(r.get(8..)?)) {
         doc.paper.scale = scale;
     }
@@ -764,8 +772,6 @@ fn read_root(data: &[u8], at: usize) -> Result<Document, ReadError> {
     if let Ok(first) = u16_at(root, 0x144) {
         doc.numbering.first_note = first.saturating_add(1);
     }
-    doc.fit_sizes();
-    Ok(doc)
 }
 
 /// Reduce or Enlarge in a Print Manager's record: the word at 50, if the LaserWriter's driver filled
@@ -783,6 +789,9 @@ pub(crate) struct Block<'a> {
     pub brk: Break,
     /// Whether it is kept on one page.
     pub keep: bool,
+    /// The height of its text in pixels, and whether that is more than a page has.
+    pub height: u32,
+    pub long: bool,
     pub text: &'a [u8],
     /// Its characters that Mac OS Roman lacks, with where their bytes are in `text`.
     pub chars: Cow<'a, [(usize, char)]>,
@@ -886,19 +895,19 @@ pub(crate) fn story(
             pending.clear();
         }
     };
-    // The paragraphs of kept blocks: from where such a block starts to where the next starts, and whether the
-    // next is one of its own for a reason: a break or another kept block.
+    // The paragraphs of kept blocks: from where such a block starts to where the next starts, and whether it is
+    // higher than a page and the next is one of its own for a reason: a break or another kept block.
     let mut kept = Vec::new();
-    let mut open: Option<usize> = None;
-    for Block { brk, keep, text, chars } in blocks {
+    let mut open: Option<(usize, bool)> = None;
+    for Block { brk, keep, long, text, chars, .. } in blocks {
         flush(&mut story, &mut pos, &mut pending, &format);
         let parted = *brk != Break::None || *keep;
-        kept.extend(open.take().map(|first| (first..pos.paragraph, parted)));
+        kept.extend(open.take().map(|(first, long)| (first..pos.paragraph, long && parted)));
         if *brk != Break::None {
             story.paragraphs[pos.paragraph].break_before = *brk;
         }
         if *keep {
-            open = Some(pos.paragraph);
+            open = Some((pos.paragraph, *long));
         }
         let mut at = 0;
         // Whether the last thing read was a character record; the format of the first of several.
@@ -1034,18 +1043,19 @@ pub(crate) fn story(
     }
     let (s, p) = target(&mut story, &mut pos, &mut table);
     flush(s, p, &mut pending, &format);
-    kept.extend(open.map(|first| (first..pos.paragraph + 1, true)));
+    kept.extend(open.map(|(first, long)| (first..pos.paragraph + 1, long)));
     // A paragraph follows every table, so the mark before it stays.
     if story.paragraphs.last().is_none_or(|p| p.table_before.is_none()) {
         drop_last_mark(&mut story);
     }
-    for (range, parted) in kept {
+    for (range, all) in kept {
         let range = range.start..range.end.min(story.paragraphs.len());
         let mut tables = range.clone().filter(|&p| story.paragraphs[p].table_before.is_some());
         // A table and the paragraph after it are such a block without being asked (P20). The first WriteThen
-        // put all the text behind a table in its block, up to a break or another kept one.
+        // put all the text behind a table in its block, up to a break or another kept one: where that is more
+        // than fits on a page, nobody asked for it.
         let first = tables.next() == Some(range.start) && tables.next().is_none();
-        if first && (range.len() == 1 || parted) {
+        if first && (range.len() == 1 || all) {
             continue;
         }
         let anew = range.start > 0 && story.paragraphs[range.start - 1].keep;
@@ -1077,7 +1087,8 @@ mod tests {
         let mut held = Held::default();
         let fonts = ["Geneva".to_owned(), "Times".to_owned()];
         let mut read = |text: &[u8]| {
-            let block = Block { brk: Break::None, keep: false, text, chars: Cow::default() };
+            let chars = Cow::default();
+            let block = Block { brk: Break::None, keep: false, height: 0, long: false, text, chars };
             story(&[block], &fonts, &[Rgb::BLACK], &|_| Vec::new(), start(), &mut held)
                 .unwrap()
                 .paragraphs

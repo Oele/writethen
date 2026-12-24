@@ -514,8 +514,8 @@ fn cells_name_styles(s: &Session<&ScreenMetrics>) -> Result<(), String> {
     let stories = doc.headers.iter().chain(&doc.footers).chain(&doc.footnotes).chain([&doc.body]);
     let tables = stories.flat_map(|s| &s.paragraphs).filter_map(|p| p.table_before.as_ref());
     let mut paragraphs = tables.flat_map(|t| &t.cells).flat_map(|c| &c.story.paragraphs);
-    match paragraphs.find(|p| p.format.style == 0) {
-        Some(p) => Err(format!("a cell's paragraph without a style: {:?}", p.text())),
+    match paragraphs.find(|p| p.format.style == 0 || p.keep || p.keep_anew) {
+        Some(p) => Err(format!("a cell's paragraph without a style, or kept: {:?}", p.text())),
         None => Ok(()),
     }
 }

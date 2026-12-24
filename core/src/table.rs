@@ -136,7 +136,8 @@ pub fn fill(table: &mut Table, columns: usize, rows: Vec<Vec<Paragraph>>, empty:
             let inside = |k: &CellRect| holds(x, k.left, k.right) && holds(y, k.top, k.bottom);
             let Some(at) = table.cells.iter().rposition(|k| inside(&k.rect)) else { continue };
             piece.format = empty.format.clone();
-            (piece.keep, piece.break_before, piece.table_before) = (false, Break::None, None);
+            (piece.keep, piece.keep_anew) = (false, false);
+            (piece.break_before, piece.table_before) = (Break::None, None);
             if table.cells[at].format.fill == Rgb::BLACK {
                 piece.change_format(0..piece.text().len(), |f| CharFormat { color: Rgb::WHITE, ..f.clone() });
             }

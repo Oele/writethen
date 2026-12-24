@@ -1865,8 +1865,8 @@ mod tests {
         assert_eq!(blocks(&doc), [vec![PLAIN], vec![USED | TABLE, PLAIN], vec![USED | TABLE]]);
     }
 
-    /// A file of the first WriteThen, with all the text after the table in the table's block: nobody asked to
-    /// keep that on one page.
+    /// A file of the first WriteThen, with all the text after the table in the table's block, more than a page
+    /// holds: nobody asked to keep that on one page. Less text is read as kept: somebody may have.
     #[test]
     fn text_after_a_table_was_not_kept() {
         let mut doc = Document::from_text("above\rbelow\rmore\rlast", false);
@@ -1876,6 +1876,13 @@ mod tests {
         doc.body.paragraphs[1..].iter_mut().for_each(|p| p.keep = true);
         let read = crate::wn::read(&write(&doc, &Mono)).unwrap();
         assert_eq!(text_entries(&write(&doc, &Mono))[0].len(), 2);
+        assert_eq!(
+            read.body.paragraphs.iter().map(|p| p.keep).collect::<Vec<_>>(),
+            [false, true, true, true]
+        );
+        let more = doc.body.paragraphs[3].clone();
+        doc.body.paragraphs.extend(vec![more; 60]);
+        let read = crate::wn::read(&write(&doc, &Mono)).unwrap();
         assert!(read.body.paragraphs.iter().all(|p| !p.keep));
     }
 
@@ -1913,10 +1920,9 @@ mod tests {
         for path in paths {
             let theirs = std::fs::read(&path).unwrap();
             let Ok(doc) = crate::wn::read(&theirs) else { continue };
-            // The blocks of the first WriteThen, which WriteNow left as they were, and one of WriteNow's that
-            // could be such a block.
+            // The blocks of the first WriteThen, which WriteNow left as they were.
             let name = path.with_extension("");
-            if ["P20/written", "P20/writtenlow", "T11/pastmain"].iter().any(|n| name.ends_with(n)) {
+            if ["P20/written", "P20/writtenlow"].iter().any(|n| name.ends_with(n)) {
                 continue;
             }
             let stories =
