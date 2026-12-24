@@ -4,7 +4,7 @@ from where its right-aligned lines start on paper; a space for every place where
 are the numbers of ffi/src/classic.rs."""
 import re, sys
 
-FONTS = ["Geneva", "New York", "Times", "Helvetica", "Courier", "Monaco"]
+FONTS = ["Geneva", "New York", "Times", "Helvetica", "Courier", "Monaco", "Palatino", "Chicago"]
 SIZES = [9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 72]
 RIGHT = 540 - 30  # The margin, from the edge of what the printer can print on.
 

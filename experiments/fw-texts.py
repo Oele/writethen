@@ -57,7 +57,7 @@ write("set", lines)
 # One paragraph of the letter as a measure: right-aligned, each line starts where its width says, and so do an
 # n and two of them with and without a space between, which gives the width of a space (fw-widths.py).
 lines = []
-for font in FONTS.values():
+for font in [*FONTS.values(), "Palatino", "Chicago"]:
     for size in (9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 72):
         lines += [f"{font} {size} right mark={font.replace(' ', '-')}-{size}|{text}" for text in ("nn", "n n", BODY[1])]
 write("widths", lines)

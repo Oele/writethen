@@ -202,7 +202,7 @@ mod tests {
             cluster_advance: Some(cluster_advance),
         };
         let metrics = ShellMetrics::new(shell);
-        let small = CharFormat { font: "Palatino".into(), size: 10, ..CharFormat::default() };
+        let small = CharFormat { font: "Garamond".into(), size: 10, ..CharFormat::default() };
         let large = CharFormat { size: 20, ..small.clone() };
         for _ in 0..3 {
             for (format, size) in [(&small, 10.0), (&large, 20.0)] {
@@ -241,13 +241,17 @@ mod tests {
         assert_eq!(wide(&format("Monaco", 9, true)), 2544.0 + 424.0);
         assert_eq!(wide(&format("Times", 24, true)), 4090.0 + 848.0);
         assert_eq!(wide(&format("Times", 36, true)), 6042.0 + (36.0f64 * 0.02 * 424.0).round());
+        // In Palatino it is less, a pixel from 18 points on, and 9 points has no bitmap font.
+        assert_eq!([12, 18].map(|size| wide(&format("Palatino", size, true))), [2316.0, 3397.0 + 424.0]);
+        assert_eq!(wide(&format("Palatino", 9, true)), 1636.0 + (9.0f64 * 0.02 * 424.0).round());
+        assert_eq!(wide(&format("Chicago", 12, true)), 2795.0 + 424.0);
         let times = format("Times", 14, false);
         let apart = |c| metrics.advance(&times, c) - metrics.drawn(&times, c).unwrap();
         assert!((apart('i') - apart('W')).abs() < 1e-9);
         assert_eq!(metrics.advance(&times, '\u{301}'), 0.0);
         for c in ['i', 'W'] {
             assert_eq!(metrics.fractional_advance(&times, c), metrics.drawn(&times, c).unwrap());
-            let other = format("Palatino", 14, false);
+            let other = format("Garamond", 14, false);
             assert_eq!(metrics.advance(&other, c), metrics.drawn(&other, c).unwrap());
         }
     }
