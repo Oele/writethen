@@ -226,11 +226,11 @@ impl PageView {
     /// view, or show there from another page.
     pub fn column_in(&self, visible: &Range<f64>) -> Range<f64> {
         let pages = self.pages_in(visible);
-        // The same as long as the pages in the window are, wherever on them it is.
+        // The same as long as the pages in the window are, wherever on them it is, and on the grey round them.
         let (start, end) = match &self.pages[pages] {
             [] => (visible.start, visible.end),
-            [first, .., last] => (*first, last + self.page_height),
-            [page] => (*page, page + self.page_height),
+            [first, .., last] => (first - BAND, last + self.page_height + BAND),
+            [page] => (page - BAND, page + self.page_height + BAND),
         };
         let pages = self.pages_in(&(start - self.beyond.1..end + self.beyond.0));
         // The column goes on from page to page. A table's top is reckoned back from the paragraph under it,
@@ -493,6 +493,27 @@ mod tests {
             // From the view back to the column, on both pages.
             assert_eq!(view.to_column(100.0, tops[line]), (100.0, view.column[line]));
             assert_eq!(view.place(view.column[line] + 3.0), (0.0, tops[line] + 3.0));
+        }
+    }
+
+    /// What shows in a window is among the lines given for it, wherever the window ends: a tall line that did
+    /// not fit on the page before starts in the grey above its own.
+    #[test]
+    fn the_lines_of_a_window() {
+        let mut lines = column(37);
+        for k in 0..20 {
+            lines.push(ColumnLine::plain(37.0 * 16.0 + f64::from(k) * 90.0, 90.0, Break::None));
+        }
+        let view = PageView::new(&lines, &[], &Paper { wrap: Twips::points(6), ..Paper::LETTER });
+        let tops: Vec<f64> = view.column.iter().map(|&y| view.place(y).1).collect();
+        assert!(tops.iter().any(|y| view.pages[1..].iter().any(|page| (page - 10.0..*page).contains(y))));
+        for start in 0..1700 {
+            let window = f64::from(start)..f64::from(start) + 300.0;
+            let within = view.column_in(&window);
+            for (line, &top) in lines.iter().zip(&tops) {
+                let shows = top < window.end && top + line.height > window.start;
+                assert!(!shows || within.contains(&line.top), "the line at {top} in {window:?}");
+            }
         }
     }
 
