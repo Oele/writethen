@@ -142,6 +142,9 @@ const SIGNS = { ".": "period", ">": "period", ",": "comma", "<": "comma", Period
 const PASSED_ON = new Set(["Left", "Right", "Up", "Down", "Return", "Tab", "BackSpace", "Delete", "Home", "End",
   "Page_Up", "Page_Down"]);
 
+/** The key's name. WebKitGTK does not know its own ⇧Tab. */
+const nameOf = (e) => (e.key === "Unidentified" && e.code === "Tab" ? "Tab" : e.key);
+
 /** Whether it is a function key that a style has: the others stay the browser's. */
 const styleKey = (e) => {
   if (!/^F\d+$/.test(e.key) || e.ctrlKey || e.metaKey) return false;
@@ -155,7 +158,7 @@ keys.addEventListener("keydown", (e) => {
   const isCommand = MAC ? e.metaKey : e.ctrlKey;
   const ofStyle = styleKey(e);
   const sign = isCommand && e.shiftKey && (SIGNS[e.key] ?? (/^\p{L}$/u.test(e.key) ? null : SIGNS[e.code]));
-  const key = ofStyle ? e.key : (sign || NAMES[e.key]) ?? (e.key.length === 1 ? e.key.toLowerCase() : null);
+  const key = ofStyle ? e.key : (sign || NAMES[nameOf(e)]) ?? (e.key.length === 1 ? e.key.toLowerCase() : null);
   if (!key || !(isCommand || ofStyle || PASSED_ON.has(key))) return;
   if (isCommand && "cxv".includes(key) && !e.shiftKey && !host) return; // The clipboard's own events follow.
   const shortcut = `${isCommand ? "alt+" : ""}${e.altKey ? "super+" : ""}${e.shiftKey ? "shift+" : ""}${key}`;
@@ -180,7 +183,7 @@ keys.addEventListener("keydown", (e) => {
 // does not tell that another key is let go.
 let tabDown = 0;
 const letTabGo = () => over || session.call("hold_tab", 0);
-keys.addEventListener("keyup", (e) => e.key === "Tab" && letTabGo());
+keys.addEventListener("keyup", (e) => nameOf(e) === "Tab" && letTabGo());
 keys.addEventListener("keydown", (e) => {
   if (e.key === "Meta" || (e.key.length === 1 && e.timeStamp - tabDown < 200)) letTabGo();
 });

@@ -326,6 +326,7 @@ impl Test {
         self.saving(&window).await;
         self.permissions(&window).await;
         self.windows_and_clipboard(&window).await;
+        self.keys(&window).await;
         self.rich_text(&window).await;
         self.mac_write(&window).await;
         // In a Flatpak the dialog is the desktop's, which is not the program's to answer.
@@ -359,6 +360,35 @@ impl Test {
             let forbid = |now| mode(&self.folder, if now { 0o500 } else { 0o700 });
             self.refused(window, "Permission denied", forbid).await;
         }
+    }
+
+    /// The keys that WebKitGTK and GTK have in their own way.
+    async fn keys(&self, first: &Window) {
+        self.press(&["ctrl+n"]).await;
+        let window = self.newest(2).await;
+        let dialog = "document.querySelector('#dialog[open]')?.ariaLabel ?? null";
+        self.press(&["ctrl+shift+u"]).await;
+        self.page(&window, "Shift+Ctrl+U is Page Setup, not GTK's", dialog, json!("Page Setup")).await;
+        self.press(&["Escape", "ctrl+shift+t"]).await;
+        self.page(&window, "a table", dialog, json!("Insert Table")).await;
+        self.button(&window, "OK").await;
+        self.page(&window, "is there", dialog, json!(null)).await;
+        let place = "writethen.session.json('reading_json').place";
+        self.write("a").await;
+        self.page(&window, "its first cell", place, json!("Table, row 1, column 1")).await;
+        self.press(&["Tab"]).await;
+        self.page(&window, "Tab goes on", place, json!("Table, row 1, column 2")).await;
+        self.press(&["shift+Tab"]).await;
+        self.page(&window, "Shift+Tab goes back", place, json!("Table, row 1, column 1")).await;
+        self.press(&["ctrl+w"]).await;
+        self.answer(
+            &window,
+            "Save changes to the WriteNow document “Untitled” before closing?",
+            "Don’t Save",
+        )
+        .await;
+        self.windows(1).await;
+        self.front(first).await;
     }
 
     /// Drags files with the mouse from a window of another program, as far as WriteThen can tell.

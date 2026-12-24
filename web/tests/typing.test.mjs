@@ -181,7 +181,10 @@ pageTest("a table, with Tab from cell to cell and its palette", async (tab) => {
   await tab.press("⇧Tab");
   // The cell's text is selected, with the mark that ends it.
   assert.equal(await tab.selected(), "C1\n");
-  await tab.press("⇧Tab", "⇧Tab");
+  await tab.press("⇧Tab");
+  // As WebKitGTK tells it.
+  await tab.page.evaluate(() => document.activeElement.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Unidentified", code: "Tab", shiftKey: true, bubbles: true, cancelable: true })));
   await tab.type("a1");
   await tab.shows("above\na1\tB1\tC1\nA2\t\t\n");
   // Tab in the last cell adds a row.

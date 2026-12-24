@@ -9,6 +9,7 @@ use std::process::ExitCode;
 use std::rc::Rc;
 use std::time::Duration;
 
+use gtk::gdk::ModifierType;
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
 use javascriptcore::ValueExt;
@@ -377,6 +378,24 @@ fn connect(window: &Rc<Window>) {
         if let Some(window) = this.upgrade() {
             window.ask_to_close();
         }
+        glib::Propagation::Stop
+    });
+    // GTK begins the number of a character with ⇧Ctrl+U before the page sees that. A program's own keys go first.
+    let this = Rc::downgrade(window);
+    window.gtk.connect_key_press_event(move |_, event| {
+        let held =
+            event.state() & (ModifierType::CONTROL_MASK | ModifierType::SHIFT_MASK | ModifierType::MOD1_MASK);
+        let window = this.upgrade().filter(|window| {
+            held == ModifierType::CONTROL_MASK | ModifierType::SHIFT_MASK
+                && event.keyval().to_lower() == gdk::keys::constants::u
+                && !window.guide
+        });
+        let Some(window) = window else { return glib::Propagation::Proceed };
+        spawn(async move {
+            let script = "document.activeElement.dispatchEvent(new KeyboardEvent('keydown', \
+                { key: 'U', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }))";
+            drop(window.run(script).await);
+        });
         glib::Propagation::Stop
     });
     let gtk = window.gtk.downgrade();
