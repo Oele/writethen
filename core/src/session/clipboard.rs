@@ -247,6 +247,11 @@ impl<M: Metrics> Session<M> {
                 let sheet = &self.rest.styles;
                 adopt_attached(&mut clip.attached, &from, sheet, &number);
                 adopt_story(&mut clip.story, (&from, style::BODY), (sheet, style::BODY), &number);
+                // Their text may be larger in the styles here.
+                let paragraphs = clip.story.paragraphs.iter_mut();
+                for t in paragraphs.filter_map(|p| p.table_before.as_deref_mut()) {
+                    table::refit(t, &self.metrics, &[]);
+                }
             }
             Source::Text => {
                 clip.own = self.own_style();

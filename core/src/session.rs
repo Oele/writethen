@@ -8711,6 +8711,36 @@ mod tests {
         assert_eq!(s.document().body.paragraphs[0].text(), "");
     }
 
+    /// The rows of a table from another document are as high as its text needs in the styles here, pasted
+    /// or put in.
+    #[test]
+    fn rows_of_a_table_from_another_document() {
+        let mut from = Session::new(ScreenMetrics::default());
+        from.type_text("A\tB\rC\tD");
+        from.key("alt+a").unwrap();
+        from.text_to_table(0);
+        from.key("alt+d").unwrap();
+        from.key("alt+a").unwrap();
+        from.copy();
+        for pasted in [true, false] {
+            let mut s = Session::new(ScreenMetrics::default());
+            s.open_style(style::BODY);
+            s.change_ruler(crate::ruler::Change::Space(Twips::points(30)), crate::ruler::DragKey::None);
+            s.key("Return").unwrap();
+            if pasted {
+                assert!(s.set_clipboard(&from.clipboard().unwrap()));
+                s.paste();
+            } else {
+                s.insert_document(from.document());
+            }
+            let doc = s.document();
+            let table = doc.body.paragraphs.iter().find_map(|p| p.table_before.as_deref()).expect("a table");
+            let heights = table.cells.iter().map(|c| i32::from(c.rect.bottom - c.rect.top) - 1);
+            // A line of 30 points and 6 around it, less the line that two rows share.
+            assert_eq!(heights.collect::<Vec<_>>(), [35; 4], "pasted: {pasted}");
+        }
+    }
+
     /// PA1 and I1: a table goes into a header, where it shows and prints, and as lines of text into a
     /// cell. Text with a footnote goes into neither a header nor a note, and that is no step.
     #[test]
