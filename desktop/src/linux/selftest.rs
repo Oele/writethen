@@ -223,6 +223,11 @@ impl Test {
         if let Some(name) = name {
             // The name without its extension is selected.
             self.write(name).await;
+            // On a busy computer GTK goes back to its start between two letters, when it has read the folder.
+            let typed = PathBuf::from(dialog.current_name().unwrap_or_default());
+            if typed.file_stem().is_none_or(|stem| stem != name) {
+                dialog.set_current_name(&typed.with_file_name(name).with_extension("wn").to_string_lossy());
+            }
         }
         let row = dialog
             .extra_widget()
