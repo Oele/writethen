@@ -1507,6 +1507,27 @@ final class SelfTest {
         window.copy(with: "alt+c")
         let copied = NSPasteboard.general.string(forType: .string)
         expect(copied == "150", "and copied: \(copied ?? "nothing")")
+        reading(window)
+    }
+
+    /// The text for a screen reader, which finds nothing in what is drawn.
+    private func reading(_ window: DocumentWindowController) {
+        let page = window.page
+        let text = { page.accessibilityValue() as? String ?? "" }
+        expect(page.accessibilityRole() == .textArea && page.accessibilitySelectedText() == "150", "the selection is read")
+        expect(text().hasSuffix("Line 150") && !text().contains("Line 1\n"), "the page with it is read: \(text().prefix(20))")
+        toStart(window)
+        expect(text().hasPrefix("Line 1\nLine 2\n"), "and the first page, line by line: \(text().prefix(20))")
+        expect(page.accessibilitySelectedTextRange() == NSRange(location: 0, length: 0), "with the insertion point")
+        let second = page.accessibilityRange(forLine: 1)
+        expect(page.accessibilityString(for: second) == "Line 2\n" && page.accessibilityLine(for: 7) == 1, "its second line")
+        page.setAccessibilitySelectedTextRange(NSRange(location: 7, length: 4))
+        wait()
+        expect(page.accessibilitySelectedText() == "Line" && window.hasSelection, "selected by a reader")
+        guard let place = window.shown.highlight.first?.cg, let screen = page.window else { return }
+        let onScreen = screen.convertToScreen(page.convert(place.offsetBy(dx: page.paperLeft, dy: 0), to: nil))
+        let given = page.accessibilityFrame(for: NSRange(location: 7, length: 4))
+        expect(abs(given.minX - onScreen.minX) < 1 && abs(given.minY - onScreen.minY) < 1, "and where that is: \(given)")
     }
 
     /// File ▸ Save As Default Document, a new document after it, and the way back.

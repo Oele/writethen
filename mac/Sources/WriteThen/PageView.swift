@@ -108,6 +108,8 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     private func restartCaret() {
         caretOn = true
         blinking?.invalidate()
+        // It stands still for whoever asks for less motion.
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { return }
         blinking = Timer.scheduledTimer(withTimeInterval: 0.53, repeats: true) { [weak self] _ in
             guard let self, let caret = controller?.shown.caret, hasKeyboard else { return }
             caretOn.toggle()
@@ -135,6 +137,57 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     override func viewDidMoveToWindow() {
         if window == nil { blinking?.invalidate() }
+    }
+
+    // MARK: A screen reader
+
+    /// What it finds, worked out when it asks and kept until something is done.
+    private var kept: Reading?
+    private var reading: Reading {
+        let now = kept ?? controller?.session.reading ?? .nothing
+        kept = now
+        return now
+    }
+
+    /// Something was done. Where the insertion point has come to is said, if that is another page, note or cell.
+    func tellReader() {
+        let before = kept?.place
+        kept = nil
+        NSAccessibility.post(element: self, notification: .valueChanged)
+        NSAccessibility.post(element: self, notification: .selectedTextChanged)
+        guard NSWorkspace.shared.isVoiceOverEnabled, let window else { return }
+        let now = reading.place
+        guard let before, before != now else { return }
+        NSAccessibility.post(
+            element: window, notification: .announcementRequested,
+            userInfo: [.announcement: now, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
+    override func accessibilityValue() -> Any? { reading.text }
+    override func accessibilityNumberOfCharacters() -> Int { reading.text.utf16.count }
+    override func accessibilityVisibleCharacterRange() -> NSRange { NSRange(location: 0, length: reading.text.utf16.count) }
+    override func accessibilitySelectedText() -> String? { reading.part(reading.selected) }
+    override func accessibilitySelectedTextRange() -> NSRange { reading.selected }
+    override func setAccessibilitySelectedTextRange(_ range: NSRange) { controller?.act { $0.select(read: range) } }
+    override func accessibilityInsertionPointLineNumber() -> Int { reading.line(of: reading.selected.location) }
+    override func accessibilityLine(for index: Int) -> Int { reading.line(of: index) }
+    override func accessibilityRange(forLine line: Int) -> NSRange {
+        let lines = reading.lines
+        return lines.indices.contains(line) ? lines[line] : NSRange(location: NSNotFound, length: 0)
+    }
+    override func accessibilityString(for range: NSRange) -> String? { reading.part(range) }
+    override func accessibilityAttributedString(for range: NSRange) -> NSAttributedString? {
+        reading.part(range).map { NSAttributedString(string: $0) }
+    }
+    /// Where text is on the screen is known of the insertion point and what is selected; of other text, that it
+    /// is in the window.
+    override func accessibilityFrame(for range: NSRange) -> NSRect {
+        guard let window, let shown = controller?.shown else { return .zero }
+        let selected = reading.selected
+        let here = range.location <= selected.location + selected.length && selected.location <= range.location + range.length
+        let places = here ? (shown.caret.map { [$0] } ?? shown.highlight).map { $0.cg.offsetBy(dx: paperLeft, dy: 0) } : []
+        let place = places.dropFirst().reduce(places.first ?? visibleRect) { $0.union($1) }
+        return window.convertToScreen(convert(place, to: nil))
     }
 
     // MARK: The mouse

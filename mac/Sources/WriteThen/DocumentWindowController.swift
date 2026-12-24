@@ -151,6 +151,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     private func refresh() {
         (shown, format, dimmedNow) = (session.view, session.format, nil)
         page.fit()
+        page.tellReader()
         // The core scrolls to follow the insertion point.
         if abs(shown.scroll - told) > 0.5 {
             told = shown.scroll

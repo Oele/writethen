@@ -27,6 +27,21 @@ final class SessionTests: XCTestCase {
         XCTAssertTrue(session.changed)
     }
 
+    func testWhatAScreenReaderFinds() {
+        let session = Session(measurer: Even())
+        session.type("Alpha\rBrávo 𝄞!")
+        let reading = session.reading
+        XCTAssertEqual(reading.text, "Alpha\nBrávo 𝄞!")
+        XCTAssertEqual(reading.place, "Page 1")
+        XCTAssertEqual(reading.selected, NSRange(location: 15, length: 0))
+        XCTAssertEqual(reading.lines, [NSRange(location: 0, length: 6), NSRange(location: 6, length: 9)])
+        XCTAssertEqual([0, 5, 6, 15].map(reading.line(of:)), [0, 0, 1, 1])
+        session.select(read: NSRange(location: 6, length: 5))
+        XCTAssertEqual(session.reading.part(session.reading.selected), "Brávo")
+        XCTAssertNil(reading.part(NSRange(location: 12, length: 40)))
+        XCTAssertEqual(Session(measurer: Even()).reading.lines, [NSRange(location: 0, length: 0)])
+    }
+
     func testStepsForUndo() {
         let session = Session(measurer: Even())
         session.type("Alpha")

@@ -320,6 +320,12 @@ public final class Session {
 
     public var view: View { decoded(wt_view_json(session)) }
     public var format: Format { decoded(wt_format_json(session)) }
+    public var reading: Reading { decoded(wt_reading_json(session)) }
+
+    /// Selects a part of the text of `reading`.
+    public func select(read range: NSRange) {
+        wt_read_at(session, UInt32(max(range.location, 0)), UInt32(max(range.location + range.length, 0)), false)
+    }
     /// What the Color palette shows, of the text or of the chosen cells.
     public func palette(cells: Bool = false) -> Palette { decoded(wt_palette_json(session, cells)) }
     public var printed: Printed { decoded(wt_print_json(session)) }
