@@ -1,8 +1,9 @@
 //! The document: stories (the main text, headers, footers, footnotes), each a list of
 //! paragraphs with their text, runs of character formatting and ruler.
 
-use std::ops::{Range, RangeInclusive};
-use std::sync::Arc;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::ops::{Deref, DerefMut, Range, RangeInclusive};
+use std::sync::{Arc, OnceLock};
 
 use crate::cluster;
 use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb};
@@ -38,12 +39,71 @@ pub enum Break {
     Column,
 }
 
-/// One paragraph. The paragraph mark that ends it is not part of `text`.
+/// One paragraph, of a [`Content`] that its copies share until one of them is changed: a copy of a long
+/// document, as each step for Undo keeps one, takes next to nothing, and whether two paragraphs are the same is
+/// known at once as long as they are copies.
+#[derive(Clone)]
+pub struct Paragraph(Arc<Shared>);
+
+#[derive(Clone)]
+struct Shared {
+    content: Content,
+    facts: OnceLock<Facts>,
+}
+
+/// What is asked of a paragraph again and again and takes reading all of it. Whoever can change the content
+/// got it by [`Paragraph::deref_mut`], which forgets them.
+#[derive(Clone, Copy, Debug)]
+struct Facts {
+    hash: u64,
+    marks: Marks,
+    table_marks: Marks,
+    /// Which of [`special`]'s characters the text has.
+    special: u32,
+}
+
+impl Deref for Paragraph {
+    type Target = Content;
+
+    fn deref(&self) -> &Content {
+        &self.0.content
+    }
+}
+
+impl DerefMut for Paragraph {
+    fn deref_mut(&mut self) -> &mut Content {
+        let shared = Arc::make_mut(&mut self.0);
+        shared.facts = OnceLock::new();
+        &mut shared.content
+    }
+}
+
+impl PartialEq for Paragraph {
+    fn eq(&self, other: &Paragraph) -> bool {
+        self.is_copy_of(other) || **self == **other
+    }
+}
+
+impl Eq for Paragraph {}
+
+impl Hash for Paragraph {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        state.write_u64(self.facts().hash);
+    }
+}
+
+impl std::fmt::Debug for Paragraph {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        self.0.content.fmt(f)
+    }
+}
+
+/// What a [`Paragraph`] consists of. The paragraph mark that ends it is not part of `text`.
 ///
 /// The runs cover the text exactly. An empty paragraph keeps one empty run: the format that
 /// typing there will get.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Paragraph {
+pub struct Content {
     text: String,
     runs: Vec<Run>,
     /// The paragraph mark's own format: that of the Return that was typed. An empty line is as
@@ -134,6 +194,7 @@ impl Story {
     /// The rulers of all paragraphs, a table's own before that of the paragraph after it.
     pub fn rulers_mut(&mut self) -> impl Iterator<Item = &mut ParaFormat> {
         self.paragraphs.iter_mut().flat_map(|p| {
+            let p = &mut **p;
             let table = p.table_before.as_deref_mut().map(|t| &mut t.ruler);
             table.into_iter().chain([&mut p.format])
         })
@@ -149,6 +210,7 @@ impl Story {
         let count = paragraphs.end() - paragraphs.start() + 1;
         let some = self.paragraphs.iter_mut().skip(*paragraphs.start()).take(count + usize::from(beyond));
         some.enumerate().flat_map(move |(i, p)| {
+            let p = &mut **p;
             let table = p.table_before.as_deref_mut().filter(|_| i > 0).map(|t| &mut t.ruler);
             table.into_iter().chain((i < count).then_some(&mut p.format))
         })
@@ -215,17 +277,15 @@ impl Default for CellFormat {
     }
 }
 
-impl Paragraph {
-    /// The markers in the cells of the table before it and in its own text, in order.
-    pub fn markers(&self) -> Vec<char> {
-        let cells = self.table_before.iter().flat_map(|t| &t.cells);
-        let mut out: Vec<char> = cells.flat_map(|c| c.story.markers()).collect();
-        out.extend(self.text.chars().filter(|&c| special::is_marker(c)));
-        out
+impl From<Content> for Paragraph {
+    fn from(content: Content) -> Paragraph {
+        Paragraph(Arc::new(Shared { content, facts: OnceLock::new() }))
     }
+}
 
+impl Paragraph {
     pub fn new(text: &str, chars: CharFormat, format: ParaFormat) -> Paragraph {
-        Paragraph {
+        Paragraph::from(Content {
             text: text.to_owned(),
             runs: vec![Run::text(text.len(), chars)],
             mark: None,
@@ -235,7 +295,7 @@ impl Paragraph {
             keep: false,
             keep_anew: false,
             table_before: None,
-        }
+        })
     }
 
     /// A paragraph of stretches of text, each in its format or a picture, and the format of its mark.
@@ -252,6 +312,96 @@ impl Paragraph {
         p.normalize();
         p.mark = Some(mark);
         p
+    }
+
+    /// The markers the text holds.
+    pub fn marks(&self) -> Marks {
+        self.facts().marks
+    }
+
+    /// The markers in the table before it.
+    pub fn table_marks(&self) -> Marks {
+        self.facts().table_marks
+    }
+
+    /// Whether the text has a page number, date, time, note number or another of [`special`]'s characters in it.
+    pub fn has(&self, c: char) -> bool {
+        special::bit(c) & self.facts().special != 0
+    }
+
+    /// Whether it is a copy of the other, or the other way round, and neither was changed since. Of others that
+    /// are the same it may say no.
+    pub fn is_copy_of(&self, other: &Paragraph) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    /// Takes out the markers that bring in a header, a footer or a note.
+    pub fn remove_markers(&mut self) {
+        if self.marks() == Marks::default() {
+            return;
+        }
+        let brings = |c: char| matches!(c, special::FOOTNOTE | special::HEADER | special::FOOTER);
+        let markers: Vec<_> = self.text.char_indices().filter(|&(_, c)| brings(c)).collect();
+        markers.into_iter().rev().for_each(|(at, c)| self.delete(at..at + c.len_utf8()));
+    }
+
+    /// Another paragraph now follows this one, a story's last: it gets a mark, in the format of
+    /// its end, before footnote references there (US2 merge).
+    pub fn end_with_mark(&mut self) {
+        if self.mark.is_none() {
+            let end = self.text.trim_end_matches(special::FOOTNOTE).len();
+            let length = self.text.len();
+            let end = if end == 0 { length } else { end };
+            let content = &mut **self;
+            content.mark = Some(content.held_at(length).unwrap_or(content.format_at(end)).clone());
+            content.held.retain(|(h, _)| *h < length);
+        }
+    }
+
+    fn facts(&self) -> &Facts {
+        self.0.facts.get_or_init(|| {
+            let mut hasher = DefaultHasher::new();
+            self.0.content.hash(&mut hasher);
+            Facts {
+                hash: hasher.finish(),
+                marks: self.marks_to(self.text.len()),
+                table_marks: self.table_before.as_ref().map_or(Marks::default(), |t| t.marks()),
+                special: self.text.chars().fold(0, |found, c| found | special::bit(c)),
+            }
+        })
+    }
+
+    fn into_content(self) -> Content {
+        Arc::try_unwrap(self.0).map_or_else(|shared| shared.content.clone(), |shared| shared.content)
+    }
+
+    /// The pieces of the text between its tabs, each a paragraph with this one's ruler and no
+    /// mark. Typing at a piece's end goes on in its tab's format (PA1 note-22).
+    pub fn split_at_tabs(mut self) -> Vec<Paragraph> {
+        let mut pieces = Vec::new();
+        while let Some(tab) = self.text.find('\t') {
+            let format = self.format_at(tab + 1).clone();
+            let mut rest = self.split_off(tab);
+            rest.delete(0..1);
+            self.mark = None;
+            if tab > 0 {
+                self.hold(tab, &format);
+            }
+            pieces.push(std::mem::replace(&mut self, rest));
+        }
+        pieces.push(self);
+        pieces.iter_mut().for_each(|p| p.mark = None);
+        pieces
+    }
+}
+
+impl Content {
+    /// The markers in the cells of the table before it and in its own text, in order.
+    pub fn markers(&self) -> Vec<char> {
+        let cells = self.table_before.iter().flat_map(|t| &t.cells);
+        let mut out: Vec<char> = cells.flat_map(|c| c.story.markers()).collect();
+        out.extend(self.text.chars().filter(|&c| special::is_marker(c)));
+        out
     }
 
     pub fn text(&self) -> &str {
@@ -279,11 +429,6 @@ impl Paragraph {
     /// How many footnote references the text up to `at` holds.
     pub fn notes_to(&self, at: usize) -> usize {
         self.marks_to(at).notes
-    }
-
-    /// The markers the text holds.
-    pub fn marks(&self) -> Marks {
-        self.marks_to(self.text.len())
     }
 
     /// The format of the character before `at`, or of the first character when `at` is 0: what
@@ -527,7 +672,7 @@ impl Paragraph {
             tail_runs.push(Run::text(0, carry));
         }
         self.normalize();
-        let mut tail = Paragraph {
+        let mut tail = Content {
             text: tail_text,
             runs: tail_runs,
             mark: self.mark.take(),
@@ -540,48 +685,12 @@ impl Paragraph {
         };
         tail.normalize();
         self.mark = Some(self.runs[self.runs.len() - 1].format.clone());
-        tail
-    }
-
-    /// The pieces of the text between its tabs, each a paragraph with this one's ruler and no
-    /// mark. Typing at a piece's end goes on in its tab's format (PA1 note-22).
-    pub fn split_at_tabs(mut self) -> Vec<Paragraph> {
-        let mut pieces = Vec::new();
-        while let Some(tab) = self.text.find('\t') {
-            let format = self.format_at(tab + 1).clone();
-            let mut rest = self.split_off(tab);
-            rest.delete(0..1);
-            self.mark = None;
-            if tab > 0 {
-                self.hold(tab, &format);
-            }
-            pieces.push(std::mem::replace(&mut self, rest));
-        }
-        pieces.push(self);
-        pieces.iter_mut().for_each(|p| p.mark = None);
-        pieces
-    }
-
-    /// Takes out the markers that bring in a header, a footer or a note.
-    pub fn remove_markers(&mut self) {
-        let brings = |c: char| matches!(c, special::FOOTNOTE | special::HEADER | special::FOOTER);
-        let markers: Vec<_> = self.text.char_indices().filter(|&(_, c)| brings(c)).collect();
-        markers.into_iter().rev().for_each(|(at, c)| self.delete(at..at + c.len_utf8()));
-    }
-
-    /// Another paragraph now follows this one, a story's last: it gets a mark, in the format of
-    /// its end, before footnote references there (US2 merge).
-    pub fn end_with_mark(&mut self) {
-        if self.mark.is_none() {
-            let end = self.text.trim_end_matches(special::FOOTNOTE).len();
-            let end = if end == 0 { self.text.len() } else { end };
-            self.mark = Some(self.held_at(self.text.len()).unwrap_or(self.format_at(end)).clone());
-            self.held.retain(|(h, _)| *h < self.text.len());
-        }
+        tail.into()
     }
 
     /// Appends `other`'s text, runs and mark; this paragraph's ruler stays.
     pub fn join(&mut self, other: Paragraph) {
+        let other = other.into_content();
         self.mark = other.mark;
         if other.text.is_empty() {
             self.tidy_held();
@@ -827,6 +936,16 @@ pub mod special {
         (field(0)..=field(0xff)).contains(&c)
     }
 
+    /// One bit for each of them, and one for all other fields; none for other characters.
+    pub(crate) fn bit(c: char) -> u32 {
+        match c {
+            SOFT_HYPHEN => 1,
+            _ if !is_private(c) => 0,
+            FOOTNOTE..=GRAPHIC => 2 << (c as u32 - FOOTNOTE as u32),
+            _ => 0x20 << (c as u32 - FIELD_BASE).min(4),
+        }
+    }
+
     /// The character for WriteNow field number `n`.
     pub fn field(n: u8) -> char {
         char::from_u32(FIELD_BASE + u32::from(n)).expect("private use")
@@ -861,7 +980,7 @@ impl Story {
     }
 
     fn marks_with_table(p: &Paragraph) -> Marks {
-        p.table_before.as_ref().map_or(Marks::default(), |t| t.marks()) + p.marks()
+        p.table_marks() + p.marks()
     }
 
     /// How many footnote references the story holds, its tables' cells included.
@@ -895,7 +1014,7 @@ impl Story {
 
     /// The text with a carriage return between paragraphs, as the Mac writes it.
     pub fn text(&self) -> String {
-        let parts: Vec<&str> = self.paragraphs.iter().map(Paragraph::text).collect();
+        let parts: Vec<&str> = self.paragraphs.iter().map(|p| p.text()).collect();
         parts.join("\r")
     }
 
@@ -1025,6 +1144,7 @@ impl Story {
             for cell in p.table_before.iter_mut().flat_map(|t| &mut t.cells) {
                 cell.story.each_format(change);
             }
+            let p = &mut **p;
             let runs = p.runs.iter_mut().map(|run| &mut run.format);
             let all = runs.chain(&mut p.mark).chain(p.held.iter_mut().map(|(_, format)| format));
             // All of them, not only until the first that changes.
@@ -1500,6 +1620,57 @@ mod tests {
         written.headers[0].insert(Position::new(0, 0), "A", &CharFormat::default());
         assert_ne!(written, doc(0, &[]));
         assert_ne!(written, doc(1, &[]));
+    }
+
+    /// Copies are the same paragraph until one is changed, and what is known of it changes with it.
+    #[test]
+    fn copies_share_until_one_is_changed() {
+        let paragraph = Paragraph::new("Alpha", CharFormat::default(), ParaFormat::default());
+        let mut story = Story { paragraphs: vec![paragraph; 3] };
+        let before = story.clone();
+        assert!(!story.paragraphs[1].has(special::PAGE_NUMBER));
+        assert_eq!(story.paragraphs[1].marks(), Marks::default());
+
+        let text = [special::FOOTNOTE, special::HEADER, special::PAGE_NUMBER].iter().collect::<String>();
+        story.insert(Position::new(1, 5), &text, &CharFormat::default());
+        let copies = |a: &Story, b: &Story| {
+            let both = a.paragraphs.iter().zip(&b.paragraphs);
+            both.map(|(a, b)| a.is_copy_of(b)).collect::<Vec<_>>()
+        };
+        assert_eq!(copies(&story, &before), [true, false, true]);
+        assert_eq!(
+            (before.paragraphs[1].text(), story.paragraphs[1].text().len()),
+            ("Alpha", 5 + text.len())
+        );
+        assert!(story.paragraphs[1].has(special::PAGE_NUMBER) && !story.paragraphs[1].has(special::DATE));
+        assert_eq!(story.paragraphs[1].marks(), Marks { headers: 1, footers: 0, notes: 1 });
+        assert_eq!(before.paragraphs[1].marks(), Marks::default());
+
+        story.delete(Position::new(1, 5), Position::new(1, 5 + text.len()));
+        assert_eq!(copies(&story, &before), [true, false, true]);
+        assert_eq!((&story, story.paragraphs[1].marks()), (&before, Marks::default()));
+        // The same content is found under the same number, whichever copy it is.
+        let state = std::hash::RandomState::new();
+        let hash_of = |p: &Paragraph| std::hash::BuildHasher::hash_one(&state, p);
+        assert_eq!(hash_of(&story.paragraphs[1]), hash_of(&before.paragraphs[1]));
+    }
+
+    /// Its table belongs to a paragraph: what changes in a cell is known of the paragraph.
+    #[test]
+    fn a_paragraphs_table_is_part_of_it() {
+        let cell = CellRect { left: 0, top: 0, right: 100, bottom: 20 };
+        let cell = Cell { rect: cell, format: CellFormat::default(), story: Story::default() };
+        let rect = CellRect { left: 0, top: 0, right: 100, bottom: 20 };
+        let format = CellFormat::default();
+        let table = Table { rect, format, ruler: ParaFormat::default(), cells: vec![cell] };
+        let mut p = Paragraph::new("", CharFormat::default(), ParaFormat::default());
+        p.table_before = Some(Box::new(table));
+        let before = p.clone();
+        assert_eq!(p.table_marks().notes, 0);
+        let story = &mut p.table_before.as_mut().expect("the table").cells[0].story;
+        story.insert(Position::new(0, 0), &special::FOOTNOTE.to_string(), &CharFormat::default());
+        assert_eq!((p.table_marks().notes, before.table_marks().notes), (1, 0));
+        assert_ne!(p, before);
     }
 
     #[test]

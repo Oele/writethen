@@ -110,7 +110,7 @@ pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &WindowPlace) -> V
         let keep = if group[0].keep || b.table && !long { KEEP } else { 0 };
         let flags = u32::from_be_bytes([e[0], e[1], e[2], e[3]]) | brk | keep;
         set_u32(&mut e, 0, flags);
-        main_index.push((e, group.iter().flat_map(Paragraph::markers).collect::<Vec<char>>()));
+        main_index.push((e, group.iter().flat_map(|p| p.markers()).collect::<Vec<char>>()));
         from = to;
     }
     let default_header = || header_footer_default(HEADER_STYLE);

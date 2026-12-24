@@ -438,7 +438,8 @@ impl Writer<'_> {
                 rows.push(Paragraph::new("", CharFormat::default(), format));
             } else if let Some(row) = rows.last_mut() {
                 let format = cell.story.paragraphs[0].format_after(0).clone();
-                row.insert(row.text().len(), "\t", &format);
+                let end = row.text().len();
+                row.insert(end, "\t", &format);
                 row.format.tabs.push(Tab { position: start, kind: TabKind::Left });
             }
             for (k, p) in cell.story.paragraphs.iter().enumerate() {
@@ -446,7 +447,8 @@ impl Writer<'_> {
                 let mut p = p.clone();
                 p.mark = None;
                 if k > 0 {
-                    row.insert(row.text().len(), " ", p.format_after(0));
+                    let end = row.text().len();
+                    row.insert(end, " ", p.format_after(0));
                 }
                 let format = row.format.clone();
                 row.join(p);

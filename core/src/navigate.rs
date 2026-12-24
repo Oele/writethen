@@ -40,7 +40,7 @@ impl Layout {
         mut lines: impl FnMut(&Paragraph, &Numbers) -> Arc<Vec<Line>>,
     ) -> Layout {
         let laid = |p: &Paragraph| {
-            numbers = numbers.after(p.table_before.as_ref().map_or(0, |t| t.notes()));
+            numbers = numbers.after(p.table_marks().notes);
             let laid = lines(p, &numbers);
             numbers = numbers.after(p.marks().notes);
             laid

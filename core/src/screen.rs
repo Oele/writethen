@@ -9,7 +9,7 @@
 //! footnotes, with their rule, 6 points below its text's stretch, as on paper but not
 //! centred.
 
-use crate::document::{Break, Document, Paper, Story, special};
+use crate::document::{Break, Document, Marks, Paper, Story, special};
 use crate::layout::Metrics;
 use crate::navigate::Layout;
 use crate::paginate::{ColumnLine, NotePart, PageFrame, RULE_ABOVE_NOTES, paginate};
@@ -123,9 +123,9 @@ impl PageView {
         for (p, paragraph) in story.paragraphs.iter().enumerate() {
             // A table is one line of the column: it goes on a page whole (T2 long).
             if let Some(t) = &paragraph.table_before {
-                let range = note.min(notes.len())..(note + t.notes()).min(notes.len());
-                note += t.notes();
-                let marks = t.marks();
+                let marks = paragraph.table_marks();
+                let range = note.min(notes.len())..(note + marks.notes).min(notes.len());
+                note += marks.notes;
                 markers.extend(std::iter::repeat_n((lines.len(), special::HEADER), marks.headers));
                 markers.extend(std::iter::repeat_n((lines.len(), special::FOOTER), marks.footers));
                 lines.push(ColumnLine {
@@ -138,11 +138,13 @@ impl PageView {
                     notes: range,
                 });
             }
+            // Most have none of these characters, and need not be read.
+            let marked = paragraph.marks() != Marks::default();
             for (k, line) in layout.paragraphs[p].iter().enumerate() {
                 let starts = k == 0 && paragraph.table_before.is_none();
                 text_lines.push(lines.len());
                 let mut refs = 0;
-                for c in paragraph.text()[line.range.clone()].chars() {
+                for c in paragraph.text()[line.range.clone()].chars().take_while(|_| marked) {
                     match c {
                         special::FOOTNOTE => refs += 1,
                         special::HEADER | special::FOOTER => markers.push((lines.len(), c)),
@@ -157,7 +159,7 @@ impl PageView {
                     break_before: if starts { paragraph.break_before } else { Break::None },
                     kept: kept[p],
                     table: false,
-                    picture: paragraph.text().contains(special::GRAPHIC).then_some(p),
+                    picture: paragraph.has(special::GRAPHIC).then_some(p),
                     notes: range,
                 });
             }

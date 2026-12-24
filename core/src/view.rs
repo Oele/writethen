@@ -327,7 +327,7 @@ pub fn view_with(
     let mut note = 0;
     let mut first_lines = Vec::new();
     for (p, paragraph) in story.paragraphs.iter().enumerate() {
-        note += paragraph.table_before.as_ref().map_or(0, |t| t.notes());
+        note += paragraph.table_marks().notes;
         first_lines.push(lines.len());
         let count = layout.paragraphs[p].len();
         for (l, line) in layout.paragraphs[p].iter().enumerate() {

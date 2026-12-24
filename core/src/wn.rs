@@ -834,7 +834,8 @@ fn drop_last_mark(story: &mut Story) {
         && let Some(mark) = last.mark.take()
         && !last.text().is_empty()
     {
-        last.hold(last.text().len(), &mark);
+        let end = last.text().len();
+        last.hold(end, &mark);
     }
 }
 

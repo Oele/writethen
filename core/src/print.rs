@@ -342,7 +342,7 @@ pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
                 break_before: if k == 0 && p.table_before.is_none() { p.break_before } else { Break::None },
                 kept: kept[i],
                 table: false,
-                picture: p.text().contains(special::GRAPHIC).then_some(i),
+                picture: p.has(special::GRAPHIC).then_some(i),
                 notes,
             });
             y += line.height;

@@ -23,7 +23,7 @@ fn opened(rtf: &str) -> Document {
 
 /// A story's paragraphs, one a line.
 fn lines(story: &Story) -> String {
-    let lines: Vec<&str> = story.paragraphs.iter().map(Paragraph::text).collect();
+    let lines: Vec<&str> = story.paragraphs.iter().map(|p| p.text()).collect();
     lines.join("\n")
 }
 

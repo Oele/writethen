@@ -3441,7 +3441,8 @@ impl<M: Metrics> Session<M> {
             tail.table_before = None;
             paragraphs.drain(at.paragraph + 1..=end.paragraph);
             let head = &mut paragraphs[at.paragraph];
-            head.delete(at.offset..head.text().len());
+            let end = head.text().len();
+            head.delete(at.offset..end);
             let left = at.offset > 0 || at.paragraph == 0 || head.table_before.is_some();
             if !left {
                 paragraphs.remove(at.paragraph);
@@ -3910,6 +3911,7 @@ impl<M: Metrics> Session<M> {
         self.marked = Some(self.selection);
     }
 
+    #[expect(clippy::mutable_key_type, reason = "a paragraph is equal, and has its hash, by its content")]
     fn layout_of(&self, part: Part) -> Layout {
         let whole = (!matches!(part, Part::Cell(..))).then(|| self.now(part.home()));
         let story = whole.as_deref().unwrap_or_else(|| self.story_of(part));
@@ -3938,7 +3940,7 @@ impl<M: Metrics> Session<M> {
         }
         let known = laid.lines.entry((width, page_icons)).or_default();
         let mut layout = Layout::of(story, width, numbers, |p, numbers| {
-            let numbers = if Numbers::shown_in(p.text()) { *numbers } else { Numbers::default() };
+            let numbers = if Numbers::shown_by(p) { *numbers } else { Numbers::default() };
             let same = |laid: &&(Numbers, Lines)| laid.0 == numbers;
             if let Some((_, lines)) = known.get(p).and_then(|laid| laid.iter().find(same)) {
                 return lines.clone();
@@ -3964,7 +3966,7 @@ impl<M: Metrics> Session<M> {
         let mut numbers = Numbers::of(&self.rest.numbering);
         match (part, part.home()) {
             (Part::Cell(_, p, c), Home::Body) => {
-                if self.story_of(part).paragraphs.iter().any(|p| p.text().contains(special::PAGE_NUMBER)) {
+                if self.story_of(part).paragraphs.iter().any(|p| p.has(special::PAGE_NUMBER)) {
                     let before = self.layout_of(Part::Body).paragraphs[..p].iter().map(|l| l.len()).sum();
                     numbers.page += self.page_view().page_of(crate::view::Place::TableBefore(before));
                 }
@@ -3977,7 +3979,7 @@ impl<M: Metrics> Session<M> {
 
     /// Moves what stands behind page numbers in the main text by the digits of the page it is on.
     fn number_pages(&self, layout: &mut Layout, metrics: &dyn Metrics) {
-        let shows = |p: &Paragraph| p.text().contains(special::PAGE_NUMBER);
+        let shows = |p: &Paragraph| p.has(special::PAGE_NUMBER);
         if !self.now(Home::Body).paragraphs.iter().any(shows) {
             return;
         }

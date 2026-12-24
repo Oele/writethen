@@ -379,9 +379,9 @@ impl Numbers {
         Numbers { reference: self.reference + count, ..self }
     }
 
-    /// Whether the text of a paragraph shows any of them.
-    pub fn shown_in(text: &str) -> bool {
-        text.contains([special::FOOTNOTE, special::FOOTNOTE_NUMBER, special::PAGE_NUMBER])
+    /// Whether a paragraph shows any of them.
+    pub fn shown_by(p: &Paragraph) -> bool {
+        [special::FOOTNOTE, special::FOOTNOTE_NUMBER, special::PAGE_NUMBER].iter().any(|&c| p.has(c))
     }
 
     /// What the field `c` at byte `at` of a paragraph shows.
@@ -652,7 +652,7 @@ fn lay_out_with(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame, numbers: &N
     let text = p.text();
     let mut lines = Vec::new();
     let mut start = 0;
-    let again = Numbers::shown_in(text) || metrics.on_paper() && p.runs().iter().any(|r| r.format.italic);
+    let again = Numbers::shown_by(p) || metrics.on_paper() && p.runs().iter().any(|r| r.format.italic);
     loop {
         let (end, mut edges, filled) = lay_line(p, metrics, frame, start, numbers, None);
         if again {
