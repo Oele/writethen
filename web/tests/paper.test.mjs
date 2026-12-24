@@ -25,6 +25,8 @@ async function printing(tab, look) {
   }
   await page.waitForFunction(() => !document.getElementById("print").firstChild);
 }
+/** A page of US Letter: two of CSS's pixels are left free, or WebKit might print an empty sheet after it. */
+const SHEET = [612, 790.5];
 /** What is on paper: for each page what it is made of, its size in points, its words and how many pictures it has. */
 const pages = ({ page }) => page.locator("#print > :not(style)").evaluateAll((all) => all.map((one) => {
   const { width, height } = one.getBoundingClientRect();
@@ -46,7 +48,7 @@ pageTest("a program that prints for itself gets the text of the pages", async (t
   await printing(tab, async (asked) => {
     assert.deepEqual(asked, { ask: "print", width: 612, height: 792, pages: 2 });
     assert.deepEqual(await pages(tab), [
-      { is: "svg", size: [612, 792], text: "One “é”  two", pictures: 0 }, { is: "svg", size: [612, 792], text: "Three", pictures: 0 },
+      { is: "svg", size: SHEET, text: "One “é”  two", pictures: 0 }, { is: "svg", size: SHEET, text: "Three", pictures: 0 },
     ]);
   });
 }, PROGRAM);
@@ -92,7 +94,7 @@ pageTest("it looks there as on a canvas", async (tab) => {
           c.drawImage(image, 0, 0);
           return c.getImageData(0, 0, image.width, image.height);
         });
-        const squares = new Array((width / 8) * (height / 8)).fill(0);
+        const squares = new Array((width / 8) * Math.ceil(height / 8)).fill(0);
         for (let n = 0; n < width * height; n++) {
           squares[(n / width >> 3) * (width / 8) + (n % width >> 3)] += (data[4 * n] + data[4 * n + 1] + data[4 * n + 2]) / 192;
         }
@@ -113,6 +115,6 @@ pageTest("a page that SVG might show otherwise is a picture", async (tab) => {
   await tab.press("⇧⌘b");
   await insert(tab, "inverted", Buffer.from([...new Array(512).fill(0), ...words(picture.length + 2), ...picture]), 1);
   await printing(tab, async () => {
-    assert.deepEqual((await pages(tab)).map(({ is, size }) => [is, ...size]), [["svg", 612, 792], ["img", 612, 792]]);
+    assert.deepEqual((await pages(tab)).map(({ is, size }) => [is, ...size]), [["svg", ...SHEET], ["img", ...SHEET]]);
   });
 }, PROGRAM);

@@ -68,8 +68,10 @@ export async function printDocument(session) {
   const size = printed.paper.map((n) => (n * printed.scale) / 100);
   const box = document.getElementById("print");
   const style = document.createElement("style");
+  // Each page is a little shorter than the paper, and what is left out of it is white: WebKit counts the pixels of a
+  // sheet in whole numbers, and puts what is over on a sheet of its own.
   style.textContent = `@page { size: ${size[0]}pt ${size[1]}pt; margin: 0 }
-    #print > * { width: ${size[0]}pt; height: ${size[1]}pt }`;
+    #print > * { width: ${size[0]}pt; height: calc(${size[1]}pt - 2px); object-fit: cover; object-position: top }`;
   const work = atWork();
   if (host?.sheets) {
     // Chromium rounds the size of what a canvas has drawn down to 64ths, and the whole page with it: so it gets just

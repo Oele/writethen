@@ -32,6 +32,8 @@ export class Paper {
 
   constructor(width, height) {
     this.sheet.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    // As wide as there is room for, whether all of its height fits or not.
+    this.sheet.setAttribute("preserveAspectRatio", "xMinYMin slice");
     Object.preventExtensions(this);
   }
   set globalCompositeOperation(how) {

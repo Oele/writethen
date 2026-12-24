@@ -637,6 +637,13 @@ impl Test {
         self.came_out(window, &printed, 2, (842., 595.), 1).await;
         let printed = self.printed(window, "a4-odd-printed", Pages::OddBackwards).await;
         self.came_out(window, &printed, 2, (842., 595.), 2).await;
+        // Standing: WebKitGTK counts pages in whole pixels, and a sheet too many comes easily.
+        let setup = "writethen.act((s) => s.setPageSetup({ ...s.pageSetup(), paperWidth: 595, paperHeight: 842 })), 1";
+        self.page(window, "A4 standing", setup, json!(1)).await;
+        let narrower = "The column width is narrower than it used to be.  You may want to reduce your left and right ruler margins.";
+        self.answer(window, narrower, "OK").await;
+        let printed = self.printed(window, "a4-standing-printed", Pages::All).await;
+        self.came_out(window, &printed, 3, (595., 842.), 0).await;
         self.undone(window).await;
         self.picture_text(window).await;
         self.undone(window).await;
