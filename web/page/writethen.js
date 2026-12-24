@@ -4,11 +4,12 @@ import { base64, bytesOf, loadCore } from "./core.js";
 import { ZOOMS, buildDesk } from "./desk.js";
 import { drawView, handlesOf } from "./draw.js";
 import {
-  aboutDialog, alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, dismiss, fileName, focusText,
-  focusTextAgain, lineDialog, lookDialog, pageDialog, pageSetupDialog, paragraphSpaceDialog, pickFile, preferencesDialog,
-  saveDialog, sizeDialog, tableDialog, windowsDialog,
+  aboutDialog, alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, dateFormDialog, dismiss,
+  fileName, focusText, focusTextAgain, lineDialog, lookDialog, pageDialog, pageSetupDialog, paragraphSpaceDialog,
+  pickFile, preferencesDialog, saveDialog, sizeDialog, tableDialog, windowsDialog,
 } from "./dialogs.js";
 import { buildClipboard } from "./clipboard.js";
+import { dateForms, insertDate, lastForm } from "./dates.js";
 import { newDocument, saveAsDefault, textDocument } from "./default.js";
 import { buildFind } from "./find.js";
 import { findOthers } from "./fonts.js";
@@ -1083,12 +1084,14 @@ const commands = {
     .then((space) => space && act((s) => s.call("set_paragraph_space", ...space))),
   size: () => sizeDialog().then((n) => n && command((s) => s.call("size", n))),
   colour: () => colourDialog(session.json("palette_json", false)).then((c) => c && act((s) => s.call("color", ...c))),
-  date: () => dateDialog().then((d) => d && act((s) => {
-    s.call("insert", 4);
-    s.call("date_time", d.time ? 2 : 1);
-    s.call("date_time", d.marker ? 4 : 3);
-    s.call("date_time", 5);
-  })),
+  date: () => (preferences().classic
+    ? dateDialog().then((d) => d && act((s) => {
+      s.call("insert", 4);
+      s.call("date_time", d.time ? 2 : 1);
+      s.call("date_time", d.marker ? 4 : 3);
+      s.call("date_time", 5);
+    }))
+    : dateFormDialog(dateForms(session), lastForm()).then((form) => form && act((s) => insertDate(s, form)))),
 };
 // In a window of its own the page has the keys that a browser keeps for itself.
 if (host) Object.assign(commands, {

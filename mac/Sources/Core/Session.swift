@@ -166,6 +166,11 @@ public final class Session {
         for action: Int32 in [time ? 2 : 1, updating ? 4 : 3, 5] { wt_date_time(session, action) }
     }
 
+    /// What a marker of the date or the time shows now: it has one form.
+    public func dateText(time: Bool) -> String { taken(wt_date_text(session, time ? 1 : 0)) ?? "" }
+    /// Puts in a date or time in another form, as text.
+    public func insert(dated text: String) { wt_insert_dated(session, text) }
+
     /// Format ▸ Insert Document/Graphic… with a PICT file or a document of WriteNow or MacWrite.
     public func insert(file: Data) -> Bool {
         file.withUnsafeBytes {

@@ -4241,6 +4241,13 @@ impl<M: Metrics> Session<M> {
         self.insert_text(text);
     }
 
+    /// A date or time in a form of the shell's, as text: WriteNow has one of each, and so has a marker.
+    pub fn insert_dated(&mut self, text: &str) {
+        self.date_time_open = false;
+        // The narrow space that Unicode has before "PM" is no character of WriteNow's.
+        self.insert_text(text.replace('\u{202f}', " "));
+    }
+
     /// A click in the Insert Date/Time… dialog (D1, MK1): the radio buttons Date (y 186), Time
     /// (203), Fixed Text (227) and Updating Marker (244) at x 357 to 420; Cancel and OK.
     fn date_time_click(&mut self, x: i32, y: i32) {

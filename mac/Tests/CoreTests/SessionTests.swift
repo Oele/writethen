@@ -619,4 +619,13 @@ final class SessionTests: XCTestCase {
         for line in 0..<Session.lines { XCTAssertNotNil(Session.picture(ofLine: line, fill: 0, across: 100)) }
         for fill in 0..<Session.fills { XCTAssertNotNil(Session.picture(ofLine: 8, fill: fill, across: 100)) }
     }
+
+    func testADateAsText() {
+        let session = Session(measurer: Even())
+        session.setClock(Date(timeIntervalSince1970: 0), calendar: Calendar(identifier: .gregorian))
+        session.insert(dated: "24-12-2026")
+        XCTAssertEqual(session.text(lineBreaks: false), "24-12-2026")
+        XCTAssertNotNil(session.dateText(time: false).range(of: #"^\w{3}, \w{3} \d+, \d{4}$"#, options: .regularExpression))
+        XCTAssertNotNil(session.dateText(time: true).range(of: #"^\d+:\d\d [AP]M$"#, options: .regularExpression))
+    }
 }

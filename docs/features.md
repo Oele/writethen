@@ -61,7 +61,7 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 | Page Break and Column Break | yes | yes | yes | yes | |
 | Keep on Same Page and Allow to Cross Page | yes | yes | yes | yes | |
 | Insert Page # | yes | yes | yes | yes | |
-| Insert Date/Time…, fixed or updating | yes | yes | yes | yes | |
+| Insert Date/Time…, fixed or updating | yes | yes | yes | yes | In Modern in the forms of the user's language and region too, as text. |
 | Insert Soft Hyphen | yes | yes | yes | yes | |
 
 ## Custom

@@ -1392,12 +1392,7 @@ impl Test {
         self.page(&second, "English again", &chooses("en"), json!("en")).await;
         self.page(window, "there too", language, json!("en")).await;
         self.press(&["ctrl+w"]).await;
-        self.answer(
-            &second,
-            "Save changes to the WriteNow document “Untitled” before closing?",
-            "Don’t Save",
-        )
-        .await;
+        self.answer(&second, "Do you want to save the changes to “Untitled”?", "Don’t Save").await;
         self.windows(1).await;
         self.front(window).await;
     }
@@ -1532,6 +1527,12 @@ impl Test {
         self.answer(&notes, "Does the text file “notes.txt” have line breaks inserted?", "Yes").await;
         self.page(&notes, "its lines are joined", TEXT, json!("One Two\n\nThree")).await;
         self.paper_of_the_region(&notes).await;
+        self.menu(&notes, "Format", "Insert Date/Time…").await;
+        self.button(&notes, "OK").await;
+        let dated = format!("/\\d{{4}}/.test({TEXT})");
+        self.page(&notes, "a date is in the text", &dated, json!(true)).await;
+        self.press(&["ctrl+z"]).await;
+        self.page(&notes, "and it is gone", TEXT, json!("One Two\n\nThree")).await;
         self.press(&["ctrl+w"]).await;
         self.windows(1).await;
         fs::write(self.folder.join("noise"), [0, 1, 2, 3]).unwrap();

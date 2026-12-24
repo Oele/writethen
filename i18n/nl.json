@@ -238,6 +238,8 @@
     "Time": "Tijd",
     "Fixed Text": "Vaste tekst",
     "Updating Marker": "Wordt bijgewerkt",
+    "As text, which stays as it is": "Als tekst, die zo blijft staan",
+    "As a marker, which always shows the present date or time": "Als markering, die altijd de datum of tijd van nu toont",
     "Change case of selected text to": "Maak van de geselecteerde tekst",
     "Capitalize Words": "Elk Woord Met Hoofdletter",
     "Lowercase": "Kleine letters",

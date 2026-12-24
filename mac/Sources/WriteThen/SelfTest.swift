@@ -231,6 +231,7 @@ final class SelfTest {
             opened.fileURL == nil && opened.fileType == Document.writeNow && opened.displayName == "letter",
             "a text file opens as a new document: \(opened.displayName ?? "")")
         try ofAnotherProgram()
+        dates()
         let named = folder.appendingPathComponent("letter from text.wn")
         saved = false
         opened.save(to: named, ofType: Document.writeNow, for: .saveOperation) { error in
@@ -1654,6 +1655,22 @@ final class SelfTest {
         wait { told != nil }
         let right = told?[0] == nil && told?[1]?.contains("is a document of Word") == true && told?[2]?.contains("Rich Text") == true
         expect(right, "a document of Word: \(told ?? [])")
+    }
+
+    /// Insert Date/Time… in Modern puts in the form that is chosen, and has that one first the next time.
+    private func dates() {
+        let (key, session) = ("DateForm", Session(measurer: Fonts.shared))
+        let kept = UserDefaults.standard.string(forKey: key)
+        defer { UserDefaults.standard.set(kept, forKey: key) }
+        UserDefaults.standard.removeObject(forKey: key)
+        let buttons = { (choice: DateChoice) in choice.arrangedSubviews.compactMap { $0 as? NSButton } }
+        let choice = DateChoice(session)
+        let forms = buttons(choice).map(\.title)
+        expect(forms.count == 7 && buttons(choice)[0].state == .on, "the forms of a date: \(forms)")
+        buttons(choice)[3].performClick(nil)
+        choice.insert(in: session)
+        expect(session.text(lineBreaks: false) == forms[3], "a date as text: \(session.text(lineBreaks: false))")
+        expect(buttons(DateChoice(session)).first?.title == forms[3], "and that form comes first")
     }
 
     /// File ▸ Save As Default Document, a new document after it, and the way back.

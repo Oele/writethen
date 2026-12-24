@@ -2243,6 +2243,27 @@ pub unsafe extern "C" fn wt_date_time(session: *mut WtSession, action: i32) -> u
     })
 }
 
+/// What the marker of the date, or with `time` not 0 of the time, shows now.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_date_text(session: *mut WtSession, time: i32) -> *mut c_char {
+    let Some(s) = (unsafe { self::session(session) }) else { return std::ptr::null_mut() };
+    into_c(if time == 0 { s.clock.date_text(language()) } else { s.clock.time_text(language()) })
+}
+
+/// Puts a date or time in the text as the shell writes it.
+///
+/// # Safety
+/// `session` must be a live session and `text` a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_insert_dated(session: *mut WtSession, text: *const c_char) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.insert_dated(&unsafe { CStr::from_ptr(text) }.to_string_lossy());
+    }
+}
+
 /// Format ▸ Insert Table with the dialog's choices: `format` 1 to 8 (the dialog's pictures,
 /// row by row), `columns` and `rows`. A table too tall for a page brings an alert instead.
 ///
@@ -3526,6 +3547,11 @@ mod tests {
         assert!(json.contains(r#""text":"On 7:27 AMOn Wed, Dec 23, 2026""#), "{json}");
         assert!(json.contains(r#""icons":[]"#), "{json}");
         unsafe {
+            assert_eq!([0, 1].map(|time| take(wt_date_text(s, time))), ["Wed, Dec 23, 2026", "7:27 AM"]);
+            wt_insert_dated(s, c" 7:27\u{202f}AM".as_ptr());
+            assert!(take(wt_view_json(s)).contains("2026 7:27 AM"));
+            assert_eq!(take(wt_undo_item(s)), "Undo Insert");
+            wt_key(s, c"alt+z".as_ptr());
             wt_date_time(s, 4);
             wt_insert(s, 4);
             wt_date_time(s, 5);

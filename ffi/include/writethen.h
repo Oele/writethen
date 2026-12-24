@@ -365,7 +365,8 @@ void wt_read_at(WtSession *session, uint32_t start, uint32_t end, bool backward)
    hour 0-23). wt_insert: Format ▸ Insert Page # (0), Insert Soft Hyphen (1), Page Break (2),
    Column Break (3), Insert Date/Time… (4, opening its dialog). wt_date_time acts in that
    dialog (0 nothing, 1 Date, 2 Time, 3 Fixed Text, 4 Updating Marker, 5 OK, 6 Cancel) and
-   returns its state: bit 1 open, 2 Time, 4 Updating Marker. */
+   returns its state: bit 1 open, 2 Time, 4 Updating Marker. A marker has one form: wt_date_text says
+   what it shows now, the date or with time not 0 the time. wt_insert_dated puts in another form, as text. */
 bool wt_markers(WtSession *session, int32_t query);
 bool wt_invisibles(WtSession *session, int32_t query);
 void wt_set_window_height(WtSession *session, double height);
@@ -441,6 +442,8 @@ typedef struct {
 char *wt_arrangement_json(uint32_t arrangement, const double *widths, size_t count, const WtScreen *screen);
 
 uint32_t wt_date_time(WtSession *session, int32_t action);
+char *wt_date_text(WtSession *session, int32_t time);
+void wt_insert_dated(WtSession *session, const char *text);
 
 /* The Find/Replace window (Edit ▸ Find/Replace…). wt_find sets its fields and check boxes and does
    what a button does: find and replace are the fields' texts, null to leave one as it was; options

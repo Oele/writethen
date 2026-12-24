@@ -320,3 +320,34 @@ pageTest("the key that ends a composition does nothing else", async (tab) => {
   await tab.type("!");
   await tab.shows("日本!");
 });
+
+pageTest("Insert Date/Time…: the forms of a letter, the last one first, and a marker", async (tab) => {
+  const forms = () => tab.dialog.locator("label").allInnerTexts();
+  const checked = () => tab.dialog.locator("label:has(input:checked)").innerText();
+  await tab.menu("Format", "Insert Date/Time…");
+  const all = await forms();
+  // The narrow space that some browsers have before PM is a plain one in the document.
+  const wanted = [/^\d+ \p{L}+ \d{4}$/u, /^\p{L}+, \d+ \p{L}+ \d{4}$/u, /^\d+ \p{L}{3}\.? \d{4}$/u, /^\d+-\d+-\d{4}$/, /^\d\d:\d\d$/, /^\w{3}, \w{3} \d+, \d{4}$/, /^\d+:\d\d [AP]M$/];
+  all.forEach((text, n) => assert.match(text, wanted[n]));
+  assert.equal(await checked(), all[0]);
+  await tab.dialog.getByText(all[3], { exact: true }).click();
+  await tab.answer("OK");
+  await tab.shows(all[3]);
+  await tab.type("!");
+  await tab.shows(`${all[3]}!`);
+  await tab.press("⌘z", "⌘z");
+  await tab.shows("");
+  await tab.reload();
+  await tab.menu("Format", "Insert Date/Time…");
+  assert.deepEqual(await forms(), [all[3], ...all.filter((_, n) => n !== 3)], "the last choice comes first");
+  assert.equal(await checked(), all[3]);
+  await tab.dialog.getByText(all[5], { exact: true }).click();
+  await tab.answer("OK");
+  await becomes("a marker", async () => (await tab.lines()).join(""), all[5]);
+  await tab.menu("View", "Show Markers");
+  await becomes("its icon", async () => (await tab.view()).lines.flatMap((line) => line.icons).map((icon) => icon.marker), ["date"]);
+  await tab.look("Classic");
+  await tab.menu("Format", "Insert Date/Time…");
+  assert.deepEqual(await forms(), ["Date", "Time", "Fixed Text", "Updating Marker"]);
+  await tab.answer("Cancel");
+}, { locale: "en-NL", timezoneId: "Europe/Amsterdam" });

@@ -17,7 +17,7 @@ pub struct Kept {
 }
 
 /// What a window gets as it opens; the page asks for the others when it needs them.
-pub const AT_START: [&str; 9] = [
+pub const AT_START: [&str; 10] = [
     "writethen.preferences",
     CHOSEN,
     LOOK,
@@ -27,6 +27,7 @@ pub const AT_START: [&str; 9] = [
     "writethen.default-document",
     "writethen.learned",
     "writethen.spelling-language",
+    "writethen.date-form",
 ];
 /// There once the user has chosen between Modern and Classic.
 pub const LOOK: &str = "writethen.look-chosen";
@@ -66,6 +67,7 @@ impl Kept {
             "writethen.window" => self.state.join("classic-window.json"),
             "writethen.panels" => self.state.join("panels.json"),
             "writethen.zoom" => self.state.join("zoom.json"),
+            "writethen.date-form" => self.state.join("date-form"),
             WINDOW => self.state.join("window.json"),
             PLACES => self.state.join("places.json"),
             _ => return None,

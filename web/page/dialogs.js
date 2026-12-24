@@ -452,6 +452,19 @@ export async function saveDialog(name, classic) {
   return given ? { name: fileName(given, type), type } : null;
 }
 
+/** Insert Date/Time… in Modern: one of the forms of dates.js, those as text or those of a marker; `last` is the name of
+    the last choice. */
+export async function dateFormDialog([forms, markers], last) {
+  const options = [...forms, ...markers].map(({ name, text }) => option("form", text, name === last));
+  const group = (label, ...some) => [element("p", { textContent: `${label}:` }), choice(label, ...some)];
+  const answer = await show("Insert Date/Time", [
+    title("Insert Date/Time"), ...group("As text, which stays as it is", ...options.slice(0, forms.length)),
+    ...group("As a marker, which always shows the present date or time", ...options.slice(forms.length)),
+  ]);
+  return answer === "OK" ? [...forms, ...markers][options.findIndex((o) => o.firstChild.checked)] : null;
+}
+
+/** The same in Classic, as WriteNow has it. */
 export async function dateDialog() {
   const [date, time] = [option("what", "Date", true), option("what", "Time", false)];
   const [text, marker] = [option("how", "Fixed Text", true), option("how", "Updating Marker", false)];

@@ -219,12 +219,21 @@ enum Dialogs {
 
     static func date(_ controller: DocumentWindowController) {
         guard let window = controller.window else { return }
+        guard Look.isClassic else { return dateForms(controller, window) }
         let (what, how) = (choices(["Date", "Time"]), choices(["Fixed Text", "Updating Marker"]))
         what.setAccessibilityLabel("What to insert".said)
         how.setAccessibilityLabel("As".said)
         Sheet("Insert Date/Time", on: window, [what, how]).run {
             guard $0 == 1 else { return }
             controller.act { $0.insertDate(time: what.indexOfSelectedItem == 1, updating: how.indexOfSelectedItem == 1) }
+        }
+    }
+
+    /// Insert Date/Time… in Modern: the forms that a date has in a letter, and those of a marker.
+    private static func dateForms(_ controller: DocumentWindowController, _ window: NSWindow) {
+        let choice = DateChoice(controller.session)
+        Sheet("Insert Date/Time", on: window, [choice]).run {
+            if $0 == 1 { controller.act { choice.insert(in: $0) } }
         }
     }
 
@@ -562,6 +571,71 @@ enum Dialogs {
                 RunLoop.main.perform { controller.presentError(error) }
             }
         }
+    }
+}
+
+/// The forms of a date or time for Insert Date/Time…: those of the system's language and region as text, and WriteNow's
+/// one of each as a marker. The one that was chosen last is the first of its kind.
+final class DateChoice: NSStackView {
+    private static let kept = "DateForm"
+    private struct Form { let name, text: String }
+    private let forms: [Form]
+    private var buttons: [NSButton] = []
+
+    init(_ session: Session, now: Date = Date()) {
+        // The language that WriteThen speaks, as it is written here.
+        let words = Locale.current.language.languageCode?.identifier == Language.code
+            ? Locale.current : Locale(identifier: "\(Language.code)_\(Kept.region)")
+        func form(_ template: String, _ locale: Locale) -> String {
+            let form = DateFormatter()
+            form.locale = locale
+            form.setLocalizedDateFormatFromTemplate(template)
+            return form.string(from: now)
+        }
+        // As many read English who live elsewhere, a date in numbers is then the region's own: 24-12-2026 in the
+        // Netherlands.
+        let numbers = Language.code != "en" ? words
+            : Locale(identifier: Locale.Language(identifier: "und-\(Kept.region)").maximalIdentifier)
+        let texts = [
+            Form(name: "long", text: form("dMMMMy", words)), Form(name: "weekday", text: form("EEEEdMMMMy", words)),
+            Form(name: "short", text: form("dMMMy", words)), Form(name: "numbers", text: form("dMy", numbers)),
+            Form(name: "time", text: form("jmm", words)),
+        ]
+        let markers = [
+            Form(name: "marker-date", text: session.dateText(time: false)),
+            Form(name: "marker-time", text: session.dateText(time: true)),
+        ]
+        let last = UserDefaults.standard.string(forKey: Self.kept) ?? "long"
+        let groups = [texts, markers].map { group in group.filter { $0.name == last } + group.filter { $0.name != last } }
+        forms = groups.flatMap { $0 }
+        super.init(frame: .zero)
+        (orientation, alignment, spacing) = (.vertical, .leading, 6)
+        let names = ["As text, which stays as it is:", "As a marker, which always shows the present date or time:"]
+        for (name, group) in zip(names, groups) {
+            addArrangedSubview(Look.label(name))
+            for form in group {
+                let button = Look.radioButton(form.text, self, #selector(pressed))
+                button.state = form.name == last ? .on : .off
+                buttons.append(button)
+                addArrangedSubview(button)
+            }
+            if let end = arrangedSubviews.last { setCustomSpacing(14, after: end) }
+        }
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    // Two groups with a text between them: the system would let one be chosen in each.
+    @objc private func pressed(_ sender: NSButton) { buttons.forEach { $0.state = $0 === sender ? .on : .off } }
+
+    func insert(in session: Session) {
+        guard let n = buttons.firstIndex(where: { $0.state == .on }) else { return }
+        switch forms[n].name {
+        case "marker-date": session.insertDate(time: false, updating: true)
+        case "marker-time": session.insertDate(time: true, updating: true)
+        default: session.insert(dated: forms[n].text)
+        }
+        UserDefaults.standard.set(forms[n].name, forKey: Self.kept)
     }
 }
 

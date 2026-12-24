@@ -220,12 +220,12 @@ pageTest("the dialogs have names, and pictures to choose from go by the arrows",
   await tab.press("Escape");
   await tab.menu("Format", "Insert Date/Time…");
   assert.equal(await name(), "Insert Date/Time");
-  assert.equal(await tab.page.getByRole("radiogroup", { name: "What to insert" }).getByRole("radio").count(), 2);
+  assert.equal(await tab.page.getByRole("radiogroup", { name: "As a marker, which" }).getByRole("radio").count(), 2);
   await tab.press("Escape");
   await tab.choose("#file", "nothing.bin", [0, 1, 2, 255]);
   const alert = tab.page.getByRole("alertdialog");
   await alert.waitFor();
-  const message = await alert.locator("p").innerText();
+  const message = await alert.locator("p").first().innerText();
   assert.equal(await tab.page.getByRole("alertdialog", { name: message }).count(), 1, "a message is read out");
 });
 
