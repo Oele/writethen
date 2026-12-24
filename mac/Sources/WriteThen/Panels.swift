@@ -249,6 +249,7 @@ final class SpellingPanel: ToolPanel {
     private let after = Look.checkBox("Check after replace")
     private let loading = Look.button("Load…")
     private let removing = Look.button("Remove")
+    private let language = Look.popUp()
 
     init() {
         let buttons = ["Check", "Ignore", "Learn", "Forget"].map { Look.button($0) }
@@ -258,7 +259,11 @@ final class SpellingPanel: ToolPanel {
         Look.align(buttons + [loading, removing], least: 90)
         let columns = stack([left, guesses], across: true, spacing: 14)
         columns.alignment = .top
-        super.init("Check Spelling", framed(stack([columns, message, after], spacing: 10)))
+        language.addItems(withTitles: WordLists.languages.map(\.name))
+        language.setAccessibilityLabel("Language".said)
+        let languages = stack([label("Language:"), language], across: true)
+        super.init("Check Spelling", framed(stack([columns, message, after, languages], spacing: 10)))
+        (language.target, language.action) = (self, #selector(chooseLanguage))
         for (n, button) in buttons.enumerated() {
             (button.tag, button.target, button.action) = (n + 1, self, #selector(press))
         }
@@ -274,6 +279,26 @@ final class SpellingPanel: ToolPanel {
         controller.session.setWords(words)
         controller.session.learnedWords = UserDefaults.standard.string(forKey: Self.kept) ?? ""
         return true
+    }
+
+    private static func prepareAll() {
+        for window in NSDocumentController.shared.documents.flatMap(\.windowControllers) {
+            if let window = window as? DocumentWindowController { prepare(window) }
+        }
+    }
+
+    @objc private func chooseLanguage() { check(in: WordLists.languages[language.indexOfSelectedItem].code) }
+
+    /// Checks in another language from now on, and looks up again what is selected.
+    func check(in language: String) {
+        WordLists.chosen = language
+        guard isOpen else { return }
+        Self.prepareAll()
+        front?.act {
+            $0.spelling(.close)
+            $0.spelling(.open)
+        }
+        update()
     }
 
     override func open() {
@@ -314,7 +339,7 @@ final class SpellingPanel: ToolPanel {
     func loadWords(_ url: URL) {
         changeWords {
             let count = try WordLists.load(url)
-            return "\(url.lastPathComponent): \(count.formatted(.number.locale(Language.locale))) words beside the English ones.".said
+            return "\(url.lastPathComponent): \(count.formatted(.number.locale(Language.locale))) words, for every language.".said
         }
     }
 
@@ -330,9 +355,7 @@ final class SpellingPanel: ToolPanel {
     private func changeWords(_ change: () throws -> String) {
         do {
             let told = try change()
-            for window in NSDocumentController.shared.documents.flatMap(\.windowControllers) {
-                if let window = window as? DocumentWindowController { Self.prepare(window) }
-            }
+            Self.prepareAll()
             update()
             guesses.views.forEach { $0.removeFromSuperview() }
             message.stringValue = told
@@ -345,6 +368,7 @@ final class SpellingPanel: ToolPanel {
         guard let state = front?.session.spellingState else { return }
         after.state = state.check_after_replace ? .on : .off
         (removing.isHidden, removing.toolTip) = (WordLists.name == nil, WordLists.name)
+        language.selectItem(at: WordLists.number)
         message.stringValue = (state.message ?? "").said
         guesses.views.forEach { $0.removeFromSuperview() }
         for (n, guess) in state.guesses.enumerated() {

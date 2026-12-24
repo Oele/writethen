@@ -54,7 +54,7 @@ export class Tab {
     // Not faults: what a ResizeObserver did gave something it watches another size, which it hears of in the next
     // frame; and WebKit's page went away while it fetched the words for a menu that nobody has opened yet, or
     // while its worker kept a file.
-    const known = /ResizeObserver loop completed|english\.txt due to access control checks|Context is stopped/;
+    const known = /ResizeObserver loop completed|(english|dutch)\.txt due to access control checks|Context is stopped/;
     const fault = (text) => known.test(text) || this.faults.push(text);
     page.on("pageerror", (error) => fault(error.stack || String(error)));
     page.on("console", (message) => message.type() === "error" && fault(message.text()));

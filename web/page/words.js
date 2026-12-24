@@ -56,6 +56,8 @@ export const languages = () => core.languages();
 export const chosenLanguage = () => kept(KEPT) ?? "";
 export const keepLanguage = (chosen) => keep(KEPT, chosen || null);
 
+/** The language that the texts are in now. */
+export const spoken = () => code;
 /** For the browser to write dates and numbers in. */
 export const locale = () => (code === "en" ? "en-GB" : code);
 export const date = (when, form = { dateStyle: "long" }) => when.toLocaleDateString(locale(), form);

@@ -1324,6 +1324,44 @@ impl Test {
         .await;
     }
 
+    /// The pop-up in Check Spelling: the words of another language, in every window and the next time.
+    async fn spelling_in_dutch(&self, window: &Window) {
+        let language = "document.querySelector('#spelling select').value";
+        let chooses = |code: &str| {
+            format!(
+                "(() => {{ const select = document.querySelector('#spelling select'); select.value = '{code}';
+                   select.dispatchEvent(new Event('change')); return select.value; }})()"
+            )
+        };
+        let knows = "(writethen.act((s) => { s.say('key', 'alt+a'); s.say('type', 'verkeersveilgheid'); }),
+            writethen.session.json('guesses_json')[0] ?? null)";
+        self.press(&["ctrl+n"]).await;
+        let second = self.newest(2).await;
+        self.press(&["ctrl+e"]).await;
+        self.page(&second, "the panel is open", "document.getElementById('spelling').hidden", json!(false))
+            .await;
+        self.page(&second, "English first", language, json!("en")).await;
+        self.page(&second, "Dutch", &chooses("nl"), json!("nl")).await;
+        self.becomes("it is kept", Some("nl".to_owned()), async || {
+            self.app.kept.get("writethen.spelling-language")
+        })
+        .await;
+        self.page(window, "the other window has it too", language, json!("nl")).await;
+        self.picture("spelling-in-dutch").await;
+        self.page(&second, "guesses in Dutch", knows, json!("verkeersveiligheid")).await;
+        self.page(&second, "English again", &chooses("en"), json!("en")).await;
+        self.page(window, "there too", language, json!("en")).await;
+        self.press(&["ctrl+w"]).await;
+        self.answer(
+            &second,
+            "Save changes to the WriteNow document “Untitled” before closing?",
+            "Don’t Save",
+        )
+        .await;
+        self.windows(1).await;
+        self.front(window).await;
+    }
+
     pub async fn merging(&self, window: &Window) {
         fs::write(self.folder.join("Clients.txt"), "name\tcity\nAnn\tParis\nBob\tRome\n").unwrap();
         fs::write(self.folder.join("words.txt"), "Fiets\nhuis\n").unwrap();
@@ -1356,6 +1394,7 @@ impl Test {
             self.app.kept.get("writethen.own-words").is_some_and(|text| text.contains("Fiets"))
         })
         .await;
+        self.spelling_in_dutch(window).await;
         self.press(&["ctrl+s"]).await;
         self.page(window, "saved", "writethen.session.call('changed')", json!(0)).await;
         // The letter names its data document, which is beside it.

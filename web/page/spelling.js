@@ -3,6 +3,7 @@
 
 import { alertBox, pickFile } from "./dialogs.js";
 import { contents, host, keep, kept } from "./host.js";
+import { choose, hear, isHere, language, languagePopUp, list as fetchList } from "./lists.js";
 import { dress, element, locale } from "./words.js";
 
 const ACTIONS = ["Check", "Ignore", "Learn", "Forget"];
@@ -20,14 +21,17 @@ const keptOwn = async () => (host ? JSON.parse(await host.kept(OWN)) : keeping(a
   return kept ? { name: decodeURIComponent(kept.headers.get("x-name")), text: await kept.text() } : null;
 }));
 
-/** Fills the panel; `act` runs one of the core's commands and shows the result, `textOf` reads a
-    file's bytes as text. Returns `open`, which shows it, `ready`, which gives a new session the
-    words and closes the panel, `learned`, which gives a session those that are kept, and `fetchWords`, which
-    gets the words before anybody asks for them. */
-export function buildSpelling(panel, Session, act, textOf, focusText, mac) {
-  let english;
+/** Fills the panel; `current` gives the document's session, or null once the core has stopped, `act` runs one of the core's
+    commands and shows the result, `textOf` reads a file's bytes as text. Returns `open`, which shows it, `ready`,
+    which gives a new session the words and closes the panel, `learned`, which gives a session those that are kept,
+    `fetchWords`, which gets the words before anybody asks for them, `checkIn`, which takes another language, and `follow`,
+    which looks whether there is one. */
+export function buildSpelling(panel, Session, current, act, textOf, focusText, mac) {
+  let list; // the words of a language, {code, text}
   let own; // the user's list beside it, {name, text}
-  let words;
+  let words; // both
+  let waiting = 0;
+  let opening = 0;
   const guesses = element("div", { className: "guesses", ariaLive: "polite" });
   const after = element("input", { type: "checkbox", checked: true, ariaLabel: "Check after replace" });
   const tell = (message) => guesses.append(element("span", { textContent: message }));
@@ -42,7 +46,7 @@ export function buildSpelling(panel, Session, act, textOf, focusText, mac) {
     f(s);
     show(s);
   });
-  const action = (k) => run((s) => {
+  const action = (k) => waiting || run((s) => {
     s.call("spelling", k);
     // Learn and Forget: for the next documents, and for the next visit where the browser keeps it.
     if (k === 3 || k === 4) keep(KEPT, s.text("learned_words"));
@@ -61,24 +65,65 @@ export function buildSpelling(panel, Session, act, textOf, focusText, mac) {
   });
 
   const useWords = () => {
-    words = Session.words(`${english}\n${own?.text ?? ""}`);
+    const before = words;
+    words = Session.words(`${list.text}\n${own?.text ?? ""}`);
+    if (before) Session.freeWords(before);
     remove.hidden = !own;
     if (own) dress(remove, { textContent: `Remove ${own.name}` });
   };
-  /** Whether the words are there, after trying to get them, unless the core has stopped meanwhile (`stopped`). */
-  const loaded = async (stopped = () => false) => {
-    if (words) return true;
-    // The connection can break in the middle of them too.
-    const text = await fetch("words/english.txt").then((list) => (list.ok ? list.text() : null)).catch(() => null);
-    if (text === null) return false;
-    const its = await keptOwn();
-    if (words) return true; // Asked for twice.
-    if (stopped()) return false;
-    [english, own] = [text, its];
+  /** Whether the words are there for the language to check in, after trying to get them. */
+  const loaded = async () => {
+    if (list?.code === language()) return true;
+    const next = await fetchList();
+    const its = list ? null : await keptOwn();
+    if (!next || !current()) return false;
+    // Asked for twice, or another was chosen meanwhile.
+    if (list?.code === next.code || next.code !== language() && list?.code === language()) return true;
+    if (!list) own = its;
+    list = next;
     useWords();
     return true;
   };
-  /** Load…: a list of the user's beside the English one, instead of the one loaded before. */
+  /** The same with the panel open, which has nothing else to do so long. */
+  const waited = async () => {
+    const wait = (more) => {
+      waiting += more;
+      for (const button of buttons.querySelectorAll("button, input")) button.disabled = !!waiting;
+    };
+    if (list?.code !== language()) {
+      guesses.replaceChildren();
+      tell("The word list is being fetched…");
+    }
+    wait(1);
+    const there = await loaded().finally(() => wait(-1));
+    languages.value = list?.code ?? language();
+    return there;
+  };
+  /** Gives the document the words there are now, and looks up again what is selected. */
+  const lookAgain = () => {
+    if (!words) return;
+    if (panel.hidden) return act((s) => s.setWords(words));
+    run((s) => {
+      s.setWords(words);
+      for (const what of [6, 0]) s.call("spelling", what);
+    });
+  };
+  /** Checks in another language, from now on. */
+  const checkIn = async (code) => {
+    const before = choose(code);
+    if (panel.hidden) return;
+    // Opened again meanwhile, it looks by itself.
+    if (await waited()) return language() === code && !opening && lookAgain();
+    if (language() === code) choose(before);
+    languages.value = list?.code ?? language();
+    if (current()) alertBox("The word list could not be loaded.", ["OK"]).then(lookAgain);
+  };
+  const languages = languagePopUp({ ariaLabel: "Language", onchange: () => checkIn(languages.value) });
+  /** The language may be another now, because the interface's is or because another window has chosen. */
+  const follow = async () => {
+    if (list && list.code !== language() && !panel.hidden && (await waited())) lookAgain();
+  };
+  /** Load…: a list of the user's beside those of the languages, instead of the one loaded before. */
   const load = async (file) => {
     const text = textOf(await contents(file));
     const count = Session.countWords(text);
@@ -88,7 +133,7 @@ export function buildSpelling(panel, Session, act, textOf, focusText, mac) {
     useWords();
     act((s) => s.setWords(words));
     guesses.replaceChildren();
-    tell(`${file.name}: ${count.toLocaleString(locale())} words beside the English ones.`);
+    tell(`${file.name}: ${count.toLocaleString(locale())} words, for every language.`);
   };
   const file = element("input", { type: "file", id: "words-file", hidden: true, onchange: () => file.files[0] && load(file.files[0]) });
   const remove = element("button", { type: "button", hidden: true, className: "own", onclick: () => {
@@ -99,28 +144,42 @@ export function buildSpelling(panel, Session, act, textOf, focusText, mac) {
     useWords();
     act((s) => s.setWords(words));
   } });
-  panel.replaceChildren(element("form", {},
-    element("div", { className: "buttons" },
-      ...ACTIONS.map((label, k) => element("button", { type: "button", textContent: label, onclick: () => action(k + 1) })),
-      element("button", { type: "button", textContent: "Load…", onclick: () => pickFile(file, "Load Words", load) }), remove, file,
-      element("label", {}, after, element("span", { textContent: "Check after replace" }))),
-    guesses,
+  const buttons = element("div", { className: "buttons" },
+    ...ACTIONS.map((label, k) => element("button", { type: "button", textContent: label, onclick: () => action(k + 1) })),
+    element("button", { type: "button", textContent: "Load…", onclick: () => pickFile(file, "Load Words", load) }), remove, file,
+    element("label", {}, after, element("span", { textContent: "Check after replace" })),
+    element("label", {}, element("span", { textContent: "Language:" }), languages));
+  panel.replaceChildren(element("form", {}, buttons, guesses,
     element("button", { type: "button", className: "close", textContent: "×", ariaLabel: "Close", onclick: hide })));
 
   const ready = (session) => {
     panel.hidden = true;
     if (words) session.setWords(words);
-    learned(session);
+    session.say("set_learned_words", kept(KEPT) ?? "");
   };
-  const learned = (session) => session.say("set_learned_words", kept(KEPT) ?? "");
-  const open = async (session) => {
-    if (!(await loaded())) return false;
-    session.setWords(words);
+  const open = async () => {
     panel.hidden = false;
+    opening += 1;
+    if (!(await waited().finally(() => (opening -= 1)))) {
+      panel.hidden = true;
+      return false;
+    }
+    // It may have been shut meanwhile.
+    if (panel.hidden) return true;
+    act((s) => s.setWords(words));
     action(0);
     return true;
   };
-  /** For the guesses of a right click, in a quiet moment: `session` gives the document's, none when the core has stopped. */
-  const fetchWords = async (session) => (await loaded(() => !session())) && session()?.setWords(words);
-  return { open, ready, learned, fetchWords };
+  /** Another window of the program has kept something: words, or a language. */
+  const learned = async (session) => {
+    session.say("set_learned_words", kept(KEPT) ?? "");
+    hear();
+    await follow();
+  };
+  /** For the guesses of a right click. `unasked` it is in a quiet moment, and fetches no list that is not here yet. */
+  const fetchWords = async (unasked) => {
+    if (unasked && !(await isHere(language()))) return;
+    if (await loaded()) current()?.setWords(words);
+  };
+  return { open, ready, learned, fetchWords, checkIn, follow };
 }

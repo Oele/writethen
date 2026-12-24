@@ -65,7 +65,7 @@ mod tests {
     fn the_page_is_in_the_program() {
         assert_eq!(file("").unwrap().1, "text/html; charset=utf-8");
         assert!(file("writethen_web.wasm").unwrap().0.starts_with(b"\0asm"));
-        assert!(file("words/english.txt").is_some());
+        assert!(file("words/english.txt").is_some() && file("words/dutch.txt").is_some());
         assert_eq!(file("guide/pictures/window.png").unwrap().1, "image/png");
         assert!(file("../Cargo.toml").is_none());
     }

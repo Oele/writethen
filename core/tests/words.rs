@@ -90,6 +90,8 @@ const NOT_SHOWN: &[&str] = &[
     "Unidentified",
     "Up",
     // Names that are the same everywhere.
+    "English",
+    "Nederlands",
     "MacWrite",
     "WriteNow",
     "WriteNow 2.2",
@@ -134,6 +136,7 @@ const NOT_SHOWN: &[&str] = &[
     "PlainFontMenu",
     "StraightQuotationMarks",
     "TXT.rtf",
+    "SpellingLanguage",
     "Table Tools",
     "ThickTextPointer",
     "WindowPlaces",

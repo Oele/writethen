@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prints the terms of everything that is in the program: WriteThen's own, the word list's, and those
+"""Prints the terms of everything that is in the program: WriteThen's own, the word lists', and those
 of the crates that are linked into it, with the notices they want to be kept. With the word `windows` it is
 for a computer that has none of the usual licences."""
 
@@ -24,7 +24,7 @@ Copyright WriteThen contributors
 Licensed under the Apache License, Version 2.0.""", "Its full text is at the end." if WINDOWS else
       """On Debian and what is made from it the full text is in
 /usr/share/common-licenses/Apache-2.0; elsewhere see https://www.apache.org/licenses/LICENSE-2.0.""")
-print(RULE + "The English word list:\n")
+print(RULE + "The word lists:\n")
 print((ROOT / "words/COPYRIGHT").read_text(encoding="utf-8").strip())
 
 # The core is in it as part of the web page.

@@ -21,6 +21,10 @@ export const answers = {
   fonts: [], windows: { windows: [{ window: 0, name: "Untitled", front: true }], cleanUp: true, sendBehind: false },
 };
 
+/** Files that the server does not give for a while, as if the network were gone. Playwright's setOffline does not hold
+    for what the worker fetches. */
+export const gone = new Set();
+
 /** Serves target/web, with `head` before everything else in the page: its address, and `close`, after which
     nothing answers there. `hear` gets what a page posts to it. */
 export async function serve(head = "", hear = () => {}) {
@@ -38,6 +42,7 @@ export async function serve(head = "", hear = () => {}) {
       return response.end(answers[ask] && JSON.stringify(answers[ask]));
     }
     const name = pathname === "/" ? "index.html" : pathname.slice(1);
+    if (gone.has(name)) return request.socket.destroy();
     const known = /^[\w-]+(\/[\w-]+)*(\.\w+)?$/.test(name);
     let content = known && (await readFile(SITE + name).catch(() => null));
     if (head && name === "index.html") content = String(content).replace("<title>", `${head}<title>`);

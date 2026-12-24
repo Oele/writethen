@@ -451,7 +451,6 @@ const hasContext = () => !over && !dragging && !preferences().classic && $("styl
 canvas.addEventListener("contextmenu", (e) => {
   e.preventDefault();
   if (!hasContext()) return;
-  spelling.fetchWords(() => (over ? null : session));
   const [x, y] = place(e);
   let on;
   act((s) => (on = [null, "Header", "Footer", "Footnote"][s.call("point_at", x, y)]));
@@ -467,6 +466,8 @@ function contextByKey() {
   openContext(left, top, top + (active()?.height ?? 0) * pages.zoom, {}, true);
 }
 function openContext(x, top, bottom, about, byKey) {
+  // It has the guesses for a wrong word if the words are there; it does not wait for them.
+  spelling.fetchWords();
   menus.openContext(x, top, bottom, { ...about, picture: !!view.chosen }, byKey);
   draw();
 }
@@ -877,7 +878,7 @@ const showFind = buildFind($("find"), (...args) => {
   refresh();
 }, focusText, MAC);
 
-const spelling = buildSpelling($("spelling"), Session, act, textOf, focusText, MAC);
+const spelling = buildSpelling($("spelling"), Session, () => (over ? null : session), act, textOf, focusText, MAC);
 spelling.ready(session);
 
 /** A file as a document to merge; an alert, and null, if it is none. */
@@ -977,7 +978,7 @@ const commands = {
   findAgain: () => (session.json("find_json").find ? act((s) => s.find(undefined, undefined, -1, 1)) : commands.find()),
   "alt+g": () => commands.findAgain(),
   spelling: () => openly("spelling", async () =>
-    (await spelling.open(session)) || alertBox("The word list could not be loaded.", ["OK"])),
+    (await spelling.open()) || alertBox("The word list could not be loaded.", ["OK"])),
   "alt+e": () => commands.spelling(),
   changeCase: () => caseDialog().then((c) => c !== null && act((s) => s.call("change_case", c))),
   "alt+shift+w": () => commands.changeCase(),
@@ -1045,11 +1046,13 @@ const commands = {
   },
   preferences: () => preferencesDialog(preferences()).then((chosen) => {
     if (!chosen) return;
-    const { language, ...others } = chosen;
+    const { language, spelling: checked, ...others } = chosen;
     keepPreferences(others);
     keepLanguage(language);
     inLanguage();
     act(applyPreferences);
+    if (checked) spelling.checkIn(checked);
+    else spelling.follow();
   }),
   look: lookLike,
   looks: chooseLook,
@@ -1109,7 +1112,7 @@ window.addEventListener("pointerdown", (e) => {
   if (over || e.button === 1 || $("dialog").open || !$("preview").hidden) return;
   const own = "#find, #styles";
   const control = e.target.closest("a, button:enabled, input, select, textarea, label");
-  popUp = control?.matches("#ruler select, #style-bar select, #merge select") ? control : null;
+  popUp = control?.matches("#ruler select, #style-bar select, #spelling select, #merge select") ? control : null;
   // The clipboard's corner makes it larger, and is the panel itself.
   if (control || e.target.closest(own) || e.target === $("clipboard")) return;
   e.preventDefault();
@@ -1213,4 +1216,4 @@ else if (asked && !(await open(asked))) host.close();
 if (!host) await (looking = recovery.look());
 firstLook();
 // For the guesses in the menu of a right click, which does not wait for them.
-if (!preferences().classic) (window.requestIdleCallback ?? setTimeout)(() => spelling.fetchWords(() => (over ? null : session)));
+if (!preferences().classic) (window.requestIdleCallback ?? setTimeout)(() => spelling.fetchWords(true));

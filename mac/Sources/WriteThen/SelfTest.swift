@@ -37,6 +37,9 @@ final class SelfTest {
             defer { Kept.zoom = zoom }
             WordLists.own = folder.appendingPathComponent("default/Own Words.txt")
             try? WordLists.removeOwn()
+            let language = WordLists.chosen
+            WordLists.chosen = "en"
+            defer { WordLists.chosen = language }
             widths()
             try letter()
         } catch {
@@ -319,6 +322,7 @@ final class SelfTest {
         picture(Panels.spelling.panel.contentView, "5-spelling")
         Panels.spelling.removeWords()
         expect(WordLists.name == nil, "Remove takes it away")
+        checkInDutch(controller)
         Panels.spelling.panel.close()
 
         controller.act { $0.newParagraphStyle() }
@@ -433,6 +437,7 @@ final class SelfTest {
         choose("Edit", "Check Spelling…", in: controller)
         Panels.spelling.run(.check)
         picture(whole(Panels.spelling.panel), "classic-3-spelling")
+        checkInDutch(controller)
         Panels.spelling.panel.close()
         controller.act { $0.newParagraphStyle() }
         picture(whole(Panels.style.panel), "classic-3-style")
@@ -559,7 +564,45 @@ final class SelfTest {
         return image.tiffRepresentation
     }
 
-    /// Load… in Check Spelling: a list of the user's beside the English one.
+    /// The pop-up with the languages in Check Spelling: the words are looked up in the list of the one chosen.
+    private func checkInDutch(_ controller: DocumentWindowController) {
+        toStart(controller)
+        type("Those fiets wiell ", in: controller)
+        let word = {
+            NSPasteboard.general.clearContents()
+            controller.copy(with: "alt+c")
+            return NSPasteboard.general.string(forType: .string) ?? ""
+        }
+        let check = {
+            self.toStart(controller)
+            Panels.spelling.run(.check)
+            return word()
+        }
+        guard let popUp = Panels.spelling.panel.contentView.flatMap({ find(NSPopUpButton.self, in: $0) }) else {
+            return expect(false, "a pop-up with the languages")
+        }
+        let choose = { (name: String) in
+            popUp.selectItem(withTitle: name)
+            popUp.sendAction(popUp.action, to: popUp.target)
+        }
+        expect(popUp.itemTitles == ["English", "Nederlands"] && popUp.titleOfSelectedItem == "English", "the languages: \(popUp.itemTitles)")
+        expect(check() == "fiets", "a Dutch word is not in the English list: \(word())")
+        choose("Nederlands")
+        let state = controller.session.spellingState
+        expect(word() == "fiets" && state.guesses.first == "fiets" && state.dimmed == 1, "it is in the Dutch one: \(state)")
+        expect(WordLists.chosen == "nl" && popUp.titleOfSelectedItem == "Nederlands", "which is kept: \(WordLists.chosen ?? "")")
+        expect(check() == "Those", "an English word is not: \(word())")
+        Panels.spelling.run(.check)
+        expect(word() == "wiell" && controller.session.spellingState.guesses.contains("wiel"), "guesses in Dutch: \(controller.session.spellingState)")
+        let content = Panels.spelling.panel.contentView
+        picture(Look.isClassic ? content?.superview : content, Look.isClassic ? "classic-3-dutch" : "5-dutch")
+        choose("English")
+        expect(check() == "fiets", "English again: \(word())")
+        toStart(controller)
+        for _ in "Those fiets wiell " { controller.act { $0.key("Delete") } }
+    }
+
+    /// Load… in Check Spelling: a list of the user's beside those of the languages.
     private func ownWords(_ controller: DocumentWindowController) {
         toStart(controller)
         type("Zork ", in: controller)

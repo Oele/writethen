@@ -1,6 +1,7 @@
 // The dialogs. Each function shows one and resolves to what was chosen, or null for Cancel.
 
 import { host } from "./host.js";
+import { languagePopUp } from "./lists.js";
 import { LOOKS } from "./looks.js";
 import { chosenLanguage, date, dress, element, languages, number as shownNumber, say } from "./words.js";
 import { VERSION } from "./version.js"; // Written by build.sh.
@@ -121,7 +122,7 @@ export async function aboutDialog() {
     element("p", { textContent: `Version of ${made}${VERSION.commit && ` (${VERSION.commit})`}` }),
     element("p", { textContent: "A word processor that aims to behave like WriteNow, the word processor for the Macintosh." }),
     element("p", {}, link("Source code", home), " · ", link("License: Apache 2.0", `${home}/blob/main/LICENSE`),
-      " · ", link("Word list for spelling: SCOWL", `${home}/blob/main/words/COPYRIGHT`)),
+      " · ", link("Word lists for spelling: SCOWL, OpenTaal", `${home}/blob/main/words/COPYRIGHT`)),
     element("p", { textContent: "WriteThen is an independent project. It is not affiliated with or endorsed by the original developers, publishers or rights holders of WriteNow." }),
   ))], ["OK"]);
 }
@@ -293,12 +294,15 @@ export async function pageSetupDialog(now, unit, centimetres) {
   };
 }
 
-/** WriteThen Preferences…: the settings as chosen, from those in `now`. */
+/** WriteThen Preferences…: the settings as chosen, from those in `now`. The language of the interface can be "", the
+    computer's; that of the spelling is there only if it is another than before. */
 export async function preferencesDialog(now) {
   const all = languages();
   const chosen = all.findIndex(({ code }) => code === chosenLanguage());
   const language = element("select", {}, element("option", { textContent: "As the computer has it", value: "" }),
     ...all.map(({ code, name }, k) => element("option", { value: code, selected: k === chosen }, name)));
+  const spelling = languagePopUp();
+  const before = spelling.value;
   const popup = (names, second) =>
     element("select", {}, ...names.map((textContent, k) => element("option", { textContent, value: k, selected: second === !!k })));
   const marks = popup(["Curly: “ ”", 'Straight: " "'], now.straight);
@@ -308,12 +312,12 @@ export async function preferencesDialog(now) {
   const keep = element("input", { type: "checkbox", checked: !now.drop });
   const fonts = element("input", { type: "checkbox", checked: !now.plainFonts });
   const answer = await show("WriteThen Preferences", [title("WriteThen Preferences"),
-    fields(field("Language", language), field("Quotation marks", marks), field("Ruler increments", increments), field("Look & Feel", looks), field("Text pointer", pointer)),
+    fields(field("Language", language), field("Spelling", spelling), field("Quotation marks", marks), field("Ruler increments", increments), field("Look & Feel", looks), field("Text pointer", pointer)),
     element("label", {}, keep, element("span", { textContent: "Keep changes by hand when a style is edited" })),
     element("label", {}, fonts, element("span", { textContent: "Actual fonts in the Font menu" }))]);
   const [straight, centimetres, classic, thick] = [marks, increments, looks, pointer].map((select) => select.value === "1");
   if (answer !== "OK") return null;
-  return { language: language.value, straight, centimetres, classic, thick, drop: !keep.checked, plainFonts: !fonts.checked };
+  return { language: language.value, spelling: spelling.value === before ? null : spelling.value, straight, centimetres, classic, thick, drop: !keep.checked, plainFonts: !fonts.checked };
 }
 
 /** Modern or Classic, side by side: whether it is to be Classic, as it is now where the user leaves it so. */

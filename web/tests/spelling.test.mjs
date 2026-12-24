@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { becomes, pageTest } from "./page.mjs";
+import { gone } from "./site.mjs";
 
 const press = (tab, label) => tab.page.locator("#spelling button").filter({ hasText: new RegExp(`^${label}$`) }).click();
 /** The word found, and the guesses or the message. */
@@ -48,7 +50,7 @@ pageTest("Check Spelling… from word to word", async (tab) => {
   await becomes("after a reload", async () => { const [word, guesses] = await shown(tab); return [word, guesses.split(" ")[0]]; }, ["wrod", "word"]);
 });
 
-pageTest("Load… puts a list of the user's beside the English one", async (tab) => {
+pageTest("Load… puts a list of the user's beside WriteThen's own", async (tab) => {
   const message = () => tab.page.locator("#spelling .guesses").textContent();
   const check = async (wanted) => {
     await tab.press("⌘Home", "⌘Home");
@@ -62,7 +64,7 @@ pageTest("Load… puts a list of the user's beside the English one", async (tab)
   await tab.asked("“letter.txt” is not a list of words, with one word on each line.");
   await tab.answer("OK");
   await tab.choose("#words-file", "nederlands.txt", "Fiets\r\nhuis\r\nre\u00ebel\r\n");
-  await becomes("what it says", message, "nederlands.txt: 3 words beside the English ones.");
+  await becomes("what it says", message, "nederlands.txt: 3 words, for every language.");
   await check("wrod");
   // It is there on the next visit too, until it is taken away.
   await tab.reload();
@@ -107,4 +109,168 @@ pageTest("⌘E on a selected word, then from word to word; Forget", async (tab) 
   await becomes("a word of the list that is forgotten", async () => (await shown(tab))[0], "The");
   await press(tab, "Learn");
   await becomes("and learned again", async () => (await shown(tab))[0], "quikc");
+});
+
+/** The pop-up with the languages. */
+const languages = (tab) => tab.page.locator("#spelling").getByLabel(/^(Language|Taal)/);
+/** The first word that Check stops at from the document's start. */
+const stopsAt = async (tab, wanted, check = "Check") => {
+  await tab.press("⌘a", "ArrowLeft");
+  await press(tab, check);
+  await becomes("the first unknown word", async () => (await shown(tab))[0], wanted);
+};
+/** The lists that the page has asked for since. */
+const fetched = (tab) => {
+  const all = [];
+  tab.page.on("request", (request) => /words\/\w+\.txt/.test(request.url()) && all.push(request.url().split("/").at(-1)));
+  return all;
+};
+
+for (const classic of [false, true]) pageTest(`the language to check in, in ${classic ? "Classic" : "Modern"}`, async (tab) => {
+  await tab.type("Those fiets of zork knows a wiell");
+  await tab.press("⌘Home", "⌘e");
+  assert.deepEqual(await languages(tab).locator("option").allTextContents(), ["English", "Nederlands"]);
+  assert.equal(await languages(tab).inputValue(), "en");
+  await stopsAt(tab, "fiets");
+  // What is selected is looked up in the other list: there it is right, and the only one that it shows.
+  await languages(tab).selectOption({ label: "Nederlands" });
+  await becomes("the word in Dutch", () => tab.page.locator("#spelling .guesses button:disabled").allTextContents(), ["fiets"]);
+  // The keyboard is the text's again, and what was learned is so in both.
+  await tab.press("ArrowRight");
+  await stopsAt(tab, "Those");
+  await press(tab, "Ignore");
+  await becomes("the next", async () => (await shown(tab))[0], "zork");
+  await press(tab, "Learn");
+  await becomes("and the next", async () => (await shown(tab))[0], "knows");
+  // A list of the user's goes beside this one too.
+  await tab.choose("#words-file", "mine.txt", "knows\n");
+  await becomes("what it says", () => tab.page.locator("#spelling .guesses").textContent(), "mine.txt: 1 words, for every language.");
+  await press(tab, "Check");
+  await becomes("the last", async () => { const [word, all] = await shown(tab); return [word, all.split(" ").includes("wiel")]; }, ["wiell", true]);
+  // On the next visit it is as it was.
+  await tab.reload();
+  await tab.type("fiets zork knows wiell");
+  await tab.press("⌘e");
+  await becomes("the language kept", () => languages(tab).inputValue(), "nl");
+  await stopsAt(tab, "wiell");
+  await languages(tab).selectOption("en");
+  await becomes("the word in English", async () => (await shown(tab))[0], "wiell");
+  await stopsAt(tab, "fiets");
+  await press(tab, "Ignore");
+  await becomes("what was learned, and the user's list, count here too", async () => (await shown(tab))[0], "wiell");
+}, { classic });
+
+pageTest("on a Dutch computer the words are Dutch, and come with the first right click", async (tab) => {
+  const { page } = tab;
+  assert.ok(!JSON.parse(await readFile(new URL("../../target/web/files.json", import.meta.url), "utf8")).includes("words/dutch.txt"));
+  const files = fetched(tab);
+  await tab.reload();
+  await tab.type("Een fietsenmaker verkoopt een fietsemaker");
+  // Longer than the page waits to fetch the English ones.
+  await page.evaluate(() => new Promise((resolve) => (window.requestIdleCallback ?? setTimeout)(() => setTimeout(resolve, 500))));
+  assert.deepEqual(files, []);
+  await page.keyboard.press("Shift+F10");
+  await page.locator("#context").waitFor();
+  assert.equal(await page.locator("#context").getByText("fietsenmaker").count(), 0, "no guesses yet");
+  await page.keyboard.press("Escape");
+  await becomes("the guesses", async () => (await tab.told("guesses_json"))[0], "fietsenmaker");
+  assert.deepEqual(files, ["dutch.txt"]);
+  await page.keyboard.press("Shift+F10");
+  await page.locator("#context").getByText("fietsenmaker").click();
+  await tab.shows("Een fietsenmaker verkoopt een fietsenmaker");
+  await tab.press("⌘e");
+  await becomes("the language", () => languages(tab).inputValue(), "nl");
+}, { locale: "nl-NL", worker: "block" });
+
+pageTest("the Dutch words without a network: once they were there they stay", async (tab) => {
+  const { page } = tab;
+  const LIST = "words/dutch.txt";
+  const opened = async (code) => {
+    await tab.press("⌘e");
+    await page.locator("#spelling form").waitFor();
+    await becomes("the language", () => languages(tab).inputValue(), code);
+  };
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  gone.add(LIST);
+  try {
+    // The page is in Dutch, but nobody has chosen that for the spelling: so English will do.
+    await tab.type("het fiets");
+    await opened("en");
+    await stopsAt(tab, "het", "Controleren");
+    await languages(tab).selectOption("nl");
+    await tab.asked("De woordenlijst kon niet worden geladen.");
+    await tab.answer("OK");
+    await becomes("the language", () => languages(tab).inputValue(), "en");
+    await becomes("the word again", async () => (await shown(tab))[0], "het");
+    gone.delete(LIST);
+    await languages(tab).selectOption("nl");
+    await becomes("the word in Dutch", () => page.locator("#spelling .guesses button:disabled").allTextContents(), ["het"]);
+    await becomes("it is kept", () => page.evaluate(async (list) => !!(await caches.match(list)), LIST), true);
+    gone.add(LIST);
+    await tab.reload();
+    await tab.type("een fietz");
+    await opened("nl");
+    await stopsAt(tab, "fietz", "Controleren");
+    // What the browser says itself of a file that did not come.
+    tab.faults = tab.faults.filter((fault) => !/dutch\.txt|Failed to load resource|served by service worker is an error/.test(fault));
+  } finally {
+    gone.delete(LIST);
+  }
+}, { locale: "nl" });
+
+pageTest("while the words are fetched the panel waits, and can be shut", async (tab) => {
+  const { page } = tab;
+  let come;
+  const later = new Promise((resolve) => (come = resolve));
+  await page.route("**/words/dutch.txt", async (route) => {
+    await later;
+    await route.continue();
+  });
+  const files = fetched(tab);
+  await tab.type("het fietz");
+  await tab.press("⌘Home", "⌘e");
+  await stopsAt(tab, "het");
+  await languages(tab).selectOption("nl");
+  await becomes("what it says", () => page.locator("#spelling .guesses").textContent(), "The word list is being fetched…");
+  assert.equal(await page.locator("#spelling button").filter({ hasText: /^Check$/ }).isDisabled(), true);
+  // The first language again, and then once more the other: it is asked for only once.
+  await languages(tab).selectOption("en");
+  await becomes("the word", async () => (await shown(tab))[0], "het");
+  await languages(tab).selectOption("nl");
+  await page.locator("#spelling .close").click();
+  await tab.press("⌘e");
+  come();
+  await becomes("the word in Dutch", () => page.locator("#spelling .guesses button:disabled").allTextContents(), ["het"]);
+  await stopsAt(tab, "fietz");
+  assert.deepEqual(files.filter((name) => name === "dutch.txt"), ["dutch.txt"]);
+}, { worker: "block" });
+
+pageTest("the language to check in is in the preferences too; until it is chosen it is the page's own", async (tab) => {
+  const { page } = tab;
+  const prefer = async (menu, item, field, name) => {
+    await tab.menu(menu, item);
+    const before = await tab.field(/^Spelling/).inputValue();
+    if (field) await tab.field(field).selectOption({ label: name });
+    await tab.answer("OK");
+    return before;
+  };
+  const word = () => page.locator("#spelling .guesses button:disabled").allTextContents();
+  await tab.type("het fiets");
+  await tab.press("⌘e");
+  await stopsAt(tab, "het");
+  // With the panel open it shows at once.
+  assert.equal(await prefer("File", "WriteThen Preferences…", "Language", "Nederlands"), "en");
+  await becomes("the page's language", () => languages(tab).inputValue(), "nl");
+  await becomes("the word in Dutch", word, ["het"]);
+  assert.equal(await prefer("Bestand", "Voorkeuren voor WriteThen…", /^Spelling/, "English"), "nl");
+  await becomes("English for the words alone", () => languages(tab).inputValue(), "en");
+  await becomes("the word in English", async () => (await shown(tab))[0], "het");
+  await page.locator("#spelling .close").click();
+  await tab.reload();
+  assert.equal(await prefer("Bestand", "Voorkeuren voor WriteThen…", "Taal", "English"), "en");
+  assert.equal(await prefer("File", "WriteThen Preferences…", /^Spelling/, "Nederlands"), "en");
+  await tab.type("een fietz");
+  await tab.press("⌘e");
+  await becomes("kept", () => languages(tab).inputValue(), "nl");
+  await stopsAt(tab, "fietz");
 });

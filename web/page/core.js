@@ -277,6 +277,10 @@ export async function loadCore(url, stopped) {
     static words(text) {
       return withString(text, (p) => wasm.wt_words_new(p));
     }
+    /** Nobody needs it any more; a session that it was given to keeps it. */
+    static freeWords(list) {
+      wasm.wt_words_free(list);
+    }
     /** How many words a text of the user's has as such a list; 0 if it is something else. */
     static countWords(text) {
       return withString(text, (p) => wasm.wt_words_count(p));
