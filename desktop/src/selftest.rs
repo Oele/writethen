@@ -864,16 +864,20 @@ impl Test {
         let file = self.folder.join("copy.wn");
         let can = self.app.system.places_windows();
         let place = |x, y| Place { at: can.then_some((x, y)), size: (700, 600), maximized: false };
+        let opened = async |what: &str| {
+            self.expect(self.app.show_path(file.clone()).is_ok(), what);
+            let second = self.newest(2).await;
+            // One that is closed before has no place to keep.
+            self.becomes("it has its file", true, async || second.file().is_some()).await;
+            second
+        };
         let reopened = async || {
             self.press(&["ctrl+w"]).await;
             self.windows(1).await;
-            self.expect(self.app.show_path(file.clone()).is_ok(), "opened again");
-            self.newest(2).await
+            opened("opened again").await
         };
-        self.expect(self.app.show_path(file.clone()).is_ok(), "a file from the desktop");
-        let mut second = self.newest(2).await;
-        // It has one from before, so this counts only once the window has its file.
-        let kept = async || second.file().is_some() && self.app.place_of(&file) == Some(second.place());
+        let mut second = opened("a file from the desktop").await;
+        let kept = async || self.app.place_of(&file) == Some(second.place());
         self.becomes("a place is kept as soon as there is a file", true, kept).await;
         second.go(place(90, 70));
         self.becomes("its window goes elsewhere", place(90, 70), async || second.place()).await;
@@ -908,8 +912,7 @@ impl Test {
             self.windows(1).await;
             let kept = self.app.kept.get(PLACES).unwrap_or_default().replace("[130,50]", "[9000,50]");
             self.app.kept.set(PLACES, Some(&kept)).unwrap();
-            self.expect(self.app.show_path(file.clone()).is_ok(), "opened on another screen");
-            second = self.newest(2).await;
+            second = opened("opened on another screen").await;
             let room = self.app.system.screens()[0].room;
             self.becomes("it is on the screen", true, async || {
                 let at = second.outline();
