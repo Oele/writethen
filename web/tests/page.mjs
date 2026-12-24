@@ -51,10 +51,12 @@ export class Tab {
     this.faults = [];
     this.dialog = page.locator("#dialog");
     page.setDefaultTimeout(PATIENCE);
-    // Not a fault: what a ResizeObserver did gave something it watches another size, which it hears of in the next frame.
-    const later = /ResizeObserver loop completed/;
-    page.on("pageerror", (error) => later.test(error.message) || this.faults.push(error.stack || String(error)));
-    page.on("console", (message) => message.type() === "error" && this.faults.push(message.text()));
+    // Not faults: what a ResizeObserver did gave something it watches another size, which it hears of in the next
+    // frame; and WebKit's page went away while it fetched the words for a menu that nobody has opened yet.
+    const known = /ResizeObserver loop completed|english\.txt due to access control checks/;
+    const fault = (text) => known.test(text) || this.faults.push(text);
+    page.on("pageerror", (error) => fault(error.stack || String(error)));
+    page.on("console", (message) => message.type() === "error" && fault(message.text()));
   }
 
   async open() {

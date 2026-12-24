@@ -167,6 +167,11 @@ impl Test {
         self.xdotool(&["mousemove", &across, &down, "click", "1"]).await;
     }
 
+    pub async fn right_click_at(&self, window: &Window, across: f64, down: f64) {
+        let [across, down] = on_screen(&window.web, &[across, down]);
+        self.xdotool(&["mousemove", &across, &down, "click", "3"]).await;
+    }
+
     /// Drags with the mouse from one point of a window's page to another.
     pub async fn pull(&self, window: &Window, from: [f64; 2], to: [f64; 2]) {
         let [across, down] = on_screen(&window.web, &from);
@@ -185,10 +190,16 @@ impl Test {
     }
 
     pub async fn press(&self, keys: &[&str]) {
-        // By its name xdotool holds Alt down with it.
-        let keys = keys.iter().map(|key| if *key == "F1" { "67" } else { key });
-        let words: Vec<_> = ["key", "--delay", "20"].into_iter().chain(keys).collect();
-        self.xdotool(&words).await;
+        // By their names xdotool holds Alt down with these.
+        let known = |name| match name {
+            "F1" => "67",
+            "F10" => "76",
+            _ => name,
+        };
+        let keys: Vec<_> =
+            keys.iter().map(|key| key.split('+').map(known).collect::<Vec<_>>().join("+")).collect();
+        let words = ["key", "--delay", "20"].into_iter().chain(keys.iter().map(String::as_str));
+        self.xdotool(&words.collect::<Vec<_>>()).await;
     }
 
     /// GTK's dialog of a kind that is open, once it is.
@@ -353,6 +364,7 @@ impl Test {
         self.printing(&window).await;
         self.real_text().await;
         self.preview(&window).await;
+        self.right_click(&window).await;
         self.arranging(&window).await;
         self.places(&window).await;
         self.first_look(&window).await;

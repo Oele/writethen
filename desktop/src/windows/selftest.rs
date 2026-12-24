@@ -368,6 +368,11 @@ impl Test {
         send(&[mouse(MOUSEEVENTF_LEFTDOWN), mouse(MOUSEEVENTF_LEFTUP)]);
     }
 
+    pub async fn right_click_at(&self, window: &Window, across: f64, down: f64) {
+        self.point_at(window, across, down).await;
+        send(&[mouse(MOUSEEVENTF_RIGHTDOWN), mouse(MOUSEEVENTF_RIGHTUP)]);
+    }
+
     /// Drags with the mouse from one point of a window's page to another.
     pub async fn pull(&self, window: &Window, from: [f64; 2], to: [f64; 2]) {
         self.point_at(window, from[0], from[1]).await;
@@ -747,6 +752,7 @@ impl Test {
         self.printing(&window).await;
         self.no_even_page(&window).await;
         self.preview(&window).await;
+        self.right_click(&window).await;
         self.arranging(&window).await;
         self.places(&window).await;
         self.first_look(&window).await;

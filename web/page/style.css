@@ -39,6 +39,9 @@ button { font: inherit; color: inherit; background: none; border: 0; }
 .items button { display: flex; width: 100%; white-space: nowrap; gap: 1.5rem; padding: .25rem .9rem .25rem 1.8rem; text-align: left; position: relative; }
 .items button:hover:enabled, .items button:focus-visible { background: var(--choice); color: #fff; outline: 0; }
 .items button:disabled { color: #a3a39d; }
+/* The menu of a right click, where the pointer was. */
+#context { position: fixed; z-index: 7; top: 0; min-width: 12rem; max-height: 100dvh; border-radius: 6px; }
+#context[hidden] { display: none; }
 /* The styles look as they do in the text. */
 .items .bold { font-weight: bold; }
 .items .italic { font-style: italic; }

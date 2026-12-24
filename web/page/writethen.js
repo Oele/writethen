@@ -12,7 +12,7 @@ import { newDocument, saveAsDefault } from "./default.js";
 import { buildFind } from "./find.js";
 import { findOthers } from "./fonts.js";
 import { UNTITLED, Unreadable, contents, host } from "./host.js";
-import { buildMenus } from "./menus.js";
+import { TOOLS, buildMenus } from "./menus.js";
 import { buildMerging } from "./merge.js";
 import { givePngs, pngOf } from "./png.js";
 import { applyPreferences, isLookChosen, keepPreferences, lookIsChosen, preferences, readPreferences } from "./preferences.js";
@@ -80,7 +80,7 @@ function refresh() {
     input method opens its window there. */
 function followCaret() {
   const { left, top, right, bottom } = desk.getBoundingClientRect();
-  const at = view.caret ?? view.highlight.at(-1);
+  const at = view.caret ?? view.highlight.at(-1) ?? view.chosen?.frame;
   if (!at) return;
   const [x, y] = pages.toScreen(at.x, at.y);
   const within = (n, from, to) => Math.min(Math.max(n, from), to);
@@ -115,7 +115,7 @@ function ruler() {
 function draw() {
   if (over) return;
   const pictures = session.call("graphics_hidden", 1) ? null : (id) => session.picture(id);
-  const focused = caretOn && document.activeElement === keys;
+  const focused = caretOn && !!document.activeElement?.closest("#keys, #context");
   if (landing) drawView(canvas, { ...view, caret: landing }, pages.shown, true, pictures);
   else drawView(canvas, view, pages.shown, focused, pictures);
 }
@@ -298,7 +298,9 @@ async function onClipboard() {
     const { all, text, image, rtf } = host.clipboard();
     return [all, text ?? "", image && new Blob([bytesOf(image)], { type: "image/png" }), rtf && bytesOf(rtf)];
   }
-  const [item] = (await navigator.clipboard?.read?.().catch(() => null)) ?? [];
+  const items = await navigator.clipboard?.read?.().catch(() => null);
+  if (!items && !latest.all) return [];
+  const [item] = items ?? [];
   const read = async (type) => (item?.types.includes(type) ? item.getType(type) : null);
   const text = await (await read("text/plain"))?.text();
   const image = text ? null : await read("image/png");
@@ -373,7 +375,8 @@ let grip = [0, 0];
 const held = (e) => place(e).map((n, k) => n - grip[k]);
 let dragging = false;
 canvas.addEventListener("pointerdown", (e) => {
-  if (e.button !== 0) return;
+  // With Control a Mac's one button is the right one.
+  if (e.button !== 0 || (MAC && e.ctrlKey && !preferences().classic)) return;
   e.preventDefault();
   if (!$("styles").hidden) return;
   canvas.setPointerCapture(e.pointerId);
@@ -418,7 +421,36 @@ canvas.addEventListener("lostpointercapture", () => {
   dragging = false;
   clearInterval(following);
 });
-canvas.addEventListener("pointerup", () => act((s) => s.call("release")));
+canvas.addEventListener("pointerup", () => dragging && act((s) => s.call("release")));
+
+// The menu of a right click, in Modern: WriteNow's mouse had one button. The browser's own has nothing for the text.
+const hasContext = () => !over && !dragging && !preferences().classic && $("styles").hidden;
+canvas.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  if (!hasContext()) return;
+  spelling.fetchWords(() => session);
+  const [x, y] = place(e);
+  let on;
+  act((s) => (on = [null, "Header", "Footer", "Footnote"][s.call("point_at", x, y)]));
+  const edit = () => act((s) => {
+    s.call("click", x, y, 2);
+    s.call("release");
+  });
+  openContext(e.clientX, e.clientY, e.clientY, { on, edit });
+});
+/** The same with the keyboard, under the insertion point's line, or a selection's last. */
+function contextByKey() {
+  const { left, top } = keys.getBoundingClientRect();
+  openContext(left, top, top + (active()?.height ?? 0) * pages.zoom, {}, true);
+}
+function openContext(x, top, bottom, about, byKey) {
+  menus.openContext(x, top, bottom, { ...about, picture: !!view.chosen }, byKey);
+  draw();
+}
+keys.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  if (hasContext()) contextByKey();
+});
 
 desk.addEventListener("scroll", () => {
   view = pages.scroll();
@@ -921,8 +953,10 @@ const commands = {
     const [all, text, image, rtf] = await onClipboard();
     if (image) pasteImage(image);
     else if (rtf) pasteRtf(rtf, text);
+    else if (all === undefined) alertBox(`The browser does not let WriteThen see the clipboard here. ${MAC ? "⌘V" : "Ctrl+V"} pastes what is on it.`, ["OK"]);
     else paste(all, text);
   },
+  guess: (word) => act((s) => s.say("put_guess", word)),
   clipboard: () => openly("clipboard", () => {
     session.call("end_typing");
     return clipboard.toggle();
@@ -944,6 +978,17 @@ const commands = {
     }
   },
   "alt+shift+t": () => commands.table(),
+  /** One of TOOLS, for the cells that are chosen in a table. */
+  tool: async (n) => {
+    if (n < 8) return act((s) => s.call("table_tool", n));
+    if (n === 8) {
+      const c = await colourDialog(session.json("palette_json", true));
+      if (c) act((s) => s.call("table_fill", ...c));
+      return;
+    }
+    const styles = await bordersDialog(session.call("chosen_cells") > 1);
+    if (styles) act((s) => s.borders(styles));
+  },
   preferences: () => preferencesDialog(preferences()).then((chosen) => {
     if (!chosen) return;
     keepPreferences(chosen);
@@ -1011,7 +1056,7 @@ const PARTS = ["keys", "ruler", "palette", "style-bar", "find", "spelling", "mer
 const entrance = (part) => (part === keys ? keys
   : [...part.querySelectorAll("button, input, select, [tabindex='0']")].find((e) => !e.disabled && e.offsetParent));
 document.addEventListener("keydown", (e) => {
-  if (over || e.isComposing || e.defaultPrevented || $("dialog").open || !$("preview").hidden) return;
+  if (over || e.isComposing || e.defaultPrevented || $("dialog").open || !$("preview").hidden || !$("context").hidden) return;
   if (e.target !== popUp) popUp = null;
   else if (!(CSS.supports("selector(:open)") && popUp.matches(":open"))) {
     // It has shut without another choice: the key is for the text.
@@ -1024,6 +1069,9 @@ document.addEventListener("keydown", (e) => {
   const beside = ["clipboard", "merge", "spelling"].map($).find((p) => !p.hidden && [keys, p].includes(PARTS[part]));
   if (e.key === "Escape" && part >= 1 && part <= 3) focusText();
   else if (e.key === "Escape" && beside) beside.querySelector(".close").click();
+  else if ((e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) && !e.ctrlKey && !e.altKey && part === 0) {
+    if (hasContext()) contextByKey();
+  }
   else if (!/^F(6|10)$/.test(e.key) || (!e.altKey && styleKey(e))) return;
   else if (e.key === "F10" && !e.shiftKey) menus.enter();
   else if (e.key === "F6") {
@@ -1042,32 +1090,16 @@ buildWindow($("window"), $("title"), $("zoom-box"), $("size-box"), $("menus"));
 buildPanels(["find", "spelling", "merge"].map($), ["styles", "clipboard"].map($), $("menus"));
 
 // The table palette.
-const TOOLS = [
-  ["Add columns", "M4 5v14h7V5zM4 10h7M4 14h7M17 9v6M14 12h6"],
-  ["Add rows", "M5 4h14v7H5zM10 4v7M14 4v7M12 14v6M9 17h6"],
-  ["Remove columns", "M4 5v14h7V5zM4 10h7M4 14h7M14 12h6"],
-  ["Remove rows", "M5 4h14v7H5zM10 4v7M14 4v7M9 17h6"],
-  ["Split cells into rows", "M5 5h14v14H5zM2 12h20"],
-  ["Split cells into columns", "M5 5h14v14H5zM12 2v20"],
-  ["Join cells", "M3 7h18v10H3zM8 12h8M10 9.5 7.5 12l2.5 2.5M14 9.5l2.5 2.5-2.5 2.5"],
-  ["Cell colour", "M5 5h14v14H5zM5 19 19 5M5 12l7-7M12 19l7-7"],
-  ["Cell borders", "M4 4h16v16H4zM12 4v16M4 12h16"],
-];
-TOOLS.forEach(([title, path], k) => {
-  const button = document.createElement("button");
-  button.title = title;
+[
+  "M4 5v14h7V5zM4 10h7M4 14h7M17 9v6M14 12h6", "M5 4h14v7H5zM10 4v7M14 4v7M12 14v6M9 17h6",
+  "M4 5v14h7V5zM4 10h7M4 14h7M14 12h6", "M5 4h14v7H5zM10 4v7M14 4v7M9 17h6",
+  "M5 5h14v14H5zM2 12h20", "M5 5h14v14H5zM12 2v20", "M3 7h18v10H3zM8 12h8M10 9.5 7.5 12l2.5 2.5M14 9.5l2.5 2.5-2.5 2.5",
+  "M5 5h14v14H5zM5 19 19 5M5 12l7-7M12 19l7-7", "M4 4h16v16H4zM12 4v16M4 12h16",
+].forEach((path, k) => {
+  const button = Object.assign(document.createElement("button"), { title: TOOLS[k] });
   button.dataset.tool = k + 1;
   button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
-  button.addEventListener("click", async () => {
-    if (k < 7) return act((s) => s.call("table_tool", k + 1));
-    if (k === 7) {
-      const c = await colourDialog(session.json("palette_json", true));
-      if (c) act((s) => s.call("table_fill", ...c));
-      return;
-    }
-    const styles = await bordersDialog(session.call("chosen_cells") > 1);
-    if (styles) act((s) => s.borders(styles));
-  });
+  button.addEventListener("click", () => commands.tool(k + 1));
   palette.append(button);
 });
 
@@ -1113,3 +1145,5 @@ if (asked?.back) await recovery.bring(asked.back);
 else if (asked && !(await open(asked))) host.close();
 if (!host) await (looking = recovery.look());
 firstLook();
+// For the guesses in the menu of a right click, which does not wait for them.
+if (!preferences().classic) (window.requestIdleCallback ?? setTimeout)(() => spelling.fetchWords(() => session));

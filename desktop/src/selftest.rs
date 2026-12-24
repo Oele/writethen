@@ -806,6 +806,36 @@ impl Test {
     }
 
     /// The end of the View menu: the documents' windows, and what puts them elsewhere.
+    /// The menu of the right mouse button in Modern, and by the keyboard.
+    pub async fn right_click(&self, window: &Window) {
+        const MENU: &str = "((menu) => menu.hidden ? null : [...menu.querySelectorAll('button:enabled')].map((b) => b.firstChild.textContent))
+            (document.getElementById('context'))";
+        self.press(&["ctrl+n"]).await;
+        let second = self.newest(2).await;
+        self.write("The qick").await;
+        let first = "writethen.session.json('guesses_json')[0]";
+        self.page(&second, "the words come by themselves", first, json!("quick")).await;
+        self.write(" fox").await;
+        let word = "(({ caret }) => writethen.pages.toScreen(caret.x - 30, caret.y + caret.height / 2))(writethen.view)";
+        let at = second.run(word).await.unwrap_or_default();
+        let at = [0, 1].map(|n| at[n].as_f64().unwrap_or_default());
+        self.right_click_at(&second, at[0], at[1]).await;
+        let first = format!("{MENU}?.[0]");
+        self.page(&second, "a guess for a wrong word", &first, json!("quick")).await;
+        self.picture("right-click").await;
+        self.press(&["Down", "Return"]).await;
+        self.page(&second, "it takes the word's place", TEXT, json!("The quick fox")).await;
+        self.press(&["shift+F10"]).await;
+        self.page(&second, "Shift+F10 opens it too", MENU, json!(["Paste", "Select All"])).await;
+        self.press(&["Escape"]).await;
+        self.page(&second, "and Escape closes it", MENU, json!(null)).await;
+        self.press(&["ctrl+w"]).await;
+        let question = "Save changes to the WriteNow document “Untitled” before closing?";
+        self.answer(&second, question, "Don’t Save").await;
+        self.windows(1).await;
+        self.front(window).await;
+    }
+
     pub async fn arranging(&self, window: &Rc<Window>) {
         self.press(&["ctrl+n"]).await;
         let second = self.newest(2).await;

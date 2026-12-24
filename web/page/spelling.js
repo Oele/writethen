@@ -27,7 +27,8 @@ const element = (tag, props = {}, ...children) => {
 
 /** Fills the panel; `act` runs one of the core's commands and shows the result, `textOf` reads a
     file's bytes as text. Returns `open`, which shows it, `ready`, which gives a new session the
-    words and closes the panel, and `learned`, which gives a session those that are kept. */
+    words and closes the panel, `learned`, which gives a session those that are kept, and `fetchWords`, which
+    gets the words before anybody asks for them. */
 export function buildSpelling(panel, Session, act, textOf, focusText, mac) {
   let english;
   let own; // the user's list beside it, {name, text}
@@ -66,7 +67,17 @@ export function buildSpelling(panel, Session, act, textOf, focusText, mac) {
     words = Session.words(`${english}\n${own?.text ?? ""}`);
     remove.hidden = !own;
     remove.textContent = `Remove ${own?.name}`;
-    act((s) => s.setWords(words));
+  };
+  /** Whether the words are there, after trying to get them. */
+  const loaded = async () => {
+    if (words) return true;
+    const list = await fetch("words/english.txt").catch(() => null);
+    if (!list?.ok) return false;
+    const [text, its] = [await list.text(), await keptOwn()];
+    if (words) return true; // Asked for twice.
+    [english, own] = [text, its];
+    useWords();
+    return true;
   };
   /** Load…: a list of the user's beside the English one, instead of the one loaded before. */
   const load = async (file) => {
@@ -76,6 +87,7 @@ export function buildSpelling(panel, Session, act, textOf, focusText, mac) {
     own = { name: file.name, text };
     keepOwn(own);
     useWords();
+    act((s) => s.setWords(words));
     guesses.replaceChildren(`${file.name}: ${count.toLocaleString("en")} words beside the English ones.`);
   };
   const file = element("input", { type: "file", id: "words-file", hidden: true, onchange: () => file.files[0] && load(file.files[0]) });
@@ -84,6 +96,7 @@ export function buildSpelling(panel, Session, act, textOf, focusText, mac) {
     own = null;
     forgetOwn();
     useWords();
+    act((s) => s.setWords(words));
   } });
   panel.replaceChildren(element("form", {},
     element("div", { className: "buttons" },
@@ -100,15 +113,12 @@ export function buildSpelling(panel, Session, act, textOf, focusText, mac) {
   };
   const learned = (session) => session.say("set_learned_words", kept(KEPT) ?? "");
   const open = async (session) => {
-    if (!words) {
-      const list = await fetch("words/english.txt");
-      if (!list.ok) return false;
-      [english, own] = [await list.text(), await keptOwn()];
-      useWords();
-    }
+    if (!(await loaded())) return false;
+    session.setWords(words);
     panel.hidden = false;
     action(0);
     return true;
   };
-  return { open, ready, learned };
+  const fetchWords = async (session) => (await loaded()) && session().setWords(words);
+  return { open, ready, learned, fetchWords };
 }

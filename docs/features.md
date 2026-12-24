@@ -51,7 +51,7 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 | Show Clipboard | yes | yes | yes | yes | It stays in front of the document. Web: what another program copied shows when the browser lets the page look. |
 | Count… and Count Selection… | yes | yes | yes | yes | |
 | Change Case… | yes | yes | yes | yes | |
-| A menu at the pointer for what is under it (Modern) | yes | no | no | no | By the right mouse button, or Control and a click. WriteNow has none, and Classic neither. With guesses for a wrong word, the tools for the cells in a table, a picture's own size, and a way to open a header, footer or footnote. Not on the page yet. |
+| A menu at the pointer for what is under it (Modern) | yes | yes | yes | yes | By the right mouse button, or Control and a click. WriteNow has none, and Classic neither. With guesses for a wrong word, the tools for the cells in a table, a picture's own size, and a way to open a header, footer or footnote. On the page the menu key and Shift+F10 open it too. |
 
 ## Format
 

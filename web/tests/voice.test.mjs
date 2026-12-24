@@ -203,9 +203,9 @@ pageTest("the ruler and the other parts of the window by the keys", async (tab) 
     await tab.press("F6");
     ways.push(await focused(tab));
   }
-  assert.deepEqual(ways, ["button Align left", "button Add columns", "input Find text:", "menuitem Zoom: 100%", text]);
+  assert.deepEqual(ways, ["button Align left", "button Add Columns", "input Find text:", "menuitem Zoom: 100%", text]);
   await tab.press("⇧F6", "⇧F6", "⇧F6");
-  assert.equal(await focused(tab), "button Add columns");
+  assert.equal(await focused(tab), "button Add Columns");
 });
 
 pageTest("the dialogs have names, and pictures to choose from go by the arrows", async (tab) => {

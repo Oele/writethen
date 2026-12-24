@@ -192,7 +192,7 @@ pageTest("a table, with Tab from cell to cell and its palette", async (tab) => {
   await tab.type("A3");
   await tab.shows("above\na1\tB1\tC1\nA2\t\t\nA3\t\t\n");
   const fill = async () => {
-    await tab.page.getByTitle("Cell colour").click();
+    await tab.page.getByTitle("Fill…").click();
     return tab.dialog.locator(".swatches [aria-current]").getAttribute("aria-label");
   };
   assert.equal(await fill(), "White");

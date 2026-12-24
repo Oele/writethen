@@ -173,9 +173,30 @@ const MENUS = {
   Help: () => [named("WriteThen Guide", "guide", "help")],
 };
 
+/** The tools for the cells of a table, in the order of the core's numbers, from 1. */
+export const TOOLS = [
+  "Add Columns", "Add Rows", "Remove Columns", "Remove Rows", "Split Cells into Rows", "Split Cells into Columns", "Join Cells", "Fill…", "Borders…",
+];
+
+/** The menu of a right click in the text, with what fits what is there: `on` a "Header", "Footer" or "Footnote" of
+    the page, which `edit` opens, or on a `picture`, which is chosen then. */
+const contextItems = (s, { on, edit, picture }) => {
+  const guesses = on ? [] : s.json("guesses_json");
+  return [
+    ...(on ? [{ label: `Edit ${on}`, run: edit }, LINE] : []),
+    // `off`: a guess may be called as a command that is dimmed.
+    ...(guesses.length ? [{ heading: "Spelling" }, ...guesses.map((label) => ({ label, off: false, run: (c) => c.guess(label) })), LINE] : []),
+    named("Cut", "cut", "alt+x"), named("Copy", "copy", "alt+c"), named("Paste", "paste", "alt+v"), call("Clear", "clear"), LINE,
+    picture ? { ...call("Original Size", "original_size", 0), off: !s.call("original_size", 1) } : key("Select All", "alt+a"),
+    ...(s.call("table_item") === 3
+      ? [LINE, ...TOOLS.map((label, k) => ({ label, off: k === 6 && s.call("chosen_cells") < 2, run: (c) => c.tool(k + 1) }))] : []),
+  ];
+};
+
 /** Fills the bar. `pages` says how large the pages show. `focus` gives the keyboard back to the text. Returns `enter`,
     which goes to the bar with the keyboard; `isDimmed`: whether the item with a key is dimmed, as the key does nothing
-    then either; and `tell`, for when the document's name or what a pop-up shows is another. */
+    then either; `tell`, for when the document's name or what a pop-up shows is another; and `openContext`, for the menu
+    of a right click. */
 export function buildMenus(bar, session, commands, pages, focus, mac) {
   zoom = pages;
   const shown = (k) => {
@@ -185,13 +206,21 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
     const shift = parts.includes("shift");
     return mac ? `${shift ? "⇧" : ""}⌘${last}` : `Ctrl+${shift ? "Shift+" : ""}${last}`;
   };
-  const isOff = (item, dimmed) => item.off || (item.window === undefined && dimmed.includes(item.label));
+  const isOff = (item, dimmed) => item.off ?? (item.window === undefined && dimmed.includes(item.label));
+  const context = Object.assign(document.createElement("div"), {
+    id: "context", className: "items", role: "menu", ariaLabel: "Context menu", tabIndex: -1, hidden: true,
+  });
   const titles = [];
   const isOpen = () => bar.querySelector(".open");
-  const close = () => titles.forEach((title) => {
-    title.parentElement.classList.remove("open");
-    title.ariaExpanded = "false";
-  });
+  const close = () => {
+    titles.forEach((title) => {
+      title.parentElement.classList.remove("open");
+      title.ariaExpanded = "false";
+    });
+    if (context.hidden) return;
+    context.hidden = true;
+    focus();
+  };
   /** What a command looks like in its menu. */
   const entry = (item, off, again) => {
     const label = Object.assign(document.createElement("span"), { textContent: item.label, className: item.look ?? "" });
@@ -216,16 +245,12 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
     });
     return button;
   };
-  const open = (menu, items) => {
-    close();
-    const list = menu.querySelector(".items");
-    // While a style is being defined only the menus that define it work, and Help.
-    const styles = session().json("styles_json");
-    const off = items !== MENUS.Help && !pops.contains(menu) && (styles.list || (styles.dialog && ![MENUS.Font, MENUS.Size, MENUS.Style].includes(items)));
+  /** Puts the items in a list; `off` dims them all. */
+  const fill = (list, items, off, again) => {
     const dimmed = session().json("dimmed_json");
     list.replaceChildren();
     let place = list; // the list, or what stands under a heading
-    for (const item of items(session())) {
+    for (const item of items) {
       if (item === LINE) {
         place = list;
         list.append(document.createElement("hr"));
@@ -233,8 +258,16 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
         place = Object.assign(document.createElement("div"), { role: "group", ariaLabel: item.heading });
         place.append(Object.assign(document.createElement("h2"), { textContent: item.heading, ariaHidden: "true" }));
         list.append(place);
-      } else place.append(entry(item, off || isOff(item, dimmed), () => open(menu, items)));
+      } else place.append(entry(item, off || isOff(item, dimmed), again));
     }
+  };
+  const open = (menu, items) => {
+    close();
+    const list = menu.querySelector(".items");
+    // While a style is being defined only the menus that define it work, and Help.
+    const styles = session().json("styles_json");
+    const off = items !== MENUS.Help && !pops.contains(menu) && (styles.list || (styles.dialog && ![MENUS.Font, MENUS.Size, MENUS.Style].includes(items)));
+    fill(list, items(session()), off, () => open(menu, items));
     menu.classList.add("open");
     // As high as there is room for under the bar.
     list.style.setProperty("--top", `${menu.getBoundingClientRect().bottom}px`);
@@ -258,6 +291,13 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
     const at = list.indexOf(document.activeElement);
     return list.at(at < 0 ? (by > 0 ? 0 : -1) : (at + by) % list.length);
   };
+  /** The next item, or title, that begins with a letter; null if the key is none. */
+  const lettered = (list, { key, ctrlKey, metaKey, altKey }) => {
+    if (!/^\S$/.test(key) || ctrlKey || metaKey || altKey) return null;
+    const at = list.indexOf(document.activeElement);
+    const starts = (b) => b.textContent.trim().toLowerCase().startsWith(key.toLowerCase());
+    return [...list.slice(at + 1), ...list.slice(0, at + 1)].find(starts);
+  };
   const move = (e) => {
     const { key } = e;
     const menu = isOpen();
@@ -276,13 +316,11 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
       close();
       if (inMenu) goTo(title);
       else focus();
-    } else if (/^\S$/.test(key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
-      const list = inMenu ? entries() : titles;
-      const at = list.indexOf(document.activeElement);
-      const starts = (b) => b.textContent.trim().toLowerCase().startsWith(key.toLowerCase());
-      const next = [...list.slice(at + 1), ...list.slice(0, at + 1)].find(starts);
+    } else {
+      const next = lettered(inMenu ? entries() : titles, e);
+      if (next === null) return;
       if (next) (inMenu ? (b) => b.focus() : goTo)(next);
-    } else return;
+    }
     e.preventDefault();
     e.stopPropagation();
   };
@@ -345,5 +383,41 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
     }
     return false;
   };
-  return { enter, isDimmed, tell };
+
+  // The menu of a right click has the keyboard as long as it is there, also when the mouse has opened it.
+  document.body.append(context);
+  context.addEventListener("keydown", (e) => {
+    const list = [...context.querySelectorAll("button:enabled")];
+    const { key } = e;
+    if (key === "Enter" || key === " ") return; // A click.
+    const next = key === "ArrowDown" ? step(list, 1) : key === "ArrowUp" ? step(list, -1)
+      : key === "Home" ? list[0] : key === "End" ? list.at(-1) : lettered(list, e);
+    next?.focus();
+    if (/^(Escape|Tab|F6)$/.test(key) || (key === "F10" && !e.shiftKey)) close();
+    else if (next === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  context.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  context.addEventListener("contextmenu", (e) => e.preventDefault());
+  window.addEventListener("wheel", (e) => context.contains(e.target) || context.hidden || close());
+  window.addEventListener("resize", () => context.hidden || close());
+  window.addEventListener("blur", () => context.hidden || close());
+  /** Opens it under what is from `top` to `bottom` at `x`, or above that if there is no room; `byKey` goes to its
+      first item. */
+  const openContext = (x, top, bottom, about, byKey) => {
+    close();
+    fill(context, contextItems(session(), about));
+    context.hidden = false;
+    const { width, height } = context.getBoundingClientRect();
+    const { clientWidth, clientHeight } = document.documentElement;
+    const y = bottom + height <= clientHeight ? bottom : top - height;
+    context.style.left = `${Math.max(x + width <= clientWidth ? x : x - width, 0)}px`;
+    context.style.top = `${Math.max(y, 0)}px`;
+    (byKey ? context.querySelector("button:enabled") : context).focus({ preventScroll: true });
+  };
+  return { enter, isDimmed, tell, openContext };
 }
