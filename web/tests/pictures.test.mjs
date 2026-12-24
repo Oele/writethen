@@ -128,11 +128,14 @@ const pngsIn = (rtf) => [...rtf.matchAll(/\\shppict\{\\pict\\pngblip[^\n]*\n([0-
 
 pageTest("a picture copied alone is one for other programs", async (tab, open) => {
   const ids = async (t) => (await t.view()).lines.flatMap((line) => line.pieces).filter((p) => p.graphic).map((p) => p.graphic.id);
+  // The page puts the picture there right after the text: read between the two, the clipboard "has changed".
   const system = () => tab.page.evaluate(async () => {
     const [item] = await navigator.clipboard.read();
     const image = item.types.includes("image/png") ? await createImageBitmap(await item.getType("image/png")) : null;
     const html = item.types.includes("text/html") ? await (await item.getType("text/html")).text() : "";
     return [image?.width, image?.height, html.match(/<img[^>]* width="[^>]*>/)?.[0].replace(/src="[^"]*"/, "src")];
+  }).catch((error) => {
+    if (!`${error}`.includes("Clipboard data has changed")) throw error;
   });
   // Twice as many pixels as points, of which it loses none.
   await tab.choose("#insert-file", "wide.png", png(936, 100));
