@@ -138,6 +138,16 @@ void wt_release(WtSession *session);
    the insertion point to that place once it is let go. */
 char *wt_insertion_json(WtSession *session, double x, double y);
 void wt_drop_at(WtSession *session, double x, double y);
+/* The menu of a right click, WriteThen's own. wt_point_at, before it opens: what is selected there stays
+   selected, a picture is chosen, elsewhere the insertion point goes there; 0, or on the pages 1 on a header,
+   2 on a footer and 3 on a footnote, where nothing moves and wt_click with two clicks opens it.
+   wt_guesses_json: at most five guesses for the word with the insertion point, ["quick",…], none if it is
+   right or there are no words (wt_set_words); wt_put_guess puts one in its place. wt_original_size gives the
+   chosen picture its own size again and shows all of it, or with query only tells whether that changes it. */
+int32_t wt_point_at(WtSession *session, double x, double y);
+char *wt_guesses_json(WtSession *session);
+void wt_put_guess(WtSession *session, const char *guess);
+bool wt_original_size(WtSession *session, int32_t query);
 
 /* Font, Size and Style menus, on the selection or for the text typed next. wt_style items:
    0 Plain Text, 1 Bold, 2 Italic, 3 Underline, 4 Outline, 5 Shadow, 6 Condense, 7 Extend,

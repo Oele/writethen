@@ -31,6 +31,7 @@ mod kept;
 mod menus;
 #[cfg(test)]
 mod notes_tests;
+mod pointed;
 mod reader;
 mod window;
 

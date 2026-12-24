@@ -31,6 +31,7 @@ use writethen_core::place::WindowPlace;
 use writethen_core::print::{self, Part};
 use writethen_core::rtf_read::{self, Image};
 use writethen_core::ruler::Change;
+use writethen_core::screen::Beside;
 use writethen_core::session::{Case, PageSetup, Session, TableItem, ViewKind};
 use writethen_core::spelling::Words;
 use writethen_core::units::Twips;
@@ -820,6 +821,62 @@ pub unsafe extern "C" fn wt_drop_at(session: *mut WtSession, x: f64, y: f64) {
     if let Some(s) = unsafe { self::session(session) } {
         s.drop_at(x, y);
     }
+}
+
+/// A right click, before its menu opens, which WriteNow does not have: what is selected there stays selected, a
+/// picture is chosen, and elsewhere the insertion point goes there. Returns 0, or 1 on a header, 2 on a footer
+/// and 3 on a footnote of the pages, where nothing moves and `wt_click` with two clicks opens it in its view.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_point_at(session: *mut WtSession, x: f64, y: f64) -> i32 {
+    match unsafe { self::session(session) }.and_then(|s| s.point_at(x, y)) {
+        None => 0,
+        Some(Beside::Header(_)) => 1,
+        Some(Beside::Footer(_)) => 2,
+        Some(Beside::Note(_)) => 3,
+    }
+}
+
+/// For that menu: the first guesses for the word with the insertion point, ["quick",…], none if it is right or
+/// if there are no words yet (`wt_set_words`).
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_guesses_json(session: *mut WtSession) -> *mut c_char {
+    unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| {
+        let guesses: Vec<String> = s.guesses_here().iter().map(|g| json_string(g)).collect();
+        into_c(format!("[{}]", guesses.join(",")))
+    })
+}
+
+/// One of them takes the word's place.
+///
+/// # Safety
+/// `session` must be a live session and `guess` a C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_put_guess(session: *mut WtSession, guess: *const c_char) {
+    if let (Some(s), false) = (unsafe { self::session(session) }, guess.is_null()) {
+        s.put_guess(&unsafe { CStr::from_ptr(guess) }.to_string_lossy());
+    }
+}
+
+/// Gives the chosen picture the size it had when it was put in, and shows all of it. Returns whether that
+/// changes it; with `query` it only tells.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_original_size(session: *mut WtSession, query: i32) -> bool {
+    unsafe { self::session(session) }.is_some_and(|s| {
+        let changes = s.is_resized();
+        if query == 0 {
+            s.original_size();
+        }
+        changes
+    })
 }
 
 /// The mouse button goes up after `wt_click` and the `wt_extend`s of a drag.
@@ -3378,6 +3435,29 @@ mod tests {
             assert_eq!(wt_table_item(s), 2);
             assert_eq!(take(wt_undo_item(s)), "Undo Table to Text");
             wt_session_free(s);
+        }
+    }
+
+    /// A right click on a wrong word, on a picture and on a header.
+    #[test]
+    fn right_click() {
+        unsafe {
+            let s = wt_session_new(metrics());
+            wt_type(s, c"The quikc fox".as_ptr());
+            assert_eq!(take(wt_guesses_json(s)), "[]");
+            let words = wt_words_new(c"the\nquick\nfox".as_ptr());
+            wt_set_words(s, words);
+            assert_eq!(wt_point_at(s, 72.0 + 50.0, 90.0), 0);
+            assert_eq!(take(wt_guesses_json(s)), r#"["quick"]"#);
+            wt_put_guess(s, c"quick".as_ptr());
+            assert_eq!(take(wt_export(s, 0)), "The quick fox");
+            assert!(!wt_original_size(s, 0), "no picture is chosen");
+            assert_eq!(wt_point_at(s, 100.0, 10.0), 0);
+            wt_key(s, c"alt+shift+h".as_ptr());
+            wt_show_view(s, 0);
+            assert_eq!(wt_point_at(s, 100.0, 10.0), 1);
+            wt_session_free(s);
+            wt_words_free(words);
         }
     }
 

@@ -120,6 +120,18 @@ impl Graphic {
         self
     }
 
+    /// The picture as it was put in: as large as the record says that it is itself, and all of it in its
+    /// frame. None if the record does not say.
+    pub fn whole(&self) -> Option<Graphic> {
+        let [height, width] =
+            [4, 6].map(|at| i32::from(u16::from_be_bytes([self.record[at], self.record[at + 1]])));
+        let mut whole = self.clone();
+        for rect in [PICTURE, FRAME] {
+            whole.set_rect(rect, [-height, 0, 0, width]);
+        }
+        (height > 0 && width > 0).then_some(whole)
+    }
+
     pub fn pict(&self) -> &[u8] {
         &self.pict
     }
