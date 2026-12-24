@@ -140,7 +140,7 @@ The commands for styles are under Styles.
 | Ruler Reduction (in Page Setup), for the ruler and the lengths in the dialog | yes | yes | yes | yes | |
 | Alignment left, centred, right and justified | yes | yes | yes | yes | Also ⇧⌘L, ⇧⌘C, ⇧⌘R and ⇧⌘J. |
 | Left and right margins and first-line indent | yes | yes | yes | yes | |
-| Left, centre, right and decimal tabs | yes | yes | yes | yes | |
+| Left, centre, right and decimal tabs | yes | yes | yes | yes | A decimal tab takes a decimal comma as well: 4,50. |
 | Snapping to sixteenths of an inch, free with Option | yes | yes | yes | yes | |
 | Shift and ⌘ for several paragraphs with rulers of their own | yes | yes | yes | yes | |
 | Line spacing in points, fixed or flexible | yes | yes | yes | yes | |

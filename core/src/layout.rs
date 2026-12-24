@@ -771,7 +771,20 @@ fn lay_line(
                         0.0
                     }
                     Some((stop, kind)) => {
-                        stretches.push(Stretch { first: edges.len(), from: x, stop, kind, point: None });
+                        let mut comma = None;
+                        if kind == TabKind::Decimal {
+                            // All of it, also what does not fit in this line.
+                            let after = p.text()[next..].split('\t').next().unwrap_or("");
+                            comma = decimal_comma(after).map(|i| next + i);
+                        }
+                        stretches.push(Stretch {
+                            first: edges.len(),
+                            from: x,
+                            stop,
+                            kind,
+                            comma,
+                            point: None,
+                        });
                         pen = pen.at(x);
                         0.0
                     }
@@ -801,8 +814,8 @@ fn lay_line(
                 None => char_width(p, metrics, shown),
             },
         };
-        if c == '.'
-            && let Some(s) = stretches.last_mut()
+        if let Some(s) = stretches.last_mut()
+            && s.comma.map_or(c == '.', |comma| comma == at)
         {
             s.point.get_or_insert(pen.end());
         }
@@ -987,8 +1000,9 @@ fn char_width(p: &Paragraph, metrics: &dyn Metrics, shown: Cluster) -> f64 {
 
 /// The text after a tab, up to the next tab or the line's end (spec/layout.md, L7, L17). A right
 /// stop ends it there and a centre stop centres it there, rounding the start down; a decimal
-/// stop puts the first full stop there, or acts as a right stop when there is none. The text
-/// moves left as it grows, no further than the tab, so only the text in the line counts.
+/// stop puts the first full stop there, or a decimal comma before it (L18), or acts as a right
+/// stop when there is none. The text moves left as it grows, no further than the tab, so only
+/// the text in the line counts.
 struct Stretch {
     /// The first edge in it: the tab's right edge.
     first: usize,
@@ -996,14 +1010,16 @@ struct Stretch {
     from: f64,
     stop: f64,
     kind: TabKind,
-    /// Where the first full stop would be if the text started at the tab.
+    /// The byte of the decimal comma that takes the full stop's place at a decimal stop.
+    comma: Option<usize>,
+    /// Where the full stop or the comma would be if the text started at the tab.
     point: Option<f64>,
 }
 
 impl Stretch {
     /// At a left stop, where the pen starts at the stop.
     fn fixed(first: usize) -> Stretch {
-        Stretch { first, from: 0.0, stop: 0.0, kind: TabKind::Left, point: None }
+        Stretch { first, from: 0.0, stop: 0.0, kind: TabKind::Left, comma: None, point: None }
     }
 
     /// How far right the text goes when it would reach `reach` from the tab.
@@ -1017,6 +1033,53 @@ impl Stretch {
         };
         (start - self.from).max(0.0)
     }
+}
+
+/// Where the text after a tab has the decimal comma that a decimal stop puts on the stop, if there is one before
+/// the first full stop: "4,50", "1.234,50", "4,-". WriteNow knows the full stop alone (L18); this is a deviation
+/// (spec/layout.md), and it reads nothing but the text, so that a document is the same everywhere.
+fn decimal_comma(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let digit = |i: usize| bytes.get(i).is_some_and(u8::is_ascii_digit);
+    let mut at = 0;
+    loop {
+        at += text[at..].find(|c: char| c == '.' || c.is_ascii_digit())?;
+        if bytes[at] == b'.' {
+            return None;
+        }
+        // A number: digits, and the points and commas between them.
+        let mut end = at;
+        while digit(end) || matches!(bytes.get(end), Some(b'.' | b',')) && digit(end + 1) {
+            end += 1;
+        }
+        // "4,-" and "4,–" are whole amounts.
+        let rest = &text[end..];
+        let whole = [",-", ",\u{2013}"].iter().any(|sign| rest.starts_with(sign) && !digit(end + sign.len()));
+        let number = &text[at..if whole { end + 1 } else { end }];
+        if let Some((before, after)) = number.split_once(',')
+            && (whole && after.is_empty()
+                || matches!(after.len(), 1 | 2) && after.bytes().all(|b| b.is_ascii_digit()))
+            && is_whole_number(before)
+        {
+            // Beside a number with a decimal point, commas do something else: "items 1,2 cost 4.50".
+            let point = text[end..].match_indices('.').any(|(i, _)| digit(end + i + 1));
+            return (!point).then_some(at + before.len());
+        }
+        if number.contains('.') {
+            return None;
+        }
+        at = end;
+    }
+}
+
+/// Digits, or digits whose thousands are parted by points.
+fn is_whole_number(text: &str) -> bool {
+    let mut groups = text.split('.');
+    let first = groups.next().unwrap_or("");
+    let mut others = groups.peekable();
+    first.bytes().all(|b| b.is_ascii_digit())
+        && (others.peek().is_none() || (1..=3).contains(&first.len()))
+        && others.all(|group| group.len() == 3 && group.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Moves a laid-out line's edges for its paragraph's alignment (spec/layout.md). The text that counts ends
@@ -1508,6 +1571,76 @@ pub(crate) mod tests {
         assert_eq!(start_after_tab("\tabcd", 40.0, TabKind::Decimal), 36.0);
         // No room before the stop: the text starts at the tab.
         assert_eq!(start_after_tab("\tabcdefghijklmnopqrstuvwxyz0123456789", 20.0, TabKind::Center), 10.0);
+    }
+
+    /// What stands on a decimal stop: the first full stop, as in WriteNow, or a decimal comma before it (L18).
+    #[test]
+    fn decimal_commas() {
+        // The line's text up to what is on the stop; all of it where nothing is, as at a right stop.
+        let before = |text: &str| {
+            let p = Paragraph::new(&format!("\t{text}"), CharFormat::default(), ParaFormat::default());
+            let frame = Frame { first: 0.0, left: 0.0, right: 200.0, tabs: vec![(100.0, TabKind::Decimal)] };
+            let start = lay_out(&p, &Mono, &frame)[0].edges[1].1;
+            text.chars().take((100.0 - start) as usize).collect::<String>()
+        };
+        for (text, left) in [
+            ("4,50", "4"),
+            ("4,5", "4"),
+            ("1234,50", "1234"),
+            ("1.234,50", "1.234"),
+            ("1.234.567,50", "1.234.567"),
+            ("€ 4,-", "€ 4"),
+            ("€ 1.234,–", "€ 1.234"),
+            ("-4,50%", "-4"),
+            ("2 for 4,50", "2 for 4"),
+            // A full stop after it that is in no number.
+            ("4,50.", "4"),
+            ("4,50 p.p.", "4"),
+            ("4,50 incl. btw", "4"),
+            // These cannot be told from an amount.
+            ("1,2", "1"),
+            ("(10,20)", "(10"),
+        ] {
+            assert_eq!(before(text), left, "{text}");
+        }
+        // As WriteNow has them: at the first full stop, or as at a right stop.
+        for (text, left) in [
+            ("4.50", "4"),
+            ("1,234.50", "1,234"),
+            ("12.34.56", "12"),
+            ("3.50 (see notes 1,2)", "3"),
+            ("items 1,2 cost 4.50", "items 1,2 cost 4"),
+            ("ca. 4,50", "ca"),
+            ("1.23,45", "1"),
+            ("1234.567,50", "1234"),
+            ("1.500", "1"),
+        ] {
+            assert_eq!(before(text), left, "{text}");
+        }
+        for text in [
+            "450",
+            "1,234",
+            "1,234,567",
+            "1,23,456",
+            "1,2,3",
+            "1,2,-",
+            "(3,-5)",
+            "4,505",
+            "4, 50",
+            ",50",
+            "x,-",
+        ] {
+            assert_eq!(before(text), text);
+        }
+        // Each tab has its own text, and what is in the next line counts as well.
+        let places = |text: &str| {
+            let p = Paragraph::new(text, CharFormat::default(), ParaFormat::default());
+            let tabs = vec![(20.0, TabKind::Decimal), (40.0, TabKind::Decimal)];
+            let lines = lay_out(&p, &Mono, &Frame { first: 0.0, left: 0.0, right: 42.0, tabs });
+            (lines.len(), lines[0].edges[1].1, lines[0].edges[6].1)
+        };
+        assert_eq!(places("\t4,50\t1,2 of 3.5"), (1, 19.0, 32.0));
+        assert_eq!(places("\t4,50\t1,2 and a longer text 3.5"), (2, 19.0, 24.0));
     }
 
     /// Lays out L7's documents and compares where the text after each tab starts with where

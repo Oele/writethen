@@ -871,6 +871,26 @@ mod tests {
         assert_eq!(t.rect.bottom, 59);
     }
 
+    /// Amounts at a decimal stop of a cell stand below each other, with a comma or a full stop.
+    #[test]
+    fn amounts_in_a_cell() {
+        let mut t = new_table(2, 2, Format(1), 468, &empty(), &Fixed);
+        let format = CharFormat::default();
+        t.cells[1].story.insert(crate::document::Position::new(0, 0), "\t1.234,50\r\t4,50\r\t4.50", &format);
+        let at = crate::units::Twips::points(100);
+        for p in &mut t.cells[1].story.paragraphs {
+            p.format.tabs = vec![crate::format::Tab { position: at, kind: crate::format::TabKind::Decimal }];
+        }
+        let layout = cell_layout(&t.cells[1], &Fixed, Numbers::default());
+        let on_the_stop: Vec<&str> = std::iter::zip(&t.cells[1].story.paragraphs, &layout.paragraphs)
+            .map(|(p, lines)| {
+                let &(i, _) = lines[0].edges.iter().find(|e| e.1 == 100.0).expect("a character on the stop");
+                &p.text()[i..]
+            })
+            .collect();
+        assert_eq!(on_the_stop, [",50", ",50", ".50"]);
+    }
+
     /// 45 pages in one cell are more than the file has numbers for: no line goes round to above the table.
     #[test]
     fn a_table_ends_where_its_numbers_do() {

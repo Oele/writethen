@@ -18,7 +18,7 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - [x] The file format's container, character and paragraph formatting, breaks, headers, footers, footnotes, fields and the default style sheet ([spec/file-format.md](../spec/file-format.md), experiments F1 to F3).
 - [x] Moving and selecting with the keyboard ([spec/keyboard.md](../spec/keyboard.md), experiments K1 to K3). K6: Return, Tab and Delete with Shift or Option held.
 - [x] Clicking, double and triple clicks, Shift-click and dragging ([spec/mouse.md](../spec/mouse.md), experiments M1 to M3).
-- [x] Line breaking on screen ([spec/layout.md](../spec/layout.md), experiments L1 to L3, L7, L11 to L17): widths from bitmap and TrueType screen fonts, synthesized styles, soft hyphens, dashes, tabs of every kind, alignment. Tabs with a leader (LD1, LD2): typed, read and written, drawn and printed.
+- [x] Line breaking on screen ([spec/layout.md](../spec/layout.md), experiments L1 to L3, L7, L11 to L18): widths from bitmap and TrueType screen fonts, synthesized styles, soft hyphens, dashes, tabs of every kind, alignment. Tabs with a leader (LD1, LD2): typed, read and written, drawn and printed.
 - [x] Line heights and baselines for flexible and fixed spacing and mixed fonts (L4 to L6), alignment, and centre, right and decimal tabs (L7).
 - [x] Typing formats, paragraph splits and joins, Undo and Redo ([spec/editing.md](../spec/editing.md), E1 and E2; which commands are steps, what ends one, the clipboard after Undo Copy, US1 to US4: the session replays 142 logs).
 - [x] Page Setup settings and the rest of the root block, what WriteNow checks when it opens a file (F4, F5).

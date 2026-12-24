@@ -126,6 +126,21 @@ Experiment L7 (each variant run once) drags the default stops at 1.5" and 2" off
 
 Text at a centre, right or decimal stop moves left as it grows, until it reaches the tab, and a character fits as long as the text so moved ends before the right margin (L17 tabs2: at a centre stop 1/2" before the margin, the first two words of a long text stand centred on the stop and the rest is on the next lines). The spaces where the line breaks do not count in the text's width; spaces before a tab, at the paragraph's end or right after the tab do. A decimal stop aligns on the first full stop, wherever it is ("Mr. 12.5", "12.34.56", "abc.def"), and not on a comma: "1234,56" stands as at a right stop (L17 tabs).
 
+L18 typed 16 amounts and other texts at a decimal stop at 3" (216), twice, each time after a fresh boot, with the same result. The comma counts for nothing: "4,50", "1,234", "4,-", "1,2" and "1,23,456" end where "450" does, on the stop, "1.234,50" has its full stop on the stop and "4,50 p.p." its first one after the "p".
+
+*WriteThen differs* ([deviations.md](../docs/deviations.md)): a decimal comma stands on the stop as a full stop does, if it comes before the text's first full stop. The text alone says which comma is one, never the interface's language or the look, so that a document is the same everywhere. It is one if all of this holds:
+
+1. A digit stands before it, and it is the only comma of its number, the digits with the points and commas between them.
+2. The digits before it have no full stop, or only ones that part thousands ("1.234,50"). Those are not the text's first full stop then.
+3. One or two digits come after it and end the number, or "-" or "–" does, with no digit behind.
+4. No full stop with a digit behind it comes later in the text, up to the next tab or the paragraph's end.
+
+| At the comma | As in WriteNow |
+|---|---|
+| 4,50 · 1234,5 · 1.234,50 · € 4,- · 4,50 p.p. · 4,50 incl. btw | 1,234 · 1,234.50 · 1,23,456 · 1,2,3 · (3,-5) · 3.50 (see notes 1,2) · items 1,2 cost 4.50 · ca. 4,50 · 1.500 |
+
+A lone pair such as "1,2" or "(10,20)" cannot be told from an amount, and its comma stands on the stop too.
+
 ### Leaders (LD2)
 
 A tab can have a character that fills its room (LD1, [keyboard.md](keyboard.md)). LD2 opened 13 documents that WriteThen had written, with 450 leaders in all, photographed them and printed them; each once.

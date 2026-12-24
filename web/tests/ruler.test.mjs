@@ -35,6 +35,32 @@ pageTest("the margins, a tab and the alignment", async (tab) => {
   await becomes("Undo", async () => (await tab.ruler()).tabs.length, 4);
 });
 
+/** Where the text of each line starts, on a ruler with a decimal tab at 90 points. */
+async function amounts(tab) {
+  // The right margin is the last of them, by its place and not by its name.
+  const handles = await tab.page.locator("#ruler .handle").all();
+  const right = (await Promise.all(handles.map((one) => middle(tab, one)))).reduce((a, b) => (b[0] > a[0] ? b : a));
+  const { right: margin } = await tab.ruler();
+  await tab.drag(await middle(tab, tab.page.locator("#ruler .well").nth(3)), by(right, 90 - margin));
+  await becomes("the decimal tab", async () => (await tab.ruler()).tabs[0], { at: 90, kind: 3 });
+  await tab.fill(["4.50", "4,50", "4,-", "450"].map((amount) => `\t${amount}`).join("\n"));
+  return tab.page.evaluate(() => window.writethen.view.lines.map(({ pieces }) => pieces.at(-1).x));
+}
+
+pageTest("a decimal comma stands where a decimal point does, whatever the language", async (tab) => {
+  const [point, comma, whole, none] = await amounts(tab);
+  assert.deepEqual([comma, whole], [point, point]);
+  assert.ok(none < point, `${none} is left of ${point}`);
+  assert.equal(await tab.page.evaluate(() => document.documentElement.lang), "en");
+});
+
+pageTest("so it does in Dutch", async (tab) => {
+  const [point, comma, whole, none] = await amounts(tab);
+  assert.equal(await tab.page.evaluate(() => document.documentElement.lang), "nl");
+  assert.deepEqual([comma, whole], [point, point]);
+  assert.ok(none < point, `${none} is left of ${point}`);
+}, { locale: "nl-NL" });
+
 /** Where the ink of each line in the window ends, in points from the paper's left edge. */
 function inkEnds(tab) {
   return tab.page.evaluate(() => {

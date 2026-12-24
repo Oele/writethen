@@ -924,8 +924,13 @@ mod tests {
                 let our_starts = starts(o);
                 // It gives places in whole points, and to a stretch before the place a whole width.
                 let near = if doc.paper.fractional { 0.75 } else { 0.0 };
-                let ours =
-                    |s: &(usize, f64)| our_starts.iter().any(|o| o.0 == s.0 && (o.1 - s.1).abs() <= near);
+                // A decimal comma is on the stop here, where WriteNow has the text's end (L18).
+                let after = if text(t) == "1234,56" { ",56" } else { "" };
+                let format = crate::format::CharFormat::default();
+                let further: f64 = after.chars().map(|c| metrics.advance(&format, c)).sum();
+                let ours = |s: &(usize, f64)| {
+                    our_starts.iter().any(|o| o.0 == s.0 && (o.1 - further - s.1).abs() <= near)
+                };
                 if !same_step || text(t) != text(o) || !starts(t).iter().all(ours) {
                     failures.push(format!("{name}: {t:?}\n   ours {o:?}"));
                 }
