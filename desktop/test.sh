@@ -24,9 +24,14 @@ stop() {
 }
 trap stop EXIT
 if [ -z "${WRITETHEN_DISPLAY:-}" ]; then
-  Xvfb -displayfd 3 -screen 0 1280x1100x24 -nolisten tcp 3> "$HOME_/display" 2> /dev/null &
-  server=$!
-  for _ in $(seq 100); do [ -s "$HOME_/display" ] && break; sleep 0.1; done
+  # It says its number once it is ready, which a busy computer may take its time for, or never comes to.
+  for _ in 1 2 3; do
+    Xvfb -displayfd 3 -screen 0 1280x1100x24 -nolisten tcp 3> "$HOME_/display" 2> "$HOME_/screen" &
+    server=$!
+    for _ in $(seq 200); do [ ! -s "$HOME_/display" ] || break 2; sleep 0.1; done
+    kill "$server" 2> /dev/null || true
+  done
+  [ -s "$HOME_/display" ] || { echo "no screen:"; cat "$HOME_/screen"; exit 1; } >&2
   WRITETHEN_DISPLAY=:$(cat "$HOME_/display")
 fi
 for manager in openbox xfwm4; do command -v $manager > /dev/null && break; done
