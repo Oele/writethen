@@ -4,7 +4,7 @@ import Core
 /// What WriteThen Preferences… sets, for every document and the next time too.
 enum Kept {
     private static let (quotes, centimetres, drops) = ("StraightQuotationMarks", "Centimetres", "DropChangesByHand")
-    private static let (thick, look) = ("ThickTextPointer", "ClassicAppearance")
+    private static let (thick, look, plain) = ("ThickTextPointer", "ClassicAppearance", "PlainFontMenu")
 
     static var preferences: Preferences {
         get {
@@ -30,6 +30,12 @@ enum Kept {
             UserDefaults.standard.set(newValue, forKey: look)
             Look.isClassic = newValue
         }
+    }
+
+    /// The Font menu shows every name in its own font.
+    static var actualFonts: Bool {
+        get { !UserDefaults.standard.bool(forKey: plain) }
+        set { UserDefaults.standard.set(!newValue, forKey: plain) }
     }
 
     /// The pointer over the text is a thick one. A window shows it after its next change.

@@ -22,6 +22,22 @@ button { font: inherit; color: inherit; background: none; border: 0; }
 .items button { display: flex; width: 100%; white-space: nowrap; gap: 1.5rem; padding: .25rem .9rem .25rem 1.8rem; text-align: left; position: relative; }
 .items button:hover:enabled, .items button:focus-visible { background: var(--choice); color: #fff; outline: 0; }
 .items button:disabled { color: #a3a39d; }
+/* The styles look as they do in the text. */
+.items .bold { font-weight: bold; }
+.items .italic { font-style: italic; }
+.items .outline, .items .shadow { -webkit-text-stroke: .7px currentColor; -webkit-text-fill-color: #fff; letter-spacing: 1px; }
+.items .shadow { text-shadow: 1px 1px 0 currentColor, 1.5px 1.5px 0 currentColor; }
+.items button:enabled:is(:hover, :focus-visible) :is(.outline, .shadow) { -webkit-text-fill-color: var(--choice); }
+.items .condense { letter-spacing: -1px; }
+.items .extend { letter-spacing: 1px; }
+.items .strike-thru { text-decoration: line-through; }
+.items :is(.single, .double, .thick, .gray, .charcoal, .dashed, .dotted) { text-decoration: underline; }
+.items .double { text-decoration-style: double; }
+.items .thick { text-decoration-thickness: 2px; }
+.items .gray { text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+.items .charcoal { text-decoration-color: color-mix(in srgb, currentColor 70%, transparent); }
+.items .dashed { text-decoration-style: dashed; }
+.items .dotted { text-decoration-style: dotted; }
 .items button kbd { margin-left: auto; font: inherit; opacity: .65; }
 .items button.checked::before { content: "✓"; position: absolute; left: .7rem; }
 .items hr { border: 0; border-top: 1px solid var(--line); margin: .3rem 0; }

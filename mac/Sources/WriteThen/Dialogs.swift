@@ -299,13 +299,15 @@ enum Dialogs {
         let looks = choices(["Modern", "Classic"])
         looks.selectItem(at: Kept.classic ? 1 : 0)
         let keeps = check("Keep changes by hand when a style is edited", !now.dropsChanges)
+        let fonts = check("Actual fonts in the Font menu", Kept.actualFonts)
         let rows: [NSView] = [
             labelled("Quotation marks:", marks), labelled("Ruler increments:", increments), labelled("Appearance:", looks),
-            labelled("Text pointer:", pointer), keeps,
+            labelled("Text pointer:", pointer), keeps, fonts,
         ]
         Sheet("WriteThen Preferences", on: window, rows).run {
             guard $0 == 1 else { return }
             Kept.thickPointer = pointer.indexOfSelectedItem == 1
+            Kept.actualFonts = fonts.state == .on
             Kept.preferences = Preferences(
                 straightQuotes: marks.indexOfSelectedItem == 1, centimetres: increments.indexOfSelectedItem == 1,
                 dropsChanges: keeps.state == .off)

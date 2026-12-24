@@ -28,7 +28,7 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 | Merge… | yes | part | Web: a page cannot look for the data document, so it asks for each document that the letter names; the letters take the letter's place, as the page has one document. |
 | Merge Helper | yes | yes | |
 | Save As Default Document | yes | yes | With a button to go back to WriteThen's own, which WriteNow lacks. |
-| WriteNow Preferences… | part | part | It has the quotation marks, the ruler's unit, the pointer, what happens to changes by hand, and the appearance. The others have rows under their subjects, or are for an old Mac. |
+| WriteNow Preferences… | part | part | It has the quotation marks, the ruler's unit, the pointer, what happens to changes by hand, the fonts in the Font menu, and the appearance. The others have rows under their subjects, or are for an old Mac. |
 | Opening a document from the desktop | yes | part | Web: when it is installed as an application, in Chrome or Edge. |
 | Working without a network | yes | yes | Web: after the first visit. |
 | About | yes | yes | Web: in the File menu, with the day and the commit it was made from. |
@@ -85,7 +85,7 @@ The commands for styles are under Styles.
 | Superscript, Subscript and None in the menu | yes | yes | |
 | Raising and lowering by a point with ⌘H and ⌘L | yes | yes | |
 | Check marks for the selected text's format | yes | yes | |
-| Fonts and styles in the menus shown as they look | no | no | The menus show every name in the system's font. |
+| Fonts and styles in the menus shown as they look | yes | yes | A preference shows the fonts' names in the menu's own letters. |
 
 ## View
 

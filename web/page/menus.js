@@ -1,6 +1,8 @@
 // The menu bar, with WriteNow's menus and items.
 
+import { cssFont } from "./core.js";
 import { CLASSIC, more, others } from "./fonts.js";
+import { preferences } from "./preferences.js";
 import { keyLabel } from "./styles.js";
 
 const LINE = null;
@@ -9,7 +11,8 @@ const call = (label, f, ...args) => ({ label, run: (c) => c.call(f, ...args) });
 /** Applies a style, or with Option (Alt) opens it, to be changed. */
 const styled = (f, number) => (c, e) => (e.altKey ? c.call("style_list", 4, number) : c.call(f, number));
 const named = (label, command, k) => ({ label, key: k, run: (c) => c[command]() });
-const style = (label, item, k) => ({ label, key: k, run: (c) => c.call("style", item) });
+/** One of the styles. What looks different with it is drawn so, by the class of its name (style.css). */
+const style = (label, item, k) => ({ label, key: k, look: label.toLowerCase().replace(" ", "-"), run: (c) => c.call("style", item) });
 
 // Insert Table, or Text to Table while text is selected; Table to Text while in a table.
 const tableItems = (item) => [
@@ -71,7 +74,8 @@ const MENUS = {
   },
   Font: (s) => {
     const { font } = s.json("format_json");
-    const choose = (f) => ({ label: f, checked: f === font, run: (c) => c.font(f) });
+    const looks = !preferences().plainFonts;
+    const choose = (f) => ({ label: f, checked: f === font, font: looks && f, run: (c) => c.font(f) });
     const own = CLASSIC.includes(font) || others().includes(font) ? [] : [font];
     return [
       ...[...CLASSIC, ...own].map(choose), ...(others().length ? [LINE, ...others().map(choose)] : []),
@@ -134,7 +138,14 @@ export function buildMenus(bar, session, commands, mac) {
     list.replaceChildren(...items(session()).map((item) => {
       if (item === LINE) return document.createElement("hr");
       if (item.heading) return Object.assign(document.createElement("h2"), { textContent: item.heading });
-      const button = Object.assign(document.createElement("button"), { textContent: item.label, disabled: !!(off || item.off) });
+      const label = Object.assign(document.createElement("span"), { textContent: item.label, className: item.look ?? "" });
+      if (item.font) {
+        // The size and the height of the line stay the menu's.
+        label.style.font = cssFont(item.font, 16, 0);
+        Object.assign(label.style, { fontSize: "inherit", lineHeight: "inherit" });
+      }
+      const button = Object.assign(document.createElement("button"), { disabled: !!(off || item.off) });
+      button.append(label);
       button.setAttribute("role", "menuitem");
       button.classList.toggle("checked", !!item.checked);
       const shortcut = item.key ? shown(item.key) : item.note && keyLabel(item.note, mac);

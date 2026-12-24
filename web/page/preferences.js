@@ -4,7 +4,7 @@
 import { showAppearance } from "./appearance.js";
 
 const KEPT = "writethen.preferences";
-let kept = { straight: false, centimetres: false, classic: false, thick: false, drop: false };
+let kept = { straight: false, centimetres: false, classic: false, thick: false, drop: false, plainFonts: false };
 try { kept = { ...kept, ...JSON.parse(localStorage.getItem(KEPT)) }; } catch { /* none, or not ours */ }
 
 export const preferences = () => kept;

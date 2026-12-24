@@ -87,6 +87,13 @@ final class MainMenu: NSObject, NSMenuDelegate {
         CommandItem(title, key, shift: shift, state: { .init(checked: checked($0)) }) { $0.act(change) }
     }
 
+    /// An item whose title looks as what it does to the text.
+    private func drawn(_ item: NSMenuItem, _ attributes: [NSAttributedString.Key: Any]) -> NSMenuItem {
+        let usual: [NSAttributedString.Key: Any] = [.font: NSFont.menuFont(ofSize: 0)]
+        item.attributedTitle = NSAttributedString(string: item.title, attributes: usual.merging(attributes) { $1 })
+        return item
+    }
+
     private func holding(_ submenu: NSMenu) -> NSMenuItem {
         let item = NSMenuItem(title: submenu.title, action: nil, keyEquivalent: "")
         item.submenu = submenu
@@ -208,20 +215,36 @@ final class MainMenu: NSObject, NSMenuDelegate {
             ("Single", .single), ("Double", .double), ("Thick", .thick), ("Gray", .gray), ("Charcoal", .charcoal),
             ("Dashed", .dashed), ("Dotted", .dotted),
         ]
+        let single = NSUnderlineStyle.single
+        let lines: [[NSAttributedString.Key: Any]] = [
+            [.underlineStyle: single.rawValue], [.underlineStyle: NSUnderlineStyle.double.rawValue],
+            [.underlineStyle: NSUnderlineStyle.thick.rawValue],
+            [.underlineStyle: single.rawValue, .underlineColor: NSColor.gray.withAlphaComponent(0.6)],
+            [.underlineStyle: single.rawValue, .underlineColor: NSColor.gray],
+            [.underlineStyle: single.union(.patternDash).rawValue], [.underlineStyle: single.union(.patternDot).rawValue],
+        ]
+        let shadow = NSShadow()
+        (shadow.shadowOffset, shadow.shadowBlurRadius) = (NSSize(width: 1.5, height: -1.5), 0)
+        shadow.shadowColor = .gray
+        let font = NSFont.menuFont(ofSize: 0)
+        let bold = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
         let underlines = kinds.enumerated().map { n, kind in
-            item(kind.0, n == 0 ? "u" : "", checked: { $0.format.underline == n + 1 }) { $0.setStyle(kind.1) }
+            drawn(item(kind.0, n == 0 ? "u" : "", checked: { $0.format.underline == n + 1 }) { $0.setStyle(kind.1) }, lines[n])
         }
         return menu("Style", [
             opacity("Opaque", false), opacity("Transparent", true), line,
             item("Plain Text", "t", checked: { $0.format.style.isEmpty && !$0.format.strike }) { $0.setStyle(.plain) },
-            item("Bold", "b", checked: has(.bold)) { $0.setStyle(.bold) },
-            item("Italic", "i", checked: has(.italic)) { $0.setStyle(.italic) },
+            drawn(item("Bold", "b", checked: has(.bold)) { $0.setStyle(.bold) }, [.font: bold]),
+            drawn(item("Italic", "i", checked: has(.italic)) { $0.setStyle(.italic) }, [.obliqueness: 0.2]),
             holding(menu("Underline", underlines)),
-            item("Outline", checked: has(.outline)) { $0.setStyle(.outline) },
-            item("Shadow", checked: has(.shadow)) { $0.setStyle(.shadow) },
-            item("Condense", checked: has(.condense)) { $0.setStyle(.condense) },
-            item("Extend", checked: has(.extend)) { $0.setStyle(.extend) },
-            item("Strike Thru", checked: { $0.format.strike }) { $0.setStyle(.strike) }, line,
+            drawn(item("Outline", checked: has(.outline)) { $0.setStyle(.outline) }, [.strokeWidth: 4, .kern: 1]),
+            drawn(
+                item("Shadow", checked: has(.shadow)) { $0.setStyle(.shadow) }, [.strokeWidth: 4, .kern: 1, .shadow: shadow]),
+            drawn(item("Condense", checked: has(.condense)) { $0.setStyle(.condense) }, [.kern: -1]),
+            drawn(item("Extend", checked: has(.extend)) { $0.setStyle(.extend) }, [.kern: 1]),
+            drawn(
+                item("Strike Thru", checked: { $0.format.strike }) { $0.setStyle(.strike) },
+                [.strikethroughStyle: single.rawValue]), line,
             CommandItem("Color…") { Dialogs.colour($0) }, line,
             raising("Superscript", "h", .superscript) { $0.format.vertical > 0 },
             item("None", checked: { $0.format.vertical == 0 }) { $0.setStyle(.noScript) },
@@ -301,9 +324,14 @@ final class MainMenu: NSObject, NSMenuDelegate {
     }
 
     private func fillFonts(_ front: DocumentWindowController?) {
+        let size = Int(NSFont.menuFont(ofSize: 0).pointSize)
         let choose = { (name: String) in
             let item = CommandItem(name, state: { .init(checked: $0.format.font == name) }) {
                 $0.act { $0.setFont(name) }
+            }
+            if Kept.actualFonts {
+                let font = Fonts.shared.face(FontKey(name: name, size: size, style: [])).font
+                item.attributedTitle = NSAttributedString(string: name, attributes: [.font: font])
             }
             return item
         }

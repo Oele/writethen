@@ -227,11 +227,13 @@ export async function preferencesDialog(now) {
   const looks = popup(["Modern", "Classic"], now.classic);
   const pointer = popup(["Thin", "Thick"], now.thick);
   const keep = element("input", { type: "checkbox", checked: !now.drop });
+  const fonts = element("input", { type: "checkbox", checked: !now.plainFonts });
   const answer = await show([element("p", { textContent: "WriteThen Preferences" }),
     field("Quotation marks", marks), field("Ruler increments", increments), field("Appearance", looks),
-    field("Text pointer", pointer), element("label", {}, keep, element("span", { textContent: "Keep changes by hand when a style is edited" }))]);
+    field("Text pointer", pointer), element("label", {}, keep, element("span", { textContent: "Keep changes by hand when a style is edited" })),
+    element("label", {}, fonts, element("span", { textContent: "Actual fonts in the Font menu" }))]);
   const [straight, centimetres, classic, thick] = [marks, increments, looks, pointer].map((select) => select.value === "1");
-  return answer === "OK" ? { straight, centimetres, classic, thick, drop: !keep.checked } : null;
+  return answer === "OK" ? { straight, centimetres, classic, thick, drop: !keep.checked, plainFonts: !fonts.checked } : null;
 }
 
 /** Change Case…: 0 Capitalize Words, 1 Lowercase, 2 Uppercase. */

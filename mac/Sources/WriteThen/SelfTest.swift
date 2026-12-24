@@ -704,6 +704,15 @@ final class SelfTest {
         }
         list(MainMenu.shared.bar, 0)
         try out.write(to: folder.appendingPathComponent("menus.txt"), atomically: true, encoding: .utf8)
+        // An open menu cannot be photographed from here: the titles that have a look, one below the other.
+        let (fonts, style) = (MainMenu.shared.bar.item(withTitle: "Font")?.submenu, MainMenu.shared.bar.item(withTitle: "Style")?.submenu)
+        let items = (style?.items ?? []) + (style?.item(withTitle: "Underline")?.submenu?.items ?? []) + (fonts?.items.prefix(9) ?? [])
+        let looks = items.compactMap(\.attributedTitle)
+        expect(looks.count == 23, "\(looks.count) titles look as what they do")
+        let titles = NSStackView(views: looks.map { NSTextField(labelWithAttributedString: $0) })
+        (titles.orientation, titles.alignment, titles.spacing) = (.vertical, .leading, 4)
+        titles.frame = NSRect(origin: .zero, size: titles.fittingSize)
+        picture(titles, "menus")
     }
 
     // MARK: Hands and eyes

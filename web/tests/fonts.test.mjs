@@ -44,3 +44,30 @@ pageTest("a font that only the document has is in the Font menu", async (tab) =>
   assert.deepEqual(await items(tab), [...CLASSIC, "No Such Font", MORE]);
   assert.deepEqual(await tab.page.locator("#menus .open .checked").allTextContents(), ["No Such Font"]);
 });
+
+pageTest("the menus show the fonts and the styles as they look", async (tab) => {
+  const css = (name, of) => tab.page.locator("#menus .open .items button span", { hasText: new RegExp(`^${name}$`) })
+    .evaluate((span, of) => getComputedStyle(span)[of], of);
+  await open(tab);
+  assert.match(await css("Courier", "fontFamily"), /^Courier/);
+  assert.match(await css("New York", "fontFamily"), /^"New York"/);
+  const size = await css("Times", "fontSize");
+  await tab.press("Escape");
+  await tab.page.locator("#menus .menu > button", { hasText: /^Style$/ }).click();
+  assert.equal(await css("Plain Text", "fontSize"), size);
+  assert.equal(await css("Bold", "fontWeight"), "700");
+  assert.equal(await css("Italic", "fontStyle"), "italic");
+  assert.equal(await css("Strike Thru", "textDecorationLine"), "line-through");
+  for (const [name, line] of [["Single", "solid"], ["Double", "double"], ["Dashed", "dashed"], ["Dotted", "dotted"]]) {
+    assert.deepEqual([await css(name, "textDecorationLine"), await css(name, "textDecorationStyle")], ["underline", line]);
+  }
+  await tab.press("Escape");
+  // The preference takes the fonts back to the menu's own, also after a reload.
+  await tab.menu("File", "WriteThen Preferences…");
+  assert.equal(await tab.field("Actual fonts").isChecked(), true);
+  await tab.field("Actual fonts").uncheck();
+  await tab.answer("OK");
+  await tab.reload();
+  await open(tab);
+  assert.doesNotMatch(await css("Courier", "fontFamily"), /Courier/);
+});
