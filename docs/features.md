@@ -257,7 +257,8 @@ The commands for styles are under Styles.
 | Opening other word processors' documents | part | part | MacWrite, and RTF, which most others can save. Not MacWrite II, Word, Works and WordPerfect. |
 | Saving as text, with or without line breaks | yes | yes | |
 | Saving as RTF | yes | yes | |
-| Saving as MacWrite or Microsoft Works | no | no | The types are not in Save As… |
+| Saving as MacWrite | yes | yes | A copy, for MacWrite holds less: [macwrite.md](../spec/macwrite.md) has a table. |
+| Saving as Microsoft Works | no | no | The type is not in Save As… |
 | Saving as WriteNow 2.2 | yes | yes | |
 
 ## Appearance

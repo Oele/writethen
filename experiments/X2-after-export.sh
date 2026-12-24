@@ -3,7 +3,7 @@
 # first word in bold, and the document saved as "X2 <v>"; then pictures of the window (X2-<v>-saved) and
 # the File menu (-menu), " more" typed, Command-S, a picture (-again), and after a click on what
 # may have come up the file is copied out (docs/X2/<v>.out); then Command-W, a picture (-close).
-#   writenow text textlb rtf   the format
+#   writenow text textlb rtf macwrite   the format
 #   same      saved as WriteNow and then as Text under the same name
 # Give variant names to run only those.
 set -euo pipefail
@@ -33,5 +33,6 @@ variant writenow writenow
 variant text text
 variant textlb textlb
 variant rtf rtf
+variant macwrite macwrite
 variant same writenow text
 "$H/wn" stop > /dev/null
