@@ -48,6 +48,8 @@ jobs:
         run: |
           npm install --prefix target/playwright --ignore-scripts --no-audit --no-fund playwright-core@1.65.1
           node "$WRITETHEN_PLAYWRIGHT/cli.js" install --with-deps webkit
+          # The tests crash the browser on purpose, and Ubuntu would first write a report of all its memory.
+          sudo sysctl -w kernel.core_pattern=core && ulimit -c 0
           WRITETHEN_BROWSER=$(echo "$PLAYWRIGHT_BROWSERS_PATH"/webkit-*/pw_run.sh) bash web/test.sh
   # The web page in Safari itself, by Safari's own driver. What waits a quarter of an hour for a Mac is cancelled
   # by GitHub, and counts as a run that went wrong: trials of what no Mac shows are named try/windows….
