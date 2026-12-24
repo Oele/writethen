@@ -102,7 +102,8 @@ const styleKey = (e) => {
 };
 
 keys.addEventListener("keydown", (e) => {
-  if (e.isComposing) return;
+  // Safari says that a composition is over before it gives the key that ended it, as number 229.
+  if (e.isComposing || e.keyCode === 229) return;
   const command = MAC ? e.metaKey : e.ctrlKey;
   const ofStyle = styleKey(e);
   const key = ofStyle ? e.key : NAMES[e.key] ?? (e.key.length === 1 ? e.key.toLowerCase() : null);
@@ -823,7 +824,8 @@ if (host) {
   });
   window.addEventListener("unhandledrejection", ({ reason }) => over || alertBox(reason.message, ["OK"]));
 } else {
-  navigator.serviceWorker?.register("worker.js");
+  // Without it the page works as well, only not without a network.
+  navigator.serviceWorker?.register("worker.js").catch(() => {});
   window.addEventListener("beforeunload", (e) => !over && changed() && e.preventDefault());
 }
 recovery = buildRecovery({

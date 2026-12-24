@@ -281,3 +281,16 @@ pageTest("it is as wide as it is drawn", async (tab) => {
     assert.ok(Math.abs(second.x - first.x - width) < 1, `${one}: ${second.x - first.x}, drawn ${width}`);
   }
 });
+
+pageTest("the key that ends a composition does nothing else", async (tab) => {
+  await tab.page.evaluate(() => {
+    const keys = document.getElementById("keys");
+    keys.dispatchEvent(new CompositionEvent("compositionstart"));
+    keys.value = "日本";
+    keys.dispatchEvent(new CompositionEvent("compositionend", { data: "日本" }));
+    // As in Safari, where Return comes after that.
+    keys.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 229, cancelable: true }));
+  });
+  await tab.type("!");
+  await tab.shows("日本!");
+});
