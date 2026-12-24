@@ -11,7 +11,7 @@ struct Drawing {
     private static let black = CGColor(gray: 0, alpha: 1)
     private static let white = CGColor(gray: 1, alpha: 1)
     /// The signs of Show Invisibles.
-    static let signs = CGColor(gray: 0.54, alpha: 1)
+    static let signs = CGColor.grey(0.541)
 
     /// The part of a view in `shown`. `highlight` is the selection's colour; without one it is inverted.
     func draw(_ view: View, in shown: CGRect, highlight: CGColor?, caret: Bool) {

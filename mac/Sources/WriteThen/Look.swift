@@ -43,12 +43,12 @@ struct Look {
     }
 
     private static let modern = Look(
-        desk: .plain(CGColor(gray: 0.55, alpha: 1)), table: .plain(CGColor(gray: 0.55, alpha: 1)),
+        desk: .plain(.grey(0.545)), table: .plain(.grey(0.545)),
         selection: (.selectedTextBackgroundColor, .unemphasizedSelectedTextBackgroundColor), edge: nil,
         marker: CGColor(srgbRed: 0.14, green: 0.34, blue: 0.65, alpha: 1), bar: CGColor(gray: 0.86, alpha: 1),
         barFont: .systemFont(ofSize: 12), paper: .textBackgroundColor, ink: .labelColor, numbers: softer,
         accent: .controlAccentColor, sheet: CGColor(gray: 0.2, alpha: 1), shadow: CGColor(gray: 0, alpha: 0.4),
-        swatch: CGColor(gray: 0.5, alpha: 1), numberFont: .systemFont(ofSize: 9),
+        swatch: .grey(0.5), numberFont: .systemFont(ofSize: 9),
         smallFont: .systemFont(ofSize: NSFont.smallSystemFontSize))
 
     private static let classic = Look(
@@ -249,4 +249,9 @@ struct Look {
         let title = isClassic ? window.frame.height - window.contentLayoutRect.height : 0
         window.setContentSize(NSSize(width: size.width, height: size.height + title))
     }
+}
+
+extension CGColor {
+    /// A grey as the web page has it: those of `CGColor(gray:alpha:)` are of a scale that comes out lighter.
+    static func grey(_ part: Double) -> CGColor { CGColor(srgbRed: part, green: part, blue: part, alpha: 1) }
 }
