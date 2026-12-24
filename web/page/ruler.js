@@ -57,6 +57,7 @@ export function buildRuler(place, act) {
       focusHandle(title, at);
     });
     b.classList.add("well");
+    b.ariaLabel = title;
     b.querySelector("path").setAttribute("d", path);
     b.querySelector("path").setAttribute("transform", "translate(12 7)");
     b.addEventListener("pointerdown", (e) => drag(e, (at, m) => at !== null && act((s) => s.call("ruler_tab", -1, at, k, held(m))), path));
@@ -142,7 +143,10 @@ export function buildRuler(place, act) {
       const isGone = /^(Delete|Backspace)$/.test(e.key) && title.endsWith("tab");
       if (!by && !isGone) return;
       e.preventDefault();
-      if (isGone) return done(null, e);
+      if (isGone) {
+        done(null, e);
+        return focusHandle(title, x);
+      }
       const to = e.altKey ? x + by : Math.floor((Math.round(x / shown.step) + by) * shown.step);
       const at = Math.min(Math.max(to, 0), shown.width);
       done(at, e);
@@ -150,10 +154,12 @@ export function buildRuler(place, act) {
     });
     return g;
   };
-  /** The ruler is drawn anew after each change. */
+  /** The ruler is drawn anew after each change: the nearest of that name has the keyboard, or of all. */
   function focusHandle(title, at) {
-    const those = [...scale.querySelectorAll(".handle")].filter((g) => g.firstChild.textContent === title);
-    (those.find((g) => +g.getAttribute("aria-valuenow") === at) ?? those[0])?.focus();
+    const all = [...scale.querySelectorAll(".handle")];
+    const named = all.filter((g) => g.firstChild.textContent === title);
+    const far = (g) => Math.abs(g.getAttribute("aria-valuenow") - at);
+    (named.length ? named : all).reduce((a, b) => (far(b) < far(a) ? b : a)).focus();
   }
 
   let drawnAs = "";

@@ -33,7 +33,7 @@ export function buildSpelling(panel, Session, act, textOf, focusText, mac) {
   let own; // the user's list beside it, {name, text}
   let words;
   const guesses = element("div", { className: "guesses", ariaLive: "polite" });
-  const after = element("input", { type: "checkbox", checked: true });
+  const after = element("input", { type: "checkbox", checked: true, ariaLabel: "Check after replace" });
   const show = (s) => {
     const now = s.json("spelling_json");
     after.checked = now.check_after_replace;

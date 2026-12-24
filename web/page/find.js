@@ -23,11 +23,11 @@ const pasteSigns = (e) => {
     shows it, given the core's state. */
 export function buildFind(panel, run, close, mac) {
   const inputs = ["Find text:", "Replace with:"].map((label) => {
-    const input = element("input", { type: "text", autocomplete: "off", spellcheck: false, onpaste: pasteSigns });
+    const input = element("input", { type: "text", ariaLabel: label, autocomplete: "off", spellcheck: false, onpaste: pasteSigns });
     return { input, row: element("label", {}, element("span", { textContent: label }), input) };
   });
   const [find, replace] = inputs.map((i) => i.input);
-  const boxes = BOXES.map(() => element("input", { type: "checkbox" }));
+  const boxes = BOXES.map((label) => element("input", { type: "checkbox", ariaLabel: label }));
   const press = (action) =>
     run(find.value, replace.value, boxes.reduce((sum, b, k) => sum + (b.checked ? 1 << k : 0), 0), action);
   const buttons = ACTIONS.map((label, k) => {

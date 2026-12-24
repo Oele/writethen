@@ -74,7 +74,11 @@ const element = (tag, props = {}, ...children) => {
   e.append(...children);
   return e;
 };
-const field = (label, input) => element("label", {}, element("span", { textContent: label }), input);
+/** Its name is told to the field too: a label's holds what is in the field, and Orca does not always get it. */
+const field = (label, input) => {
+  if (label) input.ariaLabel = label;
+  return element("label", {}, element("span", { textContent: label }), input);
+};
 const number = (value, min, max) => element("input", { type: "number", value, min, max, required: true });
 const option = (name, label, checked) =>
   element("label", {}, element("input", { type: "radio", name, checked }), element("span", { textContent: label }));
@@ -202,6 +206,13 @@ export async function tableDialog(text = false) {
   const [columns, rows] = [number(5, 1, 40), number(3, 1, 60)];
   const size = text ? [] : [field("Columns", columns), field("Rows", rows)];
   arrows(formats);
+  // Return takes the one that has the keyboard, and the dialog's OK.
+  formats.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    e.target.click();
+    e.target.form.requestSubmit(e.target.form.elements[0]);
+  });
   const answer = await show(text ? "Text to Table" : "Insert Table", [formats, ...size]);
   return answer === "OK" ? { format, columns: +columns.value, rows: +rows.value } : null;
 }

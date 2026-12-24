@@ -63,6 +63,8 @@ export function buildReader(keys, said, session, act) {
 
   // After a dialog Chromium has forgotten where it was.
   keys.addEventListener("focus", () => composing || select());
+  // How to go somewhere else is said once, and not each time that one comes back.
+  keys.addEventListener("blur", () => keys.removeAttribute("aria-describedby"), { once: true });
 
   // The keys that move are the core's; this is somebody else, such as the reader or a braille display.
   document.addEventListener("selectionchange", () => {

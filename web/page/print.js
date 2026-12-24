@@ -147,7 +147,7 @@ export function preview(session) {
     const button = (run) => make("button", { type: "button", onclick: run });
     const views = [0, 1, 2].map((k) => button(() => ((view = kept.view = k), draw())));
     const tools = ["zoom", "hand", "go"].map((name) => button(() => ((tool = name), draw())));
-    const check = make("input", { type: "checkbox", onchange: () => ((facing = kept.facing = check.checked), draw()) });
+    const check = make("input", { type: "checkbox", ariaLabel: "Facing", onchange: () => ((facing = kept.facing = check.checked), draw()) });
     const dress = (b, name, title, pressed) => {
       b.replaceChildren(icon(ICONS[name]));
       b.title = title;

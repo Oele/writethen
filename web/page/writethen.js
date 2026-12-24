@@ -801,6 +801,14 @@ function openGuide() {
   tab.focus();
 }
 
+/** Does what opens or closes a panel. The text keeps the keyboard, so a screen reader is told that one came. */
+async function openly(id, toggle) {
+  const panel = $(id);
+  const was = panel.hidden;
+  await toggle();
+  if (was && !panel.hidden) $("said").textContent = panel.ariaLabel;
+}
+
 const commands = {
   pageSetup,
   "alt+shift+u": pageSetup,
@@ -817,14 +825,15 @@ const commands = {
     host.letters(merged.save());
     merged.close();
   }, printDocument),
-  mergeHelper: merging.helper,
-  "alt+m": merging.helper,
+  mergeHelper: () => openly("merge", merging.helper),
+  "alt+m": () => commands.mergeHelper(),
   find: () => showFind(session.json("find_json")),
   "alt+f": () => commands.find(),
   // With nothing looked for yet it opens the panel, as WriteNow does.
   findAgain: () => (session.json("find_json").find ? act((s) => s.find(undefined, undefined, -1, 1)) : commands.find()),
   "alt+g": () => commands.findAgain(),
-  spelling: () => spelling.open(session).then((there) => there || alertBox("The word list could not be loaded.", ["OK"])),
+  spelling: () => openly("spelling", async () =>
+    (await spelling.open(session)) || alertBox("The word list could not be loaded.", ["OK"])),
   "alt+e": () => commands.spelling(),
   changeCase: () => caseDialog().then((c) => c !== null && act((s) => s.call("change_case", c))),
   "alt+shift+w": () => commands.changeCase(),
@@ -857,10 +866,10 @@ const commands = {
     else if (rtf) pasteRtf(rtf, text);
     else paste(all, text);
   },
-  clipboard: () => {
+  clipboard: () => openly("clipboard", () => {
     session.call("end_typing");
-    clipboard.toggle();
-  },
+    return clipboard.toggle();
+  }),
   key: (k) => command((s) => s.say("key", k)),
   call: (f, ...args) => command((s) => s.call(f, ...args)),
   font: (f) => command((s) => s.say("font", f)),

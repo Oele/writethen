@@ -50,7 +50,10 @@ export function buildStyles(panel, session, run, focus, mac) {
     };
     const keys = session().json("style_keys_json").map((k) => k && { value: k.key, label: keyLabel(k.label, mac), taken: k.taken });
     const choose = (key, next, base) => run((s) => s.call("style_dialog_choose", key, next, base));
-    const row = (label, input) => element("label", {}, element("span", { textContent: label }), input);
+    const row = (label, input) => {
+      input.ariaLabel = label;
+      return element("label", {}, element("span", { textContent: label }), input);
+    };
     const rows = [row("Name:", name), row(mac ? "⌘ Key:" : "Key:", popup(keys, d.key, (k) => choose(k, -1, -1)))];
     if (paragraph) {
       const next = [{ value: 0, label: "This Style" }, null, ...list.map((s) => ({ ...s, taken: s.value === d.number }))];

@@ -160,7 +160,7 @@ pageTest("the ruler and the other parts of the window by the keys", async (tab) 
 
   // A tab from its well, on the next whole inch; moved by a sixteenth, and thrown away.
   const before = await ruler();
-  const well = tab.page.getByRole("button", { name: /^Right tab/ });
+  const well = tab.page.getByRole("button", { name: "Right tab", exact: true });
   await well.focus();
   await tab.press("Enter");
   assert.equal(await focused(tab), "slider Right tab");
@@ -174,6 +174,7 @@ pageTest("the ruler and the other parts of the window by the keys", async (tab) 
   assert.ok((await ruler()).tabs.some((t) => t.at === added.at - 8), "a point");
   await tab.press("Delete");
   assert.deepEqual((await ruler()).tabs, before.tabs);
+  assert.match(await focused(tab), /^slider /, "the nearest one has the keyboard");
   await tab.page.getByRole("slider", { name: "Left margin" }).focus();
   await tab.press("ArrowRight", "ArrowRight");
   assert.deepEqual([(await ruler()).left, await focused(tab)], [before.left + 9, "slider Left margin"]);
@@ -200,7 +201,7 @@ pageTest("the ruler and the other parts of the window by the keys", async (tab) 
     await tab.press("F6");
     ways.push(await focused(tab));
   }
-  assert.deepEqual(ways, ["button Align left", "button Add columns", "input ", text]);
+  assert.deepEqual(ways, ["button Align left", "button Add columns", "input Find text:", text]);
   await tab.press("⇧F6", "⇧F6");
   assert.equal(await focused(tab), "button Add columns");
 });
@@ -226,6 +227,13 @@ pageTest("the dialogs have names, and pictures to choose from go by the arrows",
   assert.equal(await tab.page.getByRole("alertdialog", { name: message }).count(), 1, "a message is read out");
 });
 
+pageTest("Return in Insert Table takes the format that has the keyboard", async (tab) => {
+  await tab.press("⇧⌘t", "ArrowRight", "Enter");
+  assert.equal(await tab.page.getByRole("dialog").count(), 0);
+  assert.equal(await focused(tab), text);
+  assert.equal((await tab.told("reading_json")).place, "Table, 15 cells selected");
+});
+
 pageTest("the preview and the clipboard have names", async (tab) => {
   await tab.type("Alpha bravo");
   await tab.press("⌘a", "⌘c");
@@ -237,7 +245,22 @@ pageTest("the preview and the clipboard have names", async (tab) => {
   assert.equal(await tab.page.getByRole("button", { name: "One page" }).getAttribute("aria-pressed"), "true");
   await tab.press("Escape");
   assert.equal(await focused(tab), text);
-  assert.equal(await tab.page.getByRole("textbox", { name: "Document text" }).getAttribute("aria-describedby"), "ways");
+});
+
+pageTest("a panel that opens is said, as the text keeps the keyboard", async (tab) => {
+  assert.equal(await field(tab).getAttribute("aria-describedby"), "ways", "how to go somewhere else");
+  await tab.type("Alpha");
+  await tab.press("⌘e");
+  await becomes("what opens", () => said(tab), "Check Spelling");
+  assert.equal(await focused(tab), text);
+  await tab.menu("Edit", "Show Clipboard");
+  await becomes("the next", () => said(tab), "Clipboard");
+  await tab.press("⌘b");
+  await becomes("a command", () => said(tab), "Bold on");
+  await tab.menu("Edit", "Hide Clipboard");
+  assert.equal(await said(tab), "Bold on", "one that closes is not");
+  await tab.press("F10", "Escape");
+  assert.equal(await field(tab).getAttribute("aria-describedby"), null, "that was said once");
 });
 
 /** The texts in the window that stand out too little from what is behind them: less than 4.5 to 1 (WCAG 2, 1.4.3).
