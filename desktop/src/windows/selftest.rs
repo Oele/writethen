@@ -144,6 +144,7 @@ fn named(name: &str) -> VIRTUAL_KEY {
         "Right" => VK_RIGHT,
         "Left" => VK_LEFT,
         "Down" => VK_DOWN,
+        "F1" => VK_F1,
         _ => VIRTUAL_KEY(name.to_uppercase().as_bytes()[0].into()),
     }
 }
@@ -409,6 +410,7 @@ impl Test {
         self.preview(&window).await;
         self.appearance(&window).await;
         self.merging(&window).await;
+        self.guide(&window).await;
         self.outside(&window, "The system cannot find the file specified").await;
         self.closing(window).await;
         self.recovering().await;

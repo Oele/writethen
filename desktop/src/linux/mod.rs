@@ -292,8 +292,6 @@ fn settings() -> webkit2gtk::Settings {
 pub struct Frame {
     pub gtk: gtk::ApplicationWindow,
     pub web: WebView,
-    /// The page is there: from now on nothing else may take its place.
-    loaded: Cell<bool>,
 }
 
 impl Frame {
@@ -321,13 +319,13 @@ impl Frame {
             .settings(&settings())
             .build();
         gtk.add(&web);
-        Self { gtk, web, loaded: Cell::new(false) }
+        Self { gtk, web }
     }
 
     /// Shows it, with the page.
     pub fn start(window: &Rc<Window>) {
         connect(window);
-        window.web.load_uri(page::HOME);
+        window.web.load_uri(&window.home());
         window.gtk.show_all();
         window.web.grab_focus();
     }
@@ -424,9 +422,7 @@ fn connect(window: &Rc<Window>) {
         let Some(window) = this.upgrade() else { return false };
         match kind {
             PolicyDecisionType::Response => return false,
-            PolicyDecisionType::NavigationAction if address == page::HOME && !window.loaded.replace(true) => {
-                decision.use_();
-            }
+            PolicyDecisionType::NavigationAction if window.may_go(&address) => decision.use_(),
             PolicyDecisionType::NewWindowAction => {
                 window.browse(&address);
                 decision.ignore();

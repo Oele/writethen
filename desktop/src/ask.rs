@@ -33,6 +33,8 @@ pub enum Ask {
     },
     /// Shows a new document, the body, that nobody has saved yet.
     Letters,
+    /// Shows the guide in a window of its own.
+    Guide,
     /// From now on the window's document is this file, or none.
     Adopt {
         file: Option<usize>,

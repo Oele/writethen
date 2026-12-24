@@ -167,7 +167,10 @@ impl Test {
     }
 
     pub async fn press(&self, keys: &[&str]) {
-        self.xdotool(&[&["key", "--delay", "20"], keys].concat()).await;
+        // By its name xdotool holds Alt down with it.
+        let keys = keys.iter().map(|key| if *key == "F1" { "67" } else { key });
+        let words: Vec<_> = ["key", "--delay", "20"].into_iter().chain(keys).collect();
+        self.xdotool(&words).await;
     }
 
     /// GTK's dialog of a kind that is open, once it is.
@@ -306,6 +309,7 @@ impl Test {
         self.printing(&window).await;
         self.appearance(&window).await;
         self.merging(&window).await;
+        self.guide(&window).await;
         self.outside(&window, "No such file or directory").await;
         self.closing(window).await;
         self.recovering().await;

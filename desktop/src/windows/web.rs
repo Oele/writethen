@@ -102,7 +102,7 @@ pub async fn begin(window: &Rc<Window>, script: &str) -> Result<()> {
     window.view.replace(Some(View { controller, page: page.clone(), asked: Rc::default() }));
     window.fill();
     window.focus();
-    unsafe { page.Navigate(&HSTRING::from(page::HOME)) }
+    unsafe { page.Navigate(&HSTRING::from(window.home())) }
 }
 
 /// What a browser has round a page goes, with its keys: Ctrl+F and F5 are the page's or nobody's.
@@ -144,8 +144,7 @@ fn listen(window: &Rc<Window>, environment: &ICoreWebView2Environment10, page: &
     let starting = NavigationStartingEventHandler::create(Box::new(move |_, about| {
         let (Some(window), Some(about)) = (this.upgrade(), about) else { return Ok(()) };
         let address = text(|text| unsafe { about.Uri(text) });
-        let first = address == page::HOME && !window.loaded.replace(true);
-        unsafe { about.SetCancel(!first) }
+        unsafe { about.SetCancel(!window.may_go(&address)) }
     }));
     let this = Rc::downgrade(window);
     let opening = NewWindowRequestedEventHandler::create(Box::new(move |_, about| {

@@ -1,5 +1,5 @@
 //! The program and its windows: each has the web page with a document in it, and answers what that
-//! page asks.
+//! page asks. One more may have the guide.
 
 use std::cell::{Cell, RefCell};
 use std::io;
@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 use crate::ask::{Answer, Ask, CHANGED, parse};
 use crate::files::{Files, Stamp, beside, name, replace, why};
 use crate::kept::{AT_START, Kept, WINDOW};
-use crate::page::Response;
+use crate::page::{self, Response};
 use crate::recover::{About, Copies, Copy, Original};
 use crate::system::{self, Frame, Program, clipboard, dialogs};
 
@@ -44,6 +44,10 @@ pub struct Window {
     pub app: Rc<App>,
     /// The window as the system has it, with the page in it.
     frame: Frame,
+    /// It has the guide, and no document.
+    pub guide: bool,
+    /// The page is there: from now on nothing else may take a document's place.
+    loaded: Cell<bool>,
     /// What it was opened for.
     opened: Cell<Option<usize>>,
     own: RefCell<Option<Own>>,
@@ -70,6 +74,7 @@ impl Deref for Window {
 /// How long the page may take to hear that its window is to close.
 const PATIENCE: Duration = Duration::from_secs(5);
 pub const SIZE: (i32, i32) = (860, 1000);
+const GUIDE: (i32, i32) = (960, 800);
 /// Notes what goes wrong in the page, for the self-test.
 const FAULTS: &str = "window.faults = []; addEventListener('error', (e) => faults.push(`${e.message} ${e.filename}:${e.lineno}`));
      addEventListener('unhandledrejection', (e) => faults.push(String(e.reason?.stack ?? e.reason)));";
@@ -115,6 +120,14 @@ impl App {
         match path.and_then(|path| self.in_use(&path)) {
             Some(window) => window.present(),
             None => Window::open(self, file, None),
+        }
+    }
+
+    /// The window with the guide, as it was left if it is open.
+    fn show_guide(self: &Rc<Self>) {
+        match self.windows().into_iter().find(|window| window.guide) {
+            Some(window) => window.present(),
+            None => Window::make(self, "WriteThen Guide", self.fitting(GUIDE, false), true, None, None),
         }
     }
 
@@ -194,6 +207,10 @@ impl App {
         let kept: Option<(i32, i32, bool)> =
             self.kept.get(WINDOW).and_then(|text| serde_json::from_str(&text).ok());
         let (width, height, maximized) = kept.unwrap_or((SIZE.0, SIZE.1, false));
+        self.fitting((width, height), maximized)
+    }
+
+    fn fitting(&self, (width, height): (i32, i32), maximized: bool) -> (i32, i32, bool) {
         let (across, down) = self.system.room().unwrap_or((width, height));
         (width.clamp(400, across.max(400)), height.clamp(300, down.max(300)), maximized)
     }
@@ -208,6 +225,17 @@ impl App {
 impl Window {
     fn open(app: &Rc<App>, opened: Option<usize>, copy: Option<Arc<Copy>>) {
         let title = opened.and_then(|file| app.files.borrow().path(file).map(name));
+        Self::make(app, title.as_deref().unwrap_or("WriteThen"), app.size(), false, opened, copy);
+    }
+
+    fn make(
+        app: &Rc<App>,
+        title: &str,
+        size: (i32, i32, bool),
+        guide: bool,
+        opened: Option<usize>,
+        copy: Option<Arc<Copy>>,
+    ) {
         let kept: Map<String, Value> =
             AT_START.iter().filter_map(|name| Some(((*name).into(), app.kept.get(name)?.into()))).collect();
         let mut start = format!("window.writethenHost = {};", json!({ "kept": kept }));
@@ -216,7 +244,9 @@ impl Window {
         }
         let window = Rc::new(Self {
             app: app.clone(),
-            frame: Frame::new(app, title.as_deref().unwrap_or("WriteThen"), app.size(), &start),
+            frame: Frame::new(app, title, size, &start),
+            guide,
+            loaded: Cell::new(false),
             opened: Cell::new(opened),
             own: RefCell::default(),
             back: Cell::new(copy.is_some()),
@@ -229,6 +259,21 @@ impl Window {
         window.find_original();
         app.windows.borrow_mut().push(window.clone());
         Frame::start(&window);
+    }
+
+    /// The address it starts at.
+    pub fn home(&self) -> String {
+        if self.guide { format!("{}{}", page::GUIDE, page::FIRST) } else { page::HOME.into() }
+    }
+
+    /// Whether its page may go to an address: a document's to where it starts, once, and the guide's to
+    /// all of its own pages.
+    pub fn may_go(&self, address: &str) -> bool {
+        if self.guide {
+            address.starts_with(page::GUIDE)
+        } else {
+            address == page::HOME && !self.loaded.replace(true)
+        }
     }
 
     /// Opens a link in the user's browser.
@@ -262,6 +307,9 @@ impl Window {
 
     /// The page cannot be asked any more: the window closes when the user says so.
     pub async fn page_is_gone(self: Rc<Self>) {
+        if self.guide {
+            return self.close();
+        }
         let made = self.copy.borrow().as_ref().and_then(|copy| copy.made());
         let more = match made.and_then(system::clock) {
             // It may be the document itself that the page cannot show.
@@ -291,7 +339,9 @@ impl Window {
         if self.gone.replace(true) {
             return;
         }
-        self.app.keep_size(self.size());
+        if !self.guide {
+            self.app.keep_size(self.size());
+        }
         self.app.windows.borrow_mut().retain(|window| !std::ptr::eq(&**window, self));
         self.app.hold();
         // `gone` is set and `windows` lacks it, so nothing goes on with it.
@@ -437,6 +487,10 @@ impl Window {
                 app.show(Some(file));
                 Answer::Nothing
             }
+            Ask::Guide => {
+                app.show_guide();
+                Answer::Nothing
+            }
             Ask::Adopt { file } => {
                 let read = file.and_then(|file| app.files.borrow().read_as(file));
                 self.adopt(read.map(|(path, stamp)| Own { path, stamp }));
@@ -540,7 +594,7 @@ impl Window {
         if AT_START.contains(&name) {
             let script = format!("writethenHost.onkept({}, {})", json!(name), json!(text));
             for window in self.app.windows() {
-                if !std::ptr::eq(&*window, self) {
+                if !std::ptr::eq(&*window, self) && !window.guide {
                     let script = script.clone();
                     system::spawn(async move { drop(window.run(&script).await) });
                 }

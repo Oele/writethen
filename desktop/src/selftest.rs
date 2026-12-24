@@ -711,6 +711,51 @@ impl Test {
         self.windows(1).await;
     }
 
+    /// The guide has one window of its own, which is no document's.
+    pub async fn guide(&self, window: &Window) {
+        const HEADING: &str = "document.querySelector('h1')?.textContent";
+        self.front(window).await;
+        self.press(&["F1"]).await;
+        let guide = self.windows(2).await.pop().expect("a window");
+        self.page(&guide, "F1 opens the guide", HEADING, json!("WriteThen Guide")).await;
+        self.front(&guide).await;
+        self.click(&guide, "Tables", "document.querySelector('nav a[href=\"tables.html\"]')").await;
+        self.page(&guide, "its pages", HEADING, json!("Tables")).await;
+        self.page(&guide, "its pictures", "document.images[0]?.naturalWidth > 0", json!(true)).await;
+        let keys =
+            "[...document.querySelectorAll('kbd')].map((k) => k.textContent).filter((k) => /[⌘⌥⇧]/.test(k))";
+        self.page(&guide, "this computer's keys", keys, json!([])).await;
+        self.becomes("its title", "Tables – WriteThen Guide".into(), async || guide.title()).await;
+        self.picture("guide").await;
+        // From the menu it is the same window, as it was left.
+        self.front(window).await;
+        self.menu(window, "Help", "WriteThen Guide").await;
+        self.becomes("the menu puts it in front", true, async || guide.is_active()).await;
+        self.windows(2).await;
+        self.page(&guide, "at the same page", HEADING, json!("Tables")).await;
+        self.press(&["alt+Left"]).await;
+        self.page(&guide, "and back", HEADING, json!("WriteThen Guide")).await;
+        self.click(&guide, "What differs", "document.querySelector('nav a[href=\"writenow.html\"]')").await;
+        self.click(&guide, "a link to elsewhere", "document.querySelector('a[href^=\"https:\"]')").await;
+        self.becomes("which the browser gets", true, async || {
+            self.app
+                .visited
+                .borrow()
+                .as_ref()
+                .is_some_and(|address| address.starts_with("https://github.com/"))
+        })
+        .await;
+        let _ = guide.run("location.href = '../index.html'").await;
+        pause(300).await;
+        let stays = "[location.pathname, globalThis.faults]";
+        self.page(&guide, "and it stays the guide", stays, json!(["/guide/writenow.html", []])).await;
+        let size = self.app.kept.get("window");
+        self.press(&["ctrl+w"]).await;
+        self.windows(1).await;
+        self.expect(self.app.kept.get("window") == size, "its size is not that of a document's window");
+        self.front(window).await;
+    }
+
     /// Nothing comes from outside the program, and nothing goes there.
     pub async fn outside(&self, window: &Window, not_there: &str) {
         self.front(window).await;

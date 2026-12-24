@@ -229,8 +229,6 @@ pub struct Frame {
     hwnd: HWND,
     /// The page, once WebView2 has made it.
     view: RefCell<Option<web::View>>,
-    /// The page is there: from now on nothing else may take its place.
-    loaded: Cell<bool>,
     maximized: bool,
     script: String,
 }
@@ -272,7 +270,6 @@ impl Frame {
         let frame = Self {
             hwnd: hwnd.expect("a window"),
             view: RefCell::default(),
-            loaded: Cell::default(),
             maximized,
             script: script.to_owned(),
         };

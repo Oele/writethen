@@ -7,6 +7,9 @@ include!(concat!(env!("OUT_DIR"), "/page.rs"));
 /// The page's address. Nothing outside the program answers to it.
 pub const SCHEME: &str = "writethen";
 pub const HOME: &str = "writethen://page/";
+/// Where the guide is, and its first page there.
+pub const GUIDE: &str = "writethen://page/guide/";
+pub const FIRST: &str = "index.html";
 
 /// Nothing but what the program itself has: the page can reach neither the network nor other files.
 pub const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; \
@@ -48,6 +51,7 @@ pub fn file(name: &str) -> Option<(&'static [u8], &'static str)> {
         "wasm" => "application/wasm",
         "svg" => "image/svg+xml",
         "ttf" => "font/ttf",
+        "png" => "image/png",
         _ => "text/plain; charset=utf-8",
     };
     Some((bytes, kind))
@@ -62,6 +66,7 @@ mod tests {
         assert_eq!(file("").unwrap().1, "text/html; charset=utf-8");
         assert!(file("writethen_web.wasm").unwrap().0.starts_with(b"\0asm"));
         assert!(file("words/english.txt").is_some());
+        assert_eq!(file("guide/pictures/window.png").unwrap().1, "image/png");
         assert!(file("../Cargo.toml").is_none());
     }
 }
