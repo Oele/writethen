@@ -107,7 +107,7 @@ jobs:
     concurrency:
       group: mac-${{ github.ref }}
       cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
         with:
@@ -118,7 +118,7 @@ jobs:
         env:
           UNIVERSAL: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
           BUILD: ${{ github.run_number }}
-      # Before the test: on a try/ branch the next job tries it out also when this one goes wrong.
+      # Before the test, so that the crash test has it also when that goes wrong.
       - run: lipo -archs target/mac/WriteThen.app/Contents/MacOS/WriteThen && ditto -c -k --keepParent target/mac/WriteThen.app target/mac/WriteThen.zip
       - uses: actions/upload-artifact@v7
         with:
@@ -147,28 +147,13 @@ jobs:
           path: target/mac/selftest
           if-no-files-found: ignore
           retention-days: 5
-  # That application, killed, ended and quit in every way: what was not saved comes back, what was given up
-  # does not.
-  mac-crash:
-    needs: [mac]
-    runs-on: macos-15-intel
-    continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
-    concurrency:
-      group: mac-crash-${{ github.ref }}
-      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v8
-        with:
-          name: app
-      - run: ditto -x -k WriteThen.zip target/mac
-      - run: bash mac/crash-test.sh
+      # The same application, killed, ended and quit in every way: what was not saved comes back, what was given up
+      # does not. In this job, as another would have to wait for a Mac of its own.
+      - if: ${{ !cancelled() && hashFiles('target/mac/WriteThen.zip') != '' }}
+        run: bash mac/crash-test.sh
         timeout-minutes: 10
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: ${{ !cancelled() }}
         continue-on-error: true
         with:
           name: mac-crash
@@ -351,7 +336,7 @@ jobs:
         uses: actions/deploy-pages@v5
   # One release, "preview", that always has the application of the newest commit that passed.
   publish-mac:
-    needs: [core, mac, mac-crash]
+    needs: [core, mac]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
