@@ -357,14 +357,27 @@ export async function pageDialog(next) {
 export const TYPES = [["WriteNow", ".wn"], ["Text", ".txt"], ["Text with line breaks", ".txt"], ["MacWrite", ".mw"], ["WriteNow 2.2", ".wn"], ["RTF", ".rtf"]]
   .map(([label, extension]) => ({ label, extension }));
 
+// The names of files, by the same rule as the applications have (desktop/src/ask.rs).
+/** A name with the extension of its type in the place of another type's. */
+function withExtension(name, type) {
+  const has = TYPES.find(({ extension }) => name.length > extension.length && name.toLowerCase().endsWith(extension));
+  return (has ? name.slice(0, -has.extension.length) : name) + TYPES[type].extension;
+}
+/** The name of a file of that type: one that has some extension stays as it is. */
+export const fileName = (name, type = 0) => (/\.\w+$/.test(name) ? name : withExtension(name, type));
+
 /** Save As…: the name to save under and as what, a number in TYPES. */
 export async function saveDialog(name) {
   if (host) return host.saveAs(name, TYPES);
-  const input = element("input", { value: name, required: true });
+  const input = element("input", { value: withExtension(name, 0), required: true });
   const types = TYPES.map(({ label }, n) => option("type", label, n === 0));
+  types.forEach((t, n) => (t.firstChild.onchange = () => (input.value = withExtension(input.value, n))));
   const content = [field("Save this document as", input), element("p", { textContent: "Save as type" }), choice("Save as type", ...types)];
-  if ((await show("Save As", content, ["Cancel", "Save"])) !== "Save") return null;
-  return { name: input.value.trim(), type: types.findIndex((t) => t.firstChild.checked) };
+  const shown = show("Save As", content, ["Cancel", "Save"]);
+  input.setSelectionRange(0, input.value.lastIndexOf(".")); // What is typed takes the place of the name alone.
+  if ((await shown) !== "Save") return null;
+  const [given, type] = [input.value.trim(), types.findIndex((t) => t.firstChild.checked)];
+  return given ? { name: fileName(given, type), type } : null;
 }
 
 export async function dateDialog() {

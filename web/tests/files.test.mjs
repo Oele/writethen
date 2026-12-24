@@ -31,13 +31,40 @@ pageTest("Save As… in each type", async (tab) => {
   // Those were copies: the document has no name yet.
   assert.equal(await tab.title(), "Untitled – WriteThen");
   const own = await saveAs(tab, "My letter", "WriteNow");
-  assert.equal(own.name, "My letter");
+  assert.equal(own.name, "My letter.wn");
   assert.equal(own.content.toString("latin1", 0, 8), "WriteNow");
-  await becomes("the title", () => tab.title(), "My letter – WriteThen");
+  await becomes("the title", () => tab.title(), "My letter.wn – WriteThen");
 
   await tab.choose("#file", "copy.wn", own.content);
   await becomes("the document opened", () => tab.title(), "copy.wn – WriteThen");
   await tab.shows(text);
+});
+
+// As in the applications (desktop/src/ask.rs), so that the computer knows what opens the file.
+pageTest("a file's name gets the extension of its type", async (tab) => {
+  const type = (label) => tab.dialog.getByRole("radio", { name: label, exact: true });
+  const save = () => tab.saved(() => tab.answer("Save"));
+  await tab.type("Alpha");
+  await tab.press("⌘s");
+  assert.equal(await nameField(tab).inputValue(), "Untitled.wn");
+  // The name alone is selected; with another type the extension becomes another.
+  await tab.type("Report");
+  assert.equal(await nameField(tab).inputValue(), "Report.wn");
+  await type("RTF").check();
+  assert.equal(await nameField(tab).inputValue(), "Report.rtf");
+  await type("MacWrite").check();
+  assert.equal((await save()).name, "Report.mw");
+  for (const [given, saved] of [["Letter", "Letter.wn"], ["To Dr. Jones", "To Dr. Jones.wn"], ["letter.old", "letter.old"]]) {
+    await tab.menu("File", "Save As…");
+    await nameField(tab).fill(given);
+    assert.equal((await save()).name, saved);
+    await becomes("the title", () => tab.title(), `${saved} – WriteThen`);
+  }
+  // Nor does a document of an old Mac, which has no extension, go without one.
+  const { content } = await tab.saved(() => tab.press("⌘s"));
+  await tab.choose("#file", "Old letter", content);
+  await becomes("opened", () => tab.title(), "Old letter – WriteThen");
+  assert.equal((await tab.saved(() => tab.press("⌘s"))).name, "Old letter.wn");
 });
 
 pageTest("An empty document as text", async (tab) => {
@@ -77,13 +104,13 @@ pageTest("New, Open and Save ask what they have to", async (tab) => {
   await tab.asked(null);
   await tab.shows("One");
   await tab.menu("File", "Save");
-  assert.equal(await nameField(tab).inputValue(), "Untitled");
+  assert.equal(await nameField(tab).inputValue(), "Untitled.wn");
   await nameField(tab).fill("Letter");
   const first = await tab.saved(() => tab.answer("Save"));
-  assert.equal(first.name, "Letter");
+  assert.equal(first.name, "Letter.wn");
   await tab.type("!");
   const second = await tab.saved(() => tab.press("⌘s"));
-  assert.deepEqual([second.name, await tab.asks()], ["Letter", null], "a second time without a question");
+  assert.deepEqual([second.name, await tab.asks()], ["Letter.wn", null], "a second time without a question");
   await tab.menu("File", "New");
   await becomes("a new document, without a question after saving", () => tab.title(), "Untitled – WriteThen");
   await tab.shows("");
@@ -102,9 +129,9 @@ pageTest("Save in the question saves before the document goes", async (tab) => {
   await tab.answer("Save");
   await nameField(tab).fill("Kept");
   const file = await tab.saved(() => tab.answer("Save"));
-  assert.equal(file.name, "Kept");
+  assert.equal(file.name, "Kept.wn");
   await becomes("the next document", () => tab.title(), "Untitled – WriteThen");
-  await tab.choose("#file", "Kept", file.content);
+  await tab.choose("#file", file.name, file.content);
   await tab.shows("kept");
 });
 
@@ -117,7 +144,7 @@ pageTest("opening a text file, with and without line breaks", async (tab) => {
   // It is a new document, which has to be saved under a name.
   await becomes("the title", () => tab.title(), "notes – WriteThen");
   await tab.press("⌘s");
-  assert.equal(await nameField(tab).inputValue(), "notes");
+  assert.equal(await nameField(tab).inputValue(), "notes.wn");
   await tab.answer("Cancel");
   await tab.choose("#file", "more.txt", file);
   await tab.answer("Yes");
@@ -204,7 +231,7 @@ pageTest("Revert to Saved, and without changes Revert to Backup", async (tab) =>
   await tab.shows("One Two");
   await tab.menu("File", "Revert to Backup");
   await tab.shows("One");
-  assert.equal(await tab.title(), "Untitled – WriteThen");
+  assert.equal(await tab.title(), "Untitled.wn – WriteThen");
 
   // The document that was saved last can still be had back.
   await tab.menu("File", "Revert to Saved");

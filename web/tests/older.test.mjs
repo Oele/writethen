@@ -42,10 +42,10 @@ pageTest("a document saved as WriteNow 2.2 opens as a new one", async (tab) => {
   await tab.asked(SAVE("letter (WN4)"));
   await tab.answer("Cancel");
   await tab.press("⌘s");
-  assert.deepEqual([await nameField(tab).inputValue(), await type(tab, "WriteNow").isChecked()], ["letter (WN4)", true]);
+  assert.deepEqual([await nameField(tab).inputValue(), await type(tab, "WriteNow").isChecked()], ["letter (WN4).wn", true]);
   const saved = await tab.saved(() => tab.answer("Save"));
   assert.equal(saved.content.toString("latin1", 0, 8), "WriteNow");
-  await becomes("the title once saved", () => tab.title(), "letter (WN4) – WriteThen");
+  await becomes("the title once saved", () => tab.title(), "letter (WN4).wn – WriteThen");
 });
 
 pageTest("a paragraph too large for WriteNow 2.2", async (tab) => {

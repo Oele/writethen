@@ -143,5 +143,5 @@ pageTest("what is typed in a dialog that opens takes the place of what its first
   assert.equal(await cells(), "Table, 8 cells selected");
   await tab.press("⌘s");
   await tab.type("Report");
-  assert.equal((await tab.saved(() => tab.press("Enter"))).name.replace(/\.wn$/, ""), "Report");
+  assert.equal((await tab.saved(() => tab.press("Enter"))).name, "Report.wn");
 });

@@ -4,7 +4,7 @@ import { base64, bytesOf, loadCore } from "./core.js";
 import { ZOOMS, buildDesk } from "./desk.js";
 import { drawView, handlesOf } from "./draw.js";
 import {
-  TYPES, aboutDialog, alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, dismiss, focusText,
+  aboutDialog, alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, dismiss, fileName, focusText,
   focusTextAgain, lineDialog, pageDialog, pageSetupDialog, pickFile, preferencesDialog, saveDialog, sizeDialog, tableDialog, windowsDialog,
 } from "./dialogs.js";
 import { buildClipboard } from "./clipboard.js";
@@ -713,7 +713,9 @@ const failed = ({ message }) => alertBox(message, ["OK"]).then(() => false);
 async function save(replace = false) {
   if (!named) return saveAs();
   if (!host) {
+    name = fileName(name);
     download(session.save(), name, "application/octet-stream");
+    refresh();
     return markSaved();
   }
   const wrong = host.save(session.save(), replace);
@@ -726,13 +728,14 @@ async function save(replace = false) {
 /** In another format it saves a copy: the document keeps its name and its changes (spec/export.md). */
 async function saveAs() {
   const chosen = await saveDialog(name);
-  if (!chosen?.name) return false;
+  if (!chosen) return false;
   if (chosen.type === 0) {
     const wrong = host?.write(chosen, session.save(), true);
     if (wrong) return failed(wrong);
     [name, named] = [chosen.name, true];
+    if (!host) return save();
     refresh();
-    return host ? markSaved() : save();
+    return markSaved();
   }
   const text = (kind) => ({ copy: session.text("export", kind) });
   if (chosen.type === 5) givePngs(session, true);
@@ -747,7 +750,7 @@ async function saveAs() {
   if (copy === null) return failed({ message: said });
   const wrong = host?.write(chosen, copy, false);
   if (wrong) return failed(wrong);
-  if (!host) download(copy, /\.\w+$/.test(chosen.name) ? chosen.name : chosen.name + TYPES[chosen.type].extension, type);
+  if (!host) download(copy, chosen.name, type);
   if (said) await alertBox(said, ["OK"]);
   return false;
 }

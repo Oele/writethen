@@ -36,7 +36,7 @@ pageTest("an RTF file opens as a new document, and is never written over", async
   await tab.answer("Cancel");
   // Save asks for a name, and proposes a WriteNow document.
   await tab.press("⌘s");
-  assert.deepEqual([await nameField(tab).inputValue(), await type(tab, "WriteNow").isChecked()], ["letter (WN4)", true]);
+  assert.deepEqual([await nameField(tab).inputValue(), await type(tab, "WriteNow").isChecked()], ["letter (WN4).wn", true]);
   const saved = await tab.saved(() => tab.answer("Save"));
   assert.equal(saved.content.toString("latin1", 0, 8), "WriteNow");
 });
