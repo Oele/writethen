@@ -20,7 +20,7 @@ WriteThen is an open-source word processor that aims to behave like **WriteNow**
 - **On another Linux** that has Flatpak: `WriteThen.flatpak` from the same release. Install it with `flatpak install ./WriteThen.flatpak`, which gets GNOME's libraries from Flathub if they are not there yet. It has no network either, and sees no files but those you choose, open or drop.
 - **On Windows** (10 or 11, 64-bit Intel or AMD): `WriteThen-windows-x64-setup.exe` from the same release, which needs no administrator, or `WriteThen-windows-x64.zip`, whose program runs without being installed. They are not signed, so Windows warns the first time: choose More info, then Run anyway.
 - **On a Chromebook:** open the page in Chrome and install it with the button in the address bar. It then has a window of its own and opens `.wn`, `.rtf` and text files.
-- **On a Mac** (macOS 13 or later): [the preview release](https://github.com/Oele/writethen/releases/tag/preview). It has no Apple developer signature yet, so open it once and then choose Open Anyway in System Settings, Privacy & Security.
+- **On a Mac** (macOS 13 or later): [the preview release](https://github.com/Oele/writethen/releases/tag/preview). It is signed and approved by Apple, so macOS only asks once whether to open a program from the internet.
 
 **Help ▸ WriteThen Guide** explains how it is used, in all of them and [on the web](https://oele.github.io/writethen/guide/).
 

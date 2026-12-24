@@ -97,7 +97,7 @@ jobs:
     concurrency:
       group: mac-${{ github.ref }}
       cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
@@ -106,8 +106,14 @@ jobs:
       - run: swift --version && sw_vers
       - run: bash mac/build.sh test
         env:
-          UNIVERSAL: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
+          UNIVERSAL: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/try/sign')) && '1' || '' }}
           BUILD: ${{ github.run_number }}
+      # What is published has the maker's signature, and is tried with it.
+      - if: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/try/sign') }}
+        run: bash mac/sign.sh sign
+        env:
+          SIGN_KEY: ${{ secrets.SIGN_KEY }}
+          SIGN_CERTIFICATE: ${{ secrets.SIGN_CERTIFICATE }}
       # Before the test, so that the crash test has it also when that goes wrong.
       - run: lipo -archs target/mac/WriteThen.app/Contents/MacOS/WriteThen && ditto -c -k --keepParent target/mac/WriteThen.app target/mac/WriteThen.zip
       - uses: actions/upload-artifact@v7
@@ -150,6 +156,21 @@ jobs:
           path: target/mac/crash
           if-no-files-found: ignore
           retention-days: 5
+      # Apple looks at it, and approves it for every Mac. This one takes the place of the one from before the tests.
+      - if: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/try/sign') }}
+        timeout-minutes: 25
+        run: bash mac/sign.sh approve
+        env:
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+      - if: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/try/sign') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: app
+          path: target/mac/WriteThen.zip
+          retention-days: 5
+          overwrite: true
       # The page in Safari itself, by its own driver, before a change goes to main.
       - if: ${{ !cancelled() && github.ref != 'refs/heads/main' }}
         timeout-minutes: 12
@@ -364,7 +385,7 @@ jobs:
           cat > notes.md <<END
           The macOS application as of commit $GITHUB_SHA (build $GITHUB_RUN_NUMBER), for macOS 13 and later on Intel and Apple processors. It is replaced whenever a change passes the tests.
 
-          It is not signed with an Apple developer certificate yet, so macOS refuses it the first time: open it once, then choose **Open Anyway** in System Settings, Privacy & Security.
+          It is signed, and Apple has looked it over: macOS asks once whether to open a program from the internet, and that is all.
 
           **For Linux** there is WriteThen-amd64.deb, for Ubuntu 22.04, Debian 12 and later, and what is made from them. Open it with the software centre, or install it with \`sudo apt install ./WriteThen-amd64.deb\`. It is replaced whenever a change passes its own tests; \`writethen --version\` tells which one it is.
 
