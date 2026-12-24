@@ -187,7 +187,8 @@ pub fn needs(table: &Table, metrics: &dyn Metrics) -> Vec<i32> {
 /// The table is cut into bands at every cell's top and bottom line; a cell over several bands
 /// that needs more or less height than they have shares the difference among them by their
 /// heights, from the top, the last taking what is left (T10 four, T14 tall, tall3cut, tallercut,
-/// T15 fourback). The cells below move along.
+/// T15 fourback). The cells have their turn in the table's order (T22 grownlower: the bands shared before
+/// a lower cell needed more of one). The cells below move along.
 pub fn refit(table: &mut Table, metrics: &dyn Metrics, before: &[i32]) {
     let cells: Vec<usize> = (0..table.cells.len()).collect();
     let lines_of = |i: usize| [table.cells[i].rect.top, table.cells[i].rect.bottom - 1];
@@ -204,10 +205,10 @@ pub fn refit(table: &mut Table, metrics: &dyn Metrics, before: &[i32]) {
     let mut spans: Vec<(usize, std::ops::Range<usize>, i32)> = Vec::with_capacity(cells.len());
     for &i in &cells {
         let [a, b] = lines_of(i).map(|y| lines.partition_point(|&l| l < y));
+        // A cell without a height, as in a table too tall for a file, gets the last band.
+        let a = a.min(heights.len() - 1);
         spans.push((i, a..b.max(a + 1).min(heights.len()), needs[i]));
     }
-    // Cells in one band first.
-    spans.sort_by_key(|(_, bands, _)| bands.len());
     let mut least = vec![1; heights.len()];
     for (_, bands, need) in spans.iter().filter(|(_, bands, _)| bands.len() == 1) {
         least[bands.start] = least[bands.start].max(*need);
@@ -463,39 +464,45 @@ fn sort_cells(table: &mut Table) {
     table.cells.sort_by_key(|c| (c.rect.top, c.rect.left));
 }
 
-/// The table palette's tool 4 (T3 tool4): the rows the chosen cells span go and the cells
-/// below move up. Cells reaching into those rows from
-/// outside them shrink (untested).
-pub fn remove_rows(table: &mut Table) {
-    let Some(span) = chosen_span(table) else { return };
-    let gone = span.bottom - 1 - span.top;
-    table.cells.retain(|c| c.rect.top < span.top || c.rect.bottom > span.bottom);
-    for c in &mut table.cells {
-        if c.rect.top >= span.bottom - 1 {
-            c.rect.top -= gone;
-            c.rect.bottom -= gone;
-        } else if c.rect.bottom > span.top + 1 {
-            c.rect.bottom -= gone.min(c.rect.bottom - span.top - 1);
-        }
+/// A stretch down or across a table, from one line to the point past another: a cell's height or width.
+type Stretch = (i16, i16);
+
+/// What is left of a cell's stretch when `gone` goes, and what is below or right of that moves up: a cell that
+/// reaches into it from either side keeps what is outside (T22).
+fn without((from, to): Stretch, gone: Stretch) -> Stretch {
+    let (start, end) = (gone.0, gone.1 - 1);
+    let less = end - start;
+    if from >= end {
+        (from - less, to - less)
+    } else if to > start + 1 {
+        (from.min(start), to - less.min(to - start - 1))
+    } else {
+        (from, to)
     }
-    table.rect.bottom -= gone;
 }
 
-/// The table palette's tool 3 (T3 tool3): the columns the chosen cells span go, the cells
-/// right of them move left, and the table narrows.
+/// The table palette's tool 4 (T3 tool4): the rows the chosen cells span go and the cells below move up. Cells
+/// that reach into those rows from outside them shrink (T15 delbeside, T22).
+pub fn remove_rows(table: &mut Table) {
+    let Some(span) = chosen_span(table) else { return };
+    table.cells.retain(|c| c.rect.top < span.top || c.rect.bottom > span.bottom);
+    for r in table.cells.iter_mut().map(|c| &mut c.rect) {
+        (r.top, r.bottom) = without((r.top, r.bottom), (span.top, span.bottom));
+    }
+    sort_cells(table);
+    table.rect.bottom -= span.bottom - 1 - span.top;
+}
+
+/// The table palette's tool 3 (T3 tool3): the columns the chosen cells span go, the cells right of them move
+/// left, and the table narrows. Cells that reach into those columns shrink (T22).
 pub fn remove_columns(table: &mut Table) {
     let Some(span) = chosen_span(table) else { return };
-    let gone = span.right - 1 - span.left;
     table.cells.retain(|c| c.rect.left < span.left || c.rect.right > span.right);
-    for c in &mut table.cells {
-        if c.rect.left >= span.right - 1 {
-            c.rect.left -= gone;
-            c.rect.right -= gone;
-        } else if c.rect.right > span.left + 1 {
-            c.rect.right -= gone.min(c.rect.right - span.left - 1);
-        }
+    for r in table.cells.iter_mut().map(|c| &mut c.rect) {
+        (r.left, r.right) = without((r.left, r.right), (span.left, span.right));
     }
-    table.rect.right -= gone;
+    sort_cells(table);
+    table.rect.right -= span.right - 1 - span.left;
 }
 
 /// What the cells need that stay when tool 3 removes the chosen ones' columns, each as much as the
@@ -515,53 +522,59 @@ pub fn needs_beside(table: &Table, metrics: &dyn Metrics) -> Vec<i32> {
         .collect()
 }
 
-/// The table palette's tool 1 where the table leaves room (T8 first, second): emptied copies
-/// of the cells `span` holds go right of it, chosen, and what stood there moves right. A cell
-/// that reaches over the place becomes wider (assumed).
+/// A cell's stretch when a copy of `span` is put behind it, and that of the cell's own copy, if it has one. A
+/// cell over all of the span and more reaches over the copy too (T15 addbeside, addbesidelow). One that ends in
+/// the span gives a copy of its part there; one that begins in it ends with it, and its copy has all of its
+/// length (T22 midadd, pairadd, wideadd).
+fn doubled((from, to): Stretch, span: Stretch) -> (Stretch, Option<Stretch>) {
+    let end = span.1 - 1;
+    // A table can already be as tall as a file can say.
+    let on = |from: i16, to: i16| (from.saturating_add(end - span.0), to.saturating_add(end - span.0));
+    if from >= end {
+        (on(from, to), None)
+    } else if to <= span.0 + 1 {
+        ((from, to), None)
+    } else if from <= span.0 && to >= span.1 && (from, to) != span {
+        ((from, on(from, to).1), None)
+    } else {
+        ((from, to.min(span.1)), Some(on(from.max(span.0), to)))
+    }
+}
+
+/// The table palette's tool 1 where the table leaves room (T8 first, second): emptied copies of the cells
+/// `span` holds go right of it, chosen, and what stood there moves right.
 pub fn add_columns_right(table: &mut Table, span: CellRect) {
-    let width = span.right - 1 - span.left;
-    let inside = |c: &Cell| c.rect.left >= span.left && c.rect.right <= span.right;
-    let mut new: Vec<Cell> = table.cells.iter().filter(|c| inside(c)).map(emptied).collect();
+    let mut new = Vec::new();
     for c in &mut table.cells {
         c.format.state = 0;
-        if c.rect.left >= span.right - 1 {
-            c.rect.left += width;
-            c.rect.right += width;
-        } else if c.rect.right > span.right {
-            c.rect.right += width;
+        let (own, copy) = doubled((c.rect.left, c.rect.right), (span.left, span.right));
+        (c.rect.left, c.rect.right) = own;
+        if let Some((left, right)) = copy {
+            let mut cell = emptied(c);
+            (cell.rect.left, cell.rect.right) = (left, right);
+            cell.format.state = state::SHOWN;
+            new.push(cell);
         }
-    }
-    for cell in &mut new {
-        cell.rect.left += width;
-        cell.rect.right += width;
-        cell.format.state = state::SHOWN;
     }
     table.cells.extend(new);
     sort_cells(table);
-    table.rect.right += width;
+    table.rect.right += span.right - 1 - span.left;
 }
 
-/// The table palette's tool 2 (T3c addrow, T4h pairadd): empty copies of the rows the chosen
-/// cells span go below them, as high as those (T10 add), and the cells below move down. The new
-/// cells are the chosen ones. A cell over one of the rows and one outside them is not copied but
-/// reaches down over the new rows (T15 addbeside, addbesidelow).
+/// The table palette's tool 2 (T3c addrow, T4h pairadd): empty copies of the rows the chosen cells span go
+/// below them, as high as those (T10 add), and the cells below move down. The new cells are the chosen ones.
 pub fn add_rows_below(table: &mut Table, span: CellRect, metrics: &dyn Metrics) {
-    let (at, height) = (span.bottom - 1, span.bottom - 1 - span.top);
     let mut new = Vec::new();
     for c in &mut table.cells {
-        if c.rect.top >= span.top && c.rect.bottom <= span.bottom {
+        c.format.state = 0;
+        let (own, copy) = doubled((c.rect.top, c.rect.bottom), (span.top, span.bottom));
+        (c.rect.top, c.rect.bottom) = own;
+        if let Some((top, bottom)) = copy {
             let mut cell = emptied(c);
-            cell.rect.top += height;
-            cell.rect.bottom += height;
+            (cell.rect.top, cell.rect.bottom) = (top, bottom);
             cell.format.state = state::CHOSEN;
             new.push(cell);
-        } else if c.rect.top >= at {
-            c.rect.top += height;
-            c.rect.bottom += height;
-        } else if c.rect.bottom > at {
-            c.rect.bottom += height;
         }
-        c.format.state = 0;
     }
     if new.is_empty() {
         return;
@@ -682,6 +695,73 @@ mod tests {
             t.cells.iter().map(|c| (c.rect.top, c.rect.left, c.rect.bottom, c.rect.right)).collect();
         let most = i16::MAX;
         assert_eq!(rects[..3], [(0, 0, 22, 234), (5, 0, 7, 2), (most - 2, 0, most, most)]);
+    }
+
+    /// T22: rows and columns that go or are copied where the cells' lines do not meet, as WriteNow left them.
+    #[test]
+    fn cells_that_reach_into_what_goes() {
+        // A line half way down the third column: the row it is in, what is above it, and what is below.
+        assert_eq!([(0, 33), (32, 64)].map(|c| without(c, (21, 43))), [(0, 22), (21, 43)]);
+        assert_eq!([(21, 43), (42, 64), (32, 64)].map(|c| without(c, (0, 33))), [(0, 11), (10, 32), (0, 32)]);
+        assert_eq!([(0, 22), (21, 43), (0, 33)].map(|c| without(c, (32, 64))), [(0, 22), (21, 33), (0, 33)]);
+        // A cell over all of it and more, on one side or both.
+        assert_eq!([(0, 43), (21, 64), (0, 64)].map(|c| without(c, (21, 43))), [(0, 22), (21, 43), (0, 43)]);
+        // Copied, both are; a cell over all of it reaches further.
+        let rows = [(0, 22), (0, 33), (32, 64), (21, 43), (42, 64), (0, 64)].map(|c| doubled(c, (21, 43)));
+        assert_eq!(rows[..3], [((0, 22), None), ((0, 33), Some((42, 54))), ((32, 43), Some((53, 85)))]);
+        assert_eq!(rows[3..], [((21, 43), Some((42, 64))), ((63, 85), None), ((0, 85), None)]);
+    }
+
+    /// Whatever is done to a table, every cell has a width and a height, lies in the table and lies over no
+    /// other.
+    #[test]
+    fn cells_stay_whole() {
+        let mut seed = 22u32;
+        let mut next = |n: usize| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) as usize % n
+        };
+        for table in 0..200 {
+            let mut t = new_table(3, 3, Format(1), 468, &empty(), &Fixed);
+            let mut done = Vec::new();
+            for _ in 0..25 {
+                // A drag from one cell to another.
+                let count = t.cells.len();
+                let over = span(t.cells[next(count)].rect, t.cells[next(count)].rect);
+                let meets = |a: &CellRect, b: &CellRect| {
+                    a.top < b.bottom - 1
+                        && b.top < a.bottom - 1
+                        && a.left < b.right - 1
+                        && b.left < a.right - 1
+                };
+                for c in &mut t.cells {
+                    c.format.state = if meets(&c.rect, &over) { state::CHOSEN } else { 0 };
+                }
+                let chosen = chosen_span(&t).expect("a chosen cell");
+                let whole = t.cells.iter().all(|c| c.is_chosen() || !meets(&c.rect, &chosen));
+                let narrow = t.cells.iter().any(|c| c.is_chosen() && c.rect.right - c.rect.left < 10);
+                let tool = next(7) + 1;
+                match tool {
+                    1 if t.rect.right < 1000 => add_columns_right(&mut t, chosen),
+                    2 if t.cells.len() < 100 => add_rows_below(&mut t, chosen, &Fixed),
+                    3 if !removal_takes_all(&t, true) => remove_columns(&mut t),
+                    4 if !removal_takes_all(&t, false) => remove_rows(&mut t),
+                    5 if t.cells.len() < 100 => split_rows(&mut t, &Fixed),
+                    6 if !narrow => split_columns(&mut t),
+                    7 if whole => join(&mut t, &Fixed),
+                    _ => continue,
+                }
+                refit(&mut t, &Fixed, &[]);
+                done.push((tool, chosen));
+                for (i, a) in t.cells.iter().enumerate() {
+                    let r = a.rect;
+                    assert!(r.top + 1 < r.bottom && r.left + 1 < r.right, "{table}: {r:?} after {done:?}");
+                    assert_eq!(span(r, t.rect), t.rect, "{table}: {r:?} after {done:?}");
+                    let other = t.cells[..i].iter().find(|b| meets(&b.rect, &r));
+                    assert!(other.is_none(), "{table}: {r:?} over {other:?} after {done:?}");
+                }
+            }
+        }
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Tables
 
-Experiments T1 to T21 and TH1, some 480 variants, each run once after a fresh boot unless something else is said, in a new document or (most of them) in one WriteThen made and WriteNow opened; logged, photographed, saved and (T1c, T2, T4d, TH1, P20) printed to PostScript. The core replays the logs of 420 of them and makes the same tables as WriteNow saved. The file format is in [file-format.md](file-format.md) ("Table records").
+Experiments T1 to T22 and TH1, some 500 variants, each run once after a fresh boot unless something else is said, in a new document or (most of them) in one WriteThen made and WriteNow opened; logged, photographed, saved and (T1c, T2, T4d, TH1, P20) printed to PostScript. The core replays the logs of 440 of them and makes the same tables as WriteNow saved. The file format is in [file-format.md](file-format.md) ("Table records").
 
 All of it was measured, or measured again, in an emulator without the JIT (from 2026-12-23). With the JIT WriteNow miscounted in tables, and an earlier version of this page described that ([harness/README.md](../harness/README.md), "Pitfalls").
 
@@ -55,13 +55,13 @@ They act on the chosen cells: the one with the insertion point, or those a drag 
 
 | Tool | Picture | What it does | Undo |
 |---|---|---|---|
-| 1 | + and a column | empty copies of the columns go right of them, chosen, and the columns there move right (T8 first, second: A2 or B2 clicked in a table of two columns, 311 of 466 points wide). When that makes the table wider than the column: the alert "The selected columns cannot be added to the table, because it would make the table too wide to fit on the current page." (OK); the whole columns are chosen after it (T10 add, T14 toowide) | Duplicate Column |
-| 2 | + and a row | empty copies of the rows, as high as those, go below them, chosen; the rows below move down (T3e, T14 addrow, T10 add). A cell over one of the rows and one outside them is not copied but reaches down over the new rows (T15 addbeside, addbesidelow) | Duplicate Row |
-| 3 | − and a column | the columns go; those right of them move left and the table narrows; the first cell of the table is chosen afterwards, its text selected (T3 tool3, T14 delcol) | Delete Column |
-| 4 | − and a row | the rows go and those below move up; then as after tool 3 (T3 tool4, T14 delrow, delfirst). A cell over one of them and another shrinks (T15 delbeside, remove) | Delete Row |
+| 1 | + and a column | empty copies of the columns go right of them, chosen, and the columns there move right (T8 first, second: A2 or B2 clicked in a table of two columns, 311 of 466 points wide). When that makes the table wider than the column: the alert "The selected columns cannot be added to the table, because it would make the table too wide to fit on the current page." (OK); the whole columns are chosen after it (T10 add, T14 toowide). Cells whose lines do not meet: [below](#where-the-cells-lines-do-not-meet) | Duplicate Column |
+| 2 | + and a row | empty copies of the rows, as high as those, go below them, chosen; the rows below move down (T3e, T14 addrow, T10 add). A cell over one of the rows and one outside them is not copied but reaches down over the new rows (T15 addbeside, addbesidelow); one over a part of a row is ([below](#where-the-cells-lines-do-not-meet)) | Duplicate Row |
+| 3 | − and a column | the columns go; those right of them move left and the table narrows; the first cell of the table is chosen afterwards, its text selected (T3 tool3, T14 delcol). A cell that reaches into them shrinks (T22) | Delete Column |
+| 4 | − and a row | the rows go and those below move up; then as after tool 3 (T3 tool4, T14 delrow, delfirst). A cell over one of them and another shrinks (T15 delbeside, remove), as does one that ends or begins half way down them (T22) | Delete Row |
 | 5 | scissors and a cell | each chosen cell is cut into two halves one above the other, the line between them at half its height, the lower one empty, both chosen; the rows then grow as the halves need (T3e cuth, T14 tallcut, tall3cut, T15 cutshort, cutlong). Other cells of the row stay whole beside the two | Split Cells Horizontally |
 | 6 | a cell and scissors | each chosen cell is cut into two halves side by side sharing a line, the right one empty, both chosen (T3e cutv: B2, 155–311, became 155–234 and 233–311; T14 widecut, wide3cut: again and again) | Split Cells Vertically |
-| 7 | a roll of tape | joins the chosen cells into one, with all their paragraphs, from left to right and row by row (T10, T13): the first one's fill, top and left line, the last one's right and bottom line (T10 filled); its text is selected afterwards ("z" replaced it, T10 type). Dimmed with one cell chosen | Merge Cells |
+| 7 | a roll of tape | joins the chosen cells into one, with all their paragraphs, from left to right and row by row (T10, T13): the first one's fill, top and left line, the last one's right and bottom line (T10 filled); its text is selected afterwards ("z" replaced it, T10 type), also when it is not the table's first cell (T22 midmiddle). Dimmed with one cell chosen | Merge Cells |
 | 8 | a palette | a pop-up of the Color palette's 88 swatches, 8 across and 11 down, in the same order (from x 480 to 564, y 260 to 366; each 8 pixels square inside 1-pixel lines, column k's middle at x 490 + 9k and row r's at y 270 + 9r); the colour fills the chosen cells: the first swatch of the second row filled the four cells a drag from A1 to B2 chose (T3e fill4) dark red (0x4444, 0, 0), saved as a new colour, index 8, in the cells' and the table record's fill | Set Cell Background |
 | 9 | a grid | on release, the Borders dialog (below) | Set Cell Border |
 
@@ -69,10 +69,25 @@ Tool 4 with all rows spanned and tool 3 with all columns give the alert "This op
 
 Footnotes whose references are in cells go with them (US2, 16 variants, each once; the core replays them): with the row or the column removed, the whole table, the cells cleared or cut, and the table deleted with the text around it. Only that last one asks. Undo brings them back, and the notes below get their numbers again (undorow, undocol, undoclear, undocut, undowhole, undoacross). Merged cells and Table to Text keep them (merge, totext).
 
+### Where the cells' lines do not meet
+
+Cells cut in two (tools 5 and 6) or joined (tool 7) leave a table whose lines in one column are not at the height of those in the next. T22 took rows and columns away from such tables and copied them, 18 variants, each run twice with the same result; the core replays them all. What the chosen cells span goes, or is copied, and the other cells keep to these rules, down as across:
+
+| A cell that | when the rows go (tool 4) | when they are copied (tool 2) |
+|---|---|---|
+| lies in them | goes | gets an empty copy |
+| lies over all of them and more | shrinks by their height | reaches over the copies too |
+| begins above and ends half way down them | ends where they began | stays; the part in them gets an empty copy |
+| begins half way down them and ends below | keeps what is below, and begins where they began | ends with them, with its text; an empty copy, as high as the whole cell was, begins as far down the new rows |
+
+- With C1 to C3 joined and cut in two, the line between them at 32 points, between rows at 21 and 42: without row 2 it meets the one between A1 and A3 (midmiddle); without C's upper half A1 and B1 are gone, and A2 and B2, of which 10 points were left, take the 21 they need (midupper); without the lower half likewise A3 and B3 (midlower). Row 2 copied gives column C four cells beside the four of the others (midadd).
+- With A1 and A2 joined, and B2 and B3: without the first, B's cell stands beside A3 in the one row left, its text kept (pairfirst); without the second, A's beside B1 (pairsecond); two rows copied (pairadd). The same with cells joined or cut across, and columns (acrossfirst, acrosssecond, wideleft, widemiddle, wideright, wideadd, half).
+- The rows then grow as their cells need (grownupper, grownlower, grownright, grownend).
+
 ## The rows' heights
 
 - A cell needs its text's height and 6 points: 22 for one 16-point line, 38 for two (T1 cellret). A row is as high as its cells need, and grows with a cell typed in.
-- A cell over several rows that needs more than they have shares the difference by their heights: over rows of 21 and 21 points (without the shared lines) one that needs 69 made them 34 and 35 (T10 four); 37, 21 and 21 became 39, 23 and 23 for 85 (T14 tall). From the top, each gets ⌊n · h / H⌋ of the n points still to give among rows H high in all, the last what is left. The bands so filled lie between every two lines of the table, also those a cut made beside a row (T14 tall3cut, tallercut, line for line).
+- A cell over several rows that needs more than they have shares the difference by their heights: over rows of 21 and 21 points (without the shared lines) one that needs 69 made them 34 and 35 (T10 four); 37, 21 and 21 became 39, 23 and 23 for 85 (T14 tall). From the top, each gets ⌊n · h / H⌋ of the n points still to give among rows H high in all, the last what is left. The bands so filled lie between every two lines of the table, also those a cut made beside a row (T14 tall3cut, tallercut, line for line). The cells have their turn row by row, from the left: in bands of 44 and 9 points a cell that needed 69 made them 57 and 12 before the cell below it in the next column made the 12 its 21 (T22 grownlower).
 - When a cell comes to need less, its rows shrink the same way, but not below what the other cells need: 41 and 44 became 33 and 36 for 69 (T15 fourback); 34 and 35 became 21 and 22, and 54 and 31 became 37 and 22, where C1 and C2 needed 21 and 21, or 37 and 21 (four, shrinkpast: the last row gets what is left of the sum of those needs, then each at least its own). A row beside a cell over two rows keeps what that cell needs (besidefull).
 - Only an edit that makes a cell need less shrinks a row: the empty copy of a row of two lines kept its 38 points, also when a letter was typed in it (T10 add, T15 copied).
 
@@ -139,7 +154,7 @@ The file has these margins; the style keeps its own. The same goes for:
 - a second style after the first: nothing is left of the first one's margins (again);
 - Paragraph Styles ▸ Remove, and the style of the paragraphs that follow a deleted one (remove, deletefit);
 - the style that Return brings by Next paragraph use (nextfit). A plain Return copies the paragraph's margins (next);
-- the main text, where the column is the width: in columns of 306 points 200, 250, 200 became 106, 250, 106 (body).
+- the main text, where the column is the width: in columns of 306 points 200, 250, 200 became 106, 250, 106 (body). A column's width is a whole number of points: in four columns on paper 595 points wide, 148 each, 144, 144, 144 became 4, 144, 4 (T22 body4), and in five on 612, 122 each, 72, 72, 72 became 50, 72, 50 (body5; each twice).
 
 **Several chosen cells** all get the margins that the first of them has room for: beside a cell of 60 points one of 160 got 0, 59, 0, and after one of 150 the cell of 60 got the whole inch (chosen, mixed). A margin dragged on the ruler goes by the first cell's width too, and is then the same in all of them (dragmixed).
 

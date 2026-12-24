@@ -627,3 +627,57 @@ fn what_is_dropped_leaves_a_chosen_picture() {
     s.insert_graphic(picture());
     assert_eq!(s.document().body.text().matches(special::GRAPHIC).count(), 2);
 }
+
+/// Until T22 rows deleted beside a cell that reached into them left cells over others, or without a height. Such
+/// a document opens with all its texts, and a cell without a height gets one as soon as the table is typed in.
+#[test]
+fn tables_with_cells_over_others_open() {
+    let mut s = Session::new(Tens);
+    s.type_text("above");
+    s.insert_table_with(1, 2, 2);
+    s.type_text("a");
+    for text in ["b", "c", "d"] {
+        s.key("Tab").unwrap();
+        s.type_text(text);
+    }
+    let mut doc = s.document();
+    let table = doc.body.paragraphs.iter_mut().find_map(|p| p.table_before.as_deref_mut()).unwrap();
+    (table.cells[1].rect.top, table.cells[1].rect.bottom) = (42, 44);
+    (table.cells[2].rect.top, table.cells[2].rect.bottom) = (10, 43);
+    let rects = |s: &S| {
+        let doc = s.document();
+        let table = doc.body.paragraphs.iter().find_map(|p| p.table_before.as_deref()).unwrap();
+        table.cells.iter().map(|c| (c.rect.top, c.rect.bottom)).collect::<Vec<_>>()
+    };
+    let mut s = Session::open(crate::wn::read(&crate::wn_write::write(&doc, &Tens)).unwrap(), Tens);
+    assert_eq!(cells(&s.document().body), ["a", "b", "c", "d"]);
+    assert_eq!(rects(&s), [(0, 22), (42, 44), (10, 43), (21, 43)]);
+    let (x, y) = line_at(&s, "d");
+    s.click_view(x + 1.0, y, 1);
+    s.release();
+    s.type_text("x");
+    assert_eq!(rects(&s), [(0, 22), (42, 64), (10, 43), (21, 43)]);
+    // Taken apart, it is whole again.
+    s.table_to_text();
+    assert!(s.document().body.text().contains('b'), "{:?}", s.document().body.text());
+}
+
+/// T22 mid, pair: the joined cell is worked on, its text selected, also when it is not the table's first.
+#[test]
+fn joined_cells_are_worked_on() {
+    let mut s = Session::new(Tens);
+    s.insert_table_with(1, 2, 2);
+    s.type_text("a");
+    for text in ["b", "c", "d"] {
+        s.key("Tab").unwrap();
+        s.type_text(text);
+    }
+    let (from, to) = (line_at(&s, "b"), line_at(&s, "d"));
+    s.click_view(from.0 + 1.0, from.1, 1);
+    s.extend_view(to.0 + 1.0, to.1);
+    s.release();
+    assert_eq!(s.chosen_cells(), 2);
+    s.table_tool(7).unwrap();
+    s.type_text("z");
+    assert_eq!(cells(&s.document().body), ["a", "z", "c"]);
+}

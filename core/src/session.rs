@@ -3874,7 +3874,8 @@ impl<M: Metrics> Session<M> {
     }
 
     /// Runs `f`, which may add, move or remove cells, on the table whose cell is being edited,
-    /// and goes on editing that cell where it went, or the first cell if it went.
+    /// and goes on editing that cell where it went; or, when there are fewer, the one that others were joined
+    /// into (T22 mid), or the first.
     fn restructure(&mut self, f: impl FnOnce(&mut crate::document::Table, &dyn Metrics)) {
         let Part::Cell(home, p, c) = self.target else { return };
         let in_text = home == Home::Body;
@@ -3918,8 +3919,10 @@ impl<M: Metrics> Session<M> {
             }
         }
         let same = table.cells.len() >= count;
-        let at = table.cells.iter().position(|cell| (cell.rect.top, cell.rect.left) == corner);
-        let at = at.filter(|_| same);
+        let at = table.cells.iter().position(|cell| match same {
+            true => (cell.rect.top, cell.rect.left) == corner,
+            false => cell.is_chosen(),
+        });
         let c = at.unwrap_or(0);
         if at != Some(0) {
             self.select(Selection::caret(Position::new(0, 0)));
@@ -9662,6 +9665,7 @@ mod tests {
                     };
                     ("T21", file)
                 }
+                "T22" if ["body4", "body5", "columns4"].contains(&name) => (experiment, name),
                 _ => (experiment, "table3"),
             };
             let file = lab.join("sources").join(source).join(file);
@@ -9689,7 +9693,7 @@ mod tests {
         for experiment in [
             "T1", "T1c", "T2", "T3", "T3b", "T3c", "T3e", "T3f", "T4", "T4b", "T4c", "T4d", "T4e", "T4f",
             "T4g", "T4h", "T5", "T7", "T8", "T9", "T10", "T11", "T12", "T13", "T14", "T15", "T16", "T17",
-            "T18", "T20", "T21", "ST9",
+            "T18", "T20", "T21", "T22", "ST9",
         ] {
             let Ok(dir) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut names: Vec<String> = dir
@@ -9719,7 +9723,7 @@ mod tests {
                     std::fs::read_to_string(lab.join("docs").join(experiment).join(format!("{name}.log")))
                         .unwrap();
                 let in_opened =
-                    ["T3e", "T5", "T8", "T9", "T10", "T11", "T12", "T14", "T15", "T17", "T21", "ST9"]
+                    ["T3e", "T5", "T8", "T9", "T10", "T11", "T12", "T14", "T15", "T17", "T21", "T22", "ST9"]
                         .contains(&experiment)
                         || experiment.starts_with("T4");
                 let mut session = match opened(experiment, &name) {
