@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """mkdisk: make a small Macintosh disk with files on it.
 
-    mkdisk IMAGE FILE[=NAME[:TYPE[:CREATOR]]]...
+    mkdisk IMAGE FILE[+RSRC][=NAME[:TYPE[:CREATOR]]]...
 
 Writes an 8 MB HFS image, a volume called "Work" (after Macintosh HD, which savedoc expects to
-come first), with a copy of each FILE. NAME is its name there (else the file's own), TYPE its file
-type (else nX^2, a WriteNow 3 or 4 document; nX^d is one of WriteNow 2.2 or older), CREATOR its
-creator (else WriteNow's). `wn start` puts the image beside Macintosh HD when WRITETHEN_SECOND_DISK names it. Unlike the
-shared volume "Unix" it is a disk WriteNow can also write on, which it does when it converts a
-document. Needs machfs (run it with WRITETHEN_PYTHON).
+come first), with a copy of each FILE and, as its resource fork, of RSRC. NAME is its name there
+(else the file's own), TYPE its file type (else nX^2, a WriteNow 3 or 4 document; nX^d is one of
+WriteNow 2.2 or older), CREATOR its creator (else WriteNow's). `wn start` puts the image beside
+Macintosh HD when WRITETHEN_SECOND_DISK names it. Unlike the shared volume "Unix" it is a disk
+WriteNow can also write on, which it does when it converts a document. Needs machfs (run it with
+WRITETHEN_PYTHON).
 """
 import os
 import sys
@@ -24,11 +25,15 @@ def main(argv):
     vol.name = "Work"
     for arg in argv[1:]:
         path, _, rest = arg.partition("=")
+        path, _, fork = path.partition("+")
         name, _, kind = rest.partition(":")
         kind, _, creator = kind.partition(":")
         f = machfs.File()
         with open(path, "rb") as data:
             f.data = data.read()
+        if fork:
+            with open(fork, "rb") as data:
+                f.rsrc = data.read()
         f.type, f.creator = (kind or "nX^2").encode("mac_roman"), (creator or "nX^n").encode("mac_roman")
         vol[name or os.path.basename(path)] = f
     with open(argv[0], "wb") as out:
