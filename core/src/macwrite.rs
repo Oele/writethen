@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use crate::document::{Break, Document, Numbering, Pages, Paper, Paragraph, Position, Story, special};
 use crate::format::{
-    Alignment, CharFormat, LineSpacing, ParaFormat, Tab, TabKind, Underline, VerticalPosition,
+    Alignment, CharFormat, LineSpacing, ParaFormat, Room, Tab, TabKind, Underline, VerticalPosition,
 };
 use crate::graphic::Graphic;
 use crate::layout::{Metrics, Shown};
@@ -164,6 +164,7 @@ impl<'a> Reader<'a> {
                 _ => LineSpacing::Flexible(Twips::points(1)),
             },
             tabs,
+            room: Room::default(),
         }
     }
 

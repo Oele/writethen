@@ -7,6 +7,7 @@ use super::format::{Alignment, Rgb};
 use super::graphic::{Graphic, HorizontalLine};
 use super::layout::ScreenMetrics;
 use super::navigate::Selection;
+use super::ruler::{Change, DragKey};
 use super::session::{Case, Habits, Session, StyleCommand, TableItem, ViewKind};
 use super::table::line;
 use super::units::Twips;
@@ -130,7 +131,7 @@ const WORDS: [&str; 20] = [
 /// Does one of them, and says which.
 pub fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
     let (x, y) = (n.next(620) as f64, n.next(900) as f64);
-    match n.next(65) {
+    match n.next(67) {
         0..=9 => {
             let word = n.of(&WORDS);
             // Now and then as a leader: before Tab is let go.
@@ -420,6 +421,11 @@ pub fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
                 "save".to_owned()
             }
         },
+        65 | 66 => {
+            let change = room(n);
+            s.change_ruler(change, n.of(&[DragKey::None, DragKey::Command, DragKey::Shift]));
+            format!("{change:?}")
+        }
         _ if s.habits() == Habits::Today && n.next(2) == 0 => {
             s.redo();
             "redo".to_owned()
@@ -429,6 +435,14 @@ pub fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
             "undo".to_owned()
         }
     }
+}
+
+/// Another room above and below, or one of them.
+fn room(n: &mut Numbers) -> Change {
+    let points = [0, 0, 1, 7, 160, 200, 240, 480, 3000, 40_000].map(Twips);
+    let mut some = || (n.next(3) > 0).then(|| n.of(&points));
+    let (above, below) = (some(), some());
+    Change::Room { above, below, none_between: (n.next(3) == 0).then(|| n.next(2) == 0) }
 }
 
 /// A new style or an edited one, defined in its dialog, or a style deleted.
@@ -460,7 +474,7 @@ fn define_style(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
             3 => s.set_transparent(n.next(2) == 0),
             4 => {
                 let to = n.of(&[Alignment::Center, Alignment::Right]);
-                s.change_ruler(super::ruler::Change::Align(to), super::ruler::DragKey::None);
+                s.change_ruler(Change::Align(to), DragKey::None);
             }
             5 => {
                 let kind = s.style_dialog.as_ref().map(|d| d.kind);
@@ -471,6 +485,7 @@ fn define_style(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
                     .collect();
                 s.choose_base(n.of(&bases));
             }
+            6 if n.next(3) == 0 => s.change_ruler(room(n), DragKey::None),
             6 => {
                 let numbers: Vec<u8> = s.styles().numbers().chain([0]).collect();
                 s.choose_next(n.of(&numbers));
@@ -524,6 +539,8 @@ impl Trail {
         what: impl FnOnce(&mut Session<&ScreenMetrics>) -> String,
     ) -> Result<String, String> {
         let (was, [undone, redone]) = (s.document(), s.steps());
+        // Any Return says yes to what is asked, also one that was meant for a dialog.
+        let asked = s.alert.is_some();
         let done = what(s);
         let [undo, redo] = s.steps();
         // Tab and a leader may be two steps, and the Tab go on with what was typed before it.
@@ -557,7 +574,8 @@ impl Trail {
                 "key Delete",
                 "key super+BackSpace",
             ];
-            if !same && known && undo == undone && !typing.iter().any(|key| done.starts_with(key)) {
+            let typed = asked || typing.iter().any(|key| done.starts_with(key));
+            if !same && known && undo == undone && !typed {
                 wrong = Some(format!("{done} changes the document without a step"));
             }
             if let Some(step) = self.past.last_mut().filter(|_| !same) {

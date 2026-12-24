@@ -139,8 +139,9 @@ impl PageView {
                 markers.extend(std::iter::repeat_n((lines.len(), special::HEADER), marks.headers));
                 markers.extend(std::iter::repeat_n((lines.len(), special::FOOTER), marks.footers));
                 lines.push(ColumnLine {
-                    top: layout.tops[p] - t.height(),
+                    top: layout.table_top(p, t),
                     height: t.height(),
+                    gap: layout.gaps[p][0],
                     break_before: paragraph.break_before,
                     kept: kept[p],
                     table: true,
@@ -166,6 +167,7 @@ impl PageView {
                 lines.push(ColumnLine {
                     top: layout.tops[p] + line.top,
                     height: line.height,
+                    gap: if k == 0 { layout.gaps[p][1] } else { 0.0 },
                     break_before: if starts { paragraph.break_before } else { Break::None },
                     kept: kept[p],
                     table: false,
@@ -344,7 +346,7 @@ impl PageView {
                     let tables = printed.tables.len();
                     for n in part.lines.clone() {
                         story.place(&mut printed, Part::Footnote(part.note), n, y, 0.0);
-                        y += story.height(&story.items[n].0);
+                        y += story.height(n);
                     }
                     shifts.resize(printed.lines.len(), shift);
                     for table in &mut printed.tables[tables..] {

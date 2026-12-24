@@ -1141,3 +1141,12 @@ fn said(doc: &Document) -> Vec<String> {
     }
     lines
 }
+
+#[test]
+fn space_between_paragraphs_is_told() {
+    let mut doc = with_header(paragraphs("ł"));
+    doc.body.paragraphs[0].format.room.below = Twips::points(8);
+    let said = "1 character that MacWrite does not have became a question mark in the copy. MacWrite has no space \
+        between paragraphs, so the copy has none. The document itself has not changed.";
+    assert_eq!(told(&doc).as_deref(), Some(said));
+}

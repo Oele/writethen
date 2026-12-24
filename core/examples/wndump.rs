@@ -4,6 +4,7 @@
 //! documents are written there, numbered from 0000.pict.
 
 use writethen_core::document::Break;
+use writethen_core::format::Room;
 use writethen_core::layout::ScreenMetrics;
 use writethen_core::{macwrite, rtf_read, style::StyleSheet, wn, wn2};
 
@@ -66,17 +67,24 @@ fn main() {
     }
 }
 
+/// The room above and below a paragraph, if there is any.
+fn room(r: Room) -> String {
+    let none = if r.none_between { " none in the same style" } else { "" };
+    if r == Room::default() { String::new() } else { format!(" room {} {}{none}", r.above.0, r.below.0) }
+}
+
 fn ruler(f: &writethen_core::format::ParaFormat) -> String {
     let tabs: Vec<_> = f.tabs.iter().map(|t| format!("{} {:?}", t.position.0, t.kind)).collect();
     format!(
-        "style {} {:?} spacing {:?} left {:?} first {:?} right {:?} tabs [{}]",
+        "style {} {:?} spacing {:?} left {:?} first {:?} right {:?} tabs [{}]{}",
         f.style,
         f.alignment,
         f.line_spacing,
         f.left_margin,
         f.first_line,
         f.right_margin,
-        tabs.join(", ")
+        tabs.join(", "),
+        room(f.room),
     )
 }
 

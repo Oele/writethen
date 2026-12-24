@@ -69,6 +69,7 @@ pub fn masked_para(new: &ParaFormat, old: &ParaFormat, sets: u16) -> ParaFormat 
         right_margin: pick(affects::RIGHT_MARGIN).right_margin,
         alignment: pick(affects::ALIGNMENT).alignment,
         line_spacing: pick(affects::LINE_SPACING).line_spacing,
+        room: pick(affects::LINE_SPACING).room,
         tabs: pick(affects::TABS).tabs.clone(),
     }
 }
@@ -200,7 +201,7 @@ pub fn differing_para(a: &ParaFormat, b: &ParaFormat) -> u16 {
         (a.first_line != b.first_line, affects::FIRST_LINE),
         (a.right_margin != b.right_margin, affects::RIGHT_MARGIN),
         (a.alignment != b.alignment, affects::ALIGNMENT),
-        (a.line_spacing != b.line_spacing, affects::LINE_SPACING),
+        ((a.line_spacing, a.room) != (b.line_spacing, b.room), affects::LINE_SPACING),
         (a.tabs != b.tabs, affects::TABS),
     ]
     .into_iter()

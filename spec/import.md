@@ -56,7 +56,7 @@ Where the last column is empty, WriteThen does the same. Elsewhere WriteNow lose
 | `\sl240`, `\sl-240` (spacing) | flexible, and fixed, 12 points | |
 | `\sl480\slmult1` (spacing) | 24 points, as without `\slmult1` | twice the font's own height |
 | `\sl1000` (spacing) | 50 points | flexible, 1 point: old programs write it for that |
-| `\sb \sa` (spacing) | left out | the same: a WriteNow paragraph has no space before or after |
+| `\sb \sa` (spacing) | left out | kept, with `\contextualspace`: WriteThen has space between paragraphs, WriteNow has none ([file-format.md](file-format.md), "The space between paragraphs"). `\sbauto1` and `\saauto1`, for which Word has 14 points as a browser does, are 14 points |
 | `\keep \keepn` (keep) | left out | Keep on Same Page |
 | `\line` (breaks) | a new paragraph | |
 | `\page \column`, `\pagebb` (breaks, keep) | a break, with an empty paragraph before it | without the empty paragraph |

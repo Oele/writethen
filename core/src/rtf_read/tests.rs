@@ -831,7 +831,18 @@ impl Numbers {
                 _ => LineSpacing::Flexible(Twips(20 + 5 * self.below(400) as i32)),
             },
             tabs,
+            room: self.room(),
         }
+    }
+
+    /// Without a change to what comes after it.
+    fn room(&self) -> Room {
+        let mut n = Numbers(self.0.rotate_left(17) | 1);
+        if !n.one_in(3) {
+            return Room::default();
+        }
+        let mut some = || Twips(n.below(3) as i32 * n.below(500) as i32);
+        Room { above: some(), below: some(), none_between: n.one_in(3) }
     }
 
     /// Some text, with what `also` has beside letters, and a style of each kind now and then.
@@ -1175,4 +1186,37 @@ fn lab_round_trips() {
         eprintln!("{}", f.chars().take(1500).collect::<String>());
     }
     assert!(seen > 500 && failures.is_empty());
+}
+
+/// The space between paragraphs: with `\pard` it goes, from a style it stays, and "automatic" is Word's 14 points.
+#[test]
+fn space_between_paragraphs() {
+    let doc = opened(
+        r"{\rtf1{\stylesheet{\s0 Normal;}{\s7\sb60\sa120 Text;}}\pard\sb100\sa200 a\par b\par
+        \pard c\par\pard\sa160\contextualspace d\par\pard\sbauto1\sa-20 e\par\pard\sa99999 f}",
+    );
+    let room = |above: i32, below: i32, none_between: bool| Room {
+        above: Twips(above),
+        below: Twips(below),
+        none_between,
+    };
+    let rooms: Vec<Room> = doc.body.paragraphs.iter().map(|p| p.format.room).collect();
+    let expected = [
+        room(100, 200, false),
+        room(100, 200, false),
+        Room::default(),
+        room(0, 160, true),
+        room(280, 0, false),
+        room(0, Room::MOST.0, false),
+    ];
+    assert_eq!(rooms, expected);
+    let styled =
+        |s: &crate::style::Style| s.para.as_ref().is_some_and(|para| para.room == room(60, 120, false));
+    assert!(doc.styles.0.iter().flatten().any(styled));
+    // Written and read it is the same; without any, nothing is said of it.
+    let written = to_rtf(&doc, &Even);
+    let back = read(written.as_bytes(), &[], &Even).unwrap();
+    assert_eq!(back.body.paragraphs.iter().map(|p| p.format.room).collect::<Vec<_>>(), expected);
+    let plain = to_rtf(&opened(r"{\rtf1 a\par b}"), &Even);
+    assert!(written.contains("\\sa160") && !plain.contains("\\sb0") && !plain.contains("\\sa0"));
 }

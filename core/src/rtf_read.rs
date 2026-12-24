@@ -18,7 +18,7 @@ use crate::document::{
     Break, Document, LARGEST_MADE, Numbering, Pages, Paper, Paragraph, Position, Story, Table, special,
 };
 use crate::format::{
-    Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Tab, TabKind, Underline, VerticalPosition,
+    Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Room, Tab, TabKind, Underline, VerticalPosition,
 };
 use crate::graphic::Graphic;
 use crate::layout::{self, Metrics};
@@ -154,6 +154,7 @@ struct Para {
     keep_next: bool,
     new_page: bool,
     in_table: bool,
+    room: Room,
 }
 
 impl Default for Para {
@@ -172,6 +173,7 @@ impl Default for Para {
             keep_next: false,
             new_page: false,
             in_table: false,
+            room: Room::default(),
         }
     }
 }
@@ -1201,6 +1203,7 @@ impl<'a> Reader<'a> {
                 n => LineSpacing::Flexible(quarter(n.clamp(20, 10_000))),
             },
             tabs: Vec::new(),
+            room: p.room,
         };
         // The text needs some room.
         if !in_cell && !self.ours && width - format.left_margin - format.right_margin < Twips::points(36) {
@@ -2115,6 +2118,13 @@ fn apply(word: &str, n: Option<i32>, c: &mut Chars, p: &mut Para) -> bool {
         "keepn" => p.keep_next = on,
         "pagebb" => p.new_page = on,
         "intbl" => p.in_table = on,
+        "sb" => p.room.above = Twips(value.clamp(0, Room::MOST.0)),
+        "sa" => p.room.below = Twips(value.clamp(0, Room::MOST.0)),
+        // As much as a web page has between its paragraphs.
+        "sbauto" if n == Some(1) => p.room.above = Twips::points(14),
+        "saauto" if n == Some(1) => p.room.below = Twips::points(14),
+        "sbauto" | "saauto" => {}
+        "contextualspace" => p.room.none_between = on,
         _ => return false,
     }
     true

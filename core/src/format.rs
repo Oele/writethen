@@ -170,6 +170,68 @@ pub struct ParaFormat {
     pub line_spacing: LineSpacing,
     /// Sorted by position.
     pub tabs: Vec<Tab>,
+    pub room: Room,
+}
+
+/// The room between a paragraph and those next to it. It is WriteThen's own: WriteNow has none, and shows its
+/// documents without (spec/file-format.md, "The space between paragraphs").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Room {
+    pub above: Twips,
+    pub below: Twips,
+    /// There is none between it and a paragraph of the same style.
+    pub none_between: bool,
+}
+
+impl ParaFormat {
+    /// Whether both have the same ruler, whatever room there is around their paragraphs.
+    pub(crate) fn same_ruler(&self, other: &ParaFormat) -> bool {
+        let ParaFormat {
+            style,
+            left_margin,
+            first_line,
+            right_margin,
+            alignment,
+            line_spacing,
+            tabs,
+            room: _,
+        } = self;
+        let places = (left_margin, first_line, right_margin);
+        *style == other.style
+            && places == (&other.left_margin, &other.first_line, &other.right_margin)
+            && (alignment, line_spacing, tabs) == (&other.alignment, &other.line_spacing, &other.tabs)
+    }
+}
+
+impl Room {
+    /// The most there is above or below, 22 inches, as in Word.
+    pub const MOST: Twips = Twips(31_680);
+
+    /// What there is of it between two paragraphs, in whole points as all heights are: the larger one of what the
+    /// upper one has below it and the lower one above.
+    pub fn between(upper: &ParaFormat, lower: &ParaFormat) -> f64 {
+        let own = |f: &ParaFormat, room: Twips| {
+            if f.room.none_between && upper.style == lower.style { Twips(0) } else { room }
+        };
+        Room::points(own(upper, upper.room.below).max(own(lower, lower.room.above)))
+    }
+
+    /// It with each of its parts that is as it `was` become as it is `now`.
+    pub(crate) fn follow(&self, was: &Room, now: &Room) -> Room {
+        Room {
+            above: if self.above == was.above { now.above } else { self.above },
+            below: if self.below == was.below { now.below } else { self.below },
+            none_between: if self.none_between == was.none_between {
+                now.none_between
+            } else {
+                self.none_between
+            },
+        }
+    }
+
+    pub(crate) fn points(room: Twips) -> f64 {
+        f64::from((room.clamp(Twips(0), Room::MOST).0 + Twips::PER_POINT / 2) / Twips::PER_POINT)
+    }
 }
 
 impl Default for ParaFormat {
@@ -183,6 +245,7 @@ impl Default for ParaFormat {
             alignment: Alignment::Left,
             line_spacing: LineSpacing::Flexible(Twips::points(16)),
             tabs: vec![left(3), left(4), left(12)],
+            room: Room::default(),
         }
     }
 }

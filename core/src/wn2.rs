@@ -7,10 +7,11 @@
 
 use crate::cluster::Once;
 use crate::document::{Break, Document, Numbering, Pages, Paper, Paragraph, Story, special};
-use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Tab, TabKind, Underline};
+use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Room, Tab, TabKind, Underline};
 use crate::graphic::Graphic;
 use crate::mac_roman;
 use crate::place::WindowPlace;
+use crate::rooms;
 use crate::session::ViewKind;
 use crate::style::style_bits;
 use crate::unicode::{Coded, Recorded, Written};
@@ -148,15 +149,14 @@ fn block(data: &[u8], at: usize) -> Result<&[u8], ReadError> {
     data.get(at + 2..at + 2 + len).ok_or(ReadError::Truncated)
 }
 
-/// What the file says of characters that Mac OS Roman lacks: the records among its blocks.
-fn unicode(data: &[u8]) -> Recorded<'_> {
+/// The blocks one after the other, among them the records of what WriteNow does not have.
+fn chain(data: &[u8]) -> impl Iterator<Item = (usize, u16, &[u8])> {
     let mut at = BLOCKS;
-    let blocks = std::iter::from_fn(|| {
+    std::iter::from_fn(move || {
         let (start, content) = (at, block(data, at).ok()?);
         at += 2 + content.len();
         Some((start, 0, content))
-    });
-    Recorded::find(blocks)
+    })
 }
 
 /// The content of the block a header's pointer at `at` leads to: a byte of flags, then where the
@@ -201,7 +201,8 @@ fn read_with(data: &[u8], header_at: usize) -> Result<Document, ReadError> {
     let main = pointed(data, header, at::MAIN_TEXT)?;
     let mut texts = Texts {
         data,
-        unicode: unicode(data),
+        unicode: Recorded::find(chain(data)),
+        rooms: rooms::Recorded::find(chain(data)),
         paper: paper(data, header),
         across: match wn::u16_at(header, at::RESOLUTION + 2)? {
             n @ 36..=300 => n.into(),
@@ -304,6 +305,7 @@ impl State {
 struct Texts<'a> {
     data: &'a [u8],
     unicode: Recorded<'a>,
+    rooms: rooms::Recorded<'a>,
     paper: Paper,
     /// Dots per inch across, which is what widths count in.
     across: i32,
@@ -328,6 +330,7 @@ impl Texts<'_> {
             long: false,
             text: &text.bytes,
             chars: text.chars.as_slice().into(),
+            rooms: text.rooms.as_slice().into(),
         };
         let blocks: Vec<Block> = blocks.iter().map(block).collect();
         let picture = |n: u16| self.pictures.get(usize::from(n)).cloned().unwrap_or_default();
@@ -361,6 +364,7 @@ impl Texts<'_> {
     fn translate(&mut self, at: usize, state: &mut State) -> Result<Coded, ReadError> {
         let text = block(self.data, at)?;
         let chars = self.unicode.chars(at, text);
+        let mut roomy = self.rooms.text(at, text).into_iter().peekable();
         self.read += text.len();
         if self.read > self.data.len() {
             return Err(ReadError::Missing("text of its own for each index entry"));
@@ -368,6 +372,7 @@ impl Texts<'_> {
         let mut out = Vec::with_capacity(text.len());
         // Where the characters are that the bytes do not tell.
         let mut places = Vec::new();
+        let mut rooms = Vec::new();
         let mut at = 0;
         while let Some(&b) = text.get(at) {
             if b < record::FIRST_START {
@@ -376,6 +381,7 @@ impl Texts<'_> {
                     self.char_record(&mut out, state);
                 }
                 places.extend(wn::recorded(&chars, at).map(|c| (out.len(), c)));
+                rooms.extend(roomy.next_if(|(place, _)| *place == at).map(|(_, room)| (out.len(), room)));
                 out.push(b);
                 at += 1;
                 // An escaped character's second byte.
@@ -432,7 +438,7 @@ impl Texts<'_> {
                 _ => {}
             }
         }
-        Ok(Coded { bytes: out, chars: places })
+        Ok(Coded { bytes: out, chars: places, rooms })
     }
 
     fn char_record(&mut self, out: &mut Vec<u8>, state: &State) {
@@ -567,7 +573,8 @@ fn unknown(p: &Paragraph) -> usize {
 
 /// The same with the window's place, of which these files keep how far it is scrolled.
 pub fn write_at(doc: &Document, place: &WindowPlace) -> Option<Vec<u8>> {
-    let mut out = Out { data: vec![0; BLOCKS], unicode: Written::default() };
+    let mut out =
+        Out { data: vec![0; BLOCKS], unicode: Written::default(), rooms: rooms::Written::default() };
     let mut body = doc.body.clone();
     body.flatten_tables(false);
 
@@ -660,7 +667,8 @@ pub fn write_at(doc: &Document, place: &WindowPlace) -> Option<Vec<u8>> {
     ];
     // Nothing points at these, so they may lie anywhere (UC1).
     let mut data = out.data;
-    for record in out.unicode.records(usize::from(u16::MAX)) {
+    let most = usize::from(u16::MAX);
+    for record in out.unicode.records(most).into_iter().chain(out.rooms.records(most)) {
         data.extend((record.len() as u16).to_be_bytes());
         data.extend(record);
     }
@@ -737,7 +745,10 @@ fn is_default(story: &Story) -> bool {
     let size = CharFormat::default().size;
     story.paragraphs.len() == 4
         && story.paragraphs.iter().all(|p| {
-            p.text().is_empty() && p.format.alignment == Alignment::Center && p.runs()[0].format.size == size
+            p.text().is_empty()
+                && p.format.alignment == Alignment::Center
+                && p.format.room == Room::default()
+                && p.runs()[0].format.size == size
         })
 }
 
@@ -755,6 +766,7 @@ fn rough_height(p: &Paragraph, paper: &Paper) -> f64 {
 struct Out {
     data: Vec<u8>,
     unicode: Written,
+    rooms: rooms::Written,
 }
 
 impl Out {
@@ -770,6 +782,7 @@ impl Out {
     fn coded(&mut self, content: &Coded) -> Option<u32> {
         let at = self.block(&content.bytes)?;
         self.unicode.note(at, &content.bytes, &content.chars);
+        self.rooms.text(at, &content.bytes, &content.rooms);
         Some(at)
     }
 
@@ -812,7 +825,7 @@ impl Encoder {
     /// A paragraph's bytes, and the flags of an entry whose block has them.
     fn paragraph(&mut self, p: &Paragraph) -> (u8, Coded) {
         let (mut flags, mut out) = (flag::IN_USE, Coded::default());
-        if self.para.as_ref() != Some(&p.format) {
+        if !self.para.as_ref().is_some_and(|para| para.same_ruler(&p.format)) {
             self.para = Some(p.format.clone());
             record(&mut out.bytes, record::PARA, &self.para_fields(&p.format));
             flags |= flag::PARA_RECORDS;
@@ -838,6 +851,7 @@ impl Encoder {
         if let Some(mark) = &p.mark {
             flags |= self.chars(&mut out.bytes, mark);
         }
+        out.room(p.format.room);
         out.bytes.push(b'\r');
         (flags, out)
     }

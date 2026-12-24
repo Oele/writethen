@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use crate::document::{Break, Cell, Document, Marks, Pages, Paragraph, Story, Table, special};
 use crate::format::{
-    Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind, Underline, VerticalPosition,
+    Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Room, TabKind, Underline, VerticalPosition,
 };
 use crate::graphic::Graphic;
 use crate::layout::{self, Metrics};
@@ -61,6 +61,7 @@ fn write(doc: &Document, metrics: &dyn Metrics, picture: &dyn Fn(&mut String, &G
         origin: if columns { COLUMN_MARGIN } else { MARGIN },
         fonts: Vec::new(),
         colors: vec![Rgb::BLACK],
+        rooms: doc.has_rooms(),
     };
     // The first is what other programs take where nothing is said.
     if let Some(body) = doc.styles.get(style::BODY) {
@@ -112,6 +113,8 @@ struct Writer<'a> {
     origin: Twips,
     fonts: Vec<&'a str>,
     colors: Vec<Rgb>,
+    /// Whether there is room between any paragraphs, which then all say theirs.
+    rooms: bool,
 }
 
 impl<'a> Writer<'a> {
@@ -156,7 +159,7 @@ impl<'a> Writer<'a> {
             write!(out, "{{\\s{n}").unwrap();
             if let Some(para) = &style.para {
                 let origin = if n == style::TABLE { Twips(0) } else { self.origin };
-                paragraph_format(out, para, origin, &[]);
+                paragraph_format(out, para, origin, self.rooms.then_some(para.room), &[]);
             }
             self.char_format(out, &style.chars, None);
             write!(out, "\\snext{}", if style.next == 0 { n } else { style.next }).unwrap();
@@ -288,13 +291,21 @@ impl<'a> Writer<'a> {
                     out.push_str("\\keepn");
                 }
             }
-            self.paragraph(out, p, own, None, seen);
+            self.paragraph(out, p, room_beside_tables(story, i), own, None, seen);
             out.push_str("\\par\n");
         }
     }
 
     /// Writes a paragraph's format and text, in a cell this wide or on the page.
-    fn paragraph(&self, out: &mut String, p: &Paragraph, own: u8, cell: Option<Twips>, seen: &mut Marks) {
+    fn paragraph(
+        &self,
+        out: &mut String,
+        p: &Paragraph,
+        room: Room,
+        own: u8,
+        cell: Option<Twips>,
+        seen: &mut Marks,
+    ) {
         write!(out, "\\s{}", if p.format.style == 0 { own } else { p.format.style }).unwrap();
         // A leader is a tab stop's, in a document a tab's own (LD1).
         let mut leaders = Vec::new();
@@ -304,7 +315,8 @@ impl<'a> Writer<'a> {
                 leaders.extend(stop.zip(p.leader_at(at)));
             }
         }
-        paragraph_format(out, &p.format, if cell.is_some() { Twips(0) } else { self.origin }, &leaders);
+        let origin = if cell.is_some() { Twips(0) } else { self.origin };
+        paragraph_format(out, &p.format, origin, self.rooms.then_some(room), &leaders);
         let mut offset = 0;
         for run in p.runs() {
             let signs = has_signs(&run.format.font);
@@ -402,7 +414,7 @@ impl<'a> Writer<'a> {
                     for (i, p) in cell.story.paragraphs.iter().enumerate() {
                         out.push_str(if i == 0 { "\\pard\\intbl" } else { "\\par\n\\pard\\intbl" });
                         let width = crate::table::text_width(cell);
-                        self.paragraph(out, p, style::TABLE, Some(width), seen);
+                        self.paragraph(out, p, p.format.room, style::TABLE, Some(width), seen);
                     }
                 } else {
                     out.push_str("\\pard\\intbl");
@@ -556,8 +568,23 @@ fn one_picture(out: &mut String, graphic: &Graphic, form: &str, size: [i64; 2], 
     out.push('}');
 }
 
+/// A paragraph's room with that of the tables next to it, which have none in RTF.
+fn room_beside_tables(story: &Story, i: usize) -> Room {
+    let table = |i: usize| story.paragraphs.get(i)?.table_before.as_deref().map(|t| t.ruler.room);
+    let mut room = story.paragraphs[i].format.room;
+    room.above = room.above.max(table(i).map_or(Twips(0), |t| t.below));
+    room.below = room.below.max(table(i + 1).map_or(Twips(0), |t| t.above));
+    room
+}
+
 /// `leaders` fill the room before the tab stops at these places.
-fn paragraph_format(out: &mut String, f: &ParaFormat, origin: Twips, leaders: &[(Twips, char)]) {
+fn paragraph_format(
+    out: &mut String,
+    f: &ParaFormat,
+    origin: Twips,
+    room: Option<Room>,
+    leaders: &[(Twips, char)],
+) {
     let li = f.left_margin - origin;
     let fi = f.first_line - f.left_margin;
     let ri = f.right_margin - origin;
@@ -572,6 +599,12 @@ fn paragraph_format(out: &mut String, f: &ParaFormat, origin: Twips, leaders: &[
     match f.line_spacing {
         LineSpacing::Flexible(t) => write!(out, "\\sl{}", t.0).unwrap(),
         LineSpacing::Fixed(t) => write!(out, "\\sl-{}", t.0).unwrap(),
+    }
+    if let Some(room) = room {
+        write!(out, "\\sb{}\\sa{}", room.above.0, room.below.0).unwrap();
+        if room.none_between {
+            out.push_str("\\contextualspace");
+        }
     }
     for tab in &f.tabs {
         out.push_str(match tab.kind {

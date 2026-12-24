@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use crate::cluster;
-use crate::document::{Paragraph, Position, Story, special};
+use crate::document::{Paragraph, Position, Story, Table, special};
 use crate::layout::{Frame, Line, Metrics, Numbers, lay_out_in};
 use crate::units::Twips;
 
@@ -12,9 +12,13 @@ use crate::units::Twips;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
     pub paragraphs: Vec<Arc<Vec<Line>>>,
-    /// The top of each paragraph, from the top of the story's first line; a table before a
+    /// The top of each paragraph's first line, from the top of the story; a table before a
     /// paragraph lies between it and the paragraph before (T1).
     pub tops: Vec<f64>,
+    /// The room there is above each paragraph's table and above its first line.
+    pub gaps: Vec<[f64; 2]>,
+    /// The room below the last paragraph.
+    pub below: f64,
     /// How wide the page, column or cell is that the story stands in, its margins included.
     pub width: f64,
 }
@@ -47,19 +51,27 @@ impl Layout {
         };
         let paragraphs: Vec<Arc<Vec<Line>>> = story.paragraphs.iter().map(laid).collect();
         let mut tops = Vec::with_capacity(paragraphs.len());
+        let (gaps, below) = story.gaps();
         let mut y = 0.0;
-        for (lines, p) in paragraphs.iter().zip(&story.paragraphs) {
+        for ((lines, p), gaps) in paragraphs.iter().zip(&story.paragraphs).zip(&gaps) {
+            y += gaps[0];
             y += p.table_before.as_ref().map_or(0.0, |t| f64::from(t.rect.bottom));
+            y += gaps[1];
             tops.push(y);
             y += lines.iter().map(|l| l.height).sum::<f64>();
         }
-        Layout { paragraphs, tops, width: paper_width.as_points() }
+        Layout { paragraphs, tops, gaps, below, width: paper_width.as_points() }
+    }
+
+    /// The top of the table before a paragraph.
+    pub fn table_top(&self, paragraph: usize, table: &Table) -> f64 {
+        self.tops[paragraph] - self.gaps[paragraph][1] - table.height()
     }
 
     /// The height of all the story's lines.
     pub fn height(&self) -> f64 {
         match (self.tops.last(), self.paragraphs.last()) {
-            (Some(top), Some(lines)) => top + lines.iter().map(|l| l.height).sum::<f64>(),
+            (Some(top), Some(lines)) => top + lines.iter().map(|l| l.height).sum::<f64>() + self.below,
             _ => 0.0,
         }
     }
@@ -721,7 +733,10 @@ pub enum Past {
 fn table_at(story: &Story, layout: &Layout, y: f64) -> Option<usize> {
     (1..story.paragraphs.len()).find(|&p| {
         let table = story.paragraphs[p].table_before.as_deref();
-        table.is_some_and(|t| (layout.tops[p] - t.height()..layout.tops[p]).contains(&y))
+        table.is_some_and(|t| {
+            let top = layout.table_top(p, t);
+            (top..top + t.height()).contains(&y)
+        })
     })
 }
 

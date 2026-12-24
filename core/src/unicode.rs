@@ -10,6 +10,7 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 
 use crate::document::special;
+use crate::format::Room;
 use crate::mac_roman;
 use crate::wn::{kind, record};
 
@@ -33,6 +34,8 @@ pub(crate) type Chars = Vec<(usize, char)>;
 pub(crate) struct Coded {
     pub bytes: Vec<u8>,
     pub chars: Chars,
+    /// The room that some paragraphs have around them (`rooms.rs`).
+    pub rooms: Vec<(usize, Room)>,
 }
 
 impl Coded {
@@ -56,16 +59,24 @@ impl Coded {
         byte
     }
 
+    /// Notes the room around the paragraph whose mark is about to be added, or around a table before its record.
+    pub fn room(&mut self, room: Room) {
+        if room != Room::default() {
+            self.rooms.push((self.bytes.len(), room));
+        }
+    }
+
     pub fn append(&mut self, other: Coded) {
         let at = self.bytes.len();
         self.bytes.extend(other.bytes);
         self.chars.extend(other.chars.into_iter().map(|(i, c)| (at + i, c)));
+        self.rooms.extend(other.rooms.into_iter().map(|(i, room)| (at + i, room)));
     }
 }
 
 impl From<Vec<u8>> for Coded {
     fn from(bytes: Vec<u8>) -> Coded {
-        Coded { bytes, chars: Vec::new() }
+        Coded { bytes, ..Coded::default() }
     }
 }
 
@@ -150,7 +161,7 @@ pub(crate) struct Recorded<'a> {
     paragraphs: OnceCell<HashMap<Vec<u8>, Option<Chars>>>,
 }
 
-fn u32_at(d: &[u8], at: usize) -> Option<u32> {
+pub(crate) fn u32_at(d: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_be_bytes(d.get(at..at + 4)?.try_into().ok()?))
 }
 
@@ -204,7 +215,7 @@ impl<'a> Recorded<'a> {
         }
         let known = self.paragraphs.get_or_init(|| self.known());
         let mut out = Vec::new();
-        for (bytes, places) in paragraphs(content) {
+        for Piece { bytes, places, .. } in paragraphs(content) {
             if let Some(Some(chars)) = known.get(&bytes) {
                 out.extend(chars.iter().map(|&(i, c)| (places[i], c)));
             }
@@ -219,7 +230,7 @@ impl<'a> Recorded<'a> {
         for (at, content) in self.before(kind::TEXT) {
             let chars = self.chars(at, content);
             let mut chars = chars.iter().peekable();
-            for (bytes, places) in paragraphs(content) {
+            for Piece { bytes, places, .. } in paragraphs(content) {
                 let mut own = Vec::new();
                 for (i, &place) in places.iter().enumerate() {
                     while chars.next_if(|(at, _)| *at < place).is_some() {}
@@ -286,18 +297,33 @@ fn parse(content: &[u8]) -> Option<Vec<(usize, u32, u32, Chars)>> {
     Some(out)
 }
 
-/// The paragraphs of a WriteNow 4 text block: the bytes of each without its formats, and where in the
-/// block each of them is. Of a picture there is only that it is there, and a table's records go too: a
-/// cell's paragraphs are like others.
-fn paragraphs(text: &[u8]) -> Vec<(Vec<u8>, Vec<usize>)> {
-    let mut out = vec![(Vec::new(), Vec::new())];
+/// A paragraph of a text block, or the start of a table.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Piece {
+    /// Its bytes without its formats, and where in the block each of them is. A table has the one its record
+    /// starts with.
+    pub bytes: Vec<u8>,
+    pub places: Vec<usize>,
+    /// Where its mark is, or the table's record.
+    pub at: usize,
+}
+
+/// A table's or a cell's record has more bytes than this; the one that ends a table has one.
+const CELL_RECORD: usize = 28;
+
+/// The paragraphs of a text block, and what comes after the last one's mark. Of a picture there is only that it
+/// is there. A cell's paragraphs are like others, and a table's start is there before those of its cells.
+pub(crate) fn paragraphs(text: &[u8]) -> Vec<Piece> {
+    let mut out = vec![Piece::default()];
     let mut at = 0;
+    let mut in_table = false;
     while let Some(&b) = text.get(at) {
         let start = at;
         at += 1;
         let kept = match b {
             b'\r' => {
-                out.push(Default::default());
+                out.last_mut().expect("there is always one").at = start;
+                out.push(Piece::default());
                 continue;
             }
             record::ESCAPE => {
@@ -306,6 +332,14 @@ fn paragraphs(text: &[u8]) -> Vec<(Vec<u8>, Vec<usize>)> {
             }
             record::FIRST_START.. => {
                 at += text[at..].iter().position(|&b| b == record::END).map_or(text.len(), |n| n + 1);
+                if b == record::TABLE {
+                    let starts = at - start > CELL_RECORD;
+                    if starts && !in_table {
+                        let next = out.pop().expect("there is always one");
+                        out.extend([Piece { bytes: vec![b], places: vec![start], at: start }, next]);
+                    }
+                    in_table = starts;
+                }
                 match b {
                     record::CHAR | record::PARA | record::TABLE => continue,
                     record::GRAPHIC => start..start + 1,
@@ -314,11 +348,11 @@ fn paragraphs(text: &[u8]) -> Vec<(Vec<u8>, Vec<usize>)> {
             }
             _ => start..at,
         };
-        let (bytes, places) = out.last_mut().expect("there is always one");
+        let piece = out.last_mut().expect("there is always one");
         for i in kept {
             if let Some(&b) = text.get(i) {
-                bytes.push(b);
-                places.push(i);
+                piece.bytes.push(b);
+                piece.places.push(i);
             }
         }
     }

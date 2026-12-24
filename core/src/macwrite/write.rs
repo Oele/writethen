@@ -67,6 +67,8 @@ pub struct Written {
     pub unknown: usize,
     /// Whether some pages have another header, and another footer, than the one that all have in the file.
     pub others: [bool; 2],
+    /// Whether there is room between paragraphs, which MacWrite does not have.
+    pub room: bool,
 }
 
 impl Written {
@@ -89,7 +91,9 @@ impl Written {
                 "MacWrite has one header and one footer for all pages, so the copy has only the first ones.",
             ),
         };
-        let mut said: Vec<String> = marks.into_iter().chain(bands.map(str::to_owned)).collect();
+        let room = "MacWrite has no space between paragraphs, so the copy has none.";
+        let lacks = bands.into_iter().chain(self.room.then_some(room)).map(str::to_owned);
+        let mut said: Vec<String> = marks.into_iter().chain(lacks).collect();
         if said.is_empty() {
             return None;
         }
@@ -186,7 +190,8 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Result<Written, Refused> 
     let at = u32::try_from(out.len()).or(Err(Refused::Length))?;
     out[18..26].copy_from_slice(&[&at.to_be_bytes()[..], &[0, 8, 0, 8]].concat());
     out.extend([at + 8, 0].map(u32::to_be_bytes).concat());
-    Ok(Written { bytes: out, unknown, others })
+    let room = doc.stories().any(Story::has_rooms);
+    Ok(Written { bytes: out, unknown, others, room })
 }
 
 /// The header and the footer that the pages have in the file.

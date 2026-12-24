@@ -62,6 +62,7 @@ Its RTF (`core/src/rtf.rs`) is written for the programs of today, and so that Wr
 
 - Tables are RTF tables, with their place, widths, borders, merged cells and fills.
 - Letters are `\ansi` with `\uN` for what that lacks.
+- The space between paragraphs, which WriteNow does not have, is `\sb`, `\sa` and `\contextualspace`, in a document that has any. RTF has none for a table: that above and below it goes to the paragraphs beside it, if they do not have more.
 - The styles are in the style sheet with their formats, what they are based on and which comes next, the character styles among them.
 - A leader is in the tab stop that the tab goes to: RTF has it there, WriteNow in the tab.
 - Text in Symbol and Zapf Dingbats is in fonts with `\fcharset2`, with the codes of Mac OS Roman, as Word writes such text. LibreOffice takes it for the same signs as Word's own way (compared once, both turned into its own format).

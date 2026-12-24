@@ -16,6 +16,7 @@ use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind
 use crate::graphic::Graphic;
 use crate::layout::{Frame, Metrics, Widths, lay_out};
 use crate::place::WindowPlace;
+use crate::rooms;
 use crate::session::ViewKind;
 use crate::style::{self, StyleSheet};
 use crate::unicode::{Coded, Written};
@@ -207,12 +208,19 @@ pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &WindowPlace) -> V
     let styles = style_sheet(&doc.styles, &mut tables);
     let colors_at = out.block(kind::COLORS, &tables.color_table());
     let styles_at = out.coded(kind::STYLES, &styles);
+    let ruled =
+        doc.styles.0.iter().enumerate().filter_map(|(i, s)| Some((i + 1, s.as_ref()?.para.as_ref()?.room)));
+    out.rooms.numbered(styles_at.0, &styles.bytes, ruled);
     let fonts_at = out.coded(kind::FONTS, &tables.font_table());
     let unknown7_at = out.block(kind::UNKNOWN_7, &[0; 8]);
     // What the characters are that Mac OS Roman lacks, in a block that nothing points at: WriteNow leaves
     // it where it is, as it does with the blocks of the document as it was before (UC1).
     for record in std::mem::take(&mut out.unicode).records(usize::MAX) {
-        out.block(kind::UNICODE, &record);
+        out.block(kind::OWN, &record);
+    }
+    // The room between paragraphs, which WriteNow does not have, in another one.
+    for record in std::mem::take(&mut out.rooms).records(usize::MAX) {
+        out.block(kind::OWN, &record);
     }
 
     let mut root = Vec::new();
@@ -262,7 +270,7 @@ mod kind {
     pub const PICTURE: u16 = 14;
     pub const PRINT_RECORD: u16 = 15;
     /// WriteThen's own: "WT".
-    pub const UNICODE: u16 = 0x5754;
+    pub const OWN: u16 = 0x5754;
 }
 
 fn put_u16(v: &mut Vec<u8>, n: u16) {
@@ -290,6 +298,7 @@ fn entry(flags: u32, (offset, len): (u32, u32)) -> Vec<u8> {
 struct Out {
     data: Vec<u8>,
     unicode: Written,
+    rooms: rooms::Written,
 }
 
 impl Out {
@@ -297,13 +306,15 @@ impl Out {
         let mut data = vec![0; 0x30];
         data[..8].copy_from_slice(b"WriteNow");
         data[8..12].copy_from_slice(&[0, 2, 0, 1]);
-        Out { data, unicode: Written::default() }
+        Out { data, unicode: Written::default(), rooms: rooms::Written::default() }
     }
 
-    /// Appends a block with characters that Mac OS Roman may lack.
+    /// Appends a block with characters that Mac OS Roman may lack, and with paragraphs that may have room around
+    /// them.
     fn coded(&mut self, kind: u16, content: &Coded) -> (u32, u32) {
         let at = self.block(kind, &content.bytes);
         self.unicode.note(at.0, &content.bytes, &content.chars);
+        self.rooms.text(at.0, &content.bytes, &content.rooms);
         at
     }
 
@@ -650,6 +661,7 @@ impl<'a> Encoder<'a> {
     /// record. The format records carry on from the text before into the cells and from cell to cell.
     fn table(&mut self, t: &Table, b: &mut TextBlock, tables: &mut Tables) {
         self.ruler(&t.ruler, b);
+        b.text.room(t.ruler.room);
         record(&mut b.text.bytes, record_kind::TABLE, &cell_fields(1, &t.format, &t.rect, tables));
         for cell in &t.cells {
             record(&mut b.text.bytes, record_kind::TABLE, &cell_fields(2, &cell.format, &cell.rect, tables));
@@ -672,7 +684,7 @@ impl<'a> Encoder<'a> {
 
     /// A paragraph format record, where the ruler is not the one before.
     fn ruler(&mut self, wanted: &ParaFormat, b: &mut TextBlock) {
-        if (self.first && self.style != BODY) || *wanted != self.para {
+        if (self.first && self.style != BODY) || !wanted.same_ruler(&self.para) {
             let mut fields = vec![if wanted.style == 0 { self.style } else { wanted.style }];
             fields.extend(para_fields(wanted));
             record(&mut b.text.bytes, 0xfc, &fields);
@@ -760,6 +772,7 @@ impl<'a> Encoder<'a> {
             if let Some(mark) = p.mark.as_ref().filter(|m| **m != self.chars.0) {
                 self.char_record(b, tables, mark, 0, para_style);
             }
+            b.text.room(p.format.room);
             b.text.bytes.push(0x0d);
         }
     }

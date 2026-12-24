@@ -315,14 +315,17 @@ pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
     let mut note = 0;
     let numbers = Numbers::of(&doc.numbering);
     let kept = doc.body.kept_runs();
+    let (gaps, _) = doc.body.gaps();
     for (i, p) in doc.body.paragraphs.iter().enumerate() {
         if let Some(t) = &p.table_before {
             let before = note;
             note += p.table_marks().notes;
             let notes = before.min(doc.footnotes.len())..note.min(doc.footnotes.len());
+            y += gaps[i][0];
             lines.push(ColumnLine {
                 top: y,
                 height: t.height(),
+                gap: gaps[i][0],
                 break_before: p.break_before,
                 kept: kept[i],
                 table: true,
@@ -337,9 +340,12 @@ pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
             let refs = p.text()[line.range.clone()].chars().filter(|&c| c == special::FOOTNOTE).count();
             let notes = note.min(doc.footnotes.len())..(note + refs).min(doc.footnotes.len());
             note += refs;
+            let gap = if k == 0 { gaps[i][1] } else { 0.0 };
+            y += gap;
             lines.push(ColumnLine {
                 top: y,
                 height: line.height,
+                gap,
                 break_before: if k == 0 && p.table_before.is_none() { p.break_before } else { Break::None },
                 kept: kept[i],
                 table: false,
@@ -367,6 +373,9 @@ pub(crate) struct StoryLines<'a> {
     numbers: Numbers,
     /// Each with whether it is its paragraph's last line.
     pub items: Vec<(Item, bool)>,
+    /// The room above each of them, and that below the last one.
+    gaps: Vec<f64>,
+    below: f64,
 }
 
 impl<'a> StoryLines<'a> {
@@ -385,14 +394,18 @@ impl<'a> StoryLines<'a> {
 
     fn new(story: &'a Story, width: Twips, numbers: Numbers, metrics: &'a dyn Metrics) -> StoryLines<'a> {
         let mut items = Vec::new();
+        let mut gaps = Vec::new();
+        let (between, below) = story.gaps();
         for (i, p) in story.paragraphs.iter().enumerate() {
             items.extend(p.table_before.iter().map(|_| (Item::Table(i), false)));
+            gaps.extend(p.table_before.iter().map(|_| between[i][0]));
             let frame = Frame::new(&p.format, width);
             let laid = lay_out_in(p, metrics, &frame, &numbers);
             let count = laid.len();
+            gaps.extend((0..count).map(|k| if k == 0 { between[i][1] } else { 0.0 }));
             items.extend(laid.into_iter().enumerate().map(|(k, line)| (Item::Line(i, line), k + 1 == count)));
         }
-        StoryLines { story, width: width.as_points(), metrics, numbers, items }
+        StoryLines { story, width: width.as_points(), metrics, numbers, items, gaps, below }
     }
 
     /// The rule above the notes, where they go on with this one's `n`-th line at `top`, `shift` points
@@ -410,19 +423,22 @@ impl<'a> StoryLines<'a> {
         Rect { x: left + shift, y: top - RULE_ABOVE_NOTES, width, height: 0.5 }
     }
 
-    pub fn height(&self, item: &Item) -> f64 {
-        match item {
+    /// How high the `n`-th of them is with the room around it.
+    pub fn height(&self, n: usize) -> f64 {
+        let height = match &self.items[n].0 {
             Item::Line(_, line) => line.height,
             Item::Table(p) => self.story.paragraphs[*p].table_before.as_ref().map_or(0.0, |t| t.height()),
-        }
+        };
+        self.gaps[n] + height + if n + 1 == self.items.len() { self.below } else { 0.0 }
     }
 
     pub fn heights(&self) -> Vec<f64> {
-        self.items.iter().map(|(item, _)| self.height(item)).collect()
+        (0..self.items.len()).map(|n| self.height(n)).collect()
     }
 
-    /// Puts one of them at `top`, `shift` points to the right.
+    /// Puts one of them, with the room above it, at `top`, `shift` points to the right.
     pub fn place(&self, out: &mut Placed, part: Part, n: usize, top: f64, shift: f64) {
+        let top = top + self.gaps[n];
         match &self.items[n] {
             (Item::Line(p, line), last) => {
                 out.lines.push(PrintedLine::new(part, (*p, line, *last), top, shift));
@@ -502,7 +518,7 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
                                 rules.push(story.rule_above(n, top, shift));
                             }
                             story.place(&mut placed, Part::Footnote(part.note), n, top, shift);
-                            y += story.height(&story.items[n].0);
+                            y += story.height(n);
                             line += 1;
                         }
                     }
@@ -614,11 +630,11 @@ pub(crate) fn band(
 ) {
     let mut y = 0.0;
     let story = StoryLines::band(story, page, doc, metrics);
-    for (n, (item, _)) in story.items.iter().enumerate() {
-        if y < height {
+    for n in 0..story.items.len() {
+        if y + story.gaps[n] < height {
             story.place(out, part, n, top + y, 0.0);
         }
-        y += story.height(item);
+        y += story.height(n);
     }
 }
 

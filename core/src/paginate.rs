@@ -156,6 +156,8 @@ impl Page {
 pub struct ColumnLine {
     pub top: f64,
     pub height: f64,
+    /// The room above it: between paragraphs, and above the text's first one.
+    pub gap: f64,
     /// The break before the line's paragraph, if the line starts it.
     pub break_before: Break,
     /// The run the line belongs to of those that are kept on one page.
@@ -171,7 +173,16 @@ pub struct ColumnLine {
 impl ColumnLine {
     /// A line without footnote references.
     pub fn plain(top: f64, height: f64, break_before: Break) -> ColumnLine {
-        ColumnLine { top, height, break_before, kept: None, table: false, picture: None, notes: 0..0 }
+        ColumnLine {
+            top,
+            height,
+            gap: 0.0,
+            break_before,
+            kept: None,
+            table: false,
+            picture: None,
+            notes: 0..0,
+        }
     }
 }
 
@@ -193,6 +204,9 @@ impl ColumnLine {
 /// notes or references prints `NOTES_GAP` and its notes below its text, as part of its
 /// stretch. A line taller than the window starts a page, and mostly has it alone (`section`). An
 /// empty column gives one empty page.
+///
+/// The room between two paragraphs is not there where a page or a column starts between them, as Word has it
+/// since 2013; only the text's first page has the room above its first paragraph, if that fits with it.
 pub fn paginate(lines: &[ColumnLine], notes: &[Vec<f64>], frame: &PageFrame) -> Vec<Page> {
     let mut pages: Vec<Page> = Vec::new();
     let runs = runs(lines, frame);
@@ -298,7 +312,10 @@ fn runs(lines: &[ColumnLine], frame: &PageFrame) -> Vec<Option<usize>> {
     let mut out = Vec::with_capacity(lines.len());
     for run in lines.chunk_by(|a, b| a.kept.is_some() && a.kept == b.kept) {
         let from = out.len();
-        let height = |lines: &[ColumnLine]| lines.iter().map(|l| l.height).sum::<f64>();
+        let height = |lines: &[ColumnLine]| {
+            let gaps = lines.iter().skip(1).map(|l| l.gap).sum::<f64>();
+            lines.iter().map(|l| l.height).sum::<f64>() + gaps
+        };
         let tables = run.iter().filter(|l| l.table).map(|l| l.height).fold(0.0, f64::max);
         let room = if tables > 0.0 && tables <= frame.window() { frame.window() } else { frame.room() };
         let solid = |l: &ColumnLine| l.table || l.picture.is_some();
@@ -337,7 +354,13 @@ fn section(
     out: &mut Vec<Page>,
 ) -> Option<usize> {
     let window = frame.window();
-    let origin = lines.get(range.start).map_or(0.0, |l| l.top);
+    let origin = lines.get(range.start).map_or(0.0, |l| {
+        // The first line, with those that are kept with it.
+        let run = runs[range.start].map_or(1, |_| runs.iter().take_while(|&&run| run == runs[0]).count());
+        let last = &lines[(range.start + run - 1).min(range.end - 1)];
+        let first = range.start == 0 && l.gap + last.top + last.height - l.top <= window;
+        if first { l.top - l.gap } else { l.top }
+    });
     let mut boundary = origin + window;
     let mut page = Open::new(range.start, origin, origin);
     // Notes, or their ends, waiting for the next page: the note and its first line left.
@@ -366,6 +389,9 @@ fn section(
     };
     // The page after one that ends at `grid`, from line `first` at `start` on, and where it ends.
     let next = |first: usize, start: f64, grid: f64| {
+        // The room above it may have reached over the end of the page before.
+        let gap = lines.get(first).map_or(0.0, |l| l.gap);
+        let grid = if gap > 0.0 { grid.max(start) } else { grid };
         let grid = if grid + window - start > frame.room() { start } else { grid };
         (Open::new(first, start, grid), grid + window)
     };
@@ -392,7 +418,7 @@ fn section(
             }
             // A page whose notes leave no room for the line has them alone (P18 huge).
             if i > page.first || !page.notes.is_empty() {
-                finish(&page, i, line.top, out);
+                finish(&page, i, line.top - line.gap, out);
                 (page, boundary) = next(i, line.top, boundary - page.used);
                 page.place_waiting(&mut pending, heights, boundary - line.top);
                 continue;
@@ -610,6 +636,7 @@ mod tests {
             lines.push(ColumnLine {
                 top: y,
                 height,
+                gap: 0.0,
                 break_before: Break::None,
                 kept: None,
                 table: false,

@@ -129,7 +129,7 @@ impl<M: Metrics> Session<M> {
                 let story = self.now(home);
                 let table = story.paragraphs[p].table_before.as_deref().expect("a table");
                 let cell = f64::from(table.cells[c].rect.top) + crate::table::INSET;
-                self.layout_of(home.into()).tops[p] - table.height() + cell
+                self.layout_of(home.into()).table_top(p, table) + cell
             }
             _ => 0.0,
         }

@@ -111,7 +111,7 @@ mod tests {
 
     use super::*;
     use crate::document::{Break, Paragraph, Position};
-    use crate::format::{Alignment, CharFormat, LineSpacing};
+    use crate::format::{Alignment, CharFormat, LineSpacing, Room};
     use crate::graphic::Graphic;
     use crate::units::Twips;
 
@@ -149,7 +149,14 @@ mod tests {
             1 => LineSpacing::Fixed(Twips::points(n.below(90) as i32 + 6)),
             _ => ParaFormat::default().line_spacing,
         };
-        let format = ParaFormat { alignment, line_spacing, ..ParaFormat::default() };
+        let mut some = || match n.below(20) {
+            0..13 => 0,
+            13..19 => n.below(20) as i32,
+            _ => n.below(900) as i32,
+        };
+        let (above, below) = (Twips::points(some()), Twips::points(some()));
+        let room = Room { above, below, none_between: n.one_in(6) };
+        let format = ParaFormat { alignment, line_spacing, room, ..ParaFormat::default() };
         Paragraph::new(&"word ".repeat(words), CharFormat { size, ..CharFormat::default() }, format)
     }
 

@@ -7,10 +7,12 @@ use std::ops::{Deref, DerefMut, Range, RangeInclusive};
 use std::sync::{Arc, OnceLock};
 
 use crate::cluster;
-use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb};
+use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Room};
 use crate::graphic::Graphic;
 use crate::paginate::PageFrame;
 use crate::print::Part;
+use crate::rooms;
+use crate::style::{self, StyleSheet};
 use crate::units::Twips;
 
 /// A stretch of text with one character format. `len` counts bytes of the paragraph's UTF-8 text.
@@ -1266,6 +1268,31 @@ impl Story {
         }
     }
 
+    /// Whether there is room between any of its paragraphs, or of those of its tables.
+    pub(crate) fn has_rooms(&self) -> bool {
+        let some = |f: &ParaFormat| f.room != Room::default();
+        self.paragraphs.iter().any(|p| {
+            let cells = |t: &Table| t.cells.iter().any(|c| c.story.has_rooms());
+            some(&p.format) || p.table_before.as_deref().is_some_and(|t| some(&t.ruler) || cells(t))
+        })
+    }
+
+    /// The room above each paragraph's table and above its first line, and that below the last paragraph, in
+    /// points. A table has room around it as a paragraph has, by its own ruler.
+    pub fn gaps(&self) -> (Vec<[f64; 2]>, f64) {
+        let mut upper: Option<&ParaFormat> = None;
+        let mut above = |lower| match upper.replace(lower) {
+            Some(upper) => Room::between(upper, lower),
+            None => Room::points(lower.room.above),
+        };
+        let gaps = self.paragraphs.iter().map(|p| {
+            let table = p.table_before.as_deref().map_or(0.0, |t| above(&t.ruler));
+            [table, above(&p.format)]
+        });
+        let gaps = gaps.collect();
+        (gaps, upper.map_or(0.0, |last| Room::points(last.room.below)))
+    }
+
     /// The run each paragraph belongs to of those that stay on one page: kept paragraphs next to each other,
     /// and a table with the paragraph after it, which is a run of its own (P20 low, edge, newpair) unless that
     /// paragraph is kept with the ones beside it (lowkept, edgekept).
@@ -1500,6 +1527,48 @@ impl Document {
         if self.footnotes.len() < marks.notes {
             self.footnotes.resize(marks.notes, Story::default());
         }
+    }
+
+    /// Gives paragraphs that were added in WriteNow the room of the one above, as Return does, or that of their
+    /// style where the one above has another.
+    pub(crate) fn give_new_rooms(&mut self) {
+        fn give(story: &mut Story, own: u8, styles: &StyleSheet) {
+            let mut above: Option<(u8, Room)> = None;
+            for p in &mut story.paragraphs {
+                if let Some(table) = p.table_before.as_deref_mut() {
+                    if table.ruler.room == rooms::UNKNOWN {
+                        table.ruler.room = Room::default();
+                    }
+                    table.cells.iter_mut().for_each(|cell| give(&mut cell.story, style::TABLE, styles));
+                }
+                if p.format.room == rooms::UNKNOWN {
+                    let number = if p.format.style == 0 { own } else { p.format.style };
+                    let styled = || styles.get(number)?.para.as_ref().map(|para| para.room);
+                    let same = above.filter(|(style, _)| *style == p.format.style).map(|(_, room)| room);
+                    p.format.room = same.or_else(styled).unwrap_or_default();
+                }
+                above = Some((p.format.style, p.format.room));
+            }
+        }
+        let bands = [(&mut self.headers, style::HEADER), (&mut self.footers, style::FOOTER)];
+        let notes = [(&mut self.footnotes, style::FOOTNOTE)];
+        for (stories, own) in bands.into_iter().chain(notes) {
+            stories.iter_mut().for_each(|story| give(story, own, &self.styles));
+        }
+        give(&mut self.body, style::BODY, &self.styles);
+    }
+
+    /// The main text, the headers, the footers and the footnotes.
+    pub(crate) fn stories(&self) -> impl Iterator<Item = &Story> {
+        let others = self.headers.iter().chain(&self.footers).chain(&self.footnotes);
+        std::iter::once(&self.body).chain(others)
+    }
+
+    /// Whether there is room between any of its paragraphs, or a style gives some.
+    pub fn has_rooms(&self) -> bool {
+        let styled = self.styles.0.iter().flatten().filter_map(|s| s.para.as_ref());
+        styled.map(|para| para.room).any(|room| room != Room::default())
+            || self.stories().any(Story::has_rooms)
     }
 
     /// Its pictures, in all its stories.

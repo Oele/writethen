@@ -23,6 +23,7 @@ pub mod preview;
 pub mod print;
 #[cfg(test)]
 mod random;
+mod rooms;
 pub mod rtf;
 pub mod rtf_read;
 pub mod ruler;

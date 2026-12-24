@@ -1,7 +1,7 @@
 //! A style's definition in words, as the style dialogs and Edit/Delete Style show it
 //! (spec/dialogs.md, "The definition in words"; experiments ST6 and ST7).
 
-use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind, Underline};
+use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Room, TabKind, Underline};
 use crate::session::palette;
 use crate::style::affects;
 use crate::units::Twips;
@@ -114,6 +114,15 @@ impl Definition<'_> {
                 LineSpacing::Flexible(h) => (h, "Flexible"),
             };
             lines.push(self.say(&format!("Line spacing = {} pt. {kind}", rounded(height.as_points()))));
+            // WriteThen's own, so only where there is any.
+            if p.room != Room::default() {
+                let [above, below] = [p.room.above, p.room.below].map(|room| rounded(room.as_points()));
+                lines.push(self.say(&format!("Space above = {above} pt.")));
+                lines.push(self.say(&format!("Space below = {below} pt.")));
+                if p.room.none_between {
+                    lines.push(format!("  {}", self.say("(none in the same style)")));
+                }
+            }
         }
         if sets(affects::TABS) {
             let tabs: Vec<String> = p

@@ -553,7 +553,7 @@ pub enum StyleCommand {
 /// Where the text of a table's cell begins in the story that the table stands in, above its paragraph `p`.
 fn cell_corner(table: &crate::document::Table, c: usize, layout: &Layout, p: usize) -> (f64, f64) {
     let r = table.cells[c].rect;
-    let (left, top) = (table.left(layout.width), layout.tops[p] - table.height());
+    let (left, top) = (table.left(layout.width), layout.table_top(p, table));
     (left + f64::from(r.left) + crate::table::INSET, top + f64::from(r.top) + crate::table::INSET)
 }
 
@@ -579,13 +579,14 @@ impl<M: Metrics> Session<M> {
 
     /// A session on a document, with the insertion point at the start of its main text.
     pub fn open(mut document: Document, metrics: M) -> Session<M> {
+        let roomy = document.has_rooms();
         let start = Position::new(0, 0);
         let mut story = std::mem::take(&mut document.body);
         if story.paragraphs.is_empty() {
             story = Story::default();
         }
         let paper = document.paper;
-        Session {
+        let mut session = Session {
             story,
             selection: Selection::caret(start),
             click: Click { unit: Unit::Char, from: start, to: start },
@@ -651,7 +652,11 @@ impl<M: Metrics> Session<M> {
             main_selection: Selection::caret(start),
             main_part: Part::Body,
             main_scroll: opening_scroll(&paper),
+        };
+        if roomy {
+            session.make_room();
         }
+        session
     }
 
     /// File ▸ Page Setup's settings.
@@ -4650,6 +4655,25 @@ impl<M: Metrics> Session<M> {
         self.typing_open = true;
     }
 
+    /// Makes rows, header and footer higher where their text does not fit with the room between its paragraphs:
+    /// WriteNow, which does not know of it, may have made them as high as the text needs without (UC2 header).
+    fn make_room(&mut self) {
+        let others =
+            self.rest.headers.iter_mut().chain(&mut self.rest.footers).chain(&mut self.rest.footnotes);
+        let tables = others.chain([&mut self.story]).flat_map(|story| &mut story.paragraphs);
+        for t in tables.filter_map(|p| p.table_before.as_deref_mut()) {
+            if t.cells.iter().any(|cell| cell.story.has_rooms()) {
+                crate::table::refit(t, &self.metrics, &[]);
+            }
+        }
+        let [header, footer] =
+            [&self.rest.headers, &self.rest.footers].map(|s| s.iter().any(Story::has_rooms));
+        let before = self.paper;
+        self.fit_bands(header, footer);
+        self.paper.header = self.paper.header.max(before.header);
+        self.paper.footer = self.paper.footer.max(before.footer);
+    }
+
     /// Makes the headers' band, the footers' or both as high as the highest of them, one point more than
     /// its lines (V3: 97 points for six lines of Geneva 12), also lower than before (HB1; ST8 editgrown:
     /// Body Style of 24 points and then of 10 left them at 65 points), unless Page Setup sets their
@@ -4877,7 +4901,7 @@ impl<M: Metrics> Session<M> {
     fn cell_selection(&self, view: &mut crate::view::View, story: &Story, layout: &Layout) {
         let Part::Cell(_, p, c) = self.target else { return };
         let table = story.paragraphs[p].table_before.as_deref().expect("a table");
-        let (left, top) = (table.left(layout.width), layout.tops[p] - table.height());
+        let (left, top) = (table.left(layout.width), layout.table_top(p, table));
         // Chosen cells other than the one being typed in show inverted inside their lines, 3 pixels in
         // from the cell's edges, and the insertion point does not show (T3c: after Insert Table, a drag
         // across cells, tool 2).
@@ -6040,7 +6064,7 @@ impl<M: Metrics> Session<M> {
         let layout = self.layout_of(home.into());
         story.paragraphs.iter().enumerate().find_map(|(p, paragraph)| {
             let table = paragraph.table_before.as_deref()?;
-            let (left, top) = (table.left(layout.width), layout.tops[p] - table.height());
+            let (left, top) = (table.left(layout.width), layout.table_top(p, table));
             // On the line between two cells it is the one at the right (T18 cellsbody).
             table
                 .cells
@@ -6922,7 +6946,8 @@ fn follow_para(p: &ParaFormat, was: &ParaFormat, now: &ParaFormat) -> ParaFormat
             ParaFormat { $($field: if p.$field == was.$field { now.$field.clone() } else { p.$field.clone() },)* style: p.style }
         };
     }
-    follow!(left_margin, first_line, right_margin, alignment, line_spacing, tabs)
+    let room = p.room.follow(&was.room, &now.room);
+    ParaFormat { room, ..follow!(left_margin, first_line, right_margin, alignment, line_spacing, tabs, room) }
 }
 
 /// A story from another document in this one's styles: `from` and `to` are the documents' style

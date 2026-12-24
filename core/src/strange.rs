@@ -2,7 +2,7 @@
 //! one: for the tests, and for the example `wndamage`, which has this file too.
 
 use super::document::{Document, Story};
-use super::format::{LineSpacing, ParaFormat, Tab, TabKind};
+use super::format::{LineSpacing, ParaFormat, Room, Tab, TabKind};
 use super::layout::ScreenMetrics;
 use super::session::{Session, StyleCommand, ViewKind};
 use super::units::Twips;
@@ -28,7 +28,7 @@ fn stories(doc: &mut Document) -> Vec<&mut Story> {
 }
 
 fn strange_ruler(ruler: &mut ParaFormat, below: Below) {
-    match below(5) {
+    match below(6) {
         0 => ruler.left_margin = length(below),
         1 => ruler.right_margin = length(below),
         2 => (ruler.left_margin, ruler.first_line) = (length(below), length(below)),
@@ -38,6 +38,7 @@ fn strange_ruler(ruler: &mut ParaFormat, below: Below) {
             let kinds = [TabKind::Left, TabKind::Center, TabKind::Right, TabKind::Decimal, TabKind::Right];
             ruler.tabs = kinds.map(|kind| Tab { position, kind }).to_vec();
         }
+        4 => ruler.room = Room { above: length(below), below: length(below), none_between: below(3) == 0 },
         _ => {
             let height = length(below);
             ruler.line_spacing = match below(2) {

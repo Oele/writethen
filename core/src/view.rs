@@ -246,7 +246,7 @@ fn highlight(story: &Story, layout: &Layout, selection: &Selection) -> Vec<Rect>
     for p in start.paragraph..=end.paragraph {
         if let Some(table) = story.paragraphs[p].table_before.as_deref().filter(|_| p > start.paragraph) {
             let left = table.left(layout.width);
-            let (y, height) = (layout.tops[p] - table.height(), table.height());
+            let (y, height) = (layout.table_top(p, table), table.height());
             let right = left + f64::from(table.rect.right);
             out.push(Rect { x: 0.0, y, width: left, height });
             out.push(Rect { x: right, y, width: layout.width - right, height });
@@ -521,7 +521,7 @@ fn tables(
     let Some((metrics, numbers)) = metrics else { return };
     for (p, paragraph) in story.paragraphs.iter().enumerate() {
         let Some(table) = &paragraph.table_before else { continue };
-        let (x, y) = (table.left(layout.width), layout.tops[p] - table.height());
+        let (x, y) = (table.left(layout.width), layout.table_top(p, table));
         if !within.contains(&y) {
             continue;
         }
