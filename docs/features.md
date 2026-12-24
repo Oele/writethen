@@ -161,7 +161,7 @@ The commands for styles are under Styles.
 |---|---|---|---|
 | Inserting a QuickDraw picture (PICT) | yes | yes | |
 | Inserting a picture of today (PNG, JPEG and others) | yes | yes | |
-| Everything in a QuickDraw picture drawn | part | part | Text in a picture and QuickTime images are left out. |
+| Everything in a QuickDraw picture drawn | part | part | Its text too, in today's fonts, and QuickTime's JPEG images. For other QuickTime images the words show that the picture has in their stead. |
 | Pasting a picture from another program | yes | yes | |
 | Copying a picture to another program | part | part | Only inside RTF, as a QuickDraw picture. |
 | Choosing a picture and scaling it by its corner | yes | yes | |

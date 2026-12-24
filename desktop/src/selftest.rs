@@ -851,11 +851,50 @@ impl Test {
         );
         let undo = "writethen.act((s) => { for (let k = 0; k < 9 && s.call('changed'); k++) s.call('revert'); }), writethen.session.call('changed')";
         self.page(window, "Revert to Saved", undo, json!(0)).await;
+        self.picture_text(window).await;
+        self.page(window, "Revert to Saved again", undo, json!(0)).await;
         self.menu(window, "File", "Print Preview").await;
         self.page(window, "Print Preview", "!document.getElementById('preview').hidden", json!(true)).await;
         self.picture("preview").await;
         self.press(&["Return"]).await;
         self.page(window, "and back", "document.getElementById('preview').hidden", json!(true)).await;
+    }
+
+    /// The text of a QuickDraw picture is on the paper: a word that a white rectangle goes over but for its
+    /// first letter, and one turned to white on black (spec/pictures.md).
+    async fn picture_text(&self, window: &Rc<Window>) {
+        let words = |words: &[i16]| words.iter().flat_map(|n| n.to_be_bytes()).collect::<Vec<u8>>();
+        let says = |y, x| [&[0x28][..], &words(&[y, x]), &[6], b"HHHHHH"].concat();
+        let pict = [vec![0; 512], words(&[0, 0, 0, 80, 160]), vec![0x11, 1, 0x0d], words(&[24])];
+        let first = [says(30, 10), vec![0x32], words(&[8, 30, 34, 160])];
+        let second = [says(70, 10), vec![0x33], words(&[48, 0, 76, 160]), vec![0xff]];
+        let file = self.folder.join("words.pict");
+        fs::write(&file, [pict.concat(), first.concat(), second.concat()].concat()).unwrap();
+        window.run("writethen.act((s) => s.say('key', 'alt+Up')), 1").await.unwrap();
+        self.drag(window, &[&file]).await;
+        let place = "writethen.session.json('print_json').pages[0].lines.flatMap((l) => l.pieces.filter((p) => p.graphic).map((p) => [p.x, l.top + l.baseline - 80]))";
+        self.page(window, "a picture with text", &format!("{place}.length"), json!(1)).await;
+        self.picture("picture-text").await;
+        let place = window.run(place).await.unwrap_or_default();
+        let at = |n: usize| place[0][n].as_f64().unwrap_or_default() as i32;
+        self.printed(window, "words-printed").await;
+        let page = gdk_pixbuf::Pixbuf::from_file(self.folder.join("words-printed.png")).expect("the page");
+        let (bytes, row, each) =
+            (page.read_pixel_bytes(), page.rowstride() as usize, page.n_channels() as usize);
+        // How much of a rectangle of the picture is dark.
+        let dark = |[x, y, width, height]: [i32; 4]| {
+            let dots = (0..width * height).map(|n| (at(0) + x + n % width, at(1) + y + n / width));
+            let dark = dots.filter(|&(x, y)| bytes[y as usize * row + x as usize * each] < 128).count();
+            dark as f64 / f64::from(width * height)
+        };
+        let inks = [[8, 10, 20, 24], [32, 10, 100, 24], [135, 50, 20, 20], [10, 52, 60, 18]].map(dark);
+        self.expect(
+            (0.1..0.9).contains(&inks[0])
+                && inks[1] == 0.0
+                && inks[2] == 1.0
+                && (0.4..0.95).contains(&inks[3]),
+            &format!("a letter, nothing, black, and white letters on black are printed: {inks:?}"),
+        );
     }
 
     async fn appearance(&self, window: &Window) {
