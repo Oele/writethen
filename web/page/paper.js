@@ -5,6 +5,14 @@ const SVG = "http://www.w3.org/2000/svg";
 const files = new WeakMap();
 const ruler = document.createElement("canvas").getContext("2d");
 let clips = 0;
+/** What has been measured. */
+const measured = new Map();
+function kept(key, measure) {
+  if (!measured.has(key)) measured.set(key, measure());
+  return measured.get(key);
+}
+/** Texts of which each character is a letter that stands by itself, after the one before it. */
+const ONE_BY_ONE = /^[ -\u{2ff}\u{370}-\u{482}\u{48a}-\u{58f}\u{1e00}-\u{200a}\u{2010}-\u{2027}\u{2030}-\u{205e}\u{2070}-\u{20cf}\u{2100}-\u{3029}\u{3030}-\u{3098}\u{309b}-\u{9fff}\u{ac00}-\u{d7a3}\u{f900}-\u{fb06}\u{ff01}-\u{ff9d}]*$/u;
 
 /** Stands in for a canvas's context where draw.js draws a printed page; `sheet` is what it makes. What SVG might show
     otherwise than a canvas is an error: a property or a method that is not here, and drawing that inverts what is there. */
@@ -91,10 +99,39 @@ export class Paper {
     this.#add("rect", { x, y, width, height, fill: this.fillStyle });
   }
 
-  #text(textContent, x, y, look) {
-    const text = Object.assign(this.#add("text", { x, y, ...look }), { textContent });
+  /** Puts down a word at a time, each with the spaces after it: a browser rounds how wide letters are a little, and
+      on paper otherwise than on a canvas, which makes a point in a line. */
+  #text(all, x, y, look) {
     const { font, letterSpacing, fontKerning } = this;
-    Object.assign(text.style, { font, letterSpacing, fontKerning, fontVariantLigatures: "none", whiteSpace: "pre" });
+    const [words, apart] = ONE_BY_ONE.test(all) ? [all.match(/ *[^ ]+ *| +/g) ?? [], this.#rounds()] : [[all]];
+    for (const textContent of words) {
+      const places = [];
+      for (const letter of textContent) {
+        places.push(+x.toFixed(3));
+        x += this.#width(letter);
+      }
+      const text = Object.assign(this.#add("text", { x: apart ? places.join(" ") : places[0], y, ...look }), { textContent });
+      Object.assign(text.style, { font, letterSpacing, fontKerning, fontVariantLigatures: "none", whiteSpace: "pre" });
+    }
+  }
+  /** How wide a letter is, with its spacing not rounded as Firefox does. */
+  #width(letter) {
+    const wide = kept(`${this.font}/${letter}`, () => {
+      ruler.letterSpacing = "0px";
+      return Object.assign(ruler, { font: this.font, textRendering: this.textRendering }).measureText(letter).width;
+    });
+    return wide + parseFloat(this.letterSpacing);
+  }
+  /** Whether the browser rounds how wide the font's letters are to whole pixels, as it may on a screen of few: it does
+      so on paper too, but otherwise, and in a long word that shows. Then each letter is told its place. */
+  #rounds() {
+    const sized = (size) => this.font.replace(/[\d.]+(?=px)/, size);
+    return kept(sized(""), () => {
+      Object.assign(ruler, { letterSpacing: "0px", textRendering: this.textRendering });
+      const width = (letter, size) => Object.assign(ruler, { font: sized(size) }).measureText(letter).width;
+      return [..."iamW0"].some((letter) =>
+        [8, 9, 10, 11, 12, 13].some((size) => Math.abs(width(letter, size) - width(letter, 1000) * size / 1000) > 0.05));
+    });
   }
   fillText(text, x, y) {
     this.#text(text, x, y, { fill: this.fillStyle });

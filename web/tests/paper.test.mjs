@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { asProgram } from "./menus.mjs";
-import { becomes, pageTest, png } from "./page.mjs";
+import { WEBKIT, becomes, pageTest, png } from "./page.mjs";
+import { texts } from "./pdf.mjs";
 
 /** Without the worker that keeps the page for later: a program has none, and `printing` may not see what goes through it. */
 const PROGRAM = { worker: "block" };
@@ -38,6 +39,12 @@ const insert = async (tab, name, content, count) => {
   await tab.choose("#insert-file", name, content);
   await becomes("the picture", async () => (await tab.view()).lines.flatMap((line) => line.pieces.filter((p) => p.graphic)).length, count);
 };
+/** A picture that is not for SVG: a letter, and a rectangle that inverts it. */
+function inverted() {
+  const words = (...list) => list.flatMap((n) => [n >> 8, n & 255]);
+  const picture = [...words(0, 0, 40, 60), 0x11, 1, 0x28, ...words(30, 10), 1, 0x48, 0x33, ...words(10, 0, 40, 60), 0xff];
+  return Buffer.from([...new Array(512).fill(0), ...words(picture.length + 2), ...picture]);
+}
 const act = ({ page }, script, given) => page.evaluate(`writethen.act((s) => (${script})(s, ${JSON.stringify(given)}))`);
 
 pageTest("a program that prints for itself gets the text of the pages", async (tab) => {
@@ -108,13 +115,86 @@ pageTest("it looks there as on a canvas", async (tab) => {
 
 pageTest("a page that SVG might show otherwise is a picture", async (tab) => {
   await asProgram(tab);
-  const words = (...list) => list.flatMap((n) => [n >> 8, n & 255]);
-  // A letter, and a rectangle that is inverted.
-  const picture = [...words(0, 0, 40, 60), 0x11, 1, 0x28, ...words(30, 10), 1, 0x48, 0x33, ...words(10, 0, 40, 60), 0xff];
   await tab.type("One");
   await tab.press("⇧⌘b");
-  await insert(tab, "inverted", Buffer.from([...new Array(512).fill(0), ...words(picture.length + 2), ...picture]), 1);
+  await insert(tab, "inverted", inverted(), 1);
   await printing(tab, async () => {
     assert.deepEqual((await pages(tab)).map(({ is, size }) => [is, ...size]), [["svg", ...SHEET], ["img", ...SHEET]]);
   });
 }, PROGRAM);
+
+// Only Chromium makes a PDF here.
+pageTest("a browser prints text as text, each word where it belongs", async (tab) => {
+  const { page } = tab;
+  await act(tab, `(s) => {
+    s.setPageSetup({ ...s.pageSetup(), paperWidth: 842, paperHeight: 595, scale: 75 });
+    s.call("ruler_align", 1, 0);
+    // The last one comes with the page.
+    for (const [font, size] of [["Geneva", 12], ["Times", 14], ["Courier", 9], ["Helvetica", 24], ["WriteThen Classic", 12]]) {
+      s.say("font", font);
+      s.call("size", size);
+      for (const style of [0, 1, 2]) s.call("style", style), s.say("type", "Seven AVATo wizards mix a potion of jade for the affine king. ".repeat(3)), s.call("style", 0);
+      s.say("type", "\\r");
+    }
+    s.call("insert", 2);
+  }`);
+  await insert(tab, "inverted", inverted(), 1);
+  await page.evaluate(() => (window.print = () => (window.printed = true)));
+  await tab.press("⌘p");
+  await page.waitForFunction(() => window.printed);
+  const wanted = await page.evaluate(async () => {
+    const { textFont } = await import("./core.js");
+    const { pages, scale } = writethen.session.json("print_json");
+    const c = Object.assign(document.createElement("canvas").getContext("2d"), { fontKerning: "none", textRendering: "optimizeSpeed" });
+    return pages.map(({ lines }) => lines.flatMap(({ top, baseline, pieces }) => pieces.filter((p) => p.text?.trim()).flatMap((p) => {
+      c.font = textFont(p.font, p.size, p.style);
+      // Each part of a piece has its own place, and how much wider its characters are laid out.
+      return (p.words ?? [[0, 0, 0]]).flatMap(([from, x, spread], n, all) => {
+        c.letterSpacing = `${spread}px`;
+        const text = p.text.slice(from, all[n + 1]?.[0]);
+        return Array.from(text.matchAll(/[^ ]+/g), ({ 0: word, index }) => (
+          { word, x: ((p.x + x + c.measureText(text.slice(0, index)).width) * scale) / 100, y: ((top + baseline) * scale) / 100 }));
+      });
+    })));
+  });
+  await page.emulateMedia({ media: "print" });
+  assert.deepEqual((await pages(tab)).map(({ is }) => is), [...wanted.slice(1).map(() => "svg"), "img"], "all text but for the last page");
+  await page.emulateMedia({ media: null });
+  const print = (pageRanges) => page.pdf({ preferCSSPageSize: true, pageRanges });
+  for (const [n, words] of wanted.slice(0, -1).entries()) {
+    const file = await print(`${n + 1}`);
+    assert.match(file.toString("latin1"), /\/MediaBox\s*\[\s*0 0 (841|842)\.?\d* (594|595)\.?\d*\s*\]/);
+    if (n === 0) assert.ok(file.includes("WriteThenClassic"), "a font that the page has loaded");
+    const seen = texts(file);
+    const missing = words.filter(({ x, y }) => !seen.some((there) => Math.abs(there.x - x) < 0.3 && Math.abs(there.y - y) < 0.05));
+    assert.deepEqual(missing.slice(0, 3), [], `page ${n + 1}: ${missing.length} of ${words.length} words are not where they belong`);
+    assert.ok(words.length > 100 || n > 0);
+  }
+  await assert.rejects(print(`${wanted.length + 1}`), "no page too many");
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  assert.equal(await page.locator("#print > *").count(), 0);
+}, { skip: WEBKIT });
+
+pageTest("where the screen rounds how wide letters are, each has its place on paper", async ({ page }) => {
+  const places = () => page.evaluate(async () => {
+    const { Paper } = await import("./paper.js");
+    const paper = Object.assign(new Paper(200, 100), { font: "10px monospace", letterSpacing: "0.5px" });
+    paper.fillText("Two words", 7, 20);
+    return Array.from(paper.sheet.querySelectorAll("text"), (text) => [text.textContent, text.getAttribute("x")]);
+  });
+  // As a browser does it for a screen with few pixels.
+  await page.addInitScript(() => {
+    const { measureText } = CanvasRenderingContext2D.prototype;
+    if (location.hash) CanvasRenderingContext2D.prototype.measureText = function (text) {
+      const { width } = measureText.call(this, text);
+      return parseFloat(this.font) < 50 ? { width: 7 * text.length } : { width };
+    };
+  });
+  await page.reload();
+  const [[one, first], [two, second]] = await places();
+  assert.deepEqual([one, two, first], ["Two ", "words", "7"]);
+  assert.ok(Math.abs(second - 33) < 1, `${second}`);
+  await page.goto(`${page.url()}#rounded`);
+  await page.reload();
+  assert.deepEqual(await places(), [["Two ", "7 14.5 22 29.5"], ["words", "37 44.5 52 59.5 67"]]);
+});

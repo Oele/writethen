@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { inflateSync } from "node:zlib";
 import { WEBKIT, pageTest } from "./page.mjs";
+import { texts } from "./pdf.mjs";
 
 /** The page in a program that prints one sheet at a time (web/page/host.js). `print` prints with the key for it: `use`
     gets what the program is asked, and a function for the PDF of a sheet. */
@@ -27,34 +27,6 @@ async function inProgram(tab) {
       await page.waitForFunction(() => !document.getElementById("print").firstChild && document.getElementById("printing").hidden);
     },
   };
-}
-
-/** Where a PDF puts texts, in points from the upper left corner of the paper, and how large its letters are. */
-function texts(pdf) {
-  const [, , , height] = /\/MediaBox\s*\[([^\]]*)\]/.exec(pdf.toString("latin1"))[1].trim().split(/\s+/).map(Number);
-  const found = [];
-  for (let from = 0; (from = pdf.indexOf("stream\n", from)) >= 0; from = pdf.indexOf("endstream", from) + 9) {
-    let content = pdf.subarray(from + 7, pdf.indexOf("endstream", from));
-    try { content = inflateSync(content); } catch { continue; }
-    if (!content.includes(" Tf")) continue;
-    const times = ([a, b, c, d, e, f], [A, B, C, D, E, F]) =>
-      [a * A + b * C, a * B + b * D, c * A + d * C, c * B + d * D, e * A + f * C + E, e * B + f * D + F];
-    let [matrix, size, numbers] = [[1, 0, 0, 1, 0, 0], 0, []];
-    const kept = [];
-    for (const word of content.toString("latin1").split(/\s+/)) {
-      if (!Number.isNaN(+word)) { numbers.push(+word); continue; }
-      if (word === "q") kept.push(matrix);
-      if (word === "Q") matrix = kept.pop();
-      if (word === "cm") matrix = times(numbers, matrix);
-      if (word === "Tf") size = numbers.at(-1);
-      if (word === "Tm") {
-        const [across, , , , x, y] = times(numbers, matrix);
-        found.push({ x, y: height - y, size: size * across });
-      }
-      numbers = [];
-    }
-  }
-  return found;
 }
 
 // Only WebView2 prints so, and only Chromium makes a PDF here.

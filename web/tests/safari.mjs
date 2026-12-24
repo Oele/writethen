@@ -426,6 +426,58 @@ try {
       await becomes("a PNG file on the clipboard", () => kinds().includes("PNGf"), true);
     }
   });
+  await step("the pages for the printer", async () => {
+    await anew();
+    await choose("insert-file", "black.png", BLACK);
+    await becomes("the picture", () => there(() => window.writethen.view.lines.some(({ pieces }) => pieces.some((p) => p.graphic))), true);
+    const lines = await there(() => {
+      window.writethen.act((s) => {
+        for (const font of ["Geneva", "Times", "Helvetica", "Courier", "Chicago", "New York"]) {
+          s.say("font", font);
+          for (const style of [0, 1, 2, 4]) s.call("style", style), s.say("type", "Seven AVATo wizards, affine. "), s.call("style", 0);
+        }
+        s.call("insert", 2);
+        s.say("type", "The last page");
+      });
+      window.print = () => (window.printed = true);
+      return window.writethen.session.json("print_json").pages.map(({ lines }) => lines.length);
+    });
+    assert.equal(lines.length, 2);
+    await menu("File", "Print…");
+    await becomes("the pages", () => there(() => !!window.printed), true);
+    const made = await there(() => {
+      const box = document.getElementById("print");
+      const pages = [...box.querySelectorAll(":scope > :not(style)")];
+      Object.assign(box.style, { display: "block", position: "fixed", inset: 0, zIndex: 99, overflow: "auto", background: "#fff" });
+      const words = [...pages[0].querySelectorAll("text")].map((word) => {
+        const { a, e, f } = word.getCTM();
+        const x = e + a * parseFloat(word.getAttribute("x"));
+        return { x, end: x + a * word.getComputedTextLength(), y: f + a * word.getAttribute("y") };
+      });
+      // How many pixels a word ends from where the next one on the line begins.
+      const off = words.slice(1).flatMap((word, n) => (word.y === words[n].y && word.x > words[n].x ? [Math.abs(word.x - words[n].end)] : []));
+      return { are: pages.map((page) => page.localName), words: words.length, off: Math.max(...off) };
+    });
+    await picture("printed");
+    await there(() => (document.getElementById("print").style = ""));
+    console.log(`       ${JSON.stringify(made)}`);
+    assert.deepEqual(made.are, ["svg", "svg"], "text, and no pictures of it");
+    assert.ok(made.words > 60 && made.off < 1, "each word is as wide as it was laid out");
+    let file;
+    try {
+      const paper = { page: { width: 21.59, height: 27.94 }, margin: { top: 0, bottom: 0, left: 0, right: 0 }, shrinkToFit: false };
+      file = Buffer.from(await ask("POST", "/print", paper), "base64");
+    } catch (error) {
+      if (error instanceof Silent) throw error;
+      return `right on the screen, but this driver does not print: ${error.message}`;
+    } finally {
+      await there(() => void window.dispatchEvent(new Event("afterprint")));
+    }
+    writeFileSync(`${OUT}printed.pdf`, file);
+    const inside = file.toString("latin1");
+    assert.equal(inside.match(/\/Type\s*\/Page\b/g)?.length, 2, "pages");
+    assert.match(inside, /\/FontFile|\/FontDescriptor/, "letters");
+  });
   const kept = async () => {
     await anew();
     await type("Not saved");

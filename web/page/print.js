@@ -15,7 +15,7 @@ function pageCanvas(session, { paper: [width, height] }, page, scale, whole = Ma
   return canvas;
 }
 
-/** One as SVG, with real text; or null if it has something that is for a canvas only. */
+/** One as SVG, with real text; or null if it has something that is for a canvas only, or that this browser cannot do. */
 async function pageSheet(session, { paper }, page) {
   const drawn = new Paper(...paper);
   try {
@@ -42,6 +42,8 @@ async function pageImage(session, printed, page) {
 const AT_ONCE = 4;
 /** After so many milliseconds the page says that it is at work. */
 const LONG = 500;
+/** So many milliseconds at a time the page may be deaf. */
+const BRIEF = 50;
 
 /** Tells how many pages are ready, if they take long: `begins` is for so many, `ready` for each of them. */
 function atWork() {
@@ -61,8 +63,9 @@ function atWork() {
   };
 }
 
-/** Prints through the browser, with every page a picture as large as the paper; or through the program round the page,
-    with real text. One that prints a sheet at a time gets it drawn while it prints, which leaves text a text too. */
+/** Prints through the browser or the program round the page. Each page is SVG as large as the paper, so that text is
+    text there too, or else a picture. A program that prints a sheet at a time gets a canvas that is drawn while it
+    prints, which leaves text a text too. */
 export async function printDocument(session) {
   const printed = session.json("print_json");
   const size = printed.paper.map((n) => (n * printed.scale) / 100);
@@ -94,11 +97,16 @@ export async function printDocument(session) {
   }
   const pages = printed.pages.map(() => null);
   let next = 0;
+  let since = performance.now();
   const some = async () => {
     while (next < pages.length) {
       const k = next++;
       const page = printed.pages[k];
-      pages[k] = (host && (await pageSheet(session, printed, page))) || (await pageImage(session, printed, page));
+      if (performance.now() - since > BRIEF) {
+        await new Promise((resolve) => setTimeout(resolve));
+        since = performance.now();
+      }
+      pages[k] = (await pageSheet(session, printed, page)) ?? (await pageImage(session, printed, page));
       work.ready();
     }
   };

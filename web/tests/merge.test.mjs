@@ -92,11 +92,11 @@ pageTest("a question, an error, and Stop Merge", async (tab) => {
 pageTest("merging to the printer, and Cancel", async (tab) => {
   const letter = "«DATA people.txt»Hello «Name»";
   await tab.fill(letter);
-  await tab.page.evaluate(() => (window.print = () => (window.printed = document.querySelectorAll("#print img").length)));
+  await tab.page.evaluate(() => (window.print = () => (window.printed = [...document.querySelectorAll("#print > svg")].map((page) => page.textContent))));
   await merge(tab, "Printer");
   await give(tab, "people.txt");
   await tab.page.waitForFunction(() => window.printed);
-  assert.equal(await tab.page.evaluate(() => window.printed), 3);
+  assert.deepEqual(await tab.page.evaluate(() => window.printed), ["Hello Ann", "Hello Bob", "Hello Carla"]);
   await tab.shows(letter);
   await merge(tab, "Cancel");
   await tab.asked(null);

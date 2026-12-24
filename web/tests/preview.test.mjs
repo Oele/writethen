@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { becomes, pageTest } from "./page.mjs";
+import { becomes, pageTest, png } from "./page.mjs";
 
 const PAGE = 802; // From the top of a page in the document to the next one's.
 
@@ -102,23 +102,23 @@ pageTest("Print Preview: the magnifier, the hand and the way back", async (tab) 
 const catchPrint = (tab) => tab.page.evaluate(() => {
   window.print = () => {
     window.printed = {
-      pages: [...document.querySelectorAll("#print img")].map((image) => [image.alt, image.naturalWidth, image.naturalHeight]),
+      pages: [...document.querySelectorAll("#print > :not(style)")].map((page) => [page.localName, page.textContent]),
       style: document.querySelector("#print style").textContent,
     };
     window.dispatchEvent(new Event("afterprint"));
   };
 });
-pageTest("Print… gives the browser a picture of every page", async (tab) => {
-  await tab.type("One");
+pageTest("Print… gives the browser the text of every page", async (tab) => {
+  await tab.type("Page one");
   await tab.press("⇧⌘b");
   await tab.type("Two");
   await catchPrint(tab);
   await tab.press("⌘p");
   await tab.page.waitForFunction(() => window.printed);
   const { pages, style } = await tab.page.evaluate(() => window.printed);
-  assert.deepEqual(pages, [["Page 1", 2448, 3168], ["Page 2", 2448, 3168]], "four pixels to the point");
+  assert.deepEqual(pages, [["svg", "Page one"], ["svg", "Two"]]);
   assert.match(style, /size: 612pt 792pt/);
-  await becomes("nothing is left behind", () => tab.page.locator("#print img").count(), 0);
+  await becomes("nothing is left behind", () => tab.page.locator("#print > *").count(), 0);
   // From the preview too.
   await tab.page.evaluate(() => (window.printed = null));
   await tab.press("⇧⌘p");
@@ -128,14 +128,21 @@ pageTest("Print… gives the browser a picture of every page", async (tab) => {
 });
 
 pageTest("printing says that it is at work when that lasts", async (tab) => {
-  for (let k = 0; k < 9; k++) await tab.press("⇧⌘b");
+  for (let k = 1; k < 10; k++) {
+    await tab.type(`${k}`);
+    await tab.press("⇧⌘b");
+  }
+  // The first page has a picture, and that one takes long.
+  await tab.press("⌘ArrowUp");
+  await tab.choose("#insert-file", "picture.png", png(20, 20));
+  await becomes("the picture", async () => (await tab.view()).lines.some(({ pieces }) => pieces.some((p) => p.graphic)), true);
   await catchPrint(tab);
   await tab.page.evaluate(() => {
-    const make = HTMLCanvasElement.prototype.toBlob;
+    const decode = SVGImageElement.prototype.decode;
     const waits = new Promise((resolve) => (window.goOn = resolve));
-    HTMLCanvasElement.prototype.toBlob = async function (...given) {
+    SVGImageElement.prototype.decode = async function () {
       await waits;
-      make.apply(this, given);
+      return decode.call(this);
     };
   });
   const told = tab.page.locator("#printing");
@@ -148,7 +155,7 @@ pageTest("printing says that it is at work when that lasts", async (tab) => {
   await tab.page.evaluate(() => window.goOn());
   await tab.page.waitForFunction(() => window.printed);
   const { pages } = await tab.page.evaluate(() => window.printed);
-  assert.deepEqual(pages.map(([name]) => name), Array.from({ length: 10 }, (_, k) => `Page ${k + 1}`), "in their order");
+  assert.equal(pages.map(([, text]) => text).join(" "), "1 2 3 4 5 6 7 8 9 ", "in their order");
   assert.equal(await told.isVisible(), false);
   await tab.press("Enter");
   await tab.page.locator("#preview").waitFor({ state: "hidden" });

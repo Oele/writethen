@@ -1,3 +1,5 @@
+/* Classic's letters (classic.css). They are here for paper too: a document may name them. */
+@font-face { font-family: "WriteThen Classic"; src: url(classic.ttf); font-display: block; }
 :root {
   color-scheme: light;
   --bar: #f4f4f2;
@@ -229,7 +231,8 @@ dialog:has(.setup) { width: 40rem; max-width: 95vw; }
 @media print {
   body { display: block; height: auto; }
   body > * { display: none !important; }
-  body > #print { display: block !important; }
+  /* Its colours stay as they are, where a browser would save ink. */
+  body > #print { display: block !important; print-color-adjust: exact; }
   #print > :not(style) { display: block; break-after: page; }
   #print > :last-child { break-after: auto; }
 }

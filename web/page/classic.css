@@ -2,8 +2,6 @@
    WriteThen. It lies over style.css and changes no more than the looks. --dot is a dot of the
    patterns (appearance.js); the letters are sharp at 16 pixels, or twice that (font/). */
 
-@font-face { font-family: "WriteThen Classic"; src: url(classic.ttf); font-display: block; }
-
 html[data-appearance=classic] {
   --bar: #fff;
   --line: #000;
