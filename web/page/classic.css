@@ -66,7 +66,7 @@ html[data-appearance=classic] {
   #name { flex: 0 1 auto; padding: 0; color: #000; }
   #ruler .buttons { flex-wrap: wrap; gap: 4px 0; padding: 4px 8px; }
   #ruler .buttons button { margin-right: -1px; padding: 0; border: 1px solid; border-radius: 0; background: #fff; }
-  #ruler .buttons button.on, #ruler .buttons button:active { background: #000; color: #fff; }
+  #ruler .buttons button[aria-pressed=true], #ruler .buttons button:active { background: #000; color: #fff; }
   #ruler .buttons input { width: 3rem; margin: 0 10px; }
   #ruler .buttons select { margin: 0; }
   #ruler svg, #palette svg, .panel svg { width: 24px; height: 24px; shape-rendering: crispEdges; stroke-width: 1; }

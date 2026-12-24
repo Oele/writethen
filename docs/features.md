@@ -267,6 +267,19 @@ The commands for styles are under Styles.
 | Saving as Microsoft Works | no | no | The type is not in Save As… |
 | Saving as WriteNow 2.2 | yes | yes | |
 
+## Accessibility
+
+WriteNow has none of this but the keys of its commands.
+
+| Feature | Mac | Web | Note |
+|---|---|---|---|
+| The text, the selection and the place for a screen reader | part | yes | Mac: how letters look is not said when a command changes it. Neither was tried with a screen reader: only what one asks the system for was looked at. |
+| Menus without a mouse | yes | yes | Mac: macOS's own. Web: F10 and the arrows. |
+| The ruler without a mouse | no | yes | Mac: its margins, tabs and buttons need the mouse. Web: F6, Tab and the arrows. |
+| Dialogs, panels and buttons with names and states for a screen reader | part | yes | Mac: standard controls have them; the ruler and the table tools were not looked at. |
+| Text in the window that stands out enough (4.5 to 1) in both looks | part | yes | Mac: not measured. |
+| An insertion point that does not blink, for whoever asks for less motion | yes | yes | |
+
 ## Appearance
 
 | Feature | Mac | Web | Note |

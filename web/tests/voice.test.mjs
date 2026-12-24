@@ -1,0 +1,318 @@
+// What a screen reader finds, and WriteThen by the keys alone.
+import assert from "node:assert/strict";
+import { WEBKIT, becomes, pageTest } from "./page.mjs";
+
+/** The field that a screen reader reads, by the name it has for one. */
+const field = (tab) => tab.page.getByRole("textbox", { name: "Document text" });
+/** Its text with the selection between bars. */
+const read = (tab) => field(tab).evaluate(({ value, selectionStart: from, selectionEnd: to }) =>
+  `${value.slice(0, from)}|${from === to ? "" : `${value.slice(from, to)}|`}${value.slice(to)}`);
+const said = (tab) => tab.page.getByRole("status").filter({ hasNotText: "Preparing" }).innerText();
+
+pageTest("a screen reader finds the text, line by line, and what is selected", async (tab) => {
+  await tab.type(`${"The quick brown fox jumps over the lazy dog. ".repeat(3)}\nTwo`);
+  const text = "The quick brown fox jumps over the lazy dog. The quick brown fox jumps \n"
+    + "over the lazy dog. The quick brown fox jumps over the lazy dog. \nTwo";
+  assert.equal((await read(tab)).replace("|", ""), text);
+  assert.equal(await read(tab), `${text}|`);
+  await tab.press("⇧ArrowLeft", "⇧ArrowLeft");
+  assert.equal(await read(tab), text.replace("Two", "T|wo|"));
+  assert.equal(await field(tab).evaluate((f) => f.selectionDirection), "backward");
+  await tab.press("ArrowUp", "⌘ArrowLeft");
+  assert.equal(await read(tab), text.replace("\nover", "\n|over"));
+  // In a dialog and back.
+  await tab.menu("Edit", "Count…");
+  await tab.answer("OK");
+  assert.equal(await read(tab), text.replace("\nover", "\n|over"));
+  // It stands where the insertion point is, for a magnifier.
+  const line = (await tab.view()).lines[1];
+  const [canvas, at] = [await tab.page.locator("#view").boundingBox(), await field(tab).boundingBox()];
+  const top = await tab.page.locator("#desk").evaluate((d) => d.scrollTop);
+  assert.ok(Math.abs(at.x - canvas.x - line.pieces[0].x) < 2 && Math.abs(at.y + top - canvas.y - line.top) < 2);
+});
+
+pageTest("where the insertion point comes to is said", async (tab) => {
+  await tab.type("Alpha");
+  assert.equal(await said(tab), "");
+  await tab.press("⇧⌘n");
+  assert.equal(await said(tab), "Footnote 1");
+  await tab.press("⌘d");
+  assert.equal(await said(tab), "Page 1");
+  assert.equal(await read(tab), "Alpha[footnote 1]|");
+  await tab.press("⇧⌘b");
+  assert.equal(await said(tab), "Page 2");
+  await tab.press("⇧⌘t");
+  await tab.answer("OK");
+  assert.equal(await said(tab), "Table, 15 cells selected", "as a new one is");
+  await tab.press("Tab", "Tab");
+  assert.match(await said(tab), /^Table, row \d, column \d$/);
+});
+
+pageTest("what is done to the field is done to the document", async (tab) => {
+  await tab.type("The quikc 🦊 fox");
+  const select = (from, to) => field(tab).evaluate((f, [from, to]) => f.setSelectionRange(from, to), [from, to]);
+  await select(4, 9);
+  await becomes("selected by the reader", () => tab.selected(), "quikc");
+  await select(0, 16);
+  await becomes("all of it", () => tab.selected(), "The quikc 🦊 fox");
+  await select(16, 16);
+  await becomes("and nothing", () => tab.selected(), "");
+  /** As a keyboard does that corrects words, and a voice. */
+  const becomesText = (text, caret) => field(tab).evaluate((f, [text, caret]) => {
+    f.value = text;
+    f.setSelectionRange(caret, caret);
+    f.dispatchEvent(new InputEvent("input", { inputType: "insertReplacementText" }));
+  }, [text, caret]);
+  await becomesText("The quick 🦊 fox", 9);
+  assert.equal(await tab.text(), "The quick 🦊 fox");
+  await becomesText("The quick 🦝 fox", 12);
+  assert.equal(await tab.text(), "The quick 🦝 fox");
+  assert.equal(await read(tab), "The quick 🦝| fox");
+  await becomesText("The quick  fox", 10);
+  assert.equal(await tab.text(), "The quick  fox");
+  await tab.page.keyboard.insertText("brown");
+  assert.equal(await read(tab), "The quick brown| fox");
+});
+
+pageTest("what an input method makes of some keys comes when it is done", async (tab) => {
+  await tab.type("The quick brown fox");
+  await tab.press("ArrowLeft", "ArrowLeft", "ArrowLeft", "ArrowLeft");
+  const cdp = await tab.page.context().newCDPSession(tab.page);
+  await cdp.send("Input.imeSetComposition", { text: "に", selectionStart: 1, selectionEnd: 1 });
+  await cdp.send("Input.imeSetComposition", { text: "日本", selectionStart: 2, selectionEnd: 2 });
+  assert.equal(await tab.text(), "The quick brown fox");
+  await cdp.send("Input.insertText", { text: "日本" });
+  await becomes("composed", () => tab.text(), "The quick brown日本 fox");
+}, { skip: WEBKIT });
+
+pageTest("how letters look is said when a command changes it", async (tab) => {
+  await tab.type("Alpha ");
+  await tab.press("⌘b");
+  assert.equal(await said(tab), "Bold on");
+  await tab.type("bravo");
+  await tab.press("⌘b");
+  assert.equal(await said(tab), "Bold off");
+  await tab.menu("Size", "14 Point");
+  assert.equal(await said(tab), "14 point");
+  await tab.menu("Font", "Courier");
+  assert.equal(await said(tab), "Courier");
+  await tab.press("ArrowLeft", "ArrowLeft");
+  assert.equal(await said(tab), "Courier", "going through the text says nothing of it");
+});
+
+/** What has the keyboard: its role and its name. */
+const focused = (tab) => tab.page.evaluate(() => {
+  const { activeElement: e } = document;
+  const text = () => e.querySelector("title")?.textContent ?? e.textContent.replace(e.querySelector("kbd")?.textContent, "");
+  return `${e.getAttribute("role") ?? e.localName} ${e.getAttribute("aria-label") ?? (e.title || text())}`;
+});
+const text = "textarea Document text";
+
+pageTest("the menus by the keys", async (tab) => {
+  await tab.type("Alpha");
+  await tab.press("F10");
+  assert.equal(await focused(tab), "menuitem File");
+  await tab.press("ArrowLeft", "ArrowLeft", "ArrowLeft");
+  assert.equal(await focused(tab), "menuitem Style");
+  const style = tab.page.getByRole("menuitem", { name: "Style" });
+  assert.equal(await style.getAttribute("aria-expanded"), "false");
+  await tab.press("ArrowDown");
+  assert.equal(await style.getAttribute("aria-expanded"), "true");
+  assert.equal(await focused(tab), "menuitemradio Plain Text");
+  await tab.press("ArrowDown", "ArrowDown");
+  assert.equal(await focused(tab), "menuitemcheckbox Italic");
+  await tab.press("s");
+  assert.equal(await focused(tab), "menuitemcheckbox Shadow", "to the next one with that letter");
+  await tab.press("End");
+  assert.equal(await focused(tab), "menuitemradio Subscript");
+  await tab.press("ArrowDown", "b", "Enter");
+  assert.equal(await focused(tab), text, "back in the text");
+  assert.equal(await said(tab), "Bold on");
+  assert.equal(await tab.text(), "Alpha", "nothing was typed");
+
+  await tab.press("F10", "Enter");
+  const bold = tab.page.getByRole("menuitemcheckbox", { name: "Bold" });
+  assert.deepEqual(await Promise.all(["aria-checked", "aria-keyshortcuts"].map((a) => bold.getAttribute(a))), ["true", "Control+B"]);
+  assert.equal(await tab.page.getByRole("group", { name: "Underline" }).getByRole("menuitemradio").count(), 7);
+  await tab.press("ArrowRight");
+  assert.equal(await focused(tab), "menuitemradio Document View", "the next menu is open too");
+  await tab.press("Escape");
+  assert.equal(await focused(tab), "menuitem View");
+  assert.equal(await tab.page.locator("#menus .open").count(), 0);
+  await tab.press("Escape");
+  assert.equal(await focused(tab), text);
+  // Opened with the mouse it takes the arrows too.
+  await tab.page.locator("#menus button", { hasText: "Size" }).first().click();
+  assert.equal(await focused(tab), text);
+  await tab.press("ArrowDown", "ArrowDown", "Space");
+  assert.deepEqual([await said(tab), await focused(tab)], ["10 point", text]);
+});
+
+pageTest("the ruler and the other parts of the window by the keys", async (tab) => {
+  const ruler = async () => (await tab.told("format_json")).ruler;
+  await tab.type("Alpha");
+  await tab.press("F6");
+  assert.equal(await focused(tab), "button Align left");
+  assert.equal(await tab.page.getByRole("button", { name: "Align left" }).getAttribute("aria-pressed"), "true");
+  await tab.press("Tab", "Tab", "Space");
+  assert.equal((await ruler()).alignment, 2);
+  assert.equal(await focused(tab), text);
+
+  // A tab from its well, on the next whole inch; moved by a sixteenth, and thrown away.
+  const before = await ruler();
+  const well = tab.page.getByRole("button", { name: /^Right tab/ });
+  await well.focus();
+  await tab.press("Enter");
+  assert.equal(await focused(tab), "slider Right tab");
+  const added = (await ruler()).tabs.find((t) => !before.tabs.some((b) => b.at === t.at));
+  assert.deepEqual([added.kind, added.at % 72], [2, 0]);
+  const slider = tab.page.getByRole("slider", { name: "Right tab" });
+  assert.equal(await slider.getAttribute("aria-valuetext"), String(added.at / 72));
+  await tab.press("ArrowLeft", "ArrowLeft");
+  assert.ok((await ruler()).tabs.some((t) => t.at === added.at - 9), "two sixteenths of an inch");
+  await tab.press("⌥ArrowRight");
+  assert.ok((await ruler()).tabs.some((t) => t.at === added.at - 8), "a point");
+  await tab.press("Delete");
+  assert.deepEqual((await ruler()).tabs, before.tabs);
+  await tab.page.getByRole("slider", { name: "Left margin" }).focus();
+  await tab.press("ArrowRight", "ArrowRight");
+  assert.deepEqual([(await ruler()).left, await focused(tab)], [before.left + 9, "slider Left margin"]);
+  await tab.press("Escape");
+  assert.equal(await focused(tab), text);
+
+  // It keeps the keyboard when the ruler is drawn anew.
+  const margin = tab.page.getByRole("slider", { name: "Left margin" });
+  await margin.focus();
+  const place = () => margin.evaluate((e) => e.getBoundingClientRect().left);
+  const wide = await place();
+  await tab.page.setViewportSize({ width: 900, height: 700 });
+  await becomes("the ruler in a narrower window", async () => (await place()) < wide, true);
+  assert.equal(await focused(tab), "slider Left margin");
+  await tab.press("Escape");
+
+  // With a panel open and in a table there is more to go to, and Shift goes back.
+  await tab.press("⌘f", "Escape", "⇧⌘t");
+  await tab.answer("OK");
+  await tab.menu("Edit", "Find/Replace…");
+  await tab.page.locator("#keys").focus();
+  const ways = [];
+  for (let k = 0; k < 4; k++) {
+    await tab.press("F6");
+    ways.push(await focused(tab));
+  }
+  assert.deepEqual(ways, ["button Align left", "button Add columns", "input ", text]);
+  await tab.press("⇧F6", "⇧F6");
+  assert.equal(await focused(tab), "button Add columns");
+});
+
+pageTest("the dialogs have names, and pictures to choose from go by the arrows", async (tab) => {
+  const name = (role = "dialog") => tab.page.getByRole(role).getAttribute("aria-label");
+  await tab.press("⇧⌘t");
+  assert.equal(await name(), "Insert Table");
+  await tab.dialog.getByRole("button", { name: "Format 1" }).focus();
+  await tab.press("ArrowRight", "ArrowDown", "Space");
+  assert.equal(await tab.dialog.locator(".formats [aria-pressed=true]").getAttribute("aria-label"), "Format 6");
+  await tab.press("Tab");
+  assert.equal(await tab.dialog.getByLabel("Columns").evaluate((e) => e === document.activeElement), true);
+  await tab.press("Escape");
+  await tab.menu("Format", "Insert Date/Time…");
+  assert.equal(await name(), "Insert Date/Time");
+  assert.equal(await tab.page.getByRole("radiogroup", { name: "What to insert" }).getByRole("radio").count(), 2);
+  await tab.press("Escape");
+  await tab.choose("#file", "nothing.bin", [0, 1, 2, 255]);
+  const alert = tab.page.getByRole("alertdialog");
+  await alert.waitFor();
+  const message = await alert.locator("p").innerText();
+  assert.equal(await tab.page.getByRole("alertdialog", { name: message }).count(), 1, "a message is read out");
+});
+
+pageTest("the preview and the clipboard have names", async (tab) => {
+  await tab.type("Alpha bravo");
+  await tab.press("⌘a", "⌘c");
+  await tab.menu("Edit", "Show Clipboard");
+  await tab.page.locator("#clipboard").getByRole("img", { name: "Alpha bravo" }).waitFor();
+  await tab.menu("File", "Print Preview");
+  assert.equal(await tab.page.getByRole("group", { name: "Pages" }).evaluate((e) => e === document.activeElement), true);
+  await tab.page.locator("#preview").getByRole("img", { name: "Page 1" }).waitFor();
+  assert.equal(await tab.page.getByRole("button", { name: "One page" }).getAttribute("aria-pressed"), "true");
+  await tab.press("Escape");
+  assert.equal(await focused(tab), text);
+  assert.equal(await tab.page.getByRole("textbox", { name: "Document text" }).getAttribute("aria-describedby"), "ways");
+});
+
+/** The texts in the window that stand out too little from what is behind them: less than 4.5 to 1 (WCAG 2, 1.4.3).
+    What is dimmed because it cannot be used does not count. */
+const faint = (tab) => tab.page.evaluate(() => {
+  const rgba = (colour) => {
+    const [r, g, b, a = 1] = colour.match(/[\d.]+/g).map(Number);
+    return [r, g, b, a];
+  };
+  const over = ([r, g, b, a], under) => [r, g, b].map((n, k) => n * a + under[k] * (1 - a));
+  const light = (colour) => {
+    const [r, g, b] = colour.map((n) => n / 255).map((n) => (n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const behind = (e) => {
+    if (!e) return [255, 255, 255];
+    const colour = rgba(getComputedStyle(e).backgroundColor);
+    return colour[3] === 1 ? colour.slice(0, 3) : over(colour, behind(e.parentElement));
+  };
+  const found = [];
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const e = texts.currentNode.parentElement;
+    if (!texts.currentNode.data.trim() || !e.checkVisibility({ visibilityProperty: true })) continue;
+    if (e.closest("option, textarea, #said, :disabled, .items .outline, .items .shadow") || e.querySelector(":disabled")) continue;
+    let opacity = 1;
+    for (let up = e; up; up = up.parentElement) opacity *= getComputedStyle(up).opacity;
+    const style = getComputedStyle(e);
+    const [r, g, b, a] = rgba(e instanceof SVGElement ? style.fill : style.color);
+    const ground = behind(e);
+    const [x, y] = [light(over([r, g, b, a * opacity], ground)), light(ground)];
+    const ratio = (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    if (ratio < 4.5) found.push(`${texts.currentNode.data.trim()}: ${ratio.toFixed(2)}`);
+  }
+  return found;
+});
+
+for (const look of ["Modern", "Classic"]) {
+  pageTest(`every text can be read, ${look}`, async (tab) => {
+    if (look === "Classic") {
+      await tab.menu("File", "WriteThen Preferences…");
+      await tab.field("Appearance").selectOption({ label: look });
+      await tab.answer("OK");
+    }
+    await tab.type("Alpha");
+    for (const [title, item] of [["Edit", "Find/Replace…"], ["Edit", "Show Clipboard"], ["Edit", "Check Spelling…"], ["Custom", "New…"]]) {
+      await tab.menu(title, item);
+      assert.deepEqual(await faint(tab), [], item);
+    }
+    await tab.page.locator("#styles").getByRole("button", { name: "Cancel" }).click();
+    for (const title of ["File", "Edit", "Format", "Custom", "Size", "Style", "View"]) {
+      await tab.page.locator("#menus .menu > button", { hasText: title }).click();
+      // With the first command under the pointer.
+      await tab.page.locator("#menus .open .items button:enabled").first().hover();
+      assert.deepEqual(await faint(tab), [], title);
+      await tab.press("Escape");
+    }
+    for (const [title, item] of [["File", "Page Setup…"], ["File", "About WriteThen…"], ["Edit", "Count…"], ["Style", "Color…"]]) {
+      await tab.menu(title, item);
+      assert.deepEqual(await faint(tab), [], item);
+      await tab.press("Escape");
+    }
+  });
+}
+
+pageTest("the insertion point stands still for whoever asks for less motion", async (tab) => {
+  await tab.type("Alpha");
+  const picture = () => tab.page.evaluate(() => document.getElementById("view").toDataURL());
+  const first = await picture();
+  await becomes("blinking", async () => (await picture()) !== first, true);
+  await tab.page.emulateMedia({ reducedMotion: "reduce" });
+  // It shows from then on, without a key.
+  await becomes("the insertion point", async () => (await picture()) === first, true);
+  for (let k = 0; k < 13; k++) {
+    await tab.page.waitForTimeout(100);
+    assert.equal((await picture()) === first, true, "it stands still");
+  }
+});

@@ -144,7 +144,7 @@ export function buildStyleBar(bar, session, act) {
         else if (n === -3) s.call("style_remove", remove);
         else s.call(apply, n);
       }), !!(styles.dialog || styles.list));
-      return Object.assign(select, { ariaLabel: what, title: what });
+      return Object.assign(select, { title: what });
     };
     bar.replaceChildren(
       make("Paragraph Style", styles.paragraph, styles.bar.paragraph, "paragraph_style", 0, 0),

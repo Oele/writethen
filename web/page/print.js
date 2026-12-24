@@ -99,12 +99,13 @@ export function preview(session) {
   const icon = (path) => {
     const picture = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     picture.setAttribute("viewBox", "0 0 24 24");
+    picture.setAttribute("aria-hidden", "true");
     picture.innerHTML = `<path d="${path}"/>`;
     return picture;
   };
 
   return new Promise((resolve) => {
-    const sheets = make("div", { className: "sheets", tabIndex: 0 });
+    const sheets = make("div", { className: "sheets", tabIndex: 0, role: "group", ariaLabel: "Pages" });
     const layer = make("div", { className: "layer" });
     const length = make("div", { className: "length" });
     sheets.append(layer, length);
@@ -115,7 +116,7 @@ export function preview(session) {
     const check = make("input", { type: "checkbox", onchange: () => ((facing = kept.facing = check.checked), draw()) });
     const dress = (b, name, title, pressed) => {
       b.replaceChildren(icon(ICONS[name]));
-      b.title = b.ariaLabel = title;
+      b.title = title;
       b.ariaPressed = pressed;
     };
 
@@ -131,7 +132,7 @@ export function preview(session) {
       let canvas = drawn.get(key);
       if (!canvas) {
         canvas = pageCanvas(session, printed, printed.pages[page], (across / width) * (window.devicePixelRatio || 1));
-        canvas.title = `Page ${printed.pages[page].number}`;
+        Object.assign(canvas, { title: `Page ${printed.pages[page].number}`, role: "img" });
         drawn.set(key, canvas);
       }
       Object.assign(canvas.style, { width: `${across}px`, height: `${down}px` });

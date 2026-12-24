@@ -5,8 +5,8 @@ import { drawView, pagesShown, viewSize } from "./draw.js";
 /** `read` gives what Paste would put in, as a session of its own, or null; it gets what `refresh`
     was told is there, if anything. */
 export function buildClipboard(panel, read, focusText) {
-  panel.innerHTML = `<h2>Clipboard</h2><button class="close" title="Close" aria-label="Close">×</button>
-    <div class="clip" tabindex="0"><div><canvas></canvas></div></div>`;
+  panel.innerHTML = `<h2>Clipboard</h2><button class="close" title="Close">×</button>
+    <div class="clip" tabindex="0"><div><canvas role="img"></canvas></div></div>`;
   const [scroller, space, canvas] = [".clip", ".clip > div", "canvas"].map((s) => panel.querySelector(s));
   let clip = null;
   let view = null;
@@ -32,6 +32,7 @@ export function buildClipboard(panel, read, focusText) {
     view = null;
     scroller.scrollTo(0, 0);
     if (clip) look();
+    canvas.ariaLabel = clip ? clip.json("reading_json").text : "";
     const { width, height } = view ? viewSize(view) : { width: 1, height: 1 };
     space.style.width = `${width}px`;
     space.style.height = `${height}px`;

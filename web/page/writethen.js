@@ -16,6 +16,7 @@ import { buildMerging } from "./merge.js";
 import { givePngs, pngOf } from "./png.js";
 import { applyPreferences, keepPreferences, preferences, readPreferences } from "./preferences.js";
 import { preview, printDocument } from "./print.js";
+import { buildReader } from "./reader.js";
 import { FORMAT, buildRecovery } from "./recover.js";
 import { buildRuler } from "./ruler.js";
 import { buildSpelling } from "./spelling.js";
@@ -39,6 +40,9 @@ let view;
 let format;
 let scrolled = 0; // how far the core knows the window to be scrolled
 let caretOn = true;
+/** Whoever asks the computer for less motion has an insertion point that does not blink. */
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+still.addEventListener("change", () => refresh());
 
 /** Asks the core what to show and shows it. The core scrolls to follow the insertion point
     and a drag. */
@@ -59,8 +63,10 @@ function refresh() {
   tellChanges();
   caretOn = true;
   clearInterval(blink);
-  blink = setInterval(() => ((caretOn = !caretOn), draw()), 530);
+  if (!still.matches) blink = setInterval(() => ((caretOn = !caretOn), draw()), 530);
   draw();
+  reader.show();
+  followCaret();
   showRuler(format, space.getBoundingClientRect().left);
   showStyles();
   showStyleBar();
@@ -69,6 +75,17 @@ function refresh() {
     session.say("key", answer === "OK" ? "Return" : "alt+period");
     refresh();
   });
+}
+
+/** The field that has the keyboard goes to the insertion point: a screen magnifier shows where that is, and an
+    input method opens its window there. */
+function followCaret() {
+  const [{ x, y }, { left, top, right, bottom }] = [canvas, desk].map((e) => e.getBoundingClientRect());
+  const at = view.caret ?? view.highlight.at(-1);
+  if (!at) return;
+  const within = (n, from, to) => Math.min(Math.max(n, from), to);
+  keys.style.left = `${within(x + at.x, left, right - 1)}px`;
+  keys.style.top = `${within(y + at.y - desk.scrollTop, top, bottom - 1)}px`;
 }
 
 function draw() {
@@ -83,6 +100,13 @@ function act(f) {
   f(session);
   refresh();
   if ($("styles").hidden) focusText();
+}
+
+/** The same for a command that may change how letters look, which nobody hears without being told. */
+function command(f) {
+  const before = format;
+  act(f);
+  reader.tell(before, format);
 }
 
 // The keys, with the names the core gives them: alt is Command, super Option.
@@ -104,20 +128,20 @@ const styleKey = (e) => {
 keys.addEventListener("keydown", (e) => {
   // Safari says that a composition is over before it gives the key that ended it, as number 229.
   if (e.isComposing || e.keyCode === 229) return;
-  const command = MAC ? e.metaKey : e.ctrlKey;
+  const isCommand = MAC ? e.metaKey : e.ctrlKey;
   const ofStyle = styleKey(e);
   const key = ofStyle ? e.key : NAMES[e.key] ?? (e.key.length === 1 ? e.key.toLowerCase() : null);
-  if (!key || !(command || ofStyle || PASSED_ON.has(key))) return;
-  if (command && "cxv".includes(key) && !e.shiftKey && !host) return; // The clipboard's own events follow.
-  const shortcut = `${command ? "alt+" : ""}${e.altKey ? "super+" : ""}${e.shiftKey ? "shift+" : ""}${key}`;
-  if (command && commands[shortcut]) {
+  if (!key || !(isCommand || ofStyle || PASSED_ON.has(key))) return;
+  if (isCommand && "cxv".includes(key) && !e.shiftKey && !host) return; // The clipboard's own events follow.
+  const shortcut = `${isCommand ? "alt+" : ""}${e.altKey ? "super+" : ""}${e.shiftKey ? "shift+" : ""}${key}`;
+  if (isCommand && commands[shortcut]) {
     e.preventDefault();
     // A core that has stopped says nothing of that any more, and the window can still be closed.
-    if (over || !isDimmed(shortcut)) commands[shortcut]();
+    if (over || !menus.isDimmed(shortcut)) commands[shortcut]();
     return;
   }
   e.preventDefault();
-  act((s) => {
+  (isCommand ? command : act)((s) => {
     if (key === "Tab" && !e.repeat) {
       tabDown = e.timeStamp;
       s.call("hold_tab", 0);
@@ -142,17 +166,8 @@ keys.addEventListener("blur", () => {
   // (spec/editing.md).
   if (document.hasFocus()) session.call("end_typing");
 });
-keys.addEventListener("input", (e) => {
-  if (e.isComposing) return;
-  const text = keys.value;
-  keys.value = "";
-  if (text) act((s) => s.say("type", text.replaceAll("\n", "\r")));
-});
-keys.addEventListener("compositionend", () => {
-  const text = keys.value;
-  keys.value = "";
-  if (text) act((s) => s.say("type", text));
-});
+// What is typed comes in through the field that a screen reader reads.
+const reader = buildReader(keys, $("said"), () => session, act);
 // The clipboard: this document keeps what it copied itself, and gives the system's clipboard
 // text, RTF and, for other documents of WriteThen, everything.
 const CLIP = "application/x-writethen";
@@ -365,6 +380,7 @@ desk.addEventListener("scroll", () => {
   session.call("set_scroll", scrolled);
   if (pages() !== before) view = session.json("view_json");
   draw();
+  followCaret();
   showRuler(format, space.getBoundingClientRect().left);
 });
 // After the menus and the ruler are there.
@@ -738,9 +754,9 @@ const commands = {
     session.call("end_typing");
     clipboard.toggle();
   },
-  key: (k) => act((s) => s.say("key", k)),
-  call: (f, ...args) => act((s) => s.call(f, ...args)),
-  font: (f) => act((s) => s.say("font", f)),
+  key: (k) => command((s) => s.say("key", k)),
+  call: (f, ...args) => command((s) => s.call(f, ...args)),
+  font: (f) => command((s) => s.say("font", f)),
   findFonts: async () => {
     const some = await findOthers();
     if (!some) alertBox("The browser does not let WriteThen see this computer’s fonts. Its settings for this page say whether it may.", ["OK"]);
@@ -769,7 +785,7 @@ const commands = {
     const now = session.call("insert_line", -1, 0);
     lineDialog(Session.line, { line: now & 255, fill: now >> 8 }).then((l) => l && act((s) => s.call("insert_line", l.line, l.fill)));
   },
-  size: () => sizeDialog().then((n) => n && act((s) => s.call("size", n))),
+  size: () => sizeDialog().then((n) => n && command((s) => s.call("size", n))),
   colour: () => colourDialog(session.json("palette_json", false)).then((c) => c && act((s) => s.call("color", ...c))),
   date: () => dateDialog().then((d) => d && act((s) => {
     s.call("insert", 4);
@@ -790,13 +806,36 @@ window.addEventListener("keydown", (e) => {
   e.stopPropagation();
   commands.guide();
 }, true);
-const isDimmed = buildMenus($("menus"), () => session, commands, MAC);
+const menus = buildMenus($("menus"), () => session, commands, focusText, MAC);
 const showRuler = buildRuler($("ruler"), act);
 const showStyles = buildStyles($("styles"), () => session, (f) => {
   f(session);
   refresh();
 }, focusText, MAC);
 const showStyleBar = buildStyleBar($("style-bar"), () => session, act);
+
+// Without a mouse: F10 goes to the menus, as it does in other programs, and F6 to the next part of the window
+// that is there. With Alt too where a style has the key.
+const PARTS = ["keys", "ruler", "palette", "style-bar", "find", "spelling", "merge", "styles", "clipboard"].map($);
+const entrance = (part) => (part === keys ? keys
+  : [...part.querySelectorAll("button, input, select, [tabindex='0']")].find((e) => !e.disabled && e.offsetParent));
+document.addEventListener("keydown", (e) => {
+  if (over || e.isComposing || $("dialog").open || !$("preview").hidden) return;
+  const part = PARTS.findIndex((p) => p.contains(document.activeElement));
+  if (e.key === "Escape" && part >= 1 && part <= 3) focusText();
+  else if (!/^F(6|10)$/.test(e.key) || (!e.altKey && styleKey(e))) return;
+  else if (e.key === "F10" && !e.shiftKey) menus.enter();
+  else if (e.key === "F6") {
+    const there = PARTS.map(entrance);
+    const by = e.shiftKey ? -1 : 1;
+    let next = Math.max(part, 0);
+    do next = (next + by + PARTS.length) % PARTS.length; while (!there[next]);
+    if (next === 0) focusText();
+    else there[next].focus();
+  } else return;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
 
 // The table palette.
 const TOOLS = [
@@ -814,8 +853,7 @@ TOOLS.forEach(([title, path], k) => {
   const button = document.createElement("button");
   button.title = title;
   button.dataset.tool = k + 1;
-  button.setAttribute("aria-label", title);
-  button.innerHTML = `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>`;
+  button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
   button.addEventListener("click", async () => {
     if (k < 7) return act((s) => s.call("table_tool", k + 1));
     if (k === 7) {

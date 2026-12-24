@@ -207,6 +207,22 @@ The window never moves beyond the top of the first page or the end. Go to Page�
 
 The core does all of this (`core/src/session/window.rs`); a shell passes on the keys and what its scroll bar does, and draws the view at the scroll the core gives. Replaying K5's logs puts every numbered line of the 283 pictures where WriteNow drew it, typing what K8 did puts every line of its 267 there, and K4's 36 logs give the text WriteNow saved.
 
+## For a screen reader
+
+This is WriteThen's own; WriteNow has nothing of the kind, and nothing here was measured.
+
+WriteThen draws the text, and a drawing says nothing to a screen reader. So the core gives a shell the text beside it (`wt_reading_json`, `core/src/session/reader.rs`), and the shell puts that where the system looks for text:
+
+- In the main text it is the page with the insertion point; in a header, a footer, a footnote or a cell, the hundred lines round it.
+- Every line drawn is a line of it, so that a reader that goes by lines says what stands on the screen. A line that Return did not end has a line break there all the same.
+- A note's number, a page number, a date and a time are the text they show. What has no text is a name in brackets: `[picture]`, `[footnote 2]`, `[table of 2 rows and 3 columns]`. A table's text comes when the insertion point is in the cell.
+- With it come the selection and the end of it that moves, and the place: "Page 2", "Footnote 1", "Table, row 1, column 2". The place is said when it changes.
+- The other way round, what the reader or a braille display selects there is selected in the document (`wt_read_at`), and text that a voice or a correcting keyboard changes there is typed over in the document.
+
+On the web page and in the Linux application this is the field that has the keyboard, which stands at the insertion point. After a command it is said how letters look now, if that has changed ("Bold on", "14 point"). F10 goes to the menus and F6, or ⇧F6 the other way, to the next part of the window: ruler, table tools, styles, panels. Where a style has one of these keys, Option goes with it. On the ruler the arrows move a margin or a tab by the step of a drag, with Option by a point; Delete takes a tab away, and Return on a tab's well adds one on the next whole number.
+
+What was looked at is what a screen reader asks for: Chromium's accessibility tree on the page, and AT-SPI in the Linux application, where a selection set from outside was tried too. The Mac's self-test asks the view the same way. Open: how it sounds. No screen reader itself (VoiceOver, NVDA, Orca) was tried.
+
 ## Left out
 
 - After ⌘D from a header that a pasted table had made taller, WriteNow's window stood 15 pixels higher on the pages than WriteThen's: scrolled by 70, not 85 (PA1 table-head, once). What it goes by is not found; the same lines show.

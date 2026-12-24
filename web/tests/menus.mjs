@@ -31,7 +31,7 @@ export async function pageMenus({ page }) {
     all.push(...await page.locator("#menus .open .items").evaluate((items, title) => {
       let heading = null;
       const found = [];
-      for (const item of items.children) {
+      for (const item of items.querySelectorAll("h2, hr, button")) {
         if (item.tagName === "H2") heading = item.textContent;
         else if (item.tagName === "HR") heading = null;
         else found.push([title, heading, item.firstChild.textContent, item.querySelector("kbd")?.textContent ?? ""]);

@@ -28,16 +28,15 @@ const held = (e) => (e.shiftKey ? 1 : e.metaKey || e.ctrlKey ? 2 : 0);
 export function buildRuler(place, act) {
   const buttons = document.createElement("div");
   buttons.className = "buttons";
-  const scale = svg("svg", { class: "scale", height: 30 });
+  const scale = svg("svg", { class: "scale", height: 30, role: "group", "aria-label": "Margins and tabs" });
   place.append(buttons, scale);
   let shown; // the ruler drawn
   let left = 0; // where the paper's left edge is on the scale
 
   const button = (title, path, press) => {
     const b = document.createElement("button");
-    b.title = title;
-    b.setAttribute("aria-label", title);
-    b.append(svg("svg", { viewBox: "0 0 24 24" }, svg("path", { d: path })));
+    b.title = title; // Its name too: the picture has none.
+    b.append(svg("svg", { viewBox: "0 0 24 24", "aria-hidden": true }, svg("path", { d: path })));
     b.addEventListener("click", press);
     buttons.append(b);
     return b;
@@ -46,7 +45,14 @@ export function buildRuler(place, act) {
   const align = ALIGN.map(([title, path], k) => button(title, path, (e) => act((s) => s.call("ruler_align", k, held(e)))));
   gap();
   TABS.forEach(([title, path], k) => {
-    const b = button(`${title}: drag it onto the ruler`, "", () => {});
+    // Without a mouse Return or the space bar puts one behind the last, on the next whole number.
+    const b = button(`${title}: drag it onto the ruler, or press Return`, "", (e) => {
+      if (e.detail !== 0) return;
+      const last = Math.max(shown.left, ...shown.tabs.map((t) => t.at));
+      const at = snap(Math.min((Math.floor(last / shown.number) + 1) * shown.number, shown.width));
+      act((s) => s.call("ruler_tab", -1, at, k, held(e)));
+      focusHandle(title, at);
+    });
     b.classList.add("well");
     b.querySelector("path").setAttribute("d", path);
     b.querySelector("path").setAttribute("transform", "translate(12 7)");
@@ -56,6 +62,7 @@ export function buildRuler(place, act) {
   const spacing = Object.assign(document.createElement("input"), { type: "number", min: 1, max: 127, title: "Line spacing in points" });
   const kind = document.createElement("select");
   kind.title = "Fixed spacing stays as it is; flexible spacing grows with larger type";
+  kind.ariaLabel = "Kind of line spacing";
   kind.append(new Option("Flexible", "0"), new Option("Fixed", "1"));
   // A point less or more: at once, and held down on after half a second, five points a second
   // (spec/ruler.md, R4). What it does while held is one step for Undo.
@@ -121,26 +128,54 @@ export function buildRuler(place, act) {
   }
 
   const handle = (x, y, title, path, done) => {
-    const g = svg("g", { transform: `translate(${left + shown.origin + x} ${y})`, class: "handle" },
-      svg("title", {}, title), svg("rect", { x: -6, y: -1, width: 12, height: 11 }), svg("path", { d: path }));
+    const g = svg("g", {
+      transform: `translate(${left + shown.origin + x} ${y})`, class: "handle", tabindex: 0, role: "slider",
+      "aria-valuemin": 0, "aria-valuemax": shown.width, "aria-valuenow": x, "aria-valuetext": +(x / shown.number).toFixed(2),
+    }, svg("title", {}, title), svg("rect", { x: -6, y: -1, width: 12, height: 11 }), svg("path", { d: path }));
     g.addEventListener("pointerdown", (e) => drag(e, done, path));
+    // The arrows move it as far as a drag would at least, with Option a point; Delete takes a tab away.
+    g.addEventListener("keydown", (e) => {
+      const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+      const isGone = /^(Delete|Backspace)$/.test(e.key) && title.endsWith("tab");
+      if (!by && !isGone) return;
+      e.preventDefault();
+      if (isGone) return done(null, e);
+      const to = e.altKey ? x + by : Math.floor((Math.round(x / shown.step) + by) * shown.step);
+      const at = Math.min(Math.max(to, 0), shown.width);
+      done(at, e);
+      focusHandle(title, at);
+    });
     return g;
   };
+  /** The ruler is drawn anew after each change. */
+  function focusHandle(title, at) {
+    const those = [...scale.querySelectorAll(".handle")].filter((g) => g.firstChild.textContent === title);
+    (those.find((g) => +g.getAttribute("aria-valuenow") === at) ?? those[0])?.focus();
+  }
 
+  let drawnAs = "";
   return function show(format, paperLeft) {
     shown = format.ruler;
     left = paperLeft - place.offsetLeft - place.clientLeft;
+    if (document.activeElement !== spacing) spacing.value = shown.spacing;
+    kind.value = shown.fixed ? "1" : "0";
+    // Most keys change nothing here, and what has the keyboard keeps it.
+    const now = JSON.stringify([shown, left]);
+    if (now === drawnAs) return;
+    drawnAs = now;
+    const had = scale.contains(document.activeElement) ? document.activeElement : null;
     const zero = left + shown.origin;
-    const parts = [svg("rect", { x: zero, y: 0, width: shown.width, height: 16, class: "paper" })];
+    const drawn = [svg("rect", { x: zero, y: 0, width: shown.width, height: 16, class: "paper" })];
     let ticks = "";
     const tick = shown.number / shown.ticks;
     for (let k = 0; k * tick <= shown.width; k++) {
       const x = Math.round(zero + Math.floor(k * tick)) + 0.5;
       const number = k % shown.ticks === 0;
       ticks += `M${x} 16v-${number ? 16 : (2 * k) % shown.ticks === 0 ? 7 : 4}`;
-      if (number && k * tick < shown.width - 12) parts.push(svg("text", { x: x + 3, y: 10 }, String(k / shown.ticks)));
+      if (number && k * tick < shown.width - 12) drawn.push(svg("text", { x: x + 3, y: 10 }, String(k / shown.ticks)));
     }
-    parts.push(svg("path", { d: ticks, class: "ticks" }));
+    drawn.push(svg("path", { d: ticks, class: "ticks" }));
+    const parts = [svg("g", { "aria-hidden": true }, ...drawn)];
     const marker = (k) => (to, e) =>
       to !== null && act((s) => s.call("ruler_marker", k, to, held(e)));
     for (const t of shown.tabs) {
@@ -153,8 +188,7 @@ export function buildRuler(place, act) {
       handle(shown.first, 23, "First line", "M0 0a3 3 0 1 0 .1 0z", marker(1)),
     );
     scale.replaceChildren(...parts);
-    align.forEach((b, k) => b.classList.toggle("on", k === shown.alignment));
-    if (document.activeElement !== spacing) spacing.value = shown.spacing;
-    kind.value = shown.fixed ? "1" : "0";
+    if (had) focusHandle(had.firstChild.textContent, +had.getAttribute("aria-valuenow"));
+    align.forEach((b, k) => (b.ariaPressed = k === shown.alignment));
   };
 }

@@ -9,14 +9,20 @@ const keys = document.getElementById("keys");
 /** The text gets the keyboard. Without the selection Chromium types nothing after a dialog. */
 export function focusText() {
   keys.focus({ preventScroll: true });
-  keys.setSelectionRange(0, 0);
+  keys.setSelectionRange(keys.selectionStart, keys.selectionEnd, keys.selectionDirection);
 }
 
 /** Leaves the open dialog as its Cancel button does. */
 export let dismiss = () => {};
 
-function show(content, buttons = ["Cancel", "OK"]) {
+/** `name` is what a screen reader calls it; without one it is a message, which is read out. */
+function show(name, content, buttons = ["Cancel", "OK"]) {
   return new Promise((resolve) => {
+    if (!name) content[0].id = "message";
+    box.role = name ? null : "alertdialog";
+    box.ariaLabel = name;
+    if (name) box.removeAttribute("aria-labelledby");
+    else box.setAttribute("aria-labelledby", "message");
     const form = document.createElement("form");
     form.method = "dialog";
     form.append(...content);
@@ -69,8 +75,29 @@ const number = (value, min, max) => element("input", { type: "number", value, mi
 const option = (name, label, checked) =>
   element("label", {}, element("input", { type: "radio", name, checked }), element("span", { textContent: label }));
 
+/** Some options of which one is chosen. */
+const choice = (ariaLabel, ...options) => element("div", { role: "radiogroup", ariaLabel }, ...options);
+/** Buttons of which one is chosen are one stop for the Tab key: the arrows go from one to the next. */
+function arrows(place) {
+  const all = [...place.children];
+  const now = all.find((b) => b.ariaPressed === "true" || b.hasAttribute("aria-current")) ?? all[0];
+  all.forEach((b) => (b.tabIndex = b === now ? 0 : -1));
+  place.addEventListener("keydown", (e) => {
+    const at = all.indexOf(e.target);
+    const across = all.filter((b) => b.offsetTop === all[0].offsetTop).length;
+    const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -across, ArrowDown: across }[e.key];
+    if (!by || at < 0) return;
+    e.preventDefault();
+    const next = all[at + by];
+    if (!next) return;
+    [e.target.tabIndex, next.tabIndex] = [-1, 0];
+    next.focus();
+  });
+  return place;
+}
+
 export async function alertBox(message, buttons) {
-  return show([element("p", { textContent: message })], [...buttons].reverse());
+  return show(null, [element("p", { textContent: message })], [...buttons].reverse());
 }
 
 /** About WriteThen… */
@@ -78,7 +105,7 @@ export async function aboutDialog() {
   const date = new Date(VERSION.date).toLocaleDateString("en-GB", { dateStyle: "long", timeZone: "UTC" });
   const home = "https://github.com/Oele/writethen";
   const link = (textContent, href) => element("a", { textContent, href, target: "_blank", rel: "noopener" });
-  await show([element("div", { className: "about" }, element("img", { src: "icon.svg", alt: "" }), element("div", {},
+  await show("About WriteThen", [element("div", { className: "about" }, element("img", { src: "icon.svg", alt: "" }), element("div", {},
     element("h2", { textContent: "WriteThen" }),
     element("p", { textContent: `Version of ${date}${VERSION.commit && ` (${VERSION.commit})`}` }),
     element("p", { textContent: "A word processor that aims to behave like WriteNow, the word processor for the Macintosh." }),
@@ -95,8 +122,8 @@ export async function mergeDialog() {
   const [all, some] = [option("records", "All", true), option("records", "From", false)];
   from.oninput = to.oninput = () => (some.querySelector("input").checked = true);
   some.append(from, element("span", { textContent: "To" }), to);
-  const answer = await show([
-    element("p", { textContent: "Range of records to merge:" }), all, some,
+  const answer = await show("Merge", [
+    element("p", { textContent: "Range of records to merge:" }), choice("Range of records to merge", all, some),
     element("p", { textContent: "Send merged documents to:" }),
   ], ["Cancel", "New Document", "Printer"]);
   if (answer === "Cancel") return null;
@@ -108,7 +135,8 @@ export async function mergeDialog() {
     Stop Merge. */
 export async function askDialog(message, before) {
   const answer = element("input", { type: "text", value: before, autocomplete: "off" });
-  const shown = show([element("p", { textContent: message }), field("", answer)], ["Stop Merge", "Continue"]);
+  answer.ariaLabel = message;
+  const shown = show("Merge", [element("p", { textContent: message }), field("", answer)], ["Stop Merge", "Continue"]);
   answer.select();
   return (await shown) === "Continue" ? answer.value : null;
 }
@@ -129,7 +157,8 @@ export async function pickFile(input, title, use) {
 export async function chooseDialog(heading, message) {
   if (host) return host.choose(message ? `${heading} ${message}` : heading);
   const file = element("input", { type: "file" });
-  const answer = await show([
+  file.ariaLabel = heading;
+  const answer = await show("Open", [
     element("p", { textContent: heading }), ...(message ? [element("p", { textContent: message })] : []), file,
   ], ["Cancel", "Open"]);
   return answer === "Open" ? file.files[0] ?? null : null;
@@ -168,7 +197,8 @@ export async function tableDialog(text = false) {
   }
   const [columns, rows] = [number(5, 1, 40), number(3, 1, 60)];
   const size = text ? [] : [field("Columns", columns), field("Rows", rows)];
-  const answer = await show([formats, ...size]);
+  arrows(formats);
+  const answer = await show(text ? "Text to Table" : "Insert Table", [formats, ...size]);
   return answer === "OK" ? { format, columns: +columns.value, rows: +rows.value } : null;
 }
 
@@ -212,7 +242,7 @@ export async function pageSetupDialog(now, unit, centimetres) {
   bands.input.onchange = autoNotes.input.onchange = dim;
   dim();
   const group = (...rows) => element("fieldset", {}, ...rows);
-  const answer = await show([element("div", { className: "setup" },
+  const answer = await show("Page Setup", [element("div", { className: "setup" },
     group(field("Paper", paper), across.row, field("Reduce or enlarge, %", scale)),
     group(field("Number of columns", columns), field("Page wrap factor, pts.", wrap), fractional.row, field("Ruler reduction, %", ruler)),
     group(field("Starting page number", firstPage), autoNotes.row, field("Starting number", firstNote)),
@@ -252,7 +282,7 @@ export async function preferencesDialog(now) {
   const pointer = popup(["Thin", "Thick"], now.thick);
   const keep = element("input", { type: "checkbox", checked: !now.drop });
   const fonts = element("input", { type: "checkbox", checked: !now.plainFonts });
-  const answer = await show([element("p", { textContent: "WriteThen Preferences" }),
+  const answer = await show("WriteThen Preferences", [element("p", { textContent: "WriteThen Preferences" }),
     field("Quotation marks", marks), field("Ruler increments", increments), field("Appearance", looks),
     field("Text pointer", pointer), element("label", {}, keep, element("span", { textContent: "Keep changes by hand when a style is edited" })),
     element("label", {}, fonts, element("span", { textContent: "Actual fonts in the Font menu" }))]);
@@ -263,7 +293,7 @@ export async function preferencesDialog(now) {
 /** Change Case…: 0 Capitalize Words, 1 Lowercase, 2 Uppercase. */
 export async function caseDialog() {
   const cases = ["Capitalize Words", "Lowercase", "Uppercase"];
-  const chosen = cases.indexOf(await show([element("p", { textContent: "Change case of selected text to:" })], ["Cancel", ...cases]));
+  const chosen = cases.indexOf(await show("Change Case", [element("p", { textContent: "Change case of selected text to:" })], ["Cancel", ...cases]));
   return chosen < 0 ? null : chosen;
 }
 
@@ -276,18 +306,18 @@ export async function countDialog(count) {
   const table = element("table", {}, ...rows.map(([label, n]) =>
     element("tr", {}, element("th", { scope: "row", textContent: `${label}:` }), element("td", { textContent: n }))));
   const what = { document: "entire document", headers: "headers and footers", footnotes: "footnotes", selection: "selected text" };
-  await show([element("p", { textContent: `Counting words in ${what[count.of]}…` }), table], ["OK"]);
+  await show("Count", [element("p", { textContent: `Counting words in ${what[count.of]}…` }), table], ["OK"]);
 }
 
 export async function sizeDialog() {
   const size = number(12, 1, 500);
-  return (await show([field("Size in points", size)])) === "OK" ? +size.value : null;
+  return (await show("Size", [field("Size in points", size)])) === "OK" ? +size.value : null;
 }
 
 /** Go to Page…, with the number the core proposes. */
 export async function pageDialog(next) {
   const page = number(next, 1, 9999);
-  return (await show([field("Go to page", page)])) === "OK" ? +page.value : null;
+  return (await show("Go to Page", [field("Go to page", page)])) === "OK" ? +page.value : null;
 }
 
 /** What Save As… offers, in WriteNow's order, and what the names of such files end with. */
@@ -299,19 +329,16 @@ export async function saveDialog(name) {
   if (host) return host.saveAs(name, TYPES);
   const input = element("input", { value: name, required: true });
   const types = TYPES.map(({ label }, n) => option("type", label, n === 0));
-  const content = [field("Save this document as", input), element("p", { textContent: "Save as type" }), ...types];
-  if ((await show(content, ["Cancel", "Save"])) !== "Save") return null;
+  const content = [field("Save this document as", input), element("p", { textContent: "Save as type" }), choice("Save as type", ...types)];
+  if ((await show("Save As", content, ["Cancel", "Save"])) !== "Save") return null;
   return { name: input.value.trim(), type: types.findIndex((t) => t.firstChild.checked) };
 }
 
 export async function dateDialog() {
-  const content = [
-    option("what", "Date", true), option("what", "Time", false), element("hr"),
-    option("how", "Fixed text", true), option("how", "Marker that keeps itself up to date", false),
-  ];
-  const [, time] = content.slice(0, 2).map((l) => l.firstChild);
-  const marker = content[4].firstChild;
-  return (await show(content)) === "OK" ? { time: time.checked, marker: marker.checked } : null;
+  const [date, time] = [option("what", "Date", true), option("what", "Time", false)];
+  const [text, marker] = [option("how", "Fixed text", true), option("how", "Marker that keeps itself up to date", false)];
+  const content = [choice("What to insert", date, time), element("hr"), choice("As", text, marker)];
+  return (await show("Insert Date/Time", content)) === "OK" ? { time: time.firstChild.checked, marker: marker.firstChild.checked } : null;
 }
 
 /** Insert Horizontal Line…: `picture(line, fill, across)` draws one; `now` is the last choice. */
@@ -328,12 +355,12 @@ export async function lineDialog(picture, now) {
       };
       return button;
     });
-    return element("div", { className: "lines" }, ...buttons);
+    return arrows(element("div", { className: "lines", role: "group", ariaLabel: what }, ...buttons));
   };
   const lists = element("div", { className: "columns" },
     list("line", 24, (n) => picture(n, 0, 110)), list("fill", 21, (n) => picture(8, n, 110)));
   preview.append(picture(chosen.line, chosen.fill, 260));
-  const shown = show([lists, preview]);
+  const shown = show("Insert Horizontal Line", [lists, preview]);
   for (const b of lists.querySelectorAll("[aria-pressed=true]")) b.scrollIntoView({ block: "center" });
   return (await shown) === "OK" ? chosen : null;
 }
@@ -354,7 +381,8 @@ export async function colourDialog({ colors, now }) {
   }
   grid.onpointerleave = () => tell(now);
   tell(now);
-  const answer = await show([grid, element("div", { className: "now" }, swatch, name)], ["Cancel"]);
+  arrows(grid);
+  const answer = await show("Color", [grid, element("div", { className: "now" }, swatch, name)], ["Cancel"]);
   return colors[answer]?.color ?? null;
 }
 
@@ -363,6 +391,6 @@ export async function bordersDialog(several) {
   const styles = [["Leave as it is", -1], ["None", 0], ["Hairline", 225], ["Line", 1], ["Thick", 3], ["Double", 5], ["Dotted", 17]];
   const lines = ["Top", "Right", "Bottom", "Left", ...(several ? ["Level lines inside", "Upright lines inside"] : [])];
   const choices = lines.map(() => element("select", {}, ...styles.map(([textContent, value]) => element("option", { textContent, value }))));
-  const answer = await show(lines.map((l, k) => field(l, choices[k])));
+  const answer = await show("Cell Borders", lines.map((l, k) => field(l, choices[k])));
   return answer === "OK" ? Array.from({ length: 6 }, (_, k) => +(choices[k]?.value ?? -1)) : null;
 }

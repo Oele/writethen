@@ -2,6 +2,7 @@
   color-scheme: light;
   --bar: #f4f4f2;
   --line: #cfcfca;
+  --edge: #8a8a84;
   --ink: #1c1c1a;
   --choice: #2456a6;
   font: 14px/1.4 system-ui, sans-serif;
@@ -39,7 +40,8 @@ button { font: inherit; color: inherit; background: none; border: 0; }
 .items .dashed { text-decoration-style: dashed; }
 .items .dotted { text-decoration-style: dotted; }
 .items button kbd { margin-left: auto; font: inherit; opacity: .65; }
-.items button.checked::before { content: "✓"; position: absolute; left: .7rem; }
+.items button:enabled:is(:hover, :focus-visible) kbd { opacity: 1; }
+.items button.checked::before { content: "✓"; content: "✓" / ""; position: absolute; left: .7rem; }
 .items hr { border: 0; border-top: 1px solid var(--line); margin: .3rem 0; }
 .items h2 { font-size: .8rem; font-weight: 600; color: #6b6b66; margin: .4rem .9rem .1rem; }
 #desk { overflow: auto; background: #8b8b87; }
@@ -49,7 +51,10 @@ button { font: inherit; color: inherit; background: none; border: 0; }
 #space { position: relative; margin: 0 auto; min-height: 100%; overflow: clip; }
 #view { position: sticky; top: 0; display: block; cursor: text; touch-action: pan-y; }
 .thick-pointer #view { cursor: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='20' fill='none'><path d='M3 2.5h3l2 1.5 2-1.5h3M8 4v12M3 17.5h3l2-1.5 2 1.5h3' stroke='%23fff' stroke-width='5'/><path d='M3 2.5h3l2 1.5 2-1.5h3M8 4v12M3 17.5h3l2-1.5 2 1.5h3' stroke='%23000' stroke-width='3'/></svg>") 8 10, text; }
-#keys { position: fixed; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; resize: none; }
+/* The text for a screen reader (reader.js); it stands where the insertion point is, for what follows that. */
+#keys { position: fixed; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; resize: none; overflow: hidden;
+  pointer-events: none; }
+#said { position: fixed; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 #palette { position: fixed; right: 1.4rem; top: 4rem; display: grid; background: #fff; border: 1px solid var(--line);
   border-radius: 6px; box-shadow: 0 3px 10px #0003; overflow: hidden; }
 #palette[hidden] { display: none; }
@@ -63,7 +68,7 @@ dialog p { margin: 0 0 1rem; }
 dialog label { display: flex; align-items: center; gap: .6rem; margin: .5rem 0; }
 dialog input, dialog select { font: inherit; padding: .25rem .4rem; }
 dialog .buttons { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1rem; }
-dialog .buttons button { padding: .35rem 1rem; border: 1px solid #a9a9a3; border-radius: 6px; }
+dialog .buttons button { padding: .35rem 1rem; border: 1px solid var(--edge); border-radius: 6px; }
 dialog .buttons button.default { background: var(--choice); border-color: var(--choice); color: #fff; }
 .swatches { display: grid; grid-template-columns: repeat(8, 1.5rem); gap: 3px; }
 .swatches button { height: 1.5rem; border: 1px solid #0004; }
@@ -81,19 +86,19 @@ dialog .buttons button.default { background: var(--choice); border-color: var(--
 .preview { display: grid; place-items: center; height: 2.6rem; margin-top: .8rem; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
 /* In a program of its own the page draws its pop-ups itself: GTK's are higher than all beside them. */
 html[data-host]:not([data-appearance=classic]) :is(select, #ruler select) {
-  appearance: none; padding-block: .15rem; padding-inline: .4rem 1.5rem; border: 1px solid var(--line); border-radius: 4px; color: var(--ink);
+  appearance: none; padding-block: .15rem; padding-inline: .4rem 1.5rem; border: 1px solid var(--edge); border-radius: 4px; color: var(--ink);
   background: #fff url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6'><path d='M1 1l4 4 4-4' fill='none' stroke='%23444' stroke-width='1.5'/></svg>") right .45rem center no-repeat;
 }
 #ruler { background: var(--bar); border-bottom: 1px solid var(--line); user-select: none; }
 #ruler .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: .25rem .7rem; }
 #ruler .buttons button { padding: 3px; line-height: 0; border-radius: 4px; }
 #ruler .buttons button:hover { background: #e3e3de; }
-#ruler .buttons button.on { background: #cfdcf0; }
+#ruler .buttons button[aria-pressed=true] { background: #cfdcf0; box-shadow: inset 0 0 0 1px var(--choice); }
 #ruler .buttons svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.5; }
 #ruler .buttons .well { cursor: grab; touch-action: none; }
 #ruler .buttons .well path { fill: currentColor; stroke: none; fill-rule: evenodd; }
 #ruler .buttons i { width: 1rem; }
-#ruler input, #ruler select { font: inherit; padding: .1rem .3rem; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+#ruler input, #ruler select { font: inherit; padding: .1rem .3rem; border: 1px solid var(--edge); border-radius: 4px; background: #fff; }
 #ruler input { width: 4rem; }
 #ruler .scale { display: block; width: 100%; font-size: 10px; }
 #ruler .paper { fill: #fff; }
@@ -103,7 +108,9 @@ html[data-host]:not([data-appearance=classic]) :is(select, #ruler select) {
 #ruler .handle rect { fill: transparent; }
 #ruler .handle path, #ruler .ghost { fill: var(--ink); fill-rule: evenodd; }
 #ruler .ghost { opacity: .5; }
-#ruler .handle:hover path { fill: var(--choice); }
+#ruler .handle:is(:hover, :focus-visible) path { fill: var(--choice); }
+#ruler .handle:focus-visible { outline: 0; }
+#ruler .handle:focus-visible rect { stroke: var(--choice); stroke-width: 1.5; }
 dialog th { text-align: left; font-weight: normal; padding: 2px 24px 2px 0; }
 dialog:has(.setup) { width: 40rem; max-width: 95vw; }
 .about { display: grid; grid-template-columns: 5rem 1fr; gap: 1.2rem; }
@@ -128,7 +135,7 @@ dialog:has(.setup) { width: 40rem; max-width: 95vw; }
 #spelling .own[hidden] { display: none; }
 #spelling .guesses { gap: .4rem; min-height: 2rem; padding-top: .4rem; border-top: 1px solid var(--line); }
 #spelling .guesses button:disabled { color: #8a8a84; }
-#find .buttons button, #spelling form button, .panel button { padding: .25rem .9rem; border: 1px solid #a9a9a3; border-radius: 6px; background: #fff; }
+#find .buttons button, #spelling form button, .panel button { padding: .25rem .9rem; border: 1px solid var(--edge); border-radius: 6px; background: #fff; }
 #find .buttons button.default, .panel button.default { background: var(--choice); border-color: var(--choice); color: #fff; }
 #merge select { font: inherit; width: 14rem; min-width: 0; padding: .2rem .4rem; }
 #find .close, #spelling form .close, #merge form .close { position: absolute; right: .7rem; top: .5rem; padding: .2rem .6rem; font-size: 1.1rem; }
@@ -150,7 +157,7 @@ dialog:has(.setup) { width: 40rem; max-width: 95vw; }
 #styles .list button { display: block; width: 100%; text-align: left; padding: .15rem .6rem; }
 #styles .list button[aria-pressed=true] { background: var(--choice); color: #fff; }
 #styles .buttons { display: flex; justify-content: flex-end; gap: .6rem; }
-#styles .buttons button { padding: .35rem 1rem; border: 1px solid #a9a9a3; border-radius: 6px; background: #fff; }
+#styles .buttons button { padding: .35rem 1rem; border: 1px solid var(--edge); border-radius: 6px; background: #fff; }
 #styles .buttons button.default { background: var(--choice); border-color: var(--choice); color: #fff; }
 #styles .buttons button:disabled { opacity: .4; }
 #clipboard { position: fixed; left: 1rem; bottom: 1rem; z-index: 3; width: 34.5rem; height: 9.5rem; min-width: 12rem; min-height: 5rem;
@@ -187,6 +194,12 @@ dialog:has(.setup) { width: 40rem; max-width: 95vw; }
 #printing { position: fixed; left: 50%; top: 40%; translate: -50%; z-index: 11; padding: 1rem 1.4rem; background: var(--bar);
   border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 18px #0004; }
 #print { display: none; }
+/* High contrast: the system takes away the backgrounds that tell what is chosen. */
+@media (forced-colors: active) {
+  [aria-pressed=true], [aria-current], .items button:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+  #ruler .handle path, #ruler .ghost { fill: CanvasText; }
+  #ruler .handle:is(:hover, :focus-visible) path { fill: Highlight; }
+}
 @media print {
   body { display: block; height: auto; }
   body > * { display: none !important; }

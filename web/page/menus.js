@@ -6,6 +6,7 @@ import { host } from "./host.js";
 import { preferences } from "./preferences.js";
 import { keyLabel } from "./styles.js";
 
+// An item with `checked` is one of several, of which one is; with `toggles` too it is on or off by itself.
 const LINE = null;
 const key = (label, k) => ({ label, key: k, run: (c) => c.key(k) });
 const call = (label, f, ...args) => ({ label, run: (c) => c.call(f, ...args) });
@@ -92,7 +93,7 @@ const MENUS = {
   },
   Style: (s) => {
     const f = s.json("format_json");
-    const bit = (label, item, b, k) => ({ ...style(label, item, k), checked: !!(f.style & b) });
+    const bit = (label, item, b, k) => ({ ...style(label, item, k), checked: !!(f.style & b), toggles: true });
     const line = (label, k, shortcut) => ({ ...style(label, 19 + k, shortcut), checked: f.underline === k });
     const { dialog } = s.json("styles_json");
     const opacity = dialog?.kind !== "character" || dialog.marker ? [] : [
@@ -103,7 +104,7 @@ const MENUS = {
       ...opacity,
       { ...style("Plain Text", 0, "alt+t"), checked: !f.style && !f.strike },
       bit("Bold", 1, 1, "alt+b"), bit("Italic", 2, 2, "alt+i"), bit("Outline", 4, 8), bit("Shadow", 5, 16),
-      bit("Condense", 6, 32), bit("Extend", 7, 64), { ...style("Strike Thru", 8), checked: f.strike }, LINE,
+      bit("Condense", 6, 32), bit("Extend", 7, 64), { ...style("Strike Thru", 8), checked: f.strike, toggles: true }, LINE,
       { heading: "Underline" }, line("Single", 1, "alt+u"),
       ...["Double", "Thick", "Gray", "Charcoal", "Dashed", "Dotted"].map((u, k) => line(u, 2 + k)), LINE,
       named("Color…", "colour"), LINE,
@@ -128,8 +129,9 @@ const MENUS = {
   Help: () => [named("WriteThen Guide", "guide", "help")],
 };
 
-/** Makes the menu bar. Returns whether the item with a key is dimmed: the key does nothing then either. */
-export function buildMenus(bar, session, commands, mac) {
+/** Fills the bar. `focus` gives the keyboard back to the text. Returns `enter`, which goes to the bar with the
+    keyboard, and `isDimmed`: whether the item with a key is dimmed, as the key does nothing then either. */
+export function buildMenus(bar, session, commands, focus, mac) {
   const shown = (k) => {
     if (k === "help") return mac ? "⌘?" : "F1";
     const parts = k.split("+");
@@ -137,7 +139,36 @@ export function buildMenus(bar, session, commands, mac) {
     const shift = parts.includes("shift");
     return mac ? `${shift ? "⇧" : ""}⌘${last}` : `Ctrl+${shift ? "Shift+" : ""}${last}`;
   };
-  const close = () => bar.querySelectorAll(".open").forEach((m) => m.classList.remove("open"));
+  const titles = [];
+  const isOpen = () => bar.querySelector(".open");
+  const close = () => titles.forEach((title) => {
+    title.parentElement.classList.remove("open");
+    title.ariaExpanded = "false";
+  });
+  /** What a command looks like in its menu. */
+  const entry = (item, off, again) => {
+    const label = Object.assign(document.createElement("span"), { textContent: item.label, className: item.look ?? "" });
+    if (item.font) {
+      // The size and the height of the line stay the menu's.
+      label.style.font = cssFont(item.font, 16, 0);
+      Object.assign(label.style, { fontSize: "inherit", lineHeight: "inherit" });
+    }
+    const button = Object.assign(document.createElement("button"), { disabled: !!(off || item.off), tabIndex: -1 });
+    button.append(label);
+    button.role = item.checked === undefined ? "menuitem" : item.toggles ? "menuitemcheckbox" : "menuitemradio";
+    if (item.checked !== undefined) button.ariaChecked = !!item.checked;
+    button.classList.toggle("checked", !!item.checked);
+    const shortcut = item.key ? shown(item.key) : item.note && keyLabel(item.note, mac);
+    if (shortcut) {
+      button.append(Object.assign(document.createElement("kbd"), { textContent: shortcut, ariaHidden: "true" }));
+      button.setAttribute("aria-keyshortcuts", shortcut.replace("Ctrl", "Control").replace("⇧", "Shift+").replace("⌘", "Meta+"));
+    }
+    button.addEventListener("click", (e) => {
+      close();
+      item.run(commands, e, again);
+    });
+    return button;
+  };
   const open = (menu, items) => {
     close();
     const list = menu.querySelector(".items");
@@ -145,51 +176,102 @@ export function buildMenus(bar, session, commands, mac) {
     const styles = session().json("styles_json");
     const off = items !== MENUS.Help && (styles.list || (styles.dialog && ![MENUS.Font, MENUS.Size, MENUS.Style].includes(items)));
     const dimmed = session().json("dimmed_json");
-    list.replaceChildren(...items(session()).map((item) => {
-      if (item === LINE) return document.createElement("hr");
-      if (item.heading) return Object.assign(document.createElement("h2"), { textContent: item.heading });
-      const label = Object.assign(document.createElement("span"), { textContent: item.label, className: item.look ?? "" });
-      if (item.font) {
-        // The size and the height of the line stay the menu's.
-        label.style.font = cssFont(item.font, 16, 0);
-        Object.assign(label.style, { fontSize: "inherit", lineHeight: "inherit" });
-      }
-      const button = Object.assign(document.createElement("button"), { disabled: off || item.off || dimmed.includes(item.label) });
-      button.append(label);
-      button.setAttribute("role", "menuitem");
-      button.classList.toggle("checked", !!item.checked);
-      const shortcut = item.key ? shown(item.key) : item.note && keyLabel(item.note, mac);
-      if (shortcut) button.append(Object.assign(document.createElement("kbd"), { textContent: shortcut }));
-      button.addEventListener("click", (e) => {
-        close();
-        item.run(commands, e, () => open(menu, items));
-      });
-      return button;
-    }));
+    list.replaceChildren();
+    let place = list; // the list, or what stands under a heading
+    for (const item of items(session())) {
+      if (item === LINE) {
+        place = list;
+        list.append(document.createElement("hr"));
+      } else if (item.heading) {
+        place = Object.assign(document.createElement("div"), { role: "group", ariaLabel: item.heading });
+        place.append(Object.assign(document.createElement("h2"), { textContent: item.heading, ariaHidden: "true" }));
+        list.append(place);
+      } else place.append(entry(item, off || dimmed.includes(item.label), () => open(menu, items)));
+    }
     menu.classList.add("open");
     // The last ones would go over the edge of a narrow window.
     list.style.left = "";
     const over = list.getBoundingClientRect().right - document.documentElement.clientWidth;
     if (over > 0) list.style.left = `${-over}px`;
+    menu.firstChild.ariaExpanded = "true";
   };
-  for (const [title, items] of Object.entries(MENUS)) {
-    const menu = Object.assign(document.createElement("div"), { className: "menu" });
-    const button = Object.assign(document.createElement("button"), { textContent: title });
-    button.setAttribute("role", "menuitem");
-    const list = Object.assign(document.createElement("div"), { className: "items" });
-    list.setAttribute("role", "menu");
-    menu.append(button, list);
+
+  // The keys, as in any menu bar: the arrows, Home and End, a letter, Return and Escape.
+  const entries = () => [...bar.querySelectorAll(".open .items button:enabled")];
+  /** Goes to a title, and opens its menu if one is open. */
+  const goTo = (title) => {
+    titles.forEach((t) => (t.tabIndex = t === title ? 0 : -1));
+    title.focus();
+    if (isOpen()) title.show();
+  };
+  const step = (list, by) => {
+    const at = list.indexOf(document.activeElement);
+    return list.at(at < 0 ? (by > 0 ? 0 : -1) : (at + by) % list.length);
+  };
+  const move = (e) => {
+    const { key } = e;
+    const menu = isOpen();
+    const inMenu = menu && entries().includes(document.activeElement);
+    const title = menu?.firstChild ?? document.activeElement;
+    if (key === "ArrowLeft" || key === "ArrowRight") {
+      goTo(titles.at((titles.indexOf(title) + (key === "ArrowRight" ? 1 : -1)) % titles.length));
+      if (inMenu) entries()[0]?.focus();
+    } else if (key === "ArrowDown" || key === "ArrowUp") {
+      if (!menu) title.show();
+      step(entries(), key === "ArrowDown" ? 1 : -1)?.focus();
+    } else if (key === "Home" || key === "End") {
+      const list = inMenu ? entries() : titles;
+      (inMenu ? (b) => b.focus() : goTo)(list.at(key === "Home" ? 0 : -1));
+    } else if (key === "Escape") {
+      close();
+      if (inMenu) goTo(title);
+      else focus();
+    } else if (/^\S$/.test(key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const list = inMenu ? entries() : titles;
+      const at = list.indexOf(document.activeElement);
+      const starts = (b) => b.textContent.trim().toLowerCase().startsWith(key.toLowerCase());
+      const next = [...list.slice(at + 1), ...list.slice(0, at + 1)].find(starts);
+      if (next) (inMenu ? (b) => b.focus() : goTo)(next);
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  bar.addEventListener("keydown", (e) => {
+    // Return and the space bar open a menu with its first item; on an item they are a click.
+    if ((e.key === "Enter" || e.key === " ") && titles.includes(e.target)) {
+      e.preventDefault();
+      e.target.show();
+      entries()[0]?.focus();
+    } else move(e);
+  });
+  // A menu opened with the mouse, while the text has the keyboard.
+  document.addEventListener("keydown", (e) => {
+    if (isOpen() && !bar.contains(e.target) && /^(Arrow|Escape)/.test(e.key)) move(e);
+  }, true);
+  bar.addEventListener("focusout", (e) => e.relatedTarget && !bar.contains(e.relatedTarget) && close());
+
+  for (const [name, items] of Object.entries(MENUS)) {
+    const menu = Object.assign(document.createElement("div"), { className: "menu", role: "none" });
+    const title = Object.assign(document.createElement("button"), {
+      textContent: name, role: "menuitem", ariaHasPopup: "menu", ariaExpanded: "false", tabIndex: titles.length ? -1 : 0,
+    });
+    title.show = () => open(menu, items);
+    titles.push(title);
+    const list = Object.assign(document.createElement("div"), { className: "items", role: "menu", ariaLabel: name });
+    menu.append(title, list);
     // The text keeps the keyboard while a menu is used with the mouse.
     menu.addEventListener("pointerdown", (e) => e.preventDefault());
-    button.addEventListener("click", () => (menu.classList.contains("open") ? close() : open(menu, items)));
-    button.addEventListener("pointerenter", () => bar.querySelector(".open") && open(menu, items));
+    title.addEventListener("click", () => (menu.classList.contains("open") ? close() : open(menu, items)));
+    title.addEventListener("pointerenter", () => isOpen() && open(menu, items));
     bar.append(menu);
   }
   document.addEventListener("pointerdown", (e) => bar.contains(e.target) || close());
   document.addEventListener("keydown", (e) => e.key === "Escape" && close());
-  return (k) => {
+  const enter = () => goTo(titles.find((title) => title.tabIndex === 0));
+  const isDimmed = (k) => {
     const dimmed = session().json("dimmed_json");
     const item = Object.values(MENUS).flatMap((items) => items(session())).find((i) => i?.key === k);
     return !!item && (item.off || dimmed.includes(item.label));
   };
+  return { enter, isDimmed };
 }
