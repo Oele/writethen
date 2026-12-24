@@ -18,6 +18,7 @@ export async function saveAsDefault(session, name) {
   const answer = await alertBox(`Replace existing WriteThen Default Document with “${name}”?`, ["Cancel", "Replace", ...more]);
   const text = answer === "Replace" ? base64(session.bytes("default_document")) : null;
   if ((text || answer === "Restore Original") && !(await keep(KEPT, text))) {
-    alertBox(`${host ? "WriteThen cannot" : "The browser does not"} keep it: there is no room for it, or none is allowed.`, ["OK"]);
+    alertBox(host ? "WriteThen cannot keep it: there is no room for it, or none is allowed."
+      : "The browser does not keep it: there is no room for it, or none is allowed.", ["OK"]);
   }
 }

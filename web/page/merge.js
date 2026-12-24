@@ -3,6 +3,7 @@
 
 import { alertBox, askDialog, chooseDialog, focusTextAgain, mergeDialog } from "./dialogs.js";
 import { host } from "./host.js";
+import { element, say } from "./words.js";
 
 const COMMANDS = [
   ["IF", "«IF fieldname > value»text«ENDIF»"],
@@ -16,11 +17,6 @@ const COMMANDS = [
   ["«", "«"],
   ["»", "»"],
 ];
-const element = (tag, props = {}, ...children) => {
-  const e = Object.assign(document.createElement(tag), props);
-  e.append(...children);
-  return e;
-};
 
 /** Fills the Merge Helper's panel. `session` gives the letter, `act` changes it; `read` makes a
     chosen file a document to merge ({bytes} or {text, breaks}), or null if it is none. Returns the two
@@ -85,17 +81,17 @@ export function buildMerging(panel, { Session, session, act, read, focusText }) 
 
   const popUp = (label) => element("select", { ariaLabel: label });
   const [commands, fields] = [popUp("Insert Command"), popUp("Insert Fieldname")];
-  const items = (select, list) => {
-    const title = element("option", { textContent: select.ariaLabel, hidden: true });
-    select.replaceChildren(title, ...list.map((textContent) => element("option", { textContent })));
+  const items = (select, title, list) => {
+    select.replaceChildren(element("option", { textContent: title, hidden: true }), ...list);
     select.disabled = !list.length;
   };
-  const fill = () => items(fields, names ?? []);
+  // The names are the user's.
+  const fill = () => items(fields, "Insert Fieldname", (names ?? []).map((name) => element("option", {}, name)));
   const insert = (text) => act((s) => s.say("insert_merge_text", text));
   commands.onchange = () => {
     const [, text] = COMMANDS[commands.selectedIndex - 1];
     commands.selectedIndex = 0;
-    if (text) insert(text);
+    if (text) insert(say(text));
     else chooseData();
   };
   fields.onchange = () => {
@@ -110,7 +106,7 @@ export function buildMerging(panel, { Session, session, act, read, focusText }) 
   panel.replaceChildren(element("form", {},
     element("div", { className: "buttons" }, commands, fields),
     element("button", { type: "button", className: "close", textContent: "×", ariaLabel: "Close", onclick: hide })));
-  items(commands, COMMANDS.map(([label]) => label));
+  items(commands, "Insert Command", COMMANDS.map(([textContent]) => element("option", { textContent })));
 
   /** Merge Helper: asks for the data document first, unless the letter names one that was chosen. */
   async function helper() {

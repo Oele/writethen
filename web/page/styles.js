@@ -1,11 +1,8 @@
 // Custom ▸ New…, Edit/Delete Style…: a panel beside the text, so that the Font, Size and Style
 // menus and the ruler can define the style while it is open, as in WriteNow.
 
-const element = (tag, props = {}, ...children) => {
-  const e = Object.assign(document.createElement(tag), props);
-  e.append(...children);
-  return e;
-};
+import { dress, element, say } from "./words.js";
+
 const AFFECTS = ["Font", "Size", "Style", "Color", "Super/Sub", "Left Margin", "First Line Indent", "Right Margin",
   "Alignment", "Line Spacing", "Tabs"];
 
@@ -18,10 +15,10 @@ export function isStyleKey(session, label) {
   return [...paragraph, ...character].some((style) => style.key?.label === label);
 }
 
-/** A pop-up: `items` are {value, label, depth} or null for a line. */
+/** A pop-up: `items` are null for a line, or have a value and a text, or the name of a style or key. */
 function popup(items, value, change, disabled = false) {
   const select = element("select", { disabled }, ...items.map((item) => (item
-    ? element("option", { value: item.value, disabled: !!item.taken, textContent: `${"\u2003".repeat(item.depth ?? 0)}${item.label}` })
+    ? element("option", { value: item.value, disabled: !!item.taken }, item.text ? say(item.text) : `${"\u2003".repeat(item.depth ?? 0)}${item.name}`)
     : document.createElement("hr"))));
   select.value = value;
   select.onchange = () => change(+select.value);
@@ -32,7 +29,7 @@ function popup(items, value, change, disabled = false) {
     gives the keyboard back to the text. Returns what to call after every refresh. */
 export function buildStyles(panel, session, run, focus, mac) {
   let open = null;
-  const button = (label, press, props = {}) => element("button", { type: "button", textContent: label, onclick: press, ...props });
+  const button = (textContent, press, props = {}) => element("button", { type: "button", textContent, onclick: press, ...props });
   const leave = (f) => {
     run(f);
     if (!panel.hidden) return;
@@ -40,13 +37,13 @@ export function buildStyles(panel, session, run, focus, mac) {
   };
 
   const definition = (lines) => element("div", { className: "definition", ariaLabel: "Definition" }, ...lines.map((line) =>
-    (line === null ? document.createElement("hr") : element("div", { textContent: line }))));
+    (line === null ? document.createElement("hr") : element("div", {}, line))));
 
   /** The Paragraph Style or Character Style dialog. */
   const dialog = (d, styles) => {
     const paragraph = d.kind === "paragraph";
     const title = d.marker ? "Footnote Style" : paragraph ? "Paragraph Style" : "Character Style";
-    const list = (paragraph ? styles.paragraph : styles.character.filter((s) => s.number)).map((s) => ({ value: s.number, label: s.name, depth: s.depth }));
+    const list = (paragraph ? styles.paragraph : styles.character.filter((s) => s.number)).map((s) => ({ value: s.number, name: s.name, depth: s.depth }));
     const name = element("input", { type: "text", value: d.name, disabled: d.fixed, autocomplete: "off", spellcheck: false });
     // Without a name there is no OK.
     const ok = element("button", { type: "submit", textContent: "OK", className: "default", disabled: !d.name });
@@ -54,25 +51,25 @@ export function buildStyles(panel, session, run, focus, mac) {
       session().say("style_dialog_name", name.value);
       ok.disabled = !name.value;
     };
-    const keys = session().json("style_keys_json").map((k) => k && { value: k.key, label: keyLabel(k.label, mac), taken: k.taken });
+    const keys = session().json("style_keys_json").map((k) => k && { value: k.key, text: keyLabel(k.label, mac), taken: k.taken });
     const choose = (key, next, base) => run((s) => s.call("style_dialog_choose", key, next, base));
     const row = (label, input) => {
-      input.ariaLabel = label;
+      dress(input, { ariaLabel: label });
       return element("label", {}, element("span", { textContent: label }), input);
     };
     const rows = [row("Name:", name), row(mac ? "⌘ Key:" : "Key:", popup(keys, d.key, (k) => choose(k, -1, -1)))];
     if (paragraph) {
-      const next = [{ value: 0, label: "This Style" }, null, ...list.map((s) => ({ ...s, taken: s.value === d.number }))];
+      const next = [{ value: 0, text: "This Style" }, null, ...list.map((s) => ({ ...s, taken: s.value === d.number }))];
       rows.push(row("Next paragraph use:", popup(next, d.next, (n) => choose(-1, n, -1))));
     }
     // Not itself or a style based on it. Body Style has none.
-    const bases = [{ value: 0, label: "None" }, null, ...list.filter((s) => d.bases.includes(s.value))];
+    const bases = [{ value: 0, text: "None" }, null, ...list.filter((s) => d.bases.includes(s.value))];
     rows.push(row("Base this style on:", popup(bases, d.based_on, (b) => choose(-1, -1, b), d.number === 1)));
     const boxes = d.affects && element("fieldset", {}, element("legend", { textContent: "Affects:" }),
       ...AFFECTS.slice(0, paragraph ? 11 : 5).map((label, k) => {
         const box = element("input", { type: "checkbox", checked: d.affects[k] });
         box.onchange = () => run((s) => s.call("style_affects", k));
-        return element("label", {}, box, label);
+        return element("label", {}, box, element("span", { textContent: label }));
       }));
     // The footnote styles have only these.
     if (d.marker) rows.length = 1;
@@ -91,8 +88,8 @@ export function buildStyles(panel, session, run, focus, mac) {
   const lister = (l) => {
     const act = (action, number = 0) => (action ? leave : run)((s) => s.call("style_list", action, number));
     const rows = l.rows.map((r) => (r
-      ? button(r.name, () => act(0, r.number), { ariaPressed: r.number === l.selected, style: `padding-left:${0.6 + 1.2 * r.depth}rem`,
-        ondblclick: () => act(2) })
+      ? element("button", { type: "button", onclick: () => act(0, r.number), ondblclick: () => act(2),
+        ariaPressed: r.number === l.selected, style: `padding-left:${0.6 + 1.2 * r.depth}rem` }, r.name)
       : document.createElement("hr")));
     const form = element("form", {}, element("h2", { textContent: "Edit/Delete Style" }),
       element("div", { className: "list" }, ...rows), definition(l.definition),
@@ -148,22 +145,22 @@ export function buildStyleBar(bar, session, act) {
   return function show() {
     const styles = session().json("styles_json");
     bar.hidden = !styles.bar;
-    const now = JSON.stringify([styles.bar, styles.paragraph, styles.character, !!(styles.dialog || styles.list)]);
+    const now = JSON.stringify([say("Remove Changes"), styles.bar, styles.paragraph, styles.character, !!(styles.dialog || styles.list)]);
     if (bar.hidden || now === shown) return;
     shown = now;
-    const make = (what, list, name, apply, fresh, remove) => {
-      const items = [{ value: -2, label: `New ${what}\u2026` }, { value: -3, label: "Remove Changes" }, null,
-        ...list.map((s) => ({ value: s.number, label: s.name, depth: s.depth }))];
+    const make = (what, another, list, name, apply, fresh, remove) => {
+      const items = [{ value: -2, text: another }, { value: -3, text: "Remove Changes" }, null,
+        ...list.map((s) => ({ value: s.number, name: s.name, depth: s.depth }))];
       const select = popup(items, list.find((s) => s.name === name)?.number, (n) => act((s) => {
         shown = ""; // Whatever was chosen, it shows again what the text has.
         if (n === -2) s.call(apply, fresh);
         else if (n === -3) s.call("style_remove", remove);
         else s.call(apply, n);
       }), !!(styles.dialog || styles.list));
-      return Object.assign(select, { title: what });
+      return dress(select, { title: what });
     };
     bar.replaceChildren(
-      make("Paragraph Style", styles.paragraph, styles.bar.paragraph, "paragraph_style", 0, 0),
-      make("Character Style", styles.character, styles.bar.character, "character_style", -1, 1));
+      make("Paragraph Style", "New Paragraph Style…", styles.paragraph, styles.bar.paragraph, "paragraph_style", 0, 0),
+      make("Character Style", "New Character Style…", styles.character, styles.bar.character, "character_style", -1, 1));
   };
 }

@@ -209,8 +209,8 @@ pageTest("a picture copied alone is one for other programs", async (tab, open) =
 pageTest("Insert Horizontal Line…", async (tab) => {
   await tab.type("above");
   await tab.menu("Format", "Insert Horizontal Line…");
-  await tab.dialog.getByLabel("line 21", { exact: true }).click();
-  await tab.dialog.getByLabel("fill 6", { exact: true }).click();
+  await tab.dialog.getByLabel("Line 21", { exact: true }).click();
+  await tab.dialog.getByLabel("Fill 6", { exact: true }).click();
   await tab.answer("OK");
   await becomes("a line as wide as the text", async () => (await sizes(tab)).map(([width]) => width), [468]);
   assert.equal(await tab.undoes(), "Undo Insert");

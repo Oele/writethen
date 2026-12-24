@@ -7,8 +7,10 @@ import { host } from "./host.js";
 import { MAC } from "./keys.js";
 import { preferences } from "./preferences.js";
 import { isStyleKey, keyLabel } from "./styles.js";
+import { element, say } from "./words.js";
 
-// An item with `checked` is one of several, of which one is; with `toggles` too it is on or off by itself.
+// An item has a `label` in English, by which the core knows it too, or the `name` of a font, a style or a document. One
+// with `checked` is one of several, of which one is; with `toggles` too it is on or off by itself.
 const LINE = null;
 const key = (label, k) => ({ label, key: k, run: (c) => c.key(k) });
 const call = (label, f, ...args) => ({ label, run: (c) => c.call(f, ...args) });
@@ -66,7 +68,7 @@ const POP_UPS = [
 const windowItems = ({ windows, cleanUp, sendBehind }) => [
   LINE, { ...named("Clean Up Windows…", "cleanUp"), off: !cleanUp },
   { ...named("Send Window Behind", "sendBehind", byLook(null, "alt+=")), off: !sendBehind }, LINE,
-  ...windows.map(({ window, name, front }) => ({ label: name, window, checked: front, run: (c) => c.raise(window) })),
+  ...windows.map(({ window, name, front }) => ({ name, window, checked: front, run: (c) => c.raise(window) })),
 ];
 
 // `off` dims an item; those the core dims as things are (`dimmed_json`) need not say so.
@@ -113,12 +115,12 @@ const MENUS = {
       { heading: "Paragraph Styles" },
       { ...call("New…", "paragraph_style", 0), key: "alt+shift+y" }, call("Remove Changes", "style_remove", 0),
       ...styles.paragraph.map((p) => ({
-        label: `${"\u2003".repeat(p.depth)}${p.name}`, checked: p.checked, note: p.key?.label, run: styled("paragraph_style", p.number),
+        name: `${"\u2003".repeat(p.depth)}${p.name}`, checked: p.checked, note: p.key?.label, run: styled("paragraph_style", p.number),
       })), LINE,
       { heading: "Character Styles" },
       call("New…", "character_style", -1), call("Remove Changes", "style_remove", 1),
       ...styles.character.map((p) => ({
-        label: p.name, checked: p.checked, note: p.key?.label, run: styled("character_style", p.number),
+        name: p.name, checked: p.checked, note: p.key?.label, run: styled("character_style", p.number),
       })), LINE,
       { ...call("Edit/Delete Style…", "edit_delete_style"), key: "alt+shift+e" },
       { ...call("Add to Style", "add_to_style"), key: byLook("alt+shift+x", "alt+shift+z") }, named("Import Styles…", "importStyles"),
@@ -127,7 +129,7 @@ const MENUS = {
   Font: (s) => {
     const { font } = s.json("format_json");
     const looks = !preferences().plainFonts;
-    const choose = (f) => ({ label: f, checked: f === font, font: looks && f, run: (c) => c.font(f) });
+    const choose = (f) => ({ name: f, checked: f === font, font: looks && f, run: (c) => c.font(f) });
     const own = CLASSIC.includes(font) || others().includes(font) ? [] : [font];
     return [
       ...[...CLASSIC, ...own].map(choose), ...(others().length ? [LINE, ...others().map(choose)] : []),
@@ -191,9 +193,8 @@ export const TOOLS = [
 const contextItems = (s, { on, edit, picture }) => {
   const guesses = on ? [] : s.json("guesses_json");
   return [
-    ...(on ? [{ label: `Edit ${on}`, run: edit }, LINE] : []),
-    // `off`: a guess may be called as a command that is dimmed.
-    ...(guesses.length ? [{ heading: "Spelling" }, ...guesses.map((label) => ({ label, off: false, run: (c) => c.guess(label) })), LINE] : []),
+    ...(on ? [{ label: { Header: "Edit Header", Footer: "Edit Footer", Footnote: "Edit Footnote" }[on], run: edit }, LINE] : []),
+    ...(guesses.length ? [{ heading: "Spelling" }, ...guesses.map((name) => ({ name, run: (c) => c.guess(name) })), LINE] : []),
     named("Cut", "cut", "alt+x"), named("Copy", "copy", "alt+c"), named("Paste", "paste", "alt+v"), call("Clear", "clear"), LINE,
     picture ? { ...call("Original Size", "original_size", 0), off: !s.call("original_size", 1) } : key("Select All", "alt+a"),
     ...(s.call("table_item") === 3
@@ -215,7 +216,7 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
     return mac ? `${shift ? "⇧" : ""}⌘${last}` : `Ctrl+${shift ? "Shift+" : ""}${last}`;
   };
   const isOff = (item, dimmed) => item.off ?? (item.window === undefined && dimmed.includes(item.label));
-  const context = Object.assign(document.createElement("div"), {
+  const context = element("div", {
     id: "context", className: "items", role: "menu", ariaLabel: "Context menu", tabIndex: -1, hidden: true,
   });
   const titles = [];
@@ -231,20 +232,19 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
   };
   /** What a command looks like in its menu. */
   const entry = (item, off, again) => {
-    const label = Object.assign(document.createElement("span"), { textContent: item.label, className: item.look ?? "" });
+    const label = element("span", { className: item.look ?? "" }, item.name ?? say(item.label));
     if (item.font) {
       // The size and the height of the line stay the menu's.
       label.style.font = cssFont(item.font, 16, 0);
       Object.assign(label.style, { fontSize: "inherit", lineHeight: "inherit" });
     }
-    const button = Object.assign(document.createElement("button"), { disabled: !!off, tabIndex: -1 });
-    button.append(label);
+    const button = element("button", { disabled: !!off, tabIndex: -1 }, label);
     button.role = item.checked === undefined ? "menuitem" : item.toggles ? "menuitemcheckbox" : "menuitemradio";
     if (item.checked !== undefined) button.ariaChecked = !!item.checked;
     button.classList.toggle("checked", !!item.checked);
     const shortcut = item.key ? !isKept(item.key) && shown(item.key) : item.note && keyLabel(item.note, mac);
     if (shortcut) {
-      button.append(Object.assign(document.createElement("kbd"), { textContent: shortcut, ariaHidden: "true" }));
+      button.append(element("kbd", { ariaHidden: "true" }, shortcut));
       button.setAttribute("aria-keyshortcuts", shortcut.replace("Ctrl", "Control").replace("⇧", "Shift+").replace("⌘", "Meta+").replace("++", "+Plus"));
     }
     button.addEventListener("click", (e) => {
@@ -263,8 +263,7 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
         place = list;
         list.append(document.createElement("hr"));
       } else if (item.heading) {
-        place = Object.assign(document.createElement("div"), { role: "group", ariaLabel: item.heading });
-        place.append(Object.assign(document.createElement("h2"), { textContent: item.heading, ariaHidden: "true" }));
+        place = element("div", { role: "group", ariaLabel: item.heading }, element("h2", { textContent: item.heading, ariaHidden: "true" }));
         list.append(place);
       } else place.append(entry(item, off || isOff(item, dimmed), again));
     }
@@ -348,14 +347,12 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
   bar.addEventListener("focusout", (e) => e.relatedTarget && !bar.contains(e.relatedTarget) && close());
 
   const add = (place, name, items) => {
-    const menu = Object.assign(document.createElement("div"), { className: "menu", role: "none" });
-    const title = Object.assign(document.createElement("button"), {
+    const title = element("button", {
       textContent: name, role: "menuitem", ariaHasPopup: "menu", ariaExpanded: "false", tabIndex: titles.length ? -1 : 0,
     });
     title.show = () => open(menu, items);
     titles.push(title);
-    const list = Object.assign(document.createElement("div"), { className: "items", role: "menu", ariaLabel: name });
-    menu.append(title, list);
+    const menu = element("div", { className: "menu", role: "none" }, title, element("div", { className: "items", role: "menu", ariaLabel: name }));
     // The text keeps the keyboard while a menu is used with the mouse.
     menu.addEventListener("pointerdown", (e) => e.preventDefault());
     title.addEventListener("click", () => (menu.classList.contains("open") ? close() : open(menu, items)));
@@ -364,17 +361,16 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
     return title;
   };
   for (const [name, items] of Object.entries(MENUS)) add(bar, name, items);
-  const about = Object.assign(document.createElement("div"), { className: "name", ariaHidden: "true" });
-  const [nameOf, edited] = ["", " – Edited"].map((textContent) => Object.assign(document.createElement("span"), { textContent }));
-  about.append(nameOf, edited);
-  const pops = Object.assign(document.createElement("div"), { id: "pop-ups", role: "none" });
+  const [nameOf, edited] = [element("span"), element("span", { textContent: " – Edited" })];
+  const about = element("div", { className: "name", ariaHidden: "true" }, nameOf, edited);
+  const pops = element("div", { id: "pop-ups", role: "none" });
   bar.append(about, pops);
   const shows = POP_UPS.map(([name, now, items]) => {
     const title = add(pops, name, items);
     return () => {
-      if (title.textContent === now()) return;
-      title.textContent = now();
-      title.ariaLabel = `${name}: ${now()}`;
+      const [shown, told] = [say(now()), `${say(name)}: ${say(now())}`];
+      if (title.textContent !== shown) title.textContent = shown;
+      if (title.ariaLabel !== told) title.ariaLabel = told;
     };
   });
   const tell = (name, isEdited) => {

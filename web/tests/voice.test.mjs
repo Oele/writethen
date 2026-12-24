@@ -244,7 +244,7 @@ pageTest("the preview and the clipboard have names", async (tab) => {
   await tab.menu("File", "Print Preview");
   assert.equal(await tab.page.getByRole("group", { name: "Pages" }).evaluate((e) => e === document.activeElement), true);
   await tab.page.locator("#preview").getByRole("img", { name: "Page 1" }).waitFor();
-  assert.equal(await tab.page.getByRole("button", { name: "One page" }).getAttribute("aria-pressed"), "true");
+  assert.equal(await tab.page.getByRole("button", { name: "One Page" }).getAttribute("aria-pressed"), "true");
   await tab.press("Escape");
   assert.equal(await focused(tab), text);
 });

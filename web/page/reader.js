@@ -3,6 +3,8 @@
 // reader says them as those of any other field. It works the other way round too: what the reader, a voice
 // or a keyboard that corrects words does to the field is done to the document.
 
+import { say } from "./words.js";
+
 /** The styles by their bits in wt_format_json. */
 const STYLES = [["Bold", 1], ["Italic", 2], ["Outline", 8], ["Shadow", 16], ["Condense", 32], ["Extend", 64]];
 
@@ -53,7 +55,7 @@ export function buildReader(keys, said, session, act, mute) {
       to be read. */
   function fill() {
     const { start, end, typed } = difference(keys.value, told.text);
-    if (!mute || document.activeElement !== keys || (moved && !told.place.startsWith("Page"))) {
+    if (!mute || document.activeElement !== keys || (moved && !told.place.startsWith(say("Page {1}").split("{")[0]))) {
       keys.value = told.text;
     } else if (moved || typed.length > 200) {
       anew(keys, () => {
@@ -119,12 +121,13 @@ export function buildReader(keys, said, session, act, mute) {
   /** Says how letters look now, if that is not as before, where the insertion point has stayed. */
   function tell(before, now) {
     if (moved) return;
-    const looks = STYLES.filter(([, bit]) => (before.style ^ now.style) & bit).map(([name, bit]) => `${name} ${now.style & bit ? "on" : "off"}`);
-    if (before.strike !== now.strike) looks.push(`Strike Thru ${now.strike ? "on" : "off"}`);
-    if (before.underline !== now.underline) looks.push(now.underline ? "Underline on" : "Underline off");
-    if (before.vertical !== now.vertical) looks.push(now.vertical > 0 ? "Superscript" : now.vertical ? "Subscript" : "No superscript or subscript");
+    const turned = (name, on) => say(on ? `${name} on` : `${name} off`, "looks");
+    const looks = STYLES.filter(([, bit]) => (before.style ^ now.style) & bit).map(([name, bit]) => turned(name, now.style & bit));
+    if (before.strike !== now.strike) looks.push(turned("Strike Thru", now.strike));
+    if (!before.underline !== !now.underline) looks.push(turned("Underline", now.underline));
+    if (before.vertical !== now.vertical) looks.push(say(now.vertical > 0 ? "Superscript" : now.vertical ? "Subscript" : "No superscript or subscript"));
     if (before.font !== now.font) looks.push(now.font);
-    if (before.size !== now.size) looks.push(`${now.size} point`);
+    if (before.size !== now.size) looks.push(say(`${now.size} point`));
     if (looks.length) said.textContent = looks.join(", ");
   }
 

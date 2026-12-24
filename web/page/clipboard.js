@@ -1,13 +1,16 @@
 // Edit ▸ Show Clipboard (spec/dialogs.md): a small window with what was copied last.
 
 import { drawView, pagesShown, viewSize } from "./draw.js";
+import { element } from "./words.js";
 
 /** `read` gives what Paste would put in, as a session of its own, or null; it gets what `refresh`
     was told is there, if anything. */
 export function buildClipboard(panel, read, focusText) {
-  panel.innerHTML = `<h2>Clipboard</h2><button class="close" title="Close">×</button>
-    <div class="clip" tabindex="0"><div><canvas role="img"></canvas></div></div>`;
-  const [scroller, space, canvas] = [".clip", ".clip > div", "canvas"].map((s) => panel.querySelector(s));
+  const canvas = element("canvas", { role: "img" });
+  const space = element("div", {}, canvas);
+  const scroller = element("div", { className: "clip", tabIndex: 0 }, space);
+  panel.replaceChildren(element("h2", { textContent: "Clipboard" }),
+    element("button", { className: "close", title: "Close", onclick: () => toggle() }, "×"), scroller);
   let clip = null;
   let view = null;
   let shown; // the pages that `view` has the lines of
@@ -48,6 +51,5 @@ export function buildClipboard(panel, read, focusText) {
   }
   scroller.addEventListener("scroll", draw);
   new ResizeObserver(draw).observe(scroller);
-  panel.querySelector(".close").addEventListener("click", toggle);
   return { toggle, refresh, get view() { return view; } };
 }

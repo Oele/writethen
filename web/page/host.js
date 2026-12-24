@@ -2,9 +2,8 @@
 // computer's files, fonts, clipboard and printers. In a browser `host` is null, and the page does
 // what a page can.
 
-/** Set by the program before the page's first script: what is kept, by name, and what a new document is called. */
+/** Set by the program before the page's first script (desktop/src/window.rs). */
 const start = globalThis.writethenHost;
-export const UNTITLED = start?.untitled ?? "Untitled";
 
 const address = (what) => `host/${encodeURIComponent(JSON.stringify(what))}`;
 
@@ -30,10 +29,10 @@ function put(what, bytes) {
 }
 
 /** A file of the computer, with what the page needs of a browser's File. The program knows where it
-    is; one without a name is a new document that nobody has saved. */
+    is; one without a name, for which that is null, is a new document that nobody has saved. */
 class HostFile {
   constructor({ file, name, type }) {
-    Object.assign(this, { id: file, name: name ?? UNTITLED, made: name === null, type: type ?? "" });
+    Object.assign(this, { id: file, name, type: type ?? "" });
   }
   async arrayBuffer() {
     return (await ask({ ask: "read", file: this.id })).arrayBuffer();
@@ -56,6 +55,9 @@ const file = async (what) => {
 };
 
 export const host = start ? {
+  /** What a new document is called here in English, and the languages of the computer, the first one first. */
+  untitled: start.untitled,
+  languages: start.languages,
   /** The file this window was opened for, or null; or a copy that was left behind, as `back` with its
       bytes, its own file and what is in that. */
   opened: async () => {
@@ -65,7 +67,7 @@ export const host = start ? {
     const bytes = async (from) => new Uint8Array(await new HostFile({ file: from, name }).arrayBuffer());
     const own = back.own === null ? null : new HostFile({ file: back.own, name });
     const saved = own && (await bytes(back.own).catch(() => null));
-    return { back: { ...back, name: name ?? UNTITLED, named: !!own, own, saved, bytes: await bytes(given.file) } };
+    return { back: { ...back, name, named: !!own, own, saved, bytes: await bytes(given.file) } };
   },
   // The dialogs: a document to open, and another file.
   open: () => file({ ask: "open" }),

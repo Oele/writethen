@@ -13,7 +13,7 @@ pageTest("About WriteThen… says which version it is and whose", async (tab) =>
   const links = await tab.dialog.locator("a").evaluateAll((all) => all.map((a) => [a.textContent, a.href]));
   assert.deepEqual(links.slice(0, 2), [
     ["Source code", "https://github.com/Oele/writethen"],
-    ["Apache License 2.0", "https://github.com/Oele/writethen/blob/main/LICENSE"],
+    ["License: Apache 2.0", "https://github.com/Oele/writethen/blob/main/LICENSE"],
   ]);
   await tab.press("Enter");
   await tab.type("Alpha");

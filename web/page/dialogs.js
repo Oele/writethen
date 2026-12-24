@@ -2,6 +2,7 @@
 
 import { host } from "./host.js";
 import { LOOKS } from "./looks.js";
+import { chosenLanguage, date, dress, element, languages, number as shownNumber, say } from "./words.js";
 import { VERSION } from "./version.js"; // Written by build.sh.
 
 const box = document.getElementById("dialog");
@@ -25,15 +26,15 @@ function show(name, content, buttons = ["Cancel", "OK"]) {
   return new Promise((resolve) => {
     if (!name) content[0].id = "message";
     box.role = name ? null : "alertdialog";
-    box.ariaLabel = name;
+    dress(box, { ariaLabel: name });
     if (name) box.removeAttribute("aria-labelledby");
     else box.setAttribute("aria-labelledby", "message");
     const form = document.createElement("form");
     form.method = "dialog";
     form.append(...content);
-    const row = Object.assign(document.createElement("div"), { className: "buttons" });
+    const row = element("div", { className: "buttons" });
     for (const label of buttons) {
-      const button = Object.assign(document.createElement("button"), { textContent: label, value: label });
+      const button = element("button", { textContent: label, value: label });
       if (label === buttons.at(-1)) {
         button.className = "default";
         // Return presses it: with nothing to fill in, the first button would have the keyboard.
@@ -72,14 +73,9 @@ function show(name, content, buttons = ["Cancel", "OK"]) {
   });
 }
 
-const element = (tag, props = {}, ...children) => {
-  const e = Object.assign(document.createElement(tag), props);
-  e.append(...children);
-  return e;
-};
 /** Its name is told to the field too: a label's holds what is in the field, and Orca does not always get it. */
 const field = (label, input) => {
-  if (label) input.ariaLabel = label;
+  if (label) dress(input, { ariaLabel: label });
   return element("label", {}, element("span", { textContent: label }), input);
 };
 /** Fields one below the other, each group in line. */
@@ -117,15 +113,15 @@ export async function alertBox(message, buttons) {
 
 /** About WriteThen… */
 export async function aboutDialog() {
-  const date = new Date(VERSION.date).toLocaleDateString("en-GB", { dateStyle: "long", timeZone: "UTC" });
+  const made = date(new Date(VERSION.date), { dateStyle: "long", timeZone: "UTC" });
   const home = "https://github.com/Oele/writethen";
   const link = (textContent, href) => element("a", { textContent, href, target: "_blank", rel: "noopener" });
   await show("About WriteThen", [element("div", { className: "about" }, element("img", { src: "icon.svg", alt: "" }), element("div", {},
     element("h2", { textContent: "WriteThen" }),
-    element("p", { textContent: `Version of ${date}${VERSION.commit && ` (${VERSION.commit})`}` }),
+    element("p", { textContent: `Version of ${made}${VERSION.commit && ` (${VERSION.commit})`}` }),
     element("p", { textContent: "A word processor that aims to behave like WriteNow, the word processor for the Macintosh." }),
-    element("p", {}, link("Source code", home), ", under the ", link("Apache License 2.0", `${home}/blob/main/LICENSE`),
-      ". The word list for spelling is from ", link("SCOWL", `${home}/blob/main/words/COPYRIGHT`), "."),
+    element("p", {}, link("Source code", home), " · ", link("License: Apache 2.0", `${home}/blob/main/LICENSE`),
+      " · ", link("Word list for spelling: SCOWL", `${home}/blob/main/words/COPYRIGHT`)),
     element("p", { textContent: "WriteThen is an independent project. It is not affiliated with or endorsed by the original developers, publishers or rights holders of WriteNow." }),
   ))], ["OK"]);
 }
@@ -150,8 +146,9 @@ export async function mergeDialog() {
     Stop Merge. */
 export async function askDialog(message, before) {
   const answer = element("input", { type: "text", value: before, autocomplete: "off" });
+  // The letter's own words.
   answer.ariaLabel = message;
-  const content = [element("p", { textContent: message }), field("", answer)];
+  const content = [element("p", {}, message), field("", answer)];
   return (await show("Merge", content, ["Stop Merge", "Continue"])) === "Continue" ? answer.value : null;
 }
 
@@ -159,7 +156,7 @@ export async function askDialog(message, before) {
     or with the computer's own. */
 export async function pickFile(input, title, use) {
   if (host) {
-    const file = await host.choose(title);
+    const file = await host.choose(say(title));
     return file && use(file);
   }
   input.value = "";
@@ -169,9 +166,9 @@ export async function pickFile(input, title, use) {
 /** Asks for a file with a button that opens the browser's own dialog: a page may do that only when
     something is clicked. */
 export async function chooseDialog(heading, message) {
-  if (host) return host.choose(message ? `${heading} ${message}` : heading);
+  if (host) return host.choose([heading, message ?? ""].map((text) => say(text)).join(" ").trim());
   const file = element("input", { type: "file" });
-  file.ariaLabel = heading;
+  dress(file, { ariaLabel: heading });
   const answer = await show("Open", [
     element("p", { textContent: heading }), ...(message ? [element("p", { textContent: message })] : []), file,
   ], ["Cancel", "Open"]);
@@ -236,16 +233,17 @@ export async function pageSetupDialog(now, unit, centimetres) {
   const [name, whole] = centimetres ? ["cm", 72 / 2.54] : ["in.", 72];
   const shown = (points) => +(points / unit).toFixed(2);
   if (!papers.some(([, w, h]) => w === upright[0] && h === upright[1])) {
-    papers.push([`${upright.map((n) => +(n / whole).toFixed(2)).join(" × ")} ${name}`, ...upright]);
+    const [w, h] = upright.map((n) => +(n / whole).toFixed(2));
+    papers.push([`${w} × ${h} ${name}`, ...upright]);
   }
   const check = (label, checked) => {
     const input = element("input", { type: "checkbox", checked: !!checked });
-    return { input, row: element("label", {}, input, label) };
+    return { input, row: element("label", {}, input, element("span", { textContent: label })) };
   };
   const count = (value, min, max) => number(value, min, max);
   const length = (points) => Object.assign(number(shown(points), 0, 50), { step: "any" });
   const paper = element("select", {}, ...papers.map(([textContent, w, h], value) =>
-    element("option", { textContent, value, selected: w === upright[0] && h === upright[1] })));
+    element("option", { textContent, context: "paper", value, selected: w === upright[0] && h === upright[1] })));
   const across = check("Landscape", now.paperWidth > now.paperHeight);
   const scale = count(now.scale, 25, 400);
   const firstPage = count(now.firstPage, 0, 65535);
@@ -297,6 +295,10 @@ export async function pageSetupDialog(now, unit, centimetres) {
 
 /** WriteThen Preferences…: the settings as chosen, from those in `now`. */
 export async function preferencesDialog(now) {
+  const all = languages();
+  const chosen = all.findIndex(({ code }) => code === chosenLanguage());
+  const language = element("select", {}, element("option", { textContent: "As the computer has it", value: "" }),
+    ...all.map(({ code, name }, k) => element("option", { value: code, selected: k === chosen }, name)));
   const popup = (names, second) =>
     element("select", {}, ...names.map((textContent, k) => element("option", { textContent, value: k, selected: second === !!k })));
   const marks = popup(["Curly: “ ”", 'Straight: " "'], now.straight);
@@ -306,11 +308,12 @@ export async function preferencesDialog(now) {
   const keep = element("input", { type: "checkbox", checked: !now.drop });
   const fonts = element("input", { type: "checkbox", checked: !now.plainFonts });
   const answer = await show("WriteThen Preferences", [title("WriteThen Preferences"),
-    fields(field("Quotation marks", marks), field("Ruler increments", increments), field("Look & Feel", looks), field("Text pointer", pointer)),
+    fields(field("Language", language), field("Quotation marks", marks), field("Ruler increments", increments), field("Look & Feel", looks), field("Text pointer", pointer)),
     element("label", {}, keep, element("span", { textContent: "Keep changes by hand when a style is edited" })),
     element("label", {}, fonts, element("span", { textContent: "Actual fonts in the Font menu" }))]);
   const [straight, centimetres, classic, thick] = [marks, increments, looks, pointer].map((select) => select.value === "1");
-  return answer === "OK" ? { straight, centimetres, classic, thick, drop: !keep.checked, plainFonts: !fonts.checked } : null;
+  if (answer !== "OK") return null;
+  return { language: language.value, straight, centimetres, classic, thick, drop: !keep.checked, plainFonts: !fonts.checked };
 }
 
 /** Modern or Classic, side by side: whether it is to be Classic, as it is now where the user leaves it so. */
@@ -366,9 +369,12 @@ export async function countDialog(count) {
     ["Characters per word", count.characters_per_word], ["Words per paragraph", count.words_per_paragraph],
   ];
   const table = element("table", {}, ...rows.map(([label, n]) =>
-    element("tr", {}, element("th", { scope: "row", textContent: `${label}:` }), element("td", { textContent: n }))));
-  const what = { document: "entire document", headers: "headers and footers", footnotes: "footnotes", selection: "selected text" };
-  await show("Count", [element("p", { textContent: `Counting words in ${what[count.of]}…` }), table], ["OK"]);
+    element("tr", {}, element("th", { scope: "row", textContent: `${label}:` }), element("td", {}, shownNumber(n)))));
+  const what = {
+    document: "Counting words in entire document…", headers: "Counting words in headers and footers…",
+    footnotes: "Counting words in footnotes…", selection: "Counting words in selected text…",
+  };
+  await show("Count", [element("p", { textContent: what[count.of] }), table], ["OK"]);
 }
 
 export async function sizeDialog() {
@@ -397,7 +403,7 @@ export const fileName = (name, type = 0) => (/\.\w+$/.test(name) ? name : withEx
 
 /** Save As…: the name to save under and as what, a number in TYPES. */
 export async function saveDialog(name) {
-  if (host) return host.saveAs(name, TYPES);
+  if (host) return host.saveAs(name, TYPES.map((type) => ({ ...type, label: say(type.label) })));
   const input = element("input", { value: withExtension(name, 0), required: true });
   const types = TYPES.map(({ label }, n) => option("type", label, n === 0));
   types.forEach((t, n) => (t.firstChild.onchange = () => (input.value = withExtension(input.value, n))));
@@ -412,7 +418,7 @@ export async function saveDialog(name) {
 
 export async function dateDialog() {
   const [date, time] = [option("what", "Date", true), option("what", "Time", false)];
-  const [text, marker] = [option("how", "Fixed text", true), option("how", "Marker that keeps itself up to date", false)];
+  const [text, marker] = [option("how", "Fixed Text", true), option("how", "Updating Marker", false)];
   const content = [title("Insert Date/Time"), choice("What to insert", date, time), element("hr"), choice("As", text, marker)];
   return (await show("Insert Date/Time", content)) === "OK" ? { time: time.firstChild.checked, marker: marker.firstChild.checked } : null;
 }
@@ -421,9 +427,9 @@ export async function dateDialog() {
 export async function lineDialog(picture, now) {
   const chosen = { ...now };
   const preview = element("div", { className: "preview" });
-  const list = (what, count, make) => {
+  const list = (what, name, count, make) => {
     const buttons = Array.from({ length: count }, (_, n) => {
-      const button = element("button", { type: "button", ariaLabel: `${what} ${n + 1}`, ariaPressed: n === chosen[what] }, make(n));
+      const button = element("button", { type: "button", ariaLabel: `${say(name)} ${n + 1}`, ariaPressed: n === chosen[what] }, make(n));
       button.onclick = () => {
         chosen[what] = n;
         buttons.forEach((b, k) => (b.ariaPressed = k === n));
@@ -431,10 +437,10 @@ export async function lineDialog(picture, now) {
       };
       return button;
     });
-    return arrows(element("div", { className: "lines", role: "group", ariaLabel: what }, ...buttons));
+    return arrows(element("div", { className: "lines", role: "group", ariaLabel: name }, ...buttons));
   };
   const lists = element("div", { className: "columns" },
-    list("line", 24, (n) => picture(n, 0, 110)), list("fill", 21, (n) => picture(8, n, 110)));
+    list("line", "Line", 24, (n) => picture(n, 0, 110)), list("fill", "Fill", 21, (n) => picture(8, n, 110)));
   preview.append(picture(chosen.line, chosen.fill, 260));
   const shown = show("Insert Horizontal Line", [title("Insert Horizontal Line"), lists, preview]);
   for (const b of lists.querySelectorAll("[aria-pressed=true]")) b.scrollIntoView({ block: "center" });

@@ -45,8 +45,8 @@ pageTest("Page Setup: Cancel, and a page wrap factor taken back", async (tab) =>
 });
 
 pageTest("Preferences: straight quotation marks, and centimetres", async (tab) => {
-  const straight = () => tab.page.locator("#dialog select").nth(0);
-  const unit = () => tab.page.locator("#dialog select").nth(1);
+  const straight = () => tab.dialog.getByLabel("Quotation marks");
+  const unit = () => tab.dialog.getByLabel("Ruler increments");
   await tab.type('"a" ');
   await tab.menu("File", "WriteThen Preferences…");
   await straight().selectOption({ label: 'Straight: " "' });

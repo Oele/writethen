@@ -142,7 +142,7 @@ for (const classic of [false, true]) {
       await tab.menu(menu, item);
       assert.equal(await dialog.locator("p").first().innerText(), title);
       const lefts = await dialog.locator(".fields :is(input, select)").evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().left)));
-      assert.equal(lefts.length, { "Insert Table": 2, "WriteThen Preferences": 4 }[title] ?? 0);
+      assert.equal(lefts.length, { "Insert Table": 2, "WriteThen Preferences": 5 }[title] ?? 0);
       assert.ok(new Set(lefts).size < 2, `${title}: its fields begin at ${lefts}`);
       if (title === "Save As") {
         const lines = await dialog.locator(".above span").evaluate((e) => e.getClientRects()[0].height / parseFloat(getComputedStyle(e).lineHeight));

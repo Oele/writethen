@@ -3,6 +3,7 @@
 import { drawPrinted } from "./draw.js";
 import { host } from "./host.js";
 import { Paper } from "./paper.js";
+import { dress, element } from "./words.js";
 
 /** One printed page as a canvas with `scale` pixels to the point; `whole` makes numbers of pixels whole. */
 function pageCanvas(session, { paper: [width, height] }, page, scale, whole = Math.round) {
@@ -156,11 +157,6 @@ export function preview(session) {
   let [first, whole, tool] = [session.call("selection_page"), null, "zoom"];
   let shown; // the core's layout
   let drawn = new Map(); // pages drawn at the present size
-  const make = (name, props, ...inside) => {
-    const element = Object.assign(document.createElement(name), props);
-    element.append(...inside);
-    return element;
-  };
   const icon = (path) => {
     const picture = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     picture.setAttribute("viewBox", "0 0 24 24");
@@ -170,18 +166,18 @@ export function preview(session) {
   };
 
   return new Promise((resolve) => {
-    const sheets = make("div", { className: "sheets", tabIndex: 0, role: "group", ariaLabel: "Pages" });
-    const layer = make("div", { className: "layer" });
-    const length = make("div", { className: "length" });
+    const sheets = element("div", { className: "sheets", tabIndex: 0, role: "group", ariaLabel: "Pages" });
+    const layer = element("div", { className: "layer" });
+    const length = element("div", { className: "length" });
     sheets.append(layer, length);
-    const place = make("p", { ariaLive: "polite" });
-    const button = (run) => make("button", { type: "button", onclick: run });
+    const place = element("p", { ariaLive: "polite" });
+    const button = (run) => element("button", { type: "button", onclick: run });
     const views = [0, 1, 2].map((k) => button(() => ((view = kept.view = k), draw())));
     const tools = ["zoom", "hand", "go"].map((name) => button(() => ((tool = name), draw())));
-    const check = make("input", { type: "checkbox", ariaLabel: "Facing", onchange: () => ((facing = kept.facing = check.checked), draw()) });
-    const dress = (b, name, title, pressed) => {
+    const check = element("input", { type: "checkbox", ariaLabel: "Facing", onchange: () => ((facing = kept.facing = check.checked), draw()) });
+    const mark = (b, name, title, pressed) => {
       b.replaceChildren(icon(ICONS[name]));
-      b.title = title;
+      dress(b, { title });
       b.ariaPressed = pressed;
     };
 
@@ -197,18 +193,18 @@ export function preview(session) {
       let canvas = drawn.get(key);
       if (!canvas) {
         canvas = pageCanvas(session, printed, printed.pages[page], (across / width) * (window.devicePixelRatio || 1));
-        Object.assign(canvas, { title: `Page ${printed.pages[page].number}`, role: "img" });
+        dress(canvas, { title: `Page ${printed.pages[page].number}` }).role = "img";
         drawn.set(key, canvas);
       }
       Object.assign(canvas.style, { width: `${across}px`, height: `${down}px` });
       canvas.onclick = (e) => pick(page, e, canvas.getBoundingClientRect());
       return canvas;
     };
-    const put = (element, r) => {
-      Object.assign(element.style, {
+    const put = (e, r) => {
+      Object.assign(e.style, {
         left: `${r.x + INSET}px`, top: `${r.y + INSET}px`, width: `${r.width}px`, height: `${r.height}px`,
       });
-      return element;
+      return e;
     };
 
     /** A click on a page with the magnifier or the third tool. */
@@ -231,11 +227,11 @@ export function preview(session) {
       const small = whole === null;
       if (small && tool === "hand") tool = "zoom";
       const suffix = facing ? "Facing" : "";
-      const names = facing ? ["One spread", "Two spreads", "Many spreads"] : ["One page", "Two pages", "Many pages"];
-      ["one", "two", "many"].forEach((name, k) => dress(views[k], name + suffix, names[k], view === k));
-      dress(tools[0], small ? "zoom" : "shrink", small ? "Magnify where you click" : "Back to the whole page", tool === "zoom");
-      dress(tools[1], "hand", "Move the page", tool === "hand");
-      dress(tools[2], "go", "Go to the page you click, in the document", tool === "go");
+      const names = facing ? ["One Spread", "Two Spreads", "Many Spreads"] : ["One Page", "Two Pages", "Many Pages"];
+      ["one", "two", "many"].forEach((name, k) => mark(views[k], name + suffix, names[k], view === k));
+      mark(tools[0], small ? "zoom" : "shrink", small ? "Magnify Where You Click" : "Back to the Whole Page", tool === "zoom");
+      mark(tools[1], "hand", "Move the Page", tool === "hand");
+      mark(tools[2], "go", "Go to the Page You Click, in the Document", tool === "go");
       for (const b of [...views, check]) b.disabled = !small;
       check.checked = facing;
       tools[1].disabled = small;
@@ -247,7 +243,7 @@ export function preview(session) {
         Object.assign(canvas.style, { left: "", top: "" });
         layer.replaceChildren(canvas);
         length.style.height = "0";
-        place.textContent = `Page ${printed.pages[whole].number} of ${count}`;
+        dress(place, { textContent: `Page ${printed.pages[whole].number} of ${count}` });
         return;
       }
       const size = shown?.pages[0]?.rect.width;
@@ -255,15 +251,15 @@ export function preview(session) {
       first = shown.first;
       if (shown.pages[0].rect.width !== size) drawn = new Map();
       layer.replaceChildren(
-        ...shown.blanks.map((r) => put(make("div", { className: "blank" }), r)),
+        ...shown.blanks.map((r) => put(element("div", { className: "blank" }), r)),
         ...shown.pages.map((p) => put(sheet(p.page, p.rect.width, p.rect.height), p.rect)),
         ...shown.pages.filter((p) => p.label).map((p) =>
-          put(make("span", { className: "number", textContent: printed.pages[p.page].number }), p.label)),
+          put(element("span", { className: "number", textContent: printed.pages[p.page].number }), p.label)),
       );
       length.style.height = `${(shown.rows - shown.visible) * STEP}px`;
       const from = printed.pages[shown.pages[0].page].number;
       const to = printed.pages[shown.pages.at(-1).page].number;
-      place.textContent = `${from === to ? `Page ${from}` : `Pages ${from}–${to}`} of ${count}`;
+      dress(place, { textContent: from === to ? `Page ${from} of ${count}` : `Pages ${from}–${to} of ${count}` });
       if (Math.round(sheets.scrollTop / STEP) !== shown.row) sheets.scrollTop = shown.row * STEP;
     };
     sheets.onscroll = () => {
@@ -279,12 +275,12 @@ export function preview(session) {
       sheets.onpointerup = sheets.onpointercancel = () => (sheets.onpointermove = null);
     };
 
-    const heading = (text) => make("h2", { textContent: text });
-    box.replaceChildren(sheets, make("div", { className: "panel" },
-      heading("Views"), make("div", {}, ...views), make("label", {}, check, " Facing"),
-      heading("Tools"), make("div", {}, ...tools), place,
-      Object.assign(button(() => leave("Print")), { textContent: "Print…" }),
-      Object.assign(button(() => leave("Done")), { textContent: "Done", className: "default" })));
+    const heading = (textContent) => element("h2", { textContent });
+    box.replaceChildren(sheets, element("div", { className: "panel" },
+      heading("Views"), element("div", {}, ...views), element("label", {}, check, element("span", { textContent: "Facing" })),
+      heading("Tools"), element("div", {}, ...tools), place,
+      dress(button(() => leave("Print")), { textContent: "Print…" }),
+      dress(Object.assign(button(() => leave("Done")), { className: "default" }), { textContent: "Done" })));
     // A click on a button leaves the keyboard with the pages, so that Return still means Done.
     box.querySelector(".panel").onmousedown = (e) => e.target.closest("button") && e.preventDefault();
     box.hidden = false;

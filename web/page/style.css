@@ -100,8 +100,10 @@ dialog .heading { font-weight: 600; }
 .fields label { display: contents; }
 .fields input { justify-self: start; }
 dialog label.above { display: grid; gap: .2rem; margin-bottom: 1rem; }
-dialog .buttons { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1rem; }
-dialog .buttons button { padding: .35rem 1rem; border: 1px solid var(--edge); border-radius: 6px; }
+dialog .buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .6rem; margin-top: 1rem; }
+/* Change Case… has four, side by side in any language. */
+dialog:has(.buttons > :nth-child(4)) { max-width: 42rem; }
+dialog .buttons button { white-space: nowrap; padding: .35rem 1rem; border: 1px solid var(--edge); border-radius: 6px; }
 dialog .buttons button.default { background: var(--choice); border-color: var(--choice); color: #fff; }
 .swatches { display: grid; grid-template-columns: repeat(8, 1.5rem); gap: 3px; }
 .swatches button { height: 1.5rem; border: 1px solid #0004; }
@@ -180,9 +182,10 @@ dialog:has(.setup) { width: 40rem; max-width: 95vw; }
 /* In Modern Find goes on at the other end by itself. */
 html:not([data-appearance=classic]) #find .wrap { display: none; }
 #find form > label { display: flex; align-items: center; gap: .6rem; }
-#find form > label span { width: 6.5rem; }
+#find form > label span { flex: none; width: 8rem; }
 #find form > label input { flex: 1; min-width: 0; font: inherit; padding: .2rem .4rem; }
 #find .buttons, #find .boxes, #spelling .buttons, #spelling .guesses, #merge .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+:is(#find, #spelling) label > [type=checkbox] { margin-right: .4rem; }
 #spelling .own { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #spelling .own[hidden] { display: none; }
 #spelling .guesses { gap: .4rem; min-height: 2rem; padding-top: .4rem; border-top: 1px solid var(--line); }

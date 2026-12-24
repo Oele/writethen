@@ -11,7 +11,7 @@ import { buildClipboard } from "./clipboard.js";
 import { newDocument, saveAsDefault } from "./default.js";
 import { buildFind } from "./find.js";
 import { findOthers } from "./fonts.js";
-import { UNTITLED, Unreadable, contents, host } from "./host.js";
+import { Unreadable, contents, host } from "./host.js";
 import { MAC, MOVED, OF_STYLES, moveOf, signOf } from "./keys.js";
 import { TOOLS, buildMenus } from "./menus.js";
 import { buildMerging } from "./merge.js";
@@ -24,17 +24,23 @@ import { buildRuler } from "./ruler.js";
 import { buildSpelling } from "./spelling.js";
 import { buildStyleBar, buildStyles, isStyleKey } from "./styles.js";
 import { buildPanels, buildWindow } from "./window.js";
+import { clock, date, element, keepLanguage, readWords, say, speak } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
 const [desk, space, canvas, keys, palette] = ["desk", "space", "view", "keys", "palette"].map($);
 let blink;
 let recovery; // what keeps a copy of the document, once the page is there
 let over = false; // whether the core has stopped
+let ending; // what is said then
 const Session = await loadCore("writethen_web.wasm", stopped);
+readWords(Session, MAC);
+ending = lastWords();
 
 let session = newDocument(Session);
 applyPreferences(session);
-let name = UNTITLED;
+/** What a document is called that has no name yet. */
+let untitled = say(host?.untitled ?? "Untitled");
+let name = untitled;
 let named = false; // whether Save knows what to call it
 let unsaved = false; // whether it is one that was made elsewhere and has never been saved
 let toldChanged = false; // whether the program round the page knows of changes that are not saved
@@ -578,7 +584,7 @@ function tellChanges() {
   if (host && now !== toldChanged) host.changed((toldChanged = now));
 }
 /** Whether another document can come in the place of this one, which is new and empty. */
-const untouched = () => !named && !changed() && name === UNTITLED;
+const untouched = () => !named && !changed() && name === untitled;
 /** WriteNow's question before a changed document goes; false for Cancel. */
 async function leave() {
   if (!changed()) return true;
@@ -604,8 +610,8 @@ async function open(file) {
   // (spec/file-format-2.md, spec/macwrite.md).
   if (next && Session.older(bytes)) return use(next, `${file.name.replace(/\.(wn|mw)$/i, "")} (WN4)`, null);
   if (next) {
-    const done = await use(next, file.name, file.made ? null : file);
-    unsaved = done && !!file.made;
+    const done = await use(next, file.name ?? untitled, file.name === null ? null : file);
+    unsaved = done && file.name === null;
     tellChanges();
     recovery.touched();
     return done;
@@ -622,28 +628,38 @@ async function open(file) {
   const breaks = await askLineBreaks(file.name);
   return breaks !== null && use(Session.openText(text, breaks), file.name.replace(/\.te?xt$/i, ""), null);
 }
-/** “at 14:05”, with the day if that was another. */
+/** The day, if it is not today, and the time of a moment. */
 function moment(time) {
   const when = new Date(time);
-  const day = when.toDateString() === new Date().toDateString() ? "" : `on ${when.toLocaleDateString("en-GB", { dateStyle: "long" })} `;
-  return `${day}at ${when.toLocaleTimeString([], { timeStyle: "short" })}`;
+  return [when.toDateString() === new Date().toDateString() ? "" : date(when), clock(when)];
 }
 
+/** What is to be said when the core has stopped, which can look nothing up then: in the language. */
+function lastWords() {
+  return {
+    stopped: say("Something went wrong in WriteThen, and it cannot go on."),
+    today: say("The document opens again as it was at {1}."),
+    before: say("The document opens again as it was on {1} at {2}."),
+    lost: say("What was changed since the document was last saved is lost."),
+  };
+}
 /** The core has stopped, and the page with it. The document comes back from its copy, in a new page. */
 async function stopped() {
   over = true;
   clearInterval(blink);
+  ending ??= lastWords();
   const made = recovery?.stop();
   if (host) return host.stopped();
   dismiss();
-  const lost = made ? `The document opens again as it was ${moment(made)}.`
-    : "What was changed since the document was last saved is lost.";
-  await alertBox(`Something went wrong in WriteThen, and it cannot go on. ${lost}`, ["OK"]);
+  const [day, time] = made ? moment(made) : [];
+  const lost = !made ? ending.lost : day ? ending.before.replace("{1}", day).replace("{2}", time) : ending.today.replace("{1}", time);
+  await alertBox(`${ending.stopped} ${lost}`, ["OK"]);
   location.reload();
 }
 
 /** Shows a document from the copy that was kept of it; see buildRecovery. */
 async function bringBack(copy, trying) {
+  copy.name ??= untitled;
   if (copy.tried) {
     const question = `WriteThen stopped when it brought back “${copy.name}”. Try once more?`;
     const answer = await alertBox(question, ["Try Again", "Discard", "Cancel"]);
@@ -660,10 +676,12 @@ async function bringBack(copy, trying) {
   put(next, copy.name, copy.own);
   named = copy.named;
   await trying(false);
-  const message = `“${name}” was brought back as it was ${moment(copy.when)}, before it could be saved.`
-    + (copy.moved ? " Its file is not what it was: Save asks for a name." : "");
-  if ((await alertBox(message, ["OK", "Discard"])) !== "Discard") return true;
-  put(newDocument(Session), UNTITLED, null);
+  const [day, time] = moment(copy.when);
+  const brought = day ? `“${name}” was brought back as it was on ${day} at ${time}, before it could be saved.`
+    : `“${name}” was brought back as it was at ${time}, before it could be saved.`;
+  const moved = copy.moved ? ` ${say("Its file is not what it was: Save asks for a name.")}` : "";
+  if ((await alertBox(say(brought) + moved, ["OK", "Discard"])) !== "Discard") return true;
+  put(newDocument(Session), untitled, null);
   return false;
 }
 // A file dropped on the window: a picture goes in the text, another file opens.
@@ -893,12 +911,22 @@ function openGuide() {
   tab.focus();
 }
 
+/** Has a screen reader say something. */
+const tell = (textContent) => ($("said").textContent = say(textContent));
+/** Another language, at once and for the next time: what is there says its texts again. */
+function inLanguage() {
+  if (over || !speak()) return;
+  const before = untitled;
+  untitled = say(host?.untitled ?? "Untitled");
+  if (!named && name === before) name = untitled;
+  ending = lastWords();
+}
 /** Look & Feel: Classic or Modern, at once and for the next time. */
 function lookLike(classic) {
   if (over) return;
   keepPreferences({ ...preferences(), classic });
   act(applyPreferences);
-  $("said").textContent = classic ? "Classic" : "Modern";
+  tell(classic ? "Classic" : "Modern");
 }
 /** Shows them beside each other. Who closes the window instead has not chosen. */
 async function chooseLook() {
@@ -921,7 +949,7 @@ async function openly(id, toggle) {
   const panel = $(id);
   const was = panel.hidden;
   await toggle();
-  if (was && !panel.hidden) $("said").textContent = panel.ariaLabel;
+  if (was && !panel.hidden) tell(panel.ariaLabel);
 }
 
 const commands = {
@@ -936,7 +964,7 @@ const commands = {
   }),
   "alt+shift+p": () => commands.preview(),
   merge: () => merging.merge((merged) => {
-    if (!host) return use(merged, "Untitled", null);
+    if (!host) return use(merged, untitled, null);
     host.letters(merged.save());
     merged.close();
   }, printDocument),
@@ -956,14 +984,14 @@ const commands = {
   zoom: (size) => {
     if (over) return;
     zoomTo(size);
-    $("said").textContent = size === "fit" ? "Fit Width" : `${size}%`;
+    tell(size === "fit" ? "Fit Width" : `${size}%`);
     focusText();
   },
   zoomIn: () => zoomBy(true),
   zoomOut: () => zoomBy(false),
   goToPage: () => pageDialog(session.call("go_to_page", 0)).then((n) => n && act((s) => s.call("go_to_page", n))),
   "alt+shift+g": () => commands.goToPage(),
-  new: () => (host ? host.show() : use(newDocument(Session), "Untitled", null)),
+  new: () => (host ? host.show() : use(newDocument(Session), untitled, null)),
   saveAsDefault: () => saveAsDefault(session, name),
   open: openFile,
   save: () => save(),
@@ -1017,7 +1045,10 @@ const commands = {
   },
   preferences: () => preferencesDialog(preferences()).then((chosen) => {
     if (!chosen) return;
-    keepPreferences(chosen);
+    const { language, ...others } = chosen;
+    keepPreferences(others);
+    keepLanguage(language);
+    inLanguage();
     act(applyPreferences);
   }),
   look: lookLike,
@@ -1131,7 +1162,7 @@ buildPanels(["find", "spelling", "merge"].map($), ["styles", "clipboard"].map($)
   "M5 5h14v14H5zM2 12h20", "M5 5h14v14H5zM12 2v20", "M3 7h18v10H3zM8 12h8M10 9.5 7.5 12l2.5 2.5M14 9.5l2.5 2.5-2.5 2.5",
   "M5 5h14v14H5zM5 19 19 5M5 12l7-7M12 19l7-7", "M4 4h16v16H4zM12 4v16M4 12h16",
 ].forEach((path, k) => {
-  const button = Object.assign(document.createElement("button"), { title: TOOLS[k] });
+  const button = element("button", { title: TOOLS[k] });
   button.dataset.tool = k + 1;
   button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
   button.addEventListener("click", () => commands.tool(k + 1));
@@ -1152,6 +1183,7 @@ if (host) {
   host.onclose(close);
   host.onkept(() => {
     readPreferences();
+    inLanguage();
     spelling.learned(session);
     act(applyPreferences);
   });

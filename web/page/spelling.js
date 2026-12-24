@@ -3,6 +3,7 @@
 
 import { alertBox, pickFile } from "./dialogs.js";
 import { contents, host, keep, kept } from "./host.js";
+import { dress, element, locale } from "./words.js";
 
 const ACTIONS = ["Check", "Ignore", "Learn", "Forget"];
 const KEPT = "writethen.learned";
@@ -19,12 +20,6 @@ const keptOwn = async () => (host ? JSON.parse(await host.kept(OWN)) : keeping(a
   return kept ? { name: decodeURIComponent(kept.headers.get("x-name")), text: await kept.text() } : null;
 }));
 
-const element = (tag, props = {}, ...children) => {
-  const e = Object.assign(document.createElement(tag), props);
-  e.append(...children);
-  return e;
-};
-
 /** Fills the panel; `act` runs one of the core's commands and shows the result, `textOf` reads a
     file's bytes as text. Returns `open`, which shows it, `ready`, which gives a new session the
     words and closes the panel, `learned`, which gives a session those that are kept, and `fetchWords`, which
@@ -35,11 +30,13 @@ export function buildSpelling(panel, Session, act, textOf, focusText, mac) {
   let words;
   const guesses = element("div", { className: "guesses", ariaLive: "polite" });
   const after = element("input", { type: "checkbox", checked: true, ariaLabel: "Check after replace" });
+  const tell = (message) => guesses.append(element("span", { textContent: message }));
   const show = (s) => {
     const now = s.json("spelling_json");
     after.checked = now.check_after_replace;
     guesses.replaceChildren(...now.guesses.map((guess, k) =>
-      element("button", { type: "button", textContent: guess, disabled: k < now.dimmed, onclick: () => run((s) => s.call("use_guess", k)) })), now.message);
+      element("button", { type: "button", disabled: k < now.dimmed, onclick: () => run((s) => s.call("use_guess", k)) }, guess)));
+    tell(now.message);
   };
   const run = (f) => act((s) => {
     f(s);
@@ -66,7 +63,7 @@ export function buildSpelling(panel, Session, act, textOf, focusText, mac) {
   const useWords = () => {
     words = Session.words(`${english}\n${own?.text ?? ""}`);
     remove.hidden = !own;
-    remove.textContent = `Remove ${own?.name}`;
+    if (own) dress(remove, { textContent: `Remove ${own.name}` });
   };
   /** Whether the words are there, after trying to get them, unless the core has stopped meanwhile (`stopped`). */
   const loaded = async (stopped = () => false) => {
@@ -90,11 +87,13 @@ export function buildSpelling(panel, Session, act, textOf, focusText, mac) {
     keepOwn(own);
     useWords();
     act((s) => s.setWords(words));
-    guesses.replaceChildren(`${file.name}: ${count.toLocaleString("en")} words beside the English ones.`);
+    guesses.replaceChildren();
+    tell(`${file.name}: ${count.toLocaleString(locale())} words beside the English ones.`);
   };
   const file = element("input", { type: "file", id: "words-file", hidden: true, onchange: () => file.files[0] && load(file.files[0]) });
   const remove = element("button", { type: "button", hidden: true, className: "own", onclick: () => {
-    guesses.replaceChildren(`${own.name} is not used any more.`);
+    guesses.replaceChildren();
+    tell(`${own.name} is not used any more.`);
     own = null;
     forgetOwn();
     useWords();
@@ -104,7 +103,7 @@ export function buildSpelling(panel, Session, act, textOf, focusText, mac) {
     element("div", { className: "buttons" },
       ...ACTIONS.map((label, k) => element("button", { type: "button", textContent: label, onclick: () => action(k + 1) })),
       element("button", { type: "button", textContent: "Load…", onclick: () => pickFile(file, "Load Words", load) }), remove, file,
-      element("label", {}, after, " Check after replace")),
+      element("label", {}, after, element("span", { textContent: "Check after replace" }))),
     guesses,
     element("button", { type: "button", className: "close", textContent: "×", ariaLabel: "Close", onclick: hide })));
 

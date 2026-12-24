@@ -495,8 +495,8 @@
     "Add Rows": ["Rijen toevoegen", "Voeg rijen toe"],
     "Remove Columns": ["Kolommen verwijderen", "Verwijder kolommen"],
     "Remove Rows": ["Rijen verwijderen", "Verwijder rijen"],
-    "Cut Cells into Rows": ["Cellen splitsen in rijen", "Splits cellen in rijen"],
-    "Cut Cells into Columns": ["Cellen splitsen in kolommen", "Splits cellen in kolommen"],
+    "Split Cells into Rows": ["Cellen splitsen in rijen", "Splits cellen in rijen"],
+    "Split Cells into Columns": ["Cellen splitsen in kolommen", "Splits cellen in kolommen"],
     "Join Cells": ["Cellen samenvoegen", "Voeg cellen samen"],
     "Fill": "Vulling"
   },
@@ -615,7 +615,6 @@
     "Counting words in headers and footers…": "Woorden tellen in kop- en voetteksten…",
     "Counting words in footnotes…": "Woorden tellen in voetnoten…",
     "Counting words in selected text…": "Woorden tellen in de geselecteerde tekst…",
-    "Cell Colour": "Celkleur",
     "Cell Borders": "Celranden",
     "Line spacing: how many points high a line is, from 1 to 127": "Regelafstand: hoeveel punten hoog een regel is, van 1 tot 127",
     "Remove {1}": ["{1} verwijderen", "Verwijder {1}"],

@@ -1,15 +1,10 @@
 // Edit ▸ Find/Replace…: a panel at the bottom of the window that stays while the text is worked on.
 
 import { preferences } from "./preferences.js";
+import { element } from "./words.js";
 
 const BOXES = ["Find Backward", "Wrap Around", "Whole Word", "Match Case"];
 const ACTIONS = ["Find", "Replace", "Replace, then Find", "Replace All"];
-
-const element = (tag, props = {}, ...children) => {
-  const e = Object.assign(document.createElement(tag), props);
-  e.append(...children);
-  return e;
-};
 
 const SIGNS = { "\t": "^T", "^": "^^" };
 
@@ -40,7 +35,8 @@ export function buildFind(panel, run, close, mac) {
   const form = element("form", {},
     ...inputs.map((i) => i.row),
     element("div", { className: "buttons" }, ...buttons),
-    element("div", { className: "boxes" }, ...boxes.map((b, k) => element("label", { className: k === 1 ? "wrap" : "" }, b, BOXES[k]))),
+    element("div", { className: "boxes" }, ...boxes.map((b, k) =>
+      element("label", { className: k === 1 ? "wrap" : "" }, b, element("span", { textContent: BOXES[k] })))),
     element("button", { type: "button", className: "close", textContent: "×", ariaLabel: "Close", onclick: () => hide() }));
   const hide = () => {
     panel.hidden = true;

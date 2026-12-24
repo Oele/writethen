@@ -258,6 +258,18 @@ export async function loadCore(url, stopped) {
     importStyles(bytes) {
       return !!withBytes(bytes, (p, n) => wasm.wt_import_styles(this.at, p, n));
     }
+    /** The language of WriteThen's texts, by its code; `mac` has the words of a Mac where others have their own. */
+    static speak(code, mac) {
+      withString(code, (p) => wasm.wt_set_language(p, mac ? 1 : 0));
+    }
+    /** An English text in that language, null where it has no other (words.js). */
+    static said(text, context) {
+      return withString(text, (t) => withString(context, (c) => take(wasm.wt_say(t, c))));
+    }
+    /** Those there are, as {code, name}. */
+    static languages() {
+      return JSON.parse(take(wasm.wt_languages_json()));
+    }
     static create() {
       return new Session(wasm.web_new());
     }
