@@ -198,6 +198,9 @@ export class Tab {
   }
 }
 
+/** What is asked before a changed document goes. */
+export const SAVE = (name) => `Do you want to save the changes to “${name}”?`;
+
 /** A red image as a PNG file. */
 export function png(width, height) {
   const chunk = (type, data) => {

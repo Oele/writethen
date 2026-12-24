@@ -26,7 +26,7 @@ fn filters(documents: bool) -> Vec<FileFilter> {
     all.set_name(Some(&say("All files")));
     all.add_pattern("*");
     let own = FileFilter::new();
-    own.set_name(Some(&say("WriteNow, MacWrite, RTF and text documents")));
+    own.set_name(Some(&say("WriteThen, WriteNow, MacWrite, RTF and text documents")));
     for pattern in ["*.wn", "*.WN", "*.mw", "*.MW", "*.rtf", "*.RTF"] {
         own.add_pattern(pattern);
     }
@@ -62,6 +62,9 @@ pub async fn open(parent: &Frame, title: &str, documents: bool, folder: &Path) -
     file
 }
 
+/// The name of the row that is a line in the list of types.
+const LINE: &str = "line";
+
 /// Asks for a name, a folder and a type. `used` tells whether a file is a document
 /// that is open, so that one of that type cannot take its place.
 pub async fn save(
@@ -88,22 +91,28 @@ pub async fn save(
     dialog.set_current_folder(folder);
     dialog.set_current_name(&with_extension(name, 0, types));
     let choice = gtk::ComboBoxText::new();
-    for kind in types {
-        choice.append_text(&kind.label);
+    // Each has its number as its name, as the line takes a place too.
+    for (number, kind) in types.iter().enumerate() {
+        if kind.older && !types[number - 1].older {
+            choice.append(Some(LINE), "");
+        }
+        choice.append(Some(&number.to_string()), &kind.label);
     }
-    choice.set_active(Some(0));
+    choice.set_row_separator_func(|model, row| {
+        model.value(row, 1).get::<String>().is_ok_and(|name| name == LINE)
+    });
+    let chosen = |choice: &gtk::ComboBoxText| choice.active_id().and_then(|n| n.parse().ok()).unwrap_or(0);
+    choice.set_active_id(Some("0"));
     choice.set_widget_name("type");
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     row.add(&gtk::Label::new(Some(&say("Save as type:"))));
     row.add(&choice);
     row.show_all();
     dialog.set_extra_widget(&row);
-    let extensions: Vec<_> =
-        types.iter().map(|kind| Type { label: String::new(), extension: kind.extension.clone() }).collect();
-    let chooser = dialog.clone();
+    let (chooser, all) = (dialog.clone(), types.to_owned());
     choice.connect_changed(move |choice| {
-        if let (Some(name), Some(kind)) = (chooser.current_name(), choice.active()) {
-            chooser.set_current_name(&with_extension(&name, kind as usize, &extensions));
+        if let Some(name) = chooser.current_name() {
+            chooser.set_current_name(&with_extension(&name, chosen(choice), &all));
         }
     });
     let place = loop {
@@ -111,7 +120,7 @@ pub async fn save(
             break None;
         }
         let Some(mut path) = dialog.filename() else { continue };
-        let kind = choice.active().unwrap_or(0) as usize;
+        let kind = chosen(&choice);
         // GTK asks nothing itself, as the name may still get its extension here.
         if path.extension().is_none() {
             path.set_file_name(with_extension(&crate::files::name(&path), kind, types));

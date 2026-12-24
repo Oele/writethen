@@ -591,7 +591,9 @@ const untouched = () => !named && !changed() && name === untitled;
 /** WriteNow's question before a changed document goes; false for Cancel. */
 async function leave() {
   if (!changed()) return true;
-  const answer = await alertBox(`Save changes to the WriteNow document “${name}” before closing?`, ["Save", "Don’t Save", "Cancel"]);
+  const ask = preferences().classic ? [`Save changes to the WriteNow document “${name}” before closing?`]
+    : [`Do you want to save the changes to “${name}”?`, named ? "If you do not, what you changed since you last saved it is lost." : "If you do not, all that you wrote in it is lost."];
+  const answer = await alertBox(ask[0], ["Save", "Don’t Save", "Cancel"], ask[1]);
   return answer === "Save" ? save() : answer === "Don’t Save";
 }
 /** In a program: an empty window takes a file, else it gets one of its own. */
@@ -833,7 +835,7 @@ async function save(replace = false) {
 
 /** In another format it saves a copy: the document keeps its name and its changes (spec/export.md). */
 async function saveAs() {
-  const chosen = await saveDialog(name);
+  const chosen = await saveDialog(name, preferences().classic);
   if (!chosen) return false;
   if (chosen.type === 0) {
     const wrong = host?.write(chosen, session.save(), true);

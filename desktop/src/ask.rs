@@ -119,10 +119,12 @@ pub enum Ask {
 }
 
 /// A type in the Save As… dialog, with the extension its files get.
-#[derive(Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct Type {
     pub label: String,
     pub extension: String,
+    /// It stands below a line, where the dialog can have one.
+    pub older: bool,
 }
 
 /// Where Save As… is to put a document, and as which of the types.
@@ -265,7 +267,7 @@ mod tests {
     #[test]
     fn a_type_has_its_extension() {
         let types: Vec<_> = [".wn", ".txt", ".txt", ".mw", ".wn", ".rtf"]
-            .map(|extension| Type { label: String::new(), extension: extension.into() })
+            .map(|extension| Type { extension: extension.into(), ..Type::default() })
             .into();
         for (name, wanted, becomes) in [
             ("Untitled", 0, "Untitled.wn"),

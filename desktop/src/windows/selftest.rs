@@ -634,7 +634,7 @@ impl Test {
         self.picture("finer-screen").await;
         self.button(&second, "OK").await;
         self.press(&["ctrl+w"]).await;
-        let question = "Save changes to the WriteNow document “Untitled” before closing?";
+        let question = "Do you want to save the changes to “Untitled”?";
         self.answer(&second, question, "Don’t Save").await;
         self.windows(1).await;
         self.expect(enlarged(before).is_some() && screen(None), "the screen as it was");

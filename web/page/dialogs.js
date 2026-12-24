@@ -26,6 +26,11 @@ export let dismiss = () => {};
 function show(name, content, buttons = ["Cancel", "OK"]) {
   return new Promise((resolve) => {
     if (!name) content[0].id = "message";
+    const more = content.find((part) => part.className === "more");
+    if (more) {
+      more.id = "more";
+      box.setAttribute("aria-describedby", "more");
+    } else box.removeAttribute("aria-describedby");
     box.role = name ? null : "alertdialog";
     dress(box, { ariaLabel: name });
     if (name) box.removeAttribute("aria-labelledby");
@@ -109,8 +114,10 @@ function arrows(place) {
   return place;
 }
 
-export async function alertBox(message, buttons) {
-  return show(null, [element("p", { textContent: message })], [...buttons].reverse());
+/** `more` is said below it, smaller. */
+export async function alertBox(message, buttons, more) {
+  const below = more ? [element("p", { className: "more", textContent: more })] : [];
+  return show(null, [element("p", { textContent: message }), ...below], [...buttons].reverse());
 }
 
 /** About WriteThen… */
@@ -407,9 +414,13 @@ export async function pageDialog(next) {
   return (await show("Go to Page", [field("Go to page", page)])) === "OK" ? +page.value : null;
 }
 
-/** What Save As… offers, in WriteNow's order, and what the names of such files end with. */
-export const TYPES = [["WriteNow", ".wn"], ["Text", ".txt"], ["Text with line breaks", ".txt"], ["MacWrite", ".mw"], ["WriteNow 2.2", ".wn"], ["RTF", ".rtf"]]
-  .map(([label, extension]) => ({ label, extension }));
+/** What Save As… offers, in WriteNow's order, and what the names of such files end with. Their places are the numbers
+    that `saveDialog` gives. */
+const TYPES = [["WriteNow", ".wn"], ["Text", ".txt"], ["Text with line breaks", ".txt"], ["MacWrite", ".mw"], ["WriteNow 2.2", ".wn"], ["RTF", ".rtf"]]
+  .map(([label, extension], number) => ({ label, extension, number, older: false }));
+/** The same in Modern: the older kinds stand last, below a line. */
+const MODERN = [0, 5, 1, 2, 3, 4].map((n) => ({ ...TYPES[n], older: n === 3 || n === 4 }));
+MODERN[0].label = "WriteThen (.wn, opens in WriteNow 4 too)";
 
 // The names of files, by the same rule as the applications have (desktop/src/ask.rs).
 /** A name with the extension of its type in the place of another type's. */
@@ -421,17 +432,23 @@ function withExtension(name, type) {
 export const fileName = (name, type = 0) => (/\.\w+$/.test(name) ? name : withExtension(name, type));
 
 /** Save As…: the name to save under and as what, a number in TYPES. */
-export async function saveDialog(name) {
-  if (host) return host.saveAs(name, TYPES.map((type) => ({ ...type, label: say(type.label) })));
+export async function saveDialog(name, classic) {
+  const kinds = classic ? TYPES : MODERN;
+  if (host) {
+    const place = await host.saveAs(name, kinds.map(({ label, extension, older }) => ({ label: say(label), extension, older })));
+    return place && { ...place, type: kinds[place.type].number };
+  }
   const input = element("input", { value: withExtension(name, 0), required: true });
-  const types = TYPES.map(({ label }, n) => option("type", label, n === 0));
-  types.forEach((t, n) => (t.firstChild.onchange = () => (input.value = withExtension(input.value, n))));
+  const types = kinds.map(({ label }, n) => option("type", label, n === 0));
+  types.forEach((t, n) => (t.firstChild.onchange = () => (input.value = withExtension(input.value, kinds[n].number))));
   const named = Object.assign(field("Save this document as", input), { className: "above" });
-  const content = [title("Save As"), named, element("p", { textContent: "Save as type" }), choice("Save as type", ...types)];
+  const [old, below] = [kinds.findIndex(({ older }) => older), [...types]];
+  if (old > 0) below.splice(old, 0, element("hr"));
+  const content = [title("Save As"), named, element("p", { textContent: "Save as type" }), choice("Save as type", ...below)];
   const shown = show("Save As", content, ["Cancel", "Save"]);
   input.setSelectionRange(0, input.value.lastIndexOf(".")); // What is typed takes the place of the name alone.
   if ((await shown) !== "Save") return null;
-  const [given, type] = [input.value.trim(), types.findIndex((t) => t.firstChild.checked)];
+  const [given, type] = [input.value.trim(), kinds[types.findIndex((t) => t.firstChild.checked)].number];
   return given ? { name: fileName(given, type), type } : null;
 }
 

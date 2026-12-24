@@ -2,11 +2,10 @@
 
 import assert from "node:assert/strict";
 import { macwrite, ruler, text } from "./macwrite.mjs";
-import { becomes, drop, pageTest } from "./page.mjs";
+import { SAVE, becomes, drop, pageTest } from "./page.mjs";
 
-const SAVE = (name) => `Save changes to the WriteNow document “${name}” before closing?`;
 const nameField = (tab) => tab.dialog.locator("input:not([type=radio])");
-const type = (tab, name) => tab.dialog.locator("label").filter({ hasText: new RegExp(`^${name}$`) }).locator("input");
+const type = (tab, name) => tab.dialog.locator("label").filter({ hasText: new RegExp(`^${name}( \\(|$)`) }).locator("input");
 const looks = (tab) => tab.pieces((p) => [p.text, p.font, p.size, p.style]);
 
 const letter = macwrite(
@@ -24,7 +23,7 @@ pageTest("a MacWrite document opens as a new one, and is never written over", as
   await tab.answer("Cancel");
   // Save asks for a name, and proposes a WriteNow document.
   await tab.press("⌘s");
-  assert.deepEqual([await nameField(tab).inputValue(), await type(tab, "WriteNow").isChecked()], ["letter (WN4).wn", true]);
+  assert.deepEqual([await nameField(tab).inputValue(), await type(tab, "WriteThen").isChecked()], ["letter (WN4).wn", true]);
   const saved = await tab.saved(() => tab.answer("Save"));
   assert.equal(saved.content.toString("latin1", 0, 8), "WriteNow");
 });

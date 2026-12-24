@@ -189,6 +189,12 @@ final class SelfTest {
         let old = folder.appendingPathComponent("old letter.wn")
         let edited = document.isDocumentEdited
         saved = false
+        let kinds = { (classic: Bool) in Document.types(classic: classic).itemArray.map { $0.isSeparatorItem ? "-" : $0.title } }
+        expect(
+            kinds(false) == [
+                "WriteThen (.wn, opens in WriteNow 4 too)", "RTF", "Text", "Text with line breaks", "-", "MacWrite", "WriteNow 2.2",
+            ], "the kinds of file: \(kinds(false))")
+        expect(kinds(true).first == "WriteNow" && !kinds(true).contains("-"), "and WriteNow's in Classic: \(kinds(true))")
         document.save(to: old, ofType: Document.Format.older.rawValue, for: .saveAsOperation) { error in
             self.expect(Self.isCopy(error), "saved as WriteNow 2.2: \(error?.localizedDescription ?? "")")
             saved = true

@@ -36,7 +36,7 @@ pub async fn pause(milliseconds: u64) {
 
 /// Text in the window, a line to each paragraph.
 pub const TEXT: &str = "writethen.session.text('export', 0)";
-const SAVE: &str = "Save changes to the WriteNow document “letter.wn” before closing?";
+const SAVE: &str = "Do you want to save the changes to “letter.wn”?";
 /// What a page of the guide is called.
 const HEADING: &str = "document.querySelector('h1')?.textContent";
 pub const ASKS: &str = "document.querySelector('#dialog[open] p')?.textContent ?? null";
@@ -357,21 +357,21 @@ impl Test {
 
         // Copies in other formats; the document stays what it is.
         self.menu(window, "File", "Save As…").await;
-        self.save_as(None, 1, None).await;
+        self.save_as(None, 2, None).await;
         self.becomes("a copy as text", true, async || {
             fs::read_to_string(self.folder.join("letter.txt"))
                 .is_ok_and(|text| text.starts_with("Dear reader,\n"))
         })
         .await;
         self.menu(window, "File", "Save As…").await;
-        self.save_as(None, 5, None).await;
+        self.save_as(None, 1, None).await;
         self.becomes("a copy as RTF", true, async || {
             fs::read_to_string(self.folder.join("letter.rtf"))
                 .is_ok_and(|text| text.starts_with("{\\rtf1") && text.contains("WriteThen"))
         })
         .await;
         self.menu(window, "File", "Save As…").await;
-        self.save_as(None, 3, None).await;
+        self.save_as(None, 4, None).await;
         self.becomes("a copy as MacWrite", true, async || {
             fs::read(self.folder.join("letter.mw")).is_ok_and(|file| {
                 file.starts_with(&[0, 6]) && file.windows(12).any(|words| words == b"Dear reader,")
@@ -380,10 +380,10 @@ impl Test {
         .await;
         fs::write(self.folder.join("letter.rtf"), "kept").unwrap();
         self.menu(window, "File", "Save As…").await;
-        self.save_as(None, 5, Some(false)).await;
+        self.save_as(None, 1, Some(false)).await;
         self.expect(fs::read(self.folder.join("letter.rtf")).unwrap() == b"kept", "not replaced");
         self.menu(window, "File", "Save As…").await;
-        self.save_as(None, 5, Some(true)).await;
+        self.save_as(None, 1, Some(true)).await;
         self.becomes("replaced", true, async || {
             fs::read(self.folder.join("letter.rtf")).unwrap().starts_with(b"{\\rtf1")
         })
@@ -493,7 +493,7 @@ impl Test {
         self.on_clipboard("undone, there is nothing", None).await;
         self.menu(&second, "Classic", "Modern").await;
         self.press(&["ctrl+w"]).await;
-        self.answer(&second, question, "Don’t Save").await;
+        self.answer(&second, "Do you want to save the changes to “Untitled”?", "Don’t Save").await;
         self.windows(1).await;
         // Quit closes a window that has a dialog open, and the dialog goes with it.
         self.press(&["ctrl+n"]).await;
@@ -548,8 +548,7 @@ impl Test {
         // As it was saved it would go without a question.
         self.write(" More.").await;
         self.press(&["ctrl+w"]).await;
-        self.answer(&second, "Save changes to the WriteNow document “rich.wn” before closing?", "Don’t Save")
-            .await;
+        self.answer(&second, "Do you want to save the changes to “rich.wn”?", "Don’t Save").await;
         self.windows(1).await;
         self.front(window).await;
     }
@@ -567,7 +566,7 @@ impl Test {
         // What a copy as MacWrite lacks is said once it is there.
         second.run("writethen.session.say('type', '→')").await.unwrap();
         self.menu(&second, "File", "Save As…").await;
-        self.save_as(Some("lost"), 3, None).await;
+        self.save_as(Some("lost"), 4, None).await;
         let said = "1 character that MacWrite does not have became a question mark in the copy. \
             The document itself has not changed.";
         self.page(&second, "it says what is lost", ASKS, json!(said)).await;
@@ -575,12 +574,7 @@ impl Test {
         self.picture("macwrite-lost").await;
         self.answer(&second, said, "OK").await;
         self.press(&["ctrl+w"]).await;
-        self.answer(
-            &second,
-            "Save changes to the WriteNow document “old letter (WN4)” before closing?",
-            "Don’t Save",
-        )
-        .await;
+        self.answer(&second, "Do you want to save the changes to “old letter (WN4)”?", "Don’t Save").await;
         self.windows(1).await;
         self.expect(fs::read(&file).unwrap() == macwrite(&["Dear Ann,", "hello"]), "the file is as it was");
         self.front(window).await;
@@ -634,7 +628,7 @@ impl Test {
                 self.front(&shown).await;
                 shown.ask_to_close();
                 if name.ends_with("rich (WN4)") {
-                    let question = "Save changes to the WriteNow document “rich (WN4)” before closing?";
+                    let question = "Do you want to save the changes to “rich (WN4)”?";
                     self.answer(&shown, question, "Don’t Save").await;
                 }
             }
@@ -876,7 +870,7 @@ impl Test {
         self.front(&second).await;
         self.paragraph_space(&second).await;
         self.press(&["ctrl+w"]).await;
-        let question = "Save changes to the WriteNow document “Untitled” before closing?";
+        let question = "Do you want to save the changes to “Untitled”?";
         self.answer(&second, question, "Don’t Save").await;
         self.windows(1).await;
         self.front(window).await;
@@ -1094,7 +1088,7 @@ impl Test {
         self.page(&third, "another window does not ask", dialog, json!(null)).await;
         self.page(&third, "its text has the keyboard", TEXT, json!("Not here.")).await;
         self.press(&["ctrl+w"]).await;
-        let question = "Save changes to the WriteNow document “Untitled 2” before closing?";
+        let question = "Do you want to save the changes to “Untitled 2”?";
         self.answer(&third, question, "Don’t Save").await;
         self.windows(2).await;
         self.front(&second).await;
@@ -1260,7 +1254,7 @@ impl Test {
         self.front(&second).await;
         self.write("Dag").await;
         self.press(&["ctrl+w"]).await;
-        let question = "Wijzigingen in het WriteNow-document “Naamloos” opslaan voor het sluiten?";
+        let question = "Wil je de wijzigingen in “Naamloos” opslaan?";
         self.answer(&second, question, "Annuleren").await;
         self.menu(&second, "Bestand", "Voorkeuren voor WriteThen…").await;
         self.page(&second, "the computer's language", &chooses("Taal", ""), json!("")).await;
@@ -1278,12 +1272,7 @@ impl Test {
         self.windows(2).await;
         self.front(&second).await;
         self.press(&["ctrl+w"]).await;
-        self.answer(
-            &second,
-            "Save changes to the WriteNow document “Untitled” before closing?",
-            "Don’t Save",
-        )
-        .await;
+        self.answer(&second, "Do you want to save the changes to “Untitled”?", "Don’t Save").await;
         self.windows(1).await;
         self.front(window).await;
     }
@@ -1469,12 +1458,7 @@ impl Test {
         .await;
         self.picture("letters").await;
         self.press(&["ctrl+w"]).await;
-        self.answer(
-            &letters,
-            "Save changes to the WriteNow document “Untitled” before closing?",
-            "Don’t Save",
-        )
-        .await;
+        self.answer(&letters, "Do you want to save the changes to “Untitled”?", "Don’t Save").await;
         self.windows(1).await;
     }
 

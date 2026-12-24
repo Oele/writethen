@@ -262,7 +262,7 @@ impl Test {
             .pop()
             .and_then(|types| types.downcast::<gtk::ComboBoxText>().ok())
             .expect("the types");
-        types.set_active(Some(kind as u32));
+        types.set_active_id(Some(&kind.to_string()));
         if kind == 1 {
             self.picture("save-as").await;
         }
@@ -422,12 +422,7 @@ impl Test {
         self.press(&["shift+Tab"]).await;
         self.page(&window, "Shift+Tab goes back", place, json!("Table, row 1, column 1")).await;
         self.press(&["ctrl+w"]).await;
-        self.answer(
-            &window,
-            "Save changes to the WriteNow document “Untitled” before closing?",
-            "Don’t Save",
-        )
-        .await;
+        self.answer(&window, "Do you want to save the changes to “Untitled”?", "Don’t Save").await;
         self.windows(1).await;
         self.front(first).await;
     }
@@ -477,12 +472,7 @@ impl Test {
             accessible.disconnect(listening);
         }
         self.press(&["ctrl+w"]).await;
-        self.answer(
-            &window,
-            "Save changes to the WriteNow document “Untitled” before closing?",
-            "Don’t Save",
-        )
-        .await;
+        self.answer(&window, "Do you want to save the changes to “Untitled”?", "Don’t Save").await;
         self.windows(1).await;
         self.front(first).await;
     }

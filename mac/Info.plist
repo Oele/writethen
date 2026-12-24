@@ -19,7 +19,7 @@
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
-			<key>CFBundleTypeName</key><string>WriteNow 4 document</string>
+			<key>CFBundleTypeName</key><string>WriteThen document</string>
 			<key>CFBundleTypeRole</key><string>Editor</string>
 			<key>LSHandlerRank</key><string>Default</string>
 			<key>LSItemContentTypes</key><array><string>org.writethen.writenow4</string></array>
@@ -52,7 +52,7 @@
 	<array>
 		<dict>
 			<key>UTTypeIdentifier</key><string>org.writethen.writenow4</string>
-			<key>UTTypeDescription</key><string>WriteNow 4 document</string>
+			<key>UTTypeDescription</key><string>WriteThen document</string>
 			<key>UTTypeConformsTo</key><array><string>public.data</string><string>public.content</string></array>
 			<key>UTTypeTagSpecification</key>
 			<dict>

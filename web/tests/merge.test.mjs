@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { becomes, pageTest } from "./page.mjs";
+import { SAVE, becomes, pageTest } from "./page.mjs";
 
 const PEOPLE = "Name\tCity\tAge\nAnn\tParis\t30\nBob\tRome\t41\nCarla\tOslo\t52";
 const BREAKS = (name) => `Does the text file “${name}” have line breaks inserted?`;
-const SAVE = "Save changes to the WriteNow document “Untitled” before closing?";
 const error = (message) => `Merge error:  ${message}`;
 const NO_DOCUMENT = "Document can’t be found, is the wrong type or is already being used in the merge.";
 const NO_FIELD = "Unrecognized field name.  It may be misspelled.";
@@ -21,7 +20,7 @@ async function merge(tab, to) {
 }
 /** The letters take the letter's place, which is not saved. */
 async function take(tab) {
-  await tab.asked(SAVE);
+  await tab.asked(SAVE("Untitled"));
   await tab.answer("Don’t Save");
 }
 
@@ -66,7 +65,7 @@ pageTest("Merge… makes a letter for each record of the range", async (tab) => 
   assert.equal(await tab.title(), "• Untitled – WriteThen");
   // Nobody has saved the letters.
   await tab.menu("File", "New");
-  await tab.asked(SAVE);
+  await tab.asked(SAVE("Untitled"));
   await tab.answer("Cancel");
 });
 

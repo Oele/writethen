@@ -154,7 +154,7 @@ mod tests {
     #[test]
     fn the_type_is_what_was_changed() {
         let types: Vec<_> = [".wn", ".txt", ".txt", ".rtf"]
-            .map(|extension| Type { label: String::new(), extension: extension.into() })
+            .map(|extension| Type { extension: extension.into(), ..Type::default() })
             .into();
         for (name, before, after, meant) in [
             ("letter.wn", 0, 0, Ok(0)),

@@ -48,7 +48,7 @@ Name: "{autodesktop}\WriteThen"; Filename: "{app}\WriteThen.exe"; Tasks: desktop
 [Registry]
 Root: HKA; Subkey: "Software\Classes\.wn"; ValueType: none; Flags: uninsdeletekeyifempty
 Root: HKA; Subkey: "Software\Classes\.wn\OpenWithProgids"; ValueType: string; ValueName: "WriteThen.wn"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
-Root: HKA; Subkey: "Software\Classes\WriteThen.wn"; ValueType: string; ValueName: ""; ValueData: "{cm:DocumentOf,WriteNow}"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\WriteThen.wn"; ValueType: string; ValueName: ""; ValueData: "{cm:DocumentOf,WriteThen}"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\WriteThen.wn\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\WriteThen.exe,0"
 Root: HKA; Subkey: "Software\Classes\WriteThen.wn\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\WriteThen.exe"" ""%1"""
 Root: HKA; Subkey: "Software\Classes\.mw"; ValueType: none; Flags: uninsdeletekeyifempty

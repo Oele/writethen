@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-writenow">
-    <comment>WriteNow document</comment>
-    <comment xml:lang="nl">WriteNow-document</comment>
+    <comment>WriteThen document</comment>
+    <comment xml:lang="nl">WriteThen-document</comment>
     <generic-icon name="x-office-document"/>
     <!-- Version 4. Older documents have nothing at their start to know them by. -->
     <magic priority="50">

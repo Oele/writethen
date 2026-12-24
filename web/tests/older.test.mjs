@@ -3,11 +3,10 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { becomes, pageTest } from "./page.mjs";
+import { SAVE, becomes, pageTest } from "./page.mjs";
 
-const SAVE = (name) => `Save changes to the WriteNow document “${name}” before closing?`;
 const nameField = (tab) => tab.dialog.locator("input:not([type=radio])");
-const type = (tab, name) => tab.dialog.locator("label").filter({ hasText: new RegExp(`^${name}$`) }).locator("input");
+const type = (tab, name) => tab.dialog.locator("label").filter({ hasText: new RegExp(`^${name}( \\(|$)`) }).locator("input");
 
 /** File ▸ Save As… with the type WriteNow 2.2. */
 async function saveOlder(tab, name) {
@@ -42,7 +41,7 @@ pageTest("a document saved as WriteNow 2.2 opens as a new one", async (tab) => {
   await tab.asked(SAVE("letter (WN4)"));
   await tab.answer("Cancel");
   await tab.press("⌘s");
-  assert.deepEqual([await nameField(tab).inputValue(), await type(tab, "WriteNow").isChecked()], ["letter (WN4).wn", true]);
+  assert.deepEqual([await nameField(tab).inputValue(), await type(tab, "WriteThen").isChecked()], ["letter (WN4).wn", true]);
   const saved = await tab.saved(() => tab.answer("Save"));
   assert.equal(saved.content.toString("latin1", 0, 8), "WriteNow");
   await becomes("the title once saved", () => tab.title(), "letter (WN4).wn – WriteThen");

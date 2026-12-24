@@ -1,18 +1,47 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { becomes, pageTest } from "./page.mjs";
+import { SAVE, becomes, pageTest } from "./page.mjs";
 
-const SAVE = (name) => `Save changes to the WriteNow document “${name}” before closing?`;
 const BREAKS = (name) => `Does the text file “${name}” have line breaks inserted?`;
 const nameField = (tab) => tab.dialog.locator("input:not([type=radio])");
 /** File ▸ Save As… with a name and a type. */
 async function saveAs(tab, name, type) {
   await tab.menu("File", "Save As…");
   await nameField(tab).fill(name);
-  await tab.dialog.locator("label").filter({ hasText: new RegExp(`^${type}$`) }).locator("input").check();
+  await tab.dialog.locator("label").filter({ hasText: new RegExp(`^${type}( \\(|$)`) }).locator("input").check();
   return tab.saved(() => tab.answer("Save"));
 }
+
+/** The kinds of file in Save As…, with a line where there is one. */
+const kinds = (tab) => tab.page.evaluate(() => [...document.querySelector("#dialog [role=radiogroup]").children].map((one) => one.textContent || "-"));
+
+pageTest("Save As… in Modern and in Classic, and what is asked before a document goes", async (tab) => {
+  const more = () => tab.page.evaluate(() => document.querySelector("#dialog .more")?.textContent ?? null);
+  await tab.type("One");
+  await tab.menu("File", "New");
+  await tab.asked(SAVE("Untitled"));
+  assert.equal(await more(), "If you do not, all that you wrote in it is lost.");
+  assert.equal(await tab.page.evaluate(() => document.getElementById(document.getElementById("dialog").getAttribute("aria-describedby")).textContent), await more());
+  await tab.answer("Cancel");
+  await tab.menu("File", "Save As…");
+  assert.deepEqual(await kinds(tab), ["WriteThen (.wn, opens in WriteNow 4 too)", "RTF", "Text", "Text with line breaks", "-", "MacWrite", "WriteNow 2.2"]);
+  await tab.answer("Cancel");
+  await saveAs(tab, "Letter", "WriteThen");
+  await tab.type("Two");
+  await tab.menu("File", "New");
+  await tab.asked(SAVE("Letter.wn"));
+  assert.equal(await more(), "If you do not, what you changed since you last saved it is lost.");
+  await tab.answer("Cancel");
+  await tab.look("Classic");
+  await tab.menu("File", "New");
+  await tab.asked("Save changes to the WriteNow document “Letter.wn” before closing?");
+  assert.equal(await more(), null);
+  await tab.answer("Cancel");
+  await tab.menu("File", "Save As…");
+  assert.deepEqual(await kinds(tab), ["WriteNow", "Text", "Text with line breaks", "MacWrite", "WriteNow 2.2", "RTF"]);
+  await tab.answer("Cancel");
+});
 
 pageTest("Save As… in each type", async (tab) => {
   const text = `${"The quick brown fox jumps over the lazy dog and goes on. ".repeat(3)}\nSecond “é”`;
@@ -30,7 +59,7 @@ pageTest("Save As… in each type", async (tab) => {
   assert.match(rtf.content.toString("latin1"), /^\{\\rtf1[^]*The quick brown fox[^]*\\par[^]*Second[^]*\}\s*$/);
   // Those were copies: the document has no name yet.
   assert.equal(await tab.title(), "• Untitled – WriteThen");
-  const own = await saveAs(tab, "My letter", "WriteNow");
+  const own = await saveAs(tab, "My letter", "WriteThen");
   assert.equal(own.name, "My letter.wn");
   assert.equal(own.content.toString("latin1", 0, 8), "WriteNow");
   await becomes("the title", () => tab.title(), "My letter.wn – WriteThen");
@@ -47,7 +76,7 @@ pageTest("in Modern the name says whether there are changes that are not saved",
   assert.deepEqual(await shown(), ["Untitled", "Untitled – WriteThen"]);
   await tab.type("Alpha");
   assert.deepEqual(await shown(), ["Untitled – Edited", "• Untitled – WriteThen"]);
-  await saveAs(tab, "Letter", "WriteNow");
+  await saveAs(tab, "Letter", "WriteThen");
   assert.deepEqual(await shown(), saved);
   await tab.type("!");
   assert.deepEqual(await shown(), edited);
@@ -107,7 +136,7 @@ pageTest("Letters and signs that WriteNow has not come back from a file", async 
   assert.equal((await saveAs(tab, "Letter", "Text")).content.toString(), text);
   await tab.press("⌘a");
   assert.equal(await tab.selected(), text, "copied");
-  for (const type of ["WriteNow", "WriteNow 2.2"]) {
+  for (const type of ["WriteThen", "WriteNow 2.2"]) {
     const { content } = await saveAs(tab, "Letter", type);
     assert.ok(content.includes("Naar ?\x97d? ? ?, 12 \xdb\r??????", "latin1"), `what WriteNow sees of a ${type} file`);
     if (type === "WriteNow 2.2") {
@@ -184,7 +213,7 @@ pageTest("Insert Document/Graphic… with a document and a text file", async (ta
   await tab.page.getByTitle("Align left").click();
   await tab.menu("Font", "Times");
   await tab.type("Times two");
-  const source = await saveAs(tab, "two", "WriteNow");
+  const source = await saveAs(tab, "two", "WriteThen");
   await tab.menu("File", "New");
   await tab.shows("");
   await tab.type("Alpha ");
@@ -311,7 +340,7 @@ pageTest("a document opens with its window where it was when it was saved", asyn
   await tab.press("⇧ArrowLeft", "⇧ArrowLeft");
   await tab.scrollTo(700);
   await becomes("scrolled by hand", () => tab.scrolled(), 700);
-  const kinds = [["Kept", "WriteNow"], ["Older", "WriteNow 2.2"]];
+  const kinds = [["Kept", "WriteThen"], ["Older", "WriteNow 2.2"]];
   const files = [];
   for (const [name, type] of kinds) files.push(await saveAs(tab, name, type));
   await tab.menu("File", "New");
@@ -338,7 +367,7 @@ pageTest("a document saved in Header/Footer View opens in it", async (tab) => {
   await tab.type("Text");
   await tab.press("⇧⌘h");
   await tab.type("Head");
-  const saved = await saveAs(tab, "Header", "WriteNow");
+  const saved = await saveAs(tab, "Header", "WriteThen");
   await tab.menu("File", "New");
   await becomes("a new document", () => tab.text(), "");
   await tab.choose("#file", "Header.wn", saved.content);

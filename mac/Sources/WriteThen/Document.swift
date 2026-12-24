@@ -198,7 +198,7 @@ final class Document: NSDocument {
         }
     }
 
-    /// WriteNow's types in Save As…, by the names `data(ofType:)` gets.
+    /// WriteNow's types in Save As…, in its order and by the names `data(ofType:)` gets.
     enum Format: String, CaseIterable {
         case writeNow = "org.writethen.writenow4"
         case text = "public.plain-text"
@@ -237,8 +237,7 @@ final class Document: NSDocument {
 
     override func prepareSavePanel(_ panel: NSSavePanel) -> Bool {
         format = .writeNow
-        let types = NSPopUpButton(frame: .zero, pullsDown: false)
-        types.addItems(withTitles: Format.allCases.map(\.title.said))
+        let types = Self.types(classic: Look.isClassic)
         (types.target, types.action) = (self, #selector(chooseFormat))
         savePanel = panel
         let row = NSStackView(views: [NSTextField(labelWithString: "Save as type:".said), types])
@@ -249,8 +248,25 @@ final class Document: NSDocument {
         return true
     }
 
+    /// The kinds of file to choose from: WriteNow's list in Classic. In Modern the older ones stand last, below a line.
+    static func types(classic: Bool) -> NSPopUpButton {
+        let types = NSPopUpButton(frame: .zero, pullsDown: false)
+        var kinds: [Format?] = Format.allCases
+        if !classic { kinds = [.writeNow, .rtf, .text, .lines, nil, .macWrite, .older] }
+        for kind in kinds {
+            guard let kind else {
+                types.menu?.addItem(.separator())
+                continue
+            }
+            let own = kind == .writeNow && !classic
+            types.addItem(withTitle: (own ? "WriteThen (.wn, opens in WriteNow 4 too)" : kind.title).said)
+            types.lastItem?.representedObject = kind.rawValue
+        }
+        return types
+    }
+
     @objc private func chooseFormat(_ types: NSPopUpButton) {
-        format = Format.allCases[types.indexOfSelectedItem]
+        format = (types.selectedItem?.representedObject as? String).flatMap(Format.init) ?? .writeNow
         savePanel?.allowedContentTypes = [format.type]
     }
 

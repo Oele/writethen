@@ -1,5 +1,5 @@
 /* What Finder and macOS's panels say of WriteThen; its own texts are in i18n/nl.json. */
-"WriteNow 4 document" = "WriteNow 4-document";
+"WriteThen document" = "WriteThen-document";
 "WriteNow 2.2 document" = "WriteNow 2.2-document";
 "MacWrite document" = "MacWrite-document";
 "RTF document" = "RTF-document";

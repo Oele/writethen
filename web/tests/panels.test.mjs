@@ -49,7 +49,7 @@ pageTest("and in the panels of the styles, the clipboard and the preview", async
 pageTest("and in a dialog", async (tab) => {
   await tab.type("Alpha");
   await tab.menu("File", "New");
-  await tab.dialog.locator("p").click();
+  await tab.dialog.locator("p").first().click();
   await tab.press("Escape");
   await tab.shows("Alpha");
   await tab.menu("Format", "Insert Table…");
