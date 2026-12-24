@@ -76,8 +76,8 @@ html[data-appearance=classic] {
   #zoom-box::before { content: ""; position: absolute; left: -1px; top: -1px; width: 8px; height: 8px; border: 1px solid; }
   #zoom-box:active { background: #000; }
   #size-box { position: absolute; right: 0; bottom: 0; display: block; width: 16px; height: 16px; border: 0 solid; border-width: 1px 0 0 1px; background: #fff var(--grow); cursor: nwse-resize; touch-action: none; }
-  #title, #styles h2, #clipboard h2 { display: flex; align-items: center; gap: 8px; height: 21px; padding: 0 2px; background: #fff; font: inherit; }
-  :is(#title, #styles h2, #clipboard h2)::before, :is(#title, #styles h2, #clipboard h2)::after { content: ""; flex: 1 0 20px; height: var(--striped); background: var(--stripes); }
+  #title, .title, #styles h2, #clipboard h2 { display: flex; align-items: center; gap: 8px; height: 21px; padding: 0 2px; background: #fff; font: inherit; }
+  :is(#title, .title, #styles h2, #clipboard h2)::before, :is(#title, .title, #styles h2, #clipboard h2)::after { content: ""; flex: 1 0 20px; height: var(--striped); background: var(--stripes); }
   #name { flex: 0 1 auto; padding: 0; color: #000; }
   #ruler .buttons { flex-wrap: wrap; gap: 4px 0; padding: 4px 8px; }
   #ruler .buttons button { margin-right: -1px; padding: 0; border: 1px solid; border-radius: 0; background: #fff; }
@@ -102,7 +102,8 @@ html[data-appearance=classic] {
   #palette button:active:enabled { background: #000; color: #fff; }
   #palette button:disabled { opacity: 1; mask: var(--dimmed); }
   #styles { max-width: calc(100vw - 2 * var(--edge) - 2px); right: calc(var(--edge) + 1px); bottom: calc(2 * var(--edge) + 1px); }
-  #styles h2 { margin: -1rem -1rem 0; border-bottom: 1px solid; }
+  .title { position: absolute; inset: 0 0 auto; border-bottom: 1px solid; }
+  #styles h2 { border-bottom: 1px solid; }
   #styles fieldset label, #styles .definition { font-size: inherit; }
   #styles hr { border-top-color: #000; }
   #styles fieldset label { align-items: center; }
@@ -110,9 +111,9 @@ html[data-appearance=classic] {
   #clipboard h2 { border-bottom: 1px solid; }
   #clipboard .clip { border: 0; }
 
+  :is(#find, #spelling, #merge)[data-moved] { position: fixed; margin: 0; }
+  :is(#find, #spelling, #merge, #styles, #clipboard)[data-moved] { inset: var(--top) auto auto var(--left); }
   #find, #spelling, #merge { position: relative; width: min(46rem, 100% - 2 * var(--edge)); margin-top: 8px; padding-top: 21px; border: 1px solid; box-shadow: 1px 1px 0 #000; }
-  :is(#find, #spelling, #merge)::before { content: ""; position: absolute; inset: 0 0 auto; height: 20px; background: var(--stripes) 2px 4px / calc(100% - 4px) var(--striped) no-repeat; border-bottom: 1px solid; }
-  :is(#find, #spelling, #merge)::after { content: attr(aria-label); content: attr(aria-label) / ""; position: absolute; top: 0; left: 0; right: 0; width: fit-content; height: 19px; margin: auto; padding: 0 8px; background: #fff; }
   :is(#find, #spelling, #merge) form { position: static; padding: .6rem .8rem; }
   #spelling .guesses { border-top-style: dotted; }
   #spelling .guesses button:disabled { color: #000; }

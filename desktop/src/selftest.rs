@@ -1021,15 +1021,20 @@ impl Test {
         self.picture("small").await;
     }
 
-    /// The window that Classic draws is dragged by its title and sized at its corner, and the next one is
-    /// where it was then.
+    /// The window that Classic draws is dragged by its title and sized at its corner, its panels are dragged too,
+    /// and the next window has them where they were then.
     async fn classic_window(&self, window: &Window) {
-        const PLACE: &str = "(({ left, top, right, bottom }) => [left, top, right, bottom].map(Math.round))
-            (document.getElementById('window').getBoundingClientRect())";
-        let place = async || {
-            let place = window.run(PLACE).await.unwrap_or_default();
+        let place_of = |id: &str| {
+            format!(
+                "(({{ left, top, right, bottom }}) => [left, top, right, bottom].map(Math.round))
+                (document.getElementById('{id}').getBoundingClientRect())"
+            )
+        };
+        let place_now = async |id: &str| {
+            let place = window.run(&place_of(id)).await.unwrap_or_default();
             [0, 1, 2, 3].map(|n| place[n].as_f64().unwrap_or_default())
         };
+        let place = async || place_now("window").await;
         let [left, top, right, bottom] = place().await;
         self.pull(window, [left + 60., top + 10.], [left + 40., top + 60.]).await;
         let moved = [left - 20., top + 50., right - 20., bottom];
@@ -1045,9 +1050,20 @@ impl Test {
         self.click(window, "the zoom box", "document.getElementById('zoom-box')").await;
         self.becomes("and back", sized, place).await;
         self.becomes("it is kept", true, async || self.app.kept.get("writethen.window").is_some()).await;
+        self.menu(window, "Edit", "Show Clipboard").await;
+        let [left, top, right, bottom] = place_now("clipboard").await;
+        self.pull(window, [left + 60., top + 10.], [left + 90., top - 50.]).await;
+        let dragged = [left + 30., top - 60., right + 30., bottom - 60.];
+        self.becomes("a panel is dragged by its title", dragged, async || place_now("clipboard").await).await;
+        self.becomes("that is kept", true, async || self.app.kept.get("writethen.panels").is_some()).await;
+        self.picture("classic-panel").await;
+        self.menu(window, "Edit", "Hide Clipboard").await;
         self.press(&["ctrl+n"]).await;
         let next = self.newest(2).await;
-        self.page(&next, "the next one is there too", PLACE, json!(sized.map(|n| n as i64))).await;
+        self.page(&next, "the next one is there too", &place_of("window"), json!(sized.map(|n| n as i64)))
+            .await;
+        self.menu(&next, "Edit", "Show Clipboard").await;
+        self.page(&next, "and its panel", &place_of("clipboard"), json!(dragged.map(|n| n as i64))).await;
         self.press(&["ctrl+w"]).await;
         self.windows(1).await;
         self.front(window).await;

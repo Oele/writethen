@@ -139,6 +139,10 @@ dialog:has(.setup) { width: 40rem; max-width: 95vw; }
 #style-bar select { font: inherit; font-size: .85rem; width: 14rem; min-width: 0; padding: .1rem .3rem; }
 #style-bar[hidden], #find[hidden], #spelling[hidden], #merge[hidden], #preview[hidden], #styles[hidden], #clipboard[hidden] { display: none; }
 #find, #spelling, #merge { background: var(--bar); border-top: 1px solid var(--line); }
+/* The titles of the panels that are dragged (window.js); these three have one in Classic only. */
+.title { display: none; }
+.title, #styles h2, #clipboard h2 { cursor: default; touch-action: none; user-select: none; }
+:is(#styles, #clipboard)[data-moved] { inset: var(--top) auto auto var(--left); }
 #find form, #spelling form, #merge form { display: grid; gap: .4rem; padding: .6rem 3rem .6rem .9rem; position: relative; max-width: 46rem; }
 #find form > label { display: flex; align-items: center; gap: .6rem; }
 #find form > label span { width: 6.5rem; }
@@ -156,7 +160,7 @@ dialog:has(.setup) { width: 40rem; max-width: 95vw; }
   max-height: 75dvh; overflow: auto; background: var(--bar); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px #0004; }
 #styles form { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: .5rem 1rem; padding: 1rem; }
 #styles h2, #styles .buttons { grid-column: 1 / -1; }
-#styles h2 { font-size: .95rem; margin: 0; }
+#styles h2 { position: sticky; z-index: 1; top: 0; margin: -1rem -1rem 0; padding: 1rem 1rem 0; background: var(--bar); font-size: .95rem; }
 #styles form > label, #styles fieldset, #styles .list { grid-column: 1; }
 #styles form > label { display: grid; gap: .15rem; }
 #styles form > label > * { min-width: 0; }

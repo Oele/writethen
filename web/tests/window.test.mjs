@@ -159,3 +159,99 @@ pageTest("Classic: the table tools stand beside the window, or on the page where
   const [[left, , right], [, , end]] = [await place(tab, "#palette"), await windowIs(tab)];
   assert.ok(right <= end - 17 && left > end - 80, `${left} to ${right} in a window to ${end}`);
 }, { width: 1400, height: 900 });
+
+const OPEN = {
+  find: (tab) => tab.press("⌘f"),
+  spelling: (tab) => tab.menu("Edit", "Check Spelling…"),
+  clipboard: (tab) => tab.menu("Edit", "Show Clipboard"),
+  styles: (tab) => tab.press("⇧⌘y"),
+};
+async function openPanel(tab, id) {
+  await OPEN[id](tab);
+  await tab.page.locator(`#${id}`).waitFor();
+}
+/** Drags a panel by its title, from left of the middle, where the name is. */
+async function pull(tab, id, across, down) {
+  const [left, top, right] = await place(tab, `#${id} :is(.title, h2)`);
+  const from = [left + (right - left) / 4, top + 12];
+  await tab.drag(from, by(from, across, down));
+}
+
+for (const [look, ids] of [["Classic", ["find", "spelling", "clipboard", "styles"]], ["Modern", ["clipboard", "styles"]]]) {
+  pageTest(`${look}: panels are dragged by their title, stay whole on the desk, and are there again the next time`, async (tab) => {
+    if (look === "Classic") await classic(tab);
+    const [, , , menus] = await place(tab, "#menus");
+    const places = {};
+    for (const id of ids) {
+      await openPanel(tab, id);
+      const [left, top, right, bottom] = await place(tab, `#${id}`);
+      // To the middle first, for there is room round it there.
+      const [x, y] = [Math.round(700 - (left + right) / 2), Math.round(450 - (top + bottom) / 2)];
+      await pull(tab, id, x, y);
+      assert.deepEqual(await place(tab, `#${id}`), [left + x, top + y, right + x, bottom + y], id);
+      await pull(tab, id, -1300, -800);
+      assert.deepEqual((await place(tab, `#${id}`)).slice(0, 2), [0, menus], `${id} at the menus`);
+      await pull(tab, id, 1300, 890);
+      assert.deepEqual((await place(tab, `#${id}`)).slice(2), [1400, 900], `${id} in the other corner`);
+      await pull(tab, id, -100, -150);
+      places[id] = await place(tab, `#${id}`);
+      assert.deepEqual(places[id].slice(2), [1300, 750]);
+      await tab.press("Escape");
+      await tab.page.locator(`#${id}`).waitFor({ state: "hidden" });
+      await openPanel(tab, id);
+      assert.deepEqual(await place(tab, `#${id}`), places[id], `${id} opened again`);
+      await tab.press("Escape");
+    }
+    await tab.reload();
+    for (const id of ids) {
+      await openPanel(tab, id);
+      await becomes(`${id}, the next time`, () => place(tab, `#${id}`), places[id]);
+      const [left, top, right, bottom] = places[id];
+      await tab.page.setViewportSize({ width: 900, height: 600 });
+      await becomes(`${id} on a smaller desk`, () => place(tab, `#${id}`), [900 - (right - left), 600 - (bottom - top), 900, 600]);
+      await tab.page.setViewportSize({ width: 1400, height: 900 });
+      await becomes(`${id} on the large one`, () => place(tab, `#${id}`), places[id]);
+      await tab.press("Escape");
+    }
+  }, { width: 1400, height: 900 });
+}
+
+pageTest("a panel that is dragged leaves the keyboard where it is, and its room to the document", async (tab) => {
+  await classic(tab);
+  await tab.type("Alpha bravo Alpha");
+  await tab.press("⌘ArrowUp", "⌘f");
+  await tab.type("Al");
+  const [, , , low] = await windowIs(tab);
+  await pull(tab, "find", 100, -300);
+  assert.ok((await windowIs(tab))[3] > low + 100, "the window has the room");
+  await tab.type("pha");
+  await tab.press("Enter");
+  await becomes("found", () => tab.selected(), "Alpha");
+  await tab.press("Escape");
+  // Check Spelling leaves it to the text, and stays there while one types.
+  await openPanel(tab, "spelling");
+  await pull(tab, "spelling", 100, -300);
+  await tab.press("⌘a");
+  await tab.type("Delta");
+  await tab.shows("Delta");
+  // The styles' panel is made anew with what is chosen for the style.
+  await openPanel(tab, "styles");
+  await pull(tab, "styles", -200, -100);
+  const at = await place(tab, "#styles");
+  await tab.page.locator("#ruler").getByRole("button", { name: "Centre", exact: true }).click();
+  await becomes("the style", async () => (await tab.page.locator("#styles .definition").textContent()).includes("Center"), true);
+  assert.deepEqual((await place(tab, "#styles")).slice(0, 2), at.slice(0, 2));
+  // The one that was pressed last is in front, under the menus.
+  const top = async (id) => {
+    const [left, down] = await place(tab, `#${id}`);
+    return tab.page.evaluate(([x, y]) => document.elementFromPoint(x, y).closest("section, nav").id, [left + 60, down + 10]);
+  };
+  const [left, down] = await place(tab, "#spelling");
+  await pull(tab, "styles", left - at[0] + 10, down - at[1] - 5);
+  assert.equal(await top("spelling"), "styles");
+  await tab.page.locator("#spelling").click({ position: { x: 5, y: 60 } });
+  assert.equal(await top("spelling"), "spelling");
+  await pull(tab, "spelling", -1300, -800);
+  await tab.page.locator("#menus button", { hasText: "File" }).first().click();
+  assert.equal(await top("spelling"), "menus");
+}, { width: 1400, height: 900 });
