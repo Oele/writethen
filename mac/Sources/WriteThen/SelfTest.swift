@@ -213,6 +213,7 @@ final class SelfTest {
         try leaders()
         try clusters()
         try textInPictures()
+        try placesOnPaper()
         try heldDrag()
         try merging()
         try recovering()
@@ -881,24 +882,8 @@ final class SelfTest {
         }
         picture(controller, "4-picture-text")
 
-        let pdf = folder.appendingPathComponent("picture.pdf")
-        let settings: [NSPrintInfo.AttributeKey: Any] = [.jobDisposition: NSPrintInfo.JobDisposition.save, .jobSavingURL: pdf]
-        let operation = try document.printOperation(withSettings: settings)
-        (operation.showsPrintPanel, operation.showsProgressPanel) = (false, false)
-        expect(operation.run(), "printed the picture")
-        if let sheet = CGPDFDocument(pdf as CFURL)?.page(at: 1), let printed = document.session.printed.pages.first?.lines.first {
-            let box = sheet.getBoxRect(.mediaBox)
-            let image = NSBitmapImageRep(
-                bitmapDataPlanes: nil, pixelsWide: 2 * Int(box.width), pixelsHigh: 2 * Int(box.height), bitsPerSample: 8,
-                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
-            if let image, let context = NSGraphicsContext(bitmapImageRep: image)?.cgContext {
-                context.setFillColor(CGColor(gray: 1, alpha: 1))
-                context.fill(CGRect(x: 0, y: 0, width: image.pixelsWide, height: image.pixelsHigh))
-                context.scaleBy(x: 2, y: 2)
-                context.drawPDFPage(sheet)
-                context.flush()
-                check(image, CGPoint(x: printed.pieces[0].x, y: printed.top + printed.baseline - 80), 2, "on paper")
-            }
+        if let image = try paper(document, "picture"), let printed = document.session.printed.pages.first?.lines.first {
+            check(image, CGPoint(x: printed.pieces[0].x, y: printed.top + printed.baseline - 80), 2, "on paper")
         }
 
         // A photograph of 80 by 60, and what stands in for it.
@@ -932,6 +917,64 @@ final class SelfTest {
             expect(inks == [1, 0], "its halves, and nothing over them: \(inks)")
         }
         picture(controller, "4-photograph")
+        document.close()
+    }
+
+    /// The first page as it is printed, with two pixels to the point; the PDF stays in the folder.
+    private func paper(_ document: Document, _ name: String) throws -> NSBitmapImageRep? {
+        let pdf = folder.appendingPathComponent(name + ".pdf")
+        let settings: [NSPrintInfo.AttributeKey: Any] = [.jobDisposition: NSPrintInfo.JobDisposition.save, .jobSavingURL: pdf]
+        let operation = try document.printOperation(withSettings: settings)
+        (operation.showsPrintPanel, operation.showsProgressPanel) = (false, false)
+        expect(operation.run(), "printed: \(name)")
+        guard let sheet = CGPDFDocument(pdf as CFURL)?.page(at: 1) else { return nil }
+        let lies = sheet.rotationAngle % 180 != 0
+        let box = sheet.getBoxRect(.mediaBox)
+        let size = lies ? CGSize(width: box.height, height: box.width) : box.size
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 2 * Int(size.width), pixelsHigh: 2 * Int(size.height), bitsPerSample: 8,
+            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        guard let image = rep, let context = NSGraphicsContext(bitmapImageRep: image)?.cgContext else { return nil }
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: image.pixelsWide, height: image.pixelsHigh))
+        context.scaleBy(x: 2, y: 2)
+        context.concatenate(sheet.getDrawingTransform(.mediaBox, rect: CGRect(origin: .zero, size: size), rotate: 0, preserveAspectRatio: true))
+        context.drawPDFPage(sheet)
+        context.flush()
+        return image
+    }
+
+    /// A line is on paper where the core has it: on paper that stands or lies, and reduced.
+    private func placesOnPaper() throws {
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
+        controller.act { $0.type("HHHH") }
+        let upright = controller.session.pageSetup
+        var (across, small) = (upright, upright)
+        (across.paperWidth, across.paperHeight) = (upright.paperHeight, upright.paperWidth)
+        small.scale = 50
+        for (name, setup) in [("upright", upright), ("across", across), ("small", small)] {
+            var taken = false
+            controller.act { taken = $0.setPageSetup(setup) }
+            let printed = document.session.printed
+            let scale = printed.scale / 100
+            guard taken, let line = printed.pages.first?.lines.first(where: { $0.pieces.contains { $0.text == "HHHH" } }),
+                let image = try paper(document, "place " + name), let bytes = image.bitmapData
+            else {
+                expect(false, "a page \(name)")
+                continue
+            }
+            // The left end and the foot of its ink.
+            var (left, foot) = (Int.max, 0)
+            for y in 0..<image.pixelsHigh {
+                for x in 0..<image.pixelsWide where bytes[y * image.bytesPerRow + 4 * x] < 128 { (left, foot) = (min(left, x), y + 1) }
+            }
+            let size = [image.pixelsWide / 2, image.pixelsHigh / 2]
+            let ink = [Double(left) / 2, Double(foot) / 2]
+            let place = [line.pieces[0].x * scale, (line.top + line.baseline) * scale]
+            expect(size == printed.paper.map { Int(($0 * scale).rounded()) }, "the paper's size \(name): \(size)")
+            expect(zip(ink, place).allSatisfy { abs($0 - $1) < 2 }, "a line's place on paper \(name): \(ink) for \(place)")
+        }
         document.close()
     }
 
