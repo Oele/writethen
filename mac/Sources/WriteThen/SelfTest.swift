@@ -1328,6 +1328,7 @@ final class SelfTest {
         let off = fonts?.items.filter { !$0.isEnabled && !$0.isSeparatorItem }.count
         expect(off == 0, "the Font menu can be used: \(off ?? -1) off, the program in front: \(NSApp.isActive)")
         keysOfToday(controller)
+        try commandsOfToday()
     }
 
     /// The guide speaks of every command here, with the key it has, and opens from Help.

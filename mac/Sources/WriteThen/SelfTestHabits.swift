@@ -513,4 +513,90 @@ extension SelfTest {
         expect(style() == "Nought" && zoom() == 0.5, "⌘0 is its style's: \(style() ?? ""), \(zoom())")
         controller.choose(.percent(100))
     }
+
+    /// The commands that have today's keys in Modern and WriteNow's in Classic.
+    func commandsOfToday() throws {
+        let look = Look.isClassic
+        defer { Look.isClassic = look }
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        defer { document.close() }
+        guard let controller = document.windowControllers.first as? DocumentWindowController else {
+            return expect(false, "a document has a window")
+        }
+        controller.comeToFront()
+        /// The key that a menu shows, as "⇧⌘S", or none.
+        let shown = { (menu: String, title: String) -> String in
+            guard let menu = MainMenu.shared.bar.item(withTitle: menu)?.submenu else { return "no menu" }
+            if menu.delegate === MainMenu.shared { MainMenu.shared.menuNeedsUpdate(menu) }
+            guard let item = menu.item(withTitle: title) else { return "no \(title)" }
+            let shift = item.keyEquivalentModifierMask.contains(.shift) ? "⇧" : ""
+            return item.keyEquivalent.isEmpty ? "none" : shift + "⌘" + item.keyEquivalent.uppercased()
+        }
+        let keys: [(menu: String, title: String, classic: String, modern: String)] = [
+            ("WriteThen", "Hide WriteThen", "none", "⌘H"), ("Style", "Superscript", "⌘H", "⌘."),
+            ("Window", "Minimize", "none", "⌘M"), ("File", "Merge Helper", "⌘M", "none"),
+            ("View", "Show Markers", "⌘Y", "⇧⌘D"), ("File", "Save As…", "none", "⇧⌘S"),
+            ("Custom", "Add to Style", "⇧⌘Z", "⇧⌘X"),
+        ]
+        for classic in [true, false] {
+            Look.isClassic = classic
+            for key in keys {
+                let (now, right) = (shown(key.menu, key.title), classic ? key.classic : key.modern)
+                expect(now == right, "\(classic ? "Classic" : "Modern"): \(key.title) has \(right): \(now)")
+            }
+        }
+
+        let (h, period, y, returning, f7): (CGKeyCode, CGKeyCode, CGKeyCode, CGKeyCode, CGKeyCode) = (4, 47, 16, 36, 98)
+        let (raised, step) = ({ controller.format.vertical > 0 }, { controller.session.undoItem })
+        for classic in [true, false] {
+            Look.isClassic = classic
+            controller.act {
+                $0.type("x")
+                $0.key("alt+a")
+            }
+            press(classic ? h : period, in: controller)
+            expect(raised(), "\(classic ? "Classic: ⌘H" : "Modern: ⌘.") raises the text")
+            controller.undo()
+            expect(!raised(), "and Undo takes it back")
+        }
+
+        // Modern from here on. ⌘. cancels where there is something to cancel.
+        controller.act { $0.newParagraphStyle() }
+        expect(controller.styling, "a style is being defined")
+        press(period, in: controller)
+        expect(!controller.styling && !raised(), "⌘. cancels it")
+
+        controller.act {
+            $0.key("Right")
+            $0.type("y")
+        }
+        controller.undo()
+        let undone = words(in: controller)
+        press(y, in: controller)
+        expect(undone == ["x"] && words(in: controller) == ["xy"], "⌘Y is Redo: \(undone), \(words(in: controller))")
+        press(returning, in: controller)
+        expect(controller.shown.pages.count == 2, "⌘Return is a page break: \(step()), \(controller.shown.pages.count) pages")
+        controller.undo()
+
+        press(f7, [], in: controller)
+        expect(Panels.spelling.isOpen, "F7 opens Check Spelling")
+        Panels.spelling.panel.close()
+
+        // A style of the document that has the key keeps it.
+        for (code, title) in [(0xe7, "Seven"), (0x53, "Save")] {
+            controller.act {
+                $0.newParagraphStyle()
+                $0.nameStyle(title)
+                $0.chooseInStyle(key: code)
+                $0.key("Return")
+                $0.setParagraphStyle(1)
+            }
+        }
+        let style = { controller.session.styles.paragraph.first { $0.checked }?.name }
+        press(f7, [], in: controller)
+        expect(!Panels.spelling.isOpen && style() == "Seven", "a style has F7: \(style() ?? "")")
+        expect(shown("File", "Save As…") == "none", "and ⇧⌘S: \(shown("File", "Save As…"))")
+        press(1, Self.shifted, in: controller)
+        expect(style() == "Save", "which applies it: \(style() ?? "")")
+    }
 }

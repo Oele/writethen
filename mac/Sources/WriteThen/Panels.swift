@@ -12,7 +12,7 @@ class ToolPanel: NSObject, NSWindowDelegate {
         }
 
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
-            super.performKeyEquivalent(with: event) || DocumentWindowController.front?.page.zooms(event) == true
+            super.performKeyEquivalent(with: event) || DocumentWindowController.front?.page.takes(event) == true
         }
     }
 

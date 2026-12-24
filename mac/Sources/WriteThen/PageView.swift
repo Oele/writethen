@@ -384,6 +384,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     override func keyDown(with event: NSEvent) {
         NSCursor.setHiddenUntilMouseMoves(true)
+        if composed.isEmpty, takes(event) || takesInText(event) { return }
         if !event.modifierFlags.contains(.command), let command = event.specialKey.flatMap({ Self.editing[$0] }) {
             NSApp.sendAction(command, to: self, from: self)
             return

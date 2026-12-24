@@ -89,7 +89,7 @@ The commands for styles are under Styles.
 | Color, with WriteNow's 88 colours | yes | yes | yes | yes | |
 | The current colour and its name in the palette | yes | yes | yes | yes | The names are WriteThen's own. |
 | Superscript, Subscript and None in the menu | yes | yes | yes | yes | |
-| Raising and lowering by a point with ⌘H and ⌘L | yes | yes | yes | part | Web: not in Safari, which keeps both keys. |
+| Raising and lowering by a point with ⌘H and ⌘L | yes | yes | yes | part | Web: not in Safari, which keeps both keys. Mac: in Modern ⌘. raises, unless it has something to cancel. |
 | Check marks for the selected text's format | yes | yes | yes | yes | |
 | Fonts and styles in the menus shown as they look | yes | yes | yes | yes | A preference shows the fonts' names in the menu's own letters. |
 
@@ -119,6 +119,7 @@ The commands for styles are under Styles.
 | Accented letters with dead keys | yes | yes | yes | yes | |
 | Tab leaders, such as dots: a character typed before Tab is let go | yes | yes | yes | yes | |
 | WriteNow's ⌘ keys for the menus' commands | yes | yes | yes | part | Web: browsers keep the keys of New, Plain Text, Insert New Footnote, Insert Table and Change Case. Safari leaves the page the last two, but keeps those of Open…, Merge Helper, Superscript, Subscript and the four that copy and paste a ruler or a font, size and style. The menus there do not show such a key; the page in a window of its own, once installed, has them all but New's. |
+| The keys that these commands have in most programs now (Modern) | yes | no | no | no | On the Mac ⇧⌘Z and ⌘Y are Redo, ⌘H Hide, ⌘M Minimize, ⇧⌘S Save As…, ⌘Return a page break and F7 Check Spelling. WriteNow's commands with such a key have another or none. A style that has ⇧⌘S or F7 keeps it. |
 | Arrow keys, also by word and to the edges | yes | yes | yes | yes | |
 | Home, End, Page Up and Page Down scroll | yes | yes | yes | yes | |
 | Selecting with Shift and the movement keys | yes | yes | yes | yes | |

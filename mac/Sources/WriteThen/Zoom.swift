@@ -31,25 +31,6 @@ enum Zoom: Equatable {
     }
 }
 
-extension PageView {
-    /// Before the menus, which know one key for each: ⌘= is ⌘+ without Shift, and ⌘0 is the whole size.
-    override func performKeyEquivalent(with event: NSEvent) -> Bool { zooms(event) || super.performKeyEquivalent(with: event) }
-
-    /// Takes the keys that zoom in Modern, also those of the number pad.
-    func zooms(_ event: NSEvent) -> Bool {
-        let held = event.modifierFlags.intersection([.command, .option, .control])
-        guard !Look.isClassic, event.type == .keyDown, held == .command, let controller else { return false }
-        switch event.charactersIgnoringModifiers {
-        case "+", "=": controller.zoom(larger: true)
-        case "-": controller.zoom(larger: false)
-        // A style may have the key, and keeps it.
-        case "0" where !controller.session.styles.have("⌘0"): controller.choose(.percent(100))
-        default: return false
-        }
-        return true
-    }
-}
-
 extension Kept {
     /// How large the pages showed that were zoomed last: the next document's do too.
     static var zoom: Zoom {
