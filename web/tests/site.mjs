@@ -11,7 +11,7 @@ export const PATIENCE = 20_000;
 const SITE = fileURLToPath(new URL("../../target/web/", import.meta.url));
 const TYPES = {
   html: "text/html; charset=utf-8", js: "text/javascript", css: "text/css", wasm: "application/wasm", svg: "image/svg+xml",
-  txt: "text/plain; charset=utf-8", ttf: "font/ttf",
+  txt: "text/plain; charset=utf-8", ttf: "font/ttf", png: "image/png",
 };
 
 /** Serves target/web, with `head` before everything else in the page: its address, and `close`, after which

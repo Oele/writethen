@@ -124,11 +124,14 @@ const MENUS = {
       call("Go to Selection", "go_to_selection"), named("Go to Page…", "goToPage", "alt+shift+g"),
     ];
   },
+  // WriteThen's own.
+  Help: () => [named("WriteThen Guide", "guide", "help")],
 };
 
 /** Makes the menu bar. Returns whether the item with a key is dimmed: the key does nothing then either. */
 export function buildMenus(bar, session, commands, mac) {
   const shown = (k) => {
+    if (k === "help") return mac ? "⌘?" : "F1";
     const parts = k.split("+");
     const last = { minus: "-" }[parts.at(-1)] ?? parts.at(-1).toUpperCase();
     const shift = parts.includes("shift");
@@ -138,9 +141,9 @@ export function buildMenus(bar, session, commands, mac) {
   const open = (menu, items) => {
     close();
     const list = menu.querySelector(".items");
-    // While a style is being defined only the menus that define it work.
+    // While a style is being defined only the menus that define it work, and Help.
     const styles = session().json("styles_json");
-    const off = styles.list || (styles.dialog && ![MENUS.Font, MENUS.Size, MENUS.Style].includes(items));
+    const off = items !== MENUS.Help && (styles.list || (styles.dialog && ![MENUS.Font, MENUS.Size, MENUS.Style].includes(items)));
     const dimmed = session().json("dimmed_json");
     list.replaceChildren(...items(session()).map((item) => {
       if (item === LINE) return document.createElement("hr");

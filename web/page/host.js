@@ -75,6 +75,8 @@ export const host = start ? {
   find: (name) => file({ ask: "find", name }),
   /** A window for a file, or with a new document. */
   show: (given) => ask({ ask: "show", file: given?.id }),
+  /** The window with the guide. */
+  guide: () => ask({ ask: "guide" }),
   /** One with letters, as bytes, that nobody has saved yet. */
   letters: (bytes) => ask({ ask: "letters" }, bytes),
   /** The document of this window is now that of a file, or of none. */

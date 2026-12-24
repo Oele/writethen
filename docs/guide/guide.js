@@ -1,0 +1,23 @@
+// Shows keys as the reader's computer has them. The pages have them as on a Mac.
+if (!/Mac|iPhone|iPad/.test(navigator.platform)) {
+  const HELD = { "⌘": "Ctrl+", "⌥": "Alt+", "⇧": "Shift+" };
+  const NAMES = { "⌫": "Backspace", "⌦": "Delete", Return: "Enter" };
+  for (const key of document.querySelectorAll("kbd")) {
+    const text = key.textContent;
+    const held = Object.keys(HELD).filter((sign) => text.includes(sign));
+    const last = text.replace(/[⌘⌥⇧]/g, "");
+    key.textContent = key.className === "help" ? "F1"
+      : (held.map((sign) => HELD[sign]).join("") + (NAMES[last] ?? last)).replace(/\+$/, "");
+  }
+}
+
+// A window of WriteThen's own has no menu and no buttons round it. These keys do what they do elsewhere.
+if (window.writethenHost) {
+  addEventListener("keydown", (e) => {
+    if (e.altKey && e.key === "ArrowLeft") history.back();
+    const ask = e.key === "Escape" ? "close" : e.ctrlKey && { w: "close", q: "quit" }[e.key.toLowerCase()];
+    if (!ask) return;
+    e.preventDefault();
+    fetch(`../host/${encodeURIComponent(JSON.stringify({ ask }))}`, { method: "POST" });
+  });
+}

@@ -26,6 +26,8 @@ async function answer(event) {
     if (fresh.ok) event.waitUntil(cache.put(request, fresh.clone()));
     return fresh;
   } catch {
-    return (await cache.match(request, { ignoreSearch: true })) ?? Response.error();
+    // A folder's address, such as guide/, is that of its index.html.
+    const file = request.url.replace(/\/(?=($|[?#]))/, "/index.html");
+    return (await cache.match(request, { ignoreSearch: true })) ?? (await cache.match(file, { ignoreSearch: true })) ?? Response.error();
   }
 }

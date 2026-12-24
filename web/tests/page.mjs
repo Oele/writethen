@@ -192,9 +192,9 @@ export function png(width, height) {
 }
 
 /** A test with the page in a new browser profile. A fault in the page fails it. */
-export function pageTest(name, body, { width = 1000, height = 640, skip = false } = {}) {
+export function pageTest(name, body, { width = 1000, height = 640, scale = 1, skip = false } = {}) {
   test(name, { skip }, async () => {
-    const context = await browser.newContext({ viewport: { width, height }, permissions: WEBKIT ? ["clipboard-read"] : ["clipboard-read", "clipboard-write"] });
+    const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, permissions: WEBKIT ? ["clipboard-read"] : ["clipboard-read", "clipboard-write"] });
     const tabs = [];
     const known = (page) => {
       const tab = new Tab(page);

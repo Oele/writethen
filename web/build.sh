@@ -8,6 +8,8 @@ cp web/page/* target/wasm32-unknown-unknown/release/writethen_web.wasm target/we
 cp mac/icon.svg font/classic.ttf core/LICENSE-UNICODE target/web/
 mkdir -p target/web/words
 cp words/english.txt words/COPYRIGHT target/web/words/
+rm -rf target/web/guide
+bash docs/guide/build.sh target/web/guide
 # What About WriteThen… says of the version.
 commit=$(git describe --always --dirty --exclude '*' 2> /dev/null || true)
 date=$(git log -1 --format=%cs 2> /dev/null || date +%F)

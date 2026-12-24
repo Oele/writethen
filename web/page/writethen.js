@@ -673,6 +673,20 @@ async function readToMerge(file) {
 const merging = buildMerging($("merge"), { Session, session: () => session, act, read: readToMerge, focusText });
 
 const print = () => printDocument(session).then(focusText);
+/** The guide has a tab of its own, always the same one, and stays open there at the page it is at. */
+function openGuide() {
+  const tab = window.open("", "writethen-guide");
+  if (!tab) return;
+  let there = false;
+  try {
+    there = tab.location.pathname.includes("/guide/");
+  } catch {
+    // A link of the guide has led to another site.
+  }
+  if (!there) tab.location = new URL("guide/index.html", location.href).href;
+  tab.focus();
+}
+
 const commands = {
   pageSetup,
   "alt+shift+u": pageSetup,
@@ -746,6 +760,7 @@ const commands = {
     act(applyPreferences);
   }),
   about: aboutDialog,
+  guide: () => (host ? host.guide() : openGuide()),
   count: () => countDialog(session.json("count_json")),
   importStyles: () => pickFile($("styles-file"), "Import Styles", importStyles),
   insertFile: () => pickFile($("insert-file"), "Insert Document/Graphic", insertFile),
@@ -767,6 +782,13 @@ if (host) Object.assign(commands, {
   "alt+x": commands.cut, "alt+c": commands.copy, "alt+v": commands.paste, "alt+n": commands.new,
   close, "alt+w": close, quit: host.quit, "alt+q": host.quit,
 });
+// The guide's key works everywhere, also in a panel or a dialog. No style can have F1.
+window.addEventListener("keydown", (e) => {
+  if (!(MAC ? e.metaKey && e.key === "?" : e.key === "F1" && !e.ctrlKey && !e.altKey)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  commands.guide();
+}, true);
 const isDimmed = buildMenus($("menus"), () => session, commands, MAC);
 const showRuler = buildRuler($("ruler"), act);
 const showStyles = buildStyles($("styles"), () => session, (f) => {
