@@ -315,6 +315,15 @@ final class SelfTest {
         expect(Panels.style.isOpen, "the list of styles")
         picture(Panels.style.panel.contentView, "6-styles")
         controller.act { $0.styleList(.cancel) }
+        // Another base for a style that is there: any but itself.
+        let quotation = controller.session.styles.paragraph.first { $0.name == "Quotation" }?.number ?? 0
+        controller.act { $0.openStyle(quotation) }
+        let bases = Panels.style.bases
+        expect(bases.contains { $0.hasSuffix("Header Style") } && !bases.contains("Quotation"), "its bases: \(bases)")
+        controller.act { $0.chooseInStyle(base: 1) }
+        expect(controller.session.styles.dialog?.based_on == 1, "it can be based on Body Style")
+        picture(Panels.style.panel.contentView, "6-style-base")
+        controller.act { $0.key("alt+period") }
         styleKeys(controller)
         undoElsewhere(controller)
         steps(controller)
@@ -1757,6 +1766,14 @@ final class SelfTest {
         expect(off("View") == ["Header/Footer View", "Footnote View"], "views without anything: \(off("View"))")
         controller.act { $0.key("alt+a") }
         expect(off("Edit") == [], "off with a selection: \(off("Edit"))")
+        // Nothing may take a style away under its dialog.
+        controller.act { $0.newParagraphStyle() }
+        expect(off("Edit").contains("Undo Typing"), "no Undo with a style's dialog: \(off("Edit"))")
+        let custom = off("Custom")
+        expect(custom.contains("Edit/Delete Style…") && custom.contains("Import Styles…"), "nor in Custom: \(custom)")
+        press("F1", .f1, in: controller)
+        expect(controller.session.undoItem == "Undo Typing" && Panels.style.isOpen, "and F1 undoes nothing")
+        controller.act { $0.key("alt+period") }
         choose("Format", "Insert New Header", in: controller)
         let new = ["Insert New Header", "Insert New Footer", "Insert New Footnote", "Table to Text"]
         expect(off("Format") == new + breaks, "off in a header: \(off("Format"))")

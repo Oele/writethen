@@ -111,6 +111,9 @@ pub const MARKERS_ONLY_IN_TEXT: &str = "Text containing header, footer, or footn
 /// The alert for adding columns to a table that would not fit (T3, T3c addcol).
 /// WriteThen's own words, for what WriteNow refuses too (SA1).
 pub const SEVERAL_STORIES: &str = "The selection goes over more than one header, footer or footnote. Delete or replace the text of one at a time.";
+/// OK with a name that another style of the kind has (ST13 renametaken, newtaken); the dialog stays.
+pub const STYLE_NAME_TAKEN: &str =
+    "There is another style with this name. Please give this one a name of its own.";
 pub const TABLE_TOO_WIDE: &str = "The selected columns cannot be added to the table, because it would make the table too wide to fit on the current page.";
 
 /// The alert for removing rows or columns where that would remove the whole table (T3, T3c,
@@ -345,6 +348,13 @@ pub struct StyleDialog {
     pub transparent: bool,
     /// Whether a style was chosen from the Style menu since the dialog opened.
     pub restyled: bool,
+}
+
+impl StyleDialog {
+    /// Whether the name cannot be changed: that of a style of WriteNow's own (ES1, ST13 rename).
+    pub fn fixed_name(&self) -> bool {
+        self.editing.is_some_and(|n| n <= style::TABLE)
+    }
 }
 
 /// What File ▸ Page Setup sets.
@@ -1212,8 +1222,13 @@ impl<M: Metrics> Session<M> {
     /// ⌘Z: takes the last step back, or puts it back after it was undone. What there is now and what
     /// was then change places, the selection, the story and the view too: undoing typing leaves the
     /// insertion point where the typing started, undoing a cut or a replacement selects the text
-    /// again, and redoing puts back the selection there was when it was undone (E2, T17, E11).
+    /// again, and redoing puts back the selection there was when it was undone (E2, T17, E11). Not
+    /// while a style's dialog or the list of styles is open, as in WriteNow (ST1b): what they show
+    /// may be gone then.
     pub fn undo(&mut self) {
+        if self.style_dialog.is_some() || self.style_list.is_some() {
+            return;
+        }
         let Some(mut step) = self.undo.take() else { return };
         (self.alert, self.pending) = (None, None);
         let mut now = self.snapshot();
@@ -2064,9 +2079,9 @@ impl<M: Metrics> Session<M> {
         }
     }
 
-    /// The name in a new style's dialog, as if typed over (an edited style's is fixed, ES1).
+    /// The name in a style's dialog, as if typed over (that of WriteNow's own styles is fixed, ES1).
     pub fn name_style(&mut self, name: &str) {
-        if let Some(d) = self.style_dialog.as_mut().filter(|d| d.editing.is_none()) {
+        if let Some(d) = self.style_dialog.as_mut().filter(|d| !d.fixed_name()) {
             (d.name, d.all) = (name.to_owned(), false);
         }
     }
@@ -2108,22 +2123,47 @@ impl<M: Metrics> Session<M> {
         if self.style_dialog.as_ref().is_some_and(|d| !self.offers_base(d, d.based_on)) {
             self.choose_base(0);
         }
-        let Some(dialog) = self.style_dialog.take() else { return };
+        // Without a name OK is grey (ST13 noname).
+        if self.style_dialog.as_ref().is_some_and(|d| d.name.is_empty()) {
+            return;
+        }
+        let sheet = &self.rest.styles;
+        let taken = |d: &StyleDialog| sheet.0.iter().flatten().any(|s| s.kind == d.kind && s.name == d.name);
+        // A style keeps the name it has, also where another in a file has the same.
+        let kept = |d: &StyleDialog| d.editing.and_then(|n| sheet.get(n)).is_some_and(|s| s.name == d.name);
+        if self.style_dialog.as_ref().is_some_and(|d| !kept(d) && taken(d)) {
+            self.alert = Some(STYLE_NAME_TAKEN.to_owned());
+            return;
+        }
+        let Some(mut dialog) = self.style_dialog.take() else { return };
+        if self.rest.styles.get(dialog.next).is_none() {
+            dialog.next = 0;
+        }
         if let Some(number) = dialog.editing {
             if self.rest.styles.get(number).is_none() {
                 return;
             }
             self.begin_styles("Edit Style");
             let old = self.rest.styles.clone();
-            let base = self.rest.styles.get(dialog.based_on).map_or(0, |b| b.char_defines);
+            let base = self.rest.styles.get(dialog.based_on).cloned();
             if let Some(s) = self.rest.styles.get_mut(number) {
+                // Another base (ST13 moved, otherbase, nobase), or none any more: then it sets all
+                // itself (tonone).
+                if s.based_on != dialog.based_on {
+                    if dialog.affects.is_none() {
+                        (s.char_sets, s.para_sets) = (style::ALL_CHAR, style::ALL_PARA);
+                    }
+                    s.based_on = dialog.based_on;
+                    s.origin = base.as_ref().map_or(s.origin, |b| b.origin);
+                }
                 if let Some((c, p)) = dialog.affects {
                     (s.char_sets, s.para_sets) = (c, p);
                     if s.kind == StyleKind::Character {
-                        s.char_defines = c | base;
+                        s.char_defines = c | base.as_ref().map_or(0, |b| b.char_defines);
                     }
                 }
                 (s.key, s.next) = (dialog.key, dialog.next);
+                s.name = dialog.name;
                 if s.kind == StyleKind::Paragraph || s.listed_character() {
                     if dialog.transparent {
                         s.make_transparent();
@@ -2164,10 +2204,10 @@ impl<M: Metrics> Session<M> {
             }
         }
         // One based on none holds the style of the paragraph it was made from (ST1; ST12 twokeys),
-        // one based on another 0 (ST5).
+        // one based on another what its base holds (ST5, ST13).
         style.based_on = dialog.based_on;
         if style.kind == StyleKind::Paragraph {
-            style.origin = if style.based_on == 0 { self.paragraph_style() } else { 0 };
+            style.origin = base.map_or_else(|| self.paragraph_style(), |b| b.origin);
         }
         if let Some(number) = self.rest.styles.add(style) {
             match dialog.kind {
@@ -2185,15 +2225,15 @@ impl<M: Metrics> Session<M> {
     /// dialog Base this style on at 347,251.
     fn style_dialog_pick(&mut self, x: i32, y: i32, y2: i32) -> Result<(), String> {
         let menu: Vec<u8> = self.rest.styles.paragraph_menu().into_iter().map(|(n, _)| n).collect();
-        let characters = self.rest.styles.character_menu();
         let steps = (y2 - y + 8).div_euclid(16);
-        let base_pick = match (self.style_dialog.as_ref().map(|d| d.kind), x, y) {
-            (Some(StyleKind::Paragraph), 318..=448, 263..=281) => Some(&menu),
-            (Some(StyleKind::Character), 318..=378, 242..=260) => Some(&characters),
-            _ => None,
-        };
-        if let Some(list) = base_pick {
+        let base_pick = matches!(
+            (self.style_dialog.as_ref().map(|d| d.kind), x, y),
+            (Some(StyleKind::Paragraph), 318..=448, 263..=281)
+                | (Some(StyleKind::Character), 318..=378, 242..=260)
+        );
+        if base_pick {
             // None, a line, then the styles as their submenu lists them.
+            let list = self.bases_offered();
             let d = self.style_dialog.as_ref().expect("a style dialog");
             let current = match list.iter().position(|&n| n == d.based_on) {
                 Some(i) if d.based_on != 0 => i + 2,
@@ -2226,11 +2266,12 @@ impl<M: Metrics> Session<M> {
                     Some(i) if d.next != 0 => i + 2,
                     _ => 0,
                 };
-                match current as i32 + steps {
-                    0 => d.next = 0,
-                    1 => {}
-                    i => d.next = *menu.get(i as usize - 2).ok_or_else(|| format!("no style at {y2}"))?,
-                }
+                let next = match current as i32 + steps {
+                    0 => 0,
+                    1 => return Ok(()),
+                    i => *menu.get(i as usize - 2).ok_or_else(|| format!("no style at {y2}"))?,
+                };
+                self.choose_next(next);
             }
             _ => return Err(format!("pop-up at {x},{y}")),
         }
@@ -2238,21 +2279,35 @@ impl<M: Metrics> Session<M> {
     }
 
     /// Whether a style dialog's Base this style on has style `base`, or None (0): the styles of its
-    /// kind, but for the edited one and those based on it (ST13 pops).
+    /// kind, but for the edited one and those based on it (ST13 pops). Body Style's is grey (own).
     fn offers_base(&self, dialog: &StyleDialog, base: u8) -> bool {
         let sheet = &self.rest.styles;
         match dialog.editing {
+            Some(style::BODY) => base == 0,
             Some(number) => sheet.can_base(number, base),
             None => base == 0 || sheet.get(base).is_some_and(|b| b.kind == dialog.kind),
         }
     }
 
-    /// Base this style on in a new style's dialog: with a base, the Affects boxes appear,
+    /// The styles that the open dialog's Base this style on has after None and a line, in the order
+    /// of their submenu.
+    pub fn bases_offered(&self) -> Vec<u8> {
+        let Some(dialog) = &self.style_dialog else { return Vec::new() };
+        let mut menu: Vec<u8> = match dialog.kind {
+            StyleKind::Paragraph => self.rest.styles.paragraph_menu().into_iter().map(|(n, _)| n).collect(),
+            StyleKind::Character => self.rest.styles.character_menu(),
+        };
+        menu.retain(|&n| self.offers_base(dialog, n));
+        menu
+    }
+
+    /// Base this style on in a style's dialog: with a base, the Affects boxes appear,
     /// checked for what the definition so far has otherwise than the base, and the definition
     /// stays (ST5 pheader: a left-aligned paragraph's style based on Header Style had
     /// Alignment checked, "Alignment = Left"; pbody: based on Body Style, none checked, and
     /// Size ▸ 18 then changed nothing; cbase: a plain 12-point word's style based on a bold
-    /// 18-point one had Size and Style checked). None takes the boxes away.
+    /// 18-point one had Size and Style checked). None takes the boxes away. A style that is there
+    /// already gets another base in the same way (ST13).
     pub fn choose_base(&mut self, base: u8) {
         if self.style_dialog.as_ref().is_none_or(|d| !self.offers_base(d, base)) {
             return;
@@ -2269,6 +2324,16 @@ impl<M: Metrics> Session<M> {
             (style::differing_chars(&d.chars, &b.chars), para)
         });
         d.affects = d.affects.or(none);
+    }
+
+    /// Next paragraph use in a style's dialog: a paragraph style, but not the edited one, which is
+    /// grey there (ST13 pops), or This Style (0).
+    pub fn choose_next(&mut self, next: u8) {
+        let there = self.rest.styles.get(next).is_some_and(|s| s.kind == StyleKind::Paragraph);
+        if let Some(d) = self.style_dialog.as_mut().filter(|d| next == 0 || there && d.editing != Some(next))
+        {
+            d.next = next;
+        }
     }
 
     /// The keys other styles than the open dialog's have: its ⌘ Key pop-up shows them grey (ST12
@@ -2369,7 +2434,7 @@ impl<M: Metrics> Session<M> {
                 styles.get(n).is_some_and(|s| s.kind == StyleKind::Character && !s.listed_character())
             })
             .collect();
-        notes.sort_by_key(|&n| styles.get(n).map(|s| s.name.to_lowercase()));
+        notes.sort_by_key(|&n| styles.get(n).map(Style::in_order));
         rows.extend(notes.into_iter().map(Some));
         rows
     }
@@ -2446,7 +2511,7 @@ impl<M: Metrics> Session<M> {
         self.style_dialog = Some(StyleDialog {
             kind: s.kind,
             name: s.name.clone(),
-            all: false,
+            all: n > style::TABLE, // ST13 rename
             editing: Some(n),
             affects: (s.based_on != 0 || s.para.is_none()).then_some((s.char_sets, s.para_sets)),
             chars: s.chars.clone(),
@@ -2501,22 +2566,18 @@ impl<M: Metrics> Session<M> {
     /// too).
     /// `old` is the style sheet before the change.
     fn edit_style(&mut self, old: StyleSheet, number: u8, chars: CharFormat, para: Option<ParaFormat>) {
-        // WriteNow leaves unused numbers after the others: five after editing Body Style (with
-        // its four based on it), two after Header Style (based on Body Style) (ES1, ES2: six
-        // edits). Taken here as one for the style, its bases and the styles based on it.
-        let bases = old.bases(number).len();
+        // WriteNow leaves unused numbers after the others: one for the style and one for each based
+        // on it, but two at least (ES1, ES2, ST4 addchar, ST7 edit, ST13).
         let family: Vec<u8> =
             old.numbers().filter(|&n| n == number || old.bases(n).contains(&number)).collect();
-        let below = family.len().saturating_sub(1);
-        // Two after a character style based on none (ST4 addchar, ST7 edit).
-        let character = usize::from(old.get(number).is_some_and(|s| s.kind == StyleKind::Character));
-        self.rest.styles.reserve(1 + bases + below + character);
+        self.rest.styles.reserve(family.len().max(2));
         self.redefine_style(number, chars, para);
         self.follow_styles(&old, if self.drop_changes { &family } else { &[] });
     }
 
     /// Gives style `number` a new definition; the styles based on it, and on those, follow
-    /// where they had its old values (ES1).
+    /// in what they do not set themselves (ES1), also where that is as it was in the base (ST13
+    /// setsame: 18 points stayed 18 when the base's 18 became 14).
     fn redefine_style(&mut self, number: u8, chars: CharFormat, para: Option<ParaFormat>) {
         let old = self.rest.styles.clone();
         let Some(s) = self.rest.styles.get_mut(number) else { return };
@@ -2528,20 +2589,19 @@ impl<M: Metrics> Session<M> {
         let mut left: Vec<u8> = old.numbers().filter(|&n| n != number).collect();
         let mut changed = vec![number];
         while let Some(base) = changed.pop() {
-            let (Some(was), Some(now)) = (old.get(base).cloned(), self.rest.styles.get(base).cloned()) else {
-                continue;
-            };
+            let Some(now) = self.rest.styles.get(base).cloned() else { continue };
             for n in left.extract_if(.., |&mut n| old.get(n).is_some_and(|s| s.based_on == base)) {
                 if let Some(child) = self.rest.styles.get_mut(n) {
                     child.name_last = false;
-                    child.chars = follow_chars(&child.chars, &was.chars, &now.chars);
+                    child.chars = style::masked_chars(&child.chars, &now.chars, child.char_sets);
                     // With the base's form (ST7 obody: fd ff ff in all of them).
                     if now.tail[1..3] != [0x80, 0x7e] && child.kind == StyleKind::Paragraph {
                         child.make_opaque();
                     }
                     child.refresh_tail();
-                    if let (Some(p), Some(w), Some(nw)) = (&child.para, &was.para, &now.para) {
-                        child.para = Some(follow_para(p, w, nw));
+                    if let (Some(p), Some(of_base)) = (&child.para, &now.para) {
+                        child.origin = now.origin;
+                        child.para = Some(style::masked_para(p, of_base, child.para_sets));
                     }
                     changed.push(n);
                 }
@@ -2587,16 +2647,23 @@ impl<M: Metrics> Session<M> {
                 .find(|&n| sheet.get(n).is_some_and(|s| s.name == like.name && s.kind == like.kind))
         };
         self.begin_styles("Import Styles");
-        let mut merged = 0;
+        // The styles of both get the source's bases, further on (ST13 importring): until then they
+        // do not follow each other.
+        let same: Vec<(u8, u8)> =
+            source.numbers().filter_map(|n| Some((named(&old, source.get(n)?)?, n))).collect();
+        for &(here, _) in &same {
+            if let Some(t) = self.rest.styles.get_mut(here) {
+                t.based_on = 0;
+            }
+        }
         let mut added: Vec<(u8, Style)> = Vec::new();
         for n in source.numbers() {
             let Some(s) = source.get(n) else { continue };
             match named(&old, s) {
                 Some(here) => {
-                    merged += 1;
                     if let Some(t) = self.rest.styles.get_mut(here) {
                         (t.char_sets, t.para_sets, t.key) = (s.char_sets, s.para_sets, s.key);
-                        t.char_defines = s.char_defines;
+                        (t.char_defines, t.origin) = (s.char_defines, s.origin);
                     }
                     self.redefine_style(here, s.chars.clone(), s.para.clone());
                 }
@@ -2621,8 +2688,7 @@ impl<M: Metrics> Session<M> {
             .iter()
             .map(|(_, s)| {
                 let mut s = s.clone();
-                s.based_on = if s.based_on == 0 { 0 } else { number_of(s.based_on, &old) };
-                s.next = if s.next == 0 { 0 } else { number_of(s.next, &old) };
+                (s.based_on, s.next) = (number_of(s.based_on, &old), number_of(s.next, &old));
                 s
             })
             .collect();
@@ -2631,7 +2697,17 @@ impl<M: Metrics> Session<M> {
             sheet.resize(sheet.len().max(*n), None);
             sheet[n - 1] = Some(s);
         }
-        sheet.resize((sheet.len() + merged).min(style::MOST_STYLES).max(sheet.len()), None);
+        sheet.resize((sheet.len() + same.len()).min(style::MOST_STYLES).max(sheet.len()), None);
+        for &(here, n) in &same {
+            let Some((based_on, next)) = source.get(n).map(|s| (s.based_on, s.next)) else { continue };
+            let base = number_of(based_on, &old);
+            // Two styles of the source with one name are one here: no ring comes of that.
+            let base = if self.rest.styles.can_base(here, base) { base } else { 0 };
+            if let Some(t) = self.rest.styles.get_mut(here) {
+                // And what follows them (ST13 importnext).
+                (t.based_on, t.next) = (base, number_of(next, &old));
+            }
+        }
         self.follow_styles(&old, &[]);
         self.finish();
     }
@@ -2775,9 +2851,13 @@ impl<M: Metrics> Session<M> {
             f.style = 0;
         }
         self.rest.styles.0[usize::from(number) - 1] = None;
-        for n in self.rest.styles.numbers().collect::<Vec<_>>() {
-            if let Some(s) = self.rest.styles.get_mut(n).filter(|s| s.based_on == number) {
+        for s in self.rest.styles.0.iter_mut().flatten() {
+            if s.based_on == number {
                 s.based_on = gone.based_on;
+            }
+            // Next paragraph use becomes This Style (ST13 nextgone).
+            if s.next == number {
+                s.next = 0;
             }
         }
         self.for_each_story(|story, own, sheet| {
@@ -2817,7 +2897,7 @@ impl<M: Metrics> Session<M> {
             "alt+h" => self.style(StyleCommand::Shift(1)),
             "alt+l" => self.style(StyleCommand::Shift(-1)),
             "BackSpace" => {
-                if let Some(d) = self.style_dialog.as_mut().filter(|d| d.editing.is_none()) {
+                if let Some(d) = self.style_dialog.as_mut().filter(|d| !d.fixed_name()) {
                     if d.all {
                         d.name.clear();
                     } else {
@@ -4802,8 +4882,8 @@ impl<M: Metrics> Session<M> {
             return;
         }
         if let Some(d) = &mut self.style_dialog {
-            // An edited style's name is fixed (ES1).
-            if d.editing.is_none() {
+            // The name of a style of WriteNow's own is fixed (ES1).
+            if !d.fixed_name() {
                 if d.all {
                     d.name.clear();
                     d.all = false;
@@ -6953,6 +7033,128 @@ mod tests {
         assert!(s.styles().get(one).is_none() && s.style_dialog.is_none());
     }
 
+    /// A style that is there gets another base, or none; not itself or one based on it (ST13).
+    #[test]
+    fn an_edited_style_changes_its_base() {
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text("alpha");
+        let mut made = Vec::new();
+        for (name, base) in [("One", style::BODY), ("Two", 8), ("Tre", 9)] {
+            s.new_paragraph_style();
+            s.name_style(name);
+            s.choose_base(base);
+            s.key("Return").unwrap();
+            made.push(s.paragraph_style());
+        }
+        assert_eq!(made, [8, 9, 10]);
+        let depths = |s: &Session<_>| -> Vec<(u8, usize)> {
+            s.styles().paragraph_menu().into_iter().filter(|(n, _)| *n > style::TABLE).collect()
+        };
+        assert_eq!(depths(&s), [(8, 1), (9, 2), (10, 3)]);
+        s.open_style(8);
+        assert_eq!(s.bases_offered(), [1, 3, 4, 2, 7]);
+        for refused in [8, 9, 10] {
+            s.choose_base(refused);
+        }
+        s.choose_next(8);
+        assert_eq!(s.style_dialog.as_ref().map(|d| (d.based_on, d.next)), Some((1, 0)));
+        s.choose_base(0);
+        s.choose_next(10);
+        s.key("Return").unwrap();
+        assert_eq!(depths(&s), [(8, 0), (9, 1), (10, 2)]);
+        // Body Style is based on none, and leaves it alone now.
+        s.open_style(style::BODY);
+        s.choose_base(8);
+        assert!(s.bases_offered().is_empty() && s.style_dialog.as_ref().is_some_and(|d| d.based_on == 0));
+        s.size(24);
+        s.key("Return").unwrap();
+        assert_eq!(s.styles().get(10).unwrap().chars.size, 12);
+        // The one after it goes with Delete.
+        s.edit_delete_style();
+        s.select_listed_style(10);
+        s.delete_listed_style();
+        assert_eq!(s.styles().get(8).unwrap().next, 0);
+    }
+
+    /// A style of the document's own can get another name, one that no other of its kind has (ST13).
+    #[test]
+    fn names_of_styles() {
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text("alpha");
+        let names = |s: &Session<_>| -> Vec<String> {
+            let sheet = s.styles();
+            let own = sheet.numbers().filter(|&n| n > style::TABLE);
+            own.map(|n| sheet.get(n).unwrap().name.clone()).collect()
+        };
+        for name in ["One", "Two"] {
+            s.new_paragraph_style();
+            s.type_text(name);
+            s.key("Return").unwrap();
+        }
+        s.new_paragraph_style();
+        s.type_text("One");
+        s.key("Return").unwrap();
+        assert_eq!(s.alert.as_deref(), Some(STYLE_NAME_TAKEN));
+        s.key("Return").unwrap();
+        s.key("BackSpace").unwrap();
+        s.key("BackSpace").unwrap();
+        s.key("BackSpace").unwrap();
+        s.key("Return").unwrap();
+        assert!(s.style_dialog.is_some() && s.alert.is_none(), "no name");
+        s.key("alt+period").unwrap();
+        // One of the other kind can have the same name.
+        s.key("alt+a").unwrap();
+        s.new_character_style();
+        s.type_text("One");
+        s.key("Return").unwrap();
+        s.open_style(8);
+        s.type_text("Two");
+        s.key("Return").unwrap();
+        assert_eq!(s.alert.as_deref(), Some(STYLE_NAME_TAKEN));
+        s.key("Return").unwrap();
+        s.type_text("Uno");
+        s.key("Return").unwrap();
+        assert_eq!(names(&s), ["TwoUno", "Two", "One"]);
+        // WriteNow's own keep theirs, and a style can be changed under the name it has.
+        s.open_style(style::BODY);
+        s.type_text("Two");
+        s.key("Return").unwrap();
+        s.open_style(9);
+        s.style(StyleCommand::Bold);
+        s.key("Return").unwrap();
+        assert_eq!(s.styles().get(style::BODY).unwrap().name, "Body Style");
+        assert!(s.alert.is_none() && s.styles().get(9).unwrap().chars.bold);
+    }
+
+    /// Styles that both documents have get the bases of the source (ST13 importring), whatever order
+    /// they come in and whatever bases they had; two of one name there make no ring here.
+    #[test]
+    fn imported_bases() {
+        let sheet = |styles: &[(&str, u8, u16)]| {
+            let mut sheet = StyleSheet::default();
+            for &(name, based_on, size) in styles {
+                let chars = CharFormat { size, ..CharFormat::default() };
+                let style = Style::paragraph(name, &chars, &ParaFormat::default());
+                sheet.add(Style { based_on, ..style });
+            }
+            sheet
+        };
+        let of = |s: &Session<_>, name: &str| {
+            let style = s.styles().0.iter().flatten().find(|s| s.name == name).unwrap().clone();
+            (s.styles().get(style.based_on).map_or("", |b| b.name.as_str()).to_owned(), style.chars.size)
+        };
+        let mut doc = Document::from_text("Alpha", false);
+        doc.styles = sheet(&[("Kid", 9, 18), ("Par", 0, 18), ("Own", 9, 18)]);
+        let mut s = Session::open(doc, ScreenMetrics::default());
+        s.import_styles(&sheet(&[("Kid", 0, 18), ("New", 8, 10), ("Par", 9, 14)]));
+        assert_eq!(of(&s, "Kid"), (String::new(), 18));
+        assert_eq!(of(&s, "Par"), ("New".into(), 14));
+        assert_eq!(of(&s, "New"), ("Kid".into(), 10));
+        assert_eq!(of(&s, "Own"), ("Par".into(), 18));
+        s.import_styles(&sheet(&[("Kid", 0, 9), ("Kid", 10, 9), ("Par", 8, 9)]));
+        assert_eq!(s.styles().paragraph_menu().len(), 9);
+    }
+
     /// Whatever the style sheet holds, all that can be done with styles ends. (The readers break a ring,
     /// so no document that is opened has one.)
     #[test]
@@ -6968,6 +7170,7 @@ mod tests {
             s.key("alt+a").unwrap();
             s.apply_paragraph_style(number);
             s.open_style(number);
+            s.name_style("One");
             s.style(StyleCommand::Bold);
             s.size(24);
             s.key("Return").unwrap();
@@ -7747,7 +7950,7 @@ mod tests {
         let mut seen = 0;
         for experiment in [
             "ST1", "ST2", "CS1", "ES1", "ES2", "ES3", "ES4", "ST4", "ST4b", "ST4c", "ST5", "ST7", "ST8",
-            "ST10", "ST12", "M3", "D2", "K6", "PR1", "US3",
+            "ST10", "ST12", "ST13", "M3", "D2", "K6", "PR1", "US3",
         ] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
@@ -7756,7 +7959,8 @@ mod tests {
                 let name = format!("{experiment} {}", path.file_stem().unwrap().to_string_lossy());
                 // Import Styles… reads another document: see `lab_import_styles`.
                 let of_import = ["US3 redo", "US3 order", "US3 kindpara", "US3 kindchar"];
-                if name.contains("import") || of_import.contains(&&*name) {
+                // The document of ST13 ringfile is made of another's.
+                if name.contains("import") || of_import.contains(&&*name) || name == "ST13 ringfile" {
                     continue;
                 }
                 let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
@@ -7866,6 +8070,8 @@ mod tests {
             ("US3", "order", "order-source"),
             ("US3", "kindpara", "kindpara-source"),
             ("US3", "kindchar", "kindchar-source"),
+            ("ST13", "importring", "source-importring"),
+            ("ST13", "importnext", "source-importnext"),
         ] {
             let dir = lab.join("docs").join(experiment);
             let (Ok(log), Ok(want), Ok(source)) = (

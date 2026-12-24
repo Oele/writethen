@@ -248,7 +248,7 @@ pub struct Style {
     pub para_defines: u16,
     /// The byte the paragraph part holds where a paragraph record holds the style number: 0 in
     /// WriteNow's own styles, the style of the paragraph it was made from in one made with New…
-    /// (ST1, ST12), 0 again if that is based on another (ST5).
+    /// (ST1, ST12), and its base's in one based on another (ST5, ST13).
     pub origin: u8,
     /// The flags of the style's entry in the file's table. Meaning *unknown*.
     pub flags: u32,
@@ -385,6 +385,12 @@ impl Style {
     pub fn make_opaque(&mut self) {
         let [a, b, c] = style_bytes(&self.chars);
         self.tail = [!a, !b, !c, 0, 0, 0];
+    }
+
+    /// What the lists sort it by: its name whatever the case, and a name comes after those that begin
+    /// with it (ST13 prefixes: Aaa, Aab, Aa and Zoom, Zoo, Zo).
+    pub(crate) fn in_order(&self) -> String {
+        self.name.to_lowercase() + "\u{10ffff}"
     }
 
     /// Whether the Character Styles submenu lists it: the footnote styles are not (CS1).
@@ -545,7 +551,7 @@ impl StyleSheet {
             .filter(|(_, s)| s.kind == StyleKind::Paragraph)
             .collect();
         // Backwards, as they are taken from the end of `next`.
-        styles.sort_by_key(|(n, s)| std::cmp::Reverse((s.name.to_lowercase(), *n)));
+        styles.sort_by_key(|(n, s)| std::cmp::Reverse((s.in_order(), *n)));
         let based_on = |base: u8, depth: usize| {
             styles.iter().filter(move |(_, s)| s.based_on == base).map(move |&(n, _)| (n, depth))
         };
@@ -581,7 +587,7 @@ impl StyleSheet {
     pub fn character_menu(&self) -> Vec<u8> {
         let mut out: Vec<(u8, String)> = self
             .numbers()
-            .filter_map(|n| self.get(n).filter(|s| s.listed_character()).map(|s| (n, s.name.to_lowercase())))
+            .filter_map(|n| self.get(n).filter(|s| s.listed_character()).map(|s| (n, s.in_order())))
             .collect();
         out.sort_by(|a, b| a.1.cmp(&b.1));
         out.into_iter().map(|(n, _)| n).collect()

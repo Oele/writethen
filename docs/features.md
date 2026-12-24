@@ -196,7 +196,7 @@ The commands for styles are under Styles.
 | Opaque and Transparent character styles | yes | yes | yes | yes | |
 | Styles based on another, and one for the next paragraph | yes | yes | yes | yes | |
 | A key for a style | yes | yes | yes | yes | Web: the browser keeps some of ⌘5 to ⌘9 for itself, Safari all of them, and every function key no style has. |
-| Edit/Delete Style… | yes | yes | yes | yes | |
+| Edit/Delete Style…, also to give a style another name or base | yes | yes | yes | yes | |
 | Add to Style, and Remove what was changed by hand | yes | yes | yes | yes | |
 | Import Styles… | yes | yes | yes | yes | |
 | The current styles at the bottom of the window | yes | yes | yes | yes | |

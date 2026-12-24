@@ -427,6 +427,8 @@ final class StylePanel: ToolPanel {
     private let definition = Look.words("", width: 320)
     private let list = NSTableView()
     private let deleting = Look.button("Delete")
+    /// A style's dialog has no OK without a name.
+    private var ok: NSButton?
     private var rows: [Styles.List.Row?] = []
     private var content = NSView()
     /// What it was made for: with another kind of dialog it is made anew.
@@ -459,6 +461,8 @@ final class StylePanel: ToolPanel {
         if Look.isClassic { (list.style, list.rowHeight, list.focusRingType) = (.plain, 18, .none) }
     }
 
+    var bases: [String] { base.itemTitles }
+
     /// The document whose dialog shows: closing one style's dialog is not for another document.
     private var styles: Styles? { front?.session.styles }
 
@@ -478,7 +482,7 @@ final class StylePanel: ToolPanel {
         Look.fit(panel, to: content.fittingSize)
         guard new else { return }
         open()
-        if styles.dialog?.editing == false {
+        if styles.dialog?.fixed == false {
             panel.makeKeyAndOrderFront(nil)
             panel.makeFirstResponder(name)
             name.selectText(nil)
@@ -522,6 +526,7 @@ final class StylePanel: ToolPanel {
         }
         buttons[buttons.count - 1].keyEquivalent = "\r"
         if styles.dialog != nil { buttons[1].tag = 1 }
+        ok = styles.dialog.map { _ in buttons[1] }
         let row = stack([NSView()] + buttons, across: true, spacing: Look.isClassic ? 16 : 8)
         views.append(row)
         content = framed(stack(views, spacing: 10))
@@ -531,8 +536,8 @@ final class StylePanel: ToolPanel {
 
     private func fill(_ dialog: Styles.Dialog, _ styles: Styles) {
         if name.stringValue != dialog.name { name.stringValue = dialog.name }
-        name.isEnabled = !dialog.editing
-        base.isEnabled = !dialog.editing
+        name.isEnabled = !dialog.fixed
+        ok?.isEnabled = !dialog.name.isEmpty
         let same = dialog.kind == .paragraph ? styles.paragraph : styles.character.filter { $0.number != 0 }
         let listed: [(String, Int)?] = [nil] + same.map { (String(repeating: "    ", count: $0.depth ?? 0) + $0.name, $0.number) }
         let keys = front?.session.styleKeys ?? []
@@ -540,7 +545,11 @@ final class StylePanel: ToolPanel {
         key.autoenablesItems = false
         for (item, key) in zip(key.itemArray, keys) { item.isEnabled = key?.taken != true }
         fill(next, [("This Style", 0)] + listed, dialog.next)
-        fill(base, [("None", 0)] + listed, dialog.based_on)
+        next.autoenablesItems = false
+        next.itemArray.first { $0.tag == dialog.number && dialog.editing }?.isEnabled = false
+        // Not itself or a style based on it. Body Style has none.
+        base.isEnabled = dialog.number != 1
+        fill(base, [("None", 0)] + listed.filter { $0.map { dialog.bases.contains($0.1) } ?? true }, dialog.based_on)
         for (box, on) in zip(boxes, dialog.affects ?? []) { box.state = on ? .on : .off }
         definition.stringValue = words(dialog.definition)
     }
@@ -603,7 +612,10 @@ final class StylePanel: ToolPanel {
 }
 
 extension StylePanel: NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
-    func controlTextDidChange(_ notification: Notification) { front?.session.nameStyle(name.stringValue) }
+    func controlTextDidChange(_ notification: Notification) {
+        front?.session.nameStyle(name.stringValue)
+        ok?.isEnabled = !name.stringValue.isEmpty
+    }
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 

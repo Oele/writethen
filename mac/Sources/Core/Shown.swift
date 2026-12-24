@@ -294,8 +294,12 @@ public struct Styles: Decodable {
         public let kind: Kind
         public let name: String
         public let editing: Bool
+        /// Whether the name cannot be changed.
+        public let fixed: Bool
         public let affects: [Bool]?
-        public let key, next, based_on: Int
+        /// `number` is the edited style's, 0 for a new one; `bases` are the styles that it can be based on.
+        public let number, key, next, based_on: Int
+        public let bases: [Int]
         public let transparent, marker: Bool
         public let definition: [String?]
     }

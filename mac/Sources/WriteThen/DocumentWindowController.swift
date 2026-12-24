@@ -167,7 +167,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     }
 
     /// A style's dialog or the list of styles is open: only the menus that define a style work.
-    private var styling = false
+    private(set) var styling = false
 
     private func showRuler() {
         ruler.show(format.ruler, paperLeft: page.paperLeft - scrollView.contentView.bounds.minX)

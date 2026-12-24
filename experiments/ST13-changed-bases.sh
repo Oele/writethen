@@ -9,6 +9,16 @@
 #   otherbase   "Zig", 18 points and bold, based on none; "Kid" based on Zig; "Zma", 14 points and
 #               bold, based on none; Edit Kid: Base: Zma, OK
 #   nobase      One based on none; Edit One: Base held open, Body Style chosen, OK
+#   own         One based on none; Edit Body Style: Base held open, ⌘.; Edit Header Style: the same
+#   rename      One and Two, based on none; Edit One: "Uno" typed, OK
+#   renametaken the same with "Two" typed; the alert's OK, "Uno" typed, OK
+#   newtaken    New… with the name One a second time; the alert's OK, ⌘.
+#   noname      New… with the name erased, OK; what is there then, ⌘. twice
+#   prefixes    styles named Aab, Aa and Aaa, and Zo, Zoo and Zoom, made in this order, based on none:
+#               how Edit/Delete Style sorts names that begin with another
+#   otherkind   a character style with the name of a paragraph style, One
+#   setsame     One of 18 points, based on none; Two based on it, its Size box checked, also 18
+#               points; One made 14 points: does Two stay 18?
 #   chars       character styles Aye, of a bold 18-point word, and Bee, based on Aye; Edit Aye: Base
 #               held open, ⌘.; Edit Bee: Base held open, None chosen, OK
 #   importring  a source with One, 18 points, based on none, and Two, based on One; a new document
@@ -99,6 +109,19 @@ variant otherbase 'm type Alpha' 'm key alt+a alt+b' 'pnew Zig 272 91' 'pnew Kid
   'edit 269' 'held 383 272 base' 'm pick 383 272 383 288' 'shot chosen' "$OK"
 variant nobase 'm type Alpha' 'pnew One 272' 'edit 253' 'shot one' 'held 383 272 base' \
   'm pick 383 272 383 304' 'shot chosen' "$OK"
+variant own 'm type Alpha' 'pnew One 272' 'edit 173' 'shot body' 'held 383 272 bodybase' "$CANCEL" \
+  'edit 221' 'held 383 272 headerbase' "$CANCEL"
+variant rename 'm type Alpha' 'pnew One 272' 'pnew Two 272' 'edit 253' 'm type Uno' 'shot typed' "$OK"
+variant renametaken 'm type Alpha' 'pnew One 272' 'pnew Two 272' 'edit 253' 'm type Two' "$OK" 'shot ok' "$OK" \
+  'shot again' 'm type Uno' "$OK"
+variant newtaken 'm type Alpha' 'pnew One 272' 'pnew One 272' 'shot ok' "$OK" 'shot again' "$CANCEL"
+variant noname 'm type Alpha' 'm submenu 200 9 240 123 410 123; sleep 1.5' 'm key BackSpace' "$OK" 'shot ok' \
+  "$CANCEL" "$CANCEL"
+variant prefixes 'm type Alpha' 'pnew Aab 272; pnew Aa 272; pnew Aaa 272; pnew Zo 272; pnew Zoo 272; pnew Zoom 272'
+variant otherkind 'm type Alpha' 'pnew One 272' 'm submenu 200 9 240 139 410 139; sleep 1.5; m type One' "$OK" 'shot ok'
+variant setsame 'm type Alpha' 'pnew One 272 91' \
+  'm submenu 200 9 240 123 410 123; sleep 1.5; m type Two; m pick 383 272 383 384; sleep 0.8' \
+  'm click 238 314' 'shot box' "$OK" 'edit 253' 'size 75' "$OK"
 variant chars "m type 'Alpha bravo charlie.'" 'm dclick 125 70; m key alt+b; sleep 0.5; size 91' \
   'm submenu 200 9 240 139 410 139; sleep 1.5; m type Aye' "$OK" 'm dclick 190 70' \
   'm submenu 200 9 240 139 410 139; sleep 1.5; m type Bee; m pick 347 251 347 283' "$OK" \

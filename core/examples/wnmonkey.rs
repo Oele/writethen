@@ -347,6 +347,10 @@ fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
             }
             "ignore, learn or forget".to_owned()
         }
+        54 if n.next(3) == 0 => {
+            s.import_styles(&n.kept.styles);
+            format!("import {} styles", n.kept.styles.numbers().count())
+        }
         54 => {
             s.insert_document(n.kept.clone());
             format!("insert document of {} paragraphs", n.kept.body.paragraphs.len())
@@ -444,9 +448,7 @@ fn define_style(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
                     .chain(s.style_list_rows().into_iter().flatten().filter(|&k| own(s, k)))
                     .filter(|&k| !matches!(k, 5 | 6))
                     .collect();
-                if s.style_dialog.as_ref().is_some_and(|d| d.editing.is_none()) {
-                    s.choose_base(n.of(&bases));
-                }
+                s.choose_base(n.of(&bases));
             }
             _ => s.name_style(&format!("Style {}", n.next(1000))),
         }

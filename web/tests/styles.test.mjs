@@ -48,6 +48,73 @@ pageTest("a paragraph style, defined with the menus, the keys and the ruler", as
   await becomes("typing goes on", async () => (await tab.text()).includes("!"), true);
 });
 
+pageTest("a style gets another base, but not one that is based on it", async (tab) => {
+  await tab.type("Alpha");
+  const panel = tab.page.locator("#styles");
+  const popup = (label) => panel.locator("label", { hasText: label }).locator("select");
+  const options = (label, which = "option") => popup(label).locator(which).evaluateAll((all) => all.map((o) => o.textContent.trim()));
+  // The names are set in by how deep they are.
+  const choose = async (label, name) => popup(label).selectOption(await popup(label).locator("option", { hasText: new RegExp(`^\\s*${name}$`) }).getAttribute("value"));
+  const base = "Base this style on:", next = "Next paragraph use:";
+  for (const [name, on] of [["One", "Body Style"], ["Two", "One"]]) {
+    await tab.menu("Custom", "New…");
+    await panel.waitFor();
+    await tab.type(name);
+    await choose(base, on);
+    await ok(tab);
+    await panel.waitFor({ state: "hidden" });
+  }
+  await tab.press("⇧⌘e");
+  await panel.locator(".list button", { hasText: "One" }).dblclick();
+  await panel.locator("h2", { hasText: "Paragraph Style" }).waitFor();
+  assert.deepEqual(await options(base), ["None", ...PARAGRAPH]);
+  assert.deepEqual(await options(next), ["This Style", ...PARAGRAPH.slice(0, 4), "One", "Two", "Table Style"]);
+  assert.deepEqual(await options(next, "option:disabled"), ["One"]);
+  await choose(base, "Header Style");
+  await becomes("what differs", () => definition(tab), ["Based on: Header Style", "with the following changes:", "—", "Alignment = Left"]);
+  await ok(tab);
+  await panel.waitFor({ state: "hidden" });
+  const depths = async () => (await tab.told("styles_json")).paragraph.map((s) => [s.name, s.depth]);
+  await becomes("below it", depths,
+    [["Body Style", 0], ["Footer Style", 1], ["Footnote Style", 1], ["Header Style", 1], ["One", 2], ["Two", 3], ["Table Style", 1]]);
+  await tab.press("⌘z");
+  await becomes("Undo", async () => (await depths())[4], ["One", 1]);
+});
+
+pageTest("a style is renamed, with a name that no other has", async (tab) => {
+  await tab.type("Alpha");
+  const panel = tab.page.locator("#styles");
+  for (const name of ["One", "Two"]) {
+    await tab.menu("Custom", "New…");
+    await panel.waitFor();
+    await tab.type(name);
+    await ok(tab);
+    await panel.waitFor({ state: "hidden" });
+  }
+  await tab.press("⇧⌘e");
+  await panel.locator(".list button", { hasText: "One" }).dblclick();
+  const name = panel.getByLabel("Name:");
+  await name.waitFor();
+  assert.equal(await name.inputValue(), "One");
+  await name.fill("");
+  assert.equal(await panel.locator("button[type=submit]").isDisabled(), true);
+  await name.fill("Two");
+  await ok(tab);
+  await tab.dialog.getByText("another style with this name").waitFor();
+  await tab.answer("OK");
+  assert.equal(await panel.isVisible(), true);
+  await name.fill("Uno");
+  await ok(tab);
+  await panel.waitFor({ state: "hidden" });
+  assert.deepEqual(await names(tab, "paragraph"), [...PARAGRAPH, "Two", "Uno"]);
+  // Body Style keeps its name, and is based on none.
+  await tab.press("⇧⌘e");
+  await panel.locator(".list button", { hasText: "Body Style" }).dblclick();
+  await panel.locator("h2", { hasText: "Paragraph Style" }).waitFor();
+  assert.equal(await name.isDisabled(), true);
+  assert.equal(await panel.locator("label", { hasText: "Base this style on:" }).locator("select").isDisabled(), true);
+});
+
 pageTest("the size and raise keys work while a style is defined", async (tab) => {
   await tab.type("Alpha");
   await tab.menu("Custom", "New…");

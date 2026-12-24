@@ -91,12 +91,12 @@ void wt_show_view(WtSession *session, int32_t kind);
    "character":[{"number":0,"name":"No Character Style","checked":true},…],
    "bar":null or {"paragraph":"…","character":"…"},
    "dialog":null or {"kind":"paragraph" or "character","name":"…","selected":true,
-   "editing":false,"affects":null or [11 booleans],"key":0,"next":0,"based_on":0,
-   "transparent":false,"marker":false,"definition":["Font = Geneva",…,null,…]},
+   "editing":false,"number":0,"fixed":false,"affects":null or [11 booleans],"key":0,"next":0,
+   "based_on":0,"bases":[1,…],"transparent":false,"marker":false,"definition":["Font = Geneva",…,null,…]},
    "list":null or {"rows":[{"number":1,"name":"Body Style","depth":0} or null,…],"selected":1,
    "deletable":false,"definition":[…]}}:
    the submenus' styles in their order, the window's style pop-ups (null: none shown), the open
-   style dialog (its name, whether it edits a style, the Affects boxes, null for a
+   style dialog (its name, "fixed" for WriteNow's own styles, whether it edits a style and which, the Affects boxes, null for a
    paragraph style based on none, "marker" for a footnote style, which has neither key nor base,
    its definition in words) and the open Edit/Delete Style dialog, with the selected
    style's definition (null rows and lines are dotted lines, a line that goes on from the one
@@ -118,8 +118,9 @@ void wt_style_affects(WtSession *session, int32_t index);
    "None"}, null (a line), {"key":53,"label":"⌘5"}, …], with "taken":true where another style has
    the key, which cannot be chosen then; the submenus' styles carry "key" (null
    or {"key":…,"label":…}) and the open dialog "key", "next" (a paragraph style, 0 for This
-   Style) and "based_on" (a style, 0 for None). wt_style_dialog_choose sets them (-1 leaves one
-   as it is; a style being edited keeps its base); wt_style_dialog_name sets a new style's name,
+   Style) and "based_on" (a style, 0 for None; "bases" are those it can be: not the style being
+   edited, and none based on it). wt_style_dialog_choose sets them (-1 leaves one as it is);
+   wt_style_dialog_name sets the name,
    wt_style_transparent a character style's Opaque or Transparent. wt_add_to_style is
    Custom ▸ Add to Style (⇧⌘Z); wt_style_remove the Paragraph (false) or Character (true)
    Styles submenu's Remove; wt_import_styles Import Styles… from the bytes of a WriteNow or MacWrite

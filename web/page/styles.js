@@ -41,17 +41,24 @@ export function buildStyles(panel, session, run, focus, mac) {
     const paragraph = d.kind === "paragraph";
     const title = d.marker ? "Footnote Style" : paragraph ? "Paragraph Style" : "Character Style";
     const list = (paragraph ? styles.paragraph : styles.character.filter((s) => s.number)).map((s) => ({ value: s.number, label: s.name, depth: s.depth }));
-    const name = element("input", { type: "text", value: d.name, disabled: d.editing, autocomplete: "off", spellcheck: false });
-    name.oninput = () => session().say("style_dialog_name", name.value);
+    const name = element("input", { type: "text", value: d.name, disabled: d.fixed, autocomplete: "off", spellcheck: false });
+    // Without a name there is no OK.
+    const ok = element("button", { type: "submit", textContent: "OK", className: "default", disabled: !d.name });
+    name.oninput = () => {
+      session().say("style_dialog_name", name.value);
+      ok.disabled = !name.value;
+    };
     const keys = session().json("style_keys_json").map((k) => k && { value: k.key, label: keyLabel(k.label, mac), taken: k.taken });
     const choose = (key, next, base) => run((s) => s.call("style_dialog_choose", key, next, base));
     const row = (label, input) => element("label", {}, element("span", { textContent: label }), input);
     const rows = [row("Name:", name), row(mac ? "⌘ Key:" : "Key:", popup(keys, d.key, (k) => choose(k, -1, -1)))];
     if (paragraph) {
-      const next = [{ value: 0, label: "This Style" }, null, ...list];
+      const next = [{ value: 0, label: "This Style" }, null, ...list.map((s) => ({ ...s, taken: s.value === d.number }))];
       rows.push(row("Next paragraph use:", popup(next, d.next, (n) => choose(-1, n, -1))));
     }
-    rows.push(row("Base this style on:", popup([{ value: 0, label: "None" }, null, ...list], d.based_on, (b) => choose(-1, -1, b), d.editing)));
+    // Not itself or a style based on it. Body Style has none.
+    const bases = [{ value: 0, label: "None" }, null, ...list.filter((s) => d.bases.includes(s.value))];
+    rows.push(row("Base this style on:", popup(bases, d.based_on, (b) => choose(-1, -1, b), d.number === 1)));
     const boxes = d.affects && element("fieldset", {}, element("legend", { textContent: "Affects:" }),
       ...AFFECTS.slice(0, paragraph ? 11 : 5).map((label, k) => {
         const box = element("input", { type: "checkbox", checked: d.affects[k] });
@@ -63,12 +70,12 @@ export function buildStyles(panel, session, run, focus, mac) {
     const form = element("form", {}, element("h2", { textContent: title }), ...rows,
       ...(boxes ? [boxes] : []), definition(d.definition),
       element("div", { className: "buttons" }, button("Cancel", () => leave((s) => s.say("key", "alt+period"))),
-        element("button", { type: "submit", textContent: "OK", className: "default" })));
+        ok));
     form.onsubmit = (e) => {
       e.preventDefault();
       leave((s) => s.say("key", "Return"));
     };
-    return [form, d.editing ? form.querySelector(".default") : name];
+    return [form, d.fixed ? ok : name];
   };
 
   /** Edit/Delete Style. */
