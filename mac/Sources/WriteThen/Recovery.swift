@@ -16,7 +16,17 @@ enum Recovery {
     /// The copies are written here, so that nobody waits for the disk.
     static let disk = DispatchQueue(label: "org.writethen.unsaved", qos: .utility)
 
-    private(set) static var looked = false
+    /// What was left behind has yet to be opened. As long as that is so AppKit opens no empty document beside it.
+    private(set) static var isWaiting = false
+
+    private static var looked = false
+    /// Everything that comes back has done so.
+    static var hasLooked: Bool { looked && !isWaiting }
+
+    /// What comes before that, in either order.
+    private static var awaited: Set = [
+        NSApplication.didFinishRestoringWindowsNotification, NSApplication.didFinishLaunchingNotification,
+    ]
 
     /// WriteThen ends, and AppKit closes what is still open. Whoever quits was asked before that, and what he gave
     /// up is closed by then. So if macOS ends WriteThen without asking, the copies stay for the next start.
@@ -31,25 +41,35 @@ enum Recovery {
         disk.sync {}
     }
 
-    /// Something was left behind, and is to be opened soon.
-    static var isWaiting: Bool { !looked && !UnsavedCopy.left(in: folder).readable.isEmpty }
-
     /// After a crash macOS may open the windows of the last time by itself, from these copies too. What it
-    /// left is opened when it is done, which it tells before or after the application has started.
+    /// left is opened when it is done, and not before WriteThen has started: there may be something to ask.
     static func start() {
-        let once = {
-            guard !looked else { return }
-            looked = true
-            bringBack()
+        isWaiting = !UnsavedCopy.left(in: folder).readable.isEmpty
+        for name in awaited {
+            _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                awaited.remove(name)
+                if awaited.isEmpty { look() }
+            }
         }
-        let done = NSApplication.didFinishRestoringWindowsNotification
-        _ = NotificationCenter.default.addObserver(forName: done, object: nil, queue: .main) { _ in once() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { once() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { look() }
     }
 
-    /// Opens every copy whose program is gone.
-    static func bringBack() {
+    private static func look() {
+        guard !looked else { return }
+        looked = true
+        bringBack {
+            guard isWaiting else { return }
+            isWaiting = false
+            // Nothing of it could be read, or it was given up.
+            if NSDocumentController.shared.documents.isEmpty { NSDocumentController.shared.newDocument(nil) }
+        }
+    }
+
+    /// Opens every copy whose program is gone, and says when all of them are open.
+    static func bringBack(then: @escaping () -> Void = {}) {
         let documents = NSDocumentController.shared
+        let opening = DispatchGroup()
+        defer { opening.notify(queue: .main, execute: then) }
         let left = UnsavedCopy.left(in: folder)
         for (url, about) in left.readable {
             // Without this a document that stops WriteThen would stop it at every start.
@@ -62,7 +82,9 @@ enum Recovery {
             let file = about.file?.same
             // macOS may have opened the file as it was saved.
             if let file, let there = documents.document(for: file) as? Document, !there.session.changed { there.close() }
+            opening.enter()
             documents.reopenDocument(for: file, withContentsOf: url, display: true) { document, _, _ in
+                defer { opening.leave() }
                 if document != nil { return }
                 UnsavedCopy.trying(url, false)
                 tell(about.name, url)

@@ -20,8 +20,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// AppKit asks when it has started without opening anything, which may be after `Recovery` has, and at a
+    /// click on the icon in the Dock while there is no window.
     func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
-        !CommandLine.arguments.contains("--selftest") && !Recovery.isWaiting
+        !CommandLine.arguments.contains("--selftest") && !Recovery.isWaiting && NSDocumentController.shared.documents.isEmpty
     }
 
     func applicationWillTerminate(_ notification: Notification) { Recovery.end() }

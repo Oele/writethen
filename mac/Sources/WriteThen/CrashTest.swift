@@ -99,7 +99,9 @@ final class CrashTest {
             unasked()
         case "after-unasked":
             after(other: "Last. Given up.")
-        case "nothing":
+        case "nothing", "unreadable":
+            // The script has put something there that cannot be read, and that is given up.
+            if step == "unreadable" { _ = click(["Discard"]) }
             nothing()
             say("ready")
             begin { NSApp.terminate(nil) }
@@ -119,7 +121,7 @@ final class CrashTest {
         expect(copies.isEmpty, "no copies: \(copies)")
         expect(main { self.asked.isEmpty }, "no questions: \(main { self.asked })")
         if UserDefaults.standard.bool(forKey: "NSQuitAlwaysKeepsWindows") {
-            expect(count <= 2, "no window more than there was")
+            expect((1...2).contains(count), "a window, and none more than there was")
         } else {
             expect(count == 1 && main { self.windows.count == 1 && self.text(self.documents[0]).isEmpty }, "one empty window")
         }
@@ -174,7 +176,7 @@ final class CrashTest {
     }
 
     /// The one that was not saved is there once more, and is closed without saving. AppKit asks, and nothing
-    /// is left to ask when it quits.
+    /// is left to ask when it quits. Before that a click on the icon in the Dock gives an empty one.
     private func close() {
         wait { self.other.flatMap(self.sheet) != nil }
         settle()
@@ -192,6 +194,10 @@ final class CrashTest {
         expect(main { self.other == nil }, "closed: \(main { self.list })")
         expect(copies.isEmpty, "no copies: \(copies)")
         main { self.documents.forEach { $0.close() } }
+        let dock = event("rapp")
+        begin { self.send(dock) }
+        wait { !self.windows.isEmpty }
+        expect(main { self.windows.count == 1 && self.documents.map(self.text) == [""] }, "the Dock gives an empty one: \(main { self.list })")
     }
 
     /// Quits with two changed documents.
@@ -202,19 +208,27 @@ final class CrashTest {
         quitting()
     }
 
-    /// A logout, by the event that every program gets then, with that for a reason. A program may send it to itself
-    /// without asking the user; it is handled at once, by the thread that sends it. If macOS asks what to do with
-    /// the documents they are given up, and otherwise they have to be there again.
-    private func logOut() {
-        let code = { (name: String) in name.utf8.reduce(UInt32(0)) { $0 << 8 | UInt32($1) } }
-        let event = NSAppleEventDescriptor(
-            eventClass: code("aevt"), eventID: code("quit"),
+    private func code(_ name: String) -> UInt32 { name.utf8.reduce(0) { $0 << 8 | UInt32($1) } }
+
+    /// An event as macOS sends it to every program. One may send it to itself without asking the user.
+    private func event(_ name: String) -> NSAppleEventDescriptor {
+        NSAppleEventDescriptor(
+            eventClass: code("aevt"), eventID: code(name),
             targetDescriptor: NSAppleEventDescriptor(processIdentifier: getpid()), returnID: -1, transactionID: 0)
-        event.setAttribute(NSAppleEventDescriptor(enumCode: code("rlgo")), forKeyword: code("why?"))
+    }
+
+    /// It is handled at once, by the thread that sends it: for the main thread.
+    private func send(_ event: NSAppleEventDescriptor) {
+        do { _ = try event.sendEvent(options: .noReply, timeout: 10) } catch { expect(false, "the event is sent: \(error)") }
+    }
+
+    /// A logout, by the event of Quit with that for a reason. If macOS asks what to do with the documents they are
+    /// given up, and otherwise they have to be there again.
+    private func logOut() {
+        let logout = event("quit")
+        logout.setAttribute(NSAppleEventDescriptor(enumCode: code("rlgo")), forKeyword: code("why?"))
         quit {
-            begin {
-                do { _ = try event.sendEvent(options: .noReply, timeout: 10) } catch { self.expect(false, "the event is sent: \(error)") }
-            }
+            begin { self.send(logout) }
         }
         guard wait(10, until: { self.button(Self.discard) != nil }) else {
             print("      logout: macOS does not ask, and WriteThen goes on")
@@ -445,7 +459,7 @@ final class CrashTest {
 
     /// Waits until everything that comes back has done so, and a little longer.
     private func settle() {
-        wait { Recovery.looked }
+        wait { Recovery.hasLooked }
         sleep(1)
     }
 }

@@ -2,8 +2,9 @@
 # Tries out on a Mac that what was not saved comes back, and that what was given up does not. It starts the
 # application of mac/build.sh time and again. Each time that writes in two documents or looks what there is
 # (CrashTest.swift), and is ended in another way: by kill -9, by SIGTERM, by its user, by another program, by
-# the event of a logout, and as macOS does it when it does not ask. All of it is done twice: as macOS is by itself, and with "Close windows when quitting an
-# application" off, when macOS opens the windows of the last time too.
+# the event of a logout, and as macOS does it when it does not ask. All of it is done twice: as macOS is by
+# itself, and with "Close windows when quitting an application" off, when macOS opens the windows of the last
+# time too.
 # It is a copy with an identifier of its own, so that the documents, windows and settings of whoever runs
 # this stay as they are. target/mac/crash gets log.txt and pictures of the whole screen.
 set -uo pipefail
@@ -155,6 +156,12 @@ for ROUND in closed kept; do
     begin $step
     end
   done
+  # What cannot be read, as after a disk that lost it, leaves an empty window as at any start.
+  mkdir -p "$OUT/unsaved"
+  echo '{"format": 1, "name": "Lost"}' > "$OUT/unsaved/lost.json"
+  head -c 1000 /dev/zero > "$OUT/unsaved/lost.wn"
+  begin unreadable
+  end
   begin nothing
   end
 done
