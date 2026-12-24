@@ -1,8 +1,8 @@
 // WriteThen in a web page: menus, keys, mouse and dialogs round the core.
 
 import { base64, bytesOf, loadCore } from "./core.js";
-import { buildDesk } from "./desk.js";
-import { drawView } from "./draw.js";
+import { ZOOMS, buildDesk } from "./desk.js";
+import { drawView, handlesOf } from "./draw.js";
 import {
   TYPES, aboutDialog, alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, dismiss, focusText,
   focusTextAgain, lineDialog, pageDialog, pageSetupDialog, pickFile, preferencesDialog, saveDialog, sizeDialog, tableDialog,
@@ -63,8 +63,9 @@ function refresh() {
   if (!still.matches) blink = setInterval(() => ((caretOn = !caretOn), draw()), 530);
   draw();
   reader.show();
+  showCaret();
   followCaret();
-  showRuler(format, space.getBoundingClientRect().left);
+  ruler();
   showStyles();
   showStyleBar();
   recovery.touched();
@@ -86,11 +87,34 @@ function followCaret() {
   keys.style.top = `${within(y, top, bottom - 1)}px`;
 }
 
+/** Where the insertion point is, or the end of the selection that moves. */
+function active() {
+  const { caret, highlight } = view;
+  if (caret || !highlight.length) return caret;
+  return reader.backward ? highlight[0] : { ...highlight.at(-1), x: highlight.at(-1).x + highlight.at(-1).width };
+}
+/** The core scrolls up and down to follow the insertion point. Where the page is wider than the window, this goes
+    along to its sides, once it has moved. */
+function showCaret() {
+  const at = active();
+  if (!at || (at.x === went.x && at.y === went.y)) return;
+  went = at;
+  if (dragging) return; // That scrolls by itself.
+  const [x] = pages.toScreen(at.x, at.y);
+  const { left } = desk.getBoundingClientRect();
+  if (x < left || x + 2 > left + desk.clientWidth) desk.scrollLeft += x - left - desk.clientWidth / 2;
+}
+let went = {}; // where it was then
+
+function ruler() {
+  showRuler(format, space.getBoundingClientRect().left, pages.zoom);
+}
+
 function draw() {
   if (over) return;
   const pictures = session.call("graphics_hidden", 1) ? null : (id) => session.picture(id);
   const focused = caretOn && document.activeElement === keys;
-  drawView(canvas, view, pages.top, space.clientWidth, desk.clientHeight, focused, pictures);
+  drawView(canvas, view, pages.shown, focused, pictures);
 }
 
 /** Runs one of the core's commands and shows the result. */
@@ -113,6 +137,8 @@ const NAMES = {
   Backspace: "BackSpace", Delete: "Delete", Home: "Home", End: "End", PageUp: "Page_Up", PageDown: "Page_Down",
   ";": "semicolon", ".": "period", "-": "minus",
 };
+/** With Shift the keys with a point and a comma give other signs, which are not the same on every keyboard. */
+const SIGNS = { ".": "period", ">": "period", ",": "comma", "<": "comma", Period: "period", Comma: "comma" };
 const PASSED_ON = new Set(["Left", "Right", "Up", "Down", "Return", "Tab", "BackSpace", "Delete", "Home", "End",
   "Page_Up", "Page_Down"]);
 
@@ -128,7 +154,8 @@ keys.addEventListener("keydown", (e) => {
   if (e.isComposing || e.keyCode === 229) return;
   const isCommand = MAC ? e.metaKey : e.ctrlKey;
   const ofStyle = styleKey(e);
-  const key = ofStyle ? e.key : NAMES[e.key] ?? (e.key.length === 1 ? e.key.toLowerCase() : null);
+  const sign = isCommand && e.shiftKey && (SIGNS[e.key] ?? (/^\p{L}$/u.test(e.key) ? null : SIGNS[e.code]));
+  const key = ofStyle ? e.key : (sign || NAMES[e.key]) ?? (e.key.length === 1 ? e.key.toLowerCase() : null);
   if (!key || !(isCommand || ofStyle || PASSED_ON.has(key))) return;
   if (isCommand && "cxv".includes(key) && !e.shiftKey && !host) return; // The clipboard's own events follow.
   const shortcut = `${isCommand ? "alt+" : ""}${e.altKey ? "super+" : ""}${e.shiftKey ? "shift+" : ""}${key}`;
@@ -331,12 +358,23 @@ keys.addEventListener("paste", (e) => {
 
 // The mouse.
 const place = (e) => pages.fromScreen(e.clientX, e.clientY);
+const isIn = (r, x, y) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+/** The handle of the chosen picture that is at a place, as it shows. */
+const handleAt = (x, y) => view.chosen && handlesOf(view.chosen, pages.zoom).find((h) => isIn(h.rect, x, y));
+/** Where a handle was taken, from its place for the core: as large as it shows it may stick out of that. */
+let grip = [0, 0];
+const held = (e) => place(e).map((n, k) => n - grip[k]);
+let dragging = false;
 canvas.addEventListener("pointerdown", (e) => {
   if (e.button !== 0) return;
   e.preventDefault();
   if (!$("styles").hidden) return;
   canvas.setPointerCapture(e.pointerId);
-  const [x, y] = place(e);
+  dragging = true;
+  const at = place(e);
+  const { core } = handleAt(...at) ?? {};
+  grip = core && !isIn(core, ...at) ? [at[0] - core.x - core.width / 2, at[1] - core.y - core.height / 2] : [0, 0];
+  const [x, y] = held(e);
   clicks = e.timeStamp - last.time < 400 && moved(e) < 5 ? clicks + 1 : 1;
   last = { x: e.clientX, y: e.clientY, time: e.timeStamp };
   act((s) => (e.shiftKey ? s.call("extend", x, y) : s.call("click", x, y, Math.min(clicks, 3))));
@@ -347,33 +385,102 @@ let clicks = 0;
 let last = { x: 0, y: 0, time: -1000 };
 const CURSORS = { right: "ew-resize", bottom: "ns-resize", corner: "nwse-resize", inside: "move" };
 canvas.addEventListener("pointermove", (e) => {
-  const [x, y] = place(e);
   if (!canvas.hasPointerCapture(e.pointerId)) {
-    const within = (r) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
-    const { chosen } = view;
-    const handle = chosen && (chosen.handles.find((h) => within(h.rect))?.kind ?? (within(chosen.frame) && "inside"));
+    const at = place(e);
+    const handle = handleAt(...at)?.kind ?? (view.chosen && isIn(view.chosen.frame, ...at) && "inside");
     canvas.style.cursor = CURSORS[handle] ?? "";
     return;
   }
   if (moved(e) < 2) return;
   clearInterval(following);
-  act((s) => s.call("extend", x, y));
-  const { top, bottom } = desk.getBoundingClientRect();
-  // Held still above or below the window, it goes on scrolling (spec/mouse.md).
-  if (e.clientY < top || e.clientY >= bottom) {
-    following = setInterval(() => act((s) => s.call("extend", ...place(e))), 50);
-  }
+  const { left, top, bottom } = desk.getBoundingClientRect();
+  const right = left + desk.clientWidth;
+  const go = () => {
+    // The core scrolls up and down.
+    if (e.clientX < left || e.clientX >= right) desk.scrollLeft += e.clientX < left ? -ASIDE : ASIDE;
+    act((s) => s.call("extend", ...held(e)));
+  };
+  go();
+  // Held still beside the window, it goes on scrolling (spec/mouse.md).
+  if (e.clientY < top || e.clientY >= bottom || e.clientX < left || e.clientX >= right) following = setInterval(go, 50);
 });
+/** So many pixels at a time. */
+const ASIDE = 36;
 let following = 0;
-canvas.addEventListener("lostpointercapture", () => clearInterval(following));
+canvas.addEventListener("lostpointercapture", () => {
+  dragging = false;
+  clearInterval(following);
+});
 canvas.addEventListener("pointerup", () => act((s) => s.call("release")));
 
 desk.addEventListener("scroll", () => {
   view = pages.scroll();
   draw();
   followCaret();
-  showRuler(format, space.getBoundingClientRect().left);
+  ruler();
 });
+// How large the pages show (desk.js): from the menu, and with the wheel or two fingers on a trackpad.
+/** The place on the screen `x`, `y` keeps what it shows, or the insertion point does. */
+function zoomTo(size, x, y, at) {
+  if (x === undefined) {
+    const { left, top, bottom } = desk.getBoundingClientRect();
+    const isAtTop = desk.scrollTop === 0;
+    at = active();
+    [x, y] = at ? pages.toScreen(at.x, at.y) : [left, top];
+    if (x < left || x > left + desk.clientWidth || y < top || y > bottom) [x, y] = [left + desk.clientWidth / 2, (top + bottom) / 2];
+    view = pages.zoomTo(size, x, y);
+    // From the document's start it still shows that, if the insertion point does too.
+    if (isAtTop && (!at || (at.y + at.height - pages.start) * pages.zoom < bottom - top)) desk.scrollTop = 0;
+  } else view = pages.zoomTo(size, x, y, at);
+  draw();
+  followCaret();
+  ruler();
+  clearTimeout(keeping);
+  keeping = setTimeout(pages.keepZoom, 300);
+}
+let keeping;
+/** The next one of the menu's, up or down. */
+function zoomBy(up) {
+  const now = Math.round(pages.zoom * 100);
+  const next = up ? ZOOMS.find((n) => n > now) : ZOOMS.findLast((n) => n < now);
+  if (next) commands.zoom(next);
+}
+/** By a wheel or two fingers: `times` larger, under the pointer. What is less than a hundredth counts too. */
+function zoomAt(e, times) {
+  e.preventDefault();
+  if (dragging || over) return;
+  const now = Math.round(pages.zoom * 100);
+  if (Math.round(exact) !== now) exact = now;
+  exact = Math.min(Math.max(exact * times, ZOOMS[0]), ZOOMS.at(-1));
+  if (Math.round(exact) === now) return;
+  // The same place all along: from step to step it would shift, as the desk goes by whole pixels.
+  const { clientX: x, clientY: y } = e;
+  const isHeld = JSON.stringify([x, y, desk.scrollLeft, desk.scrollTop]) === fixed.where;
+  if (!isHeld) fixed.at = pages.fromScreen(x, y);
+  zoomTo(Math.round(exact), x, y, fixed.at);
+  fixed.where = JSON.stringify([x, y, desk.scrollLeft, desk.scrollTop]);
+}
+let exact = 100;
+const fixed = {};
+// A trackpad's two fingers come as a wheel with Control, and 100 of it as 2.7 times larger. A real wheel's notch
+// is about 100 too, which is a lot at once.
+desk.addEventListener("wheel", (e) => {
+  if (!e.ctrlKey && !(MAC && e.metaKey)) return;
+  const by = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+  zoomAt(e, Math.exp(-Math.min(Math.max(by, -12), 12) / 100));
+}, { passive: false });
+// Safari tells of the fingers themselves.
+let fingers = 1;
+desk.addEventListener("gesturestart", (e) => {
+  e.preventDefault();
+  fingers = 1;
+});
+desk.addEventListener("gesturechange", (e) => {
+  zoomAt(e, e.scale / fingers);
+  fingers = e.scale;
+});
+desk.addEventListener("gestureend", (e) => e.preventDefault());
+
 // After the menus and the ruler are there.
 const resized = new ResizeObserver(() => refresh());
 document.fonts.addEventListener("loadingdone", draw);
@@ -718,6 +825,16 @@ const commands = {
   "alt+e": () => commands.spelling(),
   changeCase: () => caseDialog().then((c) => c !== null && act((s) => s.call("change_case", c))),
   "alt+shift+w": () => commands.changeCase(),
+  zoom: (size) => {
+    if (over) return;
+    zoomTo(size);
+    $("said").textContent = size === "fit" ? "Fit Width" : `${size}%`;
+    focusText();
+  },
+  zoomIn: () => zoomBy(true),
+  zoomOut: () => zoomBy(false),
+  "alt+shift+period": () => commands.zoomIn(),
+  "alt+shift+comma": () => commands.zoomOut(),
   goToPage: () => pageDialog(session.call("go_to_page", 0)).then((n) => n && act((s) => s.call("go_to_page", n))),
   "alt+shift+g": () => commands.goToPage(),
   new: () => (host ? host.show() : use(newDocument(Session), "Untitled", null)),
@@ -793,7 +910,7 @@ window.addEventListener("keydown", (e) => {
   e.stopPropagation();
   commands.guide();
 }, true);
-const menus = buildMenus($("menus"), () => session, commands, focusText, MAC);
+const menus = buildMenus($("menus"), () => session, commands, pages, focusText, MAC);
 const showRuler = buildRuler($("ruler"), act);
 const showStyles = buildStyles($("styles"), () => session, (f) => {
   f(session);

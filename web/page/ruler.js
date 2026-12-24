@@ -32,6 +32,9 @@ export function buildRuler(place, act) {
   place.append(buttons, scale);
   let shown; // the ruler drawn
   let left = 0; // where the paper's left edge is on the scale
+  let zoom = 1; // how many pixels a point has there
+  /** Where on the scale a place of the ruler is. */
+  const across = (x) => left + (shown.origin + x) * zoom;
 
   const button = (title, path, press) => {
     const b = document.createElement("button");
@@ -106,7 +109,7 @@ export function buildRuler(place, act) {
     const at = (m) => {
       const r = scale.getBoundingClientRect();
       if (m.clientY < r.top - 12 || m.clientY > r.bottom + 12) return null;
-      const x = m.clientX - r.left - left - shown.origin;
+      const x = (m.clientX - r.left - left) / zoom - shown.origin;
       return Math.min(Math.max(m.altKey ? Math.round(x) : snap(x), 0), shown.width);
     };
     let moved = false;
@@ -114,7 +117,7 @@ export function buildRuler(place, act) {
       moved ||= Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) > 2;
       const x = at(m);
       if (!moved || x === null) return ghost.remove();
-      ghost.setAttribute("transform", `translate(${left + shown.origin + x} 17)`);
+      ghost.setAttribute("transform", `translate(${across(x)} 17)`);
       scale.append(ghost);
     };
     const up = (m) => {
@@ -129,7 +132,7 @@ export function buildRuler(place, act) {
 
   const handle = (x, y, title, path, done) => {
     const g = svg("g", {
-      transform: `translate(${left + shown.origin + x} ${y})`, class: "handle", tabindex: 0, role: "slider",
+      transform: `translate(${across(x)} ${y})`, class: "handle", tabindex: 0, role: "slider",
       "aria-valuemin": 0, "aria-valuemax": shown.width, "aria-valuenow": x, "aria-valuetext": +(x / shown.number).toFixed(2),
     }, svg("title", {}, title), svg("rect", { x: -6, y: -1, width: 12, height: 11 }), svg("path", { d: path }));
     g.addEventListener("pointerdown", (e) => drag(e, done, path));
@@ -154,25 +157,29 @@ export function buildRuler(place, act) {
   }
 
   let drawnAs = "";
-  return function show(format, paperLeft) {
+  return function show(format, paperLeft, size) {
     shown = format.ruler;
+    zoom = size;
     left = paperLeft - scale.getBoundingClientRect().left;
     if (document.activeElement !== spacing) spacing.value = shown.spacing;
     kind.value = shown.fixed ? "1" : "0";
     // Most keys change nothing here, and what has the keyboard keeps it.
-    const now = JSON.stringify([shown, left]);
+    const now = JSON.stringify([shown, left, zoom]);
     if (now === drawnAs) return;
     drawnAs = now;
     const had = scale.contains(document.activeElement) ? document.activeElement : null;
-    const zero = left + shown.origin;
-    const drawn = [svg("rect", { x: zero, y: 0, width: shown.width, height: 16, class: "paper" })];
+    const zero = across(0);
+    const drawn = [svg("rect", { x: zero, y: 0, width: shown.width * zoom, height: 16, class: "paper" })];
     let ticks = "";
     const tick = shown.number / shown.ticks;
     for (let k = 0; k * tick <= shown.width; k++) {
-      const x = Math.round(zero + Math.floor(k * tick)) + 0.5;
+      const x = Math.round(across(Math.floor(k * tick))) + 0.5;
       const number = k % shown.ticks === 0;
-      ticks += `M${x} 16v-${number ? 16 : (2 * k) % shown.ticks === 0 ? 7 : 4}`;
-      if (number && k * tick < shown.width - 12) drawn.push(svg("text", { x: x + 3, y: 10 }, String(k / shown.ticks)));
+      const half = (2 * k) % shown.ticks === 0;
+      // Closer than that they are a grey band.
+      if (!half && tick * zoom < 4) continue;
+      ticks += `M${x} 16v-${number ? 16 : half ? 7 : 4}`;
+      if (number && (shown.width - k * tick) * zoom > 12) drawn.push(svg("text", { x: x + 3, y: 10 }, String(k / shown.ticks)));
     }
     drawn.push(svg("path", { d: ticks, class: "ticks" }));
     const parts = [svg("g", { "aria-hidden": true }, ...drawn)];

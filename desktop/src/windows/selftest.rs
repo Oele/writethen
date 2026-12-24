@@ -268,6 +268,8 @@ fn named(name: &str) -> VIRTUAL_KEY {
         "Right" => VK_RIGHT,
         "Left" => VK_LEFT,
         "Down" => VK_DOWN,
+        "period" => VK_OEM_PERIOD,
+        "comma" => VK_OEM_COMMA,
         _ if name.len() > 1 => {
             let number: Option<u16> = name.strip_prefix('F').and_then(|number| number.parse().ok());
             VIRTUAL_KEY(VK_F1.0 - 1 + number.expect("a key with a name that is known here"))
@@ -381,6 +383,16 @@ impl Test {
         }
         pause(100).await;
         send(&[mouse(MOUSEEVENTF_LEFTUP)]);
+    }
+
+    /// Turns the wheel a notch away from the hand over a point of a window's page, with Control held.
+    pub async fn wheel_with_control(&self, window: &Window, at: [f64; 2]) {
+        self.point_at(window, at[0], at[1]).await;
+        let mut notch = mouse(MOUSEEVENTF_WHEEL);
+        notch.Anonymous.mi.mouseData = WHEEL_DELTA;
+        send(&[key(VK_CONTROL, false), notch]);
+        pause(100).await;
+        send(&[key(VK_CONTROL, true)]);
     }
 
     /// Waits for a dialog with one of these titles, or with any, and until it has the keyboard.

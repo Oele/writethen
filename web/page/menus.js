@@ -2,6 +2,7 @@
 
 import { cssFont } from "./core.js";
 import { CLASSIC, more, others } from "./fonts.js";
+import { ZOOMS } from "./desk.js";
 import { host } from "./host.js";
 import { preferences } from "./preferences.js";
 import { keyLabel } from "./styles.js";
@@ -20,6 +21,21 @@ const style = (label, item, k) => ({ label, key: k, look: label.toLowerCase().re
 const tableItems = (item) => [
   named(item === 2 ? "Text to Table…" : "Insert Table…", "table", "alt+shift+t"), call("Table to Text", "table_to_text"),
 ];
+
+/** How large the pages show, which is WriteThen's own: `zoom` says how large now (desk.js). */
+let zoom;
+function zoomItems() {
+  const { chosen } = zoom;
+  const now = Math.round(zoom.zoom * 100);
+  // One that a hand has made with the wheel stands among the others.
+  const sizes = chosen === "fit" || ZOOMS.includes(chosen) ? ZOOMS : [...ZOOMS, chosen].sort((a, b) => a - b);
+  return [
+    { ...named("Zoom In", "zoomIn", "alt+shift+period"), off: now >= ZOOMS.at(-1) },
+    { ...named("Zoom Out", "zoomOut", "alt+shift+comma"), off: now <= ZOOMS[0] },
+    { heading: "Zoom" }, ...sizes.map((n) => ({ label: `${n}%`, checked: n === chosen, run: (c) => c.zoom(n) })),
+    { label: "Fit Width", checked: chosen === "fit", run: (c) => c.zoom("fit") },
+  ];
+}
 
 // `off` dims an item; those the core dims as things are (`dimmed_json`) need not say so.
 const MENUS = {
@@ -122,20 +138,22 @@ const MENUS = {
       { ...call(s.call("markers", 1) ? "Hide Markers" : "Show Markers", "markers", 0), key: "alt+y" },
       { ...call(s.call("invisibles", 1) ? "Hide Invisibles" : "Show Invisibles", "invisibles", 0), key: "alt+;" },
       call(s.call("graphics_hidden", 1) ? "Show Graphics" : "Hide Graphics", "graphics_hidden", 0), LINE,
-      call("Go to Selection", "go_to_selection"), named("Go to Page…", "goToPage", "alt+shift+g"),
+      call("Go to Selection", "go_to_selection"), named("Go to Page…", "goToPage", "alt+shift+g"), LINE,
+      ...zoomItems(),
     ];
   },
   // WriteThen's own.
   Help: () => [named("WriteThen Guide", "guide", "help")],
 };
 
-/** Fills the bar. `focus` gives the keyboard back to the text. Returns `enter`, which goes to the bar with the
+/** Fills the bar. `pages` says how large the pages show. `focus` gives the keyboard back to the text. Returns `enter`, which goes to the bar with the
     keyboard, and `isDimmed`: whether the item with a key is dimmed, as the key does nothing then either. */
-export function buildMenus(bar, session, commands, focus, mac) {
+export function buildMenus(bar, session, commands, pages, focus, mac) {
+  zoom = pages;
   const shown = (k) => {
     if (k === "help") return mac ? "⌘?" : "F1";
     const parts = k.split("+");
-    const last = { minus: "-" }[parts.at(-1)] ?? parts.at(-1).toUpperCase();
+    const last = { minus: "-", period: ".", comma: "," }[parts.at(-1)] ?? parts.at(-1).toUpperCase();
     const shift = parts.includes("shift");
     return mac ? `${shift ? "⇧" : ""}⌘${last}` : `Ctrl+${shift ? "Shift+" : ""}${last}`;
   };

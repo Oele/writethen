@@ -85,5 +85,6 @@ export function buildReader(keys, said, session, act) {
     if (looks.length) said.textContent = looks.join(", ");
   }
 
-  return { show, tell };
+  /** `backward`: whether what is selected ends at its start. */
+  return { show, tell, get backward() { return !!told.backward; } };
 }

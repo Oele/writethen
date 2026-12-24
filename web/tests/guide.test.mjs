@@ -22,7 +22,7 @@ const named = async () => {
 
 /** Commands the guide leaves out, by menu: lists of which it shows a few, and names that are the user's. */
 const LEFT_OUT = [
-  ["Size", null, /^\d+ Point$/], ["Font", null, /^[^…]+$/],
+  ["Size", null, /^\d+ Point$/], ["View", "Zoom", /^\d+%$/], ["Font", null, /^[^…]+$/],
   ["Custom", "Paragraph Styles", /^\u2003*(Body|Header|Footer|Footnote|Table) Style$/],
 ];
 const isLeftOut = ([menu, heading, label]) => LEFT_OUT.some(([m, h, names]) => m === menu && h === heading && names.test(label));

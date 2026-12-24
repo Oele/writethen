@@ -20,7 +20,7 @@ pageTest("items are dimmed where they do nothing, and so are their keys", async 
   await tab.type("one two");
   assert.deepEqual((await read(tab, "Edit")).off, ["Cut", "Copy", "Clear", "Change Case…"]);
   assert.deepEqual((await read(tab, "Format")).off, ["Table to Text"]);
-  assert.deepEqual(await read(tab, "View"), { off: ["Header/Footer View", "Footnote View"], ticked: ["Document View"] });
+  assert.deepEqual(await read(tab, "View"), { off: ["Header/Footer View", "Footnote View"], ticked: ["Document View", "100%"] });
   assert.deepEqual((await read(tab, "Custom")).off, ["Paste Ruler", "Paste Font-Size-Style"]);
   await tab.press("⌘1", "⌘a");
   assert.deepEqual((await read(tab, "Edit")).off, []);
@@ -31,7 +31,7 @@ pageTest("items are dimmed where they do nothing, and so are their keys", async 
   assert.deepEqual((await read(tab, "File")).off,
     ["Page Setup…", "Print Preview", "Merge…", "Merge Helper", "Save As Default Document"]);
   assert.deepEqual((await read(tab, "Format")).off, [...VIEWS, ...BREAKS]);
-  assert.deepEqual(await read(tab, "View"), { off: ["Footnote View", "Go to Page…"], ticked: ["Header/Footer View"] });
+  assert.deepEqual(await read(tab, "View"), { off: ["Footnote View", "Go to Page…"], ticked: ["Header/Footer View", "100%"] });
   await tab.press("⇧⌘g", "⇧⌘u", "⇧⌘p");
   assert.equal(await tab.dialog.isVisible(), false, "no dialog from a dimmed item's key");
   await tab.press("⌘d", "⇧⌘g");

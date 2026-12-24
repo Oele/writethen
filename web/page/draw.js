@@ -1,4 +1,4 @@
-// Draws what the core says a view shows (wt_view_json), in points; one point is one CSS pixel.
+// Draws what the core says a view shows (wt_view_json), in points; at 100% one point is one CSS pixel.
 
 import { look } from "./appearance.js";
 import { extraWidth, joins, textFont, widthOf } from "./core.js";
@@ -23,31 +23,53 @@ export function viewSize(view) {
 export const pagesShown = (view, top, height) =>
   view.pages.flatMap((p, k) => (p.y < top + height && p.y + p.height > top ? [k] : [])).join();
 
-/** Draws the part of the view from `top`, `height` tall, into the canvas. `pictures` gives a
-    picture (Session.picture) by its number, or null while pictures are hidden. */
-export function drawView(canvas, view, top, width, height, caretOn, pictures) {
-  const scale = window.devicePixelRatio || 1;
-  const [w, h] = [Math.round(width * scale), Math.round(height * scale)];
-  if (canvas.width !== w || canvas.height !== h) {
-    [canvas.width, canvas.height] = [w, h];
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
-  }
+/** What straight lines and boxes are put on so that their edges are sharp: the screen's dots, while a view is
+    drawn, which has them at any zoom. A printed page has them as they are. */
+const asIs = (r) => r;
+let sharp = asIs;
+/** How large the dots of a dotted line are, and how far apart. */
+let dot = 1;
+/** Whether a picture's own pixels are smaller than those dots: some would go, and a line with them. */
+let smooth = false;
+
+/** Draws the part of the view from `left`, `top`, `width` by `height` CSS pixels, into the canvas, `zoom` pixels to
+    the point. `pictures` gives a picture (Session.picture) by its number, or null while pictures are hidden. */
+export function drawView(canvas, view, { left = 0, top, width, height, zoom = 1 }, caretOn, pictures) {
+  const dots = window.devicePixelRatio || 1;
+  // Whole dots, or it would be stretched by a part of one.
+  const [w, h] = [width, height].map((n) => Math.ceil(n * dots - 0.01));
+  if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h];
+  [canvas.style.width, canvas.style.height] = [`${w / dots}px`, `${h / dots}px`];
   const c = canvas.getContext("2d");
-  c.setTransform(scale, 0, 0, scale, 0, 0);
-  c.clearRect(0, 0, width, height);
-  c.translate(0, -top);
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.clearRect(0, 0, w, h);
+  const scale = dots * zoom;
+  c.setTransform(scale, 0, 0, scale, Math.round(-left * scale), Math.round(-top * scale));
+  const whole = (n) => Math.round(n * scale) / scale;
+  const least = 1 / scale;
+  sharp = ({ x, y, width, height }) => {
+    const [left, top] = [whole(x), whole(y)];
+    return {
+      x: left, y: top,
+      width: width > 0 ? Math.max(whole(x + width) - left, least) : 0,
+      height: height > 0 ? Math.max(whole(y + height) - top, least) : 0,
+    };
+  };
+  dot = Math.max(Math.round(scale), 1) / scale;
+  smooth = scale < 1;
   c.fontKerning = "none";
   c.textRendering = "optimizeSpeed";
   // Nothing is above the first page; WriteNow has a line there, behind the ruler.
-  const shown = { top: Math.max(top, 0), bottom: top + height };
+  const shown = { top: Math.max(top, 0), bottom: top + height / zoom };
   const visible = (r) => r.y < shown.bottom && r.y + r.height > shown.top;
-  const fill = (r) => visible(r) && c.fillRect(r.x, r.y, r.width, r.height);
+  const fill = (r) => visible(r) && box(c, sharp(r));
 
   const { edge, selection, pictures: shade } = look();
   if (edge) {
+    // A dot wide at every zoom.
     c.fillStyle = edge;
-    for (const p of view.pages) fill({ x: p.x - 1, y: p.y - 1, width: p.width + 2, height: p.height + 2 });
+    const by = Math.max(Math.round(dots), 1) / scale;
+    for (const p of view.pages.map(sharp)) fill({ x: p.x - by, y: p.y - by, width: p.width + 2 * by, height: p.height + 2 * by });
   }
   c.fillStyle = "#fff";
   view.pages.forEach(fill);
@@ -66,15 +88,16 @@ export function drawView(canvas, view, top, width, height, caretOn, pictures) {
   view.rules.forEach(fill);
   for (const r of view.dotted) if (visible(r)) drawDotted(c, r);
   if (!selection) invert(c, view.highlight.filter(visible));
-  if (view.chosen) drawChosen(c, view.chosen);
+  if (view.chosen) drawChosen(c, view.chosen, zoom);
   if (view.caret && caretOn) fill(view.caret);
 }
+const box = (c, r) => c.fillRect(r.x, r.y, r.width, r.height);
 
 /** Where a picture shows: `rect` is its frame or the whole picture, from where it stands. */
 const placed = ([top, left, bottom, right], x, y) => ({ x: x + left, y: y + top, width: right - left, height: bottom - top });
 
 function drawPicture(c, p, y, pictures) {
-  const frame = placed(p.graphic.frame, p.x, y);
+  const frame = sharp(placed(p.graphic.frame, p.x, y));
   const image = pictures?.(p.graphic.id);
   if (!image) {
     c.fillStyle = "#c4c4c4";
@@ -85,12 +108,12 @@ function drawPicture(c, p, y, pictures) {
   c.beginPath();
   c.rect(frame.x, frame.y, frame.width, frame.height);
   c.clip();
-  paintPicture(c, image, placed(p.graphic.picture, p.x, y));
+  paintPicture(c, image, sharp(placed(p.graphic.picture, p.x, y)), smooth);
   c.restore();
 }
 
 /** Draws a picture (Session.picture) so that all of it fills `whole`. */
-export function paintPicture(c, image, whole) {
+export function paintPicture(c, image, whole, smooth = false) {
   const [across, down] = [whole.width / image.width, whole.height / image.height];
   if (!Number.isFinite(across * down)) return;
   c.save();
@@ -102,7 +125,7 @@ export function paintPicture(c, image, whole) {
     else {
       const place = layer.invert ?? layer.paint;
       // Pixels of a point each stay as they are; a photograph's are more than that.
-      c.imageSmoothingEnabled = across !== 1 || down !== 1 || layer.canvas.width !== place[2] || layer.canvas.height !== place[3];
+      c.imageSmoothingEnabled = smooth || [across, down].some((n) => Math.abs(n - 1) > 1e-6) || layer.canvas.width !== place[2] || layer.canvas.height !== place[3];
       c.globalCompositeOperation = layer.invert ? "difference" : "source-over";
       c.drawImage(layer.canvas, ...place);
       c.globalCompositeOperation = "source-over";
@@ -122,7 +145,11 @@ function drawPictureText(c, text) {
   if (text.inverts) c.globalCompositeOperation = "difference";
   c.translate(text.x, text.y);
   c.scale(text.across, text.down);
+  // On no dots but its own.
+  const before = sharp;
+  sharp = asIs;
   for (const p of text.pieces) drawPiece(c, p, 0);
+  sharp = before;
   c.restore();
 }
 
@@ -135,7 +162,7 @@ function shadeSelected(c, view, colour) {
       const r = placed(p.graphic.frame, p.x, line.top + line.baseline - p.vertical);
       const selected = view.highlight.some((h) =>
         h.x <= r.x && h.x + h.width >= r.x + r.width && h.y < r.y + r.height && h.y + h.height > r.y);
-      if (selected) c.fillRect(r.x, r.y, r.width, r.height);
+      if (selected) box(c, sharp(r));
     }
   }
 }
@@ -146,29 +173,41 @@ function invert(c, rects) {
   c.globalCompositeOperation = "difference";
   c.fillStyle = "#fff";
   c.beginPath();
-  for (const r of rects) c.rect(r.x, r.y, r.width, r.height);
+  for (const r of rects.map(sharp)) c.rect(r.x, r.y, r.width, r.height);
   c.fill();
   c.restore();
 }
 
+/** A chosen picture's handles as they show: where the page is smaller than on paper they are as large as at 100%,
+    for the hand, and stay at the frame's edge. */
+export const handlesOf = ({ handles }, zoom) => handles.map(({ kind, rect }) => {
+  const grown = Math.max(1 / zoom, 1);
+  const [width, height] = [rect.width * grown, rect.height * grown];
+  const [x, y] = [rect.x + (rect.width - width) / (kind === "bottom" ? 2 : 1), rect.y + (rect.height - height) / (kind === "right" ? 2 : 1)];
+  return { kind, rect: { x, y, width, height }, grown, core: rect };
+});
+
 /** A chosen picture's dotted frame and handles. */
-function drawChosen(c, { frame, handles }) {
+function drawChosen(c, chosen, zoom) {
+  const { frame } = chosen;
   c.fillStyle = "#000";
   const { x, y, width, height } = frame;
   for (const top of [y, y + height - 1]) drawDotted(c, { x, y: top, width, height: 1 });
   for (const left of [x, x + width - 1]) drawDotted(c, { x: left, y, width: 1, height });
-  for (const { kind, rect: r } of handles) {
+  for (const { kind, rect, grown } of handlesOf(chosen, zoom)) {
+    const r = sharp(rect);
     c.fillStyle = "#000";
-    c.fillRect(r.x, r.y, r.width, r.height);
+    box(c, r);
     if (kind === "corner") continue;
     c.fillStyle = "#fff";
-    c.fillRect(r.x + 1, r.y + 1, r.width - 2, r.height - 2);
+    const rim = Math.max(dot, grown);
+    box(c, sharp({ x: r.x + rim, y: r.y + rim, width: r.width - 2 * rim, height: r.height - 2 * rim }));
     // An arrow the way the handle goes.
     c.fillStyle = "#000";
     const [mx, my] = [r.x + r.width / 2, r.y + r.height / 2];
     c.beginPath();
-    if (kind === "right") [[-2, -2.5], [2.5, 0], [-2, 2.5]].forEach(([a, b]) => c.lineTo(mx + a, my + b));
-    else [[-2.5, -2], [0, 2.5], [2.5, -2]].forEach(([a, b]) => c.lineTo(mx + a, my + b));
+    const points = kind === "right" ? [[-2, -2.5], [2.5, 0], [-2, 2.5]] : [[-2.5, -2], [0, 2.5], [2.5, -2]];
+    for (const [a, b] of points) c.lineTo(mx + a * grown, my + b * grown);
     c.fill();
   }
 }
@@ -183,14 +222,10 @@ function drawLine(c, line, pictures) {
   c.lineWidth = 1;
   for (const sign of line.invisibles ?? []) {
     const i = { ...sign, y: line.top + sign.y };
-    if (i.kind === "space") c.fillRect(i.x, i.y, 1, 1);
+    if (i.kind === "space") box(c, sharp({ ...i, width: 1, height: 1 }));
     else if (i.kind === "tab") {
-      c.beginPath();
-      c.moveTo(i.x + 0.5, i.y);
-      c.lineTo(i.x + 0.5, i.y + i.height - 0.5);
-      c.lineTo(i.x + i.width - 0.5, i.y + i.height - 0.5);
-      c.lineTo(i.x + i.width - 0.5, i.y);
-      c.stroke();
+      for (const x of [i.x, i.x + i.width - 1]) box(c, sharp({ x, y: i.y, width: 1, height: i.height }));
+      box(c, sharp({ x: i.x, y: i.y + i.height - 1, width: i.width, height: 1 }));
     } else drawReturn(c, i);
   }
   for (const i of line.icons ?? []) drawIcon(c, i.marker, i.x, line.top + i.y);
@@ -198,6 +233,7 @@ function drawLine(c, line, pictures) {
 
 /** Draws a printed page (wt_print_json) from the paper's corner. */
 export function drawPrinted(c, page, pictures) {
+  [sharp, dot, smooth] = [asIs, 1, false];
   c.fontKerning = "none";
   c.textRendering = "optimizeSpeed";
   const fill = (r) => c.fillRect(r.x, r.y, r.width, r.height);
@@ -270,40 +306,38 @@ function drawPiece(c, p, y) {
   } else putText(c, "fillText", p, p.x, y);
   if (!p.strike && !(p.style & UNDERLINE)) return;
   const width = p.width ?? pieceWidth(c, p);
-  if (p.strike) c.fillRect(p.x, Math.round(y - p.size * 0.3), width, 1);
+  if (p.strike) box(c, sharp({ x: p.x, y: Math.round(y - p.size * 0.3), width, height: 1 }));
   if (p.style & UNDERLINE) drawUnderline(c, p, y, width);
 }
 
 /** The Underline submenu: single, double, thick, gray, charcoal, dashed, dotted. */
 function drawUnderline(c, p, y, width) {
-  const at = Math.round(y) + 1.5;
+  const at = Math.round(y) + 1;
+  // `dash`: how long each is, and how far from one to the next.
   const [dash, thick, alpha] = {
-    3: [[], 2, 1], 4: [[], 1, 0.5], 5: [[], 1, 0.75], 6: [[4, 2], 1, 1], 7: [[1, 1], 1, 1],
-  }[p.underline] ?? [[], 1, 1];
+    3: [null, 2, 1], 4: [null, 1, 0.5], 5: [null, 1, 0.75], 6: [[4, 6], 1, 1], 7: [[1, 2], 1, 1],
+  }[p.underline] ?? [null, 1, 1];
   c.save();
   c.globalAlpha = alpha;
-  c.lineWidth = thick;
-  c.setLineDash(dash);
-  for (const line of p.underline === 2 ? [at, at + 2] : [at + (thick - 1) / 2]) {
-    c.beginPath();
-    c.moveTo(p.x, line);
-    c.lineTo(p.x + width, line);
-    c.stroke();
+  for (const top of p.underline === 2 ? [at, at + 2] : [at]) {
+    const r = sharp({ x: p.x, y: top, width, height: thick });
+    if (dash) for (let x = 0; x < r.width; x += dash[1] * dot) box(c, { ...r, x: r.x + x, width: Math.min(dash[0] * dot, r.width - x) });
+    else box(c, r);
   }
   c.restore();
 }
 
-function drawDotted(c, r) {
-  if (r.width > r.height) for (let x = 0; x < r.width; x += 2) c.fillRect(r.x + x, r.y, 1, r.height);
-  else for (let y = 0; y < r.height; y += 2) c.fillRect(r.x, r.y + y, r.width, 1);
+function drawDotted(c, line) {
+  const r = sharp(line);
+  if (r.width > r.height) for (let x = 0; x < r.width; x += 2 * dot) c.fillRect(r.x + x, r.y, dot, r.height);
+  else for (let y = 0; y < r.height; y += 2 * dot) c.fillRect(r.x, r.y + y, r.width, dot);
 }
 
 function drawReturn(c, r) {
   const [left, right, y] = [r.x + 0.5, r.x + r.width - 0.5, r.y + r.height - 2.5];
+  box(c, sharp({ x: right - 0.5, y: r.y, width: 1, height: y - r.y }));
+  box(c, sharp({ x: left, y: y - 0.5, width: right + 0.5 - left, height: 1 }));
   c.beginPath();
-  c.moveTo(right, r.y);
-  c.lineTo(right, y);
-  c.lineTo(left, y);
   c.moveTo(left + 2.5, y - 2.5);
   c.lineTo(left, y);
   c.lineTo(left + 2.5, y + 2.5);
@@ -315,7 +349,7 @@ function drawIcon(c, marker, x, y) {
   const letter = { header: "H", footer: "F", footnote: "n", page: "#", date: "D", time: "T", hyphen: "-" }[marker];
   c.save();
   c.fillStyle = look().marker;
-  c.fillRect(x, y, 9, 9);
+  box(c, sharp({ x, y, width: 9, height: 9 }));
   c.fillStyle = "#fff";
   c.letterSpacing = "0px";
   c.font = "bold 8px system-ui, sans-serif";
@@ -328,7 +362,7 @@ function drawBar(c, bar) {
   const r = bar.rect;
   const { bar: ground, ink, font } = look();
   c.fillStyle = ground;
-  c.fillRect(r.x, r.y, r.width, r.height);
+  box(c, sharp(r));
   c.fillStyle = ink;
   c.letterSpacing = "0px";
   c.font = font;
@@ -337,12 +371,13 @@ function drawBar(c, bar) {
   // The check boxes stand where the core takes their clicks (V6).
   for (const [x, name, checked] of [[113, "Even", bar.even], [171, "Odd", bar.odd]]) {
     const top = r.y + 3;
-    c.fillStyle = "#fff";
-    c.fillRect(x, top, 12, 12);
     c.strokeStyle = c.fillStyle = ink;
+    box(c, sharp({ x, y: top, width: 12, height: 12 }));
+    c.fillStyle = "#fff";
+    box(c, sharp({ x: x + 1, y: top + 1, width: 10, height: 10 }));
+    c.fillStyle = ink;
     c.lineWidth = 1;
     c.beginPath();
-    c.rect(x + 0.5, top + 0.5, 11, 11);
     if (checked) {
       c.moveTo(x, top);
       c.lineTo(x + 12, top + 12);

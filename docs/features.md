@@ -104,6 +104,7 @@ The commands for styles are under Styles.
 | Hide Graphics | yes | yes | yes | yes | |
 | Go to Page… and Go to Selection | yes | yes | yes | yes | |
 | Scrolling along with the typing | yes | yes | yes | yes | |
+| Zoom: 50 to 400 % and Fit Width, by the menu, two keys, the wheel with Control (⌘) and two fingers on a trackpad | no | yes | yes | yes | WriteNow has none. On a touch screen by the menu. |
 | Clean Up Windows… | yes | no | no | - | Mac: in the Window menu. Linux and Windows: not there; the desktop has its own ways. Web: a page has one document. |
 | Send Window Behind | yes | no | no | - | Mac: in the Window menu. Linux and Windows: not there; the desktop has its own ways. Web: a page has one document. |
 | Save Window Locations (a preference) | yes | part | part | - | Mac: always, for the last hundred files. Linux and Windows: a window is as large as the last one was; where it opens is the desktop's choice. Web: the browser has the windows. |

@@ -51,11 +51,14 @@ button { font: inherit; color: inherit; background: none; border: 0; }
 .items hr { border: 0; border-top: 1px solid var(--line); margin: .3rem 0; }
 .items h2 { font-size: .8rem; font-weight: 600; color: #6b6b66; margin: .4rem .9rem .1rem; }
 #desk { overflow: auto; background: #8b8b87; }
+/* A page as wide as the desk may need the scroll bar or not, which would change how wide that is. */
+#desk.fit { scrollbar-gutter: stable; }
+@supports not (scrollbar-gutter: stable) { #desk.fit { overflow-y: scroll; } }
 [tabindex="-1"] { outline: 0; }
 /* As high as the desk at once when that changes, with nothing sticking out: the canvas follows a moment later,
    and scroll bars would come and go. */
 #space { position: relative; margin: 0 auto; min-height: 100%; overflow: clip; }
-#view { position: sticky; top: 0; display: block; cursor: text; touch-action: pan-y; }
+#view { position: sticky; top: 0; left: 0; display: block; cursor: text; touch-action: pan-y; }
 .thick-pointer #view { cursor: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='20' fill='none'><path d='M3 2.5h3l2 1.5 2-1.5h3M8 4v12M3 17.5h3l2-1.5 2 1.5h3' stroke='%23fff' stroke-width='5'/><path d='M3 2.5h3l2 1.5 2-1.5h3M8 4v12M3 17.5h3l2-1.5 2 1.5h3' stroke='%23000' stroke-width='3'/></svg>") 8 10, text; }
 /* The text for a screen reader (reader.js); it stands where the insertion point is, for what follows that. */
 #keys { position: fixed; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; resize: none; overflow: hidden;

@@ -22,7 +22,7 @@ export function buildClipboard(panel, read, focusText) {
   const draw = () => {
     canvas.hidden = !view;
     if (view && pagesShown(view, scroller.scrollTop, scroller.clientHeight) !== shown) look();
-    if (view) drawView(canvas, view, scroller.scrollTop, space.clientWidth, scroller.clientHeight, false, (id) => clip.picture(id));
+    if (view) drawView(canvas, view, { top: scroller.scrollTop, width: space.clientWidth, height: scroller.clientHeight }, false, (id) => clip.picture(id));
   };
   async function refresh(known) {
     if (panel.hidden) return;

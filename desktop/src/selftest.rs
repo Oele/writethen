@@ -792,6 +792,7 @@ impl Test {
         self.front(window).await;
         self.picture("classic").await;
         self.classic_window(window).await;
+        self.zoom(window).await;
         self.menu(window, "File", "About WriteThen…").await;
         self.picture("classic-about").await;
         self.click(window, "Source code", "document.querySelector('.about a')").await;
@@ -857,6 +858,45 @@ impl Test {
         self.press(&["ctrl+w"]).await;
         self.windows(1).await;
         self.front(window).await;
+    }
+
+    /// View's Zoom by the menu and the keys, with the page drawn as sharp as the screen is. The next window
+    /// shows as large.
+    async fn zoom(&self, window: &Window) {
+        const ZOOM: &str = "Math.round(writethen.pages.zoom * 100)";
+        self.menu(window, "View", "125%").await;
+        self.page(window, "125 %", ZOOM, json!(125)).await;
+        self.press(&["ctrl+shift+period"]).await;
+        self.page(window, "the next larger one", ZOOM, json!(150)).await;
+        let sharp = "((canvas) => Math.abs(canvas.width - canvas.getBoundingClientRect().width * devicePixelRatio) < 0.01)
+            (document.getElementById('view'))";
+        self.page(window, "a dot for each of the screen's", sharp, json!(true)).await;
+        self.picture("zoom").await;
+        self.becomes("it is kept", true, async || {
+            self.app.kept.get("writethen.zoom").as_deref() == Some("150")
+        })
+        .await;
+        self.press(&["ctrl+n"]).await;
+        let next = self.newest(2).await;
+        self.page(&next, "the next one is as large", ZOOM, json!(150)).await;
+        self.press(&["ctrl+w"]).await;
+        self.windows(1).await;
+        self.front(window).await;
+        self.press(&["ctrl+shift+comma", "ctrl+shift+comma"]).await;
+        self.page(window, "and smaller again", ZOOM, json!(100)).await;
+        // The wheel with Control is the page's own over the text, and does not zoom all of the page.
+        let middle = "(({ left, top, width, height }) => [left + width / 2, top + height / 2])
+            (document.getElementById('desk').getBoundingClientRect())";
+        let middle = window.run(middle).await.unwrap_or_default();
+        let screen = window.run("devicePixelRatio").await.unwrap_or_default();
+        self.wheel_with_control(window, [0, 1].map(|n| middle[n].as_f64().unwrap_or_default())).await;
+        self.page(window, "larger by the wheel", &format!("{ZOOM} > 105 && {ZOOM} < 125"), json!(true)).await;
+        self.page(window, "and nothing but the pages", "devicePixelRatio", screen).await;
+        self.menu(window, "View", "100%").await;
+        self.becomes("that is kept too", true, async || {
+            self.app.kept.get("writethen.zoom").as_deref() == Some("100")
+        })
+        .await;
     }
 
     pub async fn merging(&self, window: &Window) {
