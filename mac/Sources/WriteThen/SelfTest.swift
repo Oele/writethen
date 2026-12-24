@@ -1330,6 +1330,7 @@ final class SelfTest {
         keysOfToday(controller)
         try commandsOfToday()
         try textKeys()
+        try findingAgain()
     }
 
     /// The guide speaks of every command here, with the key it has, and opens from Help.

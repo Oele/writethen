@@ -156,6 +156,8 @@ final class FindPanel: ToolPanel {
     init() {
         editor.isFieldEditor = true
         for field in [text, replacement] { (field as? ClassicField)?.hasSigns = true }
+        // In Modern Find goes round all of the document anyway.
+        boxes[1].isHidden = !Look.isClassic
         let titles = ["Find", "Replace", "Replace, then Find", "Replace All"]
         let buttons = titles.map { Look.button($0) }
         for field in [text, replacement] { field.widthAnchor.constraint(equalToConstant: 330).isActive = true }

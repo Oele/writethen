@@ -212,7 +212,7 @@ The commands for styles are under Styles.
 | Feature | Mac | Linux | Windows | Web | Note |
 |---|---|---|---|---|---|
 | Find and Find Again | yes | yes | yes | yes | |
-| Find Backward and Wrap Around | yes | yes | yes | yes | |
+| Find Backward and Wrap Around | yes | yes | yes | yes | Mac: in Modern Find goes on at the other end by itself. |
 | Whole Word and Match Case | yes | yes | yes | yes | |
 | Replace, and Replace, then Find | yes | yes | yes | yes | |
 | Replace All, with how many were replaced | yes | yes | yes | yes | |

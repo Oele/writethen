@@ -609,6 +609,31 @@ extension SelfTest {
         expect(abs(place - seen.midY) < 10, "⌃L: the insertion point at \(place) in the middle of \(seen.minY) to \(seen.maxY)")
     }
 
+    /// Find goes on at the beginning by itself in Modern, and in Classic with Wrap Around.
+    func findingAgain() throws {
+        let look = Look.isClassic
+        defer { Look.isClassic = look }
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        defer { document.close() }
+        guard let controller = document.windowControllers.first as? DocumentWindowController else {
+            return expect(false, "a document has a window")
+        }
+        controller.comeToFront()
+        controller.act { $0.type("Dear reader, and a friend") }
+        func box(_ view: NSView?) -> NSButton? {
+            let button = view as? NSButton
+            return button?.title == "Wrap Around" ? button : view?.subviews.lazy.compactMap(box).first
+        }
+        Look.isClassic = true
+        expect(box(Panels.find.panel.contentView)?.isHiddenOrHasHiddenAncestor == false, "Classic has Wrap Around")
+        Look.isClassic = false
+        expect(box(Panels.find.panel.contentView)?.isHiddenOrHasHiddenAncestor == true, "Modern has no use for Wrap Around")
+        Panels.find.fill("reader", "", .find)
+        controller.act { $0.type("you") }
+        expect(words(in: controller) == ["Dear you, and a friend"], "found from the end of the text: \(words(in: controller))")
+        expect(controller.shown.alert == nil, "without a message: \(controller.shown.alert ?? "")")
+    }
+
     /// The commands that have today's keys in Modern and WriteNow's in Classic.
     func commandsOfToday() throws {
         let look = Look.isClassic
