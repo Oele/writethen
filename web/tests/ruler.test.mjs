@@ -134,10 +134,9 @@ for (const classic of [false, true]) {
 const tools = (tab) => tab.page.evaluate(() => {
   const [bar, first, last, paper, table] = ["#ruler", "#ruler .buttons > :first-child", "#ruler .buttons > :last-child", "#space", "#palette"]
     .map((name) => document.querySelector(name).getBoundingClientRect());
-  return {
-    from: Math.round(first.left - paper.left), left: first.left, end: last.right,
-    beside: Math.round(table.left - paper.right), right: table.right, bottom: table.bottom, under: Math.round(table.top - bar.bottom),
-  };
+  // The paper may stand on half a pixel, and these on the next whole one.
+  const [from, beside, under] = [first.left - paper.left, table.left - paper.right, table.top - bar.bottom].map((n) => Math.round(n - 0.3) + 0);
+  return { from, left: first.left, end: last.right, beside, right: table.right, bottom: table.bottom, under };
 });
 
 pageTest("on a wide screen the ruler's buttons begin over the paper, and the table's tools stand beside it", async (tab) => {
@@ -154,9 +153,7 @@ pageTest("on a wide screen the ruler's buttons begin over the paper, and the tab
     for (const size of sizes) {
       await zoom(size);
       const { from, beside, under } = await tools(tab);
-      // A paper of half a pixel more or less has them on whole ones.
-      const near = [from, beside, under].every((n, k) => Math.abs(n - [0, 10, 20][k]) <= 1);
-      assert.ok(near, `${size} % in ${width}: ${[from, beside, under]}`);
+      assert.deepEqual([from, beside, under], [0, 10, 20], `${size} % in ${width}`);
     }
   }
   // Nothing moves while one types, also to the next page.
