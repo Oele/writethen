@@ -1358,12 +1358,14 @@ final class SelfTest {
         let last = words(window.shown)
         expect(last.last == "Line 150" && !last.contains("Line 1"), "scrolled, the last ones': \(last.count)")
         guard let line = window.shown.lines.last, let piece = line.pieces.first else { return }
-        click(x: piece.x + 30, y: line.top + 8, count: 2, in: window)
+        // In the middle of the number: with the font's own widths that begins some 30 points from the line's.
+        click(x: piece.x + 40, y: line.top + 8, count: 2, in: window)
         window.scroll(to: 0)
         wait()
         expect(window.hasSelection && window.shown.highlight.isEmpty, "selected outside the window")
         window.copy(with: "alt+c")
-        expect(NSPasteboard.general.string(forType: .string) == "150", "and copied")
+        let copied = NSPasteboard.general.string(forType: .string)
+        expect(copied == "150", "and copied: \(copied ?? "nothing")")
     }
 
     /// File ▸ Save As Default Document, a new document after it, and the way back.
