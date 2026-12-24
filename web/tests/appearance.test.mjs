@@ -80,7 +80,10 @@ pageTest("a page is the same in both, but for the selection, which Classic inver
   await tab.type("Bold, and long enough for a second line on a page as wide as this one is, whatever the letters.\nDelta");
   const modern = await paper(tab);
   await choose(tab, "Classic");
-  assert.deepEqual(await paper(tab), modern, "with nothing selected");
+  // Not all of it at once: where that fails, Node would need gigabytes to say how.
+  const { rows, top } = await paper(tab);
+  const other = rows.findIndex((row, y) => row.some((colour, x) => colour !== modern.rows[y]?.[x]));
+  assert.deepEqual([top, rows.length, other], [modern.top, modern.rows.length, -1], "with nothing selected: the first row that differs");
   await tab.press("⌘a");
   const [{ x, y, width, height }] = (await tab.view()).highlight;
   const inverted = await paper(tab);
