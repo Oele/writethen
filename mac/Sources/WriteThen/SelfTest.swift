@@ -204,6 +204,7 @@ final class SelfTest {
         try justified()
         try leaders()
         try clusters()
+        try heldDrag()
         try merging()
         controller.comeToFront()
 
@@ -281,7 +282,6 @@ final class SelfTest {
         styleKeys(controller)
         undoElsewhere(controller)
         steps(controller)
-        heldDrag(controller)
 
         controller.act { $0.insertTable(format: 1, columns: 2, rows: 2) }
         expect(Panels.table.isOpen, "the table palette")
@@ -1088,9 +1088,13 @@ final class SelfTest {
     }
 
     /// A drag held still below the window goes on to the end of the text, until it is let go.
-    private func heldDrag(_ controller: DocumentWindowController) {
+    private func heldDrag() throws {
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        defer { document.close() }
+        guard let controller = document.windowControllers.first as? DocumentWindowController,
+            let shown = controller.page.enclosingScrollView?.contentView
+        else { return }
         let page = controller.page
-        guard let shown = page.enclosingScrollView?.contentView else { return }
         controller.act { session in for _ in 0..<80 { session.key("Return") } }
         controller.act { $0.key("Home") }
         let mouse = { (kind: NSEvent.EventType, y: Double) in
@@ -1107,8 +1111,6 @@ final class SelfTest {
         let last = controller.top
         wait()
         expect(controller.top == last, "until it is let go")
-        controller.act { $0.key("Right") }
-        controller.act { session in for _ in 0..<80 { session.key("BackSpace") } }
     }
 
     private func type(_ text: String, in controller: DocumentWindowController) {
