@@ -4845,6 +4845,7 @@ impl<M: Metrics> Session<M> {
             }
             for icon in &mut line.icons {
                 icon.rect.x += dx;
+        view.highlight_rooms((&main, &layout), &selection, |r| pages.is_whole(r.y, r.y + r.height));
             }
             for invisible in &mut line.invisibles {
                 match invisible {
@@ -4931,6 +4932,7 @@ impl<M: Metrics> Session<M> {
         self.layout_of(self.target)
     }
 
+        inner.highlight_rooms((&cell.story, &text), &self.selection, |_| true);
     /// Selects in the story being edited only.
     fn select(&mut self, selection: Selection) {
         self.selection = selection;
@@ -5859,6 +5861,7 @@ impl<M: Metrics> Session<M> {
             view.lines.iter_mut().for_each(|line| line.top += top);
             out.lines.append(&mut view.lines);
             let rects = view.fills.iter_mut().map(|(rect, _)| rect).chain(&mut view.rules);
+            view.highlight_rooms((story, &layout), selection, |_| true);
             for rect in rects.chain(&mut view.dotted).chain(&mut view.highlight).chain(view.caret.as_mut()) {
                 rect.y += top;
             }

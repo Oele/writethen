@@ -272,12 +272,38 @@ fn highlight(story: &Story, layout: &Layout, selection: &Selection) -> Vec<Rect>
 }
 
 impl View {
-    /// The highlight without the mark of the paragraph the selection starts at the end of: it starts with the
-    /// table after that (T20 dragup).
+    /// Highlights the room between the paragraphs that the selection goes over too, and that between them and
+    /// the tables among them, from edge to edge; `shown` says of which there is any on the page. The first
+    /// rectangle and the last stay those where the selection starts and ends, for the shells.
+    pub(crate) fn highlight_rooms(
+        &mut self,
+        (story, layout): (&Story, &Layout),
+        selection: &Selection,
+        shown: impl Fn(&Rect) -> bool,
+    ) {
+        for p in selection.start().paragraph + 1..=selection.end().paragraph {
+            let table = story.paragraphs[p].table_before.as_deref();
+            let bottoms = [table.map_or(0.0, |t| layout.table_top(p, t)), layout.tops[p]];
+            let rooms = bottoms.into_iter().zip(layout.gaps[p]).filter(|&(_, height)| height > 0.0);
+            let rooms = rooms.map(|(bottom, height)| Rect {
+                x: 0.0,
+                y: bottom - height,
+                width: layout.width,
+                height,
+            });
+            self.highlight.extend(rooms.filter(&shown));
+        }
+        self.highlight.sort_by(|a, b| a.y.total_cmp(&b.y));
+    }
+
+    /// The highlight without the mark of the paragraph the selection starts at the end of, and the room below
+    /// it: it starts with the table after that (T20 dragup).
     pub fn leave_mark(&mut self, layout: &Layout, selection: &Selection) {
         let start = selection.start();
-        let y = layout.tops[start.paragraph] + layout.paragraphs[start.paragraph][layout.line_of(start)].top;
-        self.highlight.retain(|r| r.y != y);
+        let line = &layout.paragraphs[start.paragraph][layout.line_of(start)];
+        let bottom = layout.tops[start.paragraph] + line.top + line.height;
+        let after = bottom + layout.gaps.get(start.paragraph + 1).map_or(0.0, |gaps| gaps[0]);
+        self.highlight.retain(|r| r.y >= after);
     }
 
     /// Leaves out the highlight of what is not `within` the stretch of the story that is shown.

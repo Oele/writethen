@@ -210,12 +210,22 @@ impl PageView {
     /// Where a point `y` of the column lies in the view, on the line that holds it: how far
     /// right its column is moved, and its y.
     pub fn place(&self, y: f64) -> (f64, f64) {
-        let i = self.column.partition_point(|&top| top <= y);
-        let window = match i {
-            0 => self.windows.first(),
-            _ => self.windows.get(self.line_window[i - 1]),
-        };
-        window.map_or((0.0, y), |w| (w.column as f64 * self.column_pitch, w.origin + (y - w.grid)))
+        self.windows
+            .get(self.window_of(y))
+            .map_or((0.0, y), |w| (w.column as f64 * self.column_pitch, w.origin + (y - w.grid)))
+    }
+
+    /// The part of the column that is on one page, or in one column of it, with the line that holds `y`.
+    fn window_of(&self, y: f64) -> usize {
+        let line = self.column.partition_point(|&top| top <= y).saturating_sub(1);
+        self.line_window.get(line).copied().unwrap_or_default()
+    }
+
+    /// Whether the room between two lines, from `top` to `bottom` in the column, shows: a page and a column
+    /// begin without.
+    pub fn is_whole(&self, top: f64, bottom: f64) -> bool {
+        // A table's top may be a rounding off (`column_in`).
+        self.window_of(top) == self.window_of(bottom + 0.01)
     }
 
     /// The pages that reach into a stretch of the view.

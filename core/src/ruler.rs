@@ -4,7 +4,7 @@
 //! dragged on it, or a button clicked, changes the selected paragraphs in one of three ways, chosen
 //! by the key held meanwhile (experiments R1 and R3).
 
-use crate::format::{Alignment, LineSpacing, ParaFormat, Room, Tab, TabKind};
+use crate::format::{Alignment, LineSpacing, ParaFormat, SomeRoom, Tab, TabKind};
 use crate::units::Twips;
 
 /// The markers on the ruler that set a paragraph's margins.
@@ -47,13 +47,8 @@ pub enum Change {
     Space(Twips),
     /// Fixed line spacing, or Flexible.
     Fixed(bool),
-    /// The room above and below, and whether there is none between paragraphs of the same style; what is not
-    /// given stays.
-    Room {
-        above: Option<Twips>,
-        below: Option<Twips>,
-        none_between: Option<bool>,
-    },
+    /// The room above and below, and whether there is none between paragraphs of the same style.
+    Room(SomeRoom),
 }
 
 /// The marks on the ruler, in inches or, as WriteNow Preferences… has it, in centimetres (D3).
@@ -150,20 +145,9 @@ fn changed(shown: &ParaFormat, change: Change, width: Twips) -> ParaFormat {
         Change::SpaceBy(by) => new.line_spacing = with_value(new.line_spacing, spacing(shown) + by),
         Change::Space(value) => new.line_spacing = with_value(new.line_spacing, value),
         Change::Fixed(fixed) => new.line_spacing = with_kind(new.line_spacing, fixed),
-        Change::Room { above, below, none_between } => {
-            new.room = with_room(new.room, above, below, none_between);
-        }
+        Change::Room(some) => new.room = new.room.with(some),
     }
     new
-}
-
-fn with_room(old: Room, above: Option<Twips>, below: Option<Twips>, none_between: Option<bool>) -> Room {
-    let some = |new: Option<Twips>, old: Twips| new.map_or(old, |t| t.clamp(Twips(0), Room::MOST));
-    Room {
-        above: some(above, old.above),
-        below: some(below, old.below),
-        none_between: none_between.unwrap_or(old.none_between),
-    }
 }
 
 fn spacing(format: &ParaFormat) -> Twips {
@@ -236,9 +220,7 @@ pub fn change<'a>(
                 format.line_spacing = with_value(format.line_spacing, spacing(&new));
             }
             Change::Fixed(fixed) => format.line_spacing = with_kind(format.line_spacing, fixed),
-            Change::Room { above, below, none_between } => {
-                format.room = with_room(format.room, above, below, none_between);
-            }
+            Change::Room(some) => format.room = format.room.with(some),
         }
     }
 }

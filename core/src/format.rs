@@ -203,7 +203,43 @@ impl ParaFormat {
     }
 }
 
+/// Some of the room around paragraphs: what of it changes, or what several have in common.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SomeRoom {
+    pub above: Option<Twips>,
+    pub below: Option<Twips>,
+    pub none_between: Option<bool>,
+}
+
+impl SomeRoom {
+    /// What these rooms have in common.
+    pub fn common(rooms: impl IntoIterator<Item = Room>) -> SomeRoom {
+        let mut rooms = rooms.into_iter();
+        let Some(first) = rooms.next() else { return SomeRoom::default() };
+        let all = SomeRoom {
+            above: Some(first.above),
+            below: Some(first.below),
+            none_between: Some(first.none_between),
+        };
+        rooms.fold(all, |now, room| SomeRoom {
+            above: now.above.filter(|&t| t == room.above),
+            below: now.below.filter(|&t| t == room.below),
+            none_between: now.none_between.filter(|&none| none == room.none_between),
+        })
+    }
+}
+
 impl Room {
+    /// It with those parts new; what is not given stays.
+    pub fn with(self, new: SomeRoom) -> Room {
+        let length = |new: Option<Twips>, old: Twips| new.map_or(old, |t| t.clamp(Twips(0), Room::MOST));
+        Room {
+            above: length(new.above, self.above),
+            below: length(new.below, self.below),
+            none_between: new.none_between.unwrap_or(self.none_between),
+        }
+    }
+
     /// The most there is above or below, 22 inches, as in Word.
     pub const MOST: Twips = Twips(31_680);
 

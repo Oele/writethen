@@ -4,6 +4,7 @@
 //! them; `room ABOVE BELOW [none]` gives the selected paragraphs that much room in points, and none between those
 //! of the same style; `newstyle NAME` opens the dialog of a new paragraph style; `insertdoc NAME` the document NAME from sources/I1 (no text files). Text is measured with the lab's screen fonts ($WRITETHEN_LAB/metrics.txt).
 
+use writethen_core::format::SomeRoom;
 use writethen_core::graphic::Graphic;
 use writethen_core::layout::ScreenMetrics;
 use writethen_core::ruler::{Change, DragKey};
@@ -47,7 +48,8 @@ fn main() {
             let mut points =
                 room.split(' ').map_while(|n| n.parse().ok()).map(|n: f64| Some(Twips((n * 20.0) as i32)));
             let (above, below) = (points.next().flatten(), points.next().flatten());
-            let change = Change::Room { above, below, none_between: Some(room.ends_with("none")) };
+            let none_between = Some(room.ends_with("none"));
+            let change = Change::Room(SomeRoom { above, below, none_between });
             session.change_ruler(change, DragKey::None);
         } else if let Err(e) = session.apply(line) {
             eprintln!("cannot replay {line}: {e}");

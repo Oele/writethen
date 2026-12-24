@@ -3,7 +3,7 @@
 
 use super::document::{Break, Document, Paper};
 use super::find::FindOptions;
-use super::format::{Alignment, Rgb};
+use super::format::{Alignment, Rgb, SomeRoom};
 use super::graphic::{Graphic, HorizontalLine};
 use super::layout::ScreenMetrics;
 use super::navigate::Selection;
@@ -442,7 +442,7 @@ fn room(n: &mut Numbers) -> Change {
     let points = [0, 0, 1, 7, 160, 200, 240, 480, 3000, 40_000].map(Twips);
     let mut some = || (n.next(3) > 0).then(|| n.of(&points));
     let (above, below) = (some(), some());
-    Change::Room { above, below, none_between: (n.next(3) == 0).then(|| n.next(2) == 0) }
+    Change::Room(SomeRoom { above, below, none_between: (n.next(3) == 0).then(|| n.next(2) == 0) })
 }
 
 /// A new style or an edited one, defined in its dialog, or a style deleted.

@@ -1,7 +1,8 @@
 use super::*;
-use crate::document::{Document, Position, Story, special};
-use crate::format::{CharFormat, LineSpacing, ParaFormat};
+use crate::document::{Break, Document, Position, Story, special};
+use crate::format::{CharFormat, LineSpacing, ParaFormat, SomeRoom};
 use crate::layout::Metrics;
+use crate::navigate::Selection;
 use crate::ruler::{Change, DragKey};
 use crate::session::Session;
 use crate::{wn, wn_write, wn2};
@@ -329,8 +330,11 @@ fn around_and_in_a_table() {
         s.document().body.paragraphs.iter().find_map(|p| p.table_before.as_deref()).unwrap().height()
     };
     let before = height(&s);
-    let change =
-        Change::Room { above: Some(Twips::points(5)), below: Some(Twips::points(7)), none_between: None };
+    let change = Change::Room(SomeRoom {
+        above: Some(Twips::points(5)),
+        below: Some(Twips::points(7)),
+        none_between: None,
+    });
     s.change_ruler(change, DragKey::None);
     assert_eq!(height(&s), before + 12.0);
     s.undo();
@@ -359,7 +363,7 @@ fn change_undo_and_copy() {
     s.type_text("One\rTwo\rThree");
     let set = |s: &mut Session<Tens>, above: Option<i32>, below: Option<i32>, none_between: Option<bool>| {
         let [above, below] = [above, below].map(|n| n.map(Twips::points));
-        s.change_ruler(Change::Room { above, below, none_between }, DragKey::None);
+        s.change_ruler(Change::Room(SomeRoom { above, below, none_between }), DragKey::None);
     };
     set(&mut s, Some(3), Some(8), None);
     assert_eq!(rooms(&s), [Room::default(), Room::default(), room(3, 8)]);
@@ -376,7 +380,7 @@ fn change_undo_and_copy() {
     s.type_text("\rFour");
     assert_eq!(rooms(&s)[2..], [room(0, 8), room(0, 8)]);
     s.copy_ruler();
-    s.selection = crate::navigate::Selection::caret(Position::new(0, 0));
+    s.selection = Selection::caret(Position::new(0, 0));
     s.paste_ruler();
     assert_eq!(rooms(&s), [room(0, 8), Room::default(), room(0, 8), room(0, 8)]);
     // Copied text has it, also for another document.
@@ -395,7 +399,7 @@ fn in_a_style() {
     s.type_text("One\rTwo");
     let set = |s: &mut Session<Tens>, below: i32| {
         let below = Some(Twips::points(below));
-        s.change_ruler(Change::Room { above: None, below, none_between: None }, DragKey::None);
+        s.change_ruler(Change::Room(SomeRoom { below, ..SomeRoom::default() }), DragKey::None);
     };
     s.key("alt+a").unwrap();
     s.new_paragraph_style();
@@ -407,7 +411,7 @@ fn in_a_style() {
         |s: &Session<Tens>| -> Vec<Room> { s.story.paragraphs.iter().map(|p| p.format.room).collect() };
     assert_eq!(rooms(&s), [room(0, 10); 2]);
     // One that differs from its style stays as it is.
-    s.selection = crate::navigate::Selection::caret(Position::new(0, 0));
+    s.selection = Selection::caret(Position::new(0, 0));
     set(&mut s, 4);
     let number = s.paragraph_style();
     s.edit_delete_style();
@@ -426,8 +430,11 @@ fn in_headers_and_notes() {
     s.type_text("text");
     s.insert_header_footer(false);
     s.type_text("head");
-    let change =
-        Change::Room { above: Some(Twips::points(5)), below: Some(Twips::points(7)), none_between: None };
+    let change = Change::Room(SomeRoom {
+        above: Some(Twips::points(5)),
+        below: Some(Twips::points(7)),
+        none_between: None,
+    });
     let before = s.document().paper.header;
     s.change_ruler(change, DragKey::None);
     let own = |s: &Session<Tens>| s.document().headers.iter().map(|h| h.gaps().0.len()).max().unwrap();
@@ -446,6 +453,119 @@ fn in_headers_and_notes() {
     doc.footnotes[0].paragraphs[1].format.room = room(0, 5);
     // The notes stand at the bottom.
     assert_eq!(places(&doc), [plain[0], plain[1] - 9.0, plain[2] - 5.0]);
+}
+
+/// The highlight goes on from paragraph to paragraph through the room between them, from edge to edge, but not
+/// under the last line of a page or a column.
+#[test]
+fn the_highlight_between() {
+    let mut doc = lines(&[("One", 0, 8), ("Two", 20, 3), ("Three", 0, 0), ("Four", 0, 0)]);
+    let shown = |doc: &Document, from: (usize, usize), to: (usize, usize)| -> Vec<(f64, f64, f64, f64)> {
+        let mut s = Session::open(doc.clone(), Tens);
+        let [anchor, active] = [from, to].map(|(p, at)| Position::new(p, at));
+        s.selection = Selection { anchor, active, goal_x: None };
+        s.view().highlight.iter().map(|r| (r.y, r.x, r.width, r.height)).collect()
+    };
+    let first = shown(&doc, (0, 0), (0, 1))[0].0;
+    assert_eq!(
+        shown(&doc, (0, 1), (2, 1)),
+        [
+            (first, 82.0, 530.0, 16.0),
+            (first + 16.0, 0.0, 612.0, 20.0),
+            (first + 36.0, 0.0, 612.0, 16.0),
+            (first + 52.0, 0.0, 612.0, 3.0),
+            (first + 55.0, 0.0, 82.0, 16.0),
+        ]
+    );
+    // With the next one's margin, as after three clicks.
+    assert_eq!(
+        shown(&doc, (0, 0), (1, 0))[1..],
+        [(first + 16.0, 0.0, 612.0, 20.0), (first + 36.0, 0.0, 72.0, 16.0)]
+    );
+    // None where the next page begins.
+    doc.body.paragraphs[1].break_before = Break::Page;
+    let two = shown(&doc, (0, 1), (1, 1));
+    assert_eq!(two.len(), 2);
+    assert!(two[1].0 > 792.0);
+
+    // Pages of paragraphs in columns, with tables between them: on each no hole, and nothing under the last line.
+    for columns in [1, 2, 3] {
+        let mut s = Session::new(Tens);
+        s.insert_table_with(1, 2, 2);
+        let table = s.document().body.paragraphs.iter().find_map(|p| p.table_before.clone());
+        let own: Vec<(&str, i32, i32)> = (0..200).map(|p| ("some words", 7 * p % 40, 11 * p % 30)).collect();
+        let mut doc = lines(&own);
+        doc.paper.columns = columns;
+        for p in [3, 50, 51, 90, 199] {
+            doc.body.paragraphs[p].table_before = table.clone();
+        }
+        let end = doc.body.end();
+        let mut s = Session::open(doc, Tens);
+        s.selection = Selection { anchor: Position::new(0, 0), active: end, goal_x: None };
+        let view = s.view();
+        let across = s.layout().width;
+        assert!(view.pages.len() > 1);
+        let mut seen = 0;
+        for page in &view.pages {
+            for column in 0..columns {
+                let left = page.x + f64::from(column) * across;
+                let mut there: Vec<_> = view.highlight.iter().filter(|r| r.x == left).collect();
+                there.retain(|r| r.y >= page.y && r.y < page.y + page.height);
+                there.sort_by(|a, b| a.y.total_cmp(&b.y));
+                let Some(last) = there.last() else { continue };
+                let holes = there.windows(2).filter(|w| w[0].y + w[0].height != w[1].y).count();
+                assert_eq!(holes, 0, "{columns} columns, {page:?}");
+                let line = view.lines.iter().any(|l| l.top == last.y && l.height == last.height);
+                assert!(line || last.width < across, "{columns} columns, {page:?}");
+                seen += 1;
+            }
+        }
+        assert!(seen > usize::from(columns));
+    }
+}
+
+/// So it does in a header and in a cell. A table has it above and below, and not above where the selection
+/// starts with the table.
+#[test]
+fn the_highlight_elsewhere() {
+    let heights = |s: &Session<Tens>| -> Vec<f64> { s.view().highlight.iter().map(|r| r.height).collect() };
+    // The last two paragraphs, from the first one's start.
+    let check = |s: &mut Session<Tens>| {
+        let end = s.story.end();
+        s.selection = Selection { anchor: Position::new(end.paragraph - 1, 0), active: end, goal_x: None };
+        assert_eq!(heights(s), [16.0; 2]);
+        let above = Some(Twips::points(5));
+        s.change_ruler(Change::Room(SomeRoom { above, ..SomeRoom::default() }), DragKey::None);
+        assert_eq!(heights(s), [16.0, 5.0, 16.0]);
+    };
+    let mut s = Session::new(Tens);
+    s.type_text("text");
+    s.insert_header_footer(false);
+    s.type_text("a\rb");
+    check(&mut s);
+    let mut s = Session::new(Tens);
+    s.type_text("above");
+    s.insert_table_with(1, 1, 1);
+    s.type_text("a\rb");
+    check(&mut s);
+
+    let mut doc = s.document();
+    let after = doc.body.paragraphs.iter().position(|p| p.table_before.is_some()).unwrap();
+    doc.body.paragraphs[after].table_before.as_deref_mut().unwrap().ruler.room = room(7, 9);
+    let mut s = Session::open(doc, Tens);
+    let of_table = |s: &Session<Tens>| -> Vec<f64> {
+        heights(s).into_iter().filter(|height| [7.0, 9.0].contains(height)).collect()
+    };
+    let (above, below) = (Position::new(after - 1, 0), Position::new(after, 0));
+    s.selection = Selection { anchor: above, active: below, goal_x: None };
+    assert_eq!(of_table(&s), [7.0, 9.0]);
+    // A drag up from below into the table.
+    let under = s.view().highlight.iter().find(|r| r.height == 9.0).unwrap().y;
+    s.click_view(80.0, under + 17.0, 1);
+    s.extend_view(80.0, under - 5.0);
+    s.release();
+    assert!(!s.selection.is_empty());
+    assert_eq!(of_table(&s), [9.0]);
 }
 
 /// A new paragraph has the room of the one above, as after Return, if that has its style, or its style's.
@@ -471,8 +591,11 @@ fn rows_and_headers_that_writenow_made() {
     let mut s = Session::new(Tens);
     s.insert_table_with(1, 2, 2);
     s.type_text("cell");
-    let change =
-        Change::Room { above: Some(Twips::points(5)), below: Some(Twips::points(7)), none_between: None };
+    let change = Change::Room(SomeRoom {
+        above: Some(Twips::points(5)),
+        below: Some(Twips::points(7)),
+        none_between: None,
+    });
     s.change_ruler(change, DragKey::None);
     s.key("alt+Up").unwrap();
     s.insert_header_footer(false);
