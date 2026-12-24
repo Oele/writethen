@@ -376,6 +376,9 @@ final class PrintedPages: NSView {
         NSRect(x: 0, y: paper.height * Double(page - 1), width: paper.width, height: paper.height)
     }
 
+    /// The paper's own corner. AppKit would begin where the printer can print, a quarter of an inch from there.
+    override func locationOfPrintRect(_ rect: NSRect) -> NSPoint { .zero }
+
     override func draw(_ dirty: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         for (n, page) in printed.pages.enumerated() where rectForPage(n + 1).intersects(dirty) {
