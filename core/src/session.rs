@@ -362,12 +362,17 @@ pub struct SpellingWindow {
     pub check_after_replace: bool,
     /// The guesses for the word found last, as buttons.
     pub guesses: Vec<String>,
-    /// Whether one of them was put in and the search did not go on: they are dimmed then.
-    pub used: bool,
+    /// How many of them, from the first, are dimmed: all after one was put in and the search did not
+    /// go on, the first when it is the word itself, which is right.
+    pub dimmed: usize,
     /// What the window says instead of guesses, or nothing.
     pub message: &'static str,
+    /// What was selected when it was last used.
+    at: Option<(Part, Selection)>,
     words: Arc<Words>,
     learned: BTreeSet<String>,
+    /// The words of the lists that Forget has taken away.
+    forgotten: BTreeSet<String>,
     ignored: BTreeSet<String>,
 }
 
@@ -377,10 +382,12 @@ impl Default for SpellingWindow {
             open: false,
             check_after_replace: true,
             guesses: Vec::new(),
-            used: false,
+            dimmed: 0,
             message: "",
+            at: None,
             words: Arc::default(),
             learned: BTreeSet::new(),
+            forgotten: BTreeSet::new(),
             ignored: BTreeSet::new(),
         }
     }
@@ -865,38 +872,70 @@ impl<M: Metrics> Session<M> {
         self.spelling.words = words;
     }
 
-    /// The words Learn has added, for the shell to keep and give to its other documents: WriteNow
-    /// knows them there too (SP1 forget).
-    pub fn learned_words(&self) -> impl Iterator<Item = &str> {
-        self.spelling.learned.iter().map(String::as_str)
+    /// What Learn and Forget have done to the lists, for the shell to keep and give to its other
+    /// documents, where WriteNow knows it too (SP1 forget, SP4 forgetnew): the words Learn has added,
+    /// and with a hyphen before them those that Forget has taken away.
+    pub fn learned_words(&self) -> impl Iterator<Item = String> {
+        let (learned, forgotten) = (self.spelling.learned.iter(), self.spelling.forgotten.iter());
+        learned.cloned().chain(forgotten.map(|w| format!("-{w}")))
     }
 
     pub fn set_learned_words<'a>(&mut self, words: impl Iterator<Item = &'a str>) {
-        self.spelling.learned = words.map(spelling::plain).filter(|w| !w.is_empty()).collect();
+        let plain = |w: &&str| spelling::plain(w.trim_start_matches('-'));
+        let (forgotten, learned): (Vec<_>, Vec<_>) =
+            words.filter(|w| !plain(w).is_empty()).partition(|w| w.starts_with('-'));
+        self.spelling.learned = learned.iter().map(plain).collect();
+        self.spelling.forgotten = forgotten.iter().map(plain).collect();
     }
 
-    /// Edit ▸ Check Spelling… (⌘E): opens the window. With text selected it goes to the first
-    /// wrong word in it (SP1 selected).
+    /// Edit ▸ Check Spelling… (⌘E): opens the window. With text selected it takes the first word that has
+    /// some of it, right or wrong, and shows its guesses; a right one is itself the first, dimmed (SP1
+    /// selected, SP4 closed, notesall, chosen, rightfirst, rightpart).
     pub fn open_spelling(&mut self) {
-        let s = &mut self.spelling;
-        (s.open, s.message, s.used) = (true, "", false);
-        s.guesses.clear();
-        let pieces = self.pieces();
-        if self.selection.is_empty() && pieces.is_none() {
-            return;
+        if self.checks_next() {
+            return self.check_spelling();
         }
-        let selected = pieces.map_or(vec![(self.target, self.selection)], |pieces| {
-            pieces.into_iter().map(|(home, selection)| (home.into(), selection)).collect()
-        });
-        let wrong = selected.into_iter().find_map(|(part, selection)| {
+        let s = &mut self.spelling;
+        (s.open, s.message, s.dimmed) = (true, "", 0);
+        s.at = Some((self.target, self.selection));
+        s.guesses.clear();
+        let chosen = match (self.pieces(), self.target) {
+            (Some(pieces), _) => {
+                pieces.into_iter().map(|(home, selection)| (home.into(), selection)).collect()
+            }
+            (None, Part::Cell(home, p, _)) if self.chosen_cells() > 1 => {
+                let cells = self.table().into_iter().flat_map(|t| t.cells.iter().enumerate());
+                let whole = |part| Selection {
+                    anchor: Position::new(0, 0),
+                    active: self.story_of(part).end(),
+                    goal_x: None,
+                };
+                let part = |(c, _)| Part::Cell(home, p, c);
+                cells.filter(|(_, c)| c.is_chosen()).map(part).map(|part| (part, whole(part))).collect()
+            }
+            _ if self.selection.is_empty() => return,
+            _ => vec![(self.target, self.selection)],
+        };
+        let first = chosen.into_iter().find_map(|(part, selection)| {
             let story = self.story_of(part);
             let place = Place { story, paragraphs: 0..story.paragraphs.len() };
-            let wrong = spelling::words(&place).into_iter().find(|(start, end, word)| {
-                *start >= selection.start() && *end <= selection.end() && !self.is_spelled(word)
-            });
-            wrong.map(|(start, end, word)| (part, start, end, word))
+            let first = spelling::words(&place)
+                .into_iter()
+                .find(|(start, end, _)| *end > selection.start() && *start < selection.end());
+            first.map(|(start, end, word)| (part, start, end, word))
         });
-        self.show_wrong(wrong);
+        let right = first.as_ref().filter(|(.., word)| self.is_spelled(word)).map(|(.., word)| word.clone());
+        self.show_wrong(first);
+        if let Some(word) = right {
+            (self.spelling.message, self.spelling.dimmed) = ("", 1);
+            self.spelling.guesses.insert(0, word);
+        }
+    }
+
+    /// Whether ⌘E is Check Next, as it is in WriteNow with the window in front (M5 spelling). A shell's
+    /// window may leave the keyboard to the text: here it is until something else is selected.
+    pub fn checks_next(&self) -> bool {
+        self.spelling.open && self.spelling.at == Some((self.target, self.selection))
     }
 
     pub fn close_spelling(&mut self) {
@@ -933,14 +972,17 @@ impl<M: Metrics> Session<M> {
 
     fn is_spelled(&self, word: &str) -> bool {
         let s = &self.spelling;
-        spelling::is_right(word, |w| s.words.has(w) || s.learned.contains(w) || s.ignored.contains(w))
+        spelling::is_right(word, |w| {
+            s.words.has(w) && !s.forgotten.contains(w) || s.learned.contains(w) || s.ignored.contains(w)
+        })
     }
 
     /// Selects a wrong word and gives its guesses, or says that there is none.
     fn show_wrong(&mut self, found: Option<(Part, Position, Position, String)>) {
         let Some((part, start, end, word)) = found else {
-            (self.spelling.message, self.spelling.used) = ("No more misspelled words were found.", false);
+            (self.spelling.message, self.spelling.dimmed) = ("No more misspelled words were found.", 0);
             self.spelling.guesses.clear();
+            self.spelling.at = Some((self.target, self.selection));
             return;
         };
         self.show(ViewKind::of(part));
@@ -948,9 +990,11 @@ impl<M: Metrics> Session<M> {
         self.select(Selection { anchor: start, active: end, goal_x: None });
         self.typing = None;
         self.typing_open = false;
-        let guesses = spelling::guesses(&word, &self.spelling.words);
+        let mut guesses = spelling::guesses(&word, &self.spelling.words);
+        guesses.retain(|g| !self.spelling.forgotten.contains(&spelling::plain(g))); // SP4 forgetguess
         self.spelling.message = if guesses.is_empty() { "No guesses." } else { "" };
-        (self.spelling.guesses, self.spelling.used) = (guesses, false);
+        (self.spelling.guesses, self.spelling.dimmed) = (guesses, 0);
+        self.spelling.at = Some((self.target, self.selection));
         self.reveal(start);
     }
 
@@ -959,14 +1003,15 @@ impl<M: Metrics> Session<M> {
     /// guessoff). Undo calls it "Replace" (guessundo).
     pub fn use_guess(&mut self, i: usize) {
         let Some(guess) = self.spelling.guesses.get(i).cloned() else { return };
-        if self.spelling.used || self.selection.is_empty() {
+        if i < self.spelling.dimmed || self.selection.is_empty() {
             return;
         }
         self.replace_selection(&guess);
         if self.spelling.check_after_replace {
             self.check_spelling();
         } else {
-            self.spelling.used = true;
+            self.spelling.dimmed = self.spelling.guesses.len();
+            self.spelling.at = Some((self.target, self.selection));
         }
     }
 
@@ -982,20 +1027,25 @@ impl<M: Metrics> Session<M> {
     /// Learn: the same for good, however it is written (SP1 learn).
     pub fn learn_word(&mut self) {
         if let Some(word) = self.word_to_check() {
+            self.spelling.forgotten.remove(&word);
             self.spelling.learned.insert(word);
             self.check_spelling();
         }
     }
 
-    /// Forget: takes the word away again that Learn added; the window then says nothing (SP1
-    /// forget, with the insertion point before the word). Whether it can take away one of the
-    /// dictionary's own words is not known; here it cannot.
+    /// Forget: the word counts as wrong from now on, one that Learn added and one of the lists' own,
+    /// also in other documents; the window then says nothing (SP1 forget, with the insertion point
+    /// before the word; SP4 forgetword, forgetnew).
     pub fn forget_word(&mut self) {
         let Some(word) = self.word_to_check() else { return };
-        self.spelling.learned.remove(&word);
-        self.spelling.ignored.remove(&word);
-        (self.spelling.message, self.spelling.used) = ("", false);
-        self.spelling.guesses.clear();
+        let s = &mut self.spelling;
+        s.learned.remove(&word);
+        s.ignored.remove(&word);
+        if s.words.has(&word) {
+            s.forgotten.insert(word);
+        }
+        (s.message, s.dimmed) = ("", 0);
+        s.guesses.clear();
     }
 
     /// The word that starts the selection or has the insertion point in it or at its end.
@@ -8259,10 +8309,10 @@ mod tests {
         s.spelling.check_after_replace = false;
         s.check_spelling();
         s.use_guess(0);
-        assert_eq!((selected_word(&s), s.spelling.used), ("quick", true));
+        assert_eq!((selected_word(&s), s.spelling.dimmed), ("quick", 1));
         s.use_guess(0);
         s.check_spelling();
-        assert_eq!((selected_word(&s), s.spelling.used), ("jmps", false));
+        assert_eq!((selected_word(&s), s.spelling.dimmed), ("jmps", 0));
 
         let mut s = spelling("Quikc and QUIKC run.");
         s.check_spelling();
@@ -8286,7 +8336,7 @@ mod tests {
         assert_eq!((selected_word(&s), s.spelling.message), ("Smorf", "No guesses."));
         s.learn_word();
         assert_eq!(s.spelling.message, "No more misspelled words were found.");
-        let learned: Vec<String> = s.learned_words().map(str::to_owned).collect();
+        let learned: Vec<String> = s.learned_words().collect();
         assert_eq!(learned, ["smorf"]);
 
         let mut s = spelling("Smorf and");
@@ -8307,6 +8357,65 @@ mod tests {
         assert_eq!(selected_word(&s), "teh");
         s.check_spelling();
         assert_eq!(selected_word(&s), "quikc");
+    }
+
+    /// SP4: ⌘E with text selected takes the first word that has some of it, right or wrong; a right one
+    /// is itself the first of the guesses, dimmed. Forget goes for the list's own words, also in another
+    /// document, and Learn takes that back.
+    #[test]
+    fn spelling_from_a_selection() {
+        let at = |a: usize, b: usize| Selection {
+            anchor: Position::new(0, a),
+            active: Position::new(0, b),
+            goal_x: None,
+        };
+        let mut s = spelling("The brown quikc jmps");
+        for selection in [at(0, 15), at(1, 2)] {
+            s.selection = selection;
+            s.open_spelling();
+            assert_eq!((selected_word(&s), s.spelling.dimmed), ("The", 1));
+            assert_eq!(s.spelling.guesses[0], "The");
+        }
+        s.use_guess(0);
+        assert_eq!(s.story.paragraphs[0].text(), "The brown quikc jmps");
+        // ⌘E once more is Check Next, until something else is selected.
+        s.open_spelling();
+        assert_eq!((selected_word(&s), s.checks_next()), ("quikc", true));
+        s.selection = at(16, 20);
+        assert!(!s.checks_next());
+        s.open_spelling();
+        assert_eq!(selected_word(&s), "jmps");
+        s.selection = at(9, 16);
+        s.open_spelling();
+        assert_eq!((selected_word(&s), s.spelling.guesses.clone()), ("quikc", vec!["quick".to_owned()]));
+        s.ignore_word();
+        s.close_spelling();
+        s.selection = at(10, 15);
+        s.open_spelling();
+        assert_eq!(
+            (s.spelling.guesses.clone(), s.spelling.dimmed),
+            (vec!["quikc".into(), "quick".into()], 1)
+        );
+
+        let mut s = spelling("The quick fox");
+        s.selection = at(4, 4);
+        s.forget_word();
+        s.check_spelling();
+        assert_eq!(selected_word(&s), "quick");
+        let kept: Vec<String> = s.learned_words().collect();
+        assert_eq!(kept, ["-quick"]);
+        let mut other = spelling("The quick fox");
+        other.set_learned_words(kept.iter().map(String::as_str));
+        other.check_spelling();
+        assert_eq!(selected_word(&other), "quick");
+        other.learn_word();
+        assert_eq!(other.spelling.message, "No more misspelled words were found.");
+        assert_eq!(other.learned_words().collect::<Vec<_>>(), ["quick"]);
+
+        let mut s = spelling("quikc");
+        s.set_learned_words(["-quick"].into_iter());
+        s.check_spelling();
+        assert_eq!((s.spelling.guesses.len(), s.spelling.message), (0, "No guesses."));
     }
 
     /// SP3 stories: from a table's cell to the header, the note, the main text and the cell.

@@ -236,10 +236,11 @@ char *wt_count_json(WtSession *session);
    0 if it is something else.
    wt_spelling: 0 opens the window, 1 is Check, 2 Ignore, 3 Learn, 4 Forget, 5 its check box Check
    after replace, 6 closes it; wt_use_guess: a guess's button, from 0. wt_spelling_json: {"open",
-   "check_after_replace","guesses":["quick",…],"used","message"}; "used" is true when the guesses
-   are dimmed, and the message stands in their place. The wrong word is the selection.
-   wt_learned_words: the words Learn has added, one on each line, for the shell to keep and give
-   to its other documents with wt_set_learned_words. */
+   "next","check_after_replace","guesses":["quick",…],"dimmed","message"}; "dimmed" is how many of the
+   guesses are, from the first, and the message stands in their place. The word is the selection.
+   "next": 0 goes on checking, as 1 does, and the menu item is Check Next.
+   wt_learned_words: what Learn and Forget have done, a word on each line, for the shell to keep
+   and give to its other documents with wt_set_learned_words. */
 typedef struct WtWords WtWords;
 WtWords *wt_words_new(const char *list);
 size_t wt_words_count(const char *list);

@@ -348,10 +348,13 @@ public struct FindState: Decodable {
 
 /// What the Check Spelling window shows (`wt_spelling_json`).
 public struct SpellingState: Decodable {
-    public let open, check_after_replace: Bool
+    public let open: Bool
+    /// Opening it goes on checking.
+    public let next: Bool
+    public let check_after_replace: Bool
     public let guesses: [String]
-    /// The guesses are dimmed.
-    public let used: Bool
+    /// How many of the guesses are dimmed, from the first.
+    public let dimmed: Int
     /// Stands in the guesses' place.
     public let message: String?
 }

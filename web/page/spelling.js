@@ -28,7 +28,7 @@ const element = (tag, props = {}, ...children) => {
 /** Fills the panel; `act` runs one of the core's commands and shows the result, `textOf` reads a
     file's bytes as text. Returns `open`, which shows it, `ready`, which gives a new session the
     words and closes the panel, and `learned`, which gives a session those that are kept. */
-export function buildSpelling(panel, Session, act, textOf, focusText) {
+export function buildSpelling(panel, Session, act, textOf, focusText, mac) {
   let english;
   let own; // the user's list beside it, {name, text}
   let words;
@@ -38,7 +38,7 @@ export function buildSpelling(panel, Session, act, textOf, focusText) {
     const now = s.json("spelling_json");
     after.checked = now.check_after_replace;
     guesses.replaceChildren(...now.guesses.map((guess, k) =>
-      element("button", { type: "button", textContent: guess, disabled: now.used, onclick: () => run((s) => s.call("use_guess", k)) })), now.message);
+      element("button", { type: "button", textContent: guess, disabled: k < now.dimmed, onclick: () => run((s) => s.call("use_guess", k)) })), now.message);
   };
   const run = (f) => act((s) => {
     f(s);
@@ -55,6 +55,12 @@ export function buildSpelling(panel, Session, act, textOf, focusText) {
     focusText();
   };
   after.addEventListener("change", () => action(5));
+  // ⌘E is Check Next, also when one of its buttons has the keyboard.
+  panel.addEventListener("keydown", (e) => {
+    if (!(mac ? e.metaKey : e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "e") return;
+    e.preventDefault();
+    action(1);
+  });
 
   const useWords = () => {
     words = Session.words(`${english}\n${own?.text ?? ""}`);

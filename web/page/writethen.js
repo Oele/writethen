@@ -656,7 +656,7 @@ const showFind = buildFind($("find"), (...args) => {
   refresh();
 }, focusText, MAC);
 
-const spelling = buildSpelling($("spelling"), Session, act, textOf, focusText);
+const spelling = buildSpelling($("spelling"), Session, act, textOf, focusText, MAC);
 spelling.ready(session);
 
 /** A file as a document to merge; an alert, and null, if it is none. */

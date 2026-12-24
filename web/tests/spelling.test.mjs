@@ -88,3 +88,23 @@ pageTest("typing goes on while the spelling panel is open", async (tab) => {
   await tab.shows("word");
   assert.equal(await tab.page.locator("#spelling").isVisible(), true);
 });
+
+// SP4 (spec/spelling.md): a selected word, right or wrong, is shown with its guesses.
+pageTest("⌘E on a selected word, then from word to word; Forget", async (tab) => {
+  const dimmed = () => tab.page.locator("#spelling .guesses button:disabled").allTextContents();
+  await tab.type("The lazy quikc jmps");
+  await tab.press("⌘ArrowUp", "⇧⌥ArrowRight", "⌘e");
+  await becomes("a right word", dimmed, ["The"]);
+  await tab.press("⌘e"); // Check Next, as the window is the last thing used.
+  await becomes("the first wrong word", () => shown(tab), ["quikc", "quick"]);
+  await tab.menu("Edit", "Check Next");
+  await becomes("the second", async () => (await shown(tab))[0], "jmps");
+  assert.deepEqual(await dimmed(), []);
+
+  await tab.press("⌘ArrowUp");
+  await press(tab, "Forget");
+  await press(tab, "Check");
+  await becomes("a word of the list that is forgotten", async () => (await shown(tab))[0], "The");
+  await press(tab, "Learn");
+  await becomes("and learned again", async () => (await shown(tab))[0], "quikc");
+});

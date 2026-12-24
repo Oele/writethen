@@ -295,7 +295,7 @@ final class SpellingPanel: ToolPanel {
         guesses.views.forEach { $0.removeFromSuperview() }
         for (n, guess) in state.guesses.enumerated() {
             let button = Look.button(guess, self, #selector(use))
-            (button.tag, button.isEnabled) = (n, !state.used)
+            (button.tag, button.isEnabled) = (n, n >= state.dimmed)
             guesses.addView(button, in: .top)
         }
     }

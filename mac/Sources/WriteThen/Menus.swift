@@ -149,7 +149,9 @@ final class MainMenu: NSObject, NSMenuDelegate {
                 if Panels.find.isInUse { Panels.find.next() } else { Panels.find.open() }
             },
             CommandItem("Find Again", "g") { _ in Panels.find.again() }, line,
-            CommandItem("Check Spelling…", "e") { _ in Panels.spelling.open() },
+            CommandItem(
+                "Check Spelling…", "e", state: { .init(title: $0.session.spellingState.next ? "Check Next" : "Check Spelling…") }
+            ) { _ in Panels.spelling.open() },
             CommandItem("Count…", state: { .init(title: $0.hasSelection ? "Count Selection…" : "Count…") }) {
                 Dialogs.count($0)
             },

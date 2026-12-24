@@ -1151,8 +1151,8 @@ pub unsafe extern "C" fn wt_set_words(session: *mut WtSession, words: *const WtW
     }
 }
 
-/// The words Learn has added, one on each line, for the shell to keep and give to its other
-/// documents with wt_set_learned_words.
+/// What Learn and Forget have done, a word on each line, for the shell to keep and give to its other
+/// documents with wt_set_learned_words: words that count as right and, with a hyphen before them, wrong.
 ///
 /// # Safety
 /// `session` must be a live session.
@@ -1202,8 +1202,9 @@ pub unsafe extern "C" fn wt_use_guess(session: *mut WtSession, index: u32) {
     }
 }
 
-/// What it shows: {"open","check_after_replace","guesses":["quick",…],"used","message"}. "used" is
-/// true when the guesses are dimmed; the message stands in their place.
+/// What it shows: {"open","next","check_after_replace","guesses":["quick",…],"dimmed","message"}. "dimmed"
+/// is how many of the guesses are, from the first; the message stands in their place. "next" tells that
+/// opening it goes on checking, so that the menu item is Check Next.
 ///
 /// # Safety
 /// `session` must be a live session.
@@ -1213,11 +1214,12 @@ pub unsafe extern "C" fn wt_spelling_json(session: *mut WtSession) -> *mut c_cha
         let w = &s.spelling;
         let guesses: Vec<String> = w.guesses.iter().map(|g| json_string(g)).collect();
         into_c(format!(
-            r#"{{"open":{},"check_after_replace":{},"guesses":[{}],"used":{},"message":{}}}"#,
+            r#"{{"open":{},"next":{},"check_after_replace":{},"guesses":[{}],"dimmed":{},"message":{}}}"#,
             w.open,
+            s.checks_next(),
             w.check_after_replace,
             guesses.join(","),
-            w.used,
+            w.dimmed,
             json_string(w.message)
         ))
     })
@@ -3286,12 +3288,11 @@ mod tests {
             wt_type(s, c"The quikc fox zork".as_ptr());
             wt_spelling(s, 0);
             wt_spelling(s, 1);
-            let shown =
-                r#"{"open":true,"check_after_replace":true,"guesses":["quick"],"used":false,"message":""}"#;
+            let shown = r#"{"open":true,"next":true,"check_after_replace":true,"guesses":["quick"],"dimmed":0,"message":""}"#;
             assert_eq!(take(wt_spelling_json(s)), shown);
             wt_use_guess(s, 0);
             assert!(
-                take(wt_spelling_json(s)).ends_with(r#""guesses":[],"used":false,"message":"No guesses."}"#)
+                take(wt_spelling_json(s)).ends_with(r#""guesses":[],"dimmed":0,"message":"No guesses."}"#)
             );
             wt_spelling(s, 3);
             assert!(
