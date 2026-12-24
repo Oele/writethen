@@ -59,10 +59,21 @@ extension PageView {
             return editing + [.separator(), whole]
         }
         if !controller.session.spellingState.open { SpellingPanel.prepare(controller) }
-        let guesses = controller.session.guesses.map { guess in CommandItem(guess) { $0.act { $0.put(guess: guess) } } }
-        let heading = NSMenuItem(title: "Spelling", action: nil, keyEquivalent: "")
-        return (guesses.isEmpty ? [] : [heading] + guesses + [.separator()]) + editing + everything
-            + (controller.shown.palette ? [.separator()] + TablePalette.commands : [])
+        // A step at a time: GitHub's compiler gives up on all of it in one.
+        var items: [NSMenuItem] = []
+        let guesses: [String] = controller.session.guesses
+        if !guesses.isEmpty {
+            items.append(NSMenuItem(title: "Spelling", action: nil, keyEquivalent: ""))
+            for guess in guesses { items.append(CommandItem(guess) { $0.act { $0.put(guess: guess) } }) }
+            items.append(.separator())
+        }
+        items.append(contentsOf: editing)
+        items.append(contentsOf: everything)
+        if controller.shown.palette {
+            items.append(.separator())
+            for command in TablePalette.commands { items.append(command) }
+        }
+        return items
     }
 
     private var editing: [NSMenuItem] {

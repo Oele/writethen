@@ -96,7 +96,7 @@ flatpak kill $ID
 expect "the program is gone" gone
 ls -laR "$unsaved" > "$FOLDER/unsaved.txt"
 flatpak run --die-with-parent $ID &
-expect "it comes back after a crash" front "one.wn – WriteThen"
+expect "it comes back after a crash, not saved yet" front "• one.wn – WriteThen"
 sleep 2; scrot "$FOLDER/back.png"; key Return; sleep 1; key ctrl+s
 expect "and is saved in its file" grep -aq "Not saved" one.wn
 expect "nothing is left beside the files" test "$(ls | tr '\n' ' ')" = "one.wn three é.wn two.rtf "
