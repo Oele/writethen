@@ -115,6 +115,16 @@ pub fn key_label(key: u8) -> String {
     }
 }
 
+/// What a key of a style's does in today's programs, and so in Modern: a style that has the key takes it from this.
+pub fn key_of_today(key: u8) -> Option<&'static str> {
+    match key {
+        b'0' => Some("Zoom to 100%"),
+        b'S' => Some("Save As"),
+        0xe7 => Some("Check Spelling"),
+        _ => None,
+    }
+}
+
 /// The style bits of a character format as records hold them: bold 0x01, italic 0x02,
 /// underline 0x04, outline 0x08, shadow 0x10, condense 0x20, extend 0x40.
 pub fn style_bits(f: &CharFormat) -> u8 {

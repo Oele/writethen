@@ -221,7 +221,9 @@ pageTest("a function key applies the style that has it, and with Option opens it
   await tab.type("Bravo");
   await tab.press("⇧⌘y");
   await tab.menu("Size", "18 Point");
-  await key.selectOption({ label: "F7" });
+  assert.deepEqual((await key.locator("option").allTextContents()).filter((text) => text.includes("instead")),
+    ["Ctrl+0 (instead of Zoom to 100%)", "Ctrl+Shift+S (instead of Save As)", "F7 (instead of Check Spelling)"]);
+  await key.selectOption({ label: "F7 (instead of Check Spelling)" });
   await ok(tab);
   await tab.press("ArrowUp", "ArrowUp");
   await becomes("the first paragraph as it was", sizes, [12, 18]);
@@ -231,7 +233,7 @@ pageTest("a function key applies the style that has it, and with Option opens it
   // Another style cannot have the same key, and one it does not have stays as it is.
   await tab.press("⇧⌘y");
   await panel.waitFor();
-  assert.deepEqual(await key.locator("option:disabled").allTextContents(), ["F7"]);
+  assert.deepEqual(await key.locator("option:disabled").allTextContents(), ["F7 (instead of Check Spelling)"]);
   await tab.press("Escape");
   await panel.waitFor({ state: "hidden" });
 

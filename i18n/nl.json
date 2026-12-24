@@ -53,7 +53,7 @@
     "Insert Document/Graphic…": ["Document/afbeelding invoegen…", "Voeg document/afbeelding in…"],
     "Close": ["Sluiten", "Sluit"],
     "Save": ["Opslaan", "Bewaar"],
-    "Save As…": ["Opslaan als…", "Bewaar als…"],
+    "Save As": ["Opslaan als", "Bewaar als"],
     "Revert to Saved": ["Terug naar opgeslagen versie", "Terug naar bewaarde versie"],
     "Revert to Backup": "Terug naar reservekopie",
     "Print Preview": "Afdrukvoorbeeld",
@@ -501,7 +501,9 @@
     "Right Margin": "Rechtermarge",
     "Alignment": "Uitlijning",
     "Line Spacing": "Regelafstand",
-    "Tabs": "Tabs"
+    "Tabs": "Tabs",
+    "{1} (instead of {2})": "{1} (in plaats van {2 text})",
+    "Zoom to 100%": ["Zoomen naar 100%", "Zoom naar 100%"]
   },
   "A style's definition": {
     "Based on: {1}": "Gebaseerd op: {1}",

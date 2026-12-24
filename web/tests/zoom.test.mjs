@@ -102,7 +102,7 @@ pageTest("a style that has ⌘0 keeps it", async (tab) => {
   await tab.menu("View", "125%");
   await page.evaluate(() => window.writethen.act((s) => s.call("character_style", -1)));
   await page.locator("#styles input").first().fill("Loud");
-  await page.locator("#styles select").first().selectOption({ label: "Ctrl+0" });
+  await page.locator("#styles select").first().selectOption({ label: "Ctrl+0 (instead of Zoom to 100%)" });
   await tab.menu("Style", "Bold");
   await page.locator("#styles button").filter({ hasText: /^OK$/ }).click();
   await tab.press("⌘0");

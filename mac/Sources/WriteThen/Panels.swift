@@ -605,7 +605,8 @@ final class StylePanel: ToolPanel {
         let same = dialog.kind == .paragraph ? styles.paragraph : styles.character.filter { $0.number != 0 }
         let listed: [(String, Int)?] = [nil] + same.map { (String(repeating: "    ", count: $0.depth ?? 0) + $0.name, $0.number) }
         let keys = front?.session.styleKeys ?? []
-        fill(key, keys.map { $0.map { ($0.key == 0 ? "None".said : $0.label, $0.key) } }, dialog.key)
+        let named = { (key: Styles.Key) in key.from.map { "\(key.label) (instead of \($0))".said } ?? key.label }
+        fill(key, keys.map { $0.map { ($0.key == 0 ? "None".said : named($0), $0.key) } }, dialog.key)
         key.autoenablesItems = false
         for (item, key) in zip(key.itemArray, keys) { item.isEnabled = key?.taken != true }
         fill(next, [("This Style".said, 0)] + listed, dialog.next)

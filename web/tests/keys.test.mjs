@@ -152,7 +152,7 @@ pageTest("while a style is defined ⌘. is Cancel and ⌘H Superscript, and a st
   assert.deepEqual((await tab.told("styles_json")).character.length, 1, "nothing was made");
 
   await open();
-  await panel.locator("label", { hasText: "Key:" }).locator("select").selectOption({ label: "Ctrl+Shift+S" });
+  await panel.locator("label", { hasText: "Key:" }).locator("select").selectOption({ label: "Ctrl+Shift+S (instead of Save As)" });
   await tab.menu("Style", "Bold");
   await panel.locator("button").filter({ hasText: /^OK$/ }).click();
   await tab.press("⌘a", "⇧⌘s");

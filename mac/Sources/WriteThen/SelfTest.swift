@@ -1873,6 +1873,9 @@ final class SelfTest {
         controller.act { $0.newParagraphStyle() }
         let taken = controller.session.styleKeys.compactMap { $0 }.filter { $0.taken == true }.map(\.label)
         expect(taken == ["F5"], "another style cannot have its key: \(taken)")
+        let from = titles(in: Panels.style.panel.contentView).filter { $0.contains("instead of") }
+        let expected = ["⌘0 (instead of Zoom to 100%)", "⇧⌘S (instead of Save As)", "F7 (instead of Check Spelling)"]
+        expect(from == expected, "and it is said what a key is taken from: \(from)")
         controller.act { $0.key("alt+period") }
         controller.act { $0.setParagraphStyle(1) }
         expect(controller.styleBar.titles == ["Body Style", "No Character Style"], "another style: \(controller.styleBar.titles)")
@@ -1881,6 +1884,11 @@ final class SelfTest {
         press("F1", .f1, in: controller)
         expect(controller.styleBar.titles == ["Body Style", "No Character Style"], "F1 undoes it: \(controller.styleBar.titles)")
         press("F5", .f5, in: controller)
+    }
+
+    /// What the pop-ups in a view have.
+    private func titles(in view: NSView?) -> [String] {
+        (view as? NSPopUpButton)?.itemTitles ?? (view?.subviews ?? []).flatMap { titles(in: $0) }
     }
 
     /// ⌘Z goes back to the view a step was chosen in, and Redo to the one it was made in.

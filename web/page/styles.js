@@ -51,7 +51,8 @@ export function buildStyles(panel, session, run, focus, mac) {
       session().say("style_dialog_name", name.value);
       ok.disabled = !name.value;
     };
-    const keys = session().json("style_keys_json").map((k) => k && { value: k.key, text: keyLabel(k.label, mac), taken: k.taken });
+    const named = (k) => (k.from ? `${keyLabel(k.label, mac)} (instead of ${k.from})` : keyLabel(k.label, mac));
+    const keys = session().json("style_keys_json").map((k) => k && { value: k.key, text: named(k), taken: k.taken });
     const choose = (key, next, base) => run((s) => s.call("style_dialog_choose", key, next, base));
     const row = (label, input) => {
       dress(input, { ariaLabel: label });

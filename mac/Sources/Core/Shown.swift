@@ -296,6 +296,8 @@ public struct Styles: Decodable {
         public let label: String
         /// Another style has it.
         public let taken: Bool?
+        /// In today's habits, the command that a style with this key takes it from, in English.
+        public let from: String?
     }
 
     public struct Style: Decodable {

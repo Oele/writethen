@@ -175,7 +175,8 @@ void wt_style_list(WtSession *session, int32_t action, uint8_t number);
 void wt_style_affects(WtSession *session, int32_t index);
 /* The style dialogs' pop-ups: wt_style_keys_json lists the ⌘ Key items, [{"key":0,"label":
    "None"}, null (a line), {"key":53,"label":"⌘5"}, …], with "taken":true where another style has
-   the key, which cannot be chosen then; the submenus' styles carry "key" (null
+   the key, which cannot be chosen then, and in today's habits "from":"Save As" where a style with that
+   key takes it from a command; the submenus' styles carry "key" (null
    or {"key":…,"label":…}) and the open dialog "key", "next" (a paragraph style, 0 for This
    Style) and "based_on" (a style, 0 for None; "bases" are those it can be: not the style being
    edited, and none based on it). wt_style_dialog_choose sets them (-1 leaves one as it is);

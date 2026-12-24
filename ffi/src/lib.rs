@@ -810,14 +810,17 @@ fn key_json(key: u8) -> String {
 }
 
 /// The ⌘ Key pop-up's items as JSON, for the style dialogs: [{"key":0,"label":"None"}, null
-/// (a line), {"key":53,"label":"⌘5"}, …], with "taken":true where another style has the key.
+/// (a line), {"key":53,"label":"⌘5"}, …], with "taken":true where another style has the key, and
+/// in today's habits "from":"Save As" where a style takes it from a command.
 /// Free with wt_string_free.
 ///
 /// # Safety
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_style_keys_json(session: *mut WtSession) -> *mut c_char {
-    let taken = unsafe { self::session(session) }.map(|s| s.taken_keys()).unwrap_or_default();
+    let session = unsafe { self::session(session) };
+    let today = session.as_ref().is_some_and(|s| s.habits() == Habits::Today);
+    let taken = session.map(|s| s.taken_keys()).unwrap_or_default();
     let items: Vec<String> = writethen_core::style::KEYS
         .iter()
         .map(|k| match k {
@@ -825,7 +828,9 @@ pub unsafe extern "C" fn wt_style_keys_json(session: *mut WtSession) -> *mut c_c
             Some(k) => {
                 let label = json_string(&writethen_core::style::key_label(*k));
                 let taken = if taken.contains(k) { r#","taken":true"# } else { "" };
-                format!(r#"{{"key":{k},"label":{label}{taken}}}"#)
+                let from = writethen_core::style::key_of_today(*k).filter(|_| today);
+                let from = from.map(|f| format!(r#","from":{}"#, json_string(f))).unwrap_or_default();
+                format!(r#"{{"key":{k},"label":{label}{taken}{from}}}"#)
             }
         })
         .collect();
@@ -3660,6 +3665,11 @@ mod tests {
         );
         let keys = unsafe { CString::from_raw(wt_style_keys_json(s)) }.into_string().unwrap();
         assert!(keys.starts_with(r#"[{"key":0,"label":"None"},null,{"key":53,"label":"⌘5"}"#), "{keys}");
+        assert!(keys.contains(r#"{"key":83,"label":"⇧⌘S"}"#), "{keys}");
+        unsafe { wt_set_habits(s, true) };
+        let today = unsafe { CString::from_raw(wt_style_keys_json(s)) }.into_string().unwrap();
+        assert!(today.contains(r#"{"key":83,"label":"⇧⌘S","from":"Save As"}"#), "{today}");
+        unsafe { wt_set_habits(s, false) };
         unsafe {
             wt_paragraph_style(s, 0);
             let name = CString::new("Aardvark").unwrap();
