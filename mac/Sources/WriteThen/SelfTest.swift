@@ -569,9 +569,8 @@ final class SelfTest {
         toStart(controller)
         type("Those fiets wiell ", in: controller)
         let word = {
-            NSPasteboard.general.clearContents()
-            controller.copy(with: "alt+c")
-            return NSPasteboard.general.string(forType: .string) ?? ""
+            controller.act { $0.key("alt+c") }
+            return controller.session.clipboardText ?? ""
         }
         let check = {
             self.toStart(controller)

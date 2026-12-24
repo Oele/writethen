@@ -1347,8 +1347,8 @@ impl Test {
         })
         .await;
         self.page(window, "the other window has it too", language, json!("nl")).await;
-        self.picture("spelling-in-dutch").await;
         self.page(&second, "guesses in Dutch", knows, json!("verkeersveiligheid")).await;
+        self.picture("spelling-in-dutch").await;
         self.page(&second, "English again", &chooses("en"), json!("en")).await;
         self.page(window, "there too", language, json!("en")).await;
         self.press(&["ctrl+w"]).await;
