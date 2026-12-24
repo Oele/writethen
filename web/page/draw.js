@@ -169,7 +169,7 @@ export function drawPrinted(c, page, pictures) {
   }
   for (const line of page.lines) drawLine(c, line, pictures);
   c.fillStyle = "#000";
-  if (page.rule) fill(page.rule);
+  page.rules.forEach(fill);
 }
 
 /** Puts a piece's text on the canvas, with `how` one of its two ways to: as wide as the core laid it out. */

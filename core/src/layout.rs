@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::cluster::{Cluster, clusters_from};
-use crate::document::{Paragraph, special};
+use crate::document::{Numbering, Paragraph, special};
 use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, TabKind};
 use crate::units::Twips;
 
@@ -42,6 +42,11 @@ pub trait Metrics {
     /// Whether a character is hidden so that not even its height counts.
     fn hides(&self, _c: char) -> bool {
         false
+    }
+
+    /// Whether a field shows its number (see [`Numbers`]); if not, `advance` says how wide it is.
+    fn numbers(&self, _c: char) -> bool {
+        true
     }
 
     /// Whether lines are placed for paper: they break as in the window, but italic text keeps
@@ -91,6 +96,9 @@ impl<T: Metrics + ?Sized> Metrics for &T {
     fn hides(&self, c: char) -> bool {
         (**self).hides(c)
     }
+    fn numbers(&self, c: char) -> bool {
+        (**self).numbers(c)
+    }
 }
 
 impl<T: Metrics + ?Sized> Metrics for Box<T> {
@@ -120,6 +128,9 @@ impl<T: Metrics + ?Sized> Metrics for Box<T> {
     }
     fn hides(&self, c: char) -> bool {
         (**self).hides(c)
+    }
+    fn numbers(&self, c: char) -> bool {
+        (**self).numbers(c)
     }
 }
 
@@ -163,6 +174,9 @@ impl<M: Metrics> Metrics for Widths<M> {
     fn hides(&self, c: char) -> bool {
         self.metrics.hides(c)
     }
+    fn numbers(&self, c: char) -> bool {
+        self.metrics.numbers(c)
+    }
 }
 
 /// Metrics for the printed pages (`Metrics::on_paper`).
@@ -186,6 +200,9 @@ impl<M: Metrics> Metrics for OnPaper<M> {
     }
     fn hides(&self, c: char) -> bool {
         self.0.hides(c)
+    }
+    fn numbers(&self, c: char) -> bool {
+        self.0.numbers(c)
     }
     fn shows_markers(&self) -> bool {
         self.0.shows_markers()
@@ -225,6 +242,9 @@ impl Metrics for Unnumbered<'_> {
     }
     fn hides(&self, c: char) -> bool {
         c == special::FOOTNOTE || self.0.hides(c)
+    }
+    fn numbers(&self, c: char) -> bool {
+        c == special::PAGE_NUMBER && self.0.numbers(c)
     }
     fn shows_markers(&self) -> bool {
         self.0.shows_markers()
@@ -286,6 +306,9 @@ impl Metrics for Shown<'_> {
     fn hides(&self, c: char) -> bool {
         self.metrics.hides(c)
     }
+    fn numbers(&self, c: char) -> bool {
+        !(c == special::PAGE_NUMBER && self.page_icons) && self.metrics.numbers(c)
+    }
     fn shows_markers(&self) -> bool {
         self.markers
     }
@@ -301,9 +324,80 @@ impl Metrics for Shown<'_> {
     }
 }
 
-/// The metrics a document is laid out with: without Auto-Number Footnotes, `Unnumbered`.
-pub fn lay_out_in(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame, auto_notes: bool) -> Vec<Line> {
-    if auto_notes { lay_out(p, metrics, frame) } else { lay_out(p, &Unnumbered(metrics), frame) }
+/// The numbers the fields in a paragraph show: its text holds only that they are there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Numbers {
+    /// Whether notes show theirs (Auto-Number Footnotes).
+    pub auto: bool,
+    /// The first footnote reference's; those after it count on.
+    pub reference: usize,
+    /// The note's, at its start.
+    pub note: usize,
+    pub page: usize,
+}
+
+impl Default for Numbers {
+    fn default() -> Numbers {
+        Numbers::of(&Numbering::default())
+    }
+}
+
+impl Numbers {
+    /// Those at a document's start.
+    pub fn of(numbering: &Numbering) -> Numbers {
+        let note = usize::from(numbering.first_note.max(1));
+        Numbers { auto: numbering.auto_notes, reference: note, note, page: numbering.first_page.into() }
+    }
+
+    /// With `count` footnote references more before the paragraph.
+    pub fn after(self, count: usize) -> Numbers {
+        Numbers { reference: self.reference + count, ..self }
+    }
+
+    /// Whether the text of a paragraph shows any of them.
+    pub fn shown_in(text: &str) -> bool {
+        text.contains([special::FOOTNOTE, special::FOOTNOTE_NUMBER, special::PAGE_NUMBER])
+    }
+
+    /// What the field `c` at byte `at` of a paragraph shows.
+    fn at(&self, p: &Paragraph, at: usize, c: char) -> Option<usize> {
+        match c {
+            special::FOOTNOTE => Some(self.reference + p.notes_to(at)),
+            special::FOOTNOTE_NUMBER => Some(self.note),
+            special::PAGE_NUMBER => Some(self.page),
+            _ => None,
+        }
+    }
+}
+
+/// Breaks a paragraph into lines (spec/layout.md), with the numbers its fields show.
+///
+/// Where lines break, a number has room for three digits, whatever it is; the text after it starts right
+/// behind the digits it has (P19).
+pub fn lay_out_in(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame, numbers: &Numbers) -> Vec<Line> {
+    if numbers.auto {
+        lay_out_with(p, metrics, frame, numbers)
+    } else {
+        lay_out_with(p, &Unnumbered(metrics), frame, numbers)
+    }
+}
+
+/// Where the characters of the line `range` of a paragraph stand with other numbers.
+pub fn renumbered(
+    p: &Paragraph,
+    metrics: &dyn Metrics,
+    frame: &Frame,
+    range: &Range<usize>,
+    numbers: &Numbers,
+) -> Vec<(usize, f64)> {
+    let unnumbered = Unnumbered(metrics);
+    let metrics = if numbers.auto { metrics } else { &unnumbered };
+    lay_line(p, metrics, frame, range.start, numbers, Some(range.end)).1
+}
+
+/// [`lay_out_in`] with the numbers a new document starts with.
+pub fn lay_out(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame) -> Vec<Line> {
+    lay_out_in(p, metrics, frame, &Numbers::default())
 }
 
 /// Pixels in a length (72 per inch).
@@ -517,15 +611,15 @@ impl<'a> Pen<'a> {
 /// goes to the next tab stop right of the text; when no stop is left before the right margin,
 /// the line ends before the tab. A tab that fits is no break opportunity, but a line can end
 /// after it when no character more fits (L17).
-pub fn lay_out(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame) -> Vec<Line> {
+fn lay_out_with(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame, numbers: &Numbers) -> Vec<Line> {
     let text = p.text();
     let mut lines = Vec::new();
     let mut start = 0;
+    let again = Numbers::shown_in(text) || metrics.on_paper() && p.runs().iter().any(|r| r.format.italic);
     loop {
-        let first = lines.is_empty();
-        let (end, mut edges, filled) = lay_line(p, metrics, frame, start, first, None);
-        if metrics.on_paper() && p.runs().iter().any(|r| r.format.italic) {
-            edges = lay_line(p, metrics, frame, start, first, Some(end)).1;
+        let (end, mut edges, filled) = lay_line(p, metrics, frame, start, numbers, None);
+        if again {
+            edges = lay_line(p, metrics, frame, start, numbers, Some(end)).1;
         }
         let top = lines.last().map_or(0.0, |l: &Line| l.top + l.height);
         let (height, baseline) = line_height(p, metrics, start..end);
@@ -545,23 +639,25 @@ pub fn lay_out(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame) -> Vec<Line>
 }
 
 /// Lays out the line from byte `start` on: its end, its edges, and whether a tab without a stop
-/// took the rest of it. The line ends where the frame makes it, or at `to` if that is given: then it is one on paper, where the breaks are
-/// known and italic text keeps no room (L17).
+/// took the rest of it. The line ends where the frame makes it, and numbers then have room for three
+/// digits (P19); or at `to`, once that is known: then they are as wide as they are, and on paper italic
+/// text keeps no room (L17).
 fn lay_line(
     p: &Paragraph,
     metrics: &dyn Metrics,
     frame: &Frame,
     start: usize,
-    first: bool,
+    numbers: &Numbers,
     to: Option<usize>,
 ) -> (usize, Vec<(usize, f64)>, bool) {
+    let first = start == 0;
     let text = &p.text()[..to.unwrap_or(p.text().len())];
     let last = |end: usize| end >= p.text().len();
     // Centred and right-aligned text has no first-line indent, and its tabs are spaces (L17).
     let tabs_are_spaces = matches!(p.format.alignment, Alignment::Center | Alignment::Right);
     let x0 = if first && !tabs_are_spaces { frame.first } else { frame.left };
     let mut pen = Pen::new(metrics, x0);
-    pen.slants = to.is_none();
+    pen.slants = to.is_none() || !metrics.on_paper();
     let mut edges = vec![(start, x0)];
     // The stretches of text at centre, right and decimal stops. The edges in them are where
     // the text would be if it started at the tab.
@@ -656,7 +752,14 @@ fn lay_line(
             }
             // Header and footer markers take no room while Show Markers is off (V2c).
             special::HEADER | special::FOOTER => 0.0,
-            _ => char_width(p, metrics, shown),
+            _ => match numbers.at(p, at, c).filter(|_| metrics.numbers(c)) {
+                Some(number) => {
+                    let digits = number.max(1).ilog10() + 1;
+                    let digits = if to.is_none() { digits.max(3) } else { digits };
+                    metrics.advance(format, '0') * f64::from(digits)
+                }
+                None => char_width(p, metrics, shown),
+            },
         };
         if c == '.'
             && let Some(s) = stretches.last_mut()

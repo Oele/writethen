@@ -4,8 +4,9 @@
 //! size given with `--font NAME` and `--size N` before IN and OUT. In text, a line may start
 //! with a size and a bar ("24|Line 002") to set that paragraph's size, or a font, a size and
 //! styles ("New York 17 bold italic|Line 002"), or an alignment (right, center, justify), indents, tab stops and line spacing (see `ruler_word`), with a form feed to
-//! put a page break before it, and with a tilde, after those, to keep it on the same page. A `^` in a line ends it with a footnote reference; the text
-//! after it is the note, `|` starting another of its paragraphs. `--header TEXT` and `--footer TEXT` give the document a
+//! put a page break before it (a vertical tab: a column break), and with a tilde, after those, to keep it on the same page. A `^` in a line is a footnote reference; the text
+//! after it is the note, `|` starting another of its paragraphs, and `{left=2 end=5}` before it their ruler;
+//! after a `^^` the line goes on. `--header TEXT` and `--footer TEXT` give the document a
 //! header and a footer from the first page, of four centred paragraphs as WriteNow makes them:
 //! the header's text in the last, the footer's in the first; each `|` in TEXT starts another
 //! paragraph in its place, and `#` stands for the page number. These are the default header
@@ -14,7 +15,7 @@
 //! marker at the start of the text, as Insert New Header there with Even unchecked makes it
 //! (V6). `--marks` gives text in `<bold italic 18|...>` that format, and the tabs in `<fill=.|...>` a
 //! leader of full stops. `--fractional` turns Page Setup's Fractional Widths on, `--columns N` sets Page
-//! Setup's Number of Columns, `--wrap N` its Page Wrap Factor in points. With
+//! Setup's Number of Columns, `--wrap N` its Page Wrap Factor in points, `--start N` its Starting Page Number. With
 //! $WRITETHEN_LAB set, the heights the index blocks record come from the lab's screen font
 //! metrics; otherwise from a rough guess. `--older` writes WriteNow 2.2 instead of 4, and `--macwrite`
 //! MacWrite. IN may be a MacWrite document too. The window's place is that of the document read, or with
@@ -155,7 +156,7 @@ fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let mut format = CharFormat::default();
     let (mut header, mut footer) = (None, None);
-    let (mut columns, mut wrap) = (None, None);
+    let (mut columns, mut wrap, mut start) = (None, None, None);
     let mut odd_header = None;
     let mut at: Option<(usize, usize)> = None;
     let mut scroll = None;
@@ -171,6 +172,7 @@ fn main() {
             "--footer" => footer = Some(value),
             "--odd-header" => odd_header = Some(value),
             "--columns" => columns = value.parse::<u8>().ok(),
+            "--start" => start = value.parse::<u16>().ok(),
             "--wrap" => wrap = value.parse::<i32>().ok(),
             "--at" => at = value.split_once(',').and_then(|(p, n)| Some((p.parse().ok()?, n.parse().ok()?))),
             "--scroll" => scroll = value.parse::<f64>().ok(),
@@ -183,7 +185,7 @@ fn main() {
     let [input, output] = args.as_slice() else {
         eprintln!(
             "usage: wnrewrite [--font NAME] [--size N] [--header TEXT] [--footer TEXT] [--odd-header TEXT] \
-             [--columns N] [--wrap N] [--at P,N] [--scroll N] IN OUT"
+             [--columns N] [--wrap N] [--start N] [--at P,N] [--scroll N] IN OUT"
         );
         std::process::exit(2);
     };
@@ -208,17 +210,19 @@ fn main() {
             let mut formats = Vec::new();
             let mut breaks = Vec::new();
             let mut kept = Vec::new();
-            let mut notes: Vec<(usize, String)> = Vec::new();
+            let mut notes: Vec<(usize, usize, String)> = Vec::new();
             let lines: Vec<String> = text
                 .split('\n')
                 .map(|line| {
-                    let line = match line.strip_prefix('\x0c') {
-                        Some(rest) => {
-                            breaks.push(formats.len());
-                            rest
-                        }
-                        None => line,
+                    let kind = match line.chars().next() {
+                        Some('\x0c') => Some(Break::Page),
+                        Some('\x0b') => Some(Break::Column),
+                        _ => None,
                     };
+                    let line = kind.map_or(line, |kind| {
+                        breaks.push((formats.len(), kind));
+                        &line[1..]
+                    });
                     let (own, line) = match line.split_once('|') {
                         Some((f, rest)) if !f.contains('<') && format_named(f, &format).is_some() => {
                             (format_named(f, &format).map(|own| (own, f.to_owned())), rest)
@@ -232,15 +236,14 @@ fn main() {
                         }
                         None => line,
                     };
-                    let line = match line.split_once('^') {
-                        Some((line, note)) => {
-                            notes.push((formats.len(), note.to_owned()));
-                            line
-                        }
-                        None => line,
-                    };
+                    let mut line = line.to_owned();
+                    if let Some((before, note)) = line.clone().split_once('^') {
+                        let (note, tail) = note.split_once("^^").unwrap_or((note, ""));
+                        notes.push((formats.len(), before.len(), note.to_owned()));
+                        line = format!("{before}{tail}");
+                    }
                     formats.push(own);
-                    line.to_owned()
+                    line
                 })
                 .collect();
             doc.body.insert(Position::new(0, 0), &lines.join("\n"), &format);
@@ -254,22 +257,24 @@ fn main() {
             if marks {
                 doc.body.paragraphs.iter_mut().for_each(format_marks);
             }
-            for p in breaks {
-                doc.body.paragraphs[p].break_before = Break::Page;
+            for (p, kind) in breaks {
+                doc.body.paragraphs[p].break_before = kind;
             }
             for p in kept {
                 doc.body.paragraphs[p].keep = true;
             }
             // As WriteNow makes them (F3): the reference in Geneva 10 superscript, the note
             // starting with its number field in Geneva 9 superscript, its text in Geneva 10.
-            for (p, note) in notes {
-                let end = doc.body.paragraphs[p].text().len();
+            for (p, end, note) in notes {
                 let reference =
                     CharFormat { size: 10, vertical: VerticalPosition::Superscript(4), ..format.clone() };
                 doc.body.paragraphs[p].insert(end, &special::FOOTNOTE.to_string(), &reference);
                 let mut story = Story::default();
                 let text = CharFormat { size: 10, ..CharFormat::default() };
+                let ruled = note.strip_prefix('{').and_then(|rest| rest.split_once('}'));
+                let (ruler, note) = ruled.unwrap_or(("", &note));
                 story.insert(Position::new(0, 0), &note.replace('|', "\n"), &text);
+                story.paragraphs.iter_mut().for_each(|p| set_ruler(p, ruler));
                 let number = CharFormat {
                     size: 9,
                     vertical: VerticalPosition::Superscript(4),
@@ -319,6 +324,9 @@ fn main() {
         doc.body.paragraphs[0].insert(0, &special::HEADER.to_string(), &format);
         doc.headers.push(band(&text, true));
         *doc.pages_mut(false) = vec![Pages::Both, Pages::Odd];
+    }
+    if let Some(start) = start {
+        doc.numbering.first_page = start;
     }
     if let Some(columns) = columns {
         doc.paper.columns = columns;

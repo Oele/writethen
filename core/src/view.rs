@@ -292,7 +292,7 @@ pub fn view_with(
     iconic: impl Fn(char) -> bool,
     show_invisibles: bool,
     mut special: impl FnMut(usize, usize, char) -> Option<String>,
-    metrics: Option<&dyn crate::layout::Metrics>,
+    metrics: Option<(&dyn crate::layout::Metrics, crate::layout::Numbers)>,
 ) -> View {
     let mut lines = Vec::new();
     let mut note = 0;
@@ -457,15 +457,25 @@ fn tables(
     view: &mut View,
     story: &Story,
     layout: &Layout,
-    metrics: Option<&dyn crate::layout::Metrics>,
+    metrics: Option<(&dyn crate::layout::Metrics, crate::layout::Numbers)>,
     mut special: impl FnMut(usize, usize, char) -> Option<String>,
 ) {
-    let Some(metrics) = metrics else { return };
+    let Some((metrics, numbers)) = metrics else { return };
     for (p, paragraph) in story.paragraphs.iter().enumerate() {
         let Some(table) = &paragraph.table_before else { continue };
         let (x, y) = (table.left(layout.width), layout.tops[p] - table.height());
         let mut placed = crate::print::Placed::default();
-        crate::print::table_cells(&mut placed, (crate::print::Home::Body, p), table, (x, y), metrics);
+        let mut numbers = numbers.after(story.notes_before(p, Some(0)));
+        let page = special(p, 0, crate::document::special::PAGE_NUMBER);
+        numbers.page = page.and_then(|page| page.parse().ok()).unwrap_or(numbers.page);
+        crate::print::table_cells(
+            &mut placed,
+            (crate::print::Home::Body, p),
+            table,
+            (x, y),
+            metrics,
+            numbers,
+        );
         placed.tables.iter().for_each(|t| view.draw_cells(t));
         let mut note = story.notes_before(p, Some(0));
         for l in placed.lines {

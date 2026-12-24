@@ -130,14 +130,13 @@ impl PageView {
                 lines.push(ColumnLine {
                     top: layout.tops[p] - t.height(),
                     height: t.height(),
-                    page_break: paragraph.break_before != Break::None,
+                    break_before: paragraph.break_before,
                     kept: false,
                     notes: range,
                 });
             }
             for (k, line) in layout.paragraphs[p].iter().enumerate() {
-                let page_break =
-                    k == 0 && paragraph.break_before != Break::None && paragraph.table_before.is_none();
+                let starts = k == 0 && paragraph.table_before.is_none();
                 text_lines.push(lines.len());
                 let mut refs = 0;
                 for c in paragraph.text()[line.range.clone()].chars() {
@@ -152,7 +151,7 @@ impl PageView {
                 lines.push(ColumnLine {
                     top: layout.tops[p] + line.top,
                     height: line.height,
-                    page_break,
+                    break_before: if starts { paragraph.break_before } else { Break::None },
                     kept: paragraph.keep,
                     notes: range,
                 });
@@ -256,29 +255,29 @@ impl PageView {
             // Everything as on paper, and how far each column's notes move to the right.
             let mut shifts = Vec::new();
             let mut printed = Placed::default();
+            let number = k + usize::from(doc.numbering.first_page);
             let h = self.band_on(doc, false, k);
             if let Some(story) = doc.headers.get(h) {
-                print::band(&mut printed, Part::Header(h), story, 0.0, header, doc, metrics);
+                print::band(&mut printed, (Part::Header(h), number), story, 0.0, header, doc, metrics);
             }
             let f = self.band_on(doc, true, k);
             if let Some(story) = doc.footers.get(f) {
                 // V2: the footer's lines lie one pixel lower than on paper.
                 let from = self.page_height - footer + 1.0;
-                print::band(&mut printed, Part::Footer(f), story, from, footer, doc, metrics);
+                print::band(&mut printed, (Part::Footer(f), number), story, from, footer, doc, metrics);
             }
             shifts.resize(printed.lines.len(), 0.0);
             for w in self.windows.iter().filter(|w| w.page == k) {
                 let Some(notes_top) = w.notes_top else { continue };
                 let shift = w.column as f64 * self.column_pitch;
-                all.rules.push(Rect {
-                    x: 72.0 + shift,
-                    y: notes_top - RULE_ABOVE_NOTES,
-                    width: 118.0,
-                    height: 1.0,
-                });
                 let mut y = notes_top - top;
-                for part in &w.notes {
-                    let story = StoryLines::new(&doc.footnotes[part.note], doc, metrics);
+                for (k, part) in w.notes.iter().enumerate() {
+                    let story = StoryLines::note(part.note, doc, metrics);
+                    if k == 0 {
+                        // V2b: a whole pixel thick, from 72 to 190.
+                        let rule = story.rule_above(part.lines.start, notes_top, shift);
+                        all.rules.push(Rect { width: rule.width + 0.5, height: 1.0, ..rule });
+                    }
                     let tables = printed.tables.len();
                     for n in part.lines.clone() {
                         story.place(&mut printed, Part::Footnote(part.note), n, y, 0.0);
@@ -298,8 +297,8 @@ impl PageView {
             }
             let page = PrintedPage {
                 shift: 0.0,
-                number: k + usize::from(doc.numbering.first_page),
-                rule: None,
+                number,
+                rules: Vec::new(),
                 lines: printed.lines,
                 boxes: Vec::new(),
             };
@@ -408,7 +407,7 @@ mod tests {
     use crate::units::Twips;
 
     fn column(n: usize) -> Vec<ColumnLine> {
-        (0..n).map(|i| ColumnLine::plain(i as f64 * 16.0, 16.0, false)).collect()
+        (0..n).map(|i| ColumnLine::plain(i as f64 * 16.0, 16.0, Break::None)).collect()
     }
 
     /// V1: 100 lines of 16 points. The first page's first line lies the header and the factor

@@ -33,7 +33,7 @@ A model that fits all of them:
 - **Where pages break.** The main text is one long column, and the breaks lie on a fixed grid in it, 631 points apart. A line goes on the page whose stretch of the grid holds its bottom; a line that crosses a grid line starts the next page. So the breaks do not start afresh at the top of each page's first line: 39 lines (624 points) leave 7 points of a 631-point stretch, and the line that crosses the first grid line starts the second page 7 points above it; after two pages that overhang is 14 points, after three 5, and a page holds 40 lines when the overhang lets them (640 points from 14 points above the grid line ends at 626).
 - **Where the page's text lies on paper.** Each page covers the column from the top of its first line to the top of the next page's first line; the last page covers it to its grid line. That stretch is centred on the paper (792 points), rounded down; with unequal header and footer heights, between them (P4 below). A full page of 39 lines (624) starts at 84, of 40 lines (640) at 76, of 35 lines of 18 points (630) at 81; a single page, whose stretch is the whole 631, at 80; a last page, whose stretch is 631 points plus its overhang, a few points higher (77, 73).
 
-Line heights in this table follow the ruler's line spacing: the default is "at least 16 points", so 9- and 10-point Geneva lines are 16 points apart too, and 14, 18, 24 and 36 point lines 18, 22, 28 and 45 (P3, one run each).
+Line heights in this table follow the ruler's line spacing: the default is "at least 16 points", so 9- and 10-point Geneva lines are 16 points apart too, and 14, 18, 24 and 36 point lines 18, 22, 28 and 45 (P3, one run each). A paragraph is parted wherever the grid falls: no line of it is held back or brought along to keep a first or last line from standing alone (P12 text2, P17 fractimes: a page or column ends with a paragraph's first line; P17 sethf: a page starts with a last line).
 
 Experiment P4 (each variant once) printed the 100-line document with other header and footer heights, written into the file (spec/file-format.md, 0x11e and 0x120):
 
@@ -126,11 +126,22 @@ P15 (each variant once; the last after a first run that did not print) printed 1
 |---|---|
 | lines 37 to 42 kept | 36 (80), 39 (84), 25 (77) |
 | line 39 kept | 39 (84), 39 (84), 22 (73), as without keeps |
-| lines 20 to 70 kept | 19 (80), 51 (from 12 points above the paper's top), 30 (77) |
+| lines 20 to 70 kept | 19 (80), 51 (from 12 points above the paper's top), 30 (80) |
 | lines 1 to 35, a kept paragraph of ten lines, lines 37 to 100 | 35 (80), 39 (84), 35 (77) |
 | the same, the paragraph not kept | 39 (84), 39 (84), 31 (73): the paragraph is parted |
 
-A run of kept paragraphs that does not fit below the page's lines starts a new page, as a page break before it would: the page before ends as a section's last page (80 points down) and the grid starts afresh at the run. A run that fits stays where it is. A run longer than a page is not parted: its 51 lines went on one page, centred, so that the first and last of them lie beyond the paper's edges. The core paginates all this, except what follows such a run: WriteNow put the remaining 30 lines on one page, 77 points down, where a grid going on from the run would give 27 and 3.
+A run of kept paragraphs that does not fit below the page's lines starts a new page, as a page break before it would: the page before ends as a section's last page (80 points down) and the grid starts afresh at the run. A run that fits stays where it is. A run longer than a page is not parted: its 51 lines went on one page, centred, so that the first and last of them lie beyond the paper's edges.
+
+P18 (each variant once) kept other runs of 200 lines. After a run longer than a page the grid starts afresh at the next line:
+
+| Document | Pages: lines (top of the text) |
+|---|---|
+| lines 20 to 70 kept (keepafter) | 19 (80), 51 (-12), 39 (84), 39 (84), 40 (76), 12 (78) |
+| lines 1 to 50 kept (keepfirst) | 50 (-4), 39 (84), 39 (84), 40 (76), 32 (78) |
+| lines 20 to 58 kept, 39 lines (keepexact) | 19 (80), 39 (84), 39 (84), 40 (76), 39 (84), 24 (74) |
+| lines 20 to 59 kept, 40 lines (keepforty) | 19 (80), 40 (76), 39 (84), 39 (84), 40 (76), 23 (78) |
+
+The run of 39 lines (624 points) fits the window of 631 and the grid goes on from it; that of 40 (640) does not, and the page after it holds nothing of the run's overhang. The core paginates all of these.
 
 ## Headers, footers and page numbers (P6)
 
@@ -214,14 +225,52 @@ Experiment P12 (each variant once) set Number of Columns in Page Setup, which br
 
 The core's `print` tests get every line of P12's and P13's printouts, 30 printouts with P6, P7 and P10.
 
-## Open questions
+### Breaks, notes, headers and kept text with columns; what is longer than a page (P18)
 
-- Widows, Keep with next and other rules that may move a line to the next page; a line taller than a page; a column break in a one-column document.
-- A note too long for a whole page. Footnotes, headers and page breaks with columns; Insert Column Break.
-- The Print dialog's own options: Reverse order, Odd Only, Even Only.
-- After a kept run longer than a page, how the following pages are cut (P15 keeplong, once).
-- What the Page Wrap Factor does on screen.
+P18 (each variant once) printed one-line paragraphs of Geneva 12, 100 where nothing else is said, written by WriteThen's writer. "|" parts columns:
+
+| Document | Pages: lines (top of the text in points from the paper's top) |
+|---|---|
+| 40 lines, one column, a column break before line 11 (colone) | 10 (80); 30 (80) |
+| two columns, a column break before line 11 (coltwo) | 10 \| 39 (80); 39 \| 12 (73) |
+| two columns, column breaks before lines 11, 21 and 31 (colthree) | 10 \| 10 (80); 10 \| 39 (80); 31 (77) |
+| 60 lines, two columns, a column break before line 50 (collast) | 39 \| 10 (77); 11 (80) |
+| two columns, a page break before line 11 (pagetwo) | 10 (80); 39 \| 39 (84); 12 (73) |
+| two columns, a page break before line 50 (pagelast) | 39 \| 10 (77); 39 \| 12 (77) |
+| three columns, a column break before line 11, a page break before 21 (colpage) | 10 \| 10 (80); 39 \| 39 \| 2 (73) |
+| two columns, a note on lines 10 and 50 (note) | 38 and note 1 \| 38 and note 2 (79); 24 (77) |
+| two columns, a note of five paragraphs on line 45 (notelast) | 39 \| 34 and the note (79); 27 (75) |
+| two columns, a note of 30 paragraphs on line 10 (notelong) | 10 and 29 of the note \| 38 and its last (79); 40 \| 12 (76) |
+| two columns, a note on line 10, one of 20 paragraphs on line 50 (notes) | 38 and note 1 \| 19 and note 2 (79); 39 \| 4 (74) |
+| two columns, a header and a footer (bands) | 39 \| 39 (84); 22 (73) |
+| two columns, lines 37 to 42 kept (keep) | 36 \| 39 (80); 25 (77) |
+| a note of 120 paragraphs on line 10 (huge) | 10 and 29 of the note (79); 39 of it (84); 40 of it (76); 27 and its last 12 (81); 39 (84); 24 (73) |
+| 10 lines, a note of 80 paragraphs on the last (hugelast) | 10 and 29 of the note (79); 39 of it (84); its last 12 (300) |
+| 20 lines, the same on line 10, a page break before line 11 (hugebreak, twice) | the same three pages and an empty one: lines 11 to 20 are not printed |
+| three columns, a note on line 10 (notethree) | 36, line 10 being two, and the note in three \| 39 \| 26 (75) |
+| line 10 of 700 points, more than a page's window (tall) | 9; 27; 39; 25 |
+| the same of 900 points, more than the paper (taller) | 9; 14; 40; 37 |
+
+- A column break goes on at the top of the next column, a page break at that of the next page's first column; both end a section and start the grid afresh. In the last column, and in a document of one column, a column break starts a new page.
+- All that holds for a page holds for a column: a note goes at the foot of the column its reference is in, a kept run that does not fit goes to the next column, and what does not fit of a long note goes to the foot of the next column.
+- A note is laid out in the column's width, not the paper's, and so it is in Footnote View (notethree: columns of 204 points).
+- Each column with notes has a rule of its own. It starts where its first note line starts, a first-line indent counted, and is a quarter of the width between that line's margins long, rounded down, and half a point: 82.5 points with columns of 306 points and an inch of margin, 117.5 with one column of 612; with a note's ruler from 2 to 5 inches it starts there and is 54.5 long (noteruled), with first lines from 1.5 inches there and 63.5 (notefirst).
+- In a column that is spread to the height of the page's tallest, the notes' lines and the gap above them are spread along with the text's (notelong).
+- Headers and footers are as with one column: across the paper, once a page.
+- A note that fills the pages after its reference has them alone: the text goes on below the note's end. With no text left, the last page is centred on the note's lines (hugelast). Text behind a page break after such a note is lost to WriteNow: the window's last page is as empty as the paper, though the text is in the document (hugebreak); WriteThen shows and prints it. WriteNow draws the rule on such pages through the note's first line, 8 points lower than above notes with text on the page; WriteThen keeps it above the line.
+- A line taller than a page has the top of a page, and the lines below it follow as far as the grid it leaves lets them. What lies beyond the paper is not printed.
+
+The core's `print` tests get every line and rule of these, but for the rule of the pages with a note alone and the text of hugebreak that WriteNow leaves out.
+
+### The room of numbers (P18 notewidths and notenarrow, P19)
+
+Documents in Geneva 12 whose paragraphs' rulers grow or shrink by a point from line to line show where lines with a number in them break (each variant once: 24 references, 24 notes both ways, 26 page numbers from page 1 and from page 98).
+
+- For breaking lines a footnote reference, a note's number and a page number have room for three digits, whatever the number: a line that ends in one goes to the next line when the text and three digits do not fit, with "9" as with "10" and "98".
+- Placed, a number has the width of its own digits: the text goes on right behind them, and a right-aligned or centred line stands where the text with that number does (refplaces, pages).
+- Numbers of four digits were not tried; the core gives them their own width for both.
 
 ## Left out
 
+- The Print dialog's Reverse order, Odd Only and Even Only: they choose among pages that are made already, and the system's Print dialog, which WriteThen shows, has its own.
 - Whether another printer driver (ImageWriter, StyleWriter) changes the 7 points beyond the Page Wrap Factor: there are no such printers any more.

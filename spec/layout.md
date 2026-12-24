@@ -56,6 +56,7 @@ The widths are lab data read from the System's fonts (`harness/fontmetrics`) and
 - Nor does it break after or before any other sign: L17 (signs, wide) has 60 signs inside a word that crosses the margin, brackets, quotes, stops, a question mark and an ellipsis among them, and only the hyphen and the em dash let the line break.
 - A word longer than a whole line goes to a line of its own and is broken after the last character that fits: "Start " stays alone on the first line, then 66 of the 90 x's (462 pixels; a 67th would make 469), then the rest of the word and the text after it.
 - Justified text breaks into the same lines as left-aligned text (L2, Geneva 12).
+- A note's number, a footnote reference and a page number have room for three digits where the line breaks, whatever their own number, and their own width where they are placed ([printing.md](printing.md), P18 and P19).
 
 ### Soft hyphens
 

@@ -185,7 +185,7 @@ public struct Printed: Decodable {
 
     public struct Page: Decodable {
         public let number: Int
-        public let rule: Rect?
+        public let rules: [Rect]
         public let lines: [Line]
         public let boxes: [Box]
     }

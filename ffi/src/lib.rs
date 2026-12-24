@@ -2343,11 +2343,11 @@ fn cell_box_json(b: &print::CellBox) -> String {
     )
 }
 
-/// The printed pages as JSON: `{"paper":[width,height],"scale":100,"pages":[{"number":1,"rule":
-/// null or {"x":…,"y":…,"width":…,"height":…},"lines":[…],"boxes":[…]}]}`, lines as in
+/// The printed pages as JSON: `{"paper":[width,height],"scale":100,"pages":[{"number":1,"rules":
+/// [{"x":…,"y":…,"width":…,"height":…},…],"lines":[…],"boxes":[…]}]}`, lines as in
 /// `wt_view_json` with `top` in points from the paper's top edge and x from its left edge. The
-/// page is to be printed at `scale` percent (Page Setup's Reduce or Enlarge). The rule is the
-/// footnote rule. The boxes are table cells,
+/// page is to be printed at `scale` percent (Page Setup's Reduce or Enlarge). The rules are
+/// those above the footnotes. The boxes are table cells,
 /// `{"x":…,"y":…,"width":…,"height":…,"fill":[r,g,b],"rules":[…],"dotted":[…]}`: cell by cell,
 /// fill the rectangle, then draw its lines, rectangles as in `wt_view_json`: the rules black,
 /// the dotted ones black for a point, white for a point and so on, from their start
@@ -2373,14 +2373,12 @@ pub unsafe extern "C" fn wt_print_json(session: *mut WtSession) -> *mut c_char {
                     line_json(l.top, l.height, l.baseline, &pieces, pictures)
                 })
                 .collect();
-            let rule = page.rule.map_or("null".to_owned(), |y| {
-                format!(r#"{{"x":{},"y":{y},"width":117.5,"height":0.5}}"#, 72.0 + page.shift)
-            });
+            let rules: Vec<String> = page.rules.iter().map(rect_json).collect();
             let boxes: Vec<String> = page.boxes.iter().map(cell_box_json).collect();
             format!(
-                r#"{{"number":{},"rule":{},"lines":[{}],"boxes":[{}]}}"#,
+                r#"{{"number":{},"rules":[{}],"lines":[{}],"boxes":[{}]}}"#,
                 page.number,
-                rule,
+                rules.join(","),
                 lines.join(","),
                 boxes.join(",")
             )
@@ -2963,7 +2961,7 @@ mod tests {
             let printed = take(wt_print_json(s));
             assert!(
                 printed.starts_with(
-                    r#"{"paper":[612,792],"scale":100,"pages":[{"number":1,"rule":null,"lines":["#
+                    r#"{"paper":[612,792],"scale":100,"pages":[{"number":1,"rules":[],"lines":["#
                 ),
                 "{printed}"
             );
@@ -3220,7 +3218,8 @@ mod tests {
             assert_eq!(wt_chosen_cells(s), 1);
             wt_table_borders(s, [-1, -1, -1, 5, -1, -1].as_ptr());
             let json = take(wt_print_json(s));
-            let fifth = json.split(r#""rules":["#).nth(5).unwrap().split(']').next().unwrap();
+            // The first are the page's, above its notes.
+            let fifth = json.split(r#""rules":["#).nth(6).unwrap().split(']').next().unwrap();
             assert_eq!(fifth.matches(r#"{"x""#).count(), 5, "{json}");
             let mut len = 0;
             let bytes = wt_save(s, &mut len);

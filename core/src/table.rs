@@ -3,7 +3,7 @@
 
 use crate::document::{Break, Cell, CellFormat, CellRect, Paragraph, Story, Table};
 use crate::format::{CharFormat, ParaFormat, Rgb};
-use crate::layout::Metrics;
+use crate::layout::{Metrics, Numbers};
 use crate::navigate::Layout;
 use crate::units::Twips;
 
@@ -153,9 +153,9 @@ pub fn fill(table: &mut Table, columns: usize, rows: Vec<Vec<Paragraph>>, empty:
 }
 
 /// A cell's text laid out in its box: positions from the box's top left corner, which lies
-/// [`INSET`] inside the cell.
-pub fn cell_layout(cell: &Cell, metrics: &dyn Metrics) -> Layout {
-    Layout::new(&cell.story, metrics, text_width(cell))
+/// [`INSET`] inside the cell; with the numbers its first paragraph shows.
+pub fn cell_layout(cell: &Cell, metrics: &dyn Metrics, numbers: Numbers) -> Layout {
+    Layout::numbered(&cell.story, metrics, text_width(cell), numbers)
 }
 
 /// The width a cell's text is laid out in.
@@ -166,7 +166,8 @@ pub fn text_width(cell: &Cell) -> Twips {
 /// What each cell's text needs from the cell's top line to its bottom line: its own height and
 /// 2·[`INSET`], less the shared line (T1 cellret: a cell of two 16-point lines is 38 points high).
 pub fn needs(table: &Table, metrics: &dyn Metrics) -> Vec<i32> {
-    let need = |c: &Cell| (cell_layout(c, metrics).height() + 2.0 * INSET).round() as i32 - 1;
+    let need =
+        |c: &Cell| (cell_layout(c, metrics, Numbers::default()).height() + 2.0 * INSET).round() as i32 - 1;
     table.cells.iter().map(need).collect()
 }
 
@@ -692,7 +693,7 @@ mod tests {
         let doc = crate::wn::read(&data).unwrap();
         let theirs = doc.body.paragraphs.iter().find_map(|p| p.table_before.as_deref()).unwrap();
         let cell = &theirs.cells[1];
-        let layout = cell_layout(cell, &metrics);
+        let layout = cell_layout(cell, &metrics, Numbers::default());
         let text = cell.story.paragraphs[0].text();
         let lines: Vec<&str> =
             layout.paragraphs[0].iter().map(|l| text[l.range.clone()].trim_end()).collect();

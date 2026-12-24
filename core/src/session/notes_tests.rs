@@ -386,3 +386,65 @@ fn go_to_page_by_number() {
     s.show_page(2);
     assert_eq!((s.scroll, s.next_page()), (tops[2], 7));
 }
+
+/// What follows a number stands behind its last digit; where the line breaks it has room for three (P19).
+#[test]
+fn numbers_of_two_digits() {
+    let x_of = |s: &S, text: &str| {
+        let view = s.view();
+        let found = view.lines.iter().flat_map(|l| &l.pieces).find(|p| p.text == text);
+        found.unwrap_or_else(|| panic!("no {text:?}")).x
+    };
+    let mut s = Session::new(Tens);
+    for i in 1..=10 {
+        s.type_text("a");
+        s.insert_footnote().unwrap();
+        s.type_text(&format!("note {i}"));
+        s.show(ViewKind::Document);
+    }
+    s.type_text("b");
+    assert_eq!(x_of(&s, "b"), 72.0 + 19.0 * 10.0 + 20.0);
+    assert_eq!(s.view().caret.unwrap().x, 72.0 + 19.0 * 10.0 + 30.0);
+    let printed = crate::print::print(&s.document(), &Tens);
+    assert_eq!(printed[0].lines[0].edges.last().unwrap().1, 72.0 + 19.0 * 10.0 + 30.0);
+    s.show(ViewKind::Footnotes);
+    assert_eq!((x_of(&s, "note 9"), x_of(&s, "note 10")), (82.0, 92.0));
+
+    // 468 points: 44 characters and the number.
+    for (letters, lines) in [(21, 1), (22, 2)] {
+        let mut s = Session::new(Tens);
+        s.type_text(&format!("{} {}", "a".repeat(21), "b".repeat(letters)));
+        s.insert_footnote().unwrap();
+        s.show(ViewKind::Document);
+        assert_eq!(s.view().lines.len(), lines, "{letters}");
+    }
+
+    // In the main text, on page 10.
+    let mut s = Session::new(Tens);
+    s.rest.numbering.first_page = 9;
+    s.insert_special(special::PAGE_NUMBER);
+    s.type_text("a");
+    s.insert_break(Break::Page);
+    s.insert_special(special::PAGE_NUMBER);
+    s.type_text("b");
+    assert_eq!((x_of(&s, "9a"), x_of(&s, "10b")), (72.0, 72.0));
+    assert_eq!(s.view().caret.unwrap().x, 102.0);
+    let printed = crate::print::print(&s.document(), &Tens);
+    let ends: Vec<f64> = printed.iter().map(|p| p.lines[0].edges.last().unwrap().1).collect();
+    assert_eq!(ends, [92.0, 102.0]);
+
+    // In a cell there, a document's eleventh note.
+    s.rest.numbering.first_note = 11;
+    s.insert_table_with(1, 2, 1);
+    s.insert_special(special::PAGE_NUMBER);
+    s.type_text("c");
+    let caret = s.view().caret.unwrap().x;
+    assert_eq!(caret, x_of(&s, "10c") + 30.0);
+    s.insert_footnote().unwrap();
+    s.show(ViewKind::Document);
+    s.type_text("d");
+    assert_eq!(s.view().caret.unwrap().x, caret + 30.0);
+    let printed = crate::print::print(&s.document(), &Tens);
+    let cell = printed[1].lines.iter().find(|l| matches!(l.part, crate::print::Part::Cell(_, _, 0))).unwrap();
+    assert_eq!(cell.edges.last().unwrap().1, caret + 30.0);
+}

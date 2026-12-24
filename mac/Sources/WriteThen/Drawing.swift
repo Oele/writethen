@@ -60,7 +60,7 @@ struct Drawing {
         }
         page.lines.forEach(draw)
         context.setFillColor(Self.black)
-        if let rule = page.rule { context.fill(rule.cg) }
+        page.rules.forEach { context.fill($0.cg) }
     }
 
     // MARK: Lines

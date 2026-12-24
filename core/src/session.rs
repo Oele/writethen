@@ -15,7 +15,7 @@ use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind, Underline, VerticalPosition,
 };
 use crate::graphic::{Graphic, Handle, HorizontalLine};
-use crate::layout::{Frame, Line, Metrics, Widths, lay_out};
+use crate::layout::{Frame, Line, Metrics, Numbers, Widths, lay_out_in};
 use crate::navigate::{self, Click, Layout, Move, Selection, Unit};
 use crate::place::WindowPlace;
 use crate::print::{Home, Part};
@@ -489,17 +489,22 @@ struct Shows {
 }
 
 type Lines = Arc<Vec<Line>>;
+type Numbered = Vec<(Numbers, Lines)>;
 
-/// The lines paragraphs were laid out in, by the width and whether page numbers are icons.
+/// The lines paragraphs were laid out in, by the width and whether page numbers are icons; those that
+/// show numbers, with each set of them.
 #[derive(Default)]
 struct Laid {
     shows: Shows,
-    lines: HashMap<(Twips, bool), HashMap<Paragraph, Lines>>,
+    lines: HashMap<(Twips, bool), HashMap<Paragraph, Numbered>>,
 }
 
 /// How many paragraphs' lines are kept before they are all forgotten: more than any but the
 /// longest documents have.
 const LAID: usize = 20_000;
+
+/// With how many sets of numbers the lines of one are kept: paragraphs may be alike.
+const SETS: usize = 64;
 
 struct UndoStep {
     /// What the Edit menu calls it: "Typing", "Style Change", "Cut", "Paste".
@@ -685,7 +690,7 @@ impl<M: Metrics> Session<M> {
             let doc = self.document();
             let tall = |stories: &[Story]| -> f64 {
                 let lines = |s: &Story| {
-                    crate::print::StoryLines::new(s, &doc, &self.metrics).heights().iter().sum::<f64>()
+                    crate::print::StoryLines::band(s, 1, &doc, &self.metrics).heights().iter().sum::<f64>()
                 };
                 stories.iter().map(lines).fold(0.0, f64::max)
             };
@@ -3162,6 +3167,7 @@ impl<M: Metrics> Session<M> {
                 let r = story.paragraphs[p].table_before.as_ref().expect("a table").cells[c].rect;
                 Twips::points(i32::from(r.right - r.left) - 2 * crate::table::INSET as i32)
             }
+            Part::Footnote(_) => self.paper.column_width(),
             _ => self.paper.width,
         }
     }
@@ -3818,12 +3824,10 @@ impl<M: Metrics> Session<M> {
         let whole = (!matches!(part, Part::Cell(..))).then(|| self.now(part.home()));
         let story = whole.as_deref().unwrap_or_else(|| self.story_of(part));
         let width = self.width_of(part);
-        let unnumbered = crate::layout::Unnumbered(&self.metrics);
-        let metrics: &dyn Metrics = if self.rest.numbering.auto_notes { &self.metrics } else { &unnumbered };
         let (date, time) = (self.clock.date_text(), self.clock.time_text());
         let page_icons = !part.in_main_text();
         let shown = crate::layout::Shown {
-            metrics,
+            metrics: &self.metrics,
             markers: self.show_markers,
             page_icons,
             date: &date,
@@ -3837,19 +3841,69 @@ impl<M: Metrics> Session<M> {
             date: date.clone(),
             time: time.clone(),
         };
+        let numbers = self.numbers_at(part);
         let mut laid = self.laid.borrow_mut();
         if laid.shows != shows || laid.lines.values().map(HashMap::len).sum::<usize>() > LAID {
             *laid = Laid { shows, lines: HashMap::new() };
         }
         let known = laid.lines.entry((width, page_icons)).or_default();
-        Layout::of(story, width, |p| {
-            if let Some(lines) = known.get(p) {
+        let mut layout = Layout::of(story, width, numbers, |p, numbers| {
+            let numbers = if Numbers::shown_in(p.text()) { *numbers } else { Numbers::default() };
+            let same = |laid: &&(Numbers, Lines)| laid.0 == numbers;
+            if let Some((_, lines)) = known.get(p).and_then(|laid| laid.iter().find(same)) {
                 return lines.clone();
             }
-            let lines = Arc::new(lay_out(p, &shown, &Frame::new(&p.format, width)));
-            known.insert(p.clone(), lines.clone());
+            let lines = Arc::new(lay_out_in(p, &shown, &Frame::new(&p.format, width), &numbers));
+            let laid = known.entry(p.clone()).or_default();
+            if laid.len() >= SETS {
+                laid.clear();
+            }
+            laid.push((numbers, lines.clone()));
             lines
-        })
+        });
+        drop(laid);
+        if part == Part::Body && !self.show_markers {
+            self.number_pages(&mut layout, &shown);
+        }
+        layout
+    }
+
+    /// The numbers a story's first paragraph shows. The page is that at the document's start, but for a
+    /// cell's text that shows it.
+    fn numbers_at(&self, part: Part) -> Numbers {
+        let mut numbers = Numbers::of(&self.rest.numbering);
+        match (part, part.home()) {
+            (Part::Cell(_, p, c), Home::Body) => {
+                if self.story_of(part).paragraphs.iter().any(|p| p.text().contains(special::PAGE_NUMBER)) {
+                    let before = self.layout_of(Part::Body).paragraphs[..p].iter().map(|l| l.len()).sum();
+                    numbers.page += self.page_view().page_of_line(before);
+                }
+                numbers.after(self.story_at(Home::Body).notes_before(p, Some(c)))
+            }
+            (_, Home::Footnote(i)) => Numbers { note: numbers.note + i, ..numbers },
+            _ => numbers,
+        }
+    }
+
+    /// Moves what stands behind page numbers in the main text by the digits of the page it is on.
+    fn number_pages(&self, layout: &mut Layout, metrics: &dyn Metrics) {
+        let shows = |p: &Paragraph| p.text().contains(special::PAGE_NUMBER);
+        if !self.now(Home::Body).paragraphs.iter().any(shows) {
+            return;
+        }
+        let doc = self.document();
+        let notes = crate::print::note_heights(&doc, &self.metrics);
+        let view = PageView::of_layout(&doc.body, layout, &self.paper, &notes);
+        let mut n = 0;
+        for (p, lines) in layout.paragraphs.iter_mut().enumerate() {
+            for l in 0..lines.len() {
+                let page = view.page_of_line(n) + usize::from(self.rest.numbering.first_page);
+                if let Some(line) = crate::print::on_page(&doc, p, &lines[l], page, metrics) {
+                    Arc::make_mut(lines)[l] = line;
+                }
+                n += 1;
+            }
+        }
     }
 
     /// View ▸ Show Markers or Hide Markers (⌘Y; MK1).
@@ -4489,7 +4543,7 @@ impl<M: Metrics> Session<M> {
                 special::HEADER | special::FOOTER => Some(String::new()),
                 _ => None,
             },
-            Some(&self.metrics),
+            Some((&self.metrics, Numbers::of(&self.rest.numbering))),
         );
         if !in_cell && self.takes_mark() {
             view.take_mark(&layout, &selection);
@@ -4573,7 +4627,7 @@ impl<M: Metrics> Session<M> {
         let cell = &table.cells[c];
         let x = left + f64::from(cell.rect.left) + crate::table::INSET;
         let y = top + f64::from(cell.rect.top) + crate::table::INSET;
-        let text = crate::table::cell_layout(cell, &self.metrics);
+        let text = crate::table::cell_layout(cell, &self.metrics, self.numbers_at(self.target));
         let mut inner = crate::view::view(&cell.story, &text, &self.selection);
         if self.takes_mark() {
             inner.take_mark(&text, &self.selection);
@@ -5480,7 +5534,7 @@ impl<M: Metrics> Session<M> {
                     special::HEADER | special::FOOTER => Some(String::new()),
                     _ => None,
                 },
-                Some(&self.metrics),
+                Some((&self.metrics, self.numbers_at(part))),
             );
             if in_cell {
                 self.cell_selection(&mut view, story, &layout);

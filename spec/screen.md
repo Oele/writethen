@@ -132,7 +132,7 @@ The core's `preview` module places the pages for a room of any size. On the lab'
 
 ## Columns
 
-With two or three columns (P12, once each) the window shows a page's columns side by side, each its column's width (306 or 204 pixels) right of the one before, and each column's window placed as a page's is: the second column's first line, 7 points above its grid line, lay at 82 below the page's top, the third's at 75. On screen the columns are not spread to one height as on paper.
+With two or three columns (P12, once each) the window shows a page's columns side by side, each its column's width (306 or 204 pixels) right of the one before, and each column's window placed as a page's is: the second column's first line, 7 points above its grid line, lay at 82 below the page's top, the third's at 75. On screen the columns are not spread to one height as on paper. After a column break the grid starts afresh, so the columns beside it start at the same height; with a note on the tenth line the second column starts 3 pixels higher than the first, as its first line does above the grid line (P18 coltwo, colpage, note).
 
 ## Style pop-ups (ST1, ST2, ST11)
 

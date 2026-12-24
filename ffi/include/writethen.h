@@ -178,10 +178,10 @@ void wt_ruler_spacing(WtSession *session, double points, uint32_t key);
 void wt_ruler_space_by(WtSession *session, int32_t by, uint32_t key, bool going_on);
 void wt_ruler_fixed(WtSession *session, bool fixed, uint32_t key);
 
-/* The printed pages as JSON: {"paper":[w,h],"scale":100,"pages":[{"number":1,"rule":null or
-   {"x","y","width","height"},"lines":[...],"boxes":[...]}]}, lines as in wt_view_json, in points
-   from the paper's top and left edges, to be printed at `scale` percent; the rule is the footnote
-   rule; free with wt_string_free. Date and time fields print the clock's time: call wt_set_clock first.
+/* The printed pages as JSON: {"paper":[w,h],"scale":100,"pages":[{"number":1,
+   "rules":[{"x","y","width","height"},...],"lines":[...],"boxes":[...]}]}, lines as in wt_view_json,
+   in points from the paper's top and left edges, to be printed at `scale` percent; the rules are those
+   above the footnotes; free with wt_string_free. Date and time fields print the clock's time: call wt_set_clock first.
    Boxes are table cells, {"x","y","width","height","fill":[r,g,b],"rules":[...],"dotted":[...]}:
    cell by cell, fill the rectangle, then draw its lines, {"x","y","width","height"} each: the
    rules black, the dotted ones black for a point, white for a point and so on, from their

@@ -11,7 +11,7 @@
 
 use std::ops::Range;
 
-use crate::document::Paper;
+use crate::document::{Break, Paper};
 
 /// The window is the Page Wrap Factor and this much shorter than the room between header and
 /// footer (P4: the same with headers and footers of 30, 65 and 108 points; P8: on other paper,
@@ -88,7 +88,7 @@ pub struct Page {
     /// The paper's top edge to the top of the stretch, in points; the same for all the
     /// columns of a page.
     pub top: f64,
-    /// The paper's top edge to the top of the first footnote, when the page has notes.
+    /// The paper's top edge to the top of the first footnote, when the page has notes, without the spread.
     pub notes_top: Option<f64>,
     /// The window's stretch: its text from its first line's top to the next window's (or to
     /// its grid line), and its notes.
@@ -106,19 +106,25 @@ impl Page {
     }
 
     /// Where the window's line `i` (an index into the lines given to [`paginate`]), whose top
-    /// lies at `y` in the column, is printed. The spread goes into the gaps between the lines,
-    /// evenly, the last gaps one point more where it does not divide (P13: 30 points over 21
-    /// gaps gave 12 gaps of one point and the last 9 of two).
+    /// lies at `y` in the column, is printed, the spread included.
     pub fn line_y(&self, i: usize, y: f64) -> f64 {
-        let gaps = self.lines.len().saturating_sub(1);
-        let before = i.saturating_sub(self.lines.start).min(gaps);
+        self.paper_y(y) + self.spread_before(i.saturating_sub(self.lines.start))
+    }
+
+    /// How far the spread moves the window's `n`th line down, its notes' lines counted on after its
+    /// text's. It goes into the gaps between the lines, evenly, the last gaps one point more where it does
+    /// not divide (P13: 30 points over 21 gaps gave 12 gaps of one point and the last 9 of two; P18
+    /// notelong: the gap above the notes is one of them).
+    pub fn spread_before(&self, n: usize) -> f64 {
+        let notes: usize = self.notes.iter().map(|part| part.lines.len()).sum();
+        let gaps = (self.lines.len() + notes).saturating_sub(1);
         if gaps == 0 || self.spread <= 0.0 {
-            return self.paper_y(y);
+            return 0.0;
         }
         let spread = self.spread.round() as usize;
         let (each, more) = (spread / gaps, spread % gaps);
-        let extra = each * before + before.saturating_sub(gaps - more);
-        self.paper_y(y) + extra as f64
+        let n = n.min(gaps);
+        (each * n + n.saturating_sub(gaps - more)) as f64
     }
 }
 
@@ -127,8 +133,8 @@ impl Page {
 pub struct ColumnLine {
     pub top: f64,
     pub height: f64,
-    /// The line starts its paragraph, which has a page break before it.
-    pub page_break: bool,
+    /// The break before the line's paragraph, if the line starts it.
+    pub break_before: Break,
     /// The line's paragraph is kept on one page (Keep on Same Page); kept lines next to each
     /// other are one run.
     pub kept: bool,
@@ -138,8 +144,8 @@ pub struct ColumnLine {
 
 impl ColumnLine {
     /// A line without footnote references.
-    pub fn plain(top: f64, height: f64, page_break: bool) -> ColumnLine {
-        ColumnLine { top, height, page_break, kept: false, notes: 0..0 }
+    pub fn plain(top: f64, height: f64, break_before: Break) -> ColumnLine {
+        ColumnLine { top, height, break_before, kept: false, notes: 0..0 }
     }
 }
 
@@ -148,7 +154,8 @@ impl ColumnLine {
 ///
 /// With several columns (P12, P13), each column of a page is a window: the text runs from one
 /// column to the next and then to the next page. The page's stretch is its tallest column's,
-/// all its columns start at its top, and each shorter column is spread to its height.
+/// all its columns start at its top, and each shorter column is spread to its height. A column
+/// break goes on in the next column, a page break on the next page (P18).
 ///
 /// A page break starts the grid afresh at the line after it, and the page before it ends as a
 /// document's last page does (P5). Footnotes go at the foot of the page that has their
@@ -165,29 +172,41 @@ pub fn paginate(lines: &[ColumnLine], notes: &[Vec<f64>], frame: &PageFrame) -> 
     let mut pages: Vec<Page> = Vec::new();
     let mut from = 0;
     loop {
-        let next = (from + 1..lines.len()).find(|&i| lines[i].page_break).unwrap_or(lines.len());
+        let breaks = |i: usize| lines[i].break_before != Break::None;
+        let next = (from + 1..lines.len()).find(|&i| breaks(i)).unwrap_or(lines.len());
+        // The section starts a page, or a column of the one before; its windows fill the columns in turn.
+        let on_new_page = lines.get(from).is_none_or(|l| l.break_before == Break::Page);
+        let (mut page, mut column) = match pages.last() {
+            None => (0, 0),
+            Some(last) if on_new_page => (last.page + 1, 0),
+            Some(last) => (last.page, last.column + 1),
+        };
         let mut windows = Vec::new();
-        // A kept run that does not fit ends the section early, as a page break before it would.
+        // A kept run that does not fit ends the section early, as a break before it would.
         let to = section(lines, from..next, notes, frame, &mut windows).unwrap_or(next);
-        // The section starts a page; its windows fill the page's columns in turn.
-        let first_page = pages.last().map_or(0, |p| p.page + 1);
-        for (k, group) in windows.chunks_mut(frame.columns).enumerate() {
-            let top = group.iter().map(|w| w.top).fold(f64::INFINITY, f64::min);
-            let stretch = group.iter().map(|w| w.stretch).fold(0.0, f64::max);
-            for (column, window) in group.iter_mut().enumerate() {
-                window.page = first_page + k;
-                window.column = column;
-                window.notes_top = window.notes_top.map(|y| y - window.top + top);
-                window.top = top;
-                window.spread = stretch - window.stretch;
+        for window in &mut windows {
+            if column == frame.columns {
+                (page, column) = (page + 1, 0);
             }
+            (window.page, window.column) = (page, column);
+            column += 1;
         }
-        pages.extend(windows);
+        pages.append(&mut windows);
         if to >= lines.len() {
-            return pages;
+            break;
         }
         from = to;
     }
+    for columns in pages.chunk_by_mut(|a, b| a.page == b.page) {
+        let top = columns.iter().map(|w| w.top).fold(f64::INFINITY, f64::min);
+        let stretch = columns.iter().map(|w| w.stretch).fold(0.0, f64::max);
+        for window in columns {
+            window.spread = stretch - window.stretch;
+            window.notes_top = window.notes_top.map(|y| y - window.top + top);
+            window.top = top;
+        }
+    }
+    pages
 }
 
 /// A page being filled.
@@ -218,6 +237,19 @@ impl Open {
         to
     }
 
+    /// Puts what waits from the pages before on this one first, as long as it fits above `limit`; the rest
+    /// waits on.
+    fn place_waiting(&mut self, pending: &mut Vec<(usize, usize)>, heights: &[Vec<f64>], limit: f64) {
+        while let Some(&(n, from)) = pending.first() {
+            let to = self.place(n, from, &heights[n], limit);
+            if to < heights[n].len() {
+                pending[0].1 = to;
+                break;
+            }
+            pending.remove(0);
+        }
+    }
+
     /// Lists the lines `lines` of `note` among the page's notes; their height is the caller's.
     fn add(&mut self, note: usize, lines: Range<usize>) {
         if lines.is_empty() {
@@ -231,12 +263,13 @@ impl Open {
     }
 }
 
-/// The pages of the lines from one page break to the next. A run of kept lines that does not
+/// The windows of the lines from one break to the next. A run of kept lines that does not
 /// fit below the page's lines starts a new page as a page break before it would, the grid
 /// starting afresh (P15: lines 37 to 42 of 100 kept, and a kept paragraph of ten lines from
 /// line 36); the section then ends before it, and the run's first line is returned. The lines
 /// of a run are never parted: a run longer than a page is printed on one page, beyond its
-/// edges (P15 keeplong).
+/// edges, and the grid starts afresh at the line after it (P15 keeplong, P18 keepafter); the
+/// section ends there too.
 fn section(
     lines: &[ColumnLine],
     range: Range<usize>,
@@ -251,7 +284,11 @@ fn section(
     // Notes, or their ends, waiting for the next page: the note and its first line left.
     let mut pending: Vec<(usize, usize)> = Vec::new();
     let finish = |page: &Open, last: usize, end: f64, out: &mut Vec<Page>| {
-        let foot = if page.references || !page.notes.is_empty() { NOTES_GAP + page.used } else { 0.0 };
+        let gap = if page.references || !page.notes.is_empty() { NOTES_GAP } else { 0.0 };
+        let foot = if page.first == last { page.used } else { gap + page.used };
+        // On a last page of its own what is left of a note is all there is (P18 hugelast).
+        let alone = page.first == last && !page.notes.is_empty();
+        let end = if alone { page.start } else { end };
         let stretch = end - page.start + foot;
         let top = (frame.middle() - stretch / 2.0).floor();
         let notes_top = (!page.notes.is_empty()).then_some(top + stretch - page.used);
@@ -270,30 +307,31 @@ fn section(
     };
     let mut stop = None;
     for i in range.clone() {
+        if stop == Some(i) {
+            break;
+        }
         let line = &lines[i];
         let bottom = line.top + line.height;
         let in_run = line.kept && i > range.start && lines[i - 1].kept;
-        if line.kept && !in_run && i > page.first {
+        if line.kept && !in_run {
             let end = (i..range.end).find(|&j| !lines[j].kept).unwrap_or(range.end);
-            if lines[end - 1].top + lines[end - 1].height > boundary - page.used {
+            let below = lines[end - 1].top + lines[end - 1].height;
+            if below > boundary - page.used && i > page.first {
                 stop = Some(i);
                 break;
             }
+            if below > boundary && end > i + 1 {
+                boundary = below;
+                stop = (end < range.end).then_some(end);
+            }
         }
-        if bottom > boundary - page.used && i > page.first && !in_run {
+        // A page whose notes leave no room for the line has them alone (P18 huge).
+        while bottom > boundary - page.used && (i > page.first || !page.notes.is_empty()) && !in_run {
             finish(&page, i, line.top, out);
             let grid = boundary - page.used;
             boundary += window - page.used;
             page = Open::new(i, line.top, grid);
-            // What waits goes first, as far as it fits below the page's first line.
-            while let Some(&(n, from)) = pending.first() {
-                let to = page.place(n, from, &heights[n], boundary - bottom);
-                if to < heights[n].len() {
-                    pending[0].1 = to;
-                    break;
-                }
-                pending.remove(0);
-            }
+            page.place_waiting(&mut pending, heights, boundary - line.top);
         }
         if i == page.first {
             while bottom > boundary - page.used {
@@ -308,13 +346,24 @@ fn section(
             }
         }
     }
-    // Notes that fitted nowhere go on the section's last page (untested).
-    for (n, from) in pending {
-        let rest = from..heights[n].len();
-        page.used += heights[n][rest.clone()].iter().sum::<f64>();
-        page.add(n, rest);
+    // What is left of the notes goes on on pages of its own.
+    let last = stop.unwrap_or(range.end);
+    while !pending.is_empty() {
+        let below = lines[last - 1].top + lines[last - 1].height;
+        finish(&page, last, below, out);
+        let grid = boundary - page.used;
+        boundary += window - page.used;
+        page = Open::new(last, below, grid);
+        page.place_waiting(&mut pending, heights, boundary - below);
+        if page.notes.is_empty() {
+            // A note's line taller than a page.
+            for (n, from) in pending.drain(..) {
+                page.add(n, from..heights[n].len());
+                page.used += heights[n][from..].iter().sum::<f64>();
+            }
+        }
     }
-    finish(&page, stop.unwrap_or(range.end), boundary - page.used, out);
+    finish(&page, last, boundary - page.used, out);
     stop
 }
 
@@ -326,7 +375,7 @@ mod tests {
         PageFrame { paper_height: 792.0, header: 65.0, footer: 65.0, wrap: 24.0, columns: 1 };
 
     fn column(n: usize, h: f64) -> Vec<ColumnLine> {
-        (0..n).map(|i| ColumnLine::plain(i as f64 * h, h, false)).collect()
+        (0..n).map(|i| ColumnLine::plain(i as f64 * h, h, Break::None)).collect()
     }
 
     fn paginate_plain(lines: &[ColumnLine], frame: &PageFrame) -> Vec<Page> {
@@ -369,15 +418,56 @@ mod tests {
     fn page_breaks() {
         // P5 "breaks": page breaks before Line 011 and Line 051 of 100.
         let mut lines = column(100, 16.0);
-        lines[10].page_break = true;
-        lines[50].page_break = true;
+        lines[10].break_before = Break::Page;
+        lines[50].break_before = Break::Page;
         let pages = paginate(&lines, &[], &LETTER);
         assert_eq!(summary(&pages), [(10, 80.0), (39, 84.0), (1, 77.0), (39, 84.0), (11, 77.0)]);
         assert_eq!(pages[1].paper_y(160.0), 84.0);
         // A break before the first line changes nothing.
         let mut lines = column(3, 16.0);
-        lines[0].page_break = true;
+        lines[0].break_before = Break::Page;
         assert_eq!(summary(&paginate(&lines, &[], &LETTER)), [(3, 80.0)]);
+    }
+
+    /// P18: where a break sends the text with two or three columns, and in one.
+    #[test]
+    fn column_breaks() {
+        let pages =
+            |count: usize, columns: usize, breaks: &[(usize, Break)]| -> Vec<(usize, usize, usize, f64)> {
+                let mut lines = column(count, 16.0);
+                breaks.iter().for_each(|&(n, kind)| lines[n - 1].break_before = kind);
+                let pages = paginate(&lines, &[], &PageFrame { columns, ..LETTER });
+                pages.iter().map(|p| (p.page, p.column, p.lines.len(), p.top)).collect()
+            };
+        let (c, p) = (Break::Column, Break::Page);
+        // colone, coltwo, collast, pagelast and colpage.
+        assert_eq!(pages(40, 1, &[(11, c)]), [(0, 0, 10, 80.0), (1, 0, 30, 80.0)]);
+        assert_eq!(
+            pages(100, 2, &[(11, c)]),
+            [(0, 0, 10, 80.0), (0, 1, 39, 80.0), (1, 0, 39, 73.0), (1, 1, 12, 73.0)]
+        );
+        assert_eq!(pages(60, 2, &[(50, c)]), [(0, 0, 39, 77.0), (0, 1, 10, 77.0), (1, 0, 11, 80.0)]);
+        assert_eq!(
+            pages(100, 2, &[(50, p)]),
+            [(0, 0, 39, 77.0), (0, 1, 10, 77.0), (1, 0, 39, 77.0), (1, 1, 12, 77.0)]
+        );
+        assert_eq!(
+            pages(100, 3, &[(11, c), (21, p)]),
+            [(0, 0, 10, 80.0), (0, 1, 10, 80.0), (1, 0, 39, 73.0), (1, 1, 39, 73.0), (1, 2, 2, 73.0)]
+        );
+    }
+
+    /// P18 keepafter, keepexact, keepforty: after a kept run longer than a page the grid starts afresh.
+    #[test]
+    fn kept_runs() {
+        let pages = |kept: Range<usize>| {
+            let mut lines = column(200, 16.0);
+            lines[kept.start - 1..kept.end - 1].iter_mut().for_each(|l| l.kept = true);
+            summary(&paginate(&lines, &[], &LETTER))
+        };
+        assert_eq!(pages(20..71), [(19, 80.0), (51, -12.0), (39, 84.0), (39, 84.0), (40, 76.0), (12, 78.0)]);
+        assert_eq!(pages(20..59), [(19, 80.0), (39, 84.0), (39, 84.0), (40, 76.0), (39, 84.0), (24, 74.0)]);
+        assert_eq!(pages(20..60), [(19, 80.0), (40, 76.0), (39, 84.0), (39, 84.0), (40, 76.0), (23, 78.0)]);
     }
 
     /// P7, P10: 100 lines of 16 points; a line with a footnote reference is 18 points tall; a
@@ -396,7 +486,7 @@ mod tests {
             lines.push(ColumnLine {
                 top: y,
                 height,
-                page_break: false,
+                break_before: Break::None,
                 kept: false,
                 notes: first..notes.len(),
             });
@@ -461,13 +551,27 @@ mod tests {
             summary(&paginate(&lines, &notes, &LETTER)),
             [(10, vec![(0, 0..29)]), (8, vec![(0, 29..60)]), (40, vec![]), (39, vec![]), (3, vec![])]
         );
+        // P18 huge: 120 lines on Line 010 have the second and third page alone.
+        let (lines, notes) = with_notes(&[(10, 120)]);
+        let pages = summary(&paginate(&lines, &notes, &LETTER));
+        let alone = [(10, 0..29), (0, 29..68), (0, 68..108), (27, 108..120)];
+        assert_eq!(pages[..4], alone.map(|(lines, note)| (lines, vec![(0, note)])));
+        // On the last line, or before a page break, the text ends before the note does (assumed).
+        let notes_of =
+            |pages: &[Page]| pages.iter().flat_map(|p| p.notes.clone()).map(|n| n.lines.len()).sum::<usize>();
+        let (mut lines, notes) = with_notes(&[(10, 80)]);
+        let ends = paginate(&lines[..10], &notes, &LETTER);
+        assert_eq!((ends.len(), ends[0].lines.len(), notes_of(&ends)), (3, 10, 80));
+        lines[10].break_before = Break::Page;
+        let ends = paginate(&lines[..20], &notes, &LETTER);
+        assert_eq!((ends.len(), ends[3].lines.clone(), notes_of(&ends)), (4, 10..20, 80));
     }
 
     #[test]
     fn a_line_taller_than_the_window() {
         let lines: Vec<ColumnLine> = [(0.0, 16.0), (16.0, 700.0), (716.0, 16.0), (732.0, 600.0)]
             .iter()
-            .map(|&(top, height)| ColumnLine::plain(top, height, false))
+            .map(|&(top, height)| ColumnLine::plain(top, height, Break::None))
             .collect();
         let pages = paginate(&lines, &[], &LETTER);
         assert_eq!(pages.iter().map(|p| p.lines.clone()).collect::<Vec<_>>(), [0..1, 1..3, 3..4]);
@@ -543,13 +647,10 @@ mod tests {
                 let pages = paginate(&column.lines, &column.notes, &PageFrame::of(&doc.paper));
                 let ours: Vec<(usize, f64)> = pages.iter().map(|p| (p.lines.len(), p.top - offset)).collect();
                 let mut theirs: Vec<(usize, f64)> = printed.into_iter().zip(clips).collect();
-                let mut ours = ours;
                 if experiment == "P15" && stem == "keeplong" {
-                    // A kept run longer than a page: its page draws no clip, and how WriteNow
-                    // goes on after it (30 lines on one page, 77 points down) is open. The
-                    // lines of the pages before and of the run's page count.
-                    theirs = vec![theirs[0], (printed_lines(&ps)[1].len(), 0.0)];
-                    ours = vec![ours[0], (ours[1].0, 0.0)];
+                    // The page of a kept run longer than a page draws no clip.
+                    let clip = theirs[1].1;
+                    theirs = vec![theirs[0], (printed_lines(&ps)[1].len(), ours[1].1), (30, clip)];
                 }
                 if ours != theirs {
                     failures

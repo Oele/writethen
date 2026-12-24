@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::cluster;
 use crate::document::{Paragraph, Position, Story, special};
-use crate::layout::{Frame, Line, Metrics, lay_out};
+use crate::layout::{Frame, Line, Metrics, Numbers, lay_out_in};
 use crate::units::Twips;
 
 /// Where every line and character edge of a story is.
@@ -22,16 +22,30 @@ pub struct Layout {
 impl Layout {
     /// Left-aligned layout; other alignments are not yet placed.
     pub fn new(story: &Story, metrics: &dyn Metrics, paper_width: Twips) -> Layout {
-        Layout::of(story, paper_width, |p| Arc::new(lay_out(p, metrics, &Frame::new(&p.format, paper_width))))
+        Layout::numbered(story, metrics, paper_width, Numbers::default())
     }
 
-    /// The same with the lines `lines` has for each paragraph.
+    /// With the numbers its first paragraph shows.
+    pub fn numbered(story: &Story, metrics: &dyn Metrics, paper_width: Twips, numbers: Numbers) -> Layout {
+        Layout::of(story, paper_width, numbers, |p, numbers| {
+            Arc::new(lay_out_in(p, metrics, &Frame::new(&p.format, paper_width), numbers))
+        })
+    }
+
+    /// The same with the lines `lines` has for each paragraph and the numbers it shows.
     pub(crate) fn of(
         story: &Story,
         paper_width: Twips,
-        lines: impl FnMut(&Paragraph) -> Arc<Vec<Line>>,
+        mut numbers: Numbers,
+        mut lines: impl FnMut(&Paragraph, &Numbers) -> Arc<Vec<Line>>,
     ) -> Layout {
-        let paragraphs: Vec<Arc<Vec<Line>>> = story.paragraphs.iter().map(lines).collect();
+        let laid = |p: &Paragraph| {
+            numbers = numbers.after(p.table_before.as_ref().map_or(0, |t| t.notes()));
+            let laid = lines(p, &numbers);
+            numbers = numbers.after(p.marks().notes);
+            laid
+        };
+        let paragraphs: Vec<Arc<Vec<Line>>> = story.paragraphs.iter().map(laid).collect();
         let mut tops = Vec::with_capacity(paragraphs.len());
         let mut y = 0.0;
         for (lines, p) in paragraphs.iter().zip(&story.paragraphs) {
