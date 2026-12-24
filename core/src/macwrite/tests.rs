@@ -591,25 +591,52 @@ fn differ(ours: &[String], theirs: &[String]) -> Option<String> {
     Some(format!("line {k} of {} and {}\n  {}\n  {}", ours.len(), theirs.len(), from(&a), from(&b)))
 }
 
-/// What WriteNow made of the files of MW2, less what it loses: see `said`.
+/// A text without a carriage return goes on in the next one (MW2 nocr), and so WriteThen parts a long one.
+#[test]
+fn texts_without_a_carriage_return() {
+    let long = format!("{}end", "long words ".repeat(6000));
+    let mut doc = Document::from_text(&format!("{long}\nnext"), false);
+    let bold = CharFormat { bold: true, ..CharFormat::default() };
+    doc.body.insert(Position::new(0, 40_000), "BOLD", &bold);
+    let back = written_and_read(&doc);
+    assert_eq!(back.body.paragraphs.len(), 2);
+    assert_eq!(words(&back.body), words(&doc.body));
+    let looks = |doc: &Document| {
+        doc.body.paragraphs[0].runs().iter().map(|r| (r.len, r.format.bold)).collect::<Vec<_>>()
+    };
+    assert_eq!(looks(&back), looks(&doc));
+}
+
+/// What WriteNow made of the files of MW2, and of those that WriteThen wrote (MW4), less what it loses: see
+/// `said`.
 #[test]
 fn lab_documents() {
     let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
     let metrics = std::fs::read_to_string(format!("{lab}/metrics.txt")).unwrap();
     let metrics = crate::layout::ScreenMetrics::parse(&metrics);
-    let Ok(entries) = std::fs::read_dir(format!("{lab}/docs/MW2")) else { return };
-    let (mut seen, mut failures) = (0, Vec::new());
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let Some(name) = name.strip_suffix(".mw") else { continue };
-        let ours = read(&std::fs::read(entry.path()).unwrap(), &metrics).expect(name);
-        let Ok(theirs) = std::fs::read(entry.path().with_extension("wn")) else { continue };
-        let theirs = crate::wn::read(&theirs).expect(name);
-        failures.extend(differ_in_file(&ours, &theirs).map(|d| format!("{name}, {d}")));
-        seen += 1;
+    for (folder, least) in [("MW2", 30), ("MW4", 60)] {
+        let Ok(entries) = std::fs::read_dir(format!("{lab}/docs/{folder}")) else { continue };
+        let (mut seen, mut failures) = (0, Vec::new());
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            // Where the next text is empty or on another ruler, WriteThen has a line more, as MacWrite does.
+            let Some(name) = name.strip_suffix(".mw").filter(|name| !name.starts_with("nocr")) else {
+                continue;
+            };
+            let ours = read(&std::fs::read(entry.path()).unwrap(), &metrics).expect(name);
+            let Ok(theirs) = std::fs::read(entry.path().with_extension("wn")) else { continue };
+            let theirs = crate::wn::read(&theirs).expect(name);
+            failures.extend(differ_in_file(&ours, &theirs).map(|d| format!("{name}, {d}")));
+            seen += 1;
+        }
+        assert!(
+            failures.is_empty(),
+            "{folder}: {} of {seen} differ:\n{}",
+            failures.len(),
+            failures.join("\n")
+        );
+        assert!(seen == 0 || seen > least, "{folder}: {seen} documents");
     }
-    assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
-    assert!(seen == 0 || seen > 30, "{seen} documents");
 }
 
 /// MacWrite documents of the 1980s, and those of MW2: what is read of them can be kept as a WriteNow
@@ -800,10 +827,7 @@ fn what_macwrite_has_not() {
     assert_eq!(words(&back.body), "??xab");
     let kept = CharFormat { underline: Underline::Single, size: 127, ..CharFormat::default() };
     assert_eq!(*back.body.paragraphs[0].format_at(1), kept);
-    // A paragraph of the file has a word for its length, and there are 4095 at most.
-    let long = "word ".repeat(20_000);
-    let back = written_and_read(&Document::from_text(&long, false));
-    assert_eq!(back.body.paragraphs.iter().map(|p| p.text().len()).sum::<usize>(), long.len());
+    // There are 4095 paragraphs at most.
     assert!(write(&Document::from_text(&"a\n".repeat(4090), false), &Even).is_some());
     assert!(write(&Document::from_text(&"a\n".repeat(4100), false), &Even).is_none());
 }
@@ -824,7 +848,7 @@ fn a_binding_margin() {
 /// - has a first line's indent twice where the left margin was moved;
 /// - parts a paragraph at each footnote, and puts an empty text before a picture that starts one;
 /// - keeps the empty lines above a header, which it adds again when it opens the file;
-/// - makes a space of a soft hyphen, puts one round some characters, and leaves typed quotation marks out;
+/// - makes a space of a soft hyphen, puts one after some characters, and leaves typed quotation marks out;
 /// - has US Letter for every paper, and counts a binding margin twice at the right;
 /// - makes a left tab of a right one, one and a half lines of 17 points, whatever the text's height, and six
 ///   lines to an inch of every fixed spacing;

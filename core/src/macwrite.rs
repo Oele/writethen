@@ -36,6 +36,9 @@ const BLANK: Twips = Twips::points(16);
 /// No document has more paragraphs than this: a file can say in few bytes that it has.
 const MOST_PARAGRAPHS: usize = 400_000;
 
+/// How many runs a paragraph can have to get another text of the file: joining looks at each of them.
+const MOST_RUNS_JOINED: usize = 1000;
+
 /// About how high an icon is.
 const ICON: i16 = 14;
 
@@ -205,6 +208,8 @@ impl<'a> Reader<'a> {
         let mut state = self.state();
         let (mut paragraphs, mut tops) = (Vec::new(), Vec::new());
         let mut new_page = false;
+        // Whether the last text has no carriage return, and so goes on in the next one.
+        let mut open = false;
         let empty = |state: &State| {
             let line_spacing = self.spacing(&state.ruler, state.format.line_spacing, &state.chars);
             let format = ParaFormat { line_spacing, ..state.format.clone() };
@@ -215,6 +220,7 @@ impl<'a> Reader<'a> {
                 break;
             }
             let from = paragraphs.len();
+            let goes_on = std::mem::take(&mut open);
             match item {
                 Item::Ruler(r) => (state.format, state.ruler) = (self.ruler(r), r.clone()),
                 Item::PageBreak => {
@@ -227,8 +233,18 @@ impl<'a> Reader<'a> {
                     paragraphs.push(self.picture(*rect, pict, &state).unwrap_or_else(|| empty(&state)));
                 }
                 Item::Text { text, runs, alignment } => {
-                    tops.push((*top, from));
+                    // MacWrite starts a line with each: an empty one after such a text is to be seen, and
+                    // stays, though not in WriteNow (MW2 nocr).
+                    let goes_on = goes_on
+                        && !matches!(text[..], [] | [b'\r'])
+                        && paragraphs[from - 1].runs().len() < MOST_RUNS_JOINED;
+                    open = !text.is_empty() && !text.ends_with(b"\r");
+                    tops.push((*top, from - usize::from(goes_on)));
                     self.lines(text, runs, *alignment, &mut state, &mut paragraphs);
+                    if goes_on && paragraphs.len() > from {
+                        let more = paragraphs.remove(from);
+                        paragraphs[from - 1].join(more);
+                    }
                 }
             }
             if let (true, Some(first)) = (new_page, paragraphs.get_mut(from)) {

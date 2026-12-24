@@ -21,8 +21,13 @@ def ruler(left=10, first=None, right=480, just=0, tabs=(360,), spacing=0):
 
 def text(*pieces, status=0, packed=False):
     """A paragraph of pieces, each a text or (text, style, size, font); it ends in a carriage return
-    unless `end` takes that away."""
+    unless it is the last one."""
     return "text", pieces, status | (8 if packed else 0)
+
+
+def start(*pieces, status=0):
+    """A paragraph without a carriage return, wherever it is."""
+    return "start", pieces, status
 
 
 def pack(data, common):
@@ -88,7 +93,7 @@ def document(main, header=None, footer=None, version=6, title=0, shown=(255, 255
                 data[name].append((2, -p[1], 0, p[2]))
             else:
                 packed = version == 6 and p[2] & 8
-                body = text_data(p[1], k == len(paragraphs) - 1, packed, common)
+                body = text_data(p[1], p[0] == "start" or k == len(paragraphs) - 1, packed, common)
                 data[name].append((1, 16, p[2], body))
     of = [len(data[n]) for n in ("main", "header", "footer")] if counts is None else counts
     if version == 3:
@@ -190,6 +195,11 @@ variant("picturenone", body(text("a"), ("picture", 60, b""), text("b"), ("pictur
 variant("chars", body(*(text(f"{n:02x} ".encode() + bytes(range(n, n + 16)).replace(b"\r", b"?")) for n in range(0, 256, 16))))
 variant("signs", body(text(("menu: \x11Q \x12 \x13 \x14 end", PLAIN, 12, CHICAGO)), text("menu: \x11Q \x12 \x13 \x14 end")))
 variant("innercr", body(text("one\rtwo\r"), text("three"), text(""), text("")))
+variant("nocr", body(start("one "), text("two"), start("three"), text(""), start("four "), start(("five ", BOLD, 12, TIMES)), start("six "),
+                     text("seven"), start("eight"), start(""), text("nine"), start("ten")))
+variant("nocralign", body(start("one ", status=0x41), text("two"), start("three "), text("four", status=0x42), start(""), text("five", status=0x41)))
+variant("nocrruler", body(start("one "), ruler(80), text("two"), start("three"), picture(), text("four"), start("five"), page_break(),
+                          text("six"), start("seven "), ruler(160)))
 variant("packed", body(text(SENTENCE, packed=True), text("Mixed ", ("bold é “q” ", BOLD, 12, GENEVA), "end", packed=True), text("odd", packed=True)))
 variant("packedown", body(text(SENTENCE, packed=True)), common=b"zyxwvutsrqponml")
 variant("packednofork", body(text(SENTENCE, packed=True)), fork=False)
