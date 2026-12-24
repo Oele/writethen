@@ -28,6 +28,29 @@ Edit ▸ Check Spelling… (⌘E) opens a window at the top of the screen, over 
 
 WriteNow's dictionary is not used. The words come from SCOWL, a free list of 73,700 English words ([words/](../words/)), so which words are right and which guesses there are differs. The guesses follow the rule above, with the apostrophe as a letter ("don't" for "dont"), and stand in order: letters swapped, a letter put in, a letter left out, another letter, each by the alphabet. The number before a note is not selected with its first word. Learned and forgotten words are kept for good. The window leaves the keyboard to the document, so there is no telling whether it is in front: ⌘E is Check Next as long as the word it showed last is selected. Load… opens a text with a word on each line, in any order and with any capitals; those words are then right too, and guesses. It is refused when more than one line in ten is not a single word.
 
+### Dutch (WriteThen's own)
+
+The list says which language it is ([words/dutch.txt](../words/dutch.txt), 223,700 lines), and the core has rules for each. Dutch differs in this:
+
+- **Compounds.** Dutch writes them as one word and makes new ones all the time. So a word is right too if it is one or two first parts and a last part, from the marks in the list. [words/make_dutch.py](../words/make_dutch.py) finds the parts in the list itself, which has some 185,000 compounds, with the letters they have between them: "stads" and "regerings" are first parts, "regering" is none. A part that lets many slips pass is left out. A joint of two vowels that would be read as one is wrong ("mediaaandacht").
+- **Capitals count.** "amsterdam" and "nederlandse" are wrong, "AMSTERDAM" is right, and so are "IJs" and "ijs" but not "Ijs". A word in a list of the user's is right however it is written, as in English.
+- **An apostrophe** before an s is right after a single vowel ("foto's", "baby's") and after letters without one ("tv's"), not elsewhere ("tafel's", "cadeau's").
+- **Numbers** may end in e, de or ste ("20ste"), and a first part may end in a hyphen ("veiligheids- en gezondheidsregels").
+- **The guesses** begin with two letters swapped, then come the words that sound alike (d and t, ei and ij, ou and au, ch and g, a letter once or twice, "fotos" and "foto's", a letter with and without its accent), then the three other changes of one letter, as in English. If none of these is a word, two things that sound alike are changed ("accomodatie"). Names come last, but a longer word that lacks only its capital does not.
+
+Measured over 1.75 million words of Dutch text (Wikipedia and Wikinews), and 15,000 of its words with a letter left out, doubled or swapped with the next one:
+
+| | The list alone, capitals or not | The list alone | With the parts |
+|---|---|---|---|
+| right words called wrong, without those that have a capital | 1.36% | 1.43% | 0.90% |
+| the same, in the news only | | 0.79% | 0.42% |
+| slips found | 90.0% | 91.3% | 91.2% |
+| slips found in words of ten letters and more | 99.0% | 99.0% | 98.5% |
+
+What is still called wrong is nearly all foreign words, terms and names. Of the slips that are not found most are other words. Of the slips found, the right word is the first guess for 90%, and among the first five for 98.7%; for the 3,500 mistakes that OpenTaal lists, 76% and 86%. (`against_large_texts` in core/src/spelling/dutch/tests.rs measures it again.)
+
+A right click gives no guesses in a paragraph that is in another language. It is one if more than a third of its other words are unknown, and at least two, counting only words of four letters and more without a capital: "de", "in" and "was" are words in both languages. With the list of its own language that took 0.08% of 6,000 Dutch paragraphs for another, and 0.04% of 4,700 English ones; with the other list it knew 99.98% and 98.9% of them for what they are.
+
 ## Experiments
 
 - SP1: [experiments/SP1-spelling.sh](../experiments/SP1-spelling.sh)

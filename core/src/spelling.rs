@@ -62,9 +62,15 @@ impl Words {
     /// Reads a list with a word on each line, in any order; lines that start with # are left out. Between
     /// "#language nl" and "#end" they have the marks of words/make_dutch.py, and the list is a Dutch one.
     pub fn parse(list: &str) -> Words {
-        let mut words = Words { text: String::with_capacity(list.len()), ..Words::default() };
+        // Room for all at once: what growing leaves behind the web page never gives back.
+        let lines = list.split(['\n', '\r']);
+        let mut words = Words {
+            text: String::with_capacity(list.len()),
+            entries: Vec::with_capacity(lines.clone().count()),
+            ..Words::default()
+        };
         let mut marked = false;
-        for line in list.split(['\n', '\r']).map(str::trim_end) {
+        for line in lines.map(str::trim_end) {
             match line {
                 "#language nl" => (words.language, marked) = (Language::Dutch, true),
                 "#end" => marked = false,

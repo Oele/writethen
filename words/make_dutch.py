@@ -7,7 +7,7 @@ make_dutch.py FOLDER > dutch.txt, where FOLDER is OpenTaal's word list, version 
 Dutch writes a compound as one word, and makes new ones all the time. So the core
 (core/src/spelling/dutch.rs) takes a word for right too when it is one or two first parts and a last
 part. Which words may be those, and with which letters between them, this script finds in the list
-itself, which has a quarter of a million compounds: "stads" and "stad" both stand before a noun there,
+itself, which has some 185,000 compounds: "stads" and "stad" both stand before a noun there,
 but "stads" twenty times as often. Then it makes slips in the list's words and drops the parts that
 would let many of them pass: "veer", for one, makes "veer|trekken" of a slip in "vertrekken".
 
