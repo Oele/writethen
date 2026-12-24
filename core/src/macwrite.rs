@@ -7,6 +7,7 @@
 mod file;
 #[cfg(test)]
 mod tests;
+mod write;
 
 use std::sync::Arc;
 
@@ -15,7 +16,7 @@ use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Tab, TabKind, Underline, VerticalPosition,
 };
 use crate::graphic::Graphic;
-use crate::layout::Metrics;
+use crate::layout::{Metrics, Shown};
 use crate::mac_roman;
 use crate::navigate::Layout;
 use crate::rtf_read::{Band, fit_band, from_second_page};
@@ -24,6 +25,7 @@ use crate::units::Twips;
 use file::{File, Item, Ruler, Window};
 
 pub use file::is_macwrite;
+pub use write::write;
 
 /// Where a ruler's 0 is: an inch from the paper's left edge.
 const ORIGIN: Twips = Twips(1440);
@@ -413,7 +415,9 @@ impl<'a> Reader<'a> {
             if wide {
                 alone.format.right_margin = Twips::inches(-200);
             }
-            Layout::new(&story(vec![alone]), self.metrics, self.paper.width)
+            let [_, date, time] = FIELDS;
+            let metrics = Shown { metrics: self.metrics, markers: false, page_icons: true, date, time };
+            Layout::new(&story(vec![alone]), &metrics, self.paper.width)
         };
         let folded = layout(false);
         // MacWrite had more on a line where a printer has 80 dots to the inch: what was one line there
@@ -444,7 +448,7 @@ impl<'a> Reader<'a> {
             p.format.tabs.retain(|t| t.position != position);
             p.format.tabs.push(Tab { position, kind });
             p.format.tabs.sort_by_key(|t| t.position);
-        } else if p.text()[..at].ends_with(word) {
+        } else if p.text()[..at].ends_with(word) && !p.text()[at..].starts_with(ROOM) {
             text.push(' ');
         }
         text.push(field);
@@ -452,6 +456,18 @@ impl<'a> Reader<'a> {
             text.push(' ');
         }
         let format = p.format_at(at).clone();
+        // MacWrite prints it over the spaces that were left for it.
+        let mut free = 0;
+        for space in [' ', ROOM] {
+            let after = p.text()[at..].trim_start_matches(space);
+            let spaces = (p.text().len() - at - after.len()) / space.len_utf8();
+            let kept = usize::from(space == ' ' && after.starts_with(word));
+            if space == ROOM || kept == 1 {
+                free +=
+                    room(field, &format, self.metrics).min(spaces.saturating_sub(kept)) * space.len_utf8();
+            }
+        }
+        p.delete(at..at + free);
         p.insert(at, &text, &format);
     }
 
@@ -479,6 +495,19 @@ impl<'a> Reader<'a> {
 /// 16 points as fit best (MW2: 2 in 36 and 31, 1 in 18, none in 4).
 fn blank_lines(room: i32) -> usize {
     ((room.max(0) + 8) / 16).min(20) as usize
+}
+
+/// What a header's fields are taken to show where it matters how wide they are.
+const FIELDS: [&str; 3] = ["10", "Wed, Dec 30, 2026", "12:00 PM"];
+
+/// The space that WriteThen leaves for an icon with, which stays at a line's end too.
+const ROOM: char = '\u{a0}';
+
+/// How many spaces are as wide as a field.
+fn room(field: char, format: &CharFormat, metrics: &dyn Metrics) -> usize {
+    let width = |s: &str| s.chars().map(|c| metrics.advance(format, c)).sum::<f64>();
+    let shown = (0..).zip(FIELDS).find(|(k, _)| special::field(*k) == field).map_or("", |(_, shown)| shown);
+    (width(shown) / width(" ").max(1.0)).ceil() as usize
 }
 
 /// How high a line of this text is.

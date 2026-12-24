@@ -12,19 +12,19 @@ use crate::format::Alignment;
 pub const LETTERS: [u8; 15] = *b" etnroaisdlhcfp";
 
 /// How long the parts at the start are.
-const GLOBALS: usize = 40;
-const RECORD: usize = 120;
-const WINDOW: usize = 46;
+pub const GLOBALS: usize = 40;
+pub const RECORD: usize = 120;
+pub const WINDOW: usize = 46;
 /// Where the paragraphs can start, and how long the entry of one is.
-const PARAGRAPHS: usize = GLOBALS + RECORD + 3 * WINDOW;
-const ENTRY: usize = 16;
+pub const PARAGRAPHS: usize = GLOBALS + RECORD + 3 * WINDOW;
+pub const ENTRY: usize = 16;
 /// The same in version 3, whose entries come before the paragraphs.
 const OLD_GLOBALS: usize = 20;
 const OLD_WINDOW: usize = 34;
 const OLD_ENTRIES: usize = OLD_GLOBALS + RECORD + 3 * OLD_WINDOW;
 
 /// Bits of a paragraph's status byte.
-mod status {
+pub mod status {
     pub const JUSTIFICATION: u8 = 0x03;
     pub const PACKED: u8 = 0x08;
     /// The paragraph has its own alignment and not its ruler's.

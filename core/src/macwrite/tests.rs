@@ -441,9 +441,9 @@ fn icons() {
     let only = |at| [at, nowhere, nowhere];
     // Letters of 12 points are 6 wide: between the words, after the last, and not within one.
     let line = || vec![plain(), text(b"Page     of 9")];
-    assert_eq!(header(line(), only([0, 10 + 6 * 7])).0, "Page   #  of 9");
+    assert_eq!(header(line(), only([0, 10 + 6 * 7])).0, "Page   # of 9");
     assert_eq!(header(line(), only([0, 10 + 6 * 13])).0, "Page     of 9 #");
-    assert_eq!(header(line(), only([0, 10 + 6 * 2])).0, "Page #     of 9");
+    assert_eq!(header(line(), only([0, 10 + 6 * 2])).0, "Page #   of 9");
     // Alone in the middle, and all three; a tab stop keeps each in its place.
     let tab = |inches: f64, kind| Tab { position: Twips((inches * 1440.0) as i32), kind };
     let alone = || vec![plain(), text(b"")];
@@ -605,7 +605,7 @@ fn lab_documents() {
         let ours = read(&std::fs::read(entry.path()).unwrap(), &metrics).expect(name);
         let Ok(theirs) = std::fs::read(entry.path().with_extension("wn")) else { continue };
         let theirs = crate::wn::read(&theirs).expect(name);
-        failures.extend(differ(&said(&ours), &said(&theirs)).map(|d| format!("{name}, {d}")));
+        failures.extend(differ_in_file(&ours, &theirs).map(|d| format!("{name}, {d}")));
         seen += 1;
     }
     assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
@@ -633,6 +633,63 @@ fn lab_documents_as_writenow() {
     }
 }
 
+/// Everything the user wrote in a document's main text and footnotes, in no order.
+fn written(doc: &Document, notes: bool) -> Vec<char> {
+    let mut stories: Vec<Story> = vec![doc.body.clone()];
+    if notes {
+        stories.extend(doc.footnotes.iter().cloned());
+    }
+    let mut all = Vec::new();
+    while let Some(story) = stories.pop() {
+        for p in story.paragraphs {
+            if let Some(table) = p.table_before.as_deref() {
+                stories.extend(table.cells.iter().map(|cell| cell.story.clone()));
+            }
+            let kept =
+                |c: &char| !c.is_whitespace() && !special::is_private(*c) && *c != special::SOFT_HYPHEN;
+            let formats = p.text().char_indices().map(|(at, c)| (c, p.format_after(at).font.clone()));
+            all.extend(
+                formats
+                    .filter(|(c, _)| kept(c))
+                    .map(|(c, font)| mac_roman::code_in(&font, c).map_or('?', mac_roman::decode_byte)),
+            );
+        }
+    }
+    all.sort_unstable();
+    all
+}
+
+/// The first difference between two documents, but for the spaces in a header, some of which are the room
+/// for an icon.
+fn differ_in_file(a: &Document, b: &Document) -> Option<String> {
+    let body = |doc: &Document| {
+        let mut doc = doc.clone();
+        doc.headers.truncate(1);
+        doc.footers.truncate(1);
+        said(&doc)
+    };
+    let but_room = |doc: &Document| -> Vec<String> {
+        let but = |s: &String| ["\\u{a0}", "\\t", " "].iter().fold(s.clone(), |s, but| s.replace(but, ""));
+        said(doc).iter().map(but).collect()
+    };
+    differ(&body(a), &body(b)).or_else(|| differ(&but_room(a), &but_room(b)))
+}
+
+#[test]
+fn made_up_documents_are_written() {
+    let mut numbers = crate::rtf_read::tests::Numbers(0x9e37_79b9_7f4a_7c15);
+    for i in 0..600 {
+        let mut doc = numbers.document();
+        let first = read(&write(&doc, &Even).unwrap(), &Even).unwrap();
+        let second = read(&write(&first, &Even).unwrap(), &Even).unwrap();
+        assert_eq!(differ_in_file(&first, &second), None, "document {i}");
+        // Nothing of the text is lost, notes and tables included; their numbers come twice.
+        doc.numbering.auto_notes = false;
+        let first = read(&write(&doc, &Even).unwrap(), &Even).unwrap();
+        assert_eq!(written(&doc, true), written(&first, false), "document {i}");
+    }
+}
+
 /// MacWrite documents put in another document (MW3 insert), as WriteNow does it.
 #[test]
 fn lab_documents_put_in() {
@@ -654,6 +711,184 @@ fn lab_documents_put_in() {
         session.type_text("#");
         assert_eq!(said(&session.document()), said(&crate::wn::read(&saved).unwrap()), "{name}");
     }
+}
+
+/// A document written as MacWrite and read again.
+fn written_and_read(doc: &Document) -> Document {
+    read(&write(doc, &Even).expect("a file"), &Even).expect("MacWrite")
+}
+
+fn paragraphs(text: &str) -> Vec<Paragraph> {
+    let line = |s| Paragraph::new(s, CharFormat::default(), ParaFormat::default());
+    text.split('\n').map(line).collect()
+}
+
+/// A document whose header, from the first page on, is these paragraphs.
+fn with_header(mut header: Vec<Paragraph>) -> Document {
+    let mut doc = Document::from_text("body", false);
+    doc.body.paragraphs[0].insert(0, &special::HEADER.to_string(), &CharFormat::default());
+    header.last_mut().unwrap().mark = None;
+    doc.headers = vec![Story::header_footer(), Story { paragraphs: header }];
+    doc.header_pages = vec![Pages::Both; 2];
+    doc
+}
+
+#[test]
+fn fields_become_icons() {
+    let fields = |s: &str| {
+        s.replace('#', &special::PAGE_NUMBER.to_string())
+            .replace('D', &special::DATE.to_string())
+            .replace('T', &special::TIME.to_string())
+    };
+    let lines = ["Page # of 9", "- # -", "D", "D at T, page #.", "Left\tD\t#", "p#q", "#"];
+    for alignment in [Alignment::Left, Alignment::Center, Alignment::Right] {
+        for line in lines {
+            let mut header = paragraphs(&fields(&format!("two lines\n{line}")));
+            header[1].format.alignment = alignment;
+            let back = written_and_read(&with_header(header));
+            let text = back.headers[1].paragraphs.last().unwrap().text();
+            assert_eq!(text, fields(line), "{alignment:?}");
+        }
+    }
+    // A second one of a kind has no icon left, and one in the main text none at all, as in WriteNow.
+    let back = written_and_read(&with_header(paragraphs(&fields("# and #"))));
+    assert_eq!(back.headers[1].paragraphs.last().unwrap().text().trim_end_matches(ROOM), fields("# and "));
+    let mut doc = Document::from_text("Page  of the text", false);
+    doc.body.insert(Position::new(0, 5), &fields("#"), &CharFormat::default());
+    assert_eq!(words(&written_and_read(&doc).body), "Page  of the text");
+}
+
+#[test]
+fn notes_and_tables_are_text() {
+    let mut doc = Document::from_text("One two\nthree", false);
+    let raised = CharFormat { vertical: VerticalPosition::Superscript(4), size: 10, ..CharFormat::default() };
+    doc.body.insert(Position::new(0, 3), &special::FOOTNOTE.to_string(), &raised);
+    let note = format!("{}The note", special::FOOTNOTE_NUMBER);
+    doc.footnotes = vec![Story { paragraphs: paragraphs(&note) }];
+    doc.numbering.first_note = 7;
+    let back = written_and_read(&doc);
+    assert_eq!(words(&back.body), "One7 two\n7The note\nthree");
+    assert_eq!(back.body.paragraphs[0].format_at(4).vertical, VerticalPosition::Superscript(3));
+    doc.numbering.auto_notes = false;
+    assert_eq!(words(&written_and_read(&doc).body), "One two\nThe note\nthree");
+
+    let mut session = crate::session::Session::new(&Even);
+    session.type_text("before ");
+    session.insert_table_with(2, 2, 2);
+    for cell in ["A1\tB1", "", "A2\tB2"] {
+        session.type_text(cell);
+    }
+    let back = written_and_read(&session.document());
+    assert!(words(&back.body).starts_with("before \n"), "{:?}", words(&back.body));
+}
+
+#[test]
+fn what_macwrite_has_not() {
+    let odd = CharFormat {
+        strike: true,
+        condense: true,
+        underline: Underline::Double,
+        font: "Optima".to_owned(),
+        size: 300,
+        ..CharFormat::default()
+    };
+    let mut doc = Document::from_text("a\u{ad}b", false);
+    doc.body.insert(Position::new(0, 0), "ł→x", &odd);
+    doc.body.paragraphs[0].keep = true;
+    doc.paper.columns = 2;
+    let back = written_and_read(&doc);
+    assert_eq!(words(&back.body), "??xab");
+    let kept = CharFormat { underline: Underline::Single, size: 127, ..CharFormat::default() };
+    assert_eq!(*back.body.paragraphs[0].format_at(1), kept);
+    // A paragraph of the file has a word for its length, and there are 4095 at most.
+    let long = "word ".repeat(20_000);
+    let back = written_and_read(&Document::from_text(&long, false));
+    assert_eq!(back.body.paragraphs.iter().map(|p| p.text().len()).sum::<usize>(), long.len());
+    assert!(write(&Document::from_text(&"a\n".repeat(4090), false), &Even).is_some());
+    assert!(write(&Document::from_text(&"a\n".repeat(4100), false), &Even).is_none());
+}
+
+/// The text lies as far from the paper's edge as with the binding margin.
+#[test]
+fn a_binding_margin() {
+    let mut doc = Document::from_text("text", false);
+    doc.paper.binding = [Twips::points(36), Twips::points(18)];
+    doc.paper.width -= Twips::points(54);
+    let back = written_and_read(&doc);
+    let format = &back.body.paragraphs[0].format;
+    assert_eq!((back.paper.width, back.paper.height), (Paper::LETTER.width, Paper::LETTER.height));
+    assert_eq!([format.left_margin, format.right_margin], [Twips::points(108), Twips::points(90)]);
+}
+
+/// The documents of MW1 of which WriteThen writes something else than WriteNow, which
+/// - has a first line's indent twice where the left margin was moved;
+/// - parts a paragraph at each footnote, and puts an empty text before a picture that starts one;
+/// - keeps the empty lines above a header, which it adds again when it opens the file;
+/// - makes a space of a soft hyphen, puts one round some characters, and leaves typed quotation marks out;
+/// - has US Letter for every paper, and counts a binding margin twice at the right;
+/// - makes a left tab of a right one, one and a half lines of 17 points, whatever the text's height, and six
+///   lines to an inch of every fixed spacing;
+/// - has a paragraph for each of a table's cells, and markers for headers as empty ones;
+/// - has a header from the first page on, and its icons in the same place in every document.
+#[rustfmt::skip]
+const OTHERWISE: [&str; 34] = [
+    "F2-left150", "F3-inherit", "F3-returnafter", "F3-footnote", "F3-twonotes", "X1-notes", "G1-resize",
+    "G2-header", "G2-two", "H1-center", "H1-inline", "X1-line", "F3-header", "MK1-headfoot", "V6-both",
+    "V6-evenonly", "X1-header", "F3-highchars", "F3-softhyphen", "X1-hyphen", "X1-quotes", "F5-a4", "F5-a4land",
+    "F5-binding", "F5-reduce75", "F2-tabright300", "T1-cells", "F2-spacing2", "F2-fixed", "X1-table", "V6-pair",
+    "X1-view", "MWS-title", "MW2-icons",
+];
+
+/// What WriteNow writes as MacWrite (MW1), and what WriteThen writes of the same documents.
+#[test]
+fn lab_documents_as_writenow_writes() {
+    let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+    let metrics = std::fs::read_to_string(format!("{lab}/metrics.txt")).unwrap();
+    let metrics = crate::layout::ScreenMetrics::parse(&metrics);
+    let Ok(entries) = std::fs::read_dir(format!("{lab}/docs/MW1")) else { return };
+    let (mut seen, mut failures) = (0, Vec::new());
+    let mut names: Vec<_> = entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    for name in names.iter().filter_map(|n| n.strip_suffix(".mw")).filter(|n| !OTHERWISE.contains(n)) {
+        let (folder, file) = name.split_once('-').unwrap();
+        let doc = std::fs::read(format!("{lab}/docs/{folder}/{file}.wn")).unwrap();
+        let doc = crate::wn2::read_any(&doc).expect(name);
+        let theirs = std::fs::read(format!("{lab}/docs/MW1/{name}.mw")).unwrap();
+        // What WriteNow cannot save it leaves empty.
+        if theirs.is_empty() {
+            continue;
+        }
+        let theirs = read(&theirs, &metrics).expect(name);
+        let ours = read(&write(&doc, &metrics).unwrap(), &metrics).expect(name);
+        let said = |doc| said(doc).iter().map(|s| s.replace("New York", "Geneva")).collect::<Vec<_>>();
+        failures.extend(differ(&said(&ours), &said(&theirs)).map(|d| format!("{name}, {d}")));
+        seen += 1;
+    }
+    assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+}
+
+/// MacWrite documents of the 1980s, and those of MW2, read, written and read again.
+#[test]
+fn lab_documents_as_macwrite() {
+    let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+    let metrics = std::fs::read_to_string(format!("{lab}/metrics.txt")).unwrap();
+    let metrics = crate::layout::ScreenMetrics::parse(&metrics);
+    let mut failures = Vec::new();
+    for folder in ["docs/MW2", "samples/macwrite"] {
+        let Ok(entries) = std::fs::read_dir(format!("{lab}/{folder}")) else { continue };
+        for path in entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "mw")) {
+            // Of a spacing that MacWrite has not, WriteNow and WriteThen make one point (MW2 spacing).
+            if path.ends_with("spacing.mw") {
+                continue;
+            }
+            let doc = read(&std::fs::read(&path).unwrap(), &metrics).unwrap();
+            let bytes = write(&doc, &metrics).expect("a file");
+            let back = read(&bytes, &metrics).unwrap_or_else(|| panic!("{}", path.display()));
+            let d = differ_in_file(&doc, &back);
+            failures.extend(d.map(|d| format!("{}, {d}", path.display())));
+        }
+    }
+    assert!(failures.is_empty(), "{} differ:\n{}", failures.len(), failures.join("\n"));
 }
 
 /// A document in lines that say what WriteNow keeps of a MacWrite document.
@@ -699,6 +934,8 @@ fn said(doc: &Document) -> Vec<String> {
                 spacing => spacing,
             };
             let picture = p.text().contains(special::GRAPHIC);
+            // A picture's line is as high as the picture.
+            let spacing = if picture { LineSpacing::Flexible(Twips::points(12)) } else { spacing };
             let blank = f.line_spacing == LineSpacing::Fixed(BLANK);
             let place = (ruler, f.alignment, if icons { Vec::new() } else { tabs });
             let place = if picture || blank { Default::default() } else { place };

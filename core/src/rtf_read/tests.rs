@@ -700,7 +700,7 @@ fn differ(a: &Document, b: &Document, metrics: &dyn Metrics) -> Option<String> {
 }
 
 /// The same numbers every run (xorshift).
-struct Numbers(u64);
+pub(crate) struct Numbers(pub u64);
 
 impl Numbers {
     fn below(&mut self, n: usize) -> usize {
@@ -920,7 +920,7 @@ impl Numbers {
         sheet
     }
 
-    fn document(&mut self) -> Document {
+    pub fn document(&mut self) -> Document {
         let mut doc = Document { styles: self.sheet(), ..Document::default() };
         let numbers = |kind| {
             let of = |n: &u8| doc.styles.get(*n).is_some_and(|s| s.kind == kind);

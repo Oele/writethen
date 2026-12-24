@@ -16,9 +16,9 @@
 //! leader of full stops. `--fractional` turns Page Setup's Fractional Widths on, `--columns N` sets Page
 //! Setup's Number of Columns, `--wrap N` its Page Wrap Factor in points. With
 //! $WRITETHEN_LAB set, the heights the index blocks record come from the lab's screen font
-//! metrics; otherwise from a rough guess. `--older` writes WriteNow 2.2 instead of 4. The window's place
-//! is that of the document read, or with `--at P,N` at character N of paragraph P, both from 0, and with
-//! `--scroll N` that many points down (WP1).
+//! metrics; otherwise from a rough guess. `--older` writes WriteNow 2.2 instead of 4, and `--macwrite`
+//! MacWrite. IN may be a MacWrite document too. The window's place is that of the document read, or with
+//! `--at P,N` at character N of paragraph P, both from 0, and with `--scroll N` that many points down (WP1).
 
 use writethen_core::document::{Break, Document, Pages, Paragraph, Position, Story, special};
 use writethen_core::format::{Alignment, LineSpacing, Tab, TabKind, Underline, VerticalPosition};
@@ -26,7 +26,7 @@ use writethen_core::layout::{Metrics, ScreenMetrics};
 use writethen_core::navigate::Selection;
 use writethen_core::place::WindowPlace;
 use writethen_core::units::Twips;
-use writethen_core::{format::CharFormat, wn, wn_write, wn2};
+use writethen_core::{format::CharFormat, macwrite, wn, wn_write, wn2};
 
 /// Every character 7 pixels wide; heights from the size.
 struct Rough;
@@ -161,6 +161,7 @@ fn main() {
     let mut scroll = None;
     let mut flag = |name: &str| args.iter().position(|a| a == name).map(|at| args.remove(at)).is_some();
     let (fractional, marks, older) = (flag("--fractional"), flag("--marks"), flag("--older"));
+    let to_macwrite = flag("--macwrite");
     while args.len() > 2 && args[0].starts_with("--") {
         let value = args.remove(1);
         match args.remove(0).as_str() {
@@ -190,7 +191,15 @@ fn main() {
         eprintln!("cannot read {input}: {e}");
         std::process::exit(1);
     });
-    let doc = match wn2::read_any(&data) {
+    let lab = std::env::var("WRITETHEN_LAB").ok();
+    let screen = lab
+        .and_then(|lab| std::fs::read_to_string(std::path::Path::new(&lab).join("metrics.txt")).ok())
+        .map(|text| ScreenMetrics::parse(&text));
+    let metrics: &dyn Metrics = match &screen {
+        Some(m) => m,
+        None => &Rough,
+    };
+    let doc = match macwrite::read(&data, metrics).ok_or(()).or_else(|()| wn2::read_any(&data)) {
         Ok(doc) => doc,
         Err(wn::ReadError::NotWriteNow) => {
             let text = String::from_utf8_lossy(&data);
@@ -317,14 +326,6 @@ fn main() {
     if let Some(wrap) = wrap {
         doc.paper.wrap = writethen_core::units::Twips::points(wrap);
     }
-    let lab = std::env::var("WRITETHEN_LAB").ok();
-    let screen = lab
-        .and_then(|lab| std::fs::read_to_string(std::path::Path::new(&lab).join("metrics.txt")).ok())
-        .map(|text| ScreenMetrics::parse(&text));
-    let metrics: &dyn Metrics = match &screen {
-        Some(m) => m,
-        None => &Rough,
-    };
     let old = wn2::is_old(&data).then(|| wn2::place(&data, &doc));
     let mut place = old.or_else(|| wn::place(&data)).unwrap_or(WindowPlace::start(&doc.paper));
     if let Some((paragraph, nth)) = at {
@@ -336,9 +337,10 @@ fn main() {
     if let Some(scroll) = scroll {
         (place.scroll, place.main_scroll) = (scroll, scroll);
     }
-    let bytes = match older {
-        true => wn2::write_at(&doc, &place).expect("short enough for WriteNow 2.2"),
-        false => wn_write::write_at(&doc, metrics, &place),
+    let bytes = match (older, to_macwrite) {
+        (true, _) => wn2::write_at(&doc, &place).expect("short enough for WriteNow 2.2"),
+        (_, true) => macwrite::write(&doc, metrics).expect("short enough for MacWrite"),
+        _ => wn_write::write_at(&doc, metrics, &place),
     };
     if let Err(e) = std::fs::write(output, bytes) {
         eprintln!("cannot write {output}: {e}");
