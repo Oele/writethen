@@ -41,6 +41,10 @@ pageTest("Insert Document/Graphic… and Import Styles… with a MacWrite docume
   await tab.choose("#insert-file", "letter", letter);
   await tab.shows("Dear Ann,\ncafé");
   await tab.press("⌘z");
+  // The text keeps its looks, also those it starts with.
+  await tab.choose("#insert-file", "times", macwrite([ruler(), text(["Times", 18, 0, 20])]));
+  await becomes("its looks", () => looks(tab), [["Times", "Times", 18, 0]]);
+  await tab.press("⌘z");
 
   // It has no styles: Body Style is what its text starts with.
   await tab.choose("#styles-file", "times", macwrite([ruler(), text(["Times", 18, 0, 20])]));

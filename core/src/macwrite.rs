@@ -52,6 +52,16 @@ pub fn read(data: &[u8], metrics: &dyn Metrics) -> Option<Document> {
     Some(document)
 }
 
+/// Reads one that is to be put in another document. MacWrite has no styles, so the text keeps its looks
+/// there, as in WriteNow (MW3 insert): it follows no style that happens to look the same.
+pub fn read_to_insert(data: &[u8], metrics: &dyn Metrics) -> Option<Document> {
+    let mut document = read(data, metrics)?;
+    for own in document.styles.0.iter_mut().flatten() {
+        (own.chars.font, own.chars.size, own.para) = (String::new(), 0, None);
+    }
+    Some(document)
+}
+
 /// A story of these paragraphs, of which there is at least one.
 fn story(mut paragraphs: Vec<Paragraph>) -> Story {
     match paragraphs.last_mut() {
@@ -92,9 +102,7 @@ impl<'a> Reader<'a> {
             f64::from(to - from) * 72.0 / f64::from(dots) * f64::from(scale) / 100.0
         };
         let paper = Paper::of_size(size(left, right, across), size(top, bottom, down), scale);
-        // As many lines of 16 points as fit best in what the printer does not reach (MW2: 2 in 36 and 31
-        // points, 1 in 18, none in 4).
-        let lines = |room: i32| ((room.max(0) * 72 / down + 8) / 16).min(20) as usize;
+        let lines = |room: i32| blank_lines(room.max(0) * 72 / down);
         let blank = if paper.is_some() { [lines(-top), lines(bottom - reached)] } else { [2, 2] };
         Reader { file, metrics, paper: paper.unwrap_or(Paper::LETTER), across, blank }
     }
@@ -276,11 +284,9 @@ impl<'a> Reader<'a> {
         if ruler.six_lines || !(1..=2).contains(&ruler.spacing) {
             return given;
         }
-        let (up, down) = self.metrics.vertical(chars);
-        // A font that is not there has no height.
-        let line = if up + down > 0.0 { up + down } else { f64::from(chars.size) * 1.2 };
         // A WriteNow document has it in whole points.
-        LineSpacing::Flexible(Twips::points((line * f64::from(2 + ruler.spacing) / 2.0).round() as i32))
+        let points = line_height(chars, self.metrics) * f64::from(2 + ruler.spacing) / 2.0;
+        LineSpacing::Flexible(Twips::points(points.round() as i32))
     }
 
     /// A paragraph with a picture; None if there is nothing to see.
@@ -412,13 +418,17 @@ impl<'a> Reader<'a> {
         let layout = if one { layout(true) } else { folded };
         let (_, line) = layout.line_at(down);
         let mut at = layout.nearest(0, line, self.in_text(p, &layout, line, across)).offset;
+        let x = ORIGIN.as_points() + self.dots(across.into());
+        // In the room that a tab makes it does not go with the text after it.
+        while p.text()[..at].ends_with('\t') && x + 9.0 < layout.x_of(Position::new(0, at)) {
+            at -= 1;
+        }
         let word = |c: char| !c.is_whitespace() && !special::is_private(c);
         if p.text()[..at].ends_with(word) {
             let rest = &p.text()[at..];
             at += rest.find(|c| !word(c)).unwrap_or(rest.len());
         }
         let before = layout.x_of(Position::new(0, at));
-        let x = ORIGIN.as_points() + self.dots(across.into());
         let end = (self.paper.width - p.format.right_margin).as_points();
         // Near the right margin the number ends there, or it would go to the next line.
         let (stop, kind) = if x + 24.0 > end { (end, TabKind::Right) } else { (x, TabKind::Left) };
@@ -459,6 +469,19 @@ impl<'a> Reader<'a> {
         let from = tabs.map(x_of).filter(|&x| dots(x) <= across).fold(line_at, f64::max);
         from + across - dots(from)
     }
+}
+
+/// How many empty lines a header or footer gets for the points that the printer does not reach: as many of
+/// 16 points as fit best (MW2: 2 in 36 and 31, 1 in 18, none in 4).
+fn blank_lines(room: i32) -> usize {
+    ((room.max(0) + 8) / 16).min(20) as usize
+}
+
+/// How high a line of this text is.
+fn line_height(chars: &CharFormat, metrics: &dyn Metrics) -> f64 {
+    let (up, down) = metrics.vertical(chars);
+    // A font that is not there has no height.
+    if up + down > 0.0 { up + down } else { f64::from(chars.size) * 1.2 }
 }
 
 /// A ruler's measures are in whole points, and WriteNow makes them so: of two that are as near, the one

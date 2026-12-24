@@ -451,6 +451,10 @@ fn icons() {
     // Past a tab stop that is there already.
     let stops = vec![ruler(10, 480, 0, 0, 10, &[80, 160]), text(b"a")];
     assert_eq!(header(stops, only([0, 240])).0, "a\t\t\t#");
+    // In the room that a tab leaves it has a stop of its own, and at the tab's end none.
+    let page = || vec![ruler(10, 480, 0, 0, 10, &[360]), text(b"a\tpage")];
+    assert_eq!(header(page(), only([0, 240])).0, "a\t#\tpage");
+    assert_eq!(header(page(), only([0, 360 + 6 * 5])).0, "a\tpage #");
     // A centred line stays one.
     let centred = vec![ruler(0, 480, 1, 0, 0, &[]), text(b"- -")];
     assert_eq!(header(centred, only([0, 240])).0, "- # -");
@@ -478,6 +482,23 @@ fn the_page() {
     // Without a record, as some programs leave it.
     let doc = Made { across: 0, paper: [0; 4], ..Made::default() }.opened();
     assert_eq!((doc.paper.width, doc.paper.height), (Paper::LETTER.width, Paper::LETTER.height));
+}
+
+/// MW3 insert: the text keeps its looks and rulers, also where they are what the file's text starts with.
+#[test]
+fn put_in_another_document() {
+    let main = vec![ruler(18, 450, 1, 0, 36, &[72]), styled(&[(b"One\r", 18, 1, 20)]), text(b"Two")];
+    let file = Made { main, shown: false, ..Made::default() }.file();
+    let here = read(&file, &Even).unwrap();
+    let mut session = crate::session::Session::new(&Even);
+    session.type_text("Alpha\rbravo");
+    session.insert_document(read_to_insert(&file, &Even).unwrap());
+    let there = session.document();
+    let texts: Vec<&str> = there.body.paragraphs.iter().map(|p| p.text()).collect();
+    assert_eq!(texts, ["Alpha", "bravoOne", "Two"]);
+    assert_eq!(there.body.paragraphs[1].format_at(6), here.body.paragraphs[0].format_at(0));
+    assert_eq!(there.body.paragraphs[1].format, ParaFormat::default());
+    assert_eq!(there.body.paragraphs[2].format, here.body.paragraphs[1].format);
 }
 
 #[test]
@@ -557,23 +578,34 @@ fn damaged_files() {
     assert!(doc.body.paragraphs.len() <= bomb.len());
 }
 
-/// What WriteNow made of the files of MW2, less what it loses: see `theirs`.
+/// The first line in which these differ, from there on.
+fn differ(ours: &[String], theirs: &[String]) -> Option<String> {
+    let line = |lines: &[String], k: usize| lines.get(k).cloned().unwrap_or_default();
+    let k = (0..ours.len().max(theirs.len())).find(|&k| ours.get(k) != theirs.get(k))?;
+    let (a, b) = (line(ours, k), line(theirs, k));
+    let same = a.chars().zip(b.chars()).take_while(|(a, b)| a == b).count().saturating_sub(30);
+    let from = |s: &str| s.chars().skip(same).take(300).collect::<String>();
+    Some(format!("line {k} of {} and {}\n  {}\n  {}", ours.len(), theirs.len(), from(&a), from(&b)))
+}
+
+/// What WriteNow made of the files of MW2, less what it loses: see `said`.
 #[test]
 fn lab_documents() {
     let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
     let metrics = std::fs::read_to_string(format!("{lab}/metrics.txt")).unwrap();
     let metrics = crate::layout::ScreenMetrics::parse(&metrics);
     let Ok(entries) = std::fs::read_dir(format!("{lab}/docs/MW2")) else { return };
-    let mut seen = 0;
+    let (mut seen, mut failures) = (0, Vec::new());
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let Some(name) = name.strip_suffix(".mw") else { continue };
         let ours = read(&std::fs::read(entry.path()).unwrap(), &metrics).expect(name);
         let Ok(theirs) = std::fs::read(entry.path().with_extension("wn")) else { continue };
         let theirs = crate::wn::read(&theirs).expect(name);
-        assert_eq!(said(&ours), said(&theirs), "{name}");
+        failures.extend(differ(&said(&ours), &said(&theirs)).map(|d| format!("{name}, {d}")));
         seen += 1;
     }
+    assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     assert!(seen == 0 || seen > 30, "{seen} documents");
 }
 
@@ -598,6 +630,29 @@ fn lab_documents_as_writenow() {
     }
 }
 
+/// MacWrite documents put in another document (MW3 insert), as WriteNow does it.
+#[test]
+fn lab_documents_put_in() {
+    let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+    let metrics = std::fs::read_to_string(format!("{lab}/metrics.txt")).unwrap();
+    let metrics = crate::layout::ScreenMetrics::parse(&metrics);
+    for (name, source) in [
+        ("insert", "align"),
+        ("insertbands", "bands"),
+        ("insertpicture", "picture"),
+        ("insertbreaks", "breaks"),
+    ] {
+        let Ok(saved) = std::fs::read(format!("{lab}/docs/MW3/{name}.wn")) else { continue };
+        let mut session = crate::session::Session::new(&metrics);
+        session.type_text("Alpha bravo");
+        (0..6).for_each(|_| session.key("Left").unwrap());
+        let file = std::fs::read(format!("{lab}/docs/MW2/{source}.mw")).unwrap();
+        session.insert_document(read_to_insert(&file, &metrics).unwrap());
+        session.type_text("#");
+        assert_eq!(said(&session.document()), said(&crate::wn::read(&saved).unwrap()), "{name}");
+    }
+}
+
 /// A document in lines that say what WriteNow keeps of a MacWrite document.
 fn said(doc: &Document) -> Vec<String> {
     let mut lines =
@@ -606,13 +661,17 @@ fn said(doc: &Document) -> Vec<String> {
     for (body, story) in [(true, Some(&doc.body)), (false, bands[0]), (false, bands[1])] {
         let Some(story) = story else { continue };
         let mut paragraphs: Vec<&Paragraph> = story.paragraphs.iter().collect();
+        // Where an icon goes in its line is WriteThen's own, and so are the tabs that lead there.
+        let but_icons = |s: &str| match body {
+            true => s.to_owned(),
+            false => s.split('\t').map(str::trim).filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\t"),
+        };
         let text = |p: &Paragraph| -> String {
-            // Where an icon goes in its line is WriteThen's own.
             let icons =
                 [special::HEADER, special::FOOTER, special::PAGE_NUMBER, special::DATE, special::TIME];
-            let text = p.text().replace(icons, "");
-            if body { text } else { text.trim().to_owned() }
+            but_icons(&p.text().replace(icons, ""))
         };
+        let icons = !body && story.paragraphs.iter().any(|p| p.text().contains(special::is_private));
         // An empty paragraph before each page break, and none at the end.
         for i in (1..paragraphs.len()).rev() {
             let (p, before) = (paragraphs[i], paragraphs[i - 1]);
@@ -637,7 +696,6 @@ fn said(doc: &Document) -> Vec<String> {
                 spacing => spacing,
             };
             let picture = p.text().contains(special::GRAPHIC);
-            let icons = !body && p.text().contains(special::is_private);
             let blank = f.line_spacing == LineSpacing::Fixed(BLANK);
             let place = (ruler, f.alignment, if icons { Vec::new() } else { tabs });
             let place = if picture || blank { Default::default() } else { place };
@@ -651,8 +709,7 @@ fn said(doc: &Document) -> Vec<String> {
                     ["Chicago", "New York", "Monaco", "Palatino", "Times", "Helvetica", "Courier", "Symbol"];
                 let font = if there.contains(&font.as_str()) { font } else { "Geneva" };
                 let look = (font, size, style::style_bits(&r.format), vertical);
-                let said = p.text()[at - r.len..at].replace(special::is_private, "");
-                let said = if icons { said.trim() } else { &said };
+                let said = but_icons(&p.text()[at - r.len..at].replace(special::is_private, ""));
                 if !said.trim().is_empty() {
                     lines.push(format!("  {said:?} {look:?}"));
                 }

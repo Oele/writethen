@@ -195,7 +195,7 @@ unsafe fn read(data: *const u8, len: usize, metrics: &dyn Metrics) -> Option<Doc
     }
     let data = unsafe { std::slice::from_raw_parts(data, len) };
     rtf_read::read(data, &[], metrics)
-        .or_else(|| macwrite::read(data, metrics))
+        .or_else(|| macwrite::read_to_insert(data, metrics))
         .or_else(|| writethen_core::wn2::read_any(data).ok())
 }
 

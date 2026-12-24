@@ -1592,7 +1592,8 @@ pub unsafe extern "C" fn wt_insert_document(session: *mut WtSession, data: *cons
         return -1;
     }
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
-    let doc = macwrite::read(bytes, s.metrics()).or_else(|| writethen_core::wn2::read_any(bytes).ok());
+    let doc =
+        macwrite::read_to_insert(bytes, s.metrics()).or_else(|| writethen_core::wn2::read_any(bytes).ok());
     let Some(doc) = doc else { return -1 };
     s.insert_document(doc);
     0
