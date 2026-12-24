@@ -165,6 +165,8 @@ for (const [look, above, below] of [["Modern", 20, 20], ["Classic", 0, 10]]) {
     assert.equal(white, above);
     await scroll("End");
     await becomes("End", async () => (await grey(tab))[1], below);
+    // The core hears of it a moment after the page.
+    await becomes("the core's end", async () => (await tab.scrolled()) > above, true);
     const end = await tab.scrolled();
     await scroll("End");
     assert.deepEqual([await tab.scrolled(), (await grey(tab))[1]], [end, below], "it is the end");
