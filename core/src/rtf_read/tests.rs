@@ -303,6 +303,19 @@ fn notes_headers_and_fields() {
     assert_eq!(reference.map(|r| r.len), Some(3));
 }
 
+/// A note's number that was pasted into the text, or a header, stays one, also beside a reference.
+#[test]
+fn a_note_number_in_the_text() {
+    let doc = opened(
+        "{\\rtf1{\\header \\chftn h}\\chftn a\\chftn {\\chftn}{\\footnote \\chftn n}\\chftn\\par b\\chftn}",
+    );
+    assert_eq!(lines(&doc.body), "\u{e001}\u{e013}a\u{e013}\u{e000}\u{e013}\nb\u{e013}");
+    assert_eq!(
+        (lines(&doc.headers[1]).trim(), lines(&doc.footnotes[0]).as_str()),
+        ("\u{e013}h", "\u{e013}n")
+    );
+}
+
 #[test]
 fn a_title_page() {
     let many = "\\par ".repeat(60);

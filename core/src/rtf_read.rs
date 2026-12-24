@@ -400,7 +400,7 @@ struct Reader<'a> {
     /// How many bands apply from the start of the next text.
     waiting: Vec<bool>,
     later: Vec<Band>,
-    /// The format of the last `\chftn` in the text.
+    /// The format of a `\chftn` in the text that a note may follow.
     reference: Option<Chars>,
     fields: Vec<Option<char>>,
     instruction: String,
@@ -758,12 +758,21 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// A `\chftn` in the text without a note is a note's number that stands there by itself (PA1
+    /// notenum-text).
+    fn end_reference(&mut self) {
+        if let Some(chars) = self.reference.take() {
+            self.piece(special::FOOTNOTE_NUMBER, chars);
+        }
+    }
+
     /// Before anything is put in a paragraph: a new section starts, and the headers and footers it
     /// has get their markers.
     fn begin(&mut self, chars: Chars) {
         if self.stories.len() > 1 {
             return;
         }
+        self.end_reference();
         if self.first_section.is_none() {
             self.first_section = Some(self.section);
         }
@@ -1524,8 +1533,11 @@ impl<'a> Reader<'a> {
                 self.state.para.in_table = true;
                 self.end_paragraph();
             }
-            (Dest::Text, "chftn") if self.in_body() => self.reference = Some(self.state.chars),
-            (Dest::Text, "chftn") if matches!(self.innermost(), Ends::Note) => {
+            (Dest::Text, "chftn") if self.in_body() => {
+                self.end_reference();
+                self.reference = Some(self.state.chars);
+            }
+            (Dest::Text, "chftn") => {
                 self.piece(special::FOOTNOTE_NUMBER, self.state.chars);
             }
             (Dest::Text, "chpgn") => self.piece(special::PAGE_NUMBER, self.state.chars),
