@@ -711,3 +711,34 @@ fn what_goes_with_the_text_is_said() {
         assert_eq!(told(&mut s), goes);
     }
 }
+
+/// Three clicks take the paragraph's mark along. In today's habits the next line's margin does not show as
+/// selected, in the text, in a header and in a cell.
+#[test]
+fn a_selected_paragraph_ends_with_its_line() {
+    let shown = |s: &S| s.view().highlight.iter().map(|r| r.y).collect::<Vec<_>>();
+    let three = |s: &mut S| {
+        let line =
+            s.view().lines.iter().find(|l| l.pieces.iter().any(|p| p.text == "Alpha")).cloned().unwrap();
+        s.click_view(line.pieces[0].x + 8.0, line.top + 5.0, 3);
+        s.release();
+    };
+    let texts: [fn(&mut S); 3] =
+        [|_| {}, |s| s.insert_header_footer(false), |s| s.insert_table_with(1, 2, 1)];
+    for prepare in texts {
+        let mut s = Session::new(Tens);
+        prepare(&mut s);
+        s.type_text("Alpha");
+        s.key("Return").unwrap();
+        s.type_text("Bravo");
+        three(&mut s);
+        let end = Position::new(s.selection.start().paragraph + 1, 0);
+        assert_eq!((s.selection.end(), shown(&s).len()), (end, 2));
+        s.set_habits(Habits::Today);
+        assert_eq!((s.selection.end(), shown(&s).len()), (end, 1));
+        // The line itself to the right edge, as before.
+        let all = s.view().highlight[0];
+        s.set_habits(Habits::WriteNow);
+        assert_eq!(s.view().highlight[0], all);
+    }
+}

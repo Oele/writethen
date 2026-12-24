@@ -4,7 +4,7 @@ use crate::format::{CharFormat, LineSpacing, ParaFormat, SomeRoom};
 use crate::layout::Metrics;
 use crate::navigate::Selection;
 use crate::ruler::{Change, DragKey};
-use crate::session::Session;
+use crate::session::{Habits, Session};
 use crate::{wn, wn_write, wn2};
 
 struct Tens;
@@ -536,6 +536,11 @@ fn the_highlight_between() {
         shown(&doc, (0, 0), (1, 0))[1..],
         [(first + 16.0, 0.0, 612.0, 20.0), (first + 36.0, 0.0, 72.0, 16.0)]
     );
+    // In today's habits neither that nor the room above it.
+    let mut s = Session::open(doc.clone(), Tens);
+    s.set_habits(Habits::Today);
+    s.selection = Selection { anchor: Position::new(0, 0), active: Position::new(1, 0), goal_x: None };
+    assert_eq!(s.view().highlight.iter().map(|r| (r.y, r.height)).collect::<Vec<_>>(), [(first, 16.0)]);
     // None where the next page begins.
     doc.body.paragraphs[1].break_before = Break::Page;
     let two = shown(&doc, (0, 1), (1, 1));

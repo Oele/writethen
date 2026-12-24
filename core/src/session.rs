@@ -4949,6 +4949,9 @@ impl<M: Metrics> Session<M> {
             Some((&self.metrics, Numbers::of(&self.rest.numbering))),
         );
         view.highlight_rooms((&main, &layout), &selection, |r| pages.is_whole(r.y, r.y + r.height));
+        if !in_cell && self.habits == Habits::Today {
+            view.leave_margin(&layout, &selection);
+        }
         if !in_cell && self.takes_mark() {
             view.take_mark(&layout, &selection);
         } else if self.tabled == Some(selection) {
@@ -5036,6 +5039,9 @@ impl<M: Metrics> Session<M> {
         let text = crate::table::cell_layout(cell, &self.metrics, self.numbers_at(self.target));
         let mut inner = crate::view::view(&cell.story, &text, &self.selection);
         inner.highlight_rooms((&cell.story, &text), &self.selection, |_| true);
+        if self.habits == Habits::Today {
+            inner.leave_margin(&text, &self.selection);
+        }
         if self.takes_mark() {
             inner.take_mark(&text, &self.selection);
         }
@@ -5976,6 +5982,8 @@ impl<M: Metrics> Session<M> {
             view.highlight_rooms((story, &layout), selection, |_| true);
             if in_cell {
                 self.cell_selection(&mut view, story, &layout);
+            } else if self.habits == Habits::Today {
+                view.leave_margin(&layout, selection);
             }
             // The highlight runs on to the paper's edge where the next story is selected too.
             if piece.is_some_and(|k| k + 1 < pieces.len()) {

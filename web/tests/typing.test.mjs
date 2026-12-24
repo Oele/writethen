@@ -352,3 +352,16 @@ pageTest("Insert Date/Time…: the forms of a letter, the last one first, and a 
   assert.deepEqual(await forms(), ["Date", "Time", "Fixed Text", "Updating Marker"]);
   await tab.answer("Cancel");
 }, { locale: "en-NL", timezoneId: "Europe/Amsterdam" });
+
+pageTest("three clicks colour the paragraph, and nothing of the line after it", async (tab) => {
+  await tab.type("Alpha");
+  await tab.press("Enter");
+  await tab.type("Bravo");
+  const { lines } = await tab.view();
+  const at = await tab.page.evaluate(([x, y]) => window.writethen.pages.toScreen(x, y), [lines[0].pieces[0].x + 8, lines[0].top + 6]);
+  await tab.page.mouse.click(...at, { clickCount: 3 });
+  assert.equal(await tab.selected(), "Alpha\n");
+  assert.deepEqual((await tab.view()).highlight.map((rect) => rect.y), [lines[0].top]);
+  await tab.look("Classic");
+  assert.equal((await tab.view()).highlight.length, 2);
+});

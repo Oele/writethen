@@ -1943,6 +1943,14 @@ final class SelfTest {
         controller.act { $0.insertTable(format: 1, columns: 3, rows: 1) }
         expect(controller.session.chosenCells == 1, "a new table begins in its first cell")
         type("One", in: controller)
+        // Three clicks colour that line, and nothing of the one below it.
+        controller.act { $0.key("Down") }
+        type("Alpha\rBravo", in: controller)
+        if let line = controller.shown.lines.first(where: { $0.pieces.first?.text == "Alpha" }) {
+            click(x: line.pieces[0].x + 8, y: line.top + 6, count: 3, in: controller)
+            let coloured = controller.shown.highlight.map(\.y)
+            expect(coloured == [line.top], "three clicks: \(coloured), the line at \(line.top)")
+        }
         let lines = { controller.shown.columns.map(\.x) }
         let before = lines()
         guard before.count == 3, let line = controller.shown.columns.first else {

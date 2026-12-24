@@ -308,6 +308,19 @@ impl View {
         self.highlight.retain(|r| r.y >= after);
     }
 
+    /// Where the selection ends at a line's start, the highlight without that line's margin, of which nothing is
+    /// selected, and without the room above it: today's habits.
+    pub fn leave_margin(&mut self, layout: &Layout, selection: &Selection) {
+        let (start, end) = (selection.start(), selection.end());
+        let line = |at: Position| (at.paragraph, layout.line_of(at));
+        let (p, l) = line(end);
+        if line(start) < (p, l) && layout.paragraphs[p][l].range.start == end.offset {
+            let room = if l == 0 { layout.gaps[p][1] } else { 0.0 };
+            let top = layout.tops[p] + layout.paragraphs[p][l].top - room;
+            self.highlight.retain(|r| r.y < top);
+        }
+    }
+
     /// Leaves out the highlight of what is not `within` the stretch of the story that is shown.
     pub(crate) fn highlight_within(&mut self, within: &Range<f64>) {
         self.selected |= !self.highlight.is_empty();
