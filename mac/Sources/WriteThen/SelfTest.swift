@@ -1244,6 +1244,8 @@ final class SelfTest {
         choose("Format", "Insert New Header", in: controller)
         type("Head\r", in: controller)
         controller.act { $0.insertTable(format: 1, columns: 2, rows: 1) }
+        // Panels belong to the window in front, which this one becomes in its own time.
+        wait { Panels.table.isOpen }
         expect(Panels.table.isOpen, "the table palette in a header")
         type("one\ttwo", in: controller)
         let shown = { self.words(controller.shown).filter { !$0.isEmpty } }
@@ -1263,7 +1265,8 @@ final class SelfTest {
         guard let head else { return expect(false, "the header shows on the page") }
         click(x: head.pieces[0].x + 4, y: head.top + 8, count: 2, in: controller)
         type("er", in: controller)
-        expect(shown() == ["Head", "one", "two", "er", "Foot"], "the header is open: \(shown())")
+        // It goes to the end, below the table; the lines of cells come after a story's own.
+        expect(shown() == ["Head", "er", "one", "two", "Foot"], "the header is open: \(shown())")
         document.close()
     }
 
