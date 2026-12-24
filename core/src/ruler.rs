@@ -319,6 +319,24 @@ mod tests {
         assert_eq!(margins(Marker::RightMargin, Twips::points(612 - 40)), (800, 1440, 10800));
     }
 
+    /// T22 body4, body5: a column is a whole number of points wide, and so are the margins that come into it.
+    #[test]
+    fn a_ruler_in_narrow_columns() {
+        for (paper, columns, wide, margin, there) in [(595, 4, 148, 144, 4), (612, 5, 122, 72, 50)] {
+            let points = Twips::points;
+            let paper =
+                crate::document::Paper { width: points(paper), columns, ..crate::document::Paper::LETTER };
+            assert_eq!(paper.column_width(), points(wide));
+            let [left_margin, first_line, right_margin] = [points(margin); 3];
+            let format = ParaFormat { left_margin, first_line, right_margin, ..ParaFormat::default() };
+            let f = fitted(&format, paper.column_width());
+            assert_eq!(
+                (f.left_margin, f.first_line, f.right_margin),
+                (points(there), first_line, points(there))
+            );
+        }
+    }
+
     /// T21 four, five and wide: a style's left margin, first line and right margin as they came to cells of
     /// several widths, whose rulers are a point narrower.
     #[test]

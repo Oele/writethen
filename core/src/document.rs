@@ -828,9 +828,10 @@ pub struct Paper {
 }
 
 impl Paper {
-    /// One column's width: the text's paragraph indents are measured within it (P12).
+    /// One column's width: the text's paragraph indents are measured within it (P12). It is a whole number of
+    /// points: four columns on A4, 595 points wide, are 148 each (T22 columns4, body4).
     pub fn column_width(&self) -> Twips {
-        Twips(self.width.0 / i32::from(self.columns.max(1)))
+        Twips::points(self.width.0 / Twips::PER_POINT / i32::from(self.columns.max(1)))
     }
 
     /// US Letter, 8.5 by 11 inches, with a new document's header and footer: the default in
