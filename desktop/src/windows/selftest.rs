@@ -260,6 +260,8 @@ fn named(name: &str) -> VIRTUAL_KEY {
         "Escape" => VK_ESCAPE,
         "BackSpace" => VK_BACK,
         "Home" => VK_HOME,
+        "End" => VK_END,
+        "Delete" => VK_DELETE,
         "Right" => VK_RIGHT,
         "Left" => VK_LEFT,
         "Down" => VK_DOWN,

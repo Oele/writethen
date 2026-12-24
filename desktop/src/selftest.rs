@@ -449,7 +449,8 @@ impl Test {
         self.page(&third, "Show Clipboard", shown, json!(["from", "elsewhere"])).await;
         self.picture("clipboard").await;
         self.menu(&third, "Edit", "Hide Clipboard").await;
-        // Undo of Copy and Cut gives other programs back what they could paste before.
+        // In Classic Undo of Copy and Cut gives other programs back what they could paste before.
+        self.menu(&third, "Modern", "Classic").await;
         self.press(&["ctrl+a", "ctrl+c"]).await;
         self.on_clipboard("copied", Some("from\nelsewhere")).await;
         self.press(&["Right", "shift+Left", "ctrl+x"]).await;
@@ -478,6 +479,7 @@ impl Test {
         self.on_clipboard("the first Copy of a document", Some("one")).await;
         self.press(&["ctrl+z"]).await;
         self.on_clipboard("undone, there is nothing", None).await;
+        self.menu(&second, "Classic", "Modern").await;
         self.press(&["ctrl+w"]).await;
         self.answer(&second, question, "Don’t Save").await;
         self.windows(1).await;
@@ -619,7 +621,7 @@ impl Test {
             if let Some(shown) = there.into_inner() {
                 self.front(&shown).await;
                 shown.ask_to_close();
-                if name == "rich (WN4)" {
+                if name.ends_with("rich (WN4)") {
                     let question = "Save changes to the WriteNow document “rich (WN4)” before closing?";
                     self.answer(&shown, question, "Don’t Save").await;
                 }
@@ -840,6 +842,28 @@ impl Test {
         let undo = "writethen.session.text('undo_item')";
         self.page(&second, "a soft hyphen by its key", undo, json!("Undo Soft Hyphen")).await;
         self.page(&second, "and nothing but the pages is larger", "devicePixelRatio", screen).await;
+        self.press(&["ctrl+z", "ctrl+Home", "ctrl+Right", "ctrl+shift+Right", "ctrl+x"]).await;
+        self.on_clipboard("a word is selected by its keys and cut", Some("quick ")).await;
+        self.press(&["ctrl+z"]).await;
+        self.page(&second, "Undo brings it back", TEXT, json!("The quick fox")).await;
+        self.on_clipboard("and leaves the clipboard", Some("quick ")).await;
+        for redo in ["ctrl+y", "ctrl+shift+z"] {
+            self.press(&[redo]).await;
+            self.page(&second, &format!("{redo} is Redo"), TEXT, json!("The fox")).await;
+            self.press(&["ctrl+z"]).await;
+            self.page(&second, "and Undo again", TEXT, json!("The quick fox")).await;
+        }
+        self.press(&["End", "ctrl+BackSpace", "Home", "ctrl+Delete"]).await;
+        self.page(&second, "words are deleted by keys", TEXT, json!("quick ")).await;
+        self.press(&["ctrl+h"]).await;
+        let field = "document.activeElement.labels?.[0]?.textContent.trim()";
+        self.page(&second, "Ctrl+H begins at the words to replace with", field, json!("Replace with:")).await;
+        self.picture("find-and-replace").await;
+        self.press(&["Escape", "ctrl+shift+s"]).await;
+        self.file_dialog(true).await;
+        self.press(&["Escape"]).await;
+        self.file_dialog(false).await;
+        self.front(&second).await;
         self.press(&["ctrl+w"]).await;
         let question = "Save changes to the WriteNow document “Untitled” before closing?";
         self.answer(&second, question, "Don’t Save").await;

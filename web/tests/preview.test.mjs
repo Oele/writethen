@@ -133,7 +133,7 @@ pageTest("printing says that it is at work when that lasts", async (tab) => {
     await tab.press("⇧⌘b");
   }
   // The first page has a picture, and that one takes long.
-  await tab.press("⌘ArrowUp");
+  await tab.press("⌘Home");
   await tab.choose("#insert-file", "picture.png", png(20, 20));
   await becomes("the picture", async () => (await tab.view()).lines.some(({ pieces }) => pieces.some((p) => p.graphic)), true);
   await catchPrint(tab);

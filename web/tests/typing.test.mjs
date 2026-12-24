@@ -92,7 +92,7 @@ pageTest("Undo and Redo", async (tab) => {
   assert.equal(await tab.undoes(), "Redo Typing");
   await tab.press("⌘z");
   await tab.shows("Alpha");
-});
+}, { classic: true });
 
 pageTest("a dialog and a panel end a Typing step, a visit to another program does not", async (tab) => {
   await tab.type("Alpha");
@@ -112,7 +112,7 @@ pageTest("a dialog and a panel end a Typing step, a visit to another program doe
   await tab.type(" delta");
   await tab.press("⌘z");
   await tab.shows("Alpha bravo");
-});
+}, { classic: true });
 
 pageTest("the alignment has keys, and more of them are one step", async (tab) => {
   const left = async () => (await tab.view()).lines[0].pieces[0].x;
@@ -123,7 +123,7 @@ pageTest("the alignment has keys, and more of them are one step", async (tab) =>
   assert.equal(await tab.undoes(), "Undo Ruler Change");
   await tab.press("⌘z");
   assert.equal(await left(), margin);
-});
+}, { classic: true });
 
 pageTest("Undo from another view goes back to the step's", async (tab) => {
   await tab.type("Alpha");
@@ -137,7 +137,7 @@ pageTest("Undo from another view goes back to the step's", async (tab) => {
   assert.equal((await tab.lines()).join().includes("One"), false);
   await tab.press("⌘z");
   assert.deepEqual([(await tab.view()).view, await tab.lines()], ["document", ["Alpha1"]]);
-});
+}, { classic: true });
 
 pageTest("the Color palette shows the colour there is, and the one under the pointer", async (tab) => {
   const told = () => tab.dialog.locator(".now").innerText();
@@ -242,7 +242,7 @@ pageTest("a character typed before Tab is let go fills its room", async (tab) =>
   await keyboard.up("Tab");
   await tab.shows("\t\tSoup\t2.\n\t.x\n\tz\n\ty");
   assert.equal((await tab.lines())[3], "y");
-});
+}, { classic: true });
 
 /** Several characters for Unicode, one for a reader: a family, a flag, a skin tone, a letter with an accent. */
 const SEVERAL = ["👨\u200d👩\u200d👧", "🇳🇱", "👍🏽", "❤\ufe0f", "x\u0301"];

@@ -52,32 +52,39 @@ export async function macCommands() {
 }
 
 /** The Mac's own that have a key: Menus.swift has them so, and the self-test says whether it is right. */
-const MAC_KEYS = [["Settings…", "⌘,"]];
+const MAC_KEYS = [["Settings…", "⌘,"], ["Hide WriteThen", "⌘H", "Modern"], ["Minimize", "⌘M", "Modern"]];
 
 /** What an item is called that has the last step's name in it. */
-export const plain = (label) => label.replace(/^(Can't )?Undo.*|^Redo.*/, "Undo");
+export const plain = (label) => label.replace(/^(?:Can't )?(Undo|Redo)\b.*/, "$1");
 
-/** The table of keys in docs/guide/keys.html, of what `pageMenus` found in the program on a Mac. A row for one of
-    the looks alone says which in a third cell, which the Mac's self-test reads too. */
+/** The table of keys in docs/guide/keys.html, of what the program's menus have on a Mac. A row for one of the looks
+    alone says which in a third cell, which the Mac's self-test reads too; `data-elsewhere` is what stands there on
+    another computer (guide.js), if that is something else. */
 export async function keysTable(tab) {
-  await asMac(tab);
+  const label = ([, heading, item]) => [heading, plain(item)].filter(Boolean).join(" ▸ ");
+  const read = async () => {
+    const items = (await pageMenus(tab)).map((item) => [item[0], label(item), item[3]]);
+    return { items, key: (title, label) => items.find((item) => item[0] === title && item[1] === label)?.[2] ?? "" };
+  };
   await asProgram(tab);
-  const modern = await pageMenus(tab);
+  const elsewhere = await read();
+  await asMac(tab);
+  const modern = await read();
   await tab.look("Classic");
-  const classic = await pageMenus(tab);
+  const classic = await read();
   await tab.look("Modern");
-  const row = ([label, keys, look]) =>
-    `<tr><td><kbd${keys === "⌘?" ? ' class="help"' : ""}>${keys}</kbd></td><td>${label}</td>${look ? `<td>${look}</td>` : ""}</tr>`;
+  const row = ([label, keys, look, other = look]) => {
+    const mark = look ? `<td${other === look ? "" : ` data-elsewhere="${other}"`}>${look}</td>` : "";
+    return `<tr><td><kbd${keys === "⌘?" ? ' class="help"' : ""}>${keys}</kbd></td><td>${label}</td>${mark}</tr>`;
+  };
   const part = (title, rows) => [`<tr><th colspan="3">${title}</th></tr>`, ...rows.map(row)];
-  const titles = [...new Set(modern.map(([title]) => title))];
-  const parts = titles.map((title) => [title, modern.flatMap((item, k) => {
-    const label = [item[1], plain(item[2])].filter(Boolean).join(" ▸ ");
-    const keys = item[3];
-    // The items are the same in both.
-    const others = classic[k][3];
-    if (item[0] !== title) return [];
-    return keys === others ? [[label, keys]] : [[label, keys, "Modern"], [label, others, "Classic"]];
+  // All items of Classic are in Modern too.
+  const parts = [...new Set(modern.items.map(([title]) => title))].map((title) => [title, modern.items.filter((item) => item[0] === title).flatMap(([, label, now]) => {
+    const then = classic.key(title, label);
+    if (now === then) return [[label, now]];
+    const both = !now && elsewhere.key(title, label) === then.replace("⇧⌘", "Ctrl+Shift+").replace("⌘", "Ctrl+");
+    return [[label, now, "Modern"], [label, then, "Classic", both ? "" : "Classic"]];
   }).filter(([, keys]) => keys)]);
   const rows = [...parts.filter(([, items]) => items.length), ["On the Mac only", MAC_KEYS]].flatMap(([title, items]) => part(title, items));
-  return `<table class="keys">\n${rows.join("\n")}\n</table>`;
+  return ["<table class=\"keys\">", ...rows, "</table>"].join("\n");
 }

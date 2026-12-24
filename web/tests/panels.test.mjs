@@ -7,7 +7,7 @@ import { becomes, pageTest } from "./page.mjs";
 pageTest("Return and Escape after a click in the Find panel", async (tab) => {
   const panel = tab.page.locator("#find");
   await tab.type("one two one");
-  await tab.press("⌘ArrowUp", "⌘f");
+  await tab.press("⌘Home", "⌘f");
   await tab.type("two");
   await panel.click({ position: { x: 900, y: 20 } });
   await tab.press("Enter");

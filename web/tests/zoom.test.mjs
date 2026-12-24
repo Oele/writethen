@@ -162,7 +162,7 @@ pageTest("lines, pages, paper and file are the same at every zoom", async (tab) 
   }
   await tab.press("⌘z");
   assert.notEqual(await all(), before);
-  assert.equal(await tab.undoes(), "Redo Typing", "and it is no step for Undo");
+  assert.equal(await tab.redoes(), "Redo Typing", "and it is no step for Undo");
 });
 
 pageTest("it is no change to the document, and its file has nothing of it", async (tab) => {
@@ -172,12 +172,17 @@ pageTest("it is no change to the document, and its file has nothing of it", asyn
   await tab.dialog.waitFor();
   const [download] = await Promise.all([tab.page.waitForEvent("download"), tab.answer("Save")]);
   await download.path();
-  await tab.press("Home");
+  // Where the window is, is in the file, and the core hears that a moment later.
+  const toTop = async () => {
+    await tab.scrollTo(0);
+    await becomes("scrolled", () => tab.scrolled(), 0);
+  };
+  await toTop();
   const before = await saved();
   for (const size of [200, "fit"]) {
     await choose(tab, size);
     assert.equal(await tab.page.evaluate(() => window.writethen.session.call("changed")), 0, `at ${size}`);
-    await tab.press("Home");
+    await toTop();
     assert.ok(Buffer.compare(await saved(), before) === 0, `the file at ${size}`);
   }
 });
@@ -382,9 +387,10 @@ pageTest("typing and moving stay in the window at every zoom", async (tab) => {
     await tab.press("⌘ArrowLeft");
     for (let k = 0; k < 3; k++) await tab.press("ArrowUp");
     await becomes(`back at the left at ${size}`, () => caretShows(tab), true);
-    await tab.press("End");
+    await tab.scrollTo(size === 50 ? 0 : 500);
+    await becomes(`scrolled away at ${size}`, () => tab.scrolled(), size === 50 ? 0 : 500);
     await tab.type("x");
-    await becomes(`typing after End at ${size}`, () => caretShows(tab), true);
+    await becomes(`typing after scrolling at ${size}`, () => caretShows(tab), true);
   }
 });
 

@@ -4,6 +4,7 @@ import { cssFont } from "./core.js";
 import { CLASSIC, more, others } from "./fonts.js";
 import { ZOOMS } from "./desk.js";
 import { host } from "./host.js";
+import { MAC } from "./keys.js";
 import { preferences } from "./preferences.js";
 import { isStyleKey, keyLabel } from "./styles.js";
 
@@ -73,18 +74,20 @@ const MENUS = {
   File: (s) => [
     // In a browser its own New Window and Close Tab have these two keys.
     named("New", "new", host && "alt+n"), named("Open…", "open", "alt+o"), named("Insert Document/Graphic…", "insertFile"), LINE,
-    ...(host ? [named("Close", "close", "alt+w")] : []), named("Save", "save", "alt+s"), named("Save As…", "saveAs"),
+    ...(host ? [named("Close", "close", "alt+w")] : []), named("Save", "save", "alt+s"), named("Save As…", "saveAs", !isStyleKey(s, "⇧⌘S") && byLook("alt+shift+s")),
     { ...call(s.call("revert_item") === 2 ? "Revert to Backup" : "Revert to Saved", "revert"), off: !s.call("revert_item") }, LINE,
     named("Page Setup…", "pageSetup", "alt+shift+u"), named("Print Preview", "preview", "alt+shift+p"),
-    named("Print…", "print", "alt+p"), named("Merge…", "merge"), named("Merge Helper", "mergeHelper", "alt+m"), LINE,
+    named("Print…", "print", "alt+p"), named("Merge…", "merge"), named("Merge Helper", "mergeHelper", byLook(!MAC && "alt+m", "alt+m")), LINE,
     named("Save As Default Document", "saveAsDefault"), named("WriteThen Preferences…", "preferences"),
     named("About WriteThen…", "about"), ...(host ? [LINE, named("Quit", "quit", "alt+q")] : []),
   ],
   Edit: (s) => {
-    const undo = s.text("undo_item");
+    // WriteNow's one item does both.
+    const [undo, redo] = [s.text("undo_item"), s.text("redo_item")];
     const selected = s.json("count_json").of === "selection";
     return [
-      { ...named(undo, "undo", "alt+z"), off: undo === "Can't Undo" }, LINE,
+      { ...named(undo, "undo", "alt+z"), off: undo === "Can't Undo" },
+      ...(preferences().classic ? [] : [{ ...named(redo, "redo", MAC ? "alt+shift+z" : "alt+y"), off: redo === "Can't Redo" }]), LINE,
       named("Cut", "cut", "alt+x"), named("Copy", "copy", "alt+c"), named("Paste", "paste", "alt+v"), call("Clear", "clear"), key("Select All", "alt+a"), LINE,
       named("Find/Replace…", "find", "alt+f"), named("Find Again", "findAgain", "alt+g"), LINE,
       named(s.json("spelling_json").next ? "Check Next" : "Check Spelling…", "spelling", "alt+e"),
@@ -118,7 +121,7 @@ const MENUS = {
         label: p.name, checked: p.checked, note: p.key?.label, run: styled("character_style", p.number),
       })), LINE,
       { ...call("Edit/Delete Style…", "edit_delete_style"), key: "alt+shift+e" },
-      { ...call("Add to Style", "add_to_style"), key: "alt+shift+z" }, named("Import Styles…", "importStyles"),
+      { ...call("Add to Style", "add_to_style"), key: byLook("alt+shift+x", "alt+shift+z") }, named("Import Styles…", "importStyles"),
     ];
   },
   Font: (s) => {
@@ -155,7 +158,7 @@ const MENUS = {
       { heading: "Underline" }, line("Single", 1, "alt+u"),
       ...["Double", "Thick", "Gray", "Charcoal", "Dashed", "Dotted"].map((u, k) => line(u, 2 + k)), LINE,
       named("Color…", "colour"), LINE,
-      { ...style("Superscript", 9, "alt+h"), checked: f.vertical > 0 },
+      { ...style("Superscript", 9, dialog ? "alt+h" : byLook("alt+period", "alt+h")), checked: f.vertical > 0 },
       { ...style("None", 11), checked: !f.vertical },
       { ...style("Subscript", 10, "alt+l"), checked: f.vertical < 0 },
     ];
@@ -166,7 +169,7 @@ const MENUS = {
     return [
       shows("Document View", 0, "document", "alt+d"), shows("Header/Footer View", 1, "headerfooter"),
       shows("Footnote View", 2, "footnotes"), LINE,
-      { ...call(s.call("markers", 1) ? "Hide Markers" : "Show Markers", "markers", 0), key: "alt+y" },
+      { ...call(s.call("markers", 1) ? "Hide Markers" : "Show Markers", "markers", 0), key: byLook("alt+shift+d", "alt+y") },
       { ...call(s.call("invisibles", 1) ? "Hide Invisibles" : "Show Invisibles", "invisibles", 0), key: "alt+;" },
       call(s.call("graphics_hidden", 1) ? "Show Graphics" : "Hide Graphics", "graphics_hidden", 0), LINE,
       call("Go to Selection", "go_to_selection"), named("Go to Page…", "goToPage", "alt+shift+g"), LINE,

@@ -73,7 +73,7 @@ WriteThen copies what WriteNow 4.0.2 does, also where that is unusual. The cases
 
 ## The habits of today
 
-*Classic* has WriteNow's habits, also where nobody has them any more. *Modern* is to have those of today's programs in the cases below; the specification stays about WriteNow. A session of the core has WriteNow's until a shell chooses the others (`wt_set_habits`), which it can do at any time: the text, the selection and what the window shows stay as they are, and of the steps for Undo the last one stays, or, if it was undone, the first that Redo would do. The application for the Mac does so for Modern, the others do not yet.
+*Classic* has WriteNow's habits, also where nobody has them any more. *Modern* has those of today's programs in the cases below; the specification stays about WriteNow. A session of the core has WriteNow's until a shell chooses the others (`wt_set_habits`), which it can do at any time: the text, the selection and what the window shows stay as they are, and of the steps for Undo the last one stays, or, if it was undone, the first that Redo would do.
 
 | WriteNow | Today |
 |---|---|
@@ -86,6 +86,9 @@ WriteThen copies what WriteNow 4.0.2 does, also where that is unusual. The cases
 | A command that changes nothing is a step. | It is none, and what could be redone still can. |
 | ⌘↑ and ⌘↓ go to the window's first and last line, ⌥↑ and ⌥↓ a line up or down and to a word's edge; ⌥← and ⌥→ only end a selection, and ⌥→ passes over a letter behind a full stop ([keyboard.md](../spec/keyboard.md)). | There are keys for the start and end of the document, for paragraphs and for words, each also to select. They go on from a selection's start or end, and by words a full stop is like any other sign. |
 | Page Up and Page Down scroll, and the insertion point stays. | They do so on the Mac. There are keys that take the insertion point along, at the same height in the window, which on Windows and Linux are Page Up and Page Down themselves. |
+| ⌘Y is Show Markers, ⇧⌘Z Add to Style and ⌘H Superscript. | ⌘Y and ⇧⌘Z are Redo. ⌘H opens Find/Replace with the keyboard in the second field, and on a Mac it is the system's Hide. Show Markers is ⇧⌘D, Add to Style ⇧⌘X, and Superscript ⌘., as in Google Docs. While a style is being defined ⌘. is Cancel and ⌘H Superscript, as in WriteNow. |
+| ⌘M is Merge Helper. | On a Mac it is the system's Minimize, and Merge Helper has no key. |
+| ⌘Return and F7 do nothing, and Save As… has no key. | ⌘Return is a page break and F7 Check Spelling, beside the keys they have, and Save As… is ⇧⌘S. A style that has one of these two keeps it. |
 | Nothing deletes a word at once. | There are keys for it, back and on, for all back to the start of the line and for all up to the end of the paragraph. Each time is a step for Undo. |
 | Find stops at the end of the text unless Wrap Around is on, and stays in the main text, the headers and footers or the notes, whichever is worked on ([find.md](../spec/find.md)). | It begins at the insertion point and goes on at the other end by itself, through the main text, the headers and footers and the notes, each in its view. "Text not found." says that it is nowhere in the document. Wrap Around has no meaning. |
 | Replace All goes through the same part of the document, whatever is selected, and leaves the insertion point after the last replacement. | It goes through all of the document, or only the selection if that is more than a word, or several cells or notes; not if the selection is the text looked for, as after Find. Word does so too, but then asks whether to go on with the rest; here the message says "in the selection". The selection stays where it is. |

@@ -41,7 +41,7 @@ pageTest("Save As… in each type", async (tab) => {
 });
 
 pageTest("in Modern the name says whether there are changes that are not saved", async (tab) => {
-  const shown = async () => [await tab.page.locator("#menus .name").innerText(), await tab.title()];
+  const shown = async () => [(await tab.page.locator("#menus .name span:visible").allTextContents()).join(""), await tab.title()];
   const saved = ["Letter.wn", "Letter.wn – WriteThen"];
   const edited = ["Letter.wn – Edited", "• Letter.wn – WriteThen"];
   assert.deepEqual(await shown(), ["Untitled", "Untitled – WriteThen"]);
@@ -49,7 +49,7 @@ pageTest("in Modern the name says whether there are changes that are not saved",
   assert.deepEqual(await shown(), ["Untitled – Edited", "• Untitled – WriteThen"]);
   await saveAs(tab, "Letter", "WriteNow");
   assert.deepEqual(await shown(), saved);
-  await tab.type(" and");
+  await tab.type("!");
   assert.deepEqual(await shown(), edited);
   await tab.press("⌘z");
   assert.deepEqual(await shown(), saved, "Undo brings back what was saved");
@@ -244,7 +244,7 @@ pageTest("Revert to Saved, and without changes Revert to Backup", async (tab) =>
   assert.deepEqual(await item(), ["Revert to Backup", true]);
   await tab.type(" Two");
   await tab.saved(() => tab.press("⌘s"));
-  await tab.type(" Three");
+  await tab.type("Three");
   assert.deepEqual(await item(), ["Revert to Saved", true]);
 
   // Nothing is asked: Undo takes it back.
@@ -252,7 +252,7 @@ pageTest("Revert to Saved, and without changes Revert to Backup", async (tab) =>
   await tab.shows("One Two");
   assert.equal(await tab.undoes(), "Undo Revert");
   await tab.press("⌘z");
-  await tab.shows("One Two Three");
+  await tab.shows("One TwoThree");
   await tab.press("⌘z");
   await tab.shows("One Two");
   await tab.menu("File", "Revert to Backup");

@@ -197,8 +197,9 @@ pageTest("a picture copied alone is one for other programs", async (tab, open) =
   await other.press("⌘v");
   await becomes("in another tab", () => sizes(other), [[468, 50]]);
 
-  // With text it is in the RTF only; Undo Copy gives the picture back.
+  // With text it is in the RTF only; Undo Copy, in Classic, gives the picture back.
   await tab.page.bringToFront();
+  await tab.look("Classic");
   await tab.press("⌘a", "⌘c");
   await becomes("text beside it", () => tab.page.evaluate(() => navigator.clipboard.readText()), "\n\n");
   await tab.menu("Edit", "Undo Copy");

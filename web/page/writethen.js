@@ -12,6 +12,7 @@ import { newDocument, saveAsDefault } from "./default.js";
 import { buildFind } from "./find.js";
 import { findOthers } from "./fonts.js";
 import { UNTITLED, Unreadable, contents, host } from "./host.js";
+import { MAC, MOVED, OF_STYLES, moveOf, signOf } from "./keys.js";
 import { TOOLS, buildMenus } from "./menus.js";
 import { buildMerging } from "./merge.js";
 import { givePngs, pngOf } from "./png.js";
@@ -30,7 +31,6 @@ let blink;
 let recovery; // what keeps a copy of the document, once the page is there
 let over = false; // whether the core has stopped
 const Session = await loadCore("writethen_web.wasm", stopped);
-const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
 let session = newDocument(Session);
 applyPreferences(session);
@@ -148,10 +148,14 @@ const nameOf = (e) => (e.key === "Unidentified" && e.code === "Tab" ? "Tab" : e.
 /** Whether it is a function key that a style has: the others stay the browser's. */
 const styleKey = (e) => /^F\d+$/.test(e.key) && !e.ctrlKey && !e.metaKey && isStyleKey(session, e.key);
 
-/** Modern's keys for the zoom and for a soft hyphen, by their signs: some keyboards have those with Shift. A Mac
-    leaves Shift out of the sign when ⌘ is held. */
-const SIZING = { "+": "alt+plus", "=": "alt+plus", "-": "alt+minus", 0: "alt+0", _: "alt+shift+minus" };
-const sizing = (e) => (preferences().classic || e.altKey ? null : SIZING[MAC && e.shiftKey && e.key === "-" ? "_" : e.key]);
+/** Whether something of the document's styles has this key now: a style, or the dialog for one, which has WriteNow's
+    for Cancel and for Superscript in both looks. */
+function isOfStyles(shortcut) {
+  if (OF_STYLES[shortcut]) return isStyleKey(session, OF_STYLES[shortcut]);
+  if (!["alt+period", "alt+h"].includes(shortcut)) return false;
+  const { dialog, list } = session.json("styles_json");
+  return !!(dialog || list);
+}
 
 keys.addEventListener("keydown", (e) => {
   // Safari says that a composition is over before it gives the key that ended it, as number 229.
@@ -160,12 +164,23 @@ keys.addEventListener("keydown", (e) => {
   const ofStyle = styleKey(e);
   const sign = isCommand && e.shiftKey && (SIGNS[e.key] ?? (/^\p{L}$/u.test(e.key) ? null : SIGNS[e.code]));
   const key = ofStyle ? e.key : (sign || NAMES[nameOf(e)]) ?? (e.key.length === 1 ? e.key.toLowerCase() : null);
+  const modern = !preferences().classic;
+  const move = modern && key && moveOf(e, key);
+  if (move) {
+    e.preventDefault();
+    act((s) => s.say("key", move));
+    return;
+  }
+  if (modern && e.key === "F7" && !ofStyle && !(e.ctrlKey || e.altKey || e.metaKey || e.shiftKey)) {
+    e.preventDefault();
+    if (over || !menus.isDimmed("alt+e")) commands.spelling();
+    return;
+  }
   if (!key || !(isCommand || ofStyle || PASSED_ON.has(key))) return;
   if (isCommand && "cxv".includes(key) && !e.shiftKey && !host) return; // The clipboard's own events follow.
-  const shortcut = (isCommand && sizing(e)) || `${isCommand ? "alt+" : ""}${e.altKey ? "super+" : ""}${e.shiftKey ? "shift+" : ""}${key}`;
-  // A style of the document keeps its key.
-  const run = isCommand && !(shortcut === "alt+0" && isStyleKey(session, "⌘0"))
-    && ((preferences().classic ? inClassic : inModern)[shortcut] ?? commands[shortcut]);
+  const shortcut = (modern && isCommand && signOf(e)) || `${isCommand ? "alt+" : ""}${e.altKey ? "super+" : ""}${e.shiftKey ? "shift+" : ""}${key}`;
+  if (modern && MAC && /^alt\+[hm]$/.test(shortcut)) return; // The system's Hide and Minimize.
+  const run = isCommand && (((modern ? !isOfStyles(shortcut) && inModern : inClassic) || {})[shortcut] ?? commands[shortcut]);
   if (run) {
     e.preventDefault();
     // A core that has stopped says nothing of that any more, and the window can still be closed.
@@ -256,9 +271,10 @@ function share(clip) {
   tabs.postMessage(clip);
   return clip;
 }
-/** ⌘Z. Undone, Copy and Cut give back what was on the clipboard before (spec/editing.md), to other
+/** ⌘Z. In WriteNow's habits, undone, Copy and Cut give back what was on the clipboard before (spec/editing.md), to other
     programs too, unless something was copied there in the meantime. */
 function undo() {
+  if (!preferences().classic) return act((s) => s.call("undo"));
   const copies = / (Copy|Cut)$/.test(session.text("undo_item"));
   act((s) => s.say("key", "alt+z"));
   // The program round the page can look; what copied nothing leaves nothing to know it by.
@@ -429,7 +445,7 @@ const hasContext = () => !over && !dragging && !preferences().classic && $("styl
 canvas.addEventListener("contextmenu", (e) => {
   e.preventDefault();
   if (!hasContext()) return;
-  spelling.fetchWords(() => session);
+  spelling.fetchWords(() => (over ? null : session));
   const [x, y] = place(e);
   let on;
   act((s) => (on = [null, "Header", "Footer", "Footnote"][s.call("point_at", x, y)]));
@@ -928,6 +944,7 @@ const commands = {
   "alt+m": () => commands.mergeHelper(),
   find: () => showFind(session.json("find_json")),
   "alt+f": () => commands.find(),
+  replace: () => menus.isDimmed("alt+f") || showFind(session.json("find_json"), true),
   // With nothing looked for yet it opens the panel, as WriteNow does.
   findAgain: () => (session.json("find_json").find ? act((s) => s.find(undefined, undefined, -1, 1)) : commands.find()),
   "alt+g": () => commands.findAgain(),
@@ -955,6 +972,7 @@ const commands = {
   "alt+s": () => save(),
   undo,
   "alt+z": undo,
+  redo: () => act((s) => s.call("redo")),
   cut: () => clip("cut", "alt+x"),
   copy: () => clip("copy", "alt+c"),
   paste: async () => {
@@ -1029,14 +1047,15 @@ if (host) Object.assign(commands, {
   raise: host.raise, sendBehind: host.sendBehind,
   cleanUp: () => windowsDialog(Session.arrangement).then((arrangement) => arrangement !== null && host.cleanUp(arrangement)),
 });
-/** The keys that only one of the looks has: WriteNow's in Classic, and those of today's programs in Modern. */
+/** The keys that only one of the looks has: WriteNow's in Classic, and those of today's programs in Modern (keys.js). */
 const inClassic = {
   "alt+shift+period": commands.zoomIn, "alt+shift+comma": commands.zoomOut, "alt+=": commands.sendBehind,
 };
 const inModern = {
   "alt+plus": commands.zoomIn, "alt+minus": commands.zoomOut, "alt+0": () => commands.zoom(100),
-  "alt+shift+minus": () => commands.call("insert", 1),
+  "alt+y": commands.redo, "alt+shift+z": commands.redo, "alt+h": commands.replace, "alt+shift+s": commands.saveAs,
 };
+for (const [key, then] of Object.entries(MOVED)) inModern[key] = () => command((s) => s.say("key", then));
 // The guide's key works everywhere, also in a panel or a dialog. No style can have F1.
 window.addEventListener("keydown", (e) => {
   if (!(MAC ? e.metaKey && e.key === "?" : e.key === "F1" && !e.ctrlKey && !e.altKey)) return;
@@ -1162,4 +1181,4 @@ else if (asked && !(await open(asked))) host.close();
 if (!host) await (looking = recovery.look());
 firstLook();
 // For the guesses in the menu of a right click, which does not wait for them.
-if (!preferences().classic) (window.requestIdleCallback ?? setTimeout)(() => spelling.fetchWords(() => session));
+if (!preferences().classic) (window.requestIdleCallback ?? setTimeout)(() => spelling.fetchWords(() => (over ? null : session)));

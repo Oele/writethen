@@ -11,7 +11,7 @@ const shown = async (tab) => {
 
 pageTest("Check Spelling… from word to word", async (tab) => {
   await tab.type("The quikc brown fox jmps over the lazzy dog. Teh zork end.");
-  await tab.press("⌘ArrowUp", "⌘e");
+  await tab.press("⌘Home", "⌘e");
   await tab.page.locator("#spelling form").waitFor();
   await press(tab, "Check");
   await becomes("the first", () => shown(tab), ["quikc", "quick"]);
@@ -51,7 +51,7 @@ pageTest("Check Spelling… from word to word", async (tab) => {
 pageTest("Load… puts a list of the user's beside the English one", async (tab) => {
   const message = () => tab.page.locator("#spelling .guesses").textContent();
   const check = async (wanted) => {
-    await tab.press("⌘ArrowUp", "⌘ArrowUp");
+    await tab.press("⌘Home", "⌘Home");
     await press(tab, "Check");
     await becomes("the first unknown word", async () => (await shown(tab))[0], wanted);
   };
@@ -93,7 +93,7 @@ pageTest("typing goes on while the spelling panel is open", async (tab) => {
 pageTest("⌘E on a selected word, then from word to word; Forget", async (tab) => {
   const dimmed = () => tab.page.locator("#spelling .guesses button:disabled").allTextContents();
   await tab.type("The lazy quikc jmps");
-  await tab.press("⌘ArrowUp", "⇧⌥ArrowRight", "⌘e");
+  await tab.press("⌘Home", "⇧⌥ArrowRight", "⌘e");
   await becomes("a right word", dimmed, ["The"]);
   await tab.press("⌘e"); // Check Next, as the window is the last thing used.
   await becomes("the first wrong word", () => shown(tab), ["quikc", "quick"]);
@@ -101,7 +101,7 @@ pageTest("⌘E on a selected word, then from word to word; Forget", async (tab) 
   await becomes("the second", async () => (await shown(tab))[0], "jmps");
   assert.deepEqual(await dimmed(), []);
 
-  await tab.press("⌘ArrowUp");
+  await tab.press("⌘Home");
   await press(tab, "Forget");
   await press(tab, "Check");
   await becomes("a word of the list that is forgotten", async () => (await shown(tab))[0], "The");

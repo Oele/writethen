@@ -294,7 +294,7 @@ pageTest("in a program whose view tells a screen reader too little the page does
   const [line, sign] = await lately();
   assert.ok(/^insert(Text|LineBreak|Paragraph) /.test(line) && sign === "insertText \t", `typed in the field too: ${line}, ${sign}`);
   assert.equal(await tab.text(), "One\n\t", "and not once more in the document");
-  await tab.press("⌘z");
+  await tab.press("⌘z", "⌘z", "⌘z");
   assert.deepEqual([await read(tab), await tab.text()], ["|", ""]);
   await tab.press("⌘b");
   await becomes("how letters look", last, "Bold on");

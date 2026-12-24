@@ -275,7 +275,7 @@ for (const [what, without] of [
     await tab.page.addInitScript(without);
     await tab.page.reload();
     await tab.ready();
-    await tab.type("As ever");
+    await tab.type("Always");
     await new Promise((resolve) => setTimeout(resolve, 4_000));
     assert.equal(await tab.asks(), null);
     await tab.press("⌘z");

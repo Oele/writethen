@@ -194,6 +194,7 @@ impl Test {
         let known = |name| match name {
             "F1" => "67",
             "F10" => "76",
+            "KP_Add" => "86",
             _ => name,
         };
         let keys: Vec<_> =

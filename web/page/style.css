@@ -177,6 +177,8 @@ dialog:has(.setup) { width: 40rem; max-width: 95vw; }
 .title, #styles h2, #clipboard h2 { cursor: default; touch-action: none; user-select: none; }
 :is(#styles, #clipboard)[data-moved] { inset: var(--top) auto auto var(--left); }
 #find form, #spelling form, #merge form { display: grid; gap: .4rem; padding: .6rem 3rem .6rem .9rem; max-width: 46rem; }
+/* In Modern Find goes on at the other end by itself. */
+html:not([data-appearance=classic]) #find .wrap { display: none; }
 #find form > label { display: flex; align-items: center; gap: .6rem; }
 #find form > label span { width: 6.5rem; }
 #find form > label input { flex: 1; min-width: 0; font: inherit; padding: .2rem .4rem; }

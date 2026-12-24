@@ -44,6 +44,20 @@ pageTest("Undo gives back what was on the clipboard before Copy and Cut", async 
   await tab.menu("Edit", "Undo Copy");
   assert.equal(await tab.undoes(), "Redo Copy");
   assert.equal(await system(tab), "from elsewhere");
+}, { classic: true });
+
+pageTest("in Modern Copy is no step, and Undo of Cut leaves the clipboard", async (tab) => {
+  await tab.type("Alpha");
+  await tab.press("⌘a", "⌘c");
+  assert.equal(await tab.undoes(), "Undo Typing");
+  await tab.press("ArrowRight", "⇧ArrowLeft", "⌘x");
+  await tab.shows("Alph");
+  await becomes("what was cut", () => system(tab), "a");
+  await tab.press("⌘z");
+  await tab.shows("Alpha");
+  await tab.press("ArrowRight", "Enter", "⌘v");
+  await tab.shows("Alpha\na");
+  assert.equal(await system(tab), "a");
 });
 
 pageTest("text from another program", async (tab) => {

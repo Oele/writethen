@@ -44,6 +44,35 @@ pageTest("Find goes from match to match", async (tab) => {
   await box("Wrap Around").check();
   await press("Find");
   await becomes("the first again", () => found(tab), ["cat", true]);
+}, { classic: true });
+
+pageTest("in Modern Find goes round the whole document by itself, and ⌘H begins at the words to replace with", async (tab) => {
+  await tab.type("cat");
+  await tab.press("⇧⌘n");
+  await tab.type("a cat in the note");
+  const { at, find, replace, box, press } = panel(tab);
+  await tab.press("⌘h");
+  await tab.type("dog"); // The field has the keyboard.
+  assert.equal(await box("Wrap Around").isVisible(), false);
+  await find.fill("cat");
+  const place = async () => [(await tab.view()).view, await tab.selected()];
+  for (const view of ["document", "footnotes", "document"]) {
+    await press("Find");
+    await becomes(`found, ${view}`, place, [view, "cat"]);
+  }
+  await find.focus();
+  await tab.press("⌘h");
+  await tab.type("cow");
+  assert.deepEqual([await find.inputValue(), await replace.inputValue()], ["cat", "cow"], "from the panel too");
+  await press("Replace All");
+  await tab.asked("2 occurrences were replaced.");
+  await tab.answer("OK");
+  await at.locator(".close").click();
+  await tab.look("Classic");
+  await tab.press("⌘h");
+  assert.equal(await at.isVisible(), false, "Superscript in Classic");
+  await tab.press("⌘f");
+  assert.equal(await box("Wrap Around").isVisible(), true);
 });
 
 pageTest("Returns and tabs, as ^R and ^T", async (tab) => {
@@ -63,11 +92,11 @@ pageTest("Returns and tabs, as ^R and ^T", async (tab) => {
   await tab.asked("1 occurrences were replaced.");
   await tab.answer("OK");
   await tab.shows("one\ttwo\tthree");
-});
+}, { classic: true });
 
 pageTest("Replace, and Replace All", async (tab) => {
   await tab.type(TEXT);
-  await tab.press("⌘ArrowUp", "⌘f");
+  await tab.press("⌘Home", "⌘f");
   const { find, replace, box, press } = panel(tab);
   await find.fill("cat");
   await replace.fill("dog");

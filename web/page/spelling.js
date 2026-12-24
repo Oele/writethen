@@ -68,13 +68,15 @@ export function buildSpelling(panel, Session, act, textOf, focusText, mac) {
     remove.hidden = !own;
     remove.textContent = `Remove ${own?.name}`;
   };
-  /** Whether the words are there, after trying to get them. */
-  const loaded = async () => {
+  /** Whether the words are there, after trying to get them, unless the core has stopped meanwhile (`stopped`). */
+  const loaded = async (stopped = () => false) => {
     if (words) return true;
-    const list = await fetch("words/english.txt").catch(() => null);
-    if (!list?.ok) return false;
-    const [text, its] = [await list.text(), await keptOwn()];
+    // The connection can break in the middle of them too.
+    const text = await fetch("words/english.txt").then((list) => (list.ok ? list.text() : null)).catch(() => null);
+    if (text === null) return false;
+    const its = await keptOwn();
     if (words) return true; // Asked for twice.
+    if (stopped()) return false;
     [english, own] = [text, its];
     useWords();
     return true;
@@ -119,6 +121,7 @@ export function buildSpelling(panel, Session, act, textOf, focusText, mac) {
     action(0);
     return true;
   };
-  const fetchWords = async (session) => (await loaded()) && session().setWords(words);
+  /** For the guesses of a right click, in a quiet moment: `session` gives the document's, none when the core has stopped. */
+  const fetchWords = async (session) => (await loaded(() => !session())) && session()?.setWords(words);
   return { open, ready, learned, fetchWords };
 }

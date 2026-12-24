@@ -8,13 +8,15 @@
 <tr><td><kbd>⌘O</kbd></td><td>Open…</td></tr>
 <tr><td><kbd>⌘W</kbd></td><td>Close</td></tr>
 <tr><td><kbd>⌘S</kbd></td><td>Save</td></tr>
+<tr><td><kbd>⇧⌘S</kbd></td><td>Save As…</td><td>Modern</td></tr>
 <tr><td><kbd>⇧⌘U</kbd></td><td>Page Setup…</td></tr>
 <tr><td><kbd>⇧⌘P</kbd></td><td>Print Preview</td></tr>
 <tr><td><kbd>⌘P</kbd></td><td>Print…</td></tr>
-<tr><td><kbd>⌘M</kbd></td><td>Merge Helper</td></tr>
+<tr><td><kbd>⌘M</kbd></td><td>Merge Helper</td><td data-elsewhere="">Classic</td></tr>
 <tr><td><kbd>⌘Q</kbd></td><td>Quit</td></tr>
 <tr><th colspan="3">Edit</th></tr>
 <tr><td><kbd>⌘Z</kbd></td><td>Undo</td></tr>
+<tr><td><kbd>⇧⌘Z</kbd></td><td>Redo</td><td>Modern</td></tr>
 <tr><td><kbd>⌘X</kbd></td><td>Cut</td></tr>
 <tr><td><kbd>⌘C</kbd></td><td>Copy</td></tr>
 <tr><td><kbd>⌘V</kbd></td><td>Paste</td></tr>
@@ -40,7 +42,8 @@
 <tr><td><kbd>⌘4</kbd></td><td>Paste Font-Size-Style</td></tr>
 <tr><td><kbd>⇧⌘Y</kbd></td><td>Paragraph Styles ▸ New…</td></tr>
 <tr><td><kbd>⇧⌘E</kbd></td><td>Edit/Delete Style…</td></tr>
-<tr><td><kbd>⇧⌘Z</kbd></td><td>Add to Style</td></tr>
+<tr><td><kbd>⇧⌘X</kbd></td><td>Add to Style</td><td>Modern</td></tr>
+<tr><td><kbd>⇧⌘Z</kbd></td><td>Add to Style</td><td>Classic</td></tr>
 <tr><th colspan="3">Size</th></tr>
 <tr><td><kbd>⌘J</kbd></td><td>Smaller</td></tr>
 <tr><td><kbd>⌘K</kbd></td><td>Larger</td></tr>
@@ -49,11 +52,13 @@
 <tr><td><kbd>⌘B</kbd></td><td>Bold</td></tr>
 <tr><td><kbd>⌘I</kbd></td><td>Italic</td></tr>
 <tr><td><kbd>⌘U</kbd></td><td>Underline ▸ Single</td></tr>
-<tr><td><kbd>⌘H</kbd></td><td>Superscript</td></tr>
+<tr><td><kbd>⌘.</kbd></td><td>Superscript</td><td>Modern</td></tr>
+<tr><td><kbd>⌘H</kbd></td><td>Superscript</td><td>Classic</td></tr>
 <tr><td><kbd>⌘L</kbd></td><td>Subscript</td></tr>
 <tr><th colspan="3">View</th></tr>
 <tr><td><kbd>⌘D</kbd></td><td>Document View</td></tr>
-<tr><td><kbd>⌘Y</kbd></td><td>Show Markers</td></tr>
+<tr><td><kbd>⇧⌘D</kbd></td><td>Show Markers</td><td>Modern</td></tr>
+<tr><td><kbd>⌘Y</kbd></td><td>Show Markers</td><td>Classic</td></tr>
 <tr><td><kbd>⌘;</kbd></td><td>Show Invisibles</td></tr>
 <tr><td><kbd>⇧⌘G</kbd></td><td>Go to Page…</td></tr>
 <tr><td><kbd>⌘+</kbd></td><td>Zoom In</td><td>Modern</td></tr>
@@ -66,22 +71,48 @@
 <tr><td><kbd class="help">⌘?</kbd></td><td>WriteThen Guide</td></tr>
 <tr><th colspan="3">On the Mac only</th></tr>
 <tr><td><kbd>⌘,</kbd></td><td>Settings…</td></tr>
+<tr><td><kbd>⌘H</kbd></td><td>Hide WriteThen</td><td>Modern</td></tr>
+<tr><td><kbd>⌘M</kbd></td><td>Minimize</td><td>Modern</td></tr>
 </table>
 <!-- end of keys -->
 <p>A browser keeps some of these for itself: those of New, Close, Quit, Plain Text, Insert New Footnote, Insert Table… and Change Case…. There, use the menu, which does not show such a key. Safari keeps some more.</p>
+<p>Some more keys work in <em>Modern</em>, unless a style has them: <kbd>F7</kbd> checks the spelling and <kbd>⌘Return</kbd> begins a new page. <span class="elsewhere" hidden><kbd>Ctrl+Y</kbd> is Redo too, and <kbd>Ctrl+H</kbd> opens Find/Replace… at the words to replace with.</span></p>
 <h2>In the text</h2>
 <table class="keys">
 <tr><td><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></td><td>A character or a line further</td></tr>
+<tr><td>with <kbd>⇧</kbd></td><td>These and the keys below select on the way</td></tr>
+<tr><td><kbd>⌫</kbd> <kbd>⌦</kbd></td><td>Deletes the character before or after the insertion point</td></tr>
+<tr><td><kbd>Tab</kbd> <kbd>⇧Tab</kbd></td><td>In a table: to the next cell or the one before</td></tr>
+<tr><td><kbd>Tab</kbd> and a character</td><td>Hold <kbd>Tab</kbd> and type a full stop, for instance: the room of the tab is filled with it</td></tr>
+</table>
+<p>In <em>Modern</em>, as in most programs now:</p>
+<table class="keys mac">
+<tr><td><kbd>⌥←</kbd> <kbd>⌥→</kbd></td><td>A word further</td></tr>
+<tr><td><kbd>⌘←</kbd> <kbd>⌘→</kbd></td><td>To the start or the end of the line</td></tr>
+<tr><td><kbd>⌥↑</kbd> <kbd>⌥↓</kbd></td><td>To the start or the end of the paragraph, then of the next one</td></tr>
+<tr><td><kbd>⌘↑</kbd> <kbd>⌘↓</kbd></td><td>To the start or the end of the document</td></tr>
+<tr><td><kbd>⌥Page Up</kbd> <kbd>⌥Page Down</kbd></td><td>A window further</td></tr>
+<tr><td><kbd>Page Up</kbd> <kbd>Page Down</kbd></td><td>Shows the text above or below; the insertion point stays</td></tr>
+<tr><td><kbd>Home</kbd> <kbd>End</kbd></td><td>Shows the start or the end of the document; the insertion point stays</td></tr>
+<tr><td><kbd>⌥⌫</kbd> <kbd>⌥⌦</kbd></td><td>Deletes the word before or after the insertion point</td></tr>
+<tr><td><kbd>⌘⌫</kbd></td><td>Deletes to the start of the line</td></tr>
+</table>
+<table class="keys elsewhere" hidden>
+<tr><td><kbd>Ctrl+←</kbd> <kbd>Ctrl+→</kbd></td><td>A word further</td></tr>
+<tr><td><kbd>Home</kbd> <kbd>End</kbd></td><td>To the start or the end of the line</td></tr>
+<tr><td><kbd>Ctrl+↑</kbd> <kbd>Ctrl+↓</kbd></td><td>To the start of the paragraph, then of the one before; or of the next one</td></tr>
+<tr><td><kbd>Ctrl+Home</kbd> <kbd>Ctrl+End</kbd></td><td>To the start or the end of the document</td></tr>
+<tr><td><kbd>Page Up</kbd> <kbd>Page Down</kbd></td><td>A window further</td></tr>
+<tr><td><kbd>Ctrl+Backspace</kbd> <kbd>Ctrl+Delete</kbd></td><td>Deletes the word before or after the insertion point</td></tr>
+</table>
+<p>In <em>Classic</em>, as in WriteNow:</p>
+<table class="keys">
 <tr><td><kbd>⌥←</kbd> <kbd>⌥→</kbd></td><td>A word further</td></tr>
 <tr><td><kbd>⌥↑</kbd> <kbd>⌥↓</kbd></td><td>A line further, to the end of the word there</td></tr>
 <tr><td><kbd>⌘←</kbd> <kbd>⌘→</kbd></td><td>To the start or the end of the line</td></tr>
 <tr><td><kbd>⌘↑</kbd> <kbd>⌘↓</kbd></td><td>To the top or the bottom line in the window; pressed again, a window further</td></tr>
-<tr><td>with <kbd>⇧</kbd></td><td>All of these select on the way</td></tr>
 <tr><td><kbd>Page Up</kbd> <kbd>Page Down</kbd></td><td>Shows the text above or below; the insertion point stays</td></tr>
 <tr><td><kbd>Home</kbd> <kbd>End</kbd></td><td>Shows the start or the end of the document; the insertion point stays</td></tr>
-<tr><td><kbd>⌫</kbd> <kbd>⌦</kbd></td><td>Deletes the character before or after the insertion point</td></tr>
-<tr><td><kbd>Tab</kbd> <kbd>⇧Tab</kbd></td><td>In a table: to the next cell or the one before</td></tr>
-<tr><td><kbd>Tab</kbd> and a character</td><td>Hold <kbd>Tab</kbd> and type a full stop, for instance: the room of the tab is filled with it</td></tr>
 </table>
 <h2>For paragraphs</h2>
 <table class="keys">

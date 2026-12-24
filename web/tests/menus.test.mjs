@@ -20,12 +20,12 @@ const BREAKS = ["Page Break", "Column Break", "Keep on Same Page", "Allow to Cro
 // spec/menus.md, "Dimmed items" (experiment M5).
 pageTest("items are dimmed where they do nothing, and so are their keys", async (tab) => {
   await tab.type("one two");
-  assert.deepEqual((await read(tab, "Edit")).off, ["Cut", "Copy", "Clear", "Change Case…"]);
+  assert.deepEqual((await read(tab, "Edit")).off, ["Can't Redo", "Cut", "Copy", "Clear", "Change Case…"]);
   assert.deepEqual((await read(tab, "Format")).off, ["Table to Text"]);
   assert.deepEqual(await read(tab, "View"), { off: ["Header/Footer View", "Footnote View"], ticked: ["Document View", "100%"] });
   assert.deepEqual((await read(tab, "Custom")).off, ["Paste Ruler", "Paste Font-Size-Style"]);
   await tab.press("⌘1", "⌘a");
-  assert.deepEqual((await read(tab, "Edit")).off, []);
+  assert.deepEqual((await read(tab, "Edit")).off, ["Can't Redo"]);
   assert.deepEqual((await read(tab, "Custom")).off, ["Paste Font-Size-Style"]);
 
   await tab.press("⇧⌘h");
@@ -176,7 +176,7 @@ pageTest("the page's menus show no key that the browser keeps, and the applicati
   const without = async () => (await pageMenus(tab)).filter(([title, , , keys]) => !keys && title !== "Font").map(([, , label]) => label);
   // docs/features.md, "WriteNow's ⌘ keys for the menus' commands".
   const kept = WEBKIT
-    ? ["Open…", "Merge Helper", "Insert New Footnote", "Copy Ruler", "Paste Ruler", "Copy Font-Size-Style", "Paste Font-Size-Style", "Plain Text", "Superscript", "Subscript"]
+    ? ["Open…", "Merge Helper", "Insert New Footnote", "Copy Ruler", "Paste Ruler", "Copy Font-Size-Style", "Paste Font-Size-Style", "Plain Text", "Subscript"]
     : ["Change Case…", "Insert New Footnote", "Insert Table…", "Plain Text"];
   const onPage = await without();
   assert.equal(onPage.includes("New"), true);

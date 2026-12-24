@@ -1,5 +1,7 @@
 // Edit ▸ Find/Replace…: a panel at the bottom of the window that stays while the text is worked on.
 
+import { preferences } from "./preferences.js";
+
 const BOXES = ["Find Backward", "Wrap Around", "Whole Word", "Match Case"];
 const ACTIONS = ["Find", "Replace", "Replace, then Find", "Replace All"];
 
@@ -20,7 +22,7 @@ const pasteSigns = (e) => {
 };
 
 /** Fills the panel; `run(find, replace, options, action)` does what a button says. Returns what
-    shows it, given the core's state. */
+    shows it, given the core's state, with the keyboard in the first field or in the one to replace with. */
 export function buildFind(panel, run, close, mac) {
   const inputs = ["Find text:", "Replace with:"].map((label) => {
     const input = element("input", { type: "text", ariaLabel: label, autocomplete: "off", spellcheck: false, onpaste: pasteSigns });
@@ -38,7 +40,7 @@ export function buildFind(panel, run, close, mac) {
   const form = element("form", {},
     ...inputs.map((i) => i.row),
     element("div", { className: "buttons" }, ...buttons),
-    element("div", { className: "boxes" }, ...boxes.map((b, k) => element("label", {}, b, BOXES[k]))),
+    element("div", { className: "boxes" }, ...boxes.map((b, k) => element("label", { className: k === 1 ? "wrap" : "" }, b, BOXES[k]))),
     element("button", { type: "button", className: "close", textContent: "×", ariaLabel: "Close", onclick: () => hide() }));
   const hide = () => {
     panel.hidden = true;
@@ -53,17 +55,21 @@ export function buildFind(panel, run, close, mac) {
     if (e.key === "Escape") hide();
     else if (e.key === "Enter" && e.target === panel) press(1);
     else if ((mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && "fg".includes(e.key.toLowerCase())) press(1);
+    else if (!mac && !preferences().classic && e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "h") goTo(replace);
     else return;
     e.preventDefault();
   });
   panel.replaceChildren(form);
-  return (state) => {
+  const goTo = (field) => {
+    field.focus();
+    field.select();
+  };
+  return (state, toReplace) => {
     if (panel.hidden) {
       [find.value, replace.value] = [state.find, state.replace];
       boxes.forEach((b, k) => (b.checked = !!(state.options & (1 << k))));
       panel.hidden = false;
     }
-    find.focus();
-    find.select();
+    goTo(toReplace ? replace : find);
   };
 }

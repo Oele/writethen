@@ -33,4 +33,7 @@ function show() {
 readPreferences();
 
 /** Tells a document's session. */
-export const applyPreferences = (session) => session.call("set_preferences", +now.straight, +now.centimetres, +now.drop);
+export function applyPreferences(session) {
+  session.call("set_preferences", +now.straight, +now.centimetres, +now.drop);
+  session.call("set_habits", +!now.classic);
+}

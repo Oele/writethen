@@ -29,7 +29,7 @@ pageTest("scrolling by hand, by Home and End, and back by typing", async (tab) =
   await becomes("Page Down", async () => (await tab.scrolled()) > 0, true);
   await tab.press("End");
   await becomes("End", async () => (await seen())[0].at(-1), 4);
-});
+}, { classic: true });
 
 pageTest("a long document: the page has the lines in the window, and all of it is there", async (tab) => {
   const desk = tab.page.locator("#desk");
@@ -92,7 +92,7 @@ pageTest("a drag held still below the window, and above it", async (tab) => {
     const line = window.writethen.view.lines.at(-1);
     return Math.floor(line.top + line.height - d.clientHeight);
   });
-  await tab.press("Home");
+  await tab.scrollTo(-20);
   await becomes("the text's start", top, 0);
   const box = await desk.boundingBox();
   const { mouse } = tab.page;
@@ -114,7 +114,7 @@ pageTest("a drag held still below the window, and above it", async (tab) => {
   await mouse.move(box.x + 300, box.y - 5);
   await becomes("above, its start", top, 0);
   await mouse.up();
-  await tab.press("End");
+  await tab.scrollTo(300);
   await tab.page.waitForTimeout(200);
   assert.ok((await top()) > 0, "let go of, it stops");
   assert.match(await tab.selected(), /^first\n{40,}(last)?$/);
@@ -151,7 +151,10 @@ for (const [look, above, below] of [["Modern", 20, 20], ["Classic", 0, 10]]) {
     // On a low window a new document opens with its first line near the top in Classic, as in WriteNow.
     const opens = look === "Modern" ? [0, above] : [85, -85];
     assert.deepEqual([await tab.scrolled(), (await grey(tab))[0]], opens);
-    await tab.press("⇧⌘b", "⇧⌘b", "Home");
+    // By hand in Modern, where Home and End go to the ends of the line.
+    const scroll = (key) => (look === "Classic" ? tab.press(key) : tab.scrollTo(key === "Home" ? -20 : 9999));
+    await tab.press("⇧⌘b", "⇧⌘b");
+    await scroll("Home");
     await becomes("Home", () => tab.scrolled(), 0);
     assert.equal((await grey(tab))[0], above);
     // The canvas has its own pixels of that: the first white one is the page's.
@@ -160,17 +163,18 @@ for (const [look, above, below] of [["Modern", 20, 20], ["Classic", 0, 10]]) {
       return Array.from({ length: 100 }, (_, y) => data[4 * y + 3]).findIndex((alpha) => alpha === 255);
     });
     assert.equal(white, above);
-    await tab.press("End");
+    await scroll("End");
     await becomes("End", async () => (await grey(tab))[1], below);
     const end = await tab.scrolled();
-    await tab.press("End");
+    await scroll("End");
     assert.deepEqual([await tab.scrolled(), (await grey(tab))[1]], [end, below], "it is the end");
     await tab.press("PageUp", "PageUp", "PageUp", "PageUp", "PageUp", "PageUp", "PageUp");
     await becomes("Page Up, to the start", async () => (await grey(tab))[0], above);
     // Down the page line by line, while the grey shows: the insertion point is always in the window.
     await tab.press("⌘a", "ArrowLeft");
     await tab.fill("\r".repeat(40));
-    await tab.press("⌘a", "ArrowLeft", "Home");
+    await tab.press("⌘a", "ArrowLeft");
+    await scroll("Home");
     const isSeen = () => tab.page.evaluate(() => {
       const { view: { caret }, pages } = window.writethen;
       const desk = document.getElementById("desk");

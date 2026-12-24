@@ -38,7 +38,7 @@ pageTest("a double click on a header on the page opens it", async (tab) => {
   await tab.menu("Format", "Insert New Header");
   await tab.type("Head");
   await tab.menu("View", "Document View");
-  await tab.press("Home");
+  await tab.scrollTo(0);
   await becomes("the page's top", () => tab.scrolled(), 0);
   const at = await middle(tab, (await besides(tab)).indexOf("Head"), "decorations");
   await tab.page.mouse.click(...at);

@@ -13,7 +13,7 @@ pageTest("a paragraph style, defined with the menus, the keys and the ruler", as
   await tab.type("A heading");
   await tab.press("Enter");
   await tab.type("Some text with a word in it.");
-  await tab.press("⌘ArrowUp");
+  await tab.press("⌘Home");
   await tab.menu("Custom", "New…");
   const panel = tab.page.locator("#styles");
   await panel.waitFor();

@@ -43,7 +43,7 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 
 | Feature | Mac | Linux | Windows | Web | Note |
 |---|---|---|---|---|---|
-| Undo and Redo, with the name of the step | yes | yes | yes | yes | One step, as in WriteNow; Copy is one too, and Undo then gives back what was on the clipboard. Mac: in Modern many steps, and Redo is an item of its own. |
+| Undo and Redo, with the name of the step | yes | yes | yes | yes | In Modern step by step, at least a thousand. In Classic one step, as in WriteNow; Copy is one too, and Undo then gives back what was on the clipboard. |
 | Cut, Copy and Paste | yes | yes | yes | yes | |
 | Copying with formats to another WriteThen document | yes | yes | yes | yes | Web: between its tabs in one browser. |
 | Copying with formats to other programs | yes | yes | yes | part | Web: RTF, as far as the browser passes it on. |
@@ -90,7 +90,7 @@ The commands for styles are under Styles.
 | Color, with WriteNow's 88 colours | yes | yes | yes | yes | |
 | The current colour and its name in the palette | yes | yes | yes | yes | The names are WriteThen's own. |
 | Superscript, Subscript and None in the menu | yes | yes | yes | yes | |
-| Raising and lowering by a point with ⌘H and ⌘L | yes | yes | yes | part | Web: not in Safari, which keeps both keys. Mac: in Modern ⌘. raises, unless it has something to cancel. |
+| Raising and lowering by a point with ⌘H and ⌘L | yes | yes | yes | part | In Modern ⌘. raises, unless it has something to cancel. Web: Safari keeps ⌘H and ⌘L. |
 | Check marks for the selected text's format | yes | yes | yes | yes | |
 | Fonts and styles in the menus shown as they look | yes | yes | yes | yes | A preference shows the fonts' names in the menu's own letters. |
 
@@ -120,10 +120,10 @@ The commands for styles are under Styles.
 | Accented letters with dead keys | yes | yes | yes | yes | |
 | Tab leaders, such as dots: a character typed before Tab is let go | yes | yes | yes | yes | |
 | WriteNow's ⌘ keys for the menus' commands | yes | yes | yes | part | Web: browsers keep the keys of New, Plain Text, Insert New Footnote, Insert Table and Change Case. Safari leaves the page the last two, but keeps those of Open…, Merge Helper, Superscript, Subscript and the four that copy and paste a ruler or a font, size and style. The menus there do not show such a key; the page in a window of its own, once installed, has them all but New's. |
-| The keys that these commands have in most programs now (Modern) | yes | no | no | no | On the Mac ⇧⌘Z and ⌘Y are Redo, ⌘H Hide, ⌘M Minimize, ⇧⌘S Save As…, ⌘Return a page break and F7 Check Spelling. WriteNow's commands with such a key have another or none. A style that has ⇧⌘S or F7 keeps it. |
+| The keys that these commands have in most programs now (Modern) | yes | yes | yes | yes | ⇧⌘Z and ⌘Y are Redo, ⇧⌘S Save As…, ⌘Return a page break and F7 Check Spelling. On a Mac ⌘H is Hide and ⌘M Minimize, elsewhere Ctrl+H is Find/Replace. WriteNow's commands with such a key have another or none. A style that has ⇧⌘S or F7 keeps it. |
 | Arrow keys, also by word and to the edges | yes | yes | yes | yes | |
-| The system's own keys for text (Modern) | yes | no | no | no | By word and paragraph, to the ends of the document, deleting a word or up to the line's start. On the Mac AppKit says what a key does, so that key bindings of one's own work too: also ⌃A, ⌃E, ⌃K and the others with Control, but not ⌃T and ⌃Y. |
-| Home, End, Page Up and Page Down scroll | yes | yes | yes | yes | |
+| The system's own keys for text (Modern) | yes | yes | yes | yes | By word and paragraph, to the ends of the document, deleting a word or up to the line's start. On the page as on the computer it is seen on: the keys of macOS there, else those of Windows and Linux, where Home, End, Page Up and Page Down take the insertion point along. In the Mac application AppKit says what a key does, so that key bindings of one's own work too: also ⌃A, ⌃E, ⌃K and the others with Control, but not ⌃T and ⌃Y. |
+| Home, End, Page Up and Page Down scroll | yes | yes | yes | yes | Linux, Windows and the page there: in Classic. |
 | Selecting with Shift and the movement keys | yes | yes | yes | yes | |
 | A click places the insertion point | yes | yes | yes | yes | |
 | Double click for a word, triple for a paragraph | yes | yes | yes | yes | |
@@ -213,7 +213,7 @@ The commands for styles are under Styles.
 | Feature | Mac | Linux | Windows | Web | Note |
 |---|---|---|---|---|---|
 | Find and Find Again | yes | yes | yes | yes | |
-| Find Backward and Wrap Around | yes | yes | yes | yes | Mac: in Modern Find goes on at the other end by itself. |
+| Find Backward and Wrap Around | yes | yes | yes | yes | In Modern Find goes round the whole document by itself, and there is no box for it. |
 | Whole Word and Match Case | yes | yes | yes | yes | |
 | Replace, and Replace, then Find | yes | yes | yes | yes | |
 | Replace All, with how many were replaced | yes | yes | yes | yes | |

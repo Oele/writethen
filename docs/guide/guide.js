@@ -9,6 +9,8 @@ if (!/Mac|iPhone|iPad/.test(navigator.platform)) {
     const signs = held.map((sign) => HELD[sign]).join("");
     key.textContent = key.className === "help" ? "F1" : last ? signs + (NAMES[last] ?? last) : signs.slice(0, -1);
   }
+  for (const cell of document.querySelectorAll("[data-elsewhere]")) cell.textContent = cell.dataset.elsewhere;
+  for (const part of document.querySelectorAll(".mac, .elsewhere")) part.hidden = !part.hidden;
 }
 
 // A window of WriteThen's own has no menu and no buttons round it. These keys do what they do elsewhere.

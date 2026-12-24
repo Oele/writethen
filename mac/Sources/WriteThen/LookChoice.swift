@@ -83,13 +83,13 @@ enum LookChoice {
             "Looks like the other programs on your Mac.",
             "The page lies on grey, with the ruler above it.",
             "What you select has the colour you chose in macOS.",
-            // Once it is so: "Its keys and its Undo are those of other programs today.",
+            "Its keys and its Undo are those of other programs today.",
         ]),
         ("Classic", "look-classic", [
             "Looks like a program of 1990: black and white, with letters of its own.",
             "The page lies on a pattern of dots, in a window with lines in its title.",
             "What you select turns white on black.",
-            // Once it is so: "Its keys and its Undo are those of WriteNow.",
+            "Its keys and its Undo are those of WriteNow.",
         ]),
     ]
 
