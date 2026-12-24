@@ -1725,6 +1725,7 @@ impl<M: Metrics> Session<M> {
                 (p.keep, p.keep_anew) = (self.story.paragraphs[at.paragraph].keep, false);
             }
             p.keep &= p.table_before.is_none();
+            p.keep_anew &= p.keep;
             if !body {
                 p.break_before = Break::None;
             }

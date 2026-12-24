@@ -1128,7 +1128,7 @@ impl Story {
             let first = &mut self.paragraphs[from.paragraph];
             // The file has no place for Keep on Same Page after a table.
             (first.format, first.keep) = (format, keep && first.table_before.is_none());
-            first.keep_anew |= anew;
+            first.keep_anew = first.keep && (first.keep_anew || anew);
         }
         let first_len = self.paragraphs[from.paragraph].text().len();
         self.paragraphs[from.paragraph].delete(from.offset..first_len);
