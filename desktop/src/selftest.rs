@@ -507,7 +507,7 @@ impl Test {
         fs::write(&file, rtf).unwrap();
         self.expect(self.app.show_path(file.clone()).is_ok(), "an RTF file from the desktop");
         let second = self.newest(2).await;
-        self.page(&second, "it is a new document", "document.title", json!("rich (WN4) – WriteThen")).await;
+        self.page(&second, "it is a new document", "document.title", json!("• rich (WN4) – WriteThen")).await;
         self.page(&second, "with its formats", LOOKS, rich.clone()).await;
         self.press(&["ctrl+s"]).await;
         self.save_as(Some("rich"), 0, None).await;
@@ -546,7 +546,8 @@ impl Test {
         fs::write(&file, macwrite(&["Dear Ann,", "hello"])).unwrap();
         self.expect(self.app.show_path(file.clone()).is_ok(), "a MacWrite document from the desktop");
         let second = self.newest(2).await;
-        self.page(&second, "it is a new one", "document.title", json!("old letter (WN4) – WriteThen")).await;
+        self.page(&second, "it is a new one", "document.title", json!("• old letter (WN4) – WriteThen"))
+            .await;
         self.page(&second, "with its text", TEXT, json!("Dear Ann,\nhello")).await;
         self.picture("macwrite").await;
         // What a copy as MacWrite lacks is said once it is there.
@@ -603,7 +604,7 @@ impl Test {
         self.page(second, "its place showed before", marked, json!([1, true, null])).await;
         self.drag(second, &[file, &self.folder.join("copy.wn")]).await;
         self.windows(4).await;
-        for name in ["rich (WN4)", "copy.wn"] {
+        for name in ["• rich (WN4)", "copy.wn"] {
             let title = json!(format!("{name} – WriteThen"));
             let there = RefCell::new(None);
             self.becomes(&format!("a dropped document has a window: {name}"), true, async || {
@@ -865,10 +866,16 @@ impl Test {
             ["Untitled", false, false],
             ["Untitled 2", false, true],
         ]);
+        self.write("a").await;
+        self.becomes("a dot for its changes", "• Untitled 2 – WriteThen".to_owned(), async || {
+            third.title()
+        })
+        .await;
         self.open_menu(&third, "View").await;
         self.page(&third, "the View menu lists the windows", list, listed).await;
         self.picture("list-of-windows").await;
-        self.press(&["Escape"]).await;
+        self.press(&["Escape", "ctrl+z"]).await;
+        self.becomes("and none without", "Untitled 2 – WriteThen".to_owned(), async || third.title()).await;
         self.menu(&third, "View", "letter.wn").await;
         self.becomes("a window from the list comes to the front", true, async || window.is_active()).await;
         if !off {
@@ -1411,7 +1418,7 @@ impl Test {
         test.page(&window, "it says that it was brought back", said, json!(back)).await;
         test.picture("brought-back").await;
         test.button(&window, "OK").await;
-        test.page(&window, "the title", "document.title", json!("crash.wn – WriteThen")).await;
+        test.page(&window, "the title", "document.title", json!("• crash.wn – WriteThen")).await;
         let state = "['changed', 'revert_item'].map((n) => writethen.session.call(n))";
         test.page(&window, "changed, with Revert to Saved", state, json!([1, 1])).await;
         test.holds("a logout waits for it", true).await;

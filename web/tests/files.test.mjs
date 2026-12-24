@@ -29,7 +29,7 @@ pageTest("Save As… in each type", async (tab) => {
   assert.equal(rtf.name, "My letter.rtf");
   assert.match(rtf.content.toString("latin1"), /^\{\\rtf1[^]*The quick brown fox[^]*\\par[^]*Second[^]*\}\s*$/);
   // Those were copies: the document has no name yet.
-  assert.equal(await tab.title(), "Untitled – WriteThen");
+  assert.equal(await tab.title(), "• Untitled – WriteThen");
   const own = await saveAs(tab, "My letter", "WriteNow");
   assert.equal(own.name, "My letter.wn");
   assert.equal(own.content.toString("latin1", 0, 8), "WriteNow");
@@ -38,6 +38,32 @@ pageTest("Save As… in each type", async (tab) => {
   await tab.choose("#file", "copy.wn", own.content);
   await becomes("the document opened", () => tab.title(), "copy.wn – WriteThen");
   await tab.shows(text);
+});
+
+pageTest("in Modern the name says whether there are changes that are not saved", async (tab) => {
+  const shown = async () => [await tab.page.locator("#menus .name").innerText(), await tab.title()];
+  const saved = ["Letter.wn", "Letter.wn – WriteThen"];
+  const edited = ["Letter.wn – Edited", "• Letter.wn – WriteThen"];
+  assert.deepEqual(await shown(), ["Untitled", "Untitled – WriteThen"]);
+  await tab.type("Alpha");
+  assert.deepEqual(await shown(), ["Untitled – Edited", "• Untitled – WriteThen"]);
+  await saveAs(tab, "Letter", "WriteNow");
+  assert.deepEqual(await shown(), saved);
+  await tab.type(" and");
+  assert.deepEqual(await shown(), edited);
+  await tab.press("⌘z");
+  assert.deepEqual(await shown(), saved, "Undo brings back what was saved");
+  await tab.press("⌘a", "⌘b");
+  assert.deepEqual(await shown(), edited);
+  // The paper and a PDF file have the name alone.
+  const titles = await tab.page.evaluate(() => ["beforeprint", "afterprint"].map((what) => (window.dispatchEvent(new Event(what)), document.title)));
+  assert.deepEqual(titles, [saved[1], edited[1]]);
+  await tab.look("Classic");
+  assert.deepEqual([await tab.page.locator("#title").innerText(), await tab.title()], saved, "Classic does not say it, as WriteNow");
+  await tab.look("Modern");
+  assert.deepEqual(await shown(), edited);
+  await tab.saved(() => tab.press("⌘s"));
+  assert.deepEqual(await shown(), saved);
 });
 
 // As in the applications (desktop/src/ask.rs), so that the computer knows what opens the file.
@@ -231,7 +257,7 @@ pageTest("Revert to Saved, and without changes Revert to Backup", async (tab) =>
   await tab.shows("One Two");
   await tab.menu("File", "Revert to Backup");
   await tab.shows("One");
-  assert.equal(await tab.title(), "Untitled.wn – WriteThen");
+  assert.equal(await tab.title(), "• Untitled.wn – WriteThen");
 
   // The document that was saved last can still be had back.
   await tab.menu("File", "Revert to Saved");
@@ -297,7 +323,7 @@ pageTest("a document opens with its window where it was when it was saved", asyn
 
   // One of WriteNow 2.2 says only how far it was scrolled.
   await tab.choose("#file", "Older.wn", files[1].content);
-  await becomes("the title", () => tab.title(), "Older (WN4) – WriteThen");
+  await becomes("the title", () => tab.title(), "• Older (WN4) – WriteThen");
   await becomes("the place", () => tab.scrolled(), 700);
   await tab.type("!");
   await tab.shows([`!${lines[0]}`, ...lines.slice(1)].join("\n"));

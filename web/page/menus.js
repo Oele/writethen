@@ -52,7 +52,7 @@ function zoomItems(s) {
 /** The two pop-ups at the right of the bar, beside the menus: a name for who does not see where they are, what each
     shows, and its items. */
 const POP_UPS = [
-  ["Zoom", () => `${Math.round(zoom.zoom * 100)}%`, () => zoomItems().filter((i) => i.checked !== undefined)],
+  ["Zoom", () => `${Math.round(zoom.zoom * 100)}%`, (s) => zoomItems(s).filter((i) => i.checked !== undefined)],
   ["Look & Feel", () => (preferences().classic ? "Classic" : "Modern"), () => {
     const { classic } = preferences();
     const look = (label, is) => ({ label, checked: classic === is, run: (c) => c.look(is) });
@@ -200,7 +200,7 @@ const contextItems = (s, { on, edit, picture }) => {
 
 /** Fills the bar. `pages` says how large the pages show. `focus` gives the keyboard back to the text. Returns `enter`,
     which goes to the bar with the keyboard; `isDimmed`: whether the item with a key is dimmed, as the key does nothing
-    then either; `tell`, for when the document's name or what a pop-up shows is another; and `openContext`, for the menu
+    then either; `tell`, for when the document's name, whether it has changes, or what a pop-up shows is another; and `openContext`, for the menu
     of a right click. */
 export function buildMenus(bar, session, commands, pages, focus, mac) {
   zoom = pages;
@@ -362,7 +362,8 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
   };
   for (const [name, items] of Object.entries(MENUS)) add(bar, name, items);
   const about = Object.assign(document.createElement("div"), { className: "name", ariaHidden: "true" });
-  about.append(document.createElement("span"));
+  const [nameOf, edited] = ["", " – Edited"].map((textContent) => Object.assign(document.createElement("span"), { textContent }));
+  about.append(nameOf, edited);
   const pops = Object.assign(document.createElement("div"), { id: "pop-ups", role: "none" });
   bar.append(about, pops);
   const shows = POP_UPS.map(([name, now, items]) => {
@@ -373,8 +374,9 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
       title.ariaLabel = `${name}: ${now()}`;
     };
   });
-  const tell = (name) => {
-    about.firstChild.textContent = name;
+  const tell = (name, isEdited) => {
+    nameOf.textContent = name;
+    edited.hidden = !isEdited;
     shows.forEach((show) => show());
   };
   document.addEventListener("pointerdown", (e) => bar.contains(e.target) || close());
@@ -413,9 +415,9 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
   window.addEventListener("blur", () => context.hidden || close());
   /** Opens it under what is from `top` to `bottom` at `x`, or above that if there is no room; `byKey` goes to its
       first item. */
-  const openContext = (x, top, bottom, about, byKey) => {
+  const openContext = (x, top, bottom, there, byKey) => {
     close();
-    fill(context, contextItems(session(), about));
+    fill(context, contextItems(session(), there));
     context.hidden = false;
     const { width, height } = context.getBoundingClientRect();
     const { clientWidth, clientHeight } = document.documentElement;

@@ -27,7 +27,7 @@ const paste = (tab, types) => tab.page.evaluate((types) => {
 
 pageTest("an RTF file opens as a new document, and is never written over", async (tab) => {
   await tab.choose("#file", "letter.rtf", letter);
-  await becomes("the title", () => tab.title(), "letter (WN4) – WriteThen");
+  await becomes("the title", () => tab.title(), "• letter (WN4) – WriteThen");
   assert.deepEqual((await looks(tab)).slice(0, 3), [["Café", "Times New Roman", 18, 1], ["Dear ", "Times New Roman", 12, 0], ["Ann", "Helvetica", 12, 2]]);
   assert.deepEqual(await pictures(tab), [[120, 80]]);
 
@@ -56,7 +56,7 @@ pageTest("what the page saves as RTF comes back", async (tab) => {
   await tab.choose("#file", saved.name, saved.content);
   await tab.asked(SAVE("Untitled"));
   await tab.answer("Don’t Save");
-  await becomes("the title", () => tab.title(), "copy (WN4) – WriteThen");
+  await becomes("the title", () => tab.title(), "• copy (WN4) – WriteThen");
   assert.deepEqual(await looks(tab), before);
 });
 
@@ -65,7 +65,7 @@ pageTest("Insert Document/Graphic… and Import Styles… with RTF", async (tab)
   await tab.choose("#insert-file", "letter.rtf", letter);
   await becomes("the first line", async () => (await tab.lines())[0], "Alpha Café");
   assert.equal(await tab.undoes(), "Undo Insert");
-  assert.equal(await tab.title(), "Untitled – WriteThen");
+  assert.equal(await tab.title(), "• Untitled – WriteThen");
   await tab.press("⌘z");
   await tab.shows("Alpha ");
 
@@ -90,12 +90,12 @@ pageTest("an RTF file as the data document of a merge", async (tab) => {
 
 pageTest("files dropped on the window", async (tab) => {
   assert.deepEqual(await drop(tab, "letter.rtf", "application/rtf", letter), [true, true]);
-  await becomes("the title", () => tab.title(), "letter (WN4) – WriteThen");
+  await becomes("the title", () => tab.title(), "• letter (WN4) – WriteThen");
   // A picture goes in the text.
   await tab.press("⌘a", "Backspace");
   await drop(tab, "photo.png", "image/png", png(240, 160));
   await becomes("the picture", () => pictures(tab), [[240, 160]]);
-  assert.equal(await tab.title(), "letter (WN4) – WriteThen");
+  assert.equal(await tab.title(), "• letter (WN4) – WriteThen");
 });
 
 pageTest("another program's text is pasted with its formats", async (tab) => {

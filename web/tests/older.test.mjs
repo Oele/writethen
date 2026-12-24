@@ -27,14 +27,14 @@ pageTest("a document saved as WriteNow 2.2 opens as a new one", async (tab) => {
   assert.equal(older.name, "letter.wn");
   assert.deepEqual([...older.content.subarray(0, 8)], [0, 0, 0, 0, 0, 0, 0, 0], "no signature");
   // That was a copy.
-  assert.equal(await tab.title(), "Untitled – WriteThen");
+  assert.equal(await tab.title(), "• Untitled – WriteThen");
   await tab.menu("File", "New");
   await tab.asked(SAVE("Untitled"));
   await tab.answer("Don’t Save");
   await tab.shows("");
 
   await tab.choose("#file", "letter.wn", older.content);
-  await becomes("the title", () => tab.title(), "letter (WN4) – WriteThen");
+  await becomes("the title", () => tab.title(), "• letter (WN4) – WriteThen");
   await tab.shows("Alpha bravo charlie");
   assert.deepEqual(await tab.pieces((p) => [p.font, p.style]), [["Geneva", 0], ["Geneva", 1], ["Times", 1]]);
   // Nobody has saved the new document, and Save asks where to.
@@ -89,6 +89,6 @@ pageTest("an older document as the data document of a merge", async (tab) => {
 const manual = `${process.env.WRITETHEN_LAB}/samples/old/Set_Paths_Docs`;
 pageTest("a document that WriteNow 2 wrote", async (tab) => {
   await tab.choose("#file", "Set Paths", await readFile(manual));
-  await becomes("the title", () => tab.title(), "Set Paths (WN4) – WriteThen");
+  await becomes("the title", () => tab.title(), "• Set Paths (WN4) – WriteThen");
   assert.ok((await tab.text()).includes("Hello, and welcome to Set Paths version 1.3"));
 }, { skip: !existsSync(manual) });

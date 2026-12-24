@@ -56,9 +56,6 @@ function refresh() {
   format = session.json("format_json");
   palette.hidden = !view.palette;
   if (view.palette) palette.querySelector("[data-tool='7']").disabled = session.call("chosen_cells") < 2;
-  $("name").textContent = name;
-  document.title = `${name} – WriteThen`;
-  tellChanges();
   caretOn = true;
   clearInterval(blink);
   if (!still.matches) blink = setInterval(() => ((caretOn = !caretOn), draw()), 530);
@@ -108,7 +105,7 @@ function showCaret() {
 let went = {}; // where it was then
 
 function ruler() {
-  menus.tell(name);
+  tellChanges();
   showRuler(format, space.getBoundingClientRect(), pages.zoom);
 }
 
@@ -554,9 +551,15 @@ function put(next, title, own) {
   focusText();
 }
 const changed = () => unsaved || session.call("changed") === 1;
-/** Lets the program round the page know when that turns. */
+/** Shows the document's name, in Modern with whether it has such changes, and lets the program round the page
+    know when that turns. */
 function tellChanges() {
-  if (host && changed() !== toldChanged) host.changed((toldChanged = changed()));
+  const now = changed();
+  const edited = now && !preferences().classic;
+  $("name").textContent = name; // Classic's
+  menus.tell(name, edited);
+  document.title = `${edited ? "• " : ""}${name} – WriteThen`;
+  if (host && now !== toldChanged) host.changed((toldChanged = now));
 }
 /** Whether another document can come in the place of this one, which is new and empty. */
 const untouched = () => !named && !changed() && name === UNTITLED;
@@ -857,6 +860,9 @@ async function readToMerge(file) {
 const merging = buildMerging($("merge"), { Session, session: () => session, act, read: readToMerge, focusText });
 
 const print = () => printDocument(session).then(focusTextAgain);
+// A browser puts the title on the paper and in the name of a PDF file, where it is only the name.
+window.addEventListener("beforeprint", () => (document.title = `${name} – WriteThen`));
+window.addEventListener("afterprint", tellChanges);
 /** The guide has a tab of its own, always the same one, and stays open there at the page it is at. */
 function openGuide() {
   const tab = window.open("", "writethen-guide");

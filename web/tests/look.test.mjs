@@ -64,6 +64,8 @@ pageTest("the pop-ups stay at the right, and a long name gives way", async (tab)
     assert.ok(Math.abs(pops.right - width) < 5, "at the right");
     assert.ok(name.right <= pops.left + 1 || name.bottom <= pops.top + 1, "the name before or above them");
     if (width === 1000) assert.equal(now.height, bar.height, "in one row");
+    const edited = tab.page.locator("#menus .name span").last();
+    if (width === 1000) assert.ok((await edited.boundingBox()).x > name.x + 60, "what is said behind the name stays");
     assert.ok(now.right <= width);
   }
 });

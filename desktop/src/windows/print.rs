@@ -99,8 +99,7 @@ pub async fn print(window: &Rc<Window>, size: (f64, f64), pages: u32) -> std::re
         let Some(view) = window.view.borrow().clone() else { return Ok(()) };
         sheets.push(view.pdf(size).await.map_err(|error| wrong(&error))?);
     }
-    let title = window.title();
-    let title = title.strip_suffix(" – WriteThen").unwrap_or(&title).to_owned();
+    let title = window.name();
     match turns::aside(move || bring(&chosen, &title, &sheets)).await {
         // Whom it asks for the name of a file may say Cancel.
         Some(Err(error))

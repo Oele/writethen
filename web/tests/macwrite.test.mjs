@@ -16,7 +16,7 @@ const letter = macwrite(
 
 pageTest("a MacWrite document opens as a new one, and is never written over", async (tab) => {
   await tab.choose("#file", "letter", letter);
-  await becomes("the title", () => tab.title(), "letter (WN4) – WriteThen");
+  await becomes("the title", () => tab.title(), "• letter (WN4) – WriteThen");
   assert.deepEqual(await looks(tab), [["Dear ", "Geneva", 12, 0], ["Ann", "Times", 14, 1], [",", "Geneva", 12, 0], ["café", "Geneva", 12, 0]]);
 
   await tab.menu("File", "New");
@@ -34,7 +34,7 @@ pageTest("Insert Document/Graphic… and Import Styles… with a MacWrite docume
   await tab.choose("#insert-file", "letter", letter);
   await becomes("the first line", async () => (await tab.lines())[0], "Alpha Dear Ann,");
   assert.equal(await tab.undoes(), "Undo Insert");
-  assert.equal(await tab.title(), "Untitled – WriteThen");
+  assert.equal(await tab.title(), "• Untitled – WriteThen");
   await tab.press("⌘z");
   await tab.shows("Alpha ");
   await tab.press("⌘a");
@@ -65,7 +65,7 @@ pageTest("a MacWrite document as the data document of a merge", async (tab) => {
 
 pageTest("a MacWrite document dropped on the window", async (tab) => {
   assert.deepEqual(await drop(tab, "letter.mw", "", letter), [true, true]);
-  await becomes("the title", () => tab.title(), "letter (WN4) – WriteThen");
+  await becomes("the title", () => tab.title(), "• letter (WN4) – WriteThen");
   await tab.shows("Dear Ann,\ncafé");
 });
 
@@ -88,14 +88,14 @@ pageTest("a document saved as MacWrite opens as a new one", async (tab) => {
   assert.equal(copy.name, "letter.mw");
   assert.deepEqual([copy.content.readUInt16BE(0), copy.content.includes("Dear Ann, caf\x8e", 0, "latin1")], [6, true]);
   // That was a copy: the document has not been saved.
-  assert.equal(await tab.title(), "Untitled – WriteThen");
+  assert.equal(await tab.title(), "• Untitled – WriteThen");
   await tab.menu("File", "New");
   await tab.asked(SAVE("Untitled"));
   await tab.answer("Don’t Save");
   await tab.shows("");
 
   await tab.choose("#file", "letter.mw", copy.content);
-  await becomes("the title", () => tab.title(), "letter (WN4) – WriteThen");
+  await becomes("the title", () => tab.title(), "• letter (WN4) – WriteThen");
   assert.deepEqual(await looks(tab), [["Dear ", "Geneva", 12, 0], ["Ann", "Geneva", 12, 1], [", café", "Times", 12, 0]]);
 });
 

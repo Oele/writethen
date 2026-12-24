@@ -63,7 +63,7 @@ pageTest("Merge… makes a letter for each record of the range", async (tab) => 
   await tab.shows("Dear Bob of Rome\nDear Carla of Oslo");
   const { pages } = await tab.view();
   assert.equal(pages.length, 2);
-  assert.equal(await tab.title(), "Untitled – WriteThen");
+  assert.equal(await tab.title(), "• Untitled – WriteThen");
   // Nobody has saved the letters.
   await tab.menu("File", "New");
   await tab.asked(SAVE);

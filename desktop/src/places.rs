@@ -156,10 +156,11 @@ fn key(file: &Path) -> String {
 }
 
 impl Window {
-    /// What its document is called.
-    fn name(&self) -> String {
+    /// What its document is called: the title without its end and the dot of one with changes.
+    pub fn name(&self) -> String {
         let title = self.title();
-        title.strip_suffix(" – WriteThen").unwrap_or(&title).into()
+        let name = title.strip_suffix(" – WriteThen").unwrap_or(&title);
+        name.strip_prefix("• ").unwrap_or(name).into()
     }
 
     /// For the end of the View menu of this window, which is the one in front.

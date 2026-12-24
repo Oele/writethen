@@ -15,8 +15,11 @@ body > *, #window > * { grid-column: 1; }
 header { background: var(--bar); border-bottom: 1px solid var(--line); }
 #menus { display: flex; flex-wrap: wrap; align-items: center; user-select: none; }
 /* At the right the document's name, which gives way first, and the pop-ups. */
-#menus .name { flex: 1 1 0; min-width: 0; container-type: inline-size; color: #5c5c57; text-align: right; }
-#menus .name span { display: block; padding: 0 .4rem 0 1rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#menus .name { flex: 1 1 0; display: flex; justify-content: end; min-width: 0; padding-right: .4rem; container-type: inline-size; color: #5c5c57; }
+#menus .name span { flex: none; white-space: pre; }
+#menus .name span:first-child { flex: 0 1 auto; padding-left: 1rem; overflow: hidden; text-overflow: ellipsis; }
+#menus .name span[hidden] { display: none; }
+@container (max-width: 10rem) { #menus .name span:last-child { display: none; } }
 @container (max-width: 5rem) { #menus .name span { display: none; } }
 #pop-ups { display: flex; margin-left: auto; padding-right: .2rem; }
 #pop-ups .menu > button { position: relative; padding-inline: .5rem calc(.8rem + 10px); }
