@@ -453,7 +453,9 @@ try {
       const words = [...pages[0].querySelectorAll("text")].map((word) => {
         const { a, e, f } = word.getCTM();
         const x = e + a * parseFloat(word.getAttribute("x"));
-        return { x, end: x + a * word.getComputedTextLength(), y: f + a * word.getAttribute("y") };
+        // Not getComputedTextLength: in WebKit that is without the space between letters.
+        const end = e + a * word.getEndPositionOfChar(word.getNumberOfChars() - 1).x;
+        return { x, end, y: f + a * word.getAttribute("y") };
       });
       // How many pixels a word ends from where the next one on the line begins.
       const off = words.slice(1).flatMap((word, n) => (word.y === words[n].y && word.x > words[n].x ? [Math.abs(word.x - words[n].end)] : []));

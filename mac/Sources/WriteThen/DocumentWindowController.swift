@@ -345,6 +345,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         scroll(to: NSPoint(x: seen.minX + there.x - spot.x, y: seen.minY + there.y - spot.y))
         look()
         showRuler()
+        if DocumentWindowController.front === self { Panels.table.follow() }
     }
 
     func picture(_ id: Int) -> DrawnPicture? {
