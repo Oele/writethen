@@ -175,7 +175,8 @@ pageTest("a browser prints text as text, each word where it belongs", async (tab
   assert.equal(await page.locator("#print > *").count(), 0);
 }, { skip: WEBKIT });
 
-pageTest("where the screen rounds how wide letters are, each has its place on paper", async ({ page }) => {
+pageTest("where the screen rounds how wide letters are, each has its place on paper", async (tab) => {
+  const { page } = tab;
   const places = () => page.evaluate(async () => {
     const { Paper } = await import("./paper.js");
     const paper = Object.assign(new Paper(200, 100), { font: "10px monospace", letterSpacing: "0.5px" });
@@ -190,11 +191,11 @@ pageTest("where the screen rounds how wide letters are, each has its place on pa
       return parseFloat(this.font) < 50 ? { width: 7 * text.length } : { width };
     };
   });
-  await page.reload();
+  await tab.reload();
   const [[one, first], [two, second]] = await places();
   assert.deepEqual([one, two, first], ["Two ", "words", "7"]);
   assert.ok(Math.abs(second - 33) < 1, `${second}`);
   await page.goto(`${page.url()}#rounded`);
-  await page.reload();
+  await tab.reload();
   assert.deepEqual(await places(), [["Two ", "7 14.5 22 29.5"], ["words", "37 44.5 52 59.5 67"]]);
 });
