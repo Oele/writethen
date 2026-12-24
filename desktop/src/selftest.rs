@@ -872,7 +872,8 @@ impl Test {
         };
         self.expect(self.app.show_path(file.clone()).is_ok(), "a file from the desktop");
         let mut second = self.newest(2).await;
-        let kept = async || self.app.place_of(&file) == Some(second.place());
+        // It has one from before, so this counts only once the window has its file.
+        let kept = async || second.file().is_some() && self.app.place_of(&file) == Some(second.place());
         self.becomes("a place is kept as soon as there is a file", true, kept).await;
         second.go(place(90, 70));
         self.becomes("its window goes elsewhere", place(90, 70), async || second.place()).await;
