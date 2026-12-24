@@ -278,7 +278,7 @@ final class SpellingPanel: ToolPanel {
             guesses.views.forEach { $0.removeFromSuperview() }
             message.stringValue = told
         } catch {
-            NSAlert(error: error).beginSheetModal(for: panel)
+            Question.ask(error.localizedDescription, on: panel)
         }
     }
 

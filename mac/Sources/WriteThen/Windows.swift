@@ -27,7 +27,7 @@ enum Windows {
             // The paper, the scroll bar and some grey.
             48 + ((window.windowController as? DocumentWindowController)?.shown.pages.first?.width ?? 612)
         }
-        let title = front.frame.height - front.contentRect(forFrameRect: front.frame).height
+        let title = front.frame.height - front.contentLayoutRect.height
         let frames = arrangement.frames(
             widths, on: (Double(screen.width), Double(screen.height)),
             smallest: (Double(front.minSize.width), Double(front.minSize.height)), title: Double(title))
@@ -46,6 +46,8 @@ enum Windows {
         let names = ["Each title above the next", "On one place", "Above each other", "Beside each other", "Small, in rows"]
         let buttons = zip(Arrangement.allCases, names).map { arrangement, name in
             let button = NSButton(image: picture(of: arrangement), target: nil, action: nil)
+            // In Classic the picture is all there is of it: black lines on white.
+            button.isBordered = !Look.isClassic
             button.setAccessibilityLabel(name)
             (button.toolTip, button.tag) = (name, arrangement.rawValue + 1)
             return button

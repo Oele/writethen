@@ -494,10 +494,16 @@ final class SelfTest {
         wait()
         expect(Windows.all.last === window && Windows.all.first === before[1], "Send Window Behind")
         window.makeKeyAndOrderFront(nil)
-        choose("Window", "Clean Up Windows…", in: front)
-        wait { window.attachedSheet != nil }
-        wait()
-        picture(window.attachedSheet?.contentView, "9-windows")
+        for (classic, name) in [(true, "classic-2-windows"), (false, "9-windows")] {
+            Look.isClassic = classic
+            choose("Window", "Clean Up Windows…", in: front)
+            wait { window.attachedSheet != nil }
+            wait()
+            picture(window.attachedSheet?.contentView, name)
+            guard classic, let sheet = window.attachedSheet else { continue }
+            window.endSheet(sheet, returnCode: NSApplication.ModalResponse(0))
+            wait { window.attachedSheet == nil }
+        }
         func press(_ name: String, in view: NSView?) {
             for view in view?.subviews ?? [] {
                 if let button = view as? NSButton, button.toolTip == name { button.performClick(nil) } else { press(name, in: view) }
