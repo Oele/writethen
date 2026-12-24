@@ -104,6 +104,7 @@ html[data-host]:not([data-appearance=classic]) :is(select, #ruler select) {
 dialog th { text-align: left; font-weight: normal; padding: 2px 24px 2px 0; }
 dialog:has(.setup) { width: 40rem; max-width: 95vw; }
 .about { display: grid; grid-template-columns: 5rem 1fr; gap: 1.2rem; }
+.about img { width: 100%; }
 .about h2 { margin: 0 0 .3rem; font-size: 1.2rem; }
 .about p { margin: 0 0 .7rem; }
 .about a { color: inherit; }

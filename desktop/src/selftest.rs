@@ -806,6 +806,15 @@ impl Test {
         self.menu(&second, "File", "WriteThen Preferences…").await;
         self.page(&second, "the preferences", ASKS, json!("WriteThen Preferences")).await;
         self.picture("preferences").await;
+        self.button(&second, "Cancel").await;
+        self.menu(&second, "File", "About WriteThen…").await;
+        let fits = "document.querySelector('.about img').getBoundingClientRect().right
+            < document.querySelector('.about h2').getBoundingClientRect().left";
+        self.page(&second, "the icon is beside the text", fits, json!(true)).await;
+        self.picture("about").await;
+        self.button(&second, "OK").await;
+        self.menu(&second, "File", "WriteThen Preferences…").await;
+        self.page(&second, "the preferences again", ASKS, json!("WriteThen Preferences")).await;
         let classic = "(() => { const s = document.querySelectorAll('#dialog select')[2]; s.value = 1; return s.value; })()";
         self.page(&second, "Classic", classic, json!("1")).await;
         self.button(&second, "OK").await;
