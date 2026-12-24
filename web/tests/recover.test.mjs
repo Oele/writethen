@@ -1,0 +1,247 @@
+// What was not saved comes back after a crash: the copy of a changed document, kept in the browser.
+
+import assert from "node:assert/strict";
+import { becomes, browserTest, pageTest } from "./page.mjs";
+
+/** The copies that are kept, as the page stores them: their names and formats. */
+const copies = (tab) => tab.page.evaluate(() => new Promise((resolve, reject) => {
+  const asked = indexedDB.open("writethen", 1);
+  asked.onupgradeneeded = () => asked.result.createObjectStore("copies", { keyPath: "id" });
+  asked.onerror = () => reject(asked.error);
+  asked.onsuccess = () => {
+    const all = asked.result.transaction("copies").objectStore("copies").getAll();
+    all.onsuccess = () => (asked.result.close(), resolve(all.result.map(({ name, format }) => [name, format])));
+  };
+}));
+const kept = (tab, ...names) => becomes("the copies", async () => (await copies(tab)).map(([name]) => name).sort(), names);
+/** The tab dies without a word to the page. */
+async function crash({ page }) {
+  const devtools = await page.context().newCDPSession(page);
+  const crashed = page.waitForEvent("crash");
+  devtools.send("Page.crash").catch(() => {}); // Nobody is left to answer.
+  await crashed;
+}
+/** Closes a tab as a user does, who tells the browser that it may go. */
+async function shut({ page }, asks = true) {
+  const asked = asks && page.waitForEvent("dialog").then((dialog) => dialog.accept());
+  await Promise.all([asked, page.waitForEvent("close"), page.close({ runBeforeUnload: true })]);
+}
+const broughtBack = (tab, name) => becomes("the message", async () =>
+  (await tab.asks())?.replace(/ at \d\d?:\d\d( [AP]M)?,/, " at TIME,") ?? null,
+`“${name}” was brought back as it was at TIME, before it could be saved.`);
+const changed = ({ page }) => page.evaluate(() => window.writethen.session.call("changed"));
+
+pageTest("a crash of the tab", async (tab, open) => {
+  await tab.type("Dear Ann");
+  await kept(tab, "Untitled");
+  await crash(tab);
+  // Closed without an answer it stays for the next time.
+  const seen = await open();
+  await broughtBack(seen, "Untitled");
+  await shut(seen, false);
+  const next = await open();
+  await broughtBack(next, "Untitled");
+  await next.answer("OK");
+  await next.shows("Dear Ann");
+  assert.equal(await changed(next), 1);
+  // It goes on as the document of this tab, whose copy it is now.
+  await next.type("e");
+  await next.menu("File", "Save As…");
+  await next.dialog.locator("input:not([type=radio])").fill("letter.wn");
+  const { name } = await next.saved(() => next.answer("Save"));
+  assert.equal(name, "letter.wn");
+  await kept(next);
+  await next.type("!");
+  await kept(next, "letter.wn");
+  await crash(next);
+  const last = await open();
+  await broughtBack(last, "letter.wn");
+  await last.answer("OK");
+  // Save knows its name.
+  const again = await last.saved(() => last.press("⌘s"));
+  assert.equal(again.name, "letter.wn");
+  await kept(last);
+});
+
+browserTest("a crash of the browser", async (tab, restart) => {
+  await tab.type("Dear Bob");
+  await kept(tab, "Untitled");
+  const next = await restart();
+  await broughtBack(next, "Untitled");
+  await next.answer("OK");
+  await next.shows("Dear Bob");
+});
+
+pageTest("while someone goes on typing", async (tab, open) => {
+  const { clock } = tab.page;
+  await clock.install();
+  await tab.page.reload();
+  await tab.ready();
+  for (let seconds = 0; seconds < 28; seconds += 2) {
+    await tab.type("a");
+    await clock.runFor(2_000);
+  }
+  assert.deepEqual(await copies(tab), []);
+  await tab.type("b");
+  await clock.runFor(2_500);
+  await kept(tab, "Untitled");
+  await crash(tab);
+  const next = await open();
+  await next.shows("aaaaaaaaaaaaaab");
+});
+
+pageTest("what is brought back can be declined", async (tab, open) => {
+  await tab.type("Nothing much");
+  await kept(tab, "Untitled");
+  await crash(tab);
+  const next = await open();
+  await broughtBack(next, "Untitled");
+  await next.answer("Discard");
+  await next.shows("");
+  assert.equal(await changed(next), 0);
+  await kept(next);
+  await next.reload();
+  assert.equal(await next.asks(), null);
+});
+
+pageTest("the copy goes when nothing is unsaved", async (tab) => {
+  await tab.type("One");
+  await kept(tab, "Untitled");
+  await tab.press("⌘z");
+  await tab.shows("");
+  await kept(tab);
+  await tab.type("Two");
+  await kept(tab, "Untitled");
+  await tab.menu("File", "Open…");
+  await tab.choose("#file", "note.txt", "Three");
+  await tab.answer("No");
+  await tab.answer("Don’t Save");
+  await tab.shows("Three");
+  await kept(tab);
+});
+
+pageTest("a tab that was closed does not come back", async (tab, open) => {
+  await tab.type("Given up");
+  await kept(tab, "Untitled");
+  const next = await open();
+  // The document of a tab that is open is left to it.
+  assert.equal(await next.asks(), null);
+  await shut(tab);
+  await next.reload();
+  assert.equal(await next.asks(), null);
+  await kept(next);
+  assert.deepEqual(await next.page.evaluate(() => Object.keys(localStorage)), []);
+  // Nor one that is loaded anew.
+  await next.type("Given up too");
+  await kept(next, "Untitled");
+  await next.reload();
+  await next.shows("");
+  await kept(next);
+  assert.equal(await next.asks(), null);
+});
+
+pageTest("several tabs, each with its own", async (tab, open) => {
+  const second = await open();
+  const alive = await open();
+  for (const [k, one] of [tab, second, alive].entries()) {
+    await one.page.bringToFront();
+    await one.type(`Number ${k + 1}`);
+    await becomes("the copies", async () => (await copies(one)).length, k + 1);
+  }
+  await crash(tab);
+  await crash(second);
+  const next = await open();
+  await broughtBack(next, "Untitled");
+  // The newest first, and the other in a tab of its own.
+  const [popup] = await Promise.all([next.page.context().waitForEvent("page"), next.answer("OK")]);
+  await next.shows("Number 2");
+  const other = open.tab(popup);
+  await other.ready();
+  await broughtBack(other, "Untitled");
+  await other.answer("OK");
+  await other.shows("Number 1");
+  await alive.shows("Number 3");
+  assert.equal(await alive.asks(), null);
+  assert.equal((await copies(alive)).length, 3);
+  assert.equal(alive.page.context().pages().filter((page) => !page.isClosed()).length, 5);
+});
+
+pageTest("a copy of another version stays as it is", async (tab, open) => {
+  await tab.page.evaluate(() => new Promise((resolve) => {
+    const asked = indexedDB.open("writethen", 1);
+    asked.onsuccess = () => {
+      const work = asked.result.transaction("copies", "readwrite");
+      work.objectStore("copies").put({ id: "later", format: 2, name: "Plan", when: Date.now(), pages: [] });
+      work.oncomplete = () => (asked.result.close(), resolve());
+    };
+  }));
+  await tab.type("Mine");
+  await becomes("the copies", async () => (await copies(tab)).length, 2);
+  await crash(tab);
+  const next = await open();
+  // What it can read first.
+  await broughtBack(next, "Untitled");
+  await next.answer("Discard");
+  const strange = "A copy of “Plan” was kept by another version of WriteThen, and this one cannot read it.";
+  await next.asked(strange);
+  await next.answer("OK");
+  await next.type("Another");
+  await kept(next, "Plan", "Untitled");
+  await next.press("⌘z");
+  await becomes("the copies", () => copies(next), [["Plan", 2]]);
+  await next.page.reload();
+  await next.ready();
+  await next.asked(strange);
+  await next.answer("Discard");
+  await kept(next);
+});
+
+for (const [what, without] of [
+  ["without a database", () => Object.defineProperty(window, "indexedDB", { value: { open() { throw new DOMException("No", "SecurityError"); } } })],
+  ["without locks", () => Object.defineProperty(navigator, "locks", { value: undefined })],
+  ["on a full disk", () => { IDBObjectStore.prototype.put = () => { throw new DOMException("Full", "QuotaExceededError"); }; }],
+]) {
+  pageTest(what, async (tab) => {
+    await tab.page.addInitScript(without);
+    await tab.page.reload();
+    await tab.ready();
+    await tab.type("As ever");
+    await new Promise((resolve) => setTimeout(resolve, 4_000));
+    assert.equal(await tab.asks(), null);
+    await tab.press("⌘z");
+    await tab.shows("");
+  });
+}
+
+pageTest("a document that stops the page", async (tab, open) => {
+  await tab.type("Trouble");
+  await kept(tab, "Untitled");
+  await crash(tab);
+  // The page dies while it shows the document.
+  const dying = await tab.page.context().newPage();
+  await dying.addInitScript(() => {
+    const put = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...at) {
+      if (text.includes("Trouble")) throw new Error("no more");
+      return put.call(this, text, ...at);
+    };
+  });
+  await dying.goto(tab.page.url());
+  await becomes("the mark", () => dying.evaluate(() => Object.keys(localStorage).map((name) => name.split(".")[1])), ["tried"]);
+  await dying.close();
+  const question = "WriteThen stopped when it brought back “Untitled”. Try once more?";
+  for (const answer of ["Cancel", "Try Again"]) {
+    const other = await open();
+    await other.asked(question);
+    await other.answer(answer);
+    if (answer === "Cancel") {
+      await other.shows("");
+      await kept(other, "Untitled");
+      await other.page.close();
+    } else {
+      await broughtBack(other, "Untitled");
+      await other.shows("Trouble");
+      assert.deepEqual(await other.page.evaluate(() => Object.keys(localStorage)), []);
+    }
+  }
+});

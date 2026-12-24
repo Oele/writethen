@@ -2,9 +2,11 @@
 // someone who uses the page. `web/test.sh` runs them.
 
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
@@ -77,8 +79,10 @@ export class Tab {
   }
   async reload() {
     // Its question about a changed document.
-    this.page.once("dialog", (dialog) => dialog.accept());
+    const accept = (dialog) => dialog.accept();
+    this.page.once("dialog", accept);
     await this.page.reload();
+    this.page.off("dialog", accept);
     await this.ready();
   }
   ready() {
@@ -208,12 +212,18 @@ export function pageTest(name, body, { width = 1000, height = 640, skip = false 
   test(name, { skip }, async () => {
     const context = await browser.newContext({ viewport: { width, height }, permissions: ["clipboard-read", "clipboard-write"] });
     const tabs = [];
-    const open = async () => {
-      const tab = new Tab(await context.newPage());
+    const known = (page) => {
+      const tab = new Tab(page);
       tabs.push(tab);
+      return tab;
+    };
+    const open = async () => {
+      const tab = known(await context.newPage());
       await tab.open();
       return tab;
     };
+    // One that the page opened by itself.
+    open.tab = known;
     try {
       await body(await open(), open);
       assert.deepEqual(tabs.flatMap((tab) => tab.faults), [], "faults in the page");
@@ -236,3 +246,29 @@ export const drop = (tab, name, mime, content) => tab.page.evaluate(([name, type
   document.getElementById("view").dispatchEvent(drop);
   return [over.defaultPrevented, drop.defaultPrevented];
 }, [name, mime, [...Buffer.from(content)]]);
+
+/** A test with a browser of its own, which `restart` kills and starts again: what is on the disk stays. */
+export function browserTest(name, body) {
+  test(name, async () => {
+    const profile = await mkdtemp(join(tmpdir(), "writethen-"));
+    let context;
+    const start = async () => {
+      context = await chromium.launchPersistentContext(profile, program ? { executablePath: program } : { channel: "chrome" });
+      const tab = new Tab(context.pages()[0] ?? (await context.newPage()));
+      await tab.open();
+      return tab;
+    };
+    try {
+      await body(await start(), async () => {
+        const devtools = await context.newCDPSession(context.pages()[0]);
+        const gone = context.waitForEvent("close");
+        devtools.send("Browser.crash").catch(() => {}); // Nobody is left to answer.
+        await gone;
+        return start();
+      });
+    } finally {
+      await context.close();
+      await rm(profile, { recursive: true, force: true, maxRetries: 5 });
+    }
+  });
+}

@@ -392,6 +392,12 @@ void wt_saved(WtSession *session);
    WriteNow file holds its own backup; wt_save writes none. */
 int32_t wt_revert_item(WtSession *session);
 void wt_revert(WtSession *session);
+/* The copy a shell keeps of a changed document, to bring it back after a crash or a power cut. wt_copy
+   gives what wt_save does (wt_bytes_free), or NULL while the document is as it was the last time.
+   wt_brought_back tells of a session just opened from such a copy: it counts as changed. file is what
+   the file has that it was saved in, for Revert to Saved, or NULL: it has never been saved. */
+uint8_t *wt_copy(WtSession *session, size_t *len);
+void wt_brought_back(WtSession *session, const uint8_t *file, size_t len);
 
 /* The document in another format (wt_string_free), in UTF-8: kind 0 text, 1 text with a line feed
    after each line, 2 RTF. WriteNow saves these as copies: the document keeps its name and stays

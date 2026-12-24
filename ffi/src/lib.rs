@@ -98,7 +98,8 @@ fn style_bits(f: &CharFormat) -> u8 {
 /// saved last, and what Revert goes back to.
 pub struct WtSession(Session<ShellMetrics>, Pictures, Document, Kept);
 
-/// What File ▸ Revert to Saved and Revert to Backup go back to besides the saved document.
+/// What File ▸ Revert to Saved and Revert to Backup go back to besides the saved document, and what the
+/// shell has a copy of.
 #[derive(Default)]
 struct Kept {
     /// Where the selection was when the document was saved last; None for one never saved, which has
@@ -106,6 +107,10 @@ struct Kept {
     saved: Option<Selection>,
     /// The document as it was saved the time before, and its selection then.
     backup: Option<(Document, Selection)>,
+    /// It was brought back without the file it was saved in, so it counts as changed, whatever it holds.
+    brought_back: bool,
+    /// The document as `wt_copy` gave it last.
+    copied: Option<Document>,
 }
 
 fn start(session: Session<ShellMetrics>) -> *mut WtSession {
@@ -160,7 +165,7 @@ pub unsafe extern "C" fn wt_session_open(data: *const u8, len: usize, metrics: W
         let at = writethen_core::wn::place(bytes).unwrap_or(WindowPlace::start(&doc.paper));
         let session = Session::open_at(doc, metrics, &at);
         let backup = writethen_core::wn::backup(bytes).map(|(doc, at)| (doc, at.in_main_text()));
-        return begin(session, Kept { saved: Some(at.in_main_text()), backup });
+        return begin(session, Kept { saved: Some(at.in_main_text()), backup, ..Kept::default() });
     }
     let at = writethen_core::wn2::place(bytes, &doc);
     let mut session = Session::open_older(doc, metrics);
@@ -1899,7 +1904,8 @@ pub unsafe extern "C" fn wt_default_document(session: *mut WtSession, len: *mut 
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_changed(session: *mut WtSession) -> bool {
-    unsafe { session.as_ref() }.is_some_and(|WtSession(s, _, saved, _)| s.document() != *saved)
+    unsafe { session.as_ref() }
+        .is_some_and(|WtSession(s, _, saved, kept)| kept.brought_back || s.document() != *saved)
 }
 
 /// Tells that the document has been saved as it is now.
@@ -1912,8 +1918,48 @@ pub unsafe extern "C" fn wt_saved(session: *mut WtSession) {
         s.end_typing();
         let before = std::mem::replace(saved, s.document());
         let at = kept.saved.unwrap_or(Selection::caret(Position::new(0, 0)));
-        *kept = Kept { saved: Some(s.main_place()), backup: Some((before, at)) };
+        *kept = Kept { saved: Some(s.main_place()), backup: Some((before, at)), ..Kept::default() };
     }
+}
+
+/// The document as `wt_save` gives it, for the copy that a shell keeps of a changed document in case it
+/// never comes to saving; null if it is as it was the last time. Typing goes on as if nothing had been
+/// asked. Free with wt_bytes_free.
+///
+/// # Safety
+/// `session` must be a live session and `len` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_copy(session: *mut WtSession, len: *mut usize) -> *mut u8 {
+    let Some(WtSession(s, _, _, kept)) = (unsafe { session.as_mut() }) else { return std::ptr::null_mut() };
+    let now = s.document();
+    if kept.copied.as_ref() == Some(&now) {
+        unsafe { *len = 0 };
+        return std::ptr::null_mut();
+    }
+    let bytes = writethen_core::wn_write::write_at(&now, s.metrics(), &s.place());
+    kept.copied = Some(now);
+    unsafe { give_bytes(bytes, len) }
+}
+
+/// Tells that the document, just opened, is such a copy: it is a changed one. `file` is what the file has
+/// that the document was in, for Revert to Saved, or null: then it has never been saved.
+///
+/// # Safety
+/// `session` must be a live session and `file` null or point at `len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_brought_back(session: *mut WtSession, file: *const u8, len: usize) {
+    let Some(WtSession(s, _, saved, kept)) = (unsafe { session.as_mut() }) else { return };
+    let bytes = (!file.is_null()).then(|| unsafe { std::slice::from_raw_parts(file, len) });
+    let copied = Some(s.document());
+    let was = bytes.and_then(|bytes| Some((writethen_core::wn::read(bytes).ok()?, bytes)));
+    let Some((was, bytes)) = was else {
+        *kept = Kept { brought_back: true, copied, ..Kept::default() };
+        return;
+    };
+    let at = writethen_core::wn::place(bytes).unwrap_or(WindowPlace::start(&was.paper)).in_main_text();
+    let backup = writethen_core::wn::backup(bytes).map(|(doc, at)| (doc, at.in_main_text()));
+    *saved = was;
+    *kept = Kept { saved: Some(at), backup, brought_back: false, copied };
 }
 
 /// What the File menu's Revert item does now: 1 Revert to Saved, for a document that is changed; 2
@@ -2456,6 +2502,63 @@ mod tests {
             assert!(wt_session_new_from(bytes, 20, metrics()).is_null());
             wt_bytes_free(bytes, len);
             wt_session_free(a);
+            wt_session_free(b);
+        }
+    }
+
+    #[test]
+    fn a_copy_brings_a_document_back() {
+        let c = |s: &str| CString::new(s).unwrap();
+        let bytes = |f: unsafe extern "C" fn(*mut WtSession, *mut usize) -> *mut u8, s| unsafe {
+            let mut len = 7;
+            let at = f(s, &mut len);
+            let bytes = (!at.is_null()).then(|| std::slice::from_raw_parts(at, len).to_vec());
+            wt_bytes_free(at, len);
+            bytes
+        };
+        let a = wt_session_new(metrics());
+        unsafe {
+            wt_type(a, c("One").as_ptr());
+            wt_saved(a);
+            let file = bytes(wt_save, a).unwrap();
+            wt_type(a, c(" Two").as_ptr());
+            let copy = bytes(wt_copy, a).unwrap();
+            assert_eq!(copy, bytes(wt_save, a).unwrap());
+            // Nothing new, also when only the insertion point has moved.
+            assert_eq!(bytes(wt_copy, a), None);
+            wt_key(a, c("Left").as_ptr());
+            assert_eq!(bytes(wt_copy, a), None);
+            assert!(wt_changed(a));
+            wt_key(a, c("Right").as_ptr());
+            wt_type(a, c("!").as_ptr());
+            assert!(bytes(wt_copy, a).is_some());
+            wt_session_free(a);
+
+            // Without its file it stays changed until it is saved, and there is nothing to go back to.
+            for text in ["", "One Two"] {
+                let new = wt_session_new(metrics());
+                wt_type(new, c(text).as_ptr());
+                let copy = bytes(wt_save, new).unwrap();
+                wt_session_free(new);
+                let b = wt_session_open(copy.as_ptr(), copy.len(), metrics());
+                assert!(!wt_changed(b));
+                wt_brought_back(b, std::ptr::null(), 0);
+                assert_eq!((wt_changed(b), wt_revert_item(b)), (true, 0));
+                assert_eq!(take(wt_export(b, 0)), text);
+                assert_eq!(bytes(wt_copy, b), None);
+                wt_saved(b);
+                assert!(!wt_changed(b));
+                wt_session_free(b);
+            }
+
+            // With its file it is as it was.
+            let b = wt_session_open(copy.as_ptr(), copy.len(), metrics());
+            wt_brought_back(b, file.as_ptr(), file.len());
+            assert_eq!((wt_changed(b), wt_revert_item(b)), (true, 1));
+            assert_eq!(take(wt_undo_item(b)), "Can't Undo");
+            wt_type(b, c(" Three").as_ptr());
+            wt_revert(b);
+            assert_eq!((take(wt_export(b, 0)), wt_changed(b)), ("One".into(), false));
             wt_session_free(b);
         }
     }

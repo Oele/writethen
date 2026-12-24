@@ -315,6 +315,16 @@ export async function loadCore(url) {
     save() {
       return this.bytes("save");
     }
+    /** The same for the copy that is kept of a changed document; null while it is as the last time. */
+    copy() {
+      return this.bytes("copy");
+    }
+    /** The document, just opened from such a copy, counts as changed; `file` is what the file has that it
+        was saved in, if there is one. */
+    broughtBack(file) {
+      if (file) withBytes(file, (p, n) => wasm.wt_brought_back(this.at, p, n));
+      else wasm.wt_brought_back(this.at, 0, 0);
+    }
     /** As WriteNow 2.2; null if it is too long for that. */
     saveOlder() {
       return this.bytes("save_older");

@@ -44,8 +44,17 @@ const file = async (what) => {
 };
 
 export const host = start ? {
-  /** The file this window was opened for, or null. */
-  opened: () => file({ ask: "opened" }),
+  /** The file this window was opened for, or null; or a copy that was left behind, as `back` with its
+      bytes, its own file and what is in that. */
+  opened: async () => {
+    const given = await told({ ask: "opened" });
+    if (!given?.back) return given && new HostFile(given);
+    const { back, name } = given;
+    const bytes = async (from) => new Uint8Array(await new HostFile({ file: from, name }).arrayBuffer());
+    const own = back.own === null ? null : new HostFile({ file: back.own, name });
+    const saved = own && (await bytes(back.own).catch(() => null));
+    return { back: { ...back, name: name ?? "Untitled", named: !!own, own, saved, bytes: await bytes(given.file) } };
+  },
   // The dialogs: a document to open, and another file.
   open: () => file({ ask: "open" }),
   choose: (title) => file({ ask: "choose", title }),
@@ -64,6 +73,14 @@ export const host = start ? {
   /** Saves in that file: null, or {changed, message}. `changed`: another program has changed the
       file, and `replace` was not said. */
   save: (bytes, replace) => put({ ask: "save", replace }, bytes),
+  /** The copy of the document while that is not saved: bytes, with its name and format; and how it goes, or
+      is left for another version. */
+  keepCopy: (bytes, { name, format }) => ask({ ask: "keep-copy", name, format }, bytes),
+  dropCopy: () => ask({ ask: "drop-copy" }),
+  /** The page begins to show a copy, or has done it: if it ends between the two, `back.tried` is set the
+      next time. */
+  tryCopy: (now) => ask({ ask: "try-copy", now }),
+  leaveCopy: () => ask({ ask: "leave-copy" }),
   /** Asks where: {file, name, type}, a number in `types`, or null. */
   saveAs: (name, types) => told({ ask: "save-as", name, types }),
   /** Puts bytes there; with `own` it is the document's file from then on. */

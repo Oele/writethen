@@ -15,6 +15,7 @@ import { buildMenus } from "./menus.js";
 import { buildMerging } from "./merge.js";
 import { applyPreferences, keepPreferences, preferences, readPreferences } from "./preferences.js";
 import { preview, printDocument } from "./print.js";
+import { FORMAT, buildRecovery } from "./recover.js";
 import { buildRuler } from "./ruler.js";
 import { buildSpelling } from "./spelling.js";
 import { buildStyleBar, buildStyles } from "./styles.js";
@@ -60,6 +61,7 @@ function refresh() {
   showRuler(format, space.getBoundingClientRect().left);
   showStyles();
   showStyleBar();
+  recovery.touched();
   if (view.alert) alertBox(view.alert, view.alert.includes("delete") ? ["OK", "Cancel"] : ["OK"]).then((answer) => {
     session.say("key", answer === "OK" ? "Return" : "alt+period");
     refresh();
@@ -346,6 +348,11 @@ async function use(next, title, own) {
     next.close();
     return false;
   }
+  recovery.forget();
+  put(next, title, own);
+  return true;
+}
+function put(next, title, own) {
   session.close();
   [session, name, named, unsaved, copied] = [next, title, !!own, false, {}];
   host?.adopt(own);
@@ -356,13 +363,14 @@ async function use(next, title, own) {
   desk.scrollTop = scrolled = 0;
   refresh();
   focusText();
-  return true;
 }
 const changed = () => unsaved || session.call("changed") === 1;
 /** Lets the program round the page know when that turns. */
 function tellChanges() {
   if (host && changed() !== toldChanged) host.changed((toldChanged = changed()));
 }
+/** Whether another document can come in the place of this one, which is new and empty. */
+const untouched = () => !named && !changed() && name === "Untitled";
 /** WriteNow's question before a changed document goes; false for Cancel. */
 async function leave() {
   if (!changed()) return true;
@@ -370,7 +378,7 @@ async function leave() {
   return answer === "Save" ? save() : answer === "Don’t Save";
 }
 /** In a program: an empty window takes a file, else it gets one of its own. */
-const inWindow = (file) => (named || changed() || name !== "Untitled" ? host.show(file) : open(file));
+const inWindow = (file) => (untouched() ? open(file) : host.show(file));
 async function openFile() {
   if (host) {
     const file = await host.open();
@@ -391,6 +399,7 @@ async function open(file) {
     const done = await use(next, file.name, file.made ? null : file);
     unsaved = done && !!file.made;
     tellChanges();
+    recovery.touched();
     return done;
   }
   // An RTF file stays as it is: WriteNow makes a new document of it too (spec/import.md).
@@ -404,6 +413,32 @@ async function open(file) {
   }
   const breaks = await askLineBreaks(file.name);
   return breaks !== null && use(Session.openText(text, breaks), file.name.replace(/\.te?xt$/i, ""), null);
+}
+/** Shows a document from the copy that was kept of it; see buildRecovery. */
+async function bringBack(copy, trying) {
+  if (copy.tried) {
+    const question = `WriteThen stopped when it brought back “${copy.name}”. Try once more?`;
+    const answer = await alertBox(question, ["Try Again", "Discard", "Cancel"]);
+    if (answer !== "Try Again") return answer === "Discard" ? false : null;
+  }
+  await trying(true);
+  const next = copy.format === FORMAT ? Session.open(copy.bytes) : null;
+  if (!next) {
+    await trying(false);
+    const message = `A copy of “${copy.name}” was kept by another version of WriteThen, and this one cannot read it.`;
+    return (await alertBox(message, ["OK", "Discard"])) === "Discard" ? false : null;
+  }
+  next.broughtBack(copy.saved);
+  put(next, copy.name, copy.own);
+  named = copy.named;
+  await trying(false);
+  const when = new Date(copy.when);
+  const day = when.toDateString() === new Date().toDateString() ? "" : `on ${when.toLocaleDateString("en-GB", { dateStyle: "long" })} `;
+  const message = `“${name}” was brought back as it was ${day}at ${when.toLocaleTimeString([], { timeStyle: "short" })}, before it could be saved.`
+    + (copy.moved ? " Its file is not what it was: Save asks for a name." : "");
+  if ((await alertBox(message, ["OK", "Discard"])) !== "Discard") return true;
+  put(newDocument(Session), "Untitled", null);
+  return false;
 }
 // A file dropped on the window: a picture goes in the text, another file opens.
 // WebKitGTK shows a page the files' addresses only, and says nothing of which files they are.
@@ -419,8 +454,13 @@ window.addEventListener("drop", async (e) => {
   }
 });
 // A file that the computer opens with WriteThen, where it is installed as an application.
+let launched = false;
+let looking; // for what was left behind, until the user has answered
 window.launchQueue?.setConsumer(async ({ files }) => {
-  if (files.length) open(await files[0].getFile());
+  if (!files.length) return;
+  launched = true;
+  await looking;
+  open(await files[0].getFile());
 });
 
 /** A text file's text, in UTF-8 or else Mac OS Roman; null for a file with other bytes in it. */
@@ -494,6 +534,7 @@ function markSaved() {
   session.call("saved");
   unsaved = false;
   tellChanges();
+  recovery.touched();
   return true;
 }
 /** What the program says when it could not save: the document stays as changed as it was. */
@@ -715,7 +756,9 @@ TOOLS.forEach(([title, path], k) => {
 /** The window closes, after the question about what was changed. */
 async function close() {
   dismiss();
-  if (await leave()) host.close();
+  if (!(await leave())) return;
+  recovery.forget();
+  host.close();
 }
 if (host) {
   host.onclose(close);
@@ -729,10 +772,16 @@ if (host) {
   navigator.serviceWorker?.register("worker.js");
   window.addEventListener("beforeunload", (e) => changed() && e.preventDefault());
 }
+const recovery = buildRecovery({
+  changed, copy: () => session.copy(), about: () => ({ name, named }), show: bringBack,
+  untouched: () => !launched && untouched(),
+});
 resized.observe(desk);
 refresh();
 focusText();
 window.writethen = { get session() { return session; }, get view() { return view; }, act, clipboard };
 const asked = await host?.opened();
+if (asked?.back) await recovery.bring(asked.back);
 // A window that was opened for a file is of no use without it.
-if (asked && !(await open(asked))) host.close();
+else if (asked && !(await open(asked))) host.close();
+if (!host) await (looking = recovery.look());
