@@ -40,6 +40,15 @@ pub const ASKS: &str = "document.querySelector('#dialog[open] p')?.textContent ?
 /// The document as it would be saved, in base 64.
 pub const BYTES: &str = "btoa(Array.from(writethen.session.save(), (b) => String.fromCharCode(b)).join(''))";
 
+/// Which pages the self-test chooses in the dialog.
+#[derive(Clone, Copy)]
+pub enum Pages {
+    All,
+    From(u32, u32),
+    /// The odd ones, the last one first.
+    OddBackwards,
+}
+
 /// What came out of a printer: how many pages, the size of the first in points, and what it shows.
 pub struct Printed {
     pub pages: usize,
@@ -591,16 +600,18 @@ impl Test {
 
     /// Prints with the system's dialog, and looks at what comes out.
     pub async fn printing(&self, window: &Rc<Window>) {
-        let printed = self.printed(window, "letter-printed", None).await;
+        let printed = self.printed(window, "letter-printed", Pages::All).await;
         self.came_out(window, &printed, 1, (612., 792.), 0).await;
         // A4 lying down, three pages; the second has its line far down.
         let setup = "writethen.act((s) => { s.setPageSetup({ ...s.pageSetup(), paperWidth: 842, paperHeight: 595 });
             s.say('key', 'alt+Down'); s.call('insert', 2); s.say('type', '\\r'.repeat(25) + 'Two'); s.call('insert', 2); s.say('type', 'Three'); }), 1";
         self.page(window, "A4 lying down", setup, json!(1)).await;
-        let printed = self.printed(window, "a4-printed", None).await;
+        let printed = self.printed(window, "a4-printed", Pages::All).await;
         self.came_out(window, &printed, 3, (842., 595.), 0).await;
-        let printed = self.printed(window, "a4-two-printed", Some((2, 3))).await;
+        let printed = self.printed(window, "a4-two-printed", Pages::From(2, 3)).await;
         self.came_out(window, &printed, 2, (842., 595.), 1).await;
+        let printed = self.printed(window, "a4-odd-printed", Pages::OddBackwards).await;
+        self.came_out(window, &printed, 2, (842., 595.), 2).await;
         self.undone(window).await;
         self.picture_text(window).await;
         self.undone(window).await;
@@ -668,7 +679,7 @@ impl Test {
         self.picture("picture-text").await;
         let place = window.run(place).await.unwrap_or_default();
         let at = |n: usize| place[0][n].as_f64().unwrap_or_default() as i32;
-        let page = self.printed(window, "words-printed", None).await.first;
+        let page = self.printed(window, "words-printed", Pages::All).await.first;
         // How much of a rectangle of the picture is dark.
         let dark = |[x, y, width, height]: [i32; 4]| {
             let dots = (0..width * height).map(|n| (at(0) + x + n % width, at(1) + y + n / width));
@@ -735,7 +746,7 @@ impl Test {
             let at = |n: usize| place[n].as_f64().unwrap_or_default() as usize;
             // GTK would ask before it replaces a file.
             let name = if on == 1 { "bars-fractional" } else { "bars" };
-            let sheet = self.printed(window, &format!("{name}-printed"), None).await.first;
+            let sheet = self.printed(window, &format!("{name}-printed"), Pages::All).await.first;
             let mut dark = (at(0)..at(0) + 400).filter(|x| sheet.light(*x, at(1) - 4) < 200);
             let paper_ink =
                 dark.next().zip(dark.next_back()).map_or(0., |(first, last)| (last - first) as f64);

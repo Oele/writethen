@@ -1,13 +1,15 @@
 //! Printing: the dialog of Windows, on paper of the document's own size. WebView2 makes a PDF of each sheet,
 //! where text is text, and Windows draws that for the printer.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::iter;
 use std::rc::Rc;
 
 use serde_json::json;
 use windows::Data::Pdf::PdfDocument;
-use windows::Win32::Foundation::{ERROR_CANCELLED, ERROR_PRINT_CANCELLED, HGLOBAL, HMODULE, HWND, POINT};
+use windows::Win32::Foundation::{
+    ERROR_CANCELLED, ERROR_PRINT_CANCELLED, HGLOBAL, HMODULE, HWND, LPARAM, POINT, WPARAM,
+};
 use windows::Win32::Graphics::Direct2D::Common::D2D_SIZE_F;
 use windows::Win32::Graphics::Direct2D::{
     D2D1_COLOR_SPACE_SRGB, D2D1_DEVICE_CONTEXT_OPTIONS_NONE, D2D1_FACTORY_TYPE_MULTI_THREADED,
@@ -35,6 +37,7 @@ use windows::Win32::Storage::Xps::{DC_PAPERS, DC_PAPERSIZE, DeviceCapabilitiesW}
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, STREAM_SEEK_SET,
 };
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::WinRT::Pdf::PdfCreateRenderer;
 use windows::Win32::System::WinRT::{BSOS_DEFAULT, CreateRandomAccessStreamOverStream};
 use windows::Win32::UI::Controls::Dialogs::{
@@ -42,7 +45,16 @@ use windows::Win32::UI::Controls::Dialogs::{
     PD_RESULT_PRINT, PD_RETURNDEFAULT, PD_USEDEVMODECOPIESANDCOLLATE, PRINTDLGEXW, PRINTPAGERANGE,
     PrintDlgExW, START_PAGE_GENERAL,
 };
+use windows::Win32::UI::Controls::{
+    BST_CHECKED, CheckDlgButton, CheckRadioButton, CreatePropertySheetPageW, DLG_BUTTON_CHECK_STATE,
+    IsDlgButtonChecked, PROPSHEETPAGEW, PROPSHEETPAGEW_0, PSP_DLGINDIRECT,
+};
 use windows::Win32::UI::Shell::SHCreateMemStream;
+use windows::Win32::UI::WindowsAndMessaging::{
+    BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON, BS_GROUPBOX, DS_FIXEDSYS, DS_SETFONT, GWLP_USERDATA,
+    GetWindowLongPtrW, SetWindowLongPtrW, WM_COMMAND, WM_INITDIALOG, WS_CAPTION, WS_CHILD, WS_DISABLED,
+    WS_GROUP, WS_TABSTOP, WS_VISIBLE,
+};
 use windows::core::{Error, HSTRING, Interface, PCWSTR, PWSTR, Result};
 use windows_numerics::Matrix3x2;
 
@@ -70,21 +82,22 @@ pub async fn print(window: &Rc<Window>, size: (f64, f64), pages: u32) -> std::re
     window.print_dialog.set(true);
     let answer = turns::apart(move || dialog(owner, before, size, pages)).await;
     window.print_dialog.set(false);
-    let (chosen, wanted) = match answer {
+    let (chosen, pages) = match answer {
         Some(Ok(answer)) => answer,
         Some(Err(error)) => return Err(wrong(&error)),
         None => return Ok(()),
     };
     *printing.chosen.borrow_mut() = chosen.clone();
+    let Some(wanted) = pages else { return Ok(()) };
+    if wanted.is_empty() {
+        return Err("Nothing was printed: there is no such page.".into());
+    }
     let mut sheets = Vec::new();
     for (nth, number) in wanted.iter().enumerate() {
         let sheet = json!({ "sheet": number - 1, "nth": nth, "count": wanted.len() });
         window.run(&format!("writethenHost.sheet = {sheet}")).await?;
         let Some(view) = window.view.borrow().clone() else { return Ok(()) };
         sheets.push(view.pdf(size).await.map_err(|error| wrong(&error))?);
-    }
-    if sheets.is_empty() {
-        return Ok(());
     }
     let title = window.title();
     let title = title.strip_suffix(" – WriteThen").unwrap_or(&title).to_owned();
@@ -241,8 +254,97 @@ fn papers(printer: &HSTRING, port: &HSTRING) -> Vec<(u16, POINT)> {
     }
 }
 
-/// Shows the dialog: with what is to be printed, and which pages; none after Cancel.
-fn dialog(owner: HWND, mut before: Chosen, size: (f64, f64), pages: u32) -> Result<(Chosen, Vec<u32>)> {
+/// What the tab in the dialog that is WriteThen's own asks: which of the pages, and in which order. Odd and even
+/// are their places, as in the dialog's own ranges: so they are the sides of sheets of paper, whatever number
+/// is printed on the first. It is new each time, so that nobody misses pages for what was chosen for another
+/// document.
+#[derive(Clone, Copy)]
+struct Order {
+    only: u16,
+    reversed: bool,
+}
+/// The buttons of the tab.
+const ALL: u16 = 101;
+const ODD: u16 = 102;
+const EVEN: u16 = 103;
+const REVERSED: u16 = 104;
+
+impl Order {
+    fn of(self, mut pages: Vec<u32>) -> Vec<u32> {
+        pages.retain(|page| match self.only {
+            ODD => page % 2 == 1,
+            EVEN => page % 2 == 0,
+            _ => true,
+        });
+        if self.reversed {
+            pages.reverse();
+        }
+        pages
+    }
+
+    /// The tab as a resource file would have it, a `DLGTEMPLATEEX`: numbers of 16 bits, two in each.
+    fn tab() -> Vec<u32> {
+        let first = BS_AUTORADIOBUTTON as u32 | (WS_GROUP | WS_TABSTOP).0;
+        let check = BS_AUTOCHECKBOX as u32 | (WS_GROUP | WS_TABSTOP).0;
+        let buttons = [
+            (0, BS_GROUPBOX as u32, [7, 7, 273, 62], "Of the pages chosen under General"),
+            (ALL, first, [16, 21, 255, 10], "A&ll"),
+            (ODD, BS_AUTORADIOBUTTON as u32, [16, 36, 255, 10], "&Odd pages only"),
+            (EVEN, BS_AUTORADIOBUTTON as u32, [16, 51, 255, 10], "&Even pages only"),
+            (REVERSED, check, [16, 79, 255, 10], "&Reverse order, the last page first"),
+        ];
+        let long = |number: u32| [number as u16, (number >> 16) as u16];
+        let style = (WS_CHILD | WS_CAPTION | WS_DISABLED).0 | (DS_SETFONT | DS_FIXEDSYS) as u32;
+        let mut tab: Vec<u16> = [[1, 0xffff], [0, 0], [0, 0], long(style)].concat();
+        tab.extend([buttons.len() as u16, 0, 0, 287, 110, 0, 0]);
+        tab.extend("Pages\0".encode_utf16());
+        // The font: 8 points, as heavy as usual, in any alphabet.
+        tab.extend([8, 400, 0x100]);
+        tab.extend("MS Shell Dlg\0".encode_utf16());
+        for (id, style, place, name) in buttons {
+            tab.resize(tab.len().next_multiple_of(2), 0);
+            tab.extend([[0, 0], [0, 0], long(style | (WS_CHILD | WS_VISIBLE).0)].concat());
+            tab.extend(place);
+            // The class of all buttons, and nothing behind the name.
+            tab.extend([id, 0, 0xffff, 0x80]);
+            tab.extend(name.encode_utf16().chain([0, 0]));
+        }
+        let two = |two: &[u16]| u32::from(two[0]) | u32::from(two.get(1).copied().unwrap_or_default()) << 16;
+        tab.chunks(2).map(two).collect()
+    }
+}
+
+/// Works the tab, which has a `Cell<Order>` as its own. What is chosen counts at once: after Cancel nobody asks.
+unsafe extern "system" fn order(tab: HWND, message: u32, _: WPARAM, about: LPARAM) -> isize {
+    // SAFETY: the page and the cell are there as long as the dialog; so below.
+    unsafe {
+        match message {
+            WM_INITDIALOG => {
+                let own = (*(about.0 as *const PROPSHEETPAGEW)).lParam.0;
+                let Order { only, reversed } = (*(own as *const Cell<Order>)).get();
+                let _ = CheckRadioButton(tab, ALL.into(), EVEN.into(), only.into());
+                let _ = CheckDlgButton(tab, REVERSED.into(), DLG_BUTTON_CHECK_STATE(reversed.into()));
+                SetWindowLongPtrW(tab, GWLP_USERDATA, own);
+                1
+            }
+            WM_COMMAND => {
+                let on = |button: u16| IsDlgButtonChecked(tab, button.into()) == BST_CHECKED.0;
+                if let Some(order) = (GetWindowLongPtrW(tab, GWLP_USERDATA) as *const Cell<Order>).as_ref() {
+                    let only = [ODD, EVEN].into_iter().find(|button| on(*button)).unwrap_or(ALL);
+                    order.set(Order { only, reversed: on(REVERSED) });
+                }
+                1
+            }
+            _ => 0,
+        }
+    }
+}
+
+/// With what is to be printed, and which pages; none if nothing is.
+type Answer = (Chosen, Option<Vec<u32>>);
+
+/// Shows the dialog, and gives what is chosen there.
+fn dialog(owner: HWND, mut before: Chosen, size: (f64, f64), pages: u32) -> Result<Answer> {
     if before.mode.is_empty() {
         before = Chosen::usual(owner);
     }
@@ -250,6 +352,19 @@ fn dialog(owner: HWND, mut before: Chosen, size: (f64, f64), pages: u32) -> Resu
     let mut ranges = [PRINTPAGERANGE { nFromPage: 1, nToPage: pages }; 20];
     let given = |bytes: &[u8]| Memory::new(bytes).map(|memory| memory.0);
     let some = !before.mode.is_empty();
+    let (own, mut template) = (Cell::new(Order { only: ALL, reversed: false }), Order::tab());
+    let mut page = PROPSHEETPAGEW {
+        dwSize: size_of::<PROPSHEETPAGEW>() as u32,
+        dwFlags: PSP_DLGINDIRECT,
+        // SAFETY: it only asks for this program's own.
+        hInstance: unsafe { GetModuleHandleW(None)? }.into(),
+        Anonymous1: PROPSHEETPAGEW_0 { pResource: template.as_mut_ptr().cast() },
+        pfnDlgProc: Some(order),
+        lParam: LPARAM((&raw const own) as isize),
+        ..Default::default()
+    };
+    // SAFETY: what it points to is there as long as the dialog, which takes the page away.
+    let mut tabs = [unsafe { CreatePropertySheetPageW(&mut page) }];
     let mut ask = PRINTDLGEXW {
         lStructSize: size_of::<PRINTDLGEXW>() as u32,
         hwndOwner: owner,
@@ -262,24 +377,26 @@ fn dialog(owner: HWND, mut before: Chosen, size: (f64, f64), pages: u32) -> Resu
         nMinPage: 1,
         nMaxPage: pages,
         nCopies: 1,
+        nPropertyPages: tabs.iter().filter(|tab| !tab.is_invalid()).count() as u32,
+        lphPropertyPages: tabs.as_mut_ptr(),
         nStartPage: START_PAGE_GENERAL,
         ..Default::default()
     };
     // SAFETY: all it points to is there until it returns.
     unsafe { PrintDlgExW(&mut ask)? };
     let chosen = Chosen::take(&ask);
-    let wanted = match ask.dwResultAction {
+    let wanted: Vec<_> = match ask.dwResultAction {
         PD_RESULT_PRINT if ask.Flags.contains(PD_PAGENUMS) => ranges[..ask.nPageRanges as usize]
             .iter()
             .flat_map(|range| range.nFromPage.min(range.nToPage)..=range.nFromPage.max(range.nToPage))
             .filter(|page| (1..=pages).contains(page))
             .collect(),
         PD_RESULT_PRINT => (1..=pages).collect(),
-        PD_RESULT_CANCEL => return Ok((before, Vec::new())),
+        PD_RESULT_CANCEL => return Ok((before, None)),
         // Closed after Apply: what was chosen is for the next time.
-        _ => Vec::new(),
+        _ => return Ok((chosen, None)),
     };
-    Ok((chosen, wanted))
+    Ok((chosen, Some(own.get().of(wanted))))
 }
 
 /// Brings sheets, each a PDF file with one page, to the printer.
@@ -380,6 +497,15 @@ pub fn first_page(pdf: &[u8]) -> Result<(windows::Data::Pdf::PdfPage, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn odd_or_even_pages_and_the_last_one_first() {
+        let of = |only, reversed| Order { only, reversed }.of(vec![2, 3, 4, 7]);
+        assert_eq!(of(ALL, false), [2, 3, 4, 7]);
+        assert_eq!(of(ODD, false), [3, 7]);
+        assert_eq!(of(EVEN, true), [4, 2]);
+        assert!(Order { only: EVEN, reversed: true }.of(vec![1]).is_empty());
+    }
 
     #[test]
     fn a_printer_by_name() {

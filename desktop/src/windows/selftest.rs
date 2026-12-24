@@ -40,7 +40,7 @@ use super::print::{self, Chosen};
 use super::{Program, clipboard, listed, spawn, title, turns};
 use crate::kept::Kept;
 use crate::places::Place;
-use crate::selftest::{PATIENCE, Printed, Sheet, Test, copies, pause};
+use crate::selftest::{PATIENCE, Pages, Printed, Sheet, Test, copies, pause};
 use crate::window::{App, Window};
 
 pub fn run(folder: PathBuf) -> ExitCode {
@@ -256,6 +256,7 @@ fn named(name: &str) -> VIRTUAL_KEY {
         "shift" => VK_SHIFT,
         "alt" => VK_MENU,
         "Return" => VK_RETURN,
+        "Tab" => VK_TAB,
         "Escape" => VK_ESCAPE,
         "BackSpace" => VK_BACK,
         "Home" => VK_HOME,
@@ -512,7 +513,7 @@ impl Test {
     }
 
     /// Prints with the dialog of Windows, all pages or some of them, to a file that is asked for in its turn.
-    pub async fn printed(&self, window: &Rc<Window>, name: &str, pages: Option<(u32, u32)>) -> Printed {
+    pub async fn printed(&self, window: &Rc<Window>, name: &str, pages: Pages) -> Printed {
         let file = self.folder.join(name).with_extension("pdf");
         let printer =
             Chosen::named("Microsoft Print to PDF", "PORTPROMPT:").expect("a printer for PDF files");
@@ -520,9 +521,13 @@ impl Test {
         self.front(window).await;
         self.press(&["ctrl+p"]).await;
         self.dialog(&["Print"]).await;
-        if let Some((first, last)) = pages {
-            self.press(&["alt+g"]).await;
-            self.type_line(&format!("{first}-{last}")).await;
+        match pages {
+            Pages::All => {}
+            Pages::From(first, last) => {
+                self.press(&["alt+g"]).await;
+                self.type_line(&format!("{first}-{last}")).await;
+            }
+            Pages::OddBackwards => self.press(&["ctrl+Tab", "alt+o", "alt+r"]).await,
         }
         self.picture(&format!("print-{name}")).await;
         window.ask_to_close();
@@ -540,6 +545,18 @@ impl Test {
             .await
             .expect("a look")
             .expect("a PDF file with a page")
+    }
+
+    /// The dialog's own tab can leave no page at all.
+    async fn no_even_page(&self, window: &Rc<Window>) {
+        self.front(window).await;
+        self.press(&["ctrl+p"]).await;
+        self.dialog(&["Print"]).await;
+        self.press(&["ctrl+Tab", "alt+e"]).await;
+        self.picture("print-even").await;
+        self.press(&["Return"]).await;
+        self.answer(window, "Nothing was printed: there is no such page.", "OK").await;
+        self.page(window, "which is no fault of the page", "faults.splice(0).length", json!(1)).await;
     }
 
     /// Puts a file into the document, where its insertion point is.
@@ -725,6 +742,7 @@ impl Test {
         self.rich_text(&window).await;
         self.mac_write(&window).await;
         self.printing(&window).await;
+        self.no_even_page(&window).await;
         self.preview(&window).await;
         self.arranging(&window).await;
         self.places(&window).await;

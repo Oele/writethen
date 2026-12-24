@@ -17,7 +17,7 @@ use webkit2gtk::WebViewExt;
 
 use super::{Program, clipboard};
 use crate::kept::Kept;
-use crate::selftest::{PATIENCE, Printed, Sheet, Test, copies, pause};
+use crate::selftest::{PATIENCE, Pages, Printed, Sheet, Test, copies, pause};
 use crate::window::{App, Window};
 
 const FILES: &str = "GtkFileChooserDialog";
@@ -484,14 +484,21 @@ impl Test {
     }
 
     /// Prints to a file, all pages or some of them.
-    pub async fn printed(&self, window: &Rc<Window>, name: &str, pages: Option<(u32, u32)>) -> Printed {
+    pub async fn printed(&self, window: &Rc<Window>, name: &str, pages: Pages) -> Printed {
         let file = self.folder.join(name).with_extension("pdf");
         let into = gtk::PrintSettings::new();
         into.set_printer("Print to File");
         into.set(gtk::PRINT_SETTINGS_OUTPUT_URI, Some(&glib::filename_to_uri(&file, None).unwrap()));
-        if let Some((first, last)) = pages {
-            into.set_print_pages(gtk::PrintPages::Ranges);
-            into.set_page_ranges(&[gtk::PageRange::new(first as i32 - 1, last as i32 - 1)]);
+        match pages {
+            Pages::All => {}
+            Pages::From(first, last) => {
+                into.set_print_pages(gtk::PrintPages::Ranges);
+                into.set_page_ranges(&[gtk::PageRange::new(first as i32 - 1, last as i32 - 1)]);
+            }
+            Pages::OddBackwards => {
+                into.set_page_set(gtk::PageSet::Odd);
+                into.set_reverse(true);
+            }
         }
         *self.app.system.printing.settings.borrow_mut() = Some(into);
         self.front(window).await;
