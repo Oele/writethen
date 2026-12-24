@@ -120,22 +120,23 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --component clippy --target wasm32-unknown-unknown && rustup default stable
       - run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev \
+          bash .github/packages.sh libwebkit2gtk-4.1-dev \
             dbus fonts-dejavu-core fonts-liberation openbox poppler-utils x11-utils x11-xkb-utils xdotool xvfb
+        timeout-minutes: 12
       - run: bash desktop/build.sh
         env:
           BUILD: ${{ github.run_number }}
       - run: cargo clippy -p writethen-desktop --all-targets -- -D warnings
       - run: cargo test -p writethen-desktop
-      - run: sudo apt-get install -y ./target/desktop/WriteThen-amd64.deb && writethen --version
+      - run: bash .github/packages.sh ./target/desktop/WriteThen-amd64.deb && writethen --version
+        timeout-minutes: 12
       - run: bash desktop/test.sh /usr/bin/writethen
         timeout-minutes: 8
       # Once more in the debugger, which shows where a crash comes from.
       - if: failure()
-        timeout-minutes: 8
+        timeout-minutes: 15
         run: |
-          sudo apt-get install -y --no-install-recommends gdb
+          bash .github/packages.sh gdb
           cat > "$RUNNER_TEMP/debug" <<'END'
           handle SIGUSR1 SIGPWR SIGXCPU nostop noprint pass
           run
@@ -178,12 +179,12 @@ jobs:
         with:
           name: package
       - run: |
-          apt-get update
-          apt-get install -y --no-install-recommends ./WriteThen-amd64.deb \
+          bash .github/packages.sh ./WriteThen-amd64.deb \
             dbus fonts-liberation openbox poppler-utils x11-utils x11-xkb-utils xdotool xvfb $MORE
         env:
           DEBIAN_FRONTEND: noninteractive
           MORE: ${{ matrix.more }}
+        timeout-minutes: 12
       - run: bash desktop/test.sh /usr/bin/writethen
         env:
           WRITETHEN_WAYLAND: ${{ matrix.wayland }}
