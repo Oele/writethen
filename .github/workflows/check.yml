@@ -113,7 +113,7 @@ jobs:
   linux:
     runs-on: ubuntu-22.04
     continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
         with:
@@ -122,14 +122,14 @@ jobs:
       - run: |
           bash .github/packages.sh libwebkit2gtk-4.1-dev \
             dbus fonts-dejavu-core fonts-liberation openbox poppler-utils x11-utils x11-xkb-utils xdotool xvfb
-        timeout-minutes: 12
+        timeout-minutes: 20
       - run: bash desktop/build.sh
         env:
           BUILD: ${{ github.run_number }}
       - run: cargo clippy -p writethen-desktop --all-targets -- -D warnings
       - run: cargo test -p writethen-desktop
       - run: bash .github/packages.sh ./target/desktop/WriteThen-amd64.deb && writethen --version
-        timeout-minutes: 12
+        timeout-minutes: 20
       - run: bash desktop/test.sh /usr/bin/writethen
         timeout-minutes: 8
       # Once more in the debugger, which shows where a crash comes from.
@@ -161,7 +161,7 @@ jobs:
     needs: [linux]
     runs-on: ubuntu-latest
     continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       matrix:
         include:
@@ -184,7 +184,7 @@ jobs:
         env:
           DEBIAN_FRONTEND: noninteractive
           MORE: ${{ matrix.more }}
-        timeout-minutes: 12
+        timeout-minutes: 20
       - run: bash desktop/test.sh /usr/bin/writethen
         env:
           WRITETHEN_WAYLAND: ${{ matrix.wayland }}
