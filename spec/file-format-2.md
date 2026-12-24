@@ -4,7 +4,7 @@ WriteNow 4.0.2 opens documents of WriteNow 2.2 and older and can save as WriteNo
 
 - **O1**: documents of earlier experiments, which differ in one thing, saved by WriteNow 4 as WriteNow 2.2 and opened again (63 variants, once each).
 - **O2**: 24 documents that WriteNow 1, 2 and 3 themselves wrote between 1986 and the 1990s, opened by WriteNow 4 and saved as WriteNow 4 (once each): 18 of WriteNow 1 and 2, 6 of WriteNow 3. "The 27 old documents" below are those 18 and nine more of WriteNow 1 and 2 that were only read, not opened. They are public: shareware manuals, a magazine article and Apple's own label sheets, from disks and CD-ROMs of the time. None of them is in this repository.
-- **O3**: documents that WriteThen wrote as WriteNow 2.2, opened by WriteNow 4 (46 variants, once each).
+- **O3**: documents that WriteThen wrote as WriteNow 2.2, opened by WriteNow 4 (49 variants, once each).
 - **O4**: what opening an old document does to its name, its file and the question before closing (six variants, once each).
 - **O5**: how long a paragraph may be in a 2.2 file (eleven lengths, once each).
 
@@ -151,9 +151,9 @@ A document of WriteNow 3 (type `nX^2`) opens as itself: the window has its name 
 
 `core/src/wn2.rs` reads and writes the format. Both shells open an old document as WriteNow does, as a new one with " (WN4)" after its name that has yet to be saved; they do not put a file beside the old one, as that happens when the user saves. Save As… has the type WriteNow 2.2 between Text with line breaks and RTF, saves a copy, and says the same as WriteNow about a paragraph or picture that is too large.
 
-What it writes differs from what WriteNow writes where that loses something the format can hold, and WriteNow 4 reads all of it back (O3): Geneva's own number 3, Keep on Same Page, Ruler Reduction, the time that updates, a soft hyphen without a space after it, a header's or footer's marker in the middle of a paragraph, a table's text without the stray fields, and Auto-Number Footnotes for a document without footnotes.
+What it writes differs from what WriteNow writes where that loses something the format can hold, and WriteNow 4 reads all of it back (O3): Geneva's own number 3, the leaders of tabs, Keep on Same Page, Ruler Reduction, the time that updates, a soft hyphen without a space after it, a header's or footer's marker in the middle of a paragraph, a table's text without the stray fields, and Auto-Number Footnotes for a document without footnotes.
 
-WriteThen reads what WriteNow 4 made of these files (O1 and O2, 86 documents, and 46 of O3) as it reads the old file itself: the same text, formatting, pictures, rulers and page. Of O3's documents that WriteThen wrote from a WriteNow 4 document or an old one, WriteNow 4 has the same main text and page as the original, and the same words in the headers, footers and footnotes, in all but four: a column break is a page break (columnbreak), headers have the height of their text (hfheight), a picture with a part cut off is whole (rightin), and a table is paragraphs (midtext). Cut short or with bytes changed, old documents are refused or read wrongly, but never bring WriteThen down (`wndamage`: some 7000 damaged files).
+WriteThen reads what WriteNow 4 made of these files (O1 and O2, 86 documents, and 49 of O3) as it reads the old file itself: the same text, formatting, pictures, rulers and page. Of O3's documents that WriteThen wrote from a WriteNow 4 document or an old one, WriteNow 4 has the same main text and page as the original, and the same words in the headers, footers and footnotes, in all but four: a column break is a page break (columnbreak), headers have the height of their text (hfheight), a picture with a part cut off is whole (rightin), and a table is paragraphs (midtext). Cut short or with bytes changed, old documents are refused or read wrongly, but never bring WriteThen down (`wndamage`: some 7000 damaged files).
 
 ## Open questions
 
