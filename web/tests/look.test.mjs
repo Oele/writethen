@@ -90,6 +90,8 @@ pageTest("the pop-ups by keyboard: with the menus, and as a part of the window",
 });
 
 const FIRST = { chosen: false };
+/** The answer is kept when the window has closed, which is a moment after the key. */
+const isKept = (tab) => becomes("the answer is kept", () => tab.page.evaluate(() => localStorage.getItem("writethen.look-chosen") !== null), true);
 /** The page asks for nothing, and the text has the keyboard. */
 async function silent(tab) {
   await tab.page.waitForTimeout(300);
@@ -105,6 +107,7 @@ pageTest("the first time the user chooses a look, once: Return and Escape take M
   const other = await more();
   await silent(other);
   await tab.press("Enter");
+  await isKept(tab);
   assert.equal(await look(tab), "Modern");
   for (const one of [tab, other]) {
     await one.reload();
@@ -115,6 +118,7 @@ pageTest("the first time the user chooses a look, once: Return and Escape take M
   await tab.reload();
   await becomes("once more", () => open(tab), TITLE);
   await tab.press("Escape");
+  await isKept(tab);
   assert.equal(await look(tab), "Modern", "Escape is an answer");
   await tab.reload();
   await silent(tab);
@@ -148,6 +152,7 @@ pageTest("who has Classic already is asked with that, and who has chosen by anot
   await tab.reload();
   await becomes("the window", () => open(tab), TITLE);
   await tab.press("Enter");
+  await isKept(tab);
   await tab.page.evaluate(() => localStorage.removeItem("writethen.look-chosen"));
   await choose(tab, 1, "Modern");
   await tab.reload();
