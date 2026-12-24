@@ -20,7 +20,7 @@ export function viewSize(view) {
 }
 
 /** Draws the part of the view from `top`, `height` tall, into the canvas. `pictures` gives a
-    picture's canvas by its number, or null while pictures are hidden. */
+    picture (Session.picture) by its number, or null while pictures are hidden. */
 export function drawView(canvas, view, top, width, height, caretOn, pictures) {
   const scale = window.devicePixelRatio || 1;
   const [w, h] = [Math.round(width * scale), Math.round(height * scale)];
@@ -77,12 +77,38 @@ function drawPicture(c, p, y, pictures) {
     return;
   }
   const whole = placed(p.graphic.picture, p.x, y);
+  const [across, down] = [whole.width / image.width, whole.height / image.height];
+  if (!Number.isFinite(across * down)) return;
   c.save();
   c.beginPath();
   c.rect(frame.x, frame.y, frame.width, frame.height);
   c.clip();
-  c.imageSmoothingEnabled = whole.width !== image.width || whole.height !== image.height;
-  c.drawImage(image, whole.x, whole.y, whole.width, whole.height);
+  c.imageSmoothingEnabled = across !== 1 || down !== 1;
+  c.translate(whole.x, whole.y);
+  c.scale(across, down);
+  for (const layer of image.layers) {
+    if (layer.text) drawPictureText(c, layer.text);
+    else {
+      c.globalCompositeOperation = layer.invert ? "difference" : "source-over";
+      c.drawImage(layer.canvas, ...(layer.invert ?? layer.paint));
+      c.globalCompositeOperation = "source-over";
+    }
+  }
+  c.restore();
+}
+
+function drawPictureText(c, text) {
+  c.save();
+  if (text.clip) {
+    const [top, left, bottom, right] = text.clip;
+    c.beginPath();
+    c.rect(left, top, right - left, bottom - top);
+    c.clip();
+  }
+  if (text.inverts) c.globalCompositeOperation = "difference";
+  c.translate(text.x, text.y);
+  c.scale(text.across, text.down);
+  for (const p of text.pieces) drawPiece(c, p, 0);
   c.restore();
 }
 

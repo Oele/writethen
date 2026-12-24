@@ -164,7 +164,7 @@ final class PreviewSheets: NSView {
 
     private let session: Session
     private let printed: Printed
-    private let picture: (Int) -> CGImage?
+    private let picture: (Int) -> DrawnPicture?
     var view = Session.PreviewView.one
     var facing = false
     var tool = Tool.magnifier {
@@ -182,7 +182,7 @@ final class PreviewSheets: NSView {
     static let step = 80.0
     private static let margin = 8.0
 
-    init(_ session: Session, picture: @escaping (Int) -> CGImage?) {
+    init(_ session: Session, picture: @escaping (Int) -> DrawnPicture?) {
         (self.session, self.picture) = (session, picture)
         (printed, first) = (session.printed, session.selectionPage)
         super.init(frame: .zero)

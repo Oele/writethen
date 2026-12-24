@@ -21,6 +21,7 @@ use writethen_core::graphic::{Graphic, Handle, HorizontalLine};
 use writethen_core::mac_roman::shown_in;
 use writethen_core::macwrite;
 use writethen_core::navigate::Selection;
+use writethen_core::pict::{self, Layer, Picture};
 use writethen_core::place::WindowPlace;
 use writethen_core::print::{self, Part};
 use writethen_core::rtf_read::{self, Image};
@@ -125,9 +126,10 @@ fn begin(session: Session<ShellMetrics>, kept: Kept) -> *mut WtSession {
     Box::into_raw(Box::new(WtSession(session, Pictures::default(), saved, kept)))
 }
 
-/// The pictures the shell was told of, each under its number for as long as the session lives.
+/// The pictures the shell was told of, each under its number for as long as the session lives, and the
+/// one drawn last.
 #[derive(Default)]
-struct Pictures(Vec<Arc<[u8]>>);
+struct Pictures(Vec<Arc<[u8]>>, Option<(usize, Picture)>);
 
 impl Pictures {
     /// The number of a picture's data, from 1.
@@ -1519,11 +1521,7 @@ pub unsafe extern "C" fn wt_graphics_hidden(session: *mut WtSession, query: i32)
 ///
 /// # Safety
 /// `width` and `height` must be writable or null.
-unsafe fn give_pixels(
-    image: Option<writethen_core::pict::Image>,
-    width: *mut u32,
-    height: *mut u32,
-) -> *mut u8 {
+unsafe fn give_pixels(image: Option<pict::Image>, width: *mut u32, height: *mut u32) -> *mut u8 {
     let Some(image) = image else { return std::ptr::null_mut() };
     for (to, n) in [(width, image.width), (height, image.height)] {
         if let Some(to) = unsafe { to.as_mut() } {
@@ -1533,22 +1531,76 @@ unsafe fn give_pixels(
     Box::into_raw(image.rgba.into_boxed_slice()).cast()
 }
 
-/// The pixels of the picture with this `id` in wt_view_json's or wt_print_json's pieces: four
-/// bytes each, red, green, blue and alpha, row by row from the top; `width` times `height` of
-/// them, one a point of the picture as it was made. Give them back with wt_bytes_free, whose
-/// `len` is 4 × width × height. Null for a picture WriteThen cannot draw.
+/// The picture with this `id` in wt_view_json's or wt_print_json's pieces, as JSON: its size and what it is
+/// made of (writethen.h says how). Null for a picture WriteThen cannot draw.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_picture_json(session: *mut WtSession, id: usize) -> *mut c_char {
+    let Some(WtSession(s, Pictures(all, drawn), ..)) = (unsafe { session.as_mut() }) else {
+        return std::ptr::null_mut();
+    };
+    let pict = id.checked_sub(1).and_then(|i| all.get(i));
+    *drawn = pict.and_then(|p| pict::layers(p, s.metrics())).map(|picture| (id, picture));
+    drawn.as_ref().map_or(std::ptr::null_mut(), |(_, picture)| into_c(picture_json(picture)))
+}
+
+/// The pixels of one of its layers, the first being 0, once after each wt_picture_json: four bytes each, red,
+/// green, blue and alpha, row by row from the top; `width` times `height` of them. Give them back with
+/// wt_bytes_free, whose `len` is 4 × width × height. Null for a layer without pixels.
 ///
 /// # Safety
 /// `session` must be a live session, `width` and `height` writable or null.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wt_graphic(
+pub unsafe extern "C" fn wt_picture_pixels(
     session: *mut WtSession,
     id: usize,
+    layer: usize,
     width: *mut u32,
     height: *mut u32,
 ) -> *mut u8 {
-    let pict = unsafe { session.as_ref() }.and_then(|s| s.1.0.get(id.checked_sub(1)?));
-    unsafe { give_pixels(pict.and_then(|p| writethen_core::pict::draw(p)), width, height) }
+    let drawn = unsafe { session.as_mut() }.and_then(|s| s.1.1.as_mut()).filter(|(drawn, _)| *drawn == id);
+    let image = drawn.and_then(|(_, picture)| match picture.layers.get_mut(layer)? {
+        Layer::Paint { image, .. } | Layer::Invert { image, .. } if !image.rgba.is_empty() => {
+            Some(pict::Image { rgba: std::mem::take(&mut image.rgba), ..*image })
+        }
+        _ => None,
+    });
+    unsafe { give_pixels(image, width, height) }
+}
+
+fn picture_json(picture: &Picture) -> String {
+    let place = |kind: &str, left: usize, top: usize, image: &pict::Image| {
+        format!(r#"{{"{kind}":[{left},{top},{},{}]}}"#, image.width, image.height)
+    };
+    let text = |t: &pict::Text| {
+        let whole = t.width / t.scale[0];
+        let ends = t.pieces.iter().skip(1).map(|p| p.0).chain([whole]);
+        let look = look_json(&t.format);
+        let piece = |((x, text), end): (&(f64, String), f64)| {
+            let text = json_string(&text.chars().map(|c| shown_in(&t.format.font, c)).collect::<String>());
+            format!(r#"{{"x":{x},"text":{text},"width":{},{look}}}"#, end - x)
+        };
+        let pieces: Vec<String> = t.pieces.iter().zip(ends).map(piece).collect();
+        format!(
+            r#"{{"text":{{"x":{},"y":{},"across":{},"down":{},"inverts":{},"clip":{},"pieces":[{}]}}}}"#,
+            t.x,
+            t.y,
+            t.scale[0],
+            t.scale[1],
+            t.inverts,
+            t.clip.map_or("null".to_owned(), |clip| format!("{clip:?}")),
+            pieces.join(",")
+        )
+    };
+    let layer = |layer: &Layer| match layer {
+        Layer::Paint { left, top, image } => place("paint", *left, *top, image),
+        Layer::Invert { left, top, image } => place("invert", *left, *top, image),
+        Layer::Text(t) => text(t),
+    };
+    let layers: Vec<String> = picture.layers.iter().map(layer).collect();
+    format!(r#"{{"width":{},"height":{},"layers":[{}]}}"#, picture.width, picture.height, layers.join(","))
 }
 
 /// File ▸ Insert Document/Graphic… with the bytes of a WriteNow or MacWrite document: 0, or -1 if they are
@@ -1594,8 +1646,8 @@ pub unsafe extern "C" fn wt_insert_pict(session: *mut WtSession, data: *const u8
     }
     let data = unsafe { std::slice::from_raw_parts(data, len) };
     let pict = data.get(512..).into_iter().chain([data]).find_map(|p| {
-        writethen_core::pict::draw(p)?;
-        Some((p, writethen_core::pict::size(p)?))
+        pict::draw(p)?;
+        Some((p, pict::size(p)?))
     });
     let Some((pict, (width, height))) = pict else { return -1 };
     let (Ok(width), Ok(height)) = (u16::try_from(width), u16::try_from(height)) else { return -1 };
@@ -1603,7 +1655,7 @@ pub unsafe extern "C" fn wt_insert_pict(session: *mut WtSession, data: *const u8
     0
 }
 
-/// The same with an image of `width` by `height` pixels, as wt_graphic gives them, to show at
+/// The same with an image of `width` by `height` pixels, as wt_picture_pixels gives them, to show at
 /// `across` by `down` points: 0, or -1 if it is too large (4000 pixels either way).
 ///
 /// # Safety
@@ -1651,7 +1703,7 @@ pub unsafe extern "C" fn wt_insert_line(session: *mut WtSession, line: i32, fill
     })
 }
 
-/// How such a line looks, `across` points wide, for the dialog: pixels as wt_graphic gives them.
+/// How such a line looks, `across` points wide, for the dialog: pixels as wt_picture_pixels gives them.
 ///
 /// # Safety
 /// `width` and `height` must be writable or null.
@@ -1664,7 +1716,7 @@ pub unsafe extern "C" fn wt_line_image(
     height: *mut u32,
 ) -> *mut u8 {
     let graphic = HorizontalLine { line, fill }.graphic(across.clamp(1, 2000));
-    unsafe { give_pixels(writethen_core::pict::draw(graphic.pict()), width, height) }
+    unsafe { give_pixels(pict::draw(graphic.pict()), width, height) }
 }
 
 /// Sets how tall the window shows the document, in points: headers, footers and notes are
@@ -2134,6 +2186,22 @@ fn json_string(s: &str) -> String {
     out
 }
 
+/// How a piece of text looks, as the members of its object.
+fn look_json(f: &CharFormat) -> String {
+    format!(
+        r#""font":{},"size":{},"style":{},"color":[{},{},{}],"vertical":{},"underline":{},"strike":{}"#,
+        json_string(&f.font),
+        f.size,
+        style_bits(f),
+        f.color.red,
+        f.color.green,
+        f.color.blue,
+        vertical_number(f.vertical),
+        f.underline as u8,
+        f.strike
+    )
+}
+
 /// The pieces of a line `height` tall with its text on `baseline`: nothing of a picture shows
 /// outside its line.
 fn pieces_json(height: f64, baseline: f64, pieces: &[Piece], pictures: &mut Pictures) -> String {
@@ -2147,22 +2215,18 @@ fn pieces_json(height: f64, baseline: f64, pieces: &[Piece], pictures: &mut Pict
                 let [top, left, bottom, right] = g.frame();
                 let (top, bottom) = (top.max(raised - baseline), bottom.min(height - baseline + raised));
                 let frame = [top, left, bottom, right];
-                format!(r#","graphic":{{"id":{},"frame":{frame:?},"picture":{:?}}}"#, pictures.id(g), g.picture())
+                format!(
+                    r#","graphic":{{"id":{},"frame":{frame:?},"picture":{:?}}}"#,
+                    pictures.id(g),
+                    g.picture()
+                )
             });
             let width = p.width.map_or(String::new(), |w| format!(r#","width":{w}"#));
             format!(
-                r#"{{"x":{},"text":{}{width},"font":{},"size":{},"style":{},"color":[{},{},{}],"vertical":{},"underline":{},"strike":{}{graphic}}}"#,
+                r#"{{"x":{},"text":{}{width},{}{graphic}}}"#,
                 p.x,
                 json_string(&p.text.chars().map(|c| shown_in(&f.font, c)).collect::<String>()),
-                json_string(&f.font),
-                f.size,
-                style_bits(f),
-                f.color.red,
-                f.color.green,
-                f.color.blue,
-                vertical_number(f.vertical),
-                f.underline as u8,
-                f.strike
+                look_json(f),
             )
         })
         .collect();
@@ -3279,6 +3343,36 @@ mod tests {
         }
     }
 
+    /// A picture with a text: Symbol's a is an alpha, and each word its own piece when the spaces are wider.
+    #[test]
+    fn text_in_a_picture() {
+        let mut pict = vec![0, 0, 0, 0, 0, 0, 0, 40, 0, 90, 0x11, 1];
+        // Underlined text in Symbol 10, 3 points more for each space, twice as wide, at 30 down and 20 across.
+        pict.extend([3, 0, 23, 0x0d, 0, 10, 4, 4, 6, 0, 3, 0, 0, 0x10, 0, 1, 0, 2, 0, 1, 0, 1]);
+        pict.extend([0x28, 0, 30, 0, 20, 3, b'a', b' ', b'b', 0x33, 0, 25, 0, 0, 0, 35, 0, 50, 0xff]);
+        unsafe {
+            let s = wt_session_new(metrics());
+            assert_eq!(wt_insert_pict(s, pict.as_ptr(), pict.len()), 0);
+            take(wt_view_json(s));
+            let picture = take(wt_picture_json(s, 1));
+            let look = r##""font":"Symbol","size":10,"style":4,"color":[0,0,0],"vertical":0,"underline":1,"strike":false"##;
+            let (first, second) = (
+                format!(r#"{{"x":0,"text":"α ","width":17,{look}}}"#),
+                format!(r#"{{"x":17,"text":"β","width":7,{look}}}"#),
+            );
+            let text = format!(
+                r#"{{"text":{{"x":20,"y":30,"across":2,"down":1,"inverts":false,"clip":null,"pieces":[{first},{second}]}}}}"#
+            );
+            assert_eq!(
+                picture,
+                format!(
+                    r#"{{"width":90,"height":40,"layers":[{{"paint":[0,25,50,10]}},{text},{{"invert":[0,25,50,10]}}]}}"#
+                )
+            );
+            wt_session_free(s);
+        }
+    }
+
     #[test]
     fn pictures_and_lines() {
         unsafe {
@@ -3294,11 +3388,18 @@ mod tests {
             assert!(view.contains(graphic), "{view}");
             assert!(view.contains(r#""chosen":null"#));
             let (mut width, mut height) = (0, 0);
-            let pixels = wt_graphic(s, 1, &mut width, &mut height);
+            assert!(wt_picture_pixels(s, 1, 0, &mut width, &mut height).is_null());
+            assert_eq!(
+                take(wt_picture_json(s, 1)),
+                r#"{"width":100,"height":50,"layers":[{"paint":[0,0,100,50]}]}"#
+            );
+            let pixels = wt_picture_pixels(s, 1, 0, &mut width, &mut height);
             assert_eq!((width, height), (100, 50));
             assert_eq!(std::slice::from_raw_parts(pixels, 4), [40, 40, 40, 255]);
             wt_bytes_free(pixels, 4 * 100 * 50);
-            assert!(wt_graphic(s, 2, &mut width, &mut height).is_null());
+            assert!(wt_picture_pixels(s, 1, 0, &mut width, &mut height).is_null());
+            assert!(wt_picture_pixels(s, 1, 1, &mut width, &mut height).is_null());
+            assert!(wt_picture_json(s, 2).is_null() && wt_picture_json(s, 0).is_null());
 
             // A double click chooses it, and its corner makes it half as large.
             let x = 72.0 + 6.0 * 7.0;

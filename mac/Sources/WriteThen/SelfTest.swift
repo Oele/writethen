@@ -212,6 +212,7 @@ final class SelfTest {
         try justified()
         try leaders()
         try clusters()
+        try textInPictures()
         try heldDrag()
         try merging()
         try recovering()
@@ -836,6 +837,99 @@ final class SelfTest {
         let name = words(controller.shown)[0]
         expect(name.unicodeScalars.count == 6 && name == "Amélie", "pasted with one character for é: \(name)")
         picture(controller, "4-clusters")
+        document.close()
+    }
+
+    /// A QuickDraw picture with text (spec/pictures.md): one drawn over in part, one turned to white on black; and
+    /// one with a photograph of QuickTime's. In the window, scaled, and on paper.
+    private func textInPictures() throws {
+        let words = { (all: [Int]) in all.flatMap { [UInt8($0 >> 8 & 255), UInt8($0 & 255)] } }
+        let says = { (y: Int, x: Int, text: String) in [0x28] + words([y, x]) + [UInt8(text.utf8.count)] + Array(text.utf8) }
+        let frame = words([0, 0, 0, 80, 160]) + [0x11, 1, 0x0d] + words([24])
+        let first = says(30, 10, "HHHHHH") + [0x32] + words([8, 30, 34, 160])
+        let second = says(70, 10, "HHHHHH") + [0x33] + words([48, 0, 76, 160])
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
+        controller.act { self.expect($0.insert(file: Data(frame + first + second + [0xff])), "a picture with text") }
+        guard let line = controller.shown.lines.first, let piece = line.pieces.first, piece.graphic != nil else {
+            return expect(false, "the picture is in the text")
+        }
+        // How much is dark of a rectangle of the picture, which a bitmap has from `corner` on.
+        let dark = { (image: NSBitmapImageRep, corner: CGPoint, scale: Double, part: CGRect) -> Double in
+            let rows = Int((corner.y + part.minY) * scale)..<Int((corner.y + part.maxY) * scale)
+            let columns = Int((corner.x + part.minX) * scale)..<Int((corner.x + part.maxX) * scale)
+            let inked = rows.map { y in
+                columns.filter { (image.colorAt(x: $0, y: y)?.usingColorSpace(.deviceGray)?.whiteComponent ?? 1) < 0.5 }.count
+            }
+            return Double(inked.reduce(0, +)) / Double(rows.count * columns.count)
+        }
+        let check = { (image: NSBitmapImageRep, corner: CGPoint, scale: Double, place: String) in
+            let parts = [
+                CGRect(x: 8, y: 10, width: 20, height: 24), CGRect(x: 32, y: 10, width: 100, height: 24),
+                CGRect(x: 135, y: 50, width: 20, height: 20), CGRect(x: 10, y: 52, width: 60, height: 18),
+            ]
+            let inks = parts.map { dark(image, corner, scale, $0) }
+            self.expect(
+                (0.1..<0.9).contains(inks[0]) && inks[1] == 0 && inks[2] == 1 && (0.4..<0.95).contains(inks[3]),
+                "its text \(place): a letter, nothing, black, and white letters on black: \(inks)")
+        }
+        let page = controller.page
+        let corner = CGPoint(x: page.paperLeft + piece.x, y: line.top + line.baseline - 80)
+        if let image = page.bitmapImageRepForCachingDisplay(in: page.bounds) {
+            page.cacheDisplay(in: page.bounds, to: image)
+            check(image, corner, Double(image.pixelsWide) / page.bounds.width, "in the window")
+        }
+        picture(controller, "4-picture-text")
+
+        let pdf = folder.appendingPathComponent("picture.pdf")
+        let settings: [NSPrintInfo.AttributeKey: Any] = [.jobDisposition: NSPrintInfo.JobDisposition.save, .jobSavingURL: pdf]
+        let operation = try document.printOperation(withSettings: settings)
+        (operation.showsPrintPanel, operation.showsProgressPanel) = (false, false)
+        expect(operation.run(), "printed the picture")
+        if let sheet = CGPDFDocument(pdf as CFURL)?.page(at: 1), let printed = document.session.printed.pages.first?.lines.first {
+            let box = sheet.getBoxRect(.mediaBox)
+            let image = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 2 * Int(box.width), pixelsHigh: 2 * Int(box.height), bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+            if let image, let context = NSGraphicsContext(bitmapImageRep: image)?.cgContext {
+                context.setFillColor(CGColor(gray: 1, alpha: 1))
+                context.fill(CGRect(x: 0, y: 0, width: image.pixelsWide, height: image.pixelsHigh))
+                context.scaleBy(x: 2, y: 2)
+                context.drawPDFPage(sheet)
+                context.flush()
+                check(image, CGPoint(x: printed.pieces[0].x, y: printed.top + printed.baseline - 80), 2, "on paper")
+            }
+        }
+
+        // A photograph of 80 by 60, and what stands in for it.
+        guard let photo = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 80, pixelsHigh: 60, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+            isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        else { return }
+        for y in 0..<60 { for x in 0..<80 { photo.setColor(x < 40 ? .black : .white, atX: x, y: y) } }
+        let jpeg = [UInt8](photo.representation(using: .jpeg, properties: [.compressionFactor: 0.9]) ?? Data())
+        let long = { (n: Int) in words([n >> 16, n & 0xffff]) }
+        let zeros = { [UInt8](repeating: 0, count: $0) }
+        let matrix = [1, 0, 0, 0, 1, 0, 0, 0, 0x4000].flatMap { words([$0, 0]) }
+        let head = zeros(2) + matrix + zeros(4 + 8 + 2) + words([0, 0, 60, 80]) + zeros(8)
+        let image = long(86) + Array("jpeg".utf8) + zeros(24) + words([80, 60]) + zeros(50)
+        var body = head + image + jpeg
+        let length = body.count
+        if length % 2 == 1 { body.append(0) }
+        let instead = words([0x28, 40, 5]) + [5] + Array("HHHHH".utf8)
+        let after = words([7, 174, instead.count]) + instead + words([0xff])
+        let start = words([0, 0, 0, 60, 80, 0x11, 0x2ff, 0xc00]) + zeros(24)
+        controller.act { $0.key("alt+a") }
+        controller.act { self.expect($0.insert(file: Data(start + words([0x8200]) + long(length) + body + after)), "a photograph") }
+        if let place = controller.shown.lines.first, let bitmap = page.bitmapImageRepForCachingDisplay(in: page.bounds) {
+            page.cacheDisplay(in: page.bounds, to: bitmap)
+            let corner = CGPoint(x: page.paperLeft + piece.x, y: place.top + place.baseline - 60)
+            let scale = Double(bitmap.pixelsWide) / page.bounds.width
+            let halves = [CGRect(x: 2, y: 2, width: 34, height: 56), CGRect(x: 44, y: 2, width: 34, height: 56)]
+            let inks = halves.map { dark(bitmap, corner, scale, $0) }
+            expect(inks == [1, 0], "its halves, and nothing over them: \(inks)")
+        }
+        picture(controller, "4-photograph")
         document.close()
     }
 

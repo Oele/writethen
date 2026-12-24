@@ -41,7 +41,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     private(set) lazy var styleBar = StyleBar(self)
     /// How far down the core knows the window to be.
     private var told = 0.0
-    private var pictures: [Int: CGImage] = [:]
+    private var pictures: [Int: DrawnPicture] = [:]
     /// The general pasteboard's count when this document last knew what was on it.
     private static var pasteboard: (count: Int, owner: ObjectIdentifier?) = (-1, nil)
 
@@ -208,12 +208,11 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         showRuler()
     }
 
-    func picture(_ id: Int) -> CGImage? {
+    func picture(_ id: Int) -> DrawnPicture? {
         if let made = pictures[id] { return made }
-        guard let (pixels, width, height) = session.picture(id) else { return nil }
-        let image = CGImage.of(pixels, width: width, height: height)
-        pictures[id] = image
-        return image
+        let picture = DrawnPicture(id, of: session)
+        pictures[id] = picture
+        return picture
     }
 
     /// The core has something to say, and waits for OK or Cancel.

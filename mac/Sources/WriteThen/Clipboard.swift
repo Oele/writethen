@@ -63,7 +63,7 @@ private final class ClipView: NSView {
     private(set) var shown: View?
     private var clip: Session?
     private var image: NSImage?
-    private var pictures: [Int: CGImage] = [:]
+    private var pictures: [Int: DrawnPicture] = [:]
 
     override var isFlipped: Bool { true }
 
@@ -93,11 +93,10 @@ private final class ClipView: NSView {
         }
     }
 
-    private func picture(_ id: Int) -> CGImage? {
+    private func picture(_ id: Int) -> DrawnPicture? {
         if let made = pictures[id] { return made }
-        guard let (pixels, width, height) = clip?.picture(id) else { return nil }
-        let image = CGImage.of(pixels, width: width, height: height)
-        pictures[id] = image
-        return image
+        let picture = clip.flatMap { DrawnPicture(id, of: $0) }
+        pictures[id] = picture
+        return picture
     }
 }

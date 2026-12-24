@@ -336,14 +336,12 @@ final class Document: NSDocument {
         let printed = session.printed
         let info = paper(printed, from: printInfo)
         info.dictionary().addEntries(from: settings)
-        let picture: (Int) -> CGImage?
+        let picture: (Int) -> DrawnPicture?
         if let controller {
             picture = { [weak controller] in controller?.picture($0) }
         } else {
             // The letters of a merge are printed without a window.
-            picture = { [session] in
-                session.picture($0).flatMap { CGImage.of($0.pixels, width: $0.width, height: $0.height) }
-            }
+            picture = { [session] in DrawnPicture($0, of: session) }
         }
         let view = PrintedPages(printed, picture: picture)
         let operation = NSPrintOperation(view: view, printInfo: info)
@@ -355,10 +353,10 @@ final class Document: NSDocument {
 /// The pages for the printer, one below the other.
 final class PrintedPages: NSView {
     private let printed: Printed
-    private let picture: (Int) -> CGImage?
+    private let picture: (Int) -> DrawnPicture?
     private let paper: NSSize
 
-    init(_ printed: Printed, picture: @escaping (Int) -> CGImage?) {
+    init(_ printed: Printed, picture: @escaping (Int) -> DrawnPicture?) {
         (self.printed, self.picture) = (printed, picture)
         let scale = printed.scale / 100
         paper = NSSize(width: printed.paper[0] * scale, height: printed.paper[1] * scale)

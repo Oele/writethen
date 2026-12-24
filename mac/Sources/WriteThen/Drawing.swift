@@ -6,7 +6,7 @@ import Core
 struct Drawing {
     let context: CGContext
     /// A picture by its number; nil draws a grey box in its place.
-    let picture: (Int) -> CGImage?
+    let picture: (Int) -> DrawnPicture?
 
     private static let black = CGColor(gray: 0, alpha: 1)
     private static let white = CGColor(gray: 1, alpha: 1)
@@ -215,21 +215,43 @@ struct Drawing {
 
     private func draw(_ graphic: Piece.Graphic, x: Double, y: Double) {
         let frame = placed(graphic.frame, x: x, y: y)
-        guard let image = picture(graphic.id) else {
+        guard let picture = picture(graphic.id) else {
             context.setFillColor(CGColor(gray: 0.77, alpha: 1))
             context.fill(frame)
             return
         }
         let whole = placed(graphic.picture, x: x, y: y)
+        guard picture.size.width > 0, picture.size.height > 0 else { return }
+        let (across, down) = (whole.width / picture.size.width, whole.height / picture.size.height)
         context.saveGState()
+        defer { context.restoreGState() }
         context.clip(to: frame)
-        context.interpolationQuality =
-            Int(whole.width) == image.width && Int(whole.height) == image.height ? .none : .high
-        // An image is drawn with its y going up.
-        context.translateBy(x: whole.minX, y: whole.maxY)
-        context.scaleBy(x: 1, y: -1)
-        context.draw(image, in: CGRect(origin: .zero, size: whole.size))
-        context.restoreGState()
+        context.interpolationQuality = across == 1 && down == 1 ? .none : .high
+        context.translateBy(x: whole.minX, y: whole.minY)
+        context.scaleBy(x: across, y: down)
+        for layer in picture.layers {
+            context.saveGState()
+            switch layer {
+            case .image(let image, let place, let inverts):
+                if inverts { context.setBlendMode(.difference) }
+                // An image is drawn with its y going up.
+                context.translateBy(x: place.minX, y: place.maxY)
+                context.scaleBy(x: 1, y: -1)
+                context.draw(image, in: CGRect(origin: .zero, size: place.size))
+            case .text(let text):
+                if let clip = text.clip { context.clip(to: placed(clip, x: 0, y: 0)) }
+                context.translateBy(x: text.x, y: text.y)
+                context.scaleBy(x: text.across, y: text.down)
+                if text.inverts {
+                    // In one go: where a letter's outline lies over its inside it is not turned back.
+                    context.setBlendMode(.difference)
+                    context.beginTransparencyLayer(auxiliaryInfo: nil)
+                }
+                for piece in text.pieces { draw(piece, at: 0) }
+                if text.inverts { context.endTransparencyLayer() }
+            }
+            context.restoreGState()
+        }
     }
 
     /// Selected pictures hide the highlight behind them: they get it over them, half through.
@@ -280,6 +302,31 @@ struct Drawing {
             for y in stride(from: r.y, to: r.bottom, by: 2) {
                 context.fill(CGRect(x: r.x, y: y, width: r.width, height: 1))
             }
+        }
+    }
+}
+
+/// A picture of the core's, ready to draw.
+final class DrawnPicture {
+    enum Layer {
+        case image(CGImage, CGRect, inverts: Bool)
+        case text(Picture.Layer.Text)
+    }
+
+    let size: CGSize
+    let layers: [Layer]
+
+    /// The one with this number in the session's pieces; nil if the core cannot draw it.
+    init?(_ id: Int, of session: Session) {
+        guard let picture = session.picture(id) else { return nil }
+        size = CGSize(width: picture.width, height: picture.height)
+        layers = picture.layers.enumerated().compactMap { n, layer in
+            if let text = layer.text { return .text(text) }
+            guard let place = layer.paint ?? layer.invert, let (pixels, width, height) = session.pixels(ofPicture: id, layer: n),
+                let image = CGImage.of(pixels, width: width, height: height)
+            else { return nil }
+            let rect = CGRect(x: place[0], y: place[1], width: place[2], height: place[3])
+            return .image(image, rect, inverts: layer.invert != nil)
         }
     }
 }

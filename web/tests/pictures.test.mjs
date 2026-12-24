@@ -1,13 +1,27 @@
 import assert from "node:assert/strict";
 import { becomes, pageTest, png } from "./page.mjs";
 
-/** A black rectangle as a QuickDraw picture, version 1. */
-function pict(width, height) {
-  const frame = [0, 0, height, width];
-  const words = (list) => list.flatMap((n) => [n >> 8, n & 255]);
-  // Version, paintRect, the end.
-  const picture = [...words(frame), 0x11, 1, 0x31, ...words(frame), 0xff];
-  return Buffer.from([...new Array(512).fill(0), ...words([picture.length + 2]), ...picture]);
+const words = (...list) => list.flatMap((n) => [(n >> 8) & 255, n & 255]);
+const file = (picture) => Buffer.from([...new Array(512).fill(0), ...words(picture.length + 2), ...picture]);
+/** A QuickDraw picture, version 1, with these operations; without any a black rectangle. */
+function pict(width, height, ...operations) {
+  const frame = words(0, 0, height, width);
+  const drawn = operations.length ? operations.flat() : [0x31, ...frame];
+  return file([...frame, 0x11, 1, ...drawn, 0xff]);
+}
+/** The operation LongText. */
+const says = (y, x, text) => [0x28, ...words(y, x), text.length, ...Buffer.from(text)];
+/** One of version 2 with an image of QuickTime's in the 80 by 60 points of its top left corner, and after it the
+    words for a program that cannot draw it. */
+function quicktime(codec, data) {
+  const long = (n) => words(n >>> 16, n & 0xffff);
+  const even = (bytes) => (bytes.length % 2 ? [...bytes, 0] : bytes);
+  const matrix = [1, 0, 0, 0, 1, 0, 0, 0, 0x4000].flatMap((n) => words(n, 0));
+  const image = [...long(86), ...Buffer.from(codec), ...new Array(24).fill(0), ...words(80, 60), ...new Array(50).fill(0)];
+  const body = [...words(0), ...matrix, ...long(0), ...words(0, 0, 0, 0, 0, 0, 0, 60, 80), ...long(0), ...long(0), ...image, ...data];
+  const instead = [...words(0x0d, 24), ...even([...words(0x28, 40, 5), 4, ...Buffer.from("HHHH")])];
+  return file([...words(0, 0, 100, 120), ...words(0x11, 0x2ff, 0xc00), ...new Array(24).fill(0),
+    ...words(0x8200), ...long(body.length), ...even(body), ...words(7, 174, instead.length), ...instead, ...words(0xff)]);
 }
 /** The pictures in the window: where their frames lie in the document. */
 const pictures = async (tab) => (await tab.view()).lines.flatMap((line) => line.pieces.filter((p) => p.graphic).map((p) => {
@@ -26,6 +40,14 @@ const colour = (tab, x, y) => tab.page.evaluate(([x, y]) => {
   const at = [x, y - document.getElementById("desk").scrollTop].map((n) => n * scale);
   return [...document.getElementById("view").getContext("2d").getImageData(...at, 1, 1).data].slice(0, 3).join();
 }, [x, y]);
+
+/** How much of a rectangle of the document is dark, from 0 to 1. */
+const ink = (tab, x, y, width, height) => tab.page.evaluate(([x, y, width, height]) => {
+  const scale = window.devicePixelRatio || 1;
+  const at = [x, y - document.getElementById("desk").scrollTop, width, height].map((n) => n * scale);
+  const { data } = document.getElementById("view").getContext("2d").getImageData(...at);
+  return data.filter((_, i) => i % 4 === 1 && data[i] < 128).length / (data.length / 4);
+}, [x, y, width, height]);
 
 pageTest("a picture is put in, chosen, scaled and hidden", async (tab) => {
   await tab.type("Alpha ");
@@ -108,4 +130,53 @@ pageTest("Insert Horizontal Line…", async (tab) => {
   await tab.type("below");
   const lines = await tab.lines();
   assert.deepEqual([lines[0], lines.at(-1), lines.length], ["above", "below", 3]);
+});
+
+pageTest("the text of a picture is drawn, between what is under and over it", async (tab) => {
+  // Two texts of 24 points; the first half erased behind its first letter, the second on black, turned.
+  const operations = [0x0d, ...words(24), ...says(30, 10, "HHHHHH"), 0x32, ...words(8, 30, 34, 160),
+    ...says(70, 10, "HHHHHH"), 0x33, ...words(48, 0, 76, 160)];
+  await tab.choose("#insert-file", "words", pict(160, 80, operations));
+  await becomes("its size", () => sizes(tab), [[160, 80]]);
+  const [at] = await pictures(tab);
+  const parts = async () => {
+    const of = [[8, 10, 20, 24], [32, 10, 100, 24], [135, 50, 20, 20], [10, 52, 60, 18]];
+    const inks = await Promise.all(of.map(([x, y, width, height]) => ink(tab, at.x + x, at.y + y, width, height)));
+    return inks.map((n) => (n === 0 ? "white" : n === 1 ? "black" : "text"));
+  };
+  await becomes("what is drawn", parts, ["text", "white", "black", "text"]);
+  assert(await ink(tab, at.x + 10, at.y + 52, 60, 18) > 0.4, "white letters on black");
+  // As large as the picture is made.
+  await tab.page.mouse.dblclick(...await place(tab, at.x + 140, at.y + 40));
+  await becomes("it is chosen", async () => (await tab.view()).chosen?.handles.length, 3);
+  const corner = await place(tab, at.x + 156, at.y + 76);
+  await tab.drag(corner, [corner[0] + 160, corner[1] + 80]);
+  await becomes("its new size", () => sizes(tab), [[320, 160]]);
+  const [large] = await pictures(tab);
+  await becomes("the letter erased", async () => ink(tab, large.x + 64, large.y + 20, 200, 48), 0);
+  assert(await ink(tab, large.x + 16, large.y + 20, 40, 44) > 0.1, "the letter that is left");
+});
+
+pageTest("a photograph of QuickTime's in a picture", async (tab) => {
+  const jpeg = await tab.page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 80, height: 60 });
+    const c = canvas.getContext("2d");
+    c.fillStyle = "#f00";
+    c.fillRect(0, 0, 80, 60);
+    c.fillStyle = "#fff";
+    c.fillRect(40, 0, 40, 60);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.95));
+    return [...new Uint8Array(await blob.arrayBuffer())];
+  });
+  await tab.choose("#insert-file", "photo", quicktime("jpeg", jpeg));
+  await becomes("its size", () => sizes(tab), [[120, 100]]);
+  const [at] = await pictures(tab);
+  const near = async (x, y, wanted) => (await colour(tab, at.x + x, at.y + y)).split(",").every((n, i) => Math.abs(n - wanted[i]) < 12);
+  await becomes("its left half", () => near(10, 50, [255, 0, 0]), true);
+  assert(await near(70, 30, [255, 255, 255]) && await near(70, 50, [255, 255, 255]), "its right half, without the words");
+  // Of another codec: the words.
+  await tab.press("⌘a");
+  await tab.choose("#insert-file", "photo", quicktime("smc ", [0]));
+  await becomes("the words", async () => (await ink(tab, at.x + 5, at.y + 20, 60, 22)) > 0.1, true);
+  assert(!await near(10, 50, [255, 0, 0]));
 });

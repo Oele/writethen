@@ -182,10 +182,17 @@ export async function loadCore(url, stopped) {
     constructor(at) {
       this.at = at;
     }
-    /** The picture with a piece's `graphic.id`; null for one the core cannot draw. */
+    /** The picture with a piece's `graphic.id` as wt_picture_json has it, its layers of pixels with a `canvas`;
+        null for one the core cannot draw. */
     picture(id) {
       let made = this.pictures.get(id);
-      if (made === undefined) this.pictures.set(id, (made = picture((w, h) => wasm.wt_graphic(this.at, id, w, h))));
+      if (made === undefined) {
+        made = JSON.parse(take(wasm.wt_picture_json(this.at, id)));
+        made?.layers.forEach((layer, n) => {
+          if (!layer.text) layer.canvas = picture((w, h) => wasm.wt_picture_pixels(this.at, id, n, w, h));
+        });
+        this.pictures.set(id, made);
+      }
       return made;
     }
     /** How a line of Insert Horizontal Line… looks, `across` points wide. */

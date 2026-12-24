@@ -343,11 +343,13 @@ public final class Session {
     /// "Undo Typing", "Redo Paste", or "Can't Undo".
     public var undoItem: String { taken(wt_undo_item(session)) ?? "Can't Undo" }
 
-    /// A picture's pixels, RGBA from the top, by the number a piece has for it; nil for one the
-    /// core cannot draw.
-    public func picture(_ id: Int) -> (pixels: Data, width: Int, height: Int)? {
+    /// A picture by the number a piece has for it; nil for one the core cannot draw.
+    public func picture(_ id: Int) -> Picture? { wt_picture_json(session, id).map { decoded($0) } }
+
+    /// The pixels of one of its layers, RGBA from the top, once after each `picture`; nil for a text.
+    public func pixels(ofPicture id: Int, layer: Int) -> (pixels: Data, width: Int, height: Int)? {
         var (width, height): (UInt32, UInt32) = (0, 0)
-        guard let bytes = wt_graphic(session, id, &width, &height) else { return nil }
+        guard let bytes = wt_picture_pixels(session, id, layer, &width, &height) else { return nil }
         let count = 4 * Int(width) * Int(height)
         defer { wt_bytes_free(bytes, count) }
         return (Data(bytes: bytes, count: count), Int(width), Int(height))

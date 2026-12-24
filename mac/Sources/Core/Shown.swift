@@ -65,6 +65,29 @@ public struct Piece: Decodable {
     public var fontKey: FontKey { FontKey(name: font, size: size, style: style) }
 }
 
+/// A picture as it was made, in its own points: layers to draw over each other as they come.
+public struct Picture: Decodable {
+    public struct Layer: Decodable {
+        /// Text on the baseline `y`, stretched from `x` and `y` on.
+        public struct Text: Decodable {
+            public let x, y, across, down: Double
+            /// Whether it turns what is below it into its opposite; it is white then.
+            public let inverts: Bool
+            /// Top, left, bottom and right of what shows of it; nil for all.
+            public let clip: [Double]?
+            public let pieces: [Piece]
+        }
+
+        /// Left, top, width and height of its pixels, if it has any: to draw, or to turn what is below them into
+        /// its opposite.
+        public let paint, invert: [Int]?
+        public let text: Text?
+    }
+
+    public let width, height: Int
+    public let layers: [Layer]
+}
+
 public struct Line: Decodable {
     public struct Icon: Decodable {
         public enum Marker: String, Decodable {

@@ -232,7 +232,24 @@ final class SessionTests: XCTestCase {
         let graphic = try XCTUnwrap(session.view.lines[0].pieces[0].graphic)
         XCTAssertEqual(graphic.picture, [-2, 0, 0, 3])
         let picture = try XCTUnwrap(session.picture(graphic.id))
-        XCTAssertEqual([picture.width, picture.height, picture.pixels.count], [3, 2, 24])
+        XCTAssertEqual([picture.width, picture.height, picture.layers.count], [3, 2, 1])
+        XCTAssertEqual(picture.layers[0].paint, [0, 0, 3, 2])
+        let pixels = try XCTUnwrap(session.pixels(ofPicture: graphic.id, layer: 0))
+        XCTAssertEqual([pixels.width, pixels.height, pixels.pixels.count], [3, 2, 24])
+        XCTAssertNil(session.pixels(ofPicture: graphic.id, layer: 0))
+        XCTAssertNil(session.picture(graphic.id + 1))
+    }
+
+    /// A QuickDraw picture of 80 by 40 with the word "Hi" on the baseline 30, from 20 on.
+    func testTextInAPicture() throws {
+        let session = Session(measurer: Even())
+        let file: [UInt8] = [0, 0, 0, 0, 0, 0, 0, 40, 0, 80, 0x11, 1, 0x28, 0, 30, 0, 20, 2, 72, 105, 0xff]
+        XCTAssertTrue(session.insert(file: Data(file)))
+        let graphic = try XCTUnwrap(session.view.lines[0].pieces[0].graphic)
+        let text = try XCTUnwrap(session.picture(graphic.id)?.layers.first?.text)
+        XCTAssertEqual([text.x, text.y, text.across, text.down], [20, 30, 1, 1])
+        XCTAssertEqual(text.pieces.map(\.text), ["Hi"])
+        XCTAssertNil(session.pixels(ofPicture: graphic.id, layer: 0))
     }
 
     func testFindingAndReplacing() {
