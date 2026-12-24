@@ -15,6 +15,7 @@ WriteThen copies what WriteNow 4.0.2 does, also where that is unusual. The cases
 | For a text file in a merge, the question whether it has line breaks comes every time it is put in (MG2 includetext). | It comes once in a merge. |
 | A text file that includes itself never ends (MG2 includeself). | A letter takes in at most 1000 documents; the next INCLUDE is an error. |
 | Saved as WriteNow 2.2, a document in Geneva opens in Chicago, in WriteNow too (O1, every variant): the font's number in the file is 0. | The number is Geneva's, 3. |
+| Saved as WriteNow 2.2, a tab with a leader becomes a plain tab (LD1 as22), though that format has them. | The leader stays. |
 | A document without footnotes that WriteNow saved as WriteNow 2.2 has Auto-Number Footnotes off when it is opened again, whatever it was (O1, every variant but the ones with footnotes). | It is on, as in a new document, and what WriteThen saves as 2.2 says whether it is on. |
 | Load… in Check Spelling opens a dictionary of WriteNow's own kind (SP1 load; what it takes was not tried). | It opens a text with a word on each line, which goes beside the English list and is kept; loading another puts that in its place, and *Remove* takes it away. |
 | Saved as text, a document loses its tabs that have a leader, so that "Soup……2.50" becomes "Soup2.50" (LD1 asText, asBreaks). | The text has a tab there, and so has copied text. |

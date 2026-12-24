@@ -20,7 +20,7 @@ ALL="F1/bolditalic F1/super F1/twofonts F2/right700 F2/tabdecimal300 F2/fixed F3
 F3/footer F3/twonotes F3/pagebreak F3/columnbreak F3/keep F3/pagenum F3/softhyphen F3/highchars
 F5/landscape F5/columns2 F5/binding F5/hfheight F5/startpage5 F5/footstart3 F5/a4 F5/reduce75
 V6/evenonly V6/oddonly G2/two MK1/datemarker MK1/timemarker T1/midtext F8/onepara F8/paras
-old/Example_2 old/Columnbo_info_WN old/Crossword_Puzzler_Manual old/BatchPrint_Manual"
+LD1/three LD1/bullet LD2/stops old/Example_2 old/Columnbo_info_WN old/Crossword_Puzzler_Manual old/BatchPrint_Manual"
 
 "$H/wn" stop > /dev/null
 for v in ${*:-$ALL}; do

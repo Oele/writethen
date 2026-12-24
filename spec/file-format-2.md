@@ -100,7 +100,7 @@ Mac OS Roman, paragraphs ended by 0x0d, tabs 0x09, with the same special bytes a
 | 0xfc, paragraph | left margin, right margin, first line (2 bytes each), alignment (1), line spacing (1), tabs (2 bytes each) |
 | 0xfd, field | 0 the page number, 1 the date, 3 a footnote's number (all O1), 2 the time, which WriteNow 4 leaves out when it saves (O1 timemarker) but reads (O3 timemarker) |
 | 0xfe, picture | height, width (2 bytes each), then the picture as in a PICT file without its first 512 bytes |
-| 0xfa, tab with a leader | the character that fills the tab's room (1 byte): a full stop in the table of contents of one old document |
+| 0xfa, tab with a leader | the character that fills the tab's room (1 byte): a full stop in the table of contents of one old document. WriteNow 4 reads it, but writes a plain tab in its place (LD1 as22, once) |
 
 - The style's bits are WriteNow 4's: 1 bold, 2 italic, 4 underline, 8 outline, 0x10 shadow, 0x20 condense, 0x40 extend.
 - The two character records are independent: text stays raised through a change of font.
