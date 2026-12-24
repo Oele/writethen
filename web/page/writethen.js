@@ -50,7 +50,7 @@ function refresh() {
   const { width, height } = viewSize(view);
   space.style.width = `${width}px`;
   document.documentElement.style.setProperty("--paper", space.style.width);
-  space.style.height = `${Math.max(height, desk.clientHeight)}px`;
+  space.style.height = `${height}px`;
   if (view.scroll !== scrolled) desk.scrollTop = scrolled = view.scroll;
   palette.hidden = !view.palette;
   if (view.palette) palette.querySelector("[data-tool='7']").disabled = session.call("chosen_cells") < 2;

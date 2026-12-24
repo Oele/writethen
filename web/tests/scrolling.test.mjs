@@ -75,3 +75,17 @@ pageTest("a drag held still below the window, and above it", async (tab) => {
   assert.ok((await top()) > 0, "let go of, it stops");
   assert.match(await tab.selected(), /^first\n{40,}(last)?$/);
 });
+
+pageTest("nothing to scroll where the window is higher than the document", async (tab) => {
+  await tab.page.setViewportSize({ width: 1200, height: 1300 });
+  const desk = (less) => tab.page.evaluate((less) => {
+    const desk = document.getElementById("desk");
+    document.body.style.height = `${innerHeight - less}px`;
+    // Before the page hears of it.
+    return [desk.clientHeight, desk.scrollHeight - desk.clientHeight];
+  }, less);
+  await becomes("the desk", async () => (await desk(0))[1], 0);
+  const [high] = await desk(0);
+  assert.ok(high > (await tab.view()).pages[0].height + 100);
+  assert.deepEqual(await desk(100), [high - 100, 0]);
+});
