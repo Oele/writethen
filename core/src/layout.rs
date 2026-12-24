@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+use crate::cluster::{Cluster, clusters_from};
 use crate::document::{Paragraph, special};
 use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, TabKind};
 use crate::units::Twips;
@@ -19,6 +20,12 @@ pub trait Metrics {
     /// The advance width of `c` with Page Setup's Fractional Widths on.
     fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
         self.advance(format, c)
+    }
+
+    /// The advance width of what a reader sees as one character though it is several, such as a letter
+    /// with an accent of its own or an emoji of five ([`crate::cluster`]).
+    fn cluster_advance(&self, format: &CharFormat, cluster: &str) -> f64 {
+        cluster.chars().map(|c| self.advance(format, c)).sum()
     }
 
     /// Whether markers show as icons (View ▸ Show Markers), each taking `MARKER_ADVANCE`.
@@ -63,6 +70,9 @@ impl<T: Metrics + ?Sized> Metrics for &T {
     fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
         (**self).fractional_advance(format, c)
     }
+    fn cluster_advance(&self, format: &CharFormat, cluster: &str) -> f64 {
+        (**self).cluster_advance(format, cluster)
+    }
     fn shows_markers(&self) -> bool {
         (**self).shows_markers()
     }
@@ -89,6 +99,9 @@ impl<T: Metrics + ?Sized> Metrics for Box<T> {
     }
     fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
         (**self).fractional_advance(format, c)
+    }
+    fn cluster_advance(&self, format: &CharFormat, cluster: &str) -> f64 {
+        (**self).cluster_advance(format, cluster)
     }
     fn shows_markers(&self) -> bool {
         (**self).shows_markers()
@@ -129,6 +142,9 @@ impl<M: Metrics> Metrics for Widths<M> {
     fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
         self.metrics.fractional_advance(format, c)
     }
+    fn cluster_advance(&self, format: &CharFormat, cluster: &str) -> f64 {
+        self.metrics.cluster_advance(format, cluster)
+    }
     fn shows_markers(&self) -> bool {
         self.metrics.shows_markers()
     }
@@ -158,6 +174,9 @@ impl<M: Metrics> Metrics for OnPaper<M> {
     }
     fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
         self.0.fractional_advance(format, c)
+    }
+    fn cluster_advance(&self, format: &CharFormat, cluster: &str) -> f64 {
+        self.0.cluster_advance(format, cluster)
     }
     fn widest(&self, format: &CharFormat) -> f64 {
         self.0.widest(format)
@@ -194,6 +213,9 @@ impl Metrics for Unnumbered<'_> {
         } else {
             self.0.fractional_advance(format, c)
         }
+    }
+    fn cluster_advance(&self, format: &CharFormat, cluster: &str) -> f64 {
+        self.0.cluster_advance(format, cluster)
     }
     fn widest(&self, format: &CharFormat) -> f64 {
         self.0.widest(format)
@@ -251,6 +273,9 @@ impl Metrics for Shown<'_> {
     }
     fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
         self.wide(c, |c| self.metrics.fractional_advance(format, c))
+    }
+    fn cluster_advance(&self, format: &CharFormat, cluster: &str) -> f64 {
+        self.metrics.cluster_advance(format, cluster)
     }
     fn widest(&self, format: &CharFormat) -> f64 {
         self.metrics.widest(format)
@@ -551,8 +576,9 @@ fn lay_line(
     // Whether the last hyphen or dash, or the hyphen a soft one draws at a line's end, stays
     // clear of the right margin: one that reaches it is no place to break (L17).
     let mut hyphen_fits = false;
-    for (i, c) in text[start..].char_indices() {
-        let at = start + i;
+    // A line is broken between what a reader sees as characters, never in one.
+    for shown in clusters_from(text, start) {
+        let (at, next, c) = (shown.at, shown.end, shown.head);
         if prev.is_some_and(is_hyphen) && c != ' ' && hyphen_fits {
             last_break = Some(at);
         }
@@ -630,7 +656,7 @@ fn lay_line(
             }
             // Header and footer markers take no room while Show Markers is off (V2c).
             special::HEADER | special::FOOTER => 0.0,
-            _ => char_width(p, metrics, at, c),
+            _ => char_width(p, metrics, shown),
         };
         if c == '.'
             && let Some(s) = stretches.last_mut()
@@ -649,7 +675,7 @@ fn lay_line(
                 None if at > start => at,
                 // The spaces after it stay on its line (G1 wide).
                 None => {
-                    let after = &text[at + c.len_utf8()..];
+                    let after = &text[next..];
                     text.len() - after.trim_start_matches(' ').len()
                 }
             };
@@ -659,7 +685,7 @@ fn lay_line(
             break;
         }
         pen.run += w;
-        edges.push((at + c.len_utf8(), pen.start + pen.run));
+        edges.push((next, pen.start + pen.run));
         prev = Some(c);
     }
     edges.retain(|&(o, _)| o <= end);
@@ -746,11 +772,12 @@ fn format_of(p: &Paragraph, at: usize) -> &CharFormat {
     p.format_at(at + len)
 }
 
-/// How wide the character that starts at byte `at` is; a picture is as wide as it is (G1).
-fn char_width(p: &Paragraph, metrics: &dyn Metrics, at: usize, c: char) -> f64 {
-    match c {
-        special::GRAPHIC => p.graphic_at(at).map_or(0.0, |g| g.width()),
-        c => metrics.advance(format_of(p, at), c),
+/// How wide a character is; a picture is as wide as it is (G1).
+fn char_width(p: &Paragraph, metrics: &dyn Metrics, shown: Cluster) -> f64 {
+    match shown.head {
+        special::GRAPHIC => p.graphic_at(shown.at).map_or(0.0, |g| g.width()),
+        _ if shown.is_several() => metrics.cluster_advance(format_of(p, shown.at), shown.text()),
+        c => metrics.advance(format_of(p, shown.at), c),
     }
 }
 

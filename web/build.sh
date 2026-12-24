@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 cargo build --release --target wasm32-unknown-unknown -p writethen-web
 mkdir -p target/web
 cp web/page/* target/wasm32-unknown-unknown/release/writethen_web.wasm target/web/
-cp mac/icon.svg font/classic.ttf target/web/
+cp mac/icon.svg font/classic.ttf core/LICENSE-UNICODE target/web/
 mkdir -p target/web/words
 cp words/english.txt words/COPYRIGHT target/web/words/
 # What About WriteThen… says of the version.

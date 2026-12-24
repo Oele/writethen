@@ -2,6 +2,7 @@
 //! interface. Each rule follows a behaviour observed in WriteNow and written down in `spec/`.
 
 pub mod clock;
+pub mod cluster;
 pub mod code_page;
 pub mod count;
 pub mod definition;

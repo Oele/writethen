@@ -97,6 +97,34 @@ fn signs() {
     );
 }
 
+/// What a reader sees as one character though it is several, some of them signs that have a font of
+/// their own by themselves.
+#[test]
+fn several_that_are_one() {
+    let font = |text: &str| {
+        let codes: String = text.encode_utf16().map(|u| format!("\\u{}?", u as i16)).collect();
+        runs(&format!("{{\\rtf1{{\\fonttbl{{\\f0 Times;}}}}{codes}}}"), |f| f.font.clone())
+    };
+    let times = |s: &str| vec![run(s, "Times".to_owned())];
+    // Composed, in one run or two, and on a letter that alone is one of Symbol.
+    assert_eq!(font("cafe\u{301}"), times("café"));
+    assert_eq!(text("{\\rtf1 e{\\b\\u769?}x}"), "e\u{301}x", "in two formats they stay two");
+    assert_eq!(font("α\u{301}"), times("ά"));
+    for same in [
+        "👨\u{200d}👩\u{200d}👧",
+        "👩\u{200d}✈\u{fe0f}",
+        "❤\u{fe0f}\u{200d}🔥",
+        "✌🏽",
+        "✈\u{fe0f}",
+        "नि",
+        "ক\u{200d}",
+    ] {
+        assert_eq!(font(same), times(same));
+    }
+    assert_eq!(font("✈"), [run("(", "Zapf Dingbats".to_owned())]);
+    assert_eq!(font("a\u{200d}b"), times("ab"));
+}
+
 #[test]
 fn looks() {
     let look = |rtf: &str| {

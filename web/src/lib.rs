@@ -1,6 +1,6 @@
 //! WriteThen's C interface for a web page. The page (`page/`) calls the `wt_` functions of the
 //! `writethen-ffi` crate, which this module re-exports, and gives strings and bytes through
-//! `web_alloc`; text is measured by two functions the page gives the module.
+//! `web_alloc`; text is measured by three functions the page gives the module.
 #![cfg(target_arch = "wasm32")]
 
 use std::alloc::{Layout, alloc_zeroed, dealloc};
@@ -12,6 +12,15 @@ use writethen_ffi::{WtMerge, WtMetrics, WtRtf, WtSession};
 unsafe extern "C" {
     /// The width of a character in points; `font` is a UTF-8 string of `len` bytes.
     fn measure(font: *const u8, len: usize, size: u32, style: u32, c: u32) -> f64;
+    /// The same for a text that is seen as one character, `text_len` bytes of UTF-8.
+    fn measure_text(
+        font: *const u8,
+        len: usize,
+        size: u32,
+        style: u32,
+        text: *const u8,
+        text_len: usize,
+    ) -> f64;
     /// How far the font reaches above (`below` 0) or below (1) the baseline, in points.
     fn reach(font: *const u8, len: usize, size: u32, style: u32, below: u32) -> f64;
 }
@@ -19,6 +28,17 @@ unsafe extern "C" {
 extern "C" fn advance(_: *mut c_void, font: *const c_char, size: u16, style: u8, c: u32) -> f64 {
     let font = unsafe { CStr::from_ptr(font) }.to_bytes();
     unsafe { measure(font.as_ptr(), font.len(), size.into(), style.into(), c) }
+}
+
+extern "C" fn cluster_advance(
+    _: *mut c_void,
+    font: *const c_char,
+    size: u16,
+    style: u8,
+    text: *const c_char,
+) -> f64 {
+    let [font, text] = [font, text].map(|s| unsafe { CStr::from_ptr(s) }.to_bytes());
+    unsafe { measure_text(font.as_ptr(), font.len(), size.into(), style.into(), text.as_ptr(), text.len()) }
 }
 
 extern "C" fn vertical(
@@ -37,7 +57,13 @@ extern "C" fn vertical(
 }
 
 fn metrics() -> WtMetrics {
-    WtMetrics { context: std::ptr::null_mut(), advance, vertical, fractional_advance: None }
+    WtMetrics {
+        context: std::ptr::null_mut(),
+        advance,
+        vertical,
+        fractional_advance: None,
+        cluster_advance: Some(cluster_advance),
+    }
 }
 
 /// A new, empty document.

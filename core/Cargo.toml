@@ -7,3 +7,6 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+# What a reader sees as one character (UAX 29), and é for e and an accent of its own (UAX 15).
+unicode-segmentation = "1.13"
+unicode-normalization = { version = "0.1.25", default-features = false }

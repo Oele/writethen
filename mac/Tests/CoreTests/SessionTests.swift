@@ -4,7 +4,7 @@ import XCTest
 
 /// Every character as wide as half its size.
 struct Even: TextMeasurer {
-    func width(of character: Unicode.Scalar, in font: FontKey) -> Double {
+    func width(of character: Character, in font: FontKey) -> Double {
         Double(font.size) / 2 + (font.style.contains(.bold) ? 1 : 0)
     }
     func reach(of font: FontKey) -> (above: Double, below: Double) { (Double(font.size), 3) }
@@ -115,6 +115,18 @@ final class SessionTests: XCTestCase {
         XCTAssertTrue(other.setClipboard(try XCTUnwrap(session.clipboard)))
         other.key("alt+v")
         XCTAssertEqual(other.text(lineBreaks: false), text)
+    }
+
+    /// A family is five characters for Unicode, and one for a reader.
+    func testWhatIsSeenAsOneCharacterIsOne() {
+        let session = Session(measurer: Even())
+        session.type("a👨\u{200d}👩\u{200d}👧b")
+        XCTAssertEqual(session.view.caret.map { $0.x - session.view.lines[0].pieces[0].x }, 18, "three of six points")
+        XCTAssertTrue(session.key("Left") && session.key("BackSpace"))
+        XCTAssertEqual(session.text(lineBreaks: false), "ab")
+        session.type("e\u{301}")
+        // Swift takes the two for the same, so the characters are counted.
+        XCTAssertEqual(session.text(lineBreaks: false).unicodeScalars.count, 3)
     }
 
     func testPastingInAnotherDocument() throws {

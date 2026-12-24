@@ -53,6 +53,11 @@ pageTest("text from another program", async (tab) => {
   await tab.press("⌘v");
   // It takes the format of the text it replaces.
   await pasted(tab, ["from elsewhere/1", "second/1"]);
+  // As macOS gives the names of files: a letter and its accent, for which there is one character.
+  await tab.press("⌘a");
+  await write(tab, "Ame\u0301lie");
+  await tab.press("⌘v");
+  await pasted(tab, ["Amélie/1"]);
 });
 
 pageTest("Cut, Copy and Paste from the menu, also to another tab", async (tab, open) => {

@@ -4,6 +4,7 @@
 use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
 
+use crate::cluster;
 use crate::format::{Alignment, CharFormat, ParaFormat, Rgb};
 use crate::graphic::Graphic;
 use crate::print::Part;
@@ -396,7 +397,8 @@ impl Paragraph {
         };
         let kept = held
             .into_iter()
-            .filter(|(at, f)| !self.text.is_empty() && f != self.format_at(*at) && Some(f) != after(*at));
+            .filter(|(at, f)| !self.text.is_empty() && f != self.format_at(*at) && Some(f) != after(*at))
+            .filter(|(at, _)| cluster::is_edge(&self.text, *at));
         self.held = kept.collect();
     }
 
@@ -553,7 +555,7 @@ impl Paragraph {
     }
 
     /// Drops empty runs (keeping one if the text is empty) and merges neighbours with equal
-    /// formats.
+    /// formats. What a reader sees as one character has the format it starts with.
     fn normalize(&mut self) {
         if self.text.is_empty() {
             self.held.clear();
@@ -562,7 +564,17 @@ impl Paragraph {
             return;
         }
         let mut merged: Vec<Run> = Vec::with_capacity(self.runs.len());
-        for run in self.runs.drain(..) {
+        let mut at = 0;
+        for mut run in self.runs.drain(..) {
+            let start = at;
+            at += run.len;
+            if let Some(last) = merged.last_mut()
+                && !cluster::is_edge(&self.text, start)
+            {
+                let taken = run.len.min(cluster::next_edge(&self.text, start) - start);
+                last.len += taken;
+                run.len -= taken;
+            }
             if run.len == 0 {
                 continue;
             }
@@ -1068,7 +1080,7 @@ impl Document {
             }
         }
         let mut doc = Document { body: Story::default(), ..Document::default() };
-        doc.body.insert(Position::new(0, 0), &joined, &CharFormat::default());
+        doc.body.insert(Position::new(0, 0), &cluster::compose(&joined), &CharFormat::default());
         doc
     }
 

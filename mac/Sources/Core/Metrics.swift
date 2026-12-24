@@ -27,7 +27,9 @@ public struct FontKey: Hashable {
 
 /// Measures text for the core, in points.
 public protocol TextMeasurer {
-    func width(of character: Unicode.Scalar, in font: FontKey) -> Double
+    /// How wide what a reader sees as one character is drawn: a letter with an accent of its own and an
+    /// emoji of five are one.
+    func width(of character: Character, in font: FontKey) -> Double
     func reach(of font: FontKey) -> (above: Double, below: Double)
 }
 
@@ -38,6 +40,7 @@ final class MeasuredText {
         let reach: (above: Double, below: Double)
         var narrow = [Double](repeating: -1, count: 256)
         var others: [UInt32: Double] = [:]
+        var clusters: [String: Double] = [:]
 
         init(_ key: FontKey, _ measurer: TextMeasurer) {
             self.key = key
@@ -66,8 +69,16 @@ final class MeasuredText {
     private func width(_ c: UInt32, in font: Font) -> Double {
         if c < 256, font.narrow[Int(c)] >= 0 { return font.narrow[Int(c)] }
         if c >= 256, let known = font.others[c] { return known }
-        let width = Unicode.Scalar(c).map { measurer.width(of: $0, in: font.key) } ?? 0
+        let width = Unicode.Scalar(c).map { measurer.width(of: Character($0), in: font.key) } ?? 0
         if c < 256 { font.narrow[Int(c)] = width } else { font.others[c] = width }
+        return width
+    }
+
+    private func width(_ cluster: String, in font: Font) -> Double {
+        if let known = font.clusters[cluster] { return known }
+        // Where Swift sees more than one, each has its own room.
+        let width = cluster.reduce(0) { $0 + measurer.width(of: $1, in: font.key) }
+        font.clusters[cluster] = width
         return width
     }
 
@@ -87,6 +98,11 @@ final class MeasuredText {
                 ascent?.pointee = reach.above
                 descent?.pointee = reach.below
             },
-            fractional_advance: nil)
+            fractional_advance: nil,
+            cluster_advance: { context, name, size, style, text in
+                guard let context, let name, let text else { return 0 }
+                let measured = Unmanaged<MeasuredText>.fromOpaque(context).takeUnretainedValue()
+                return measured.width(String(cString: text), in: measured.font(name, size, style))
+            })
     }
 }

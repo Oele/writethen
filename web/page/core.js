@@ -34,14 +34,16 @@ export function extraWidth(style) {
 }
 
 const ruler = document.createElement("canvas").getContext("2d");
+// As the text is drawn.
+[ruler.fontKerning, ruler.textRendering] = ["none", "optimizeSpeed"];
 const measured = new Map();
 const cached = (key, make) => {
   let value = measured.get(key);
   if (value === undefined) measured.set(key, (value = make()));
   return value;
 };
-/** How wide a character is in a format, as the core lays it out. */
-export const widthOf = (font, size, style, character) => cached(`${font}/${size}/${style}/${character.codePointAt(0)}`, () => {
+/** How wide what a reader sees as one character is in a format, as the core lays it out. */
+export const widthOf = (font, size, style, character) => cached(`${font}/${size}/${style}/${character}`, () => {
   ruler.font = cssFont(font, size, style);
   return ruler.measureText(character).width + extraWidth(style);
 });
@@ -50,7 +52,6 @@ export const widthOf = (font, size, style, character) => cached(`${font}/${size}
 export const joins = (font, style) => cached(`joins/${font}/${style & 3}`, () => {
   const text = "AVAToWaYeLTP. fi fl ffi r, y.";
   ruler.font = cssFont(font, 48, style & 3);
-  [ruler.fontKerning, ruler.textRendering] = ["none", "optimizeSpeed"];
   const apart = [...text].reduce((sum, character) => sum + ruler.measureText(character).width, 0);
   return Math.abs(apart - ruler.measureText(text).width) > 0.5;
 });
@@ -64,6 +65,7 @@ export async function loadCore(url) {
   const text = (at, length) => decoder.decode(new Uint8Array(wasm.memory.buffer, at, length));
   const page = {
     measure: (at, length, size, style, c) => widthOf(text(at, length), size, style, String.fromCodePoint(c)),
+    measure_text: (at, length, size, style, textAt, textLength) => widthOf(text(at, length), size, style, text(textAt, textLength)),
     reach(at, length, size, style, below) {
       const font = text(at, length);
       return cached(`${font}/${size}/${style}/${below ? "below" : "above"}`, () => {

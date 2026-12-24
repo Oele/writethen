@@ -1,6 +1,7 @@
 //! Edit ▸ Count… (spec/count.md, experiment N1): words, characters and paragraphs of the
 //! document or of the selection, as WriteNow counts them.
 
+use crate::cluster::clusters;
 use crate::document::special;
 
 /// What the dialog shows. `entire` is whether the whole document was counted, not a selection.
@@ -42,7 +43,7 @@ pub fn count<'a>(pieces: impl IntoIterator<Item = (&'a str, bool)>) -> Count {
     let mut count = Count::default();
     for (text, end) in pieces {
         // Footnote references and soft hyphens are no characters.
-        let chars: Vec<char> = text.chars().filter(|&c| !uncounted(c)).collect();
+        let chars: Vec<char> = clusters(text).map(|c| c.head).filter(|&c| !uncounted(c)).collect();
         count.characters += chars.len() + usize::from(end);
         count.paragraphs += usize::from(end && !chars.is_empty());
         let mut inside = false;

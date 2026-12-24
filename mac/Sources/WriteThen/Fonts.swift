@@ -70,7 +70,9 @@ final class Fonts: TextMeasurer {
     /// A line of text without kerning or ligatures, as wide as its characters together.
     func line(_ text: String, _ key: FontKey) -> TextLine { TextLine(text, face(key)) }
 
-    func width(of character: Unicode.Scalar, in key: FontKey) -> Double {
+    func width(of character: Character, in key: FontKey) -> Double {
+        // An emoji of five, or a letter with an accent of its own: as it is drawn.
+        if character.unicodeScalars.count > 1 { return line(String(character), key).width }
         let face = face(key)
         let attributes: [CFString: Any] = [kCTFontAttributeName: face.font]
         let string = CFAttributedStringCreate(nil, String(character) as CFString, attributes as CFDictionary)!
@@ -107,9 +109,10 @@ struct TextLine {
         ]
         let string = CFAttributedStringCreate(nil, text as CFString, attributes as CFDictionary)!
         let line = CTLineCreateWithAttributedString(string)
-        // How many characters come before each place in the string.
+        // How many characters come before each place in the string. A letter with an accent of its own,
+        // or a flag, is one.
         var before: [Int] = []
-        for (n, character) in text.unicodeScalars.enumerated() {
+        for (n, character) in text.enumerated() {
             before += Array(repeating: n, count: character.utf16.count)
         }
         var runs: [(font: CTFont, glyphs: [CGGlyph], places: [CGPoint])] = []
@@ -128,7 +131,7 @@ struct TextLine {
         }
         self.runs = runs
         width =
-            CTLineGetTypographicBounds(line, nil, nil, nil) + face.extra * Double(text.unicodeScalars.count)
+            CTLineGetTypographicBounds(line, nil, nil, nil) + face.extra * Double(text.count)
     }
 
     /// Draws it with its baseline at `place`, in a view that has y going down. With `stroke`, a

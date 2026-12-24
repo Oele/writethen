@@ -32,6 +32,10 @@ typedef struct WtMetrics {
        the same as advance's. */
     double (*fractional_advance)(void *context, const char *font, uint16_t size, uint8_t style,
                                  uint32_t c);
+    /* The width, as it is drawn, of what a reader sees as one character though it is several: a
+       letter with an accent of its own, an emoji of five. NULL: advance's of all of them. */
+    double (*cluster_advance)(void *context, const char *font, uint16_t size, uint8_t style,
+                              const char *text);
 } WtMetrics;
 
 typedef struct WtSession WtSession;

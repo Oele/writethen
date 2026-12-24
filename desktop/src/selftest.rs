@@ -368,12 +368,13 @@ impl Test {
         let script = "Promise.all(['./core.js', './draw.js'].map((m) => import(m))).then(([{ widthOf }, { drawPrinted }]) => {
             const canvas = Object.assign(document.createElement('canvas'), { width: 1600, height: 60 });
             const c = canvas.getContext('2d', { willReadFrequently: true });
+            const letters = (text) => Array.from(new Intl.Segmenter().segment(text), (s) => s.segment);
             const wrong = [];
             for (const font of ['Chicago', 'Courier', 'Geneva', 'Helvetica', 'Monaco', 'New York', 'Palatino', 'Times', 'No Such Font'])
               for (const size of [9, 12, 24])
                 for (const style of [0, 1, 2, 3, 16, 32, 64]) {
-                  const text = 'Two of the AWAY fjords, “fifty-five” — WAVE. To YéH';
-                  const ends = [...text].reduce((x, ch) => x + widthOf(font, size, style, ch), 10);
+                  const text = 'Two of the AWAY fjords, “fifty-five” — WAVE. x\\u0301 👨\\u200d👩\\u200d👧 🇳🇱 👍🏽 To YéH';
+                  const ends = letters(text).reduce((x, ch) => x + widthOf(font, size, style, ch), 10);
                   c.clearRect(0, 0, 1600, 60);
                   drawPrinted(c, { boxes: [], lines: [{ top: 0, baseline: 40, pieces: [{ text, x: 10, font, size, style, color: [0, 0, 0], vertical: 0 }] }] }, () => null);
                   const { data } = c.getImageData(0, 0, 1600, 60);

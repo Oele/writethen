@@ -176,13 +176,15 @@ export function drawPrinted(c, page, pictures) {
 /** Puts a piece's text on the canvas, with `how` one of its two ways to: as wide as the core laid it out. */
 function putText(c, how, p, x, y) {
   if (!joins(p.font, p.style)) return c[how](p.text, x, y);
-  // With the accents that follow a letter.
-  for (const [letter] of p.text.matchAll(/\P{M}\p{M}*|\p{M}+/gsu)) {
+  for (const letter of letters(p.text)) {
     if (letter !== " ") c[how](letter, x, y);
     x += textWidth(p, letter);
   }
 }
-const textWidth = (p, text) => [...text].reduce((sum, character) => sum + widthOf(p.font, p.size, p.style, character), 0);
+/** What a reader sees as characters: a letter with its accents, a flag, a family. */
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const letters = (text) => Array.from(graphemes.segment(text), (s) => s.segment);
+const textWidth = (p, text) => letters(text).reduce((sum, letter) => sum + widthOf(p.font, p.size, p.style, letter), 0);
 
 function drawPiece(c, p, y) {
   c.font = cssFont(p.font, p.size, p.style);

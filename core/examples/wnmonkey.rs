@@ -7,6 +7,7 @@
 use std::panic;
 use std::sync::{Arc, Mutex};
 
+use writethen_core::cluster::is_edge;
 use writethen_core::document::{Break, Document, Paper};
 use writethen_core::find::FindOptions;
 use writethen_core::format::{Alignment, Rgb};
@@ -81,7 +82,7 @@ const KEYS: [&str; 36] = [
     "alt+z",
     "alt+period",
 ];
-const WORDS: [&str; 12] = [
+const WORDS: [&str; 20] = [
     "a",
     "→",
     "Łódź ? ",
@@ -94,6 +95,15 @@ const WORDS: [&str; 12] = [
     "supercalifragilistic ",
     "1.5",
     "the quick brown fox jumps ",
+    // What is one character for a reader and several for Unicode, and parts of such.
+    "👨\u{200d}👩\u{200d}👧",
+    "🇳🇱🇧🇪",
+    "👍🏽 x\u{301}y",
+    "\u{1112}\u{1161}\u{11ab}",
+    "\u{301}",
+    "\u{200d}",
+    "👩",
+    "🇳",
 ];
 
 fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
@@ -500,12 +510,28 @@ fn cells_name_styles(s: &Session<&ScreenMetrics>) -> Result<(), String> {
     }
 }
 
-/// Whether the selection's ends lie in the text being edited.
+/// Whether the selection's ends lie in the text being edited, and nothing begins or ends inside of what
+/// is one character for a reader.
 fn selection_in_text(s: &Session<&ScreenMetrics>) -> Result<(), String> {
     for at in [s.selection.anchor, s.selection.active] {
         let text = s.story.paragraphs.get(at.paragraph).map(|p| p.text());
         if text.is_none_or(|t| !t.is_char_boundary(at.offset)) {
             return Err(format!("the selection ends outside the text, at {at:?}: {text:?}"));
+        }
+        if !is_edge(text.unwrap_or_default(), at.offset) {
+            return Err(format!("the selection ends inside a character, at {at:?}: {text:?}"));
+        }
+    }
+    let layout = s.layout();
+    for (p, lines) in s.story.paragraphs.iter().zip(&layout.paragraphs) {
+        let mut runs = p.runs().iter().scan(0, |at, run| {
+            *at += run.len;
+            Some(*at)
+        });
+        let mut edges = lines.iter().flat_map(|l| l.edges.iter().map(|e| e.0));
+        let inside = |at: usize| !is_edge(p.text(), at);
+        if let Some(at) = runs.find(|&at| inside(at)).or_else(|| edges.find(|&at| inside(at))) {
+            return Err(format!("a run or a place in a line at {at}, inside a character: {:?}", p.text()));
         }
     }
     Ok(())

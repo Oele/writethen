@@ -5,6 +5,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
+use crate::cluster::{self, clusters, compose};
 use crate::definition::Definition;
 use crate::document::{
     Attached, Break, Document, Marks, Numbering, Pages, Paper, Paragraph, Position, Story, special,
@@ -71,7 +72,7 @@ enum Pending {
     /// Delete (forward or not) with the selection as it is.
     Delete { forward: bool },
     /// Type this over the selection (E5 typeover, retover).
-    Type(char),
+    Type(String),
     /// The same for a page number, a date or a soft hyphen (untested: as typing).
     Insert(String),
     /// Put a page or column break in its place (untested: as Return).
@@ -752,7 +753,7 @@ impl<M: Metrics> Session<M> {
         let format = self.typing_format_for_selection();
         let start = self.selection.start();
         self.delete_selected();
-        let end = self.story.insert(start, text, &format);
+        let end = self.story.insert(start, &compose(text), &format);
         self.caret(end);
         self.selection = Selection { anchor: start, active: end, goal_x: None };
         self.finish();
@@ -776,7 +777,7 @@ impl<M: Metrics> Session<M> {
         };
         self.begin("Replace");
         let mut doc = self.document();
-        let text = self.find.replace_text.clone();
+        let text = compose(&self.find.replace_text).into_owned();
         let mut end = None;
         // From the last to the first, so that the places of those still to do stay right.
         for &(part, a, b) in hits.iter().rev() {
@@ -1013,6 +1014,7 @@ impl<M: Metrics> Session<M> {
 
     /// The end of a step: tables, headers and the window follow what it did.
     fn finish(&mut self) {
+        self.settle();
         if matches!(self.target, Part::Cell(..)) {
             let before = std::mem::take(&mut self.needs);
             self.edit_table(|t, m| {
@@ -1023,6 +1025,25 @@ impl<M: Metrics> Session<M> {
         self.grow_band();
         self.clicked = None;
         self.reveal(self.selection.start());
+    }
+
+    /// Takes the selection's ends out of what a reader sees as one character: an edit may have put an
+    /// accent of its own behind another letter, and a file may say anything.
+    fn settle(&mut self) {
+        let edge = |at: Position, on: bool| {
+            let Some(p) = self.story.paragraphs.get(at.paragraph) else { return at };
+            let offset = if cluster::is_edge(p.text(), at.offset) {
+                at.offset
+            } else if on {
+                cluster::next_edge(p.text(), at.offset)
+            } else {
+                cluster::start(p.text(), at.offset)
+            };
+            Position { offset, ..at }
+        };
+        let Selection { anchor, active, .. } = self.selection;
+        (self.selection.anchor, self.selection.active) =
+            (edge(anchor, anchor >= active), edge(active, active >= anchor));
     }
 
     /// Starts a step that changes the document's styles (ST8: Undo takes a new style away
@@ -1152,6 +1173,7 @@ impl<M: Metrics> Session<M> {
             };
             if ends.iter().all(known) {
                 self.selection = at.selection;
+                self.settle();
             }
         }
         self.scroll_to(at.scroll);
@@ -2569,7 +2591,7 @@ impl<M: Metrics> Session<M> {
                     if d.all {
                         d.name.clear();
                     } else {
-                        d.name.pop();
+                        d.name.truncate(cluster::start(&d.name, d.name.len()));
                     }
                     d.all = false;
                 }
@@ -4026,17 +4048,16 @@ impl<M: Metrics> Session<M> {
         let story = &self.story;
         if forward {
             let p = &story.paragraphs[start.paragraph];
-            match p.text()[start.offset..].chars().next() {
-                Some(c) => (start, Position::new(start.paragraph, start.offset + c.len_utf8())),
-                None if start.paragraph + 1 < story.paragraphs.len() => {
+            match cluster::end(p.text(), start.offset) {
+                end if end > start.offset => (start, Position::new(start.paragraph, end)),
+                _ if start.paragraph + 1 < story.paragraphs.len() => {
                     (start, Position::new(start.paragraph + 1, 0))
                 }
-                None => (start, start),
+                _ => (start, start),
             }
         } else if start.offset > 0 {
             let p = &story.paragraphs[start.paragraph];
-            let c = p.text()[..start.offset].chars().next_back().map_or(1, char::len_utf8);
-            (Position::new(start.paragraph, start.offset - c), start)
+            (Position::new(start.paragraph, cluster::start(p.text(), start.offset)), start)
         } else if start.paragraph > 0 {
             let prev = start.paragraph - 1;
             (Position::new(prev, story.paragraphs[prev].text().len()), start)
@@ -4413,6 +4434,7 @@ impl<M: Metrics> Session<M> {
     /// Types text over the selection. Straight quotes become curly ones, as WriteNow's Smart
     /// Quotes (on in a new document) makes them. While Tab is held, the text gives tabs their leaders.
     pub fn type_text(&mut self, text: &str) {
+        let text = &compose(text);
         if self.tab_held { self.type_leaders(text) } else { self.type_usual(text) }
     }
 
@@ -4445,8 +4467,12 @@ impl<M: Metrics> Session<M> {
                     d.all = false;
                 }
                 // The file has a byte for its length.
-                let room = 255usize.saturating_sub(d.name.chars().count());
-                d.name.extend(text.chars().take(room));
+                let mut room = 255usize.saturating_sub(d.name.chars().count());
+                for c in clusters(text) {
+                    let Some(left) = room.checked_sub(c.text().chars().count()) else { break };
+                    d.name.push_str(c.text());
+                    room = left;
+                }
             }
             return;
         }
@@ -4455,12 +4481,12 @@ impl<M: Metrics> Session<M> {
         }
         // Typing over a marker or a footnote reference asks first, as deleting it does, Return
         // too; OK types the character (E5 typeover, retover). Cut does not ask (E5 cut).
-        if let Some(c) = text.chars().next()
+        if let Some(c) = clusters(text).next()
             && !self.selection.is_empty()
             && self.deletes_marker(false)
         {
             self.alert = Some(DELETE_MARKER_ALERT.to_owned());
-            self.pending = Some(Pending::Type(c));
+            self.pending = Some(Pending::Type(c.text().to_owned()));
             return;
         }
         let place = self.place_in_window();
@@ -4481,7 +4507,8 @@ impl<M: Metrics> Session<M> {
     /// (three, word). Anywhere else, as after Tab went to the next cell, it is typed as usual
     /// (cell, left).
     fn type_leaders(&mut self, text: &str) {
-        for c in text.chars() {
+        for typed in clusters(text) {
+            let c = typed.head;
             let at = self.selection.active;
             let line = self.story.paragraphs.get(at.paragraph).map_or("", |p| p.text());
             let after_tab = self.selection.is_empty() && line[..at.offset].ends_with('\t');
@@ -4490,8 +4517,9 @@ impl<M: Metrics> Session<M> {
                 || self.page_dialog.is_some()
                 || self.table_dialog.is_some()
                 || self.style_dialog.is_some();
-            if elsewhere || !after_tab || c == '\t' {
-                self.type_usual(c.encode_utf8(&mut [0; 4]));
+            // A leader is one code point: an emoji of several is typed.
+            if elsewhere || !after_tab || c == '\t' || typed.is_several() {
+                self.type_usual(typed.text());
                 continue;
             }
             let place = self.place_in_window();
@@ -4542,7 +4570,16 @@ impl<M: Metrics> Session<M> {
         let mut at = self.selection.start();
         self.delete_selected();
         let before = self.story.paragraphs[at.paragraph].text()[..at.offset].chars().next_back();
-        let c = if self.straight_quotes { c } else { smart_quote(before, c) };
+        // An accent typed by itself goes on the letter before it.
+        let joined = cluster::joined(before, c);
+        if let (Some(before), Some(_)) = (before, joined) {
+            let paragraph = &mut self.story.paragraphs[at.paragraph];
+            let letter = at.offset - before.len_utf8()..at.offset;
+            format = paragraph.format_after(letter.start).clone();
+            at.offset = letter.start;
+            paragraph.delete(letter);
+        }
+        let c = joined.unwrap_or(if self.straight_quotes { c } else { smart_quote(before, c) });
         at = match graphic {
             Some(g) => self.story.insert_graphic(at, g, &format),
             None => self.story.insert(at, c.encode_utf8(&mut [0; 4]), &format),
@@ -4854,7 +4891,7 @@ impl<M: Metrics> Session<M> {
                     self.alert = None;
                     match self.pending.take() {
                         Some(Pending::Delete { forward }) => self.delete(forward),
-                        Some(Pending::Type(c)) => self.insert_typed(c.encode_utf8(&mut [0; 4])),
+                        Some(Pending::Type(c)) => self.insert_typed(&c),
                         Some(Pending::Insert(text)) => {
                             self.insert_typed(&text);
                             self.name_inserted(&text);
@@ -4964,7 +5001,8 @@ impl<M: Metrics> Session<M> {
             match key {
                 // The fields are edited at their end, where the harness clicks.
                 "BackSpace" => {
-                    self.find_field().pop();
+                    let field = self.find_field();
+                    field.truncate(cluster::start(field, field.len()));
                 }
                 "Return" | "alt+g" => self.find_next(),
                 "alt+w" => self.find.front = false,
@@ -5919,7 +5957,9 @@ fn change_case_in(story: &mut Story, start: Position, end: Position, case: Case)
         let from = if p == start.paragraph { start.offset } else { 0 };
         let to = if p == end.paragraph { end.offset } else { paragraph.text().len() };
         let mut previous = paragraph.text()[..from].chars().next_back();
-        let chars: Vec<(usize, char)> = paragraph.text()[from..to].char_indices().collect();
+        // An accent of its own stays as it is.
+        let chars: Vec<(usize, char)> =
+            clusters(&paragraph.text()[from..to]).map(|c| (c.at, c.head)).collect();
         for (i, c) in chars {
             let at = from + i;
             let starts_word = !previous.is_some_and(|p| p.is_alphanumeric() || p == '\'' || p == '’');

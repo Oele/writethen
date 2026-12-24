@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use crate::cluster;
 use crate::code_page;
 use crate::document::{Break, Document, Numbering, Pages, Paper, Paragraph, Position, Story, Table, special};
 use crate::format::{
@@ -682,13 +683,18 @@ impl<'a> Reader<'a> {
     /// Puts a character in the paragraph, in a font of signs if a WriteNow document has it only there:
     /// α is the `a` of Symbol (SY1).
     fn letter(&mut self, c: char, chars: Chars) {
+        self.take_back_sign(c, chars);
         let c = match c {
             '\u{2000}'..='\u{200a}' | '\u{202f}' | '\u{205f}' | '\u{3000}' => ' ',
             '\u{2010}' | '\u{2011}' => '-',
+            // Between two emoji it makes one of them, and in some scripts it shapes the letters.
+            '\u{200c}' | '\u{200d}' if self.last_char().is_some_and(|before| before >= '\u{300}') => c,
             '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}' => return,
             c => c,
         };
+        // ✈ behind a joiner is what somebody does, not a sign.
         if mac_roman::encode_char(c).is_none()
+            && self.last_char() != Some('\u{200d}')
             && let Some((font, code)) = mac_roman::sign(c)
         {
             let font = if font == "Symbol" { SYMBOL } else { DINGBATS };
@@ -703,6 +709,33 @@ impl<'a> Reader<'a> {
         self.piece(c, Chars { font, ..chars });
     }
 
+    /// The last character put in the paragraph.
+    fn last_char(&mut self) -> Option<char> {
+        self.builder().pieces.last()?.text.chars().next_back()
+    }
+
+    /// If the last character was put in a font of signs and `c` goes on with it, such as an accent on α, a
+    /// skin tone or what says that ❤ is an emoji: puts it in the text's own font as what it is.
+    fn take_back_sign(&mut self, c: char, chars: Chars) {
+        let Some(last) = self.builder().pieces.last_mut().filter(|_| c >= '\u{300}') else { return };
+        let name = match last.chars.font {
+            SYMBOL => "Symbol",
+            DINGBATS => "Zapf Dingbats",
+            _ => return,
+        };
+        let Some(sign) = last.text.chars().next_back().map(|letter| mac_roman::shown_in(name, letter)) else {
+            return;
+        };
+        if cluster::is_edge(&String::from_iter([sign, c]), sign.len_utf8()) {
+            return;
+        }
+        last.text.pop();
+        if last.text.is_empty() {
+            self.builder().pieces.pop();
+        }
+        self.piece(sign, chars);
+    }
+
     /// Puts a character, or something that is none, in the paragraph.
     fn piece(&mut self, c: char, chars: Chars) {
         if self.state.dest == Dest::Skip || self.reads == Reads::Images {
@@ -712,7 +745,7 @@ impl<'a> Reader<'a> {
         self.begin(chars);
         let builder = self.builder();
         match builder.pieces.last_mut() {
-            Some(last) if last.chars == chars && last.graphic.is_none() => last.text.push(c),
+            Some(last) if last.chars == chars && last.graphic.is_none() => cluster::push(&mut last.text, c),
             _ => builder.pieces.push(Piece { text: c.into(), chars, graphic: None }),
         }
     }

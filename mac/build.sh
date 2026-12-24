@@ -32,6 +32,6 @@ mkdir -p $APP/MacOS $APP/Resources
 cp "$BUILT/WriteThen" $APP/MacOS/WriteThen
 cp mac/Info.plist $APP/Info.plist
 if [ -n "${BUILD:-}" ]; then plutil -replace CFBundleVersion -string "$BUILD" $APP/Info.plist; fi
-cp words/english.txt words/COPYRIGHT font/classic.ttf mac/WriteThen.icns $APP/Resources/
+cp words/english.txt words/COPYRIGHT font/classic.ttf mac/WriteThen.icns core/LICENSE-UNICODE $APP/Resources/
 codesign --force --sign - target/mac/WriteThen.app
 echo "target/mac/WriteThen.app"

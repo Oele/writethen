@@ -217,3 +217,67 @@ pageTest("a character typed before Tab is let go fills its room", async (tab) =>
   await tab.shows("\t\tSoup\t2.\n\t.x\n\tz\n\ty");
   assert.equal((await tab.lines())[3], "y");
 });
+
+/** Several characters for Unicode, one for a reader: a family, a flag, a skin tone, a letter with an accent. */
+const SEVERAL = ["👨\u200d👩\u200d👧", "🇳🇱", "👍🏽", "❤\ufe0f", "x\u0301"];
+
+pageTest("what a reader sees as one character is one for the keys and the mouse", async (tab) => {
+  /** Where a place in the canvas is in the window. */
+  const at = (x, y) => tab.page.evaluate(([x, y]) => {
+    const box = document.getElementById("view").getBoundingClientRect();
+    return [box.x + x, box.y + y - document.getElementById("desk").scrollTop];
+  }, [x, y]);
+  for (const one of SEVERAL) {
+    await tab.press("⌘a");
+    await tab.type(`a${one}b`);
+    await tab.press("ArrowLeft", "Backspace");
+    await tab.shows("ab");
+    await tab.press("⌘z", "ArrowLeft", "Delete");
+    await tab.shows("ab");
+    await tab.press("⌘z", "⇧ArrowRight");
+    assert.equal(await tab.selected(), one);
+  }
+  const one = SEVERAL[0];
+  await tab.press("⌘a");
+  await tab.type(`a${one}b`);
+  await tab.press("ArrowLeft", "⇧ArrowLeft");
+  const { x, y, width, height } = (await tab.view()).highlight[0];
+  // On its left half, on its right half, and over both.
+  for (const [part, wanted] of [[0.2, `a|${one}b`], [0.8, `a${one}|b`]]) {
+    await tab.page.mouse.click(...await at(x + width * part, y + height / 2));
+    await tab.type("|");
+    await tab.shows(wanted);
+    await tab.press("⌘z");
+    await tab.shows(`a${one}b`);
+  }
+  await tab.drag(await at(x + width * 0.2, y + height / 2), await at(x + width * 0.8, y + height / 2));
+  assert.equal(await tab.selected(), one);
+});
+
+pageTest("it is as wide as it is drawn", async (tab) => {
+  const wrong = await tab.page.evaluate(async (all) => {
+    const [{ cssFont, extraWidth, widthOf }, wrong] = [await import("./core.js"), []];
+    const canvas = document.createElement("canvas").getContext("2d");
+    [canvas.fontKerning, canvas.textRendering] = ["none", "optimizeSpeed"];
+    for (const font of ["Geneva", "Times"]) for (const style of [0, 1, 2, 8, 24, 32, 64]) for (const one of all) {
+      canvas.font = cssFont(font, 24, style);
+      canvas.letterSpacing = `${extraWidth(style)}px`;
+      const [laid, drawn] = [widthOf(font, 24, style, one), canvas.measureText(one).width];
+      if (Math.abs(laid - drawn) > 0.01) wrong.push([font, style, one, laid, drawn]);
+    }
+    return wrong;
+  }, SEVERAL);
+  assert.deepEqual(wrong, []);
+  // And that is the room the core gives it: what follows in another format starts there, on a whole point.
+  for (const one of SEVERAL) {
+    await tab.press("⌘a");
+    await tab.type(one);
+    await tab.menu("Style", "Bold");
+    await tab.type("b");
+    await tab.menu("Style", "Plain Text");
+    const [first, second] = (await tab.view()).lines[0].pieces;
+    assert.deepEqual([first.text, second.text], [one, "b"]);
+    const width = await tab.page.evaluate(async (p) => (await import("./core.js")).widthOf(p.font, p.size, p.style, p.text), first);
+    assert.ok(Math.abs(second.x - first.x - width) < 1, `${one}: ${second.x - first.x}, drawn ${width}`);
+  }
+});

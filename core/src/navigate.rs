@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use crate::cluster;
 use crate::document::{Paragraph, Position, Story};
 use crate::layout::{Frame, Line, Metrics, lay_out};
 use crate::units::Twips;
@@ -190,7 +191,8 @@ fn is_word_char(c: char) -> bool {
 }
 
 fn char_before(story: &Story, pos: Position) -> Option<char> {
-    story.paragraphs[pos.paragraph].text()[..pos.offset].chars().next_back()
+    let text = story.paragraphs[pos.paragraph].text();
+    text[cluster::start(text, pos.offset)..pos.offset].chars().next()
 }
 
 fn char_after(story: &Story, pos: Position) -> Option<char> {
@@ -199,21 +201,21 @@ fn char_after(story: &Story, pos: Position) -> Option<char> {
 
 /// One character back, across a paragraph mark; None at the start.
 fn back(story: &Story, pos: Position) -> Option<Position> {
-    match char_before(story, pos) {
-        Some(c) => Some(Position::new(pos.paragraph, pos.offset - c.len_utf8())),
-        None if pos.paragraph > 0 => {
+    match cluster::start(story.paragraphs[pos.paragraph].text(), pos.offset) {
+        to if to < pos.offset => Some(Position::new(pos.paragraph, to)),
+        _ if pos.paragraph > 0 => {
             Some(Position::new(pos.paragraph - 1, story.paragraphs[pos.paragraph - 1].text().len()))
         }
-        None => None,
+        _ => None,
     }
 }
 
 /// One character on; None at the end.
 fn forward(story: &Story, pos: Position) -> Option<Position> {
-    match char_after(story, pos) {
-        Some(c) => Some(Position::new(pos.paragraph, pos.offset + c.len_utf8())),
-        None if pos.paragraph + 1 < story.paragraphs.len() => Some(Position::new(pos.paragraph + 1, 0)),
-        None => None,
+    match cluster::end(story.paragraphs[pos.paragraph].text(), pos.offset) {
+        to if to > pos.offset => Some(Position::new(pos.paragraph, to)),
+        _ if pos.paragraph + 1 < story.paragraphs.len() => Some(Position::new(pos.paragraph + 1, 0)),
+        _ => None,
     }
 }
 
@@ -222,11 +224,11 @@ fn forward(story: &Story, pos: Position) -> Option<Position> {
 /// two. A paragraph mark separates words.
 fn word_after(story: &Story, pos: Position) -> bool {
     let text = story.paragraphs[pos.paragraph].text();
-    let mut ahead = text[pos.offset..].chars();
-    match ahead.next() {
+    match char_after(story, pos) {
         Some(c) if is_word_char(c) => true,
         Some(c) if is_click_joiner(c) => {
-            char_before(story, pos).is_some_and(is_word_char) && ahead.next().is_some_and(is_word_char)
+            let next = text[cluster::end(text, pos.offset)..].chars().next();
+            char_before(story, pos).is_some_and(is_word_char) && next.is_some_and(is_word_char)
         }
         _ => false,
     }
@@ -235,11 +237,12 @@ fn word_after(story: &Story, pos: Position) -> bool {
 /// Whether the character before `pos` belongs to a word.
 fn word_before(story: &Story, pos: Position) -> bool {
     let text = story.paragraphs[pos.paragraph].text();
-    let mut behind = text[..pos.offset].chars().rev();
-    match behind.next() {
+    match char_before(story, pos) {
         Some(c) if is_word_char(c) => true,
         Some(c) if is_click_joiner(c) => {
-            behind.next().is_some_and(is_word_char) && char_after(story, pos).is_some_and(is_word_char)
+            let before = Position::new(pos.paragraph, cluster::start(text, pos.offset));
+            char_before(story, before).is_some_and(is_word_char)
+                && char_after(story, pos).is_some_and(is_word_char)
         }
         _ => false,
     }
@@ -399,7 +402,7 @@ fn is_click_joiner(c: char) -> bool {
 
 /// The word of a double click on the character at byte `at` of `text`, as a byte range.
 fn click_word(text: &str, at: usize) -> Option<std::ops::Range<usize>> {
-    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let chars: Vec<(usize, char)> = cluster::clusters(text).map(|c| (c.at, c.head)).collect();
     let i = chars.iter().position(|&(o, _)| o == at)?;
     let word = |k: usize| chars.get(k).is_some_and(|&(_, c)| is_click_word_char(c));
     // Whether the character at k belongs to a word: a word character, or a joiner between two.

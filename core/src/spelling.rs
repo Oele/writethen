@@ -3,6 +3,7 @@
 //! (words/english.txt), which may put one of the user's beside it; WriteNow's own dictionary is not
 //! used.
 
+use crate::cluster::compose;
 use crate::document::{Position, special};
 use crate::find::{Flat, Place};
 
@@ -20,7 +21,7 @@ pub struct Words {
 impl Words {
     /// Reads a list with a word on each line, in any order; lines that start with # are left out.
     pub fn parse(list: &str) -> Words {
-        let text = list.to_lowercase().replace('\u{2019}', "'");
+        let text = compose(list).to_lowercase().replace('\u{2019}', "'");
         let mut entries = Vec::new();
         let mut start = 0;
         for line in text.split(['\n', '\r']) {
@@ -143,11 +144,11 @@ pub fn guesses(word: &str, words: &Words) -> Vec<String> {
 /// underscores and the like part words).
 pub fn words(place: &Place) -> Vec<(Position, Position, String)> {
     let flat = Flat::new(place);
-    let letter = |i: usize| flat.chars.get(i).is_some_and(|c| c.is_alphanumeric());
-    let joins = |i: usize| matches!(flat.chars.get(i), Some(&('\'' | '\u{2019}' | special::SOFT_HYPHEN)));
+    let letter = |i: usize| flat.heads().get(i).is_some_and(|c| c.is_alphanumeric());
+    let joins = |i: usize| matches!(flat.heads().get(i), Some(&('\'' | '\u{2019}' | special::SOFT_HYPHEN)));
     let mut out = Vec::new();
     let mut i = 0;
-    while i < flat.chars.len() {
+    while i < flat.heads().len() {
         if !letter(i) {
             i += 1;
             continue;
@@ -156,7 +157,7 @@ pub fn words(place: &Place) -> Vec<(Position, Position, String)> {
         while letter(i) || joins(i) && letter(i + 1) {
             i += 1;
         }
-        out.push((flat.position(start), flat.position(i), flat.chars[start..i].iter().collect()));
+        out.push((flat.position(start), flat.position(i), flat.text(start..i)));
     }
     out
 }

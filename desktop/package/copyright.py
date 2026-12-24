@@ -22,8 +22,9 @@ Licensed under the Apache License, Version 2.0. On Debian and what is made from 
 print(RULE + "The English word list:\n")
 print((ROOT / "words/COPYRIGHT").read_text().strip())
 
+# The core is in it as part of the web page.
 used = {tuple(line.split()[:2]) for line in cargo(
-    "tree", "--locked", "-p", "writethen-desktop", "-e", "normal", "--prefix", "none", "--format", "{p}").splitlines()}
+    "tree", "--locked", "-p", "writethen-desktop", "-p", "writethen-web", "-e", "normal", "--prefix", "none", "--format", "{p}").splitlines()}
 packages = json.loads(cargo("metadata", "--locked", "--format-version", "1"))["packages"]
 crates = sorted((p for p in packages if (p["name"], "v" + p["version"]) in used and p["source"]), key=lambda p: p["name"])
 assert crates, "no crates found"

@@ -40,7 +40,9 @@ pub const WT_EXTEND: u8 = 64;
 /// The shell's text measurement. `advance` gives the width of one character (a Unicode scalar
 /// value) in a font, size and style, in points; `vertical` how far the font reaches above and
 /// below the baseline; `fractional_advance` the width of a character in a document with Page
-/// Setup's Fractional Widths on (null: `advance`'s). All get `context` back as their first
+/// Setup's Fractional Widths on (null: `advance`'s); `cluster_advance` the width, as it is drawn, of
+/// what a reader sees as one character though it is several, such as a letter with an accent of its own
+/// or an emoji of five (null: `advance`'s of all of them). All get `context` back as their first
 /// argument.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -56,11 +58,21 @@ pub struct WtMetrics {
         descent: *mut f64,
     ),
     pub fractional_advance: Option<WtAdvance>,
+    pub cluster_advance: Option<WtClusterAdvance>,
 }
 
 /// A function that gives a character's width.
 pub type WtAdvance =
     extern "C" fn(context: *mut c_void, font: *const c_char, size: u16, style: u8, c: u32) -> f64;
+
+/// The same for a text of several characters that is seen as one.
+pub type WtClusterAdvance = extern "C" fn(
+    context: *mut c_void,
+    font: *const c_char,
+    size: u16,
+    style: u8,
+    text: *const c_char,
+) -> f64;
 
 fn style_bits(f: &CharFormat) -> u8 {
     let mut bits = 0;
@@ -103,6 +115,15 @@ impl Metrics for ShellMetrics {
         let Some(advance) = self.0.fractional_advance else { return self.advance(format, c) };
         let font = Self::font(format);
         advance(self.0.context, font.as_ptr(), format.size, style_bits(format), shown(format, c))
+    }
+
+    fn cluster_advance(&self, format: &CharFormat, cluster: &str) -> f64 {
+        let Some(advance) = self.0.cluster_advance else {
+            return cluster.chars().map(|c| self.advance(format, c)).sum();
+        };
+        let shown: String = cluster.chars().map(|c| shown_in(&format.font, c)).collect();
+        let (font, shown) = (Self::font(format), CString::new(shown).unwrap_or_default());
+        advance(self.0.context, font.as_ptr(), format.size, style_bits(format), shown.as_ptr())
     }
 
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
@@ -2401,8 +2422,26 @@ mod tests {
         }
     }
 
+    /// As wide as its first character.
+    extern "C" fn cluster_advance(
+        context: *mut c_void,
+        font: *const c_char,
+        size: u16,
+        style: u8,
+        text: *const c_char,
+    ) -> f64 {
+        assert!(unsafe { CStr::from_ptr(text) }.to_str().unwrap().chars().count() > 1);
+        advance(context, font, size, style, 0)
+    }
+
     fn metrics() -> WtMetrics {
-        WtMetrics { context: std::ptr::null_mut(), advance, vertical, fractional_advance: None }
+        WtMetrics {
+            context: std::ptr::null_mut(),
+            advance,
+            vertical,
+            fractional_advance: None,
+            cluster_advance: Some(cluster_advance),
+        }
     }
 
     fn take(s: *mut c_char) -> String {

@@ -3,6 +3,7 @@
 
 use std::ops::Range;
 
+use crate::cluster::{Cluster, clusters, compose};
 use crate::document::{Position, Story};
 
 /// The Find/Replace window's check boxes; all off at first.
@@ -14,29 +15,73 @@ pub struct FindOptions {
     pub match_case: bool,
 }
 
+/// What a reader sees as characters, one after another: the first code point of each, and what follows
+/// it in the few that have more, such as an accent that Unicode has no letter with.
+#[derive(Default)]
+struct Letters {
+    heads: Vec<char>,
+    tails: Vec<(usize, String)>,
+}
+
+impl Letters {
+    fn new(text: &str) -> Letters {
+        let mut out = Letters::default();
+        clusters(&compose(text)).for_each(|c| out.push(c));
+        out
+    }
+
+    fn push(&mut self, cluster: Cluster) {
+        if !cluster.is_several() {
+            return self.heads.push(cluster.head);
+        }
+        let whole = compose(cluster.text());
+        let mut chars = whole.chars();
+        self.heads.push(chars.next().unwrap_or(cluster.head));
+        if !chars.as_str().is_empty() {
+            self.tails.push((self.heads.len() - 1, chars.as_str().to_owned()));
+        }
+    }
+
+    fn tail(&self, i: usize) -> &str {
+        self.tails.binary_search_by_key(&i, |t| t.0).map_or("", |k| &self.tails[k].1)
+    }
+}
+
 /// A place's characters in one list, with where each one is.
 pub(crate) struct Flat {
-    pub(crate) chars: Vec<char>,
+    letters: Letters,
     positions: Vec<Position>,
 }
 
 impl Flat {
     pub(crate) fn new(place: &Place) -> Flat {
-        let mut chars = Vec::new();
-        let mut positions = Vec::new();
+        let paragraphs =
+            place.story.paragraphs.iter().take(place.paragraphs.end).skip(place.paragraphs.start);
+        let room = paragraphs.map(|p| p.text().len() + 1).sum();
+        let mut letters = Letters { heads: Vec::with_capacity(room), tails: Vec::new() };
+        let mut positions = Vec::with_capacity(room);
         for (i, p) in place.story.paragraphs.iter().enumerate().take(place.paragraphs.end) {
             if i < place.paragraphs.start {
                 continue;
             }
-            for (offset, c) in p.text().char_indices() {
-                chars.push(c);
-                positions.push(Position::new(i, offset));
+            for c in clusters(p.text()) {
+                letters.push(c);
+                positions.push(Position::new(i, c.at));
             }
             // The paragraph mark, which a search text cannot hold.
-            chars.push('\r');
+            letters.heads.push('\r');
             positions.push(Position::new(i, p.text().len()));
         }
-        Flat { chars, positions }
+        Flat { letters, positions }
+    }
+
+    /// The first code point of each character.
+    pub(crate) fn heads(&self) -> &[char] {
+        &self.letters.heads
+    }
+
+    pub(crate) fn text(&self, range: Range<usize>) -> String {
+        range.flat_map(|i| std::iter::once(self.heads()[i]).chain(self.letters.tail(i).chars())).collect()
     }
 
     /// The index of the first character at or after `at`.
@@ -51,20 +96,29 @@ impl Flat {
             .unwrap_or_else(|| *self.positions.last().expect("a paragraph mark"))
     }
 
-    fn matches_at(&self, at: usize, pattern: &[char], o: &FindOptions) -> bool {
-        if pattern.is_empty() || at + pattern.len() > self.chars.len() {
+    fn matches_at(&self, at: usize, pattern: &Letters, o: &FindOptions) -> bool {
+        let (chars, length) = (self.heads(), pattern.heads.len());
+        if length == 0 || at + length > chars.len() {
             return false;
         }
         let same = |a: char, b: char| a == b || (!o.match_case && fold(a) == fold(b));
-        if !pattern.iter().enumerate().all(|(i, &p)| same(self.chars[at + i], p)) {
+        if !pattern.heads.iter().enumerate().all(|(i, &p)| same(chars[at + i], p)) {
+            return false;
+        }
+        // An accent of its own counts as little without Match Case as one in the letter, and so does
+        // what says whether a sign is shown as an emoji.
+        let counts = |c: &char| o.match_case || !matches!(c, '\u{300}'..='\u{36f}' | '\u{fe0e}' | '\u{fe0f}');
+        let rest = |letters: &Letters, i: usize| letters.tail(i).chars().filter(counts).collect::<String>();
+        let more = !(self.letters.tails.is_empty() && pattern.tails.is_empty());
+        if more && (0..length).any(|i| rest(&self.letters, at + i) != rest(pattern, i)) {
             return false;
         }
         if o.whole_word {
             // Letters and digits go on a word, and so does an apostrophe between two of them;
             // hyphens and underscores do not (S2 words, quotes).
-            let word = |i: usize| self.chars.get(i).is_some_and(|c| c.is_alphanumeric());
-            let apostrophe = |i: usize| matches!(self.chars.get(i), Some('\'' | '\u{2019}'));
-            let end = at + pattern.len();
+            let word = |i: usize| chars.get(i).is_some_and(|c| c.is_alphanumeric());
+            let apostrophe = |i: usize| matches!(chars.get(i), Some('\'' | '\u{2019}'));
+            let end = at + length;
             let goes_back = at > 0 && (word(at - 1) || at > 1 && apostrophe(at - 1) && word(at - 2));
             if goes_back || word(end) || apostrophe(end) && word(end + 1) {
                 return false;
@@ -123,15 +177,15 @@ pub fn find(
     pattern: &str,
     o: &FindOptions,
 ) -> Option<(usize, Position, Position)> {
-    let pattern: Vec<char> = pattern.chars().collect();
+    let pattern = Letters::new(pattern);
     let search = |place: usize, before: Option<Position>, after: Option<Position>| {
         let flat = Flat::new(&places[place]);
         let from = after.map_or(0, |p| flat.index(p));
-        let to = before.map_or(flat.chars.len(), |p| flat.index(p));
+        let to = before.map_or(flat.heads().len(), |p| flat.index(p));
         let mut starts = from..to;
         let hit = |i: &usize| flat.matches_at(*i, &pattern, o);
         let i = if o.backward { starts.rfind(hit) } else { starts.find(hit) }?;
-        Some((place, flat.position(i), flat.position(i + pattern.len())))
+        Some((place, flat.position(i), flat.position(i + pattern.heads.len())))
     };
     if o.backward {
         let earlier =
@@ -154,13 +208,13 @@ pub fn find(
 /// replaces (S1 "all": also inside a longer word without Whole Word, with no change of case).
 pub fn all_matches(place: &Place, pattern: &str, o: &FindOptions) -> Vec<(Position, Position)> {
     let flat = Flat::new(place);
-    let pattern: Vec<char> = pattern.chars().collect();
+    let pattern = Letters::new(pattern);
     let mut out = Vec::new();
     let mut i = 0;
-    while i < flat.chars.len() {
+    while i < flat.heads().len() {
         if flat.matches_at(i, &pattern, o) {
-            out.push((flat.position(i), flat.position(i + pattern.len())));
-            i += pattern.len();
+            out.push((flat.position(i), flat.position(i + pattern.heads.len())));
+            i += pattern.heads.len();
         } else {
             i += 1;
         }

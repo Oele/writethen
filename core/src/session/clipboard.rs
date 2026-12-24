@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 
 use super::{Clip, Session, adopt_attached, adopt_story};
+use crate::cluster::compose;
 use crate::document::{Attached, Document, Marks, Paragraph, Story, special};
 use crate::format::{CharFormat, ParaFormat};
 use crate::layout::Metrics;
@@ -133,7 +134,7 @@ impl<M: Metrics> Session<M> {
             .map(|line| {
                 let line: String =
                     line.chars().filter(|&c| c == '\t' || !(c.is_control() || private(c))).collect();
-                Paragraph::new(&line, CharFormat::default(), ParaFormat::default())
+                Paragraph::new(&compose(&line), CharFormat::default(), ParaFormat::default())
             })
             .collect();
         self.clipboard = Some(Clip {

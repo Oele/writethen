@@ -37,11 +37,12 @@ final class SelfTest {
 
     /// Text is drawn as wide as the core laid it out: its characters' widths together.
     private func widths() {
-        let text = "Two of the AWAY fjords, “fifty-five” — WAVE. To Yé"
+        // With characters that are several for Unicode: a family, a flag, a skin tone, an accent.
+        let text = "Two of the AWAY fjords, “fifty-five” — WAVE. To Yé 👨\u{200d}👩\u{200d}👧 🇳🇱 👍🏽 x\u{301}"
         for name in Fonts.classic + ["No Such Font"] {
             for style: FontStyle in [[], .bold, .italic, [.bold, .italic], .outline, .shadow, .condense, .extend] {
                 let key = FontKey(name: name, size: 12, style: style)
-                let sum = text.unicodeScalars.reduce(0) { $0 + Fonts.shared.width(of: $1, in: key) }
+                let sum = text.reduce(0) { $0 + Fonts.shared.width(of: $1, in: key) }
                 let drawn = Fonts.shared.line(text, key).width
                 if abs(sum - drawn) > 0.5 { expect(false, "\(name) \(style.rawValue): \(sum) laid out, \(drawn) drawn") }
             }
@@ -201,6 +202,7 @@ final class SelfTest {
         try symbols()
         try justified()
         try leaders()
+        try clusters()
         try merging()
         controller.comeToFront()
 
@@ -670,6 +672,47 @@ final class SelfTest {
         send(.keyUp, "", .tab, in: controller)
         expect(controller.shown.lines[1].pieces.map(\.text) == ["H"], "typed fast, a letter is no leader")
         picture(controller, "4-leader")
+        document.close()
+    }
+
+    /// What a reader sees as one character though it is several for Unicode is one for the keys, and has
+    /// the room it is drawn in.
+    private func clusters() throws {
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
+        for one in ["👨\u{200d}👩\u{200d}👧", "🇳🇱", "👍🏽", "❤\u{fe0f}", "x\u{301}"] {
+            controller.act {
+                $0.key("alt+a")
+                $0.type("a\(one)b")
+                $0.key("Left")
+                $0.key("BackSpace")
+            }
+            expect(words(controller.shown) == ["ab"], "Delete takes \(one) whole: \(words(controller.shown))")
+            controller.act {
+                $0.key("alt+a")
+                $0.type(one)
+                $0.setStyle(.bold)
+                $0.type("b")
+                $0.setStyle(.plain)
+            }
+            let pieces = controller.shown.lines[0].pieces
+            guard pieces.map(\.text) == [one, "b"] else {
+                expect(false, "\(one) and a bold b: \(pieces.map(\.text))")
+                continue
+            }
+            let drawn = Fonts.shared.line(one, pieces[0].fontKey).width
+            let room = pieces[1].x - pieces[0].x
+            // A stretch in another format starts on a whole point.
+            expect(abs(room - drawn) < 1, "\(one) has a room of \(room) and is drawn \(drawn) wide")
+        }
+        // As the Finder gives names: a letter and its accent, for which there is one character.
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("Ame\u{301}lie", forType: .string)
+        controller.act { $0.key("alt+a") }
+        choose("Edit", "Paste", in: controller)
+        let name = words(controller.shown)[0]
+        expect(name.unicodeScalars.count == 6 && name == "Amélie", "pasted with one character for é: \(name)")
+        picture(controller, "4-clusters")
         document.close()
     }
 
