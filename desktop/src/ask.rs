@@ -35,6 +35,18 @@ pub enum Ask {
     Letters,
     /// Shows the guide in a window of its own.
     Guide,
+    /// The end of the View menu: the documents' windows, and which of the next commands can be done.
+    Windows,
+    /// Puts one of those windows in front.
+    Raise {
+        window: usize,
+    },
+    /// Send Window Behind.
+    SendBehind,
+    /// Clean Up Windows…, with one of the five arrangements.
+    CleanUp {
+        arrangement: usize,
+    },
     /// From now on the window's document is this file, or none.
     Adopt {
         file: Option<usize>,

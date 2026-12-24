@@ -17,8 +17,13 @@ use windows::Win32::Globalization::{GetTimeFormatEx, TIME_NOSECONDS};
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWriteCreateFactory, IDWriteFactory,
 };
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWINDOWATTRIBUTE, DwmGetWindowAttribute,
+};
 use windows::Win32::Graphics::Gdi::{
-    GetStockObject, HBRUSH, MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint, WHITE_BRUSH,
+    ClientToScreen, EnumDisplayMonitors, GetMonitorInfoW, GetStockObject, HBRUSH, HDC, HMONITOR,
+    MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, MonitorFromWindow,
+    WHITE_BRUSH,
 };
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -32,9 +37,11 @@ use windows::Win32::UI::Shell::{
     UrlCreateFromPathW,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{HSTRING, PCWSTR, PWSTR, Result as Done, w};
+use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR, Result as Done, w};
+use writethen_core::view::Rect;
 
 use crate::kept::Kept;
+use crate::places::{Place, Screen};
 use crate::window::{App, Window};
 
 pub mod clipboard;
@@ -209,18 +216,46 @@ impl Program {
     /// From now on the pages get their answers: each window sees to that itself.
     pub fn connect(_: &Rc<App>) {}
 
-    /// The part of the screen that windows have, in the page's dots.
+    /// The part of the first screen that windows have, in the page's dots.
     pub fn room(&self) -> Option<(i32, i32)> {
-        let room = room();
-        // The scale of the screen now: that of the whole program is from when it started.
-        let (mut across, mut down) = (0, 0);
-        // SAFETY: with places for the answers.
-        unsafe {
-            let screen = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
-            GetDpiForMonitor(screen, MDT_EFFECTIVE_DPI, &mut across, &mut down).ok()?;
+        // SAFETY: it only asks.
+        let first = unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) };
+        let Screen { room, scale } = screen(first)?;
+        Some(((room.width / scale) as i32, (room.height / scale) as i32))
+    }
+
+    /// The same of every screen.
+    pub fn screens(&self) -> Vec<Screen> {
+        unsafe extern "system" fn found(one: HMONITOR, _: HDC, _: *mut RECT, list: LPARAM) -> BOOL {
+            // SAFETY: the list is the one below.
+            unsafe { (*(list.0 as *mut Vec<HMONITOR>)).push(one) };
+            true.into()
         }
-        let dots = |length: i32| (length * 96) / across.max(96) as i32;
-        Some((dots(room.right - room.left), dots(room.bottom - room.top)))
+        let mut there: Vec<HMONITOR> = Vec::new();
+        // SAFETY: it is done with the list when it returns.
+        unsafe {
+            let _ = EnumDisplayMonitors(None, None, Some(found), LPARAM((&raw mut there) as isize));
+        }
+        there.into_iter().filter_map(screen).collect()
+    }
+
+    /// Whether a program may say where its windows are.
+    pub fn places_windows(&self) -> bool {
+        true
+    }
+
+    /// The windows from front to back, but for those that are minimized or on another desktop.
+    pub fn stacked(&self, windows: Vec<Rc<Window>>) -> Vec<Rc<Window>> {
+        let there = |window: &Rc<Window>| {
+            let away: u32 = attribute(window.hwnd, DWMWA_CLOAKED).unwrap_or_default();
+            // SAFETY: it only asks; so below.
+            away == 0 && !unsafe { IsIconic(window.hwnd) }.as_bool()
+        };
+        let all = listed(|found, list| unsafe {
+            let _ = EnumWindows(found, list);
+        });
+        let own = |hwnd: HWND| windows.iter().find(|window| window.hwnd == hwnd).cloned();
+        all.into_iter().filter_map(own).filter(there).collect()
     }
 
     /// Asks Windows not to log out while there is a window with changes, or no longer: it says so to the
@@ -252,14 +287,44 @@ impl Program {
     }
 }
 
-/// The part of the screen that no taskbar has.
-fn room() -> RECT {
-    let mut room = RECT::default();
-    // SAFETY: a rectangle is what it gives.
-    let _ = unsafe {
-        SystemParametersInfoW(SPI_GETWORKAREA, 0, Some((&raw mut room).cast()), Default::default())
-    };
-    room
+/// The part of a screen that no taskbar has.
+fn screen(screen: HMONITOR) -> Option<Screen> {
+    let (mut across, mut down) = (0, 0);
+    // The scale of the screen now: that of the whole program is from when it started.
+    // SAFETY: with places for the answers.
+    unsafe { GetDpiForMonitor(screen, MDT_EFFECTIVE_DPI, &mut across, &mut down).ok()? };
+    Some(Screen { room: rect(about(screen)?.rcWork), scale: f64::from(across.max(96)) / 96. })
+}
+
+fn about(screen: HMONITOR) -> Option<MONITORINFO> {
+    let mut about = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // SAFETY: with a place for the answer, and its size.
+    unsafe { GetMonitorInfoW(screen, &mut about) }.as_bool().then_some(about)
+}
+
+fn rect(at: RECT) -> Rect {
+    let [x, y, width, height] = [at.left, at.top, at.right - at.left, at.bottom - at.top].map(f64::from);
+    Rect { x, y, width, height }
+}
+
+/// What is drawn of a window can be told by this only.
+fn attribute<T: Default>(window: HWND, which: DWMWINDOWATTRIBUTE) -> Option<T> {
+    let mut value = T::default();
+    // SAFETY: with a place for the answer, and its size.
+    unsafe { DwmGetWindowAttribute(window, which, (&raw mut value).cast(), size_of::<T>() as u32).ok()? };
+    Some(value)
+}
+
+/// The windows that `list` goes through, the one in front first.
+fn listed(list: impl FnOnce(WNDENUMPROC, LPARAM)) -> Vec<HWND> {
+    unsafe extern "system" fn found(window: HWND, list: LPARAM) -> BOOL {
+        // SAFETY: the list is the one below.
+        unsafe { (*(list.0 as *mut Vec<HWND>)).push(window) };
+        true.into()
+    }
+    let mut there: Vec<HWND> = Vec::new();
+    list(Some(found), LPARAM((&raw mut there) as isize));
+    there
 }
 
 /// A window with the page in it.
@@ -267,7 +332,8 @@ pub struct Frame {
     hwnd: HWND,
     /// The page, once WebView2 has made it.
     view: RefCell<Option<web::View>>,
-    maximized: bool,
+    /// It is to be so when it shows.
+    maximized: Cell<bool>,
     script: String,
 }
 
@@ -277,7 +343,9 @@ thread_local! {
 
 impl Frame {
     /// One that does not show yet. `script` runs before the page's own.
-    pub fn new(_: &App, title: &str, (width, height, maximized): (i32, i32, bool), script: &str) -> Self {
+    pub fn new(_: &App, title: &str, place: Place, script: &str) -> Self {
+        // It has the scale of the screen where it comes to be.
+        let ((left, top), size) = (place.at.unwrap_or((CW_USEDEFAULT, CW_USEDEFAULT)), CW_USEDEFAULT);
         // SAFETY: `heard` is there as long as the program.
         let hwnd = unsafe {
             let program = GetModuleHandleW(None).expect("this program").into();
@@ -298,10 +366,10 @@ impl Frame {
                 class.lpszClassName,
                 &HSTRING::from(title),
                 WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-                CW_USEDEFAULT,
-                CW_USEDEFAULT,
-                CW_USEDEFAULT,
-                CW_USEDEFAULT,
+                left,
+                top,
+                size,
+                size,
                 None,
                 None,
                 Some(class.hInstance),
@@ -311,18 +379,18 @@ impl Frame {
         let frame = Self {
             hwnd: hwnd.expect("a window"),
             view: RefCell::default(),
-            maximized,
+            maximized: Cell::default(),
             // It prints one sheet at a time.
             script: format!("{script}window.writethenHost.sheet = {{}};"),
         };
-        frame.resize(width, height);
+        frame.go(place);
         frame
     }
 
     /// Shows it, with the page.
     pub fn start(window: &Rc<Window>) {
         WINDOWS.with_borrow_mut(|all| all.insert(window.hwnd.0 as isize, Rc::downgrade(window)));
-        let how = if window.maximized { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL };
+        let how = if window.maximized.get() { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL };
         // SAFETY: it is this window's own.
         let _ = unsafe { ShowWindow(window.hwnd, how) };
         window.present();
@@ -364,30 +432,111 @@ impl Frame {
         f64::from(unsafe { GetDpiForWindow(self.hwnd) }.max(96)) / 96.
     }
 
-    /// Gives it a size in the page's dots, on the screen as a whole.
-    fn resize(&self, width: i32, height: i32) {
-        let [width, height] = [width, height].map(|length| (f64::from(length) * self.scale()).round() as i32);
-        let (mut at, screen) = (RECT::default(), room());
-        // SAFETY: it is this window's own.
+    /// Puts it somewhere, or where Windows has put it, but on the screen as a whole.
+    pub fn go(&self, place: Place) {
+        // SAFETY: it is this window's own; so below.
         unsafe {
-            let _ = GetWindowRect(self.hwnd, &mut at);
-            let left = at.left.min(screen.right - width).max(screen.left);
-            let top = at.top.min(screen.bottom - height).max(screen.top);
-            let _ = SetWindowPos(self.hwnd, None, left, top, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+            if IsZoomed(self.hwnd).as_bool() {
+                let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+            }
+            // Once it is there it has the scale of that screen.
+            for _ in 0..2 {
+                let size = [place.size.0, place.size.1].map(|length| f64::from(length) * self.scale());
+                let [width, height] = size.map(|length| length.round() as i32);
+                let (left, top) = place.at.unwrap_or_else(|| {
+                    let (at, screen) =
+                        (self.outside(), self.screen().map(|info| info.rcWork).unwrap_or_default());
+                    let left = at.left.min(screen.right - width).max(screen.left);
+                    (left, at.top.min(screen.bottom - height).max(screen.top))
+                });
+                let how = SWP_NOZORDER | SWP_NOACTIVATE;
+                let _ = SetWindowPos(self.hwnd, None, left, top, width, height, how);
+            }
+            self.maximized.set(place.maximized);
+            if place.maximized && IsWindowVisible(self.hwnd).as_bool() {
+                let _ = ShowWindow(self.hwnd, SW_SHOWMAXIMIZED);
+            }
         }
     }
 
-    /// The size it has, or goes back to if it is maximized.
-    pub fn size(&self) -> (i32, i32, bool) {
+    /// Where it is, or goes back to if it is maximized.
+    pub fn place(&self) -> Place {
         let mut place = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
         let _ = unsafe { GetWindowPlacement(self.hwnd, &mut place) };
-        let at = place.rcNormalPosition;
+        let [maximized, minimized] = unsafe { [IsZoomed(self.hwnd), IsIconic(self.hwnd)] }.map(BOOL::as_bool);
+        let mut at = if maximized || minimized { place.rcNormalPosition } else { self.outside() };
+        if let Some(screen) = self.screen().filter(|_| maximized || minimized) {
+            // This counts from the corner of the part without a taskbar.
+            at.left += screen.rcWork.left - screen.rcMonitor.left;
+            at.right += screen.rcWork.left - screen.rcMonitor.left;
+            at.top += screen.rcWork.top - screen.rcMonitor.top;
+            at.bottom += screen.rcWork.top - screen.rcMonitor.top;
+        }
         let [width, height] = [at.right - at.left, at.bottom - at.top]
             .map(|length| (f64::from(length) / self.scale()).round() as i32);
         // One that is minimized may go back to that too.
-        let maximized = unsafe { IsZoomed(self.hwnd) }.as_bool()
-            || place.showCmd == SW_SHOWMINIMIZED.0 as u32 && place.flags.contains(WPF_RESTORETOMAXIMIZED);
-        (width, height, maximized)
+        let maximized = maximized || minimized && place.flags.contains(WPF_RESTORETOMAXIMIZED);
+        Place { at: Some((at.left, at.top)), size: (width, height), maximized }
+    }
+
+    /// It rests where it is, which Windows remembers itself.
+    pub fn rests(&self) {}
+
+    fn screen(&self) -> Option<MONITORINFO> {
+        // SAFETY: it only asks.
+        about(unsafe { MonitorFromWindow(self.hwnd, MONITOR_DEFAULTTONEAREST) })
+    }
+
+    /// All of it, also the edges that nobody sees, by which the mouse gets hold of it.
+    fn outside(&self) -> RECT {
+        let mut at = RECT::default();
+        // SAFETY: with a rectangle.
+        let _ = unsafe { GetWindowRect(self.hwnd, &mut at) };
+        at
+    }
+
+    /// What is seen of it, with its title, in the dots of the screen.
+    pub fn outline(&self) -> Rect {
+        rect(attribute(self.hwnd, DWMWA_EXTENDED_FRAME_BOUNDS).unwrap_or_else(|| self.outside()))
+    }
+
+    pub fn title_height(&self) -> f64 {
+        let mut inside = POINT::default();
+        // SAFETY: with a point.
+        let _ = unsafe { ClientToScreen(self.hwnd, &mut inside) };
+        f64::from(inside.y) - self.outline().y
+    }
+
+    /// Lets it be maximized no more.
+    pub async fn restore(&self) {
+        // SAFETY: it is this window's own.
+        unsafe {
+            if IsZoomed(self.hwnd).as_bool() {
+                let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+            }
+        }
+    }
+
+    /// Gives it a place on the screen, title and all.
+    pub fn put(&self, outline: Rect) {
+        // On a screen with another scale the edges are others.
+        for _ in 0..2 {
+            let (all, seen) = (rect(self.outside()), self.outline());
+            let (left, top) = (outline.x - (seen.x - all.x), outline.y - (seen.y - all.y));
+            let width = outline.width + all.width - seen.width;
+            let height = outline.height + all.height - seen.height;
+            let [left, top, width, height] = [left, top, width, height].map(|length| length as i32);
+            let how = SWP_NOZORDER | SWP_NOACTIVATE;
+            // SAFETY: it is this window's own.
+            let _ = unsafe { SetWindowPos(self.hwnd, None, left, top, width, height, how) };
+        }
+    }
+
+    /// Puts it behind another.
+    pub fn go_behind(&self, other: &Window) {
+        let how = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        // SAFETY: both are this program's own.
+        let _ = unsafe { SetWindowPos(self.hwnd, Some(other.hwnd), 0, 0, 0, 0, how) };
     }
 
     /// The room for the page.
@@ -442,12 +591,14 @@ impl Frame {
             }
             WM_SIZE => {
                 window.fill();
+                window.moved();
                 return None;
             }
             WM_MOVE => {
                 if let Some(view) = &*window.view.borrow() {
                     let _ = unsafe { view.controller.NotifyParentWindowPositionChanged() };
                 }
+                window.moved();
                 return None;
             }
             _ => return None,

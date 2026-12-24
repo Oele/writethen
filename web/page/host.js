@@ -2,8 +2,9 @@
 // computer's files, fonts, clipboard and printers. In a browser `host` is null, and the page does
 // what a page can.
 
-/** Set by the program before the page's first script: what is kept, by name. */
+/** Set by the program before the page's first script: what is kept, by name, and what a new document is called. */
 const start = globalThis.writethenHost;
+export const UNTITLED = start?.untitled ?? "Untitled";
 
 const address = (what) => `host/${encodeURIComponent(JSON.stringify(what))}`;
 
@@ -32,7 +33,7 @@ function put(what, bytes) {
     is; one without a name is a new document that nobody has saved. */
 class HostFile {
   constructor({ file, name, type }) {
-    Object.assign(this, { id: file, name: name ?? "Untitled", made: name === null, type: type ?? "" });
+    Object.assign(this, { id: file, name: name ?? UNTITLED, made: name === null, type: type ?? "" });
   }
   async arrayBuffer() {
     return (await ask({ ask: "read", file: this.id })).arrayBuffer();
@@ -64,7 +65,7 @@ export const host = start ? {
     const bytes = async (from) => new Uint8Array(await new HostFile({ file: from, name }).arrayBuffer());
     const own = back.own === null ? null : new HostFile({ file: back.own, name });
     const saved = own && (await bytes(back.own).catch(() => null));
-    return { back: { ...back, name: name ?? "Untitled", named: !!own, own, saved, bytes: await bytes(given.file) } };
+    return { back: { ...back, name: name ?? UNTITLED, named: !!own, own, saved, bytes: await bytes(given.file) } };
   },
   // The dialogs: a document to open, and another file.
   open: () => file({ ask: "open" }),
@@ -81,6 +82,12 @@ export const host = start ? {
   show: (given) => ask({ ask: "show", file: given?.id }),
   /** The window with the guide. */
   guide: () => ask({ ask: "guide" }),
+  /** For the end of the View menu: the documents' `windows` in the order they were made, each as {window, name, front};
+      and whether the program can do `cleanUp` and `sendBehind` now. */
+  windows: () => JSON.parse(askNow({ ask: "windows" }).text),
+  raise: (window) => ask({ ask: "raise", window }),
+  sendBehind: () => ask({ ask: "send-behind" }),
+  cleanUp: (arrangement) => ask({ ask: "clean-up", arrangement }),
   /** One with letters, as bytes, that nobody has saved yet. */
   letters: (bytes) => ask({ ask: "letters" }, bytes),
   /** The document of this window is now that of a file, or of none. */

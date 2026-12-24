@@ -21,7 +21,7 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 |---|---|---|---|---|---|
 | New | yes | yes | yes | yes | |
 | Open… | yes | yes | yes | yes | |
-| Several documents open at once, with a list of them | yes | part | part | part | Linux and Windows: each in a window of its own; the list is the desktop's. Web: one document in a browser tab; New and Open… replace it. |
+| Several documents open at once, with a list of them | yes | yes | yes | part | Mac: the list is in the Window menu. Web: one document in a browser tab; New and Open… replace it. |
 | Insert Document/Graphic… with a document of WriteNow or MacWrite, an RTF or a text file | yes | yes | yes | yes | |
 | Close, with a question to save the changes first | yes | yes | yes | yes | Web: New and Open… ask it; when the tab is closed the browser asks in its own words. |
 | Save | yes | yes | yes | part | Web: every save downloads a copy, as a page cannot write over a file. |
@@ -105,9 +105,9 @@ The commands for styles are under Styles.
 | Go to Page… and Go to Selection | yes | yes | yes | yes | |
 | Scrolling along with the typing | yes | yes | yes | yes | |
 | Zoom: 50 to 400 % and Fit Width, by the menu, two keys, the wheel with Control (⌘) and two fingers on a trackpad | no | yes | yes | yes | WriteNow has none. On a touch screen by the menu. |
-| Clean Up Windows… | yes | no | no | - | Mac: in the Window menu. Linux and Windows: not there; the desktop has its own ways. Web: a page has one document. |
-| Send Window Behind | yes | no | no | - | Mac: in the Window menu. Linux and Windows: not there; the desktop has its own ways. Web: a page has one document. |
-| Save Window Locations (a preference) | yes | part | part | - | Mac: always, for the last hundred files. Linux and Windows: a window is as large as the last one was; where it opens is the desktop's choice. Web: the browser has the windows. |
+| Clean Up Windows… | yes | part | yes | - | Mac: in the Window menu. Linux: under X11; under Wayland no program may place its windows, and the command is dimmed. Web: a page has one document. |
+| Send Window Behind | yes | part | yes | - | Mac: in the Window menu. Linux: under X11; under Wayland no program may do it, and the command is dimmed. Web: a page has one document. |
+| Save Window Locations (a preference) | yes | part | yes | - | Mac and Windows: always, for the last hundred files. Linux: the same under X11; under Wayland a file's window is as large as it was, but where it opens is the desktop's choice. Web: the browser has the windows. |
 
 ## Typing and selecting
 

@@ -8,6 +8,7 @@ mod ask;
 mod files;
 mod kept;
 mod page;
+mod places;
 mod recover;
 mod selftest;
 #[cfg(target_os = "linux")]

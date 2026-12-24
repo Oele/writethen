@@ -15,8 +15,11 @@ const TYPES = {
 };
 
 /** What a page asked the program round it for (web/page/host.js), one word each, the newest last: the server
-    answers in the program's stead, as one that has no fonts of its own. */
+    answers in the program's stead, as one that has no fonts of its own, and one window. */
 export const asked = [];
+export const answers = {
+  fonts: [], windows: { windows: [{ window: 0, name: "Untitled", front: true }], cleanUp: true, sendBehind: false },
+};
 
 /** Serves target/web, with `head` before everything else in the page: its address, and `close`, after which
     nothing answers there. `hear` gets what a page posts to it. */
@@ -25,10 +28,14 @@ export async function serve(head = "", hear = () => {}) {
     const { pathname } = new URL(request.url, "http://localhost");
     if (request.method === "POST") {
       const [, what] = pathname.split("/host/");
-      if (!what) hear(await new Response(request).text());
-      else asked.push(JSON.parse(decodeURIComponent(what)).ask);
-      if (what && asked.at(-1) !== "fonts") response.statusCode = 204;
-      return response.end(what && asked.at(-1) === "fonts" ? "[]" : "");
+      if (!what) {
+        hear(await new Response(request).text());
+        return response.end();
+      }
+      const { ask } = JSON.parse(decodeURIComponent(what));
+      asked.push(ask);
+      if (!answers[ask]) response.statusCode = 204;
+      return response.end(answers[ask] && JSON.stringify(answers[ask]));
     }
     const name = pathname === "/" ? "index.html" : pathname.slice(1);
     const known = /^[\w-]+(\/[\w-]+)*(\.\w+)?$/.test(name);

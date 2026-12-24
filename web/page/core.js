@@ -232,6 +232,12 @@ export async function loadCore(url, stopped) {
     static line(line, fill, across) {
       return picture((w, h) => wasm.wt_line_image(line, fill, across, w, h));
     }
+    /** Where an arrangement of Clean Up Windows… puts windows as wide as `widths`, the front one first (wt_arrangement_json). */
+    static arrangement(number, widths, { width, height, smallestWidth, smallestHeight, title }) {
+      const numbers = Float64Array.of(width, height, smallestWidth, smallestHeight, title, ...widths);
+      return withBytes(new Uint8Array(numbers.buffer), (p) =>
+        JSON.parse(take(wasm.wt_arrangement_json(number, p + 40, widths.length, p))));
+    }
     /** File ▸ Insert Document/Graphic… with a PICT file's bytes: whether it was one. */
     insertPict(bytes) {
       return withBytes(bytes, (p, n) => wasm.wt_insert_pict(this.at, p, n)) === 0;

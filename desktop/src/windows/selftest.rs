@@ -34,11 +34,12 @@ use windows::Win32::UI::Shell::{
     BHID_DataObject, ILCreateFromPathW, ILFree, SHCreateShellItemArrayFromIDLists, SHDoDragDrop,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{BOOL, HSTRING, w};
+use windows::core::{HSTRING, w};
 
 use super::print::{self, Chosen};
-use super::{Program, clipboard, spawn, title, turns};
+use super::{Program, clipboard, listed, spawn, title, turns};
 use crate::kept::Kept;
+use crate::places::Place;
 use crate::selftest::{PATIENCE, Printed, Sheet, Test, copies, pause};
 use crate::window::{App, Window};
 
@@ -65,21 +66,14 @@ pub fn run(folder: PathBuf) -> ExitCode {
 /// The windows on the screen that `list` goes through, with the names of their classes; the one in front
 /// first.
 fn shown(list: impl FnOnce(WNDENUMPROC, LPARAM)) -> Vec<(HWND, String)> {
-    unsafe extern "system" fn found(window: HWND, list: LPARAM) -> BOOL {
+    let class = |window| {
         let mut class = [0; 40];
-        // SAFETY: the list is the one below.
-        unsafe {
-            if IsWindowVisible(window).as_bool() {
-                let length = GetClassNameW(window, &mut class) as usize;
-                let class = String::from_utf16_lossy(&class[..length]);
-                (*(list.0 as *mut Vec<_>)).push((window, class));
-            }
-        }
-        true.into()
-    }
-    let mut there: Vec<(HWND, String)> = Vec::new();
-    list(Some(found), LPARAM((&raw mut there) as isize));
-    there
+        // SAFETY: with room for the name; so below.
+        let length = unsafe { GetClassNameW(window, &mut class) } as usize;
+        (window, String::from_utf16_lossy(&class[..length]))
+    };
+    let there = listed(list).into_iter().filter(|window| unsafe { IsWindowVisible(*window) }.as_bool());
+    there.map(class).collect()
 }
 
 /// The dialogs of Windows that are open.
@@ -270,6 +264,7 @@ fn named(name: &str) -> VIRTUAL_KEY {
         "Down" => VK_DOWN,
         "period" => VK_OEM_PERIOD,
         "comma" => VK_OEM_COMMA,
+        "equal" => VK_OEM_PLUS,
         _ if name.len() > 1 => {
             let number: Option<u16> = name.strip_prefix('F').and_then(|number| number.parse().ok());
             VIRTUAL_KEY(VK_F1.0 - 1 + number.expect("a key with a name that is known here"))
@@ -486,8 +481,8 @@ impl Test {
     }
 
     pub async fn resize(&self, window: &Window, width: i32, height: i32) {
-        window.resize(width, height);
-        self.becomes("a small window", (width, height, false), async || window.size()).await;
+        window.go(Place { at: None, size: (width, height), maximized: false });
+        self.becomes("a small window", (width, height), async || window.place().size).await;
     }
 
     /// Ends the page of a window as a fault in it would.
@@ -578,24 +573,23 @@ impl Test {
 
     /// On a screen with finer dots everything is as large as before, and sharper.
     async fn finer_screen(&self, window: &Rc<Window>) {
-        let (size, before) = (window.size(), enlarged(None));
+        let (size, before) = (window.place().size, enlarged(None));
         self.expect(
             screen(Some((1920, 1080))) && enlarged(Some(2)).is_some(),
             "a screen that shows all at 150 %",
         );
         self.page(window, "the page has its dots", "devicePixelRatio", json!(1.5)).await;
-        self.becomes("the window is as large as before", size, async || window.size()).await;
+        self.becomes("the window is as large as before", size, async || window.place().size).await;
         self.front(window).await;
         self.widths(window).await;
         self.press(&["ctrl+n"]).await;
         let second = self.newest(2).await;
         let (_, height) = self.app.system.room().unwrap_or_default();
-        self.becomes("and a new one has the room there is", (860, height, false), async || second.size())
+        self.becomes("and a new one has the room there is", (860, height), async || second.place().size)
             .await;
-        let mut place = RECT::default();
-        let _ = unsafe { GetWindowRect(second.hwnd, &mut place) };
-        let bottom = super::room().bottom;
-        self.expect(place.bottom <= bottom, &format!("above the taskbar: {} of {bottom}", place.bottom));
+        let (all, room) = (second.outline(), self.app.system.screens()[0].room);
+        let (last, bottom) = (all.y + all.height, room.y + room.height);
+        self.expect(last <= bottom, &format!("above the taskbar: {last} of {bottom}"));
         self.write("Finer").await;
         self.menu(&second, "File", "About WriteThen…").await;
         self.picture("finer-screen").await;
@@ -606,7 +600,7 @@ impl Test {
         self.windows(1).await;
         self.expect(enlarged(before).is_some() && screen(None), "the screen as it was");
         self.page(window, "the page has its dots again", "devicePixelRatio", json!(1)).await;
-        self.becomes("the window is as large as before", size, async || window.size()).await;
+        self.becomes("the window is as large as before", size, async || window.place().size).await;
         self.front(window).await;
     }
 
@@ -732,6 +726,8 @@ impl Test {
         self.mac_write(&window).await;
         self.printing(&window).await;
         self.preview(&window).await;
+        self.arranging(&window).await;
+        self.places(&window).await;
         self.appearance(&window).await;
         self.merging(&window).await;
         self.guide(&window).await;

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { pageTest } from "./page.mjs";
+import { asProgram } from "./menus.mjs";
+import { becomes, pageTest } from "./page.mjs";
+import { answers } from "./site.mjs";
 
 /** The items of a menu that are dimmed, and those that are ticked. */
 const read = async (tab, title) => {
@@ -70,5 +72,59 @@ pageTest("on a narrow window the document's name gives way before the menus take
       assert.ok(x >= 0 && x + across <= width, `${title} from ${x} to ${x + across} in ${width}`);
       await button.click();
     }
+  }
+});
+
+pageTest("in a program the View menu ends with the documents' windows", async (tab) => {
+  const { page } = tab;
+  const asked = await asProgram(tab);
+  const times = (what) => asked.filter((one) => one === what).length;
+  /** What the program is asked for when `action` is done. */
+  const told = async (action) => {
+    const request = page.waitForRequest((r) => /%22(raise|send-behind|clean-up)%22/.test(r.url()));
+    await action();
+    return JSON.parse(decodeURIComponent((await request).url().split("/host/")[1]));
+  };
+  const views = ["Header/Footer View", "Footnote View"];
+  assert.deepEqual(await read(tab, "View"), { off: [...views, "Send Window Behind"], ticked: ["Document View", "Untitled"] });
+  await tab.press("⌘=");
+  assert.equal(times("send-behind"), 0, "with one window its key does nothing either");
+
+  // Whatever a document is called, it is none of the commands.
+  const windows = [[3, "letter.wn"], [4, "Copy"], [9, "Untitled 2"]].map(([window, name]) => ({ window, name, front: window === 4 }));
+  const { windows: before } = answers;
+  answers.windows = { windows, cleanUp: true, sendBehind: true };
+  try {
+    assert.deepEqual(await read(tab, "View"), { off: views, ticked: ["Document View", "Copy"] });
+    assert.deepEqual(await told(() => tab.menu("View", "Untitled 2")), { ask: "raise", window: 9 });
+    assert.deepEqual(await told(() => tab.menu("View", "Copy")), { ask: "raise", window: 4 });
+    assert.deepEqual(await told(() => tab.press("⌘=")), { ask: "send-behind" });
+    await becomes("the others leave the program alone", async () => {
+      const count = times("windows");
+      await tab.press("⌘b", "⌘b");
+      return times("windows") - count;
+    }, 0);
+
+    await tab.menu("View", "Clean Up Windows…");
+    const buttons = tab.dialog.locator(".arrangements button");
+    assert.deepEqual(await buttons.evaluateAll((all) => all.map((b) => [b.title, b.querySelector("path + path") !== null])),
+      [["Each title above the next", true], ["On one place", false], ["Above each other", true], ["Beside each other", true], ["Small, in rows", true]]);
+    // The front window is drawn last, on the left; the other is as wide.
+    assert.deepEqual(await buttons.nth(3).locator("path").evaluateAll((all) => all.map((path) => {
+      const { x, y, width, height } = path.getBBox();
+      return [x, y, width, height];
+    })), [[22.5, 0.5, 20, 34], [0.5, 0.5, 20, 34]]);
+    await tab.press("Escape");
+    assert.equal(await tab.dialog.isVisible(), false);
+    assert.equal(times("clean-up"), 0, "Cancel");
+    await tab.menu("View", "Clean Up Windows…");
+    assert.deepEqual(await told(() => buttons.nth(3).click()), { ask: "clean-up", arrangement: 3 });
+    // With the keyboard.
+    await tab.menu("View", "Clean Up Windows…");
+    await buttons.first().focus();
+    await tab.press("ArrowRight");
+    assert.deepEqual(await told(() => tab.press("Enter")), { ask: "clean-up", arrangement: 1 });
+  } finally {
+    answers.windows = before;
   }
 });

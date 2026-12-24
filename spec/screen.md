@@ -158,7 +158,7 @@ Beyond 65535 points, from the 82nd page on, WriteNow opens a document in the rig
 
 A document of WriteNow 2.2 opens as far down as it was, with the insertion point at the start of the text (O2).
 
-WriteThen does the same, but for the window's size and place, which it leaves to the platform: WriteNow's documents were saved for screens of 512 or 640 points. With a selection that is nowhere the insertion point is at the start.
+WriteThen does the same, but for the window's size and place, which the applications keep by themselves: WriteNow's documents were saved for screens of 512 or 640 points. With a selection that is nowhere the insertion point is at the start.
 
 The core's `screen` module places lines and pages this way, and its session maps the lab's clicks through it: all keyboard, mouse and editing logs still replay to WriteNow's documents.
 
@@ -176,7 +176,7 @@ No window gets smaller than that: with five in the third or fourth arrangement f
 
 View ▸ Send Window Behind (⌘=) puts the front window behind all others, where it is, and the next one is in front; after three times with three windows the first is back (behind). With one window it is dimmed (single). The View menu lists the windows in the order they were made, whichever is in front.
 
-WriteThen: the Mac application has both, with the smallest size its windows have and whole titles in sight, and in the Window menu, where its list of the windows is.
+WriteThen: the applications have all three, with a larger smallest size and whole titles in sight, on the Mac in the Window menu. Wayland lets no program place its windows: there the two commands are dimmed.
 
 ## Scrolling (K4, K5)
 

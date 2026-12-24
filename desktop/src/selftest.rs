@@ -11,9 +11,11 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use writethen_core::arrangement::Arrangement;
 
 use crate::ask::base64;
-use crate::kept::Kept;
+use crate::kept::{Kept, PLACES};
+use crate::places::{Place, SIZE, SMALLEST, Screen};
 use crate::system::{self, clipboard};
 use crate::window::{App, Window};
 
@@ -754,6 +756,171 @@ impl Test {
         self.picture("preview").await;
         self.press(&["Return"]).await;
         self.page(window, "and back", "document.getElementById('preview').hidden", json!(true)).await;
+    }
+
+    /// The end of the View menu: the documents' windows, and what puts them elsewhere.
+    pub async fn arranging(&self, window: &Rc<Window>) {
+        self.press(&["ctrl+n"]).await;
+        let second = self.newest(2).await;
+        self.press(&["ctrl+n"]).await;
+        let third = self.newest(3).await;
+        self.page(&third, "new documents are counted", "document.title", json!("Untitled 2 – WriteThen"))
+            .await;
+        let system = &self.app.system;
+        let off = !system.places_windows();
+        let list = "[...document.querySelectorAll('#menus .open .items button')].slice(-5).map((b) =>
+            [b.firstChild.textContent, b.disabled, b.classList.contains('checked')])";
+        let listed = json!([
+            ["Clean Up Windows…", off, false],
+            ["Send Window Behind", off, false],
+            ["letter.wn", false, false],
+            ["Untitled", false, false],
+            ["Untitled 2", false, true],
+        ]);
+        self.open_menu(&third, "View").await;
+        self.page(&third, "the View menu lists the windows", list, listed).await;
+        self.picture("list-of-windows").await;
+        self.press(&["Escape"]).await;
+        self.menu(&third, "View", "letter.wn").await;
+        self.becomes("a window from the list comes to the front", true, async || window.is_active()).await;
+        if !off {
+            let order = async |what: &str, wanted: [&Rc<Window>; 3]| {
+                self.becomes(what, wanted.map(|window| window.title()).to_vec(), async || {
+                    system.stacked(self.app.windows()).iter().map(|window| window.title()).collect::<Vec<_>>()
+                })
+                .await;
+                self.becomes("the front one has the keyboard", true, async || wanted[0].is_active()).await;
+            };
+            order("it is in front of the others", [window, &third, &second]).await;
+            self.front(window).await;
+            self.press(&["ctrl+equal"]).await;
+            order("Send Window Behind", [&third, &second, window]).await;
+            self.front(&third).await;
+            self.menu(&third, "View", "Send Window Behind").await;
+            order("from the menu too", [&second, window, &third]).await;
+            self.front(&second).await;
+            self.press(&["ctrl+equal"]).await;
+            order("once more, and the first is back", [window, &third, &second]).await;
+            self.front(window).await;
+            // One that is maximized gets a place as well.
+            second.go(Place { maximized: true, ..second.place() });
+            self.becomes("a window is maximized", true, async || second.place().maximized).await;
+            // Windows puts such a window in front.
+            self.front(window).await;
+            let all = system.stacked(self.app.windows());
+            self.expect(all.len() == 3 && Rc::ptr_eq(&all[0], window), "three windows, the letter in front");
+            for (name, arrangement) in [
+                ("Each title above the next", Arrangement::Fanned),
+                ("Small, in rows", Arrangement::Small),
+                ("Beside each other", Arrangement::Beside),
+            ] {
+                self.menu(window, "View", "Clean Up Windows…").await;
+                self.page(
+                    window,
+                    "a dialog",
+                    "document.querySelectorAll('.arrangements button').length",
+                    json!(5),
+                )
+                .await;
+                self.picture("clean-up").await;
+                self.click(
+                    window,
+                    name,
+                    &format!("document.querySelector('.arrangements [title={}]')", json!(name)),
+                )
+                .await;
+                let Some(Screen { room, scale }) = system.screens().first().copied() else { return };
+                let smallest = (SMALLEST.0 * scale, SMALLEST.1 * scale);
+                let title = window.title_height();
+                let frames =
+                    arrangement.frames(&[660. * scale; 3], (room.width, room.height), smallest, title);
+                let wanted = frames.iter().map(|at| [room.x + at.x, room.y + at.y, at.width, at.height]);
+                let wanted: Vec<_> = wanted.map(|at| at.map(|length| length as i32)).collect();
+                self.becomes(name, wanted, async || {
+                    let places = all.iter().map(|window| window.outline());
+                    places.map(|at| [at.x, at.y, at.width, at.height].map(|length| length as i32)).collect()
+                })
+                .await;
+                let titles =
+                    |windows: &[Rc<Window>]| windows.iter().map(|one| one.title()).collect::<Vec<_>>();
+                self.becomes("in the same order", titles(&all), async || {
+                    titles(&system.stacked(self.app.windows()))
+                })
+                .await;
+                self.picture("cleaned-up").await;
+            }
+        }
+        for shown in [&third, &second] {
+            self.front(shown).await;
+            self.press(&["ctrl+w"]).await;
+        }
+        self.windows(1).await;
+        window.go(Place::of_size(SIZE, false, system.room()));
+        self.front(window).await;
+    }
+
+    /// The window of a file opens where it was, and as large.
+    pub async fn places(&self, window: &Rc<Window>) {
+        let file = self.folder.join("copy.wn");
+        let can = self.app.system.places_windows();
+        let place = |x, y| Place { at: can.then_some((x, y)), size: (700, 600), maximized: false };
+        let reopened = async || {
+            self.press(&["ctrl+w"]).await;
+            self.windows(1).await;
+            self.expect(self.app.show_path(file.clone()).is_ok(), "opened again");
+            self.newest(2).await
+        };
+        self.expect(self.app.show_path(file.clone()).is_ok(), "a file from the desktop");
+        let mut second = self.newest(2).await;
+        let kept = async || self.app.place_of(&file) == Some(second.place());
+        self.becomes("a place is kept as soon as there is a file", true, kept).await;
+        second.go(place(90, 70));
+        self.becomes("its window goes elsewhere", place(90, 70), async || second.place()).await;
+        // Not a little further each time.
+        for _ in 0..2 {
+            second = reopened().await;
+            self.becomes("the window is where it was", place(90, 70), async || second.place()).await;
+        }
+        second.go(place(130, 50));
+        let kept = async || self.app.place_of(&file);
+        self.becomes("its place is kept before it closes", Some(place(130, 50)), kept).await;
+        second.go(Place { maximized: true, ..place(130, 50) });
+        self.becomes("maximized", true, async || second.place().maximized).await;
+        second = reopened().await;
+        self.becomes("it is so again", true, async || second.place().maximized).await;
+        second.restore().await;
+        self.becomes("and knows where it was", place(130, 50), async || second.place()).await;
+        self.press(&["ctrl+w"]).await;
+        self.windows(1).await;
+        // A window without a document takes the file, and goes there.
+        self.front(window).await;
+        self.press(&["ctrl+n"]).await;
+        second = self.newest(2).await;
+        self.press(&["ctrl+o"]).await;
+        self.choose(&file).await;
+        self.page(&second, "it has the file", "document.title", json!("copy.wn – WriteThen")).await;
+        self.becomes("and its place", place(130, 50), async || second.place()).await;
+        if can {
+            // The screen it was on is not there any more.
+            second.go(place(130, 50));
+            self.press(&["ctrl+w"]).await;
+            self.windows(1).await;
+            let kept = self.app.kept.get(PLACES).unwrap_or_default().replace("[130,50]", "[9000,50]");
+            self.app.kept.set(PLACES, Some(&kept)).unwrap();
+            self.expect(self.app.show_path(file.clone()).is_ok(), "opened on another screen");
+            second = self.newest(2).await;
+            let room = self.app.system.screens()[0].room;
+            self.becomes("it is on the screen", true, async || {
+                let at = second.outline();
+                at.x > room.x && at.x + at.width <= room.x + room.width + 20.
+            })
+            .await;
+        }
+        self.press(&["ctrl+w"]).await;
+        self.windows(1).await;
+        // The next new window is as large as the last one, for the steps after this as large as usual.
+        self.app.keep_size(Place { at: None, size: SIZE, maximized: false });
+        self.front(window).await;
     }
 
     pub async fn appearance(&self, window: &Window) {

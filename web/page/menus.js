@@ -37,6 +37,14 @@ function zoomItems() {
   ];
 }
 
+/** The end of the View menu in a program that gives each document a window; `window` keeps an item apart from the
+    commands, whatever its document is called. */
+const windowItems = ({ windows, cleanUp, sendBehind }) => [
+  LINE, { ...named("Clean Up Windows…", "cleanUp"), off: !cleanUp },
+  { ...named("Send Window Behind", "sendBehind", "alt+="), off: !sendBehind }, LINE,
+  ...windows.map(({ window, name, front }) => ({ label: name, window, checked: front, run: (c) => c.raise(window) })),
+];
+
 // `off` dims an item; those the core dims as things are (`dimmed_json`) need not say so.
 const MENUS = {
   File: (s) => [
@@ -140,6 +148,7 @@ const MENUS = {
       call(s.call("graphics_hidden", 1) ? "Show Graphics" : "Hide Graphics", "graphics_hidden", 0), LINE,
       call("Go to Selection", "go_to_selection"), named("Go to Page…", "goToPage", "alt+shift+g"), LINE,
       ...zoomItems(),
+      ...(host ? windowItems(host.windows()) : []),
     ];
   },
   // WriteThen's own.
@@ -157,6 +166,7 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
     const shift = parts.includes("shift");
     return mac ? `${shift ? "⇧" : ""}⌘${last}` : `Ctrl+${shift ? "Shift+" : ""}${last}`;
   };
+  const isOff = (item, dimmed) => item.off || (item.window === undefined && dimmed.includes(item.label));
   const titles = [];
   const isOpen = () => bar.querySelector(".open");
   const close = () => titles.forEach((title) => {
@@ -171,7 +181,7 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
       label.style.font = cssFont(item.font, 16, 0);
       Object.assign(label.style, { fontSize: "inherit", lineHeight: "inherit" });
     }
-    const button = Object.assign(document.createElement("button"), { disabled: !!(off || item.off), tabIndex: -1 });
+    const button = Object.assign(document.createElement("button"), { disabled: !!off, tabIndex: -1 });
     button.append(label);
     button.role = item.checked === undefined ? "menuitem" : item.toggles ? "menuitemcheckbox" : "menuitemradio";
     if (item.checked !== undefined) button.ariaChecked = !!item.checked;
@@ -204,7 +214,7 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
         place = Object.assign(document.createElement("div"), { role: "group", ariaLabel: item.heading });
         place.append(Object.assign(document.createElement("h2"), { textContent: item.heading, ariaHidden: "true" }));
         list.append(place);
-      } else place.append(entry(item, off || dimmed.includes(item.label), () => open(menu, items)));
+      } else place.append(entry(item, off || isOff(item, dimmed), () => open(menu, items)));
     }
     menu.classList.add("open");
     // The last ones would go over the edge of a narrow window.
@@ -287,9 +297,12 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
   document.addEventListener("keydown", (e) => e.key === "Escape" && close());
   const enter = () => goTo(titles.find((title) => title.tabIndex === 0));
   const isDimmed = (k) => {
-    const dimmed = session().json("dimmed_json");
-    const item = Object.values(MENUS).flatMap((items) => items(session())).find((i) => i?.key === k);
-    return !!item && (item.off || dimmed.includes(item.label));
+    // One menu at a time: the program has to be asked for the end of View.
+    for (const items of Object.values(MENUS)) {
+      const item = items(session()).find((i) => i?.key === k);
+      if (item) return !!isOff(item, session().json("dimmed_json"));
+    }
+    return false;
   };
   return { enter, isDimmed };
 }

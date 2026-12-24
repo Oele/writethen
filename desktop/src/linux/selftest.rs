@@ -333,6 +333,8 @@ impl Test {
         self.app.system.printing.unasked.set(Path::new("/.flatpak-info").exists());
         self.printing(&window).await;
         self.preview(&window).await;
+        self.arranging(&window).await;
+        self.places(&window).await;
         self.appearance(&window).await;
         self.merging(&window).await;
         self.guide(&window).await;

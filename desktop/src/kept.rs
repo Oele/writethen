@@ -1,6 +1,6 @@
 //! What WriteThen keeps for the next time, in the folders the system gives programs for it: the
 //! preferences, the default document, the user's words, where Classic's window is and how large the pages show,
-//! by the names the page has for them, and the size of the window.
+//! by the names the page has for them, and the places of the windows.
 
 use std::path::PathBuf;
 use std::{fs, io};
@@ -22,7 +22,9 @@ pub const AT_START: [&str; 5] = [
     "writethen.default-document",
     "writethen.learned",
 ];
+/// The size of the last window, and the places of the files' windows.
 pub const WINDOW: &str = "window";
+pub const PLACES: &str = "places";
 
 impl Kept {
     pub fn new() -> Self {
@@ -51,6 +53,7 @@ impl Kept {
             "writethen.window" => self.state.join("classic-window.json"),
             "writethen.zoom" => self.state.join("zoom.json"),
             WINDOW => self.state.join("window.json"),
+            PLACES => self.state.join("places.json"),
             _ => return None,
         })
     }

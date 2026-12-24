@@ -10,11 +10,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
+use writethen_core::arrangement::Arrangement;
 
 use crate::ask::{Answer, Ask, CHANGED, parse};
 use crate::files::{Files, Stamp, beside, name, replace, why};
-use crate::kept::{AT_START, Kept, WINDOW};
+use crate::kept::{AT_START, Kept};
 use crate::page::{self, Response};
+use crate::places::Place;
 use crate::recover::{About, Copies, Copy, Original};
 use crate::system::{self, Frame, Program, clipboard, dialogs};
 
@@ -23,6 +25,8 @@ pub struct App {
     /// What it has of the system.
     pub system: Program,
     windows: RefCell<Vec<Rc<Window>>>,
+    /// How many windows there have been.
+    made: Cell<usize>,
     files: RefCell<Files>,
     pub kept: Kept,
     copies: Copies,
@@ -44,12 +48,18 @@ pub struct Window {
     pub app: Rc<App>,
     /// The window as the system has it, with the page in it.
     frame: Frame,
+    /// How many windows were made before it.
+    pub number: usize,
+    /// It has moved a moment ago.
+    pub moving: Cell<bool>,
     /// It has the guide, and no document.
     pub guide: bool,
     /// The page is there: from now on nothing else may take a document's place.
     loaded: Cell<bool>,
     /// What it was opened for.
     opened: Cell<Option<usize>>,
+    /// It was made for a new document, and may take a file in its place.
+    new: bool,
     own: RefCell<Option<Own>>,
     /// The copy that is kept of its document while that is not saved.
     copy: RefCell<Option<Arc<Copy>>>,
@@ -73,7 +83,6 @@ impl Deref for Window {
 
 /// How long the page may take to hear that its window is to close.
 const PATIENCE: Duration = Duration::from_secs(5);
-pub const SIZE: (i32, i32) = (860, 1000);
 const GUIDE: (i32, i32) = (960, 800);
 /// Notes what goes wrong in the page, for the self-test.
 const FAULTS: &str = "window.faults = []; addEventListener('error', (e) => faults.push(`${e.message} ${e.filename}:${e.lineno}`));
@@ -84,6 +93,7 @@ impl App {
         let app = Rc::new(Self {
             system,
             windows: RefCell::default(),
+            made: Cell::default(),
             files: RefCell::default(),
             copies: Copies::new(kept.unsaved()),
             kept,
@@ -127,7 +137,10 @@ impl App {
     fn show_guide(self: &Rc<Self>) {
         match self.windows().into_iter().find(|window| window.guide) {
             Some(window) => window.present(),
-            None => Window::make(self, "WriteThen Guide", self.fitting(GUIDE, false), true, None, None),
+            None => {
+                let place = Place::of_size(GUIDE, false, self.system.room());
+                Window::make(self, "WriteThen Guide", place, true, None, None);
+            }
         }
     }
 
@@ -201,57 +214,50 @@ impl App {
             Answer::Refused(status, why) => Response::told(status, why),
         }
     }
-
-    /// The size of a new window: as the last one was left, but no larger than the screen.
-    fn size(&self) -> (i32, i32, bool) {
-        let kept: Option<(i32, i32, bool)> =
-            self.kept.get(WINDOW).and_then(|text| serde_json::from_str(&text).ok());
-        let (width, height, maximized) = kept.unwrap_or((SIZE.0, SIZE.1, false));
-        self.fitting((width, height), maximized)
-    }
-
-    fn fitting(&self, (width, height): (i32, i32), maximized: bool) -> (i32, i32, bool) {
-        let (across, down) = self.system.room().unwrap_or((width, height));
-        (width.clamp(400, across.max(400)), height.clamp(300, down.max(300)), maximized)
-    }
-
-    fn keep_size(&self, size: (i32, i32, bool)) {
-        if let Err(error) = self.kept.set(WINDOW, Some(&json!(size).to_string())) {
-            eprintln!("writethen: the window's size is not kept: {}", why(&error));
-        }
-    }
 }
 
 impl Window {
     fn open(app: &Rc<App>, opened: Option<usize>, copy: Option<Arc<Copy>>) {
-        // Until the page is there. The file of a copy has a name that says nothing.
-        let title = match &copy {
-            Some(copy) => copy.about().map(|about| about.name),
-            None => opened.and_then(|file| app.files.borrow().path(file).map(name)),
+        // The title is there before the page. The file of a copy has a name that says nothing.
+        let (title, file) = match &copy {
+            Some(copy) => copy.about().map_or((None, None), |about| {
+                let file = about.file.and_then(|file| file.path());
+                (Some(about.name), file)
+            }),
+            None => {
+                let file = opened.and_then(|file| app.files.borrow().path(file).map(Path::to_owned));
+                (file.as_deref().map(name), file)
+            }
         };
-        Self::make(app, title.as_deref().unwrap_or("WriteThen"), app.size(), false, opened, copy);
+        let title = title.unwrap_or_else(|| format!("{} – WriteThen", app.untitled()));
+        let place = file.and_then(|file| app.place_of(&file)).unwrap_or_else(|| app.usual_place());
+        Self::make(app, &title, place, false, opened, copy);
     }
 
     fn make(
         app: &Rc<App>,
         title: &str,
-        size: (i32, i32, bool),
+        place: Place,
         guide: bool,
         opened: Option<usize>,
         copy: Option<Arc<Copy>>,
     ) {
         let kept: Map<String, Value> =
             AT_START.iter().filter_map(|name| Some(((*name).into(), app.kept.get(name)?.into()))).collect();
-        let mut start = format!("window.writethenHost = {};", json!({ "kept": kept }));
+        let told = json!({ "kept": kept, "untitled": app.untitled() });
+        let mut start = format!("window.writethenHost = {told};");
         if app.trial {
             start.push_str(FAULTS);
         }
         let window = Rc::new(Self {
             app: app.clone(),
-            frame: Frame::new(app, title, size, &start),
+            frame: Frame::new(app, title, place, &start),
+            number: app.made.replace(app.made.get() + 1),
+            moving: Cell::new(false),
             guide,
             loaded: Cell::new(false),
             opened: Cell::new(opened),
+            new: opened.is_none(),
             own: RefCell::default(),
             back: Cell::new(copy.is_some()),
             copy: RefCell::new(copy),
@@ -344,12 +350,22 @@ impl Window {
             return;
         }
         if !self.guide {
-            self.app.keep_size(self.size());
+            self.app.keep_size(self.place());
+            self.keep_place();
         }
         self.app.windows.borrow_mut().retain(|window| !std::ptr::eq(&**window, self));
         self.app.hold();
         // `gone` is set and `windows` lacks it, so nothing goes on with it.
         self.frame.destroy();
+    }
+
+    pub fn is_gone(&self) -> bool {
+        self.gone.get()
+    }
+
+    /// The document's file.
+    pub fn file(&self) -> Option<PathBuf> {
+        self.own.borrow().as_ref().map(|own| own.path.clone())
     }
 
     fn given(&self, path: PathBuf) -> Answer {
@@ -373,11 +389,13 @@ impl Window {
     }
 
     /// Makes a file the window's document, as it was when it was read or written.
-    fn adopt(&self, own: Option<Own>) {
+    fn adopt(self: &Rc<Self>, own: Option<Own>) {
         if let Some(own) = own.as_ref().filter(|_| !self.app.trial) {
             system::was_opened(&own.path);
         }
         *self.own.borrow_mut() = own;
+        // The window's place is kept for this file from now on.
+        self.moved();
     }
 
     /// The document of a copy has its file again if nobody has changed that since.
@@ -492,8 +510,30 @@ impl Window {
                 app.show_guide();
                 Answer::Nothing
             }
+            Ask::Windows => Answer::Json(self.listed()),
+            Ask::Raise { window } => {
+                if let Some(window) = app.windows().iter().find(|other| other.number == window) {
+                    window.present();
+                }
+                Answer::Nothing
+            }
+            Ask::SendBehind => {
+                self.send_behind();
+                Answer::Nothing
+            }
+            Ask::CleanUp { arrangement } => {
+                if let Some(arrangement) = Arrangement::ALL.get(arrangement) {
+                    self.arrange(*arrangement).await;
+                }
+                Answer::Nothing
+            }
             Ask::Adopt { file } => {
                 let read = file.and_then(|file| app.files.borrow().read_as(file));
+                if let Some(place) =
+                    read.as_ref().filter(|_| self.new).and_then(|(path, _)| app.place_of(path))
+                {
+                    self.go(place);
+                }
                 self.adopt(read.map(|(path, stamp)| Own { path, stamp }));
                 Answer::Nothing
             }

@@ -52,7 +52,7 @@ export async function macCommands() {
 }
 
 /** The Mac's own that have a key: Menus.swift has them so, and the self-test says whether it is right. */
-const MAC_KEYS = [["Settings…", "⌘,"], ["Send Window Behind", "⌘="]];
+const MAC_KEYS = [["Settings…", "⌘,"]];
 
 /** What an item is called that has the last step's name in it. */
 export const plain = (label) => label.replace(/^(Can't )?Undo.*|^Redo.*/, "Undo");

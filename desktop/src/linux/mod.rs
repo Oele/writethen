@@ -22,10 +22,12 @@ use webkit2gtk::{
     UserContentManager, UserContentManagerExt, UserScript, UserScriptInjectionTime, WebContext,
     WebContextExt, WebView, WebViewExt,
 };
+use writethen_core::view::Rect;
 
 use crate::kept::Kept;
 use crate::page::{self, Response};
-use crate::window::{App, SIZE, Window};
+use crate::places::{Place, Screen};
+use crate::window::{App, Window};
 
 pub mod clipboard;
 pub mod dialogs;
@@ -202,6 +204,32 @@ impl Program {
         Some((room.width(), room.height()))
     }
 
+    /// The same of every screen.
+    pub fn screens(&self) -> Vec<Screen> {
+        let Some(display) = gdk::Display::default() else { return Vec::new() };
+        let monitors = (0..display.n_monitors()).filter_map(|number| display.monitor(number));
+        monitors.map(|monitor| Screen { room: rect(monitor.workarea()), scale: 1. }).collect()
+    }
+
+    /// Whether a program may say where its windows are. Under Wayland nobody may but the desktop itself.
+    pub fn places_windows(&self) -> bool {
+        on_x11()
+    }
+
+    /// The windows from front to back, but for those that are minimized or on another workspace.
+    pub fn stacked(&self, windows: Vec<Rc<Window>>) -> Vec<Rc<Window>> {
+        let stack = gdk::Screen::default().map(|screen| screen.window_stack()).unwrap_or_default();
+        let front = stack.last().and_then(workspace);
+        let there = |shown: &gdk::Window| {
+            !shown.state().contains(gdk::WindowState::ICONIFIED)
+                && [front, Some(EVERYWHERE)].contains(&workspace(shown))
+        };
+        let own = |shown: &gdk::Window| {
+            windows.iter().find(|window| window.gtk.window().as_ref() == Some(shown)).cloned()
+        };
+        stack.iter().rev().filter(|shown| there(shown)).filter_map(own).collect()
+    }
+
     /// Asks the desktop not to log out while there is a window with changes, or no longer. GNOME and its
     /// relatives then say so to the user; Xfce does not look at it.
     pub fn hold(&self, changed: Option<&Window>) {
@@ -225,6 +253,20 @@ impl Program {
     pub async fn dragged(&self) -> Vec<PathBuf> {
         self.dragged.take()
     }
+}
+
+fn rect(at: gdk::Rectangle) -> Rect {
+    let [x, y, width, height] = [at.x(), at.y(), at.width(), at.height()].map(f64::from);
+    Rect { x, y, width, height }
+}
+
+/// What the workspace of a window is called that is on all of them.
+const EVERYWHERE: u32 = !0;
+/// The workspace a window is on.
+fn workspace(window: &gdk::Window) -> Option<u32> {
+    let name = gdk::Atom::intern("_NET_WM_DESKTOP");
+    let (_, _, number) = gdk::property_get(window, &name, &gdk::Atom::intern("CARDINAL"), 0, 4, 0)?;
+    Some(u32::from_ne_bytes(number.get(..4)?.try_into().ok()?))
 }
 
 /// Answers the page: with a file of its own, or with what the program does for it.
@@ -289,23 +331,26 @@ fn settings() -> webkit2gtk::Settings {
     settings
 }
 
+/// Only there may a program say, or know, where its windows are.
+fn on_x11() -> bool {
+    gdk::Display::default().is_some_and(|display| display.backend().is_x11())
+}
+
 /// A window with the page in it.
 pub struct Frame {
     pub gtk: gtk::ApplicationWindow,
     pub web: WebView,
+    /// Its place while it was not maximized, which GTK does not tell afterwards.
+    normal: Cell<Place>,
 }
 
 impl Frame {
     /// One that does not show yet. `script` runs before the page's own.
-    pub fn new(app: &App, title: &str, (width, height, maximized): (i32, i32, bool), script: &str) -> Self {
+    pub fn new(app: &App, title: &str, place: Place, script: &str) -> Self {
         let gtk = gtk::ApplicationWindow::new(&app.system.gtk);
         // Each window waits for its own dialogs only.
         gtk::WindowGroup::new().add_window(&gtk);
         gtk.set_title(title);
-        gtk.set_default_size(width, height);
-        if maximized {
-            gtk.maximize();
-        }
         let scripts = UserContentManager::new();
         scripts.add_script(&UserScript::new(
             script,
@@ -320,7 +365,9 @@ impl Frame {
             .settings(&settings())
             .build();
         gtk.add(&web);
-        Self { gtk, web }
+        let frame = Self { gtk, web, normal: Cell::new(place) };
+        frame.go(place);
+        frame
     }
 
     /// Shows it, with the page.
@@ -328,6 +375,9 @@ impl Frame {
         connect(window);
         window.web.load_uri(&window.home());
         window.gtk.show_all();
+        if window.normal.get().maximized {
+            window.gtk.maximize();
+        }
         window.web.grab_focus();
     }
 
@@ -345,10 +395,73 @@ impl Frame {
         self.gtk.title().unwrap_or_default().into()
     }
 
-    /// The size it has, or goes back to if it is maximized; GTK does not tell that one.
-    pub fn size(&self) -> (i32, i32, bool) {
-        let ((width, height), maximized) = (self.gtk.size(), self.gtk.is_maximized());
-        if maximized { (SIZE.0, SIZE.1, true) } else { (width, height, false) }
+    /// Puts it somewhere, as far as that is a program's to say.
+    pub fn go(&self, place: Place) {
+        self.normal.set(place);
+        self.gtk.unmaximize();
+        if let Some((x, y)) = place.at {
+            self.gtk.move_(x, y);
+        }
+        self.gtk.resize(place.size.0, place.size.1);
+        // One that comes up maximized under X11 would not know this place: it is made so when it shows.
+        if place.maximized && (self.gtk.is_visible() || !on_x11()) {
+            self.gtk.maximize();
+        }
+    }
+
+    /// Where it is, or goes back to if it is maximized.
+    pub fn place(&self) -> Place {
+        if self.gtk.is_maximized() {
+            return Place { maximized: true, ..self.normal.get() };
+        }
+        Place { at: on_x11().then(|| self.gtk.position()), size: self.gtk.size(), maximized: false }
+    }
+
+    /// It rests where it is. Only then is that a place to go back to: X11 tells where a window is before it
+    /// tells that it is maximized.
+    pub fn rests(&self) {
+        self.normal.set(self.place());
+    }
+
+    /// All of it, with its title, in the dots of the screen.
+    pub fn outline(&self) -> Rect {
+        self.gtk
+            .window()
+            .map(|window| window.frame_extents())
+            .map_or(Rect { x: 0., y: 0., width: 0., height: 0. }, rect)
+    }
+
+    pub fn title_height(&self) -> f64 {
+        self.gtk.window().map_or(0., |window| f64::from(window.origin().2) - self.outline().y)
+    }
+
+    /// Lets it be maximized no more.
+    pub async fn restore(&self) {
+        self.gtk.unmaximize();
+        // The desktop does it, and tells when it is done.
+        for _ in 0..100 {
+            if !self.gtk.is_maximized() {
+                break;
+            }
+            pause(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// Gives it a place on the screen, title and all.
+    pub fn put(&self, outline: Rect) {
+        let (frame, (width, height)) = (self.outline(), self.gtk.size());
+        self.gtk.move_(outline.x as i32, outline.y as i32);
+        self.gtk.resize(
+            (outline.width as i32 - (frame.width as i32 - width)).max(1),
+            (outline.height as i32 - (frame.height as i32 - height)).max(1),
+        );
+    }
+
+    /// Puts it behind another.
+    pub fn go_behind(&self, other: &Window) {
+        if let (Some(own), Some(other)) = (self.gtk.window(), other.gtk.window()) {
+            own.restack(Some(&other), false);
+        }
     }
 
     /// Takes it away. Nothing may go on with it after that.
@@ -397,6 +510,11 @@ fn connect(window: &Rc<Window>) {
             drop(window.run(script).await);
         });
         glib::Propagation::Stop
+    });
+    let this = Rc::downgrade(window);
+    window.gtk.connect_configure_event(move |_, _| {
+        this.upgrade().inspect(Window::moved);
+        false
     });
     let gtk = window.gtk.downgrade();
     window.web.connect_title_notify(move |web| {

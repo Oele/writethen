@@ -971,6 +971,7 @@ dependencies = [
  "windows",
  "windows-numerics",
  "winresource",
+ "writethen-core",
 ]
 
 [[package]]

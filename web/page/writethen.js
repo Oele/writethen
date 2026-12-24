@@ -5,13 +5,13 @@ import { ZOOMS, buildDesk } from "./desk.js";
 import { drawView, handlesOf } from "./draw.js";
 import {
   TYPES, aboutDialog, alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, dismiss, focusText,
-  focusTextAgain, lineDialog, pageDialog, pageSetupDialog, pickFile, preferencesDialog, saveDialog, sizeDialog, tableDialog,
+  focusTextAgain, lineDialog, pageDialog, pageSetupDialog, pickFile, preferencesDialog, saveDialog, sizeDialog, tableDialog, windowsDialog,
 } from "./dialogs.js";
 import { buildClipboard } from "./clipboard.js";
 import { newDocument, saveAsDefault } from "./default.js";
 import { buildFind } from "./find.js";
 import { findOthers } from "./fonts.js";
-import { Unreadable, contents, host } from "./host.js";
+import { UNTITLED, Unreadable, contents, host } from "./host.js";
 import { buildMenus } from "./menus.js";
 import { buildMerging } from "./merge.js";
 import { givePngs, pngOf } from "./png.js";
@@ -34,7 +34,7 @@ const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
 let session = newDocument(Session);
 applyPreferences(session);
-let name = "Untitled";
+let name = UNTITLED;
 let named = false; // whether Save knows what to call it
 let unsaved = false; // whether it is one that was made elsewhere and has never been saved
 let toldChanged = false; // whether the program round the page knows of changes that are not saved
@@ -519,7 +519,7 @@ function tellChanges() {
   if (host && changed() !== toldChanged) host.changed((toldChanged = changed()));
 }
 /** Whether another document can come in the place of this one, which is new and empty. */
-const untouched = () => !named && !changed() && name === "Untitled";
+const untouched = () => !named && !changed() && name === UNTITLED;
 /** WriteNow's question before a changed document goes; false for Cancel. */
 async function leave() {
   if (!changed()) return true;
@@ -604,7 +604,7 @@ async function bringBack(copy, trying) {
   const message = `“${name}” was brought back as it was ${moment(copy.when)}, before it could be saved.`
     + (copy.moved ? " Its file is not what it was: Save asks for a name." : "");
   if ((await alertBox(message, ["OK", "Discard"])) !== "Discard") return true;
-  put(newDocument(Session), "Untitled", null);
+  put(newDocument(Session), UNTITLED, null);
   return false;
 }
 // A file dropped on the window: a picture goes in the text, another file opens.
@@ -905,6 +905,8 @@ const commands = {
 if (host) Object.assign(commands, {
   "alt+x": commands.cut, "alt+c": commands.copy, "alt+v": commands.paste, "alt+n": commands.new,
   close, "alt+w": close, quit: host.quit, "alt+q": host.quit,
+  raise: host.raise, sendBehind: host.sendBehind, "alt+=": host.sendBehind,
+  cleanUp: () => windowsDialog(Session.arrangement).then((arrangement) => arrangement !== null && host.cleanUp(arrangement)),
 });
 // The guide's key works everywhere, also in a panel or a dialog. No style can have F1.
 window.addEventListener("keydown", (e) => {

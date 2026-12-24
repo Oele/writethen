@@ -294,6 +294,22 @@ export async function preferencesDialog(now) {
   return answer === "OK" ? { straight, centimetres, classic, thick, drop: !keep.checked, plainFonts: !fonts.checked } : null;
 }
 
+/** Clean Up Windows…: one of the five arrangements, by its number. `frames` gives the places of windows in one
+    (Session.arrangement), here of a few small ones; the front one is drawn last. */
+export async function windowsDialog(frames) {
+  const arrangements = [["Each title above the next", 4], ["On one place", 1], ["Above each other", 2], ["Beside each other", 2], ["Small, in rows", 4]];
+  const picture = (n, count) => {
+    const windows = frames(n, Array(count).fill(45), { width: 45, height: 36, smallestWidth: 18, smallestHeight: 18, title: 5 });
+    const drawn = windows.reverse().map(({ x, y, width, height }) =>
+      `<path d="M${x + 0.5} ${y + 0.5}h${width - 2}v${height - 2}h${2 - width}zm0 4h${width - 2}"/>`);
+    return `<svg viewBox="0 0 45 36">${drawn.join("")}</svg>`;
+  };
+  const row = element("div", { className: "arrangements" }, ...arrangements.map(([title, count], value) =>
+    element("button", { value, title, ariaLabel: title, innerHTML: picture(value, count) })));
+  const answer = await show("Clean Up Windows", [arrows(row)], ["Cancel"]);
+  return answer === "Cancel" ? null : +answer;
+}
+
 /** Change Case…: 0 Capitalize Words, 1 Lowercase, 2 Uppercase. */
 export async function caseDialog() {
   const cases = ["Capitalize Words", "Lowercase", "Uppercase"];

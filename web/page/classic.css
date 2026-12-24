@@ -154,6 +154,10 @@ html[data-appearance=classic] {
   input:not([type=checkbox], [type=radio]):focus-visible { outline: 1px solid; }
   .swatches button { border-color: #000; }
   .formats button, .lines button { border-radius: 0; }
+  /* The pictures are all there is of these. */
+  .arrangements button { border: 0; border-radius: 0; background: none; }
+  .arrangements button:active { filter: invert(1); }
+  .arrangements svg { shape-rendering: crispEdges; }
 
   /* Print Preview. */
   #preview { background: var(--grey); }
