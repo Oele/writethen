@@ -15,7 +15,8 @@ WriteThen is an open-source word processor that aims to behave like **WriteNow**
 
 - **In the browser:** <https://oele.github.io/writethen/>. The page works in the browser alone: documents are opened from and saved to your computer, and nothing is sent anywhere. It also works without a network once it has been open.
 - **On Linux** (Ubuntu 22.04, Debian 12 and later, and what is made from them): `WriteThen-amd64.deb` from [the preview release](https://github.com/Oele/writethen/releases/tag/preview). Open it with the software centre, or install it with `sudo apt install ./WriteThen-amd64.deb`. It asks for no network.
-- **On Windows, a Chromebook or another Linux:** open the page in Chrome or Edge and install it with the button in the address bar. It then has a window of its own and opens `.wn`, `.rtf` and text files.
+- **On another Linux** that has Flatpak: `WriteThen.flatpak` from the same release. Install it with `flatpak install ./WriteThen.flatpak`, which gets GNOME's libraries from Flathub if they are not there yet. It has no network either, and sees no files but those you choose, open or drop.
+- **On Windows or a Chromebook:** open the page in Chrome or Edge and install it with the button in the address bar. It then has a window of its own and opens `.wn`, `.rtf` and text files.
 - **On a Mac** (macOS 13 or later): [the preview release](https://github.com/Oele/writethen/releases/tag/preview). It has no Apple developer signature yet, so open it once and then choose Open Anyway in System Settings, Privacy & Security.
 
 All of them follow every change that passes the tests. They are early versions: keep copies of documents you care about.
@@ -36,7 +37,7 @@ npm install --prefix ~/playwright playwright-core@1.59.1
 WRITETHEN_PLAYWRIGHT=~/playwright/node_modules/playwright-core web/test.sh
 ```
 
-`desktop/test.sh` types and clicks through the Linux application on a screen that nobody sees; its first lines say what it needs.
+`desktop/test.sh` types and clicks through the Linux application on a screen that nobody sees; its first lines say what it needs. `desktop/flatpak.sh` makes the Flatpak of the package, and `desktop/flatpak-test.sh` tries that out.
 
 GitHub runs all of them for every change, and publishes only what passes.
 

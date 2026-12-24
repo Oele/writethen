@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gtk::prelude::*;
-use gtk::{gio, glib};
+use gtk::{gdk, gio, glib};
 use javascriptcore::ValueExt;
 use serde_json::{Value, json};
 use soup::{MessageHeaders, MessageHeadersType};
@@ -26,7 +26,7 @@ use crate::files::{Files, Stamp, beside, name, replace, why};
 use crate::kept::{AT_START, Kept, WINDOW};
 use crate::print::Printing;
 use crate::recover::{About, Copies, Copy, Original};
-use crate::{clipboard, dialogs, page};
+use crate::{clipboard, dialogs, page, portal};
 
 /// The program: what its windows share.
 pub struct App {
@@ -149,10 +149,9 @@ impl App {
 
     /// The window whose document this file is.
     fn in_use(&self, path: &Path) -> Option<Rc<Window>> {
-        let there = Stamp::of(path)?;
-        let own =
-            |window: &Rc<Window>| window.own.borrow().as_ref().is_some_and(|own| there.same_file(&own.path));
-        self.windows().into_iter().find(own)
+        let (there, real) = (Stamp::of(path)?, portal::real(path));
+        let same = |own: &Own| there.same_file(&own.path) || portal::real(&own.path) == real;
+        self.windows().into_iter().find(|window| window.own.borrow().as_ref().is_some_and(same))
     }
 
     /// Asks the desktop not to log out while a document has changes that are not saved. GNOME and its
@@ -368,12 +367,24 @@ impl Window {
             }
         });
         // The page is told of a drop, but not where the files are.
-        let this = Rc::downgrade(self);
-        self.web.connect_drag_data_received(move |_, _, _, _, data, _, _| {
+        let app = Rc::downgrade(&self.app);
+        let keep = move |data: &gtk::SelectionData| {
+            let files =
+                data.uris().iter().filter_map(|uri| Some(glib::filename_from_uri(uri).ok()?.0)).collect();
+            app.upgrade().inspect(|app| *app.dragged.borrow_mut() = files);
+        };
+        // Neither the page's widget, which counts what it asked for, nor the window, which would finish
+        // the drag: GTK lets it take the tabs of a notebook.
+        let hidden = gtk::Invisible::new();
+        let real = keep.clone();
+        hidden.connect_drag_data_received(move |_, _, _, _, data, _, _| real(data));
+        self.web.connect_drag_data_received(move |_, drag, _, _, data, _, time| {
             // It comes once for each form that WebKit asks for.
-            if let Some(window) = this.upgrade().filter(|_| data.target().name() == "text/uri-list") {
-                *window.app.dragged.borrow_mut() =
-                    data.uris().iter().filter_map(|uri| Some(glib::filename_from_uri(uri).ok()?.0)).collect();
+            if data.target().name() == "text/uri-list" {
+                keep(data);
+                if portal::needed() && drag.list_targets().iter().any(|one| one.name() == portal::DRAGGED) {
+                    hidden.drag_get_data(drag, &gdk::Atom::intern(portal::DRAGGED), time);
+                }
             }
         });
         // Its own menu would load the page anew and lose the document; in a field it is of use.
@@ -499,7 +510,7 @@ impl Window {
 
     /// Makes a file the window's document, as it was when it was read or written.
     fn adopt(&self, own: Option<Own>) {
-        if let Some(own) = own.as_ref().filter(|_| !self.app.trial)
+        if let Some(own) = own.as_ref().filter(|_| !self.app.trial && !portal::needed())
             && let (Ok(uri), Some(recent)) =
                 (glib::filename_to_uri(&own.path, None), gtk::RecentManager::default())
         {
@@ -591,7 +602,22 @@ impl Window {
                 found.map_or(Answer::Nothing, |path| self.given(path))
             }
             Ask::Dropped => {
-                let given = app.dragged.take().into_iter().filter(|path| path.is_file()).map(|path| {
+                let (there, hidden): (Vec<_>, Vec<_>) = app
+                    .dragged
+                    .take()
+                    .into_iter()
+                    .filter(|path| !path.is_dir())
+                    .partition(|path| path.is_file());
+                if let Some(path) = hidden.first() {
+                    let what = format!("“{}” cannot be opened from where it was dragged.", name(path));
+                    dialogs::tell(
+                        Some(self.gtk.upcast_ref()),
+                        &what,
+                        "Choose Open… in the File menu instead.",
+                    )
+                    .await;
+                }
+                let given = there.into_iter().map(|path| {
                     let (kind, _) = gio::content_type_guess(Some(&path), None);
                     let name = name(&path);
                     let kind = gio::content_type_get_mime_type(&kind);
@@ -730,7 +756,7 @@ impl Window {
 
 fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     replace(path, bytes).map_err(|error| {
-        let folder = path.parent().map(name).unwrap_or_default();
+        let folder = portal::real(path).parent().map(name).unwrap_or_default();
         format!("“{}” could not be saved in the folder “{folder}”: {}.", name(path), why(&error))
     })
 }

@@ -189,6 +189,40 @@ jobs:
         env:
           WRITETHEN_WAYLAND: ${{ matrix.wayland }}
         timeout-minutes: 8
+  # The same program as a Flatpak, for other distributions. Nothing waits for it but its own publishing:
+  # it needs Flathub, which may be out of reach.
+  flatpak:
+    needs: [linux]
+    runs-on: ubuntu-24.04
+    continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+      - run: |
+          bash .github/packages.sh flatpak fuse3 xdg-desktop-portal-gtk \
+            dbus fonts-liberation openbox poppler-utils scrot x11-utils x11-xkb-utils xdotool xvfb
+        timeout-minutes: 20
+      - run: bash desktop/flatpak.sh WriteThen-amd64.deb
+      - run: bash desktop/flatpak-test.sh
+        timeout-minutes: 20
+      - uses: actions/upload-artifact@v7
+        if: always()
+        continue-on-error: true
+        with:
+          name: flatpak-pictures
+          path: target/desktop/selftest-flatpak
+          if-no-files-found: ignore
+          retention-days: 5
+      - uses: actions/upload-artifact@v7
+        with:
+          name: flatpak
+          path: target/desktop/WriteThen.flatpak
+          retention-days: 5
   publish-web:
     needs: [core]
     if: github.ref == 'refs/heads/main'
@@ -232,6 +266,8 @@ jobs:
           It is not signed with an Apple developer certificate yet, so macOS refuses it the first time: open it once, then choose **Open Anyway** in System Settings, Privacy & Security.
 
           **For Linux** there is WriteThen-amd64.deb, for Ubuntu 22.04, Debian 12 and later, and what is made from them. Open it with the software centre, or install it with \`sudo apt install ./WriteThen-amd64.deb\`. It is replaced whenever a change passes its own tests; \`writethen --version\` tells which one it is.
+
+          **For other distributions with Flatpak** there is WriteThen.flatpak: \`flatpak install ./WriteThen.flatpak\`.
           END
           title="WriteThen for macOS, preview (build $GITHUB_RUN_NUMBER)"
           if gh release view preview > /dev/null 2>&1; then
@@ -267,3 +303,25 @@ jobs:
             echo "build $there is newer"; exit 0
           fi
           gh release upload preview WriteThen-amd64.deb --clobber
+  # And the Flatpak. Beside its name the release says which build it is.
+  publish-flatpak:
+    needs: [core, linux, linux-elsewhere, flatpak]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: publish-flatpak
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: flatpak
+      - run: |
+          there=$(gh release view preview --json assets -q '.assets[] | select(.name == "WriteThen.flatpak") | .label' | grep -o '[0-9]*' || true)
+          if [ "${there:-0}" -gt "$GITHUB_RUN_NUMBER" ]; then
+            echo "build $there is newer"; exit 0
+          fi
+          gh release upload preview "WriteThen.flatpak#WriteThen.flatpak (build $GITHUB_RUN_NUMBER)" --clobber

@@ -6,6 +6,7 @@
 # WRITETHEN_DISPLAY names a display that is there already, in place of one for the occasion.
 # WRITETHEN_WAYLAND=1 tries it under Wayland, in place of X11: that needs labwc (0.9), which has a
 # window of its own on that screen, xwininfo (x11-utils) and grim.
+# WRITETHEN_RUNTIME names the folder for sockets, in place of a new one.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PROGRAM=$(realpath "${1:-target/release/writethen}")
@@ -13,12 +14,13 @@ mkdir -p target/desktop
 FOLDER=$(realpath -m "${2:-target/desktop/selftest}")
 HOME_=$(mktemp -d target/desktop/home.XXXXXX)
 # With a short name, as the name of a socket in it may have 107 letters.
-RUN=$(mktemp -d)
+RUN=${WRITETHEN_RUNTIME:-$(mktemp -d)}
 stop() {
   # The desktop's helpers may have mounted something there, and go a moment later than the program.
   fusermount3 -u "$RUN/doc" 2> /dev/null || true
   [ -z "${server:-}" ] || kill "$server" 2> /dev/null || true
-  rm -rf "$HOME_" "$RUN" 2> /dev/null || { sleep 1; rm -rf "$HOME_" "$RUN"; }
+  [ -z "${WRITETHEN_RUNTIME:-}" ] || RUN=
+  rm -rf "$HOME_" ${RUN:+"$RUN"} 2> /dev/null || { sleep 1; rm -rf "$HOME_" ${RUN:+"$RUN"}; }
 }
 trap stop EXIT
 if [ -z "${WRITETHEN_DISPLAY:-}" ]; then

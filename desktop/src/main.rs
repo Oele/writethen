@@ -7,6 +7,7 @@ mod dialogs;
 mod files;
 mod kept;
 mod page;
+mod portal;
 mod print;
 mod recover;
 mod selftest;

@@ -4,16 +4,36 @@ use std::path::{Path, PathBuf};
 
 use gtk::prelude::*;
 use gtk::{
-    ButtonsType, DialogFlags, FileChooserAction, FileChooserDialog, MessageDialog, MessageType, ResponseType,
+    ButtonsType, DialogFlags, FileChooserAction, FileChooserDialog, FileFilter, MessageDialog, MessageType,
+    ResponseType,
 };
 
 use crate::ask::Type;
+use crate::portal;
 
 /// Takes a dialog away that has its answer. Its `close` would only ask for that, in vain while
 /// something else is in front, such as the list of names under a field.
 fn done(dialog: &impl IsA<gtk::Widget>) {
     // SAFETY: the functions below end with this, and nothing else has their dialogs.
     unsafe { dialog.destroy() };
+}
+
+/// Every file shows at first: a document of WriteNow's time has no extension.
+fn filters(documents: bool) -> Vec<FileFilter> {
+    let all = FileFilter::new();
+    all.set_name(Some("All files"));
+    all.add_pattern("*");
+    let own = FileFilter::new();
+    own.set_name(Some("WriteNow, MacWrite, RTF and text documents"));
+    for pattern in ["*.wn", "*.WN", "*.mw", "*.MW", "*.rtf", "*.RTF"] {
+        own.add_pattern(pattern);
+    }
+    for kind in
+        ["application/x-writenow", "application/x-macwrite", "application/rtf", "text/rtf", "text/plain"]
+    {
+        own.add_mime_type(kind);
+    }
+    if documents { vec![all, own] } else { vec![all] }
 }
 
 /// Asks for a file, first looking in `folder`.
@@ -23,6 +43,10 @@ pub async fn open(
     documents: bool,
     folder: &Path,
 ) -> Option<PathBuf> {
+    let filters = filters(documents);
+    if portal::needed() {
+        return portal::open(parent.upcast_ref(), title, filters).await;
+    }
     let buttons = [("_Cancel", ResponseType::Cancel), ("_Open", ResponseType::Accept)];
     let dialog =
         FileChooserDialog::with_buttons(Some(title), Some(parent), FileChooserAction::Open, &buttons);
@@ -30,24 +54,7 @@ pub async fn open(
     dialog.set_destroy_with_parent(true);
     dialog.set_default_response(ResponseType::Accept);
     dialog.set_current_folder(folder);
-    // Every file shows at first: a document of WriteNow's time has no extension.
-    let all = gtk::FileFilter::new();
-    all.set_name(Some("All files"));
-    all.add_pattern("*");
-    dialog.add_filter(all);
-    if documents {
-        let own = gtk::FileFilter::new();
-        own.set_name(Some("WriteNow, MacWrite, RTF and text documents"));
-        for pattern in ["*.wn", "*.WN", "*.mw", "*.MW", "*.rtf", "*.RTF"] {
-            own.add_pattern(pattern);
-        }
-        for kind in
-            ["application/x-writenow", "application/x-macwrite", "application/rtf", "text/rtf", "text/plain"]
-        {
-            own.add_mime_type(kind);
-        }
-        dialog.add_filter(own);
-    }
+    filters.into_iter().for_each(|filter| dialog.add_filter(filter));
     if dialog.run_future().await != ResponseType::Accept {
         done(&dialog);
         return None;
@@ -64,7 +71,7 @@ pub struct Place {
 }
 
 /// A name with the extension of its type in the place of another type's.
-fn with_extension(name: &str, wanted: usize, types: &[Type]) -> String {
+pub fn with_extension(name: &str, wanted: usize, types: &[Type]) -> String {
     let stem = types.iter().find_map(|kind| {
         let (stem, end) = name.split_at_checked(name.len().checked_sub(kind.extension.len())?)?;
         (!stem.is_empty() && end.eq_ignore_ascii_case(&kind.extension)).then_some(stem)
@@ -81,6 +88,9 @@ pub async fn save(
     types: &[Type],
     used: impl Fn(&Path, usize) -> bool,
 ) -> Option<Place> {
+    if portal::needed() {
+        return portal::save(parent.upcast_ref(), name, types, used).await;
+    }
     let buttons = [("_Cancel", ResponseType::Cancel), ("_Save", ResponseType::Accept)];
     let dialog =
         FileChooserDialog::with_buttons(Some("Save As"), Some(parent), FileChooserAction::Save, &buttons);
