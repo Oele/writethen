@@ -160,6 +160,15 @@ pageTest("the guide has the keys of the computer it is read on", async (tab) => 
   for (const key of ["⌘N", "⇧⌘U", "⌘-", "⌥←", "⇧", "⌫", "Return", "⌘?"]) assert.ok(mac.includes(key), key);
 });
 
+test("the guide's contents have their groups", async () => {
+  const all = await pages(MADE);
+  const groups = (await readFile(FOLDER + "build.sh", "utf8")).match(/^group\(\)[^]*?^}/m)[0].match(/echo "[^"]+"/g).map((one) => one.slice(6, -1));
+  assert.ok(groups.length > 1);
+  for (const [name, text] of Object.entries(all)) {
+    assert.deepEqual([...text.split("<nav")[1].matchAll(/<h2>([^<]*)<\/h2>/g)].map(([, heading]) => heading), groups, name);
+  }
+});
+
 pageTest("the guide on a narrow window", async (tab) => {
   for (const name of Object.keys(await pages(FOLDER))) {
     await tab.page.goto(new URL(`guide/${name}`, tab.page.url().replace(/guide\/.*/, "")).href);

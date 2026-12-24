@@ -3,8 +3,16 @@
 # Each page here has its text alone, and gets a frame: the contents beside it, and the page before and
 # the one after it below. web/build.sh and mac/build.sh use it, so it does with what a Mac has.
 set -euo pipefail
-PAGES="index letter typing fonts ruler styles tables headers notes pictures pages find spelling merge
-  printing files safe preferences keys writenow"
+PAGES="index letter typing fonts ruler spelling find files printing safe pages headers notes pictures
+  tables styles merge preferences keys writenow"
+# In the contents, the heading above a page that begins a group.
+group() {
+  case $1 in
+    letter) echo "Every day" ;;
+    pages) echo "When you need it" ;;
+    preferences) echo "The program itself" ;;
+  esac
+}
 mkdir -p "$1/pictures"
 OUT=$(cd "$1" && pwd)
 cd "$(dirname "$0")"
@@ -38,6 +46,8 @@ END
     for one in $PAGES; do
       here=
       [ "$one" != "$page" ] || here=' aria-current="page"'
+      heading=$(group "$one")
+      [ -z "$heading" ] || echo "<h2>$heading</h2>"
       echo "<a href=\"$one.html\"$here>$(title "$one")</a>"
     done
     echo "</nav>"
