@@ -53,10 +53,10 @@ html[data-appearance=classic] {
   .menu > button { padding: 1px 9px; }
   .menu > button:hover { background: none; }
   .menu.open > button { background: #000; color: #fff; }
-  .items { min-width: 0; overflow-x: hidden; padding: 0; border-radius: 0; box-shadow: 1px 1px 0 #000; }
+  .items { min-width: 0; padding: 0; border-radius: 0; box-shadow: 1px 1px 0 #000; }
   .items button { gap: 8px; padding: 0 .6rem 0 1.4rem; }
-  /* Room between a command and its key, which a menu too long for the window gives to its scroll bar. */
-  .items button::after { content: ""; flex: 0 1 16px; }
+  /* Room between a command and its key. */
+  .items button::after { content: ""; flex: none; width: 16px; }
   .items button.checked::before { left: .3rem; }
   .items button kbd { order: 1; opacity: 1; }
   .items button:disabled { color: #000; }

@@ -128,3 +128,35 @@ pageTest("in a program the View menu ends with the documents' windows", async (t
     answers.windows = before;
   }
 });
+
+for (const [width, height] of [[1366, 633], [640, 400]]) {
+  pageTest(`in a window of ${width} by ${height} a menu is as high as there is room for, and shows all of its width`, async (tab) => {
+    const { page } = tab;
+    for (const classic of [false, true]) {
+      await page.evaluate((classic) => localStorage.setItem("writethen.preferences", JSON.stringify({ classic })), classic);
+      await tab.reload();
+      for (const title of ["File", "Edit", "Format", "Custom", "Font", "Size", "Style", "View"]) {
+        await page.locator("#menus .menu > button").filter({ hasText: new RegExp(`^${title}$`) }).click();
+        const { below, hidden, aside, cut } = await page.locator("#menus .open .items").evaluate((items) => {
+          const { bottom, left } = items.getBoundingClientRect();
+          const within = left + items.clientLeft + items.clientWidth;
+          return {
+            below: innerHeight - bottom, hidden: items.scrollHeight - items.clientHeight, aside: items.scrollWidth - items.clientWidth,
+            cut: [...items.querySelectorAll("button > *")].filter((e) => e.getBoundingClientRect().right > within).length,
+          };
+        });
+        const what = `${classic ? "Classic" : "Modern"}, ${title}`;
+        assert.deepEqual([aside, cut], [0, 0], `${what}: nothing to scroll aside to, nothing cut off`);
+        assert.ok(below >= 0 && (hidden === 0 || below < 8), `${what}: ${below} left below it, and ${hidden} to scroll`);
+        await page.keyboard.press("Escape");
+      }
+    }
+    // The keys bring the last one into the window.
+    await tab.press("F10", "End", "ArrowLeft", "ArrowDown", "End");
+    const last = page.locator("#menus .open .items button").last();
+    await becomes("the last command", () => last.evaluate((b) => {
+      const [item, menu] = [b, b.closest(".items")].map((e) => e.getBoundingClientRect());
+      return b === document.activeElement && item.bottom <= menu.bottom && item.top >= menu.top;
+    }), true);
+  }, { width, height, bars: true });
+}

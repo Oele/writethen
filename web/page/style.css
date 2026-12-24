@@ -23,9 +23,10 @@ header, #title { display: flex; align-items: center; background: var(--bar); bor
 .menu > button { padding: .45rem .7rem; }
 button { font: inherit; color: inherit; background: none; border: 0; }
 .menu > button:hover, .menu.open > button { background: #e3e3de; }
-.items { position: absolute; z-index: 5; top: 100%; left: 0; min-width: 15rem; max-height: 80dvh; overflow: auto;
+.items { position: absolute; z-index: 5; top: 100%; left: 0; min-width: 15rem; max-height: calc(100dvh - var(--top) - 4px); overflow: hidden auto;
   padding: .3rem 0; background: #fff; border: 1px solid var(--line); border-radius: 0 0 6px 6px; box-shadow: 0 6px 18px #0003; }
 .menu:not(.open) > .items { display: none; }
+.items.long { overflow-y: scroll; } /* So the menu is wider by the scroll bar, which "auto" does not count. */
 .items button { display: flex; width: 100%; white-space: nowrap; gap: 1.5rem; padding: .25rem .9rem .25rem 1.8rem; text-align: left; position: relative; }
 .items button:hover:enabled, .items button:focus-visible { background: var(--choice); color: #fff; outline: 0; }
 .items button:disabled { color: #a3a39d; }

@@ -217,6 +217,10 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
       } else place.append(entry(item, off || isOff(item, dimmed), () => open(menu, items)));
     }
     menu.classList.add("open");
+    // As high as there is room for under the bar.
+    list.style.setProperty("--top", `${menu.getBoundingClientRect().bottom}px`);
+    list.classList.remove("long");
+    list.classList.toggle("long", list.scrollHeight > list.clientHeight);
     // The last ones would go over the edge of a narrow window.
     list.style.left = "";
     const over = list.getBoundingClientRect().right - document.documentElement.clientWidth;
