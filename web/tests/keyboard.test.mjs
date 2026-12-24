@@ -122,3 +122,26 @@ pageTest("the panels that leave the keyboard to the text keep to it, and Escape 
   await tab.type("y");
   assert.equal(await page.getByLabel("Find text:").inputValue(), "xy");
 }, { bars: true });
+
+// spec/dialogs.md: the size, the page and the columns are selected; Tab goes from the columns to the rows.
+pageTest("what is typed in a dialog that opens takes the place of what its first field has", async (tab) => {
+  const cells = async () => (await tab.told("reading_json")).place;
+  await tab.type("Alpha");
+  await tab.menu("Size", "Other…");
+  await tab.type("18");
+  await tab.press("Enter");
+  assert.equal((await tab.told("format_json")).size, 18);
+  await tab.press("⇧⌘b", "⇧⌘b", "⇧⌘g");
+  await tab.type("2");
+  await tab.press("Enter");
+  assert.equal(await tab.asks(), null, "2, and not a page that there is not");
+  await tab.press("⇧⌘t");
+  await tab.type("2");
+  await tab.press("Tab");
+  await tab.type("4");
+  await tab.press("Enter");
+  assert.equal(await cells(), "Table, 8 cells selected");
+  await tab.press("⌘s");
+  await tab.type("Report");
+  assert.equal((await tab.saved(() => tab.press("Enter"))).name.replace(/\.wn$/, ""), "Report");
+});

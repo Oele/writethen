@@ -60,6 +60,8 @@ function show(name, content, buttons = ["Cancel", "OK"]) {
     box.onclose = () => box.open || answer("Cancel");
     dismiss = () => answer("Cancel");
     box.showModal();
+    // What the first field has in it goes by typing something else, as in WriteNow (spec/dialogs.md).
+    if (document.activeElement.matches("input")) document.activeElement.select();
     form.tabIndex = -1; // Not before: it is the first there that can have the keyboard.
     form.addEventListener("keydown", (e) => {
       if (e.target !== form || e.key !== "Enter") return;
@@ -144,9 +146,8 @@ export async function mergeDialog() {
 export async function askDialog(message, before) {
   const answer = element("input", { type: "text", value: before, autocomplete: "off" });
   answer.ariaLabel = message;
-  const shown = show("Merge", [element("p", { textContent: message }), field("", answer)], ["Stop Merge", "Continue"]);
-  answer.select();
-  return (await shown) === "Continue" ? answer.value : null;
+  const content = [element("p", { textContent: message }), field("", answer)];
+  return (await show("Merge", content, ["Stop Merge", "Continue"])) === "Continue" ? answer.value : null;
 }
 
 /** Asks for a file for `use`: with the browser's dialog, through an input whose change event calls it,
@@ -204,6 +205,7 @@ export async function tableDialog(text = false) {
     formats.append(button);
   }
   const [columns, rows] = [number(5, 1, 40), number(3, 1, 60)];
+  columns.autofocus = true; // It has the keyboard, and not the formats before it (spec/tables.md).
   const size = text ? [] : [field("Columns", columns), field("Rows", rows)];
   arrows(formats);
   // Return takes the one that has the keyboard, and the dialog's OK.

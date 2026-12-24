@@ -210,8 +210,8 @@ pageTest("the dialogs have names, and pictures to choose from go by the arrows",
   const name = (role = "dialog") => tab.page.getByRole(role).getAttribute("aria-label");
   await tab.press("⇧⌘t");
   assert.equal(await name(), "Insert Table");
-  await tab.dialog.getByRole("button", { name: "Format 1" }).focus();
-  await tab.press("ArrowRight", "ArrowDown", "Space");
+  // From the field that has the keyboard first.
+  await tab.press("⇧Tab", "ArrowRight", "ArrowDown", "Space");
   assert.equal(await tab.dialog.locator(".formats [aria-pressed=true]").getAttribute("aria-label"), "Format 6");
   await tab.press("Tab");
   assert.equal(await tab.dialog.getByLabel("Columns").evaluate((e) => e === document.activeElement), true);
@@ -228,7 +228,7 @@ pageTest("the dialogs have names, and pictures to choose from go by the arrows",
 });
 
 pageTest("Return in Insert Table takes the format that has the keyboard", async (tab) => {
-  await tab.press("⇧⌘t", "ArrowRight", "Enter");
+  await tab.press("⇧⌘t", "⇧Tab", "ArrowRight", "Enter");
   assert.equal(await tab.page.getByRole("dialog").count(), 0);
   assert.equal(await focused(tab), text);
   assert.equal((await tab.told("reading_json")).place, "Table, 15 cells selected");
