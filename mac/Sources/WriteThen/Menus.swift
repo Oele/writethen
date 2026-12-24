@@ -225,7 +225,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
         ]
         let shadow = NSShadow()
         (shadow.shadowOffset, shadow.shadowBlurRadius) = (NSSize(width: 1.5, height: -1.5), 0)
-        shadow.shadowColor = .gray
+        shadow.shadowColor = .gray.withAlphaComponent(0.6)
         let font = NSFont.menuFont(ofSize: 0)
         let bold = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
         let underlines = kinds.enumerated().map { n, kind in
@@ -239,7 +239,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
             holding(menu("Underline", underlines)),
             drawn(item("Outline", checked: has(.outline)) { $0.setStyle(.outline) }, [.strokeWidth: 4, .kern: 1]),
             drawn(
-                item("Shadow", checked: has(.shadow)) { $0.setStyle(.shadow) }, [.strokeWidth: 4, .kern: 1, .shadow: shadow]),
+                item("Shadow", checked: has(.shadow)) { $0.setStyle(.shadow) }, [.kern: 1, .shadow: shadow]),
             drawn(item("Condense", checked: has(.condense)) { $0.setStyle(.condense) }, [.kern: -1]),
             drawn(item("Extend", checked: has(.extend)) { $0.setStyle(.extend) }, [.kern: 1]),
             drawn(
