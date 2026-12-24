@@ -126,3 +126,26 @@ pageTest("Print… gives the browser a picture of every page", async (tab) => {
   await tab.page.waitForFunction(() => window.printed);
   assert.equal(await tab.page.locator("#preview").isVisible(), false);
 });
+
+pageTest("printing says that it is at work when that lasts", async (tab) => {
+  for (let k = 0; k < 9; k++) await tab.press("⇧⌘b");
+  await catchPrint(tab);
+  await tab.page.evaluate(() => {
+    const make = HTMLCanvasElement.prototype.toBlob;
+    const waits = new Promise((resolve) => (window.goOn = resolve));
+    HTMLCanvasElement.prototype.toBlob = async function (...given) {
+      await waits;
+      make.apply(this, given);
+    };
+  });
+  const told = tab.page.locator("#printing");
+  assert.equal(await told.isVisible(), false);
+  await tab.press("⌘p");
+  await told.waitFor();
+  assert.match(await told.innerText(), /^Preparing the pages…/);
+  await tab.page.evaluate(() => window.goOn());
+  await tab.page.waitForFunction(() => window.printed);
+  const { pages } = await tab.page.evaluate(() => window.printed);
+  assert.deepEqual(pages.map(([name]) => name), Array.from({ length: 10 }, (_, k) => `Page ${k + 1}`), "in their order");
+  assert.equal(await told.isVisible(), false);
+});

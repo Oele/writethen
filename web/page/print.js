@@ -16,6 +16,11 @@ function pageCanvas(session, { paper: [width, height] }, page, scale) {
   return canvas;
 }
 
+/** So many pages are made into pictures at a time: each takes 30 MB until it is one. */
+const AT_ONCE = 4;
+/** After so many milliseconds the page says that it is at work. */
+const LONG = 500;
+
 /** Prints through the browser, or the program round the page: every page a picture of 288 dots to the inch as large as the paper. */
 export async function printDocument(session) {
   const printed = session.json("print_json");
@@ -24,13 +29,27 @@ export async function printDocument(session) {
   const style = document.createElement("style");
   style.textContent = `@page { size: ${size[0]}pt ${size[1]}pt; margin: 0 }
     #print img { width: ${size[0]}pt; height: ${size[1]}pt }`;
-  const images = [];
-  for (const page of printed.pages) {
-    const canvas = pageCanvas(session, printed, page, 4);
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve));
-    const image = Object.assign(new Image(), { src: URL.createObjectURL(blob), alt: `Page ${page.number}` });
-    await image.decode();
-    images.push(image);
+  const images = printed.pages.map((page) => Object.assign(new Image(), { alt: `Page ${page.number}` }));
+  const told = document.getElementById("printing");
+  const bar = Object.assign(told.querySelector("progress"), { max: images.length, value: 0 });
+  const tell = setTimeout(() => (told.hidden = false), LONG);
+  let next = 0;
+  const work = async () => {
+    while (next < images.length) {
+      const k = next++;
+      const canvas = pageCanvas(session, printed, printed.pages[k], 4);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve));
+      canvas.width = 0; // Its memory goes now, not when somebody looks for it.
+      images[k].src = URL.createObjectURL(blob);
+      await images[k].decode();
+      bar.value += 1;
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: AT_ONCE }, work));
+  } finally {
+    clearTimeout(tell);
+    told.hidden = true;
   }
   box.replaceChildren(style, ...images);
   const done = () => {
