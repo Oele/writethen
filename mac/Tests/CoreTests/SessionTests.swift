@@ -42,6 +42,50 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(Session(measurer: Even()).reading.lines, [NSRange(location: 0, length: 0)])
     }
 
+    func testHowLettersLookIsSaid() {
+        let session = Session(measurer: Even())
+        func said(_ change: (Session) -> Void) -> String? {
+            let before = session.format
+            change(session)
+            return session.format.looks(since: before)
+        }
+        XCTAssertEqual(said { $0.setStyle(.bold) }, "Bold on")
+        XCTAssertNil(said { $0.type("Alpha") })
+        XCTAssertEqual(said { $0.setStyle(.plain) }, "Bold off")
+        XCTAssertEqual(said { $0.setSize(14) }, "14 point")
+        XCTAssertEqual(said { $0.setFont("Courier") }, "Courier")
+        XCTAssertEqual(said { $0.setStyle(.single) }, "Underline on")
+        XCTAssertEqual(said { $0.setStyle(.double) }, "Underline on")
+        XCTAssertEqual(said { $0.setStyle(.superscript) }, "Superscript")
+        XCTAssertEqual(said { $0.setStyle(.noScript) }, "No superscript or subscript")
+        XCTAssertEqual(said { $0.setStyle(.strike) }, "Strike Thru on")
+    }
+
+    func testTheRulerByTheKeys() throws {
+        let session = Session(measurer: Even())
+        var ruler: Format.Ruler { session.format.ruler }
+        XCTAssertEqual(ruler.number, 72)
+        // A sixteenth of an inch at a time, on whole points.
+        var place = ruler.left
+        for _ in 0..<2 { place = ruler.moved(place, by: 1, freely: false) }
+        XCTAssertEqual(place, ruler.left + 9)
+        for _ in 0..<2 { place = ruler.moved(place, by: -1, freely: false) }
+        XCTAssertEqual(place, ruler.left)
+        XCTAssertEqual(ruler.moved(place, by: 1, freely: true), ruler.left + 1)
+        XCTAssertEqual(ruler.moved(0, by: -1, freely: false), 0)
+        XCTAssertEqual(ruler.moved(ruler.width, by: 1, freely: true), ruler.width)
+        session.dropMarker(.left, at: ruler.moved(ruler.left, by: 1, freely: false), with: .none)
+        XCTAssertEqual(ruler.left, 76)
+        XCTAssertEqual(ruler.inNumbers(90), 1.25)
+        // Behind the last tab.
+        let next = ruler.nextTab
+        XCTAssertEqual(next, (ruler.tabs.map(\.at).max().map { ($0 / 72).rounded(.down) } ?? 1) * 72 + 72)
+        session.dragTab(from: nil, to: next, kind: 2)
+        let made = try XCTUnwrap(ruler.tabs.first { $0.at == next })
+        XCTAssertEqual(made.kind, 2)
+        XCTAssertGreaterThan(ruler.nextTab, next)
+    }
+
     func testStepsForUndo() {
         let session = Session(measurer: Even())
         session.type("Alpha")

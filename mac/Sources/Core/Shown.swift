@@ -204,7 +204,7 @@ public struct Format: Decodable {
         public let kind: Int
     }
 
-    public struct Ruler: Decodable {
+    public struct Ruler: Decodable, Equatable {
         /// Where the ruler's 0 is in the view; its other places are points from there.
         public let origin: Double
         public let width, left, first, right: Double
