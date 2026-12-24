@@ -164,6 +164,51 @@ extension SelfTest {
         expect(classic.top == 0, "and at the top when it becomes Modern: \(classic.top)")
     }
 
+    /// In a wide window the ruler's buttons begin over the paper's left edge, and the table's tools stand at its right.
+    func toolsByThePage() throws {
+        let (look, screen) = (Look.isClassic, NSScreen.main?.visibleFrame ?? .zero)
+        Look.isClassic = false
+        defer { Look.isClassic = look }
+        let document = Document()
+        document.makeWindowControllers()
+        document.showWindows()
+        defer { document.close() }
+        guard let controller = document.windowControllers.first as? DocumentWindowController, let window = controller.window,
+            let row = controller.ruler.subviews.first(where: { $0 is NSStackView })
+        else { return expect(false, "a window with a ruler") }
+        controller.act { $0.insertTable(format: 1, columns: 2, rows: 2) }
+        let (page, tools) = (controller.page, Panels.table.panel)
+        // Where the first page is on the screen.
+        let paper = { () -> NSRect in
+            let wide: Double = page.zoom * controller.shown.size.width
+            return window.convertToScreen(page.convert(NSRect(x: page.paperLeft, y: page.margin, width: wide, height: 1), to: nil))
+        }
+        let start = { Double(window.convertToScreen(row.convert(row.bounds, to: nil)).minX) }
+        for (width, zoom) in [(1200.0, "100%"), (1200, "200%"), (1200, "50%"), (900, "100%"), (450, "100%")] {
+            choose(zoom: zoom, in: controller)
+            let size = NSSize(width: min(width, screen.width), height: 560)
+            window.setFrame(NSRect(origin: NSPoint(x: screen.minX, y: screen.maxY - 600), size: size), display: true)
+            controller.scroll(to: 0)
+            wait()
+            let sheet = paper()
+            let name = "\(zoom) in \(size.width)"
+            let (least, end) = (Double(window.frame.minX) + 10, Double(window.frame.maxX))
+            let from: Double = max(least, min(Double(sheet.minX), end - Double(row.frame.width) - 10))
+            expect(abs(start() - from) <= 1, "\(name): the buttons begin at \(start()), for \(from)")
+            let right: Double = min(Double(sheet.maxX) + 10, end - 40, Double(screen.maxX) - Double(tools.frame.width))
+            expect(abs(Double(tools.frame.minX) - right) <= 1, "\(name): the table's tools at \(tools.frame.minX), for \(right)")
+            expect(abs(tools.frame.maxY - sheet.maxY) <= 1, "\(name): as high as the page: \(tools.frame.maxY), \(sheet.maxY)")
+            if zoom == "100%" { picture(controller, "5-tools-\(Int(width))") }
+        }
+        choose(zoom: "100%", in: controller)
+        // They go along with the window.
+        let before = tools.frame.origin
+        window.setFrameOrigin(NSPoint(x: window.frame.minX + 30, y: window.frame.minY - 20))
+        wait()
+        let by = NSPoint(x: tools.frame.minX - before.x, y: tools.frame.minY - before.y)
+        expect(abs(by.x - 30) <= 1 && abs(by.y + 20) <= 1, "with the window: \(by)")
+    }
+
     /// The insertion point goes to the start of the text, from anywhere.
     private func goToStart(_ controller: DocumentWindowController) {
         controller.act {

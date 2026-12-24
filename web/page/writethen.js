@@ -107,7 +107,7 @@ function showCaret() {
 let went = {}; // where it was then
 
 function ruler() {
-  showRuler(format, space.getBoundingClientRect().left, pages.zoom);
+  showRuler(format, space.getBoundingClientRect(), pages.zoom);
 }
 
 function draw() {

@@ -12,6 +12,9 @@ final class RulerBar: NSView, NSTextFieldDelegate {
     private let alignment = Look.segments(Segments())
     private let spacing = Look.field("16")
     private let kind = Look.popUp()
+    private var row = NSStackView()
+    private lazy var start = row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.edge)
+    private static let edge = 10.0
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -47,7 +50,7 @@ final class RulerBar: NSView, NSTextFieldDelegate {
         kind.action = #selector(chooseKind)
         let closer = SpacingButton(-1, "Less line spacing") { [weak self] in self?.widen(by: -1, goingOn: $0) }
         let wider = SpacingButton(1, "More line spacing") { [weak self] in self?.widen(by: 1, goingOn: $0) }
-        let row = NSStackView(views: [alignment, wells, closer, wider, spacing, kind])
+        row = NSStackView(views: [alignment, wells, closer, wider, spacing, kind])
         row.spacing = 14
         row.setCustomSpacing(Look.isClassic ? -1 : 2, after: closer)
         row.setCustomSpacing(Look.isClassic ? 10 : 6, after: wider)
@@ -59,7 +62,7 @@ final class RulerBar: NSView, NSTextFieldDelegate {
         }
         Look.shrink([spacing, kind])
         NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            start,
             row.topAnchor.constraint(equalTo: topAnchor, constant: Look.isClassic ? 5 : 4),
             row.heightAnchor.constraint(equalToConstant: Look.isClassic ? 26 : 24),
             spacing.widthAnchor.constraint(equalToConstant: 40),
@@ -80,6 +83,10 @@ final class RulerBar: NSView, NSTextFieldDelegate {
     /// `paperLeft` is where the paper's left edge is in the window, and `zoom` how large the page shows there.
     func show(_ ruler: Format.Ruler, paperLeft: Double, zoom: Double) {
         scale.show(ruler, paperLeft: paperLeft, zoom: zoom)
+        // In Modern the buttons begin over the paper's left edge, as the scale does, as far as there is room for them.
+        let most: Double = bounds.width - row.fittingSize.width - Self.edge
+        let from: Double = Look.isClassic ? Self.edge : max(Self.edge, min(paperLeft, most))
+        if start.constant != from { start.constant = from }
         alignment.selectedSegment = ruler.alignment
         if spacing.currentEditor() == nil { spacing.doubleValue = ruler.spacing }
         kind.selectItem(at: ruler.fixed ? 1 : 0)

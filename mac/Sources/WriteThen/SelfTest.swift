@@ -253,6 +253,7 @@ final class SelfTest {
         try fractionalWidths()
         try zoom()
         try opening()
+        try toolsByThePage()
         try heldDrag()
         try merging()
         try recovering()

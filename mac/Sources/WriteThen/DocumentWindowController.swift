@@ -199,6 +199,15 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         ruler.show(format.ruler, paperLeft: page.paperLeft - scrollView.contentView.bounds.minX, zoom: page.zoom)
     }
 
+    /// Where the first page's top right corner is on the screen when the document is at its start; at the most a
+    /// little left of the window's edge.
+    var besidePaper: NSPoint? {
+        guard let window, let paper = shown.pages.first else { return nil }
+        let desk = window.convertToScreen(scrollView.convert(scrollView.contentView.frame, to: nil))
+        let right: Double = page.inView(NSPoint(x: paper.x + paper.width, y: 0)).x - scrollView.contentView.bounds.minX
+        return NSPoint(x: min(desk.minX + right, window.frame.maxX - 50), y: desk.maxY - page.margin)
+    }
+
     /// How much of the paper is as high as the window.
     private var height: Double { scrollView.contentView.bounds.height / page.zoom }
 
@@ -283,6 +292,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         if opensAtTop() { scroll(to: 0) }
         look()
         showRuler()
+        if DocumentWindowController.front === self { Panels.table.follow() }
     }
 
     /// Shows what is in the window now.
@@ -403,7 +413,10 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
 
     private var file: URL? { (document as? NSDocument)?.fileURL }
 
-    func windowDidMove(_ notification: Notification) { keepPlace() }
+    func windowDidMove(_ notification: Notification) {
+        keepPlace()
+        if DocumentWindowController.front === self { Panels.table.follow() }
+    }
     func windowDidResize(_ notification: Notification) { keepPlace() }
 
     // MARK: The clipboard

@@ -162,17 +162,32 @@ export function buildRuler(place, act) {
     (named.length ? named : all).reduce((a, b) => (far(b) < far(a) ? b : a)).focus();
   }
 
+  /** In Modern (style.css) the buttons begin over the paper's left edge, as the scale does, as far as there is room
+      for them, and the table's tools stand beside the paper, below the ruler. */
+  function lead(paper) {
+    const root = document.documentElement.style;
+    root.setProperty("--tools", "0px");
+    const { left, right } = place.getBoundingClientRect();
+    const [first, last] = [buttons.firstChild, buttons.lastChild].map((e) => e.getBoundingClientRect());
+    // In two rows they need all there is.
+    const room = first.bottom < last.top ? 0 : right - last.right - parseFloat(getComputedStyle(buttons).paddingRight);
+    root.setProperty("--tools", `${Math.round(Math.min(paper.left, first.left + room) - left)}px`);
+    root.setProperty("--paper-right", `${Math.round(paper.right)}px`);
+    root.setProperty("--ruler-bottom", `${Math.round(place.getBoundingClientRect().bottom)}px`);
+  }
+
   let drawnAs = "";
-  return function show(format, paperLeft, size) {
+  return function show(format, paper, size) {
     shown = format.ruler;
     zoom = size;
-    left = paperLeft - scale.getBoundingClientRect().left;
+    left = paper.left - scale.getBoundingClientRect().left;
     if (document.activeElement !== spacing) spacing.value = shown.spacing;
     kind.value = shown.fixed ? "1" : "0";
     // Most keys change nothing here, and what has the keyboard keeps it.
-    const now = JSON.stringify([shown, left, zoom]);
+    const now = JSON.stringify([shown, left, zoom, paper.right, place.clientWidth, place.offsetHeight]);
     if (now === drawnAs) return;
     drawnAs = now;
+    lead(paper);
     const had = scale.contains(document.activeElement) ? document.activeElement : null;
     const zero = across(0);
     const drawn = [svg("rect", { x: zero, y: 0, width: shown.width * zoom, height: 16, class: "paper" })];

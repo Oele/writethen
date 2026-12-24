@@ -650,9 +650,12 @@ extension StylePanel: NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDel
 
 // MARK: The table palette
 
-/// The tools for the chosen cells of a table, there while the insertion point is in one.
+/// The tools for the chosen cells of a table, there while the insertion point is in one. They stand beside the paper
+/// and go along with it, until a hand puts them elsewhere.
 final class TablePalette: ToolPanel {
     private let join: NSButton
+    private static let kept = "Table Tools"
+    private var isByHand = false
 
     init() {
         let tools: [(String, Session.TableTool)] = [
@@ -675,12 +678,34 @@ final class TablePalette: ToolPanel {
         }
         super.init("Table", framed(stack(buttons + [fill, borders], spacing: 6), by: 10), closable: false)
         for button in buttons + [fill, borders] { button.target = self }
+        panel.setFrameAutosaveName("")
+    }
+
+    override func open() {
+        isByHand = panel.setFrameUsingName(Self.kept)
+        follow()
+        panel.orderFront(nil)
+    }
+
+    func follow() {
+        guard !isByHand, isOpen || front?.shown.palette == true, let place = front?.besidePaper else { return }
+        let most: Double = (front?.window?.screen?.visibleFrame.maxX ?? .infinity) - panel.frame.width
+        panel.setFrameTopLeftPoint(NSPoint(x: min(place.x + 10, most), y: place.y))
+    }
+
+    /// Only a hand on its title makes AppKit say so.
+    @objc func windowWillMove(_ notification: Notification) {
+        isByHand = true
+        panel.setFrameAutosaveName(Self.kept)
     }
 
     override func update() {
         let wanted = front?.shown.palette == true
         if wanted != isOpen { if wanted { open() } else { panel.orderOut(nil) } }
-        if wanted { join.isEnabled = (front?.session.chosenCells ?? 0) > 1 }
+        if wanted {
+            follow()
+            join.isEnabled = (front?.session.chosenCells ?? 0) > 1
+        }
     }
 
     @objc private func use(_ sender: NSButton) {

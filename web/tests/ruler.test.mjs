@@ -127,3 +127,58 @@ for (const classic of [false, true]) {
     await becomes("the ruler over the page", async () => { const [page, ruler] = await lefts(); return page < 0 && Math.abs(page - ruler) < 1; }, true);
   }, { width: 390, height: 500 });
 }
+
+/** Where the ruler's buttons begin, the paper and the table's tools are, across the window; and the first page's top,
+    the ruler's lower edge and the tools' top. */
+const tools = (tab) => tab.page.evaluate(() => {
+  const [bar, first, last, paper, table] = ["#ruler", "#ruler .buttons > :first-child", "#ruler .buttons > :last-child", "#space", "#palette"]
+    .map((name) => document.querySelector(name).getBoundingClientRect());
+  return {
+    from: Math.round(first.left - paper.left), left: first.left, end: last.right,
+    beside: Math.round(table.left - paper.right), right: table.right, bottom: table.bottom, under: Math.round(table.top - bar.bottom),
+  };
+});
+
+pageTest("on a wide screen the ruler's buttons begin over the paper, and the table's tools stand beside it", async (tab) => {
+  const { page } = tab;
+  const zoom = (size) => page.evaluate((size) => {
+    window.writethen.pages.zoomTo(size, 0, 200);
+    window.writethen.act(() => {});
+  }, size);
+  await tab.menu("Format", "Insert Table…");
+  await tab.answer("OK");
+  await page.locator("#palette").waitFor();
+  for (const [width, height, sizes] of [[1366, 633, [50, 100, 200]], [1920, 950, [50, 100, 200]], [2560, 1300, [100, 200, 300]]]) {
+    await page.setViewportSize({ width, height });
+    for (const size of sizes) {
+      await zoom(size);
+      const { from, beside, under } = await tools(tab);
+      assert.deepEqual([from, beside, under], [0, 10, 20], `${size} % in ${width}`);
+    }
+  }
+  // Nothing moves while one types, also to the next page.
+  const before = await tools(tab);
+  await tab.type("Alpha");
+  await tab.press("Tab");
+  await tab.type("Bravo");
+  assert.deepEqual(await tools(tab), before);
+
+  // Where there is no room they stay in the window: with a large zoom, in a narrow window and in a low one.
+  for (const [width, height, size] of [[1366, 633, 400], [1366, 633, "fit"], [640, 700, 100], [700, 700, 50], [390, 700, 100], [1366, 380, 100]]) {
+    await page.setViewportSize({ width, height });
+    await zoom(size);
+    await becomes(`${size} in ${width} by ${height}`, async () => {
+      const { left, end, right, bottom, under } = await tools(tab);
+      return [left >= 9, end <= width - 9, right <= width - 15, bottom <= height - 8, under === 20 || height < 400];
+    }, Array(5).fill(true));
+  }
+  // And back again.
+  await page.setViewportSize({ width: 1920, height: 950 });
+  await zoom(100);
+  await becomes("back", async () => { const { from, beside, under } = await tools(tab); return [from, beside, under]; }, [0, 10, 20]);
+  await tab.menu("File", "WriteThen Preferences…");
+  await tab.field("Appearance").selectOption({ label: "Classic" });
+  await tab.answer("OK");
+  const [bar, first] = await page.evaluate(() => ["#ruler", "#ruler button"].map((s) => document.querySelector(s).getBoundingClientRect().left));
+  assert.equal(first - bar, 8, "in Classic they begin at the window's edge");
+});

@@ -167,7 +167,7 @@ picture("style", { height: 520 }, async (tab) => {
   return round(tab, "#styles", 1);
 });
 
-picture("table", { height: 420 }, async (tab) => {
+picture("table", { height: 460 }, async (tab) => {
   await tab.menu("Format", "Insert Table…");
   await tab.dialog.locator("[aria-label='Format 2'], [title='Format 2']").first().click();
   await tab.field("Columns").fill("4");
@@ -180,7 +180,7 @@ picture("table", { height: 420 }, async (tab) => {
   }
   await tab.press("ArrowUp", "ArrowUp");
   await scroll(tab, 0);
-  return { y: 34, height: 326 };
+  return { y: 34, height: 420 };
 });
 
 picture("header", { height: 420 }, async (tab) => {
