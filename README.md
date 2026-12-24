@@ -1,22 +1,23 @@
 # WriteThen
 
-WriteThen is an open-source word processor that aims to behave like **WriteNow**, the fast, compact word processor for the classic Macintosh (T/Maker, 1980s–1990s). The goal is a faithful re-creation of how WriteNow worked: editing, selection, the ruler, styles, pagination, footnotes, headers and footers, and its file format. It runs on modern systems: macOS, Linux and the web, with Windows to follow.
+WriteThen is an open-source word processor that aims to behave like **WriteNow**, the fast, compact word processor for the classic Macintosh (T/Maker, 1980s–1990s). The goal is a faithful re-creation of how WriteNow worked: editing, selection, the ruler, styles, pagination, footnotes, headers and footers, and its file format. It runs on modern systems: macOS, Linux, Windows and the web.
 
-**Status:** applications for macOS and Linux and a web page that can be tried, all unfinished: [docs/features.md](docs/features.md) lists what each has. What exists:
+**Status:** applications for macOS, Linux and Windows and a web page that can be tried, all unfinished: [docs/features.md](docs/features.md) lists what each has. What exists:
 
 - a specification of WriteNow's behaviour in [`spec/`](spec/): menus, dialogs, the file format, line breaking, keyboard and mouse, editing and undo, find and replace, printing, each backed by experiments;
 - a Rust core in [`core/`](core/) that reads and writes documents of WriteNow 4 and of WriteNow 2.2 and older (WriteNow opens what it writes, and so does libmwaw), reads and writes RTF and MacWrite documents, breaks lines as WriteNow does, and replays the lab's recorded keyboard, mouse and editing sessions with WriteNow's results;
 - a C interface for the native application shells in [`ffi/`](ffi/);
 - a web page in [`web/`](web/) with the core as WebAssembly: writing, styles, tables, pictures, the ruler, notes, headers and footers, find and replace, spelling, page setup, print preview and printing, opening and saving WriteNow documents, RTF and text;
 - the macOS application in [`mac/`](mac/), in Swift with AppKit;
-- the Linux application in [`desktop/`](desktop/): the web page in windows of its own, with GTK and WebKitGTK, and with files, fonts, the clipboard and printers as a program has them. The one for Windows is made of the same, with WebView2; it is not published yet.
+- the applications for Linux and Windows in [`desktop/`](desktop/): the web page in windows of its own, with files, fonts, the clipboard and printers as a program has them, on Linux with GTK and WebKitGTK, on Windows with WebView2.
 
 ## Try it
 
 - **In the browser:** <https://oele.github.io/writethen/>. The page works in the browser alone: documents are opened from and saved to your computer, and nothing is sent anywhere. It also works without a network once it has been open. Every change is tried out in Chrome and in Safari (27.2, on macOS 15).
 - **On Linux** (Ubuntu 22.04, Debian 12 and later, and what is made from them): `WriteThen-amd64.deb` from [the preview release](https://github.com/Oele/writethen/releases/tag/preview). Open it with the software centre, or install it with `sudo apt install ./WriteThen-amd64.deb`. It asks for no network.
 - **On another Linux** that has Flatpak: `WriteThen.flatpak` from the same release. Install it with `flatpak install ./WriteThen.flatpak`, which gets GNOME's libraries from Flathub if they are not there yet. It has no network either, and sees no files but those you choose, open or drop.
-- **On Windows or a Chromebook:** open the page in Chrome or Edge and install it with the button in the address bar. It then has a window of its own and opens `.wn`, `.rtf` and text files.
+- **On Windows** (10 or 11, 64-bit Intel or AMD): `WriteThen-windows-x64-setup.exe` from the same release, which needs no administrator, or `WriteThen-windows-x64.zip`, whose program runs without being installed. They are not signed, so Windows warns the first time: choose More info, then Run anyway.
+- **On a Chromebook:** open the page in Chrome and install it with the button in the address bar. It then has a window of its own and opens `.wn`, `.rtf` and text files.
 - **On a Mac** (macOS 13 or later): [the preview release](https://github.com/Oele/writethen/releases/tag/preview). It has no Apple developer signature yet, so open it once and then choose Open Anyway in System Settings, Privacy & Security.
 
 **Help ▸ WriteThen Guide** explains how it is used, in all of them and [on the web](https://oele.github.io/writethen/guide/).
