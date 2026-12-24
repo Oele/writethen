@@ -2,7 +2,7 @@
 //! names stand between « and », and a data document make one document with a letter for each
 //! record.
 
-use crate::document::{Break, Document, Marks, Position, Story};
+use crate::document::{Break, Document, Marks, Position, Story, special};
 use crate::layout::Metrics;
 use crate::print::Part;
 use crate::session::{document_put_in, slot};
@@ -24,9 +24,10 @@ impl Data {
     /// Reads the main text: a record to a paragraph, the first with the fields' names; `None` when
     /// it holds no names. Tabs and commas part the fields, also both in one record, and the
     /// spaces around a field do not count. A field in quotation marks, straight or curly, may hold
-    /// tabs, commas and paragraph ends, and "" for a mark. Empty paragraphs are no records.
+    /// tabs, commas and paragraph ends, and "" for a mark. Empty paragraphs are no records. The markers of
+    /// a header and a footer, which most documents of other programs start with, are no part of a name.
     pub fn read(document: &Document) -> Option<Data> {
-        let text = document.body.text();
+        let text = document.body.text().replace([special::HEADER, special::FOOTER], "");
         let mut records = Vec::new();
         let mut chars = text.chars().peekable();
         let mut record = Vec::new();
@@ -927,6 +928,8 @@ mod tests {
         assert_eq!(names, strings(&["name", "city", "age"]));
         let want = [&["Ann", "", "30"][..], &["", ""], &["Bob"], &["a, \"b\"\rc", "d", "e\"f", ""]];
         assert_eq!(records, want.map(strings));
+        // A document of another program starts with the markers of its header and footer.
+        assert_eq!(read("\u{e001}\u{e002}Name\rAnn").unwrap().0, strings(&["name"]));
     }
 
     #[test]
