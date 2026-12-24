@@ -502,7 +502,8 @@ final class SelfTest {
         controller.window?.makeKeyAndOrderFront(nil)
         let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
         guard let front = document.windowControllers.first as? DocumentWindowController, let window = front.window else { return }
-        activate(window)
+        window.makeKeyAndOrderFront(nil)
+        wait { Windows.all.first === window }
         let before = Windows.all
         expect(before.count > 1 && before.first === window, "the new window is in front of \(before.count - 1) others")
         choose("Window", "Send Window Behind", in: front)
@@ -743,18 +744,10 @@ final class SelfTest {
         while !done(), Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
     }
 
-    /// Brings a window to the front, and the program with it: what it runs can take that away.
-    private func activate(_ window: NSWindow?) {
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
-        wait { NSApp.isActive && NSApp.mainWindow === window && Windows.all.first === window }
-        expect(NSApp.isActive, "the program is in front")
-    }
-
     /// Every menu, as text: what is in it and what is off.
     private func menus(_ controller: DocumentWindowController) throws {
         // Without a window in front most of them are off.
-        activate(controller.window)
+        controller.window?.makeKeyAndOrderFront(nil)
         var out = ""
         func list(_ menu: NSMenu, _ depth: Int) {
             menu.delegate?.menuNeedsUpdate?(menu)
@@ -771,10 +764,15 @@ final class SelfTest {
         let (fonts, style) = (MainMenu.shared.bar.item(withTitle: "Font")?.submenu, MainMenu.shared.bar.item(withTitle: "Style")?.submenu)
         let items = (style?.items ?? []) + (style?.item(withTitle: "Underline")?.submenu?.items ?? []) + (fonts?.items.prefix(9) ?? [])
         expect(items.filter { $0.attributedTitle != nil }.count == 23, "23 titles look as what they do")
-        expect(fonts?.items.allSatisfy { $0.isEnabled || $0.isSeparatorItem } == true, "the Font menu can be used")
-        opened(fonts, "menu-font")
+        // Started from a command line the program is not in front, and most items are off, until it has
+        // opened a menu.
+        opened(style, "menu-off")
+        wait()
         opened(style, "menu-style")
         opened(style?.item(withTitle: "Underline")?.submenu, "menu-underline")
+        opened(fonts, "menu-font")
+        let off = fonts?.items.filter { !$0.isEnabled && !$0.isSeparatorItem }.count
+        expect(off == 0, "the Font menu can be used: \(off ?? -1) off, the program in front: \(NSApp.isActive)")
     }
 
     // MARK: Hands and eyes
