@@ -2,6 +2,8 @@
 
 WriteThen is an open-source word processor that aims to behave like **WriteNow**, the fast, compact word processor for the classic Macintosh (T/Maker, 1980s–1990s). The goal is a faithful re-creation of how WriteNow worked: editing, selection, the ruler, styles, pagination, footnotes, headers and footers, and its file format. It runs on modern systems: macOS, Linux, Windows and the web.
 
+**<https://writethen.org>** shows it with pictures.
+
 **Status:** applications for macOS, Linux and Windows and a web page that can be tried, all unfinished: [docs/features.md](docs/features.md) lists what each has. What exists:
 
 - a specification of WriteNow's behaviour in [`spec/`](spec/): menus, dialogs, the file format, line breaking, keyboard and mouse, editing and undo, find and replace, printing, each backed by experiments;
