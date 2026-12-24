@@ -1,0 +1,444 @@
+//! What Linux gives the program, by GTK 3 and WebKitGTK. windows/mod.rs has the same names for Windows,
+//! and all that is the same in both is outside these two folders.
+
+use std::cell::{Cell, RefCell};
+use std::env;
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::rc::Rc;
+use std::time::Duration;
+
+use gtk::prelude::*;
+use gtk::{gdk, gio, glib};
+use javascriptcore::ValueExt;
+use serde_json::Value;
+use soup::{MessageHeaders, MessageHeadersType};
+use webkit2gtk::{
+    HardwareAccelerationPolicy, HitTestResultExt, NavigationPolicyDecision, NavigationPolicyDecisionExt,
+    PolicyDecisionExt, PolicyDecisionType, SecurityManagerExt, SettingsExt, URIRequestExt, URISchemeRequest,
+    URISchemeRequestExt, URISchemeResponse, URISchemeResponseExt, UserContentInjectedFrames,
+    UserContentManager, UserContentManagerExt, UserScript, UserScriptInjectionTime, WebContext,
+    WebContextExt, WebView, WebViewExt,
+};
+
+use crate::kept::Kept;
+use crate::page::{self, Response};
+use crate::window::{App, SIZE, Window};
+
+pub mod clipboard;
+pub mod dialogs;
+pub mod disk;
+mod portal;
+mod print;
+mod selftest;
+
+use print::Printing;
+pub use print::print;
+pub use selftest::run as selftest;
+
+const ID: &str = "org.writethen.WriteThen";
+/// An option of WebKitGTK's JavaScript engine.
+const ENGINE: (&str, &str) = ("JSC_useConcurrentJIT", "0");
+
+/// What is to be done before anything else.
+pub fn prepare() {
+    // In WebKitGTK 2.50 compiled WebAssembly keeps values below its stack, where a signal to the thread
+    // writes over them, and the engine sends one whenever another thread has compiled something. So in
+    // one of 200 pages the core stopped, or gave something else, in the time that somebody types a few
+    // lines. With this the page waits for the compiler and there are no such signals; it is not slower.
+    // The processes that show the pages read it.
+    // SAFETY: there are no other threads yet.
+    unsafe { env::set_var(ENGINE.0, ENGINE.1) };
+}
+
+/// One program for all documents: started again, it hands the files to the one that runs.
+pub fn run(_: Vec<PathBuf>) -> ExitCode {
+    glib::set_application_name("WriteThen");
+    glib::set_prgname(Some(ID));
+    let gtk = gtk::Application::new(Some(ID), gio::ApplicationFlags::HANDLES_OPEN);
+    let app: Rc<std::cell::OnceCell<Rc<App>>> = Rc::default();
+    let started = app.clone();
+    gtk.connect_startup(move |gtk| {
+        gtk::Window::set_default_icon_name(ID);
+        let _ = started.set(App::new(Program::new(gtk), Kept::new(), false));
+    });
+    let activated = app.clone();
+    gtk.connect_activate(move |_| {
+        activated.get().expect("the program has started").start([]);
+    });
+    gtk.connect_open(move |gtk, files, _| {
+        let app = app.get().expect("the program has started");
+        let files = files
+            .iter()
+            .map(|file| file.path().ok_or_else(|| format!("“{}” is not on this computer.", file.uri())));
+        for message in app.start(files) {
+            // Without a window the program would end before it is read.
+            let hold = gtk.hold();
+            spawn(async move {
+                dialogs::tell(None, &message, "").await;
+                drop(hold);
+            });
+        }
+    });
+    ExitCode::from(gtk.run().get())
+}
+
+pub fn spawn(future: impl Future<Output = ()> + 'static) {
+    glib::spawn_future_local(future);
+}
+
+pub async fn pause(time: Duration) {
+    glib::timeout_future(time).await;
+}
+
+/// What comes of it, or nothing if that takes longer.
+pub async fn within<T>(time: Duration, future: impl Future<Output = T>) -> Option<T> {
+    glib::future_with_timeout(time, future).await.ok()
+}
+
+/// Does what waits for the disk where it holds up no window.
+pub async fn aside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    gio::spawn_blocking(work).await.ok()
+}
+
+/// The folders for preferences, for data and for what the program notes for itself, as the XDG Base
+/// Directory Specification has them.
+pub fn folders() -> [PathBuf; 3] {
+    let state = env::var_os("XDG_STATE_HOME").map(PathBuf::from).filter(|folder| folder.is_absolute());
+    let state = state.unwrap_or_else(|| home().join(".local/state"));
+    [glib::user_config_dir(), glib::user_data_dir(), state].map(|folder| folder.join("writethen"))
+}
+
+pub fn documents() -> Option<PathBuf> {
+    glib::user_special_dir(glib::UserDirectory::Documents)
+}
+
+pub fn home() -> PathBuf {
+    glib::home_dir()
+}
+
+/// A file as an address, `file://…`, and back.
+pub fn address(path: &Path) -> Option<String> {
+    Some(glib::filename_to_uri(path, None).ok()?.into())
+}
+
+pub fn path(address: &str) -> Option<PathBuf> {
+    Some(glib::filename_from_uri(address).ok()?.0)
+}
+
+/// Where a file really is, as the program may see it elsewhere.
+pub use portal::real;
+
+/// What a file is, as a MIME type.
+pub fn kind(path: &Path) -> Option<String> {
+    let (kind, _) = gio::content_type_guess(Some(path), None);
+    gio::content_type_get_mime_type(&kind).map(Into::into)
+}
+
+/// Puts a document in the desktop's list of recent files.
+pub fn was_opened(path: &Path) {
+    if !portal::needed()
+        && let (Some(uri), Some(recent)) = (address(path), gtk::RecentManager::default())
+    {
+        recent.add_item(&uri);
+    }
+}
+
+/// The time of the day, of a time since 1970.
+pub fn clock(time: Duration) -> Option<String> {
+    let time = glib::DateTime::from_unix_local(time.as_secs() as i64).ok()?;
+    Some(time.format("%H:%M").ok()?.into())
+}
+
+/// What all windows have of the system.
+pub struct Program {
+    gtk: gtk::Application,
+    web: WebContext,
+    printing: Printing,
+    /// What was last dragged over a window from another program.
+    dragged: RefCell<Vec<PathBuf>>,
+    /// The desktop knows that it is not to log out just now, by this number.
+    held: Cell<Option<u32>>,
+}
+
+impl Program {
+    fn new(gtk: &gtk::Application) -> Self {
+        even_letters();
+        Self {
+            gtk: gtk.clone(),
+            // It keeps nothing on the disk: that is for `Kept`.
+            web: WebContext::new_ephemeral(),
+            printing: Printing::default(),
+            dragged: RefCell::default(),
+            held: Cell::default(),
+        }
+    }
+
+    /// The same for another program that is tried out in this one.
+    pub fn again(&self) -> Self {
+        Self::new(&self.gtk)
+    }
+
+    /// From now on the pages get their answers.
+    pub fn connect(app: &Rc<App>) {
+        let web = &app.system.web;
+        if let Some(security) = web.security_manager() {
+            security.register_uri_scheme_as_secure(page::SCHEME);
+        }
+        let this = Rc::downgrade(app);
+        web.register_uri_scheme(page::SCHEME, move |request| {
+            if let Some(app) = this.upgrade() {
+                serve(&app, request.clone());
+            }
+        });
+    }
+
+    /// The part of the screen that windows have.
+    pub fn room(&self) -> Option<(i32, i32)> {
+        let display = gdk::Display::default()?;
+        let room = display.primary_monitor().or_else(|| display.monitor(0))?.workarea();
+        Some((room.width(), room.height()))
+    }
+
+    /// Asks the desktop not to log out while there is a window with changes, or no longer. GNOME and its
+    /// relatives then say so to the user; Xfce does not look at it.
+    pub fn hold(&self, changed: Option<&Window>) {
+        match (changed, self.held.get()) {
+            (Some(window), None) => {
+                let why = Some("A document has changes that are not saved.");
+                let flag = gtk::ApplicationInhibitFlags::LOGOUT;
+                self.held.set(Some(self.gtk.inhibit(Some(&window.gtk), flag, why)));
+            }
+            (None, Some(number)) => {
+                self.held.set(None);
+                // It is 0 where the desktop has nothing to ask.
+                if number > 0 {
+                    self.gtk.uninhibit(number);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn dragged(&self) -> Vec<PathBuf> {
+        self.dragged.take()
+    }
+}
+
+/// Answers the page: with a file of its own, or with what the program does for it.
+fn serve(app: &Rc<App>, request: URISchemeRequest) {
+    let uri = request.uri().unwrap_or_default();
+    let path = uri.strip_prefix(page::HOME).unwrap_or("?");
+    let Some(address) = path.strip_prefix("host/").map(str::to_owned) else {
+        return respond(&request, Response::file(path));
+    };
+    let view = request.web_view();
+    let window = app.windows().into_iter().find(|window| Some(&window.web) == view.as_ref());
+    let (app, body) = (app.clone(), body(&request));
+    spawn(async move { respond(&request, app.answer(window, &address, body).await) });
+}
+
+fn body(request: &URISchemeRequest) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    if let Some(stream) = request.http_body() {
+        let mut part = vec![0; 1 << 16];
+        while let Ok(count @ 1..) = stream.read(&mut part[..], gio::Cancellable::NONE) {
+            bytes.extend_from_slice(&part[..count]);
+        }
+    }
+    bytes
+}
+
+fn respond(request: &URISchemeRequest, answer: Response) {
+    let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from(&*answer.bytes));
+    let response = URISchemeResponse::new(&stream, answer.bytes.len() as i64);
+    response.set_status(answer.status, None);
+    // With headers of its own the page sees these alone, so the type is there twice.
+    response.set_content_type(answer.kind);
+    let headers = MessageHeaders::new(MessageHeadersType::Response);
+    for (name, value) in answer.headers() {
+        headers.append(name, value);
+    }
+    response.set_http_headers(headers);
+    request.finish_with_response(&response);
+}
+
+/// Fitting letters to the dots of a coarse screen makes each a whole number of dots wide, so that
+/// lines would break elsewhere on another screen, and printed letters stand unevenly.
+fn even_letters() {
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_property("gtk-xft-hinting", 0);
+        settings.set_property("gtk-xft-hintstyle", "hintnone");
+    }
+}
+
+/// A page that draws text needs none of the browser's machinery for media and 3D; without the
+/// graphics card it looks the same on every computer, also where the driver is no good.
+fn settings() -> webkit2gtk::Settings {
+    let settings = webkit2gtk::Settings::new();
+    settings.set_hardware_acceleration_policy(HardwareAccelerationPolicy::Never);
+    settings.set_enable_developer_extras(false);
+    settings.set_enable_media(false);
+    settings.set_enable_page_cache(false);
+    settings.set_enable_webaudio(false);
+    settings.set_enable_webgl(false);
+    // What the page has to say to who works on it.
+    settings.set_enable_write_console_messages_to_stdout(cfg!(debug_assertions));
+    settings
+}
+
+/// A window with the page in it.
+pub struct Frame {
+    pub gtk: gtk::ApplicationWindow,
+    pub web: WebView,
+    /// The page is there: from now on nothing else may take its place.
+    loaded: Cell<bool>,
+}
+
+impl Frame {
+    /// One that does not show yet. `script` runs before the page's own.
+    pub fn new(app: &App, title: &str, (width, height, maximized): (i32, i32, bool), script: &str) -> Self {
+        let gtk = gtk::ApplicationWindow::new(&app.system.gtk);
+        // Each window waits for its own dialogs only.
+        gtk::WindowGroup::new().add_window(&gtk);
+        gtk.set_title(title);
+        gtk.set_default_size(width, height);
+        if maximized {
+            gtk.maximize();
+        }
+        let scripts = UserContentManager::new();
+        scripts.add_script(&UserScript::new(
+            script,
+            UserContentInjectedFrames::TopFrame,
+            UserScriptInjectionTime::Start,
+            &[],
+            &[],
+        ));
+        let web = WebView::builder()
+            .web_context(&app.system.web)
+            .user_content_manager(&scripts)
+            .settings(&settings())
+            .build();
+        gtk.add(&web);
+        Self { gtk, web, loaded: Cell::new(false) }
+    }
+
+    /// Shows it, with the page.
+    pub fn start(window: &Rc<Window>) {
+        connect(window);
+        window.web.load_uri(page::HOME);
+        window.gtk.show_all();
+        window.web.grab_focus();
+    }
+
+    /// Whether it has the keyboard.
+    pub fn is_active(&self) -> bool {
+        self.gtk.is_active()
+    }
+
+    /// Puts it in front.
+    pub fn present(&self) {
+        self.gtk.present();
+    }
+
+    pub fn title(&self) -> String {
+        self.gtk.title().unwrap_or_default().into()
+    }
+
+    /// The size it has, or goes back to if it is maximized; GTK does not tell that one.
+    pub fn size(&self) -> (i32, i32, bool) {
+        let ((width, height), maximized) = (self.gtk.size(), self.gtk.is_maximized());
+        if maximized { (SIZE.0, SIZE.1, true) } else { (width, height, false) }
+    }
+
+    /// Takes it away. Nothing may go on with it after that.
+    pub fn destroy(&self) {
+        // SAFETY: as said above.
+        unsafe { self.gtk.destroy() };
+    }
+
+    /// The names of the computer's fonts.
+    pub fn fonts(&self) -> Vec<String> {
+        self.gtk.pango_context().list_families().iter().map(|family| family.name().into()).collect()
+    }
+
+    /// Lets the page work out an expression, and waits for it if it is a promise: its value.
+    pub async fn run(&self, script: &str) -> Result<Value, String> {
+        let script = format!("return ({script});");
+        let value = self.web.call_async_javascript_function_future(&script, None, None, None).await;
+        let value = value.map_err(|error| error.to_string())?;
+        Ok(value.to_json(0).and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default())
+    }
+}
+
+/// What happens to a window goes to the document in it.
+fn connect(window: &Rc<Window>) {
+    let this = Rc::downgrade(window);
+    window.gtk.connect_delete_event(move |_, _| {
+        if let Some(window) = this.upgrade() {
+            window.ask_to_close();
+        }
+        glib::Propagation::Stop
+    });
+    let gtk = window.gtk.downgrade();
+    window.web.connect_title_notify(move |web| {
+        if let (Some(gtk), Some(title)) = (gtk.upgrade(), web.title().filter(|title| !title.is_empty())) {
+            gtk.set_title(&title);
+        }
+    });
+    let this = Rc::downgrade(window);
+    window.web.connect_web_process_terminated(move |_, _| {
+        if let Some(window) = this.upgrade() {
+            spawn(window.page_is_gone());
+        }
+    });
+    // The page is told of a drop, but not where the files are.
+    let app = Rc::downgrade(&window.app);
+    let keep = move |data: &gtk::SelectionData| {
+        let files = data.uris().iter().filter_map(|uri| path(uri)).collect();
+        app.upgrade().inspect(|app| *app.system.dragged.borrow_mut() = files);
+    };
+    // Neither the page's widget, which counts what it asked for, nor the window, which would finish
+    // the drag: GTK lets it take the tabs of a notebook.
+    let hidden = gtk::Invisible::new();
+    let real = keep.clone();
+    hidden.connect_drag_data_received(move |_, _, _, _, data, _, _| real(data));
+    window.web.connect_drag_data_received(move |_, drag, _, _, data, _, time| {
+        // It comes once for each form that WebKit asks for.
+        if data.target().name() == "text/uri-list" {
+            keep(data);
+            if portal::needed() && drag.list_targets().iter().any(|one| one.name() == portal::DRAGGED) {
+                hidden.drag_get_data(drag, &gdk::Atom::intern(portal::DRAGGED), time);
+            }
+        }
+    });
+    // Its own menu would load the page anew and lose the document; in a field it is of use.
+    window.web.connect_context_menu(|_, _, _, at| !at.context_is_editable());
+    let this = Rc::downgrade(window);
+    window.web.connect_decide_policy(move |_, decision, kind| {
+        let address = decision
+            .downcast_ref::<NavigationPolicyDecision>()
+            .and_then(|decision| decision.navigation_action()?.request()?.uri())
+            .unwrap_or_default();
+        let Some(window) = this.upgrade() else { return false };
+        match kind {
+            PolicyDecisionType::Response => return false,
+            PolicyDecisionType::NavigationAction if address == page::HOME && !window.loaded.replace(true) => {
+                decision.use_();
+            }
+            PolicyDecisionType::NewWindowAction => {
+                window.browse(&address);
+                decision.ignore();
+            }
+            _ => decision.ignore(),
+        }
+        true
+    });
+}
+
+/// Opens an address in the user's browser.
+pub fn browse(window: &Window, address: &str) -> Result<(), String> {
+    gtk::show_uri_on_window(Some(&window.gtk), address, gtk::current_event_time())
+        .map_err(|error| error.to_string())
+}

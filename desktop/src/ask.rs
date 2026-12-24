@@ -1,8 +1,9 @@
 //! What the page asks the program (web/page/host.js), and how it is answered. The page sends
 //! `POST host/{"ask": …}`, escaped as an address needs it, with bytes or a text as the body.
 
-use gtk::glib;
-use serde::Deserialize;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(tag = "ask", rename_all = "kebab-case")]
@@ -85,7 +86,7 @@ pub enum Ask {
     Fonts,
     /// Puts on the clipboard what the body holds: `Clip`.
     Copy,
-    /// What is on the clipboard: `Clip`.
+    /// What is on the clipboard: `Found`.
     Clipboard,
     /// Prints what the page has ready, on paper of this size in points.
     Print {
@@ -103,6 +104,40 @@ pub enum Ask {
 pub struct Type {
     pub label: String,
     pub extension: String,
+}
+
+/// Where Save As… is to put a document, and as which of the types.
+pub struct Place {
+    pub path: PathBuf,
+    pub kind: usize,
+}
+
+/// A name with the extension of its type in the place of another type's.
+pub fn with_extension(name: &str, wanted: usize, types: &[Type]) -> String {
+    let stem = types.iter().find_map(|kind| {
+        let (stem, end) = name.split_at_checked(name.len().checked_sub(kind.extension.len())?)?;
+        (!stem.is_empty() && end.eq_ignore_ascii_case(&kind.extension)).then_some(stem)
+    });
+    format!("{}{}", stem.unwrap_or(name), types[wanted].extension)
+}
+
+/// What the page copies; without `all` the clipboard is to be empty.
+#[derive(Deserialize)]
+pub struct Clip {
+    pub all: Option<String>,
+    pub text: String,
+    pub rtf: Option<String>,
+}
+
+/// What there is to paste.
+#[derive(Default, Serialize)]
+pub struct Found {
+    pub all: Option<String>,
+    pub text: Option<String>,
+    /// In base 64, as other programs may put letters of any code page in it.
+    pub rtf: Option<String>,
+    /// A PNG file, in base 64.
+    pub image: Option<String>,
 }
 
 pub const CHANGED: u32 = 409;
@@ -130,13 +165,44 @@ impl From<Result<(), String>> for Answer {
 
 /// Reads what the page asks from the address behind `host/`.
 pub fn parse(address: &str) -> Result<Ask, String> {
-    let text = glib::Uri::unescape_string(address, None).ok_or("an address with wrong escapes")?;
-    serde_json::from_str(&text).map_err(|error| error.to_string())
+    let text = unescape(address).ok_or("an address with wrong escapes")?;
+    serde_json::from_slice(&text).map_err(|error| error.to_string())
+}
+
+/// The bytes that an address writes as %XX.
+fn unescape(address: &str) -> Option<Vec<u8>> {
+    let mut parts = address.split('%');
+    let mut bytes: Vec<u8> = parts.next()?.into();
+    for part in parts {
+        let (number, rest) = part.split_at_checked(2)?;
+        bytes.push(u8::from_str_radix(number, 16).ok()?);
+        bytes.extend(rest.bytes());
+    }
+    Some(bytes)
+}
+
+/// Bytes as the page gets them within a text.
+pub fn base64(bytes: &[u8]) -> String {
+    const SIGNS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for three in bytes.chunks(3) {
+        let bits = (0..3).fold(0, |bits, k| bits << 8 | usize::from(*three.get(k).unwrap_or(&0)));
+        for k in 0..4 {
+            text.push(if k > three.len() { '=' } else { SIGNS[bits >> (18 - 6 * k) & 63].into() });
+        }
+    }
+    text
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bytes_in_a_text() {
+        let cases: [&[u8]; 5] = [b"", b"a", b"ab", b"abc", &[0xff, 0xef, 0, 0x3e]];
+        assert_eq!(cases.map(base64), ["", "YQ==", "YWI=", "YWJj", "/+8APg=="]);
+    }
 
     #[test]
     fn asking() {
@@ -149,5 +215,23 @@ mod tests {
         assert!(parse("%7B%22ask%22%3A%22read%22%2C%22file%22%3A%22..%2Fx%22%7D").is_err());
         assert!(parse("%7B%22ask%22%3A%22format-disk%22%7D").is_err());
         assert!(parse("%zz").is_err());
+    }
+
+    #[test]
+    fn a_type_has_its_extension() {
+        let types: Vec<_> = [".wn", ".txt", ".txt", ".mw", ".wn", ".rtf"]
+            .map(|extension| Type { label: String::new(), extension: extension.into() })
+            .into();
+        for (name, wanted, becomes) in [
+            ("Untitled", 0, "Untitled.wn"),
+            ("letter.wn", 1, "letter.txt"),
+            ("letter.WN", 5, "letter.rtf"),
+            ("letter.wn", 3, "letter.mw"),
+            ("letter.txt", 0, "letter.wn"),
+            ("Version 1.5", 0, "Version 1.5.wn"),
+            (".wn", 0, ".wn.wn"),
+        ] {
+            assert_eq!(with_extension(name, wanted, &types), becomes, "{name}");
+        }
     }
 }

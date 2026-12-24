@@ -12,8 +12,9 @@ use futures_channel::oneshot;
 use gtk::prelude::*;
 use gtk::{FileChooserAction, FileChooserNative, FileFilter, ResponseType, gio};
 
-use crate::ask::Type;
-use crate::dialogs::{Place, tell, with_extension};
+use super::Frame;
+use super::dialogs::tell;
+use crate::ask::{Place, Type, with_extension};
 use crate::files::name;
 
 /// Whether the program is in a Flatpak. The self-test there has GTK's own dialogs, which it can work.
@@ -51,9 +52,9 @@ fn plain(text: &str) -> PathBuf {
 }
 
 /// Asks for a file that one of the filters lets through.
-pub async fn open(parent: &gtk::Window, title: &str, filters: Vec<FileFilter>) -> Option<PathBuf> {
+pub async fn open(parent: &Frame, title: &str, filters: Vec<FileFilter>) -> Option<PathBuf> {
     let dialog =
-        FileChooserNative::new(Some(title), Some(parent), FileChooserAction::Open, Some("_Open"), None);
+        FileChooserNative::new(Some(title), Some(&parent.gtk), FileChooserAction::Open, Some("_Open"), None);
     filters.into_iter().for_each(|filter| dialog.add_filter(filter));
     chosen(&dialog, parent).await
 }
@@ -61,7 +62,7 @@ pub async fn open(parent: &gtk::Window, title: &str, filters: Vec<FileFilter>) -
 /// Asks for a name, a folder and a type, as `dialogs::save` does. The desktop asks itself whether a
 /// file that is there may be replaced.
 pub async fn save(
-    parent: &gtk::Window,
+    parent: &Frame,
     first: &str,
     types: &[Type],
     used: impl Fn(&Path, usize) -> bool,
@@ -70,7 +71,7 @@ pub async fn save(
     loop {
         let dialog = FileChooserNative::new(
             Some("Save As"),
-            Some(parent),
+            Some(&parent.gtk),
             FileChooserAction::Save,
             Some("_Save"),
             None,
@@ -113,7 +114,7 @@ fn type_of(name: &str, before: usize, after: usize, types: &[Type]) -> Result<us
 }
 
 /// Shows the dialog: what was chosen, or nothing if its window goes first.
-async fn chosen(dialog: &FileChooserNative, parent: &gtk::Window) -> Option<PathBuf> {
+async fn chosen(dialog: &FileChooserNative, parent: &Frame) -> Option<PathBuf> {
     dialog.set_modal(true);
     let (sender, receiver) = oneshot::channel();
     let sender = Rc::new(RefCell::new(Some(sender)));
@@ -123,13 +124,13 @@ async fn chosen(dialog: &FileChooserNative, parent: &gtk::Window) -> Option<Path
         }
     };
     let gone = tell.clone();
-    let watch = parent.connect_destroy(move |_| gone(None));
+    let watch = parent.gtk.connect_destroy(move |_| gone(None));
     dialog.connect_response(move |dialog, answer| {
         tell(dialog.filename().filter(|_| answer == ResponseType::Accept));
     });
     dialog.show();
     let path = receiver.await.ok().flatten();
-    parent.disconnect(watch);
+    parent.gtk.disconnect(watch);
     dialog.hide();
     path
 }

@@ -1,5 +1,7 @@
 //! The web page, which is part of the program: build.rs puts it in.
 
+use std::borrow::Cow;
+
 include!(concat!(env!("OUT_DIR"), "/page.rs"));
 
 /// The page's address. Nothing outside the program answers to it.
@@ -9,6 +11,31 @@ pub const HOME: &str = "writethen://page/";
 /// Nothing but what the program itself has: the page can reach neither the network nor other files.
 pub const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; \
      img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'";
+
+/// What the page gets when it asks for something.
+pub struct Response {
+    pub status: u32,
+    pub kind: &'static str,
+    pub bytes: Cow<'static, [u8]>,
+}
+
+impl Response {
+    pub fn told(status: u32, text: impl Into<String>) -> Self {
+        Self { status, kind: "text/plain; charset=utf-8", bytes: text.into().into_bytes().into() }
+    }
+
+    /// One of the page's own files, by the path in its address.
+    pub fn file(path: &str) -> Self {
+        match file(path) {
+            Some((bytes, kind)) => Self { status: 200, kind, bytes: bytes.into() },
+            None => Self::told(404, "There is no such file."),
+        }
+    }
+
+    pub fn headers(&self) -> [(&'static str, &'static str); 3] {
+        [("Content-Type", self.kind), ("Content-Security-Policy", POLICY), ("Cache-Control", "no-store")]
+    }
+}
 
 /// A file of the page and its type; its first page for an empty name.
 pub fn file(name: &str) -> Option<(&'static [u8], &'static str)> {

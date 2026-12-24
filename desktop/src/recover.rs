@@ -10,17 +10,16 @@
 
 use std::cell::{Cell, RefCell};
 use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
-use std::io::{self, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, UNIX_EPOCH};
 
-use gtk::glib;
 use serde::{Deserialize, Serialize};
 
-use crate::files::{Stamp, new_beside, why};
+use crate::files::{Stamp, put, why};
+use crate::system::{self, disk};
 
 /// What is known of a copy. Fields may be added; what else changes takes another `format`, which the
 /// page counts.
@@ -48,11 +47,11 @@ pub struct Original {
 impl Original {
     pub fn new(path: &Path, stamp: Option<Stamp>) -> Option<Self> {
         let (size, changed) = stamp?.state();
-        Some(Self { address: glib::filename_to_uri(path, None).ok()?.into(), size, changed })
+        Some(Self { address: system::address(path)?, size, changed })
     }
 
     pub fn path(&self) -> Option<PathBuf> {
-        Some(glib::filename_from_uri(&self.address).ok()?.0)
+        system::path(&self.address)
     }
 
     /// Whether nobody has changed it since.
@@ -100,7 +99,7 @@ impl Drop for Run {
 
 fn private() -> OpenOptions {
     let mut options = OpenOptions::new();
-    options.write(true).mode(0o600);
+    disk::private(options.write(true));
     options
 }
 
@@ -155,10 +154,10 @@ impl Copy {
     pub fn write(&self, about: About, bytes: &[u8]) -> io::Result<()> {
         let mut known = self.about.lock().map_err(|_| io::ErrorKind::Other)?;
         if known.as_ref() != Some(&about) {
-            put(&self.about_path(), &serde_json::to_vec(&about)?)?;
+            put(&self.about_path(), &serde_json::to_vec(&about)?, true, None)?;
             *known = Some(about);
         }
-        let done = put(&self.path(), bytes);
+        let done = put(&self.path(), bytes, true, None);
         // It may have been given up meanwhile.
         if self.gone.load(Ordering::SeqCst) {
             self.remove();
@@ -185,19 +184,6 @@ impl Copy {
     }
 }
 
-/// Puts a file in the place of another, whole or not at all, as after a power cut.
-fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let folder = path.parent().ok_or(io::ErrorKind::NotFound)?;
-    let (mut file, beside) = new_beside(folder, true)?;
-    let done = file.write_all(bytes).and_then(|()| file.sync_all()).and_then(|()| fs::rename(&beside, path));
-    if done.is_err() {
-        let _ = fs::remove_file(&beside);
-        return done;
-    }
-    let _ = File::open(folder).and_then(|folder| folder.sync_all());
-    Ok(())
-}
-
 /// The copies of this run, and those of the runs before it.
 pub struct Copies {
     folder: PathBuf,
@@ -214,7 +200,7 @@ impl Copies {
 
     /// Keeps others from making or taking a folder of a run for the moment.
     fn alone(&self) -> io::Result<File> {
-        DirBuilder::new().recursive(true).mode(0o700).create(&self.folder)?;
+        disk::private_folder(DirBuilder::new().recursive(true)).create(&self.folder)?;
         let lock = private().create(true).truncate(false).open(self.folder.join(LOCK))?;
         lock.lock()?;
         Ok(lock)
@@ -239,7 +225,7 @@ impl Copies {
         let _alone = self.alone()?;
         for number in 0.. {
             let folder = self.folder.join(format!("{}-{number}", std::process::id()));
-            match DirBuilder::new().mode(0o700).create(&folder) {
+            match disk::private_folder(&mut DirBuilder::new()).create(&folder) {
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error),
                 Ok(()) => return Run::take(folder)?.ok_or(io::ErrorKind::WouldBlock.into()),
@@ -303,22 +289,7 @@ impl Copies {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::MetadataExt;
-
-    struct Folder(PathBuf);
-    impl Folder {
-        fn new(name: &str) -> Self {
-            let folder = std::env::temp_dir().join(format!("writethen-{name}-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&folder);
-            fs::create_dir(&folder).unwrap();
-            Self(folder)
-        }
-    }
-    impl Drop for Folder {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::files::tests::Folder;
 
     fn about(name: &str, file: Option<Original>) -> About {
         About { format: 1, name: name.into(), file }
@@ -342,11 +313,16 @@ mod tests {
         one.write(about("One", None), b"first").unwrap();
         one.write(about("One", None), b"later").unwrap();
         two.write(about("Two", None), b"second").unwrap();
-        for path in [unsaved.clone(), one.run.folder.clone()] {
-            assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o700, "{path:?}");
-        }
-        for path in [one.path(), one.about_path(), one.run.folder.join(LOCK)] {
-            assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o600, "{path:?}");
+        #[cfg(unix)]
+        for (path, mode) in [
+            (unsaved.clone(), 0o700),
+            (one.run.folder.clone(), 0o700),
+            (one.path(), 0o600),
+            (one.about_path(), 0o600),
+            (one.run.folder.join(LOCK), 0o600),
+        ] {
+            let about = fs::metadata(&path).unwrap();
+            assert_eq!(std::os::unix::fs::MetadataExt::mode(&about) & 0o777, mode, "{path:?}");
         }
 
         // Another program leaves them alone while this one lives.

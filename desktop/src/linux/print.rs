@@ -10,6 +10,11 @@ use webkit2gtk::{PrintOperation, PrintOperationExt, PrintOperationResponse};
 
 use crate::window::Window;
 
+/// Prints what the page of a window shows for paper of this size in points.
+pub async fn print(window: &Rc<Window>, width: f64, height: f64) -> Result<(), String> {
+    window.app.system.printing.print(window, width, height).await
+}
+
 #[derive(Default)]
 pub struct Printing {
     /// What was chosen in the dialog the last time: the printer above all.

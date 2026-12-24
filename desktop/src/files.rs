@@ -4,8 +4,9 @@
 use std::ffi::OsStr;
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, fchown};
 use std::path::{Path, PathBuf};
+
+use crate::system::disk;
 
 /// The files the user chose. The page knows them by number and never learns where they are.
 #[derive(Default)]
@@ -63,10 +64,10 @@ pub fn name(path: &Path) -> String {
     path.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
-/// What went wrong, without the number Rust puts behind it.
+/// What went wrong, without the number Rust puts behind it, and to go on after it.
 pub fn why(error: &io::Error) -> String {
     let text = error.to_string();
-    text.split(" (os error").next().unwrap_or(&text).to_owned()
+    text.split(" (os error").next().unwrap_or(&text).trim_end_matches('.').to_owned()
 }
 
 /// The state of a file when it was read or written here: another one says that some other program
@@ -78,7 +79,8 @@ impl Stamp {
     /// `None` if there is no such file.
     pub fn of(path: &Path) -> Option<Self> {
         let about = fs::metadata(path).ok()?;
-        Some(Self(about.dev(), about.ino(), about.size(), about.mtime(), about.mtime_nsec()))
+        let ((disk, file), (seconds, more)) = (disk::identity(path, &about), disk::changed(&about));
+        Some(Self(disk, file, about.len(), seconds, more))
     }
 
     /// Its size and when it was last changed, which stay when the computer starts again.
@@ -105,45 +107,37 @@ pub fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if before.is_some() {
         OpenOptions::new().write(true).open(path)?;
     }
+    put(path, bytes, before.is_some(), before.as_ref())
+}
+
+/// The same where it is known which file is there, `before`, if one is. The new one is for its user alone
+/// if it is `private`, until it gets the permissions of that one.
+pub fn put(path: &Path, bytes: &[u8], private: bool, before: Option<&Metadata>) -> io::Result<()> {
     let folder = path.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let (mut file, beside) = new_beside(folder, before.is_some())?;
-    let done = (|| {
-        file.write_all(bytes)?;
-        if let Some(before) = &before {
-            keep_permissions(&file, before);
-        }
-        file.sync_all()?;
-        fs::rename(&beside, path)
-    })();
-    if done.is_err() {
+    let (mut file, beside) = new_beside(folder, private)?;
+    let done = file.write_all(bytes).and_then(|()| disk::take_place(file, &beside, path, before));
+    // Where the old file is gone already the new one is all there is.
+    if done.is_err() && (before.is_none() || path.exists()) {
         let _ = fs::remove_file(&beside);
-        return done;
     }
-    // The name too; not every file system can be asked for that.
-    let _ = File::open(folder).and_then(|folder| folder.sync_all());
-    Ok(())
+    done
 }
 
 /// A new file in `folder`: for its user alone while it is `private`.
-pub fn new_beside(folder: &Path, private: bool) -> io::Result<(File, PathBuf)> {
+fn new_beside(folder: &Path, private: bool) -> io::Result<(File, PathBuf)> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    if private {
+        disk::private(&mut options);
+    }
     let mut number = 0;
     loop {
         let path = folder.join(format!(".writethen-{}-{number}", std::process::id()));
-        let mode = if private { 0o600 } else { 0o666 };
-        match OpenOptions::new().write(true).create_new(true).mode(mode).open(&path) {
+        match options.open(&path) {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => number += 1,
             made => return made.map(|file| (file, path)),
         }
     }
-}
-
-/// As far as the user may set them and the file system has them. Where the group cannot be kept,
-/// another one does not get its rights.
-fn keep_permissions(file: &File, before: &Metadata) {
-    let (user, group) = (Some(before.uid()), Some(before.gid()));
-    let same_group = fchown(file, user, group).or_else(|_| fchown(file, None, group)).is_ok();
-    let mode = before.mode() & 0o7777;
-    let _ = file.set_permissions(fs::Permissions::from_mode(if same_group { mode } else { mode & !0o070 }));
 }
 
 /// The document a letter calls `name`, beside the letter: WriteNow's names may say with colons where
@@ -169,20 +163,19 @@ pub fn beside(letter: &Path, name: &str) -> Option<PathBuf> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
-    use std::os::unix::fs::symlink;
 
     /// A folder of the test's own, which goes with it.
-    struct Folder(PathBuf);
+    pub struct Folder(pub PathBuf);
     impl Folder {
-        fn new(name: &str) -> Self {
+        pub fn new(name: &str) -> Self {
             let folder = std::env::temp_dir().join(format!("writethen-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&folder);
             fs::create_dir(&folder).unwrap();
             Self(folder)
         }
-        fn names(&self) -> Vec<String> {
+        pub fn names(&self) -> Vec<String> {
             let mut names: Vec<_> =
                 fs::read_dir(&self.0).unwrap().map(|entry| name(&entry.unwrap().path())).collect();
             names.sort();
@@ -191,56 +184,22 @@ mod tests {
     }
     impl Drop for Folder {
         fn drop(&mut self) {
-            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700));
             let _ = fs::remove_dir_all(&self.0);
         }
     }
-    fn mode(path: &Path) -> u32 {
-        fs::metadata(path).unwrap().mode() & 0o7777
-    }
 
     #[test]
-    fn saving_keeps_the_permissions_and_leaves_nothing_behind() {
-        let folder = Folder::new("saving");
+    fn saving_leaves_nothing_behind() {
+        let folder = Folder::new("whole");
         let file = folder.0.join("letter.wn");
         replace(&file, b"one").unwrap();
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).unwrap();
-        let before = Stamp::of(&file);
-        replace(&file, b"two").unwrap();
-        assert_eq!(fs::read(&file).unwrap(), b"two");
-        assert_eq!(mode(&file), 0o640);
-        assert_ne!(Stamp::of(&file), before);
+        let before = Stamp::of(&file).unwrap();
+        assert!(before.same_file(&file));
+        replace(&file, b"two!").unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"two!");
+        assert_ne!(Stamp::of(&file), Some(before));
         assert_eq!(folder.names(), ["letter.wn"]);
-    }
-
-    #[test]
-    fn a_link_stays_a_link() {
-        let folder = Folder::new("link");
-        let (file, link) = (folder.0.join("letter.wn"), folder.0.join("link.wn"));
-        fs::write(&file, "one").unwrap();
-        symlink("letter.wn", &link).unwrap();
-        replace(&link, b"two").unwrap();
-        assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
-        assert_eq!(fs::read(&file).unwrap(), b"two");
-    }
-
-    #[test]
-    fn what_may_not_be_written_stays_as_it_was() {
-        // The superuser may write everywhere.
-        if fs::metadata("/proc/self").unwrap().uid() == 0 {
-            return;
-        }
-        let folder = Folder::new("refused");
-        let file = folder.0.join("letter.wn");
-        fs::write(&file, "one").unwrap();
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o444)).unwrap();
-        assert_eq!(why(&replace(&file, b"two").unwrap_err()), "Permission denied");
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
-        fs::set_permissions(&folder.0, fs::Permissions::from_mode(0o500)).unwrap();
-        assert_eq!(why(&replace(&file, b"two").unwrap_err()), "Permission denied");
-        assert_eq!(why(&replace(&folder.0.join("new.wn"), b"two").unwrap_err()), "Permission denied");
-        assert_eq!(fs::read(&file).unwrap(), b"one");
-        assert_eq!(folder.names(), ["letter.wn"]);
+        assert!(replace(&folder.0.join("none/letter.wn"), b"two").is_err());
     }
 
     #[test]
@@ -266,7 +225,9 @@ mod tests {
         let missing = files.add(folder.0.join("gone.wn"));
         assert_eq!(files.read(held).unwrap(), b"letters");
         assert_eq!(files.path(held), None);
-        assert_eq!(files.read(missing).unwrap_err(), "“gone.wn” cannot be read: No such file or directory.");
+        let why = files.read(missing).unwrap_err();
+        assert!(why.starts_with("“gone.wn” cannot be read: ") && why.ends_with('.'), "{why}");
+        assert!(!why.ends_with("..") && !why.contains("os error"), "{why}");
         assert!(files.read(7).is_err());
     }
 }

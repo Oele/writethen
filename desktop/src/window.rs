@@ -3,50 +3,35 @@
 
 use std::cell::{Cell, RefCell};
 use std::io;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gtk::prelude::*;
-use gtk::{gdk, gio, glib};
-use javascriptcore::ValueExt;
-use serde_json::{Value, json};
-use soup::{MessageHeaders, MessageHeadersType};
-use webkit2gtk::{
-    HardwareAccelerationPolicy, HitTestResultExt, NavigationPolicyDecision, NavigationPolicyDecisionExt,
-    PolicyDecisionExt, PolicyDecisionType, SecurityManagerExt, SettingsExt, URIRequestExt, URISchemeRequest,
-    URISchemeRequestExt, URISchemeResponse, URISchemeResponseExt, UserContentInjectedFrames,
-    UserContentManager, UserContentManagerExt, UserScript, UserScriptInjectionTime, WebContext,
-    WebContextExt, WebView, WebViewExt,
-};
+use serde_json::{Map, Value, json};
 
 use crate::ask::{Answer, Ask, CHANGED, parse};
 use crate::files::{Files, Stamp, beside, name, replace, why};
 use crate::kept::{AT_START, Kept, WINDOW};
-use crate::print::Printing;
+use crate::page::Response;
 use crate::recover::{About, Copies, Copy, Original};
-use crate::{clipboard, dialogs, page, portal};
+use crate::system::{self, Frame, Program, clipboard, dialogs};
 
 /// The program: what its windows share.
 pub struct App {
-    gtk: gtk::Application,
-    web: WebContext,
+    /// What it has of the system.
+    pub system: Program,
     windows: RefCell<Vec<Rc<Window>>>,
     files: RefCell<Files>,
     pub kept: Kept,
     copies: Copies,
     /// The folder the last dialog was left in.
     folder: RefCell<Option<PathBuf>>,
-    pub printing: Printing,
-    /// What was last dragged over a window from another program.
-    dragged: RefCell<Vec<PathBuf>>,
     /// It is trying itself out: the user's browser and list of recent files are left alone.
-    trial: bool,
+    pub trial: bool,
     /// The last link that was followed.
     pub visited: RefCell<Option<String>>,
-    /// The desktop knows that it is not to log out just now, by this number.
-    pub held: Cell<Option<u32>>,
 }
 
 /// The document's file, and how it was when it was read or written here.
@@ -56,9 +41,9 @@ struct Own {
 }
 
 pub struct Window {
-    app: Rc<App>,
-    pub gtk: gtk::ApplicationWindow,
-    pub web: WebView,
+    pub app: Rc<App>,
+    /// The window as the system has it, with the page in it.
+    frame: Frame,
     /// What it was opened for.
     opened: Cell<Option<usize>>,
     own: RefCell<Option<Own>>,
@@ -66,8 +51,6 @@ pub struct Window {
     copy: RefCell<Option<Arc<Copy>>>,
     /// It was opened for that copy, and nothing has changed since.
     back: Cell<bool>,
-    /// The page is there: from now on nothing else may take its place.
-    loaded: Cell<bool>,
     /// Pages are on their way to the printer.
     printing: Cell<bool>,
     /// The print dialog is open, which must not lose its window.
@@ -76,41 +59,50 @@ pub struct Window {
     gone: Cell<bool>,
 }
 
+impl Deref for Window {
+    type Target = Frame;
+
+    fn deref(&self) -> &Frame {
+        &self.frame
+    }
+}
+
 /// How long the page may take to hear that its window is to close.
 const PATIENCE: Duration = Duration::from_secs(5);
-const SIZE: (i32, i32) = (860, 1000);
+pub const SIZE: (i32, i32) = (860, 1000);
 /// Notes what goes wrong in the page, for the self-test.
 const FAULTS: &str = "window.faults = []; addEventListener('error', (e) => faults.push(`${e.message} ${e.filename}:${e.lineno}`));
      addEventListener('unhandledrejection', (e) => faults.push(String(e.reason?.stack ?? e.reason)));";
 
 impl App {
-    pub fn new(gtk: &gtk::Application, kept: Kept, trial: bool) -> Rc<Self> {
+    pub fn new(system: Program, kept: Kept, trial: bool) -> Rc<Self> {
         let app = Rc::new(Self {
-            gtk: gtk.clone(),
-            // It keeps nothing on the disk: that is for `Kept`.
-            web: WebContext::new_ephemeral(),
+            system,
             windows: RefCell::default(),
             files: RefCell::default(),
             copies: Copies::new(kept.unsaved()),
             kept,
             folder: RefCell::default(),
-            printing: Printing::default(),
-            dragged: RefCell::default(),
             trial,
             visited: RefCell::default(),
-            held: Cell::default(),
         });
-        even_letters();
-        if let Some(security) = app.web.security_manager() {
-            security.register_uri_scheme_as_secure(page::SCHEME);
-        }
-        let this = Rc::downgrade(&app);
-        app.web.register_uri_scheme(page::SCHEME, move |request| {
-            if let Some(app) = this.upgrade() {
-                app.serve(request.clone());
-            }
-        });
+        Program::connect(&app);
         app
+    }
+
+    /// Opens what the program was started with, or was given while it ran: what went wrong. What another
+    /// run left behind comes first, and without either there is a new document.
+    pub fn start(self: &Rc<Self>, files: impl IntoIterator<Item = Result<PathBuf, String>>) -> Vec<String> {
+        let mut nothing = !self.bring_back();
+        let mut wrong = Vec::new();
+        for file in files {
+            nothing = false;
+            wrong.extend(file.and_then(|path| self.show_path(path)).err());
+        }
+        if nothing {
+            self.show(None);
+        }
+        wrong
     }
 
     pub fn windows(&self) -> Vec<Rc<Window>> {
@@ -121,7 +113,7 @@ impl App {
     pub fn show(self: &Rc<Self>, file: Option<usize>) {
         let path = file.and_then(|file| self.files.borrow().path(file).map(Path::to_owned));
         match path.and_then(|path| self.in_use(&path)) {
-            Some(window) => window.gtk.present(),
+            Some(window) => window.present(),
             None => Window::open(self, file, None),
         }
     }
@@ -149,39 +141,24 @@ impl App {
 
     /// The window whose document this file is.
     fn in_use(&self, path: &Path) -> Option<Rc<Window>> {
-        let (there, real) = (Stamp::of(path)?, portal::real(path));
-        let same = |own: &Own| there.same_file(&own.path) || portal::real(&own.path) == real;
+        let (there, real) = (Stamp::of(path)?, system::real(path));
+        let same = |own: &Own| there.same_file(&own.path) || system::real(&own.path) == real;
         self.windows().into_iter().find(|window| window.own.borrow().as_ref().is_some_and(same))
     }
 
-    /// Asks the desktop not to log out while a document has changes that are not saved. GNOME and its
-    /// relatives then say so to the user; Xfce does not look at it.
+    /// Asks the desktop not to log out while a document has changes that are not saved.
     fn hold(&self) {
         let changed = self.windows().into_iter().find(|window| window.changed.get());
-        match (changed, self.held.get()) {
-            (Some(window), None) => {
-                let why = Some("A document has changes that are not saved.");
-                let flag = gtk::ApplicationInhibitFlags::LOGOUT;
-                self.held.set(Some(self.gtk.inhibit(Some(&window.gtk), flag, why)));
-            }
-            (None, Some(number)) => {
-                self.held.set(None);
-                // It is 0 where the desktop has nothing to ask.
-                if number > 0 {
-                    self.gtk.uninhibit(number);
-                }
-            }
-            _ => {}
-        }
+        self.system.hold(changed.as_deref());
     }
 
     /// The folder a dialog starts in.
     fn folder(&self, window: &Window) -> PathBuf {
         let own = window.own.borrow().as_ref().and_then(|own| Some(own.path.parent()?.to_owned()));
         own.or_else(|| self.folder.borrow().clone())
-            .or_else(|| glib::user_special_dir(glib::UserDirectory::Documents))
+            .or_else(system::documents)
             .filter(|folder| folder.is_dir())
-            .unwrap_or_else(glib::home_dir)
+            .unwrap_or_else(system::home)
     }
 
     /// The next dialog starts where this file is.
@@ -193,256 +170,90 @@ impl App {
         *self.folder.borrow_mut() = Some(folder.to_owned());
     }
 
-    /// Answers the page: with a file of its own, or with what the program does for it.
-    fn serve(self: &Rc<Self>, request: URISchemeRequest) {
-        let uri = request.uri().unwrap_or_default();
-        let path = uri.strip_prefix(page::HOME).unwrap_or("?");
-        let Some(address) = path.strip_prefix("host/") else {
-            return match page::file(path) {
-                Some((bytes, kind)) => respond(&request, 200, kind, bytes),
-                None => respond(&request, 404, "text/plain", b"There is no such file."),
-            };
-        };
-        let view = request.web_view();
-        let window = self.windows().into_iter().find(|window| Some(&window.web) == view.as_ref());
+    /// Answers what the page of a window asks behind `host/`.
+    pub async fn answer(&self, window: Option<Rc<Window>>, address: &str, body: Vec<u8>) -> Response {
         let (Some(window), Ok(ask)) = (window, parse(address)) else {
-            return respond(&request, 400, "text/plain", b"The program does not know this.");
+            return Response::told(400, "The program does not know this.");
         };
-        let body = body(&request);
-        glib::spawn_future_local(async move {
-            match window.answer(ask, body).await {
-                Answer::Nothing => respond(&request, 204, "text/plain", b""),
-                Answer::Json(value) => {
-                    respond(&request, 200, "application/json", value.to_string().as_bytes())
-                }
-                Answer::Bytes(bytes) => respond(&request, 200, "application/octet-stream", &bytes),
-                Answer::Refused(status, why) => {
-                    respond(&request, status, "text/plain; charset=utf-8", why.as_bytes())
-                }
+        match window.answer(ask, body).await {
+            Answer::Nothing => Response::told(204, ""),
+            Answer::Json(value) => Response {
+                status: 200,
+                kind: "application/json",
+                bytes: value.to_string().into_bytes().into(),
+            },
+            Answer::Bytes(bytes) => {
+                Response { status: 200, kind: "application/octet-stream", bytes: bytes.into() }
             }
-        });
+            Answer::Refused(status, why) => Response::told(status, why),
+        }
     }
 
     /// The size of a new window: as the last one was left, but no larger than the screen.
-    fn size(&self, window: &gtk::ApplicationWindow) -> (i32, i32, bool) {
+    fn size(&self) -> (i32, i32, bool) {
         let kept: Option<(i32, i32, bool)> =
             self.kept.get(WINDOW).and_then(|text| serde_json::from_str(&text).ok());
         let (width, height, maximized) = kept.unwrap_or((SIZE.0, SIZE.1, false));
-        let display = WidgetExt::display(window);
-        let room = display.primary_monitor().or_else(|| display.monitor(0)).map(|monitor| monitor.workarea());
-        let (across, down) = room.map_or((width, height), |room| (room.width(), room.height()));
+        let (across, down) = self.system.room().unwrap_or((width, height));
         (width.clamp(400, across.max(400)), height.clamp(300, down.max(300)), maximized)
     }
 
-    fn keep_size(&self, (width, height): (i32, i32), maximized: bool) {
-        // GTK does not tell the size a maximized window goes back to.
-        let size = if maximized { (SIZE.0, SIZE.1, true) } else { (width, height, false) };
+    fn keep_size(&self, size: (i32, i32, bool)) {
         if let Err(error) = self.kept.set(WINDOW, Some(&json!(size).to_string())) {
             eprintln!("writethen: the window's size is not kept: {}", why(&error));
         }
     }
 }
 
-fn body(request: &URISchemeRequest) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    if let Some(stream) = request.http_body() {
-        let mut part = vec![0; 1 << 16];
-        while let Ok(count @ 1..) = stream.read(&mut part[..], gio::Cancellable::NONE) {
-            bytes.extend_from_slice(&part[..count]);
-        }
-    }
-    bytes
-}
-
-fn respond(request: &URISchemeRequest, status: u32, kind: &str, bytes: &[u8]) {
-    let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from(bytes));
-    let response = URISchemeResponse::new(&stream, bytes.len() as i64);
-    response.set_status(status, None);
-    response.set_content_type(kind);
-    let headers = MessageHeaders::new(MessageHeadersType::Response);
-    // Once more: with headers of its own the page sees these alone.
-    headers.append("Content-Type", kind);
-    headers.append("Content-Security-Policy", page::POLICY);
-    headers.append("Cache-Control", "no-store");
-    response.set_http_headers(headers);
-    request.finish_with_response(&response);
-}
-
-/// Fitting letters to the dots of a coarse screen makes each a whole number of dots wide, so that
-/// lines would break elsewhere on another screen, and printed letters stand unevenly.
-fn even_letters() {
-    if let Some(settings) = gtk::Settings::default() {
-        settings.set_property("gtk-xft-hinting", 0);
-        settings.set_property("gtk-xft-hintstyle", "hintnone");
-    }
-}
-
-/// A page that draws text needs none of the browser's machinery for media and 3D; without the
-/// graphics card it looks the same on every computer, also where the driver is no good.
-fn settings() -> webkit2gtk::Settings {
-    let settings = webkit2gtk::Settings::new();
-    settings.set_hardware_acceleration_policy(HardwareAccelerationPolicy::Never);
-    settings.set_enable_developer_extras(false);
-    settings.set_enable_media(false);
-    settings.set_enable_page_cache(false);
-    settings.set_enable_webaudio(false);
-    settings.set_enable_webgl(false);
-    // What the page has to say to who works on it.
-    settings.set_enable_write_console_messages_to_stdout(cfg!(debug_assertions));
-    settings
-}
-
 impl Window {
     fn open(app: &Rc<App>, opened: Option<usize>, copy: Option<Arc<Copy>>) {
-        let gtk = gtk::ApplicationWindow::new(&app.gtk);
-        // Each window waits for its own dialogs only.
-        gtk::WindowGroup::new().add_window(&gtk);
         let title = opened.and_then(|file| app.files.borrow().path(file).map(name));
-        gtk.set_title(title.as_deref().unwrap_or("WriteThen"));
-        let (width, height, maximized) = app.size(&gtk);
-        gtk.set_default_size(width, height);
-        if maximized {
-            gtk.maximize();
-        }
-        let kept: serde_json::Map<String, Value> =
+        let kept: Map<String, Value> =
             AT_START.iter().filter_map(|name| Some(((*name).into(), app.kept.get(name)?.into()))).collect();
         let mut start = format!("window.writethenHost = {};", json!({ "kept": kept }));
         if app.trial {
             start.push_str(FAULTS);
         }
-        let scripts = UserContentManager::new();
-        scripts.add_script(&UserScript::new(
-            &start,
-            UserContentInjectedFrames::TopFrame,
-            UserScriptInjectionTime::Start,
-            &[],
-            &[],
-        ));
-        let web = WebView::builder()
-            .web_context(&app.web)
-            .user_content_manager(&scripts)
-            .settings(&settings())
-            .build();
-        gtk.add(&web);
         let window = Rc::new(Self {
             app: app.clone(),
-            gtk,
-            web,
+            frame: Frame::new(app, title.as_deref().unwrap_or("WriteThen"), app.size(), &start),
             opened: Cell::new(opened),
             own: RefCell::default(),
             back: Cell::new(copy.is_some()),
             copy: RefCell::new(copy),
-            loaded: Cell::new(false),
             printing: Cell::new(false),
             print_dialog: Cell::new(false),
             changed: Cell::new(false),
             gone: Cell::new(false),
         });
-        window.connect();
         window.find_original();
         app.windows.borrow_mut().push(window.clone());
-        window.web.load_uri(page::HOME);
-        window.gtk.show_all();
-        window.web.grab_focus();
-    }
-
-    fn connect(self: &Rc<Self>) {
-        let this = Rc::downgrade(self);
-        self.gtk.connect_delete_event(move |_, _| {
-            if let Some(window) = this.upgrade() {
-                window.ask_to_close();
-            }
-            glib::Propagation::Stop
-        });
-        let gtk = self.gtk.downgrade();
-        self.web.connect_title_notify(move |web| {
-            if let (Some(gtk), Some(title)) = (gtk.upgrade(), web.title().filter(|title| !title.is_empty())) {
-                gtk.set_title(&title);
-            }
-        });
-        let this = Rc::downgrade(self);
-        self.web.connect_web_process_terminated(move |_, _| {
-            if let Some(window) = this.upgrade() {
-                glib::spawn_future_local(window.page_is_gone());
-            }
-        });
-        // The page is told of a drop, but not where the files are.
-        let app = Rc::downgrade(&self.app);
-        let keep = move |data: &gtk::SelectionData| {
-            let files =
-                data.uris().iter().filter_map(|uri| Some(glib::filename_from_uri(uri).ok()?.0)).collect();
-            app.upgrade().inspect(|app| *app.dragged.borrow_mut() = files);
-        };
-        // Neither the page's widget, which counts what it asked for, nor the window, which would finish
-        // the drag: GTK lets it take the tabs of a notebook.
-        let hidden = gtk::Invisible::new();
-        let real = keep.clone();
-        hidden.connect_drag_data_received(move |_, _, _, _, data, _, _| real(data));
-        self.web.connect_drag_data_received(move |_, drag, _, _, data, _, time| {
-            // It comes once for each form that WebKit asks for.
-            if data.target().name() == "text/uri-list" {
-                keep(data);
-                if portal::needed() && drag.list_targets().iter().any(|one| one.name() == portal::DRAGGED) {
-                    hidden.drag_get_data(drag, &gdk::Atom::intern(portal::DRAGGED), time);
-                }
-            }
-        });
-        // Its own menu would load the page anew and lose the document; in a field it is of use.
-        self.web.connect_context_menu(|_, _, _, at| !at.context_is_editable());
-        let this = Rc::downgrade(self);
-        self.web.connect_decide_policy(move |_, decision, kind| {
-            let address = decision
-                .downcast_ref::<NavigationPolicyDecision>()
-                .and_then(|decision| decision.navigation_action()?.request()?.uri())
-                .unwrap_or_default();
-            let Some(window) = this.upgrade() else { return false };
-            match kind {
-                PolicyDecisionType::Response => return false,
-                PolicyDecisionType::NavigationAction
-                    if address == page::HOME && !window.loaded.replace(true) =>
-                {
-                    decision.use_();
-                }
-                PolicyDecisionType::NewWindowAction => {
-                    window.browse(&address);
-                    decision.ignore();
-                }
-                _ => decision.ignore(),
-            }
-            true
-        });
+        Frame::start(&window);
     }
 
     /// Opens a link in the user's browser.
-    fn browse(&self, address: &str) {
+    pub fn browse(&self, address: &str) {
         *self.app.visited.borrow_mut() = Some(address.to_owned());
         if address.starts_with("https://")
             && !self.app.trial
-            && let Err(error) = gtk::show_uri_on_window(Some(&self.gtk), address, gtk::current_event_time())
+            && let Err(error) = system::browse(self, address)
         {
             eprintln!("writethen: {address}: {error}");
         }
     }
 
-    /// Lets the page work out an expression, and waits for it if it is a promise: its value.
-    pub async fn run(&self, script: &str) -> Result<Value, glib::Error> {
-        let script = format!("return ({script});");
-        let value = self.web.call_async_javascript_function_future(&script, None, None, None).await?;
-        Ok(value.to_json(0).and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default())
-    }
-
     /// Lets the page ask what is to be done with changes; it answers with `Ask::Close`.
     pub fn ask_to_close(self: &Rc<Self>) {
         if self.print_dialog.get() {
-            return self.gtk.present();
+            return self.present();
         }
         let window = self.clone();
-        glib::spawn_future_local(async move {
+        system::spawn(async move {
             // Until the page is ready there is nothing in it to lose.
             let script = "writethenHost.onclose ? (writethenHost.onclose(), true) : false";
-            match glib::future_with_timeout(PATIENCE, window.run(script)).await {
-                Ok(Ok(Value::Bool(true))) => {}
-                Ok(Ok(_)) => window.close(),
+            match system::within(PATIENCE, window.run(script)).await {
+                Some(Ok(Value::Bool(true))) => {}
+                Some(Ok(_)) => window.close(),
                 _ if window.gone.get() => {}
                 _ => window.page_is_gone().await,
             }
@@ -450,10 +261,9 @@ impl Window {
     }
 
     /// The page cannot be asked any more: the window closes when the user says so.
-    async fn page_is_gone(self: Rc<Self>) {
+    pub async fn page_is_gone(self: Rc<Self>) {
         let made = self.copy.borrow().as_ref().and_then(|copy| copy.made());
-        let made = made.and_then(|made| glib::DateTime::from_unix_local(made.as_secs() as i64).ok());
-        let more = match made.and_then(|made| made.format("%H:%M").ok()) {
+        let more = match made.and_then(system::clock) {
             // It may be the document itself that the page cannot show.
             Some(made) if self.back.get() => {
                 format!("The document as it was at {made} opens again when WriteThen is started again.")
@@ -462,7 +272,7 @@ impl Window {
             None => "What was changed since the document was last saved would be lost.".into(),
         };
         if dialogs::ask(
-            &self.gtk,
+            &self,
             "This window does not answer any more. Close it all the same?",
             &more,
             "_Close",
@@ -477,15 +287,15 @@ impl Window {
         }
     }
 
-    fn close(&self) {
+    pub fn close(&self) {
         if self.gone.replace(true) {
             return;
         }
-        self.app.keep_size(self.gtk.size(), self.gtk.is_maximized());
+        self.app.keep_size(self.size());
         self.app.windows.borrow_mut().retain(|window| !std::ptr::eq(&**window, self));
         self.app.hold();
-        // SAFETY: `gone` is set and `windows` lacks it, so nothing goes on with its widgets.
-        unsafe { self.gtk.destroy() };
+        // `gone` is set and `windows` lacks it, so nothing goes on with it.
+        self.frame.destroy();
     }
 
     fn given(&self, path: PathBuf) -> Answer {
@@ -494,12 +304,12 @@ impl Window {
     }
 
     async fn choose(&self, title: &str, documents: bool) -> Answer {
-        match dialogs::open(&self.gtk, title, documents, &self.app.folder(self)).await {
+        match dialogs::open(self, title, documents, &self.app.folder(self)).await {
             Some(path) => {
                 self.app.remember(&path);
                 // A document has one window.
                 if let Some(window) = self.app.in_use(&path).filter(|_| documents) {
-                    window.gtk.present();
+                    window.present();
                     return Answer::Nothing;
                 }
                 self.given(path)
@@ -510,11 +320,8 @@ impl Window {
 
     /// Makes a file the window's document, as it was when it was read or written.
     fn adopt(&self, own: Option<Own>) {
-        if let Some(own) = own.as_ref().filter(|_| !self.app.trial && !portal::needed())
-            && let (Ok(uri), Some(recent)) =
-                (glib::filename_to_uri(&own.path, None), gtk::RecentManager::default())
-        {
-            recent.add_item(&uri);
+        if let Some(own) = own.as_ref().filter(|_| !self.app.trial) {
+            system::was_opened(&own.path);
         }
         *self.own.borrow_mut() = own;
     }
@@ -554,7 +361,7 @@ impl Window {
             Ok(copy) => {
                 *self.copy.borrow_mut() = Some(copy.clone());
                 let write = move || copy.write(About { format, name, file }, &bytes);
-                gio::spawn_blocking(write).await.unwrap_or_else(|_| Err(io::ErrorKind::Other.into()))
+                system::aside(write).await.unwrap_or_else(|| Err(io::ErrorKind::Other.into()))
             }
             Err(error) => Err(error),
         };
@@ -603,25 +410,18 @@ impl Window {
             }
             Ask::Dropped => {
                 let (there, hidden): (Vec<_>, Vec<_>) = app
-                    .dragged
-                    .take()
+                    .system
+                    .dragged()
                     .into_iter()
                     .filter(|path| !path.is_dir())
                     .partition(|path| path.is_file());
                 if let Some(path) = hidden.first() {
                     let what = format!("“{}” cannot be opened from where it was dragged.", name(path));
-                    dialogs::tell(
-                        Some(self.gtk.upcast_ref()),
-                        &what,
-                        "Choose Open… in the File menu instead.",
-                    )
-                    .await;
+                    dialogs::tell(Some(&self), &what, "Choose Open… in the File menu instead.").await;
                 }
                 let given = there.into_iter().map(|path| {
-                    let (kind, _) = gio::content_type_guess(Some(&path), None);
-                    let name = name(&path);
-                    let kind = gio::content_type_get_mime_type(&kind);
-                    json!({ "file": app.files.borrow_mut().add(path), "name": name, "type": kind.as_deref() })
+                    let (name, kind) = (name(&path), system::kind(&path));
+                    json!({ "file": app.files.borrow_mut().add(path), "name": name, "type": kind })
                 });
                 Answer::Json(given.collect())
             }
@@ -671,8 +471,7 @@ impl Window {
                 let used = |path: &Path, kind: usize| {
                     app.in_use(path).is_some_and(|window| kind != 0 || !Rc::ptr_eq(&window, &self))
                 };
-                let Some(place) = dialogs::save(&self.gtk, &now, &app.folder(&self), &types, used).await
-                else {
+                let Some(place) = dialogs::save(&self, &now, &app.folder(&self), &types, used).await else {
                     return Answer::Nothing;
                 };
                 app.remember(&place.path);
@@ -695,10 +494,7 @@ impl Window {
             }
             Ask::Keep { name } => self.keep(&name, Some(&String::from_utf8_lossy(&body))),
             Ask::Forget { name } => self.keep(&name, None),
-            Ask::Fonts => {
-                let families = self.gtk.pango_context().list_families();
-                Answer::Json(families.iter().map(|family| Value::from(family.name().as_str())).collect())
-            }
+            Ask::Fonts => Answer::Json(json!(self.fonts())),
             Ask::Copy => match serde_json::from_slice(&body) {
                 Ok(clip) => {
                     clipboard::put(clip);
@@ -709,16 +505,16 @@ impl Window {
             Ask::Clipboard => Answer::Json(json!(clipboard::get().await)),
             Ask::Print { width, height } => {
                 self.printing.set(true);
-                let done = app.printing.print(&self, width, height).await;
+                let done = system::print(&self, width, height).await;
                 self.printing.set(false);
                 done.into()
             }
             Ask::Close => {
                 // After the answer, which needs the page, as does what is still being printed.
-                glib::spawn_future_local(async move {
+                system::spawn(async move {
                     let start = Instant::now();
                     while self.print_dialog.get() || self.printing.get() && start.elapsed() < PATIENCE {
-                        glib::timeout_future(Duration::from_millis(50)).await;
+                        system::pause(Duration::from_millis(50)).await;
                     }
                     self.drop_copy();
                     self.close();
@@ -726,7 +522,7 @@ impl Window {
                 Answer::Nothing
             }
             Ask::Stopped => {
-                glib::spawn_future_local(self.page_is_gone());
+                system::spawn(self.page_is_gone());
                 Answer::Nothing
             }
             Ask::Quit => {
@@ -746,7 +542,7 @@ impl Window {
             for window in self.app.windows() {
                 if !std::ptr::eq(&*window, self) {
                     let script = script.clone();
-                    glib::spawn_future_local(async move { window.run(&script).await.is_ok() });
+                    system::spawn(async move { drop(window.run(&script).await) });
                 }
             }
         }
@@ -756,7 +552,7 @@ impl Window {
 
 fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     replace(path, bytes).map_err(|error| {
-        let folder = portal::real(path).parent().map(name).unwrap_or_default();
+        let folder = system::real(path).parent().map(name).unwrap_or_default();
         format!("“{}” could not be saved in the folder “{folder}”: {}.", name(path), why(&error))
     })
 }

@@ -1,13 +1,12 @@
-//! What WriteThen keeps for the next time, in the folders the XDG Base Directory Specification gives
-//! programs: the preferences, the default document and the user's words, by the names the page has
-//! for them, and the size of the window.
+//! What WriteThen keeps for the next time, in the folders the system gives programs for it: the
+//! preferences, the default document and the user's words, by the names the page has for them, and the
+//! size of the window.
 
 use std::path::PathBuf;
-use std::{env, fs, io};
-
-use gtk::glib;
+use std::{fs, io};
 
 use crate::files::replace;
+use crate::system;
 
 pub struct Kept {
     config: PathBuf,
@@ -21,12 +20,8 @@ pub const WINDOW: &str = "window";
 
 impl Kept {
     pub fn new() -> Self {
-        let state = env::var_os("XDG_STATE_HOME").map(PathBuf::from).filter(|folder| folder.is_absolute());
-        Self {
-            config: glib::user_config_dir().join("writethen"),
-            data: glib::user_data_dir().join("writethen"),
-            state: state.unwrap_or_else(|| glib::home_dir().join(".local/state")).join("writethen"),
-        }
+        let [config, data, state] = system::folders();
+        Self { config, data, state }
     }
 
     /// The same in a folder of its own, for a self-test.

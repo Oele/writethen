@@ -3,32 +3,14 @@
 
 use futures_channel::oneshot;
 use gtk::glib::translate::ToGlibPtr;
-use gtk::{Clipboard, SelectionData, TargetEntry, TargetFlags, gdk, glib};
-use serde::{Deserialize, Serialize};
+use gtk::{Clipboard, SelectionData, TargetEntry, TargetFlags, gdk};
+
+use crate::ask::{Clip, Found, base64};
 
 /// What WriteThen's windows give each other, in the page's own form.
 const OWN: &str = "application/x-writethen";
 const RTF: [&str; 3] = ["text/rtf", "application/rtf", "text/richtext"];
 const TEXT: [&str; 5] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "TEXT", "STRING"];
-
-/// What the page copies; without `all` the clipboard is to be empty.
-#[derive(Deserialize)]
-pub struct Clip {
-    all: Option<String>,
-    text: String,
-    rtf: Option<String>,
-}
-
-/// What there is to paste.
-#[derive(Default, Serialize)]
-pub struct Found {
-    pub all: Option<String>,
-    pub text: Option<String>,
-    /// In base 64, as other programs may put letters of any code page in it.
-    pub rtf: Option<String>,
-    /// A PNG file, in base 64.
-    pub image: Option<String>,
-}
 
 fn clipboard() -> Clipboard {
     Clipboard::get(&gdk::SELECTION_CLIPBOARD)
@@ -81,7 +63,7 @@ pub async fn get() -> Found {
             let bytes = data.data();
             // Some programs end it as C does.
             let end = bytes.iter().rposition(|&byte| byte != 0)?;
-            Some(glib::base64_encode(&bytes[..=end]).into())
+            Some(base64(&bytes[..=end]))
         })
         .await;
     }
@@ -94,7 +76,7 @@ pub async fn get() -> Found {
         let (sender, receiver) = oneshot::channel();
         clipboard().request_image(move |_, image| {
             let png = image.and_then(|image| image.save_to_bufferv("png", &[]).ok());
-            let _ = sender.send(png.map(|png| glib::base64_encode(&png).into()));
+            let _ = sender.send(png.map(|png| base64(&png)));
         });
         found.image = receiver.await.ok().flatten();
     }
