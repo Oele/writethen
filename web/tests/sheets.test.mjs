@@ -90,4 +90,4 @@ pageTest("a program prints sheets with text as text, each where it belongs", asy
       }
     });
   }
-}, { skip: WEBKIT });
+}, { skip: WEBKIT, worker: "block" });

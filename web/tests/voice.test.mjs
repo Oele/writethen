@@ -272,8 +272,6 @@ pageTest("in a program whose view tells a screen reader too little the page does
     if (ask === "say") told.push(route.request().postData());
     await route.fulfill(ask === "fonts" ? { json: [] } : { status: 204 });
   });
-  // The one that the page in a browser has would answer in WebKit, in place of the program.
-  await page.evaluate(async () => (await navigator.serviceWorker.ready).unregister());
   await page.reload();
   await tab.ready();
   const last = () => told.at(-1);
@@ -324,7 +322,7 @@ pageTest("in a program whose view tells a screen reader too little the page does
   await page.evaluate(() => document.activeElement.dispatchEvent(
     new KeyboardEvent("keydown", { key: "Unidentified", code: "Tab", shiftKey: true, bubbles: true, cancelable: true })));
   assert.equal(await place(), before);
-});
+}, { worker: "block" });
 
 /** The texts in the window that stand out too little from what is behind them: less than 4.5 to 1 (WCAG 2, 1.4.3).
     What is dimmed because it cannot be used does not count. */
