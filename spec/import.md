@@ -2,7 +2,7 @@
 
 What WriteNow 4.0.2 does with documents of other programs, so far with RTF. RT1 looks at the lists of types and at the type of file WriteNow itself saves; RT2 opens 61 RTF files, most of them made by hand with one subject each, 14 saved by WriteNow, and saves each as a WriteNow document, which is what the statements below come from; RT3 is about the names, saving, closing, inserting and importing styles (16 variants, and one file that does not open). All three were run twice, with the same documents the second time. A word in parentheses is the variant of RT2, or of RT3 where that is said.
 
-What WriteNow writes as RTF is in [export.md](export.md).
+What WriteNow writes as RTF is in [export.md](export.md). MacWrite documents have a page of their own, [macwrite.md](macwrite.md).
 
 ## The types
 
@@ -101,6 +101,7 @@ As Word, LibreOffice and TextEdit write them (word, libre, cocoa), WriteNow open
 - **Paste** takes RTF of other programs where the system gives it, with formats, notes, tables and pictures but without headers, footers and the page. RTF does not say whether the last paragraph was copied whole, as some programs always end it: that is taken from the plain text beside it. What WriteNow does with another program's RTF on the clipboard was not looked at.
 - A character that Mac OS Roman lacks stays, also in a saved document, where WriteNow shows a `?` ([file-format.md](file-format.md), "The characters Mac OS Roman lacks"). A character of Symbol's own, such as α or ≠, becomes that sign in the font Symbol, so that WriteNow shows it too. Codes in a font with `\fcharset2` (`\'61`, or `\u-3999` as Word writes it) are the character that has the code.
 - Damaged and huge files are read as far as they go, within limits on groups, paragraphs, cells and pictures.
+- Control characters are left out, but for those in RTF that WriteThen wrote: a document can have them ([macwrite.md](macwrite.md)), and they are written as `\uN\'xx`, or as the sign that Chicago shows for them.
 
 What WriteThen writes itself it reads back the same, but for what RTF cannot say or WriteThen's documents and RTF say differently: a colour's lower 8 of 16 bits, the grey underlines, Condense and Extend together, a format chosen in an empty paragraph, a semicolon in a name, a style's ⌘ key and Affects boxes that change nothing, where in a paragraph a header's marker stands, which cells were chosen, the Page Wrap Factor, Page Setup's percentages, Fractional Widths and Auto-Number Footnotes, and leaders other than `. · - _ =`. The full list is in `core/src/rtf_read/tests.rs`, which compares every document in the lab and made-up ones.
 

@@ -21,7 +21,7 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 | Open… | yes | yes | |
 | Opening a document from the Finder | yes | - | Web: a page cannot be the program a file belongs to. |
 | Several documents open at once, with a list of them | yes | part | Web: one document in a browser tab; New and Open… replace it. |
-| Insert Document/Graphic… with a document, an RTF or a text file | yes | yes | |
+| Insert Document/Graphic… with a document of WriteNow or MacWrite, an RTF or a text file | yes | yes | |
 | Close, with a question to save the changes first | yes | yes | Web: New and Open… ask it; when the tab is closed the browser asks in its own words. |
 | Save | yes | part | Web: every save downloads a copy, as a page cannot write over a file. |
 | Save As… | yes | yes | |
@@ -251,6 +251,7 @@ The commands for styles are under Styles.
 | Characters that WriteNow has not (ł, →, Greek, emoji), kept in a saved document | yes | yes | WriteNow shows a question mark for each. What a reader sees as one character though it is several for Unicode, such as a flag, a family or a letter with an accent of its own, is one for the insertion point, Find and Count…, and takes the room it is drawn in; in WriteNow it is several question marks. |
 | Opening text files, with or without line breaks | yes | yes | |
 | Opening documents of WriteNow 1 to 3 | yes | yes | |
+| Opening MacWrite documents | yes | yes | Those of the versions before MacWrite II. |
 | Opening other word processors' documents | part | part | RTF, which most of them can save; not their own formats. |
 | Saving as text, with or without line breaks | yes | yes | |
 | Saving as RTF | yes | yes | |
