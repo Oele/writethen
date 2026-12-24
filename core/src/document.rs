@@ -1,10 +1,10 @@
 //! The document: stories (the main text, headers, footers, footnotes), each a list of
 //! paragraphs with their text, runs of character formatting and ruler.
 
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
 
-use crate::format::{CharFormat, ParaFormat, Rgb};
+use crate::format::{Alignment, CharFormat, ParaFormat, Rgb};
 use crate::graphic::Graphic;
 use crate::print::Part;
 use crate::units::Twips;
@@ -66,6 +66,9 @@ pub struct Paragraph {
 /// A table (T1): cells, each with a story of its own and a rectangle on the table's grid.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Table {
+    /// The ruler of the place where the table stands: a table is a paragraph of its own, which
+    /// keeps its margins when those of the text above or below change (T7).
+    pub ruler: ParaFormat,
     /// The fields the table record shares with a cell's: no state, white and without lines in every
     /// file WriteNow wrote (310 of them), and kept as read.
     pub format: CellFormat,
@@ -115,6 +118,31 @@ pub struct CellFormat {
     pub rest: [u8; 8],
 }
 
+impl Story {
+    /// The rulers of all paragraphs, a table's own before that of the paragraph after it.
+    pub fn rulers_mut(&mut self) -> impl Iterator<Item = &mut ParaFormat> {
+        self.paragraphs.iter_mut().flat_map(|p| {
+            let table = p.table_before.as_deref_mut().map(|t| &mut t.ruler);
+            table.into_iter().chain([&mut p.format])
+        })
+    }
+
+    /// The rulers of these paragraphs and of the tables between them, and of one before the paragraph
+    /// after them if `beyond` (T18 tobravo).
+    pub fn rulers_of(
+        &mut self,
+        paragraphs: RangeInclusive<usize>,
+        beyond: bool,
+    ) -> impl Iterator<Item = &mut ParaFormat> {
+        let count = paragraphs.end() - paragraphs.start() + 1;
+        let some = self.paragraphs.iter_mut().skip(*paragraphs.start()).take(count + usize::from(beyond));
+        some.enumerate().flat_map(move |(i, p)| {
+            let table = p.table_before.as_deref_mut().filter(|_| i > 0).map(|t| &mut t.ruler);
+            table.into_iter().chain((i < count).then_some(&mut p.format))
+        })
+    }
+}
+
 impl Table {
     /// The markers its cells hold: footnote references (E5 cellnote) and header and footer
     /// markers (T6 header).
@@ -125,6 +153,19 @@ impl Table {
     /// How many footnote references its cells hold.
     pub fn notes(&self) -> usize {
         self.marks().notes
+    }
+
+    /// Where its left edge is, in points from that of a column this many points wide: as a line of
+    /// text as wide as the table stands in a paragraph with its ruler, from the first line's indent
+    /// (T7 first), centred or against the right margin (T18 center, right).
+    pub fn left(&self, column: f64) -> f64 {
+        let r = &self.ruler;
+        let spare = column - (r.left_margin + r.right_margin).as_points() - f64::from(self.rect.right);
+        match r.alignment {
+            Alignment::Left | Alignment::Justify => r.first_line.as_points(),
+            Alignment::Center => r.left_margin.as_points() + (spare / 2.0).floor(),
+            Alignment::Right => r.left_margin.as_points() + spare,
+        }
     }
 
     /// The table's height in points: its rectangle's bottom.
@@ -807,9 +848,9 @@ impl Story {
     /// For text that goes from one story to another: a paragraph that names no style has the
     /// story's own, `from` where it comes from and `to` here. (A table's cells name theirs.)
     pub fn name_styles(&mut self, from: u8, to: u8) {
-        for p in &mut self.paragraphs {
-            let style = if p.format.style == 0 { from } else { p.format.style };
-            p.format.style = if style == to && to != crate::style::TABLE { 0 } else { style };
+        for ruler in self.rulers_mut() {
+            let style = if ruler.style == 0 { from } else { ruler.style };
+            ruler.style = if style == to && to != crate::style::TABLE { 0 } else { style };
         }
     }
 

@@ -60,7 +60,7 @@ WriteThen writes the same text. The core gives it as Unicode with line feeds, fo
 
 Its RTF (`core/src/rtf.rs`) is written for the programs of today, and so that WriteThen reads back what it wrote ([import.md](import.md)). It differs on purpose where WriteNow loses something:
 
-- Tables are RTF tables, with their widths, borders, merged cells and fills.
+- Tables are RTF tables, with their place, widths, borders, merged cells and fills.
 - Letters are `\ansi` with `\uN` for what that lacks.
 - The styles are in the style sheet with their formats, what they are based on and which comes next, the character styles among them.
 - A leader is in the tab stop that the tab goes to: RTF has it there, WriteNow in the tab.

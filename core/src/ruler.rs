@@ -4,7 +4,6 @@
 //! dragged on it, or a button clicked, changes the selected paragraphs in one of three ways, chosen
 //! by the key held meanwhile (experiments R1 and R3).
 
-use crate::document::Paragraph;
 use crate::format::{Alignment, LineSpacing, ParaFormat, Tab, TabKind};
 use crate::units::Twips;
 
@@ -153,8 +152,9 @@ fn with_kind(old: LineSpacing, fixed: bool) -> LineSpacing {
     if fixed { LineSpacing::Fixed(value) } else { LineSpacing::Flexible(value) }
 }
 
-/// Makes a change on the ruler for the selected `paragraphs`, on a page or in a cell `width` wide.
-/// `shown` is the ruler shown, the first selected paragraph's.
+/// Makes a change on the ruler for the `rulers` of the selected paragraphs, and of the tables between
+/// them (T18), on a page or in a cell `width` wide. `shown` is the ruler shown, the first selected
+/// paragraph's.
 ///
 /// The change is made to the ruler shown; the others follow it (R3). Without a key each gets the
 /// first one's new value of what was changed, also where that is the value it had: the margin,
@@ -163,14 +163,19 @@ fn with_kind(old: LineSpacing, fixed: bool) -> LineSpacing {
 /// as it is now, and the others stay. With Command the margins and the spacing change by as much
 /// as the first one's did, stopping at the paper's edges but not at each other; the rest goes as
 /// without a key.
-pub fn change(paragraphs: &mut [Paragraph], shown: &ParaFormat, change: Change, key: DragKey, width: Twips) {
+pub fn change<'a>(
+    rulers: impl Iterator<Item = &'a mut ParaFormat>,
+    shown: &ParaFormat,
+    change: Change,
+    key: DragKey,
+    width: Twips,
+) {
     let new = changed(shown, change, width);
     let follow = |old: Twips, from: Twips, to: Twips| match key {
         DragKey::Command => (old + to - from).clamp(Twips(0), width),
         _ => to,
     };
-    for paragraph in paragraphs {
-        let format = &mut paragraph.format;
+    for format in rulers {
         if key == DragKey::Shift {
             if *format == *shown {
                 *format = new.clone();
@@ -228,7 +233,13 @@ mod tests {
     /// On US Letter paper.
     fn drop(d: &mut Story, selected: Range<usize>, marker: Marker, to: Twips, key: DragKey) {
         let shown = d.paragraphs[selected.start].format.clone();
-        change(&mut d.paragraphs[selected], &shown, Change::Margin(marker, to), key, Twips::points(612));
+        change(
+            d.rulers_of(selected.start..=selected.end - 1, false),
+            &shown,
+            Change::Margin(marker, to),
+            key,
+            Twips::points(612),
+        );
     }
 
     /// The document of experiment R1: three paragraphs, B indented 1" more than A and C.

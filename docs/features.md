@@ -145,6 +145,7 @@ The commands for styles are under Styles.
 |---|---|---|---|
 | Insert Table, in eight formats | yes | yes | |
 | Text to Table and Table to Text | yes | yes | |
+| A table's own margins and alignment, which stay when those of the text around it change | yes | yes | |
 | Typing in cells, with rows that grow | yes | yes | |
 | Tab and ⇧Tab between cells, a new row after the last | yes | yes | |
 | Choosing several cells, and commands on all of them | yes | yes | |

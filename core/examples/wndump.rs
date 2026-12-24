@@ -60,11 +60,26 @@ fn main() {
     }
 }
 
+fn ruler(f: &writethen_core::format::ParaFormat) -> String {
+    let tabs: Vec<_> = f.tabs.iter().map(|t| format!("{} {:?}", t.position.0, t.kind)).collect();
+    format!(
+        "style {} {:?} spacing {:?} left {:?} first {:?} right {:?} tabs [{}]",
+        f.style,
+        f.alignment,
+        f.line_spacing,
+        f.left_margin,
+        f.first_line,
+        f.right_margin,
+        tabs.join(", ")
+    )
+}
+
 fn story(indent: &str, s: &writethen_core::document::Story) {
     {
         for (i, p) in s.paragraphs.iter().enumerate() {
             if let Some(t) = &p.table_before {
                 println!("{indent}   table {:?} {:?}", t.rect, t.format);
+                println!("{indent}     ruler {}", ruler(&t.ruler));
                 for c in &t.cells {
                     println!(
                         "{indent}     cell {:?} state {} fill {:?} borders {:?}",
@@ -73,20 +88,9 @@ fn story(indent: &str, s: &writethen_core::document::Story) {
                     story(&format!("{indent}       "), &c.story);
                 }
             }
-            let f = &p.format;
             println!(
-                "{indent}   ¶{i} style {} {:?} spacing {:?} left {:?} first {:?} right {:?} tabs [{}]{}{}{}",
-                f.style,
-                f.alignment,
-                f.line_spacing,
-                f.left_margin,
-                f.first_line,
-                f.right_margin,
-                f.tabs
-                    .iter()
-                    .map(|t| format!("{} {:?}", t.position.0, t.kind))
-                    .collect::<Vec<_>>()
-                    .join(", "),
+                "{indent}   ¶{i} {}{}{}{}",
+                ruler(&p.format),
                 match p.break_before {
                     Break::None => "",
                     Break::Page => " after a page break",

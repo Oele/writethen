@@ -28,10 +28,22 @@ The eight formats, as the cells of a 2 by 2 table (T1c) and of a 3 by 3 one (T2 
 ## On the screen and on paper
 
 - A cell is filled first, white or black, then its lines are drawn a pixel (on paper a point) wide inside its rectangle's edges; next cells overlap by one, so they share the line between them (T1c shots: a 2 by 2 table's lines at x 73, 306 and 539 and y 80, 101 and 122; the printouts: each cell's rectangle filled, then its lines).
-- The table's left edge is at the text's left margin, x 73 on screen and 72 points from the paper's edge; it starts right below the paragraph before it.
+- In a new document the table's left edge is at x 73 on screen and 72 points from the paper's edge (below, "Where a table stands"); it starts right below the paragraph before it.
 - A cell's text is laid out in a box 3 points inside the cell, with Table Style's 4-point margins in it: in T1 cells "A1" starts 7 pixels right of its cell's left edge, the line's top 3 below the cell's top (baseline at 95 for a cell from 80); on paper "A1" stands at x 49 in a cell from 42 (T2 text). Text wraps within the box: a long cell text broke into two lines, and the row grew to 38 points (T2 text).
 - Text in a black cell stays black: "Head" in format 6's heading was invisible on screen and on paper (T2 heading).
 - On paper a line is a point wide, a thick one two lines side by side, a double one two lines with a point between them; a hairline is a quarter of a point wide and a dotted line half a point, at the top or the left of where a line would be (T4d print-s2, s4, s5, s6). Next to a double line a single one, and a double one's inner line, starts two points further in, so that the double line's white is not crossed. A dotted line starts a point in next to a line that is not dotted, and its dots go by the place on the page: with x and y in points from the paper's top left corner, black where x − 30, or y − 31, is even. The core's strokes equal all those of 18 printed tables (T1c, T2, T4d).
+
+## Where a table stands
+
+A table has a ruler of its own, as if it were a paragraph between the two around it. T7 (six variants, each twice, one three times), T18 (each variant once, those marked \* twice).
+
+- A new table gets the ruler of the paragraph it is made in, and keeps it. Made below a paragraph with its left margin at 2 inches it stands at 2 inches, and as wide as that paragraph's margins allow (T7 both, right). When the margin of the paragraph above or below it is moved afterwards, the table stays where it was (T7 before, after, top).
+- It stands as a line of text as wide as the table would: its left edge at the first line's indent (T7 first: with the margin at 1 inch and the first line at 2 it is as wide as from the margin, and reaches beyond the right one); centred and right-aligned between the margins when the paragraph was, half a point rounded down, and justified as left-aligned (T18 center\*, right\*, justify\*, of 311 points: x 151, 230 and 73). Wider than the room between its margins, a right-aligned one still ends at the right margin and a centred one reaches out on both sides (wideright, widecenter).
+- The ruler, Paste Ruler and a paragraph style change the tables within the selection as they change its paragraphs (allright\*, allcenter\*, allmargin\*, allfirst\*, allpaste, allstyle\*: Header Style centres it), also one right before the selection's end (tobravo\*). The table keeps its width, and its cells their text's rulers. An edited Body Style and Page Setup's Ruler Reduction take it along (styleedit, reduction: at 50% it stands twice as far from the edge).
+- Copied with the text around it, it keeps its ruler (copyall\*). Some copied cells become a table with Body Style's ruler, wherever their own table stood and whatever the paragraph they are pasted in: from a table at 2 inches they came to stand at 1 inch (cellsmoved), and at 2 inches in a paragraph at 1 inch when Body Style had its margin there (cells\*, cellsfirst, cellsbody).
+- Text to Table gives the ruler of the first selected paragraph (convert, convertfirst). Table to Text forgets the table's: the lines have Body Style's (totext).
+
+In the file the ruler is a paragraph format record right before the table's record ([file-format.md](file-format.md)). Until 24 December 2026 WriteThen neither read nor wrote it: it showed a table at the left margin of the paragraph after it, and saved one without a ruler of its own, which then stands like the paragraph before it, in WriteNow (T19 older-close, once) and in WriteThen. A table that had stood elsewhere has to be put back by hand in such a document.
 
 ## The palette
 
@@ -150,4 +162,3 @@ Format ▸ Table to Text is dimmed unless the insertion point or the choice is i
 - Whether a dotted line's black pixels go by the place in the table or in the window.
 - What the higher bits of a line style mean (0x80 on a hairline and on every line inside a table; 0x20 and 0x40 on a hairline).
 - How many rows fit on a page before the alert.
-- Where the table goes when the paragraphs around it have other margins. The core puts its left edge at the left margin of the paragraph after it, but that is wrong for a pasted one: in T5 cellcut that paragraph had Table Style's 4 points and the table stood at 1 inch, like the paragraph before it.

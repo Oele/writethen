@@ -327,6 +327,28 @@ fn tables() {
     assert_eq!(lines(&doc.headers[1]).trim(), "a\nb");
 }
 
+/// Where a table stands: its left edge in points from the paper's, and its ruler's alignment.
+#[test]
+fn places_of_tables() {
+    let place = |words: &str| {
+        let doc =
+            opened(&format!("{{\\rtf1\\margl1440\\trowd{words}\\cellx4000\\intbl a\\cell\\row\\pard b}}"));
+        let table = doc.body.paragraphs.iter().find_map(|p| p.table_before.as_deref()).expect("a table");
+        let column = doc.paper.column_width().as_points();
+        (table.left(column), f64::from(table.rect.right), table.ruler.alignment)
+    };
+    assert_eq!(place(""), (72.0, 201.0, Alignment::Left));
+    assert_eq!(place("\\trleft-108"), (72.0, 206.0, Alignment::Left));
+    assert_eq!(place("\\trql\\trleft720"), (108.0, 165.0, Alignment::Left));
+    let (left, wide, _) = place("\\trleft-9000");
+    assert_eq!((left, wide <= 468.0), (72.0, true));
+    // The paper is 612 points wide and the text 450.
+    let (left, wide, alignment) = place("\\trqc\\trleft300");
+    assert_eq!((left, alignment), (72.0 + ((450.0 - wide) / 2.0_f64).floor(), Alignment::Center));
+    let (left, wide, alignment) = place("\\trqr");
+    assert_eq!((left + wide, alignment), (72.0 + 450.0, Alignment::Right));
+}
+
 #[test]
 fn long_tables_go_on_in_others() {
     let row = "\\trowd\\cellx900\\cellx1900\\pard\\intbl a\\cell b\\cell\\row ";
@@ -510,7 +532,8 @@ fn story(
         if let Some(t) = &p.table_before {
             let in_cells: String =
                 t.cells.iter().flat_map(|c| c.story.markers()).filter(|c| band(*c)).collect();
-            out.push(format!("table {:?} {in_cells:?}", t.rect));
+            let (rect, left) = (t.rect, t.left(width.as_points()));
+            out.push(format!("table {rect:?} at {left:.2} {in_cells:?}"));
             for c in &t.cells {
                 let lines = c.format.borders.map(|b| line_of(b[0]));
                 let fill = [c.format.fill.red, c.format.fill.green, c.format.fill.blue].map(|c| c >> 8);
@@ -752,6 +775,10 @@ impl Numbers {
         let format = crate::table::Format(1 + self.below(8) as u8);
         let (columns, rows) = (1 + self.below(5), 1 + self.below(4));
         let mut table = crate::table::new_table(columns, rows, format, 440, &empty, &Even);
+        let points = |t: Twips| Twips(t.0 / 20 * 20);
+        let ruler = self.ruler();
+        let (left_margin, right_margin) = (points(ruler.left_margin), points(ruler.right_margin));
+        table.ruler = ParaFormat { left_margin, right_margin, ..ruler };
         for _ in 0..self.below(5) {
             let from = self.below(table.cells.len());
             let span = 1 + self.below(3);

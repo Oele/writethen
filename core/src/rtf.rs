@@ -251,7 +251,8 @@ impl<'a> Writer<'a> {
                 }
                 if let (Some(table), true) = (&p.table_before, before_table) {
                     out.push_str(break_word(std::mem::take(&mut breaks)));
-                    self.table(out, table, p.format.left_margin - self.origin, seen);
+                    let left = table.left(self.doc.paper.column_width().as_points());
+                    self.table(out, table, Twips((left * 20.0).round() as i32) - self.origin, seen);
                 }
             }
             out.push_str(break_word(breaks));
@@ -335,8 +336,13 @@ impl<'a> Writer<'a> {
             let first = row.first().map_or(0, |c| c.rect.left);
             write!(
                 out,
-                "\\trowd\\trgaph{}\\trleft{}\\trrh{}",
+                "\\trowd\\trgaph{}{}\\trleft{}\\trrh{}",
                 Twips::points(INSET as i32).0,
+                match table.ruler.alignment {
+                    Alignment::Left | Alignment::Justify => "",
+                    Alignment::Center => "\\trqc",
+                    Alignment::Right => "\\trqr",
+                },
                 (left + points(first)).0,
                 points(below.unwrap_or(table.rect.bottom - 1) - top).0
             )

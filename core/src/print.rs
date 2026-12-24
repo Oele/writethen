@@ -227,10 +227,12 @@ pub fn table_cells(
     }
 }
 
-/// Where a table's left edge lies: at the left margin of the paragraph after it (an
-/// assumption; T1 and T2 tables had Body Style's 1 inch).
+/// Where the left edge of the table before a paragraph lies.
 pub fn table_left(doc: &Document, paragraph: usize) -> f64 {
-    doc.body.paragraphs[paragraph].format.left_margin.as_points()
+    doc.body.paragraphs[paragraph]
+        .table_before
+        .as_deref()
+        .map_or(0.0, |t| t.left(doc.paper.column_width().as_points()))
 }
 
 /// The main text as one column for [`paginate`]: its lines, each with its paragraph and

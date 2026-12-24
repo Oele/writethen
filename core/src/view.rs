@@ -226,7 +226,7 @@ fn highlight(story: &Story, layout: &Layout, selection: &Selection) -> Vec<Rect>
     let (first, last) = ((start.paragraph, layout.line_of(start)), (end.paragraph, layout.line_of(end)));
     for p in start.paragraph..=end.paragraph {
         if let Some(table) = story.paragraphs[p].table_before.as_deref().filter(|_| p > start.paragraph) {
-            let left = story.paragraphs[p].format.left_margin.as_points();
+            let left = table.left(layout.width);
             let (y, height) = (layout.tops[p] - table.height(), table.height());
             let right = left + f64::from(table.rect.right);
             out.push(Rect { x: 0.0, y, width: left, height });
@@ -431,7 +431,7 @@ fn tables(
     let Some(metrics) = metrics else { return };
     for (p, paragraph) in story.paragraphs.iter().enumerate() {
         let Some(table) = &paragraph.table_before else { continue };
-        let (x, y) = (paragraph.format.left_margin.as_points(), layout.tops[p] - table.height());
+        let (x, y) = (table.left(layout.width), layout.tops[p] - table.height());
         let mut lines = Vec::new();
         let mut boxes = Vec::new();
         crate::print::table_cells(&mut lines, &mut boxes, p, table, (x, y), metrics);

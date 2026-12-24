@@ -195,6 +195,8 @@ Bytes 0xf1, 0xf2, 0xf8 and 0xf9 have not been seen.
 
 In the table record the rectangle is the table's: 0, 0, its height, its width, which its cells fill together (307 tables of T1 to T16). Its other fields are always the same: no state, white, no lines (310 tables). An earlier version of this page gave them meanings; those values came from the emulator's JIT ([harness/README.md](../harness/README.md), "Pitfalls").
 
+**A table's own ruler.** The paragraph format record that holds at a table's record is the table's, not that of the paragraph after it: it says where the table stands ([tables.md](tables.md), "Where a table stands"). WriteNow writes one right before the table's record when the table's ruler is not that of the paragraph before it, and another after the cells for the paragraph below (T7, T18: 29 documents). WriteThen does the same. All 577 tables in 551 documents of the lab have the same record in force after WriteThen has read and written them; for 39 it was not that of the paragraph below. (The lab's 75 documents from elsewhere, 27 of them old ones, have no table.) WriteNow shows such files of WriteThen's with the table in its place, leaves them as they are when it closes them, but for the zeros at the end, and saves the same record again (T19: seven documents opened and closed, one of them twice, and four saved under another name).
+
 Next cells overlap by a point, sharing the line between them: in a 2 by 2 table the cells are 0-234 and 233-467 wide and 0-22 and 21-43 high. A new table is as wide as the column allows: each of n columns is ⌈468/n⌉ points, the table n·⌈468/n⌉ − (n − 1) (2 to 8 columns: 234, 156, 117, 94, 78, 67, 59). A row is 22 points for a line of 16, 38 for two such lines (T1 cellret): 6 more than its text. The index entry's height counts the table's height and the lines after it (59 = 43 + 16).
 
 The cells the dialog's eight formats make are in [tables.md](tables.md). Cells need not cover the table: formats 7 and 8 leave the first column below the heading without cells in a table of three columns (T2 f7big, f8big).
@@ -457,6 +459,7 @@ The text that `core/examples/wn2rtf --text` reads from each of the 41 F1 and F2 
 - What *Compact* changes. A document of 3917 bytes, a third of it old blocks, was the same with it and without (UC1 compact, edit).
 - When WriteNow splits a typed text without breaks over several blocks before it gets too tall. H2's document of 24 horizontal lines, two pages long, had its main text in two, the second one's entry without the break bit.
 - Paragraph format record bytes 10 to 15 and 17: always 0 so far.
+- Why WriteNow cuts the zeros off the end of a file of WriteThen's that it opened and closed, and gives it a new date (T19, eight runs; MG5), which it does not do with its own file (T19 theirs-close, once). The text stays the same.
 - The style sheet's bit masks, and the record of a style made with Paragraph Styles ▸ New….
 - The picture record's three words of 1; the first four bytes of a picture's block.
 - Long texts.

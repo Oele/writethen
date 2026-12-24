@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use crate::document::{Cell, CellFormat, CellRect, Paragraph, Story, Table};
-use crate::format::{CharFormat, Rgb};
+use crate::format::{Alignment, CharFormat, ParaFormat, Rgb};
 use crate::layout::Metrics;
 use crate::table::{INSET, line, needs, refit};
 
@@ -36,6 +36,8 @@ pub(super) struct RowDef {
     /// Half the space between the texts of two cells.
     pub(super) gap: Option<i32>,
     pub(super) left: i32,
+    /// Whether the row stands in the middle of the text or at its right.
+    pub(super) alignment: Option<Alignment>,
     pub(super) height: i32,
     /// The lines round the table and the level and upright ones between its cells.
     pub(super) borders: [Option<u8>; 6],
@@ -236,7 +238,8 @@ fn need(piece: &Piece, metrics: &dyn Metrics) -> i32 {
         return 1;
     }
     let cell = cell(piece.clone(), 0, 1);
-    needs(&Table { format: cell.format.clone(), rect: cell.rect, cells: vec![cell] }, metrics)[0]
+    let (ruler, format, rect) = (ParaFormat::default(), cell.format.clone(), cell.rect);
+    needs(&Table { ruler, format, rect, cells: vec![cell] }, metrics)[0]
 }
 
 fn cell(piece: Piece, top: i32, height: i32) -> Cell {
@@ -306,7 +309,7 @@ fn table(lines: &[Line], window: i32, metrics: &dyn Metrics) -> Option<Table> {
         top += line.height;
     }
     let format = CellFormat { borders: [[0, 0]; 4], ..CellFormat::default() };
-    let mut table = Table { format, rect: CellRect::default(), cells };
+    let mut table = Table { ruler: ParaFormat::default(), format, rect: CellRect::default(), cells };
     if top >= window || needs(&table, metrics).into_iter().any(|n| n >= window) {
         return None;
     }

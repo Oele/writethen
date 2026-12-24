@@ -2,7 +2,7 @@
 //! the dialog's eight formats, where each cell's text goes, and how high the rows are.
 
 use crate::document::{Break, Cell, CellFormat, CellRect, Paragraph, Story, Table};
-use crate::format::{CharFormat, Rgb};
+use crate::format::{CharFormat, ParaFormat, Rgb};
 use crate::layout::Metrics;
 use crate::navigate::Layout;
 use crate::units::Twips;
@@ -103,6 +103,7 @@ pub fn new_table(
     let right = cells.iter().map(|c| c.rect.right).max().unwrap_or(0);
     let bottom = cells.iter().map(|c| c.rect.bottom).max().unwrap_or(0);
     Table {
+        ruler: ParaFormat::default(),
         format: CellFormat { state: 0, borders: [[0, 0]; 4], ..CellFormat::default() },
         rect: CellRect { top: 0, left: 0, bottom, right },
         cells,
@@ -352,8 +353,8 @@ pub fn chosen_span(table: &Table) -> Option<CellRect> {
 }
 
 /// The chosen cells as a table of their own, as Copy puts them on the clipboard and Paste
-/// brings them back: all chosen, as in a new table (T5 cellcut).
-pub fn chosen_cells(table: &Table) -> Option<Table> {
+/// brings them back: all chosen, as in a new table (T5 cellcut), and with this ruler.
+pub fn chosen_cells(table: &Table, ruler: ParaFormat) -> Option<Table> {
     let span = chosen_span(table)?;
     let mut cells: Vec<Cell> = table.cells.iter().filter(|c| c.is_chosen()).cloned().collect();
     for cell in &mut cells {
@@ -363,6 +364,7 @@ pub fn chosen_cells(table: &Table) -> Option<Table> {
         cell.format.state = state::SHOWN;
     }
     Some(Table {
+        ruler,
         format: CellFormat { borders: [[0, 0]; 4], ..CellFormat::default() },
         rect: CellRect { top: 0, left: 0, bottom: span.bottom - span.top, right: span.right - span.left },
         cells,
@@ -742,5 +744,76 @@ mod tests {
         t.cells[4].rect.bottom += 16;
         refit(&mut t, &Fixed, &[]);
         assert_eq!(bottoms(&t), [22, 44, 81]);
+    }
+
+    /// Every table of the lab's documents keeps its own ruler (T7): the paragraph format record that
+    /// holds at the table's record in the file is the same after WriteThen has read and written it.
+    #[test]
+    fn lab_table_rulers() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        fn files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                match entry.file_type() {
+                    Ok(kind) if kind.is_dir() => files(&entry.path(), out),
+                    Ok(kind) if kind.is_file() => out.push(entry.path()),
+                    _ => {}
+                }
+            }
+        }
+        // The fields of the paragraph format record in force at each table's record, taken from the
+        // file's bytes; the text's blocks follow each other. Before any record it is Body Style's.
+        let rulers = |data: &[u8], doc: &crate::document::Document| -> Vec<Vec<u8>> {
+            let body = doc.styles.get(crate::style::BODY).and_then(|s| s.para.clone()).unwrap_or_default();
+            let mut now = [vec![crate::style::BODY], crate::wn_write::para_fields(&body)].concat();
+            let mut out = Vec::new();
+            for (_, _, text) in crate::wn::main_text_blocks(data).unwrap_or_default() {
+                let mut at = 0;
+                while at < text.len() {
+                    let kind = text[at];
+                    at += 1;
+                    if !(0xfa..=0xff).contains(&kind) {
+                        at += usize::from(kind == 0xf0);
+                        continue;
+                    }
+                    let mut fields = Vec::new();
+                    while at < text.len() && text[at] != 0xf7 {
+                        let escaped = text[at] == 0xf0 && at + 1 < text.len();
+                        fields.push(if escaped { 0xf0 | text[at + 1] & 15 } else { text[at] });
+                        at += 1 + usize::from(escaped);
+                    }
+                    at += 1;
+                    match (kind, fields.first()) {
+                        (0xfc, _) => now = fields,
+                        (0xfa, Some(1)) => out.push(now.clone()),
+                        _ => {}
+                    }
+                }
+            }
+            out
+        };
+        let mut paths = Vec::new();
+        ["docs", "samples", "sources"]
+            .iter()
+            .for_each(|d| files(&std::path::Path::new(&lab).join(d), &mut paths));
+        let (mut tables, mut documents, mut own, mut failures) = (0, 0, 0, Vec::new());
+        for path in paths {
+            let Ok(data) = std::fs::read(&path) else { continue };
+            let Ok(doc) = crate::wn2::read_any(&data) else { continue };
+            let count = doc.body.paragraphs.iter().filter(|p| p.table_before.is_some()).count();
+            if count == 0 {
+                continue;
+            }
+            let (before, after) = (rulers(&data, &doc), rulers(&crate::wn_write::write(&doc, &Fixed), &doc));
+            if before != after || before.len() != count {
+                failures.push(format!("{}: {before:?} {after:?}", path.display()));
+            }
+            let differs = |p: &Paragraph| p.table_before.as_ref().is_some_and(|t| t.ruler != p.format);
+            own += doc.body.paragraphs.iter().filter(|p| differs(p)).count();
+            (documents, tables) = (documents + 1, tables + count);
+        }
+        eprintln!(
+            "compared the rulers of {tables} tables in {documents} documents, {own} not like the paragraph below"
+        );
+        assert!(failures.is_empty(), "{} differ:\n{}", failures.len(), failures.join("\n"));
     }
 }

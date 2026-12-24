@@ -709,10 +709,8 @@ fn read_root(data: &[u8], at: usize) -> Result<Document, ReadError> {
     doc.styles = sheet;
     // A ruler names its paragraph style; the model keeps 0 for the story's own.
     let own = |stories: &mut Vec<Story>, style: u8| {
-        for p in stories.iter_mut().flat_map(|s| s.paragraphs.iter_mut()) {
-            if p.format.style == style {
-                p.format.style = 0;
-            }
+        for ruler in stories.iter_mut().flat_map(Story::rulers_mut).filter(|r| r.style == style) {
+            ruler.style = 0;
         }
     };
     own(&mut doc.headers, style::HEADER);
@@ -1001,8 +999,8 @@ pub(crate) fn story(
                             if pos.offset > 0 {
                                 pos = story.insert(pos, "\r", &format);
                             }
-                            table =
-                                Some((Table { format: cell, rect, cells: Vec::new() }, Position::new(0, 0)));
+                            let t = Table { ruler, format: cell, rect, cells: Vec::new() };
+                            table = Some((t, Position::new(0, 0)));
                         }
                         (Some(0), _) => {
                             if let Some((mut t, _)) = table.take() {

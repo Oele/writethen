@@ -188,8 +188,9 @@ fn used_styles(clip: &Clip, styles: &StyleSheet) -> BTreeSet<u8> {
         for p in &story.paragraphs {
             used.insert(p.format.style);
             used.extend(p.runs().iter().map(|r| r.format.style));
-            for cell in p.table_before.iter().flat_map(|t| &t.cells) {
-                collect(&cell.story, used);
+            if let Some(table) = p.table_before.as_deref() {
+                used.insert(table.ruler.style);
+                table.cells.iter().for_each(|c| collect(&c.story, used));
             }
         }
     }

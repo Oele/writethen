@@ -635,9 +635,10 @@ impl<'a> Encoder<'a> {
         b
     }
 
-    /// A table (T1): its record, each cell's record and paragraphs, and the end record. The
-    /// format records carry on from the text before into the cells and from cell to cell.
+    /// A table (T1): its own ruler (T7), its record, each cell's record and paragraphs, and the end
+    /// record. The format records carry on from the text before into the cells and from cell to cell.
     fn table(&mut self, t: &Table, b: &mut TextBlock, tables: &mut Tables) {
+        self.ruler(&t.ruler, b);
         record(&mut b.text.bytes, record_kind::TABLE, &cell_fields(1, &t.format, &t.rect, tables));
         for cell in &t.cells {
             record(&mut b.text.bytes, record_kind::TABLE, &cell_fields(2, &cell.format, &cell.rect, tables));
@@ -658,6 +659,17 @@ impl<'a> Encoder<'a> {
         self.chars = (f.clone(), char_style, para);
     }
 
+    /// A paragraph format record, where the ruler is not the one before.
+    fn ruler(&mut self, wanted: &ParaFormat, b: &mut TextBlock) {
+        if (self.first && self.style != BODY) || *wanted != self.para {
+            let mut fields = vec![if wanted.style == 0 { self.style } else { wanted.style }];
+            fields.extend(para_fields(wanted));
+            record(&mut b.text.bytes, 0xfc, &fields);
+            b.para_records = true;
+            self.para = wanted.clone();
+        }
+    }
+
     fn paragraph(&mut self, p: &Paragraph, b: &mut TextBlock, tables: &mut Tables) {
         let style = self.style;
         {
@@ -671,13 +683,7 @@ impl<'a> Encoder<'a> {
                     self.char_record(b, tables, first, 0, para_style);
                 }
             }
-            if (self.first && style != BODY) || *wanted != self.para {
-                let mut fields = vec![para_style];
-                fields.extend(para_fields(wanted));
-                record(&mut b.text.bytes, 0xfc, &fields);
-                b.para_records = true;
-                self.para = wanted.clone();
-            }
+            self.ruler(wanted, b);
             let mut at = 0;
             // Places where typing gets a format of its own have a record before the text's (E6).
             let mut held = p.held().iter().peekable();

@@ -370,10 +370,8 @@ mod find_window {
 
 /// Takes a style's number from a story's text, whose format stays.
 fn forget_style(story: &mut Story, number: u8) {
+    story.rulers_mut().filter(|r| r.style == number).for_each(|r| r.style = 0);
     for p in &mut story.paragraphs {
-        if p.format.style == number {
-            p.format.style = 0;
-        }
         p.change_format_on(0, |f| {
             if f.style == number { CharFormat { style: 0, ..f.clone() } } else { f.clone() }
         });
@@ -665,7 +663,7 @@ impl<M: Metrics> Session<M> {
             }
         }
         self.for_each_story(|story, _, _| {
-            story.paragraphs.iter_mut().for_each(|p| crate::ruler::reduce(&mut p.format, from, to));
+            story.rulers_mut().for_each(|r| crate::ruler::reduce(r, from, to));
         });
         if let Some(copied) = &mut self.copied_ruler {
             crate::ruler::reduce(copied, from, to);
@@ -1251,7 +1249,10 @@ impl<M: Metrics> Session<M> {
         }
         let empty = self.table_paragraph();
         let mut after = empty.clone();
-        after.table_before = Some(Box::new(crate::table::chosen_cells(table)?));
+        // They stand by Body Style, wherever their table stood and they are pasted (T18 cellsmoved).
+        let body = self.rest.styles.get(style::BODY).and_then(|s| s.para.clone()).unwrap_or_default();
+        after.table_before =
+            Some(Box::new(crate::table::chosen_cells(table, ParaFormat { style: 0, ..body })?));
         let (story, source) = (Story { paragraphs: vec![empty, after] }, clipboard::Source::Here);
         Some(Clip { story, attached, cells: true, words: false, own: style::BODY, source })
     }
@@ -1689,10 +1690,11 @@ impl<M: Metrics> Session<M> {
             self.typing = None;
             return;
         }
-        let chosen = self.ruler_paragraphs();
+        let (chosen, short) = (self.ruler_paragraphs(), self.stops_short());
         for i in chosen.clone() {
             self.story.paragraphs[i] = self.restyled(&style, &format, &self.story.paragraphs[i]);
         }
+        self.story.rulers_of(chosen.clone(), short).for_each(|r| *r = format.clone());
         self.select_paragraphs(chosen);
     }
 
@@ -2305,16 +2307,19 @@ impl<M: Metrics> Session<M> {
     /// what was changed by hand (ES1), but in the styles `anew`, whose text becomes as they are (PR1).
     fn follow_styles(&mut self, old: &StyleSheet, anew: &[u8]) {
         self.for_each_story(|story, own, sheet| {
+            for ruler in story.rulers_mut() {
+                let n = if ruler.style == 0 { own } else { ruler.style };
+                let of = |sheet: &StyleSheet| sheet.get(n).and_then(|s| s.para.clone());
+                let (Some(was), Some(now)) = (of(old), of(sheet)) else { continue };
+                *ruler = if anew.contains(&n) {
+                    ParaFormat { style: ruler.style, ..now }
+                } else {
+                    follow_para(ruler, &was, &now)
+                };
+            }
             for p in &mut story.paragraphs {
                 let n = if p.format.style == 0 { own } else { p.format.style };
                 let (Some(was), Some(now)) = (old.get(n), sheet.get(n)) else { continue };
-                if let (Some(w), Some(nw)) = (&was.para, &now.para) {
-                    p.format = if anew.contains(&n) {
-                        ParaFormat { style: p.format.style, ..nw.clone() }
-                    } else {
-                        follow_para(&p.format, w, nw)
-                    };
-                }
                 follow_text(p, (old, was), (sheet, now), |n| n, |s| anew.contains(&n) || anew.contains(&s));
             }
         });
@@ -2384,19 +2389,21 @@ impl<M: Metrics> Session<M> {
     /// the story's last (the saved selections of ST4 premove and ST4b premovechar). Whether
     /// the ruler goes back too is not yet seen; the core takes the style's ruler.
     pub fn remove_paragraph_changes(&mut self) {
-        let chosen = self.ruler_paragraphs();
+        let (chosen, short) = (self.ruler_paragraphs(), self.stops_short());
         let own = self.own_style();
         self.begin("Remove");
+        for ruler in self.story.rulers_of(chosen.clone(), short) {
+            let n = if ruler.style == 0 { own } else { ruler.style };
+            if let Some(para) = self.rest.styles.get(n).and_then(|s| s.para.clone()) {
+                *ruler = ParaFormat { style: ruler.style, ..para };
+            }
+        }
         for i in chosen.clone() {
             let n = match self.story.paragraphs[i].format.style {
                 0 => own,
                 n => n,
             };
             let Some(style) = self.rest.styles.get(n).cloned() else { continue };
-            if let Some(para) = &style.para {
-                self.story.paragraphs[i].format =
-                    ParaFormat { style: self.story.paragraphs[i].format.style, ..para.clone() };
-            }
             let old = self.story.paragraphs[i].clone();
             let mut p = old.clone();
             for (at, c) in old.text().char_indices() {
@@ -2526,6 +2533,9 @@ impl<M: Metrics> Session<M> {
             let in_cell = own == style::TABLE;
             let own = if in_cell { style::BODY } else { own };
             let Some(own_style) = sheet.get(own) else { return };
+            let plain = || ParaFormat { style: 0, ..own_style.para.clone().unwrap_or_default() };
+            let tables = story.paragraphs.iter_mut().filter_map(|p| p.table_before.as_deref_mut());
+            tables.filter(|t| t.ruler.style == number).for_each(|t| t.ruler = plain());
             for p in &mut story.paragraphs {
                 if p.format.style == number {
                     let style = if in_cell { own } else { 0 };
@@ -2583,10 +2593,8 @@ impl<M: Metrics> Session<M> {
     pub fn paste_ruler(&mut self) {
         let Some(ruler) = self.copied_ruler.clone() else { return };
         self.begin("Paste Ruler");
-        let chosen = self.ruler_paragraphs();
-        for paragraph in &mut self.story.paragraphs[chosen.clone()] {
-            paragraph.format = ruler.clone();
-        }
+        let (chosen, short) = (self.ruler_paragraphs(), self.stops_short());
+        self.story.rulers_of(chosen.clone(), short).for_each(|r| *r = ruler.clone());
         self.select_paragraphs(chosen);
         self.finish();
     }
@@ -2707,8 +2715,14 @@ impl<M: Metrics> Session<M> {
     /// (ST4b addruler: only the clicked paragraph became right-aligned).
     fn ruler_paragraphs(&self) -> std::ops::RangeInclusive<usize> {
         let (start, end) = (self.selection.start(), self.selection.end());
-        let short = end.offset == 0 && end.paragraph > start.paragraph;
-        start.paragraph..=end.paragraph - usize::from(short)
+        start.paragraph..=end.paragraph - usize::from(self.stops_short())
+    }
+
+    /// Whether the selection ends at the start of a paragraph after the one it starts in. A table
+    /// right before that paragraph is selected (T18 tobravo).
+    fn stops_short(&self) -> bool {
+        let (start, end) = (self.selection.start(), self.selection.end());
+        end.offset == 0 && end.paragraph > start.paragraph
     }
 
     /// The ruler shown: the first of those paragraphs' (spec/ruler.md); the style's while a
@@ -2733,8 +2747,11 @@ impl<M: Metrics> Session<M> {
         let width = self.width_of(self.target).as_points();
         let Part::Cell(p, c) = self.target else { return (0.0, width) };
         let paragraph = &self.rest.body.paragraphs[p];
-        let cell = paragraph.table_before.as_deref().map_or(0, |t| t.cells[c].rect.left);
-        (paragraph.format.left_margin.as_points() + f64::from(cell) + crate::table::INSET, width)
+        let left = paragraph
+            .table_before
+            .as_deref()
+            .map_or(0.0, |t| t.left(self.width_of(Part::Body).as_points()) + f64::from(t.cells[c].rect.left));
+        (left + crate::table::INSET, width)
     }
 
     /// ⇧⌘L, ⇧⌘C, ⇧⌘R and ⇧⌘J, which only WriteNow's help tells of: another alignment for the
@@ -2758,7 +2775,7 @@ impl<M: Metrics> Session<M> {
     /// Changes the ruler of the paragraphs the selection touches, or of all in the chosen cells
     /// (T12 center, left150). What changes while WriteNow's ruler is active is one step to undo
     /// (R2 undo, undotwo); for a shell that draws its own ruler each change is one.
-    fn on_rulers(&mut self, change: impl Fn(&mut Story, std::ops::Range<usize>, Twips)) {
+    fn on_rulers(&mut self, change: impl Fn(&mut Story, std::ops::RangeInclusive<usize>, bool, Twips)) {
         // With a paragraph style's dialog open the ruler defines the style, in what its Affects
         // boxes check (D1, ES3); with a character style's it does nothing.
         if self.style_dialog.is_some() {
@@ -2767,7 +2784,7 @@ impl<M: Metrics> Session<M> {
             let Some(old) = &d.para else { return };
             let mut story = Story::default();
             story.paragraphs[0].format = old.clone();
-            change(&mut story, 0..1, width);
+            change(&mut story, 0..=0, false, width);
             let new = std::mem::take(&mut story.paragraphs[0].format);
             d.para = Some(match d.affects {
                 Some((_, sets)) => style::masked_para(&new, old, sets),
@@ -2784,13 +2801,14 @@ impl<M: Metrics> Session<M> {
             self.edit_table(|t, m| {
                 for cell in t.cells.iter_mut().filter(|c| c.is_chosen()) {
                     let (width, count) = (crate::table::text_width(cell), cell.story.paragraphs.len());
-                    change(&mut cell.story, 0..count, width);
+                    change(&mut cell.story, 0..=count - 1, false, width);
                 }
                 crate::table::refit(t, m, &[]);
             });
         } else {
-            let (paragraphs, width) = (self.ruler_paragraphs(), self.width_of(self.target));
-            change(&mut self.story, *paragraphs.start()..*paragraphs.end() + 1, width);
+            let (paragraphs, short) = (self.ruler_paragraphs(), self.stops_short());
+            let width = self.width_of(self.target);
+            change(&mut self.story, paragraphs, short, width);
         }
         self.finish();
     }
@@ -2798,8 +2816,8 @@ impl<M: Metrics> Session<M> {
     /// Makes a change on the ruler for those paragraphs, the key held (see [`crate::ruler::change`]).
     pub fn change_ruler(&mut self, change: crate::ruler::Change, key: crate::ruler::DragKey) {
         let shown = self.shown_ruler();
-        self.on_rulers(|story, paragraphs, width| {
-            crate::ruler::change(&mut story.paragraphs[paragraphs], &shown, change, key, width);
+        self.on_rulers(|story, paragraphs, beyond, width| {
+            crate::ruler::change(story.rulers_of(paragraphs, beyond), &shown, change, key, width);
         });
     }
 
@@ -3130,6 +3148,8 @@ impl<M: Metrics> Session<M> {
             return;
         }
         let (at, end) = (self.selection.start(), self.selection.end());
+        // It stands where the paragraph's first line starts, and stays there (T7 both, first).
+        table.ruler = self.story.paragraphs[at.paragraph].format.clone();
         self.begin(name);
         // Text to Table: what is left of the first paragraph and of the last keep their own ruler
         // and, when empty, the format of the text beside them (T16 bold, times). Notes in the
@@ -4288,9 +4308,7 @@ impl<M: Metrics> Session<M> {
         if let Part::Cell(p, c) = self.target {
             let table = main.paragraphs[p].table_before.as_deref().expect("a table");
             let cell = &table.cells[c];
-            let x = main.paragraphs[p].format.left_margin.as_points()
-                + f64::from(cell.rect.left)
-                + crate::table::INSET;
+            let x = table.left(layout.width) + f64::from(cell.rect.left) + crate::table::INSET;
             let y = layout.tops[p] - table.height() + f64::from(cell.rect.top) + crate::table::INSET;
             let text = crate::table::cell_layout(cell, &self.metrics);
             let mut inner = crate::view::view(&cell.story, &text, &self.selection);
@@ -4308,8 +4326,7 @@ impl<M: Metrics> Session<M> {
             };
             let several = table.cells.iter().enumerate().any(|(i, cell)| chosen(cell) && i != c);
             if several {
-                let (left, top) =
-                    (main.paragraphs[p].format.left_margin.as_points(), layout.tops[p] - table.height());
+                let (left, top) = (table.left(layout.width), layout.tops[p] - table.height());
                 view.caret = None;
                 view.highlight = table
                     .cells
@@ -5320,11 +5337,12 @@ impl<M: Metrics> Session<M> {
         let layout = self.layout_of(Part::Body);
         main.paragraphs.iter().enumerate().find_map(|(p, paragraph)| {
             let table = paragraph.table_before.as_deref()?;
-            let (left, top) = (paragraph.format.left_margin.as_points(), layout.tops[p] - table.height());
+            let (left, top) = (table.left(layout.width), layout.tops[p] - table.height());
+            // On the line between two cells it is the one at the right (T18 cellsbody).
             table
                 .cells
                 .iter()
-                .position(|c| {
+                .rposition(|c| {
                     let r = c.rect;
                     (left + f64::from(r.left)..left + f64::from(r.right)).contains(&x)
                         && (top + f64::from(r.top)..top + f64::from(r.bottom)).contains(&y)
@@ -5514,7 +5532,7 @@ impl<M: Metrics> Session<M> {
         let Some(after) = main.paragraphs.get(p).filter(|_| at_edge) else { return false };
         let Some(table) = after.table_before.as_deref() else { return false };
         let inset = crate::table::INSET;
-        let table_left = after.format.left_margin.as_points();
+        let table_left = table.left(self.width_of(Part::Body).as_points());
         // Where a cell's text starts, from the paper's left edge.
         let left = |c: usize| table_left + f64::from(table.cells[c].rect.left) + inset;
         let x = self.selection.goal_x.unwrap_or_else(|| layout.x_of(from)) + c.map_or(0.0, left);
@@ -6001,16 +6019,23 @@ fn adopt_story(
     to: (&StyleSheet, u8),
     number: &impl Fn(u8) -> u8,
 ) {
+    let theirs = |ruler: &ParaFormat| if ruler.style == 0 { from.1 } else { ruler.style };
     for p in &mut story.paragraphs {
-        let theirs = if p.format.style == 0 { from.1 } else { p.format.style };
-        let ours = number(theirs);
-        if let (Some(was), Some(now)) = (from.0.get(theirs), to.0.get(ours)) {
+        let theirs = theirs(&p.format);
+        if let (Some(was), Some(now)) = (from.0.get(theirs), to.0.get(number(theirs))) {
             follow_text(p, (from.0, was), (to.0, now), number, |_| false);
-            if let (Some(w), Some(n)) = (&was.para, &now.para) {
-                p.format = follow_para(&p.format, w, n);
-            }
         }
-        p.format.style = if ours == to.1 { 0 } else { ours };
+    }
+    for ruler in story.rulers_mut() {
+        let theirs = theirs(ruler);
+        let ours = number(theirs);
+        let para = |s: (&StyleSheet, u8), n: u8| s.0.get(n).and_then(|s| s.para.clone());
+        if let (Some(was), Some(now)) = (para(from, theirs), para(to, ours)) {
+            *ruler = follow_para(ruler, &was, &now);
+        }
+        ruler.style = if ours == to.1 { 0 } else { ours };
+    }
+    for p in &mut story.paragraphs {
         for cell in p.table_before.as_deref_mut().into_iter().flat_map(|t| &mut t.cells) {
             adopt_story(&mut cell.story, (from.0, style::TABLE), (to.0, 0), number);
         }
@@ -7898,7 +7923,8 @@ mod tests {
         };
         for experiment in [
             "T1", "T1c", "T2", "T3", "T3b", "T3c", "T3e", "T3f", "T4", "T4b", "T4c", "T4d", "T4e", "T4f",
-            "T4g", "T4h", "T5", "T8", "T9", "T10", "T11", "T12", "T13", "T14", "T15", "T16", "T17", "ST9",
+            "T4g", "T4h", "T5", "T7", "T8", "T9", "T10", "T11", "T12", "T13", "T14", "T15", "T16", "T17",
+            "T18", "ST9",
         ] {
             let Ok(dir) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut names: Vec<String> = dir
@@ -7907,8 +7933,12 @@ mod tests {
                 .collect();
             names.sort();
             for name in names {
-                // T1 f5: the run in which the Mac began to fail; WriteNow saved no table.
-                if matches!((experiment, name.as_str()), ("T1", "f5")) {
+                // T1 f5: the run in which the Mac began to fail; WriteNow saved no table. T18's
+                // with a dialog are lab_tables_follow_styles_and_page's.
+                if matches!(
+                    (experiment, name.as_str()),
+                    ("T1", "f5") | ("T18", "reduction" | "styleedit" | "cellsbody")
+                ) {
                     continue;
                 }
                 let Ok(data) = std::fs::read(lab.join("docs").join(experiment).join(format!("{name}.wn")))
@@ -7947,8 +7977,10 @@ mod tests {
                         paragraphs
                             .flat_map(|p| {
                                 let cells = p.table_before.iter().flat_map(|t| &t.cells);
-                                let mut all: Vec<_> =
-                                    cells.flat_map(|c| c.story.paragraphs.iter().map(line)).collect();
+                                // The table's own ruler first (T7).
+                                let own = p.table_before.iter().map(|t| format!("table {:?}", t.ruler));
+                                let cells = cells.flat_map(|c| c.story.paragraphs.iter().map(line));
+                                let mut all: Vec<_> = own.chain(cells).collect();
                                 all.push(line(p));
                                 all
                             })
@@ -8042,6 +8074,150 @@ mod tests {
             seen += 1;
         }
         eprintln!("checked {seen} tables on the screen");
+    }
+
+    /// T18: a table's own ruler follows its style when that is edited, and Page Setup's Ruler Reduction;
+    /// some of its cells pasted elsewhere have Body Style's.
+    #[test]
+    fn lab_tables_follow_styles_and_page() {
+        use crate::ruler::{Change, DragKey, Marker};
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let Ok(metrics) = std::fs::read_to_string(format!("{lab}/metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let read = |name: &str| std::fs::read(format!("{lab}/docs/T18/{name}")).ok();
+        for name in ["reduction", "styleedit", "cellsbody"] {
+            let (Some(log), Some(saved)) = (read(&format!("{name}.log")), read(&format!("{name}.wn"))) else {
+                continue;
+            };
+            let log = String::from_utf8(log).unwrap();
+            let mut s = Session::new(&metrics);
+            let mut lines = log.lines();
+            while let Some(line) = lines.next() {
+                match line {
+                    // The steps in the dialogs, as the shells take them.
+                    "key\talt+shift+u" => {
+                        let mut setup = s.page_setup();
+                        setup.paper.ruler = 50;
+                        assert!(s.set_page_setup(setup));
+                        break;
+                    }
+                    "key\tshift+alt+e" => {
+                        s.open_style(style::BODY);
+                        s.change_ruler(Change::Margin(Marker::LeftMargin, Twips(2880)), DragKey::None);
+                        s.make_style();
+                        assert_eq!(lines.nth(3), Some("key\tReturn"));
+                    }
+                    _ => s.apply(line).unwrap(),
+                }
+            }
+            let rulers = |mut doc: Document| -> Vec<ParaFormat> {
+                doc.body.rulers_mut().map(std::mem::take).collect()
+            };
+            assert_eq!(rulers(s.document()), rulers(crate::wn::read(&saved).unwrap()), "{name}");
+        }
+    }
+
+    /// Where a table stands, in points from the paper's edge: what T7 and T18 showed, without the lab.
+    #[test]
+    fn a_table_keeps_its_place() {
+        use crate::ruler::{Change, DragKey, Marker};
+        let place = |s: &Session<ScreenMetrics>| {
+            let doc = s.document();
+            let table = doc.body.paragraphs.iter().find_map(|p| p.table_before.as_deref()).unwrap();
+            table.left(doc.paper.column_width().as_points())
+        };
+        let select = |s: &mut Session<ScreenMetrics>, from: (usize, usize), to: (usize, usize)| {
+            s.retarget(Part::Body);
+            let (anchor, active) = (Position::new(from.0, from.1), Position::new(to.0, to.1));
+            s.selection = Selection { anchor, active, goal_x: None };
+        };
+        let margin = |s: &mut Session<ScreenMetrics>, points: i32| {
+            s.change_ruler(Change::Margin(Marker::LeftMargin, Twips::points(points)), DragKey::None)
+        };
+        let made = || {
+            let mut s = Session::new(ScreenMetrics::default());
+            s.type_text("Alpha");
+            s.insert_table_with(1, 3, 2);
+            select(&mut s, (1, 0), (1, 0));
+            s.type_text("Bravo");
+            s
+        };
+        // Other margins above and below leave it; its own go with a selection round it, one that ends
+        // right after it too, and with Undo.
+        let mut s = made();
+        for paragraph in [0, 1] {
+            select(&mut s, (paragraph, 0), (paragraph, 5));
+            margin(&mut s, 144);
+            assert_eq!(place(&s), 72.0);
+        }
+        for to in [(1, 0), (1, 5)] {
+            let mut s = made();
+            select(&mut s, (0, 0), to);
+            margin(&mut s, 108);
+            assert_eq!(place(&s), 108.0);
+            s.undo();
+            assert_eq!(place(&s), 72.0);
+        }
+        // A new one, one from text and a pasted one stand like the paragraph they come in.
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text("Alpha");
+        margin(&mut s, 144);
+        s.insert_table_with(1, 3, 2);
+        assert_eq!(place(&s), 144.0);
+        // It is saved, and opened, so.
+        select(&mut s, (0, 0), (0, 5));
+        margin(&mut s, 72);
+        let doc = crate::wn::read(&crate::wn_write::write(&s.document(), &ScreenMetrics::default())).unwrap();
+        let rtf = crate::rtf::to_rtf(&doc, &ScreenMetrics::default());
+        let back = crate::rtf_read::read(rtf.as_bytes(), &[], &ScreenMetrics::default()).unwrap();
+        for doc in [doc, back] {
+            assert_eq!(doc.body.paragraphs[0].format.left_margin, Twips::points(72));
+            assert_eq!(place(&Session::open(doc, ScreenMetrics::default())), 144.0);
+        }
+        // As a line of text as wide as it is: in the middle, at the right, and too wide for its room.
+        let mut s = made();
+        let wide = f64::from(s.story.paragraphs[1].table_before.as_ref().unwrap().rect.right);
+        select(&mut s, (0, 0), (1, 5));
+        margin(&mut s, 144);
+        s.change_ruler(Change::Align(Alignment::Right), DragKey::None);
+        assert_eq!(place(&s), 612.0 - 72.0 - wide);
+        s.change_ruler(Change::Align(Alignment::Center), DragKey::None);
+        assert_eq!(place(&s), 144.0 + ((612.0 - 144.0 - 72.0 - wide) / 2.0).floor());
+    }
+
+    /// T7 and T18: how far a table's lines reach from side to side on the screen, measured in the
+    /// shots: with the paragraph above or below at other margins, a first line's indent, less room,
+    /// centred, right-aligned and justified, and with everything selected and changed.
+    #[test]
+    fn lab_table_places() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let mut seen = 0;
+        for (name, want) in [
+            ("T7/before", (73.0, 538.0)),
+            ("T7/after", (73.0, 538.0)),
+            ("T7/top", (73.0, 538.0)),
+            ("T7/right", (73.0, 358.0)),
+            ("T18/center", (151.0, 461.0)),
+            ("T18/right", (230.0, 540.0)),
+            ("T18/justify", (73.0, 383.0)),
+            ("T18/allmargin", (145.0, 610.0)),
+            ("T18/wideright", (75.0, 540.0)),
+            ("T18/widecenter", (110.0, 575.0)),
+            ("T18/allfirst", (145.0, 610.0)),
+            ("T18/copyall", (145.0, 538.0)),
+        ] {
+            let Ok(data) = std::fs::read(lab.join("docs").join(format!("{name}.wn"))) else { continue };
+            let session = Session::open(crate::wn::read(&data).unwrap(), &metrics);
+            let view = session.view();
+            let xs = view.rules.iter().filter(|r| r.width == 1.0).map(|r| r.x + f64::from(SCREEN_X));
+            let ends = xs.fold((f64::MAX, f64::MIN), |(a, b), x| (a.min(x), b.max(x)));
+            assert_eq!(ends, want, "{name}");
+            seen += 1;
+        }
+        eprintln!("checked the places of {seen} tables");
     }
 
     /// T3c: chosen cells show inverted 3 pixels inside their edges, measured in the shots

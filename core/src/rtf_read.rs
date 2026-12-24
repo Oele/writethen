@@ -13,7 +13,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::code_page;
-use crate::document::{Break, Document, Numbering, Pages, Paper, Paragraph, Position, Story, special};
+use crate::document::{Break, Document, Numbering, Pages, Paper, Paragraph, Position, Story, Table, special};
 use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Tab, TabKind, Underline, VerticalPosition,
 };
@@ -832,14 +832,18 @@ impl<'a> Reader<'a> {
     /// before empty ones that hardly show.
     fn end_table(&mut self, mut paragraph: Paragraph) -> Paragraph {
         let rows = std::mem::take(&mut self.builder().rows);
-        if !self.in_body() {
-            // Only the main text has tables.
+        if !self.in_body() && !self.ours {
+            // A table in a header or a note is text; in WriteThen's own files it is what the document
+            // had there (PA1 table-head).
             for mut p in rows.into_iter().flat_map(|r| r.cells).flat_map(|c| c.paragraphs) {
                 p.end_with_mark();
                 self.builder().done.push(Done { paragraph: p, keep: false, keep_next: false });
             }
             return paragraph;
         }
+        // Where the rows start, from the text's margin.
+        let left = rows.iter().map(|r| r.def.left).min().unwrap_or(0);
+        let alignment = rows.first().and_then(|r| r.def.alignment);
         let paper = self.paper();
         let (width, window) = if self.ours {
             // They are as the document had them.
@@ -852,10 +856,12 @@ impl<'a> Reader<'a> {
         let mut parts = parts.into_iter().peekable();
         while let Some(part) = parts.next() {
             match part {
-                tables::Part::Table(table) if parts.peek().is_none() => {
+                tables::Part::Table(mut table) if parts.peek().is_none() => {
+                    table.ruler = self.table_ruler(left, alignment, &table);
                     paragraph.table_before = Some(Box::new(table));
                 }
-                tables::Part::Table(table) => {
+                tables::Part::Table(mut table) => {
+                    table.ruler = self.table_ruler(left, alignment, &table);
                     let mut between = self.between();
                     between.table_before = Some(Box::new(table));
                     self.done(between);
@@ -879,6 +885,33 @@ impl<'a> Reader<'a> {
     fn done(&mut self, mut paragraph: Paragraph) {
         paragraph.break_before = std::mem::take(&mut self.builder().break_before);
         self.builder().done.push(Done { paragraph, keep: false, keep_next: false });
+    }
+
+    /// The ruler of a table whose rows start `left` twips from the text's margin. In a file of another
+    /// program it is never left of that, where Word puts a table by the room in its cells, and not so
+    /// far right that the table leaves the text; a row in the middle or at the right stands between the
+    /// text's margins. In WriteThen's own the table stands where it was.
+    fn table_ruler(&self, left: i32, alignment: Option<Alignment>, table: &Table) -> ParaFormat {
+        let mut ruler = self.ruler(&Para::default(), false);
+        ruler.alignment = alignment.unwrap_or_default();
+        let (column, wide) = (self.paper().column_width(), Twips::points(i32::from(table.rect.right)));
+        let text = self.origin().0;
+        let at = left.clamp(-FAR, FAR) + text;
+        let within = |n: i32| Twips(n.clamp(0, FAR));
+        match alignment {
+            Some(_) if !self.ours => {}
+            Some(Alignment::Right) => ruler.right_margin = within(column.0 - at - wide.0),
+            Some(_) => {
+                // Half a point of the room beside it was left out.
+                let shift = -(column.0 - wide.0 - 2 * at).div_euclid(20) * 20;
+                ruler.left_margin = within(text.max(text + shift));
+                ruler.right_margin = within(ruler.left_margin.0 - shift);
+            }
+            None if self.ours => ruler.left_margin = within(at),
+            None => ruler.left_margin = within(at.min(column.0 - text - wide.0).max(text)),
+        }
+        ruler.first_line = ruler.left_margin;
+        ruler
     }
 
     /// An empty paragraph a point high, to stand between two tables that follow each other.
@@ -1657,6 +1690,9 @@ impl<'a> Reader<'a> {
             "trowd" => (self.row, self.cell, self.edge) = (RowDef::default(), CellDef::default(), Edge::None),
             "trgaph" => self.row.gap = Some(value.max(0)),
             "trleft" => self.row.left = value,
+            "trql" => self.row.alignment = None,
+            "trqc" => self.row.alignment = Some(Alignment::Center),
+            "trqr" => self.row.alignment = Some(Alignment::Right),
             "trrh" => self.row.height = n.unwrap_or(0).saturating_abs().min(600_000),
             "cellx" => {
                 let cell = std::mem::take(&mut self.cell);
@@ -1838,6 +1874,7 @@ fn unstyle(document: &mut Document) {
     };
     for p in own.into_iter().flat_map(|(stories, _)| stories).flat_map(|s| &mut s.paragraphs) {
         plain(p);
+        p.table_before.iter_mut().for_each(|t| t.ruler.style = 0);
         let cells = p.table_before.iter_mut().flat_map(|t| &mut t.cells);
         cells.flat_map(|c| &mut c.story.paragraphs).for_each(&mut plain);
     }
