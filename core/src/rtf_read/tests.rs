@@ -353,6 +353,24 @@ fn a_title_page() {
     assert_eq!(pages[1].lines.iter().find(|l| l.part == crate::print::Part::Body).unwrap().paragraph, at[1]);
     // Of one page only the title's shows.
     assert_eq!(opened("{\\rtf1\\titlepg{\\header H}{\\headerf T}a}").headers.len(), 2);
+
+    // Also where the second page starts in a paragraph, whatever is around its first character.
+    let mut starts = std::collections::BTreeSet::new();
+    for between in ["\\tab ", " \\tab ", "\\tab  ", " ", "  ", "\\~", "-", ""] {
+        for letters in 1..=24 {
+            let many = format!("{}{between}", "x".repeat(letters)).repeat(9000 / (letters + 1));
+            let doc = opened(&format!("{{\\rtf1\\titlepg{{\\header H}}{{\\headerf T}}{many}}}"));
+            let pages = crate::print::bands(&doc, &Even);
+            let as_wanted = pages.len() > 1 && pages[0] == [1, 0] && pages[1..].iter().all(|p| *p == [2, 0]);
+            assert!(as_wanted, "{letters} letters and {between:?}: {pages:?}");
+            let text = doc.body.paragraphs[0].text();
+            let marker = text.rfind(special::HEADER).unwrap();
+            let around = [text[..marker].chars().last(), text[marker..].chars().nth(1)];
+            starts.insert(around.map(|c| c.unwrap().to_string()));
+        }
+    }
+    let after_a_tab = |around: &[String; 2]| around[0] == "\t" || around[1] == "\t";
+    assert!(starts.iter().any(after_a_tab) && starts.iter().any(|around| around[0] == " "), "{starts:?}");
 }
 
 #[test]
