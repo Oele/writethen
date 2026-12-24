@@ -37,6 +37,7 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 | Working without a network | yes | yes | Web: after the first visit. |
 | Bringing back what was not saved, after a crash, a power cut or a kill | yes | yes | WriteNow lacks it. A document with changes that are not saved has a copy, made a few seconds after a change and every half minute at the latest; it goes when the document is saved, closed without saving, or again as it was saved. The next start opens each copy as a changed document with its name, says so in a sentence, and can throw it away. On the web page and on Linux it is the same when only the core stops, by a fault: the page then asks it nothing more, and the copy opens in a new page or window. The copies stay on the computer: Mac: in `Application Support/WriteThen/Unsaved` in the user's Library, which backups pass over; Linux: in `~/.local/state/writethen/unsaved`; both for the user alone; Web: in the browser's storage for the page (IndexedDB), of which a private window may have none. Mac and Linux: Save goes to the document's old file if nobody has changed that since, else it asks for a name. |
 | About | yes | yes | Web: in the File menu, with the day and the commit it was made from. |
+| A guide to the program, in the Help menu | yes | yes | WriteThen's own (`docs/guide`), with every command and key. It is part of each program and needs no network. |
 
 ## Edit
 

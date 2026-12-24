@@ -49,7 +49,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
 
     private override init() {
         super.init()
-        for menu in [application, file, edit, format, custom, fonts, size, style, view, window] { add(menu) }
+        for menu in [application, file, edit, format, custom, fonts, size, style, view, window, help] { add(menu) }
         for menu in [fonts, paragraphStyles, characterStyles] { menu.delegate = self }
     }
 
@@ -305,6 +305,14 @@ final class MainMenu: NSObject, NSMenuDelegate {
             usual("Bring All to Front", #selector(NSApplication.arrangeInFront)),
         ])
         NSApp.windowsMenu = made
+        return made
+    }
+
+    private var help: NSMenu {
+        let guide = usual("WriteThen Guide", #selector(Guide.open), "?")
+        guide.target = Guide.shared
+        let made = menu("Help", [guide])
+        NSApp.helpMenu = made
         return made
     }
 

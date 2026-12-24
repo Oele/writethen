@@ -226,6 +226,7 @@ final class SelfTest {
         opened.close()
 
         dialogs(controller)
+        try guide(controller)
         classic(controller)
         try windows(controller)
         try preferences()
@@ -1292,6 +1293,102 @@ final class SelfTest {
         opened(fonts, "menu-font")
         let off = fonts?.items.filter { !$0.isEnabled && !$0.isSeparatorItem }.count
         expect(off == 0, "the Font menu can be used: \(off ?? -1) off, the program in front: \(NSApp.isActive)")
+    }
+
+    /// The guide speaks of every command here, with the key it has, and opens from Help.
+    private func guide(_ controller: DocumentWindowController) throws {
+        guard let folder = Guide.folder else { return expect(false, "the application has a folder for the guide") }
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".html") }
+        let read = { (name: String) in try String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8) }
+        let bold = try names.filter { $0 != "keys.html" }.flatMap { try read($0).components(separatedBy: "<b>").dropFirst() }
+        let named = Set(bold.compactMap { $0.components(separatedBy: "</b>").first?.components(separatedBy: " ▸ ").last })
+        // The rows of the table that pictures.sh made from the page's menus: a key, and the command.
+        let table = try read("keys.html").components(separatedBy: "<!-- end of keys -->")[0].split(separator: "\n")
+        var keys: [String: String] = [:]
+        for row in table where row.hasPrefix("<tr><td><kbd") {
+            let parts = row.replacingOccurrences(of: "<[^>]*>", with: "\t", options: .regularExpression).split(separator: "\t")
+            keys[String(parts[1])] = String(parts[0])
+        }
+        expect(keys.count > 30, "\(keys.count) keys in the guide")
+        var there: [String: String] = [:]
+        var unnamed: [String] = []
+        func look(_ menu: NSMenu, _ above: String) {
+            // These two are filled for the window in front, which a program from a command line may not have.
+            let isStyles = ["Paragraph Styles", "Character Styles"].contains(menu.title)
+            let items = isStyles
+                ? MainMenu.shared.styleItems(controller.session.styles, paragraphs: menu.title == "Paragraph Styles") : menu.items
+            for item in items where !item.isSeparatorItem {
+                if let sub = item.submenu {
+                    if sub.title != "Services" { look(sub, item.title + " ▸ ") }
+                    continue
+                }
+                // Their names go with the document; Quit has the program's name on a Mac alone.
+                let changing = [
+                    #selector(PageView.undo): "Undo", #selector(NSApplication.terminate): "Quit",
+                ]
+                let title = item.action.flatMap { changing[$0] } ?? item.title
+                if !item.keyEquivalent.isEmpty, item.keyEquivalentModifierMask.isSubset(of: [.command, .shift]) {
+                    let shift = item.keyEquivalentModifierMask.contains(.shift) ? "⇧" : ""
+                    there[above + title] = shift + "⌘" + item.keyEquivalent.uppercased()
+                }
+                // The system adds some of its own, and fonts, sizes and styles have names enough.
+                let isOwn = item is CommandItem && !isStyles && menu.title != "Font"
+                if isOwn, !title.hasSuffix(" Point"), !named.contains(title) { unnamed.append(title) }
+            }
+        }
+        MainMenu.shared.bar.items.compactMap(\.submenu).forEach { look($0, "") }
+        expect(unnamed.isEmpty, "commands that the guide does not name: \(unnamed)")
+        // The panels that a step before has used give some items another name, which has the same key.
+        let other = ["Find Next": "Find/Replace…", "Check Next": "Check Spelling…", "Text to Table…": "Insert Table…",
+                     "Hide Markers": "Show Markers", "Hide Invisibles": "Show Invisibles"]
+        let found = Dictionary(there.map { (other[$0.key] ?? $0.key, $0.value) }, uniquingKeysWith: { first, _ in first })
+        let wrong = keys.filter { found[$0.key] != $0.value }.map { "\($0.key) \($0.value), here \(found[$0.key] ?? "none")" }
+        expect(wrong.isEmpty, "keys that are others in the guide: \(wrong)")
+
+        let guide = Guide.shared
+        var visited: [URL] = []
+        let browse = guide.browse
+        guide.browse = { visited.append($0) }
+        defer { guide.browse = browse }
+        let item = MainMenu.shared.bar.item(withTitle: "Help")?.submenu?.items.first { $0.title == "WriteThen Guide" }
+        guard let item, let action = item.action else { return expect(false, "Help has the guide") }
+        let open = { _ = NSApp.sendAction(action, to: item.target, from: item) }
+        open()
+        wait { guide.window.title == "WriteThen Guide" && !guide.page.isLoading && guide.page.title == "WriteThen Guide" }
+        expect(guide.window.isVisible && guide.page.title == "WriteThen Guide", "the guide opens: \(guide.page.title ?? "")")
+        let run = { (script: String) -> Any? in
+            var (answer, isDone): (Any?, Bool) = (nil, false)
+            guide.page.evaluateJavaScript(script) { (answer, isDone) = ($0, true); _ = $1 }
+            self.wait { isDone }
+            return answer
+        }
+        _ = run("document.querySelector('nav a[href=\"tables.html\"]').click()")
+        wait { guide.window.title.hasPrefix("Tables") }
+        expect(guide.window.title == "Tables – WriteThen Guide", "its pages: \(guide.window.title)")
+        expect(run("document.images[0].naturalWidth > 0") as? Bool == true, "its pictures")
+        let hasSigns = run("[...document.querySelectorAll('kbd')].some((key) => key.textContent === '⇧Tab')")
+        expect(hasSigns as? Bool == true, "a Mac's keys")
+        var image: NSImage?
+        guide.page.takeSnapshot(with: nil) { taken, _ in image = taken }
+        wait { image != nil }
+        if let tiff = image?.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff) {
+            try bitmap.representation(using: .png, properties: [:])?.write(to: self.folder.appendingPathComponent("guide.png"))
+        }
+        expect(image != nil, "a picture of the guide")
+        // Closed and opened again it is where it was; a link to elsewhere is for the browser.
+        guide.window.performClose(nil)
+        expect(!guide.window.isVisible, "it closes")
+        open()
+        expect(guide.window.isVisible && guide.page.title?.hasPrefix("Tables") == true, "and opens where it was")
+        _ = run("document.querySelector('nav a[href=\"writenow.html\"]').click()")
+        wait { guide.window.title.hasPrefix("What") || guide.page.url?.lastPathComponent == "writenow.html" && !guide.page.isLoading }
+        _ = run("document.querySelector('a[href^=\"https:\"]').click()")
+        wait { !visited.isEmpty }
+        expect(visited.first?.host == "github.com", "a link to elsewhere: \(visited)")
+        expect(guide.page.url?.lastPathComponent == "writenow.html", "and the guide stays")
+        guide.window.close()
+        controller.window?.makeKeyAndOrderFront(nil)
+        controller.comeToFront()
     }
 
     // MARK: Hands and eyes

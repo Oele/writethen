@@ -33,5 +33,7 @@ cp "$BUILT/WriteThen" $APP/MacOS/WriteThen
 cp mac/Info.plist $APP/Info.plist
 if [ -n "${BUILD:-}" ]; then plutil -replace CFBundleVersion -string "$BUILD" $APP/Info.plist; fi
 cp words/english.txt words/COPYRIGHT font/classic.ttf mac/WriteThen.icns core/LICENSE-UNICODE $APP/Resources/
+rm -rf target/mac/WriteThen.app/Contents/Resources/guide
+bash docs/guide/build.sh $APP/Resources/guide
 codesign --force --sign - target/mac/WriteThen.app
 echo "target/mac/WriteThen.app"

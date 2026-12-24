@@ -19,6 +19,8 @@ WriteThen is an open-source word processor that aims to behave like **WriteNow**
 - **On Windows or a Chromebook:** open the page in Chrome or Edge and install it with the button in the address bar. It then has a window of its own and opens `.wn`, `.rtf` and text files.
 - **On a Mac** (macOS 13 or later): [the preview release](https://github.com/Oele/writethen/releases/tag/preview). It has no Apple developer signature yet, so open it once and then choose Open Anyway in System Settings, Privacy & Security.
 
+**Help ▸ WriteThen Guide** explains how it is used, in all of them and [on the web](https://oele.github.io/writethen/guide/).
+
 All of them follow every change that passes the tests. They are early versions: keep copies of documents you care about.
 
 To build the page yourself, with Rust and its `wasm32-unknown-unknown` target installed:
@@ -42,6 +44,8 @@ The same tests run in Playwright's WebKit, which is close to Safari (`web/test.s
 `desktop/test.sh` types and clicks through the Linux application on a screen that nobody sees; its first lines say what it needs. `desktop/flatpak.sh` makes the Flatpak of the package, and `desktop/flatpak-test.sh` tries that out. On Windows (Rust for MSVC, and Git Bash for `web/build.sh`), `cargo build --release -p writethen-desktop` makes the program and `target/release/writethen.exe --selftest FOLDER` tries it out: it takes over the keyboard and the mouse for a minute.
 
 GitHub runs all of them for every change, and publishes only what passes.
+
+The guide is in [`docs/guide/`](docs/guide/), and each program takes it from there. `docs/guide/pictures.sh` makes its pictures and its table of keys from the page, with the same Node and Chrome; `web/tests/guide.test.mjs` fails when a command of the menus is missing in it.
 
 ## How it works
 
