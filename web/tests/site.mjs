@@ -1,0 +1,46 @@
+// The page on a server of its own, and patience, for every browser it is tried in.
+
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
+
+/** How long something may take to come about, in milliseconds: the computer may be busy. */
+export const PATIENCE = 20_000;
+const SITE = fileURLToPath(new URL("../../target/web/", import.meta.url));
+const TYPES = {
+  html: "text/html; charset=utf-8", js: "text/javascript", css: "text/css", wasm: "application/wasm", svg: "image/svg+xml",
+  txt: "text/plain; charset=utf-8", ttf: "font/ttf",
+};
+
+/** Serves target/web, with `head` before everything else in the page: its address, and `close`, after which
+    nothing answers there. */
+export async function serve(head = "") {
+  const server = createServer(async (request, response) => {
+    const { pathname } = new URL(request.url, "http://localhost");
+    const name = pathname === "/" ? "index.html" : pathname.slice(1);
+    const known = /^[\w-]+(\/[\w-]+)*(\.\w+)?$/.test(name);
+    let content = known && (await readFile(SITE + name).catch(() => null));
+    if (head && name === "index.html") content = String(content).replace("<title>", `${head}<title>`);
+    response.writeHead(content ? 200 : 404, { "content-type": TYPES[name.split(".").at(-1)] ?? "application/octet-stream" });
+    response.end(content || "");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const close = () => new Promise((resolve) => (server.close(resolve), server.closeAllConnections()));
+  return { address: `http://127.0.0.1:${server.address().port}/`, close };
+}
+
+/** Waits until `get` gives what is wanted, and fails with what it gave last. */
+export async function becomes(what, get, wanted) {
+  const end = Date.now() + PATIENCE;
+  for (;;) {
+    const actual = await get();
+    if (isDeepStrictEqual(actual, wanted)) return;
+    if (Date.now() > end) {
+      const message = `${what}: ${JSON.stringify(actual)} instead of ${JSON.stringify(wanted)}`;
+      throw new assert.AssertionError({ message, actual, expected: wanted, operator: "becomes" });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  }
+}

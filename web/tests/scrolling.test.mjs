@@ -62,7 +62,8 @@ pageTest("a drag held still below the window, and above it", async (tab) => {
   await tab.page.waitForTimeout(200);
   assert.equal(await top(), here, "back in the window it stops");
   await mouse.up();
-  assert.match(await tab.selected(), /^\n{40,}last$/);
+  // How high the menus are says whether the last line is there by then.
+  assert.match(await tab.selected(), /^\n{40,}(last)?$/);
 
   await tab.page.waitForTimeout(500); // Not a double click.
   await mouse.down();
@@ -72,5 +73,5 @@ pageTest("a drag held still below the window, and above it", async (tab) => {
   await tab.press("End");
   await tab.page.waitForTimeout(200);
   assert.ok((await top()) > 0, "let go of, it stops");
-  assert.match(await tab.selected(), /^first\n{40,}last$/);
+  assert.match(await tab.selected(), /^first\n{40,}(last)?$/);
 });

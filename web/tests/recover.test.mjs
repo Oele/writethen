@@ -1,7 +1,7 @@
 // What was not saved comes back after a crash: the copy of a changed document, kept in the browser.
 
 import assert from "node:assert/strict";
-import { becomes, browserTest, pageTest } from "./page.mjs";
+import { becomes, browserTest, crash, pageTest } from "./page.mjs";
 
 /** The copies that are kept, as the page stores them: their names and formats. */
 const copies = (tab) => tab.page.evaluate(() => new Promise((resolve, reject) => {
@@ -14,13 +14,6 @@ const copies = (tab) => tab.page.evaluate(() => new Promise((resolve, reject) =>
   };
 }));
 const kept = (tab, ...names) => becomes("the copies", async () => (await copies(tab)).map(([name]) => name).sort(), names);
-/** The tab dies without a word to the page. */
-async function crash({ page }) {
-  const devtools = await page.context().newCDPSession(page);
-  const crashed = page.waitForEvent("crash");
-  devtools.send("Page.crash").catch(() => {}); // Nobody is left to answer.
-  await crashed;
-}
 /** Closes a tab as a user does, who tells the browser that it may go. */
 async function shut({ page }, asks = true) {
   const asked = asks && page.waitForEvent("dialog").then((dialog) => dialog.accept());
@@ -38,7 +31,7 @@ pageTest("a crash of the tab", async (tab, open) => {
   await tab.menu("File", "Save As…");
   await tab.dialog.getByLabel("Text", { exact: true }).check();
   await tab.saved(() => tab.answer("Save"));
-  await crash(tab);
+  await crash(tab.page);
   // Closed without an answer it stays for the next time.
   const seen = await open();
   await broughtBack(seen, "Untitled");
@@ -57,7 +50,7 @@ pageTest("a crash of the tab", async (tab, open) => {
   await kept(next);
   await next.type("!");
   await kept(next, "letter.wn");
-  await crash(next);
+  await crash(next.page);
   const last = await open();
   await broughtBack(last, "letter.wn");
   await last.answer("OK");
@@ -80,13 +73,13 @@ pageTest("the core stops", async (tab) => {
   await kept(tab, "Untitled");
   // Also while something else is asked.
   await tab.menu("File", "Page Setup…");
-  assert.match(await fault(tab), /unreachable/);
+  assert.match(await fault(tab), /unreachable/i);
   await wentWrong(tab, "The document opens again as it was at TIME.");
   // Nothing is asked of it any more, though its memory would still answer.
   const again = await tab.page.evaluate(() => {
     try { return window.writethen.session.call("changed"); } catch (error) { return String(error); }
   });
-  assert.match(again, /unreachable/);
+  assert.match(again, /unreachable/i);
   const loaded = tab.page.waitForEvent("load");
   await tab.answer("OK");
   await loaded;
@@ -130,7 +123,7 @@ pageTest("while someone goes on typing", async (tab, open) => {
   await tab.type("b");
   await clock.runFor(2_500);
   await kept(tab, "Untitled");
-  await crash(tab);
+  await crash(tab.page);
   const next = await open();
   await next.shows("aaaaaaaaaaaaaab");
 });
@@ -138,7 +131,7 @@ pageTest("while someone goes on typing", async (tab, open) => {
 pageTest("what is brought back can be declined", async (tab, open) => {
   await tab.type("Nothing much");
   await kept(tab, "Untitled");
-  await crash(tab);
+  await crash(tab.page);
   const next = await open();
   await broughtBack(next, "Untitled");
   await next.answer("Discard");
@@ -193,8 +186,8 @@ pageTest("several tabs, each with its own", async (tab, open) => {
     await one.type(`Number ${k + 1}`);
     await becomes("the copies", async () => (await copies(one)).length, k + 1);
   }
-  await crash(tab);
-  await crash(second);
+  await crash(tab.page);
+  await crash(second.page);
   const next = await open();
   await broughtBack(next, "Untitled");
   // The newest first, and the other in a tab of its own.
@@ -222,7 +215,7 @@ pageTest("a copy of another version stays as it is", async (tab, open) => {
   }));
   await tab.type("Mine");
   await becomes("the copies", async () => (await copies(tab)).length, 2);
-  await crash(tab);
+  await crash(tab.page);
   const next = await open();
   // What it can read first.
   await broughtBack(next, "Untitled");
@@ -261,7 +254,7 @@ for (const [what, without] of [
 pageTest("a document that stops the page", async (tab, open) => {
   await tab.type("Trouble");
   await kept(tab, "Untitled");
-  await crash(tab);
+  await crash(tab.page);
   // The page dies while it shows the document.
   const dying = await tab.page.context().newPage();
   await dying.addInitScript(() => {

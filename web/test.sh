@@ -1,8 +1,10 @@
 #!/bin/bash
 # Tests the web page in a browser: `web/test.sh` all of web/tests, `web/test.sh merge ruler` two of
 # them. It needs Node 22 or later, Chrome, or the program WRITETHEN_BROWSER names, and the package
-# playwright-core: where Node finds it, or in the folder WRITETHEN_PLAYWRIGHT names. With WRITETHEN_LAB
-# it also opens a document that WriteNow saved.
+# playwright-core: where Node finds it, or in the folder WRITETHEN_PLAYWRIGHT names. The program may be
+# Playwright's own WebKit, which is close to Safari: `cli.js install webkit` in that folder fetches it, and
+# its pw_run.sh is the program. With WRITETHEN_LAB it also opens a document that WriteNow saved.
+# web/tests/safari.mjs tries the page out in Safari itself, on a Mac.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 bash web/build.sh > /dev/null

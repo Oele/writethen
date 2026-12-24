@@ -152,8 +152,9 @@ pageTest("New York in another font's letters, and bold ones: as wide as in Write
   }), text);
   const { lines } = await tab.view();
   assert.deepEqual(lines.slice(0, 8).map((l) => l.pieces.map((p) => p.text).join("")), Array(8).fill(text));
-  // Another font's letters are larger, not the lines (spec/layout.md).
-  assert.deepEqual(lines.slice(0, 8).map((l) => l.height), Array(8).fill(16));
+  // Another font's letters are larger, not the lines (spec/layout.md). Those of Times are as high as its font
+  // is, which on a Mac is a point more in 14 points.
+  assert.deepEqual(lines.slice(0, 4).map((l) => l.height), Array(4).fill(16));
   const sizes = await tab.page.evaluate(async () => {
     const { textFont } = await import("./core.js");
     return ["New York", "Times"].map((font) => parseFloat(textFont(font, 100, 0)));

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { becomes, pageTest } from "./page.mjs";
+import { WEBKIT, becomes, pageTest } from "./page.mjs";
 
 /** Chooses an appearance in Preferences…, which shows it at once. */
 async function choose(tab, look) {
@@ -29,16 +29,26 @@ const paper = (tab) => tab.page.evaluate(() => {
   }
   return { rows, top };
 });
+/** The top of the page, as the numbers of its pixels' colours. */
+const pixels = async (tab) => {
+  const file = await tab.page.screenshot({ caret: "hide", clip: { x: 0, y: 0, width: 1000, height: 100 } });
+  return tab.page.evaluate(async (bytes) => {
+    const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+    const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
+    context.drawImage(image, 0, 0);
+    return Array.from(context.getImageData(0, 0, image.width, image.height).data);
+  }, [...file]);
+};
 const colour = (tab, name, property) =>
   tab.page.evaluate(([name, property]) => getComputedStyle(document.querySelector(name))[property], [name, property]);
 
 pageTest("Classic is chosen in the preferences and kept; Modern comes back as it was", async (tab) => {
   await tab.type("Alpha beta");
   assert.equal(await shown(tab), "Modern");
-  const before = await tab.page.screenshot({ caret: "hide", clip: { x: 0, y: 0, width: 1000, height: 100 } });
+  const before = await pixels(tab);
   await choose(tab, "Classic");
   assert.equal(await colour(tab, "#menus", "backgroundColor"), "rgb(255, 255, 255)");
-  assert.match(await colour(tab, "#menus button", "fontFamily"), /^"WriteThen Classic"/);
+  assert.match(await colour(tab, "#menus button", "fontFamily"), /^"?WriteThen Classic/);
   await becomes("its letters", () => tab.page.evaluate(() => document.fonts.check('16px "WriteThen Classic"')), true);
   await tab.shows("Alpha beta");
   await tab.reload();
@@ -48,8 +58,9 @@ pageTest("Classic is chosen in the preferences and kept; Modern comes back as it
   await tab.answer("Cancel");
   await choose(tab, "Modern");
   await tab.type("Alpha beta");
-  const after = await tab.page.screenshot({ caret: "hide", clip: { x: 0, y: 0, width: 1000, height: 100 } });
-  assert.ok(before.equals(after), "the menus and the ruler look as before");
+  // WebKit does not draw the edge of a round mark the same each time; nobody sees that.
+  const differs = (await pixels(tab)).filter((value, k) => Math.abs(value - before[k]) > (WEBKIT ? 24 : 0)).length;
+  assert.equal(differs, 0, "the menus and the ruler look as before");
 });
 
 pageTest("a thick pointer over the text", async (tab) => {

@@ -3,64 +3,46 @@
 
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { fileURLToPath } from "node:url";
-import { isDeepStrictEqual } from "node:util";
 import { crc32, deflateSync } from "node:zlib";
+import { PATIENCE, becomes, serve } from "./site.mjs";
 
-/** How long something may take to come about, in milliseconds: the computer may be busy. */
-const PATIENCE = 20_000;
-const SITE = fileURLToPath(new URL("../../target/web/", import.meta.url));
-const TYPES = {
-  html: "text/html; charset=utf-8", js: "text/javascript", css: "text/css", wasm: "application/wasm", svg: "image/svg+xml",
-  txt: "text/plain; charset=utf-8", ttf: "font/ttf",
-};
+export { becomes };
 
 // Playwright from WRITETHEN_PLAYWRIGHT, the folder of the package, or as any module; the browser from
-// WRITETHEN_BROWSER, a program, or the Chrome that is installed.
-const { chromium } = createRequire(import.meta.url)(process.env.WRITETHEN_PLAYWRIGHT || "playwright-core");
+// WRITETHEN_BROWSER, a program, or the Chrome that is installed. Playwright's own WebKit, which is close to
+// Safari, has "webkit" in its path.
+const playwright = createRequire(import.meta.url)(process.env.WRITETHEN_PLAYWRIGHT || "playwright-core");
 const program = process.env.WRITETHEN_BROWSER;
+export const WEBKIT = /webkit/i.test(program ?? "");
+const [engine, started] = [WEBKIT ? playwright.webkit : playwright.chromium, program ? { executablePath: program } : { channel: "chrome" }];
 
-let server, browser, address;
+let site, browser;
 before(async () => {
-  server = createServer(async (request, response) => {
-    const { pathname } = new URL(request.url, "http://localhost");
-    const name = pathname === "/" ? "index.html" : pathname.slice(1);
-    const known = /^[\w-]+(\/[\w-]+)*(\.\w+)?$/.test(name);
-    const content = known && (await readFile(SITE + name).catch(() => null));
-    response.writeHead(content ? 200 : 404, { "content-type": TYPES[name.split(".").at(-1)] ?? "application/octet-stream" });
-    response.end(content || "");
-  });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  address = `http://127.0.0.1:${server.address().port}/`;
-  browser = await chromium.launch(program ? { executablePath: program } : { channel: "chrome" });
+  site = await serve();
+  browser = await engine.launch(started);
 });
 after(async () => {
   await browser?.close();
-  server?.close();
+  await site?.close();
 });
-
-/** Waits until `get` gives what is wanted, and fails with what it gave last. */
-export async function becomes(what, get, wanted) {
-  const end = Date.now() + PATIENCE;
-  for (;;) {
-    const actual = await get();
-    if (isDeepStrictEqual(actual, wanted)) return;
-    if (Date.now() > end) {
-      const message = `${what}: ${JSON.stringify(actual)} instead of ${JSON.stringify(wanted)}`;
-      throw new assert.AssertionError({ message, actual, expected: wanted, operator: "becomes" });
-    }
-    await new Promise((resolve) => setTimeout(resolve, 40));
-  }
-}
 
 const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** A label, with the shortcut that may follow it. */
 const labelled = (label) => new RegExp(`^\\s*${escaped(label)}\\s*((Ctrl\\+|⇧|⌘|F\\d).*)?$`);
+
+/** Kills the program that shows a page, without a word to the page. WebKit's has no public way. */
+export async function crash(page) {
+  const crashed = page.waitForEvent("crash");
+  const session = WEBKIT ? inside(page).delegate._session : await page.context().newCDPSession(page);
+  session.send("Page.crash").catch(() => {}); // Nobody is left to answer.
+  await crashed;
+}
+/** Playwright's own side of one of its objects. */
+const inside = (object) => object._connection.toImpl(object);
 
 /** The page in one tab, and what can be done with it and seen on it. */
 export class Tab {
@@ -69,12 +51,12 @@ export class Tab {
     this.faults = [];
     this.dialog = page.locator("#dialog");
     page.setDefaultTimeout(PATIENCE);
-    page.on("pageerror", (error) => this.faults.push(error.stack ?? String(error)));
+    page.on("pageerror", (error) => this.faults.push(error.stack || String(error)));
     page.on("console", (message) => message.type() === "error" && this.faults.push(message.text()));
   }
 
   async open() {
-    await this.page.goto(address);
+    await this.page.goto(site.address);
     await this.ready();
   }
   async reload() {
@@ -126,7 +108,9 @@ export class Tab {
   /** What `action` makes the browser save. */
   async saved(action) {
     const [download] = await Promise.all([this.page.waitForEvent("download"), action()]);
-    return { name: download.suggestedFilename(), content: await readFile(await download.path()) };
+    // Playwright's WebKit for Linux has no spaces in names.
+    const name = download.suggestedFilename();
+    return { name: WEBKIT && process.platform === "linux" ? name.replaceAll("_", " ") : name, content: await readFile(await download.path()) };
   }
   /** Types without the keyboard, for a long text. */
   fill(text) {
@@ -210,7 +194,7 @@ export function png(width, height) {
 /** A test with the page in a new browser profile. A fault in the page fails it. */
 export function pageTest(name, body, { width = 1000, height = 640, skip = false } = {}) {
   test(name, { skip }, async () => {
-    const context = await browser.newContext({ viewport: { width, height }, permissions: ["clipboard-read", "clipboard-write"] });
+    const context = await browser.newContext({ viewport: { width, height }, permissions: WEBKIT ? ["clipboard-read"] : ["clipboard-read", "clipboard-write"] });
     const tabs = [];
     const known = (page) => {
       const tab = new Tab(page);
@@ -253,16 +237,15 @@ export function browserTest(name, body) {
     const profile = await mkdtemp(join(tmpdir(), "writethen-"));
     let context;
     const start = async () => {
-      context = await chromium.launchPersistentContext(profile, program ? { executablePath: program } : { channel: "chrome" });
+      context = await engine.launchPersistentContext(profile, started);
       const tab = new Tab(context.pages()[0] ?? (await context.newPage()));
       await tab.open();
       return tab;
     };
     try {
       await body(await start(), async () => {
-        const devtools = await context.newCDPSession(context.pages()[0]);
         const gone = context.waitForEvent("close");
-        devtools.send("Browser.crash").catch(() => {}); // Nobody is left to answer.
+        inside(context)._browser.options.browserProcess.kill();
         await gone;
         return start();
       });
