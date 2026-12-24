@@ -550,9 +550,17 @@ enum Dialogs {
         panel.prompt = "Import".said
         panel.beginSheetModal(for: window) {
             guard $0 == .OK, let url = panel.url else { return }
-            var done = false
-            if let data = try? Data(contentsOf: url) { controller.act { done = $0.importStyles(from: data) } }
-            if !done { tell("The styles of “\(url.lastPathComponent)” cannot be read.", controller) }
+            do {
+                let data = try Data(contentsOf: url)
+                var done = false
+                controller.act { done = $0.importStyles(from: data) }
+                if done { return }
+                _ = try TextFile.text(data, of: url.lastPathComponent, for: .other)
+                tell("“\(url.lastPathComponent)” has text alone, and no styles.", controller)
+            } catch {
+                // After the panel: the alert is a sheet too.
+                RunLoop.main.perform { controller.presentError(error) }
+            }
         }
     }
 }

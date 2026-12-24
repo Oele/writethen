@@ -39,6 +39,18 @@ public final class Session {
         document.withUnsafeBytes { wt_is_older($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
     }
 
+    /// What a file was to be used for.
+    public enum Use: UInt8 { case open, insert, other }
+
+    /// What to say of a file that is none of these: what it is, and what to do, which may be empty. Nil if it has nothing
+    /// but text in it.
+    public static func told(of name: String, _ file: Data, for use: Use) -> [String]? {
+        let told = file.withUnsafeBytes {
+            taken(wt_told_of_file(name, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, use.rawValue))
+        }
+        return told.flatMap { try? JSONDecoder().decode([String].self, from: Data($0.utf8)) }
+    }
+
     /// A new document that starts with what another's `defaultDocument` was; nil if it was not that.
     public convenience init?(startingWith document: Data, measurer: TextMeasurer) {
         let measured = MeasuredText(measurer)

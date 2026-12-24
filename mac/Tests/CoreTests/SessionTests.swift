@@ -502,6 +502,13 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(session.format.ruler.ticks, 5)
     }
 
+    func testAFileOfAnotherProgram() {
+        XCTAssertNil(Session.told(of: "a.txt", Data("Dear Ann".utf8), for: .open))
+        let told = Session.told(of: "a.pdf", Data("%PDF-1.4".utf8), for: .open)
+        XCTAssertEqual(told?.first, "“a.pdf” is a PDF, which is made to be read and printed, and not to be changed.")
+        XCTAssertEqual(told?.count, 2)
+    }
+
     func testTheRegion() {
         let paper = { (session: Session) in [session.pageSetup.paperWidth, session.pageSetup.paperHeight] }
         XCTAssertEqual(paper(Session(measurer: Even())), [612, 792])

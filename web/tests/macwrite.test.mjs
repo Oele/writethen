@@ -118,6 +118,6 @@ pageTest("what a MacWrite copy lacks is said once it is saved", async (tab) => {
 
 pageTest("a file cut off in the middle", async (tab) => {
   await tab.choose("#file", "cut", letter.subarray(0, 310));
-  await tab.asked("“cut” is not a WriteNow document or a text file.");
+  await tab.asked("WriteThen does not know what kind of file “cut” is.");
   await tab.answer("OK");
 });

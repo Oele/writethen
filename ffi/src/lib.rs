@@ -21,6 +21,7 @@ use writethen_core::arrangement::Arrangement;
 use writethen_core::count::Counted;
 use writethen_core::document::{Document, Numbering, Paper, Position};
 use writethen_core::find::FindOptions;
+use writethen_core::foreign::{self, Use};
 use writethen_core::format::{
     Alignment, CharFormat, LineSpacing, SomeRoom, TabKind, Underline, VerticalPosition,
 };
@@ -238,6 +239,30 @@ pub unsafe extern "C" fn wt_is_older(data: *const u8, len: usize) -> bool {
     }
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
     wn2::is_old(bytes) || macwrite::is_macwrite(bytes)
+}
+
+/// What to say of a file that WriteThen cannot read, as JSON: what it is, and what to do, which may be empty. Null
+/// if it holds nothing but text. `to`: 0 it was to be opened, 1 to go into the text, 2 something else.
+///
+/// # Safety
+/// `name` must be a NUL-terminated string and `data` point at `len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_told_of_file(
+    name: *const c_char,
+    data: *const u8,
+    len: usize,
+    to: u8,
+) -> *mut c_char {
+    let bytes = if data.is_null() { &[] } else { unsafe { std::slice::from_raw_parts(data, len) } };
+    let name = unsafe { CStr::from_ptr(name) }.to_string_lossy();
+    let to = match to {
+        0 => Use::Open,
+        1 => Use::Insert,
+        _ => Use::Other,
+    };
+    foreign::told(&name, bytes, to).map_or(std::ptr::null_mut(), |(what, more)| {
+        into_c(format!("[{},{}]", json_string(&what), json_string(more)))
+    })
 }
 
 /// A new document made after the default one, from the bytes `wt_default_document` gave; null if they
@@ -3699,6 +3724,19 @@ mod tests {
             wt_find(s, c"nowhere".as_ptr(), null, 0, 1);
             assert!(take(wt_view_json(s)).contains(r#""alert":"Text not found."#));
             wt_session_free(s);
+        }
+    }
+
+    #[test]
+    fn a_file_of_another_program() {
+        unsafe {
+            let told =
+                |data: &[u8], to| wt_told_of_file(c"a \"b\".png".as_ptr(), data.as_ptr(), data.len(), to);
+            assert!(told(b"Dear Ann", 0).is_null());
+            let picture = take(told(b"\x89PNG\0", 0));
+            assert!(picture.starts_with(r#"["“a \"b\".png” is a picture.","To put it"#), "{picture}");
+            assert!(take(told(b"\x89PNG\0", 1)).contains("JPEG"));
+            assert!(take(told(b"\x89PNG\0", 2)).ends_with(r#",""]"#));
         }
     }
 

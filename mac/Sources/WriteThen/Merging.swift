@@ -29,9 +29,7 @@ enum Merging {
             let data = try Data(contentsOf: file)
             let document = MergeSource.document(data)
             if document.fieldNames != nil { return document }
-            guard let text = TextFile.text(data) else {
-                throw CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: file])
-            }
+            let text = try TextFile.text(data, of: file.lastPathComponent, for: .other)
             return TextFile.askLineBreaks(file.lastPathComponent).map { .text(text, lineBreaks: $0) }
         } catch {
             NSApp.presentError(error)

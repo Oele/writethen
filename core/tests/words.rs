@@ -7,10 +7,11 @@ use std::path::{Path, PathBuf};
 use writethen_core::words::{Language, split_context, split_end};
 
 /// The sources with texts for the screen; of a folder all but the tests.
-const SOURCES: [&str; 15] = [
+const SOURCES: [&str; 16] = [
     "core/src/session.rs",
     "core/src/session",
     "core/src/definition.rs",
+    "core/src/foreign.rs",
     "core/src/merge.rs",
     "core/src/clock.rs",
     "core/src/count.rs",
@@ -114,7 +115,6 @@ const NOT_SHOWN: &[&str] = &[
      files.\n\n  --selftest FOLDER   tries the program out, with pictures and files in the folder\n  --version           \
      tells the version",
     // Names that systems know.
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
     "Cache-Control",
     "Content-Security-Policy",
     "Content-Type",
@@ -235,6 +235,13 @@ impl Reader<'_> {
         }
         if self.rust && self.rest.starts_with("r\"") {
             return self.take(2 + to(&self.rest[2..], "\""));
+        }
+        // Bytes are no text.
+        if self.rust && self.rest.starts_with("b\"") {
+            self.take(2);
+            let texts = self.found.len();
+            self.string('"');
+            return self.found.truncate(texts);
         }
         if self.rest.starts_with("\"\"\"") {
             return self.take(3 + to(&self.rest[3..], "\"\"\""));

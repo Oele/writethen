@@ -1537,7 +1537,7 @@ impl Test {
         fs::write(self.folder.join("noise"), [0, 1, 2, 3]).unwrap();
         self.expect(self.app.show_path(self.folder.join("noise")).is_ok(), "a file that is something else");
         let noise = self.newest(2).await;
-        self.answer(&noise, "“noise” is not a WriteNow document or a text file.", "OK").await;
+        self.answer(&noise, "WriteThen does not know what kind of file “noise” is.", "OK").await;
         self.windows(1).await;
     }
 

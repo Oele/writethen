@@ -9,6 +9,7 @@ pub mod count;
 pub mod definition;
 pub mod document;
 pub mod find;
+pub mod foreign;
 pub mod format;
 pub mod graphic;
 pub mod layout;

@@ -328,13 +328,12 @@ final class Document: NSDocument {
         } else if let richText = RichText(data) {
             session = Session(richText, measurer: Fonts.shared)
             madeName = nameMade(without: ".rtf")
-        } else if let text = TextFile.text(data), typeName != Self.writeNow || fileURL == nil {
+        } else {
             let name = fileURL?.lastPathComponent ?? displayName ?? "Text"
+            let text = try TextFile.text(data, of: name, for: .open)
             guard let breaks = TextFile.askLineBreaks(name) else { throw CocoaError(.userCancelled) }
             session = DefaultDocument.session(text: text, lineBreaks: breaks)
             madeName = (name as NSString).deletingPathExtension
-        } else {
-            throw CocoaError(.fileReadCorruptFile)
         }
         controller?.show(session)
     }
@@ -414,8 +413,21 @@ final class PrintedPages: NSView {
     }
 }
 
+/// A file of another program, of which WriteThen can say no more than what it is and what to do.
+struct OtherKind: LocalizedError {
+    let told: [String]
+    var errorDescription: String? { told.first?.said }
+    var recoverySuggestion: String? { told.last?.said }
+}
+
 /// Text files, to open or to put in a document.
 enum TextFile {
+    /// The text of a file that is no document. An error that says what it is and what to do, if it is no text either.
+    static func text(_ data: Data, of name: String, for use: Session.Use) throws -> String {
+        if let told = Session.told(of: name, data, for: use) { throw OtherKind(told: told) }
+        return text(data) ?? ""
+    }
+
     /// Its text, in UTF-8 or else Mac OS Roman; nil for a file with other bytes in it.
     static func text(_ data: Data) -> String? {
         let plain = data.allSatisfy { $0 >= 32 || [9, 10, 12, 13].contains($0) }

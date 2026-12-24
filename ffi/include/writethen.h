@@ -61,6 +61,10 @@ bool wt_region_has_centimetres(const char *region);
    (spec/file-format-2.md, spec/macwrite.md). */
 WtSession *wt_session_open(const uint8_t *data, size_t len, WtMetrics metrics);
 bool wt_is_older(const uint8_t *data, size_t len);
+/* What to say of a file that none of these can read, as a JSON list of what it is and what to do ("" for
+   nothing); NULL if it holds nothing but text. to: 0 it was to be opened, 1 to go into the text, 2
+   something else. Free it with wt_string_free. */
+char *wt_told_of_file(const char *name, const uint8_t *data, size_t len, uint8_t to);
 /* A new document after the default one, from wt_default_document's bytes; NULL as above. */
 WtSession *wt_session_new_from(const uint8_t *data, size_t len, WtMetrics metrics);
 /* A text file, as UTF-8. Each line is a paragraph; with line_breaks not 0 its lines were broken by

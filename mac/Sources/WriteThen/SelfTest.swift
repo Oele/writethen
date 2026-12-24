@@ -230,6 +230,7 @@ final class SelfTest {
         expect(
             opened.fileURL == nil && opened.fileType == Document.writeNow && opened.displayName == "letter",
             "a text file opens as a new document: \(opened.displayName ?? "")")
+        try ofAnotherProgram()
         let named = folder.appendingPathComponent("letter from text.wn")
         saved = false
         opened.save(to: named, ofType: Document.writeNow, for: .saveOperation) { error in
@@ -1640,6 +1641,19 @@ final class SelfTest {
         let onScreen = screen.convertToScreen(page.convert(page.inView(place), to: nil))
         let given = page.accessibilityFrame(for: NSRange(location: 7, length: 4))
         expect(abs(given.minX - onScreen.minX) < 1 && abs(given.minY - onScreen.minY) < 1, "and where that is: \(given)")
+    }
+
+    /// What is said of a file that WriteThen cannot read.
+    private func ofAnotherProgram() throws {
+        let file = folder.appendingPathComponent("minutes.docx")
+        try Data([0x50, 0x4b, 3, 4, 20, 0] + "word/document.xml".utf8).write(to: file)
+        var told: [String?]?
+        NSDocumentController.shared.openDocument(withContentsOf: file, display: true) { document, _, error in
+            told = [document?.displayName, error?.localizedDescription, (error as NSError?)?.localizedRecoverySuggestion]
+        }
+        wait { told != nil }
+        let right = told?[0] == nil && told?[1]?.contains("is a document of Word") == true && told?[2]?.contains("Rich Text") == true
+        expect(right, "a document of Word: \(told ?? [])")
     }
 
     /// File ▸ Save As Default Document, a new document after it, and the way back.

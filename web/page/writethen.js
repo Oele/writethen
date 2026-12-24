@@ -625,11 +625,8 @@ async function open(file) {
   const title = `${file.name.replace(/\.rtf$/i, "")} (WN4)`;
   let shown = false;
   if (await Session.rtf(bytes, pixels, async (rtf) => (shown = await use(rtf.open(), title, null)))) return shown;
-  const text = textOf(bytes);
-  if (text === null) {
-    await alertBox(`“${file.name}” is not a WriteNow document or a text file.`, ["OK"]);
-    return false;
-  }
+  const text = await textIn(file, bytes, 0);
+  if (text === null) return false;
   const breaks = await askLineBreaks(file.name);
   return breaks !== null && use(textDocument(Session, text, breaks), file.name.replace(/\.te?xt$/i, ""), null);
 }
@@ -749,6 +746,13 @@ function textOf(bytes) {
   }
 }
 
+/** The same of a file that was to be read; for another kind it says what that is, and what to do (core/src/foreign.rs). */
+async function textIn(file, bytes, to) {
+  const told = Session.toldOf(file.name, bytes, to);
+  if (told) await alertBox(told[0], ["OK"], told[1]);
+  return told ? null : textOf(bytes);
+}
+
 /** WriteNow's question about a text file: true, false, or null for Cancel. */
 async function askLineBreaks(name) {
   const answer = await alertBox(`Does the text file “${name}” have line breaks inserted?`, ["No", "Yes", "Cancel"]);
@@ -781,20 +785,20 @@ async function insertFile(file) {
   const bytes = await contents(file);
   const done = session.insertDocument(bytes) || (await Session.rtf(bytes, pixels, (rtf) => rtf.insert(session)))
     || session.insertPict(bytes) || (await insertImage(session, new Blob([bytes])));
-  const text = done ? null : textOf(bytes);
+  const text = done ? null : await textIn(file, bytes, 1);
   if (text !== null) {
     const breaks = await askLineBreaks(file.name);
     if (breaks !== null) session.insertText(text, breaks);
   }
   refresh();
-  if (!done && text === null) alertBox(`“${file.name}” is not a document, picture or text file WriteThen can read.`, ["OK"]);
 }
 $("insert-file").addEventListener("change", (e) => e.target.files[0] && insertFile(e.target.files[0]));
 
 async function importStyles(file) {
-  const done = session.importStyles(await contents(file));
+  const bytes = await contents(file);
+  const done = session.importStyles(bytes);
   refresh();
-  if (!done) alertBox(`“${file.name}” is not a WriteNow 4 or MacWrite document or an RTF file.`, ["OK"]);
+  if (!done && (await textIn(file, bytes, 2)) !== null) alertBox(`“${file.name}” has text alone, and no styles.`, ["OK"]);
 }
 $("styles-file").addEventListener("change", (e) => e.target.files[0] && importStyles(e.target.files[0]));
 
@@ -891,8 +895,7 @@ async function readToMerge(file) {
   const known = Session.open(bytes);
   known?.close();
   if (known || (await Session.rtf(bytes, () => null, () => {}))) return { bytes };
-  const text = textOf(bytes);
-  if (text === null) await alertBox(`“${file.name}” is not a WriteNow document or a text file.`, ["OK"]);
+  const text = await textIn(file, bytes, 2);
   const breaks = text === null ? null : await askLineBreaks(file.name);
   return breaks === null ? null : { text, breaks };
 }

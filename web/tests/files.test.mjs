@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { SAVE, becomes, pageTest } from "./page.mjs";
+import { SAVE, becomes, pageTest, png } from "./page.mjs";
 
 const BREAKS = (name) => `Does the text file “${name}” have line breaks inserted?`;
 const nameField = (tab) => tab.dialog.locator("input:not([type=radio])");
@@ -234,10 +234,25 @@ pageTest("files that are no documents", async (tab) => {
   const bytes = [1, 2, 3, 0, 255];
   await tab.type("Alpha");
   await tab.choose("#file", "thing", bytes);
-  await tab.asked("“thing” is not a WriteNow document or a text file.");
+  await tab.asked("WriteThen does not know what kind of file “thing” is.");
   await tab.answer("OK");
   await tab.choose("#insert-file", "thing", bytes);
-  await tab.asked("“thing” is not a document, picture or text file WriteThen can read.");
+  await tab.asked("WriteThen does not know what kind of file “thing” is.");
+  await tab.answer("OK");
+  const more = () => tab.page.evaluate(() => document.querySelector("#dialog .more")?.textContent ?? null);
+  await tab.choose("#file", "minutes.doc", [0xd0, 0xcf, 0x11, 0xe0, 0, ...Buffer.from("WordDocument", "utf16le")]);
+  await tab.asked("“minutes.doc” is a document of Word.");
+  assert.equal(await more(), "In Word, choose Save As and the kind Rich Text Format (.rtf). WriteThen can open the file that this makes.");
+  await tab.answer("OK");
+  await tab.choose("#file", "red.png", png(2, 2));
+  await tab.asked("“red.png” is a picture.");
+  assert.match(await more(), /Insert Document/);
+  await tab.answer("OK");
+  await tab.choose("#insert-file", "red.png", png(2, 2).subarray(0, 40));
+  await tab.asked("“red.png” is a kind of picture that WriteThen cannot read here.");
+  await tab.answer("OK");
+  await tab.choose("#styles-file", "words.txt", "Alpha");
+  await tab.asked("“words.txt” has text alone, and no styles.");
   await tab.answer("OK");
   await tab.shows("Alpha");
 });

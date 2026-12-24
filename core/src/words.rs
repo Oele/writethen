@@ -336,8 +336,8 @@ mod tests {
         assert_eq!([other, mac].map(|l| l.say("Cut", "")), ["Knippen", "Knip"]);
         // What is filled in is said too, and the sentence keeps its capital.
         assert_eq!([other, mac].map(|l| l.say("Undo Typing", "")), ["Typen ongedaan maken", "Herstel typen"]);
-        let files = "De stijlen van “Cut” kunnen niet worden gelezen.";
-        assert_eq!(mac.say("The styles of “Cut” cannot be read.", ""), files, "a file’s name stays");
+        let files = "“Cut” heeft alleen tekst, en geen stijlen.";
+        assert_eq!(mac.say("“Cut” has text alone, and no styles.", ""), files, "a file’s name stays");
         assert_eq!(mac.say("Nothing of the kind", ""), "Nothing of the kind");
         assert_eq!(mac.find_text("Nothing of the kind", ""), None);
         assert_eq!(mac.number("2.54"), "2,54");

@@ -302,6 +302,11 @@ export async function loadCore(url, stopped) {
     static older(bytes) {
       return withBytes(bytes, (p, n) => wasm.wt_is_older(p, n)) !== 0;
     }
+    /** What to say of a file that is none of these: what it is, and what to do. Null if it has nothing but text in it.
+        `to`: 0 it was to be opened, 1 to go into the text, 2 something else. */
+    static toldOf(name, bytes, to) {
+      return JSON.parse(withString(name, (s) => withBytes(bytes, (p, n) => take(wasm.wt_told_of_file(s, p, n, to)))));
+    }
     /** A new document that starts with what another's `bytes("default_document")` was; null if it was
         not that. */
     static startingWith(bytes) {
