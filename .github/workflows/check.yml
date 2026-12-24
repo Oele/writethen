@@ -51,6 +51,13 @@ jobs:
         env:
           UNIVERSAL: ${{ github.ref == 'refs/heads/main' && '1' || '' }}
           BUILD: ${{ github.run_number }}
+      # Before the test: on a try/ branch the next job tries it out also when this one goes wrong.
+      - run: lipo -archs target/mac/WriteThen.app/Contents/MacOS/WriteThen && ditto -c -k --keepParent target/mac/WriteThen.app target/mac/WriteThen.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app
+          path: target/mac/WriteThen.zip
+          retention-days: 5
       - run: target/mac/WriteThen.app/Contents/MacOS/WriteThen --selftest target/mac/selftest
         timeout-minutes: 5
       # Once more in the debugger, which shows where a crash comes from, and what AppKit had to say.
@@ -70,15 +77,36 @@ jobs:
         continue-on-error: true
         with:
           name: mac
-          path: |
-            target/mac/selftest
+          path: target/mac/selftest
           if-no-files-found: ignore
           retention-days: 5
-      - run: lipo -archs target/mac/WriteThen.app/Contents/MacOS/WriteThen && ditto -c -k --keepParent target/mac/WriteThen.app target/mac/WriteThen.zip
-      - uses: actions/upload-artifact@v7
+  # That application, killed, ended and quit in every way: what was not saved comes back, what was given up
+  # does not.
+  mac-crash:
+    needs: [mac]
+    runs-on: macos-15-intel
+    continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
+    concurrency:
+      group: mac-crash-${{ github.ref }}
+      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
         with:
           name: app
-          path: target/mac/WriteThen.zip
+      - run: ditto -x -k WriteThen.zip target/mac
+      - run: bash mac/crash-test.sh
+        timeout-minutes: 10
+      - uses: actions/upload-artifact@v7
+        if: always()
+        continue-on-error: true
+        with:
+          name: mac-crash
+          path: target/mac/crash
+          if-no-files-found: ignore
           retention-days: 5
   # The application for Linux, built on the oldest Ubuntu it is for, so that it runs on the newer ones
   # too. It is installed from its package and tries itself out on a screen that nobody sees.
@@ -177,7 +205,7 @@ jobs:
         uses: actions/deploy-pages@v5
   # One release, "preview", that always has the application of the newest commit that passed.
   publish-mac:
-    needs: [core, mac]
+    needs: [core, mac, mac-crash]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10

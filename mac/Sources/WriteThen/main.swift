@@ -2,12 +2,14 @@ import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
+        CrashTest.shared?.prepare()
         NSApp.mainMenu = MainMenu.shared.bar
         NSDocumentController.shared.autosavingDelay = Recovery.delay
         if !CommandLine.arguments.contains("--selftest") { Recovery.start() }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        CrashTest.shared?.run()
         // `WriteThen --selftest FOLDER` tries the application out and leaves pictures there.
         let arguments = CommandLine.arguments
         if let n = arguments.firstIndex(of: "--selftest"), n + 1 < arguments.count {

@@ -16,7 +16,7 @@ enum Recovery {
     /// The copies are written here, so that nobody waits for the disk.
     static let disk = DispatchQueue(label: "org.writethen.unsaved", qos: .utility)
 
-    private static var looked = false
+    private(set) static var looked = false
 
     /// WriteThen ends, and AppKit closes what is still open. Whoever quits was asked before that, and what he gave
     /// up is closed by then. So if macOS ends WriteThen without asking, the copies stay for the next start.
