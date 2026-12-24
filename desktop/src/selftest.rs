@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use gtk::prelude::*;
 use gtk::{ResponseType, gdk, gdk_pixbuf, gio, glib};
 use serde_json::{Value, json};
+use webkit2gtk::WebViewExt;
 
 use crate::clipboard;
 use crate::kept::Kept;
@@ -34,6 +35,7 @@ pub fn run(folder: PathBuf) -> glib::ExitCode {
         fs::create_dir_all(&folder).expect("a folder for the self-test");
         let folder = folder.canonicalize().expect("that folder");
         let test = Test {
+            gtk: gtk.clone(),
             app: App::new(gtk, Kept::within(folder.join("kept")), true),
             folder,
             wrong: Cell::default(),
@@ -60,6 +62,7 @@ pub fn run(folder: PathBuf) -> glib::ExitCode {
 }
 
 struct Test {
+    gtk: gtk::Application,
     app: Rc<App>,
     folder: PathBuf,
     wrong: Cell<usize>,
@@ -395,6 +398,7 @@ impl Test {
         self.merging(&window).await;
         self.outside(&window).await;
         self.closing(window).await;
+        self.recovering().await;
     }
 
     /// Text is drawn as wide as the core lays it out: a line's last letter ends where its
@@ -963,6 +967,10 @@ impl Test {
             json!(true),
         )
         .await;
+        self.becomes("and a copy, as nobody has saved them", true, async || {
+            !copies(&self.folder.join("kept")).is_empty()
+        })
+        .await;
         self.picture("letters").await;
         self.press(&["ctrl+w"]).await;
         self.answer(
@@ -1028,6 +1036,140 @@ impl Test {
         self.expect(after != before && after.starts_with(b"WriteNow"), "saved before it closed");
         self.expect(self.app.kept.get("window").is_some(), "the window's size is kept");
     }
+
+    /// The program after one that was killed, with what that one left behind.
+    async fn after(&self, killed: &Path) -> Test {
+        let test = Test {
+            gtk: self.gtk.clone(),
+            app: App::new(&self.gtk, Kept::within(killed.to_owned()), true),
+            folder: self.folder.clone(),
+            wrong: Cell::default(),
+            pictures: self.pictures.clone(),
+        };
+        self.expect(test.app.bring_back(), "it finds what the one before it left");
+        test
+    }
+
+    /// Starts the program itself, types in its window until it has a copy, and kills it.
+    async fn kill(&self, home: &Path, file: &Path) {
+        let launcher = gio::SubprocessLauncher::new(gio::SubprocessFlags::NONE);
+        for kind in ["config", "data", "state"] {
+            launcher.setenv(format!("XDG_{}_HOME", kind.to_uppercase()), home.join(kind), true);
+        }
+        let program = std::env::current_exe().expect("this program");
+        let child = launcher.spawn(&[program.as_os_str(), file.as_os_str()]).expect("the program again");
+        let start = Instant::now();
+        // Its window cannot be asked anything: what is typed before it is there is lost.
+        while copies(home).is_empty() && start.elapsed() < PATIENCE {
+            self.xdotool(&["type", "x"]).await;
+            for _ in 0..50 {
+                pause(100).await;
+                if !copies(home).is_empty() {
+                    break;
+                }
+            }
+        }
+        // SIGKILL, of which the program learns nothing.
+        child.force_exit();
+        let _ = child.wait_future().await;
+        let copies = copies(home);
+        self.expect(copies.len() == 1, "a killed program leaves its copy");
+        let modes = copies.iter().flat_map(|copy| [copy.as_path(), copy.parent().unwrap()]);
+        let modes: Vec<_> = modes.map(|path| fs::metadata(path).unwrap().mode() & 0o777).collect();
+        self.expect(modes == [0o600, 0o700], "which is the user's alone");
+    }
+
+    async fn recovering(&self) {
+        self.expect(copies(&self.folder.join("kept")).is_empty(), "no copies of what was saved or given up");
+        let (home, file) = (self.folder.join("killed"), self.folder.join("crash.wn"));
+        fs::copy(self.folder.join("letter.wn"), &file).unwrap();
+        let saved = fs::read(&file).unwrap();
+        self.kill(&home, &file).await;
+        self.expect(fs::read(&file).unwrap() == saved, "the file is as it was");
+
+        let said = "document.querySelector('#dialog[open] p')?.textContent.replace(/ at \\d.*?,/, ' at TIME,') ?? null";
+        let back = "“crash.wn” was brought back as it was at TIME, before it could be saved.";
+        let test = self.after(&home).await;
+        let window = test.newest(1).await;
+        test.page(&window, "it says that it was brought back", said, json!(back)).await;
+        test.picture("brought-back").await;
+        test.button(&window, "OK").await;
+        test.page(&window, "the title", "document.title", json!("crash.wn – WriteThen")).await;
+        let state = "['changed', 'revert_item'].map((n) => writethen.session.call(n))";
+        test.page(&window, "changed, with Revert to Saved", state, json!([1, 1])).await;
+        test.holds("a logout waits for it", true).await;
+        test.page(
+            &window,
+            "what was typed",
+            "writethen.session.text('export', 0).includes('x')",
+            json!(true),
+        )
+        .await;
+        // A file from the desktop finds this window.
+        test.expect(test.app.show_path(file.clone()).is_ok(), "its file");
+        test.windows(1).await;
+        test.press(&["ctrl+s"]).await;
+        test.page(&window, "saved in its file", state, json!([0, 2])).await;
+        test.expect(fs::read(&file).unwrap() != saved, "which has changed");
+        test.becomes("the copy is gone", 0, async || copies(&home).len()).await;
+
+        // Only the page dies.
+        test.write("More. ").await;
+        test.becomes("a new copy", 1, async || copies(&home).len()).await;
+        window.web.terminate_web_process();
+        let question: gtk::MessageDialog = test.dialog("GtkMessageDialog").await;
+        let more = question.secondary_text().unwrap_or_default();
+        test.expect(more.starts_with("The document then opens again as it was at "), &more);
+        test.picture("no-answer").await;
+        question.response(ResponseType::Accept);
+        test.becomes("another window", true, async || {
+            test.app.windows().first().is_some_and(|now| now.gtk != window.gtk)
+        })
+        .await;
+        let window = test.newest(1).await;
+        test.page(&window, "it was brought back too", said, json!(back)).await;
+        test.button(&window, "Discard").await;
+        test.page(
+            &window,
+            "a new document",
+            "[document.title, writethen.session.call('changed')]",
+            json!(["Untitled – WriteThen", 0]),
+        )
+        .await;
+        test.becomes("the copy is gone", 0, async || copies(&home).len()).await;
+        test.press(&["ctrl+w"]).await;
+        test.windows(0).await;
+        self.wrong.set(self.wrong.get() + test.wrong.get());
+
+        // Another program has changed the file meanwhile.
+        self.kill(&home, &file).await;
+        fs::copy(self.folder.join("letter.wn"), &file).unwrap();
+        let test = self.after(&home).await;
+        let window = test.newest(1).await;
+        let moved = format!("{back} Its file is not what it was: Save asks for a name.");
+        test.page(&window, "its file is not what it was", said, json!(moved)).await;
+        test.button(&window, "OK").await;
+        test.page(&window, "changed, and never saved", state, json!([1, 0])).await;
+        test.press(&["ctrl+s"]).await;
+        test.save_as(Some("rescued"), 0, None).await;
+        test.page(&window, "saved in another file", "document.title", json!("rescued.wn – WriteThen")).await;
+        test.expect(fs::read(&file).ok() == fs::read(self.folder.join("letter.wn")).ok(), "not in that one");
+        test.becomes("the copy is gone", 0, async || copies(&home).len()).await;
+        test.page(&window, "faults in the page", "globalThis.faults", json!([])).await;
+        test.press(&["ctrl+w"]).await;
+        test.windows(0).await;
+        let runs = fs::read_dir(home.join("state/writethen/unsaved")).into_iter().flatten().flatten();
+        test.expect(!runs.into_iter().any(|entry| entry.path().is_dir()), "nothing is left behind");
+        self.wrong.set(self.wrong.get() + test.wrong.get());
+    }
+}
+
+/// The copies of documents that a program has kept.
+fn copies(home: &Path) -> Vec<PathBuf> {
+    let within =
+        |folder: PathBuf| fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path());
+    let runs = within(home.join("state/writethen/unsaved"));
+    runs.flat_map(within).filter(|path| path.extension().is_some_and(|end| end == "wn")).collect()
 }
 
 /// A MacWrite document with these paragraphs in Geneva 12, and an empty header and footer (spec/macwrite.md).

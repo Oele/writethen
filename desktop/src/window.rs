@@ -2,8 +2,10 @@
 //! page asks.
 
 use std::cell::{Cell, RefCell};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gtk::prelude::*;
@@ -23,6 +25,7 @@ use crate::ask::{Answer, Ask, CHANGED, parse};
 use crate::files::{Files, Stamp, beside, name, replace, why};
 use crate::kept::{AT_START, Kept, WINDOW};
 use crate::print::Printing;
+use crate::recover::{About, Copies, Copy, Original};
 use crate::{clipboard, dialogs, page};
 
 /// The program: what its windows share.
@@ -32,6 +35,7 @@ pub struct App {
     windows: RefCell<Vec<Rc<Window>>>,
     files: RefCell<Files>,
     pub kept: Kept,
+    copies: Copies,
     /// The folder the last dialog was left in.
     folder: RefCell<Option<PathBuf>>,
     pub printing: Printing,
@@ -58,6 +62,10 @@ pub struct Window {
     /// What it was opened for.
     opened: Cell<Option<usize>>,
     own: RefCell<Option<Own>>,
+    /// The copy that is kept of its document while that is not saved.
+    copy: RefCell<Option<Arc<Copy>>>,
+    /// It was opened for that copy, and nothing has changed since.
+    back: Cell<bool>,
     /// The page is there: from now on nothing else may take its place.
     loaded: Cell<bool>,
     /// Pages are on their way to the printer.
@@ -83,6 +91,7 @@ impl App {
             web: WebContext::new_ephemeral(),
             windows: RefCell::default(),
             files: RefCell::default(),
+            copies: Copies::new(kept.unsaved()),
             kept,
             folder: RefCell::default(),
             printing: Printing::default(),
@@ -113,8 +122,20 @@ impl App {
         let path = file.and_then(|file| self.files.borrow().path(file).map(Path::to_owned));
         match path.and_then(|path| self.in_use(&path)) {
             Some(window) => window.gtk.present(),
-            None => Window::open(self, file),
+            None => Window::open(self, file, None),
         }
+    }
+
+    /// Opens what was not saved when the program or the computer stopped: whether there was any.
+    pub fn bring_back(self: &Rc<Self>) -> bool {
+        let left = self.copies.left();
+        left.iter().for_each(|copy| self.show_copy(copy.clone()));
+        !left.is_empty()
+    }
+
+    fn show_copy(self: &Rc<Self>, copy: Arc<Copy>) {
+        let file = self.files.borrow_mut().add(copy.path());
+        Window::open(self, Some(file), Some(copy));
     }
 
     /// Shows a file from the desktop or the command line; an answer to say that it cannot be read.
@@ -273,7 +294,7 @@ fn settings() -> webkit2gtk::Settings {
 }
 
 impl Window {
-    fn open(app: &Rc<App>, opened: Option<usize>) {
+    fn open(app: &Rc<App>, opened: Option<usize>, copy: Option<Arc<Copy>>) {
         let gtk = gtk::ApplicationWindow::new(&app.gtk);
         // Each window waits for its own dialogs only.
         gtk::WindowGroup::new().add_window(&gtk);
@@ -310,6 +331,8 @@ impl Window {
             web,
             opened: Cell::new(opened),
             own: RefCell::default(),
+            back: Cell::new(copy.is_some()),
+            copy: RefCell::new(copy),
             loaded: Cell::new(false),
             printing: Cell::new(false),
             print_dialog: Cell::new(false),
@@ -317,6 +340,7 @@ impl Window {
             gone: Cell::new(false),
         });
         window.connect();
+        window.find_original();
         app.windows.borrow_mut().push(window.clone());
         window.web.load_uri(page::HOME);
         window.gtk.show_all();
@@ -416,16 +440,29 @@ impl Window {
 
     /// The page cannot be asked any more: the window closes when the user says so.
     async fn page_is_gone(self: Rc<Self>) {
-        let more = "What was changed since the document was last saved would be lost.";
+        let made = self.copy.borrow().as_ref().and_then(|copy| copy.made());
+        let made = made.and_then(|made| glib::DateTime::from_unix_local(made.as_secs() as i64).ok());
+        let more = match made.and_then(|made| made.format("%H:%M").ok()) {
+            // It may be the document itself that the page cannot show.
+            Some(made) if self.back.get() => {
+                format!("The document as it was at {made} opens again when WriteThen is started again.")
+            }
+            Some(made) => format!("The document then opens again as it was at {made}."),
+            None => "What was changed since the document was last saved would be lost.".into(),
+        };
         if dialogs::ask(
             &self.gtk,
             "This window does not answer any more. Close it all the same?",
-            more,
+            &more,
             "_Close",
         )
         .await
         {
+            let copy = self.copy.take().filter(|_| !self.back.get());
             self.close();
+            if let Some(copy) = copy {
+                self.app.show_copy(copy);
+            }
         }
     }
 
@@ -471,6 +508,56 @@ impl Window {
         *self.own.borrow_mut() = own;
     }
 
+    /// The document of a copy has its file again if nobody has changed that since.
+    fn find_original(&self) {
+        let about = self.copy.borrow().as_ref().and_then(|copy| copy.about());
+        let Some(file) = about.and_then(|about| about.file) else { return };
+        let Some(path) = file.path() else { return };
+        // Else Save As… starts where it was.
+        self.app.remember(&path);
+        if file.is_the_same() && self.app.in_use(&path).is_none() {
+            *self.own.borrow_mut() = Some(Own { stamp: Stamp::of(&path), path });
+        }
+    }
+
+    /// What the page has to know of the copy the window was opened for.
+    fn told_of(&self, copy: &Copy) -> Value {
+        let about = copy.about();
+        let made = copy.made().unwrap_or_default();
+        let own = self.own.borrow().as_ref().map(|own| self.app.files.borrow_mut().add(own.path.clone()));
+        json!({
+            "format": about.as_ref().map(|about| about.format),
+            "when": made.as_millis() as u64,
+            "own": own,
+            "tried": copy.tried(),
+            "moved": own.is_none() && about.is_some_and(|about| about.file.is_some()),
+        })
+    }
+
+    async fn keep_copy(&self, name: String, format: u32, bytes: Vec<u8>) {
+        self.back.set(false);
+        let file = self.own.borrow().as_ref().and_then(|own| Original::new(&own.path, own.stamp));
+        let copies = &self.app.copies;
+        let place = self.copy.borrow().clone().map_or_else(|| copies.place(), Ok);
+        let done = match place {
+            Ok(copy) => {
+                *self.copy.borrow_mut() = Some(copy.clone());
+                let write = move || copy.write(About { format, name, file }, &bytes);
+                gio::spawn_blocking(write).await.unwrap_or_else(|_| Err(io::ErrorKind::Other.into()))
+            }
+            Err(error) => Err(error),
+        };
+        if let Err(error) = done {
+            copies.tell(&error);
+        }
+    }
+
+    fn drop_copy(&self) {
+        if let Some(copy) = self.copy.take() {
+            copy.forget();
+        }
+    }
+
     fn save(&self, bytes: &[u8], anyhow: bool) -> Answer {
         let mut own = self.own.borrow_mut();
         let Some(own) = &mut *own else { return Answer::failed("The document has no file yet.") };
@@ -486,6 +573,12 @@ impl Window {
         match ask {
             Ask::Opened => match self.opened.take() {
                 Some(file) => {
+                    if let Some(copy) = &*self.copy.borrow() {
+                        let name = copy.about().map(|about| about.name);
+                        return Answer::Json(
+                            json!({ "file": file, "name": name, "back": self.told_of(copy) }),
+                        );
+                    }
                     let name = app.files.borrow().path(file).map(name);
                     Answer::Json(json!({ "file": file, "name": name }))
                 }
@@ -529,6 +622,24 @@ impl Window {
                 Answer::Nothing
             }
             Ask::Save { replace } => self.save(&body, replace),
+            Ask::KeepCopy { name, format } => {
+                self.keep_copy(name, format, body).await;
+                Answer::Nothing
+            }
+            Ask::DropCopy => {
+                self.drop_copy();
+                Answer::Nothing
+            }
+            Ask::TryCopy { now } => {
+                if let Some(copy) = &*self.copy.borrow() {
+                    copy.trying(now);
+                }
+                Answer::Nothing
+            }
+            Ask::LeaveCopy => {
+                self.copy.take();
+                Answer::Nothing
+            }
             Ask::SaveAs { name: now, types } => {
                 // Neither another window's document is written over, nor this one's by another type.
                 let used = |path: &Path, kind: usize| {
@@ -583,6 +694,7 @@ impl Window {
                     while self.print_dialog.get() || self.printing.get() && start.elapsed() < PATIENCE {
                         glib::timeout_future(Duration::from_millis(50)).await;
                     }
+                    self.drop_copy();
                     self.close();
                 });
                 Answer::Nothing

@@ -29,9 +29,15 @@ impl Kept {
         }
     }
 
-    /// In a folder of its own, for a self-test.
+    /// The same in a folder of its own, for a self-test.
     pub fn within(folder: PathBuf) -> Self {
-        Self { config: folder.join("config"), data: folder.join("data"), state: folder.join("state") }
+        let own = |kind| folder.join(kind).join("writethen");
+        Self { config: own("config"), data: own("data"), state: own("state") }
+    }
+
+    /// The folder with the copies of what is not saved.
+    pub fn unsaved(&self) -> PathBuf {
+        self.state.join("unsaved")
     }
 
     fn place(&self, name: &str) -> Option<PathBuf> {

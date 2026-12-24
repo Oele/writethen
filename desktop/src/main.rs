@@ -8,6 +8,7 @@ mod files;
 mod kept;
 mod page;
 mod print;
+mod recover;
 mod selftest;
 mod window;
 
@@ -74,9 +75,15 @@ fn run() -> glib::ExitCode {
         let _ = started.set(App::new(gtk, Kept::new(), false));
     });
     let activated = app.clone();
-    gtk.connect_activate(move |_| activated.get().expect("the program has started").show(None));
+    gtk.connect_activate(move |_| {
+        let app = activated.get().expect("the program has started");
+        if !app.bring_back() {
+            app.show(None);
+        }
+    });
     gtk.connect_open(move |gtk, files, _| {
         let app = app.get().expect("the program has started");
+        app.bring_back();
         for file in files {
             let shown = match file.path() {
                 Some(path) => app.show_path(path),

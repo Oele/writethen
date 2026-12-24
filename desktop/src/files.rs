@@ -81,6 +81,11 @@ impl Stamp {
         Some(Self(about.dev(), about.ino(), about.size(), about.mtime(), about.mtime_nsec()))
     }
 
+    /// Its size and when it was last changed, which stay when the computer starts again.
+    pub fn state(&self) -> (u64, (i64, i64)) {
+        (self.2, (self.3, self.4))
+    }
+
     /// Whether a path leads to the same file.
     pub fn same_file(&self, path: &Path) -> bool {
         Self::of(path).is_some_and(|other| (other.0, other.1) == (self.0, self.1))
@@ -120,7 +125,7 @@ pub fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// A new file in `folder`: for its user alone while it is `private`.
-fn new_beside(folder: &Path, private: bool) -> io::Result<(File, PathBuf)> {
+pub fn new_beside(folder: &Path, private: bool) -> io::Result<(File, PathBuf)> {
     let mut number = 0;
     loop {
         let path = folder.join(format!(".writethen-{}-{number}", std::process::id()));

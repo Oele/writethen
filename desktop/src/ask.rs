@@ -7,7 +7,8 @@ use serde::Deserialize;
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(tag = "ask", rename_all = "kebab-case")]
 pub enum Ask {
-    /// The file this window was opened for: `Given`, or nothing.
+    /// The file this window was opened for: `Given`, or nothing. For a copy that was left behind also
+    /// what is known of it: `back`.
     Opened,
     /// Shows a dialog to open a document: `Given`.
     Open,
@@ -44,6 +45,19 @@ pub enum Ask {
     Save {
         replace: bool,
     },
+    /// Keeps the body as the copy of the document, which has changed, for after a crash.
+    KeepCopy {
+        name: String,
+        format: u32,
+    },
+    /// The document was saved or given up: the copy goes.
+    DropCopy,
+    /// The page is about to show the copy the window was opened for, or has shown it.
+    TryCopy {
+        now: bool,
+    },
+    /// The page cannot read the copy the window was opened for: it stays for another version.
+    LeaveCopy,
     /// Shows a dialog to save under a name and as one of the types: `Place`.
     SaveAs {
         name: String,
