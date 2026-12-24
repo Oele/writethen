@@ -37,6 +37,9 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     private var composed = ""
     private var caretOn = true
     private var blinking: Timer?
+    /// What is being dragged over it, and where in the text that would go (Dropping.swift).
+    var dragged: Dragged?
+    var landing: Rect? { didSet { if landing != oldValue { needsDisplay = true } } }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -45,6 +48,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         setAccessibilityElement(true)
         setAccessibilityRole(.textArea)
         setAccessibilityLabel("Document")
+        registerForDraggedTypes(Dragged.types)
     }
 
     required init?(coder: NSCoder) { fatalError("made in code") }
@@ -111,7 +115,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
             controller.shown,
             in: CGRect(origin: onPaper(dirty.origin), size: CGSize(width: dirty.width / zoom, height: dirty.height / zoom)),
             highlight: highlight.map { $0 ?? CGColor(gray: 0.8, alpha: 1) },
-            caret: caretOn && hasKeyboard)
+            caret: landing ?? (caretOn && hasKeyboard ? controller.shown.caret : nil))
         if !composed.isEmpty, let caret = controller.shown.caret { drawComposed(at: caret, in: context) }
     }
 

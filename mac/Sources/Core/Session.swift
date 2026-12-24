@@ -73,6 +73,12 @@ public final class Session {
     public func release() { wt_release(session) }
     public func clear() { wt_clear(session) }
 
+    /// Where a picture that is dragged over the view would go into the text, as `View.caret` is; nil where it cannot
+    /// go. Nothing changes.
+    public func insertion(x: Double, y: Double) -> Rect? { decoded(wt_insertion_json(session, x, y)) }
+    /// It is let go there: what is inserted next comes there.
+    public func drop(x: Double, y: Double) { wt_drop_at(session, x, y) }
+
     public func setFont(_ name: String) { wt_font(session, name) }
     public func setSize(_ points: Int) { wt_size(session, UInt16(clamping: points)) }
 

@@ -86,6 +86,22 @@ final class SessionTests: XCTestCase {
         XCTAssertGreaterThan(ruler.nextTab, next)
     }
 
+    func testAPictureIsDraggedToItsPlace() throws {
+        let session = Session(measurer: Even())
+        session.key("alt+shift+h")
+        session.type("Head")
+        session.show(.document)
+        session.type("One\rTwo")
+        let (caret, first) = (session.view.caret, session.view.lines[0])
+        let place = try XCTUnwrap(session.insertion(x: 400, y: first.top + 5))
+        XCTAssertEqual(place.x, 72 + 3 * 6, accuracy: 1)
+        XCTAssertEqual(session.view.caret, caret)
+        let head = try XCTUnwrap(session.view.decorations.first { $0.pieces.first?.text == "Head" })
+        XCTAssertNil(session.insertion(x: 100, y: head.top + 5))
+        session.drop(x: 400, y: first.top + 5)
+        XCTAssertEqual(session.view.caret, place)
+    }
+
     func testStepsForUndo() {
         let session = Session(measurer: Even())
         session.type("Alpha")

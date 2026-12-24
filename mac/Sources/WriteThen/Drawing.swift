@@ -19,7 +19,7 @@ struct Drawing {
     static let signs = CGColor.grey(0.541)
 
     /// The part of a view in `shown`. `highlight` is the selection's colour; without one it is inverted.
-    func draw(_ view: View, in shown: CGRect, highlight: CGColor?, caret: Bool) {
+    func draw(_ view: View, in shown: CGRect, highlight: CGColor?, caret: Rect?) {
         let visible = { (r: CGRect) in r.minY < shown.maxY && r.maxY > shown.minY }
         let fill = { (r: Rect) in if visible(r.cg) { context.fill(sharp(r.cg)) } }
 
@@ -54,7 +54,7 @@ struct Drawing {
             Classic.invert(path, in: context)
         }
         if let chosen = view.chosen { draw(chosen) }
-        if caret, let place = view.caret { fill(place) }
+        if let caret { fill(caret) }
     }
 
     /// A box with its edges on whole dots of the screen, and at least one wide and high.

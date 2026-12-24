@@ -103,7 +103,7 @@ private final class ClipView: KeyView {
         }
         if let shown {
             let drawing = Drawing(context: context) { [weak self] in self?.picture($0) }
-            drawing.draw(shown, in: dirty, highlight: CGColor(gray: 0.8, alpha: 1), caret: false)
+            drawing.draw(shown, in: dirty, highlight: CGColor(gray: 0.8, alpha: 1), caret: nil)
         } else if let image {
             image.draw(
                 in: bounds, from: NSRect.zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)

@@ -471,7 +471,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     // MARK: Inserting files
 
     /// Puts an image in the text as large as it is, or as wide as an empty page's text.
-    private func insert(_ image: NSImage) {
+    func insert(_ image: NSImage) {
         guard let source = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return NSSound.beep() }
         let (pixels, width, height) = source.pixels
         let points = min(1, 468 / image.size.width)
@@ -493,7 +493,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         }
     }
 
-    private func insert(_ url: URL) {
+    func insert(_ url: URL) {
         do {
             let data = try Data(contentsOf: url)
             if let richText = RichText(data) { return act { $0.insert(richText) } }

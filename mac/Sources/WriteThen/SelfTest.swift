@@ -256,6 +256,10 @@ final class SelfTest {
         try opening()
         try toolsByThePage()
         try heldDrag()
+        for look in [true, false] {
+            Look.isClassic = look
+            try dropping()
+        }
         try merging()
         try recovering()
         controller.comeToFront()
