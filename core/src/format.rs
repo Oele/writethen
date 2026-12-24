@@ -104,16 +104,15 @@ impl Default for CharFormat {
 }
 
 impl CharFormat {
-    /// Plain Text (⌘T). Not yet observed in detail; assumed to switch off the styles of the
-    /// Style menu's first group (Bold to Strike Thru) and to keep font, size, colour and the
-    /// super/subscript choice, which have menus of their own.
+    /// Plain Text (⌘T) switches off the styles of the Style menu's first group (Bold to Strike Thru) and
+    /// keeps font, size, colour and Superscript or Subscript (E3 plain, plainup).
     pub fn plain(&self) -> CharFormat {
         CharFormat {
             font: self.font.clone(),
             size: self.size,
             color: self.color,
             vertical: self.vertical,
-            // Whether Plain Text also takes the character style away is not yet tested.
+            // The text stays in its character style (US3 plain).
             style: self.style,
             ..CharFormat::default()
         }

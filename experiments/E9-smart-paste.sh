@@ -54,4 +54,11 @@ variant moved "$WORD" "$CUT" 'm click 73 72' "$PASTE"
 variant undone "$WORD" "$COPY" 'm click 109 72' "$PASTE" 'k alt+z'
 variant cutdragged 'm drag 113 72 146 72' "$CUT"
 variant typedafter "$WORD" "$COPY" 'm click 109 72' "$PASTE" 'm type s'
+# "delta" after an opening bracket, a quotation mark or a slash, cut; "bravo" pasted after such a mark.
+variant cutbracket 'm type " (delta echo)"' 'm dclick 217 72' "$CUT"
+variant cutquote "m type ' \"delta echo\"'" 'm dclick 217 72' "$CUT"
+variant cutslash 'm type " x/delta echo"' 'm dclick 225 72' "$CUT"
+variant pastesquare "$WORD" "$COPY" 'k alt+Right' "m type ' ['" "$PASTE"
+variant pastequote "$WORD" "$COPY" 'k alt+Right' "m type ' \"'" "$PASTE"
+variant pasteless "$WORD" "$COPY" 'k alt+Right' "m type ' <'" "$PASTE"
 "$H/wn" stop > /dev/null

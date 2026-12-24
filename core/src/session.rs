@@ -256,6 +256,9 @@ pub struct Session<M: Metrics> {
     /// The selection that starts with a table, at the end of the paragraph above it, whose mark it does not
     /// take along (T20 dragup); as long as it is still this one.
     tabled: Option<Selection>,
+    /// The cell from which arrows with Shift chose others, and the last one, which the next such arrow moves;
+    /// as long as the cells between them are still the ones chosen.
+    grown: Option<(usize, usize)>,
     /// The picture a double click chose, as long as it is still the selection: it shows with a
     /// frame and handles (G2 dclick).
     framed: Option<Selection>,
@@ -546,14 +549,14 @@ pub enum Case {
 /// Change" for Undo (E3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StyleCommand {
-    /// Plain Text (⌘T): every style off; font, size and colour stay (E3 "plain").
+    /// Plain Text (⌘T): every style off; font, size, colour and Superscript stay (E3 plain, plainup).
     Plain,
     Bold,
     Italic,
     /// ⌘U: single underline.
     Underline,
     /// A kind from the Underline submenu (E3: Double, Dotted). Choosing the kind the first
-    /// character already has, like ⌘U, presumably takes it off (untested).
+    /// character already has takes it off, like ⌘U (dunder2).
     UnderlineAs(Underline),
     Outline,
     Shadow,
@@ -644,6 +647,7 @@ impl<M: Metrics> Session<M> {
             table_dialog: None,
             borders_dialog: None,
             marked: None,
+            grown: None,
             tabled: None,
             words: None,
             needs: Vec::new(),
@@ -1704,7 +1708,7 @@ impl<M: Metrics> Session<M> {
         if self.target.in_main_text() {
             self.rest.attach(self.marks_to(at), std::mem::take(&mut clip.attached));
         }
-        if clip.words && before.is_some_and(|c| !c.is_whitespace() && !opens(c)) {
+        if clip.words && before.is_some_and(|c| !c.is_whitespace() && !matches!(c, '(' | '[' | '{')) {
             at = self.story.insert(at, " ", &format);
         }
         let mut parts = std::mem::take(&mut clip.story.paragraphs);
@@ -1736,7 +1740,7 @@ impl<M: Metrics> Session<M> {
 
     /// A Style command on the selection, or on what will be typed at the insertion point. Bold,
     /// Italic and Underline switch off when the first selected character has them and on
-    /// otherwise. (How WriteNow decides for a selection with mixed styles is untested.)
+    /// otherwise (E1).
     pub fn style(&mut self, command: StyleCommand) {
         let first = match &self.style_dialog {
             Some(d) => d.chars.clone(),
@@ -1745,11 +1749,7 @@ impl<M: Metrics> Session<M> {
         // The toggles go by the first selected character (E1): on if it is off, else off. Choosing
         // Outline twice gave plain text again (E3 "outline2").
         self.change_chars("Style Change", move |metrics, f| match command {
-            StyleCommand::Plain => {
-                // The text stays in its character style (US3 plain).
-                let CharFormat { font, size, color, style, .. } = f.clone();
-                *f = CharFormat { font, size, color, style, ..CharFormat::default() };
-            }
+            StyleCommand::Plain => *f = f.plain(),
             StyleCommand::Bold => f.bold = !first.bold,
             StyleCommand::Italic => f.italic = !first.italic,
             StyleCommand::Outline => f.outline = !first.outline,
@@ -1791,8 +1791,8 @@ impl<M: Metrics> Session<M> {
     /// Edit ▸ Change Case…: the selected letters in capitals, in small letters, or with each
     /// word's first letter a capital and the others as they were, as "Change Case" (E4: "alpha
     /// BRAVO charlie-delta o'neil 3d" became "Alpha BRAVO Charlie-Delta O’neil 3d"). A word
-    /// starts after anything but a letter, a digit or an apostrophe. Formats stay. With an
-    /// insertion point, nothing happens (untested).
+    /// starts after anything but a letter, a digit or an apostrophe. Formats stay. At an
+    /// insertion point the command is dimmed (M5).
     pub fn change_case(&mut self, case: Case) {
         // Several chosen cells change whole (T12 case).
         if self.chosen_cells() > 1 {
@@ -1821,13 +1821,11 @@ impl<M: Metrics> Session<M> {
     }
 
     /// Custom ▸ Paste Font-Size-Style (⌘4): the copied font, size and styles on the selection,
-    /// as "Paste Font-Size-Style" (E4 "copyfss": Times 18 bold onto Geneva 12). Whether colour
-    /// and super- and subscript come along is untested; they stay.
+    /// as "Paste Font-Size-Style" (E4 "copyfss": Times 18 bold onto Geneva 12). Colour, Superscript and
+    /// Subscript come along too (copyfssred, copyfssonred, copyfssup, copyfssonup).
     pub fn paste_chars(&mut self) {
         let Some(from) = self.copied_chars.clone() else { return };
-        self.change_chars("Paste Font-Size-Style", move |_, f| {
-            *f = CharFormat { color: f.color, vertical: f.vertical, ..from.clone() };
-        });
+        self.change_chars("Paste Font-Size-Style", move |_, f| *f = from.clone());
     }
 
     /// The paragraph style a paragraph of the story being edited has when its ruler names none.
@@ -2869,10 +2867,11 @@ impl<M: Metrics> Session<M> {
     }
 
     /// Size ▸ Larger (⌘K) and Smaller (⌘J): one point more or less for every character, not
-    /// the next size in the menu (E3: 12 to 13, three times to 15; 12 to 11; 9 to 8), up to
-    /// 127 (BS1 largest). How far down WriteNow goes is untested; this stops at 1.
+    /// the next size in the menu (E3: 12 to 13, three times to 15; 12 to 11; 9 to 8). Nothing
+    /// gets smaller than 4 (E3 smallest) or larger than 127
+    /// (BS1 largest).
     pub fn grow(&mut self, by: i16) {
-        self.change_chars("Size Change", move |_, f| f.size = (f.size as i16 + by).clamp(1, 127) as u16);
+        self.change_chars("Size Change", move |_, f| f.size = (f.size as i16 + by).clamp(4, 127) as u16);
     }
 
     /// Changes the selected characters' formats as one undoable step, or, at an insertion
@@ -3468,7 +3467,7 @@ impl<M: Metrics> Session<M> {
     fn place_table_before(&mut self, p: usize, table: crate::document::Table) {
         let paragraph = &mut self.story.paragraphs[p];
         paragraph.table_before = Some(Box::new(table));
-        paragraph.keep = false;
+        (paragraph.keep, paragraph.keep_anew) = (false, false);
         self.caret(Position::new(p, 0));
         self.retarget(Part::Cell(self.target.home(), p, 0));
         self.caret(Position::new(0, 0));
@@ -4038,7 +4037,7 @@ impl<M: Metrics> Session<M> {
     /// Format ▸ Keep on Same Page (⇧⌘K) or, with `keep` false, Allow to Cross Page (⇧⌘A), in
     /// the main text: every paragraph the selection touches; they are selected afterwards with
     /// their marks, as after choosing a paragraph style (MK1: "#" typed next replaced "Alpha
-    /// bravo."; MK2, MK4 joindown, MK5). What Undo says is untested.
+    /// bravo."; MK2, MK4 joindown, MK5).
     pub fn keep_on_page(&mut self, keep: bool) {
         if self.target != Part::Body {
             return;
@@ -4472,8 +4471,8 @@ impl<M: Metrics> Session<M> {
             && first.is_some_and(|c| c.is_alphanumeric() || c == special::GRAPHIC)
     }
 
-    /// With words cut or deleted (or a chosen picture: G3 delete) goes the space before them, or, at the start of a paragraph (and
-    /// after an opening bracket, assumed), the one after them (E9 cut, cutfirst, cutlast, delete).
+    /// With words cut or deleted (or a chosen picture: G3 delete) goes the space before them, or where there
+    /// is none the one after them (E9 cut, cutfirst, cutlast, delete, cutbracket, cutquote, cutslash).
     fn take_space(&mut self) {
         if !self.takes_words() {
             return;
@@ -4482,7 +4481,7 @@ impl<M: Metrics> Session<M> {
         let before = self.story.paragraphs[start.paragraph].text()[..start.offset].chars().next_back();
         if before == Some(' ') {
             start.offset -= 1;
-        } else if before.is_none_or(opens)
+        } else if !before.is_some_and(char::is_whitespace)
             && self.story.paragraphs[end.paragraph].text()[end.offset..].starts_with(' ')
         {
             end.offset += 1;
@@ -5424,6 +5423,9 @@ impl<M: Metrics> Session<M> {
         };
         // From several chosen cells ← goes to the start of the first, → to the end of the last
         // (T12 left, right), and ↑ and ↓ a line on from there (T20 chosenup, chosendown).
+        if shift && mv.is_some_and(|mv| self.grow_cells(mv)) {
+            return Ok(());
+        }
         if let Some(mv) = mv.filter(|_| self.chosen_cells() > 1) {
             self.leave_chosen(mv.back());
             if !matches!(mv, Move::Up | Move::Down) {
@@ -5926,30 +5928,14 @@ impl<M: Metrics> Session<M> {
         };
         // Within a cell a drag selects its text. From one cell into another it chooses the
         // cells of the rectangle they span, drawn inverted (T3c drag, dragrow); the text
-        // selection stays (not modelled). Out of the table, untested.
+        // selection stays (not modelled). Past the table's bottom it keeps the last ones (T15 uneven).
         if let Part::Cell(_, p, c) = self.target {
             let cell = self.cell_at(home, x, y);
             match cell {
                 Some((q, d, x, y)) if (q, d) == (p, c) => self.extend_text(x, y),
                 Some((q, d, _, _)) if q == p => {
-                    self.edit_table(|t, _| {
-                        let (a, b) = (t.cells[c].rect, t.cells[d].rect);
-                        let span = crate::document::CellRect {
-                            top: a.top.min(b.top),
-                            left: a.left.min(b.left),
-                            bottom: a.bottom.max(b.bottom),
-                            right: a.right.max(b.right),
-                        };
-                        for cell in &mut t.cells {
-                            let r = cell.rect;
-                            let inside = r.top >= span.top
-                                && r.left >= span.left
-                                && r.bottom <= span.bottom
-                                && r.right <= span.right;
-                            cell.format.state = if inside { crate::table::state::CHOSEN } else { 0 };
-                        }
-                        crate::table::show_chosen(t);
-                    });
+                    self.choose_from(c, d);
+                    self.grown = None;
                 }
                 _ => {}
             }
@@ -6094,16 +6080,100 @@ impl<M: Metrics> Session<M> {
         true
     }
 
+    /// Chooses the cells of the rectangle that two cells span; the insertion point is in the first.
+    fn choose_from(&mut self, from: usize, to: usize) {
+        self.edit_table(|t, _| {
+            let span = crate::table::span(t.cells[from].rect, t.cells[to].rect);
+            for cell in &mut t.cells {
+                let inside = crate::table::span(cell.rect, span) == span;
+                cell.format.state = if inside { crate::table::state::CHOSEN } else { 0 };
+            }
+            crate::table::show_chosen(t);
+        });
+    }
+
+    /// An arrow with Shift, or with Shift and ⌥, where a cell's text ends, or its first or last line:
+    /// chooses the cell and the next one in that direction, and the next one after that, never beyond the
+    /// row or the column (T20 grow…). Of cells chosen with the mouse it moves the side it points to (dragright,
+    /// dragleft, shiftclickleft). Returns whether it did.
+    fn grow_cells(&mut self, mv: Move) -> bool {
+        let Part::Cell(_, _, c) = self.target else { return false };
+        let Some(table) = self.table() else { return false };
+        let chosen = crate::table::chosen_span(table).filter(|_| self.chosen_cells() > 1);
+        let (from, last) = match (chosen, self.grown) {
+            (Some(chosen), Some((from, last)))
+                if from.max(last) < table.cells.len()
+                    && crate::table::span(table.cells[from].rect, table.cells[last].rect) == chosen =>
+            {
+                (from, last)
+            }
+            (Some(_), _) => {
+                let chosen = || (0..table.cells.len()).filter(|&i| table.cells[i].is_chosen());
+                let place = |&i: &usize| (table.cells[i].rect.bottom, table.cells[i].rect.right);
+                let (Some(first), Some(last)) = (chosen().min_by_key(place), chosen().max_by_key(place))
+                else {
+                    return false;
+                };
+                if mv.back() { (last, first) } else { (first, last) }
+            }
+            (None, _) => {
+                let active = self.selection.active;
+                let layout = self.layout();
+                let paragraph = active.paragraph;
+                let end = self.story.paragraphs.len() - 1;
+                let at_edge = match mv {
+                    Move::Left | Move::WordLeft => active == Position::new(0, 0),
+                    Move::Right | Move::WordRight => active == self.story.end(),
+                    Move::Up | Move::WordUp => paragraph == 0 && layout.line_of(active) == 0,
+                    Move::Down | Move::WordDown => {
+                        paragraph == end && layout.line_of(active) + 1 == layout.paragraphs[end].len()
+                    }
+                    _ => false,
+                };
+                if !at_edge {
+                    return false;
+                }
+                (c, c)
+            }
+        };
+        let f = table.cells[last].rect;
+        let cells = table.cells.iter().enumerate();
+        let in_row = |r: &crate::document::CellRect| r.top <= f.top && f.top < r.bottom - 1;
+        let in_column = |r: &crate::document::CellRect| r.left <= f.left && f.left < r.right - 1;
+        let next = match mv {
+            Move::Left | Move::WordLeft => cells
+                .filter(|(_, n)| in_row(&n.rect) && n.rect.left < f.left)
+                .max_by_key(|(_, n)| n.rect.left),
+            Move::Right | Move::WordRight => cells
+                .filter(|(_, n)| in_row(&n.rect) && n.rect.left > f.left)
+                .min_by_key(|(_, n)| n.rect.left),
+            Move::Up | Move::WordUp => cells
+                .filter(|(_, n)| in_column(&n.rect) && n.rect.top < f.top)
+                .max_by_key(|(_, n)| n.rect.top),
+            Move::Down | Move::WordDown => cells
+                .filter(|(_, n)| in_column(&n.rect) && n.rect.top > f.top)
+                .min_by_key(|(_, n)| n.rect.top),
+            _ => return false,
+        };
+        if let Some(next) = next.map(|(i, _)| i) {
+            self.choose_from(from, next);
+            self.grown = Some((from, next));
+        }
+        self.keyed = None;
+        true
+    }
+
     /// An arrow at the edge of the text before or after a table goes into the table, one at the
     /// edge of a cell to the next cell, and out of the last one into the text: → and ← in the
     /// cells' order, ↓ and ↑ to the cell below or above at the same horizontal position (T5
-    /// right, down). With Shift, ⌥ or ⌘, untested. Returns whether it did.
+    /// right, down). ⌥→ and ⌥↓ do so too, ⌥← goes on to the last word's start (T20 cellopt,
+    /// celloptdown, optleftword); with ⌘ they stay in the cell (cellcmd). For ⇧ see `grow_cells`. Returns whether it did.
     fn cross_table(&mut self, mv: Move, shift: bool) -> bool {
         let (level, back) = match mv {
-            Move::Left => (true, true),
-            Move::Right => (true, false),
-            Move::Up => (false, true),
-            Move::Down => (false, false),
+            Move::Left | Move::WordLeft => (true, true),
+            Move::Right | Move::WordRight => (true, false),
+            Move::Up | Move::WordUp => (false, true),
+            Move::Down | Move::WordDown => (false, false),
             _ => return false,
         };
         if shift || !self.selection.is_empty() {
@@ -6183,11 +6253,17 @@ impl<M: Metrics> Session<M> {
         };
         self.select(if level {
             let end = self.story.paragraphs[paragraph].text().len();
-            Selection::caret(Position::new(paragraph, if back { end } else { 0 }))
+            let at = Position::new(paragraph, if back { end } else { 0 });
+            // On to the last word's start (T20 optleft, optleftword), but → only into the cell (cellopt).
+            let on = mv == Move::WordLeft;
+            Selection::caret(if on { navigate::word_left(&self.story, at) } else { at })
         } else {
             let layout = self.layout();
             let line = if back { layout.paragraphs[paragraph].len() - 1 } else { 0 };
-            let at = layout.nearest(paragraph, line, x);
+            let mut at = layout.nearest(paragraph, line, x);
+            if matches!(mv, Move::WordUp | Move::WordDown) {
+                at = navigate::snap_to_word(&self.story, at); // T20 celloptdown
+            }
             Selection { anchor: at, active: at, goal_x: Some(x) }
         });
         self.typing = None;
@@ -6345,7 +6421,10 @@ impl<M: Metrics> Session<M> {
             "type" => self.type_text(args),
             "key" => {
                 for key in args.split(' ').filter(|k| !k.is_empty()) {
-                    self.key(key)?;
+                    match typed_by(key).filter(|_| key.starts_with("super+")) {
+                        Some(c) => self.type_text(c.encode_utf8(&mut [0; 4])),
+                        None => self.key(key)?,
+                    }
                 }
             }
             // Tab, or Tab with another key, and what is pressed before it is let go (LD1).
@@ -6523,12 +6602,6 @@ impl<M: Metrics> Session<M> {
         }
         Ok(())
     }
-}
-
-/// Opening brackets and quotes, after which a pasted word gets no space (E9 bracket; the others
-/// than `(` assumed).
-fn opens(c: char) -> bool {
-    matches!(c, '(' | '[' | '{' | '<' | '"' | '“' | '‘' | '«' | '‹')
 }
 
 /// Changes the case of the text from `start` to `end`. A letter whose other form Mac OS Roman lacks stays,
@@ -6768,10 +6841,14 @@ fn function_key(name: &str) -> Option<u8> {
 }
 
 /// What a typed character becomes with Smart Quotes: a straight quote opens after the start of
-/// a paragraph, a space, a tab or an opening bracket, and closes anywhere else. (Seen in every
-/// typed text so far; the context rule beyond that is untested.)
+/// a paragraph, a space, a tab, an opening bracket or an opening mark of the other kind, and
+/// closes anywhere else (K9 signs, nested).
 pub fn smart_quote(before: Option<char>, c: char) -> char {
-    let opening = before.is_none_or(|b| b.is_whitespace() || matches!(b, '(' | '[' | '{'));
+    let opening = before.is_none_or(|b| {
+        b.is_whitespace()
+            || matches!(b, '(' | '[' | '{' | '<')
+            || matches!((b, c), ('\u{201c}', '\'') | ('\u{2018}', '"'))
+    });
     match (c, opening) {
         ('"', true) => '\u{201c}',
         ('"', false) => '\u{201d}',
@@ -6790,6 +6867,9 @@ fn typed_by(key: &str) -> Option<char> {
         ("minus", ..) => '-',
         ("space", ..) => ' ',
         ("super+8", ..) => '•',
+        ("super+minus", ..) => '–',
+        ("super+shift+minus", ..) => '—',
+        ("super+space", ..) => '\u{a0}',
         ("shift+super+k", ..) => '\u{f8ff}',
         (_, Some(letter), None) if shift => letter.to_ascii_uppercase(),
         (_, Some(letter), None) => letter,
@@ -7052,6 +7132,10 @@ mod tests {
         assert_eq!(smart_quote(None, '"'), '\u{201c}');
         assert_eq!(smart_quote(Some('!'), '"'), '\u{201d}');
         assert_eq!(smart_quote(Some('n'), '\''), '\u{2019}');
+        // K9 nested.
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text("\"'a' 'b'\" '\"c\" \"d\"' <\"e\"> \"\"");
+        assert_eq!(s.story.paragraphs[0].text(), "“‘a’ ‘b’” ‘“c” “d”’ <“e”> “”");
     }
 
     /// Replays E1's logs and compares text, rulers' alignment and character formats with the
@@ -7458,7 +7542,7 @@ mod tests {
         let metrics = ScreenMetrics::parse(&metrics);
         let mut failures = Vec::new();
         let mut seen = 0;
-        for experiment in ["C1", "C1b", "K7", "ST3", "M4"] {
+        for experiment in ["C1", "C1b", "K7", "K9", "ST3", "M4"] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
             paths.sort();
@@ -7515,7 +7599,7 @@ mod tests {
                 seen += 1;
             }
         }
-        eprintln!("replayed {seen} C1, C1b, K7, ST3 and M4 logs");
+        eprintln!("replayed {seen} C1, C1b, K7, K9, ST3 and M4 logs");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 

@@ -355,14 +355,19 @@ pub fn set_borders(table: &mut Table, styles: [Option<u8>; 6]) {
     }
 }
 
-/// The rectangle the chosen cells span, if any are chosen.
-pub fn chosen_span(table: &Table) -> Option<CellRect> {
-    table.cells.iter().filter(|c| c.is_chosen()).map(|c| c.rect).reduce(|a, b| CellRect {
+/// The rectangle that two cells span.
+pub fn span(a: CellRect, b: CellRect) -> CellRect {
+    CellRect {
         top: a.top.min(b.top),
         left: a.left.min(b.left),
         bottom: a.bottom.max(b.bottom),
         right: a.right.max(b.right),
-    })
+    }
+}
+
+/// The rectangle the chosen cells span, if any are chosen.
+pub fn chosen_span(table: &Table) -> Option<CellRect> {
+    table.cells.iter().filter(|c| c.is_chosen()).map(|c| c.rect).reduce(span)
 }
 
 /// The chosen cells as a table of their own, as Copy puts them on the clipboard and Paste

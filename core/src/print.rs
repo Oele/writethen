@@ -996,7 +996,7 @@ mod tests {
 
     /// Tables on pages (P20), but for those with lines that WriteNow prints on no page or off the paper.
     const P20: &str = "early low edge lowkept edgekept nearkept two two25 pair longlow new newlow newlong \
-        newpair newedit tall";
+        newpair newedit tall colsleft colsright";
 
     /// Without mid, tall and taller, with lines off the paper (`paginate::section`).
     const P18: &str = "colone coltwo colthree collast pagetwo pagelast colpage note notelast notelong notes \

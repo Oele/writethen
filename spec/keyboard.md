@@ -39,6 +39,8 @@ Experiment K2 does the same with a first paragraph long enough to wrap over seve
 
 **Keeping the horizontal position.** ↑, ↓, ⌘↑ and ⌘↓ put the insertion point at the character edge nearest to a remembered horizontal position; a tie goes to the right edge (K2 optup3, topoptdown). The position is the one the insertion point had before the first vertical move, and it is kept over several of them: after "india." it is 100 pixels from the margin, and ↑ ↑ ↑ ↑ from there lands on lines 7, 6, 5 and 4 at the edge nearest to 100 pixels each time (`discotheques pr|ovide`, `jumping frogs c|an`, `mountains). Pac|k`). K4 tried what makes WriteNow forget the position, with "Alpha bravo charlie.", "Hi" and "Golf hotel india." and ↑ before and after it: ← and →, ⌘← and ⌘→, typing, deleting and a click do; Bold, another size, ⇧↑ followed by ↓ and Page Up do not. ⌘↑ in K2 lands at `The quick brown| fox`: the edge at 101 pixels, not the one at 94 on the left of the "n" under 100.
 
+**The first and the last line, and a wrapped line's end** (K9, each variant once). ↑ on the first line goes to the start of the text and ↓ on the last one to its end (first, last). ⌘→ on a line that wraps goes before the space it wraps at, so that the insertion point stays on that line, and a second ⌘→ leaves it there (end, endtwice); ⌘← then goes to the line's start (endstart).
+
 **⌥↑ and ⌥↓** move one line up or down like ↑ and ↓ and then on to a word boundary: inside a word, to its end; at the start or the end of a word or at the paragraph's end (K7 align-oup), nowhere; anywhere else, to the start of the next word. Words are those of ⌥← and ⌥→ below: "3.14", "2,5" and "e-mail’s" are one word each (K4 words1 to words8). From the end of the text: ⌥↑ gives `discotheques provide|`, again `jumping frogs can|` (the horizontal position is kept here too), again `waltzing nymph |for` (the edge nearest 100 pixels is after "nymph", between words). From the first line ⌥↓ gives `wizards quietly |hex`, again `judges my vow (|and`; from the start of the first line `|wizards`.
 
 **What a word is.** Experiment K3 (run once; one variant again after keys were lost while typing) adds "Don’t stop: it’s 3.14 or 2,5 and e-mail’s fine;  two  spaces." as a third paragraph, puts the insertion point at its end or at the start of the second paragraph with a click, and presses ⌥← or ⌥→ one to twelve times. Words are the same as for a double click ([mouse.md](mouse.md), "Double and triple clicks"). ⌥← goes to the start of the word before the insertion point, passing over everything else; ⌥→ to the end of the word after it.
@@ -70,6 +72,10 @@ K4 opened a document of 80 numbered lines, longer than the window, pressed keys 
 - On the last line of the text ⌘↓ goes to its end, on the first line ⌘↑ goes to its start.
 - "In the window" is what shows at that moment: after Page Down, End or Home the insertion point comes to where the window is (K4 page1, pagebottom, endup, home).
 - When ⌘↓ in a short document reaches the last line, that line comes to the window's top (K5 short).
+
+## Quotation marks (K9)
+
+With curly quotation marks chosen ([dialogs.md](dialogs.md), Preferences), " and ' typed open after the start of a paragraph, a space, a non-breaking space, a tab and the brackets ( [ { and <, and close everywhere else: after letters, digits, dashes and all the other signs that were tried, / - = + * : . , _ & @ # $ % ^ ~ | – — (signs, tab, digits: "‘90s" and "rock ‘n’ roll" come so too). A mark of the other kind right after an opening one opens as well: “‘a’ ‘b’” and ‘“c” “d”’; a second one of the same kind closes: “” (nested). What follows the insertion point does not matter (edited). Each once; the core replays all of it.
 
 ## Selecting with Shift
 

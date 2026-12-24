@@ -171,6 +171,8 @@ With a paragraph taller than a page in the run printing ends in a system error o
 
 The file's flag for the block decides it (0x01000000, see [file-format.md](file-format.md)). Without it the document of long printed whole, the paragraph parted as any other (newlong). But a table then goes to the next page as a tall line does (P18 tall and mid, below): full's table, 631 points, began 152 points above the paper's top, and ten of the 28 lines under it were below its end (newfull); of the one of 652 points alone in a document, whose rows are all on paper with the flag (tall), the upper 227 points were off it (newtall).
 
+A table keeps its width when the columns get narrower. One of 468 points, made in one column, was printed whole after Number of Columns was set to 2: over the text of the second column (colsleft), and from the second column beyond the paper's right edge (colsright; once each, after the alert about the narrower column). The window shows it only as far as its column goes; WriteThen's shows it as it is printed.
+
 The core keeps a table with the paragraph after it, each table by itself unless a file says that they are one run. A run with a table that is too tall for a page is parted: the table goes on a page by itself, and the lines round it follow as they come, so that all of them are on paper. Only a table that is itself taller than a page keeps the paragraph after it, if the paper has room for both. From the files that WriteNow saved it gets every line and every cell of these printouts, but for full, tallin and many.
 
 ## Headers, footers and page numbers (P6)
@@ -332,6 +334,5 @@ The core's `whole` module looks at a document's printed pages: every line of the
 
 ## Left out
 
-- A table wider than its column, after the number of columns or the paper was changed: WriteThen prints it as wide as it is, beyond the paper if need be. What WriteNow does is not tried; it warns of the narrower column when the setting is made (P12).
 - The Print dialog's Reverse order, Odd Only and Even Only: they choose among pages that are made already, and the system's Print dialog, which WriteThen shows, has its own.
 - Whether another printer driver (ImageWriter, StyleWriter) changes the 7 points beyond the Page Wrap Factor: there are no such printers any more.

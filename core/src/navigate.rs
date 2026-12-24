@@ -197,8 +197,7 @@ pub enum Move {
     /// ⌥↑ and ⌥↓.
     WordUp,
     WordDown,
-    /// ⌘↑ and ⌘↓ in a document shorter than its window: the first or last line, keeping the
-    /// horizontal position. (In a longer document, untested.)
+    /// ⌘↑ and ⌘↓ in a table's cell: its first or last line, keeping the horizontal position.
     Top,
     Bottom,
 }
@@ -287,7 +286,7 @@ fn word_before(story: &Story, pos: Position) -> bool {
     char_before(story, pos).is_some_and(|c| in_word(char_before(story, before), c, char_after(story, pos)))
 }
 
-fn word_left(story: &Story, mut pos: Position) -> Position {
+pub(crate) fn word_left(story: &Story, mut pos: Position) -> Position {
     while !word_before(story, pos) {
         match back(story, pos) {
             Some(p) => pos = p,
@@ -323,7 +322,7 @@ fn word_right(story: &Story, mut pos: Position) -> Position {
 /// After ⌥↑ or ⌥↓: inside a word, on to its end; at its start or end or the paragraph's (K7 align-oup),
 /// stay; elsewhere on to the start of the next word (K4 words1 to words8; K2 has the horizontal position halfway across
 /// the space after a word twice, which the ends in those are not).
-fn snap_to_word(story: &Story, pos: Position) -> Position {
+pub(crate) fn snap_to_word(story: &Story, pos: Position) -> Position {
     match (word_before(story, pos), word_after(story, pos)) {
         (true, true) => return word_right(story, pos),
         (false, false) => {}
@@ -357,7 +356,7 @@ pub fn move_selection(story: &Story, layout: &Layout, sel: Selection, mv: Move, 
             let line = &lines[i];
             let end = if i + 1 < lines.len() {
                 // Before the trailing spaces' last character: the next line's start is a
-                // different place. (The exact end on a wrapped line is untested.)
+                // different place (K9 end).
                 line.edges[line.edges.len() - 2].0
             } else {
                 line.range.end
@@ -370,8 +369,8 @@ pub fn move_selection(story: &Story, layout: &Layout, sel: Selection, mv: Move, 
             let dir = if matches!(mv, Move::Up | Move::WordUp) { -1 } else { 1 };
             let target = match layout.step(from.paragraph, layout.line_of(from), dir) {
                 Some((p, l)) => layout.nearest(p, l, x),
-                // Up on the first line goes to the start of the text; Down on the last line to
-                // its end (the latter untested).
+                // Up on the first line goes to the start of the text; Down on the last line to its
+                // end (K9 first, last).
                 None if dir < 0 => Position::new(0, 0),
                 None => {
                     let last = story.paragraphs.len() - 1;
@@ -385,17 +384,9 @@ pub fn move_selection(story: &Story, layout: &Layout, sel: Selection, mv: Move, 
             goal_x = Some(x);
             let p = if mv == Move::Top { 0 } else { layout.paragraphs.len() - 1 };
             let l = if mv == Move::Top { 0 } else { layout.paragraphs[p].len() - 1 };
-            // Already on that line, ⌘↑ goes to the start of the text (S1, eleven variants on a
-            // one-line text) and ⌘↓, by the same rule, to its end (S1 "end" is consistent).
-            if (from.paragraph, layout.line_of(from)) == (p, l) {
-                if mv == Move::Top {
-                    Position::new(0, 0)
-                } else {
-                    Position::new(p, story.paragraphs[p].text().len())
-                }
-            } else {
-                layout.nearest(p, l, x)
-            }
+            // On that line already the insertion point stays (T20 cellcmdup, cellcmddown): in a cell, as
+            // elsewhere the session looks for the window's lines.
+            if (from.paragraph, layout.line_of(from)) == (p, l) { from } else { layout.nearest(p, l, x) }
         }
     };
     if extend {

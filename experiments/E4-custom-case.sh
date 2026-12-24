@@ -9,6 +9,8 @@
 #   rulerundo   as copyruler, then Command-Z: the Edit menu after it is photographed too
 #   copyfss     "Alpha bravo"; "bravo" made Times 18 bold; Command-3 on it; "Alpha"
 #               double-clicked, Command-4
+#   copyfssred, copyfssonred   as copyfss, "bravo" red as well; "Alpha" made red before Command-4
+#   copyfssup, copyfssonup   the same with Superscript
 #   fsscaret    "Alpha bravo"; "bravo" made Times 18 bold, Command-3; a click at the end of
 #               the text, Command-4, "charlie" typed
 #   upper lower capitalize   "alpha BRAVO charlie-delta o'neil 3d mcdonald" selected, Edit >
@@ -66,6 +68,10 @@ variant copyruler 'm type Alpha' 'k Return' 'm type Bravo' centre_first 'k alt+1
 variant rulerundo 'm type Alpha' 'k Return' 'm type Bravo' centre_first 'k alt+1' 'm click 90 88' 'k alt+2' \
   'm move 790 590' 'm hold 91 9 E4-rulerundo-before > /dev/null' 'k alt+z'
 variant copyfss "m type 'Alpha bravo'" bravo_big 'k alt+3' 'm dclick 90 72' 'k alt+4'
+variant copyfssred "m type 'Alpha bravo'" bravo_big 'm color 1 2' 'k alt+3' 'm dclick 90 72' 'k alt+4'
+variant copyfssonred "m type 'Alpha bravo'" bravo_big 'k alt+3' 'm dclick 90 72' 'm color 1 2' 'k alt+4'
+variant copyfssup "m type 'Alpha bravo'" bravo_big 'm menu 336 9 360 219' 'k alt+3' 'm dclick 90 72' 'k alt+4'
+variant copyfssonup "m type 'Alpha bravo'" bravo_big 'k alt+3' 'm dclick 90 72' 'm menu 336 9 360 219' 'k alt+4'
 variant fsscaret "m type 'Alpha bravo'" bravo_big 'k alt+3' 'm click 400 72' 'k alt+4' 'm type charlie'
 variant ruler4 'm type Alpha' 'k Return' 'm type Bravo' centre_first 'k alt+1' 'm click 90 88' 'sleep 0.8' 'm click 90 88' 'k alt+2' 'm type "#"'
 variant ruler5 'm type Alpha' 'k Return' 'm type Bravo' centre_first 'k alt+1' 'm move 790 590' \

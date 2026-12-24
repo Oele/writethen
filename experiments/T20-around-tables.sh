@@ -35,6 +35,21 @@
 #   rowsup29           the same from 29 rows
 #   rowstool           a table of 30 rows, then tool 2
 #   rowstext           a table of 30 rows, then Return in the last cell five times
+# Keys in a table of 2 by 2 with "one two", "three four", "five" and "six" below "alpha bravo", then "#":
+#   cellopt, celloptdown       ⌥→ at the end of the first cell, ⌥↓ in it
+#   cellcmd, cellcmddown, cellcmdup   ⌘→ and ⌘↓ in the first cell, ⌘↑ in the last
+#   cellshift, cellshiftdown   ⇧→ at the end of the first cell, ⇧↓ in it
+# The same in a table of 3 by 3 with the cells' names in them:
+#   grow2, grow3, growback     from the end of A1 ⇧→ twice, three times; twice and ⇧← once
+#   growdown, growmid          from the end of A1 ⇧→ and ⇧↓; from its start ⇧→ three times
+#   growleft, growup           from the start of B2 ⇧←; from its end ⇧↑
+#   growout, growoutup         from A3 ⇧↓; from A1 ⇧↑
+#   growopt                    from the end of A1 ⇧⌥→
+#   optleft                    from the start of B2 ⌥←
+#   dragright, dragleft        a drag from A1 to B2, then ⇧→, ⇧←
+#   shiftclickleft             a click in C2, a Shift-click in B1, then ⇧←
+#   growthenclick              from the end of A1 ⇧→ twice, then a Shift-click in B2
+# optleftword                  from the start of the second cell of the table of 2 by 2 ⌥←
 # Give variant names to run only those.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -112,4 +127,32 @@ variant rowsup 'made 2 30' 'm key Tab; step' 'm key Tab Tab; step' 'm key Tab Ta
 variant rowsup29 'made 2 29' 'm key Tab; step' 'm key Tab Tab; step'
 variant rowstool 'made 2 30' 'm click 471 115; sleep 1; step'
 variant rowstext 'made 2 30; m key Right' 'm key Return; step' 'm key Return; step' 'm key Return; step' 'm key Return Return; step' 'm type end; step'
+WORDS='m type "alpha bravo"; m key Return; made 2 2; m type "one two"; m key Tab; m type "three four"; m key Tab; m type five; m key Tab; m type six; sleep 0.5'
+A1='m click 90 91; sleep 1' A1END='m click 150 91; sleep 1' B2='m click 330 112; sleep 1'
+variant cellopt "$WORDS" "$A1END" "m key super+Right; $SHARP"
+variant celloptdown "$WORDS" "$A1" "m key super+Down; $SHARP"
+variant cellcmd "$WORDS" "$A1" "m key alt+Right; $SHARP"
+variant cellcmddown "$WORDS" "$A1" "m key alt+Down; $SHARP"
+variant cellcmdup "$WORDS" "$B2" "m key alt+Up; $SHARP"
+variant cellshift "$WORDS" "$A1END" "m key shift+Right; $SHARP"
+variant cellshiftdown "$WORDS" "$A1" "m key shift+Down; $SHARP"
+GRID='made 3 3; for c in A1 B1 C1 A2 B2 C2 A3 B3; do m type "$c"; m key Tab; done; m type C3; sleep 0.5'
+E1='m click 200 91; sleep 1' S1='m click 200 91; sleep 1; m key Left Left' E5='m click 350 112; sleep 1'
+S5='m click 350 112; sleep 1; m key Left Left' E7='m click 200 133; sleep 1'
+variant grow2 "$GRID" "$E1" "m key shift+Right; step" "m key shift+Right; $SHARP"
+variant grow3 "$GRID" "$E1" "m key shift+Right shift+Right; step" "m key shift+Right; $SHARP"
+variant growback "$GRID" "$E1" "m key shift+Right shift+Right; step" "m key shift+Left; $SHARP"
+variant growdown "$GRID" "$E1" "m key shift+Right; step" "m key shift+Down; $SHARP"
+variant growmid "$GRID" "$S1" "m key shift+Right shift+Right; step" "m key shift+Right; $SHARP"
+variant growleft "$GRID" "$S5" "m key shift+Left; $SHARP"
+variant growup "$GRID" "$E5" "m key shift+Up; $SHARP"
+variant growout "$GRID" "$E7" "m key shift+Down; $SHARP"
+variant growoutup "$GRID" "$E1" "m key shift+Up; $SHARP"
+variant growopt "$GRID" "$E1" "m key shift+super+Right; $SHARP"
+variant dragright "$GRID" "m drag 200 91 350 112; sleep 1" "m key shift+Right; $SHARP"
+variant dragleft "$GRID" "m drag 200 91 350 112; sleep 1" "m key shift+Left; $SHARP"
+variant shiftclickleft "$GRID" "m click 500 112; sleep 1" "m sclick 350 91; step" "m key shift+Left; $SHARP"
+variant growthenclick "$GRID" "$E1" "m key shift+Right shift+Right; step" "m sclick 350 112; $SHARP"
+variant optleftword "$WORDS" "m click 309 91; sleep 1" "m key super+Left; $SHARP"
+variant optleft "$GRID" "$S5" "m key super+Left; $SHARP"
 "$H/wn" stop > /dev/null

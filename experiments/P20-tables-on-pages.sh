@@ -30,6 +30,8 @@
 # P20_FILES=1 only writes the documents of the last ones from what the first ones saved, into
 # $WRITETHEN_LAB/sources/P20, those that are not there yet.
 #   allkept    as early, then all of the text kept
+#   colsleft   as early, then two columns in Page Setup: the table is wider than its column, the first
+#   colsright  the same behind line 045, in the second column
 # Give variant names to run only those.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -66,6 +68,13 @@ variant lowkept 'to 37; made' "$BELOW"
 variant edgekept 'to 35; made' "$BELOW"
 variant nearkept 'to 37; m key alt+shift+k; sleep 0.5' 'to 37; made'
 variant allkept 'to 10; made' 'm key Down Down Down; sleep 0.5; m key alt+a; m key alt+shift+k'
+cols() { # cols N: Number of Columns in Page Setup, and OK in the alert about the narrower column (P12)
+  (unset M_LOG; m key alt+shift+u; sleep 3; m dclick 528 196; sleep 0.5; m type "$1"; sleep 1; m click 603 44; sleep 3
+   step; m key Return; sleep 1)
+  n=$((n + 1))
+}
+variant colsleft 'to 10; made' 'cols 2'
+variant colsright 'to 45; made' 'cols 2'
 variant two 'to 33; made' 'm key Down Down Down; sleep 0.5; made'
 variant two25 'to 25; made' 'm key Down Down Down; sleep 0.5; made'
 variant pair 'to 33; made' 'm key Down; sleep 0.5; made'

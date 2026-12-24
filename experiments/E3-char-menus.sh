@@ -19,6 +19,11 @@
 #   red         Style > Color, the swatch in row 1, column 2 (a red)
 #   plain       "bravo" in Times 18, bold, red; Select All, Command-T (Plain Text)
 #   largermixed "bravo" in 18 point; Select All, Command-K
+#   dunder2     Style > Underline > Double twice
+#   smallest    Size > 9 Point, then Command-J ten times
+#   mixbold     "Alpha " plain and "bravo" bold, Select All, Command-B; mixboldback: "Alpha " the bold one
+#   mixunder, mixunderback   the same with Command-U
+#   plainup     Strike Thru and Superscript, then Select All and Command-T
 # At the insertion point ("Alpha " typed, the item chosen, "bravo" typed):
 #   fontcaret sizecaret largercaret colorcaret
 # The palette:
@@ -85,4 +90,11 @@ variant sizecaret "m type 'Alpha '" 'size 91' 'm type bravo'
 variant largercaret "m type 'Alpha '" 'k alt+k' 'm type bravo'
 variant colorcaret "m type 'Alpha '" 'm color 1 2' 'm type bravo'
 variant palette palette
+variant dunder2 start 'under 91' 'under 91'
+variant smallest start 'size 27' 'k alt+j alt+j alt+j alt+j alt+j alt+j alt+j alt+j alt+j alt+j'
+variant mixbold "m type 'Alpha '" 'k alt+b' 'm type bravo' 'k alt+a alt+b'
+variant mixboldback 'k alt+b' "m type 'Alpha '" 'k alt+b' 'm type bravo' 'k alt+a alt+b'
+variant mixunder "m type 'Alpha '" 'k alt+u' 'm type bravo' 'k alt+a alt+u'
+variant plainup start 'style 155' 'm menu 336 9 360 219' 'k alt+a alt+t'
+variant mixunderback 'k alt+u' "m type 'Alpha '" 'k alt+u' 'm type bravo' 'k alt+a alt+u'
 "$H/wn" stop > /dev/null

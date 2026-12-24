@@ -34,20 +34,22 @@ Experiment E3 (each variant run once) types "Alpha bravo charlie.", double-click
 
 At an insertion point each of these sets the format of the text typed next (fontcaret, sizecaret, largercaret, colorcaret): "bravo" was Times 12, Geneva 18, Geneva 13 and red.
 
+Seven more were run from a fresh boot each, once. ⌘T takes Strike Thru off and leaves Superscript (plainup). Double underline chosen twice is plain again (dunder2). ⌘J makes nothing smaller than 4 points (smallest, from 9 points, ten times). Of a selection with bold and plain text the first character decides what ⌘B does: "Alpha " plain and "bravo" bold become all bold, the other way round all plain (mixbold, mixboldback), and ⌘U does the same (mixunder, mixunderback).
+
 ## Copy and paste of formats
 
-Experiment E4, two runs of different variants, each variant once. Custom ▸ Copy Font-Size-Style (⌘3) on "bravo" in Times 18 bold, then Paste Font-Size-Style (⌘4) on a double-clicked "Alpha", made "Alpha" Times 18 bold; the Edit menu then offered "Undo Paste Font-Size-Style" (copyfss). At an insertion point, ⌘4 sets the format of the text typed next: "X" typed at the start of the paragraph after it was Times 18 bold, where typed text would otherwise take the first character's Geneva 12 (fsscaret2). In fsscaret, "charlie" typed after "bravo" was Times 18 bold too, as text typed there is anyway.
+Experiment E4, two runs of different variants, each variant once. Custom ▸ Copy Font-Size-Style (⌘3) on "bravo" in Times 18 bold, then Paste Font-Size-Style (⌘4) on a double-clicked "Alpha", made "Alpha" Times 18 bold; the Edit menu then offered "Undo Paste Font-Size-Style" (copyfss). At an insertion point, ⌘4 sets the format of the text typed next: "X" typed at the start of the paragraph after it was Times 18 bold, where typed text would otherwise take the first character's Geneva 12 (fsscaret2). In fsscaret, "charlie" typed after "bravo" was Times 18 bold too, as text typed there is anyway. The colour comes along, red onto black and black onto red (copyfssred, copyfssonred), and so does Superscript: put on with it, and taken off by text without it (copyfssup, copyfssonup). Each once.
 
 Copy Ruler (⌘1) and Paste Ruler (⌘2): "Alpha" was centred with the ruler, a click left the ruler, ⌘1 copied, a click went to the next paragraph, and ⌘2 pasted (copyruler, rulerundo, ruler4, ruler5). The Edit menu offered "Undo Paste Ruler", and after ⌘Z "Redo Paste Ruler". The ruler went to the first paragraph, not the second: leaving the ruler had scrolled the window to the top of the page (see "Leaving the ruler"), so that the clicks meant for the second paragraph fell above the text. After Paste Ruler the paragraph it went to is selected whole, its mark included: "#" typed next replaced "Alpha" and its mark, leaving "#Bravo". After ⌘1 the ruler was not active (ruler5's screen).
 
 ## Spaces round words
 
-E9 (20 variants, once each) typed "Alpha bravo charlie.", selected a word, cut, copied or deleted it, pasted it somewhere and typed "#". The core replays all of them. T11 double and T12 paste (tables) agree.
+E9 (28 variants, once each) typed "Alpha bravo charlie.", selected a word, cut, copied or deleted it, pasted it somewhere and typed "#". The core replays all of them. T11 double and T12 paste (tables) agree.
 
 - Words selected by a double click, or by a drag after one, count as words; the same letters selected by a drag do not, and are cut and pasted as they are (cutdragged, dragged, draggedspace, part).
-- Cut and Delete take the space before the words along: `Alpha# charlie.` and `Alpha bravo#.` (cut, delete, cutlast); at the start of the paragraph the one after them: `#bravo charlie.` (cutfirst). Typing over them takes none (E2 replace).
-- Paste puts a space before the words, unless there is one, or the paragraph starts there, or an opening bracket stands before it; and one after them when a letter follows. The insertion point then stands after that space: `bravo #Alpha bravo charlie.`, `Alpha bravo cha bravo #rlie.`, `Alpha bravo# bravo charlie.`, `Alpha bravo charlie. bravo#`, `… charlie. (bravo#`, `… charlie. x- bravo#` (before, middle, after, end, bracket, dash). Pasted over a double-clicked word it added none, both spaces being there (over).
-- Assumed: what counts as an opening bracket besides `(`, digits as letters, and the added space's format, that of the text before it.
+- Cut and Delete take the space before the words along: `Alpha# charlie.` and `Alpha bravo#.` (cut, delete, cutlast); at the start of the paragraph, and wherever else no space stands before them, the one after them: `#bravo charlie.`, `(#echo)`, `“#echo”`, `x/#echo` (cutfirst, cutbracket, cutquote, cutslash). Typing over them takes none (E2 replace).
+- Paste puts a space before the words, unless there is one, or the paragraph starts there, or an opening bracket, ( or [, stands before it (but not a quotation mark or <: `“ bravo#`, `< bravo#`); and one after them when a letter follows. The insertion point then stands after that space: `bravo #Alpha bravo charlie.`, `Alpha bravo cha bravo #rlie.`, `Alpha bravo# bravo charlie.`, `Alpha bravo charlie. bravo#`, `… charlie. (bravo#`, `… charlie. x- bravo#` (before, middle, after, end, bracket, pastesquare, pastequote, pasteless, dash). Pasted over a double-clicked word it added none, both spaces being there (over).
+- Assumed: { as the other brackets, digits as letters, and the added space's format, that of the text before it.
 
 ## Pasting paragraphs
 
