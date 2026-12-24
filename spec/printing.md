@@ -219,6 +219,5 @@ The core's `print` tests get every line of P12's and P13's printouts, 30 printou
 - Whether another printer driver (ImageWriter, StyleWriter) changes the 7 points beyond the Page Wrap Factor; what the factor does on screen.
 - Widows, Keep with next and other rules that may move a line to the next page; a line taller than a page; a column break in a one-column document.
 - A note too long for a whole page. Footnotes, headers and page breaks with columns; Insert Column Break.
-- What Undo does after Page Setup.
 - The Print dialog's own options: Reverse order, Odd Only, Even Only.
 - After a kept run longer than a page, how the following pages are cut (P15 keeplong, once).

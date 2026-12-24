@@ -464,9 +464,14 @@ impl Paragraph {
     }
 
     /// Another paragraph now follows this one, a story's last: it gets a mark, in the format of
-    /// its end.
+    /// its end, before footnote references there (US2 merge).
     pub fn end_with_mark(&mut self) {
-        self.mark.get_or_insert_with(|| self.runs[self.runs.len() - 1].format.clone());
+        if self.mark.is_none() {
+            let end = self.text.trim_end_matches(special::FOOTNOTE).len();
+            let end = if end == 0 { self.text.len() } else { end };
+            self.mark = Some(self.held_at(self.text.len()).unwrap_or(self.format_at(end)).clone());
+            self.held.retain(|(h, _)| *h < self.text.len());
+        }
     }
 
     /// Appends `other`'s text, runs and mark; this paragraph's ruler stays.

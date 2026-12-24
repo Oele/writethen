@@ -46,6 +46,8 @@ D3, each variant once.
 
 All changes made while the ruler is active are one step, "Undo Ruler Change": after an alignment and a line spacing, ⌘Z took back both (R2 undotwo), and made the ruler inactive. A tab and a margin are taken back alike (undotab, undoleft), and "Redo Ruler Change" puts them back (undo).
 
+The alignment has keys, which the menus do not show and WriteNow's help does: ⇧⌘L left, ⇧⌘C centred, ⇧⌘R right and ⇧⌘J justified. They work without the ruler, on the paragraphs the selection touches, in a table's cell and a header too, and select them, with their marks: "x" typed next replaced the paragraph (US4 alignleft to alignhead, seven variants, each once; the core replays them). It is "Undo Ruler Change" too, one step for several of these keys in a row (US1 ncenter, ncenterright).
+
 ## Changing several paragraphs at once
 
 With several paragraphs selected, the ruler shows the settings of the first one. Experiment R1 selects three paragraphs with left indents A = 0", B = 1", C = 0" (relative to the page margin) and drags the left-margin marker from 0" to 0.5":

@@ -400,6 +400,18 @@ pub unsafe extern "C" fn wt_type(session: *mut WtSession, text: *const c_char) {
     }
 }
 
+/// Tells that a dialog opens or another window comes in front: what is typed after it is another step
+/// for Undo. `wt_saved` does the same.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_end_typing(session: *mut WtSession) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.end_typing();
+    }
+}
+
 /// Tells that the Tab key is held from now on (after "Tab" through [`wt_key`]), or with 0 that it is
 /// let go or the window loses the keyboard. The first character typed while it is held fills that
 /// tab's room, a leader, and each further one that of a tab more.
@@ -1897,6 +1909,7 @@ pub unsafe extern "C" fn wt_changed(session: *mut WtSession) -> bool {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_saved(session: *mut WtSession) {
     if let Some(WtSession(s, _, saved, kept)) = unsafe { session.as_mut() } {
+        s.end_typing();
         let before = std::mem::replace(saved, s.document());
         let at = kept.saved.unwrap_or(Selection::caret(Position::new(0, 0)));
         *kept = Kept { saved: Some(s.main_place()), backup: Some((before, at)) };

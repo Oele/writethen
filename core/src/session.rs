@@ -66,16 +66,18 @@ pub enum ViewKind {
 }
 
 /// What waits for an alert's OK.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Pending {
     /// Delete (forward or not) with the selection as it is.
     Delete { forward: bool },
     /// Type this over the selection (E5 typeover, retover).
     Type(char),
+    /// The same for a page number, a date or a soft hyphen (untested: as typing).
+    Insert(String),
     /// Put a page or column break in its place (untested: as Return).
     Break(Break),
-    /// Remove the table before this paragraph (T3c delrow, delcol).
-    DeleteTable(usize),
+    /// Remove the table before this paragraph (T3c delrow, delcol), with the step's name.
+    DeleteTable(usize, &'static str),
 }
 
 /// The alert that deleting a marker brings (V3).
@@ -163,6 +165,10 @@ pub struct Session<M: Metrics> {
     /// What Copy Font-Size-Style (⌘3) and Copy Ruler (⌘1) took.
     copied_chars: Option<CharFormat>,
     copied_ruler: Option<ParaFormat>,
+    /// The selection the last ⇧⌘L, C, R or J left: another one goes on with its step.
+    aligned: Option<Selection>,
+    /// The step for the next change of the ruler has begun already.
+    ruler_step: bool,
     /// How far the window is scrolled: the page view's y at the window's top.
     pub scroll: f64,
     /// How much of the page view the window shows: the pages' headers, footers and notes are
@@ -427,8 +433,10 @@ struct Snapshot {
     main: (Selection, Part, f64),
     /// For a step that changes the styles: them, and how high they make the header and the footer.
     styles: Option<(StyleSheet, [Twips; 2])>,
-    /// For a step that changes Page Setup too: Revert does.
+    /// For a step that changes Page Setup too: it does, and Revert.
     setup: Option<(Paper, Numbering)>,
+    /// For Copy, a step too (US1 ncopy), and Cut: what was on the clipboard.
+    clipboard: Option<Option<Clip>>,
 }
 
 /// What the lines of a paragraph depend on besides the paragraph and the width.
@@ -548,6 +556,8 @@ impl<M: Metrics> Session<M> {
             clipboard: None,
             copied_chars: None,
             copied_ruler: None,
+            aligned: None,
+            ruler_step: false,
             scroll: opening_scroll(&paper),
             window_height: WINDOW_HEIGHT,
             laid: Default::default(),
@@ -598,8 +608,8 @@ impl<M: Metrics> Session<M> {
     /// OK in File ▸ Page Setup. False, with nothing changed, for a Page Wrap Factor that WriteNow
     /// refuses (P9: 6 to 64 points are taken) or a Ruler Reduction (D3 clean: 25 to 400). A narrower column brings an alert (P8, P12).
     /// Turning Set Header/Footer Height off gives header and footer the room a new document has,
-    /// or what they need (P17 unsethf; with more in them than that, assumed). What WriteNow's
-    /// Undo does with it is not known: here it is no step.
+    /// or what they need (P17 unsethf; with more in them than that, assumed). It is a step for Undo
+    /// (US1 nsetup, US4).
     pub fn set_page_setup(&mut self, mut setup: PageSetup) -> bool {
         let wrap = setup.paper.wrap.as_points();
         // One the document came with may stay.
@@ -612,6 +622,10 @@ impl<M: Metrics> Session<M> {
         }
         setup.paper.columns = setup.paper.columns.max(1);
         let before = self.paper;
+        self.begin_styles("Page Setup");
+        if let Some(step) = &mut self.undo {
+            step.other.setup = Some((self.paper, self.rest.numbering));
+        }
         if !setup.paper.fixed_bands {
             (setup.paper.header, setup.paper.footer) = if before.fixed_bands {
                 (Paper::LETTER.header, Paper::LETTER.footer)
@@ -643,8 +657,7 @@ impl<M: Metrics> Session<M> {
         true
     }
 
-    /// Another Ruler Reduction: every ruler goes along, the styles' too (D3 again, mixed). The step to
-    /// undo, whose rulers would not fit any more, is dropped (what WriteNow does is not known).
+    /// Another Ruler Reduction: every ruler goes along, the styles' too (D3 again, mixed).
     fn reduce_rulers(&mut self, from: u16, to: u16) {
         for n in 1..=u8::MAX {
             if let Some(para) = self.rest.styles.get_mut(n).and_then(|s| s.para.as_mut()) {
@@ -657,7 +670,7 @@ impl<M: Metrics> Session<M> {
         if let Some(copied) = &mut self.copied_ruler {
             crate::ruler::reduce(copied, from, to);
         }
-        (self.undo, self.ruler, self.typing_open) = (None, None, false);
+        self.ruler = None;
     }
 
     /// The marks on the ruler.
@@ -987,6 +1000,7 @@ impl<M: Metrics> Session<M> {
             main: (self.main_selection, self.main_part, self.main_scroll),
             styles: None,
             setup: None,
+            clipboard: None,
         }
     }
 
@@ -1022,11 +1036,13 @@ impl<M: Metrics> Session<M> {
         }
     }
 
-    /// Starts a Typing step unless the last step is one that typing may still continue.
+    /// Starts a Typing step unless the last step is one that typing may still continue: Typing, or a
+    /// soft hyphen, page number or break just put in, which becomes part of it (US1 bhyphen, bpagenum,
+    /// bbreak).
     fn begin_typing(&mut self) {
-        let open = self.typing_open && self.undo.as_ref().is_some_and(|u| u.name == "Typing" && !u.undone);
-        if !open {
-            self.begin("Typing");
+        match &mut self.undo {
+            Some(step) if self.typing_open && !step.undone => step.name = "Typing",
+            _ => self.begin("Typing"),
         }
         self.note_needs();
     }
@@ -1035,6 +1051,20 @@ impl<M: Metrics> Session<M> {
     /// which rows may shrink.
     fn note_needs(&mut self) {
         self.needs = self.edit_table(|t, m| crate::table::needs(t, m)).unwrap_or_default();
+    }
+
+    /// What is typed next is a step of its own. Saving, a dialog, also when it is cancelled, and
+    /// another window in front do that (US1 bsave, bcount, bsetup, bclip); what the shell does of
+    /// these it has to tell.
+    pub fn end_typing(&mut self) {
+        self.typing_open = false;
+    }
+
+    /// Gives the step of what was just typed another name; typing goes on with it.
+    fn name_typed(&mut self, name: &'static str) {
+        if let Some(step) = self.undo.as_mut().filter(|_| self.typing_open) {
+            step.name = name;
+        }
     }
 
     /// What the first item of the Edit menu says.
@@ -1056,6 +1086,7 @@ impl<M: Metrics> Session<M> {
         let bands = [self.paper.header, self.paper.footer];
         now.styles = step.other.styles.is_some().then(|| (self.rest.styles.clone(), bands));
         now.setup = step.other.setup.is_some().then_some((self.paper, self.rest.numbering));
+        now.clipboard = step.other.clipboard.is_some().then(|| self.clipboard.clone());
         let then = std::mem::replace(&mut step.other, now);
         step.undone = !step.undone;
         std::mem::swap(&mut self.scroll, &mut step.scroll);
@@ -1071,7 +1102,13 @@ impl<M: Metrics> Session<M> {
         self.view_kind = then.view;
         (self.main_selection, self.main_part, self.main_scroll) = then.main;
         if let Some((paper, numbering)) = then.setup {
+            if let Some(copied) = &mut self.copied_ruler {
+                crate::ruler::reduce(copied, self.paper.ruler, paper.ruler);
+            }
             (self.paper, self.metrics.fractional, self.rest.numbering) = (paper, paper.fractional, numbering);
+        }
+        if let Some(clipboard) = then.clipboard {
+            self.clipboard = clipboard;
         }
         self.ruler = None; // R2 undotwo
         self.clicked = None;
@@ -1301,42 +1338,60 @@ impl<M: Metrics> Session<M> {
         });
     }
 
-    /// ⌘C.
+    /// ⌘C: a step, which Undo takes back with the clipboard as it was (US1 ncopy, US4 copytwo).
+    /// With nothing selected it does nothing (US1 bcopy).
     pub fn copy(&mut self) {
-        if let Some(cells) = self.selected_cells() {
-            self.clipboard = Some(cells);
-        } else if !self.selection.is_empty() {
-            self.clipboard = Some(self.selected());
+        let copied = self.selected_cells().or_else(|| (!self.selection.is_empty()).then(|| self.selected()));
+        if let Some(copied) = copied {
+            self.begin("Copy");
+            self.put_on_clipboard(copied);
         }
     }
 
-    /// Edit ▸ Clear: as Delete, but several chosen cells stay chosen (T12 clear, delete). (Its
-    /// name in Undo is assumed.)
+    /// A step has started that Undo is to take back with the clipboard as it was: Copy, Cut.
+    fn put_on_clipboard(&mut self, clip: Clip) {
+        let before = self.clipboard.replace(clip);
+        if let Some(step) = &mut self.undo {
+            step.other.clipboard = Some(before);
+        }
+    }
+
+    /// Edit ▸ Clear: Cut without the clipboard, a step of its own (US1 nclear, jclear). Several chosen
+    /// cells stay chosen (T12 clear).
     pub fn clear(&mut self) {
         if self.chosen_cells() > 1 {
             self.begin("Clear");
             self.clear_cells();
+            self.needs.clear(); // The rows stay as high as they were (US2 undoclear, cut).
             self.finish();
         } else if !self.selection.is_empty() {
-            let _ = self.key("BackSpace");
+            self.begin("Clear");
+            self.cut_text();
         }
     }
 
-    /// ⌘X.
+    /// ⌘X. Undo brings back what was on the clipboard too (US4 copycut).
     pub fn cut(&mut self) {
         // Several cells are emptied and stay chosen (T5 cellcut).
         if let Some(cells) = self.selected_cells() {
-            self.clipboard = Some(cells);
             self.begin("Cut");
+            self.put_on_clipboard(cells);
             self.clear_cells();
+            self.needs.clear(); // The rows stay as high as they were (US2 undoclear, cut).
             self.finish();
             return;
         }
         if self.selection.is_empty() {
             return;
         }
-        self.clipboard = Some(self.selected());
+        let selected = self.selected();
         self.begin("Cut");
+        self.put_on_clipboard(selected);
+        self.cut_text();
+    }
+
+    /// The selected text goes, with a space where it is words.
+    fn cut_text(&mut self) {
         self.take_space();
         self.delete_selected();
         self.caret(self.selection.start());
@@ -1425,8 +1480,9 @@ impl<M: Metrics> Session<M> {
         // Outline twice gave plain text again (E3 "outline2").
         self.change_chars("Style Change", move |metrics, f| match command {
             StyleCommand::Plain => {
-                let CharFormat { font, size, color, .. } = f.clone();
-                *f = CharFormat { font, size, color, ..CharFormat::default() };
+                // The text stays in its character style (US3 plain).
+                let CharFormat { font, size, color, style, .. } = f.clone();
+                *f = CharFormat { font, size, color, style, ..CharFormat::default() };
             }
             StyleCommand::Bold => f.bold = !first.bold,
             StyleCommand::Italic => f.italic = !first.italic,
@@ -1495,6 +1551,7 @@ impl<M: Metrics> Session<M> {
     /// one typing would use.
     pub fn copy_chars(&mut self) {
         self.copied_chars = Some(self.typing_format_for_selection());
+        self.end_typing(); // US1 bcopyfss
     }
 
     /// Custom ▸ Paste Font-Size-Style (⌘4): the copied font, size and styles on the selection,
@@ -1735,7 +1792,7 @@ impl<M: Metrics> Session<M> {
         self.style_dialog = Some(StyleDialog {
             kind: StyleKind::Character,
             name,
-            all: false,
+            all: true, // US3 takenchar, kindchar
             editing: None,
             affects: Some((style::ALL_CHAR, 0)),
             chars,
@@ -2150,7 +2207,10 @@ impl<M: Metrics> Session<M> {
         }
         let sheet = doc.styles.clone();
         change(&mut doc.body, style::BODY, &sheet);
-        for t in doc.body.paragraphs.iter_mut().filter_map(|p| p.table_before.as_deref_mut()) {
+        // A table pasted into a header, a footer or a note is there too.
+        let others = doc.headers.iter_mut().chain(&mut doc.footers).chain(&mut doc.footnotes);
+        let paragraphs = std::iter::once(&mut doc.body).chain(others).flat_map(|s| &mut s.paragraphs);
+        for t in paragraphs.filter_map(|p| p.table_before.as_deref_mut()) {
             t.cells.iter_mut().for_each(|c| change(&mut c.story, style::TABLE, &sheet));
             // The rows grow with the text (ST9 body18) but do not shrink (ST9 bodyless).
             crate::table::refit(t, &self.metrics, &[]);
@@ -2261,24 +2321,26 @@ impl<M: Metrics> Session<M> {
     }
 
     /// Custom ▸ Import Styles… from a document with the style sheet `source` (ST4, ST4b). Each
-    /// of its styles takes a new number at the end of the table: a style whose name the
-    /// document already has gives that style its definition and leaves its own number unused
-    /// (ST4b importclash: "Imported" of 14 points became the imported 18 points, and the text
-    /// in it followed; WriteNow's own styles too, alike or not); the others are added, before
-    /// the unused numbers (ST4 import: Character Style-1 and Imported, then seven unused). The
-    /// order of the added ones is taken as their names' (one document: Character Style-1
-    /// before Imported, the reverse of the source's).
+    /// of its styles takes a new number at the end of the table: a style whose name a style of the
+    /// same kind in the document already has gives that style its definition and leaves its own
+    /// number unused (ST4b importclash: "Imported" of 14 points became the imported 18 points, and
+    /// the text in it followed; WriteNow's own styles too, alike or not); the others are added,
+    /// also beside one of the other kind with their name (US3 kindpara, kindchar), before the
+    /// unused numbers, the source's last first (US3 order; ST4 import: Character Style-1 and
+    /// Imported, then seven unused).
     pub fn import_styles(&mut self, source: &StyleSheet) {
         let old = self.rest.styles.clone();
-        let named = |sheet: &StyleSheet, name: &str| {
-            sheet.numbers().find(|&n| sheet.get(n).is_some_and(|s| s.name == name))
+        let named = |sheet: &StyleSheet, like: &Style| {
+            sheet
+                .numbers()
+                .find(|&n| sheet.get(n).is_some_and(|s| s.name == like.name && s.kind == like.kind))
         };
         self.begin_styles("Import Styles");
         let mut merged = 0;
         let mut added: Vec<(u8, Style)> = Vec::new();
         for n in source.numbers() {
             let Some(s) = source.get(n) else { continue };
-            match named(&old, &s.name) {
+            match named(&old, s) {
                 Some(here) => {
                     merged += 1;
                     if let Some(t) = self.rest.styles.get_mut(here) {
@@ -2290,14 +2352,14 @@ impl<M: Metrics> Session<M> {
                 None => added.push((n, s.clone())),
             }
         }
-        added.sort_by(|a, b| a.1.name.cmp(&b.1.name));
+        added.reverse();
         // Numbers in the source become numbers here: by name.
         let first = self.rest.styles.0.len() as u8 + 1;
         let number_of = |n: u8, sheet: &StyleSheet| -> u8 {
             if let Some(i) = added.iter().position(|(m, _)| *m == n) {
                 return first + i as u8;
             }
-            source.get(n).and_then(|s| named(sheet, &s.name)).unwrap_or(0)
+            source.get(n).and_then(|s| named(sheet, s)).unwrap_or(0)
         };
         let mapped: Vec<Style> = added
             .iter()
@@ -2512,6 +2574,7 @@ impl<M: Metrics> Session<M> {
     /// Custom ▸ Copy Ruler (⌘1): the ruler of the paragraph where the selection starts.
     pub fn copy_ruler(&mut self) {
         self.copied_ruler = Some(self.story.paragraphs[self.selection.start().paragraph].format.clone());
+        self.end_typing(); // US1 bcopyruler
     }
 
     /// Custom ▸ Paste Ruler (⌘2): the copied ruler on every paragraph the selection touches, as
@@ -2674,6 +2737,24 @@ impl<M: Metrics> Session<M> {
         (paragraph.format.left_margin.as_points() + f64::from(cell) + crate::table::INSET, width)
     }
 
+    /// ⇧⌘L, ⇧⌘C, ⇧⌘R and ⇧⌘J, which only WriteNow's help tells of: another alignment for the
+    /// paragraphs the selection touches, which are selected first. More of them in a row are one
+    /// step for Undo, which leaves the paragraphs selected (US1 ncenter, ncenterright; US4 align…).
+    fn align_by_key(&mut self, alignment: Alignment) {
+        let open = self.aligned == Some(self.selection)
+            && self.undo.as_ref().is_some_and(|u| u.name == "Ruler Change" && !u.undone);
+        if !open {
+            if self.chosen_cells() < 2 {
+                self.select_paragraphs(self.ruler_paragraphs());
+            }
+            self.begin("Ruler Change");
+        }
+        self.ruler_step = true;
+        self.change_ruler(crate::ruler::Change::Align(alignment), crate::ruler::DragKey::None);
+        self.ruler_step = false;
+        self.aligned = Some(self.selection);
+    }
+
     /// Changes the ruler of the paragraphs the selection touches, or of all in the chosen cells
     /// (T12 center, left150). What changes while WriteNow's ruler is active is one step to undo
     /// (R2 undo, undotwo); for a shell that draws its own ruler each change is one.
@@ -2696,7 +2777,7 @@ impl<M: Metrics> Session<M> {
         }
         let open =
             self.ruler.is_some() && self.undo.as_ref().is_some_and(|u| u.name == "Ruler Change" && !u.undone);
-        if !open {
+        if !open && !self.ruler_step {
             self.begin("Ruler Change");
         }
         if self.chosen_cells() > 1 {
@@ -3110,10 +3191,10 @@ impl<M: Metrics> Session<M> {
 
     /// Removes the table before paragraph `p`; the insertion point goes to the start of that
     /// paragraph (T3c delrow: the document then empty).
-    fn delete_table(&mut self, p: usize) {
+    fn delete_table(&mut self, p: usize, name: &'static str) {
+        self.begin(name); // US2 undowhole: Undo chooses the cells again
         self.retarget(Part::Body);
         self.caret(Position::new(p, 0));
-        self.begin("Clear");
         if let Some(table) = self.story.paragraphs[p].table_before.take() {
             // The notes of its cells go with it (T6 row).
             let first = self.story.marks_before(p, None);
@@ -3215,13 +3296,21 @@ impl<M: Metrics> Session<M> {
             }
             3 | 4 if crate::table::removal_takes_all(table, tool == 3) => {
                 self.alert = Some(TABLE_DELETE_ALL.to_owned());
-                self.pending = Some(Pending::DeleteTable(p));
+                self.pending =
+                    Some(Pending::DeleteTable(p, if tool == 3 { "Delete Column" } else { "Delete Row" }));
             }
             3 | 4 => {
                 self.begin(if tool == 3 { "Delete Column" } else { "Delete Row" });
-                self.restructure(|t, _| {
-                    if tool == 3 { crate::table::remove_columns(t) } else { crate::table::remove_rows(t) }
+                let mut needs = Vec::new();
+                self.restructure(|t, m| {
+                    if tool == 3 {
+                        needs = crate::table::needs_beside(t, m);
+                        crate::table::remove_columns(t);
+                    } else {
+                        crate::table::remove_rows(t);
+                    }
                 });
+                self.needs = needs;
                 // The first cell's text is selected (T3 tool3, tool4; T14 delrow).
                 self.choose_cell();
                 self.select_cell_text();
@@ -3598,11 +3687,12 @@ impl<M: Metrics> Session<M> {
     }
 
     fn type_break(&mut self, kind: Break) {
+        self.end_typing();
         self.insert_typed("\r");
         let p = self.selection.start().paragraph;
         self.story.paragraphs[p].break_before = kind;
         self.finish();
-        self.typing_open = false;
+        self.name_typed(if kind == Break::Page { "Page Break" } else { "Column Break" }); // US1 npage, ncolumn
     }
 
     /// Format ▸ Keep on Same Page (⇧⌘K) or, with `keep` false, Allow to Cross Page (⇧⌘A), in
@@ -3624,9 +3714,29 @@ impl<M: Metrics> Session<M> {
         self.finish();
     }
 
-    /// Format ▸ Insert Page # and Insert Soft Hyphen (⌘-): the character typed in (MK1).
+    /// Format ▸ Insert Page # and Insert Soft Hyphen (⌘-): the character typed in (MK1), a step of
+    /// its own (US1 nhyphen, npagenum, bhyphen).
     pub fn insert_special(&mut self, c: char) {
-        self.type_text(&c.to_string());
+        self.insert_text(c.to_string());
+    }
+
+    /// What a command of the Format menu types.
+    fn insert_text(&mut self, text: String) {
+        self.end_typing();
+        self.type_text(&text);
+        if matches!(self.pending, Some(Pending::Type(_))) {
+            self.pending = Some(Pending::Insert(text));
+            return;
+        }
+        self.name_inserted(&text);
+    }
+
+    fn name_inserted(&mut self, text: &str) {
+        self.name_typed(if text.starts_with(special::SOFT_HYPHEN) { "Soft Hyphen" } else { "Insert" });
+        // What is typed after a date or time, which a dialog put in, is another step (US1 jdate).
+        if !text.starts_with([special::SOFT_HYPHEN, special::PAGE_NUMBER]) {
+            self.end_typing();
+        }
     }
 
     /// Format ▸ Insert Date/Time…: opens its dialog with the choices made last time (MK1).
@@ -3645,7 +3755,7 @@ impl<M: Metrics> Session<M> {
             (false, true) => special::DATE.to_string(),
             (true, true) => special::TIME.to_string(),
         };
-        self.type_text(&text);
+        self.insert_text(text);
     }
 
     /// A click in the Insert Date/Time… dialog (D1, MK1): the radio buttons Date (y 186), Time
@@ -4728,8 +4838,12 @@ impl<M: Metrics> Session<M> {
                     match self.pending.take() {
                         Some(Pending::Delete { forward }) => self.delete(forward),
                         Some(Pending::Type(c)) => self.insert_typed(c.encode_utf8(&mut [0; 4])),
+                        Some(Pending::Insert(text)) => {
+                            self.insert_typed(&text);
+                            self.name_inserted(&text);
+                        }
                         Some(Pending::Break(kind)) => self.type_break(kind),
-                        Some(Pending::DeleteTable(p)) => self.delete_table(p),
+                        Some(Pending::DeleteTable(p, name)) => self.delete_table(p, name),
                         None => {}
                     }
                 }
@@ -4956,6 +5070,10 @@ impl<M: Metrics> Session<M> {
             ("k", true, false, true) => self.keep_on_page(true),
             ("a", true, false, true) => self.keep_on_page(false),
             ("minus", true, false, false) => self.insert_special(special::SOFT_HYPHEN),
+            ("l", true, false, true) => self.align_by_key(Alignment::Left),
+            ("c", true, false, true) => self.align_by_key(Alignment::Center),
+            ("r", true, false, true) => self.align_by_key(Alignment::Right),
+            ("j", true, false, true) => self.align_by_key(Alignment::Justify),
             // ⌘. with nothing to cancel does nothing (ES2 cancel).
             ("period", true, false, false) => {}
             ("z", true, false, false) => self.undo(),
@@ -5312,11 +5430,12 @@ impl<M: Metrics> Session<M> {
     /// Shift-click, or where a drag is, in the text's coordinates (see `click_text`).
     pub fn extend_text(&mut self, x: f64, y: f64) {
         let layout = self.layout();
-        // After typing, keys or Undo the last click's place no longer counts: the selection
-        // grows from where it now begins (untested).
+        // After typing, keys or a command the last click's place no longer counts, but its unit does:
+        // the selection there is now grows by words after a double click, by paragraphs after a
+        // triple one (US1 s…, sixteen variants).
         if self.clicked != Some(self.selection) {
-            let at = self.selection.anchor;
-            self.click = Click { unit: Unit::Char, from: at, to: at };
+            self.click =
+                Click { unit: self.click.unit, from: self.selection.start(), to: self.selection.end() };
         }
         let (selection, mark) = navigate::extend(&self.story, &layout, &self.click, x, y);
         self.selection = selection;
@@ -5525,7 +5644,7 @@ impl<M: Metrics> Session<M> {
                 _ => return Err(unknown()),
             },
             // Edit ▸ Clear (T12 clear).
-            90 if y == 107 => self.clear(),
+            90 | 91 if y == 107 => self.clear(),
             135 | 139 => match y {
                 91 => self.open_table_dialog(),
                 107 => self.table_to_text(),
@@ -6039,6 +6158,31 @@ mod tests {
         }
     }
 
+    /// Copy, Clear and the alignment's keys are steps; Undo gives the clipboard back as well; a dialog
+    /// ends a Typing step (US1, US4).
+    #[test]
+    fn steps_of_undo() {
+        let mut s = Session::new(ScreenMetrics::default());
+        let keys =
+            |s: &mut Session<ScreenMetrics>, keys: &[&str]| keys.iter().for_each(|k| s.key(k).unwrap());
+        s.type_text("Alpha");
+        s.end_typing();
+        s.type_text(" bravo");
+        keys(&mut s, &["alt+z"]);
+        assert_eq!(s.document().body.text(), "Alpha");
+        keys(&mut s, &["alt+z", "alt+a", "alt+c"]);
+        assert_eq!(s.undo_item(), "Undo Copy");
+        keys(&mut s, &["shift+super+Left", "alt+c", "alt+z"]);
+        assert_eq!(s.clipboard_text().as_deref(), Some("Alpha bravo"));
+        s.clear();
+        assert_eq!(s.undo_item(), "Undo Clear");
+        keys(&mut s, &["alt+z", "alt+shift+c", "alt+shift+r"]);
+        assert_eq!(s.document().body.paragraphs[0].format.alignment, Alignment::Right);
+        keys(&mut s, &["alt+z"]);
+        assert_eq!(s.document().body.paragraphs[0].format.alignment, Alignment::Left);
+        assert_eq!(s.undo_item(), "Redo Ruler Change");
+    }
+
     /// F5 and on apply the style that has them, and open it with Option; another style cannot get
     /// the same key (ST12).
     #[test]
@@ -6268,8 +6412,9 @@ mod tests {
     }
 
     /// Replays E5's logs (typing, cutting and pasting over text with footnotes and headers), T6's
-    /// (footnotes in a table's cells) and E11's (Undo from another story or view) and compares every story of the document with the one
-    /// WriteNow saved: text, formats, rulers.
+    /// (footnotes in a table's cells), E11's (Undo from another story or view) and US2's (the notes of
+    /// cells that go, and Undo) and compares every story of the document with the one WriteNow saved:
+    /// text, formats, rulers.
     #[test]
     fn lab_replay_notes() {
         let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
@@ -6277,7 +6422,7 @@ mod tests {
         let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
         let metrics = ScreenMetrics::parse(&metrics);
         let mut paths: Vec<_> = Vec::new();
-        for experiment in ["E5", "T6", "E11"] {
+        for experiment in ["E5", "T6", "E11", "US2"] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             paths.extend(entries.flatten().map(|e| e.path()));
         }
@@ -6304,7 +6449,7 @@ mod tests {
             for w in &mut want.body.paragraphs {
                 // The paragraph after a removed table was left with Keep on Same Page set: not
                 // copied (docs/deviations.md).
-                if name == "row" {
+                if matches!(&*name, "row" | "whole" | "totext" | "across") {
                     w.keep = false;
                 }
             }
@@ -6360,6 +6505,148 @@ mod tests {
             }
             seen += 1;
         }
+        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// Replays a log with the dialogs that are the shell's, Page Setup, Count… and Preferences…, and
+    /// gives what the Edit menu's first item says before and after each ⌘Z.
+    fn replay_with_dialogs<M: Metrics>(session: &mut Session<M>, log: &str) -> Result<Vec<String>, String> {
+        let mut items = Vec::new();
+        let mut setup: Option<(PageSetup, &str)> = None;
+        let mut other = false; // another dialog
+        for line in log.lines() {
+            let (command, args) = line.split_once('\t').unwrap_or((line, ""));
+            if let Some((new, field)) = &mut setup {
+                let paper = &mut new.paper;
+                let inches = |args: &str| Twips((args.parse::<f64>().unwrap() * 1440.0).round() as i32);
+                match (command, args, *field) {
+                    ("click", "427 159", _) => std::mem::swap(&mut paper.width, &mut paper.height),
+                    ("click", "165 264", _) => paper.fixed_bands = !paper.fixed_bands,
+                    ("click", "264 286", _) => *field = "header",
+                    ("click", "528 310", _) => *field = "ruler",
+                    ("key", "BackSpace", _) => {}
+                    ("type", _, "header") => paper.header = inches(args),
+                    ("type", _, "ruler") => paper.ruler = args.parse().unwrap(),
+                    ("click", "603 44", _) => {
+                        assert!(session.set_page_setup(*new), "{line}");
+                        setup = None;
+                    }
+                    ("key", "alt+period", _) => setup = None,
+                    _ => return Err(format!("{line} in Page Setup")),
+                }
+                continue;
+            }
+            if other {
+                other = !matches!(args, "Return" | "alt+period");
+                continue;
+            }
+            match (command, args) {
+                ("key", "alt+shift+u") => {
+                    session.end_typing();
+                    setup = Some((session.page_setup(), ""));
+                }
+                ("menu", "91 9 150 219" | "53 9 80 283") => {
+                    session.end_typing();
+                    other = true;
+                }
+                // Show Clipboard, closed by ⌘W; Save As; another document.
+                ("menu", "91 9 150 267") | ("elsewhere", _) => session.end_typing(),
+                // Find, Insert Date/Time…: the keyboard is the dialog's.
+                ("key", "alt+f") | ("menu", "135 9 180 155") => {
+                    session.end_typing();
+                    session.apply(line)?;
+                }
+                ("key", "alt+w") if !session.find.front => {}
+                ("key", "alt+z") => {
+                    items.push(session.undo_item());
+                    session.apply(line)?;
+                    items.push(session.undo_item());
+                }
+                _ => session.apply(line)?,
+            }
+        }
+        Ok(items)
+    }
+
+    /// US1 and US4: the text after each command, ⌘Z and "#", and what the Edit menu says before ⌘Z
+    /// (read in the pictures).
+    #[test]
+    fn lab_undo_steps() {
+        const NAMES: [(&str, &[&str]); 18] = [
+            ("Allow to Cross Page", &["nallow"]),
+            ("Clear", &["nclear"]),
+            ("Column Break", &["ncolumn"]),
+            ("Copy", &["ncopy", "copymove", "copyredo", "copytwo", "copywindow"]),
+            ("Cut", &["copycut"]),
+            ("Insert", &["ndate", "nfooter", "npagenum"]),
+            ("Insert Table", &["ntable"]),
+            ("Keep on Same Page", &["nkeep"]),
+            ("Page Break", &["npage"]),
+            ("Page Setup", &["nsetup", "setupbands", "setupredo"]),
+            ("Ruler Change", &["ncenter", "ncenterright"]),
+            ("Size Change", &["nlarger2"]),
+            ("Soft Hyphen", &["nhyphen", "jhyphen1", "jhyphen2"]),
+            ("Style Change", &["nbold2", "nraise2"]),
+            ("Typing", &["ndelstart", "nnothing", "nselall", "nsetuptyping", "sundo", "aligntyped"]),
+            ("Typing", &["jbackhyphen", "jbold", "jcenter", "jclear", "jcolumn", "jcopy", "jcut", "jdate"]),
+            ("Typing", &["jkeep", "jnote", "jpaste", "copytyped", "finder"]),
+            // Where WriteThen differs (docs/deviations.md): WriteNow can undo nothing after Save, Copy
+            // Ruler and typing in another document. Its ruler takes the first key typed after ⌘R.
+            ("", &["saveundo", "copyrulers", "nother", "bruler", "setupruler"]),
+        ];
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let (mut seen, mut failures) = (0, Vec::new());
+        for experiment in ["US1", "US4"] {
+            let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
+            let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
+            paths.sort();
+            for path in paths.iter().filter(|p| p.extension().is_some_and(|e| e == "log")) {
+                let variant = path.file_stem().unwrap().to_string_lossy();
+                let name = format!("{experiment} {variant}");
+                let known = NAMES.iter().find(|(_, variants)| variants.contains(&&*variant)).map(|n| n.0);
+                let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
+                if known == Some("") {
+                    continue;
+                }
+                let want = crate::wn::read(&data).unwrap();
+                let mut session = Session::new(&metrics);
+                session.clock = crate::clock::Clock { year: 2026, month: 12, day: 24, hour: 2, minute: 30 };
+                let mut log = std::fs::read_to_string(path).unwrap();
+                if matches!(&*variant, "bsave" | "bwindow") {
+                    log = log.replacen('\n', "\nelsewhere\n", 1); // Not in the log.
+                }
+                seen += 1;
+                let items = match replay_with_dialogs(&mut session, &log) {
+                    Ok(items) => items,
+                    Err(e) => {
+                        failures.push(format!("{name}: {e}"));
+                        continue;
+                    }
+                };
+                // WriteNow saves a header and footer without text for each kind of page.
+                let texts = |d: &Document| {
+                    let others = d.footnotes.iter().chain(&d.headers).chain(&d.footers).map(|s| s.text());
+                    let others: Vec<_> = others.filter(|t| !t.trim_matches('\r').is_empty()).collect();
+                    let rulers: Vec<_> = d.body.paragraphs.iter().map(|p| p.format.clone()).collect();
+                    // Not what the printer can reach, which its driver tells.
+                    (d.body.text(), others, rulers, Paper { reach: Paper::LETTER.reach, ..d.paper })
+                };
+                let (got, want) = (texts(&session.document()), texts(&want));
+                if got != want {
+                    failures.push(format!("{name}: {items:?}\n  WriteNow {want:?}\n  ours     {got:?}"));
+                }
+                // Those that begin with b were made to see where the typing before ⌘Z starts.
+                let step = known.unwrap_or("Typing");
+                let first = [format!("Undo {step}"), format!("Redo {step}")];
+                if !items.is_empty() && items[..2] != first {
+                    failures.push(format!("{name}: {items:?} instead of {first:?}"));
+                }
+            }
+        }
+        eprintln!("replayed {seen} US1 and US4 logs");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
@@ -6478,15 +6765,16 @@ mod tests {
         let mut seen = 0;
         for experiment in [
             "ST1", "ST2", "CS1", "ES1", "ES2", "ES3", "ES4", "ST4", "ST4b", "ST4c", "ST5", "ST7", "ST8",
-            "ST10", "ST12", "M3", "D2", "K6", "PR1",
+            "ST10", "ST12", "M3", "D2", "K6", "PR1", "US3",
         ] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
             paths.sort();
             for path in paths.iter().filter(|p| p.extension().is_some_and(|e| e == "log")) {
                 let name = format!("{experiment} {}", path.file_stem().unwrap().to_string_lossy());
-                // Import Styles… reads another document: not replayed.
-                if name.contains("import") {
+                // Import Styles… reads another document: see `lab_import_styles`.
+                let of_import = ["US3 redo", "US3 order", "US3 kindpara", "US3 kindchar"];
+                if name.contains("import") || of_import.contains(&&*name) {
                     continue;
                 }
                 let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
@@ -6578,7 +6866,7 @@ mod tests {
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
-    /// ST4 import and ST4b importclash: the log from "Alpha" on (the source document's steps
+    /// ST4 import, ST4b importclash and US3's five, with Undo: the log from "Alpha" on (the source document's steps
     /// before it), then Import Styles… from the source WriteNow saved; the text's formats and
     /// the style sheet as WriteNow saved the document (the tails' left-over bytes aside).
     #[test]
@@ -6588,12 +6876,20 @@ mod tests {
         let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
         let metrics = ScreenMetrics::parse(&metrics);
         let mut seen = 0;
-        for (experiment, name) in [("ST4", "import"), ("ST4b", "importclash")] {
+        for (experiment, name, source) in [
+            ("ST4", "import", "source"),
+            ("ST4b", "importclash", "source"),
+            ("US3", "import", "import-source"),
+            ("US3", "redo", "redo-source"),
+            ("US3", "order", "order-source"),
+            ("US3", "kindpara", "kindpara-source"),
+            ("US3", "kindchar", "kindchar-source"),
+        ] {
             let dir = lab.join("docs").join(experiment);
             let (Ok(log), Ok(want), Ok(source)) = (
                 std::fs::read_to_string(dir.join(format!("{name}.log"))),
                 std::fs::read(dir.join(format!("{name}.wn"))),
-                std::fs::read(dir.join("source.wn")),
+                std::fs::read(dir.join(format!("{source}.wn"))),
             ) else {
                 continue;
             };
@@ -6606,6 +6902,8 @@ mod tests {
             lines[from..import].iter().try_for_each(|line| session.apply(line)).unwrap();
             // What follows is the dialog's way to the source document.
             session.import_styles(&source.styles);
+            assert_eq!(session.undo_item(), "Undo Import Styles"); // US3 import-menu
+            lines[import..].iter().filter(|l| **l == "key\talt+z").for_each(|_| session.undo());
             let got = session.document();
             let formats = |story: &Story| -> Vec<(ParaFormat, Vec<CharFormat>)> {
                 story

@@ -51,7 +51,9 @@ They act on the chosen cells: the one with the insertion point, or those a drag 
 | 8 | a palette | a pop-up of the Color palette's 88 swatches, 8 across and 11 down, in the same order (from x 480 to 564, y 260 to 366; each 8 pixels square inside 1-pixel lines, column k's middle at x 490 + 9k and row r's at y 270 + 9r); the colour fills the chosen cells: the first swatch of the second row filled the four cells a drag from A1 to B2 chose (T3e fill4) dark red (0x4444, 0, 0), saved as a new colour, index 8, in the cells' and the table record's fill | Set Cell Background |
 | 9 | a grid | on release, the Borders dialog (below) | Set Cell Border |
 
-Tool 4 with all rows spanned and tool 3 with all columns give the alert "This operation will delete the entire table, because an entire row or column is selected." (Cancel, OK); its OK removes the table (T3c delrow, delcol, T14 colcancel). One whole row of three goes without it (T14 rowcancel). Undo brings the table back as it was (T5 undoadd to undohalf); the cell chosen is then the one saved as chosen in the file opened (T10 undo, T4c undo).
+Tool 4 with all rows spanned and tool 3 with all columns give the alert "This operation will delete the entire table, because an entire row or column is selected." (Cancel, OK); its OK removes the table (T3c delrow, delcol, T14 colcancel). One whole row of three goes without it (T14 rowcancel). Undo brings the table back as it was (T5 undoadd to undohalf); the cell chosen is then the one saved as chosen in the file opened (T10 undo, T4c undo). The step of the whole table is "Undo Delete Row" or "Undo Delete Column", after the tool (US2 undowhole).
+
+Footnotes whose references are in cells go with them (US2, 16 variants, each once; the core replays them): with the row or the column removed, the whole table, the cells cleared or cut, and the table deleted with the text around it. Only that last one asks. Undo brings them back, and the notes below get their numbers again (undorow, undocol, undoclear, undocut, undowhole, undoacross). Merged cells and Table to Text keep them (merge, totext).
 
 ## The rows' heights
 
@@ -109,7 +111,7 @@ With several cells chosen (T12, A1 to B2 of the 3 by 3 table, each once; T5):
 |---|---|
 | typing, Return | empties them all; the text goes into the first, then the only one chosen (T5 celltype, T12 return) |
 | Backspace, ⌦ | empties them; the insertion point goes into the first (T5 cellbs, T12 delete) |
-| Edit ▸ Clear, Cut | empties them; they stay chosen (T12 clear, T5 cellcut) |
+| Edit ▸ Clear, Cut | empties them; they stay chosen (T12 clear, T5 cellcut), and their rows stay as high as they were (US2 clear, cut) |
 | Copy | takes them as a table: pasted into the main text it comes after the paragraph, all its cells chosen, and with an empty paragraph in Table Style after it (T5 cellcut); pasted into a cell, their texts come as paragraphs (cellcopy) |
 | Paste | empties them all, the text goes into the first; they stay chosen (T12 paste) |
 | Font, Size, Style, Change Case, Paragraph Styles, the ruler | all their text (T12 font, case, parastyle, center, left150; T8 bold) |
@@ -144,6 +146,7 @@ Format ▸ Table to Text is dimmed unless the insertion point or the choice is i
 - Text to Table with a table in the selection (the item is not dimmed, T9 across; the core does nothing), and with footnotes or breaks in it (the core keeps the notes in the cells and drops the breaks).
 - ↑, ↓ and ⇧Tab with several cells chosen (the core takes ↑ as ←, ↓ as →, and goes to the cell before the first).
 - What tool 2 does when the rows' upper edge crosses a cell.
+- What pasting text with a table in it into a header, a footer or a note does (the core puts the table there).
 - Whether a dotted line's black pixels go by the place in the table or in the window.
 - What the higher bits of a line style mean (0x80 on a hairline and on every line inside a table; 0x20 and 0x40 on a hairline).
 - How many rows fit on a page before the alert.

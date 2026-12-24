@@ -69,6 +69,9 @@ void wt_type(WtSession *session, const char *text);
    loses the keyboard. The first character typed while it is held fills that tab's room, a leader, and
    each further one that of a tab more. */
 void wt_hold_tab(WtSession *session, int32_t held);
+/* A dialog opens, or another window comes in front: what is typed after it is another step for Undo.
+   wt_saved does the same. */
+void wt_end_typing(WtSession *session);
 /* Key names as the lab harness logs them: "Left", "shift+Right", "alt+z" (alt = Command,
    super = Option). 0, or -1 for a key the core does not know. */
 int32_t wt_key(WtSession *session, const char *key);

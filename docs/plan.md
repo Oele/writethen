@@ -20,7 +20,7 @@ The plan grows with the project. It starts small: one agent, one experiment at a
 - [x] Clicking, double and triple clicks, Shift-click and dragging ([spec/mouse.md](../spec/mouse.md), experiments M1 to M3).
 - [x] Line breaking on screen ([spec/layout.md](../spec/layout.md), experiments L1 to L3, L7, L11 to L17): widths from bitmap and TrueType screen fonts, synthesized styles, soft hyphens, dashes, tabs of every kind, alignment. Tabs with a leader (LD1, LD2): typed, read and written, drawn and printed.
 - [x] Line heights and baselines for flexible and fixed spacing and mixed fonts (L4 to L6), alignment, and centre, right and decimal tabs (L7).
-- [x] Typing formats, paragraph splits and joins, Undo and Redo ([spec/editing.md](../spec/editing.md), E1 and E2).
+- [x] Typing formats, paragraph splits and joins, Undo and Redo ([spec/editing.md](../spec/editing.md), E1 and E2; which commands are steps, what ends one, the clipboard after Undo Copy, US1 to US4: the session replays 142 logs).
 - [x] Page Setup settings and the rest of the root block, what WriteNow checks when it opens a file (F4, F5).
 - [x] Page Setup in the layout (P17, [spec/printing.md](../spec/printing.md)): paper, orientation, binding margins, columns, fixed header and footer heights, read, written, shown and printed. Fractional Widths lays text out with its own widths ([spec/layout.md](../spec/layout.md)).
 - [x] Find/Replace and Find Again ([spec/find.md](../spec/find.md), S1, S2): the core's session replays all 45 logs, through tables' cells and footnotes too.

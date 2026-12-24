@@ -95,6 +95,9 @@ Experiment CS1 (two runs; each variant once) made and applied character styles f
 - A character style whose Affects boxes leave out an attribute leaves it as it is in the text (ST8, each variant once): a bold style without Size made an italic 24-point word bold and not italic, still 24 points (nosize); one of 18 points without Style left it italic (nostyle); one without any left it as it was, in the style (nochars). In the text such an attribute is the paragraph style's. Checking the Size box later left the 24 points, given by hand (editbox).
 - A transparent character style (spec/dialogs.md) turns no style off (ST7, each variant once). Given to italic words, a transparent bold style made them bold italic (tbold, tselect), a transparent outline style left a dashed underline on (tunder). The styles of the character style the text had before go first: italic from Character Style-1 did not stay under a transparent Character Style-2 (tover). Text in a transparent style has its paragraph style's styles too: with Body Style made italic it became italic (tbody), and under a plain paragraph style only the character style's bold was left (tpara).
 
+- Plain Text (⌘T) does not take a character style away: "bravo" in bold 18 points, made a style that way, lost the bold and stayed 18 points and in the style, and so did what was typed after it (US3 plain, plainlocal, plaintyped, each once).
+- The name New… proposes is the first number that is free: Paragraph Style-3 with 1 and 2 there, Paragraph Style-1 again after that one was deleted, and Character Style-3 the same way (US3 taken and takenchar, once each, takengap twice; in its first run a click went missing). The core replays all six.
+
 ST7 and ST8 were logged as well (24 and 29 variants): the core replays them to the same text, footnotes, formats, rulers and style sheets.
 
 ## Editing and deleting styles
@@ -152,6 +155,40 @@ Undo has one level. Its menu item names the last step ("Undo Typing", "Undo Styl
 - So does a change of view: "One" typed in a note or "Head" in a header, Document View, ⌘Z shows the note or the header again, without the text, and after "Beta" typed in the main text and Footnote View ⌘Z goes back to Document View (E11 notedoc, headdoc, docnote, docheaddoc, each once).
 - Insert New Footnote and Insert New Header are steps too, "Undo Insert": ⌘Z shows the main text, without the reference or marker and with its insertion point, also after a change to Document View in between (E11 noteins, headins, noteinsdoc).
 
+### Which commands are steps (US1, US4)
+
+Experiments US1 (87 variants) and US4 (34), each variant once after a fresh boot, typed a few words, did one thing, looked at the Edit menu before and after ⌘Z and typed "#". The core replays them to the same text, notes, rulers and paper, and names the steps alike; but for bruler (open questions), four with nothing to undo (nother, saveundo, copyrulers, setupruler, below) and copyfirst, whose text was not saved.
+
+| The Edit menu says "Undo …" | After |
+|---|---|
+| Typing | typing, Return and Delete, also a Delete that finds nothing to delete, at the text's start or in an empty document (nnothing, ndelstart) |
+| Copy, Cut, Paste, Clear | these; Copy only with something selected (ncopy, nclear, bcopy) |
+| Font Change, Size Change, Style Change | the menus and their keys; each command is a step, also the same one twice: Larger, Bold and Italic, raising (nlarger2, nbold2, nraise2) |
+| Ruler Change | the ruler and the alignment's keys ([ruler.md](ruler.md), "Undo") |
+| Page Setup | OK in Page Setup, also with nothing changed (setupsame). Undo gives back the paper, the header's height and, after Ruler Reduction, the rulers (setupbands, setupredo) |
+| Soft Hyphen | Insert Soft Hyphen |
+| Insert | Insert Page #, Insert Date/Time…, a new header, footer or footnote |
+| Page Break, Column Break | these |
+| Insert Table | Insert Table… |
+| Keep on Same Page, Allow to Cross Page | these |
+| Import Styles | Import Styles… (US3 import): ⌘Z takes the styles away again, and once more brings them back (redo) |
+
+- Copy is a step of its own: the typing before it can no longer be undone, and Undo gives back what was on the clipboard. With "bravo" and then "charlie" copied, Paste after ⌘Z puts in "bravo", and after ⌘Z twice "charlie" (copytwo, copyredo); after the first Copy of all, Paste is dimmed (copyfirst). Undo Cut does the same (copycut).
+- Clear takes a space along where words are cleared, as Cut does (jclear, cleartext), and notes without asking (clearnote).
+- Select All and moving about are no steps; the item stays (nselall).
+
+### What ends a Typing step (US1)
+
+US1 typed "Alpha", did something, typed " bravo" and pressed ⌘Z: did "Alpha" stay?
+
+- It goes on, so that ⌘Z takes all of it: after Copy and Cut with nothing selected, Show Invisibles, Show Markers, Hide Graphics, Document View, Go to Selection, scrolling, twenty seconds of waiting, a forward delete at the text's end (bcopy, bcut, binvis, bmarkers, bgraphics, bdoc, bgoto, bscroll, bwait, bdelend), and a visit to the Finder and back (US4 finder).
+- It ends, so that ⌘Z takes " bravo" alone: at any command that is a step, a Style, Size or Font command at the insertion point included (bbold, bboldtwice, bplain, bsize, bfont, bstyle, bpaste, bpastefss); with Copy Ruler and Copy Font-Size-Style (bcopyruler, bcopyfss); with a click where the insertion point is already, → at the text's end, and Select All (bsame, bright, bselall); with Save As, and with another window or a dialog, also one that is cancelled: Count…, Find, Page Setup, Insert Date/Time…, WriteNow Preferences…, Show Clipboard, a new document (bsave, bcount, bfind, bfindshut, bsetup, bdate, bprefs, bclip, bwindow).
+- A soft hyphen, a page number and a break begin a step, and what is typed or deleted after them belongs to it: ⌘Z takes both, and it is then called Typing (bhyphen, bpagenum, bbreak, jcolumn, jbackhyphen). Two soft hyphens are two steps (jhyphen2). What is typed after a date, a new footnote, Cut, Clear, Copy, Paste, Bold, Keep on Same Page or an alignment key is a step of its own (jdate, jnote, jcut, jclear, jcopy, jpaste, jbold, jkeep, jcenter).
+
+### When there is nothing to undo
+
+A new document's item is "Can't Undo". It is so again, and the last step can no longer be undone, after Save and Save As, Copy Ruler, Copy Font-Size-Style, and Page Setup that was cancelled (US4 savekey, savemenu, saveundo, copyruler, copyrulers, copyfss, setupmenu), and after typing in another document (US1 nother), as if there were one step for all documents. After Count…, Find, Show Clipboard and a cancelled Insert Date/Time… it stays (countmenu, findmenu, clipmenu, dialogmenu). WriteThen keeps the step in all these cases (docs/deviations.md).
+
 ## Headers, footers and footnotes
 
 Experiments V2c, V2d, V3 and V4 (each variant once) made headers, footers and footnotes with the Format menu, edited them in the Header/Footer and Footnote views (spec/screen.md) and saved the documents. V4 logged its actions: the core's session replays all nine of its logs to the same stories, formats and header heights.
@@ -195,7 +232,7 @@ Experiments ST4 (nine variants), ST4b (ten), ST4c (three) and ST5 (four), each v
 - F1 to F4 are Undo, Cut, Copy and Paste (ST12 edit, once); a function key no style has does nothing (ST12 unused: F7).
 - Next paragraph use: Return at the end of a paragraph in a style with Header Style as its next gave the new paragraph Header Style, centred, and "Bravo" typed there Geneva 12 rather than the 18 points before (ST4 nextuse). Return in the middle of such a paragraph splits it as usual: both parts keep the style (ST4b nextmid).
 - A new style based on another (ST5; spec/dialogs.md) follows its base in what its Affects boxes leave unchecked: a style based on Body Style with none checked became bold when Body Style was made bold with Add to Style (ST5 pfollow), as did WriteNow's own styles based on Body Style.
-- Import Styles… opens a file dialog (spec/dialogs.md); the chosen document's styles come in without a question. A style whose name the document has replaces that style's definition, and the text in it follows (ST4b importclash: "Imported" of 14 points became the source's 18 points, and so did "Alpha" in it); WriteNow's own styles, the same in both documents, were rewritten likewise. The others are added (ST4 import: Imported and Character Style-1, listed in their submenus). See spec/file-format.md for the numbers.
+- Import Styles… opens a file dialog (spec/dialogs.md); the chosen document's styles come in without a question. A style whose name the document has replaces that style's definition, and the text in it follows (ST4b importclash: "Imported" of 14 points became the source's 18 points, and so did "Alpha" in it); WriteNow's own styles, the same in both documents, were rewritten likewise. The others are added (ST4 import: Imported and Character Style-1, listed in their submenus), the source's last one first: Zulu, Alfa and Mike, made in that order, got the numbers 8, 9 and 10 as Mike, Alfa and Zulu (US3 order). One with the name of a style of the other kind is added too, and the document then has both (US3 kindpara, kindchar). US3's five variants with imports, each once, are replayed by the core to the same style sheet. See spec/file-format.md for the numbers.
 
 ## Around a table
 
@@ -234,10 +271,8 @@ For a text file WriteNow first asks "Does the text file “…” have line brea
 
 ## Open questions
 
-- What becomes of the notes of cells that are removed (T6): the core lets them go with their cells.
 - Inserting documents: what becomes of notes and headers in a document put in a header, a footer or a note (the core leaves them out) and of its tables in a cell (the core puts their text in, as Paste does); a document with other pages in its first header or footer; which kinds of text file besides Mac ones it reads.
 - Pasting (the core's assumptions): a table's cell gives all pasted paragraphs its own ruler; between the text and a header, a footer or a note, a paragraph keeps the style it had by name; plain text from another program takes the format and the ruler of the insertion point; notes and headers go along to another document as they do in the same one.
-- Where a Shift-click after typing starts the selection (the core: at the insertion point typing left).
 - Keep on Same Page for the paragraph after a table: the file has no place for it, and the core leaves the paragraph as it is.
-- Which other commands are steps (ruler changes, Font and Size, Clear, Find/Replace), whether Copy or a Style command at an insertion point ends a Typing step, and what Undo says after Select All.
-- Paragraph styles: whether Plain Text takes a character style away (the core keeps it); the name New… proposes when Paragraph Style-1 is taken (the core takes the next free number). What Undo says after Import Styles… (the core: "Undo Import Styles"; after Add to Style and Remove it names them, with their icons, ST8); what Import Styles… does with a style of the same name but the other kind, and in which order it adds styles of its own (one document); function keys as style keys (F5 did nothing in the emulator).
+- What ⌘R does to Undo: the first character typed after it, which leaves the ruler, came to the start of the text and stayed after ⌘Z (US1 bruler, once).
+- Function keys as style keys (F5 did nothing in the emulator).

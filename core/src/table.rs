@@ -451,6 +451,23 @@ pub fn remove_columns(table: &mut Table) {
     table.rect.right -= gone;
 }
 
+/// What the cells need that stay when tool 3 removes the chosen ones' columns, each as much as the
+/// highest in its row that goes: a row that was as high as that shrinks after it (US2 col).
+pub fn needs_beside(table: &Table, metrics: &dyn Metrics) -> Vec<i32> {
+    let Some(span) = chosen_span(table) else { return Vec::new() };
+    let goes = |c: &Cell| c.rect.left >= span.left && c.rect.right <= span.right;
+    let all: Vec<(&Cell, i32)> = table.cells.iter().zip(needs(table, metrics)).collect();
+    let stays = all.iter().filter(|(c, _)| !goes(c));
+    stays
+        .map(|(c, need)| {
+            let beside = all
+                .iter()
+                .filter(|(g, _)| goes(g) && (g.rect.top, g.rect.bottom) == (c.rect.top, c.rect.bottom));
+            beside.map(|(_, n)| *n).fold(*need, i32::max)
+        })
+        .collect()
+}
+
 /// The table palette's tool 1 where the table leaves room (T8 first, second): emptied copies
 /// of the cells `span` holds go right of it, chosen, and what stood there moves right. A cell
 /// that reaches over the place becomes wider (assumed).

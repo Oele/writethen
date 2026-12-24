@@ -34,6 +34,7 @@ A triple click selects the whole paragraph, with its paragraph mark: typing then
 - Shift-click extends the selection from where the first click was to the click, forwards and backwards. A second Shift-click moves the same end: from a click in "brown", Shift-click on the third line and then Shift-click before "lazy" on the first line leaves "wn fox jumps over the " selected.
 - Dragging selects the same as clicking at the start and Shift-clicking at the end.
 - After a double click, dragging and Shift-clicking extend by whole words: double click on "brown" and drag into "lazy" selects "brown fox jumps over the lazy".
+- What was done since the click does not change that. A Shift-click always extends the selection there is, or starts from the insertion point, by the unit of the last click: by characters after a click, by words after a double click and by paragraphs after a triple click. So it starts where typing, Delete, Return, Paste, an arrow key or Undo left the insertion point (US1 stype, stypeleft, sdel, sreturn, spaste, sarrow, skeys, sundo), and by whole words after a double click and then Bold, Copy, Cut, → or "X" typed over the word (sbold, sboldleft, sdcopy, scut, sdright, sdtype), by paragraphs after a triple click and Bold (stbold). In a new document's text, never clicked in, it starts at the insertion point too (sfresh). Each once; the core replays all sixteen.
 
 ## Past the end of a line, a paragraph or a cell
 
@@ -48,5 +49,5 @@ A drag past the end takes the line's last space, or the paragraph's mark, along 
 
 - What a drag with ⌥ held does.
 - Whether a full stop or comma joins letters too ("e.g"), and other joining characters.
-- A triple click followed by a drag; Shift-click after a triple click.
+- A triple click followed by a drag.
 - Clicks in lines of other heights, and in the spare space of a line taller than its text.
