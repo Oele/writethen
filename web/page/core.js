@@ -182,7 +182,7 @@ export async function loadCore(url) {
     insertPict(bytes) {
       return withBytes(bytes, (p, n) => wasm.wt_insert_pict(this.at, p, n)) === 0;
     }
-    /** The same with a WriteNow 4 document's bytes. */
+    /** The same with a WriteNow or MacWrite document's bytes. */
     insertDocument(bytes) {
       return withBytes(bytes, (p, n) => wasm.wt_insert_document(this.at, p, n)) === 0;
     }
@@ -209,12 +209,13 @@ export async function loadCore(url) {
     static countWords(text) {
       return withString(text, (p) => wasm.wt_words_count(p));
     }
-    /** null if the bytes are not a WriteNow 4 document. */
+    /** null if the bytes are not a document of WriteNow or MacWrite. */
     static open(bytes) {
       const at = withBytes(bytes, (p, n) => wasm.web_open(p, n));
       return at ? new Session(at) : null;
     }
-    /** Whether the bytes are a document of WriteNow 2.2 or older, which opens as a new one. */
+    /** Whether the bytes are a document of WriteNow 2.2 or older or of MacWrite, which opens as a new
+        one. */
     static older(bytes) {
       return withBytes(bytes, (p, n) => wasm.wt_is_older(p, n)) !== 0;
     }
@@ -255,7 +256,7 @@ export async function loadCore(url) {
       const at = wasm.web_merge(this.at, from, to);
       return at ? new Merge(at) : null;
     }
-    /** The field names of a data document, a WriteNow 4 document's bytes or a text file's text and
+    /** The field names of a data document, a document's bytes or a text file's text and
         whether its lines were broken by hand; null if it cannot be read. */
     static fieldNames({ bytes, text, breaks }) {
       return JSON.parse(take(bytes ? withBytes(bytes, (p, n) => wasm.wt_field_names(p, n))

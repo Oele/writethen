@@ -1,7 +1,7 @@
 // RTF: opened, put in, dropped on the window and pasted (spec/import.md).
 
 import assert from "node:assert/strict";
-import { becomes, pageTest, png } from "./page.mjs";
+import { becomes, drop, pageTest, png } from "./page.mjs";
 
 const SAVE = (name) => `Save changes to the WriteNow document “${name}” before closing?`;
 const nameField = (tab) => tab.dialog.locator("input:not([type=radio])");
@@ -17,16 +17,6 @@ const letter = `{\\rtf1\\ansi\\ansicpg1252\\deff0{\\fonttbl{\\f0\\froman Times N
 {\\stylesheet{\\s0 Normal;}{\\s1\\b\\fs36 heading 1;}}{\\*\\generator Somebody's;}
 \\pard\\s1\\b\\fs36 Caf\\'e9\\par
 \\pard\\plain\\f0\\fs24 Dear {\\f1\\i Ann}\\u8212? hello ${image}\\par}`;
-
-/** Drops a file on the window. */
-const drop = (tab, name, mime, content) => tab.page.evaluate(([name, type, bytes]) => {
-  const dataTransfer = new DataTransfer();
-  dataTransfer.items.add(new File([new Uint8Array(bytes)], name, { type }));
-  const [over, drop] = ["dragover", "drop"].map((kind) => new DragEvent(kind, { dataTransfer, bubbles: true, cancelable: true }));
-  document.getElementById("view").dispatchEvent(over);
-  document.getElementById("view").dispatchEvent(drop);
-  return [over.defaultPrevented, drop.defaultPrevented];
-}, [name, mime, [...Buffer.from(content)]]);
 
 /** What another program's copy gives the page when it is pasted. */
 const paste = (tab, types) => tab.page.evaluate((types) => {

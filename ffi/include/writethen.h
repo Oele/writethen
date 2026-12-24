@@ -41,8 +41,9 @@ typedef struct WtMetrics {
 typedef struct WtSession WtSession;
 
 WtSession *wt_session_new(WtMetrics metrics);
-/* NULL if the bytes are not a WriteNow document. wt_is_older: whether they are one of WriteNow 2.2
-   or older, which opens as a new document that nobody has saved yet (spec/file-format-2.md). */
+/* NULL if the bytes are not a WriteNow or MacWrite document. wt_is_older: whether they are one of
+   WriteNow 2.2 or older, or of MacWrite, which opens as a new document that nobody has saved yet
+   (spec/file-format-2.md, spec/macwrite.md). */
 WtSession *wt_session_open(const uint8_t *data, size_t len, WtMetrics metrics);
 bool wt_is_older(const uint8_t *data, size_t len);
 /* A new document after the default one, from wt_default_document's bytes; NULL as above. */
@@ -122,8 +123,8 @@ void wt_style_affects(WtSession *session, int32_t index);
    as it is; a style being edited keeps its base); wt_style_dialog_name sets a new style's name,
    wt_style_transparent a character style's Opaque or Transparent. wt_add_to_style is
    Custom ▸ Add to Style (⇧⌘Z); wt_style_remove the Paragraph (false) or Character (true)
-   Styles submenu's Remove; wt_import_styles Import Styles… from a WriteNow document's or RTF file's bytes
-   (false if unreadable). */
+   Styles submenu's Remove; wt_import_styles Import Styles… from the bytes of a WriteNow or MacWrite
+   document or an RTF file (false if unreadable). */
 char *wt_style_keys_json(WtSession *session);
 void wt_style_dialog_choose(WtSession *session, int32_t key, int32_t next, int32_t base);
 void wt_style_dialog_name(WtSession *session, const char *name);
@@ -399,8 +400,8 @@ char *wt_export(WtSession *session, int32_t kind);
    data document it names, counted from 1 (-1: none given); NULL if to comes before from, as
    WriteNow does nothing then. wt_merge_step goes on until something is needed (wt_string_free):
    {"kind":"document","name":"…","data":true} the document a DATA command names, or with false an
-   INCLUDE command, to give with wt_merge_document (bytes of a
-   WriteNow document or of an RTF file, false if they are none; NULL: not found) or wt_merge_text (see
+   INCLUDE command, to give with wt_merge_document (bytes of a WriteNow or MacWrite document or
+   of an RTF file, false if they are none; NULL: not found) or wt_merge_text (see
    wt_session_open_text); {"kind":"ask","message":"…","before":"…"} an answer, shown the one
    before it, to give with wt_merge_answer; {"kind":"problem","message":"…"} tells of an error in
    the letter: WriteNow asks whether to stop or continue; {"kind":"done"}. wt_merge_finish frees

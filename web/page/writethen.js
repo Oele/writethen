@@ -375,8 +375,9 @@ $("file").addEventListener("change", (e) => e.target.files[0] && open(e.target.f
 async function open(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const next = Session.open(bytes);
-  // WriteNow makes a new document of an old one, with this name (spec/file-format-2.md).
-  if (next && Session.older(bytes)) return use(next, `${file.name.replace(/\.wn$/i, "")} (WN4)`, null);
+  // WriteNow makes a new document of an old one or a MacWrite document, with this name
+  // (spec/file-format-2.md, spec/macwrite.md).
+  if (next && Session.older(bytes)) return use(next, `${file.name.replace(/\.(wn|mw)$/i, "")} (WN4)`, null);
   if (next) {
     const done = await use(next, file.name, file.made ? null : file);
     unsaved = done && !!file.made;
@@ -467,7 +468,7 @@ $("insert-file").addEventListener("change", (e) => e.target.files[0] && insertFi
 async function importStyles(file) {
   const done = session.importStyles(new Uint8Array(await file.arrayBuffer()));
   refresh();
-  if (!done) alertBox(`“${file.name}” is not a WriteNow 4 document or an RTF file.`, ["OK"]);
+  if (!done) alertBox(`“${file.name}” is not a WriteNow 4 or MacWrite document or an RTF file.`, ["OK"]);
 }
 $("styles-file").addEventListener("change", (e) => e.target.files[0] && importStyles(e.target.files[0]));
 

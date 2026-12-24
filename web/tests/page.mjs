@@ -226,3 +226,13 @@ export function pageTest(name, body, { width = 1000, height = 640, skip = false 
     }
   });
 }
+
+/** Drops a file on the window. */
+export const drop = (tab, name, mime, content) => tab.page.evaluate(([name, type, bytes]) => {
+  const dataTransfer = new DataTransfer();
+  dataTransfer.items.add(new File([new Uint8Array(bytes)], name, { type }));
+  const [over, drop] = ["dragover", "drop"].map((kind) => new DragEvent(kind, { dataTransfer, bubbles: true, cancelable: true }));
+  document.getElementById("view").dispatchEvent(over);
+  document.getElementById("view").dispatchEvent(drop);
+  return [over.defaultPrevented, drop.defaultPrevented];
+}, [name, mime, [...Buffer.from(content)]]);

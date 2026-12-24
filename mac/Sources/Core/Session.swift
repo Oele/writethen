@@ -17,7 +17,7 @@ public final class Session {
         self.init(wt_session_new(measured.functions), measured)
     }
 
-    /// Opens a WriteNow 4 document; nil if it cannot be read.
+    /// Opens a document of WriteNow or MacWrite; nil if it cannot be read.
     public convenience init?(document: Data, measurer: TextMeasurer) {
         let measured = MeasuredText(measurer)
         let session = document.withUnsafeBytes {
@@ -27,7 +27,7 @@ public final class Session {
         self.init(session, measured)
     }
 
-    /// Whether a document is one of WriteNow 2.2 or older, which opens as a new document.
+    /// Whether a document is one of WriteNow 2.2 or older or of MacWrite, which opens as a new document.
     public static func isOlder(_ document: Data) -> Bool {
         document.withUnsafeBytes { wt_is_older($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
     }
@@ -122,7 +122,7 @@ public final class Session {
         for action: Int32 in [time ? 2 : 1, updating ? 4 : 3, 5] { wt_date_time(session, action) }
     }
 
-    /// Format ▸ Insert Document/Graphic… with a PICT file or a WriteNow 4 document.
+    /// Format ▸ Insert Document/Graphic… with a PICT file or a document of WriteNow or MacWrite.
     public func insert(file: Data) -> Bool {
         file.withUnsafeBytes {
             let bytes = $0.bindMemory(to: UInt8.self).baseAddress
@@ -246,7 +246,8 @@ public final class Session {
         wt_style_list(session, action.rawValue, UInt8(clamping: number))
     }
 
-    /// Custom ▸ Import Styles… from a WriteNow 4 document or an RTF file; false if it cannot be read.
+    /// Custom ▸ Import Styles… from a WriteNow 4 or MacWrite document or an RTF file; false if it cannot be
+    /// read.
     public func importStyles(from document: Data) -> Bool {
         document.withUnsafeBytes { wt_import_styles(session, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
     }

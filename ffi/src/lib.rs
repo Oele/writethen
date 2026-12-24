@@ -18,6 +18,7 @@ use writethen_core::format::{Alignment, CharFormat, LineSpacing, TabKind, Underl
 use writethen_core::graphic::{Graphic, Handle, HorizontalLine};
 use writethen_core::layout::Metrics;
 use writethen_core::mac_roman::shown_in;
+use writethen_core::macwrite;
 use writethen_core::navigate::Selection;
 use writethen_core::place::WindowPlace;
 use writethen_core::print::{self, Part};
@@ -186,8 +187,9 @@ pub extern "C" fn wt_session_new(metrics: WtMetrics) -> *mut WtSession {
     start(Session::new(ShellMetrics(metrics)))
 }
 
-/// Opens a WriteNow 4 document from its bytes (the data fork), with the window where it was when it was
-/// saved: what it shows, the selection and how far it is scrolled; null if it cannot be read.
+/// Opens a WriteNow document from its bytes (the data fork), with the window where it was when it was
+/// saved: what it shows, the selection and how far it is scrolled. A MacWrite document opens too, at its
+/// start. Null if it cannot be read.
 ///
 /// # Safety
 /// `data` must point at `len` readable bytes.
@@ -197,8 +199,11 @@ pub unsafe extern "C" fn wt_session_open(data: *const u8, len: usize, metrics: W
         return std::ptr::null_mut();
     }
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
-    let Ok(doc) = writethen_core::wn2::read_any(bytes) else { return std::ptr::null_mut() };
     let metrics = ShellMetrics(metrics);
+    if let Some(doc) = macwrite::read(bytes, &metrics) {
+        return unsaved(Session::open(doc, metrics));
+    }
+    let Ok(doc) = writethen_core::wn2::read_any(bytes) else { return std::ptr::null_mut() };
     if !writethen_core::wn2::is_old(bytes) {
         let at = writethen_core::wn::place(bytes).unwrap_or(WindowPlace::start(&doc.paper));
         let session = Session::open_at(doc, metrics, &at);
@@ -208,20 +213,29 @@ pub unsafe extern "C" fn wt_session_open(data: *const u8, len: usize, metrics: W
     let at = writethen_core::wn2::place(bytes, &doc);
     let mut session = Session::open_older(doc, metrics);
     session.go_to(&at);
+    unsaved(session)
+}
+
+/// A session on what was made of a file of another format. Nobody has saved that yet: it counts as changed
+/// (O4, RT3 close: WriteNow asks when it is closed at once).
+fn unsaved(session: Session<ShellMetrics>) -> *mut WtSession {
     let new = start(session);
-    // Nobody has saved the new document yet (O4: WriteNow asks when it is closed at once).
     unsafe { (*new).2 = Document::default() };
     new
 }
 
-/// Whether bytes that wt_session_open takes are a document of WriteNow 2.2 or older. It opens as a
-/// new document then, which counts as changed (spec/file-format-2.md).
+/// Whether bytes that wt_session_open takes are a document of WriteNow 2.2 or older, or of MacWrite. It
+/// opens as a new document then, which counts as changed (spec/file-format-2.md, spec/macwrite.md).
 ///
 /// # Safety
 /// `data` must point at `len` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_is_older(data: *const u8, len: usize) -> bool {
-    !data.is_null() && writethen_core::wn2::is_old(unsafe { std::slice::from_raw_parts(data, len) })
+    if data.is_null() {
+        return false;
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(data, len) };
+    writethen_core::wn2::is_old(bytes) || macwrite::is_macwrite(bytes)
 }
 
 /// A new document made after the default one, from the bytes `wt_default_document` gave; null if they
@@ -333,8 +347,7 @@ pub unsafe extern "C" fn wt_rtf_set_image(
     *place = Some(Image { width, height, rgba });
 }
 
-/// Opens it as a new document, which counts as changed: WriteNow asks about it when it is closed at once
-/// (RT3 close).
+/// Opens it as a new document, which counts as changed.
 ///
 /// # Safety
 /// `rtf` must be live.
@@ -343,9 +356,7 @@ pub unsafe extern "C" fn wt_rtf_open(rtf: *const WtRtf, metrics: WtMetrics) -> *
     let metrics = ShellMetrics(metrics);
     let read = unsafe { rtf.as_ref() }.and_then(|r| rtf_read::read(&r.data, &r.decoded, &metrics));
     let Some(doc) = read else { return std::ptr::null_mut() };
-    let new = start(Session::open(doc, metrics));
-    unsafe { (*new).2 = Document::default() };
-    new
+    unsaved(Session::open(doc, metrics))
 }
 
 /// File ▸ Insert Document/Graphic… with it.
@@ -753,7 +764,8 @@ pub unsafe extern "C" fn wt_style_remove(session: *mut WtSession, character: boo
     }
 }
 
-/// Custom ▸ Import Styles… from the WriteNow document or RTF file in `data`: false if it cannot be read.
+/// Custom ▸ Import Styles… from the WriteNow or MacWrite document or RTF file in `data`: false if it cannot
+/// be read.
 ///
 /// # Safety
 /// `session` must be a live session; `data` must point to `len` readable bytes.
@@ -764,7 +776,9 @@ pub unsafe extern "C" fn wt_import_styles(session: *mut WtSession, data: *const 
         return false;
     }
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
-    let read = rtf_read::read(bytes, &[], s.metrics()).or_else(|| writethen_core::wn::read(bytes).ok());
+    let read = rtf_read::read(bytes, &[], s.metrics())
+        .or_else(|| macwrite::read(bytes, s.metrics()))
+        .or_else(|| writethen_core::wn::read(bytes).ok());
     let Some(doc) = read else { return false };
     s.import_styles(&doc.styles);
     true
@@ -1566,7 +1580,8 @@ pub unsafe extern "C" fn wt_graphic(
     unsafe { give_pixels(pict.and_then(|p| writethen_core::pict::draw(p)), width, height) }
 }
 
-/// File ▸ Insert Document/Graphic… with a WriteNow document's bytes: 0, or -1 if they are none.
+/// File ▸ Insert Document/Graphic… with the bytes of a WriteNow or MacWrite document: 0, or -1 if they are
+/// none.
 ///
 /// # Safety
 /// `session` must be a live session and `data` point at `len` bytes.
@@ -1576,10 +1591,10 @@ pub unsafe extern "C" fn wt_insert_document(session: *mut WtSession, data: *cons
     if data.is_null() {
         return -1;
     }
-    match writethen_core::wn2::read_any(unsafe { std::slice::from_raw_parts(data, len) }) {
-        Ok(doc) => s.insert_document(doc),
-        Err(_) => return -1,
-    }
+    let bytes = unsafe { std::slice::from_raw_parts(data, len) };
+    let doc = macwrite::read(bytes, s.metrics()).or_else(|| writethen_core::wn2::read_any(bytes).ok());
+    let Some(doc) = doc else { return -1 };
+    s.insert_document(doc);
     0
 }
 

@@ -2,7 +2,8 @@ import AppKit
 import Core
 import UniformTypeIdentifiers
 
-/// A WriteNow 4 document, or an older one, an RTF or a text file opened as one. (The name for Info.plist.)
+/// A WriteNow 4 document, or an older one, a MacWrite document, an RTF or a text file opened as one. (The
+/// name for Info.plist.)
 @objc(WTDocument)
 final class Document: NSDocument {
     static let writeNow = Format.writeNow.rawValue
@@ -47,14 +48,17 @@ final class Document: NSDocument {
         windowControllers.first as? DocumentWindowController
     }
 
-    /// The name of a document made from a text or RTF file or from a document of WriteNow 2.2 or older. It
-    /// is a new document then, and the file stays as it was: Save asks where to put the document.
+    /// The name of a document made from a text or RTF file or from a document of WriteNow 2.2 or older or of
+    /// MacWrite. It is a new document then, and the file stays as it was: Save asks where to put the
+    /// document.
     private var madeName: String?
 
-    /// What WriteNow calls the document it makes of an older one or an RTF file (spec/file-format-2.md).
-    private func nameMade(without end: String) -> String {
+    /// What WriteNow calls the document it makes of an older one or of another program's
+    /// (spec/file-format-2.md), without the file's extension.
+    private func nameMade(without ends: String...) -> String {
         let name = fileURL?.lastPathComponent ?? displayName ?? "Document"
-        return (name.lowercased().hasSuffix(end) ? String(name.dropLast(end.count)) : name) + " (WN4)"
+        let end = ends.first { name.lowercased().hasSuffix($0) } ?? ""
+        return name.dropLast(end.count) + " (WN4)"
     }
 
     override var displayName: String! {
@@ -68,7 +72,7 @@ final class Document: NSDocument {
             (fileURL, fileType, fileModificationDate) = (nil, Self.writeNow, nil)
         }
         addWindowController(DocumentWindowController(session: session))
-        // One made from an older document or an RTF file has yet to be saved: closing it asks.
+        // One made from an older document or another program's has yet to be saved: closing it asks.
         if session.changed { updateChangeCount(.changeDone) }
     }
 
@@ -175,7 +179,7 @@ final class Document: NSDocument {
     override func read(from data: Data, ofType typeName: String) throws {
         if let opened = Session(document: data, measurer: Fonts.shared) {
             session = opened
-            if Session.isOlder(data) { madeName = nameMade(without: ".wn") }
+            if Session.isOlder(data) { madeName = nameMade(without: ".wn", ".mw") }
         } else if let richText = RichText(data) {
             session = Session(richText, measurer: Fonts.shared)
             madeName = nameMade(without: ".rtf")

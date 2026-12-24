@@ -172,6 +172,7 @@ final class SelfTest {
         }
 
         try richText(document, controller)
+        try macWrite()
         goingBack(again, other, file)
         try whereItWas(folder.appendingPathComponent("long.wn"))
         try startingWith(other)
@@ -560,6 +561,64 @@ final class SelfTest {
         let widths = ["Symbol", "Zapf Dingbats"].map { Fonts.shared.width(of: $0 == "Symbol" ? "α" : "✔", in: FontKey(name: $0, size: 12, style: [])) }
         expect(widths.allSatisfy { $0 > 3 && $0 < 14 }, "their widths: \(widths)")
         picture(controller, "9-symbols")
+        document.close()
+    }
+
+    /// A MacWrite document made here (spec/macwrite.md): opened, put in and its styles taken over.
+    private func macWrite() throws {
+        func words(_ numbers: Int...) -> Data {
+            Data(numbers.flatMap { [UInt8(truncatingIfNeeded: $0 >> 8), UInt8(truncatingIfNeeded: $0)] })
+        }
+        /// A paragraph's height and what the file has of it: a text in runs of a style and a font.
+        func text(_ runs: (letters: String, style: Int, font: Int)...) -> (Int, Data) {
+            let letters = Data(runs.map(\.letters).joined().utf8)
+            var formats = Data()
+            var at = 0
+            for run in runs {
+                formats += words(at, 14 << 8 | run.style, run.font)
+                at += run.letters.utf8.count
+            }
+            var body = words(letters.count)
+            body += letters
+            body += Data(count: letters.count % 2)
+            body += words(formats.count)
+            return (16, body + formats)
+        }
+        let ruler = (0, words(80, 480, 0, 0, 80) + Data(count: 24))
+        let empty = [ruler, text(("", 0, 3))]
+        let main = [ruler, text(("Dear ", 0, 3), ("Ann", 1, 20), (",\r", 0, 3)), text(("hello", 0, 3))]
+        var file = words(6, main.count, 2, 2, 0, 255, 255 << 8, 0, 1) + Data(count: 22)
+        file += words(3, 0, 72, 80, 0, 0, 752, 640, -36, -20, 756, 660) + Data(count: 96 + 3 * 46)
+        for (place, paragraphs) in [(160, empty), (206, empty), (252, main)] {
+            var entries = Data()
+            for (height, body) in paragraphs {
+                entries += words(height, 0, 0, 0, 0, file.count, body.count, 0)
+                file += body
+            }
+            file.replaceSubrange(place + 14..<place + 16, with: words(file.count))
+            file.replaceSubrange(place + 24..<place + 36, with: words(-14, 0, -14, 0, -14, 0))
+            file += entries
+        }
+        let url = folder.appendingPathComponent("macwrite letter")
+        try file.write(to: url)
+        let document = try Document(contentsOf: url, ofType: "public.data")
+        document.makeWindowControllers()
+        expect(
+            document.fileURL == nil && document.fileType == Document.writeNow && document.isDocumentEdited
+                && document.displayName == "macwrite letter (WN4)",
+            "a MacWrite document opens as a new one: \(document.displayName ?? "")")
+        guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
+        document.showWindows()
+        let shown = { controller.shown.lines.map { $0.pieces.map(\.text).joined() } }
+        expect(shown() == ["Dear Ann,", "hello"], "with its text: \(shown())")
+        let bold = controller.shown.lines.flatMap(\.pieces).filter { $0.style == .bold }
+        expect(bold.map(\.text) == ["Ann"] && bold[0].font == "Times" && bold[0].size == 14, "and its looks: \(bold)")
+        picture(controller, "3-macwrite")
+        controller.act { $0.key("alt+a") }
+        var done = [false, false]
+        controller.act { done = [$0.insert(file: file), $0.importStyles(from: file)] }
+        expect(done == [true, true] && shown() == ["Dear Ann,", "hello"], "put in the place of itself: \(shown())")
+        expect((try? Data(contentsOf: url)) == file, "the file is as it was")
         document.close()
     }
 
