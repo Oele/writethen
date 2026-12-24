@@ -221,8 +221,11 @@ pub fn refit(table: &mut Table, metrics: &dyn Metrics, before: &[i32]) {
         }
     }
     let mut tops = vec![i32::from(lines[0])];
-    for h in &heights {
-        tops.push(tops[tops.len() - 1] + h);
+    // The file has 16 bits for a line's place: a table is no taller, whatever is in a cell, and leaves each
+    // row below a point.
+    for (k, h) in heights.iter().enumerate() {
+        let most = i32::from(i16::MAX) - (heights.len() - k) as i32;
+        tops.push((tops[k] + h).min(most));
     }
     for (i, bands, _) in spans {
         let rect = &mut table.cells[i].rect;
@@ -734,6 +737,21 @@ mod tests {
         let rects: Vec<(i16, i16)> = t.cells.iter().map(|c| (c.rect.top, c.rect.bottom)).collect();
         assert_eq!(rects, [(0, 38), (0, 38), (37, 59), (37, 59)]);
         assert_eq!(t.rect.bottom, 59);
+    }
+
+    /// 45 pages in one cell are more than the file has numbers for: no line goes round to above the table.
+    #[test]
+    fn a_table_ends_where_its_numbers_do() {
+        let mut t = new_table(2, 2, Format(1), 468, &empty(), &Fixed);
+        t.cells[0].story.paragraphs = vec![empty(); 3000];
+        refit(&mut t, &Fixed, &[]);
+        assert_eq!(t.height(), f64::from(i16::MAX));
+        assert!(t.cells.iter().all(|c| 0 <= c.rect.top && c.rect.top < c.rect.bottom), "{:?}", t.rect);
+        // And back, once it has less again.
+        t.cells[0].story.paragraphs.truncate(1);
+        let before = [3000 * 16 + 5, 21, 21, 21];
+        refit(&mut t, &Fixed, &before);
+        assert!(t.cells.iter().all(|c| c.rect.top < c.rect.bottom), "{:?}", t.rect);
     }
 
     /// T15 fourback, copied: a cell over two rows of 34 and 35 points grows by a line and

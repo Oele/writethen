@@ -540,6 +540,10 @@ fn tables(
         let mut note = story.notes_before(p, Some(0));
         for l in placed.lines {
             let crate::print::Part::Cell(_, _, c) = l.part else { continue };
+            // What is taller than any table can be ends with the table.
+            if l.top >= y + table.height() {
+                continue;
+            }
             let cell = &table.cells[c];
             let pieces = pieces(&cell.story.paragraphs[l.paragraph], &l.laid(), l.last, |c| {
                 let before = note;
