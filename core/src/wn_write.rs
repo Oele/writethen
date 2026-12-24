@@ -110,7 +110,7 @@ pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &WindowPlace) -> V
         };
         let flags = u32::from_be_bytes([e[0], e[1], e[2], e[3]]) | brk | keep;
         set_u32(&mut e, 0, flags);
-        main_index.push(e);
+        main_index.push((e, group.iter().flat_map(Paragraph::markers).collect::<Vec<char>>()));
         from = to;
     }
     let default_header = || header_footer_default(HEADER_STYLE);
@@ -150,9 +150,10 @@ pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &WindowPlace) -> V
         [Some(start), Some(end)] => [start, end],
         _ => [(0x30, HEADER as u32); 2],
     };
-    // After its text blocks, the main text's index lists what each footnote reference and each
-    // new header or footer marker brings in, in the order of the markers (F6: without these
-    // entries WriteNow stopped the Mac on opening).
+    // After each of its text blocks, the main text's index lists what the footnote references and the
+    // new header and footer markers in it bring in, in the order of the markers. Without these entries
+    // WriteNow stopped the Mac on opening (F6), and with those of a block after the next one it ran out
+    // of memory (UC1).
     let (mut footnotes, mut hfs) = (footnote_blocks.into_iter(), hf_blocks.into_iter().skip(2));
     let (mut headers, mut footers) = (0, 0);
     let pages = |flags: u32, pages: Pages| match pages {
@@ -160,7 +161,7 @@ pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &WindowPlace) -> V
         Pages::Odd => flags & !PAGES_BOTH | PAGES_ODD,
         Pages::Even => flags & !PAGES_BOTH,
     };
-    for c in doc.body.markers() {
+    let mut attached = |c: char| -> Option<Vec<u8>> {
         let (flags, block) = match c {
             special::FOOTNOTE => (ATTACHED_FOOTNOTE, footnotes.next()),
             special::HEADER => {
@@ -171,16 +172,19 @@ pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &WindowPlace) -> V
                 footers += 1;
                 (pages(ATTACHED_FOOTER, doc.pages(true, footers)), hfs.next())
             }
-            _ => continue,
+            _ => return None,
         };
-        if let Some(block) = block {
-            let mut e = entry(flags, block);
-            put_u32(&mut e, 0);
-            main_index.push(e);
-        }
+        let mut e = entry(flags, block?);
+        put_u32(&mut e, 0);
+        Some(e)
+    };
+    let mut entries = Vec::new();
+    for (text, markers) in main_index {
+        entries.extend(text);
+        markers.into_iter().filter_map(&mut attached).for_each(|e| entries.extend(e));
     }
 
-    let main_index_at = out.block(kind::INDEX, &main_index.concat());
+    let main_index_at = out.block(kind::INDEX, &entries);
     let hf_index_at = out.block(kind::INDEX, &hf_index.concat());
     let footnote_index_at = out.block(kind::INDEX, &footnote_index.concat());
     let print_at = out.block(kind::PRINT_RECORD, &print_record(&doc.paper));
@@ -1625,6 +1629,26 @@ mod tests {
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
+    /// What a marker brings in comes after the block with that marker, before the next block (UC1).
+    #[test]
+    fn attached_entries_follow_their_block() {
+        let mut doc = Document::from_text("one\rtwo\rthree", false);
+        for (paragraph, marker) in [(0, special::FOOTNOTE), (0, special::HEADER), (1, special::FOOTNOTE)] {
+            doc.body.insert(Position::new(paragraph, 0), &marker.to_string(), &CharFormat::default());
+        }
+        doc.footnotes = vec![Story::default(); 2];
+        doc.headers = vec![Story::header_footer(); 2];
+        doc.body.paragraphs[1].break_before = Break::Page;
+        doc.body.paragraphs[2].keep = true;
+        let data = write(&doc, &Mono);
+        let u32_at = |at: usize| u32::from_be_bytes(data[at..at + 4].try_into().unwrap());
+        let index = u32_at(u32_at(0x14) as usize + HEADER + 0x18) as usize;
+        let entries = data[index + HEADER..index + u32_at(index) as usize].as_chunks::<16>().0;
+        // 0 for a text block, else what the entry brings in.
+        let kinds: Vec<u8> = entries.iter().map(|e| if e[0] & 0x80 == 0 { 0 } else { e[3] }).collect();
+        assert_eq!(kinds, [0, 2, 1, 0, 1, 0]);
+    }
+
     /// For F3's documents with breaks, footnotes, headers, footers and keeps, and MK1's and
     /// MK2's with keeps, the main text's index lists the same kinds of entry as WriteNow's.
     #[test]
@@ -1647,6 +1671,15 @@ mod tests {
             "G1/own",
             "G2/pages",
             "H1/inline",
+            // Several blocks with markers.
+            "T6/print",
+            "T6/between",
+            "T6/header",
+            "T11/header",
+            "E5/cellnote",
+            "MG3/notes",
+            "MG3/oddheader",
+            "SP3/stories",
         ] {
             let Ok(theirs) = std::fs::read(std::path::Path::new(&lab).join(format!("docs/{name}.wn"))) else {
                 continue;
@@ -1672,7 +1705,7 @@ mod tests {
             assert_eq!(flags(&ours), flags(&theirs), "{name}");
             seen += 1;
         }
-        assert!(seen == 0 || seen >= 11);
+        assert!(seen == 0 || seen >= 19);
     }
 
     /// The blocks a new document starts with, which every document WriteNow saved keeps
