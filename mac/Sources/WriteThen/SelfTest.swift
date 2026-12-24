@@ -259,6 +259,7 @@ final class SelfTest {
         try opening()
         try toolsByThePage()
         try heldDrag()
+        try paragraphSpace()
         for look in [true, false] {
             Look.isClassic = look
             try dropping()
@@ -1880,6 +1881,84 @@ final class SelfTest {
         expect(words(controller.shown) == typed, "⌘Z takes back what was typed after the panel")
         controller.act { $0.key("BackSpace") }
         expect(words(controller.shown) == text, "and leaves what was typed before it")
+    }
+
+    /// Format ▸ Space Between Paragraphs…: the lines go apart, with the highlight between them; what differs is empty
+    /// and stays; a style has it too, and Classic no command for it.
+    private func paragraphSpace() throws {
+        let (look, command) = (Look.isClassic, "Space Between Paragraphs…")
+        defer { Look.isClassic = look }
+        Look.isClassic = false
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        defer { document.close() }
+        guard let controller = document.windowControllers.first as? DocumentWindowController, let window = controller.window
+        else { return expect(false, "a document has a window") }
+        controller.comeToFront()
+        func all(_ view: NSView?) -> [NSView] { view.map { [$0] + $0.subviews.flatMap(all) } ?? [] }
+        /// Types in the dialog's two fields and answers OK, and Cancel where it `stays` then: what they had, and the
+        /// check box.
+        func ask(_ typed: [String?], _ name: String, stays: Bool = false) -> [String] {
+            choose("Format", command, in: controller)
+            wait { window.attachedSheet != nil }
+            guard let sheet = window.attachedSheet else { return ["no sheet"] }
+            picture(sheet.contentView, name)
+            let parts = all(sheet.contentView)
+            let fields = parts.compactMap { $0 as? NSTextField }.filter(\.isEditable)
+            let buttons = parts.compactMap { $0 as? NSButton }
+            let state = buttons.first { $0.title.hasPrefix("None between") }?.state
+            let had = fields.map(\.stringValue) + [state == .mixed ? "mixed" : state == .on ? "on" : "off"]
+            for (field, text) in zip(fields, typed) {
+                guard let text else { continue }
+                sheet.makeFirstResponder(field)
+                (sheet.firstResponder as? NSTextView)?.selectAll(nil)
+                (sheet.firstResponder as? NSTextView)?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+            }
+            buttons.first { $0.title == "OK" }?.performClick(nil)
+            if stays {
+                wait()
+                expect(window.attachedSheet === sheet, "\(typed) is refused")
+                buttons.first { $0.title == "Cancel" }?.performClick(nil)
+            }
+            wait { window.attachedSheet == nil }
+            return had
+        }
+        let tops = { controller.shown.lines.map { $0.top - controller.shown.lines[0].top } }
+        type("One\rTwo\rThree", in: controller)
+        expect(ask(["6.5"], "space-1-sheet") == ["0", "0", "off"], "none at first")
+        expect(tops() == [0, 16, 39], "seven points above the last: \(tops())")
+        expect(controller.session.undoItem == "Undo Ruler Change", "Undo has its name: \(controller.session.undoItem)")
+        controller.act { $0.key("alt+a") }
+        let had = ask([nil, "10"], "space-2-sheet")
+        expect(had == ["", "0", "off"], "what differs is empty: \(had)")
+        expect(tops() == [0, 26, 52], "ten below each: \(tops())")
+        expect(controller.session.paragraphSpace == ParagraphSpace(above: nil, below: 10, none: false), "and what differs stays")
+        let marked = controller.shown.highlight.map(\.height)
+        expect(marked == [16, 10, 16, 10, 16], "the highlight goes on between them: \(marked)")
+        picture(controller, "space-3-highlight")
+        let step = controller.session.undoItem
+        controller.act { $0.key("Right") }
+        _ = ask([], "space-4-sheet")
+        expect(controller.session.undoItem == step, "nothing changed is no step: \(controller.session.undoItem)")
+        _ = ask([nil, "2000"], "space-4-sheet", stays: true)
+        expect(window.attachedSheet == nil && tops() == [0, 26, 52], "and Cancel leaves all as it is: \(tops())")
+
+        controller.act { $0.newParagraphStyle() }
+        let format = MainMenu.shared.bar.items.first { $0.name == "Format" }?.submenu?.items ?? []
+        let on = { format.filter { $0 is CommandItem && controller.validateMenuItem($0) }.map(\.name) }
+        expect(on() == [command], "a paragraph style is defined with it: \(on())")
+        _ = ask([nil, "8"], "space-5-sheet")
+        let definition = (controller.session.styles.dialog?.definition ?? []).compactMap { $0 }
+        expect(definition.contains("Space below = 8 pt."), "the style has it: \(definition)")
+        controller.act { $0.key("alt+period") }
+        controller.act { $0.newCharacterStyle() }
+        expect(on().isEmpty, "a character style is not: \(on())")
+        controller.act { $0.key("alt+period") }
+
+        Look.isClassic = true
+        expect(format.first { $0.name == command }?.isHidden == true, "Classic has no command for it")
+        expect(tops() == [0, 26, 52], "and shows it: \(tops())")
+        controller.act { $0.key("alt+a") }
+        picture(controller, "space-6-classic")
     }
 
     /// A drag held still below the window goes on to the end of the text, until it is let go.

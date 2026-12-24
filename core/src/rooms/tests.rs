@@ -455,6 +455,60 @@ fn in_headers_and_notes() {
     assert_eq!(places(&doc), [plain[0], plain[1] - 9.0, plain[2] - 5.0]);
 }
 
+/// The command shows what the selected paragraphs have in common, and leaves alone what it is not told of.
+#[test]
+fn of_several() {
+    let some = |above: Option<i32>, below: Option<i32>, none_between| {
+        let [above, below] = [above, below].map(|n| n.map(Twips::points));
+        SomeRoom { above, below, none_between }
+    };
+    let open = |own: &[(&str, i32, i32)]| Session::open(lines(own), Tens);
+    let mut s = open(&[("a", 3, 8), ("b", 6, 8), ("c", 6, 1)]);
+    assert_eq!(s.shown_room(), some(Some(3), Some(8), Some(false)));
+    let select = |s: &mut Session<Tens>, from: (usize, usize), to: (usize, usize)| {
+        let [anchor, active] = [from, to].map(|(p, at)| Position::new(p, at));
+        s.selection = Selection { anchor, active, goal_x: None };
+    };
+    select(&mut s, (0, 1), (1, 1));
+    assert_eq!(s.shown_room(), some(None, Some(8), Some(false)));
+    // The one it only comes to the start of does not count.
+    select(&mut s, (0, 0), (1, 0));
+    assert_eq!(s.shown_room(), some(Some(3), Some(8), Some(false)));
+    select(&mut s, (2, 1), (0, 0));
+    assert_eq!(s.shown_room(), some(None, None, Some(false)));
+    s.change_ruler(Change::Room(some(None, Some(2), None)), DragKey::None);
+    let own = |s: &Session<Tens>| -> Vec<Room> { s.story.paragraphs.iter().map(|p| p.format.room).collect() };
+    assert_eq!(own(&s), [room(3, 2), room(6, 2), room(6, 2)]);
+    assert_eq!(s.shown_room(), some(None, Some(2), Some(false)));
+
+    // In a style's dialog it is the style's.
+    s.new_paragraph_style();
+    assert_eq!(s.shown_room(), some(Some(3), Some(2), Some(false)));
+    s.change_ruler(Change::Room(some(Some(9), None, Some(true))), DragKey::None);
+    assert_eq!(s.shown_room(), some(Some(9), Some(2), Some(true)));
+    s.key("alt+period").unwrap();
+    assert_eq!(s.shown_room(), some(None, Some(2), Some(false)));
+
+    // With cells chosen that of all their paragraphs; from paragraph to paragraph the table's own too.
+    let mut s = Session::new(Tens);
+    s.type_text("Above");
+    s.insert_table_with(1, 2, 1);
+    s.change_ruler(Change::Room(some(Some(4), None, None)), DragKey::None);
+    assert_eq!(s.chosen_cells(), 2);
+    assert_eq!(s.shown_room(), some(Some(4), Some(0), Some(false)));
+    s.click_view(100.0, 100.0, 1);
+    s.key("alt+a").unwrap();
+    let mut doc = s.document();
+    let table = doc.body.paragraphs.iter_mut().find_map(|p| p.table_before.as_deref_mut()).unwrap();
+    table.cells[1].story.paragraphs[0].format.room = room(1, 1);
+    assert_eq!(table.ruler.room, Room::default());
+    table.ruler.room = room(0, 7);
+    let mut s = Session::open(doc, Tens);
+    let end = s.story.end();
+    select(&mut s, (0, 0), (end.paragraph, 0));
+    assert_eq!(s.shown_room(), some(Some(0), None, Some(false)));
+}
+
 /// The highlight goes on from paragraph to paragraph through the room between them, from edge to edge, but not
 /// under the last line of a page or a column.
 #[test]

@@ -382,6 +382,19 @@ export async function countDialog(count) {
   await show("Count", [element("p", { textContent: what[count.of] }), table], ["OK"]);
 }
 
+/** Space Between Paragraphs…: `now` is what the selected paragraphs have in common (wt_paragraph_space_json). What they
+    do not is empty here. What is left as it was, or empty, is negative in the answer: it stays with each of them. */
+export async function paragraphSpaceDialog(now) {
+  const [above, below] = [now.above, now.below].map((points) => Object.assign(number(points ?? "", 0, 1584), { step: "any", required: false }));
+  const none = element("input", { type: "checkbox", checked: !!now.none, indeterminate: now.none === null });
+  const name = "Space Between Paragraphs";
+  const answer = await show(name, [title(name), fields(field("Above, in points", above), field("Below, in points", below)),
+    element("label", {}, none, element("span", { textContent: "None between paragraphs of the same style" }))]);
+  if (answer !== "OK") return null;
+  const points = (input, before) => (input.value === "" || +input.value === before ? -1 : +input.value);
+  return [points(above, now.above), points(below, now.below), none.indeterminate || none.checked === now.none ? -1 : +none.checked];
+}
+
 export async function sizeDialog() {
   const size = number(12, 1, 500);
   return (await show("Size", [field("Size in points", size)])) === "OK" ? +size.value : null;

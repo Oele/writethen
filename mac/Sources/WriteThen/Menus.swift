@@ -62,6 +62,8 @@ final class CommandItem: KeyedItem {
         var checked = false
         /// In English.
         var title: String?
+        /// Whether it works while a style's dialog is open, outside the menus that all do (`definesStyles`).
+        var definesStyle = false
     }
 
     let command: (DocumentWindowController) -> Void
@@ -128,6 +130,11 @@ final class MainMenu: NSObject, NSMenuDelegate {
     private let sizes = NSMenu(name: "Zoom")
     /// Modern alone has it: in Classic Undo becomes Redo itself.
     private lazy var redo = usual("Can't Redo", #selector(PageView.redo), modern: .init(sign: "z", shift: true))
+    /// WriteThen's own, in Modern alone. It defines a paragraph style too, as the ruler does.
+    private lazy var paragraphSpace = CommandItem(
+        "Space Between Paragraphs…", state: { .init(definesStyle: $0.session.styles.dialog?.kind == .paragraph) }
+    ) { Dialogs.paragraphSpace($0) }
+    private lazy var aboveSpace = line
     private lazy var saveAs = usual("Save As…", #selector(NSDocument.saveAs), modern: .init(sign: "s", shift: true))
     /// These two have a second key in Modern (KeysOfToday.swift).
     private(set) lazy var pageBreak = CommandItem("Page Break", "b", shift: true) { $0.act { $0.insert(.pageBreak) } }
@@ -142,9 +149,9 @@ final class MainMenu: NSObject, NSMenuDelegate {
         takeKeys()
     }
 
-    /// The look has been changed: Modern has the keys of today for a few commands, and Redo.
+    /// The look has been changed: Modern has the keys of today for a few commands, and two of its own.
     func takeKeys() {
-        redo.isHidden = Look.isClassic
+        for item in [redo, aboveSpace, paragraphSpace] { item.isHidden = Look.isClassic }
         let items = bar.items.flatMap { $0.submenu?.items ?? [] }.compactMap { $0 as? KeyedItem }
         // An item gets no key that another one still has, hidden or not: AppKit takes it away again.
         for item in items { item.takeKey(isFree: false) }
@@ -286,7 +293,8 @@ final class MainMenu: NSObject, NSMenuDelegate {
             pageBreak,
             item("Column Break") { $0.insert(.columnBreak) },
             pressing("Keep on Same Page", "alt+shift+k", "k", shift: true),
-            pressing("Allow to Cross Page", "alt+shift+a", "a", shift: true),
+            pressing("Allow to Cross Page", "alt+shift+a", "a", shift: true), aboveSpace,
+            paragraphSpace,
         ])
     }
 

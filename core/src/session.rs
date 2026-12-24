@@ -10,7 +10,7 @@ use crate::definition::Definition;
 use crate::document::{Attached, Break, Document, Marks, Pages, Paper, Paragraph, Position, Story, special};
 use crate::find::{self, FindOptions, Place};
 use crate::format::{
-    Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind, Underline, VerticalPosition,
+    Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, SomeRoom, TabKind, Underline, VerticalPosition,
 };
 use crate::graphic::{Graphic, Handle, HorizontalLine};
 use crate::layout::{Metrics, Numbers, Widths};
@@ -1932,7 +1932,7 @@ impl<M: Metrics> Session<M> {
             self.typing = None;
             return;
         }
-        let (chosen, short) = (self.ruler_paragraphs(), self.stops_short());
+        let (chosen, short) = (self.ruler_paragraphs(), self.selection.stops_short());
         for i in chosen.clone() {
             self.story.paragraphs[i] = self.restyled(&style, &format, &self.story.paragraphs[i]);
         }
@@ -2716,7 +2716,7 @@ impl<M: Metrics> Session<M> {
     }
 
     fn take_paragraph_changes(&mut self) {
-        let (chosen, short) = (self.ruler_paragraphs(), self.stops_short());
+        let (chosen, short) = (self.ruler_paragraphs(), self.selection.stops_short());
         let (own, width) = (self.own_style(), self.margins_width());
         for ruler in self.story.rulers_of(chosen.clone(), short) {
             *ruler = as_styled(ruler, &self.rest.styles, own, width);
@@ -2922,7 +2922,7 @@ impl<M: Metrics> Session<M> {
             if s.chosen_cells() > 1 {
                 return s.on_chosen(|_, story| story.rulers_mut().for_each(paste));
             }
-            let (chosen, short) = (s.ruler_paragraphs(), s.stops_short());
+            let (chosen, short) = (s.ruler_paragraphs(), s.selection.stops_short());
             s.story.rulers_of(chosen.clone(), short).for_each(paste);
             s.select_paragraphs(chosen);
         });
@@ -3045,15 +3045,7 @@ impl<M: Metrics> Session<M> {
     /// ends at a paragraph's start, as a triple-click's does, does not reach into that paragraph
     /// (ST4b addruler: only the clicked paragraph became right-aligned).
     fn ruler_paragraphs(&self) -> std::ops::RangeInclusive<usize> {
-        let (start, end) = (self.selection.start(), self.selection.end());
-        start.paragraph..=end.paragraph - usize::from(self.stops_short())
-    }
-
-    /// Whether the selection ends at the start of a paragraph after the one it starts in. A table
-    /// right before that paragraph is selected (T18 tobravo).
-    fn stops_short(&self) -> bool {
-        let (start, end) = (self.selection.start(), self.selection.end());
-        end.offset == 0 && end.paragraph > start.paragraph
+        self.selection.paragraphs()
     }
 
     /// The ruler shown: the first of those paragraphs' (spec/ruler.md); the style's while a
@@ -3070,6 +3062,27 @@ impl<M: Metrics> Session<M> {
             return first.story.paragraphs[0].format.clone();
         }
         self.first_ruler().clone()
+    }
+
+    /// What the rulers to which a change goes have in common of the room around their paragraphs.
+    pub fn shown_room(&self) -> SomeRoom {
+        if let Some(para) = self.style_dialog.as_ref().and_then(|d| d.para.as_ref()) {
+            return SomeRoom::common([para.room]);
+        }
+        if self.chosen_cells() > 1
+            && let Part::Cell(home, p, _) = self.target
+            && let Some(table) = self.now(home).paragraphs[p].table_before.as_deref()
+        {
+            let chosen = table.cells.iter().filter(|c| c.is_chosen());
+            return SomeRoom::common(chosen.flat_map(|c| c.story.paragraphs.iter().map(|p| p.format.room)));
+        }
+        let Some(pieces) = self.pieces() else {
+            return SomeRoom::common(self.story.rooms_of(&self.selection));
+        };
+        // As a change does, without the very start of the last one.
+        let last = pieces.len() - 1;
+        let some = pieces.iter().enumerate().filter(|(k, (_, piece))| *k < last || !piece.is_empty());
+        SomeRoom::common(some.flat_map(|(_, (home, piece))| self.story_at(*home).rooms_of(piece)))
     }
 
     /// The width between a story's margins and its rulers' 0 on the other side: a cell's counts from line to
@@ -3163,7 +3176,7 @@ impl<M: Metrics> Session<M> {
             });
         } else {
             self.on_pieces(|s| {
-                let (paragraphs, short) = (s.ruler_paragraphs(), s.stops_short());
+                let (paragraphs, short) = (s.ruler_paragraphs(), s.selection.stops_short());
                 let width = s.ruler_width(s.target);
                 change(&mut s.story, paragraphs, short, width);
             });
@@ -4832,6 +4845,7 @@ impl<M: Metrics> Session<M> {
             },
             Some((&self.metrics, Numbers::of(&self.rest.numbering))),
         );
+        view.highlight_rooms((&main, &layout), &selection, |r| pages.is_whole(r.y, r.y + r.height));
         if !in_cell && self.takes_mark() {
             view.take_mark(&layout, &selection);
         } else if self.tabled == Some(selection) {
@@ -4845,7 +4859,6 @@ impl<M: Metrics> Session<M> {
             }
             for icon in &mut line.icons {
                 icon.rect.x += dx;
-        view.highlight_rooms((&main, &layout), &selection, |r| pages.is_whole(r.y, r.y + r.height));
             }
             for invisible in &mut line.invisibles {
                 match invisible {
@@ -4919,6 +4932,7 @@ impl<M: Metrics> Session<M> {
         let (x, y) = cell_corner(table, c, layout, p);
         let text = crate::table::cell_layout(cell, &self.metrics, self.numbers_at(self.target));
         let mut inner = crate::view::view(&cell.story, &text, &self.selection);
+        inner.highlight_rooms((&cell.story, &text), &self.selection, |_| true);
         if self.takes_mark() {
             inner.take_mark(&text, &self.selection);
         }
@@ -4932,7 +4946,6 @@ impl<M: Metrics> Session<M> {
         self.layout_of(self.target)
     }
 
-        inner.highlight_rooms((&cell.story, &text), &self.selection, |_| true);
     /// Selects in the story being edited only.
     fn select(&mut self, selection: Selection) {
         self.selection = selection;
@@ -5848,6 +5861,7 @@ impl<M: Metrics> Session<M> {
                 },
                 Some((&self.metrics, self.numbers_at(part))),
             );
+            view.highlight_rooms((story, &layout), selection, |_| true);
             if in_cell {
                 self.cell_selection(&mut view, story, &layout);
             }
@@ -5861,7 +5875,6 @@ impl<M: Metrics> Session<M> {
             view.lines.iter_mut().for_each(|line| line.top += top);
             out.lines.append(&mut view.lines);
             let rects = view.fills.iter_mut().map(|(rect, _)| rect).chain(&mut view.rules);
-            view.highlight_rooms((story, &layout), selection, |_| true);
             for rect in rects.chain(&mut view.dotted).chain(&mut view.highlight).chain(view.caret.as_mut()) {
                 rect.y += top;
             }

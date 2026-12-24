@@ -5,7 +5,8 @@ import { ZOOMS, buildDesk } from "./desk.js";
 import { drawView, handlesOf } from "./draw.js";
 import {
   aboutDialog, alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, dismiss, fileName, focusText,
-  focusTextAgain, lineDialog, lookDialog, pageDialog, pageSetupDialog, pickFile, preferencesDialog, saveDialog, sizeDialog, tableDialog, windowsDialog,
+  focusTextAgain, lineDialog, lookDialog, pageDialog, pageSetupDialog, paragraphSpaceDialog, pickFile, preferencesDialog,
+  saveDialog, sizeDialog, tableDialog, windowsDialog,
 } from "./dialogs.js";
 import { buildClipboard } from "./clipboard.js";
 import { newDocument, saveAsDefault } from "./default.js";
@@ -1065,6 +1066,8 @@ const commands = {
     const now = session.call("insert_line", -1, 0);
     lineDialog(Session.line, { line: now & 255, fill: now >> 8 }).then((l) => l && act((s) => s.call("insert_line", l.line, l.fill)));
   },
+  paragraphSpace: () => paragraphSpaceDialog(session.json("paragraph_space_json"))
+    .then((space) => space && act((s) => s.call("set_paragraph_space", ...space))),
   size: () => sizeDialog().then((n) => n && command((s) => s.call("size", n))),
   colour: () => colourDialog(session.json("palette_json", false)).then((c) => c && act((s) => s.call("color", ...c))),
   date: () => dateDialog().then((d) => d && act((s) => {

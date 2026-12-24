@@ -231,6 +231,14 @@ void wt_ruler_spacing(WtSession *session, double points, uint32_t key);
 void wt_ruler_space_by(WtSession *session, int32_t by, uint32_t key, bool going_on);
 void wt_ruler_fixed(WtSession *session, bool fixed, uint32_t key);
 
+/* Format > Space Between Paragraphs..., which is WriteThen's own. What there is above and below the paragraphs
+   the selection touches, in points, or the style's while a paragraph style's dialog is open:
+   {"above":8,"below":null,"none":false}, "none" that there is none between paragraphs of the same style, and null
+   for what differs between them; free with wt_string_free. wt_set_paragraph_space gives them all another one; what is
+   negative stays as it is with each. It is a change of the ruler, for Undo too. */
+char *wt_paragraph_space_json(WtSession *session);
+void wt_set_paragraph_space(WtSession *session, double above, double below, int32_t none);
+
 /* The printed pages as JSON: {"paper":[w,h],"scale":100,"pages":[{"number":1,
    "rules":[{"x","y","width","height"},...],"lines":[...],"boxes":[...]}]}, lines as in wt_view_json,
    in points from the paper's top and left edges, to be printed at `scale` percent; the rules are those

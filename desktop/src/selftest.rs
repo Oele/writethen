@@ -874,11 +874,31 @@ impl Test {
         self.press(&["Escape"]).await;
         self.file_dialog(None).await;
         self.front(&second).await;
+        self.paragraph_space(&second).await;
         self.press(&["ctrl+w"]).await;
         let question = "Save changes to the WriteNow document “Untitled” before closing?";
         self.answer(&second, question, "Don’t Save").await;
         self.windows(1).await;
         self.front(window).await;
+    }
+
+    /// Format ▸ Space Between Paragraphs…, by the keys once it is there.
+    async fn paragraph_space(&self, window: &Window) {
+        self.press(&["ctrl+a"]).await;
+        self.write("One\nTwo").await;
+        self.press(&["ctrl+a"]).await;
+        self.menu(window, "Format", "Space Between Paragraphs…").await;
+        let field = "document.querySelector('#dialog[open] input:focus')?.value ?? null";
+        self.page(window, "a field for the space above has the keyboard", field, json!("0")).await;
+        self.press(&["Tab"]).await;
+        self.write("8").await;
+        self.picture("paragraph-space").await;
+        self.press(&["Return"]).await;
+        let tops = "(({ lines }) => lines.map((line) => line.top - lines[0].top))(writethen.view)";
+        self.page(window, "eight points between two paragraphs", tops, json!([0, 24])).await;
+        let highlight = "writethen.view.highlight.map((r) => r.height)";
+        self.page(window, "with the highlight between them", highlight, json!([16, 8, 16])).await;
+        self.picture("paragraph-space-selected").await;
     }
 
     /// The end of the View menu: the documents' windows, and what puts them elsewhere.

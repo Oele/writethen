@@ -345,6 +345,15 @@ public struct Styles: Decodable {
     public let list: List?
 }
 
+/// The space above and below the selected paragraphs, in points, and whether there is none between those of the same
+/// style (`wt_paragraph_space_json`); nil for what differs between them.
+public struct ParagraphSpace: Decodable, Equatable {
+    public let above, below: Double?
+    public let none: Bool?
+
+    public init(above: Double?, below: Double?, none: Bool?) { (self.above, self.below, self.none) = (above, below, none) }
+}
+
 /// What Edit ▸ Count… shows (`wt_count_json`).
 public struct Count: Decodable {
     /// What was counted: the selection or, without one, what the view shows.

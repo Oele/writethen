@@ -106,6 +106,10 @@ const MENUS = {
     named("Insert Horizontal Line…", "line"), LINE,
     { ...call("Page Break", "insert", 2), key: "alt+shift+b" }, call("Column Break", "insert", 3),
     key("Keep on Same Page", "alt+shift+k"), key("Allow to Cross Page", "alt+shift+a"),
+    // WriteThen's own. It defines a paragraph style too, as the ruler does.
+    ...(preferences().classic ? [] : [LINE, {
+      ...named("Space Between Paragraphs…", "paragraphSpace"), defines: s.json("styles_json").dialog?.kind === "paragraph",
+    }]),
   ],
   Custom: (s) => {
     const styles = s.json("styles_json");
@@ -253,7 +257,7 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
     });
     return button;
   };
-  /** Puts the items in a list; `off` dims them all. */
+  /** Puts the items in a list; `off` dims all but what defines the style whose dialog is open. */
   const fill = (list, items, off, again) => {
     const dimmed = session().json("dimmed_json");
     list.replaceChildren();
@@ -265,13 +269,13 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
       } else if (item.heading) {
         place = element("div", { role: "group", ariaLabel: item.heading }, element("h2", { textContent: item.heading, ariaHidden: "true" }));
         list.append(place);
-      } else place.append(entry(item, off || isOff(item, dimmed), again));
+      } else place.append(entry(item, (off && !item.defines) || isOff(item, dimmed), again));
     }
   };
   const open = (menu, items) => {
     close();
     const list = menu.querySelector(".items");
-    // While a style is being defined only the menus that define it work, and Help.
+    // While a style is being defined only what defines it works, and Help.
     const styles = session().json("styles_json");
     const off = items !== MENUS.Help && !pops.contains(menu) && (styles.list || (styles.dialog && ![MENUS.Font, MENUS.Size, MENUS.Style].includes(items)));
     fill(list, items(session()), off, () => open(menu, items));

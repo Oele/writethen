@@ -9,6 +9,7 @@ use std::sync::{Arc, OnceLock};
 use crate::cluster;
 use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Room};
 use crate::graphic::Graphic;
+use crate::navigate::Selection;
 use crate::paginate::PageFrame;
 use crate::print::Part;
 use crate::rooms;
@@ -216,6 +217,17 @@ impl Story {
             let p = &mut **p;
             let table = p.table_before.as_deref_mut().filter(|_| i > 0).map(|t| &mut t.ruler);
             table.into_iter().chain((i < count).then_some(&mut p.format))
+        })
+    }
+
+    /// The room that each of the rulers has to which a change goes with this selected.
+    pub(crate) fn rooms_of(&self, selection: &Selection) -> impl Iterator<Item = Room> {
+        let (first, last) = selection.paragraphs().into_inner();
+        let count = last - first + 1;
+        let some = self.paragraphs[first..].iter().take(count + usize::from(selection.stops_short()));
+        some.enumerate().flat_map(move |(i, p)| {
+            let table = p.table_before.as_deref().filter(|_| i > 0).map(|t| t.ruler.room);
+            table.into_iter().chain((i < count).then_some(p.format.room))
         })
     }
 }

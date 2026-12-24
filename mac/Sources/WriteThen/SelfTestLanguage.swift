@@ -93,6 +93,10 @@ extension SelfTest {
             choose(menu, name, in: controller)
             sheet(controller, "\(look)-dutch-2-sheet-\(n + 1)")
         }
+        if !Look.isClassic {
+            choose("Format", "Space Between Paragraphs…", in: controller)
+            sheet(controller, "\(look)-dutch-2-sheet-space")
+        }
         Dialogs.borders(controller)
         sheet(controller, "\(look)-dutch-2-sheet-borders")
         if let window = controller.window { LookChoice.ask(on: window) }

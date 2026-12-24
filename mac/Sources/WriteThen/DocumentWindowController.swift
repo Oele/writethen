@@ -549,6 +549,6 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         let state = item.state(for: self)
         item.state = state.checked ? .on : .off
         if let title = state.title { item.name = title }
-        return state.enabled && !dimmed.contains(item.name) && (!styling || item.definesStyles)
+        return state.enabled && !dimmed.contains(item.name) && (!styling || state.definesStyle || item.definesStyles)
     }
 }

@@ -429,6 +429,40 @@ enum Dialogs {
         var points: Double { field.stringValue == shown ? before : (field.doubleValue * unit).rounded() }
     }
 
+    /// Format ▸ Space Between Paragraphs…: what the selected paragraphs have in common. What differs between them is
+    /// empty, and stays as it is with each unless it is filled in.
+    static func paragraphSpace(_ controller: DocumentWindowController) {
+        guard let window = controller.window else { return }
+        let now = controller.session.paragraphSpace
+        let field = { (points: Double?) -> NSTextField in
+            let field = Look.field()
+            let format = Decimals()
+            format.numberStyle = .decimal
+            (format.minimumFractionDigits, format.maximumFractionDigits) = (0, 2)
+            (format.minimum, format.maximum) = (0, 1584)
+            format.usesGroupingSeparator = false
+            field.formatter = format
+            if let points { field.doubleValue = points }
+            field.alignment = .right
+            field.widthAnchor.constraint(equalToConstant: 60).isActive = true
+            return field
+        }
+        let (above, below) = (field(now.above), field(now.below))
+        let none = check("None between paragraphs of the same style", now.none == true)
+        if now.none == nil { (none.allowsMixedState, none.state) = (true, .mixed) }
+        let rows = [labelled("Above, in points:", above), labelled("Below, in points:", below), none]
+        Sheet("Space Between Paragraphs", on: window, rows).run(focus: above) {
+            guard $0 == 1 else { return }
+            let new = { (field: NSTextField, before: Double?) -> Double? in
+                field.stringValue.isEmpty || field.doubleValue == before ? nil : field.doubleValue
+            }
+            let same = none.state == .mixed || (none.state == .on) == now.none
+            let space = ParagraphSpace(
+                above: new(above, now.above), below: new(below, now.below), none: same ? nil : none.state == .on)
+            controller.act { $0.setParagraphSpace(space) }
+        }
+    }
+
     /// File ▸ Page Setup…
     static func pageSetup(_ controller: DocumentWindowController) {
         guard let window = controller.window else { return }

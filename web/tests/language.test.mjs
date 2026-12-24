@@ -47,7 +47,7 @@ async function everything(tab, look) {
   const dialogs = [
     [0, "Pagina-instelling…"], [0, "Afdruk samenvoegen…"], [0, "Voorkeuren voor WriteThen…"], [0, "Opslaan als…"],
     [0, "Opslaan als standaarddocument"], [0, "Over WriteThen…"], [1, "Woorden tellen…"], [1, "Hoofdletters en kleine letters…", "⌘a"],
-    [2, "Tabel invoegen…", "ArrowLeft"], [2, "Datum/tijd invoegen…"], [2, "Horizontale lijn invoegen…"], [5, "Anders…"], [6, "Kleur…"],
+    [2, "Tabel invoegen…", "ArrowLeft"], [2, "Datum/tijd invoegen…"], [2, "Horizontale lijn invoegen…"], [2, "Ruimte tussen alinea’s…"], [5, "Anders…"], [6, "Kleur…"],
     [7, "Naar pagina gaan…"],
   ];
   for (const [menu, item, key] of dialogs) {

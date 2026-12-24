@@ -140,7 +140,8 @@
     "Page Break": "Pagina-einde",
     "Column Break": "Kolomeinde",
     "Keep on Same Page": ["Op één pagina houden", "Houd op één pagina"],
-    "Allow to Cross Page": ["Over pagina’s laten lopen", "Laat over pagina’s lopen"]
+    "Allow to Cross Page": ["Over pagina’s laten lopen", "Laat over pagina’s lopen"],
+    "Space Between Paragraphs": "Ruimte tussen alinea’s"
   },
   "Custom": {
     "Custom": "Stijlen",
@@ -253,6 +254,9 @@
     "In the selected text": "In de geselecteerde tekst",
     "Insert Horizontal Line": ["Horizontale lijn invoegen", "Voeg horizontale lijn in"],
     "The line as it will look": "Zo ziet de lijn eruit",
+    "Above, in points": "Erboven, in punten",
+    "Below, in points": "Eronder, in punten",
+    "None between paragraphs of the same style": "Niet tussen alinea’s van dezelfde stijl",
     "Clean Up Windows": ["Vensters ordenen", "Orden vensters"],
     "Each title above the next": "Elke titel boven de volgende",
     "On one place": "Op één plaats",

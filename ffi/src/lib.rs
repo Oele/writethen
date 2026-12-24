@@ -21,7 +21,9 @@ use writethen_core::arrangement::Arrangement;
 use writethen_core::count::Counted;
 use writethen_core::document::{Document, Numbering, Paper, Position};
 use writethen_core::find::FindOptions;
-use writethen_core::format::{Alignment, CharFormat, LineSpacing, TabKind, Underline, VerticalPosition};
+use writethen_core::format::{
+    Alignment, CharFormat, LineSpacing, SomeRoom, TabKind, Underline, VerticalPosition,
+};
 use writethen_core::graphic::{Graphic, Handle, HorizontalLine};
 use writethen_core::mac_roman::shown_in;
 use writethen_core::macwrite;
@@ -30,7 +32,7 @@ use writethen_core::pict::{self, Layer, Picture};
 use writethen_core::place::WindowPlace;
 use writethen_core::print::{self, Part};
 use writethen_core::rtf_read::{self, Image};
-use writethen_core::ruler::Change;
+use writethen_core::ruler::{Change, DragKey};
 use writethen_core::screen::Beside;
 use writethen_core::session::{Case, Habits, PageSetup, Session, TableItem, ViewKind};
 use writethen_core::spelling::Words;
@@ -1074,8 +1076,7 @@ fn twips(points: f64) -> Twips {
 }
 
 /// The key held while the ruler is changed: 1 Shift, 2 Command, else none.
-fn drag_key(key: u32) -> writethen_core::ruler::DragKey {
-    use writethen_core::ruler::DragKey;
+fn drag_key(key: u32) -> DragKey {
     [DragKey::None, DragKey::Shift, DragKey::Command][if key > 2 { 0 } else { key as usize }]
 }
 
@@ -1159,6 +1160,45 @@ pub unsafe extern "C" fn wt_ruler_space_by(session: *mut WtSession, by: i32, key
 pub unsafe extern "C" fn wt_ruler_fixed(session: *mut WtSession, fixed: bool, key: u32) {
     if let Some(s) = unsafe { self::session(session) } {
         s.change_ruler(Change::Fixed(fixed), drag_key(key));
+    }
+}
+
+/// The space above and below the selected paragraphs, WriteThen's own, as JSON; free with wt_string_free:
+/// `{"above":8,"below":null,"none":false}`, in points, `none` that there is none between paragraphs of the
+/// same style, and null for what differs between them. While a paragraph style's dialog is open it is the
+/// style's.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_paragraph_space_json(session: *mut WtSession) -> *mut c_char {
+    unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| {
+        let room = s.shown_room();
+        let or_null = |value: Option<String>| value.unwrap_or("null".to_owned());
+        let points = |room: Option<Twips>| or_null(room.map(|t| t.as_points().to_string()));
+        into_c(format!(
+            r#"{{"above":{},"below":{},"none":{}}}"#,
+            points(room.above),
+            points(room.below),
+            or_null(room.none_between.map(|none| none.to_string()))
+        ))
+    })
+}
+
+/// Another space above and below the selected paragraphs, in points, and whether there is none between
+/// those of the same style (0 or 1). What is negative stays as it is with each of them.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_set_paragraph_space(session: *mut WtSession, above: f64, below: f64, none: i32) {
+    let some = |points: f64| (points >= 0.0).then(|| twips(points));
+    let room =
+        SomeRoom { above: some(above), below: some(below), none_between: (none >= 0).then_some(none > 0) };
+    if let Some(s) = unsafe { self::session(session) }
+        && room != SomeRoom::default()
+    {
+        s.change_ruler(Change::Room(room), DragKey::None);
     }
 }
 
@@ -3287,6 +3327,32 @@ mod tests {
             assert!(wt_save_macwrite(a, &mut len).is_null());
             assert!(take(wt_copy_said(a)).starts_with("This document is too long for MacWrite, "));
             wt_session_free(a);
+        }
+    }
+
+    #[test]
+    fn paragraph_space() {
+        let s = wt_session_new(metrics());
+        let key = |k: &str| unsafe { wt_key(s, CString::new(k).unwrap().as_ptr()) };
+        unsafe {
+            let there = || take(wt_paragraph_space_json(s));
+            wt_type(s, CString::new("One\rTwo").unwrap().as_ptr());
+            assert_eq!(there(), r#"{"above":0,"below":0,"none":false}"#);
+            wt_set_paragraph_space(s, 6.5, -1.0, -1);
+            assert_eq!(there(), r#"{"above":6.5,"below":0,"none":false}"#);
+            key("alt+a");
+            assert_eq!(there(), r#"{"above":null,"below":0,"none":false}"#);
+            wt_set_paragraph_space(s, -1.0, 9999.0, 1);
+            assert_eq!(there(), r#"{"above":null,"below":1584,"none":true}"#);
+            assert_eq!(take(wt_undo_item(s)), "Undo Ruler Change");
+            wt_undo(s);
+            // Nothing at all is no step.
+            wt_set_paragraph_space(s, -1.0, -1.0, -1);
+            assert_eq!(there(), r#"{"above":null,"below":0,"none":false}"#);
+            assert_eq!(take(wt_undo_item(s)), "Redo Ruler Change");
+            wt_set_paragraph_space(s, f64::NAN, f64::INFINITY, 0);
+            assert_eq!(there(), r#"{"above":null,"below":1584,"none":false}"#);
+            wt_session_free(s);
         }
     }
 

@@ -113,6 +113,98 @@ pageTest("the field and the switch for the line spacing", async (tab) => {
   await becomes("the most", async () => (await tab.ruler()).spacing, 127);
 });
 
+const spaces = (tab) => tab.page.evaluate(() => window.writethen.view.lines.map((line) => line.top));
+const SPACE = "Space Between Paragraphs…";
+
+pageTest("space between paragraphs, and the highlight over it", async (tab) => {
+  await tab.fill("One\nTwo\nThree");
+  const [first] = await spaces(tab);
+  const lines = (...tops) => becomes("where the lines are", () => spaces(tab), tops.map((top) => first + top));
+  const [above, below, none] = [tab.field("Above, in points"), tab.field("Below, in points"), tab.field("None between paragraphs of the same style")];
+  const told = () => Promise.all([above.inputValue(), below.inputValue(), none.evaluate((box) => (box.indeterminate ? null : box.checked))]);
+  await tab.menu("Format", SPACE);
+  assert.deepEqual(await told(), ["0", "0", false]);
+  await above.fill("6.5");
+  await tab.answer("OK");
+  await lines(0, 16, 39);
+  assert.equal(await tab.undoes(), "Undo Ruler Change");
+
+  // What differs is empty, and stays as it is.
+  await tab.press("⌘a");
+  await tab.menu("Format", SPACE);
+  assert.deepEqual(await told(), ["", "0", false]);
+  assert.equal(await above.evaluate((input) => input === document.activeElement), true, "the first field has the keyboard");
+  await below.fill("10");
+  await below.press("Enter");
+  await lines(0, 26, 52);
+  const { highlight } = await tab.view();
+  const { left } = await tab.ruler();
+  assert.deepEqual(highlight.map((r) => [r.y - first, r.x, r.height]), [[0, left, 16], [16, 0, 10], [26, 0, 16], [42, 0, 10], [52, 0, 16]]);
+  // The highlight as it is drawn: the desk beside the paper has no part of it.
+  const drawn = () => tab.page.evaluate((y) => {
+    const { view, pages } = window.writethen;
+    const canvas = document.getElementById("view");
+    const [x, down] = pages.toScreen(view.pages[0].width / 2, y);
+    const { left, top, width } = canvas.getBoundingClientRect();
+    const dots = canvas.width / width;
+    return [...canvas.getContext("2d").getImageData(Math.round((x - left) * dots), Math.round((down - top) * dots), 1, 1).data.slice(0, 3)];
+  }, first + 21);
+  assert.notDeepEqual(await drawn(), [255, 255, 255]);
+
+  // None within a style; nothing changed is no step.
+  await tab.menu("Format", SPACE);
+  assert.deepEqual(await told(), ["", "10", false]);
+  await none.check();
+  await tab.answer("OK");
+  await lines(0, 16, 32);
+  await tab.press("ArrowRight");
+  await tab.menu("Format", SPACE);
+  assert.deepEqual(await told(), ["6.5", "10", true]);
+  await tab.answer("OK");
+  await tab.press("⌘z");
+  await lines(0, 26, 52);
+
+  // No more than Word has, and nothing below none.
+  await tab.menu("Format", SPACE);
+  await below.fill("2000");
+  await tab.answer("OK");
+  assert.equal(await tab.dialog.isVisible(), true);
+  await tab.answer("Cancel");
+  await lines(0, 26, 52);
+
+  // Classic shows it, and has no command for it.
+  await tab.look("Classic");
+  await lines(0, 26, 52);
+  await tab.press("⌘a");
+  assert.deepEqual(await drawn(), [0, 0, 0]);
+  await tab.page.locator("#menus .menu > button").filter({ hasText: /^Format$/ }).click();
+  assert.equal(await tab.page.locator("#menus .open .items button").filter({ hasText: SPACE }).count(), 0);
+});
+
+pageTest("space between paragraphs in a style", async (tab) => {
+  await tab.fill("One\nTwo");
+  await tab.press("⌘a");
+  const [first] = await spaces(tab);
+  await tab.menu("Custom", "New…");
+  await tab.page.locator("#styles").waitFor();
+  const format = tab.page.locator("#menus .menu > button").filter({ hasText: /^Format$/ });
+  await format.click();
+  assert.deepEqual(await tab.page.locator("#menus .open .items button:enabled").allTextContents(), [SPACE]);
+  await format.click();
+  await tab.menu("Format", SPACE);
+  await tab.field("Below, in points").fill("8");
+  await tab.answer("OK");
+  await tab.page.locator("#styles .definition").getByText("Space below = 8 pt.").waitFor();
+  assert.deepEqual(await spaces(tab), [first, first + 16], "not before the style is there");
+  await tab.page.locator("#styles button[type=submit]").click();
+  await becomes("where the lines are", () => spaces(tab), [first, first + 24]);
+  // A character style has none.
+  await tab.menu("Custom", "New…", 1);
+  await tab.page.locator("#styles").waitFor();
+  await format.click();
+  assert.equal(await tab.page.locator("#menus .open .items button:enabled").count(), 0);
+});
+
 for (const classic of [false, true]) {
   pageTest(`all of the ruler in a narrow window, ${classic ? "Classic" : "Modern"}`, async (tab) => {
     const { page } = tab;

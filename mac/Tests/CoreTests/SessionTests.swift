@@ -512,6 +512,19 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(session.format.ruler.spacing, 16)
     }
 
+    func testSpaceBetweenParagraphs() {
+        let session = Session(measurer: Even())
+        session.type("One\rTwo")
+        XCTAssertEqual(session.paragraphSpace, ParagraphSpace(above: 0, below: 0, none: false))
+        session.setParagraphSpace(ParagraphSpace(above: 6.5, below: nil, none: nil))
+        session.key("alt+a")
+        XCTAssertEqual(session.paragraphSpace, ParagraphSpace(above: nil, below: 0, none: false))
+        session.setParagraphSpace(ParagraphSpace(above: nil, below: 8, none: true))
+        XCTAssertEqual(session.paragraphSpace, ParagraphSpace(above: nil, below: 8, none: true))
+        session.key("Right")
+        XCTAssertEqual(session.paragraphSpace, ParagraphSpace(above: 6.5, below: 8, none: true))
+    }
+
     func testDefiningAStyle() {
         let session = Session(measurer: Even())
         session.newParagraphStyle()

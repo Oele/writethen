@@ -1,6 +1,7 @@
 //! Moving the insertion point and selecting, with the keyboard (spec/keyboard.md, experiments
 //! K1 and K2) and the mouse (spec/mouse.md, experiment M1).
 
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use crate::cluster;
@@ -183,6 +184,18 @@ impl Selection {
 
     pub fn end(&self) -> Position {
         self.anchor.max(self.active)
+    }
+
+    /// Whether it ends at the start of a paragraph after the one it starts in. A table right before that
+    /// paragraph is selected (T18 tobravo).
+    pub fn stops_short(&self) -> bool {
+        let (start, end) = (self.start(), self.end());
+        end.offset == 0 && end.paragraph > start.paragraph
+    }
+
+    /// The paragraphs it touches, that one left out.
+    pub fn paragraphs(&self) -> RangeInclusive<usize> {
+        self.start().paragraph..=self.end().paragraph - usize::from(self.stops_short())
     }
 
     /// Where a movement key without Shift goes from: the keys that go back from the start, the others

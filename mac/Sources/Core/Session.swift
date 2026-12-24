@@ -122,6 +122,13 @@ public final class Session {
         wt_ruler_fixed(session, fixed, key.rawValue)
     }
 
+    /// Format ▸ Space Between Paragraphs…, or the style's whose dialog is open.
+    public var paragraphSpace: ParagraphSpace { decoded(wt_paragraph_space_json(session)) }
+    /// What is nil stays as it is with each of the paragraphs.
+    public func setParagraphSpace(_ space: ParagraphSpace) {
+        wt_set_paragraph_space(session, space.above ?? -1, space.below ?? -1, space.none.map { $0 ? 1 : 0 } ?? -1)
+    }
+
     public enum Insertion: Int32 { case pageNumber, softHyphen, pageBreak, columnBreak }
     public func insert(_ what: Insertion) { wt_insert(session, what.rawValue) }
 
