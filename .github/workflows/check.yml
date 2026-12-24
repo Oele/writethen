@@ -382,10 +382,14 @@ jobs:
           if [ "${there:-0}" -gt "$GITHUB_RUN_NUMBER" ]; then
             echo "build $there is newer"; exit 0
           fi
+          # Apple's approval is a file in the application, where it came in time (mac/sign.sh).
+          signed="It is signed, and Apple has approved it: macOS only asks once whether to open a program from the internet."
+          unzip -l WriteThen.zip | grep -q 'WriteThen.app/Contents/CodeResources$' ||
+            signed="It is signed, and Apple is still looking it over. If macOS refuses it, wait a while, or choose **Open Anyway** in System Settings, Privacy & Security."
           cat > notes.md <<END
           The macOS application as of commit $GITHUB_SHA (build $GITHUB_RUN_NUMBER), for macOS 13 and later on Intel and Apple processors. It is replaced whenever a change passes the tests.
 
-          It is signed, and Apple has looked it over: macOS asks once whether to open a program from the internet, and that is all.
+          $signed
 
           **For Linux** there is WriteThen-amd64.deb, for Ubuntu 22.04, Debian 12 and later, and what is made from them. Open it with the software centre, or install it with \`sudo apt install ./WriteThen-amd64.deb\`. It is replaced whenever a change passes its own tests; \`writethen --version\` tells which one it is.
 

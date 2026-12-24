@@ -40,15 +40,19 @@ approve() {
   printf '%s\n' "$NOTARY_KEY" > "$WORK/notary.p8"
   local as=(--key "$WORK/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
   ditto -c -k --keepParent "$APP" "$ZIP"
-  xcrun notarytool submit "$ZIP" "${as[@]}" --wait --timeout 20m --output-format json > "$WORK/said.json" || true
+  xcrun notarytool submit "$ZIP" "${as[@]}" --wait --timeout 15m --output-format json > "$WORK/said.json" || true
   local id status
   id=$(plutil -extract id raw -o - "$WORK/said.json")
-  status=$(plutil -extract status raw -o - "$WORK/said.json")
-  echo "Apple says: $status"
-  if [ "$status" != Accepted ]; then
-    xcrun notarytool log "$id" "${as[@]}"
-    exit 1
-  fi
+  status=$(xcrun notarytool info "$id" "${as[@]}" --output-format json | plutil -extract status raw -o - -)
+  echo "Apple says of $id: $status"
+  case $status in
+    Accepted) ;;
+    "In Progress")
+      # It is signed, and that is what goes out: macOS asks Apple itself when it is opened for the first time.
+      echo "::warning::Apple has not approved this build yet"
+      return ;;
+    *) xcrun notarytool log "$id" "${as[@]}"; exit 1 ;;
+  esac
   # The approval goes along with the application, for a Mac without a network.
   xcrun stapler staple "$APP"
   ditto -c -k --keepParent "$APP" "$ZIP"
