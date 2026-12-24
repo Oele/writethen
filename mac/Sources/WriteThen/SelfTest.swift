@@ -10,7 +10,8 @@ final class SelfTest {
     /// What a screen reader found in the windows so far (SelfTestWays.swift).
     var names = ""
 
-    init(_ folder: URL) { self.folder = folder }
+    /// The whole path: what is dragged has to have one.
+    init(_ folder: URL) { self.folder = folder.absoluteURL }
 
     /// What a save says that made a copy and leaves the document unsaved.
     private static func isCopy(_ error: Error?) -> Bool { (error as? CocoaError)?.code == .userCancelled }
@@ -1801,11 +1802,11 @@ final class SelfTest {
         }
         type("Text", in: controller)
         let (edit, breaks) = (off("Edit"), ["Page Break", "Column Break", "Keep on Same Page", "Allow to Cross Page"])
-        expect(edit == ["Cut", "Copy", "Clear", "Change Case…"], "off without a selection: \(edit)")
+        expect(edit == ["Can't Redo", "Cut", "Copy", "Clear", "Change Case…"], "off without a selection: \(edit)")
         expect(off("Format") == ["Table to Text"], "off in the text: \(off("Format"))")
         expect(off("View") == ["Header/Footer View", "Footnote View"], "views without anything: \(off("View"))")
         controller.act { $0.key("alt+a") }
-        expect(off("Edit") == [], "off with a selection: \(off("Edit"))")
+        expect(off("Edit") == ["Can't Redo"], "off with a selection: \(off("Edit"))")
         // Nothing may take a style away under its dialog. That is there for the document in front.
         controller.comeToFront()
         controller.act { $0.newParagraphStyle() }

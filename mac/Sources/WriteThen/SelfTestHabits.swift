@@ -54,8 +54,11 @@ extension SelfTest {
             return expect(false, "a document has a window")
         }
         let (page, look) = (controller.page, Look.isClassic ? "Classic" : "Modern")
+        // So large that the first lines are not at its edge, where the text would go on.
+        controller.window?.setContentSize(NSSize(width: 760, height: 620))
         controller.choose(.percent(100))
         controller.act { $0.type("Dear reader,\rThe second line") }
+        controller.scroll(to: 0)
         let letter = folder.appendingPathComponent("dragged letter.wn")
         try document.data(ofType: Document.writeNow).write(to: letter)
         let files = try [("first", NSColor.red), ("second", NSColor.blue)].map { name, colour in
@@ -186,8 +189,9 @@ extension SelfTest {
         click(x: left + 45, y: controller.shown.lines[0].top + 8, count: 2, in: controller)
         choose("Copy", x: left + 45, line: 0)
         expect(NSPasteboard.general.string(forType: .string) == "reader", "the selected word stays so, and is copied")
+        // Selected as a word, it gets a space before it.
         choose("Paste", x: 500, line: 1)
-        expect(words(in: controller)[1] == "The second linereader", "pasted where it was clicked: \(words(in: controller))")
+        expect(words(in: controller)[1] == "The second line reader", "pasted where it was clicked: \(words(in: controller))")
         choose("Select All", x: left + 45, line: 0)
         expect(controller.hasSelection, "Select All")
 
@@ -197,13 +201,13 @@ extension SelfTest {
             ("Control", { page.mouseDown(with: mouse(.leftMouseDown, left + 45, 0, .control)) }),
         ]
         for (name, press) in ways {
-            controller.act { $0.key("alt+Down") }
+            controller.act { $0.key("document-end") }
             let shown = opens(press)
             expect(shown == all && controller.shown.caret == there, "it opens with \(name): \(shown ?? [])")
         }
 
         // A picture gets chosen, and has a menu of its own.
-        controller.act { $0.key("alt+Down") }
+        controller.act { $0.key("document-end") }
         controller.insert(plain(.red))
         let pictures = { controller.shown.lines.flatMap(\.pieces).filter { $0.graphic != nil } }
         let last = controller.shown.lines.count - 1
@@ -404,9 +408,17 @@ extension SelfTest {
 
     /// A key with Command, as AppKit goes: the window in front, the menus, and then the text.
     private func press(_ key: CGKeyCode, _ held: CGEventFlags = .maskCommand, in controller: DocumentWindowController) {
-        guard let event = pressed(key, held), controller.window?.performKeyEquivalent(with: event) != true else { return }
-        if !menusTake(event, for: controller) { controller.page.keyDown(with: event) }
+        guard let event = pressed(key, held) else { return Self.taker = "nobody" }
+        Self.taker = "the window"
+        if controller.window?.performKeyEquivalent(with: event) == true { return }
+        Self.taker = "the menus"
+        if menusTake(event, for: controller) { return }
+        Self.taker = "the text"
+        controller.page.keyDown(with: event)
     }
+
+    /// Who had the last key that was pressed.
+    private static var taker = ""
 
     private static let shifted: CGEventFlags = [.maskCommand, .maskShift]
 
@@ -461,7 +473,19 @@ extension SelfTest {
         let zoom = { controller.page.zoom }
         let (equals, minus, zero, comma, period): (CGKeyCode, CGKeyCode, CGKeyCode, CGKeyCode, CGKeyCode) = (24, 27, 29, 43, 47)
         let (padPlus, padMinus, padZero): (CGKeyCode, CGKeyCode, CGKeyCode) = (69, 78, 82)
+        /// Opens the pop-up in the title bar, and then View ▸ Zoom: the key that is shown with 100%.
+        let keyOf100 = { () -> String in
+            controller.popUps.zoom.menu.map(controller.popUps.menuNeedsUpdate)
+            let menu = MainMenu.shared.bar.item(withTitle: "View")?.submenu?.item(withTitle: "Zoom")?.submenu
+            menu.map(MainMenu.shared.menuNeedsUpdate)
+            return menu?.item(withTitle: "100%")?.keyEquivalent ?? "no 100%"
+        }
 
+        // The sizes stay as they were filled, and take no key in Classic all the same.
+        controller.comeToFront()
+        Look.isClassic = false
+        let shown = keyOf100()
+        expect(shown == "0", "Modern shows ⌘0 with 100%: \(shown)")
         Look.isClassic = true
         controller.choose(.percent(100))
         press(period, true)
@@ -471,7 +495,7 @@ extension SelfTest {
         expect(zoom() == 0.75, "⇧⌘, is Zoom Out: \(zoom())")
         press(zero, false)
         press(padPlus, false)
-        expect(zoom() == 0.75, "and Modern's keys do not zoom: \(zoom())")
+        expect(zoom() == 0.75, "and Modern's keys do not zoom: \(zoom()), by \(Self.taker)")
         let step = { controller.session.undoItem }
         controller.act { $0.type("x") }
         press(minus, false)
@@ -500,7 +524,8 @@ extension SelfTest {
         press(minus, true)
         expect(step() == "Undo Soft Hyphen" && zoom() == 0.5, "⇧⌘- is a soft hyphen: \(step())")
 
-        // A style that has ⌘0 keeps it.
+        // A style that has ⌘0 keeps it, also from the sizes that were looked at before.
+        _ = keyOf100()
         controller.act {
             $0.newParagraphStyle()
             $0.nameStyle("Nought")
@@ -511,7 +536,9 @@ extension SelfTest {
         let style = { controller.session.styles.paragraph.first { $0.checked }?.name }
         expect(style() == "Body Style", "another style first: \(style() ?? "")")
         press(zero, false)
-        expect(style() == "Nought" && zoom() == 0.5, "⌘0 is its style's: \(style() ?? ""), \(zoom())")
+        expect(style() == "Nought" && zoom() == 0.5, "⌘0 is its style's: \(style() ?? ""), \(zoom()), by \(Self.taker)")
+        let now = keyOf100()
+        expect(now == "", "and shows with no size then: \(now)")
         controller.choose(.percent(100))
     }
 
@@ -546,7 +573,7 @@ extension SelfTest {
             // Only the second line is given when the others stay as they are.
             let whole = lines.count > 1 ? expected : "One two three/\(expected)/Seven eight"
             let found = after(key, held, types: expected.contains("|") ? "|" : "")
-            expect(found == whole, "\(Look.isClassic ? "Classic" : "Modern"): \(name): \(found)")
+            expect(found == whole, "\(Look.isClassic ? "Classic" : "Modern"): \(name): \(found), by \(Self.taker)")
         }
         let (left, right, down, up): (CGKeyCode, CGKeyCode, CGKeyCode, CGKeyCode) = (123, 124, 125, 126)
         let (back, forward, home, end): (CGKeyCode, CGKeyCode, CGKeyCode, CGKeyCode) = (51, 117, 115, 119)
@@ -554,6 +581,11 @@ extension SelfTest {
             (.maskCommand, .maskAlternate, .maskControl, .maskShift)
 
         Look.isClassic = false
+        // For the log alone: what the input method says of a key with ⌘, which is why the text does not ask it.
+        controller.page.asked = []
+        pressed(left, command).map { controller.page.interpretKeyEvents([$0]) }
+        print("      ⌘← for the input method: \(controller.page.asked?.map(NSStringFromSelector) ?? [])")
+        controller.page.asked = nil
         let moves: [(String, CGKeyCode, CGEventFlags, String)] = [
             ("←", left, [], "Four f|ive six"), ("→", right, [], "Four fiv|e six"),
             ("⌥←", left, option, "Four |five six"), ("⌥→", right, option, "Four five| six"),
@@ -658,7 +690,8 @@ extension SelfTest {
             ("View", "Show Markers", "⌘Y", "⇧⌘D"), ("File", "Save As…", "none", "⇧⌘S"),
             ("Custom", "Add to Style", "⇧⌘Z", "⇧⌘X"),
         ]
-        for classic in [true, false] {
+        // To each look from the other one: a key that two items have is one's alone.
+        for classic in [true, false, true, false] {
             Look.isClassic = classic
             for key in keys {
                 let (now, right) = (shown(key.menu, key.title), classic ? key.classic : key.modern)
