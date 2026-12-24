@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=WriteThen
+GenericName=Word Processor
+Comment=Write documents, and open those of WriteNow
+Exec=writethen %F
+Icon=org.writethen.WriteThen
+Terminal=false
+Categories=Office;WordProcessor;GTK;
+Keywords=document;letter;text;WriteNow;
+MimeType=application/x-writenow;
+StartupNotify=true
+StartupWMClass=org.writethen.WriteThen

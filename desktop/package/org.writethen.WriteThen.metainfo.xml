@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.writethen.WriteThen</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>WriteThen</name>
+  <summary>A word processor that aims to behave like WriteNow</summary>
+  <developer id="org.writethen">
+    <name>WriteThen contributors</name>
+  </developer>
+  <description>
+    <p>
+      WriteThen is an open-source re-creation of WriteNow, a word processor for the Macintosh. It opens
+      and saves WriteNow's documents, and text, and looks modern or as it did then.
+    </p>
+    <p>It is an independent project, not affiliated with the makers of WriteNow.</p>
+  </description>
+  <launchable type="desktop-id">org.writethen.WriteThen.desktop</launchable>
+  <url type="homepage">https://github.com/Oele/writethen</url>
+  <url type="bugtracker">https://github.com/Oele/writethen/issues</url>
+  <provides>
+    <binary>writethen</binary>
+    <mediatype>application/x-writenow</mediatype>
+  </provides>
+  <content_rating type="oars-1.1"/>
+</component>
