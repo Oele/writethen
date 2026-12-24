@@ -53,7 +53,7 @@ struct Shared {
 
 /// What is asked of a paragraph again and again and takes reading all of it. Whoever can change the content
 /// got it by [`Paragraph::deref_mut`], which forgets them.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Facts {
     hash: u64,
     marks: Marks,
@@ -369,6 +369,14 @@ impl Paragraph {
                 special: self.text.chars().fold(0, |found, c| found | special::bit(c)),
             }
         })
+    }
+
+    /// Whether what is known of it is so: for [`crate::session::Session::check_kept`].
+    pub(crate) fn is_as_known(&self) -> bool {
+        let cells = self.table_before.iter().flat_map(|t| &t.cells);
+        let anew = Paragraph::from(self.0.content.clone());
+        *anew.facts() == *self.facts()
+            && cells.flat_map(|cell| &cell.story.paragraphs).all(Paragraph::is_as_known)
     }
 
     fn into_content(self) -> Content {

@@ -9,7 +9,7 @@ use crate::layout::{Frame, Line, Metrics, Numbers, lay_out_in};
 use crate::units::Twips;
 
 /// Where every line and character edge of a story is.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
     pub paragraphs: Vec<Arc<Vec<Line>>>,
     /// The top of each paragraph, from the top of the story's first line; a table before a

@@ -11,7 +11,7 @@ use crate::units::Twips;
 use crate::view::{self, Piece, Rect};
 
 /// Which story a printed line belongs to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Part {
     /// The header in force on the page: an index into the document's headers.
     Header(usize),
@@ -25,7 +25,7 @@ pub enum Part {
 }
 
 /// A story of the document itself, in which tables stand.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Home {
     Header(usize),
     Body,

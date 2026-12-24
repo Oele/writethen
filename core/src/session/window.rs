@@ -16,7 +16,7 @@ impl<M: Metrics> Session<M> {
     /// How far the window can be scrolled.
     fn scroll_end(&self) -> f64 {
         let height = if self.view_kind == ViewKind::Document {
-            let pages = self.page_view();
+            let pages = self.pages();
             pages.pages.len() as f64 * (pages.page_height + crate::screen::BAND)
         } else {
             self.stack().1.end
@@ -58,7 +58,7 @@ impl<M: Metrics> Session<M> {
     /// The number View ▸ Go to Page… proposes, as pages are numbered on paper (V10 gotoshown): that of
     /// the page after the one at the window's top (K5 gotoself); on the last page its own (assumed).
     pub fn next_page(&self) -> usize {
-        let pages = self.page_view().pages;
+        let pages = &self.pages().pages;
         pages.partition_point(|&top| top <= self.scroll).min(pages.len() - 1) + self.first_page()
     }
 
@@ -72,8 +72,8 @@ impl<M: Metrics> Session<M> {
     /// The `n`th page, from 0, whatever its number, at the window's top: Print Preview's third tool (V9).
     pub fn show_page(&mut self, n: usize) {
         if self.view_kind == ViewKind::Document {
-            let pages = self.page_view().pages;
-            self.scroll_to(pages[n.min(pages.len() - 1)]);
+            let view = self.pages();
+            self.scroll_to(view.pages[n.min(view.pages.len() - 1)]);
         }
     }
 
@@ -94,7 +94,7 @@ impl<M: Metrics> Session<M> {
             return 0;
         }
         let top = self.line_span(self.selection.start()).0;
-        self.page_view().pages.partition_point(|&page| page <= top).saturating_sub(1)
+        self.pages().pages.partition_point(|&page| page <= top).saturating_sub(1)
     }
 
     /// The line `at` is on, in the view.
@@ -114,7 +114,7 @@ impl<M: Metrics> Session<M> {
             _ => 0.0,
         };
         let top = if home == Home::Body {
-            self.page_view().place(y).1
+            self.pages().place(y).1
         } else {
             let (parts, stack) = self.stack();
             let story = parts.iter().position(|&p| p == home.into());
@@ -239,7 +239,7 @@ impl<M: Metrics> Session<M> {
 
     /// The first or last line of which something shows in the window: its story, paragraph and number.
     fn edge_line(&self, last: bool) -> Option<(Home, usize, usize)> {
-        let pages = (self.view_kind == ViewKind::Document).then(|| self.page_view());
+        let pages = (self.view_kind == ViewKind::Document).then(|| self.pages());
         let homes = self.homes_of(self.view_kind);
         let tops = if pages.is_some() { vec![0.0] } else { self.stack().1.tops };
         let mut found = None;

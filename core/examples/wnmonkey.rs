@@ -1,8 +1,9 @@
 //! wnmonkey SEEDS STEPS [FIRST]: does random things in sessions, as a shell would: typing,
 //! keys, clicks, drags, styles, breaks, notes, headers, tables, pictures and horizontal lines. After
-//! every step the view is made; every few steps all of the document must be on its printed pages, and it
-//! must be the same after being written and read, and after Undo and Redo. Says what went wrong with which seed and the steps before it; run
-//! that seed again with `wnmonkey 1 STEPS SEED`.
+//! every step the view is made, and what the session keeps for it must be what it would be anew; every few
+//! steps all of the document must be on its printed pages, and it must be the same after being written and
+//! read, and after Undo and Redo. Says what went wrong with which seed and the steps before it; run that seed
+//! again with `wnmonkey 1 STEPS SEED`.
 
 use std::panic;
 use std::sync::{Arc, Mutex};
@@ -653,6 +654,11 @@ fn main() {
                     println!("{k:4} {last}  [{ends}, {}, {:?}]", session.undo_item(), session.alert);
                 }
                 selection_in_text(&session)?;
+                // The minutes go by, and what is kept of the last step is what it would be anew.
+                if k % 7 == 6 {
+                    session.clock.minute = (session.clock.minute + 1) % 60;
+                }
+                session.check_kept();
                 let _ = session.view();
                 cells_name_styles(&session)?;
                 if k % 10 == 9 {

@@ -2,7 +2,7 @@
 //! uses, and the actions a user makes, as the lab's harness logs them (`harness/m` with
 //! `M_LOG`). The lab tests replay those logs and compare the text with WriteNow's.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::cluster::{self, clusters, compose};
@@ -15,7 +15,7 @@ use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind, Underline, VerticalPosition,
 };
 use crate::graphic::{Graphic, Handle, HorizontalLine};
-use crate::layout::{Frame, Line, Metrics, Numbers, Widths, lay_out_in};
+use crate::layout::{Metrics, Numbers, Widths};
 use crate::navigate::{self, Click, Layout, Move, Past, Selection, Unit};
 use crate::place::WindowPlace;
 use crate::print::{Home, Part};
@@ -23,13 +23,17 @@ use crate::screen::{self, Beside, BlockKind, PageView, Stack};
 use crate::spelling::{self, Words};
 use crate::style::{self, Style, StyleKind, StyleSheet};
 use crate::units::Twips;
+use kept::Kept;
 
 mod clipboard;
 mod export;
+mod kept;
 mod menus;
 #[cfg(test)]
 mod notes_tests;
 mod window;
+
+pub use kept::Work;
 
 /// The lab's window: the paper's left edge is at screen x 1, and the page view (`screen.rs`)
 /// starts at screen y 60, below the ruler (spec/mouse.md, spec/screen.md).
@@ -203,8 +207,9 @@ pub struct Session<M: Metrics> {
     /// How much of the page view the window shows: the pages' headers, footers and notes are
     /// laid out only for the pages that reach into it.
     pub window_height: f64,
-    /// The lines of the paragraphs laid out lately, for [`Self::layout_of`].
-    laid: std::cell::RefCell<Laid>,
+    /// Where the lines and pages are, as worked out last.
+    kept: std::cell::RefCell<Kept>,
+    work: std::cell::Cell<Work>,
     /// The last thing to happen was ⌘↓, and it left its line at the window's bottom, or typing that
     /// came to a tall line near it.
     low: bool,
@@ -495,34 +500,6 @@ struct Snapshot {
     clipboard: Option<Option<Clip>>,
 }
 
-/// What the lines of a paragraph depend on besides the paragraph and the width.
-#[derive(Default, PartialEq)]
-struct Shows {
-    auto_notes: bool,
-    markers: bool,
-    fractional: bool,
-    date: String,
-    time: String,
-}
-
-type Lines = Arc<Vec<Line>>;
-type Numbered = Vec<(Numbers, Lines)>;
-
-/// The lines paragraphs were laid out in, by the width and whether page numbers are icons; those that
-/// show numbers, with each set of them.
-#[derive(Default)]
-struct Laid {
-    shows: Shows,
-    lines: HashMap<(Twips, bool), HashMap<Paragraph, Numbered>>,
-}
-
-/// How many paragraphs' lines are kept before they are all forgotten: more than any but the
-/// longest documents have.
-const LAID: usize = 20_000;
-
-/// With how many sets of numbers the lines of one are kept: paragraphs may be alike.
-const SETS: usize = 64;
-
 struct UndoStep {
     /// What the Edit menu calls it: "Typing", "Style Change", "Cut", "Paste".
     name: &'static str,
@@ -624,7 +601,8 @@ impl<M: Metrics> Session<M> {
             ruler_step: false,
             scroll: opening_scroll(&paper),
             window_height: WINDOW_HEIGHT,
-            laid: Default::default(),
+            kept: Default::default(),
+            work: Default::default(),
             low: false,
             change_case_dialog: false,
             page_dialog: None,
@@ -3203,12 +3181,8 @@ impl<M: Metrics> Session<M> {
     /// The document as it is now, for saving.
     pub fn document(&self) -> Document {
         let mut doc = Document { paper: self.paper, ..self.rest.clone() };
-        *slot(&mut doc, self.target) = self.story.clone();
-        if let Part::Cell(home, p, _) = self.target
-            && let Some(t) = slot(&mut doc, home.into()).paragraphs[p].table_before.as_deref_mut()
-        {
-            crate::table::refit(t, &self.metrics, &[]);
-        }
+        let home = self.target.home();
+        *slot(&mut doc, home.into()) = self.now(home).into_owned();
         doc
     }
 
@@ -3268,12 +3242,14 @@ impl<M: Metrics> Session<M> {
         if self.target.home() != home {
             return std::borrow::Cow::Borrowed(story);
         }
-        let mut story = story.clone();
-        if let Some(t) = story.paragraphs[p].table_before.as_deref_mut() {
-            t.cells[c].story = self.story.clone();
-            crate::table::refit(t, &self.metrics, &[]);
-        }
-        std::borrow::Cow::Owned(story)
+        std::borrow::Cow::Owned(self.kept_cell(story, || {
+            let mut story = story.clone();
+            if let Some(t) = story.paragraphs[p].table_before.as_deref_mut() {
+                t.cells[c].story = self.story.clone();
+                crate::table::refit(t, &self.metrics, &[]);
+            }
+            story
+        }))
     }
 
     /// The main text as it is now (see [`Self::now`]).
@@ -3912,53 +3888,12 @@ impl<M: Metrics> Session<M> {
         self.marked = Some(self.selection);
     }
 
-    #[expect(clippy::mutable_key_type, reason = "a paragraph is equal, and has its hash, by its content")]
-    fn layout_of(&self, part: Part) -> Layout {
+    /// Where the lines of a part are now.
+    fn layout_of(&self, part: Part) -> Arc<Layout> {
         let whole = (!matches!(part, Part::Cell(..))).then(|| self.now(part.home()));
         let story = whole.as_deref().unwrap_or_else(|| self.story_of(part));
-        let width = self.width_of(part);
-        let (date, time) = (self.clock.date_text(), self.clock.time_text());
-        let page_icons = !part.in_main_text();
-        let shown = crate::layout::Shown {
-            metrics: &self.metrics,
-            markers: self.show_markers,
-            page_icons,
-            date: &date,
-            time: &time,
-        };
-        // Only the paragraphs that changed are broken into lines again.
-        let shows = Shows {
-            auto_notes: self.rest.numbering.auto_notes,
-            markers: self.show_markers,
-            fractional: self.metrics.fractional,
-            date: date.clone(),
-            time: time.clone(),
-        };
-        let numbers = self.numbers_at(part);
-        let mut laid = self.laid.borrow_mut();
-        if laid.shows != shows || laid.lines.values().map(HashMap::len).sum::<usize>() > LAID {
-            *laid = Laid { shows, lines: HashMap::new() };
-        }
-        let known = laid.lines.entry((width, page_icons)).or_default();
-        let mut layout = Layout::of(story, width, numbers, |p, numbers| {
-            let numbers = if Numbers::shown_by(p) { *numbers } else { Numbers::default() };
-            let same = |laid: &&(Numbers, Lines)| laid.0 == numbers;
-            if let Some((_, lines)) = known.get(p).and_then(|laid| laid.iter().find(same)) {
-                return lines.clone();
-            }
-            let lines = Arc::new(lay_out_in(p, &shown, &Frame::new(&p.format, width), &numbers));
-            let laid = known.entry(p.clone()).or_default();
-            if laid.len() >= SETS {
-                laid.clear();
-            }
-            laid.push((numbers, lines.clone()));
-            lines
-        });
-        drop(laid);
-        if part == Part::Body && !self.show_markers {
-            self.number_pages(&mut layout, &shown);
-        }
-        layout
+        let layout = self.kept_layout(part, story, self.width_of(part), self.numbers_at(part));
+        if part == Part::Body && !self.show_markers { self.number_pages(story, layout) } else { layout }
     }
 
     /// The numbers a story's first paragraph shows. The page is that at the document's start, but for a
@@ -3969,7 +3904,7 @@ impl<M: Metrics> Session<M> {
             (Part::Cell(_, p, c), Home::Body) => {
                 if self.story_of(part).paragraphs.iter().any(|p| p.has(special::PAGE_NUMBER)) {
                     let before = self.layout_of(Part::Body).paragraphs[..p].iter().map(|l| l.len()).sum();
-                    numbers.page += self.page_view().page_of(crate::view::Place::TableBefore(before));
+                    numbers.page += self.pages().page_of(crate::view::Place::TableBefore(before));
                 }
                 numbers.after(self.story_at(Home::Body).notes_before(p, Some(c)))
             }
@@ -3979,24 +3914,33 @@ impl<M: Metrics> Session<M> {
     }
 
     /// Moves what stands behind page numbers in the main text by the digits of the page it is on.
-    fn number_pages(&self, layout: &mut Layout, metrics: &dyn Metrics) {
-        let shows = |p: &Paragraph| p.has(special::PAGE_NUMBER);
-        if !self.now(Home::Body).paragraphs.iter().any(shows) {
-            return;
+    fn number_pages(&self, story: &Story, layout: Arc<Layout>) -> Arc<Layout> {
+        if !story.paragraphs.iter().any(|p| p.has(special::PAGE_NUMBER)) {
+            return layout;
         }
-        let doc = self.document();
-        let notes = crate::print::note_heights(&doc, &self.metrics);
-        let view = PageView::of_layout(&doc.body, layout, &self.paper, &notes);
-        let mut n = 0;
-        for (p, lines) in layout.paragraphs.iter_mut().enumerate() {
-            for l in 0..lines.len() {
-                let page = view.page_of_line(n) + usize::from(self.rest.numbering.first_page);
-                if let Some(line) = crate::print::on_page(&doc, p, &lines[l], page, metrics) {
-                    Arc::make_mut(lines)[l] = line;
+        self.kept_numbered(layout, |layout, notes| {
+            let mut numbered = Layout::clone(layout);
+            let (date, time) = (self.clock.date_text(), self.clock.time_text());
+            let metrics = &self.shown(false, &date, &time);
+            let doc = self.document();
+            let view = PageView::of_layout(&doc.body, layout, &self.paper, notes);
+            let mut n = 0;
+            for (p, lines) in numbered.paragraphs.iter_mut().enumerate() {
+                for l in 0..lines.len() {
+                    let page = view.page_of_line(n) + usize::from(self.rest.numbering.first_page);
+                    if let Some(line) = crate::print::on_page(&doc, p, &lines[l], page, metrics) {
+                        Arc::make_mut(lines)[l] = line;
+                    }
+                    n += 1;
                 }
-                n += 1;
             }
-        }
+            numbered
+        })
+    }
+
+    /// What the text shows in the window: with `page_icons` a page number is an icon whatever Show Markers is.
+    fn shown<'a>(&'a self, page_icons: bool, date: &'a str, time: &'a str) -> crate::layout::Shown<'a> {
+        crate::layout::Shown { metrics: &self.metrics, markers: self.show_markers, page_icons, date, time }
     }
 
     /// View ▸ Show Markers or Hide Markers (⌘Y; MK1).
@@ -4540,6 +4484,8 @@ impl<M: Metrics> Session<M> {
     /// What a shell draws (`view.rs`), in the page view's coordinates (`screen.rs`), or in
     /// the Header/Footer and Footnote views from the top of the window's text area.
     pub fn view(&self) -> crate::view::View {
+        #[cfg(debug_assertions)]
+        self.check_kept();
         let mut view = self.selection_view();
         self.frame_chosen(&mut view);
         view
@@ -4624,7 +4570,7 @@ impl<M: Metrics> Session<M> {
         }
         let main = self.main_now();
         let layout = self.layout_of(Part::Body);
-        let pages = self.page_view();
+        let pages = self.pages();
         // In a cell the selection is drawn in the cell (below); the main text shows none.
         let in_cell = self.table().is_some();
         let selection = if in_cell { Selection::caret(Position::new(0, 0)) } else { self.selection };
@@ -4749,7 +4695,7 @@ impl<M: Metrics> Session<M> {
     }
 
     /// The layout of the story being edited.
-    pub fn layout(&self) -> Layout {
+    pub fn layout(&self) -> Arc<Layout> {
         self.layout_of(self.target)
     }
 
@@ -5727,8 +5673,7 @@ impl<M: Metrics> Session<M> {
 
     /// The page view of the main text as it is laid out now.
     pub fn page_view(&self) -> PageView {
-        let notes = crate::print::note_heights(&self.document(), &self.metrics);
-        PageView::of_layout(&self.main_now(), &self.layout_of(Part::Body), &self.paper, &notes)
+        PageView::clone(&self.pages())
     }
 
     /// A click (`count` in a row) at screen coordinates, in the text.
@@ -5773,7 +5718,7 @@ impl<M: Metrics> Session<M> {
     /// A click on a header, footer or footnote on the pages does nothing. A double click opens it in
     /// its view, with the insertion point where [`Self::show`] puts it, wherever it was clicked (V10).
     fn click_beside(&mut self, x: f64, y: f64, count: u8) -> bool {
-        let view = self.page_view();
+        let view = self.pages();
         let Some(beside) = view.beside_text(x, y, &self.paper) else { return false };
         (self.pressed, self.beside) = (true, true);
         if count > 1 {
@@ -5805,7 +5750,7 @@ impl<M: Metrics> Session<M> {
             }
             return;
         }
-        let view = self.page_view();
+        let view = self.pages();
         // Between the header band and the text a click puts the insertion point at the start of the
         // page's text, wherever it was across (C1, C1b: on the first page; other pages are assumed to
         // be alike), and a double click selects the first word (ST8 editnew).
@@ -5917,7 +5862,7 @@ impl<M: Metrics> Session<M> {
         }
         let home = self.target.home();
         let (x, y) = if self.view_kind == ViewKind::Document {
-            self.page_view().to_column(x, y)
+            self.pages().to_column(x, y)
         } else if self.table().is_some() {
             // Only within the table (into another header or note untested).
             let (parts, stack) = self.stack();
