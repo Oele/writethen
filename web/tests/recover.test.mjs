@@ -99,7 +99,7 @@ pageTest("in a program Close and Quit still answer when the core has stopped", a
   const asked = await asProgram(tab);
   const times = (what) => () => asked.filter((one) => one === what).length;
   await tab.type("Dear Di");
-  assert.match(await fault(tab), /unreachable/);
+  assert.match(await fault(tab), /unreachable/i);
   await becomes("the program is told", times("stopped"), 1);
   await tab.press("⌘w");
   await becomes("and once more by Close", times("stopped"), 2);

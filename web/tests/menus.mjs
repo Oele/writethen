@@ -2,16 +2,13 @@
 // For the guide and its test.
 
 import { readFile } from "node:fs/promises";
+import { asked } from "./site.mjs";
 
-/** What a program that opens the page in a window of its own gives it (web/page/host.js), and no more. */
+/** The page as in a program that gives it a window of its own (web/page/host.js), and no more: what it asks for
+    from now on. */
 export async function asProgram(tab) {
   const { page } = tab;
-  const asked = [];
-  await page.route("**/host/**", (route) => {
-    const what = JSON.parse(decodeURIComponent(route.request().url().split("/host/")[1]));
-    asked.push(what.ask);
-    return what.ask === "fonts" ? route.fulfill({ json: [] }) : route.fulfill({ status: 204 });
-  });
+  asked.length = 0;
   await page.addInitScript(() => (window.writethenHost = { kept: {} }));
   await page.reload();
   await tab.ready();

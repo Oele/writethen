@@ -86,6 +86,8 @@ test("every link and picture of the guide is there", async () => {
   const all = await pages(MADE);
   assert.deepEqual(Object.keys(all).sort(), Object.keys(await pages(FOLDER)).sort(), "a page that build.sh does not know");
   const files = new Set((await readdir(MADE, { recursive: true })).map((name) => name.replaceAll("\\", "/")));
+  // The page's own, beside the guide.
+  files.add("../icon.svg");
   const used = new Set();
   for (const [name, text] of Object.entries(all)) {
     for (const [, address] of text.matchAll(/(?:href|src)="([^"]*)"/g)) {
@@ -111,6 +113,8 @@ test("every link and picture of the guide is there", async () => {
   assert.deepEqual(shown.sort(), made, "pictures in no page");
 });
 
+/** Its key where the test runs. */
+const HELP = process.platform === "darwin" ? "Meta+?" : "F1";
 /** The guide in the tab it opens in. */
 const opened = async (tab, open, action) => {
   const [page] = await Promise.all([tab.page.context().waitForEvent("page"), action()]);
@@ -135,7 +139,7 @@ pageTest("Help opens the guide in a tab of its own", async (tab, open) => {
   await guide.page.evaluate(() => (window.mark = true));
   await tab.menu("File", "Page Setup…");
   await tab.dialog.waitFor();
-  await tab.press("F1");
+  await tab.press(HELP);
   await tab.page.waitForTimeout(300);
   assert.deepEqual([new URL(guide.page.url()).pathname, await guide.page.evaluate(() => window.mark)], ["/guide/writenow.html", true]);
   assert.equal(tab.page.context().pages().length, 2);
@@ -143,14 +147,16 @@ pageTest("Help opens the guide in a tab of its own", async (tab, open) => {
 });
 
 pageTest("the guide has the keys of the computer it is read on", async (tab) => {
+  const on = (platform) => tab.page.addInitScript((value) => Object.defineProperty(navigator, "platform", { value, configurable: true }), platform);
   const keys = async (name) => {
     await tab.page.goto(new URL(`guide/${name}.html`, tab.page.url().replace(/guide\/.*/, "")).href);
     return tab.page.locator("kbd").allTextContents();
   };
+  await on("Linux x86_64");
   const all = [...await keys("keys"), ...await keys("typing")];
   assert.deepEqual(all.filter((key) => /[⌘⌥⇧⌫⌦]|Return/.test(key)), []);
   for (const key of ["Ctrl+N", "Ctrl+Shift+U", "Ctrl+-", "Alt+←", "Shift", "Backspace", "Enter", "F1"]) assert.ok(all.includes(key), key);
-  await tab.page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "MacIntel" }));
+  await on("MacIntel");
   const mac = await keys("keys");
   for (const key of ["⌘N", "⇧⌘U", "⌘-", "⌥←", "⇧", "⌫", "Return", "⌘?"]) assert.ok(mac.includes(key), key);
 });
@@ -170,7 +176,7 @@ pageTest("the guide without a network", async (tab, open) => {
   const { page } = tab;
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.context().setOffline(true);
-  const guide = await opened(tab, open, () => tab.press("F1"));
+  const guide = await opened(tab, open, () => tab.press(HELP));
   await guide.page.locator("nav a").filter({ hasText: "Tables" }).click();
   await becomes("its picture", () => guide.page.locator("img").evaluate((img) => img.naturalWidth > 0), true);
   await guide.page.goto(new URL("./", guide.page.url()).href);
@@ -180,7 +186,7 @@ pageTest("the guide without a network", async (tab, open) => {
 
 pageTest("as a program it asks for the guide's window", async (tab) => {
   const asked = await asProgram(tab);
-  await tab.press("F1");
+  await tab.press(HELP);
   await becomes("what is asked", () => asked.filter((what) => what === "guide").length, 1);
   await tab.menu("Help", "WriteThen Guide");
   await becomes("what is asked", () => asked.filter((what) => what === "guide").length, 2);

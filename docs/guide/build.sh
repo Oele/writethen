@@ -25,6 +25,7 @@ for page in $PAGES; do
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>$name</title>
+<link rel="icon" href="../icon.svg">
 <link rel="stylesheet" href="guide.css">
 <script src="guide.js" defer></script>
 <a class="contents" href="#contents">Contents</a>
