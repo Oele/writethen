@@ -534,6 +534,40 @@ fn replacing_keeps_notes() {
     assert_eq!((s.story.text().as_str(), s.rest.headers.len()), ("x\u{e001} x", 2));
 }
 
+/// The styles of the document that a note comes to may be larger: the rows of a table in it follow, as those of
+/// a table in the text do, and not only when the insertion point has been there.
+#[test]
+fn tables_in_notes_that_come_along() {
+    let mut s = Session::new(Tens);
+    s.type_text("text");
+    s.insert_footnote();
+    s.insert_table_with(1, 1, 2);
+    s.type_text("a");
+    s.show(ViewKind::Document);
+    let source = s.document();
+    let heights = |d: &Document| {
+        let tables = d.footnotes[0].paragraphs.iter().filter_map(|p| p.table_before.as_deref());
+        tables.map(crate::document::Table::height).collect::<Vec<_>>()
+    };
+    let before = heights(&source)[0];
+    let larger = || {
+        let mut s = Session::new(Tens);
+        let table = s.rest.styles.0[usize::from(style::TABLE) - 1].as_mut().expect("a style");
+        table.chars.size = 36;
+        s
+    };
+    let mut here = larger();
+    here.insert_document(source.clone());
+    assert!(heights(&here.document())[0] > before + 20.0, "{:?} {before}", heights(&here.document()));
+    // The same by the clipboard, from another document.
+    let mut there = larger();
+    s.key("alt+a").unwrap();
+    s.copy();
+    assert!(there.set_clipboard(&s.clipboard().unwrap()));
+    there.paste();
+    assert_eq!(heights(&there.document()), heights(&here.document()));
+}
+
 /// A picture dragged over the text shows its place where a click there puts the insertion point, on every page, in
 /// a cell and in every view, and nothing changes before it is let go.
 #[test]

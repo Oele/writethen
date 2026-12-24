@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use super::{Clip, Part, Session, adopt_attached, adopt_story, as_styled, fit};
+use super::{Clip, Part, Session, adopt_attached, adopt_story, as_styled, fit, fit_tables};
 use crate::cluster::compose;
 use crate::document::{Attached, Break, Document, Marks, Paragraph, Position, Story, special};
 use crate::format::{CharFormat, ParaFormat};
@@ -257,13 +257,10 @@ impl<M: Metrics> Session<M> {
                 let numbers = self.adopt_styles(&taken);
                 let number = |n: u8| numbers[usize::from(n)];
                 let sheet = &self.rest.styles;
-                adopt_attached(&mut clip.attached, &from, sheet, &number);
+                adopt_attached(&mut clip.attached, (&from, sheet), &number, &self.metrics);
                 adopt_story(&mut clip.story, (&from, style::BODY), (sheet, style::BODY), &number);
                 // Their text may be larger in the styles here.
-                let paragraphs = clip.story.paragraphs.iter_mut();
-                for t in paragraphs.filter_map(|p| p.table_before.as_deref_mut()) {
-                    table::refit(t, &self.metrics, &[]);
-                }
+                fit_tables(&mut clip.story, &self.metrics);
             }
             Source::Text => {
                 clip.own = self.own_style();

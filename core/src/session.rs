@@ -5132,7 +5132,7 @@ impl<M: Metrics> Session<M> {
             + source.body.paragraphs[last].marks_to(source.body.paragraphs[last].text().len());
         let mut attached = source.attached(Marks::default(), marks);
         let sheet = self.rest.styles.clone();
-        adopt_attached(&mut attached, &from, &sheet, &number);
+        adopt_attached(&mut attached, (&from, &sheet), &number, &self.metrics);
         let mut body = source.body;
         if in_cell {
             body.tables_to_text();
@@ -5151,9 +5151,7 @@ impl<M: Metrics> Session<M> {
             (&sheet, if in_cell { 0 } else { self.own_style() }),
             &number,
         );
-        for t in body.paragraphs.iter_mut().filter_map(|p| p.table_before.as_deref_mut()) {
-            crate::table::refit(t, &self.metrics, &[]);
-        }
+        fit_tables(&mut body, &self.metrics);
 
         self.take_table();
         let at = self.selection.start();
@@ -6928,12 +6926,26 @@ fn adopt_story(
 }
 
 /// The same for the headers, footers and notes that come with it.
-fn adopt_attached(attached: &mut Attached, from: &StyleSheet, to: &StyleSheet, number: &impl Fn(u8) -> u8) {
+/// Their tables' rows become as high as the text needs in the styles here.
+fn adopt_attached(
+    attached: &mut Attached,
+    (from, to): (&StyleSheet, &StyleSheet),
+    number: &impl Fn(u8) -> u8,
+    metrics: &dyn Metrics,
+) {
     for (story, own) in (attached.headers.iter_mut().map(|(s, _)| (s, style::HEADER)))
         .chain(attached.footers.iter_mut().map(|(s, _)| (s, style::FOOTER)))
         .chain(attached.notes.iter_mut().map(|s| (s, style::FOOTNOTE)))
     {
         adopt_story(story, (from, own), (to, own), number);
+        fit_tables(story, metrics);
+    }
+}
+
+/// Makes the rows of all a story's tables as high as their text needs.
+fn fit_tables(story: &mut Story, metrics: &dyn Metrics) {
+    for t in story.paragraphs.iter_mut().filter_map(|p| p.table_before.as_deref_mut()) {
+        crate::table::refit(t, metrics, &[]);
     }
 }
 
