@@ -180,7 +180,12 @@ pageTest("Revert to Saved, and without changes Revert to Backup", async (tab) =>
     return state;
   };
   await tab.type("One");
-  assert.deepEqual(await item(), ["Revert to Saved", false], "a document that was never saved");
+  assert.deepEqual(await item(), ["Revert to Saved", true]);
+  // A document that was never saved goes back to the empty one it began as (B1 never).
+  await tab.menu("File", "Revert to Saved");
+  await tab.shows("");
+  await tab.press("⌘z");
+  await tab.shows("One");
   await tab.menu("File", "Save");
   await tab.saved(() => tab.answer("Save"));
   assert.deepEqual(await item(), ["Revert to Backup", true]);

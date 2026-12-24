@@ -88,14 +88,18 @@ pageTest("text stands behind a note's number of two digits, not on it", async (t
   await becomes("the text", async () => (await tab.lines())[0].endsWith("10behind"), true);
   /** By how much each piece runs into the next one of its line, where it does. */
   const overlaps = () => tab.page.evaluate(async () => {
-    const { cssFont } = await import(new URL("core.js", document.querySelector("script[type=module][src]").src));
+    const { textFont } = await import(new URL("core.js", document.querySelector("script[type=module][src]").src));
     const c = document.createElement("canvas").getContext("2d");
-    c.fontKerning = "none";
+    // As the page draws text.
+    [c.fontKerning, c.textRendering] = ["none", "optimizeSpeed"];
     const { lines, decorations } = window.writethen.view;
     return [...lines, ...decorations].flatMap(({ pieces }) => pieces.slice(1).flatMap((next, i) => {
-      const { font, size, style, text, x } = pieces[i];
-      c.font = cssFont(font, size, style);
-      const over = x + c.measureText(text).width - next.x;
+      const { font, size, style, text, x, words } = pieces[i];
+      c.font = textFont(font, size, style);
+      // The last word, with what each of its letters is moved by.
+      const [from, start, spread, wide = 1] = words?.at(-1) ?? [0, 0, 0];
+      const last = text.slice(from);
+      const over = x + start + c.measureText(last).width * wide + last.length * spread - next.x;
       return over > 0.5 ? [`${text}|${next.text}: ${over}`] : [];
     }));
   });
