@@ -478,3 +478,22 @@ fn pictures_below_each_other() {
     assert!(older.body.kept_runs().iter().all(|kept| kept.is_some_and(|k| k.run == 0)));
     assert_eq!(on_pages(&older), [vec![0, 1], vec![2]]);
 }
+
+/// A page number in a cell is that of the page the table is on, not of the text after it.
+#[test]
+fn page_number_in_the_last_table_of_a_page() {
+    let mut s = Session::new(Tens);
+    s.rest.numbering.first_page = 9;
+    s.type_text(&"line\r".repeat(37));
+    s.insert_table_with(1, 2, 1);
+    s.type_text("two\r");
+    s.insert_special(special::PAGE_NUMBER);
+    s.type_text("c");
+    let printed = crate::print::print(&s.document(), &Tens);
+    let on_paper: Vec<usize> = printed.iter().filter(|p| !p.boxes.is_empty()).map(|p| p.number).collect();
+    let after = printed.iter().rfind(|p| p.lines.iter().any(|l| l.part == crate::print::Part::Body)).unwrap();
+    assert_eq!((on_paper, after.number), (vec![9], 10));
+    let view = s.view();
+    let cell = view.lines.iter().flat_map(|l| &l.pieces).find(|p| p.text.ends_with('c')).unwrap();
+    assert_eq!((cell.text.as_str(), view.caret.unwrap().x), ("9c", cell.x + 20.0));
+}

@@ -14,7 +14,7 @@ use crate::layout::Metrics;
 use crate::navigate::Layout;
 use crate::paginate::{ColumnLine, NotePart, PageFrame, RULE_ABOVE_NOTES, paginate};
 use crate::print::{self, Part, Placed, PlacedTable, PrintedPage, StoryLines};
-use crate::view::{Bar, Rect, ViewLine};
+use crate::view::{Bar, Place, Rect, ViewLine};
 use std::ops::Range;
 
 /// The grey band between pages: a black line, eight rows of pattern, a black line (V1).
@@ -177,6 +177,16 @@ impl PageView {
     /// The page the n-th line is on, counted from 0.
     pub fn page_of_line(&self, n: usize) -> usize {
         self.page_of_column_line(self.text_lines.get(n).copied().unwrap_or(n))
+    }
+
+    /// The page a line or a table is on, counted from 0.
+    pub fn page_of(&self, place: Place) -> usize {
+        match place {
+            Place::Line(n) => self.page_of_line(n),
+            Place::TableBefore(n) => {
+                self.page_of_column_line(self.text_lines.get(n).map_or(n, |&line| line.saturating_sub(1)))
+            }
+        }
     }
 
     fn page_of_column_line(&self, i: usize) -> usize {

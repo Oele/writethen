@@ -294,17 +294,25 @@ pub fn view(story: &Story, layout: &Layout, selection: &Selection) -> View {
     view_with(story, layout, selection, |_| false, false, |_, _, _| None, None)
 }
 
+/// Where a character of the main text is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// On the n-th line, from 0, tables not counted.
+    Line(usize),
+    /// In the table before that line.
+    TableBefore(usize),
+}
+
 /// The view, with `special` giving what a character shows instead of itself (a page number, a
 /// footnote reference's number), and the markers for which `iconic` holds as icons. It gets
-/// the number of the line the character is on (in a table's cell, that of the first line after
-/// the table) and how many footnote references come before it.
+/// where the character is and how many footnote references come before it.
 pub fn view_with(
     story: &Story,
     layout: &Layout,
     selection: &Selection,
     iconic: impl Fn(char) -> bool,
     show_invisibles: bool,
-    mut special: impl FnMut(usize, usize, char) -> Option<String>,
+    mut special: impl FnMut(Place, usize, char) -> Option<String>,
     metrics: Option<(&dyn crate::layout::Metrics, crate::layout::Numbers)>,
 ) -> View {
     let mut lines = Vec::new();
@@ -320,7 +328,11 @@ pub fn view_with(
             let pieces = pieces(paragraph, line, l + 1 == count, |c| {
                 let before = note;
                 note += usize::from(c == crate::document::special::FOOTNOTE);
-                if Marker::of(c).is_some() && iconic(c) { Some(String::new()) } else { special(n, before, c) }
+                if Marker::of(c).is_some() && iconic(c) {
+                    Some(String::new())
+                } else {
+                    special(Place::Line(n), before, c)
+                }
             });
             let icons = icons(paragraph, line, &iconic);
             let invisibles =
@@ -357,7 +369,7 @@ pub fn view_with(
         if Marker::of(c).is_some() && iconic(c) {
             Some(String::new())
         } else {
-            special(first_lines[p], note, c)
+            special(Place::TableBefore(first_lines[p]), note, c)
         }
     });
     view

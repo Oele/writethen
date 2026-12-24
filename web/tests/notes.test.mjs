@@ -76,3 +76,34 @@ pageTest("all notes selected change at once, and are not typed over", async (tab
   await tab.press("⌘b");
   assert.deepEqual((await tab.view()).lines.map((line) => line.pieces.at(-1).style & 1), [1, 1]);
 });
+
+pageTest("text stands behind a note's number of two digits, not on it", async (tab) => {
+  for (let note = 1; note <= 10; note++) {
+    await tab.type("a");
+    await tab.menu("Format", "Insert New Footnote");
+    await tab.type(`note ${note}`);
+    await tab.menu("View", "Document View");
+  }
+  await tab.type("behind");
+  await becomes("the text", async () => (await tab.lines())[0].endsWith("10behind"), true);
+  /** By how much each piece runs into the next one of its line, where it does. */
+  const overlaps = () => tab.page.evaluate(async () => {
+    const { cssFont } = await import(new URL("core.js", document.querySelector("script[type=module][src]").src));
+    const c = document.createElement("canvas").getContext("2d");
+    c.fontKerning = "none";
+    const { lines, decorations } = window.writethen.view;
+    return [...lines, ...decorations].flatMap(({ pieces }) => pieces.slice(1).flatMap((next, i) => {
+      const { font, size, style, text, x } = pieces[i];
+      c.font = cssFont(font, size, style);
+      const over = x + c.measureText(text).width - next.x;
+      return over > 0.5 ? [`${text}|${next.text}: ${over}`] : [];
+    }));
+  });
+  const numbers = async () => {
+    const { lines, decorations } = await tab.view();
+    return [...lines, ...decorations].flatMap((line) => line.pieces).filter((piece) => piece.text === "10").length;
+  };
+  assert.deepEqual([await numbers(), await overlaps()], [2, []]);
+  await tab.menu("View", "Footnote View");
+  assert.deepEqual([await numbers(), await overlaps()], [1, []]);
+});

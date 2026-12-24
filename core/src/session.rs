@@ -3881,7 +3881,7 @@ impl<M: Metrics> Session<M> {
             (Part::Cell(_, p, c), Home::Body) => {
                 if self.story_of(part).paragraphs.iter().any(|p| p.text().contains(special::PAGE_NUMBER)) {
                     let before = self.layout_of(Part::Body).paragraphs[..p].iter().map(|l| l.len()).sum();
-                    numbers.page += self.page_view().page_of_line(before);
+                    numbers.page += self.page_view().page_of(crate::view::Place::TableBefore(before));
                 }
                 numbers.after(self.story_at(Home::Body).notes_before(p, Some(c)))
             }
@@ -4543,11 +4543,11 @@ impl<M: Metrics> Session<M> {
             &selection,
             |_| markers,
             self.show_invisibles,
-            |line, note, c| match c {
+            |place, note, c| match c {
                 crate::document::special::FOOTNOTE if !numbering.auto_notes => Some(String::new()),
                 crate::document::special::FOOTNOTE => Some((first_note + note).to_string()),
                 crate::document::special::PAGE_NUMBER => {
-                    Some((pages.page_of_line(line) + usize::from(numbering.first_page)).to_string())
+                    Some((pages.page_of(place) + usize::from(numbering.first_page)).to_string())
                 }
                 special::DATE => Some(date.clone()),
                 special::TIME => Some(time.clone()),
