@@ -21,11 +21,11 @@ fn keys(s: &mut S, keys: &[&str]) {
 fn two_notes() -> S {
     let mut s = Session::new(Tens);
     s.type_text("Alpha");
-    s.insert_footnote().unwrap();
+    s.insert_footnote();
     s.type_text("One");
     s.show(ViewKind::Document);
     s.type_text(" bravo");
-    s.insert_footnote().unwrap();
+    s.insert_footnote();
     s.type_text("Second");
     s.show(ViewKind::Document);
     s
@@ -64,9 +64,9 @@ fn tables_outside_the_main_text() {
         let mut s = Session::new(Tens);
         s.type_text("Alpha");
         match kind {
-            0 => s.insert_header_footer(false).unwrap(),
-            1 => s.insert_header_footer(true).unwrap(),
-            _ => s.insert_footnote().unwrap(),
+            0 => s.insert_header_footer(false),
+            1 => s.insert_header_footer(true),
+            _ => s.insert_footnote(),
         }
         let story = |s: &S| {
             let d = s.document();
@@ -252,7 +252,7 @@ fn views_open_at_the_marker() {
     s.show(ViewKind::Document);
     s.type_text("#");
     assert_eq!(s.document().body.text().replace(special::FOOTNOTE, "*"), "Alpha*# bravo*");
-    s.insert_header_footer(true).unwrap();
+    s.insert_header_footer(true);
     s.type_text("Foot");
     s.show(ViewKind::Document);
     s.show(ViewKind::HeaderFooter);
@@ -265,11 +265,11 @@ fn an_opened_note_shows() {
     let mut s = Session::new(Tens);
     for i in 0..30 {
         s.type_text("a");
-        s.insert_footnote().unwrap();
+        s.insert_footnote();
         s.type_text(&format!("Note {i}"));
         s.show(ViewKind::Document);
     }
-    s.insert_footnote().unwrap();
+    s.insert_footnote();
     let height = s.window_height;
     let caret = s.view().caret.unwrap();
     assert!(caret.y >= s.scroll && caret.y + caret.height <= s.scroll + height, "{caret:?} {}", s.scroll);
@@ -309,13 +309,13 @@ fn the_ruler_left_when_text_goes() {
 #[test]
 fn header_with_a_table_and_footer_in_bold() {
     let mut s = Session::new(Tens);
-    s.insert_header_footer(false).unwrap();
+    s.insert_header_footer(false);
     s.type_text("Head");
     s.key("Return").unwrap();
     s.insert_table_with(1, 2, 1);
     s.type_text("one\ttwo");
     s.show(ViewKind::Document);
-    s.insert_header_footer(true).unwrap();
+    s.insert_header_footer(true);
     s.type_text("Foot");
     keys(&mut s, &["alt+a", "alt+b"]);
     let view = s.view();
@@ -329,10 +329,10 @@ fn header_with_a_table_and_footer_in_bold() {
 #[test]
 fn clicks_beside_the_text() {
     let mut s = two_notes();
-    s.insert_header_footer(false).unwrap();
+    s.insert_header_footer(false);
     s.type_text("Head");
     s.show(ViewKind::Document);
-    s.insert_header_footer(true).unwrap();
+    s.insert_header_footer(true);
     s.type_text("Foot");
     s.show(ViewKind::Document);
     let view = s.view();
@@ -398,7 +398,7 @@ fn numbers_of_two_digits() {
     let mut s = Session::new(Tens);
     for i in 1..=10 {
         s.type_text("a");
-        s.insert_footnote().unwrap();
+        s.insert_footnote();
         s.type_text(&format!("note {i}"));
         s.show(ViewKind::Document);
     }
@@ -414,7 +414,7 @@ fn numbers_of_two_digits() {
     for (letters, lines) in [(21, 1), (22, 2)] {
         let mut s = Session::new(Tens);
         s.type_text(&format!("{} {}", "a".repeat(21), "b".repeat(letters)));
-        s.insert_footnote().unwrap();
+        s.insert_footnote();
         s.show(ViewKind::Document);
         assert_eq!(s.view().lines.len(), lines, "{letters}");
     }
@@ -440,7 +440,7 @@ fn numbers_of_two_digits() {
     s.type_text("c");
     let caret = s.view().caret.unwrap().x;
     assert_eq!(caret, x_of(&s, "10c") + 30.0);
-    s.insert_footnote().unwrap();
+    s.insert_footnote();
     s.show(ViewKind::Document);
     s.type_text("d");
     assert_eq!(s.view().caret.unwrap().x, caret + 30.0);

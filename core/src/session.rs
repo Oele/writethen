@@ -4184,22 +4184,28 @@ impl<M: Metrics> Session<M> {
         self.reveal(self.selection.start());
     }
 
-    /// Format ▸ Insert New Footnote (⇧⌘N): a reference at the insertion point, raised and in
-    /// 10 point, and a note that starts with its number, raised and in 9 point, where typing
-    /// goes on in 10 point (V3, F3); the window shows the notes.
-    pub fn insert_footnote(&mut self) -> Result<(), String> {
+    /// Before a note or a header goes in: only the start of the selection counts, for Undo too (IS1
+    /// noteundo, headundo).
+    fn leave_selection(&mut self) {
+        if !self.selection.is_empty() {
+            self.caret(self.selection.start());
+        }
+    }
+
+    /// Format ▸ Insert New Footnote (⇧⌘N): a reference at the insertion point, or before the selected
+    /// text, which stays (IS1 note), raised and in 10 point, and a note that starts with its number,
+    /// raised and in 9 point, where typing goes on in 10 point (V3, F3); the window shows the notes.
+    pub fn insert_footnote(&mut self) {
         // With several cells chosen it goes in the first, before its text (T12 note).
         if self.chosen_cells() > 1 {
             self.leave_chosen(true);
         }
         // Dimmed in a header, footer or note, in a cell there too (TH1 notein).
         if !self.target.in_main_text() {
-            return Ok(());
-        }
-        if !self.selection.is_empty() {
-            return Err("Insert New Footnote with a selection".to_owned());
+            return;
         }
         let at = self.selection.start();
+        self.leave_selection();
         let text = self.typing_format();
         let format = CharFormat { size: 10, vertical: VerticalPosition::Superscript(4), ..text.clone() };
         let index = self.marks_to(at).notes;
@@ -4227,22 +4233,19 @@ impl<M: Metrics> Session<M> {
         self.select(Selection::caret(Position::new(0, special::FOOTNOTE_NUMBER.len_utf8())));
         self.typing = Some(typed);
         self.show_from_quarter();
-        Ok(())
     }
 
     /// Format ▸ Insert New Header (⇧⌘H) or Insert New Footer (⇧⌘F): a marker at the insertion
     /// point and a header (footer) of four empty centred paragraphs, with the insertion point
     /// in its last (first) paragraph, in Header/Footer View (V2c, V2d).
-    pub fn insert_header_footer(&mut self, footer: bool) -> Result<(), String> {
+    pub fn insert_header_footer(&mut self, footer: bool) {
         // Also in a table's cell (T6 header).
         if !self.target.in_main_text() {
-            return Ok(());
-        }
-        if !self.selection.is_empty() {
-            return Err("Insert New Header or Footer with a selection".to_owned());
+            return;
         }
         let marker = if footer { special::FOOTER } else { special::HEADER };
         let at = self.selection.start();
+        self.leave_selection();
         let marks = self.marks_to(at);
         let index = if footer { marks.footers } else { marks.headers } + 1;
         let format = self.typing_format();
@@ -4263,7 +4266,6 @@ impl<M: Metrics> Session<M> {
         let paragraph = if footer { 0 } else { self.story.paragraphs.len() - 1 };
         self.caret(Position::new(paragraph, 0));
         self.show_from_quarter();
-        Ok(())
     }
 
     /// A new header or footer: four empty paragraphs in its style.
@@ -5432,9 +5434,9 @@ impl<M: Metrics> Session<M> {
                 }
             }
             ("d", true, false, false) => self.show(ViewKind::Document),
-            ("h", true, false, true) => self.insert_header_footer(false)?,
-            ("f", true, false, true) => self.insert_header_footer(true)?,
-            ("n", true, false, true) => self.insert_footnote()?,
+            ("h", true, false, true) => self.insert_header_footer(false),
+            ("f", true, false, true) => self.insert_header_footer(true),
+            ("n", true, false, true) => self.insert_footnote(),
             ("y", true, false, true) => self.new_paragraph_style(),
             ("e", true, false, true) => self.edit_delete_style(),
             ("z", true, false, true) => self.add_to_style(),
@@ -6773,7 +6775,7 @@ mod tests {
     fn undo_from_elsewhere() {
         let mut s = Session::new(ScreenMetrics::default());
         s.type_text("Alpha");
-        s.insert_footnote().unwrap();
+        s.insert_footnote();
         s.type_text("One");
         s.show(ViewKind::Document);
         let (there, selection) = (s.document(), s.selection);
@@ -6785,7 +6787,7 @@ mod tests {
 
         let mut s = Session::new(ScreenMetrics::default());
         s.type_text("Alpha");
-        s.insert_header_footer(true).unwrap();
+        s.insert_header_footer(true);
         assert_eq!(s.undo_item(), "Undo Insert");
         s.show(ViewKind::Document);
         s.undo();
@@ -6864,7 +6866,7 @@ mod tests {
         assert_eq!((opened.view, opened.part, opened.scroll), (ViewKind::Document, Part::Body, 700.0));
 
         s.caret(Position::new(3, 0));
-        s.insert_header_footer(false).unwrap();
+        s.insert_header_footer(false);
         s.type_text("Head");
         let (doc, at) = (s.document(), s.place());
         assert_eq!((at.view, at.part, at.main_scroll), (ViewKind::HeaderFooter, Part::Header(1), 700.0));
@@ -6880,7 +6882,7 @@ mod tests {
         let mut s = Session::new(ScreenMetrics::default());
         let new = s.document();
         s.type_text("One ");
-        s.insert_header_footer(false).unwrap();
+        s.insert_header_footer(false);
         s.type_text("Two ");
         let (saved, at) = (s.document(), s.main_place());
         s.type_text("Three");
@@ -6961,9 +6963,9 @@ mod tests {
     }
 
     /// Replays E5's logs (typing, cutting and pasting over text with footnotes and headers), T6's
-    /// (footnotes in a table's cells), E11's (Undo from another story or view) and US2's (the notes of
-    /// cells that go, and Undo) and compares every story of the document with the one WriteNow saved:
-    /// text, formats, rulers.
+    /// (footnotes in a table's cells), E11's (Undo from another story or view), US2's (the notes of
+    /// cells that go, and Undo), IS1's (notes and headers with text selected) and others, and
+    /// compares every story of the document with the one WriteNow saved: text, formats, rulers.
     #[test]
     fn lab_replay_notes() {
         let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
@@ -6971,7 +6973,7 @@ mod tests {
         let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
         let metrics = ScreenMetrics::parse(&metrics);
         let mut paths: Vec<_> = Vec::new();
-        for experiment in ["E5", "T6", "E11", "US2", "PA1", "HB1", "TH1", "TH2", "SA1", "SA2", "V10"] {
+        for experiment in ["E5", "T6", "E11", "US2", "PA1", "HB1", "TH1", "TH2", "SA1", "SA2", "V10", "IS1"] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             paths.extend(entries.flatten().map(|e| e.path()));
         }

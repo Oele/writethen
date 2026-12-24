@@ -165,10 +165,14 @@ fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
             s.keep_on_page(keep);
             format!("keep {keep}")
         }
-        29 => format!("footnote {:?}", s.insert_footnote()),
+        29 => {
+            s.insert_footnote();
+            "footnote".to_owned()
+        }
         30 => {
             let footer = n.next(2) == 0;
-            format!("header/footer {footer} {:?}", s.insert_header_footer(footer))
+            s.insert_header_footer(footer);
+            format!("header/footer {footer}")
         }
         31 => {
             let kind = n.of(&[
