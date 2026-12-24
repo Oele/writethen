@@ -451,11 +451,13 @@ pub struct Frame {
 }
 
 impl Frame {
+    /// A left margin beyond the right one, as in a cell cut in two, leaves the first line the room up to the
+    /// left margin, or to the paper's edge if that comes first (T21 hanging, hangrows, splitmore).
     pub fn new(format: &ParaFormat, paper: Twips) -> Frame {
         Frame {
             first: px(format.first_line),
             left: px(format.left_margin),
-            right: px(paper - format.right_margin),
+            right: px((paper - format.right_margin).max(format.left_margin.min(paper))),
             tabs: format.tabs.iter().map(|t| (px(t.position), t.kind)).collect(),
         }
     }
@@ -1429,6 +1431,14 @@ pub(crate) mod tests {
         }
     }
 
+    /// Every character 5 pixels wide.
+    struct Wide;
+    impl Metrics for Wide {
+        fn advance(&self, _: &CharFormat, _: char) -> f64 {
+            5.0
+        }
+    }
+
     fn lines_with_tabs(text: &str, width: u32, tabs: &[f64]) -> Vec<String> {
         let tabs = tabs.iter().map(|&t| (t, TabKind::Left)).collect();
         let frame = Frame { first: 0.0, left: 0.0, right: f64::from(width), tabs };
@@ -1553,6 +1563,21 @@ pub(crate) mod tests {
                 ("Times", 12) => (9.0, 3.0),
                 other => panic!("no metrics for {other:?}"),
             }
+        }
+    }
+
+    /// T21 hangrows: sixteen letters of 5 points in 58 points that the margins leave no room in. The first line
+    /// goes on to the left margin, but not past the 58 points; the others have a letter each.
+    #[test]
+    fn margins_that_have_passed_each_other() {
+        let points = Twips::points;
+        for (left, first, fit, count) in [(72, 10, 9, 8), (72, 36, 4, 13), (56, 36, 4, 13), (44, 36, 1, 16)] {
+            let (left_margin, first_line) = (points(left), points(first));
+            let format =
+                ParaFormat { left_margin, first_line, right_margin: points(72), ..ParaFormat::default() };
+            let p = Paragraph::new(&"i".repeat(16), CharFormat::default(), format);
+            let lines = lay_out(&p, &Wide, &Frame::new(&p.format, points(58)));
+            assert_eq!((lines[0].range.end, lines.len()), (fit, count), "{left} {first}");
         }
     }
 
