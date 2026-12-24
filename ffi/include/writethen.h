@@ -212,7 +212,10 @@ uint32_t wt_selection_page(WtSession *session);
    first), and their text among the "lines". "alert" is the message of an alert
    waiting for "Return" (OK) or "alt+period" (Cancel) through wt_key, or null. "palette" says
    whether the table palette shows (the insertion point is in a table); its tools go to
-   wt_table_tool, wt_table_fill and wt_table_borders. */
+   wt_table_tool, wt_table_fill and wt_table_borders.
+   All "pages" are there, but the rest only of those that the window reaches (wt_set_scroll and
+   wt_set_window_height), and what may reach over from the page beside them: ask again when others
+   come into the window. "selected" says whether anything is selected, there or elsewhere. */
 /* Each line of wt_view_json also has "icons": the markers shown while Show Markers is on,
    [{"marker":"header" | "footer" | "footnote" | "page" | "date" | "time" | "hyphen","x":…,
    "y":…}], each 9 points square, y from the line's top; their pictures are the shell's. And

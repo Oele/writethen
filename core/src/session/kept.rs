@@ -17,6 +17,7 @@ use crate::navigate::Layout;
 use crate::print::StoryLines;
 use crate::screen::PageView;
 use crate::units::Twips;
+use crate::view::{EVERYWHERE, Rect, ViewLine};
 
 /// What the lines of a paragraph depend on besides the paragraph, the width and the numbers.
 #[derive(Default, PartialEq)]
@@ -292,9 +293,34 @@ impl<M: Metrics> Session<M> {
         now
     }
 
+    /// The view for the window has all that shows there of the whole view, and nothing else.
+    fn check_window(&self) {
+        let window = self.scroll..self.scroll + self.window_height;
+        let (part, all) = (self.view_of(&window), self.view_of(&EVERYWHERE));
+        fn check<T: PartialEq>(what: &str, part: &[T], all: &[T], seen: impl Fn(&T) -> bool) {
+            let mut part = part.iter().peekable();
+            for one in all {
+                let there = part.next_if(|&next| next == one).is_some();
+                assert!(there || !seen(one), "the window lacks {what}");
+            }
+            assert!(part.next().is_none(), "the window has other {what}");
+        }
+        let seen = |r: &Rect| r.y < window.end && r.y + r.height > window.start;
+        let line = |l: &ViewLine| l.top < window.end && l.top + l.height > window.start;
+        check("lines", &part.lines, &all.lines, line);
+        check("highlight", &part.highlight, &all.highlight, seen);
+        check("rules", &part.rules, &all.rules, seen);
+        check("dotted lines", &part.dotted, &all.dotted, seen);
+        check("fills", &part.fills, &all.fills, |(r, _)| seen(r));
+        assert!(part.chosen.is_none() || part.chosen == all.chosen, "another picture is chosen");
+        assert_eq!((part.selected, part.caret, &part.pages), (all.selected, all.caret, &all.pages));
+        assert!((part.decorations, part.bars) == (all.decorations, all.bars));
+    }
+
     /// Works out anew what is kept, and panics if it is something else: then a change was missed. What a
     /// session shows is looked at so in debug builds and by the example `wnmonkey`.
     pub fn check_kept(&self) {
+        self.check_window();
         let parts = || {
             let mut parts = self.view_parts();
             parts.extend([Part::Body, self.target]);
@@ -351,15 +377,16 @@ mod tests {
         for _ in 0..paragraphs / 2 {
             session.key("super+Down").expect("a key");
         }
-        session.view();
+        session.window_view();
         session
     }
 
-    /// What `act` makes the session work out, up to and with the view.
+    /// What `act` makes the session work out, up to and with the view, which has the lines of two pages.
     fn work(session: &mut Session<Even>, act: impl FnOnce(&mut Session<Even>)) -> [usize; 3] {
         let before = session.work();
         act(session);
-        session.view();
+        let shown = session.window_view().lines.len();
+        assert!((20..=130).contains(&shown), "{shown} lines");
         let after = session.work();
         [after.paragraphs - before.paragraphs, after.layouts - before.layouts, after.pages - before.pages]
     }
@@ -390,7 +417,7 @@ mod tests {
         s.key("alt+a").expect("a key");
         for size in 9..30 {
             s.size(size);
-            s.view();
+            s.window_view();
         }
         let count: usize = s.kept.borrow().lines.values().map(HashMap::len).sum();
         assert!(count <= SPARE + 4 * 1_000, "{count}");

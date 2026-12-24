@@ -1343,6 +1343,27 @@ final class SelfTest {
         defer { older.close() }
         wait()
         expect(abs(third.top - 700) < 1, "one of WriteNow 2.2 too: \(third.top)")
+        onlyTheWindow(window)
+    }
+
+    /// The core gives what the pages in the window have: others come as it is scrolled, and what is selected
+    /// need not be among them.
+    private func onlyTheWindow(_ window: DocumentWindowController) {
+        window.scroll(to: 0)
+        wait()
+        let first = words(window.shown)
+        expect(first.first == "Line 1" && !first.contains("Line 150"), "the first pages' lines: \(first.count)")
+        window.scroll(to: .infinity)
+        wait()
+        let last = words(window.shown)
+        expect(last.last == "Line 150" && !last.contains("Line 1"), "scrolled, the last ones': \(last.count)")
+        guard let line = window.shown.lines.last, let piece = line.pieces.first else { return }
+        click(x: piece.x + 30, y: line.top + 8, count: 2, in: window)
+        window.scroll(to: 0)
+        wait()
+        expect(window.hasSelection && window.shown.highlight.isEmpty, "selected outside the window")
+        window.copy(with: "alt+c")
+        expect(NSPasteboard.general.string(forType: .string) == "150", "and copied")
     }
 
     /// File ▸ Save As Default Document, a new document after it, and the way back.

@@ -19,6 +19,11 @@ export function viewSize(view) {
   return { width, height: height + (view.bars.length ? 0 : 10) };
 }
 
+/** The pages that a window `height` tall shows, `top` down in the view, as a text to compare: the core gives
+    what these have. */
+export const pagesShown = (view, top, height) =>
+  view.pages.flatMap((p, k) => (p.y < top + height && p.y + p.height > top ? [k] : [])).join();
+
 /** Draws the part of the view from `top`, `height` tall, into the canvas. `pictures` gives a
     picture (Session.picture) by its number, or null while pictures are hidden. */
 export function drawView(canvas, view, top, width, height, caretOn, pictures) {

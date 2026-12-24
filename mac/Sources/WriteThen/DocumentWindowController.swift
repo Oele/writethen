@@ -190,7 +190,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         scrollView.reflectScrolledClipView(clip)
     }
 
-    /// The core lays out the headers, footers and notes of the pages in the window only.
+    /// The core gives what the pages in the window show, and no others.
     @objc private func scrolled() {
         let window = scrollView.contentView.bounds
         let before = shown.pages(from: told, to: told + window.height)
@@ -247,7 +247,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
 
     // MARK: The clipboard
 
-    var hasSelection: Bool { !shown.highlight.isEmpty || shown.chosen != nil }
+    var hasSelection: Bool { shown.selected }
 
     /// Copies or cuts: the core keeps it for itself, and other documents and programs get it
     /// from the pasteboard.

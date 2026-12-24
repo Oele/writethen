@@ -72,6 +72,9 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         restartCaret()
     }
 
+    /// Only what shows is drawn: the core gives no others than the pages in the window.
+    override func prepareContent(in rect: NSRect) { super.prepareContent(in: visibleRect) }
+
     override func draw(_ dirty: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext, let controller else { return }
         let look = Look.now

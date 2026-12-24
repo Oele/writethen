@@ -62,6 +62,7 @@ final class ClipboardWindow: ToolPanel {
 private final class ClipView: NSView {
     private(set) var shown: View?
     private var clip: Session?
+    private var pages: [Int] = [] // that `shown` has the lines of
     private var image: NSImage?
     private var pictures: [Int: DrawnPicture] = [:]
 
@@ -69,7 +70,7 @@ private final class ClipView: NSView {
 
     func show(_ clip: Session?, _ image: NSImage?) {
         (self.clip, self.image, pictures) = (clip, image, [:])
-        shown = clip?.view
+        look(at: Double(enclosingScrollView?.contentView.bounds.height ?? 0), from: 0)
         if let shown {
             setFrameSize(NSSize(width: shown.size.width, height: shown.size.height))
             // The margins are less interesting than the text.
@@ -82,8 +83,18 @@ private final class ClipView: NSView {
         needsDisplay = true
     }
 
+    /// Asks the clip for what it has there: the core gives the pages in its window only.
+    private func look(at height: Double, from top: Double) {
+        clip?.setWindow(top: top, height: height)
+        shown = clip?.view
+        pages = shown?.pages(from: top, to: top + height) ?? []
+    }
+
     override func draw(_ dirty: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
+        if let shown, !Set(shown.pages(from: dirty.minY, to: dirty.maxY)).isSubset(of: pages) {
+            look(at: dirty.height, from: dirty.minY)
+        }
         if let shown {
             let drawing = Drawing(context: context) { [weak self] in self?.picture($0) }
             drawing.draw(shown, in: dirty, highlight: CGColor(gray: 0.8, alpha: 1), caret: false)

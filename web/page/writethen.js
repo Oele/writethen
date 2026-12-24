@@ -1,7 +1,7 @@
 // WriteThen in a web page: menus, keys, mouse and dialogs round the core.
 
 import { base64, bytesOf, loadCore } from "./core.js";
-import { drawView, viewSize } from "./draw.js";
+import { drawView, pagesShown, viewSize } from "./draw.js";
 import {
   TYPES, aboutDialog, alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, dismiss, focusText,
   lineDialog, pageDialog, pageSetupDialog, pickFile, preferencesDialog, saveDialog, sizeDialog, tableDialog,
@@ -168,7 +168,7 @@ function isLatest(put) {
 }
 tabs.postMessage("latest?");
 function copy(key) {
-  const some = view.highlight.length > 0 || view.chosen;
+  const some = view.selected;
   act((s) => s.say("key", key));
   return some ? share(ownClip()) : null;
 }
@@ -357,14 +357,12 @@ let following = 0;
 canvas.addEventListener("lostpointercapture", () => clearInterval(following));
 canvas.addEventListener("pointerup", () => act((s) => s.call("release")));
 
-/** The pages the window shows: the core lays out their headers, footers and notes only. */
-const pagesShown = (top) =>
-  view.pages.flatMap((p, k) => (p.y < top + desk.clientHeight && p.y + p.height > top ? [k] : [])).join();
 desk.addEventListener("scroll", () => {
-  const before = pagesShown(scrolled);
+  const pages = () => pagesShown(view, scrolled, desk.clientHeight);
+  const before = pages();
   scrolled = desk.scrollTop;
   session.call("set_scroll", scrolled);
-  if (pagesShown(scrolled) !== before) view = session.json("view_json");
+  if (pages() !== before) view = session.json("view_json");
   draw();
   showRuler(format, space.getBoundingClientRect().left);
 });

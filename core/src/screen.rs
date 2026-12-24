@@ -30,6 +30,9 @@ pub struct PageView {
     /// Each line's top in the column, and the window it is shown in, in the column's order.
     column: Vec<f64>,
     line_window: Vec<usize>,
+    /// How far lines reach out of their pages, above the first line and below the last: what is too tall
+    /// for a page.
+    beyond: (f64, f64),
     windows: Vec<Window>,
     /// How far apart the columns of a page lie on screen: a column's width (P12).
     column_pitch: f64,
@@ -99,11 +102,18 @@ impl PageView {
             }
         }
         let count = placed.last().map_or(1, |w| w.page + 1);
+        let mut beyond = (0.0_f64, 0.0_f64);
+        for (line, &w) in lines.iter().zip(&line_window) {
+            let Some(window) = windows.get(w) else { continue };
+            let top = window.origin + (line.top - window.grid) - window.page as f64 * pitch;
+            beyond = (beyond.0.max(-top), beyond.1.max(top + line.height - frame.paper_height));
+        }
         PageView {
             pages: (0..count).map(|k| k as f64 * pitch).collect(),
             page_height: frame.paper_height,
             column: lines.iter().map(|l| l.top).collect(),
             line_window,
+            beyond,
             windows,
             column_pitch: paper.column_width().as_points(),
             header_from: Vec::new(),
@@ -206,6 +216,33 @@ impl PageView {
         window.map_or((0.0, y), |w| (w.column as f64 * self.column_pitch, w.origin + (y - w.grid)))
     }
 
+    /// The pages that reach into a stretch of the view.
+    fn pages_in(&self, visible: &Range<f64>) -> Range<usize> {
+        let first = self.pages.partition_point(|&top| top + self.page_height <= visible.start);
+        first..self.pages.partition_point(|&top| top < visible.end).max(first)
+    }
+
+    /// The stretch of the column whose lines are on the pages that reach into `visible`, a stretch of the
+    /// view, or show there from another page.
+    pub fn column_in(&self, visible: &Range<f64>) -> Range<f64> {
+        let pages = self.pages_in(visible);
+        // The same as long as the pages in the window are, wherever on them it is.
+        let (start, end) = match &self.pages[pages] {
+            [] => (visible.start, visible.end),
+            [first, .., last] => (*first, last + self.page_height),
+            [page] => (*page, page + self.page_height),
+        };
+        let pages = self.pages_in(&(start - self.beyond.1..end + self.beyond.0));
+        // The column goes on from page to page. A table's top is reckoned back from the paragraph under it,
+        // and may be a rounding off.
+        let from = |page: usize| {
+            let line = self.line_window.partition_point(|&w| self.windows[w].page < page);
+            self.column.get(line).map_or(f64::INFINITY, |top| top - 0.01)
+        };
+        let start = if pages.start == 0 { f64::NEG_INFINITY } else { from(pages.start) };
+        start..from(pages.end)
+    }
+
     /// What a point of the view beside the text lies on: the header band at a page's top or the footer
     /// band at its bottom (C1, C1b), or a footnote, from the rule above the first on (V10).
     pub fn beside_text(&self, x: f64, y: f64, paper: &Paper) -> Option<Beside> {
@@ -265,10 +302,8 @@ impl PageView {
         let markers = metrics.shows_markers();
         let (header, footer) = (doc.paper.header.as_points(), doc.paper.footer.as_points());
         let mut all = Decorations { lines: Vec::new(), rules: Vec::new(), tables: Vec::new() };
-        for (k, &top) in self.pages.iter().enumerate() {
-            if top + self.page_height <= visible.start || top >= visible.end {
-                continue;
-            }
+        for k in self.pages_in(&visible) {
+            let top = self.pages[k];
             // Everything as on paper, and how far each column's notes move to the right.
             let mut shifts = Vec::new();
             let mut printed = Placed::default();

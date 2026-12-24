@@ -173,6 +173,8 @@ public struct View: Decodable {
     public let bars: [Bar]
     public let fills: [Fill]
     public let chosen: Chosen?
+    /// Whether anything is selected, though it may not be among what is shown.
+    public let selected: Bool
     public let scroll: Double
     public let alert: String?
     public let palette: Bool
@@ -187,8 +189,8 @@ public struct View: Decodable {
         return (places.map(\.right).max() ?? 0, (places.map(\.bottom).max() ?? 0) + (bars.isEmpty ? 10 : 0))
     }
 
-    /// The pages that reach between `top` and `bottom`: the core lays out the headers, footers
-    /// and notes of the pages in the window only.
+    /// The pages that reach between `top` and `bottom`: the core gives the lines and all else of the
+    /// pages in the window only.
     public func pages(from top: Double, to bottom: Double) -> [Int] {
         pages.indices.filter { pages[$0].y < bottom && pages[$0].bottom > top }
     }

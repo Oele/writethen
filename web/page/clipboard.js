@@ -1,6 +1,6 @@
 // Edit ▸ Show Clipboard (spec/dialogs.md): a small window with what was copied last.
 
-import { drawView, viewSize } from "./draw.js";
+import { drawView, pagesShown, viewSize } from "./draw.js";
 
 /** `read` gives what Paste would put in, as a session of its own, or null; it gets what `refresh`
     was told is there, if anything. */
@@ -10,9 +10,18 @@ export function buildClipboard(panel, read, focusText) {
   const [scroller, space, canvas] = [".clip", ".clip > div", "canvas"].map((s) => panel.querySelector(s));
   let clip = null;
   let view = null;
+  let shown; // the pages that `view` has the lines of
 
+  /** Asks the clip for what the panel shows of it. */
+  const look = () => {
+    clip.call("set_window_height", scroller.clientHeight);
+    clip.call("set_scroll", scroller.scrollTop);
+    view = clip.json("view_json");
+    shown = pagesShown(view, scroller.scrollTop, scroller.clientHeight);
+  };
   const draw = () => {
     canvas.hidden = !view;
+    if (view && pagesShown(view, scroller.scrollTop, scroller.clientHeight) !== shown) look();
     if (view) drawView(canvas, view, scroller.scrollTop, space.clientWidth, scroller.clientHeight, false, (id) => clip.picture(id));
   };
   async function refresh(known) {
@@ -20,7 +29,9 @@ export function buildClipboard(panel, read, focusText) {
     const next = await read(known);
     clip?.close();
     clip = next;
-    view = clip?.json("view_json") ?? null;
+    view = null;
+    scroller.scrollTo(0, 0);
+    if (clip) look();
     const { width, height } = view ? viewSize(view) : { width: 1, height: 1 };
     space.style.width = `${width}px`;
     space.style.height = `${height}px`;

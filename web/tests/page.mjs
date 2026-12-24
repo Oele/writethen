@@ -131,7 +131,7 @@ export class Tab {
   text() {
     return this.page.evaluate(() => window.writethen.session.text("export", 0));
   }
-  /** The text of the story in the window, by its lines. */
+  /** The text of the pages in the window, by its lines. */
   async lines() {
     return (await this.view()).lines.map((line) => line.pieces.map((piece) => piece.text).join(""));
   }
@@ -143,7 +143,7 @@ export class Tab {
   selected() {
     return this.page.evaluate(() => {
       const { session, view } = window.writethen;
-      if (!view.highlight.length) return "";
+      if (!view.selected) return "";
       session.say("key", "alt+c");
       return session.text("clipboard_text", 0);
     });

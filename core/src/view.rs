@@ -2,6 +2,7 @@
 //! selection's highlight and the insertion point. Positions are in pixels (points) from the
 //! paper's left edge and from the top of the story's first line, as the layout gives them.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use crate::document::{Paragraph, Story};
@@ -176,7 +177,12 @@ pub struct View {
     /// A picture chosen with a double click, shown with a dotted frame and handles instead of
     /// a highlight.
     pub chosen: Option<Chosen>,
+    /// Whether anything is selected, though it may not be among what is shown.
+    pub selected: bool,
 }
+
+/// All of a story's lines, for [`view_with`].
+pub const EVERYWHERE: Range<f64> = f64::NEG_INFINITY..f64::INFINITY;
 
 /// A chosen picture's frame, a line of dotted pixels just inside this rectangle, and its handles;
 /// during a drag the frame it will get, without handles.
@@ -274,6 +280,12 @@ impl View {
         self.highlight.retain(|r| r.y != y);
     }
 
+    /// Leaves out the highlight of what is not `within` the stretch of the story that is shown.
+    pub(crate) fn highlight_within(&mut self, within: &Range<f64>) {
+        self.selected |= !self.highlight.is_empty();
+        self.highlight.retain(|rect| within.contains(&rect.y));
+    }
+
     /// Highlights the mark of the paragraph the selection ends in too: up to the right edge,
     /// also in an empty cell, where no insertion point shows then (T3 tabend, T11 triple).
     pub fn take_mark(&mut self, layout: &Layout, selection: &Selection) {
@@ -299,7 +311,7 @@ pub fn cell_box(cell: &crate::document::Cell, left: f64, top: f64) -> Rect {
 
 /// The view of a laid-out story with a selection.
 pub fn view(story: &Story, layout: &Layout, selection: &Selection) -> View {
-    view_with(story, layout, selection, |_| false, false, |_, _, _| None, None)
+    view_with((story, layout), selection, &EVERYWHERE, |_| false, false, |_, _, _| None, None)
 }
 
 /// Where a character of the main text is.
@@ -311,13 +323,14 @@ pub enum Place {
     TableBefore(usize),
 }
 
-/// The view, with `special` giving what a character shows instead of itself (a page number, a
-/// footnote reference's number), and the markers for which `iconic` holds as icons. It gets
-/// where the character is and how many footnote references come before it.
+/// The view of the lines and tables whose tops are `within` a stretch of the story, with `special`
+/// giving what a character shows instead of itself (a page number, a footnote reference's number),
+/// and the markers for which `iconic` holds as icons. `special` gets where the character is and how
+/// many footnote references come before it.
 pub fn view_with(
-    story: &Story,
-    layout: &Layout,
+    (story, layout): (&Story, &Layout),
     selection: &Selection,
+    within: &Range<f64>,
     iconic: impl Fn(char) -> bool,
     show_invisibles: bool,
     mut special: impl FnMut(Place, usize, char) -> Option<String>,
@@ -325,14 +338,23 @@ pub fn view_with(
 ) -> View {
     let mut lines = Vec::new();
     let mut note = 0;
-    let mut first_lines = Vec::new();
+    let mut first_lines = Vec::with_capacity(story.paragraphs.len());
+    let mut next = 0;
     for (p, paragraph) in story.paragraphs.iter().enumerate() {
         note += paragraph.table_marks().notes;
-        first_lines.push(lines.len());
+        first_lines.push(next);
         let count = layout.paragraphs[p].len();
         for (l, line) in layout.paragraphs[p].iter().enumerate() {
             let top = layout.tops[p] + line.top;
-            let n = lines.len();
+            let n = next;
+            next += 1;
+            if !within.contains(&top) {
+                if paragraph.has(crate::document::special::FOOTNOTE) {
+                    let text = &paragraph.text()[line.range.clone()];
+                    note += text.matches(crate::document::special::FOOTNOTE).count();
+                }
+                continue;
+            }
             let pieces = pieces(paragraph, line, l + 1 == count, |c| {
                 let before = note;
                 note += usize::from(c == crate::document::special::FOOTNOTE);
@@ -365,6 +387,7 @@ pub fn view_with(
         lines,
         highlight: highlight(story, layout, selection),
         caret,
+        selected: false,
         pages: Vec::new(),
         decorations: Vec::new(),
         rules: Vec::new(),
@@ -373,7 +396,7 @@ pub fn view_with(
         dotted: Vec::new(),
         chosen: None,
     };
-    tables(&mut view, story, layout, metrics, |p, note, c| {
+    tables(&mut view, story, layout, within, metrics, |p, note, c| {
         if Marker::of(c).is_some() && iconic(c) {
             Some(String::new())
         } else {
@@ -490,6 +513,7 @@ fn tables(
     view: &mut View,
     story: &Story,
     layout: &Layout,
+    within: &Range<f64>,
     metrics: Option<(&dyn crate::layout::Metrics, crate::layout::Numbers)>,
     mut special: impl FnMut(usize, usize, char) -> Option<String>,
 ) {
@@ -497,6 +521,9 @@ fn tables(
     for (p, paragraph) in story.paragraphs.iter().enumerate() {
         let Some(table) = &paragraph.table_before else { continue };
         let (x, y) = (table.left(layout.width), layout.tops[p] - table.height());
+        if !within.contains(&y) {
+            continue;
+        }
         let mut placed = crate::print::Placed::default();
         let mut numbers = numbers.after(story.notes_before(p, Some(0)));
         let page = special(p, 0, crate::document::special::PAGE_NUMBER);

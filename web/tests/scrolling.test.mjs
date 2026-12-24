@@ -32,6 +32,50 @@ pageTest("scrolling by hand, by Home and End, and back by typing", async (tab) =
   await becomes("End", async () => (await seen())[0].at(-1), 4);
 });
 
+pageTest("a long document: the page has the lines in the window, and all of it is there", async (tab) => {
+  const desk = tab.page.locator("#desk");
+  const count = 400;
+  const all = Array.from({ length: count }, (_, k) => `Line ${k + 1}`);
+  await tab.fill(all.join("\n"));
+  /** The lines in the window that the page has, and whether each is drawn there. */
+  const seen = () => tab.page.evaluate(() => {
+    const [canvas, { scrollTop, clientHeight }] = [document.getElementById("view"), document.getElementById("desk")];
+    const { view } = window.writethen;
+    const scale = canvas.width / canvas.getBoundingClientRect().width;
+    const inWindow = view.lines.filter((l) => l.top >= scrollTop && l.top + l.height <= scrollTop + clientHeight);
+    const isDrawn = ({ top, height, pieces: [{ x }] }) => canvas.getContext("2d")
+      .getImageData(x * scale, (top - scrollTop) * scale, 40 * scale, height * scale).data.some((v, k) => k % 4 === 0 && v < 100);
+    return { all: view.lines.length, texts: inWindow.map((l) => l.pieces[0].text), drawn: inWindow.every(isDrawn) };
+  });
+  const lines = (from, to) => all.slice(from - 1, to);
+  let here = await seen();
+  assert.equal(here.texts.at(-1), `Line ${count}`, "typed to the end");
+  assert.ok(here.all < 160 && here.drawn, `the lines of three pages at most: ${here.all}`);
+  for (const to of [0, 3000, 3700, 1500]) {
+    await desk.evaluate((d, y) => (d.scrollTop = y), to);
+    await becomes(`at ${to}`, async () => (here = await seen()).drawn && here.texts.length > 20, true);
+    const first = Number(here.texts[0].slice(5));
+    assert.deepEqual(here.texts, lines(first, first + here.texts.length - 1), "one after another");
+    assert.ok(here.all < 160, `${here.all}`);
+  }
+  // Selected from the first line to the last, though the window has some of it.
+  await tab.press("⌘a");
+  assert.equal(await tab.selected(), all.join("\n"));
+  // A selection that is not in the window at all can still be copied and typed over.
+  await desk.evaluate((d) => (d.scrollTop = 0));
+  const { x, y } = await desk.boundingBox();
+  const line = (await tab.view()).lines[0];
+  const left = await tab.page.locator("#view").evaluate((v) => v.getBoundingClientRect().left);
+  await tab.page.mouse.dblclick(Math.max(left, x) + line.pieces[0].x + 8, y + line.top + 8);
+  await becomes("a word", () => tab.selected(), "Line");
+  await desk.evaluate((d) => (d.scrollTop = 4000));
+  await becomes("scrolled away", async () => (await tab.view()).highlight.length, 0);
+  assert.equal(await tab.selected(), "Line");
+  await tab.type("Row");
+  await becomes("back at it", () => desk.evaluate((d) => d.scrollTop < 100), true);
+  assert.equal((await tab.lines())[0], "Row 1");
+});
+
 pageTest("Go to Page…", async (tab) => {
   await tab.press("⇧⌘b", "⇧⌘b", "⇧⌘g");
   await tab.dialog.locator("input[type=number]").fill("2");

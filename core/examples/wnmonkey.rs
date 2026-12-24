@@ -659,7 +659,7 @@ fn main() {
                     session.clock.minute = (session.clock.minute + 1) % 60;
                 }
                 session.check_kept();
-                let _ = session.view();
+                let _ = session.window_view();
                 cells_name_styles(&session)?;
                 if k % 10 == 9 {
                     let doc = session.document();

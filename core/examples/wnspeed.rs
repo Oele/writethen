@@ -120,7 +120,7 @@ fn time(name: &str, times: usize, s: &mut Session<Rough>, mut what: impl FnMut(&
             let from = Instant::now();
             what(s, k);
             let done = from.elapsed().as_secs_f64();
-            std::hint::black_box(s.view());
+            std::hint::black_box(s.window_view());
             (1000.0 * from.elapsed().as_secs_f64(), 1000.0 * done)
         })
         .collect();
@@ -141,7 +141,7 @@ fn main() {
     for _ in 0..2 {
         let made = Session::open(doc, Rough).page_view().pages.len();
         per_page *= pages as f64 / made as f64;
-        doc = made_up((pages as f64 * per_page).round() as usize);
+        doc = made_up((pages as f64 * per_page).round().max(1.0) as usize);
     }
     let bytes = wn_write::write(&doc, &Rough);
     drop(doc);

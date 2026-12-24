@@ -4481,12 +4481,27 @@ impl<M: Metrics> Session<M> {
         &self.metrics
     }
 
-    /// What a shell draws (`view.rs`), in the page view's coordinates (`screen.rs`), or in
-    /// the Header/Footer and Footnote views from the top of the window's text area.
+    /// All that the view has (`view.rs`), in the page view's coordinates (`screen.rs`), or in the
+    /// Header/Footer and Footnote views from the top of the window's text area; the headers, footers and
+    /// notes are those of the pages in the window.
     pub fn view(&self) -> crate::view::View {
+        self.view_of(&crate::view::EVERYWHERE)
+    }
+
+    /// What a shell draws: what the pages that the window reaches show, or its headers, footers and notes.
+    /// The pages themselves are all there. As long as the window shows the same of them, it is the same.
+    pub fn window_view(&self) -> crate::view::View {
         #[cfg(debug_assertions)]
         self.check_kept();
-        let mut view = self.selection_view();
+        self.view_of(&(self.scroll..self.scroll + self.window_height))
+    }
+
+    /// The view with the lines of the pages, or other stories, that reach into a stretch of it.
+    fn view_of(&self, visible: &std::ops::Range<f64>) -> crate::view::View {
+        let mut view = match self.view_kind {
+            ViewKind::Document => self.document_view(visible),
+            _ => self.stories_view(visible),
+        };
         self.frame_chosen(&mut view);
         view
     }
@@ -4537,7 +4552,7 @@ impl<M: Metrics> Session<M> {
         if self.chosen_graphic().is_none() {
             return false;
         }
-        let view = self.view();
+        let view = self.view_of(&(y..y + 1.0));
         let Some(chosen) = view.chosen else { return false };
         let Some(handle) = chosen.handle_at(x, y) else { return false };
         self.scaling = Some(Scaling { handle, from: (x, y), by: (0, 0) });
@@ -4563,14 +4578,11 @@ impl<M: Metrics> Session<M> {
         self.finish();
     }
 
-    /// The view with the selection highlighted.
-    fn selection_view(&self) -> crate::view::View {
-        if self.view_kind != ViewKind::Document {
-            return self.stories_view();
-        }
+    fn document_view(&self, visible: &std::ops::Range<f64>) -> crate::view::View {
         let main = self.main_now();
         let layout = self.layout_of(Part::Body);
         let pages = self.pages();
+        let within = &pages.column_in(visible);
         // In a cell the selection is drawn in the cell (below); the main text shows none.
         let in_cell = self.table().is_some();
         let selection = if in_cell { Selection::caret(Position::new(0, 0)) } else { self.selection };
@@ -4581,9 +4593,9 @@ impl<M: Metrics> Session<M> {
         let (date, time) = (self.clock.date_text(), self.clock.time_text());
         let markers = self.show_markers;
         let mut view = crate::view::view_with(
-            &main,
-            &layout,
+            (&main, &layout),
             &selection,
+            within,
             |_| markers,
             self.show_invisibles,
             |place, note, c| match c {
@@ -4626,6 +4638,7 @@ impl<M: Metrics> Session<M> {
         if in_cell {
             self.cell_selection(&mut view, &main, &layout);
         }
+        view.highlight_within(within);
         for rect in view.highlight.iter_mut().chain(view.caret.as_mut()) {
             let (dx, y) = pages.place(rect.y);
             rect.x += dx;
@@ -5546,8 +5559,13 @@ impl<M: Metrics> Session<M> {
 
     /// The Header/Footer or Footnote view: its stories one below the other, the insertion
     /// point or highlight in the one being edited.
-    fn stories_view(&self) -> crate::view::View {
+    fn stories_view(&self, visible: &std::ops::Range<f64>) -> crate::view::View {
         let (parts, stack) = self.stack();
+        let shown = |k: usize| {
+            let white = &stack.white[k];
+            white.y < visible.end && white.y + white.height > visible.start
+        };
+        let shown: Vec<bool> = (0..parts.len()).map(shown).collect();
         let mut out = crate::view::View {
             lines: Vec::new(),
             highlight: Vec::new(),
@@ -5559,6 +5577,7 @@ impl<M: Metrics> Session<M> {
             fills: Vec::new(),
             dotted: Vec::new(),
             chosen: None,
+            selected: false,
         };
         for (bar, &part) in out.bars.iter_mut().zip(&parts) {
             let pages = match part {
@@ -5579,6 +5598,8 @@ impl<M: Metrics> Session<M> {
             let none = Selection::caret(Position::new(0, 0));
             let edited = part.home() == self.target.home();
             let in_cell = edited && self.table().is_some();
+            // Nothing of a story outside the window is drawn, but it may have the insertion point.
+            let within = &if shown[k] { crate::view::EVERYWHERE } else { f64::INFINITY..f64::INFINITY };
             let piece = pieces.iter().position(|(home, _)| *home == part.home());
             let selection = match piece {
                 Some(k) => &pieces[k].1,
@@ -5591,9 +5612,9 @@ impl<M: Metrics> Session<M> {
             // In the Header/Footer View a page number field is always an icon (MK2).
             let iconic = |c: char| markers || c == special::PAGE_NUMBER;
             let mut view = crate::view::view_with(
-                story,
-                &layout,
+                (story, &layout),
                 selection,
+                within,
                 iconic,
                 self.show_invisibles,
                 |_, _, c| match c {
@@ -5613,6 +5634,8 @@ impl<M: Metrics> Session<M> {
             if piece.is_some_and(|k| k + 1 < pieces.len()) {
                 view.take_mark(&layout, selection);
             }
+            view.highlight_within(within);
+            out.selected |= view.selected;
             let top = stack.tops[k];
             view.lines.iter_mut().for_each(|line| line.top += top);
             out.lines.append(&mut view.lines);

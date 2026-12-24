@@ -1254,7 +1254,8 @@ pub unsafe extern "C" fn wt_undo_item(session: *mut WtSession) -> *mut c_char {
 /// "rules", "bars" and "alert" as writethen.h says. `style` holds the WT_ bits;
 /// `vertical` is how many points up the text is, negative for down; `underline` is 0 for none, 1 to 7 for the Underline submenu's items; colours are 16-bit RGB. Positions are
 /// points in the page view: pages as large as the paper, one below the other with a grey
-/// band of 10 between them; `scroll` is how far down the window shows it. A tab's leader is a piece
+/// band of 10 between them; `scroll` is how far down the window shows it. Of all but the pages there is what
+/// the pages in the window have ([`Session::window_view`]). A tab's leader is a piece
 /// for each time it stands, its `width` the step to the next. A piece has "words" where its text is not laid
 /// out as wide as it is drawn (writethen.h).
 ///
@@ -1268,7 +1269,7 @@ pub unsafe extern "C" fn wt_view_json(session: *mut WtSession) -> *mut c_char {
             ViewKind::HeaderFooter => "headerfooter",
             ViewKind::Footnotes => "footnotes",
         };
-        into_c(view_json(&s.view(), s.scroll, kind, s.alert.as_deref(), s.palette_shown(), pictures))
+        into_c(view_json(&s.window_view(), s.scroll, kind, s.alert.as_deref(), s.palette_shown(), pictures))
     })
 }
 
@@ -2615,7 +2616,7 @@ fn view_json(
         },
     );
     format!(
-        r#"{{"view":"{}","lines":[{}],"highlight":[{}],"caret":{},"pages":[{}],"decorations":[{}],"rules":[{}],"dotted":[{}],"bars":[{}],"fills":[{}],"chosen":{},"scroll":{},"alert":{},"palette":{}}}"#,
+        r#"{{"view":"{}","lines":[{}],"highlight":[{}],"caret":{},"pages":[{}],"decorations":[{}],"rules":[{}],"dotted":[{}],"bars":[{}],"fills":[{}],"chosen":{},"selected":{},"scroll":{},"alert":{},"palette":{}}}"#,
         kind,
         lines.join(","),
         highlight.join(","),
@@ -2627,6 +2628,7 @@ fn view_json(
         bars.join(","),
         fills.join(","),
         chosen,
+        view.selected,
         scroll,
         alert,
         palette
@@ -3141,7 +3143,7 @@ mod tests {
             // The first line lies the header (65) and the Page Wrap Factor (24) down the page.
             assert!(json.starts_with(r#"{"view":"document","lines":[{"top":89,"#), "{json}");
             assert!(
-                json.ends_with(r#""pages":[{"x":0,"y":0,"width":612,"height":792}],"decorations":[],"rules":[],"dotted":[],"bars":[],"fills":[],"chosen":null,"scroll":85,"alert":null,"palette":false}"#),
+                json.ends_with(r#""pages":[{"x":0,"y":0,"width":612,"height":792}],"decorations":[],"rules":[],"dotted":[],"bars":[],"fills":[],"chosen":null,"selected":true,"scroll":85,"alert":null,"palette":false}"#),
                 "{json}"
             );
             // Smart quotes turn the straight ones curly.
