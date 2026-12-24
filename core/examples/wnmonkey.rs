@@ -110,7 +110,7 @@ const WORDS: [&str; 20] = [
 
 fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
     let (x, y) = (n.next(620) as f64, n.next(900) as f64);
-    match n.next(63) {
+    match n.next(65) {
         0..=9 => {
             let word = n.of(&WORDS);
             // Now and then as a leader: before Tab is let go.
@@ -126,6 +126,14 @@ fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
             let key = n.of(&KEYS);
             let _ = s.key(key);
             format!("key {key}")
+        }
+        63 | 64 => {
+            // A screen reader puts the insertion point somewhere, or selects.
+            let count = s.reading().text.encode_utf16().count();
+            let (start, end) = (n.next(count + 2), n.next(count + 2));
+            let end = if n.next(2) == 0 { start } else { end.max(start) };
+            s.read_at(start..end, n.next(2) == 0);
+            format!("read at {start} to {end}")
         }
         20..=22 => {
             let count = 1 + n.next(3) as u8;
@@ -450,6 +458,24 @@ fn define_style(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
     format!("define {kind} {} {lines} {key}", done.join(" "))
 }
 
+/// What a screen reader is given goes round the selection, and the text it is told is selected is that.
+fn check_reading(s: &Session<&ScreenMetrics>) {
+    let reading = s.reading();
+    let units: Vec<u16> = reading.text.encode_utf16().collect();
+    let selected = &units[reading.selected.clone()];
+    let selected = String::from_utf16(selected).expect("whole characters");
+    // A word may go on to the next page.
+    let (from, to) = (s.selection.start(), s.selection.end());
+    if from.paragraph != to.paragraph {
+        return;
+    }
+    let text = &s.story.paragraphs[from.paragraph].text()[from.offset..to.offset];
+    if text.chars().count() < 20 && text.chars().all(char::is_alphanumeric) {
+        let read = selected.replace('\n', "");
+        assert!(text.starts_with(&read) || text.ends_with(&read), "{read:?} is read for {text:?}");
+    }
+}
+
 /// What a document has become after being written and read, if it is not the same.
 fn round_trip(doc: &Document, metrics: &ScreenMetrics) -> Result<(), String> {
     let bytes = writethen_core::wn_write::write(doc, metrics);
@@ -668,6 +694,7 @@ fn main() {
                     session.clock.minute = (session.clock.minute + 1) % 60;
                 }
                 session.check_kept();
+                check_reading(&session);
                 let _ = session.window_view();
                 cells_name_styles(&session)?;
                 bases_are_there(&session)?;

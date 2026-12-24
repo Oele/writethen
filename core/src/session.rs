@@ -31,9 +31,11 @@ mod kept;
 mod menus;
 #[cfg(test)]
 mod notes_tests;
+mod reader;
 mod window;
 
 pub use kept::Work;
+pub use reader::Reading;
 
 /// The lab's window: the paper's left edge is at screen x 1, and the page view (`screen.rs`)
 /// starts at screen y 60, below the ruler (spec/mouse.md, spec/screen.md).

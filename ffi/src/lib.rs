@@ -1803,6 +1803,36 @@ pub unsafe extern "C" fn wt_set_window_height(session: *mut WtSession, height: f
     }
 }
 
+/// What a screen reader is given, as writethen.h says: the lines round the insertion point, as text.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_reading_json(session: *mut WtSession) -> *mut c_char {
+    unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| {
+        let r = s.reading();
+        into_c(format!(
+            r#"{{"text":{},"start":{},"end":{},"backward":{},"place":{}}}"#,
+            json_string(&r.text),
+            r.selected.start,
+            r.selected.end,
+            r.backward,
+            json_string(&r.place)
+        ))
+    })
+}
+
+/// Selects from `start` to `end` of the text that `wt_reading_json` gives now, in its units.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_read_at(session: *mut WtSession, start: u32, end: u32, backward: bool) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.read_at(start.min(end) as usize..end as usize, backward);
+    }
+}
+
 /// Tells how far the window is scrolled: the y in the view's coordinates at its top. The core
 /// moves it too, to follow the insertion point and for Home, End, Page Up and Page Down:
 /// wt_view_json's "scroll" is where it stands.

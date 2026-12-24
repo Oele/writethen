@@ -257,6 +257,15 @@ void wt_set_learned_words(WtSession *session, const char *words);
 
 char *wt_view_json(WtSession *session);
 
+/* For a screen reader, which finds nothing in a drawing: {"text","start","end","backward","place"}.
+   "text" is the page with the insertion point, or the header, note or cell it is in, a line of it for
+   each line in the window; a picture or a footnote's reference has its name there, in square brackets.
+   "start" and "end" are the selection, in UTF-16 units, and "backward" whether its first end moves.
+   "place" is where that is: "Page 2", "Footnote 1", "Table, row 1, column 3"; it is said when it
+   changes. wt_read_at selects a part of the same text. */
+char *wt_reading_json(WtSession *session);
+void wt_read_at(WtSession *session, uint32_t start, uint32_t end, bool backward);
+
 /* wt_set_window_height: how tall the window shows the document, in points; wt_set_scroll: how far
    down it is scrolled. Headers, footers and notes are laid out only for the pages in view, so
    ask for the view again when other pages come into it. The core scrolls too (the Home key,
