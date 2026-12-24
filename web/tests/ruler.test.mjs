@@ -101,7 +101,8 @@ pageTest("the buttons for the line spacing", async (tab) => {
 
 pageTest("the field and the switch for the line spacing", async (tab) => {
   await tab.type("Alpha");
-  const field = tab.page.getByTitle("Line spacing in points");
+  const field = tab.page.getByLabel("Line spacing in points");
+  assert.match(await field.getAttribute("title"), /^Line spacing: how many points high a line is/);
   await field.fill("30");
   await field.press("Enter");
   await tab.page.locator("#ruler select").selectOption({ label: "Fixed" });

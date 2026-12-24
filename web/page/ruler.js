@@ -63,7 +63,9 @@ export function buildRuler(place, act) {
     b.addEventListener("pointerdown", (e) => drag(e, (at, m) => at !== null && act((s) => s.call("ruler_tab", -1, at, k, held(m))), path));
   });
   gap();
-  const spacing = Object.assign(document.createElement("input"), { type: "number", min: 1, max: 127, title: "Line spacing in points" });
+  const spacing = Object.assign(document.createElement("input"), { type: "number", min: 1, max: 127 });
+  spacing.title = "Line spacing: how many points high a line is, from 1 to 127";
+  spacing.ariaLabel = "Line spacing in points";
   const kind = document.createElement("select");
   kind.title = "Fixed spacing stays as it is; flexible spacing grows with larger type";
   kind.ariaLabel = "Kind of line spacing";

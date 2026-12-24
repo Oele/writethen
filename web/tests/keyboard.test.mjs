@@ -75,7 +75,7 @@ pageTest("a pop-up of the ruler that is shut without a choice leaves what is typ
 }, { skip: WEBKIT });
 
 pageTest("a number typed on the ruler counts when the desk is clicked", async (tab) => {
-  await tab.page.getByTitle("Line spacing in points").fill("30");
+  await tab.page.getByLabel("Line spacing in points").fill("30");
   const desk = await box(tab, "#desk");
   await tab.page.mouse.click(desk.x + 3, desk.y + 100);
   assert.equal((await tab.ruler()).spacing, 30);
