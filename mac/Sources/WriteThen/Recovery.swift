@@ -18,6 +18,19 @@ enum Recovery {
 
     private static var looked = false
 
+    /// WriteThen ends, and AppKit closes what is still open. Whoever quits was asked before that, and what he gave
+    /// up is closed by then. So if macOS ends WriteThen without asking, the copies stay for the next start.
+    private(set) static var isEnding = false
+
+    /// Everything that is still changed gets its last copy.
+    static func end() {
+        for case let document as Document in NSDocumentController.shared.documents where document.session.changed {
+            document.autosave(withImplicitCancellability: false) { _ in }
+        }
+        isEnding = true
+        disk.sync {}
+    }
+
     /// Something was left behind, and is to be opened soon.
     static var isWaiting: Bool { !looked && !UnsavedCopy.left(in: folder).readable.isEmpty }
 

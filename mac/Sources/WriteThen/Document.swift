@@ -124,7 +124,7 @@ final class Document: NSDocument {
 
     /// The document was saved or given up.
     func forgetCopy() {
-        guard let copy else { return }
+        guard let copy, !Recovery.isEnding else { return }
         copy.remove()
         (self.copy, autosavedContentsFileURL) = (nil, nil)
     }
@@ -136,6 +136,8 @@ final class Document: NSDocument {
 
     override func close() {
         forgetCopy()
+        // NSDocument removes the file that this names, and a copy that is still there is to stay (Recovery.end).
+        autosavedContentsFileURL = nil
         super.close()
     }
 
@@ -144,7 +146,8 @@ final class Document: NSDocument {
     private func takeBack(from url: URL) -> String {
         let made = UnsavedCopy.made(url) ?? Date()
         copy = UnsavedCopy.take(url)
-        if copy != nil { UnsavedCopy.trying(url, true) }
+        // One that belongs to another WriteThen is not to go when this document is saved.
+        if copy != nil { UnsavedCopy.trying(url, true) } else { autosavedContentsFileURL = nil }
         let name = copy?.about.name ?? fileURL?.lastPathComponent ?? displayName ?? "Untitled"
         var file = copy?.about.file?.same
         // A document has one window.

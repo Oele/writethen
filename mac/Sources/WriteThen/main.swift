@@ -22,12 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         !CommandLine.arguments.contains("--selftest") && !Recovery.isWaiting
     }
 
-    /// Whoever quits was asked about every document, or about all of them at once.
-    func applicationWillTerminate(_ notification: Notification) {
-        for case let document as Document in NSDocumentController.shared.documents { document.forgetCopy() }
-        // One that is still being written goes when it is done.
-        Recovery.disk.sync {}
-    }
+    func applicationWillTerminate(_ notification: Notification) { Recovery.end() }
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 }
