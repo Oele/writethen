@@ -502,8 +502,7 @@ final class SelfTest {
         controller.window?.makeKeyAndOrderFront(nil)
         let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
         guard let front = document.windowControllers.first as? DocumentWindowController, let window = front.window else { return }
-        window.makeKeyAndOrderFront(nil)
-        wait { Windows.all.first === window }
+        activate(window)
         let before = Windows.all
         expect(before.count > 1 && before.first === window, "the new window is in front of \(before.count - 1) others")
         choose("Window", "Send Window Behind", in: front)
@@ -744,11 +743,18 @@ final class SelfTest {
         while !done(), Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
     }
 
+    /// Brings a window to the front, and the program with it: what it runs can take that away.
+    private func activate(_ window: NSWindow?) {
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+        wait { NSApp.isActive && NSApp.mainWindow === window && Windows.all.first === window }
+        expect(NSApp.isActive, "the program is in front")
+    }
+
     /// Every menu, as text: what is in it and what is off.
     private func menus(_ controller: DocumentWindowController) throws {
         // Without a window in front most of them are off.
-        controller.window?.makeKeyAndOrderFront(nil)
-        wait { NSApp.mainWindow === controller.window }
+        activate(controller.window)
         var out = ""
         func list(_ menu: NSMenu, _ depth: Int) {
             menu.delegate?.menuNeedsUpdate?(menu)
