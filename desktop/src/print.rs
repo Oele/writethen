@@ -1,0 +1,93 @@
+//! Printing: the system's dialog, on paper of the document's own size and with nothing round the
+//! pages.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use futures_channel::oneshot;
+use gtk::{PageOrientation, PageSetup, PaperSize, PrintSettings, Unit, glib};
+use webkit2gtk::{PrintOperation, PrintOperationExt, PrintOperationResponse};
+
+use crate::window::Window;
+
+#[derive(Default)]
+pub struct Printing {
+    /// What was chosen in the dialog the last time: the printer above all.
+    pub settings: RefCell<Option<PrintSettings>>,
+    /// A self-test prints without the dialog too.
+    pub unasked: Cell<bool>,
+}
+
+/// The sizes of Page Setup… that printers know by a name, in points.
+const PAPERS: [(&str, f64, f64); 4] =
+    [("na_letter", 612., 792.), ("na_legal", 612., 1008.), ("iso_a4", 595., 842.), ("iso_b5", 499., 708.)];
+
+/// A sheet, with the pages as large as itself.
+fn sheet(width: f64, height: f64) -> PageSetup {
+    let (across, down) = (width.min(height), width.max(height));
+    let known = PAPERS.iter().find(|(_, w, h)| (w - across).abs() < 2. && (h - down).abs() < 2.);
+    let paper = match known {
+        Some((name, ..)) => PaperSize::new(Some(name)),
+        None => PaperSize::new_custom("writethen", "WriteThen", across, down, Unit::Points),
+    };
+    let sheet = PageSetup::new();
+    sheet.set_paper_size(&paper);
+    sheet.set_orientation(if width > height {
+        PageOrientation::Landscape
+    } else {
+        PageOrientation::Portrait
+    });
+    for set in [
+        PageSetup::set_top_margin,
+        PageSetup::set_bottom_margin,
+        PageSetup::set_left_margin,
+        PageSetup::set_right_margin,
+    ] {
+        set(&sheet, 0., Unit::Points);
+    }
+    sheet
+}
+
+impl Printing {
+    /// Prints what the page shows for paper, and ends when that is with the printer.
+    pub async fn print(&self, window: &Rc<Window>, width: f64, height: f64) -> Result<(), String> {
+        let operation = PrintOperation::new(&window.web);
+        operation.set_page_setup(&sheet(width, height));
+        if let Some(settings) = &*self.settings.borrow() {
+            operation.set_print_settings(settings);
+        }
+        let (sender, receiver) = oneshot::channel();
+        let sender = Rc::new(RefCell::new(Some(sender)));
+        let tell = move |result: Result<(), String>| {
+            if let Some(sender) = sender.take() {
+                let _ = sender.send(result);
+            }
+        };
+        let failed = tell.clone();
+        operation.connect_failed(move |_, error| failed(Err(format!("Printing went wrong: {error}."))));
+        operation.connect_finished(move |_| tell(Ok(())));
+        if self.unasked.get() {
+            operation.print();
+        } else if !dialog(&operation, window).await {
+            return Ok(());
+        } else {
+            *self.settings.borrow_mut() = operation.print_settings();
+        }
+        receiver.await.unwrap_or(Ok(()))
+    }
+}
+
+/// Shows the system's dialog: whether it is to be printed.
+async fn dialog(operation: &PrintOperation, window: &Rc<Window>) -> bool {
+    let (sender, receiver) = oneshot::channel();
+    let (operation, window) = (operation.clone(), window.clone());
+    // The dialog has a main loop of its own, in which futures run on. That must not be inside
+    // another future, where the program would end at the first of them; so it starts from here.
+    glib::idle_add_local_once(move || {
+        window.print_dialog.set(true);
+        let answer = operation.run_dialog(Some(&window.gtk));
+        window.print_dialog.set(false);
+        let _ = sender.send(answer == PrintOperationResponse::Print);
+    });
+    receiver.await.unwrap_or(false)
+}

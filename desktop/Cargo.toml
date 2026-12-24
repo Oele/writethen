@@ -1,0 +1,20 @@
+[package]
+name = "writethen-desktop"
+version = "0.1.0"
+description = "WriteThen for Linux: the web page in windows of its own, with files, fonts, clipboard and printers"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "writethen"
+path = "src/main.rs"
+
+[dependencies]
+futures-channel = "0.3"
+gtk = { version = "0.19", features = ["v3_24"] }
+javascriptcore-rs = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+soup3 = "0.9"
+webkit2gtk = { version = "3.1", features = ["v2_40"] }

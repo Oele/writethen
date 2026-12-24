@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["core", "ffi", "web"]
+members = ["core", "ffi", "web", "desktop"]
 default-members = ["core", "ffi"]
 
 [workspace.package]
