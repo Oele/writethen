@@ -228,6 +228,7 @@ The commands for styles are under Styles.
 | Guesses to click, and Check after replace | yes | yes | yes | yes | |
 | Ignore | yes | yes | yes | yes | |
 | Learn and Forget, also for the next documents | yes | yes | yes | yes | |
+| Dutch | no | no | no | no | The core has it, with the list of OpenTaal; the user cannot choose the language yet. |
 | Load… another dictionary | part | part | part | part | A text with a word on each line, beside the English list and kept for the next time. Not the dictionaries made for WriteNow. |
 
 ## Printing and preview

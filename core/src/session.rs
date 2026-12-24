@@ -1045,6 +1045,18 @@ impl<M: Metrics> Session<M> {
         spelling::is_right(word, &s.words, |w| s.forgotten.contains(w), own)
     }
 
+    /// The guesses for a word, without those that Forget has taken away (SP4 forgetguess) and in today's
+    /// habits without coarse ones.
+    fn guesses_for(&self, word: &str) -> Vec<String> {
+        let s = &self.spelling;
+        let mut guesses = spelling::guesses(word, &s.words);
+        guesses.retain(|g| {
+            let coarse = self.habits == Habits::Today && spelling::is_coarse(g, word, &s.words);
+            !coarse && !s.forgotten.contains(&spelling::plain(g))
+        });
+        guesses
+    }
+
     /// Selects a wrong word and gives its guesses, or says that there is none.
     fn show_wrong(&mut self, found: Option<(Part, Position, Position, String)>) {
         let Some((part, start, end, word)) = found else {
@@ -1058,8 +1070,7 @@ impl<M: Metrics> Session<M> {
         self.select(Selection { anchor: start, active: end, goal_x: None });
         self.typing = None;
         self.typing_open = false;
-        let mut guesses = spelling::guesses(&word, &self.spelling.words);
-        guesses.retain(|g| !self.spelling.forgotten.contains(&spelling::plain(g))); // SP4 forgetguess
+        let guesses = self.guesses_for(&word);
         self.spelling.message = if guesses.is_empty() { "No guesses." } else { "" };
         (self.spelling.guesses, self.spelling.dimmed) = (guesses, 0);
         self.spelling.at = Some((self.target, self.selection));

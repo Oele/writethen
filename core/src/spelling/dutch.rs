@@ -72,7 +72,7 @@ pub(super) fn knows(words: &Words, word: &str, capital: bool) -> bool {
     {
         return !entry.has(mark::SLIP) && (capital || !entry.has(mark::CAPITAL));
     }
-    is_compound(words, word) || has_apostrophe(words, word, capital) || is_number(word)
+    parts(words, word).is_some() || has_apostrophe(words, word, capital) || is_number(word)
 }
 
 /// "foto's", "baby's" and "tv's".
@@ -89,12 +89,17 @@ fn is_number(word: &str) -> bool {
     end.len() < word.len() && ["", "e", "de", "ste"].contains(&end)
 }
 
-/// Whether a word is one or two first parts and a last part.
-fn is_compound(words: &Words, word: &str) -> bool {
+/// The parts of a compound: one or two first ones and a last one.
+pub(super) fn parts<'a>(words: &Words, word: &'a str) -> Option<Vec<&'a str>> {
     let last = |part: &str| words.entry(part).is_some_and(|e| e.has(mark::LAST));
-    seams(words, word).any(|i| {
-        let rest = &word[i..];
-        last(rest) || seams(words, rest).any(|j| j > 3 && last(&rest[j..]))
+    seams(words, word).find_map(|i| {
+        let (first, rest) = word.split_at(i);
+        let middle = || seams(words, rest).find(|&j| j > 3 && last(&rest[j..]));
+        if last(rest) {
+            Some(vec![first, rest])
+        } else {
+            middle().map(|j| vec![first, &rest[..j], &rest[j..]])
+        }
     })
 }
 

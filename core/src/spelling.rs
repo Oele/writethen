@@ -308,6 +308,27 @@ pub fn guesses(word: &str, words: &Words) -> Vec<String> {
     found
 }
 
+/// The words that are not offered as guesses in the look of today, for each language.
+const COARSE: &str = include_str!("../../words/coarse.txt");
+
+/// Whether a guess for a word is a coarse one, or in Dutch a compound with one. It is none if only its
+/// capitals differ from the word's.
+pub fn is_coarse(guess: &str, word: &str, words: &Words) -> bool {
+    let (guess, word) = (plain(guess), plain(word));
+    let (english, dutch) = COARSE.split_once("#language nl").unwrap_or((COARSE, ""));
+    let list = if words.language == Language::Dutch { dutch } else { english };
+    let is_there = list.lines().map(|line| line.trim_start_matches('+')).any(|line| {
+        let start = line.strip_suffix('*');
+        start.map_or(line == guess, |start| guess.starts_with(start))
+    });
+    let has_part = || {
+        let parts = dutch::parts(words, &guess).unwrap_or_default();
+        list.lines().filter_map(|line| line.strip_prefix('+')).any(|line| parts.contains(&line))
+    };
+    let is_compound = words.language == Language::Dutch && words.entry(&guess).is_none();
+    guess != word && (is_there || is_compound && has_part())
+}
+
 /// The words of a stretch of text with their places: letters and digits, with an apostrophe or a
 /// soft hyphen between two of them (SP1 parts, SP3 marks: hyphens, slashes, full stops,
 /// underscores and the like part words). One that ends with a hyphen, as in "well- and badly made", has it.

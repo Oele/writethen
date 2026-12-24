@@ -182,7 +182,8 @@ void wt_drop_at(WtSession *session, double x, double y);
    2 on a footer and 3 on a footnote, where nothing moves and wt_click with two clicks opens it.
    wt_guesses_json: at most five guesses for the word with the insertion point, ["quick",…], none if it is
    right or there are no words (wt_set_words); wt_put_guess puts one in its place. wt_original_size gives the
-   chosen picture its own size again and shows all of it, or with query only tells whether that changes it. */
+   chosen picture its own size again and shows all of it, or with query only tells whether that changes it.
+   In today's habits (wt_set_habits) no guess is a coarse word, here and in wt_spelling_json. */
 int32_t wt_point_at(WtSession *session, double x, double y);
 char *wt_guesses_json(WtSession *session);
 void wt_put_guess(WtSession *session, const char *guess);

@@ -7,7 +7,7 @@ use crate::graphic::Graphic;
 use crate::layout::Metrics;
 use crate::navigate::Selection;
 use crate::screen::Beside;
-use crate::spelling::{self, plain};
+use crate::spelling;
 use crate::view::Rect;
 
 /// So many guesses there is room for in a menu that is about other things too.
@@ -76,8 +76,7 @@ impl<M: Metrics> Session<M> {
         if self.spelling.words.is_empty() || unknown > 1 && unknown * 3 > others.len() {
             return Vec::new();
         }
-        let mut guesses = spelling::guesses(&word, &self.spelling.words);
-        guesses.retain(|g| !self.spelling.forgotten.contains(&plain(g)));
+        let mut guesses = self.guesses_for(&word);
         guesses.truncate(GUESSES);
         guesses
     }
@@ -113,11 +112,13 @@ impl<M: Metrics> Session<M> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
     use crate::document::special;
     use crate::format::CharFormat;
     use crate::graphic::Handle;
-    use crate::session::ViewKind;
+    use crate::session::{Habits, ViewKind};
     use crate::spelling::Words;
 
     struct Tens;
@@ -231,6 +232,42 @@ mod tests {
         assert!(s.guesses_here().is_empty(), "it is right now");
         s.key("alt+z").unwrap();
         assert_eq!(s.export_text(false), "The qick fox.");
+    }
+
+    /// In today's habits; WriteNow's have them all.
+    #[test]
+    fn coarse_words_are_no_guesses() {
+        let english: Arc<Words> = Words::parse(include_str!("../../../words/english.txt")).into();
+        let dutch: Arc<Words> = Words::parse(include_str!("../../../words/dutch.txt")).into();
+        let session = |list: &Arc<Words>, text: &str, habits| {
+            let mut s = with(text);
+            s.set_habits(habits);
+            s.set_words(list.clone());
+            s
+        };
+        for (list, text, coarse) in [
+            (&english, "qick", "dick"),
+            (&english, "Shitt", "Shit"),
+            (&dutch, "lulk", "lul"),
+            (&dutch, "kakk", "kak"),
+        ] {
+            let has = |habits| session(list, text, habits).guesses_here().iter().any(|g| g == coarse);
+            assert_eq!((has(Habits::WriteNow), has(Habits::Today)), (true, false), "{text}");
+            // In a text the word is right.
+            assert!(session(list, text, Habits::Today).is_spelled(coarse), "{coarse}");
+        }
+        // The window of Check Spelling has the same guesses.
+        for (habits, there) in [(Habits::WriteNow, true), (Habits::Today, false)] {
+            let mut s = session(&english, "qick", habits);
+            s.selection = Selection::caret(Position::new(0, 0));
+            s.open_spelling();
+            s.check_spelling();
+            assert_eq!(s.spelling.guesses.iter().any(|g| g == "dick"), there);
+            assert_eq!(s.spelling.guesses[0], "quick");
+        }
+        // Only its capitals differ: a name in the Dutch list.
+        let list: Arc<Words> = Words::parse("#language nl\nJap\n#end\n").into();
+        assert_eq!(session(&list, "jap", Habits::Today).guesses_here(), ["Jap"]);
     }
 
     #[test]
