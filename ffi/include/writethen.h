@@ -269,7 +269,7 @@ char *wt_undo_item(WtSession *session);
 /* Whose habits the session has: WriteNow's at first, with one step to undo and to redo in turns, or, with
    `today`, those of today (docs/deviations.md, "The habits of today"): many steps to undo and to redo. It
    can be changed at any time, and changes nothing in the document, the selection or the window; of the
-   steps only the last one stays.
+   steps only the last one stays. Find and Replace All differ too (wt_find).
    wt_undo takes back the step that wt_undo_item names ("Undo Typing"), as "alt+z" through wt_key does, and
    wt_redo, in today's habits only, does the one again that wt_redo_item names ("Redo Typing"); "Can't Undo"
    and "Can't Redo" are to be dimmed. In today's habits Copy is no step, and Undo of a Cut leaves on the
@@ -413,6 +413,9 @@ uint32_t wt_date_time(WtSession *session, int32_t action);
    to leave them; action 0 nothing, 1 Find (and Edit ▸ Find Again, which with an empty Find text
    opens the window instead), 2 Replace, 3 Replace, then Find,
    4 Replace All. What there is to say ("Text not found.") comes as the view's "alert".
+   In today's habits (wt_set_habits) Find goes round all of the document whatever Wrap Around says, and
+   changes the view where it has to; Replace All goes through all of it too, or only through a selection
+   of more than a word, and then the alert says "in the selection".
    wt_find_json: {"find":"…","replace":"…","options":0}. */
 void wt_find(WtSession *session, const char *find, const char *replace, int32_t options, int32_t action);
 char *wt_find_json(WtSession *session);

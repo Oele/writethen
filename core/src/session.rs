@@ -26,6 +26,8 @@ use kept::Kept;
 
 mod clipboard;
 mod export;
+#[cfg(test)]
+mod find_tests;
 mod history;
 #[cfg(test)]
 mod history_tests;
@@ -730,9 +732,10 @@ impl<M: Metrics> Session<M> {
     /// The stories Find and Replace All go through, as one text in this order: the main text with
     /// its tables' cells, where the main text or a cell is worked on; all footnotes, or all
     /// headers and footers in view, where one of them is (S2; for headers and footers S2 had
-    /// only one, the rest is by analogy).
+    /// only one, the rest is by analogy). In today's habits all of the document.
     fn searched(&self) -> Vec<(Part, std::ops::Range<usize>)> {
         match self.target.home() {
+            _ if self.habits == Habits::Today => self.all_places(),
             Home::Body => self.places(Home::Body),
             Home::Footnote(_) => {
                 (0..self.rest.footnotes.len()).flat_map(|i| self.places(Home::Footnote(i))).collect()
@@ -743,6 +746,12 @@ impl<M: Metrics> Session<M> {
                 homes.into_iter().flat_map(|h| self.places(h)).collect()
             }
         }
+    }
+
+    /// The main text with its tables' cells, then the headers and footers, then the notes.
+    fn all_places(&self) -> Vec<(Part, std::ops::Range<usize>)> {
+        let views = [ViewKind::Document, ViewKind::HeaderFooter, ViewKind::Footnotes];
+        views.into_iter().flat_map(|v| self.homes_of(v)).flat_map(|home| self.places(home)).collect()
     }
 
     /// A story and its tables' cells in the order of the text.
@@ -765,7 +774,8 @@ impl<M: Metrics> Session<M> {
     }
 
     /// Find, and Edit ▸ Find Again: selects the next match of the Find text, or says "Text not
-    /// found." (S1, S2).
+    /// found." (S1, S2). In today's habits it goes on at the other end by itself, and into the other
+    /// views, so that it finds the text if it is anywhere.
     pub fn find_next(&mut self) {
         let (start, end) = (self.selection.start(), self.selection.end());
         let searched = self.searched();
@@ -777,9 +787,13 @@ impl<M: Metrics> Session<M> {
             .iter()
             .map(|(part, range)| find::Place { story: self.story_of(*part), paragraphs: range.clone() })
             .collect();
-        match find::find(&places, at, start, end, &self.find.find_text, &self.find.options) {
+        let mut options = self.find.options;
+        options.wrap_around |= self.habits == Habits::Today;
+        match find::find(&places, at, start, end, &self.find.find_text, &options) {
             Some((place, a, b)) => {
-                self.retarget(searched[place].0);
+                let part = searched[place].0;
+                self.show(ViewKind::of(part));
+                self.retarget(part);
                 self.select(Selection { anchor: a, active: b, goal_x: None });
                 self.typing = None;
                 self.typing_open = false;
@@ -820,7 +834,8 @@ impl<M: Metrics> Session<M> {
     /// Replace All: every match in what Find goes through, from its start and whatever is
     /// selected (S2 middle, selected, allback), each in its first character's format (S2 bold);
     /// the insertion point ends after the last replacement, and an alert says how many were
-    /// replaced (S1). Undo takes all of it back.
+    /// replaced (S1). Undo takes all of it back. In today's habits it is every match in the document, or in
+    /// the selection if that is more than a word and no match itself; the selection stays where it is.
     pub fn replace_all(&mut self) {
         let searched = self.searched();
         let mut hits = Vec::new();
@@ -829,14 +844,31 @@ impl<M: Metrics> Session<M> {
             let found = find::all_matches(&place, &self.find.find_text, &self.find.options);
             hits.extend(found.into_iter().map(|(a, b)| (part, a, b)));
         }
+        let today = self.habits == Habits::Today;
+        let own = (self.target, self.selection.start(), self.selection.end());
+        let selected = today && self.selects_words() && !hits.contains(&own);
+        if selected {
+            let selection = self.selected_text();
+            hits.retain(|&hit| selection.iter().any(|&(part, s)| takes(part, s, hit)));
+        }
+        let within = if selected { " in the selection" } else { "" };
         let Some(&(last, ..)) = hits.last() else {
-            self.alert = Some("Text not found.".to_owned());
+            self.alert = Some(format!("Text not found{within}."));
             return;
         };
         self.begin("Replace");
         let mut doc = self.document();
         let text = compose(&find::field(&self.find.replace_text)).into_owned();
         let mut end = None;
+        // Where the selection is, and the one in the main text while another view shows.
+        let (anchor, main) = (self.anchor(), self.main_selection);
+        let anchor = (if anchor.0 == self.target.home() { self.target } else { anchor.0.into() }, anchor.1);
+        let mut kept = [
+            anchor,
+            (self.target, self.selection.active),
+            (self.main_part, main.anchor),
+            (self.main_part, main.active),
+        ];
         // From the last to the first, so that the places of those still to do stay right.
         for &(part, a, b) in hits.iter().rev() {
             let story = slot(&mut doc, part);
@@ -849,6 +881,9 @@ impl<M: Metrics> Session<M> {
                 Some(e) if part == last => moved(e, b, behind),
                 Some(e) => e,
             });
+            for (_, at) in kept.iter_mut().filter(|(p, at)| *p == part && *at > a) {
+                *at = if *at < b { after } else { moved(*at, b, behind) };
+            }
         }
         let bands = doc.headers.iter_mut().chain(&mut doc.footers);
         for story in bands.chain(&mut doc.footnotes).chain([&mut doc.body]) {
@@ -859,11 +894,56 @@ impl<M: Metrics> Session<M> {
         self.story = std::mem::take(slot(&mut doc, self.target));
         self.rest = doc;
         self.caret(Position::new(0, 0));
-        self.retarget(last);
-        self.caret(end.expect("a match"));
         self.note_needs();
+        if today {
+            let [anchor, active, main_anchor, main_active] = kept;
+            self.main_selection = Selection { anchor: main_anchor.1, active: main_active.1, goal_x: None };
+            if anchor.0.home() == active.0.home() {
+                self.select(Selection { anchor: anchor.1, active: active.1, goal_x: None });
+            } else {
+                self.select_over((anchor.0.home(), anchor.1), (active.0.home(), active.1), None);
+            }
+            let any = |band: fn(Home) -> bool| hits.iter().any(|(part, ..)| band(part.home()));
+            self.fit_bands(any(|h| matches!(h, Home::Header(_))), any(|h| matches!(h, Home::Footer(_))));
+        } else {
+            self.retarget(last);
+            self.caret(end.expect("a match"));
+        }
         self.finish();
-        self.alert = Some(format!("{} occurrences were replaced.", hits.len()));
+        self.alert = Some(match hits.len() {
+            1 if today => format!("1 occurrence was replaced{within}."),
+            n => format!("{n} occurrences were replaced{within}."),
+        });
+    }
+
+    /// Whether the selection is more than a word: Replace All then stays in it.
+    fn selects_words(&self) -> bool {
+        self.pieces().is_some()
+            || self.chosen_cells() > 1
+            || self.selection.anchor.paragraph != self.selection.active.paragraph
+            || {
+                let text = self.story.paragraphs[self.selection.start().paragraph].text();
+                let text = &text[self.selection.start().offset..self.selection.end().offset];
+                text.trim().contains(char::is_whitespace)
+            }
+    }
+
+    /// What is selected in each story or cell.
+    fn selected_text(&self) -> Vec<(Part, Selection)> {
+        if let Some(pieces) = self.pieces() {
+            return pieces.into_iter().map(|(home, selection)| (home.into(), selection)).collect();
+        }
+        let Part::Cell(home, p, _) = self.target else { return vec![(self.target, self.selection)] };
+        if self.chosen_cells() < 2 {
+            return vec![(self.target, self.selection)];
+        }
+        let cells = self.table().into_iter().flat_map(|t| t.cells.iter().enumerate());
+        let chosen = cells.filter(|(_, cell)| cell.is_chosen()).map(|(c, _)| Part::Cell(home, p, c));
+        let whole = |part| {
+            let (start, end) = (Position::new(0, 0), self.story_of(part).end());
+            (part, Selection { anchor: start, active: end, goal_x: None })
+        };
+        chosen.map(whole).collect()
     }
 
     /// The words Check Spelling knows: a list with one on each line (words/english.txt).
@@ -898,24 +978,10 @@ impl<M: Metrics> Session<M> {
         (s.open, s.message, s.dimmed) = (true, "", 0);
         s.at = Some((self.target, self.selection));
         s.guesses.clear();
-        let chosen = match (self.pieces(), self.target) {
-            (Some(pieces), _) => {
-                pieces.into_iter().map(|(home, selection)| (home.into(), selection)).collect()
-            }
-            (None, Part::Cell(home, p, _)) if self.chosen_cells() > 1 => {
-                let cells = self.table().into_iter().flat_map(|t| t.cells.iter().enumerate());
-                let whole = |part| Selection {
-                    anchor: Position::new(0, 0),
-                    active: self.story_of(part).end(),
-                    goal_x: None,
-                };
-                let part = |(c, _)| Part::Cell(home, p, c);
-                cells.filter(|(_, c)| c.is_chosen()).map(part).map(|part| (part, whole(part))).collect()
-            }
-            _ if self.selection.is_empty() => return,
-            _ => vec![(self.target, self.selection)],
-        };
-        let first = chosen.into_iter().find_map(|(part, selection)| {
+        if self.selection.is_empty() && self.pieces().is_none() && self.chosen_cells() < 2 {
+            return;
+        }
+        let first = self.selected_text().into_iter().find_map(|(part, selection)| {
             let story = self.story_of(part);
             let place = Place { story, paragraphs: 0..story.paragraphs.len() };
             let first = spelling::words(&place)
@@ -946,9 +1012,7 @@ impl<M: Metrics> Session<M> {
     /// its tables' cells, then the headers and footers, then the notes, each in its view (SP3
     /// stories, with one header and one note; footers by analogy).
     pub fn check_spelling(&mut self) {
-        let homes =
-            [ViewKind::Document, ViewKind::HeaderFooter, ViewKind::Footnotes].map(|v| self.homes_of(v));
-        let places: Vec<_> = homes.into_iter().flatten().flat_map(|h| self.places(h)).collect();
+        let places = self.all_places();
         let from = self.selection.end();
         let at = places
             .iter()
@@ -6895,6 +6959,17 @@ fn adopt_attached(
 fn fit_tables(story: &mut Story, metrics: &dyn Metrics) {
     for t in story.paragraphs.iter_mut().filter_map(|p| p.table_before.as_deref_mut()) {
         crate::table::refit(t, metrics, &[]);
+    }
+}
+
+/// Whether a selection in a story takes that whole piece of text, there or in the cell of a table that the
+/// selection goes over.
+fn takes(part: Part, selection: Selection, (there, from, to): (Part, Position, Position)) -> bool {
+    let (start, end) = (selection.start(), selection.end());
+    match there {
+        _ if there == part => start <= from && to <= end,
+        Part::Cell(home, p, _) => part == home.into() && start.paragraph < p && p <= end.paragraph,
+        _ => false,
     }
 }
 
