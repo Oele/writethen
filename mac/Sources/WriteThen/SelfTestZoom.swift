@@ -112,6 +112,8 @@ extension SelfTest {
         /// A new document, or one from a file, in a window that is as high as asked for: its text must fit in there.
         func opened(_ file: URL? = nil, height: Double = 640) throws -> (Document, DocumentWindowController) {
             let document = try file.map { try Document(contentsOf: $0, ofType: Document.writeNow) } ?? Document()
+            // The look of these alone changes while they are open.
+            NSDocumentController.shared.addDocument(document)
             document.makeWindowControllers()
             document.showWindows()
             let controller = document.windowControllers[0] as! DocumentWindowController

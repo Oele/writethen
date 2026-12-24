@@ -154,7 +154,9 @@ pageTest("on a wide screen the ruler's buttons begin over the paper, and the tab
     for (const size of sizes) {
       await zoom(size);
       const { from, beside, under } = await tools(tab);
-      assert.deepEqual([from, beside, under], [0, 10, 20], `${size} % in ${width}`);
+      // A paper of half a pixel more or less has them on whole ones.
+      const near = [from, beside, under].every((n, k) => Math.abs(n - [0, 10, 20][k]) <= 1);
+      assert.ok(near, `${size} % in ${width}: ${[from, beside, under]}`);
     }
   }
   // Nothing moves while one types, also to the next page.
