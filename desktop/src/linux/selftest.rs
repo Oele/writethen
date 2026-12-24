@@ -223,10 +223,22 @@ impl Test {
         if let Some(name) = name {
             // The name without its extension is selected.
             self.write(name).await;
-            // On a busy computer GTK goes back to its start between two letters, when it has read the folder.
-            let typed = PathBuf::from(dialog.current_name().unwrap_or_default());
-            if typed.file_stem().is_none_or(|stem| stem != name) {
-                dialog.set_current_name(&typed.with_file_name(name).with_extension("wn").to_string_lossy());
+            // On a busy computer GTK goes back to its start between two letters, when it has read the folder, and
+            // the last letters may still be on their way: the name has to stay for a while.
+            let mut stays = 0;
+            for _ in 0..100 {
+                pause(40).await;
+                let typed = PathBuf::from(dialog.current_name().unwrap_or_default());
+                if typed.file_stem().is_some_and(|stem| stem == name) {
+                    stays += 1;
+                } else {
+                    stays = 0;
+                    let whole = typed.with_file_name(name).with_extension("wn");
+                    dialog.set_current_name(&whole.to_string_lossy());
+                }
+                if stays == 10 {
+                    break;
+                }
             }
         }
         let row = dialog
