@@ -5,7 +5,8 @@
 
 Every file in the FOLDERs is put into the folder WriteNow is in ("WriteNow 4.0 Folder"), under
 its own name, with the type and creator in FOLDER/.finf/NAME, as the shared volume keeps them;
-without such a file it is a WriteNow 4 document. Boot the copy with `WRITETHEN_DISK=OUT wn start`.
+without such a file it is a WriteNow 4 document. Its date is that of the file here. Boot the copy
+with `WRITETHEN_DISK=OUT wn start`.
 
 Merging needs this: WriteNow looks for the data document a form letter names only in its own
 folder and in the System Folder. Needs machfs (run it with WRITETHEN_PYTHON).
@@ -40,6 +41,8 @@ def main(argv):
                 with open(info, "rb") as f:
                     kind = f.read(8)
             item.type, item.creator = kind[:4], kind[4:8]
+            # The Mac counts seconds from 1904.
+            item.crdate = item.mddate = int(os.path.getmtime(path)) + 2082844800
             home[name] = item
     vol.name = "Macintosh HD"
     raw = vol.write(size=os.path.getsize(golden), align=512, desktopdb=False, bootable=True)

@@ -2788,7 +2788,7 @@ mod tests {
             );
             let mut len = 0;
             let bytes = wt_save(s, &mut len);
-            assert!(len > 0 && len % 4096 == 0);
+            assert!(len > 0);
             let reopened = wt_session_open(bytes, len, metrics());
             assert!(!reopened.is_null());
             let again = take(wt_view_json(reopened));

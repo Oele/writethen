@@ -220,7 +220,6 @@ The core's `print` tests get every line of P12's and P13's printouts, 30 printou
 - A note too long for a whole page. Footnotes, headers and page breaks with columns; Insert Column Break.
 - The Print dialog's own options: Reverse order, Odd Only, Even Only.
 - After a kept run longer than a page, how the following pages are cut (P15 keeplong, once).
-
 - What the Page Wrap Factor does on screen.
 
 ## Left out

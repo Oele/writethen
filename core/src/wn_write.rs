@@ -244,8 +244,8 @@ pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &WindowPlace) -> V
     // the file without it.
     set_u32(&mut data, root_at.0 as usize + 4, root_at.0);
     data[0x10..0x20].copy_from_slice(&[entry(USED, root_at), vec![0; 4]].concat());
-    // WriteNow's files are a whole number of 4096-byte pieces, zeros after the chain.
-    data.resize(data.len().div_ceil(4096) * 4096, 0);
+    // Nothing after the chain, as in a document that WriteNow has closed: more it would cut off when it
+    // closes the document, and give the file a new date (ZE1).
     data
 }
 

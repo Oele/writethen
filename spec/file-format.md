@@ -32,6 +32,8 @@ From offset 0x30 to the end of the data in use, the file is an unbroken chain of
 
 **After the last block.** While a document is open the data fork is longer than the chain: small documents have 4096 bytes then, and larger ones a multiple of 2048 too, with zeros or what was in the Mac's memory after the last block. Closing the document cuts the file off at the end of the chain, also when nothing was changed (UC1 look, afterlook). So WriteNow does not read or keep what a program puts after the last block: a record there was gone after the document had been opened and closed (UC1 afterlook, twice), and its first save writes over it.
 
+WriteThen's files end at the last block too, and WriteNow leaves such a file alone when it is opened and closed: the same bytes and the same date, for a short document (twice) and one of 200 lines (once), as for one that WriteNow had saved and closed itself (twice; ZE1 cut, longcut, own). Before, WriteThen filled its files with zeros up to a multiple of 4096 bytes, and WriteNow cut those off (ZE1 padded, twice). A document of WriteNow's own that had been copied off the disk while it was open kept its 4096 bytes (taken, twice). The date stayed in all of these; T19 and MG5, which saw a new one on WriteThen's files, had put them on the Mac's disk without a date.
+
 **Blocks that nothing points at.** WriteNow leaves them alone: the old ones of its own, and one of a type that it does not have. UC1 (each variant twice, with a block of type 0x5754 before the root of a file that WriteThen wrote) found that block again, byte for byte and in its place, in the file after opening and closing, after one save and after three, with the document closed and opened in between, in what Save As made, after Revert to Backup, after all of the text had got another font, and after closing with *Compact* checked. In each of these WriteNow only added blocks behind the ones that were there.
 
 The blocks a new document starts with sit in the same place in every document: the first root at 0x30, then the default header, footer and main text, their index blocks, and the settings, colour, style and font blocks, up to 0x78b. Blocks written by a save follow; the last block written is the new root.
@@ -457,10 +459,10 @@ The text that `core/examples/wn2rtf --text` reads from each of the 41 F1 and F2 
 
 - When WriteNow splits a typed text without breaks over several blocks before it gets too tall. H2's document of 24 horizontal lines, two pages long, had its main text in two, the second one's entry without the break bit.
 - Paragraph format record bytes 10 to 15 and 17: always 0 so far.
-- Why WriteNow cuts the zeros off the end of a file of WriteThen's that it opened and closed, and gives it a new date (T19, eight runs; MG5), which it does not do with its own file (T19 theirs-close, once). The text stays the same.
 - The style sheet's bit masks, and the record of a style made with Paragraph Styles ▸ New….
 
 ## Left out
 
+- Why WriteNow cuts off what follows the last block in a file of WriteThen's and not in one of its own that was copied while open: WriteThen's files have nothing there now.
 - The meaning of the block header's second and third fields (WriteNow does not need them, F4), block type 7, root slots 3 and 9, the picture record's three words of 1 and the first four bytes of a picture's block: WriteNow opens what WriteThen writes without them.
 - What *Compact* changes. A document of 3917 bytes, a third of it old blocks, was the same with it and without (UC1 compact, edit), and WriteThen always writes a whole new file.
