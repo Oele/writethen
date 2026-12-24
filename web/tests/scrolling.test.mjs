@@ -237,7 +237,7 @@ pageTest("a document opens at the top of its page in Modern, where WriteNow's wi
   assert.deepEqual(await opened(), [-85, 85, true], "Classic");
   await appearance(false);
   await tab.menu("File", "WriteThen Preferences…");
-  await tab.field("Appearance").selectOption({ label: "Modern" });
+  await tab.field("Look & Feel").selectOption({ label: "Modern" });
   await tab.answer("OK");
   await becomes("Modern again", opened, [20, 0, true]);
 }, { width: 1366, height: 633 });
@@ -256,7 +256,7 @@ pageTest("a high window has the first page under the grey, whichever appearance 
   await tab.shows("1Alpha\n2Bravo");
   for (const [look, above] of [["Classic", 0], ["Modern", 20]]) {
     await tab.menu("File", "WriteThen Preferences…");
-    await tab.field("Appearance").selectOption({ label: look });
+    await tab.field("Look & Feel").selectOption({ label: look });
     await tab.answer("OK");
     await becomes(look, async () => (await grey(tab))[0], above);
   }

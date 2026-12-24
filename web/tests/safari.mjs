@@ -293,6 +293,7 @@ async function asUser(file) {
 
 /** Goes before everything else in the page. */
 const HEAD = `<script>
+  localStorage.setItem("writethen.look-chosen", "1");
   window.faults = [];
   addEventListener("error", (e) => faults.push(e.message));
   addEventListener("unhandledrejection", (e) => faults.push(String(e.reason)));

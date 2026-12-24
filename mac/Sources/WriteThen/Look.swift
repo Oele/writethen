@@ -1,7 +1,7 @@
 import AppKit
 import Core
 
-/// WriteThen Preferences… ▸ Appearance: Modern, which is macOS's own look, or Classic, black on white
+/// WriteThen Preferences… ▸ Look & Feel: Modern, which is macOS's own look, or Classic, black on white
 /// in the manner of Mac programs of around 1990 and drawn for WriteThen (Classic.swift). The one place
 /// that says what they draw with, and where the controls of either are made. A document's page is the
 /// same in both, but for what is selected. The menus, and the panels to open, save and print, are

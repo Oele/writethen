@@ -5,7 +5,7 @@ import { ZOOMS, buildDesk } from "./desk.js";
 import { drawView, handlesOf } from "./draw.js";
 import {
   aboutDialog, alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, dismiss, fileName, focusText,
-  focusTextAgain, lineDialog, pageDialog, pageSetupDialog, pickFile, preferencesDialog, saveDialog, sizeDialog, tableDialog, windowsDialog,
+  focusTextAgain, lineDialog, lookDialog, pageDialog, pageSetupDialog, pickFile, preferencesDialog, saveDialog, sizeDialog, tableDialog, windowsDialog,
 } from "./dialogs.js";
 import { buildClipboard } from "./clipboard.js";
 import { newDocument, saveAsDefault } from "./default.js";
@@ -15,7 +15,7 @@ import { UNTITLED, Unreadable, contents, host } from "./host.js";
 import { buildMenus } from "./menus.js";
 import { buildMerging } from "./merge.js";
 import { givePngs, pngOf } from "./png.js";
-import { applyPreferences, keepPreferences, preferences, readPreferences } from "./preferences.js";
+import { applyPreferences, isLookChosen, keepPreferences, lookIsChosen, preferences, readPreferences } from "./preferences.js";
 import { preview, printDocument } from "./print.js";
 import { buildReader, buildVoice } from "./reader.js";
 import { FORMAT, buildRecovery } from "./recover.js";
@@ -108,6 +108,7 @@ function showCaret() {
 let went = {}; // where it was then
 
 function ruler() {
+  menus.tell(name);
   showRuler(format, space.getBoundingClientRect(), pages.zoom);
 }
 
@@ -834,6 +835,29 @@ function openGuide() {
   tab.focus();
 }
 
+/** Look & Feel: Classic or Modern, at once and for the next time. */
+function lookLike(classic) {
+  if (over) return;
+  keepPreferences({ ...preferences(), classic });
+  act(applyPreferences);
+  $("said").textContent = classic ? "Classic" : "Modern";
+}
+/** Shows them beside each other. Who closes the window instead has not chosen. */
+async function chooseLook() {
+  const classic = await lookDialog(preferences().classic);
+  if (closing) return;
+  lookIsChosen();
+  if (classic !== preferences().classic) lookLike(classic);
+}
+/** Once for everyone, after the document is there and all that was asked about it, and in one window. */
+async function firstLook() {
+  if (isLookChosen()) return;
+  while ($("dialog").open) await new Promise((closed) => $("dialog").addEventListener("close", () => setTimeout(closed), { once: true }));
+  if (host) return (await host.asksLook()) && chooseLook();
+  if (!navigator.locks) return chooseLook();
+  return navigator.locks.request("writethen-look", { ifAvailable: true }, (lock) => lock && !isLookChosen() && chooseLook());
+}
+
 /** Does what opens or closes a panel. The text keeps the keyboard, so a screen reader is told that one came. */
 async function openly(id, toggle) {
   const panel = $(id);
@@ -925,6 +949,8 @@ const commands = {
     keepPreferences(chosen);
     act(applyPreferences);
   }),
+  look: lookLike,
+  looks: chooseLook,
   about: aboutDialog,
   guide: () => (host ? host.guide() : openGuide()),
   count: () => countDialog(session.json("count_json")),
@@ -981,7 +1007,7 @@ window.addEventListener("pointerdown", (e) => {
 
 // Without a mouse: F10 goes to the menus, as it does in other programs, and F6 to the next part of the window
 // that is there. With Alt too where a style has the key.
-const PARTS = ["keys", "ruler", "palette", "style-bar", "find", "spelling", "merge", "styles", "clipboard"].map($);
+const PARTS = ["keys", "ruler", "palette", "style-bar", "find", "spelling", "merge", "styles", "clipboard", "pop-ups"].map($);
 const entrance = (part) => (part === keys ? keys
   : [...part.querySelectorAll("button, input, select, [tabindex='0']")].find((e) => !e.disabled && e.offsetParent));
 document.addEventListener("keydown", (e) => {
@@ -1045,11 +1071,13 @@ TOOLS.forEach(([title, path], k) => {
   palette.append(button);
 });
 
+let closing = false;
 /** The window closes, after the question about what was changed. */
 async function close() {
   if (over) return host.stopped();
+  closing = true;
   dismiss();
-  if (!(await leave())) return;
+  if (!(await leave())) return (closing = false);
   recovery.forget();
   host.close();
 }
@@ -1084,3 +1112,4 @@ if (asked?.back) await recovery.bring(asked.back);
 // A window that was opened for a file is of no use without it.
 else if (asked && !(await open(asked))) host.close();
 if (!host) await (looking = recovery.look());
+firstLook();

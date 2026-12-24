@@ -627,6 +627,7 @@ impl Test {
     fn again(&self, home: &Path) -> Command {
         let mut program = Command::new(std::env::current_exe().expect("this program"));
         program.current_dir(&self.folder);
+        Kept::within(home.to_owned());
         program.env("APPDATA", home.join("config")).env("LOCALAPPDATA", home.join("state"));
         program
     }
@@ -748,6 +749,7 @@ impl Test {
         self.preview(&window).await;
         self.arranging(&window).await;
         self.places(&window).await;
+        self.first_look(&window).await;
         self.appearance(&window).await;
         self.merging(&window).await;
         self.guide(&window).await;

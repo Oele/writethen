@@ -1,4 +1,4 @@
-/* Appearance ▸ Classic: black on white, in the manner of Mac programs of around 1990, and drawn for
+/* Look & Feel ▸ Classic: black on white, in the manner of Mac programs of around 1990, and drawn for
    WriteThen. It lies over style.css and changes no more than the looks. --dot is a dot of the
    patterns (appearance.js); the letters are sharp at 16 pixels, or twice that (font/). */
 
@@ -40,7 +40,7 @@ html[data-appearance=classic] {
   body, dialog { will-change: transform; }
   body { grid-template: auto minmax(0, 1fr) / 100%; padding-bottom: var(--edge); background: var(--grey); justify-items: center; }
   body > * { grid-column: 1; }
-  /* A page's own letters are the same in both appearances. */
+  /* A page's own letters are the same in both looks. */
   canvas { -webkit-font-smoothing: auto; }
   ::selection { background: #000; color: #fff; }
 
@@ -49,6 +49,10 @@ html[data-appearance=classic] {
   /* As high before the menus are in it, for the window under it. */
   #menus { justify-self: stretch; min-height: 23px; padding: 0 .5rem; background: #fff; border-bottom: 1px solid; z-index: 6; }
   .menu > button { padding: 1px 9px; }
+  #menus .name { display: none; }
+  #pop-ups { margin-left: auto; }
+  #pop-ups .menu > button { padding-right: 20px; }
+  #pop-ups .menu > button::after { top: 3px; right: 2px; width: 16px; height: 16px; mask: var(--down); }
   .menu > button:hover { background: none; }
   .menu.open > button { background: #000; color: #fff; }
   .items { min-width: 0; padding: 0; border-radius: 0; box-shadow: 1px 1px 0 #000; }
@@ -123,13 +127,17 @@ html[data-appearance=classic] {
   /* Dialogs and what is in them. */
   dialog { max-width: 30rem; border: 2px solid; border-radius: 0; outline: 1px solid; outline-offset: 2px; box-shadow: 0 0 0 2px #fff; }
   dialog::backdrop { background: none; }
+  .looks label, .looks label:has(:checked) { border-radius: 0; border-color: #000; outline: none; }
+  .looks label:not(:has(:checked)) { border-color: #0000; }
+  .looks img { outline-color: #000; }
   dialog .buttons { gap: 1rem; margin: 1.2rem 5px 5px; }
   dialog hr { width: 100%; border: 0; border-top: 1px dotted; }
   dialog .heading { font-weight: inherit; }
   dialog input[type=number] { min-width: 4rem; }
   .about h2 { font: inherit; }
   .about img { width: 64px; content: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' width='64' height='64' shape-rendering='crispEdges'><path d='M.5.5h31v31H.5zM0 8.5h32M4.5 1v5M8.5 1v3M12.5 1v5M16.5 1v3M20.5 1v5M24.5 1v3M28.5 1v5' fill='none' stroke='%23000'/><path d='M6 13h7v2h-2l2 8 2-7h2l2 7 2-8h-2v-2h7v2h-2l-3 12h-3l-2-7-2 7h-3L8 15H6z'/></svg>"); }
-  dialog:has(.setup) { width: 46rem; max-width: calc(100vw - 1rem); }
+  dialog:has(.setup) { width: 46rem; }
+  dialog:has(.setup, .looks) { max-width: calc(100vw - 1rem); }
   .setup { grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); }
   :is(fieldset, .lines, .preview, .definition, #styles .list) { border-color: #000; border-radius: 0; }
   :is(dialog, #find, #spelling, #merge, #styles) .buttons button, #spelling form .guesses button, .panel button {
@@ -205,6 +213,8 @@ html[data-appearance=classic] ::-webkit-resizer { background: #fff var(--grow); 
     --y: 0px;
     --tall: 100%;
     #desk { overflow-x: auto; }
+    #menus { padding: 0 3px; }
+    .menu > button { padding-inline: 5px; }
     #zoom-box, #size-box { display: none; }
     #palette { top: 9rem; }
   }

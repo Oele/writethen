@@ -355,6 +355,7 @@ impl Test {
         self.preview(&window).await;
         self.arranging(&window).await;
         self.places(&window).await;
+        self.first_look(&window).await;
         self.appearance(&window).await;
         self.merging(&window).await;
         self.guide(&window).await;
@@ -590,6 +591,7 @@ impl Test {
         for kind in ["config", "data", "state"] {
             launcher.setenv(format!("XDG_{}_HOME", kind.to_uppercase()), home.join(kind), true);
         }
+        Kept::within(home.to_owned());
         let program = std::env::current_exe().expect("this program");
         let child = launcher.spawn(&[program.as_os_str(), file.as_os_str()]).expect("the program again");
         let start = Instant::now();

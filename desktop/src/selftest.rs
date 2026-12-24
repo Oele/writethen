@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use writethen_core::arrangement::Arrangement;
 
 use crate::ask::base64;
-use crate::kept::{Kept, PLACES};
+use crate::kept::{Kept, LOOK, PLACES};
 use crate::places::{Place, SIZE, SMALLEST, Screen};
 use crate::system::{self, clipboard};
 use crate::window::{App, Window};
@@ -971,6 +971,52 @@ impl Test {
         self.windows(1).await;
         // The next new window is as large as the last one, for the steps after this as large as usual.
         self.app.keep_size(Place { at: None, size: SIZE, maximized: false });
+        self.front(window).await;
+    }
+
+    /// Who has never chosen between Modern and Classic is asked once, in one window; the pop-up at the right of
+    /// the menu bar goes from one to the other.
+    pub async fn first_look(&self, window: &Window) {
+        let dialog = "(() => { const box = document.getElementById('dialog'); return box.open ? box.ariaLabel : null; })()";
+        let look = "document.documentElement.dataset.appearance ?? 'modern'";
+        self.app.kept.set(LOOK, None).expect("it goes");
+        self.press(&["ctrl+n"]).await;
+        let second = self.newest(2).await;
+        self.page(&second, "it asks for a look", dialog, json!("Look & Feel")).await;
+        let pictures = "[...document.querySelectorAll('.looks img')].map((i) => [i.naturalWidth, i.width])";
+        self.page(&second, "with its pictures", pictures, json!([[672, 336], [672, 336]])).await;
+        self.picture("first-look").await;
+        self.app.show(None);
+        let third = self.newest(3).await;
+        self.write("Not here.").await;
+        self.page(&third, "another window does not ask", dialog, json!(null)).await;
+        self.page(&third, "its text has the keyboard", TEXT, json!("Not here.")).await;
+        self.press(&["ctrl+w"]).await;
+        let question = "Save changes to the WriteNow document “Untitled 2” before closing?";
+        self.answer(&third, question, "Don’t Save").await;
+        self.windows(2).await;
+        self.front(&second).await;
+        self.press(&["Right", "Return"]).await;
+        self.page(&second, "Classic, by the keyboard", look, json!("classic")).await;
+        self.page(window, "in the other window too", look, json!("classic")).await;
+        self.becomes("that it was chosen is kept", true, async || self.app.kept.get(LOOK).is_some()).await;
+        self.picture("first-look-classic").await;
+        let pop_up = "document.querySelector('#pop-ups .menu:last-child > button')";
+        self.click(&second, "Look & Feel", pop_up).await;
+        self.picture("pop-up-classic").await;
+        self.click(&second, "Modern", "document.querySelector('#pop-ups .open .items button')").await;
+        self.page(&second, "Modern again", look, json!("modern")).await;
+        self.page(
+            &second,
+            "the pop-up says so",
+            &format!("{pop_up}.ariaLabel"),
+            json!("Look & Feel: Modern"),
+        )
+        .await;
+        self.click(&second, "Look & Feel", pop_up).await;
+        self.picture("pop-up").await;
+        self.press(&["Escape", "ctrl+w"]).await;
+        self.windows(1).await;
         self.front(window).await;
     }
 

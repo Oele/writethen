@@ -4,7 +4,7 @@ import { WEBKIT, becomes, pageTest } from "./page.mjs";
 /** Chooses an appearance in Preferences…, which shows it at once. */
 async function choose(tab, look) {
   await tab.menu("File", "WriteThen Preferences…");
-  await tab.field("Appearance").selectOption({ label: look });
+  await tab.field("Look & Feel").selectOption({ label: look });
   await tab.answer("OK");
   await becomes("the appearance", () => shown(tab), look);
 }
@@ -54,7 +54,7 @@ pageTest("Classic is chosen in the preferences and kept; Modern comes back as it
   await tab.reload();
   assert.equal(await shown(tab), "Classic", "after a reload");
   await tab.menu("File", "WriteThen Preferences…");
-  assert.equal(await tab.field("Appearance").evaluate((select) => select.selectedOptions[0].textContent), "Classic");
+  assert.equal(await tab.field("Look & Feel").evaluate((select) => select.selectedOptions[0].textContent), "Classic");
   await tab.answer("Cancel");
   await choose(tab, "Modern");
   await tab.type("Alpha beta");

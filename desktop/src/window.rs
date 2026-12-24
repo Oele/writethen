@@ -14,7 +14,7 @@ use writethen_core::arrangement::Arrangement;
 
 use crate::ask::{Answer, Ask, CHANGED, parse};
 use crate::files::{Files, Stamp, beside, name, replace, why};
-use crate::kept::{AT_START, Kept};
+use crate::kept::{AT_START, Kept, LOOK};
 use crate::page::{self, Response};
 use crate::places::Place;
 use crate::recover::{About, Copies, Copy, Original};
@@ -30,6 +30,8 @@ pub struct App {
     files: RefCell<Files>,
     pub kept: Kept,
     copies: Copies,
+    /// The number of the window that has the user choose a look.
+    asks_look: Cell<Option<usize>>,
     /// The folder the last dialog was left in.
     folder: RefCell<Option<PathBuf>>,
     /// It is trying itself out: the user's browser and list of recent files are left alone.
@@ -99,6 +101,7 @@ impl App {
             files: RefCell::default(),
             copies: Copies::new(kept.unsaved()),
             kept,
+            asks_look: Cell::default(),
             folder: RefCell::default(),
             trial,
             visited: RefCell::default(),
@@ -591,6 +594,14 @@ impl Window {
             }
             Ask::Keep { name } => self.keep(&name, Some(&String::from_utf8_lossy(&body))),
             Ask::Forget { name } => self.keep(&name, None),
+            Ask::AsksLook => {
+                let asks = |number| app.windows().iter().any(|window| window.number == number);
+                let is_first = app.kept.get(LOOK).is_none() && !app.asks_look.get().is_some_and(asks);
+                if is_first {
+                    app.asks_look.set(Some(self.number));
+                }
+                Answer::Json(json!(is_first))
+            }
             Ask::Fonts => Answer::Json(json!(self.fonts())),
             Ask::Say => {
                 self.say(&String::from_utf8_lossy(&body));

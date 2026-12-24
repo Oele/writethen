@@ -31,7 +31,7 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 | Merge… | yes | yes | yes | part | Linux: as a Flatpak it asks for the data document. Web: a page cannot look for that, so it asks for each document that the letter names; the letters take the letter's place, as the page has one document. |
 | Merge Helper | yes | yes | yes | yes | |
 | Save As Default Document | yes | yes | yes | yes | With a button to go back to WriteThen's own, which WriteNow lacks. |
-| WriteNow Preferences… | part | part | part | part | It has the quotation marks, the ruler's unit, the pointer, what happens to changes by hand, the fonts in the Font menu, and the appearance. The others have rows under their subjects, or are for an old Mac. |
+| WriteNow Preferences… | part | part | part | part | It has the quotation marks, the ruler's unit, the pointer, what happens to changes by hand, the fonts in the Font menu, and Look & Feel. The others have rows under their subjects, or are for an old Mac. |
 | Opening a document from the desktop | yes | yes | yes | part | Mac: from the Finder. Web: when it is installed as an application, in Chrome or Edge. |
 | Working without a network | yes | yes | yes | yes | Web: after the first visit. |
 | Bringing back what was not saved, after a crash, a power cut or a kill | yes | yes | yes | yes | WriteNow lacks it. A document with changes that are not saved has a copy, made a few seconds after a change and every half minute at the latest; it goes when the document is saved, closed without saving, or again as it was saved. The next start opens each copy as a changed document with its name, says so in a sentence, and can throw it away. On the web page and on Linux it is the same when only the core stops, by a fault: the page then asks it nothing more, and the copy opens in a new page or window. The copies stay on the computer: Mac: in `Application Support/WriteThen/Unsaved` in the user's Library, which backups pass over; Linux: in `~/.local/state/writethen/unsaved`; both for the user alone; Web: in the browser's storage for the page (IndexedDB), of which a private window may have none. Mac and Linux: Save goes to the document's old file if nobody has changed that since, else it asks for a name. |
@@ -281,11 +281,13 @@ WriteNow has none of this but the keys of its commands.
 | Text in the window that stands out enough (4.5 to 1) in both looks | yes | yes | yes | yes | Mac: also in dark mode. Its button for Return has the colour that is chosen in macOS. |
 | An insertion point that does not blink, for whoever asks for less motion | yes | yes | yes | yes | |
 
-## Appearance
+## Look & Feel
 
 | Feature | Mac | Linux | Windows | Web | Note |
 |---|---|---|---|---|---|
-| The choice between a Modern and a Classic look | yes | yes | yes | yes | Mac: the menus, the panels to open, save and print, and a window's title, buttons and corners are macOS's in both. |
+| The choice between Modern and Classic, in Preferences | yes | yes | yes | yes | Mac: the menus, the panels to open, save and print, and a window's title, buttons and corners are macOS's in both. |
+| The same choice at the top right of the window, beside how large the pages show with the sizes to choose | no | yes | yes | yes | In the menu bar, and as the menus without a mouse. |
+| A window at the first start with a picture of both, to choose one | no | yes | yes | yes | Once, for whoever has never chosen, after the document is there and in one window. *Compare Modern and Classic…* at the top right shows it again. |
 | Grey round the pages, also above the first and below the last (Modern) | no | yes | yes | yes | Mac: only beside them and between them. |
 | Classic's window, dragged by its title, sized at its corner and zoomed | - | yes | yes | yes | Mac: its windows are macOS's in both looks. Elsewhere it stays on the desk that is drawn round it, and on a small screen it is all of it. |
 | A thick text cursor (a preference) | yes | yes | yes | yes | |

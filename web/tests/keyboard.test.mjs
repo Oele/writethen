@@ -35,11 +35,13 @@ for (const look of ["Modern", "Classic"]) {
       const before = await scrolled(tab);
       await pressed("the scroll bar's track", right - 6, desk.y + 40);
       await becomes("scrolled up", async () => (await scrolled(tab)) < before, true);
-      // And the thumb there, before it is taken hold of.
-      await tab.page.evaluate(() => new Promise((done) => {
-        document.getElementById("desk").scrollTop = 0;
-        requestAnimationFrame(() => requestAnimationFrame(done));
-      }));
+      // The browser may still be on its way there, and its thumb comes after that.
+      await becomes("at the top", () => tab.page.evaluate(async () => {
+        const desk = document.getElementById("desk");
+        desk.scrollTop = 0;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return desk.scrollTop;
+      }), 0);
       await tab.drag([right - 6, desk.y + 30], [right - 6, desk.y + 130]);
       assert.equal(await holder(tab), "the text", "the scroll bar's thumb");
       await becomes("dragged", async () => (await scrolled(tab)) > 0, true);

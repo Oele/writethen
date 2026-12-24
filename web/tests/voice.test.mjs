@@ -112,6 +112,8 @@ pageTest("the menus by the keys", async (tab) => {
   await tab.type("Alpha");
   await tab.press("F10");
   assert.equal(await focused(tab), "menuitem File");
+  await tab.press("ArrowLeft", "ArrowLeft");
+  assert.equal(await focused(tab), "menuitem Zoom: 100%");
   await tab.press("ArrowLeft", "ArrowLeft", "ArrowLeft");
   assert.equal(await focused(tab), "menuitem Style");
   const style = tab.page.getByRole("menuitem", { name: "Style" });
@@ -197,12 +199,12 @@ pageTest("the ruler and the other parts of the window by the keys", async (tab) 
   await tab.menu("Edit", "Find/Replace…");
   await tab.page.locator("#keys").focus();
   const ways = [];
-  for (let k = 0; k < 4; k++) {
+  for (let k = 0; k < 5; k++) {
     await tab.press("F6");
     ways.push(await focused(tab));
   }
-  assert.deepEqual(ways, ["button Align left", "button Add columns", "input Find text:", text]);
-  await tab.press("⇧F6", "⇧F6");
+  assert.deepEqual(ways, ["button Align left", "button Add columns", "input Find text:", "menuitem Zoom: 100%", text]);
+  await tab.press("⇧F6", "⇧F6", "⇧F6");
   assert.equal(await focused(tab), "button Add columns");
 });
 
@@ -363,7 +365,7 @@ for (const look of ["Modern", "Classic"]) {
   pageTest(`every text can be read, ${look}`, async (tab) => {
     if (look === "Classic") {
       await tab.menu("File", "WriteThen Preferences…");
-      await tab.field("Appearance").selectOption({ label: look });
+      await tab.field("Look & Feel").selectOption({ label: look });
       await tab.answer("OK");
     }
     await tab.type("Alpha");
@@ -372,14 +374,14 @@ for (const look of ["Modern", "Classic"]) {
       assert.deepEqual(await faint(tab), [], item);
     }
     await tab.page.locator("#styles").getByRole("button", { name: "Cancel" }).click();
-    for (const title of ["File", "Edit", "Format", "Custom", "Size", "Style", "View"]) {
+    for (const title of ["File", "Edit", "Format", "Custom", "Size", "Style", "View", "100%", look]) {
       await tab.page.locator("#menus .menu > button", { hasText: title }).click();
       // With the first command under the pointer.
       await tab.page.locator("#menus .open .items button:enabled").first().hover();
       assert.deepEqual(await faint(tab), [], title);
       await tab.press("Escape");
     }
-    for (const [title, item] of [["File", "Page Setup…"], ["File", "About WriteThen…"], ["Edit", "Count…"], ["Style", "Color…"]]) {
+    for (const [title, item] of [["File", "Page Setup…"], ["File", "About WriteThen…"], ["Edit", "Count…"], ["Style", "Color…"], [look, "Compare Modern and Classic…"]]) {
       await tab.menu(title, item);
       assert.deepEqual(await faint(tab), [], item);
       await tab.press("Escape");

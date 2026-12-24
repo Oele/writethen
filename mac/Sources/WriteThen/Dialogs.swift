@@ -318,7 +318,7 @@ enum Dialogs {
         let keeps = check("Keep changes by hand when a style is edited", !now.dropsChanges)
         let fonts = check("Actual fonts in the Font menu", Kept.actualFonts)
         let rows: [NSView] = [
-            labelled("Quotation marks:", marks), labelled("Ruler increments:", increments), labelled("Appearance:", looks),
+            labelled("Quotation marks:", marks), labelled("Ruler increments:", increments), labelled("Look & Feel:", looks),
             labelled("Text pointer:", pointer), keeps, fonts,
         ]
         Sheet("WriteThen Preferences", on: window, rows).run {

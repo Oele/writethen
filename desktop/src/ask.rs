@@ -96,6 +96,8 @@ pub enum Ask {
     Forget {
         name: String,
     },
+    /// Whether this window is to have the user choose a look: at most one does.
+    AsksLook,
     /// The names of the computer's fonts.
     Fonts,
     /// Has a screen reader say the body.

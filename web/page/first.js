@@ -1,5 +1,5 @@
 // Before the first paint: whether there is a program round the page (host.js), and the Classic
-// appearance, if that was chosen (appearance.js, preferences.js), with its window where that was (window.js).
+// look, if that was chosen (appearance.js, preferences.js), with its window where that was (window.js).
 if (globalThis.writethenHost) document.documentElement.dataset.host = "";
 try {
   const kept = globalThis.writethenHost?.kept ?? localStorage;

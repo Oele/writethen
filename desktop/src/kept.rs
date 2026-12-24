@@ -1,5 +1,5 @@
 //! What WriteThen keeps for the next time, in the folders the system gives programs for it: the
-//! preferences, the default document, the user's words, where Classic's window and the panels are and how large the
+//! preferences, that the user has chosen a look, the default document, the user's words, where Classic's window and the panels are and how large the
 //! pages show, by the names the page has for them, and the places of the windows.
 
 use std::path::PathBuf;
@@ -15,14 +15,17 @@ pub struct Kept {
 }
 
 /// What a window gets as it opens; the page asks for the others when it needs them.
-pub const AT_START: [&str; 6] = [
+pub const AT_START: [&str; 7] = [
     "writethen.preferences",
+    LOOK,
     "writethen.window",
     "writethen.panels",
     "writethen.zoom",
     "writethen.default-document",
     "writethen.learned",
 ];
+/// There once the user has chosen between Modern and Classic.
+pub const LOOK: &str = "writethen.look-chosen";
 /// The size of the last window, and the places of the files' windows.
 pub const WINDOW: &str = "window";
 pub const PLACES: &str = "places";
@@ -33,10 +36,12 @@ impl Kept {
         Self { config, data, state }
     }
 
-    /// The same in a folder of its own, for a self-test.
+    /// The same in a folder of its own, for a self-test, which is not asked to choose a look.
     pub fn within(folder: PathBuf) -> Self {
         let own = |kind| folder.join(kind).join("writethen");
-        Self { config: own("config"), data: own("data"), state: own("state") }
+        let kept = Self { config: own("config"), data: own("data"), state: own("state") };
+        kept.set(LOOK, Some("1")).expect("a folder for the self-test");
+        kept
     }
 
     /// The folder with the copies of what is not saved.
@@ -47,6 +52,7 @@ impl Kept {
     fn place(&self, name: &str) -> Option<PathBuf> {
         Some(match name {
             "writethen.preferences" => self.config.join("preferences.json"),
+            LOOK => self.config.join("look-chosen"),
             "writethen.default-document" => self.data.join("default-document"),
             "writethen.learned" => self.data.join("learned-words"),
             "writethen.own-words" => self.data.join("own-words.json"),

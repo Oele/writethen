@@ -128,6 +128,8 @@ export const host = start ? {
   /** The page cannot go on: the window can only close, and its document open again from the copy. */
   stopped: () => ask({ ask: "stopped" }),
   quit: () => ask({ ask: "quit" }),
+  /** Whether this window is the one to ask which look the user wants. */
+  asksLook: () => told({ ask: "asks-look" }),
   /** `ask` is called when the window is to close; it calls `close` if it may. */
   onclose: (ask) => (start.onclose = () => void ask()),
   /** `heard` gets the name of what another window has kept. */

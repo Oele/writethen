@@ -74,7 +74,7 @@ enum Panels {
     private(set) static var merge = MergeHelper()
     private(set) static var clipboard = ClipboardWindow()
 
-    /// The appearance has been changed: other panels come where these were, with the same in them.
+    /// The look has been changed: other panels come where these were, with the same in them.
     static func renew() {
         let (before, helper) = (find, merge)
         let places = ([find, spelling, merge, clipboard, style, table] as [ToolPanel]).map { $0.retire() }

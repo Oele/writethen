@@ -177,7 +177,7 @@ pageTest("on a wide screen the ruler's buttons begin over the paper, and the tab
   await zoom(100);
   await becomes("back", async () => { const { from, beside, under } = await tools(tab); return [from, beside, under]; }, [0, 10, 20]);
   await tab.menu("File", "WriteThen Preferences…");
-  await tab.field("Appearance").selectOption({ label: "Classic" });
+  await tab.field("Look & Feel").selectOption({ label: "Classic" });
   await tab.answer("OK");
   const [bar, first] = await page.evaluate(() => ["#ruler", "#ruler button"].map((s) => document.querySelector(s).getBoundingClientRect().left));
   assert.equal(first - bar, 8, "in Classic they begin at the window's edge");

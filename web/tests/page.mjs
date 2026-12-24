@@ -201,13 +201,18 @@ export function png(width, height) {
   return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", head), chunk("IDAT", rows), chunk("IEND", Buffer.alloc(0))]);
 }
 
+/** In the page, before it begins: the user has chosen a look at another time. */
+const chooseLook = () => location.protocol === "http:" && localStorage.setItem("writethen.look-chosen", "1");
+
 /** A test with the page in a new browser profile. A fault in the page fails it. With `worker` "block" the browser
     keeps no files of the page. A test that answers `host/` with `page.route` needs that: in WebKit the worker takes the
-    request past the route. With `bars` there are scroll bars, which Playwright takes away in Chromium. */
-export function pageTest(name, body, { width = 1000, height = 640, scale = 1, skip = false, worker = "allow", bars = false } = {}) {
+    request past the route. With `bars` there are scroll bars, which Playwright takes away in Chromium. Without `chosen`
+    nobody has chosen a look yet, and the page asks for it. */
+export function pageTest(name, body, { width = 1000, height = 640, scale = 1, skip = false, worker = "allow", bars = false, chosen = true } = {}) {
   test(name, { skip }, async () => {
     const own = bars && !WEBKIT ? await engine.launch({ ...started, ignoreDefaultArgs: ["--hide-scrollbars"] }) : null;
     const context = await (own ?? browser).newContext({ viewport: { width, height }, deviceScaleFactor: scale, serviceWorkers: worker, permissions: WEBKIT ? ["clipboard-read"] : ["clipboard-read", "clipboard-write"] });
+    if (chosen) await context.addInitScript(chooseLook);
     const tabs = [];
     const known = (page) => {
       const tab = new Tab(page);
@@ -254,6 +259,7 @@ export function browserTest(name, body) {
     let context;
     const start = async () => {
       context = await engine.launchPersistentContext(profile, started);
+      await context.addInitScript(chooseLook);
       const tab = new Tab(context.pages()[0] ?? (await context.newPage()));
       await tab.open();
       return tab;

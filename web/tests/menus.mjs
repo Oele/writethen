@@ -25,8 +25,8 @@ export async function asMac(tab) {
 /** The page's menus as they are now: [menu, heading or null, command, keys] each. */
 export async function pageMenus({ page }) {
   const all = [];
-  for (const title of await page.locator("#menus .menu > button").allTextContents()) {
-    const button = page.locator("#menus .menu > button").filter({ hasText: new RegExp(`^${title}$`) });
+  for (const title of await page.locator("#menus > .menu > button").allTextContents()) {
+    const button = page.locator("#menus > .menu > button").filter({ hasText: new RegExp(`^${title}$`) });
     await button.click();
     all.push(...await page.locator("#menus .open .items").evaluate((items, title) => {
       let heading = null;

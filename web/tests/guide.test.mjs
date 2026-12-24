@@ -78,7 +78,7 @@ test("the guide's buttons and fields are the program's", async () => {
   const folders = [new URL("../page/", import.meta.url), new URL("../../mac/Sources/WriteThen/", import.meta.url), new URL("../../ffi/src/", import.meta.url)];
   const files = (await Promise.all(folders.map(async (folder) => (await readdir(folder)).filter((n) => /\.(js|html|swift|rs)$/.test(n)).map((n) => new URL(n, folder))))).flat();
   const source = (await Promise.all(files.map((file) => readFile(file, "utf8")))).join("\n");
-  const labels = new Set(Object.values(await pages(FOLDER)).flatMap((text) => [...text.matchAll(/<i>([^<]*)<\/i>/g)].map((m) => m[1])));
+  const labels = new Set(Object.values(await pages(FOLDER)).flatMap((text) => [...text.matchAll(/<i>([^<]*)<\/i>/g)].map((m) => m[1].replaceAll("&amp;", "&"))));
   const quoted = (label) => new RegExp(`["'\`>]${label.replace(/[.*+?^\${}()|[\]\\]/g, "\\$&")}[:",…<'\`.]`);
   assert.deepEqual([...labels].filter((label) => !quoted(label).test(source)), []);
 });

@@ -44,6 +44,17 @@ function zoomItems() {
   ];
 }
 
+/** The two pop-ups at the right of the bar, beside the menus: a name for who does not see where they are, what each
+    shows, and its items. */
+const POP_UPS = [
+  ["Zoom", () => `${Math.round(zoom.zoom * 100)}%`, () => zoomItems().filter((i) => i.checked !== undefined)],
+  ["Look & Feel", () => (preferences().classic ? "Classic" : "Modern"), () => {
+    const { classic } = preferences();
+    const look = (label, is) => ({ label, checked: classic === is, run: (c) => c.look(is) });
+    return [look("Modern", false), look("Classic", true), LINE, named("Compare Modern and Classic…", "looks")];
+  }],
+];
+
 /** The end of the View menu in a program that gives each document a window; `window` keeps an item apart from the
     commands, whatever its document is called. */
 const windowItems = ({ windows, cleanUp, sendBehind }) => [
@@ -162,8 +173,9 @@ const MENUS = {
   Help: () => [named("WriteThen Guide", "guide", "help")],
 };
 
-/** Fills the bar. `pages` says how large the pages show. `focus` gives the keyboard back to the text. Returns `enter`, which goes to the bar with the
-    keyboard, and `isDimmed`: whether the item with a key is dimmed, as the key does nothing then either. */
+/** Fills the bar. `pages` says how large the pages show. `focus` gives the keyboard back to the text. Returns `enter`,
+    which goes to the bar with the keyboard; `isDimmed`: whether the item with a key is dimmed, as the key does nothing
+    then either; and `tell`, for when the document's name or what a pop-up shows is another. */
 export function buildMenus(bar, session, commands, pages, focus, mac) {
   zoom = pages;
   const shown = (k) => {
@@ -209,7 +221,7 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
     const list = menu.querySelector(".items");
     // While a style is being defined only the menus that define it work, and Help.
     const styles = session().json("styles_json");
-    const off = items !== MENUS.Help && (styles.list || (styles.dialog && ![MENUS.Font, MENUS.Size, MENUS.Style].includes(items)));
+    const off = items !== MENUS.Help && !pops.contains(menu) && (styles.list || (styles.dialog && ![MENUS.Font, MENUS.Size, MENUS.Style].includes(items)));
     const dimmed = session().json("dimmed_json");
     list.replaceChildren();
     let place = list; // the list, or what stands under a heading
@@ -239,7 +251,6 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
   const entries = () => [...bar.querySelectorAll(".open .items button:enabled")];
   /** Goes to a title, and opens its menu if one is open. */
   const goTo = (title) => {
-    titles.forEach((t) => (t.tabIndex = t === title ? 0 : -1));
     title.focus();
     if (isOpen()) title.show();
   };
@@ -287,9 +298,10 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
   document.addEventListener("keydown", (e) => {
     if (isOpen() && !bar.contains(e.target) && /^(Arrow|Escape)/.test(e.key)) move(e);
   }, true);
+  bar.addEventListener("focusin", ({ target }) => titles.includes(target) && titles.forEach((t) => (t.tabIndex = t === target ? 0 : -1)));
   bar.addEventListener("focusout", (e) => e.relatedTarget && !bar.contains(e.relatedTarget) && close());
 
-  for (const [name, items] of Object.entries(MENUS)) {
+  const add = (place, name, items) => {
     const menu = Object.assign(document.createElement("div"), { className: "menu", role: "none" });
     const title = Object.assign(document.createElement("button"), {
       textContent: name, role: "menuitem", ariaHasPopup: "menu", ariaExpanded: "false", tabIndex: titles.length ? -1 : 0,
@@ -302,8 +314,26 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
     menu.addEventListener("pointerdown", (e) => e.preventDefault());
     title.addEventListener("click", () => (menu.classList.contains("open") ? close() : open(menu, items)));
     title.addEventListener("pointerenter", () => isOpen() && open(menu, items));
-    bar.append(menu);
-  }
+    place.append(menu);
+    return title;
+  };
+  for (const [name, items] of Object.entries(MENUS)) add(bar, name, items);
+  const about = Object.assign(document.createElement("div"), { className: "name", ariaHidden: "true" });
+  about.append(document.createElement("span"));
+  const pops = Object.assign(document.createElement("div"), { id: "pop-ups", role: "none" });
+  bar.append(about, pops);
+  const shows = POP_UPS.map(([name, now, items]) => {
+    const title = add(pops, name, items);
+    return () => {
+      if (title.textContent === now()) return;
+      title.textContent = now();
+      title.ariaLabel = `${name}: ${now()}`;
+    };
+  });
+  const tell = (name) => {
+    about.firstChild.textContent = name;
+    shows.forEach((show) => show());
+  };
   document.addEventListener("pointerdown", (e) => bar.contains(e.target) || close());
   document.addEventListener("keydown", (e) => e.key === "Escape" && close());
   const enter = () => goTo(titles.find((title) => title.tabIndex === 0));
@@ -315,5 +345,5 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
     }
     return false;
   };
-  return { enter, isDimmed };
+  return { enter, isDimmed, tell };
 }

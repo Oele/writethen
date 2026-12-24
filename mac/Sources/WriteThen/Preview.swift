@@ -23,7 +23,7 @@ final class Preview: NSWindowController, NSWindowDelegate {
         made.window?.makeFirstResponder(made.sheets)
     }
 
-    /// The appearance has been changed: the same preview with other controls.
+    /// The look has been changed: the same preview with other controls.
     static func renew() {
         guard let open, let window = open.window else { return }
         (open.views, open.facing, open.tools) = (segments(), Look.checkBox("Facing"), segments())

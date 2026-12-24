@@ -20,6 +20,8 @@ async function shut({ page }, asks = true) {
   const asked = asks && page.waitForEvent("dialog").then((dialog) => dialog.accept());
   await Promise.all([asked, page.waitForEvent("close"), page.close({ runBeforeUnload: true })]);
 }
+/** What else the browser keeps about copies, the first word of each. */
+const marks = ({ page }) => page.evaluate(() => Object.keys(localStorage).map((name) => name.split(".")[1]).filter((name) => name !== "look-chosen"));
 const broughtBack = (tab, name) => becomes("the message", async () =>
   (await tab.asks())?.replace(/ at \d\d?:\d\d( [AP]M)?,/, " at TIME,") ?? null,
 `“${name}” was brought back as it was at TIME, before it could be saved.`);
@@ -60,6 +62,23 @@ pageTest("a crash of the tab", async (tab, open) => {
   assert.equal(again.name, "letter.wn");
   await kept(last);
 });
+
+pageTest("the choice of a look waits until what came back was told", async (tab, open) => {
+  const look = (one) => becomes("the choice", () => one.dialog.locator(".looks input").count(), 2);
+  await look(tab);
+  await tab.press("Enter");
+  await tab.type("Dear Bea");
+  await kept(tab, "Untitled");
+  await tab.page.evaluate(() => localStorage.removeItem("writethen.look-chosen"));
+  await crash(tab.page);
+  const next = await open();
+  await broughtBack(next, "Untitled");
+  await next.answer("OK");
+  await look(next);
+  await next.press("Enter");
+  assert.equal(await next.asks(), null);
+  await next.shows("Dear Bea");
+}, { chosen: false });
 
 /** The core stops: it is asked for more room than there can be, and panics. */
 const fault = ({ page }) => page.evaluate(() => {
@@ -181,7 +200,7 @@ pageTest("a tab that was closed does not come back", async (tab, open) => {
   await next.reload();
   assert.equal(await next.asks(), null);
   await kept(next);
-  assert.deepEqual(await next.page.evaluate(() => Object.keys(localStorage)), []);
+  assert.deepEqual(await marks(next), []);
   // Nor one that is loaded anew.
   await next.type("Given up too");
   await kept(next, "Untitled");
@@ -278,7 +297,7 @@ pageTest("a document that stops the page", async (tab, open) => {
     };
   });
   await dying.goto(tab.page.url());
-  await becomes("the mark", () => dying.evaluate(() => Object.keys(localStorage).map((name) => name.split(".")[1])), ["tried"]);
+  await becomes("the mark", () => marks({ page: dying }), ["tried"]);
   await dying.close();
   const question = "WriteThen stopped when it brought back “Untitled”. Try once more?";
   for (const answer of ["Cancel", "Try Again"]) {
@@ -292,7 +311,7 @@ pageTest("a document that stops the page", async (tab, open) => {
     } else {
       await broughtBack(other, "Untitled");
       await other.shows("Trouble");
-      assert.deepEqual(await other.page.evaluate(() => Object.keys(localStorage)), []);
+      assert.deepEqual(await marks(other), []);
     }
   }
 });

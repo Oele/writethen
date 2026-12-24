@@ -1,6 +1,7 @@
 // The dialogs. Each function shows one and resolves to what was chosen, or null for Cancel.
 
 import { host } from "./host.js";
+import { LOOKS } from "./looks.js";
 import { VERSION } from "./version.js"; // Written by build.sh.
 
 const box = document.getElementById("dialog");
@@ -305,11 +306,31 @@ export async function preferencesDialog(now) {
   const keep = element("input", { type: "checkbox", checked: !now.drop });
   const fonts = element("input", { type: "checkbox", checked: !now.plainFonts });
   const answer = await show("WriteThen Preferences", [title("WriteThen Preferences"),
-    fields(field("Quotation marks", marks), field("Ruler increments", increments), field("Appearance", looks), field("Text pointer", pointer)),
+    fields(field("Quotation marks", marks), field("Ruler increments", increments), field("Look & Feel", looks), field("Text pointer", pointer)),
     element("label", {}, keep, element("span", { textContent: "Keep changes by hand when a style is edited" })),
     element("label", {}, fonts, element("span", { textContent: "Actual fonts in the Font menu" }))]);
   const [straight, centimetres, classic, thick] = [marks, increments, looks, pointer].map((select) => select.value === "1");
   return answer === "OK" ? { straight, centimetres, classic, thick, drop: !keep.checked, plainFonts: !fonts.checked } : null;
+}
+
+/** Modern or Classic, side by side: whether it is to be Classic, as it is now where the user leaves it so. */
+export async function lookDialog(classic) {
+  const cards = LOOKS.map(({ name, picture, lines }, k) => {
+    const [named, told] = [`look-${k}`, `look-${k}-lines`];
+    const input = element("input", { type: "radio", name: "look", checked: classic === !!k, autofocus: classic === !!k });
+    input.setAttribute("aria-labelledby", named);
+    input.setAttribute("aria-describedby", told);
+    return element("label", {}, element("img", { src: picture, alt: "", width: 336, height: 252 }),
+      element("span", {}, input, element("b", { id: named, textContent: name })),
+      element("ul", { id: told }, ...lines.map((textContent) => element("li", { textContent }))));
+  });
+  const row = choice("Look & Feel", ...cards);
+  row.className = "looks";
+  const later = "At the top right of the window you can go from one to the other whenever you like, or in the menu File, under WriteThen Preferences…";
+  const answer = await show("Look & Feel", [element("h2", { textContent: "Modern or Classic?" }),
+    element("p", { textContent: "WriteThen comes in two looks. A document is the same in both, line for line and page for page." }), row,
+    element("p", { textContent: later })], ["OK"]);
+  return answer === "OK" ? cards[1].querySelector("input").checked : classic;
 }
 
 /** Clean Up Windows…: one of the five arrangements, by its number. `frames` gives the places of windows in one

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""make.py: draws classic.ttf, the letters of the Classic appearance, from classic.txt. It needs
+"""make.py: draws classic.ttf, the letters of the Classic look, from classic.txt. It needs
 fontTools. One dot is a pixel at 16 pixels to the em, so that size, and twice it, is sharp.
 
 Accented letters are put together from a letter and its accent. The feature ss01 changes the digits

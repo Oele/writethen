@@ -10,15 +10,15 @@ const wanted = (process.env.WRITETHEN_PICTURES ?? "").split(" ").filter(Boolean)
 const chosen = (name) => !wanted.length || wanted.includes(name);
 
 /** A picture `NAME.png`: `body` gets the page as it should be, and says which part of the window to take. */
-function picture(name, size, body) {
+function picture(name, { folder = "pictures", ...size }, body) {
   pageTest(name, async (tab) => {
     await scroll(tab, 85); // The text begins near the top in such a low window.
     const clip = await body(tab);
     // The insertion point blinks: it shows in every picture, or in none.
     await tab.page.evaluate(() => document.fonts.ready);
     const whole = { x: 0, y: 0, ...tab.page.viewportSize() };
-    await tab.page.screenshot({ path: here(`pictures/${name}.png`).pathname, clip: { ...whole, ...clip }, caret: "initial" });
-  }, { width: 672, height: 520, ...size, scale: 2, skip: !chosen(name) });
+    await tab.page.screenshot({ path: here(`${folder}/${name}.png`).pathname, clip: { ...whole, ...clip }, caret: "initial" });
+  }, { width: 672, height: 520, scale: 2, ...size, skip: !chosen(name) });
 }
 
 const ADDRESS = "Rosa Alder\n12 Mill Lane\nLeeds";
@@ -68,15 +68,29 @@ picture("letter", { height: 300 }, async (tab) => {
   await scroll(tab, 0);
 });
 
+const look = (tab, name) => tab.page.evaluate((classic) => {
+  document.querySelector("#pop-ups .menu:last-child > button").click();
+  [...document.querySelectorAll("#pop-ups .open .items button")][classic ? 1 : 0].click();
+}, name === "Classic");
+
 picture("classic", { height: 470 }, async (tab) => {
   await letter(tab);
   await press(tab, "alt+a", "Right");
-  await tab.menu("File", "WriteThen Preferences…");
-  await tab.field("Appearance").selectOption({ label: "Classic" }).catch(() => tab.dialog.getByLabel("Classic").check());
-  await tab.answer("OK");
+  await look(tab, "Classic");
   await scroll(tab, 0);
   await tab.page.mouse.move(400, 300);
 });
+
+// For the page itself (web/page/looks.js), which shows them at half their size.
+for (const name of ["Modern", "Classic"]) {
+  picture(`look-${name.toLowerCase()}`, { height: 504, scale: 1, folder: "../../web/page" }, async (tab) => {
+    await letter(tab);
+    await look(tab, name);
+    await select(tab, 0, 2);
+    await scroll(tab, 0);
+    await tab.page.mouse.move(400, 300);
+  });
+}
 
 picture("invisibles", { height: 300 }, async (tab) => {
   await tab.fill("Seeds for Tom\nBeans\tforty\nPoppies\ta handful, not more");

@@ -14,6 +14,9 @@ pageTest("without a network", async (tab) => {
   await tab.menu("Edit", "Check Spelling…");
   await page.locator("#spelling").waitFor();
   assert.equal(await page.evaluate(async () => (await fetch("words/english.txt")).ok), true);
+  // The two looks beside each other, with their pictures.
+  await tab.menu("Modern", "Compare Modern and Classic…");
+  await tab.dialog.locator("img").evaluateAll((all) => Promise.all(all.map((image) => image.decode())));
   await page.context().setOffline(false);
 });
 

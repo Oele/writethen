@@ -10,19 +10,26 @@
   font: 14px/1.4 system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
-body { margin: 0; height: 100dvh; display: grid; grid-template: auto auto minmax(0, 1fr) auto / auto minmax(0, 1fr); color: var(--ink); }
-body > *, #window > * { grid-column: 1 / -1; }
-header { grid-column: 1; }
-header, #title { display: flex; align-items: center; background: var(--bar); border-bottom: 1px solid var(--line); }
-#menus { display: flex; flex-wrap: wrap; user-select: none; }
+body { margin: 0; height: 100dvh; display: grid; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr); color: var(--ink); }
+body > *, #window > * { grid-column: 1; }
+header { background: var(--bar); border-bottom: 1px solid var(--line); }
+#menus { display: flex; flex-wrap: wrap; align-items: center; user-select: none; }
+/* At the right the document's name, which gives way first, and the pop-ups. */
+#menus .name { flex: 1 1 0; min-width: 0; container-type: inline-size; color: #5c5c57; text-align: right; }
+#menus .name span { display: block; padding: 0 .4rem 0 1rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@container (max-width: 5rem) { #menus .name span { display: none; } }
+#pop-ups { display: flex; margin-left: auto; padding-right: .2rem; }
+#pop-ups .menu > button { position: relative; padding-inline: .5rem calc(.8rem + 10px); }
+#pop-ups .menu > button::after { content: ""; position: absolute; top: calc(50% - 2px); right: .5rem; width: 10px; height: 6px; background: currentColor;
+  mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6'><path d='M1 1l4 4 4-4' fill='none' stroke='%23000' stroke-width='1.5'/></svg>"); }
 /* The document's window: here the whole page, in Classic one of its own (classic.css, window.js). */
 #window { display: contents; }
-#window > #title { grid-column: 2; }
-#title { justify-content: flex-end; }
-#name { min-width: 0; padding: 0 1rem 0 0; color: #5c5c57; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#zoom-box, #size-box { display: none; }
+#title, #zoom-box, #size-box { display: none; }
+#name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .menu { position: relative; }
 .menu > button { padding: .45rem .7rem; }
+/* Closer together, before they take a second row. */
+@media (max-width: 40rem) { .menu > button { padding-inline: .45rem; } #pop-ups .menu > button { padding-left: .3rem; } }
 button { font: inherit; color: inherit; background: none; border: 0; }
 .menu > button:hover, .menu.open > button { background: #e3e3de; }
 .items { position: absolute; z-index: 5; top: 100%; left: 0; min-width: 15rem; max-height: calc(100dvh - var(--top) - 4px); overflow: hidden auto;
@@ -104,6 +111,15 @@ dialog .buttons button.default { background: var(--choice); border-color: var(--
 .arrangements button:is(:hover, :focus-visible) { border-color: var(--choice); background: #dfe8f6; }
 .arrangements svg { width: 45px; height: 36px; fill: #fff; stroke: currentColor; }
 .columns { display: flex; gap: .8rem; }
+/* Modern or Classic: beside each other, also in a narrow window. */
+dialog:has(.looks) { width: calc(676px + 6.5rem); max-width: calc(100vw - 1rem); }
+dialog:has(.looks) h2 { margin: 0 0 .3rem; font-size: 1.2rem; }
+.looks { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }
+.looks label { display: block; margin: 0; padding: .7rem; border: 1px solid var(--line); border-radius: 8px; }
+.looks label:has(:checked) { border-color: var(--choice); outline: 1px solid var(--choice); }
+.looks img { display: block; max-width: 100%; height: auto; margin: auto; outline: 1px solid var(--line); }
+.looks span { display: flex; align-items: center; gap: .5rem; margin: .7rem 0 .3rem; }
+.looks ul { margin: 0; padding-left: 1.2rem; }
 .lines { height: 13rem; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
 .lines button { display: block; padding: .25rem .6rem; line-height: 0; border: 2px solid transparent; border-radius: 4px; }
 .lines button[aria-pressed=true] { border-color: var(--choice); }

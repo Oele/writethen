@@ -62,15 +62,20 @@ pageTest("on a narrow window the document's name gives way before the menus take
     const [menus, one] = [document.getElementById("menus"), document.querySelector("#menus .menu")];
     return [Math.round(menus.clientHeight / one.clientHeight), document.documentElement.scrollWidth <= innerWidth];
   });
-  for (const [width, lines] of [[900, 1], [560, 1], [360, 2]]) {
-    await tab.page.setViewportSize({ width, height: 500 });
-    assert.deepEqual(await bar(), [lines, true], `${width} wide`);
-    for (const title of ["File", "Style", "Help"]) {
-      const button = tab.page.locator("#menus .menu > button").filter({ hasText: new RegExp(`^${title}$`) });
-      await button.click();
-      const { x, width: across } = await tab.page.locator("#menus .open .items").boundingBox();
-      assert.ok(x >= 0 && x + across <= width, `${title} from ${x} to ${x + across} in ${width}`);
-      await button.click();
+  for (const look of ["Modern", "Classic"]) {
+    await tab.page.setViewportSize({ width: 900, height: 500 });
+    await tab.page.locator("#pop-ups .menu:last-child > button").click();
+    await tab.page.locator("#pop-ups .open .items button").getByText(look, { exact: true }).click();
+    for (const [width, lines] of [[900, 1], [640, 1], [360, 2]]) {
+      await tab.page.setViewportSize({ width, height: 500 });
+      assert.deepEqual(await bar(), [lines, true], `${look}, ${width} wide`);
+      for (const title of ["File", "Style", "Help", "100%", look]) {
+        const button = tab.page.locator("#menus .menu > button").filter({ hasText: new RegExp(`^${title}$`) });
+        await button.click();
+        const { x, width: across } = await tab.page.locator("#menus .open .items").boundingBox();
+        assert.ok(x >= 0 && x + across <= width, `${title} from ${x} to ${x + across} in ${width}`);
+        await button.click();
+      }
     }
   }
 });

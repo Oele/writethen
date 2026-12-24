@@ -64,4 +64,4 @@ WriteThen is an independent project, inspired by WriteNow. It is not affiliated 
 
 ## License
 
-Apache License 2.0, see [LICENSE](LICENSE). The letters of the Classic appearance, in [`font/`](font/), were drawn for WriteThen and come under it too. The word list in [`words/`](words/) comes from SCOWL and has its own, similarly free terms: see [words/COPYRIGHT](words/COPYRIGHT). What the core knows of Unicode's characters comes from two Rust crates, unicode-segmentation and unicode-normalization (MIT or Apache 2.0), and in them from Unicode's data files: see [core/LICENSE-UNICODE](core/LICENSE-UNICODE).
+Apache License 2.0, see [LICENSE](LICENSE). The letters of the Classic look, in [`font/`](font/), were drawn for WriteThen and come under it too. The word list in [`words/`](words/) comes from SCOWL and has its own, similarly free terms: see [words/COPYRIGHT](words/COPYRIGHT). What the core knows of Unicode's characters comes from two Rust crates, unicode-segmentation and unicode-normalization (MIT or Apache 2.0), and in them from Unicode's data files: see [core/LICENSE-UNICODE](core/LICENSE-UNICODE).
