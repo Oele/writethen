@@ -1240,12 +1240,12 @@ final class SelfTest {
     private func bands() throws {
         let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
         guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
+        // Panels belong to the window in front, which AppKit does not make it while another program is.
+        controller.comeToFront()
         type("Text", in: controller)
         choose("Format", "Insert New Header", in: controller)
         type("Head\r", in: controller)
         controller.act { $0.insertTable(format: 1, columns: 2, rows: 1) }
-        // Panels belong to the window in front, which this one becomes in its own time.
-        wait { Panels.table.isOpen }
         expect(Panels.table.isOpen, "the table palette in a header")
         type("one\ttwo", in: controller)
         let shown = { self.words(controller.shown).filter { !$0.isEmpty } }
