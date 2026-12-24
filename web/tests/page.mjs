@@ -51,7 +51,9 @@ export class Tab {
     this.faults = [];
     this.dialog = page.locator("#dialog");
     page.setDefaultTimeout(PATIENCE);
-    page.on("pageerror", (error) => this.faults.push(error.stack || String(error)));
+    // Not a fault: what a ResizeObserver did gave something it watches another size, which it hears of in the next frame.
+    const later = /ResizeObserver loop completed/;
+    page.on("pageerror", (error) => later.test(error.message) || this.faults.push(error.stack || String(error)));
     page.on("console", (message) => message.type() === "error" && this.faults.push(message.text()));
   }
 
