@@ -13,7 +13,7 @@ WriteThen is an open-source word processor that aims to behave like **WriteNow**
 
 ## Try it
 
-- **In the browser:** <https://oele.github.io/writethen/>. The page works in the browser alone: documents are opened from and saved to your computer, and nothing is sent anywhere. It also works without a network once it has been open.
+- **In the browser:** <https://oele.github.io/writethen/>. The page works in the browser alone: documents are opened from and saved to your computer, and nothing is sent anywhere. It also works without a network once it has been open. Every change is tried out in Chrome and in Safari (27.2, on macOS 15).
 - **On Linux** (Ubuntu 22.04, Debian 12 and later, and what is made from them): `WriteThen-amd64.deb` from [the preview release](https://github.com/Oele/writethen/releases/tag/preview). Open it with the software centre, or install it with `sudo apt install ./WriteThen-amd64.deb`. It asks for no network.
 - **On another Linux** that has Flatpak: `WriteThen.flatpak` from the same release. Install it with `flatpak install ./WriteThen.flatpak`, which gets GNOME's libraries from Flathub if they are not there yet. It has no network either, and sees no files but those you choose, open or drop.
 - **On Windows or a Chromebook:** open the page in Chrome or Edge and install it with the button in the address bar. It then has a window of its own and opens `.wn`, `.rtf` and text files.
@@ -33,9 +33,11 @@ Then open <http://localhost:8000>. The macOS application is built on a Mac with 
 `cargo test` tests the core, and `web/test.sh` the page, in a browser. That one needs Node 22 or later, Chrome and `playwright-core`, which can be installed outside the repository:
 
 ```
-npm install --prefix ~/playwright playwright-core@1.59.1
+npm install --prefix ~/playwright playwright-core@1.65.1
 WRITETHEN_PLAYWRIGHT=~/playwright/node_modules/playwright-core web/test.sh
 ```
+
+The same tests run in Playwright's WebKit, which is close to Safari (`web/test.sh` says how), and on a Mac `web/tests/safari.mjs` tries the page out in Safari itself, which it quits and starts anew.
 
 `desktop/test.sh` types and clicks through the Linux application on a screen that nobody sees; its first lines say what it needs. `desktop/flatpak.sh` makes the Flatpak of the package, and `desktop/flatpak-test.sh` tries that out. On Windows (Rust for MSVC, and Git Bash for `web/build.sh`), `cargo build --release -p writethen-desktop` makes the program and `target/release/writethen.exe --selftest FOLDER` tries it out: it takes over the keyboard and the mouse for a minute.
 

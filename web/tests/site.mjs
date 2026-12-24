@@ -15,9 +15,13 @@ const TYPES = {
 };
 
 /** Serves target/web, with `head` before everything else in the page: its address, and `close`, after which
-    nothing answers there. */
-export async function serve(head = "") {
+    nothing answers there. `hear` gets what a page posts to it. */
+export async function serve(head = "", hear = () => {}) {
   const server = createServer(async (request, response) => {
+    if (request.method === "POST") {
+      hear(await new Response(request).text());
+      return response.end();
+    }
     const { pathname } = new URL(request.url, "http://localhost");
     const name = pathname === "/" ? "index.html" : pathname.slice(1);
     const known = /^[\w-]+(\/[\w-]+)*(\.\w+)?$/.test(name);

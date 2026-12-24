@@ -11,6 +11,8 @@ A status says what the code of that platform does today, not what is planned. Th
 
 The application for Linux has no column of its own. It is the web page in windows of its own, so it has what the Web column has, and more where a note starts with "Web:" because of what a browser cannot do: documents open from the desktop, each in a window; Save writes into the file; GNOME and its relatives ask before they log out while something is not saved (Xfce does not); the merge finds the data document beside the letter; Paste in the menu keeps the formats of other programs too; the computer's fonts are there without a question; and it never needs a network. As a Flatpak it sees only the files that the user chooses, opens or drops: it asks for the data document of a merge, and a file dropped from a file manager that knows nothing of Flatpaks has to be opened with Open….
 
+Safari has no column of its own either: the Web column holds there too, as tried in Safari 27.2 (every change on macOS 15, twice on macOS 26), but for the keys that it keeps for itself (see the notes). Save puts the copy into the Downloads folder without a question. On Apple's processors Safari's own engine can crash, as it did soon after the opening in one of 1,112 pages; Safari then loads the page anew, and what was not saved comes back.
+
 A `yes` counts as one and a `part` as a half in the percentage. Whoever changes a feature changes its row in the same commit. Every table has the same four columns, and every `part`, `no` and `-` has a note; a note about one platform starts with its name.
 
 ## File
@@ -86,7 +88,7 @@ The commands for styles are under Styles.
 | Color, with WriteNow's 88 colours | yes | yes | |
 | The current colour and its name in the palette | yes | yes | The names are WriteThen's own. |
 | Superscript, Subscript and None in the menu | yes | yes | |
-| Raising and lowering by a point with ⌘H and ⌘L | yes | yes | |
+| Raising and lowering by a point with ⌘H and ⌘L | yes | part | Web: not in Safari, which keeps both keys. |
 | Check marks for the selected text's format | yes | yes | |
 | Fonts and styles in the menus shown as they look | yes | yes | A preference shows the fonts' names in the menu's own letters. |
 
@@ -114,7 +116,7 @@ The commands for styles are under Styles.
 | Straight quotation marks (a preference) | yes | yes | |
 | Accented letters with dead keys | yes | yes | |
 | Tab leaders, such as dots: a character typed before Tab is let go | yes | yes | |
-| WriteNow's ⌘ keys for the menus' commands | yes | part | Web: browsers keep the keys of New, Plain Text, Insert New Footnote, Insert Table and Change Case. |
+| WriteNow's ⌘ keys for the menus' commands | yes | part | Web: browsers keep the keys of New, Plain Text, Insert New Footnote, Insert Table and Change Case. Safari leaves the page the last two, but keeps those of Open…, Merge Helper, Superscript, Subscript and the four that copy and paste a ruler or a font, size and style. |
 | Arrow keys, also by word and to the edges | yes | yes | |
 | Home, End, Page Up and Page Down scroll | yes | yes | |
 | Selecting with Shift and the movement keys | yes | yes | |
@@ -193,7 +195,7 @@ The commands for styles are under Styles.
 | Affects boxes and the definition in words | yes | yes | |
 | Opaque and Transparent character styles | yes | yes | |
 | Styles based on another, and one for the next paragraph | yes | yes | |
-| A key for a style | yes | yes | Web: the browser keeps some of ⌘5 to ⌘9 for itself, and every function key no style has. |
+| A key for a style | yes | yes | Web: the browser keeps some of ⌘5 to ⌘9 for itself, Safari all of them, and every function key no style has. |
 | Edit/Delete Style… | yes | yes | |
 | Add to Style, and Remove what was changed by hand | yes | yes | |
 | Import Styles… | yes | yes | |
