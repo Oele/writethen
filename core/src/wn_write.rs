@@ -482,9 +482,11 @@ fn char_fields(f: &CharFormat, tables: &mut Tables) -> Vec<u8> {
     v
 }
 
-/// The fields of a paragraph format record after the style number: 16 bytes and the tab stops.
+/// The fields of a paragraph format record after the style number: 16 bytes and the tab stops. They are in
+/// whole points: what comes from RTF may lie between, or be negative.
 pub(crate) fn para_fields(p: &ParaFormat) -> Vec<u8> {
-    let points = |t: Twips| (t.0 / Twips::PER_POINT) as u16;
+    let most = i32::from(u16::MAX / 4);
+    let points = |t: Twips| (t.as_points().round() as i32).clamp(0, most) as u16;
     let mut v = vec![0];
     put_u16(&mut v, points(p.left_margin));
     put_u16(&mut v, points(p.right_margin));
@@ -512,7 +514,7 @@ pub(crate) fn para_fields(p: &ParaFormat) -> Vec<u8> {
             TabKind::Right => 2,
             TabKind::Decimal => 3,
         };
-        put_u16(&mut v, ((t.position.0 / 5) as u16 & !3) | kind);
+        put_u16(&mut v, (points(t.position) << 2) | kind);
     }
     v
 }
@@ -1266,6 +1268,27 @@ mod tests {
         };
         let back = round_trip(&doc);
         assert_eq!(back.body, doc.body);
+    }
+
+    /// Rulers from RTF, in quarters of a point and with a negative margin.
+    #[test]
+    fn rulers_in_whole_points() {
+        let tab = |position| Tab { position: Twips(position), kind: TabKind::Right };
+        let ruler = |[left, first, right, spacing]: [i32; 4], tabs: &[i32]| ParaFormat {
+            left_margin: Twips(left),
+            first_line: Twips(first),
+            right_margin: Twips(right),
+            line_spacing: LineSpacing::Flexible(Twips(spacing)),
+            tabs: tabs.iter().copied().map(tab).collect(),
+            ..ParaFormat::default()
+        };
+        let mut doc = Document::from_text("one", false);
+        doc.body.paragraphs[0].format = ruler([1435, 1444, -100, 295], &[2155, 2866, 1 << 20]);
+        let back = round_trip(&doc);
+        assert_eq!(
+            back.body.paragraphs[0].format,
+            ruler([1440, 1440, 0, 300], &[2160, 2860, 20 * i32::from(u16::MAX / 4)])
+        );
     }
 
     #[test]

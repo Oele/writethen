@@ -48,7 +48,7 @@ Where the last column is empty, WriteThen does the same. Elsewhere WriteNow lose
 | In the RTF | WriteNow | WriteThen |
 |---|---|---|
 | `\ql \qc \qr \qj` (align) | kept | |
-| `\li \fi \ri` (indents, margins) | added to the page's margins, in whole points; a negative `\ri` is 0 | quarters of a point are kept, and so is a negative `\ri` |
+| `\li \fi \ri` (indents, margins) | added to the page's margins, in whole points; a negative `\ri` is 0 | quarters of a point are kept, and so is a negative `\ri`, until it is saved: a WriteNow document has whole points, of which it gets the nearest, and none below 0 |
 | `\tx` with `\tqc \tqr \tqdec` (tabs) | kept; `\tb` is left out | |
 | `\tldot \tlhyph \tlul \tleq` (tabs) | a plain tab | each tab that goes to such a stop has the leader: a leader belongs to the tab, not to the stop |
 | `\deftab` (deftab) | tab stops at every such distance after the last one, as far as the right margin | |
