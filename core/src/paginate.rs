@@ -65,6 +65,11 @@ impl PageFrame {
         self.printable().max(self.window())
     }
 
+    /// The room between header and footer: a table may be as high (T20: 652 points did fit, 673 did not).
+    pub fn between(&self) -> f64 {
+        (self.paper_height - self.header - self.footer).max(36.0)
+    }
+
     /// The middle of the room between header and footer, from the paper's top: where each
     /// page's stretch of the column is centred.
     pub fn middle(&self) -> f64 {

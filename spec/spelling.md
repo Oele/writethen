@@ -20,7 +20,7 @@ Edit ▸ Check Spelling… (⌘E) opens a window at the top of the screen, over 
 - Words in capitals or with digits in them are looked up like others: it stopped at "HTML", "ABCD" (with "ABED" for a guess), "McFoo", "3rd" and "x2"; "don't" and "isn't" it knows, "dont" and the "co" of "co-op" not (kinds). The suggestions take a second line when there are many.
 - A word typed twice in a row is not pointed out (twice).
 
-## Open questions
+## Left out
 
 - What Load… takes: another of WriteNow's dictionaries, which nobody has. WriteThen's takes a list of words (below).
 

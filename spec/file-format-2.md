@@ -157,13 +157,12 @@ WriteThen reads what WriteNow 4 made of these files (O1 and O2, 86 documents, an
 
 **Characters that Mac OS Roman lacks** are `?` here as well, with the record of [file-format.md](file-format.md), "The characters Mac OS Roman lacks". It is one more block, with the same content, after all the others at the end of the file; the length of the file in the header counts it. A block holds at most 65 535 bytes, so there can be several, each a record of its own; a block of text may be described in more than one, in order. Nothing changes a file of this format after it was written, as WriteNow 4 makes a new document of it; that one has the question marks, and the old file keeps the record. WriteNow 4 opened such a file like the others (UC1 olderlook, twice). What WriteNow 2.2 does with it is not known. As the copy is made for WriteNow, WriteThen tells the user once it is saved: "WriteNow shows question marks for 3 characters that it does not have. WriteThen still shows them in the copy."
 
-## Open questions
+## Left out
+
+A user can hardly notice these: WriteThen reads the old documents at hand as WriteNow 4 does ("Opening").
 
 - How far down WriteNow 4 opens such a document when the place is on a later page. One of 80 lines that WriteThen wrote with 1087 points as its place, on the second of three pages, opened at 281, the end of the first page (WP1 ours-older, once); BatchPrint_Manual opened at its 2576. WriteThen goes to the place itself.
 - The words marked *unknown* above, the flag 0x08 of index entries before all.
 - Whether it is the number of columns or their width that gives headers without a ruler a margin of a sixteenth of the column: the documents with one column all had one of 530 points or more, those with more columns had 306 or less.
 - Whether WriteNow 4 takes an old document as the data document of a merge or for Insert Document/Graphic…; WriteThen does.
-
-## Left out
-
 - What WriteNow 2.2 itself makes of these files, and what a column break was in it, if it had one: only documents that it wrote were at hand, not the program, and no document has shown one.

@@ -133,12 +133,9 @@ The core merges (`core/src/merge.rs`), and stops where it needs a document, an a
 
 Where WriteThen differs is in [docs/deviations.md](../docs/deviations.md).
 
-## Open questions
-
-- Whether a WriteNow document that includes itself ever ends (includeselfsaved: it was still at it, without an alert, when the variant was given up).
-
 ## Left out
 
+- Whether a WriteNow document that includes itself ever ends (includeselfsaved: it was still at it, without an alert, when the variant was given up). WriteThen says after a thousand documents that it cannot find the next one.
 - What Merge… ▸ Printer does with the second and later letters: the emulator has no printer, and after "Print Later" the letter was in front again (printer).
 - How long a value, a record or a name may be, and how many records there may be: WriteThen sets no limit.
 - What Stop Merge does when the letters go to the printer, for the same reason as above. WriteThen prints nothing then.

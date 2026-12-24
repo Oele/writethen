@@ -1,6 +1,6 @@
 # Tables
 
-Experiments T1 to T15, about 270 variants, each run once after a fresh boot in a new document or (most of them) in one WriteThen made and WriteNow opened; logged, photographed, saved and (T1c, T2, T4d) printed to PostScript. The core replays the logs of 239 of them and makes the same tables as WriteNow saved, but for one (T11 double, which waits for E9, the spaces round a pasted word). The file format is in [file-format.md](file-format.md) ("Table records").
+Experiments T1 to T20 and TH1, some 440 variants, each run once after a fresh boot unless something else is said, in a new document or (most of them) in one WriteThen made and WriteNow opened; logged, photographed, saved and (T1c, T2, T4d, TH1, P20) printed to PostScript. The core replays the logs of 380 of them and makes the same tables as WriteNow saved. The file format is in [file-format.md](file-format.md) ("Table records").
 
 All of it was measured, or measured again, in an emulator without the JIT (from 2026-12-23). With the JIT WriteNow miscounted in tables, and an earlier version of this page described that ([harness/README.md](../harness/README.md), "Pitfalls").
 
@@ -10,7 +10,9 @@ All of it was measured, or measured again, in an emulator without the JIT (from 
 - OK puts the table at the insertion point. In an empty paragraph, that paragraph stays before the table and a new empty paragraph in Body Style follows it (T1 default, small and the formats); in a paragraph with text, the paragraph is split there, the table between the two halves (T1 midtext: "The quick ", the table, "brown fox jumps.").
 - Then every cell is selected, drawn inverted, and a palette of nine tools stands right of the table (at x 458 to 485, from y 68 to 312 in an 800 by 600 screen, the tools 26 pixels apart from y 89). See "The palette" below.
 - A new table is as wide as the column allows: each of n columns ⌈468/n⌉ points, the cells sharing their lines (T1c: 2 to 8 columns). A row is 22 points high for Table Style's one line of Geneva 12, 16 points: 6 points more than its text.
-- A table taller than a page is refused: Insert Table with 2 columns and 60 rows gave the alert "This operation cannot be completed, because it would make the table too tall to fit on the page." with a stop sign and OK, and no table (T2 long). A table thus always fits on one page; the core puts it on a page whole.
+- A table taller than a page is refused: Insert Table with 2 columns and 60 rows gave the alert "This operation cannot be completed, because it would make the table too tall to fit on the page." with a stop sign and OK, and no table (T2 long). On US Letter, whose pages have room for 631 points, 31 rows (652) were still made and 32 (673) not (T20 rows28 to rows33).
+- A row is added while the table is no taller than those 631 points afterwards. The 31st, with Tab from the last cell or with tool 2, gave the alert "The selected rows cannot be added to the table, because it would make the table too tall to fit on the current page." (rowsup, rowsup29, rowstool). Typing asks nothing: Return five times in the last of 30 rows made the table taller than the page (rowstext).
+- On paper and in the window a table stays on one page with the paragraph after it ([printing.md](printing.md), "Tables on pages").
 
 The eight formats, as the cells of a 2 by 2 table (T1c) and of a 3 by 3 one (T2 for 7 and 8):
 
@@ -128,7 +130,8 @@ With several cells chosen (T12, A1 to B2 of the 3 by 3 table, each once; T5):
 | Paste | empties them all and spreads what is pasted over them (below); they stay chosen (T12 paste; PA1) |
 | Font, Size, Style, Change Case, Paragraph Styles, the ruler | all their text (T12 font, case, parastyle, center, left150; T8 bold) |
 | ← and → | to the start of the first, to the end of the last (T12 left, right) |
-| Tab | to the cell after the last one (T12 tab) |
+| ↑ and ↓ | to the cell above the first, and below the last: with B2 to C3 of three rows chosen to B1, and to the paragraph under the table (T20 chosenup, chosendown) |
+| Tab and ⇧Tab | to the cell after the last one, and to the one before the first (T12 tab, T20 chosentab, chosenback) |
 | Insert New Footnote | the reference goes before the first one's text (T12 note) |
 | Page Number | as typing (T12 page) |
 
@@ -139,7 +142,8 @@ While text is selected, Insert Table is called Text to Table (⇧⌘T). Its dial
 - A row for each selected paragraph, also an empty one (blank), and a cell for each piece between tabs; as many columns as the paragraph with the most has, the cells without a piece empty (tabs, ragged, lines, six). The columns are as wide as Insert Table's: ⌈w/n⌉ points, w the width between the first paragraph's margins (margins).
 - The selection is taken as it is, not widened to whole paragraphs: with "two" of "one two three" selected, "one " stays before the table and " three" after it (word); from inside "a→b" to inside "c→d" the pieces were "", "b" and "c", and "→d" stayed after the table (part). A selection that ends at the start of a paragraph gives no row for that one, and no empty line comes there (middle).
 - What is left before and after keeps its ruler; an empty line has the format of the text beside it (bold, allbold, times).
-- The cells' paragraphs are in Table Style, but with margins of 0 and no tabs, so their text stands 4 points further left than in a table from Insert Table; a centred line comes left-aligned (ruler, margins). The characters keep their formats.
+- The cells' paragraphs are in Table Style and without tabs; a centred line comes left-aligned (ruler, margins). The characters keep their formats. In the first table made since WriteNow was started their margins are 0, so that the text stands 4 points further left than in a table from Insert Table; after any other table was made, in this document or another, also one that was undone or deleted, they are Table Style's 4 points (T20 table, tableabove, tabletwice, tablegone, tablenew, tabletwicenew, tableundo). WriteThen always gives them those 4 points ([deviations.md](../docs/deviations.md)).
+- What else is in the text (T20, each once; the core replays them): a footnote's reference and a header's marker stay in their cells, with the note and the header (note, header); a horizontal line is a paragraph and gets a row (line); a page or column break is gone (break, column); and a table is taken apart, each of its rows a row between those of the lines above and below it (table).
 - In the heading of the formats 5 to 8, one cell, the pieces of the first line become paragraphs (format, times: format 6); in a black cell the text becomes white.
 - All cells are chosen afterwards: "z" typed emptied them and went into the first (typed). The step is "Undo Text to Table" (undo).
 
@@ -178,12 +182,16 @@ TH1 (39 variants, each once) made such tables with Format ▸ Insert Table, or p
 
 The core's session replays all of them to the same document.
 
-## Open questions
+## Selecting past a table
 
-- Text to Table with a table in the selection (the item is not dimmed, T9 across; the core does nothing), and with footnotes or breaks in it (the core keeps the notes in the cells and drops the breaks).
-- ↑, ↓ and ⇧Tab with several cells chosen (the core takes ↑ as ←, ↓ as →, and goes to the cell before the first).
-- What tool 2 does when the rows' upper edge crosses a cell.
-- How a table in a header, a footer or a note prints.
-- Whether a dotted line's black pixels go by the place in the table or in the window.
-- What the higher bits of a line style mean (0x80 on a hairline and on every line inside a table; 0x20 and 0x40 on a hairline).
-- How many rows fit on a page before the alert.
+T20 (each once; the core replays them) selected in "alpha bravo", a table and "below", and typed "#" over it. A selection never ends inside a table that it did not begin in:
+
+- A drag from "alpha" down into the table, whatever the row or the column, selects to the end of the line above it with its mark. Typing there leaves the mark, and the table stays (dragin, dragdeep, dragright, dragbig). A Shift-click in the table selects to the same place without the mark (shiftin).
+- A drag from "below" up into the table selects the whole table and the text to where the drag began. Typing, or Backspace, removes both and leaves the paragraph above as it was: "alpha bravo", "#ow" (dragup, dragupdeep, bigup, upback). Copy and Paste take the table and the text along (upcopy); Bold changes the text, not the cells (upbold). A Shift-click there selects from the end of the line above, so that typing joins the two lines: "alpha bravo#ow" (shiftup).
+- ⇧↑ from the line below goes to the line above the table, and ⇧↓ the other way, keeping the horizontal position; typing then takes the table away and joins the two lines: "alp#ow" (keysup, keysdown, keyup1, keydown1). ⇧← from the start of the line below takes the table alone, and ⇧→ from the end of the line above only that line's mark (keyleft, keyright).
+
+## Left out
+
+- What the higher bits of a line style mean (0x80 on a hairline and on every line inside a table; 0x20 and 0x40 on a hairline). WriteThen writes the same ones as WriteNow in every experiment, and draws the same lines.
+- Whether a dotted line's black pixels in the window go by the place in the table or in the window: it moves dots by a pixel. On paper they are WriteNow's.
+- The margins of 0 in the first table of Text to Table (above).

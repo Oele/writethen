@@ -190,18 +190,29 @@ impl<M: Metrics> Session<M> {
     }
 
     /// ⌘↑ and ⌘↓, but in a table's cell: to the first or the last line that shows in the window, which
-    /// then shows whole. From that line itself, one window further. In the other views the line may be in
-    /// another header or note (SA2 top, bottom, shiftbottom).
+    /// then shows whole. From that line itself, one window further, and on by as much while only white
+    /// shows (T20 dragpage, dragcolumn). In the other views the line may be in another header or note (SA2
+    /// top, bottom, shiftbottom).
     pub(super) fn move_to_edge(&mut self, down: bool, extend: bool) {
         let mv = if down { Move::Bottom } else { Move::Top };
         let from = if extend { self.selection.active } else { self.selection.leave(mv) };
         let layout = self.layout();
         let on = (self.target.home(), from.paragraph, layout.line_of(from));
         let mut to = self.edge_line(down);
-        if to == on {
+        if to == Some(on) {
             self.scroll_page(down);
             to = self.edge_line(down);
         }
+        while to.is_none() {
+            let before = self.scroll;
+            self.scroll_page(down);
+            if self.scroll == before {
+                break;
+            }
+            to = self.edge_line(down);
+        }
+        // Nothing but white up to the pages' end: the text's own.
+        let to = to.unwrap_or_else(|| self.text_edge(down));
         let x = self.selection.goal_x.unwrap_or_else(|| layout.x_of(from));
         let active = if to != on {
             self.layout_of(to.0.into()).nearest(to.1, to.2, x)
@@ -217,8 +228,17 @@ impl<M: Metrics> Session<M> {
         self.low = down && self.line_span(self.selection.active).1 == self.scroll + self.window_height;
     }
 
+    /// The view's first or last line: its story, paragraph and number.
+    fn text_edge(&self, last: bool) -> (Home, usize, usize) {
+        let homes = self.homes_of(self.view_kind);
+        let home = homes[if last { homes.len() - 1 } else { 0 }];
+        let layout = self.layout_of(home.into());
+        let p = layout.paragraphs.len() - 1;
+        if last { (home, p, layout.paragraphs[p].len() - 1) } else { (home, 0, 0) }
+    }
+
     /// The first or last line of which something shows in the window: its story, paragraph and number.
-    fn edge_line(&self, last: bool) -> (Home, usize, usize) {
+    fn edge_line(&self, last: bool) -> Option<(Home, usize, usize)> {
         let pages = (self.view_kind == ViewKind::Document).then(|| self.page_view());
         let homes = self.homes_of(self.view_kind);
         let tops = if pages.is_some() { vec![0.0] } else { self.stack().1.tops };
@@ -233,19 +253,13 @@ impl<M: Metrics> Session<M> {
                 let top = pages.as_ref().map_or(story_top + y, |pages| pages.place(y).1);
                 if top < self.scroll + self.window_height && top + line.height > self.scroll {
                     if !last {
-                        return (home, p, l);
+                        return Some((home, p, l));
                     }
                     found = Some((home, p, l));
                 }
             }
         }
-        found.unwrap_or_else(|| {
-            // Nothing but white shows: the text's own end that is nearest.
-            let home = homes[if last { homes.len() - 1 } else { 0 }];
-            let layout = self.layout_of(home.into());
-            let p = layout.paragraphs.len() - 1;
-            if last { (home, p, layout.paragraphs[p].len() - 1) } else { (home, 0, 0) }
-        })
+        found
     }
 }
 

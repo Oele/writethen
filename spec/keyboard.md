@@ -66,7 +66,7 @@ Home, End, Page Up and Page Down scroll the window and leave the insertion point
 K4 opened a document of 80 numbered lines, longer than the window, pressed keys and typed "#"; K5 photographed the window after each key. The document opened with line 1 at the window's top and line 33 the lowest of which something showed.
 
 - ⌘↓ goes to the last line of which any part shows in the window, ⌘↑ to the first. That line then shows whole.
-- With the insertion point already on that line, the window first moves a page further (as Page Down and Page Up do), and the insertion point goes to the line that is then the last or the first.
+- With the insertion point already on that line, the window first moves a page further (as Page Down and Page Up do), and the insertion point goes to the line that is then the last or the first. When no line shows there, as after a page break that leaves most of a page white, it moves on by as much until one does (T20 dragpage, dragcolumn: ⌘↑ from the first line of page 2, whose page 1 has one line; each once).
 - On the last line of the text ⌘↓ goes to its end, on the first line ⌘↑ goes to its start.
 - "In the window" is what shows at that moment: after Page Down, End or Home the insertion point comes to where the window is (K4 page1, pagebottom, endup, home).
 - When ⌘↓ in a short document reaches the last line, that line comes to the window's top (K5 short).

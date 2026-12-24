@@ -515,7 +515,9 @@ fn right_of_line(layout: &Layout, x: f64, y: f64) -> bool {
 /// first click selected to the far end of the same unit at the pointer. Past a line's end it
 /// takes the line's last space or the paragraph's mark along (V7 scan, scanline), but only in a `drag`:
 /// a Shift-click ends where a click goes (PA1 over-end, over-enddrag, over-endleft). Above the text it
-/// runs to its start and below it to its end, wherever `x` is (M4 dragabove to shiftbelow).
+/// runs to its start and below it to its end, wherever `x` is (M4 dragabove to shiftbelow). In a table a
+/// Shift-click counts as the end of the line above it, and so does a drag that comes from above, which takes
+/// that paragraph's mark along; one from below takes the table (T20 dragin to bigup).
 pub fn extend(
     story: &Story,
     layout: &Layout,
@@ -523,7 +525,16 @@ pub fn extend(
     x: f64,
     y: f64,
     drag: bool,
-) -> (Selection, bool) {
+) -> (Selection, Past) {
+    if let Some(p) = table_at(story, layout, y) {
+        let end = Position::new(p - 1, story.paragraphs[p - 1].text().len());
+        let select = |anchor, active| Selection { anchor, active, goal_x: None };
+        return if start.from > end {
+            (select(start.to, end), if drag { Past::Table } else { Past::Nothing })
+        } else {
+            (select(start.from, end.max(start.to)), if drag { Past::Mark } else { Past::Nothing })
+        };
+    }
     let (from, to, mark) = if start.unit == Unit::Char && y < 0.0 {
         (Position::new(0, 0), Position::new(0, 0), false)
     } else if start.unit == Unit::Char && y >= layout.height() {
@@ -556,10 +567,29 @@ pub fn extend(
         unit_range(story, start.unit, click_pos(layout, start.unit, x, y))
     };
     if from < start.from {
-        (Selection { anchor: start.to, active: from, goal_x: None }, false)
+        (Selection { anchor: start.to, active: from, goal_x: None }, Past::Nothing)
     } else {
-        (Selection { anchor: start.from, active: to.max(start.to), goal_x: None }, mark)
+        let past = if mark { Past::Mark } else { Past::Nothing };
+        (Selection { anchor: start.from, active: to.max(start.to), goal_x: None }, past)
     }
+}
+
+/// What a drag takes along that the selection's places do not tell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Past {
+    Nothing,
+    /// The mark of the paragraph it ends in (see [`paragraph_end`]).
+    Mark,
+    /// It starts with the table after the paragraph it starts at the end of, not with that one's mark.
+    Table,
+}
+
+/// The paragraph after the table at a height in the text, unless the story starts with it.
+fn table_at(story: &Story, layout: &Layout, y: f64) -> Option<usize> {
+    (1..story.paragraphs.len()).find(|&p| {
+        let table = story.paragraphs[p].table_before.as_deref();
+        table.is_some_and(|t| (layout.tops[p] - t.height()..layout.tops[p]).contains(&y))
+    })
 }
 
 /// Delete (backspace) and forward delete (also ⌥Delete): removes the selection, or the

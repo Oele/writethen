@@ -106,11 +106,8 @@ As Word, LibreOffice and TextEdit write them (word, libre, cocoa), WriteNow open
 
 What WriteThen writes itself it reads back the same, but for what RTF cannot say or WriteThen's documents and RTF say differently: a colour's lower 8 of 16 bits, the grey underlines, Condense and Extend together, a format chosen in an empty paragraph, a semicolon in a name, a style's ⌘ key and Affects boxes that change nothing, where in a paragraph a header's marker stands, which cells were chosen, the Page Wrap Factor, Page Setup's percentages, Fractional Widths and Auto-Number Footnotes, and leaders other than `. · - _ =`. The full list is in `core/src/rtf_read/tests.rs`, which compares every document in the lab and made-up ones.
 
-## Open questions
-
-- Whether WriteNow looks at RTF on the clipboard.
-
 ## Left out
 
+- Whether WriteNow looks at RTF on the clipboard. WriteThen does: today's programs put it there, and text pasted from them keeps its looks.
 - What the other types in the list become: only RTF was tried. They are of programs of the time.
 - What WriteNow does with a file called "letter (WN4)" that is already there when it opens "letter" of RTF (for documents of WriteNow 2.2 it takes "letter (WN4)-1"): WriteThen puts no file beside the original.

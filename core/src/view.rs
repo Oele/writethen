@@ -266,6 +266,14 @@ fn highlight(story: &Story, layout: &Layout, selection: &Selection) -> Vec<Rect>
 }
 
 impl View {
+    /// The highlight without the mark of the paragraph the selection starts at the end of: it starts with the
+    /// table after that (T20 dragup).
+    pub fn leave_mark(&mut self, layout: &Layout, selection: &Selection) {
+        let start = selection.start();
+        let y = layout.tops[start.paragraph] + layout.paragraphs[start.paragraph][layout.line_of(start)].top;
+        self.highlight.retain(|r| r.y != y);
+    }
+
     /// Highlights the mark of the paragraph the selection ends in too: up to the right edge,
     /// also in an empty cell, where no insertion point shows then (T3 tabend, T11 triple).
     pub fn take_mark(&mut self, layout: &Layout, selection: &Selection) {

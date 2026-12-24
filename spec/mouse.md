@@ -64,13 +64,13 @@ A drag past the end takes the line's last space, or the paragraph's mark, along;
 - On a line that wraps, with half the space passed: at 538 pixels, not at 537, where the last word ended at 536 (scanline). The selection then ends at the start of the next line.
 - At a paragraph's end, from 6 pixels past the text in Geneva 12 (at 116, not at 115, after a text up to 110: scan, scanend; alike in a table's cell, scancell) and 10 or 11 in Geneva 24 (at 124, not at 122, after 113: scanbig). What WriteNow measures there is not known; the core takes a third of the line's height.
 - A triple click takes the mark along too; ⇧⌘→ to the line's end does not (triple, shiftend).
+- Before a table, a page break or a column break a drag past the end takes the line's mark along as elsewhere: typing over it joins the text to the line after the break, and leaves the mark before a table, which needs a paragraph above it (T20 dragtable, dragpage, dragcolumn, each once; more in [tables.md](tables.md), "Selecting past a table").
 - The main text's last paragraph has no mark (last). A cell's last one has, though no text follows it ([tables.md](tables.md), "Typing in cells").
 
 ## A drag held beyond the window
 
 With the pointer below the window's edge and the button down the window goes on scrolling, without the mouse moving, to the very end of the last page, and above it to the top of the first; the selection follows. A document of 80 lines was at its end within the second. On the window's last row of pixels it does not scroll (M4 scroll, scrollup, scrollnear, each once, photographed five times in five seconds). WriteNow goes as fast as the machine; WriteThen scrolls 36 points twenty times a second ([deviations.md](../docs/deviations.md)).
 
-## Open questions
+## Left out
 
-- How fast WriteNow scrolled on a Mac of its time.
-- What a drag past the end of the last line before a table or a column break takes along.
+- How fast WriteNow scrolled on a Mac of its time: no such Mac is at hand, and in the emulator it goes as fast as that can.

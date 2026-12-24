@@ -206,12 +206,9 @@ One height is fickle (L17 heights, spaces). Where a line ends at a space of anot
 
 The Return can do the same (FW2, twice). A paragraph's last line counts its Return's font, and as L17's documents have it that is a font like any other. But a line of New York 14, which has a descent of 3 pixels, had 4 below its baseline when its Return was in Geneva 12, 5 when it was in Times 12, and 3 when it was in Geneva 9; New York 18, Geneva 14, Times 9, 12 and 14, Palatino 14 and Helvetica 18 had with each of these Returns what WriteThen gives them. Lines of Monaco have it too (FW1, in its first form, once). WriteThen always gives New York 14 its 3.
 
-## Open questions
-
-- Where leaders stand in a window that is scrolled sideways, and in the Header/Footer and Footnote views.
-
 ## Left out
 
+- Where leaders stand in a window that is scrolled sideways, and in the Header/Footer and Footnote views: at most some pixels to the side, in a row of the same signs. WriteThen counts from the paper's edge there too.
 - Whether a picture between italic and plain text keeps the italic text's room: a pixel or two.
 - A missing character in a TrueType size, and how the widths of sizes above 24 points without a bitmap font, where hdmx has no entry, are rounded: they are matters of an old Mac's fonts.
 - Whether WriteNow uses printer metrics anywhere (it has a LaserWriter 8 chosen in the lab): there is no old printer to ask.

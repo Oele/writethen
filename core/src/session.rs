@@ -16,7 +16,7 @@ use crate::format::{
 };
 use crate::graphic::{Graphic, Handle, HorizontalLine};
 use crate::layout::{Frame, Line, Metrics, Numbers, Widths, lay_out_in};
-use crate::navigate::{self, Click, Layout, Move, Selection, Unit};
+use crate::navigate::{self, Click, Layout, Move, Past, Selection, Unit};
 use crate::place::WindowPlace;
 use crate::print::{Home, Part};
 use crate::screen::{self, Beside, BlockKind, PageView, Stack};
@@ -115,6 +115,9 @@ pub const TABLE_DELETE_ALL: &str =
 /// The alert for a table taller than a page (T2 long).
 pub const TABLE_TOO_TALL: &str =
     "This operation cannot be completed, because it would make the table too tall to fit on the page.";
+
+/// The alert for more rows than a page has room for (T20 rowsup).
+pub const ROWS_TOO_TALL: &str = "The selected rows cannot be added to the table, because it would make the table too tall to fit on the current page.";
 
 /// The Insert Table dialog (D1, T1): the format picked, 1 to 8, and the two fields, one of
 /// which takes typing; `all` while its text is selected, so that typing replaces it.
@@ -250,6 +253,9 @@ pub struct Session<M: Metrics> {
     /// position of its own: a cell's last paragraph, or one before a table (T11). It holds as
     /// long as the selection is still this one.
     marked: Option<Selection>,
+    /// The selection that starts with a table, at the end of the paragraph above it, whose mark it does not
+    /// take along (T20 dragup); as long as it is still this one.
+    tabled: Option<Selection>,
     /// The picture a double click chose, as long as it is still the selection: it shows with a
     /// frame and handles (G2 dclick).
     framed: Option<Selection>,
@@ -638,6 +644,7 @@ impl<M: Metrics> Session<M> {
             table_dialog: None,
             borders_dialog: None,
             marked: None,
+            tabled: None,
             words: None,
             needs: Vec::new(),
             border_marks: [true, true, true, true, false, false],
@@ -810,6 +817,7 @@ impl<M: Metrics> Session<M> {
     fn replace_selection(&mut self, text: &str) {
         self.begin("Replace");
         let format = self.typing_format_for_selection();
+        self.take_table();
         let (start, mut to) = (self.selection.start(), self.selection.end());
         // A table goes with the notes in it.
         let mut paragraphs = self.story.paragraphs[start.paragraph + 1..=to.paragraph].iter();
@@ -1529,6 +1537,7 @@ impl<M: Metrics> Session<M> {
         let Some(to) = to.flatten() else { return };
         self.retarget(Part::Cell(home, p, to));
         self.choose_cell();
+        self.marked = None;
         self.caret(if first { Position::new(0, 0) } else { self.story.end() });
         self.show_line();
     }
@@ -1542,6 +1551,22 @@ impl<M: Metrics> Session<M> {
         self.retarget(Part::Cell(home, p, first));
         self.choose_cell();
         self.caret(Position::new(0, 0));
+    }
+
+    /// A selection that starts with a table (see `tabled`) is about to go: the table goes, and the selection
+    /// starts behind it, so that the paragraph above it stays one of its own (T20 dragup). Returns whether.
+    fn take_table(&mut self) -> bool {
+        if self.tabled.take() != Some(self.selection) || self.selection.is_empty() {
+            return false;
+        }
+        let (above, end) = (self.selection.start(), self.selection.end());
+        let start = Position::new(above.paragraph + 1, 0);
+        if self.target.in_main_text() {
+            self.rest.detach(self.marks_to(above), self.marks_to(start));
+        }
+        self.story.paragraphs[start.paragraph].table_before = None;
+        self.select(Selection { anchor: start, active: end, goal_x: None });
+        true
     }
 
     /// Deletes the selection, with the headers, footers and notes whose markers it holds.
@@ -1633,6 +1658,7 @@ impl<M: Metrics> Session<M> {
     /// The selected text goes, with a space where it is words.
     fn cut_text(&mut self) {
         self.take_space();
+        self.take_table();
         self.drop_marked_stories(false);
         self.story.take_out(self.selection.start(), self.selection.end());
         self.caret(self.selection.start());
@@ -1662,6 +1688,7 @@ impl<M: Metrics> Session<M> {
         if matches!(self.target, Part::Cell(..)) {
             clip.story.flatten_tables(clip.cells);
         }
+        self.take_table();
         let mut at = self.selection.start();
         self.delete_selected();
         // Markers also into the main text's cells (T6 copy; a header's or footer's assumed).
@@ -3350,31 +3377,25 @@ impl<M: Metrics> Session<M> {
     /// paragraph with most pieces has (T16 tabs, ragged, blank). In a cell that takes the place
     /// of several (the heading of formats 5 to 8) the pieces are paragraphs (T16 format). What
     /// is left of the first and last paragraph stays before and after the table (T16 word).
-    /// Nothing happens with a table in the selection (untested).
+    /// A table in the text goes in as the lines Table to Text makes of it (T20 table).
     pub fn text_to_table(&mut self, format: u8) {
         if self.refuses_pieces() || self.table().is_some() || self.selection.is_empty() {
             return;
         }
         let (start, end) = (self.selection.start(), self.selection.end());
         let mut lines = self.story.paragraphs[start.paragraph..=end.paragraph].to_vec();
-        if lines[1..].iter().any(|p| p.table_before.is_some()) {
-            return;
-        }
         let last = lines.len() - 1;
         lines[last].split_off(end.offset);
         lines[0].delete(0..start.offset);
+        lines[0].table_before = None;
         // A last paragraph of which only the start is reached gives no row.
-        if last > 0 && end.offset == 0 {
-            lines.pop();
-        }
-        let empty = {
-            let mut paragraph = self.table_paragraph();
-            let f = &mut paragraph.format;
-            (f.left_margin, f.first_line, f.right_margin) = (Twips(0), Twips(0), Twips(0));
-            f.tabs.clear();
-            paragraph
-        };
-        let rows: Vec<Vec<Paragraph>> = lines.into_iter().map(Paragraph::split_at_tabs).collect();
+        let reached = if last > 0 && end.offset == 0 { last } else { last + 1 };
+        let empty = self.table_paragraph();
+        let lines = lines.into_iter().enumerate().flat_map(|(i, mut p)| {
+            let table = p.table_before.take().map_or_else(Vec::new, |t| t.into_lines());
+            table.into_iter().chain((i < reached).then_some(p))
+        });
+        let rows: Vec<Vec<Paragraph>> = lines.map(Paragraph::split_at_tabs).collect();
         let columns = rows.iter().map(Vec::len).max().unwrap_or(1);
         let frame = crate::layout::Frame::new(
             &self.story.paragraphs[start.paragraph].format,
@@ -3397,7 +3418,7 @@ impl<M: Metrics> Session<M> {
         for cell in &mut table.cells {
             cell.format.state = crate::table::state::SHOWN;
         }
-        if table.height() > crate::paginate::PageFrame::of(&self.paper).window() {
+        if table.height() > crate::paginate::PageFrame::of(&self.paper).between() {
             self.alert = Some(TABLE_TOO_TALL.to_owned());
             return;
         }
@@ -3549,6 +3570,7 @@ impl<M: Metrics> Session<M> {
                     self.finish();
                 }
             }
+            2 if self.many_rows(span) => self.alert = Some(ROWS_TOO_TALL.to_owned()),
             2 => {
                 self.begin("Duplicate Row"); // the names: T5 undoadd to undofill
                 self.restructure(|t, m| crate::table::add_rows_below(t, span, m));
@@ -3856,6 +3878,11 @@ impl<M: Metrics> Session<M> {
         let Part::Cell(home, p, c) = self.target else { return };
         let count = self.table().map_or(0, |t| t.cells.len());
         if !back && c + 1 == count {
+            let last = self.table().map(|t| t.cells[c].rect);
+            if last.is_some_and(|last| self.many_rows(last)) {
+                self.alert = Some(ROWS_TOO_TALL.to_owned());
+                return;
+            }
             self.begin("Duplicate Row"); // T17 tabend, typeend, endtwice
             let first = self.edit_table(crate::table::add_last_row).unwrap_or(0);
             self.retarget(Part::Cell(home, p, first));
@@ -3869,6 +3896,12 @@ impl<M: Metrics> Session<M> {
         self.choose_cell();
         self.select_cell_text();
         self.typing = None;
+    }
+
+    /// Whether a page has no room for copies of the rows in `span` (T20 rowsup).
+    fn many_rows(&self, span: crate::document::CellRect) -> bool {
+        let height = self.table().map_or(0.0, |t| t.height()) + f64::from(span.bottom - 1 - span.top);
+        height > crate::paginate::PageFrame::of(&self.paper).window()
     }
 
     /// Selects all the text of the cell being edited, its last mark included (T11 tab).
@@ -4461,6 +4494,13 @@ impl<M: Metrics> Session<M> {
     fn delete(&mut self, forward: bool) {
         self.begin_typing();
         self.take_space();
+        // The table alone, or the mark of the paragraph above it, which stays (assumed).
+        if (self.take_table() || self.takes_mark()) && self.selection.is_empty() {
+            self.marked = None;
+            self.finish();
+            self.typing_open = true;
+            return;
+        }
         self.drop_marked_stories(forward);
         let at = navigate::delete(&mut self.story, self.selection, forward);
         self.caret(at);
@@ -4614,6 +4654,8 @@ impl<M: Metrics> Session<M> {
         );
         if !in_cell && self.takes_mark() {
             view.take_mark(&layout, &selection);
+        } else if self.tabled == Some(selection) {
+            view.leave_mark(&layout, &selection);
         }
         for line in &mut view.lines {
             let (dx, y) = pages.place(line.top);
@@ -4887,6 +4929,7 @@ impl<M: Metrics> Session<M> {
             // size chosen (H2 size24).
             format.vertical = VerticalPosition::Normal;
         }
+        self.take_table();
         let mut at = self.selection.start();
         // Over the text from a paragraph's start to the story's end, the first paragraph's ruler
         // stays too (PA1 over-tail, intable-head; with Delete the last one's does: gone-tail).
@@ -4995,6 +5038,7 @@ impl<M: Metrics> Session<M> {
             crate::table::refit(t, &self.metrics, &[]);
         }
 
+        self.take_table();
         let at = self.selection.start();
         self.delete_selected();
         if self.target.in_main_text() {
@@ -5379,10 +5423,12 @@ impl<M: Metrics> Session<M> {
             _ => None,
         };
         // From several chosen cells ← goes to the start of the first, → to the end of the last
-        // (T12 left, right), ↑ and ↓ alike (assumed).
+        // (T12 left, right), and ↑ and ↓ a line on from there (T20 chosenup, chosendown).
         if let Some(mv) = mv.filter(|_| self.chosen_cells() > 1) {
             self.leave_chosen(mv.back());
-            return Ok(());
+            if !matches!(mv, Move::Up | Move::Down) {
+                return Ok(());
+            }
         }
         if let Some(mv) = mv {
             // From a selection made with Shift the keys go on from the end that moved (K7 wordback, K4
@@ -5404,7 +5450,10 @@ impl<M: Metrics> Session<M> {
                 self.select(Selection { anchor: self.selection.active, ..self.selection });
             }
             self.reveal(if shift { self.selection.active } else { self.selection.leave(mv) });
-            if self.cross_story(mv, shift) || self.cross_table(mv, shift) {
+            if self.cross_story(mv, shift)
+                || self.cross_table(mv, shift)
+                || shift && self.extend_past_table(mv)
+            {
                 self.show_line();
                 self.keyed = shift.then_some(self.selection);
                 return Ok(());
@@ -5955,9 +6004,10 @@ impl<M: Metrics> Session<M> {
     pub fn extend_text(&mut self, x: f64, y: f64) {
         let layout = self.layout();
         self.take_up_click();
-        let (selection, mark) = navigate::extend(&self.story, &layout, &self.click, x, y, self.pressed);
+        let (selection, past) = navigate::extend(&self.story, &layout, &self.click, x, y, self.pressed);
         self.select(selection);
-        self.marked = mark.then_some(selection);
+        self.marked = (past == Past::Mark).then_some(selection);
+        self.tabled = (past == Past::Table).then_some(selection);
         self.words = self.click.by_words().then_some(selection);
         self.clicked = Some(self.selection);
         self.typing = None;
@@ -6011,6 +6061,36 @@ impl<M: Metrics> Session<M> {
             (there.nearest(p, l, x), Some(x))
         };
         self.select_over(if shift { self.anchor() } else { (next, at) }, (next, at), goal_x);
+        true
+    }
+
+    /// ⇧→ from the end of a paragraph above a table takes that one's mark first, and ⇧← from the start of the
+    /// one below takes the table alone (T20 keyright, keyleft); from there on, and back, the other of the two
+    /// (assumed). Returns whether it did.
+    fn extend_past_table(&mut self, mv: Move) -> bool {
+        let Selection { anchor, active, .. } = self.selection;
+        let p = match mv {
+            Move::Right => active.paragraph + 1,
+            Move::Left => active.paragraph,
+            _ => return false,
+        };
+        let table = |p: usize| self.story.paragraphs.get(p).is_some_and(|p| p.table_before.is_some());
+        let end = |p: usize| Position::new(p, self.story.paragraphs[p].text().len());
+        // Between the paragraph's mark and the table, where no place in the text is.
+        let between = self.marked == Some(self.selection) || self.tabled == Some(self.selection);
+        let to = match mv {
+            Move::Right if table(p) && active == end(p - 1) => between.then_some(Position::new(p, 0)),
+            Move::Left if between && table(p + 1) => Some(active),
+            Move::Left if p > 0 && table(p) && active.offset == 0 => None,
+            _ => return false,
+        };
+        let place = to.unwrap_or_else(|| if mv == Move::Right { active } else { end(p - 1) });
+        let selection = Selection { anchor, active: place, goal_x: None };
+        self.select(selection);
+        (self.marked, self.tabled) = (None, None);
+        if to.is_none() {
+            *(if anchor > place { &mut self.tabled } else { &mut self.marked }) = Some(selection);
+        }
         true
     }
 
@@ -6723,6 +6803,20 @@ mod tests {
     use crate::document::Story;
     use crate::layout::ScreenMetrics;
 
+    /// The first table WriteNow makes after it is started has no margins in its cells if Text to Table makes it
+    /// (T20 tablenew, tabletwicenew); WriteThen's have Table Style's, as WriteNow's next one.
+    fn with_margins(doc: &mut Document) {
+        let others = doc.headers.iter_mut().chain(&mut doc.footers).chain(&mut doc.footnotes);
+        let paragraphs = others.chain([&mut doc.body]).flat_map(|s| &mut s.paragraphs);
+        let tables = paragraphs.filter_map(|p| p.table_before.as_mut());
+        for p in tables.flat_map(|t| &mut t.cells).flat_map(|c| &mut c.story.paragraphs) {
+            let f = &mut p.format;
+            if (f.left_margin, f.first_line, f.right_margin) == (Twips(0), Twips(0), Twips(0)) {
+                (f.left_margin, f.first_line, f.right_margin) = (Twips(80), Twips(80), Twips(80));
+            }
+        }
+    }
+
     /// A copied text does not take a style made after its own was deleted, whose number the new
     /// one gets (found by the fuzzer).
     #[test]
@@ -7042,6 +7136,7 @@ mod tests {
             }
             let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
             let mut want = crate::wn::read(&data).unwrap();
+            with_margins(&mut want);
             let mut session = Session::new(&metrics);
             let log = std::fs::read_to_string(path).unwrap();
             // PA1 opens E10's documents, or pastes in a new one. Some have the day in their text.
@@ -8854,7 +8949,7 @@ mod tests {
         for experiment in [
             "T1", "T1c", "T2", "T3", "T3b", "T3c", "T3e", "T3f", "T4", "T4b", "T4c", "T4d", "T4e", "T4f",
             "T4g", "T4h", "T5", "T7", "T8", "T9", "T10", "T11", "T12", "T13", "T14", "T15", "T16", "T17",
-            "T18", "ST9",
+            "T18", "T20", "ST9",
         ] {
             let Ok(dir) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut names: Vec<String> = dir
@@ -8875,7 +8970,8 @@ mod tests {
                 else {
                     continue;
                 };
-                let theirs = crate::wn::read(&data).unwrap();
+                let mut theirs = crate::wn::read(&data).unwrap();
+                with_margins(&mut theirs);
                 let log =
                     std::fs::read_to_string(lab.join("docs").join(experiment).join(format!("{name}.log")))
                         .unwrap();
@@ -8888,6 +8984,12 @@ mod tests {
                     _ => Session::new(&metrics),
                 };
                 // A second document opened and closed again (T3f window) changes nothing here.
+                // T20's go on in the second one, which is the one saved.
+                let log = if experiment == "T20" {
+                    log.rsplit("key\talt+n\n").next().unwrap().to_owned()
+                } else {
+                    log
+                };
                 let mut steps = log.lines().filter(|l| !matches!(*l, "key\talt+n" | "key\talt+w"));
                 match steps.try_for_each(|line| session.apply(line)) {
                     Err(e) if e.contains("not modelled") => {
@@ -8902,7 +9004,13 @@ mod tests {
                 }
                 {
                     let formats = |doc: &Document| -> Vec<String> {
-                        let line = |p: &Paragraph| format!("{:?} {:?}", p.runs(), p.format);
+                        let line = |p: &Paragraph| {
+                            let mut runs = p.runs().to_vec();
+                            if (experiment, name.as_str()) == ("T20", "line") {
+                                runs.iter_mut().for_each(|r| r.graphic = None);
+                            }
+                            format!("{runs:?} {:?}", p.format)
+                        };
                         let paragraphs = doc.body.paragraphs.iter();
                         paragraphs
                             .flat_map(|p| {

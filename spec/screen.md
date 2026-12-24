@@ -207,12 +207,9 @@ The window never moves beyond the top of the first page or the end. Go to Page�
 
 The core does all of this (`core/src/session/window.rs`); a shell passes on the keys and what its scroll bar does, and draws the view at the scroll the core gives. Replaying K5's logs puts every numbered line of the 283 pictures where WriteNow drew it, typing what K8 did puts every line of its 267 there, and K4's 36 logs give the text WriteNow saved.
 
-## Open questions
-
-- After ⌘D from a header that a pasted table had made taller, WriteNow's window stood 15 pixels higher on the pages than WriteThen's: scrolled by 70, not 85 (PA1 table-head, once). What it goes by is not found.
-
 ## Left out
 
+- After ⌘D from a header that a pasted table had made taller, WriteNow's window stood 15 pixels higher on the pages than WriteThen's: scrolled by 70, not 85 (PA1 table-head, once). What it goes by is not found; the same lines show.
 - The exact pixels of the icon on a header's or footer's bar: it is WriteNow's artwork. WriteThen writes "Header" or "Footer" there.
 - How the scroll box's place follows from the document's length, and scrolling sideways: the system's scroll bars do both their own way.
 - Of Print Preview: whether each window remembers its own view and Facing, the grid for other numbers of pages than those measured and on other paper, how many pages fit before it scrolls (between 60 and 110), and how far a page at full size moves in a window half its height. A preview changes nothing in a document, and WriteThen's shows every page in all these cases.
