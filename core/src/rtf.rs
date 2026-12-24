@@ -3,73 +3,90 @@
 //! WriteNow can save as "RTF (Microsoft Word)"; WriteThen's RTF is written from the RTF
 //! specification, not from WriteNow's output, but uses the same conventions where WriteNow's
 //! export shows them: a 1-inch left and right page margin with paragraph indents relative to
-//! it, Condense and Extend as one point less or more letter spacing (`\expnd-4`, `\expnd4`),
-//! and Strike Thru as `\strike`.
+//! it, no tab stops besides a paragraph's own (`\deftab31680`), Condense and Extend as one point
+//! less or more letter spacing (`\expnd-4`, `\expnd4`), and Strike Thru as `\strike`. `rtf_read.rs`
+//! reads it back the same but for what its test names.
 
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
-use crate::document::{Break, Cell, Document, Paragraph, Story, Table, special};
+use crate::document::{Break, Cell, Document, Marks, Pages, Paragraph, Story, Table, special};
 use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind, Underline, VerticalPosition,
 };
 use crate::graphic::Graphic;
-use crate::style;
+use crate::layout::{self, Metrics};
+use crate::mac_roman;
+use crate::style::{self, Style, StyleKind, affects};
 use crate::table::{INSET, line};
 use crate::units::Twips;
 
-/// The page margin that paragraph indents are given relative to.
+/// The page margin that paragraph indents are given relative to, and what stands for it in a column:
+/// half the room between two columns that WriteNow takes when a file says nothing (RT2 page).
 const MARGIN: Twips = Twips::inches(1);
+const COLUMN_MARGIN: Twips = Twips(180);
+/// The text starts this far below the header, which itself starts as far from the paper's edge (P1).
+const BELOW_BAND: i32 = 300;
 
-pub fn to_rtf(doc: &Document) -> String {
-    let mut w = Writer { fonts: Vec::new(), colors: vec![Rgb::BLACK], footnotes: &doc.footnotes };
+/// Writes `doc` as RTF. `metrics` tell which tab stop a tab with a leader goes to.
+pub fn to_rtf(doc: &Document, metrics: &dyn Metrics) -> String {
+    let columns = doc.paper.columns > 1;
+    let mut w = Writer {
+        doc,
+        metrics,
+        origin: if columns { COLUMN_MARGIN } else { MARGIN },
+        fonts: Vec::new(),
+        colors: vec![Rgb::BLACK],
+    };
+    // The first is what other programs take where nothing is said.
+    if let Some(body) = doc.styles.get(style::BODY) {
+        w.collect_format(&body.chars);
+    }
     for story in std::iter::once(&doc.body).chain(&doc.headers).chain(&doc.footers).chain(&doc.footnotes) {
         w.collect(story);
+    }
+    for style in doc.styles.0.iter().flatten() {
+        w.collect_format(&style.chars);
     }
 
     let mut out = String::from("{\\rtf1\\mac\\deff0\n{\\fonttbl");
     for (i, name) in w.fonts.iter().enumerate() {
-        write!(out, "{{\\f{i}\\fnil {};}}", escape(name)).unwrap();
+        // The codes of these fonts are signs, which other programs show by that charset.
+        let kind = if has_signs(name) { "ftech\\fcharset2" } else { "fnil" };
+        write!(out, "{{\\f{i}\\{kind} {};}}", name_text(name)).unwrap();
     }
     out.push_str("}\n{\\colortbl");
     for c in &w.colors {
         write!(out, "\\red{}\\green{}\\blue{};", c.red >> 8, c.green >> 8, c.blue >> 8).unwrap();
     }
     out.push_str("}\n{\\stylesheet");
-    for (n, style) in (1u8..).zip(doc.styles.0.iter().skip(1)) {
-        let Some((style, para)) = style.as_ref().and_then(|s| Some((s, s.para.as_ref()?))) else { continue };
-        write!(out, "\n{{\\s{n}").unwrap();
-        paragraph_format(&mut out, para, if n == style::TABLE { Twips(0) } else { MARGIN });
-        write!(out, "\\snext{} {};}}", if style.next == 0 { n } else { style.next }, escape(&style.name))
-            .unwrap();
+    for n in doc.styles.numbers() {
+        w.style(&mut out, n, doc.styles.get(n).expect("one of the numbers"));
     }
-    out.push_str("}\n");
-    writeln!(
-        out,
-        "\\paperw{}\\paperh{}\\margl{}\\margr{}",
-        doc.paper.width.0, doc.paper.height.0, MARGIN.0, MARGIN.0
-    )
-    .unwrap();
-    // RTF gives a section one header and one footer. WriteNow can start new ones on later pages;
-    // only the first with any text is written.
-    for (stories, word, own) in
-        [(&doc.headers, "header", style::HEADER), (&doc.footers, "footer", style::FOOTER)]
-    {
-        if let Some(story) = stories.iter().find(|s| s.paragraphs.iter().any(|p| !p.text().is_empty())) {
-            writeln!(out, "{{\\{word}").unwrap();
-            w.story(&mut out, story, own, &mut 0);
-            out.push_str("}\n");
-        }
-    }
-    w.story(&mut out, &doc.body, style::BODY, &mut 0);
+    out.push_str("}\n{\\*\\generator WriteThen;}\n");
+    w.page(&mut out);
+    w.story(&mut out, &doc.body, style::BODY, &mut Marks::default());
     out.push('}');
     out
 }
 
+/// Whether a font has a sign of its own for every code (SY1).
+fn has_signs(font: &str) -> bool {
+    mac_roman::shown_in(font, 'a') != 'a'
+}
+
+/// A name in one of the tables, where a semicolon would end it.
+fn name_text(name: &str) -> String {
+    escape(&name.replace(';', ","), false)
+}
+
 struct Writer<'a> {
+    doc: &'a Document,
+    metrics: &'a dyn Metrics,
+    /// What paragraph indents are given relative to.
+    origin: Twips,
     fonts: Vec<&'a str>,
     colors: Vec<Rgb>,
-    footnotes: &'a [Story],
 }
 
 impl<'a> Writer<'a> {
@@ -80,13 +97,16 @@ impl<'a> Writer<'a> {
                 self.color(cell.format.fill);
                 self.collect(&cell.story);
             }
-            for r in p.runs() {
-                if !self.fonts.contains(&r.format.font.as_str()) {
-                    self.fonts.push(&r.format.font);
-                }
-                self.color(r.format.color);
-            }
+            p.runs().iter().for_each(|r| self.collect_format(&r.format));
+            p.mark.iter().for_each(|f| self.collect_format(f));
         }
+    }
+
+    fn collect_format(&mut self, format: &'a CharFormat) {
+        if !self.fonts.contains(&format.font.as_str()) {
+            self.fonts.push(&format.font);
+        }
+        self.color(format.color);
     }
 
     fn color(&mut self, color: Rgb) {
@@ -95,18 +115,146 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// Writes a story's paragraphs. Those that name no style have `own`; `next_note` counts the
-    /// footnote references written so far.
-    fn story(&self, out: &mut String, story: &Story, own: u8, next_note: &mut usize) {
-        for (i, p) in story.paragraphs.iter().enumerate() {
-            if let Some(table) = &p.table_before {
-                self.table(out, table, p.format.left_margin - MARGIN, next_note);
+    fn style(&self, out: &mut String, n: u8, style: &Style) {
+        out.push('\n');
+        if style.kind == StyleKind::Character {
+            write!(out, "{{\\*\\cs{n}").unwrap();
+            if style.transparent() {
+                out.push_str("\\additive");
             }
-            out.push_str(match p.break_before {
-                Break::None => "",
-                Break::Page => "\\page\n",
-                Break::Column => "\\column\n",
-            });
+            if style.based_on != 0 && style.char_defines & affects::STYLE == affects::STYLE {
+                // What it is based on may have them on.
+                out.push_str("\\b0\\i0\\outl0\\shad0\\strike0\\expnd0\\ulnone");
+            }
+            self.char_format(out, &style.chars, Some(style.char_defines));
+        } else {
+            write!(out, "{{\\s{n}").unwrap();
+            if let Some(para) = &style.para {
+                let origin = if n == style::TABLE { Twips(0) } else { self.origin };
+                paragraph_format(out, para, origin, &[]);
+            }
+            self.char_format(out, &style.chars, None);
+            write!(out, "\\snext{}", if style.next == 0 { n } else { style.next }).unwrap();
+        }
+        if style.based_on != 0 {
+            write!(out, "\\sbasedon{}", style.based_on).unwrap();
+        }
+        write!(out, " {};}}", name_text(&style.name)).unwrap();
+    }
+
+    /// The paper, its margins and how pages and footnotes are numbered.
+    fn page(&self, out: &mut String) {
+        let (paper, numbering) = (&self.doc.paper, &self.doc.numbering);
+        let [inside, outside] = paper.binding.map(|b| b.0);
+        let width = paper.width.0 + inside + outside;
+        write!(out, "\\paperw{width}\\paperh{}", paper.height.0).unwrap();
+        // Of a page with columns the binding margins are a part of the margins; otherwise RTF has one, at
+        // the left.
+        let gutter = if paper.columns > 1 { 0 } else { inside };
+        let margin = self.origin.0;
+        write!(out, "\\margl{}\\margr{}", margin + inside - gutter, margin + outside).unwrap();
+        // The bands' heights are from the edge of what WriteNow prints on.
+        write!(out, "\\margt{}", paper.header.0 + BELOW_BAND).unwrap();
+        write!(out, "\\margb{}", paper.footer.0 + BELOW_BAND).unwrap();
+        if gutter != 0 {
+            write!(out, "\\gutter{gutter}").unwrap();
+        }
+        if paper.alternate {
+            out.push_str("\\margmirror");
+        }
+        if width > paper.height.0 {
+            out.push_str("\\landscape");
+        }
+        let pages = self.doc.header_pages.iter().chain(&self.doc.footer_pages);
+        if paper.alternate || pages.into_iter().any(|p| *p != Pages::Both) {
+            out.push_str("\\facingp");
+        }
+        write!(out, "\\deftab31680\\ftnbj\\pgnstart{}", numbering.first_page).unwrap();
+        writeln!(out, "\\ftnstart{}", numbering.first_note).unwrap();
+    }
+
+    /// Begins a section, whose headers and footers are those that the markers bring in, the first of
+    /// which `from` counts; before the first section's markers there is one of each that applies already.
+    fn section(&self, out: &mut String, starts: &str, markers: &[char], from: Marks, first: bool) {
+        write!(out, "\\sectd\\{starts}\\headery{BELOW_BAND}\\footery{BELOW_BAND}").unwrap();
+        if self.doc.paper.columns > 1 {
+            write!(out, "\\cols{}\\colsx{}", self.doc.paper.columns, 2 * COLUMN_MARGIN.0).unwrap();
+        }
+        out.push('\n');
+        let mut bands = Vec::new();
+        for (marker, stories) in [(special::HEADER, &self.doc.headers), (special::FOOTER, &self.doc.footers)]
+        {
+            let text = |s: &Story| s.paragraphs.iter().any(|p| !p.text().is_empty());
+            if first && !markers.contains(&marker) && stories.first().is_some_and(text) {
+                bands.push((marker, 0));
+            }
+        }
+        let mut next = from;
+        for &marker in markers {
+            let count = if marker == special::HEADER { &mut next.headers } else { &mut next.footers };
+            *count += 1;
+            bands.push((marker, *count));
+        }
+        for (marker, n) in bands {
+            let doc = self.doc;
+            let (word, own, stories, pages) = if marker == special::HEADER {
+                ("header", style::HEADER, &doc.headers, &doc.header_pages)
+            } else {
+                ("footer", style::FOOTER, &doc.footers, &doc.footer_pages)
+            };
+            let Some(story) = stories.get(n) else { continue };
+            let side = match pages.get(n) {
+                Some(Pages::Even) => "l",
+                Some(Pages::Odd) => "r",
+                _ => "",
+            };
+            writeln!(out, "{{\\{word}{side}").unwrap();
+            self.story(out, story, own, &mut Marks { notes: usize::MAX, ..Marks::default() });
+            out.push_str("}\n");
+        }
+    }
+
+    /// Writes a story's paragraphs. Those that name no style have `own`; `seen` counts the markers in the
+    /// main text so far.
+    fn story(&self, out: &mut String, story: &Story, own: u8, seen: &mut Marks) {
+        let bands = |markers: Vec<char>| -> Vec<char> {
+            markers.into_iter().filter(|c| matches!(*c, special::HEADER | special::FOOTER)).collect()
+        };
+        for (i, p) in story.paragraphs.iter().enumerate() {
+            // RTF changes headers and footers between paragraphs, where a new section starts.
+            let cells = p.table_before.iter().flat_map(|t| &t.cells);
+            let in_cells = bands(cells.flat_map(|c| c.story.markers()).collect());
+            let in_text = bands(p.text().chars().collect());
+            let mut first = own == style::BODY && i == 0;
+            let mut breaks = p.break_before;
+            for (markers, before_table) in [(&in_cells, true), (&in_text, false)] {
+                let here = !markers.is_empty() || first && before_table == p.table_before.is_some();
+                if own == style::BODY && here {
+                    if !first {
+                        out.push_str("\\sect");
+                    }
+                    let starts = match breaks {
+                        // The first section starts none.
+                        _ if first => "sbknone",
+                        Break::None => "sbknone",
+                        Break::Page => "sbkpage",
+                        Break::Column => "sbkcol",
+                    };
+                    if !first {
+                        breaks = Break::None;
+                    }
+                    self.section(out, starts, markers, *seen, first);
+                    let count = |c| markers.iter().filter(|m| **m == c).count();
+                    seen.headers += count(special::HEADER);
+                    seen.footers += count(special::FOOTER);
+                    first = false;
+                }
+                if let (Some(table), true) = (&p.table_before, before_table) {
+                    out.push_str(break_word(std::mem::take(&mut breaks)));
+                    self.table(out, table, p.format.left_margin - self.origin, seen);
+                }
+            }
+            out.push_str(break_word(breaks));
             out.push_str("\\pard");
             if p.keep {
                 out.push_str("\\keep");
@@ -114,51 +262,67 @@ impl<'a> Writer<'a> {
                     out.push_str("\\keepn");
                 }
             }
-            self.paragraph(out, p, own, MARGIN, next_note);
+            self.paragraph(out, p, own, None, seen);
             out.push_str("\\par\n");
         }
     }
 
-    /// Writes a paragraph's format and text, its indents from `origin`.
-    fn paragraph(&self, out: &mut String, p: &Paragraph, own: u8, origin: Twips, next_note: &mut usize) {
+    /// Writes a paragraph's format and text, in a cell this wide or on the page.
+    fn paragraph(&self, out: &mut String, p: &Paragraph, own: u8, cell: Option<Twips>, seen: &mut Marks) {
         write!(out, "\\s{}", if p.format.style == 0 { own } else { p.format.style }).unwrap();
-        paragraph_format(out, &p.format, origin);
+        // A leader is a tab stop's, in a document a tab's own (LD1).
+        let mut leaders = Vec::new();
+        if p.runs().iter().any(|r| r.leader.is_some()) {
+            let width = cell.unwrap_or(self.doc.paper.column_width());
+            for (at, stop) in layout::stops(p, self.metrics, width) {
+                leaders.extend(stop.zip(p.leader_at(at)));
+            }
+        }
+        paragraph_format(out, &p.format, if cell.is_some() { Twips(0) } else { self.origin }, &leaders);
         let mut offset = 0;
         for run in p.runs() {
+            let signs = has_signs(&run.format.font);
             out.push_str("\\plain");
-            char_format(out, &run.format, &self.fonts, &self.colors);
+            self.char_format(out, &run.format, None);
             out.push(' ');
             for c in p.text()[offset..offset + run.len].chars() {
                 match c {
                     special::FOOTNOTE => {
-                        out.push_str("{\\super\\chftn}");
-                        if let Some(note) = self.footnotes.get(*next_note) {
-                            *next_note += 1;
+                        out.push_str("\\chftn ");
+                        if let Some(note) = self.doc.footnotes.get(seen.notes) {
+                            seen.notes += 1;
                             out.push_str("{\\footnote\n");
                             // A footnote holds no footnotes.
-                            let mut none = usize::MAX;
+                            let mut none = Marks { notes: usize::MAX, ..Marks::default() };
                             self.story(out, note, style::FOOTNOTE, &mut none);
                             out.push('}');
                         }
                     }
-                    special::FOOTNOTE_NUMBER => out.push_str("{\\chftn}"),
-                    special::PAGE_NUMBER => out.push_str("{\\chpgn}"),
-                    special::DATE => out.push_str("{\\chdate}"),
-                    special::TIME => out.push_str("{\\chtime}"),
+                    special::FOOTNOTE_NUMBER => out.push_str("\\chftn "),
+                    special::PAGE_NUMBER => out.push_str("\\chpgn "),
+                    special::DATE => out.push_str("\\chdate "),
+                    special::TIME => out.push_str("\\chtime "),
                     special::GRAPHIC => run.graphic.iter().for_each(|g| picture(out, g)),
-                    // Header and footer changes and unknown fields have no RTF form here.
+                    // The section has said it, or it is an unknown field, which has no RTF form.
                     c if ('\u{e000}'..='\u{e0ff}').contains(&c) => {}
-                    c => out.push_str(&escape(c.encode_utf8(&mut [0; 4]))),
+                    c => out.push_str(&escape(c.encode_utf8(&mut [0; 4]), signs)),
                 }
             }
             offset += run.len;
+        }
+        // The mark's own format, which the next paragraph's text may go on with.
+        if let Some(mark) = &p.mark
+            && p.runs().last().is_none_or(|r| r.format != *mark)
+        {
+            out.push_str("\\plain");
+            self.char_format(out, mark, None);
         }
     }
 
     /// Writes a table with its left edge at `left`, a row for each height at which a cell
     /// starts. A cell that is higher than its row goes on in the next one. WriteNow writes its
     /// cells as paragraphs with fields between them, which no program reads as a table (X1).
-    fn table(&self, out: &mut String, table: &Table, left: Twips, next_note: &mut usize) {
+    fn table(&self, out: &mut String, table: &Table, left: Twips, seen: &mut Marks) {
         let tops: BTreeSet<i16> = table.cells.iter().map(|c| c.rect.top).collect();
         let tops: Vec<i16> = tops.into_iter().collect();
         let points = |n: i16| Twips::points(i32::from(n));
@@ -199,7 +363,8 @@ impl<'a> Writer<'a> {
                 if cell.rect.top == top {
                     for (i, p) in cell.story.paragraphs.iter().enumerate() {
                         out.push_str(if i == 0 { "\\pard\\intbl" } else { "\\par\n\\pard\\intbl" });
-                        self.paragraph(out, p, style::TABLE, Twips(0), next_note);
+                        let width = crate::table::text_width(cell);
+                        self.paragraph(out, p, style::TABLE, Some(width), seen);
                     }
                 } else {
                     out.push_str("\\pard\\intbl");
@@ -209,18 +374,81 @@ impl<'a> Writer<'a> {
             out.push_str("\\row\n");
         }
     }
+
+    /// The words for a format after `\plain`, or for the attributes a character style sets.
+    fn char_format(&self, out: &mut String, f: &CharFormat, sets: Option<u32>) {
+        let set = |bit: u32| sets.is_none_or(|sets| sets & bit == bit);
+        if f.style != 0 {
+            write!(out, "\\cs{}", f.style).unwrap();
+        }
+        if set(affects::FONT) {
+            let font = self.fonts.iter().position(|n| *n == f.font).unwrap_or(0);
+            write!(out, "\\f{font}").unwrap();
+        }
+        if set(affects::SIZE) {
+            write!(out, "\\fs{}", u32::from(f.size) * 2).unwrap();
+        }
+        if set(affects::STYLE) {
+            let flags = [
+                (f.bold, "\\b"),
+                (f.italic, "\\i"),
+                (f.outline, "\\outl"),
+                (f.shadow, "\\shad"),
+                (f.strike, "\\strike"),
+                (f.condense, "\\expnd-4"),
+                (f.extend, "\\expnd4"),
+            ];
+            flags.iter().filter(|(on, _)| *on).for_each(|(_, word)| out.push_str(word));
+            if sets.is_some() && !flags.iter().any(|(on, _)| *on) && f.underline == Underline::None {
+                // A style that makes text plain.
+                out.push_str("\\b0\\i0\\ulnone");
+            }
+            out.push_str(match f.underline {
+                Underline::None => "",
+                Underline::Single => "\\ul",
+                Underline::Double => "\\uldb",
+                Underline::Thick => "\\ulth",
+                Underline::Dotted => "\\uld",
+                Underline::Dashed => "\\uldash",
+                // RTF has no gray or charcoal underline; these are the nearest kinds.
+                Underline::Gray => "\\ul",
+                Underline::Charcoal => "\\ulth",
+            });
+        }
+        if set(affects::SUPER_SUB) {
+            match f.vertical {
+                VerticalPosition::Normal if sets.is_none() => {}
+                VerticalPosition::Normal => out.push_str("\\up0"),
+                VerticalPosition::Superscript(n) => write!(out, "\\up{}", 2 * u16::from(n)).unwrap(),
+                VerticalPosition::Subscript(n) => write!(out, "\\dn{}", 2 * u16::from(n)).unwrap(),
+            }
+        }
+        if set(affects::COLOR) && (f.color != Rgb::BLACK || sets.is_some()) {
+            let index = self.colors.iter().position(|c| *c == f.color).unwrap_or(0);
+            write!(out, "\\cf{index}").unwrap();
+        }
+    }
 }
 
-/// A cell's line of the Borders dialog's styles.
+/// A cell's line of the Borders dialog's styles, also as a line inside the table keeps them.
 fn border(style: u8) -> Option<&'static str> {
-    Some(match style {
+    Some(match style & 0x7f {
         line::NONE => return None,
-        line::HAIRLINE => "\\brdrs\\brdrw5",
+        _ if line::is_hairline(style) => "\\brdrs\\brdrw5",
         line::THICK => "\\brdrs\\brdrw40",
-        line::DOUBLE => "\\brdrdb\\brdrw20",
-        line::DOTTED => "\\brdrdot\\brdrw20",
+        // Half of one is what each cell has of a double line between them.
+        line::DOUBLE | 0x02 => "\\brdrdb\\brdrw20",
+        _ if line::is_dotted(style) => "\\brdrdot\\brdrw20",
         _ => "\\brdrs\\brdrw20",
     })
+}
+
+fn break_word(kind: Break) -> &'static str {
+    match kind {
+        Break::None => "",
+        Break::Page => "\\page\n",
+        Break::Column => "\\column\n",
+    }
 }
 
 /// Writes a picture as the QuickDraw picture it is, scaled and cropped as it shows.
@@ -255,7 +483,8 @@ fn picture(out: &mut String, graphic: &Graphic) {
     out.push('}');
 }
 
-fn paragraph_format(out: &mut String, f: &ParaFormat, origin: Twips) {
+/// `leaders` fill the room before the tab stops at these places.
+fn paragraph_format(out: &mut String, f: &ParaFormat, origin: Twips, leaders: &[(Twips, char)]) {
     let li = f.left_margin - origin;
     let fi = f.first_line - f.left_margin;
     let ri = f.right_margin - origin;
@@ -278,65 +507,44 @@ fn paragraph_format(out: &mut String, f: &ParaFormat, origin: Twips) {
             TabKind::Right => "\\tqr",
             TabKind::Decimal => "\\tqdec",
         });
+        let leader = leaders.iter().find(|(stop, _)| *stop == tab.position);
+        out.push_str(match leader.map(|(_, c)| c) {
+            None => "",
+            Some('-' | '–' | '—') => "\\tlhyph",
+            Some('_') => "\\tlul",
+            Some('=') => "\\tleq",
+            Some('·' | '•') => "\\tlmdot",
+            Some(_) => "\\tldot",
+        });
         write!(out, "\\tx{}", (tab.position - origin).0).unwrap();
     }
 }
 
-fn char_format(out: &mut String, f: &CharFormat, fonts: &[&str], colors: &[Rgb]) {
-    let font = fonts.iter().position(|n| *n == f.font).unwrap_or(0);
-    write!(out, "\\f{font}\\fs{}", u32::from(f.size) * 2).unwrap();
-    let flags = [
-        (f.bold, "\\b"),
-        (f.italic, "\\i"),
-        (f.outline, "\\outl"),
-        (f.shadow, "\\shad"),
-        (f.strike, "\\strike"),
-        (f.condense, "\\expnd-4"),
-        (f.extend, "\\expnd4"),
-    ];
-    for (on, word) in flags {
-        if on {
-            out.push_str(word);
-        }
-    }
-    out.push_str(match f.underline {
-        Underline::None => "",
-        Underline::Single => "\\ul",
-        Underline::Double => "\\uldb",
-        Underline::Thick => "\\ulth",
-        Underline::Dotted => "\\uld",
-        Underline::Dashed => "\\uldash",
-        // RTF has no gray or charcoal underline; these are the nearest kinds.
-        Underline::Gray => "\\ul",
-        Underline::Charcoal => "\\ulth",
-    });
-    match f.vertical {
-        VerticalPosition::Normal => {}
-        VerticalPosition::Superscript(n) => out.push_str(&format!("\\up{}", 2 * u16::from(n))),
-        VerticalPosition::Subscript(n) => out.push_str(&format!("\\dn{}", 2 * u16::from(n))),
-    }
-    if f.color != Rgb::BLACK {
-        let index = colors.iter().position(|c| *c == f.color).unwrap_or(0);
-        write!(out, "\\cf{index}").unwrap();
-    }
-}
-
-/// Escapes RTF's special characters; characters outside ASCII become `\uN?`.
-fn escape(s: &str) -> String {
+/// Escapes RTF's special characters. Characters outside ASCII become `\uN` and, for programs that do not
+/// know that word, such as WriteNow, the code in the file's set of characters, Mac OS Roman, or a
+/// question mark. In a font of signs only the code tells which sign it is.
+fn escape(s: &str, signs: bool) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
-        match c {
-            '\\' | '{' | '}' => {
+        let code = mac_roman::encode_char(c);
+        match (c, code) {
+            ('\\' | '{' | '}', _) => {
                 out.push('\\');
                 out.push(c);
             }
-            '\t' => out.push_str("\\tab "),
-            '\u{ad}' => out.push_str("\\-"),
-            c if c.is_ascii() && !c.is_ascii_control() => out.push(c),
-            c => {
+            ('\t', _) => out.push_str("\\tab "),
+            ('\u{ad}', _) => out.push_str("\\-"),
+            ('\u{a0}', _) => out.push_str("\\~"),
+            (c, _) if c.is_ascii() && !c.is_ascii_control() => out.push(c),
+            (_, Some(code)) if signs => write!(out, "\\'{code:02x}").unwrap(),
+            (c, code) => {
                 let mut units = [0u16; 2];
                 for unit in c.encode_utf16(&mut units) {
-                    write!(out, "\\u{}?", *unit as i16).unwrap();
+                    write!(out, "\\u{}", *unit as i16).unwrap();
+                    match code {
+                        Some(code) => write!(out, "\\'{code:02x}").unwrap(),
+                        None => out.push('?'),
+                    }
                 }
             }
         }
@@ -349,6 +557,14 @@ mod tests {
     use super::*;
     use crate::document::Position;
 
+    struct Mono;
+
+    impl Metrics for Mono {
+        fn advance(&self, _: &CharFormat, _: char) -> f64 {
+            7.0
+        }
+    }
+
     #[test]
     fn a_bold_word() {
         let mut d = Document::default();
@@ -356,7 +572,7 @@ mod tests {
         let mut at = d.body.insert(Position::new(0, 0), "Alpha ", &plain);
         at = d.body.insert(at, "bravo", &CharFormat { bold: true, ..plain.clone() });
         d.body.insert(at, " charlie.", &plain);
-        let rtf = to_rtf(&d);
+        let rtf = to_rtf(&d, &Mono);
         assert!(rtf.starts_with("{\\rtf1\\mac"));
         assert!(rtf.contains("{\\f0\\fnil Geneva;}"));
         assert!(rtf.contains("\\pard\\s1\\li0\\fi0\\ri0\\ql\\sl320\\tx720\\tx1440\\tx7200"), "{rtf}");
@@ -370,8 +586,10 @@ mod tests {
 
     #[test]
     fn escapes() {
-        assert_eq!(escape("a{b}\\c\td"), "a\\{b\\}\\\\c\\tab d");
-        assert_eq!(escape("café “q”"), "caf\\u233? \\u8220?q\\u8221?");
-        assert_eq!(escape("bra\u{ad}vo"), "bra\\-vo");
+        let plain = |s| escape(s, false);
+        assert_eq!(plain("a{b}\\c\td"), "a\\{b\\}\\\\c\\tab d");
+        assert_eq!(plain("café “q”"), "caf\\u233\\'8e \\u8220\\'d2q\\u8221\\'d3");
+        assert_eq!(plain("bra\u{ad}vo я"), "bra\\-vo \\u1103?");
+        assert_eq!(escape("a≠", true), "a\\'ad");
     }
 }

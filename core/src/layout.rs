@@ -329,6 +329,24 @@ impl Frame {
     }
 }
 
+/// Where each tab of a paragraph is in its text and which tab stop it goes to, on paper `paper` wide;
+/// None for one that takes the rest of its line.
+pub fn stops(p: &Paragraph, metrics: &dyn Metrics, paper: Twips) -> Vec<(usize, Option<Twips>)> {
+    let frame = Frame::new(&p.format, paper);
+    let mut out = Vec::new();
+    for line in lay_out(p, metrics, &frame) {
+        let first = line.range.start == 0;
+        let mut edges = line.edges.iter();
+        for (i, _) in p.text()[line.range.clone()].match_indices('\t') {
+            let at = line.range.start + i;
+            let x = edges.find(|(e, _)| *e == at).map(|(_, x)| *x);
+            let stop = x.and_then(|x| frame.next_stop(x, first)).map(|(stop, _)| stop);
+            out.push((at, stop.map(|stop| Twips((stop * 20.0).round() as i32))));
+        }
+    }
+    out
+}
+
 /// One laid-out line: its byte range in the paragraph's text and, for each character edge in
 /// it from `range.start` to `range.end`, the byte offset and the horizontal position in pixels
 /// from the paper's left edge.

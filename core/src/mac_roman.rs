@@ -123,6 +123,14 @@ pub fn shown_in(font: &str, c: char) -> char {
     sign.copied().filter(|&sign| sign != '\0').unwrap_or(c)
 }
 
+/// The font that shows a sign Mac OS Roman lacks, and the character that stands for it there.
+pub fn sign(c: char) -> Option<(&'static str, char)> {
+    [("Symbol", &SYMBOL), ("Zapf Dingbats", &DINGBATS)].into_iter().find_map(|(font, signs)| {
+        let at = signs.iter().position(|&s| s == c && s != '\0')?;
+        Some((font, decode_byte(0x20 + at as u8)))
+    })
+}
+
 /// Encodes a string, replacing characters Mac OS Roman lacks with '?'.
 pub fn encode(s: &str) -> Vec<u8> {
     s.chars().map(|c| encode_char(c).unwrap_or(b'?')).collect()
@@ -155,5 +163,9 @@ mod tests {
         // What Mac OS Roman lacks and codes without a sign stay, and so does every other font.
         assert_eq!(shown("Symbol", "→\t\u{1}ÄŁ"), "→\t\u{1}ÄŁ");
         assert_eq!(shown("Geneva", "Symbol"), "Symbol");
+        assert_eq!(
+            ["α", "→", "✔", "Ж", "\0"].map(|s| sign(s.chars().next().unwrap())),
+            [Some(("Symbol", 'a')), Some(("Symbol", 'Æ')), Some(("Zapf Dingbats", '4')), None, None]
+        );
     }
 }

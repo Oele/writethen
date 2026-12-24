@@ -34,6 +34,19 @@ impl Clip {
     }
 }
 
+/// Everything in a document's main text as a clip.
+fn clip_of(doc: Document, flags: u8) -> Clip {
+    let attached = doc.attached(Marks::default(), doc.body.marks());
+    Clip {
+        story: doc.body,
+        attached,
+        cells: flags & CELLS != 0,
+        words: flags & WORDS != 0,
+        own: style::BODY,
+        source: Source::Document(doc.styles),
+    }
+}
+
 impl<M: Metrics> Session<M> {
     /// What was copied or cut, as a document with this one's styles.
     fn clip_document(&self, clip: &Clip) -> Document {
@@ -75,7 +88,7 @@ impl<M: Metrics> Session<M> {
 
     /// The clipboard as RTF.
     pub fn clipboard_rtf(&self) -> Option<String> {
-        self.clipboard.as_ref().map(|clip| rtf::to_rtf(&self.clip_document(clip)))
+        self.clipboard.as_ref().map(|clip| rtf::to_rtf(&self.clip_document(clip), &self.metrics))
     }
 
     /// The clipboard as text, a line for each paragraph; a table's cells each have their own.
@@ -95,17 +108,21 @@ impl<M: Metrics> Session<M> {
     pub fn set_clipboard(&mut self, bytes: &[u8]) -> bool {
         let Some((&flags, bytes)) = bytes.split_first() else { return false };
         let Ok(doc) = wn::read(bytes) else { return false };
-        let marks = doc.body.marks();
-        let attached = doc.attached(Marks::default(), marks);
-        self.clipboard = Some(Clip {
-            story: doc.body,
-            attached,
-            cells: flags & CELLS != 0,
-            words: flags & WORDS != 0,
-            own: style::BODY,
-            source: Source::Document(doc.styles),
-        });
+        self.clipboard = Some(clip_of(doc, flags));
         true
+    }
+
+    /// Puts another program's text with its formats on the clipboard, as `rtf_read::read_clipping` gave it.
+    /// `ended` says that its last paragraph was copied whole: what follows where it is pasted starts a new
+    /// one. RTF does not tell, for some programs always end the paragraph; the same text without formats
+    /// does.
+    pub fn set_clipboard_document(&mut self, mut doc: Document, ended: bool) {
+        if ended && let Some(last) = doc.body.paragraphs.last_mut() {
+            last.end_with_mark();
+            let (chars, format) = (last.format_at(last.text().len()).clone(), last.format.clone());
+            doc.body.paragraphs.push(Paragraph::new("", chars, format));
+        }
+        self.clipboard = Some(clip_of(doc, 0));
     }
 
     /// Puts another program's text on the clipboard, with any kind of line ends.

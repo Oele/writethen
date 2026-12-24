@@ -1,9 +1,10 @@
-//! Prints what WriteThen reads from WriteNow files: each paragraph's ruler and runs, and the
-//! main text's block heights. For looking at experiment results; `cargo run --example wndump
-//! FILE...`.
+//! Prints what WriteThen reads from WriteNow files and, with the lab's metrics, from RTF: each
+//! paragraph's ruler and runs, and the main text's block heights. For looking at experiment results;
+//! `cargo run --example wndump FILE...`.
 
 use writethen_core::document::Break;
-use writethen_core::{style::StyleSheet, wn, wn2};
+use writethen_core::layout::ScreenMetrics;
+use writethen_core::{rtf_read, style::StyleSheet, wn, wn2};
 
 fn main() {
     for path in std::env::args().skip(1) {
@@ -18,7 +19,14 @@ fn main() {
         if let Ok(h) = wn::main_text_heights(&data) {
             println!("   block heights {h:?}");
         }
-        let doc = match wn2::read_any(&data) {
+        let read = if rtf_read::is_rtf(&data) {
+            let lab = std::env::var("WRITETHEN_LAB").expect("WRITETHEN_LAB");
+            let metrics = std::fs::read_to_string(format!("{lab}/metrics.txt")).expect("metrics.txt in it");
+            rtf_read::read(&data, &[], &ScreenMetrics::parse(&metrics)).ok_or("no RTF".to_owned())
+        } else {
+            wn2::read_any(&data).map_err(|e| format!("{e:?}"))
+        };
+        let doc = match read {
             Ok(d) => d,
             Err(e) => {
                 println!("   cannot parse: {e:?}");
@@ -32,8 +40,15 @@ fn main() {
             let s = doc.styles.get(n).expect("a style");
             let (c, base) = (&s.chars, s.based_on);
             println!("   style {n} {:?} {:?} based on {base}: {} {}", s.name, s.kind, c.font, c.size);
+            if doc.styles.get(n).map(|s| (&s.chars, &s.para)) != new.get(n).map(|s| (&s.chars, &s.para)) {
+                println!(
+                    "      {c:?}\n      {:?} next {} sets {:x} {:x}",
+                    s.para, s.next, s.char_sets, s.para_sets
+                );
+            }
         }
         println!("   paper {:?}", doc.paper);
+        println!("   {:?} pages {:?} {:?}", doc.numbering, doc.header_pages, doc.footer_pages);
         for (kind, stories) in
             [("header", &doc.headers), ("footer", &doc.footers), ("footnote", &doc.footnotes)]
         {

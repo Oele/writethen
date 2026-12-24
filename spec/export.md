@@ -54,8 +54,19 @@ The same, with a carriage return after every line as well. A line keeps the spac
 - A table is not kept as one: its cells come as paragraphs of their own, with stray `\chdate`, `\time` and `\chpgn` codes before them.
 - A horizontal line is a picture, `\pict\macpict`.
 - A tab with a leader is a plain `\tab` (LD1 asRtf, once).
+- `\deftab31680` says that there are no tab stops but the paragraph's own.
 
-WriteThen writes the same text. The core gives it as Unicode with line feeds, for the shell to save as UTF-8, since nothing today expects Mac OS Roman. Its RTF differs on purpose where WriteNow loses something: tables are written as RTF tables, with their widths, borders, merged cells and fills.
+WriteThen writes the same text. The core gives it as Unicode with line feeds, for the shell to save as UTF-8, since nothing today expects Mac OS Roman.
+
+Its RTF (`core/src/rtf.rs`) is written for the programs of today, and so that WriteThen reads back what it wrote ([import.md](import.md)). It differs on purpose where WriteNow loses something:
+
+- Tables are RTF tables, with their widths, borders, merged cells and fills.
+- Letters are `\ansi` with `\uN` for what that lacks.
+- The styles are in the style sheet with their formats, what they are based on and which comes next, the character styles among them.
+- A leader is in the tab stop that the tab goes to: RTF has it there, WriteNow in the tab.
+- Text in Symbol and Zapf Dingbats is in fonts with `\fcharset2`, with the codes of Mac OS Roman, as Word writes such text. LibreOffice takes it for the same signs as Word's own way (compared once, both turned into its own format).
+- The top and bottom margins say how high the header and the footer are, and each header and footer starts a section where its marker is.
+- `{\*\generator WriteThen;}` tells the reader that the file is WriteThen's own.
 
 ## Open questions
 

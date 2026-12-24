@@ -1,8 +1,18 @@
-//! Converts a WriteNow document to RTF, or with --text to plain text (paragraphs on lines).
+//! Converts a WriteNow document to RTF, or with --text to plain text (paragraphs on lines). An RTF file is
+//! read and written anew.
 //!
 //!     cargo run --example wn2rtf -- [--text] FILE.wn
 
 use std::process::ExitCode;
+
+/// Enough to tell which tab stop a tab goes to, most of the time.
+struct EvenWidths;
+
+impl writethen_core::layout::Metrics for EvenWidths {
+    fn advance(&self, format: &writethen_core::format::CharFormat, _: char) -> f64 {
+        f64::from(format.size) / 2.0
+    }
+}
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -18,7 +28,11 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match writethen_core::wn2::read_any(&data) {
+    let read = match writethen_core::rtf_read::read(&data, &[], &EvenWidths) {
+        Some(doc) => Ok(doc),
+        None => writethen_core::wn2::read_any(&data),
+    };
+    match read {
         Ok(doc) if text => {
             for p in &doc.body.paragraphs {
                 println!("{}", p.text());
@@ -26,7 +40,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(doc) => {
-            print!("{}", writethen_core::rtf::to_rtf(&doc));
+            print!("{}", writethen_core::rtf::to_rtf(&doc, &EvenWidths));
             ExitCode::SUCCESS
         }
         Err(e) => {

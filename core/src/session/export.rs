@@ -41,7 +41,7 @@ impl<M: Metrics> Session<M> {
 
     /// The document as RTF.
     pub fn export_rtf(&self) -> String {
-        rtf::to_rtf(&self.document())
+        rtf::to_rtf(&self.document(), &self.metrics)
     }
 }
 

@@ -108,6 +108,18 @@ impl Graphic {
         record
     }
 
+    /// The same picture with this many points cut off at its top, left, bottom and right; what is left
+    /// stands on the baseline.
+    pub fn cropped(mut self, [top, left, bottom, right]: [i32; 4]) -> Graphic {
+        let [_, _, _, width] = self.rect(PICTURE).map(i32::from);
+        let height = -i32::from(self.rect(PICTURE)[0]);
+        // At least a point shows.
+        let (shown, wide) = ((height - top - bottom).max(1), (width - left - right).max(1));
+        self.set_rect(FRAME, [-shown, 0, 0, wide]);
+        self.set_rect(PICTURE, [-shown - top, -left, height - shown - top, width - left]);
+        self
+    }
+
     pub fn pict(&self) -> &[u8] {
         &self.pict
     }

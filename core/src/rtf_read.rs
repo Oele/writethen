@@ -1,0 +1,2069 @@
+//! Reading RTF, as WriteNow writes it and as the programs of today do (spec/import.md; RT2, RT3).
+//!
+//! What a document cannot hold is left out without an error, and damaged files are read as far as
+//! they go. Everything read is bounded by the file's own size, but for paragraphs, of which there
+//! are at most [`MOST_PARAGRAPHS`].
+
+mod sheet;
+mod tables;
+mod tokens;
+
+use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use crate::code_page;
+use crate::document::{Break, Document, Numbering, Pages, Paper, Paragraph, Position, Story, special};
+use crate::format::{
+    Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Tab, TabKind, Underline, VerticalPosition,
+};
+use crate::graphic::Graphic;
+use crate::layout::{self, Metrics};
+use crate::mac_roman;
+use crate::style;
+use crate::table::line;
+use crate::units::Twips;
+use sheet::Entry;
+use tables::{CellDef, Row, RowDef};
+use tokens::{Token, Tokens};
+
+/// Groups within groups beyond this many go on with the formats of the last one.
+const DEEPEST: usize = 256;
+/// What comes after this many paragraphs is left out.
+const MOST_PARAGRAPHS: usize = 400_000;
+/// Default tab stops this far apart are none: WriteNow writes so.
+const NO_TABS: i32 = 31_680;
+/// Nothing is farther from anything, in twips: 44 inches.
+const FAR: i32 = 63_360;
+/// Tab stops in one paragraph.
+const MOST_TABS: usize = 64;
+/// From the top of a header's or a footer's room to the text: the main text's first line starts this
+/// much below the header (P1: 80 points from the paper's top with a header of 65).
+const BELOW_BAND: i32 = 300;
+/// The two fonts of signs that WriteNow's documents have, as numbers no font of a file has.
+const SYMBOL: i32 = -1;
+const DINGBATS: i32 = -2;
+/// The names LibreOffice and its relatives go by.
+const LIBRE_OFFICE: [&[u8]; 4] = [b"LibreOffice", b"OpenOffice", b"Collabora", b"NeoOffice"];
+/// The distance between the lines WriteNow puts around a header's and a footer's text (RT2 bands).
+const BLANK: Twips = Twips::points(16);
+
+/// A picture a shell has decoded: four bytes a pixel, row by row from the top.
+pub struct Image {
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Vec<u8>,
+}
+
+/// Whether a file is RTF, by how it begins.
+pub fn is_rtf(data: &[u8]) -> bool {
+    let data = data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(data);
+    data.trim_ascii_start().starts_with(b"{\\rtf")
+}
+
+/// The PNG and JPEG files in an RTF file, in the order in which [`read`] takes them decoded.
+pub fn images(data: &[u8]) -> Vec<Vec<u8>> {
+    let mut reader = Reader::new(data, &[], &NoMetrics);
+    reader.reads = Reads::Images;
+    reader.run();
+    reader.found
+}
+
+/// Reads an RTF file; None if it is none. `images` are the pictures of [`images`], decoded; those
+/// that are missing are left out.
+pub fn read(data: &[u8], images: &[Option<Image>], metrics: &dyn Metrics) -> Option<Document> {
+    is_rtf(data).then(|| {
+        let mut reader = Reader::new(data, images, metrics);
+        reader.run();
+        reader.document()
+    })
+}
+
+/// Reads RTF from another program's clipboard: with the styles of a new document, so that what the
+/// text looks like counts as set by hand and stays wherever it is pasted.
+pub fn read_clipping(data: &[u8], images: &[Option<Image>], metrics: &dyn Metrics) -> Option<Document> {
+    is_rtf(data).then(|| {
+        let mut reader = Reader::new(data, images, metrics);
+        reader.reads = Reads::Clipping;
+        reader.run();
+        reader.document()
+    })
+}
+
+/// For [`images`], which lays nothing out.
+struct NoMetrics;
+
+impl Metrics for NoMetrics {
+    fn advance(&self, _: &CharFormat, _: char) -> f64 {
+        0.0
+    }
+}
+
+/// What a file is read for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reads {
+    Document,
+    Clipping,
+    /// The pictures alone, which go into `found`.
+    Images,
+}
+
+/// How characters look, in RTF's terms.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct Chars {
+    font: i32,
+    /// In half points.
+    size: i32,
+    bold: bool,
+    italic: bool,
+    outline: bool,
+    shadow: bool,
+    strike: bool,
+    hidden: bool,
+    capitals: bool,
+    small_capitals: bool,
+    underline: Underline,
+    /// Space between letters, in twips.
+    expand: i32,
+    color: i32,
+    /// How far up, in half points; down if negative.
+    up: i32,
+    /// 1 for superscript, -1 for subscript.
+    script: i8,
+    style: Option<i32>,
+}
+
+/// A paragraph's ruler, in RTF's terms.
+#[derive(Clone, Debug, PartialEq)]
+struct Para {
+    left: i32,
+    first: i32,
+    right: i32,
+    alignment: Alignment,
+    spacing: i32,
+    /// The spacing is a multiple of a line's height, 240 being one.
+    multiple: bool,
+    tabs: Rc<Vec<Stop>>,
+    /// The next tab stop.
+    tab: Stop,
+    style: Option<i32>,
+    keep: bool,
+    keep_next: bool,
+    new_page: bool,
+    in_table: bool,
+}
+
+impl Default for Para {
+    fn default() -> Para {
+        Para {
+            left: 0,
+            first: 0,
+            right: 0,
+            alignment: Alignment::Left,
+            spacing: 0,
+            multiple: false,
+            tabs: Rc::default(),
+            tab: Stop::default(),
+            style: None,
+            keep: false,
+            keep_next: false,
+            new_page: false,
+            in_table: false,
+        }
+    }
+}
+
+/// A tab stop, and what fills the room before it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Stop {
+    at: i32,
+    kind: TabKind,
+    leader: Option<char>,
+}
+
+/// Where a group's text goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Dest {
+    Text,
+    Skip,
+    Fonts,
+    Colors,
+    /// The style sheet, and a style in it.
+    Styles,
+    Style,
+    Picture,
+    /// A drawn object, of which only a picture is read, and the name of one of its properties.
+    Shape,
+    ShapeName,
+    /// What a field is to show, and what it showed last.
+    Instruction,
+    Result,
+    /// Text for old programs, with the same in Unicode in it.
+    Upr,
+}
+
+/// What ends with a group.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ends {
+    Nothing,
+    Picture,
+    Field,
+    Instruction,
+    Note,
+    Band { footer: bool, pages: Pages, first: bool },
+}
+
+#[derive(Clone, Debug)]
+struct State {
+    dest: Dest,
+    ends: Ends,
+    chars: Chars,
+    para: Para,
+    /// How many characters stand after a `\u` for programs without Unicode.
+    fallback: usize,
+}
+
+/// A font of the font table.
+#[derive(Clone, Debug, Default)]
+struct Font {
+    name: String,
+    /// Bold and italic as part of the font's name.
+    bold: bool,
+    italic: bool,
+    /// Its codes stand for signs: `\fcharset2`.
+    signs: bool,
+    page: Option<i32>,
+}
+
+/// A stretch of text in one format, or a picture.
+struct Piece {
+    text: String,
+    chars: Chars,
+    graphic: Option<Arc<Graphic>>,
+}
+
+/// A paragraph that is read, with what only counts together with its neighbours.
+struct Done {
+    paragraph: Paragraph,
+    keep: bool,
+    keep_next: bool,
+}
+
+/// A story while it is read.
+#[derive(Default)]
+struct Builder {
+    done: Vec<Done>,
+    /// The paragraph being read.
+    pieces: Vec<Piece>,
+    break_before: Break,
+    /// It goes on after a line break: its first line starts where the others do.
+    goes_on: bool,
+    /// The table rows before it, the cells of the row being read, and the paragraphs of the cell.
+    rows: Vec<Row>,
+    cells: Vec<Story>,
+    cell: Vec<Paragraph>,
+}
+
+/// A picture while it is read.
+#[derive(Default)]
+struct Picture {
+    data: Vec<u8>,
+    /// The first of two digits.
+    digit: Option<u8>,
+    kind: PictureKind,
+    size: [i32; 2],
+    goal: [i32; 2],
+    scale: [Option<i32>; 2],
+    /// At the top, left, bottom and right, in twips.
+    crop: [i32; 4],
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum PictureKind {
+    /// QuickDraw's.
+    Pict,
+    /// PNG or JPEG.
+    Image,
+    #[default]
+    Unknown,
+}
+
+/// A header or footer that applies from its marker on; those of a title page's section but its own
+/// from the second page on.
+struct Band {
+    footer: bool,
+    pages: Pages,
+    story: Story,
+}
+
+/// A section's page, in twips.
+#[derive(Clone, Copy, Debug)]
+struct Section {
+    size: [i32; 2],
+    left: i32,
+    right: i32,
+    gutter: i32,
+    top: Option<i32>,
+    bottom: Option<i32>,
+    /// From the paper's edge to the header and the footer.
+    header: i32,
+    footer: i32,
+    columns: i32,
+    gap: i32,
+    title_page: bool,
+    starts: Break,
+    first_page: i32,
+}
+
+impl Default for Section {
+    fn default() -> Section {
+        Section {
+            size: [12240, 15840],
+            left: 1800,
+            right: 1800,
+            gutter: 0,
+            top: None,
+            bottom: None,
+            header: 720,
+            footer: 720,
+            columns: 1,
+            // What WriteNow takes when nothing is said (RT2 page).
+            gap: 360,
+            title_page: false,
+            starts: Break::Page,
+            first_page: 1,
+        }
+    }
+}
+
+/// Which edge a line's words are about: one of a cell's (top, right, bottom, left) or of the row's,
+/// after which come the level and the upright lines between its cells.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Edge {
+    None,
+    Cell(usize),
+    Row(usize),
+}
+
+struct Reader<'a> {
+    tokens: Tokens<'a>,
+    images: &'a [Option<Image>],
+    metrics: &'a dyn Metrics,
+    reads: Reads,
+    found: Vec<Vec<u8>>,
+    /// How many images there have been.
+    seen: usize,
+    state: State,
+    stack: Vec<State>,
+    /// Open groups beyond the deepest.
+    over: usize,
+    /// The last thing read was `\*`: a destination that may be skipped.
+    starred: bool,
+    /// Characters still to skip after a `\u`, and the first half of one of two units.
+    skip: usize,
+    half: Option<u16>,
+    /// The first byte of a character of two, in a set that is not known.
+    pair: bool,
+    page: i32,
+    /// LibreOffice leaves out of the text what its style says.
+    inherits: bool,
+    /// WriteThen wrote it.
+    ours: bool,
+    default_font: i32,
+    default_tab: i32,
+    facing: bool,
+    /// On even pages the margins change places.
+    mirrored: bool,
+    first_note: i32,
+    /// The document's section settings, the present section's and the first one's.
+    document: Section,
+    section: Section,
+    first_section: Option<Section>,
+    new_section: bool,
+    fonts: BTreeMap<i32, Font>,
+    font: Option<i32>,
+    name: String,
+    colors: Vec<Option<Rgb>>,
+    color: [Option<i32>; 3],
+    entries: Vec<Entry<'a>>,
+    /// The document's numbers of the file's styles, of characters or not, and their places in
+    /// `entries`; and the next free number.
+    numbers: HashMap<(bool, i32), (u8, usize)>,
+    next_number: u8,
+    /// The body, and a header, footer or footnote on top of it.
+    stories: Vec<Builder>,
+    paragraphs: usize,
+    notes: Vec<Story>,
+    bands: Vec<Band>,
+    /// How many bands apply from the start of the next text.
+    waiting: Vec<bool>,
+    later: Vec<Band>,
+    /// The format of the last `\chftn` in the text.
+    reference: Option<Chars>,
+    fields: Vec<Option<char>>,
+    instruction: String,
+    shape_name: String,
+    picture: Option<Picture>,
+    row: RowDef,
+    cell: CellDef,
+    edge: Edge,
+    formats: HashMap<Chars, CharFormat>,
+}
+
+impl<'a> Reader<'a> {
+    fn new(data: &'a [u8], images: &'a [Option<Image>], metrics: &'a dyn Metrics) -> Reader<'a> {
+        let chars = plain(0);
+        let generator = tokens::generator(data);
+        Reader {
+            tokens: Tokens::new(data),
+            images,
+            metrics,
+            reads: Reads::Document,
+            found: Vec::new(),
+            seen: 0,
+            state: State { dest: Dest::Text, ends: Ends::Nothing, chars, para: Para::default(), fallback: 1 },
+            stack: Vec::new(),
+            over: 0,
+            starred: false,
+            skip: 0,
+            half: None,
+            pair: false,
+            page: 1252,
+            inherits: LIBRE_OFFICE.iter().any(|name| generator.starts_with(name)),
+            ours: generator.starts_with(b"WriteThen"),
+            default_font: 0,
+            default_tab: 720,
+            facing: false,
+            mirrored: false,
+            first_note: 1,
+            document: Section::default(),
+            section: Section::default(),
+            first_section: None,
+            new_section: false,
+            fonts: BTreeMap::new(),
+            font: None,
+            name: String::new(),
+            colors: Vec::new(),
+            color: [None; 3],
+            entries: Vec::new(),
+            numbers: HashMap::new(),
+            next_number: style::TABLE + 1,
+            stories: vec![Builder::default()],
+            paragraphs: 0,
+            notes: Vec::new(),
+            bands: Vec::new(),
+            waiting: Vec::new(),
+            later: Vec::new(),
+            reference: None,
+            fields: Vec::new(),
+            instruction: String::new(),
+            shape_name: String::new(),
+            picture: None,
+            row: RowDef::default(),
+            cell: CellDef::default(),
+            edge: Edge::None,
+            formats: HashMap::new(),
+        }
+    }
+
+    fn run(&mut self) {
+        while let Some(token) = self.tokens.next() {
+            if self.skip > 0 && !matches!(token, Token::Open | Token::Close) {
+                self.skip -= 1;
+                continue;
+            }
+            let starred = std::mem::take(&mut self.starred);
+            match token {
+                Token::Open => self.open(),
+                Token::Close => {
+                    if !self.close() {
+                        break;
+                    }
+                }
+                Token::Word(word, n) => self.word(word, n, starred),
+                Token::Symbol(b) => self.symbol(b),
+                Token::Byte(b) => self.byte(b),
+                Token::Data(data) => {
+                    if let (Dest::Picture, Some(p)) = (self.state.dest, &mut self.picture) {
+                        p.data.extend_from_slice(data);
+                    }
+                }
+            }
+            if self.paragraphs > MOST_PARAGRAPHS {
+                break;
+            }
+        }
+        self.over = 0;
+        while !self.stack.is_empty() {
+            self.close();
+        }
+    }
+
+    // Groups.
+
+    fn open(&mut self) {
+        (self.skip, self.half) = (0, None);
+        if self.stack.len() >= DEEPEST {
+            self.over += 1;
+            return;
+        }
+        self.stack.push(self.state.clone());
+        self.state.ends = Ends::Nothing;
+        if self.state.dest == Dest::Styles {
+            self.state.dest = Dest::Style;
+            self.entries.push(Entry::default());
+        }
+    }
+
+    /// Ends a group. False when it was the outermost: whatever follows is no part of the document.
+    fn close(&mut self) -> bool {
+        (self.skip, self.half) = (0, None);
+        if self.over > 0 {
+            self.over -= 1;
+            return true;
+        }
+        match self.state.ends {
+            Ends::Nothing => {}
+            Ends::Picture => self.end_picture(),
+            Ends::Instruction => self.end_instruction(),
+            Ends::Field => {
+                if let Some(Some(c)) = self.fields.pop() {
+                    // There was no result to take its place.
+                    self.state.dest = Dest::Text;
+                    self.piece(c, self.state.chars);
+                }
+            }
+            Ends::Note => {
+                let story = self.end_story();
+                self.notes.push(story);
+            }
+            Ends::Band { footer, pages, first } => self.end_band(footer, pages, first),
+        }
+        if self.stack.len() == 1 && self.stories.len() == 1 {
+            // The last paragraph needs no end of its own.
+            self.end_text();
+        }
+        let Some(before) = self.stack.pop() else { return false };
+        match (self.state.dest, before.dest) {
+            (Dest::Fonts, _) => self.end_font(),
+            (Dest::Styles, dest) if dest != Dest::Styles => self.number_styles(),
+            _ => {}
+        }
+        self.state = before;
+        !self.stack.is_empty()
+    }
+
+    /// The text of a group goes somewhere else, or nowhere.
+    fn to(&mut self, dest: Dest) {
+        self.state.dest = dest;
+    }
+
+    // Characters.
+
+    fn byte(&mut self, b: u8) {
+        if self.state.dest == Dest::Skip {
+            return;
+        }
+        if let (Dest::Picture, Some(p)) = (self.state.dest, &mut self.picture) {
+            if let Some(d) = char::from(b).to_digit(16) {
+                match p.digit.take() {
+                    Some(first) => p.data.push(first << 4 | d as u8),
+                    None => p.digit = Some(d as u8),
+                }
+            }
+            return;
+        }
+        if std::mem::take(&mut self.pair) {
+            return;
+        }
+        let dest = self.state.dest;
+        if dest == Dest::Text && b > b' ' && self.signs(self.state.chars.font).is_some() {
+            return self.sign(b, self.state.chars.font);
+        }
+        let font = if dest == Dest::Fonts { self.font } else { Some(self.state.chars.font) };
+        let page = font.and_then(|n| self.fonts.get(&n)).and_then(|f| f.page).unwrap_or(self.page);
+        if code_page::begins_pair(page, b) {
+            self.pair = true;
+            return self.put(char::REPLACEMENT_CHARACTER);
+        }
+        self.put(code_page::decode(page, b));
+    }
+
+    /// Whether a font has signs for its codes, and which of a WriteNow document's fonts has the same.
+    fn signs(&self, font: i32) -> Option<i32> {
+        let font = self.fonts.get(&font)?;
+        match font.name.as_str() {
+            "Symbol" => Some(SYMBOL),
+            "Zapf Dingbats" | "ITC Zapf Dingbats" | "ZapfDingbats" => Some(DINGBATS),
+            _ if font.signs => Some(0),
+            _ => None,
+        }
+    }
+
+    /// The sign a font of signs has for a code. WriteNow's documents keep the character with that code
+    /// in Symbol and Zapf Dingbats (SY1); of other fonts' signs only some are in these too, and most
+    /// of the rest stand before the items of a list.
+    fn sign(&mut self, code: u8, font: i32) {
+        let chars = self.state.chars;
+        // Word's Unicode codes for signs are Symbol's unless the font says otherwise.
+        match self.signs(font).unwrap_or(SYMBOL) {
+            own if own < 0 => self.piece(mac_roman::decode_byte(code), Chars { font: own, ..chars }),
+            _ => self.letter(code_page::wingding(code), Chars { font: self.default_font, ..chars }),
+        }
+    }
+
+    /// A unit of UTF-16.
+    fn unit(&mut self, n: i32) {
+        self.skip = self.state.fallback;
+        let unit = n as u16;
+        let c = match (self.half.take(), unit) {
+            (_, 0xd800..=0xdbff) => {
+                self.half = Some(unit);
+                return;
+            }
+            (Some(half), 0xdc00..=0xdfff) => {
+                char::decode_utf16([half, unit]).next().and_then(Result::ok).unwrap_or('\u{fffd}')
+            }
+            _ => char::from_u32(u32::from(unit)).unwrap_or(char::REPLACEMENT_CHARACTER),
+        };
+        match c {
+            // Where Word keeps the codes of fonts of signs.
+            '\u{f020}'..='\u{f0ff}' if self.state.dest == Dest::Text => {
+                self.sign(c as u8, self.state.chars.font);
+            }
+            c => self.put(c),
+        }
+    }
+
+    fn put(&mut self, c: char) {
+        self.put_in(c, self.state.chars);
+    }
+
+    fn put_in(&mut self, c: char, chars: Chars) {
+        match self.state.dest {
+            Dest::Text => {}
+            Dest::Fonts if c == ';' => return self.end_font(),
+            Dest::Fonts => return push_some(&mut self.name, c),
+            Dest::Colors if c == ';' => return self.end_color(),
+            Dest::Style => {
+                if let Some(entry) = self.entries.last_mut().filter(|e| !e.ended) {
+                    if c == ';' {
+                        entry.ended = true;
+                    } else {
+                        push_some(&mut entry.name, c);
+                    }
+                }
+                return;
+            }
+            Dest::Instruction => return push_some(&mut self.instruction, c),
+            Dest::ShapeName => return push_some(&mut self.shape_name, c),
+            Dest::Result => {
+                // The field stands where its last result did, and looks the same.
+                if let Some(c) = self.fields.last_mut().and_then(Option::take) {
+                    self.piece(c, chars);
+                }
+                return;
+            }
+            _ => return,
+        }
+        // Control characters mean nothing, and the model has uses of its own for private ones.
+        let private = ('\u{e000}'..='\u{f8fe}').contains(&c);
+        if private || c.is_control() && c != '\t' {
+            return;
+        }
+        if (chars.capitals || chars.small_capitals) && c.is_lowercase() {
+            let size = if chars.capitals { chars.size } else { small(chars.size) };
+            let chars = Chars { size, ..chars };
+            return c.to_uppercase().for_each(|c| self.letter(c, chars));
+        }
+        self.letter(c, chars);
+    }
+
+    /// Puts a character in the paragraph, in a font of signs if a WriteNow document has it only there:
+    /// α is the `a` of Symbol (SY1).
+    fn letter(&mut self, c: char, chars: Chars) {
+        let c = match c {
+            '\u{2000}'..='\u{200a}' | '\u{202f}' | '\u{205f}' | '\u{3000}' => ' ',
+            '\u{2010}' | '\u{2011}' => '-',
+            '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}' => return,
+            c => c,
+        };
+        if mac_roman::encode_char(c).is_none()
+            && let Some((font, code)) = mac_roman::sign(c)
+        {
+            let font = if font == "Symbol" { SYMBOL } else { DINGBATS };
+            return self.piece(code, Chars { font, ..chars });
+        }
+        // Letters in a font that has none are shown in another one.
+        let font = match self.signs(chars.font) {
+            Some(own) if own < 0 && (c <= ' ' || matches!(c, '\u{a0}' | special::SOFT_HYPHEN)) => own,
+            Some(_) => self.default_font,
+            None => chars.font,
+        };
+        self.piece(c, Chars { font, ..chars });
+    }
+
+    /// Puts a character, or something that is none, in the paragraph.
+    fn piece(&mut self, c: char, chars: Chars) {
+        if self.state.dest == Dest::Skip || self.reads == Reads::Images {
+            return;
+        }
+        let chars = Chars { capitals: false, small_capitals: false, ..chars };
+        self.begin(chars);
+        let builder = self.builder();
+        match builder.pieces.last_mut() {
+            Some(last) if last.chars == chars && last.graphic.is_none() => last.text.push(c),
+            _ => builder.pieces.push(Piece { text: c.into(), chars, graphic: None }),
+        }
+    }
+
+    /// Before anything is put in a paragraph: a new section starts, and the headers and footers it
+    /// has get their markers.
+    fn begin(&mut self, chars: Chars) {
+        if self.stories.len() > 1 {
+            return;
+        }
+        if self.first_section.is_none() {
+            self.first_section = Some(self.section);
+        }
+        if std::mem::take(&mut self.new_section) && self.section.starts != Break::None {
+            let starts = self.section.starts;
+            if !self.builder().rows.is_empty() || self.builder().break_before != Break::None {
+                self.end_nothing();
+            }
+            if !self.builder().done.is_empty() {
+                self.builder().break_before = starts;
+            }
+        }
+        for footer in std::mem::take(&mut self.waiting) {
+            let c = if footer { special::FOOTER } else { special::HEADER };
+            let chars = Chars { up: 0, script: 0, ..chars };
+            self.builder().pieces.push(Piece { text: c.into(), chars, graphic: None });
+        }
+    }
+
+    fn builder(&mut self) -> &mut Builder {
+        self.stories.last_mut().expect("the body stays")
+    }
+
+    fn in_body(&self) -> bool {
+        self.stories.len() == 1
+    }
+
+    // Paragraphs.
+
+    /// Whether what is read is in a table's cell.
+    fn in_cell(&self) -> bool {
+        let builder = self.stories.last().expect("the body stays");
+        self.state.para.in_table || !builder.cells.is_empty() || !builder.cell.is_empty()
+    }
+
+    fn end_paragraph(&mut self) {
+        if self.reads == Reads::Images {
+            return;
+        }
+        let chars = Chars { capitals: false, small_capitals: false, ..self.state.chars };
+        self.begin(chars);
+        self.paragraphs += 1;
+        let in_cell = self.in_cell();
+        let pieces = std::mem::take(&mut self.builder().pieces);
+        let mut para = self.state.para.clone();
+        if std::mem::take(&mut self.builder().goes_on) {
+            para.first = 0;
+        }
+        let tallest = pieces.iter().map(|p| p.chars).max_by_key(|c| c.size).unwrap_or(chars);
+        let mark = self.format(chars);
+        let mut format = self.ruler(&para, in_cell);
+        if para.multiple && para.spacing > 0 {
+            format.line_spacing = self.spaced(para.spacing, tallest);
+        }
+        format.style = self.paragraph_style(para.style, in_cell);
+        let mut made = Vec::with_capacity(pieces.len());
+        for piece in pieces {
+            made.push((piece.text, self.format(piece.chars), piece.graphic));
+        }
+        let mut paragraph = Paragraph::from_pieces(made, mark, format);
+        if para.tabs.iter().any(|t| t.leader.is_some()) && paragraph.text().contains('\t') {
+            self.fill_tabs(&mut paragraph, &para, in_cell);
+        }
+        if in_cell {
+            return self.builder().cell.push(paragraph);
+        }
+        if !self.builder().rows.is_empty() {
+            paragraph = self.end_table(paragraph);
+        }
+        if self.in_body() {
+            let new_page = para.new_page && !self.builder().done.is_empty();
+            let breaks = std::mem::take(&mut self.builder().break_before);
+            paragraph.break_before = if breaks == Break::None && new_page { Break::Page } else { breaks };
+        }
+        self.builder().done.push(Done { paragraph, keep: para.keep, keep_next: para.keep_next });
+    }
+
+    /// In RTF a leader belongs to a tab stop, in a WriteNow document to a tab (LD1): each tab gets the
+    /// one of the stop it goes to.
+    fn fill_tabs(&self, paragraph: &mut Paragraph, para: &Para, in_cell: bool) {
+        let (origin, width) = self.width(in_cell);
+        let width = if in_cell { self.cell_width().unwrap_or(width) } else { width };
+        let stops = layout::stops(paragraph, self.metrics, width);
+        let leader = |stop: Twips| {
+            let to = para.tabs.iter().find(|t| quarter(origin.0.saturating_add(t.at)) == stop);
+            to.and_then(|t| t.leader)
+        };
+        let filled = stops.into_iter().filter_map(|(at, stop)| Some((at, leader(stop?)?)));
+        paragraph.set_leaders(&filled.collect::<Vec<_>>());
+    }
+
+    /// How wide the text of the cell being read is, if the row says so.
+    fn cell_width(&self) -> Option<Twips> {
+        let at = self.stories.last().map_or(0, |b| b.cells.len());
+        let left =
+            at.checked_sub(1).map_or(Some(self.row.left), |k| self.row.cells.get(k).map(|c| c.right))?;
+        let mut right = self.row.cells.get(at)?.right;
+        for cell in self.row.cells[at + 1..].iter().take_while(|c| c.goes_across) {
+            right = right.max(cell.right);
+        }
+        // The cells share the line between them.
+        let points = (right - left + 10).div_euclid(20) + 1 - 2 * crate::table::INSET as i32;
+        Some(Twips::points(points.max(1)))
+    }
+
+    /// Turns the rows that were read into tables; the last stands before `paragraph`, the others
+    /// before empty ones that hardly show.
+    fn end_table(&mut self, mut paragraph: Paragraph) -> Paragraph {
+        let rows = std::mem::take(&mut self.builder().rows);
+        if !self.in_body() {
+            // Only the main text has tables.
+            for mut p in rows.into_iter().flat_map(|r| r.cells).flat_map(|c| c.paragraphs) {
+                p.end_with_mark();
+                self.builder().done.push(Done { paragraph: p, keep: false, keep_next: false });
+            }
+            return paragraph;
+        }
+        let paper = self.paper();
+        let (width, window) = if self.ours {
+            // They are as the document had them.
+            (30_000, 30_000)
+        } else {
+            let width = paper.column_width() - Twips(2 * self.origin().0);
+            (width.0 / 20, crate::paginate::PageFrame::of(&paper).window() as i32)
+        };
+        let parts = tables::build(rows, width, window, !self.ours, self.metrics);
+        let mut parts = parts.into_iter().peekable();
+        while let Some(part) = parts.next() {
+            match part {
+                tables::Part::Table(table) if parts.peek().is_none() => {
+                    paragraph.table_before = Some(Box::new(table));
+                }
+                tables::Part::Table(table) => {
+                    let mut between = self.between();
+                    between.table_before = Some(Box::new(table));
+                    self.done(between);
+                }
+                tables::Part::Text(paragraphs) => {
+                    let origin = Twips(self.origin().0);
+                    // The page break before the table is that of its first line now.
+                    for mut p in paragraphs {
+                        p.format.left_margin += origin;
+                        p.format.first_line += origin;
+                        p.format.right_margin += origin;
+                        p.format.style = 0;
+                        self.done(p);
+                    }
+                }
+            }
+        }
+        paragraph
+    }
+
+    fn done(&mut self, mut paragraph: Paragraph) {
+        paragraph.break_before = std::mem::take(&mut self.builder().break_before);
+        self.builder().done.push(Done { paragraph, keep: false, keep_next: false });
+    }
+
+    /// An empty paragraph a point high, to stand between two tables that follow each other.
+    fn between(&mut self) -> Paragraph {
+        let chars = Chars { size: 8, ..plain(self.default_font) };
+        let mut format = self.ruler(&Para::default(), false);
+        format.line_spacing = LineSpacing::Fixed(Twips::points(1));
+        Paragraph::from_pieces([], self.format(chars), format)
+    }
+
+    /// A page or column break here: the paragraph goes on after it.
+    fn page_break(&mut self, kind: Break) {
+        if !self.in_body() || self.in_cell() {
+            return;
+        }
+        // One that a new section starts with, too.
+        let another = self.new_section && self.section.starts != Break::None;
+        let builder = self.builder();
+        if !builder.pieces.is_empty() {
+            self.end_paragraph();
+            self.builder().goes_on = true;
+        } else if another || !builder.rows.is_empty() || builder.break_before != Break::None {
+            self.end_nothing();
+        }
+        self.builder().break_before = kind;
+    }
+
+    fn end_section(&mut self) {
+        if !self.in_body() {
+            return;
+        }
+        if !self.builder().pieces.is_empty() {
+            self.end_paragraph();
+        }
+        self.new_section = true;
+    }
+
+    /// An empty paragraph where the text has none: after a table or a page break that another one
+    /// follows.
+    fn end_nothing(&mut self) {
+        let para = std::mem::take(&mut self.state.para);
+        self.end_paragraph();
+        self.state.para = para;
+    }
+
+    fn end_cell(&mut self) {
+        self.state.para.in_table = true;
+        self.end_paragraph();
+        let builder = self.builder();
+        let paragraphs = std::mem::take(&mut builder.cell);
+        if !paragraphs.is_empty() {
+            builder.cells.push(story_of(paragraphs));
+        }
+    }
+
+    fn end_row(&mut self) {
+        if self.reads == Reads::Images {
+            return;
+        }
+        if !self.builder().pieces.is_empty() || !self.builder().cell.is_empty() {
+            self.end_cell();
+        }
+        let def = self.row.clone();
+        let cells = std::mem::take(&mut self.builder().cells);
+        if !cells.is_empty() {
+            self.builder().rows.push(Row { def, cells });
+        }
+        self.state.para.in_table = false;
+    }
+
+    /// Ends the story on top and takes it off.
+    fn end_story(&mut self) -> Story {
+        self.end_text();
+        let builder = self.stories.pop().expect("a story");
+        if self.stories.is_empty() {
+            self.stories.push(Builder::default());
+        }
+        let mut paragraphs: Vec<Paragraph> = Vec::with_capacity(builder.done.len());
+        let (mut kept, mut kept_with) = (false, false);
+        for done in builder.done {
+            // The kept paragraphs next to each other are one block: of two that are each to stay whole
+            // only the first can.
+            let mut p = done.paragraph;
+            if p.break_before != Break::None {
+                (kept, kept_with) = (false, false);
+            }
+            let keep = done.keep_next || kept_with || done.keep && !kept;
+            // The file has no place for Keep on Same Page after a table.
+            p.keep = keep && p.table_before.is_none() && self.stories.len() == 1 && self.last_story();
+            (kept, kept_with) = (p.keep, done.keep_next);
+            paragraphs.push(p);
+        }
+        story_of(paragraphs)
+    }
+
+    /// Whether the body has just been taken off.
+    fn last_story(&self) -> bool {
+        self.stories[0].done.is_empty() && self.stories[0].pieces.is_empty() && self.stack.is_empty()
+    }
+
+    /// Ends what is open in the story on top: a paragraph without an end, and one after a table. The
+    /// end of the last paragraph starts none.
+    fn end_text(&mut self) {
+        let builder = self.builder();
+        if !builder.cells.is_empty() || !builder.cell.is_empty() {
+            self.end_row();
+        }
+        let builder = self.builder();
+        let open = !builder.pieces.is_empty()
+            || !builder.rows.is_empty()
+            || builder.break_before != Break::None
+            || builder.done.is_empty();
+        self.state.para.in_table &= !open;
+        if open {
+            self.end_paragraph();
+        }
+    }
+
+    // Formats.
+
+    /// A font's name and whether the name says that it is bold or italic.
+    fn font_named(&self, font: i32) -> (&str, bool, bool) {
+        match font {
+            SYMBOL => return ("Symbol", false, false),
+            DINGBATS => return ("Zapf Dingbats", false, false),
+            _ => {}
+        }
+        let named = |n: i32| self.fonts.get(&n).filter(|f| !f.name.is_empty());
+        named(font)
+            .or_else(|| named(0))
+            .or_else(|| named(self.default_font))
+            .map_or(("Geneva", false, false), |f| (&f.name, f.bold, f.italic))
+    }
+
+    fn format(&mut self, chars: Chars) -> CharFormat {
+        if let Some(f) = self.formats.get(&chars) {
+            return f.clone();
+        }
+        let format = self.make_format(&chars);
+        // Only a damaged file has so many.
+        if self.formats.len() < 10_000 {
+            self.formats.insert(chars, format.clone());
+        }
+        format
+    }
+
+    fn make_format(&self, c: &Chars) -> CharFormat {
+        let (font, bold, italic) = self.font_named(c.font);
+        // RT2 sizes: half points are dropped, and sizes go from 4 to 127.
+        let size = (c.size / 2).clamp(4, 127) as u16;
+        let mut format = CharFormat {
+            font: font.to_owned(),
+            size,
+            bold: c.bold || bold,
+            italic: c.italic || italic,
+            underline: match c.underline {
+                // Word showed hidden text so, and so does WriteNow (RT2 look).
+                Underline::None if c.hidden => Underline::Dotted,
+                underline => underline,
+            },
+            outline: c.outline,
+            shadow: c.shadow,
+            condense: c.expand <= -5,
+            extend: c.expand >= 5,
+            strike: c.strike,
+            color: self.color_of(c.color).unwrap_or(Rgb::BLACK),
+            vertical: VerticalPosition::Normal,
+            style: self.number_of(c.style, true),
+        };
+        let raised = match c.script {
+            0 => i32::from((c.up / 2) as i16),
+            // As Superscript in the Style menu moves it (L9).
+            script => {
+                let by = (self.metrics.vertical(&format).0 * 3.0 / 8.0).floor().clamp(1.0, 100.0);
+                i32::from(script) * by as i32
+            }
+        };
+        format.vertical = VerticalPosition::from_shift(raised.clamp(-255, 255) as i16);
+        format
+    }
+
+    fn color_of(&self, n: i32) -> Option<Rgb> {
+        usize::try_from(n).ok().and_then(|n| self.colors.get(n).copied().flatten())
+    }
+
+    /// Where a paragraph's margins start, left and right.
+    fn origin(&self) -> (i32, i32) {
+        if self.reads == Reads::Clipping {
+            // The page is none of the clipping's.
+            return (1440, 1440);
+        }
+        let page = self.first_section.unwrap_or(self.section);
+        if page.columns > 1 {
+            let gap = page.gap / 2;
+            return (gap.min(page.left), gap.min(page.right));
+        }
+        // What is more is the binding margin at the right.
+        let right = if self.ours { self.section.right.min(1440) } else { self.section.right };
+        (self.section.left, right)
+    }
+
+    /// Where a paragraph's margins start in a cell or on the page, and how wide that is.
+    fn width(&self, in_cell: bool) -> ((i32, i32), Twips) {
+        if in_cell {
+            // From the edge of a cell to its text there are the 3 points every cell has and Table
+            // Style's 4 (RT2 table), or what the table asks for.
+            let gap = (self.row.gap.unwrap_or(if self.ours { 60 } else { 140 }) - 60).clamp(0, 2000);
+            return ((gap, gap), Twips(FAR));
+        }
+        (
+            self.origin(),
+            if self.reads == Reads::Clipping { Paper::LETTER.width } else { self.paper().column_width() },
+        )
+    }
+
+    fn ruler(&self, p: &Para, in_cell: bool) -> ParaFormat {
+        let ((left, right), width) = self.width(in_cell);
+        let farthest = if self.ours { FAR } else { width.0 };
+        let within = |n: i32| quarter(n.clamp(0, farthest));
+        let own = ParaFormat::default();
+        let clipping = self.reads == Reads::Clipping;
+        let mut format = ParaFormat {
+            style: 0,
+            left_margin: within(left.saturating_add(p.left)),
+            first_line: within(left.saturating_add(p.left).saturating_add(p.first)),
+            right_margin: within(right.saturating_add(p.right)),
+            alignment: p.alignment,
+            line_spacing: match p.spacing {
+                // What the other program does by itself is what WriteThen does so.
+                0 if clipping => own.line_spacing,
+                // Another way to say that the text decides, in the first versions of RTF.
+                1000 if !self.ours => LineSpacing::Flexible(Twips::points(1)),
+                0 => LineSpacing::Flexible(Twips::points(1)),
+                n if n < 0 => LineSpacing::Fixed(quarter(n.saturating_neg().clamp(20, 10_000))),
+                n => LineSpacing::Flexible(quarter(n.clamp(20, 10_000))),
+            },
+            tabs: Vec::new(),
+        };
+        // The text needs some room.
+        if !in_cell && !self.ours && width - format.left_margin - format.right_margin < Twips::points(36) {
+            format.right_margin = Twips(0);
+            format.left_margin = format.left_margin.min(width - Twips::points(72)).max(Twips(0));
+            format.first_line = format.first_line.min(width - Twips::points(72)).max(Twips(0));
+        }
+        if clipping && p.tabs.is_empty() && (p.left, p.first) == (0, 0) {
+            format.tabs = own.tabs;
+            return format;
+        }
+        let tabs = p.tabs.iter().map(|t| (left.saturating_add(t.at), t.kind));
+        let tabs = tabs.filter(|(x, _)| (1..=farthest).contains(x));
+        let mut tabs: Vec<Tab> = tabs.map(|(x, kind)| Tab { position: quarter(x), kind }).collect();
+        tabs.sort_by_key(|t| t.position);
+        tabs.dedup_by_key(|t| t.position);
+        let end = if in_cell { self.cell_width() } else { Some(width) };
+        if let Some(end) = end.filter(|_| self.default_tab < NO_TABS) {
+            // WriteNow has tab stops where the ruler shows them and nowhere else, so those that other
+            // programs have at equal distances after a paragraph's own become some (RT2 tabs).
+            let after = tabs.last().map_or(format.left_margin, |t| t.position.max(format.left_margin));
+            let every = self.default_tab.max(100);
+            let first = (after.0 - left).div_euclid(every) + 1;
+            let end = end - format.right_margin;
+            let more = (first..).map(|k| left + k * every).take_while(|&x| x <= end.0);
+            tabs.extend(more.map(|x| Tab { position: quarter(x), kind: TabKind::Left }));
+        }
+        tabs.truncate(MOST_TABS);
+        format.tabs = tabs;
+        format
+    }
+
+    /// Spacing in lines, 240 to one, for text whose tallest letters are `chars`: WriteNow's is in
+    /// points.
+    fn spaced(&mut self, spacing: i32, chars: Chars) -> LineSpacing {
+        if spacing <= 240 {
+            return LineSpacing::Flexible(Twips::points(1));
+        }
+        let format = self.format(chars);
+        let (up, down) = self.metrics.vertical(&format);
+        // A font that is not there has no height.
+        let line = if up + down > 0.0 { up + down } else { f64::from(format.size) * 1.2 };
+        let points = line * f64::from(spacing.min(2400)) / 240.0;
+        LineSpacing::Flexible(Twips::quarter_points((points * 4.0).round() as i32))
+    }
+
+    // The page.
+
+    fn paper(&self) -> Paper {
+        let page = self.first_section.unwrap_or(self.section);
+        let points = |n: i32| f64::from(n) / 20.0;
+        let mut paper = Paper::of_size(points(page.size[0]).round(), points(page.size[1]).round(), 100)
+            .unwrap_or(Paper::LETTER);
+        // A margin at the top or the bottom is the room for a header or a footer. WriteNow's own files
+        // have none: then the text decides (RT2 X1-date).
+        let given = |margin: Option<i32>| margin.map(i32::saturating_abs).filter(|&n| n > 0);
+        let margins = [page.top, page.bottom].map(given);
+        if margins != [None, None] {
+            let most = paper.height.0 / 3;
+            let least = if self.ours { 0 } else { 400 };
+            let band = |margin: Option<i32>| {
+                Twips((margin.unwrap_or(1440) - BELOW_BAND).clamp(least, most) / 20 * 20)
+            };
+            (paper.header, paper.footer) = (band(margins[0]), band(margins[1]));
+            paper.fixed_bands = true;
+        }
+        let most = paper.width.0 * 2 / 5;
+        let room = |margin: i32| Twips(margin.clamp(0, most) / 20 * 20);
+        paper.binding = [room(page.gutter), room(if self.ours { page.right - 1440 } else { 0 })];
+        paper.alternate = self.mirrored;
+        if page.columns > 1 {
+            // The margins of a page with columns are its binding margins but for half the room between
+            // two columns (RT2 sections, page).
+            let gap = page.gap / 2;
+            paper.binding = [room(page.gutter + page.left - gap), room(page.right - gap)];
+            paper.columns = page.columns.clamp(1, 40) as u8;
+        }
+        paper.width = paper.width - paper.binding[0] - paper.binding[1];
+        paper
+    }
+
+    // Headers, footers and footnotes.
+
+    fn begin_story(&mut self, ends: Ends) {
+        self.state.ends = ends;
+        self.state.dest = Dest::Text;
+        self.state.para = Para::default();
+        self.state.chars = plain(self.default_font);
+        self.stories.push(Builder::default());
+    }
+
+    fn begin_band(&mut self, footer: bool, pages: Pages, first: bool) {
+        // One in a note or a table's cell is out of place.
+        if self.state.dest != Dest::Text || !self.in_body() || self.in_cell() || self.reads != Reads::Document
+        {
+            return self.to(Dest::Skip);
+        }
+        self.begin_story(Ends::Band { footer, pages, first });
+    }
+
+    fn end_band(&mut self, footer: bool, pages: Pages, first: bool) {
+        let mut story = self.end_story();
+        let empty = story.paragraphs.iter().all(|p| p.text().is_empty());
+        let same = |b: &Band| b.footer == footer;
+        let nothing = empty && story.paragraphs.len() == 1 && !first && !self.ours;
+        if nothing && !self.bands.iter().chain(&self.later).any(same) {
+            return;
+        }
+        // RT2 bands: empty lines keep the text from the paper's edge.
+        let from_edge = if footer { self.section.footer } else { self.section.header };
+        let count = usize::try_from(from_edge.clamp(0, 7200) / BLANK.0).unwrap_or(0);
+        if count > 0 && !empty {
+            let blank = Paragraph::from_pieces(
+                [],
+                self.format(plain(self.default_font)),
+                ParaFormat {
+                    line_spacing: LineSpacing::Fixed(BLANK),
+                    alignment: Alignment::Center,
+                    ..self.ruler(&Para::default(), false)
+                },
+            );
+            let at = if footer { story.paragraphs.len() } else { 0 };
+            if footer && let Some(last) = story.paragraphs.last_mut() {
+                last.end_with_mark();
+            }
+            story.paragraphs.splice(at..at, std::iter::repeat_n(blank, count));
+            if let Some(last) = story.paragraphs.last_mut() {
+                last.mark = None;
+            }
+        }
+        let band = Band { footer, pages, story };
+        let titled = self.section.title_page && self.first_section.is_none();
+        match (first, titled) {
+            // A first page's of another section, or where it is not asked for.
+            (true, false) => {}
+            (false, true) => self.later.push(band),
+            _ => {
+                self.bands.push(band);
+                self.waiting.push(footer);
+            }
+        }
+    }
+
+    fn begin_note(&mut self) {
+        let reference = self.reference.take().unwrap_or(self.state.chars);
+        if self.state.dest != Dest::Text || !self.in_body() {
+            return self.to(Dest::Skip);
+        }
+        self.piece(special::FOOTNOTE, reference);
+        self.begin_story(Ends::Note);
+    }
+
+    // Fields.
+
+    fn end_instruction(&mut self) {
+        let instruction = std::mem::take(&mut self.instruction);
+        let mut words = instruction.split_whitespace();
+        let kind = words.next().map(str::to_ascii_uppercase);
+        let c = match kind.as_deref() {
+            Some("PAGE") => special::PAGE_NUMBER,
+            // A date in letters that ask for hours is a time.
+            Some("DATE") if instruction.contains(['h', 'H']) && !instruction.contains(['d', 'y']) => {
+                special::TIME
+            }
+            Some("DATE") => special::DATE,
+            Some("TIME") if instruction.contains(['d', 'y']) => special::DATE,
+            Some("TIME") => special::TIME,
+            Some("SYMBOL") => {
+                if let Some(code) = words.next().and_then(|n| n.parse::<u8>().ok()) {
+                    // Unless it is another font's.
+                    let signs = !instruction.contains("\\f") || instruction.contains("Symbol");
+                    let chars = Chars { font: self.default_font, ..self.state.chars };
+                    self.state.dest = Dest::Text;
+                    match signs {
+                        true => self.piece(mac_roman::decode_byte(code), Chars { font: SYMBOL, ..chars }),
+                        false => self.letter(code_page::wingding(code), chars),
+                    }
+                }
+                return;
+            }
+            _ => return,
+        };
+        if let Some(field) = self.fields.last_mut() {
+            *field = Some(c);
+        }
+    }
+
+    // Pictures.
+
+    fn begin_picture(&mut self) {
+        let wanted = match self.state.dest {
+            Dest::Text => true,
+            Dest::Shape => self.shape_name.trim() == "pib",
+            _ => false,
+        };
+        if !wanted {
+            return self.to(Dest::Skip);
+        }
+        self.state.dest = Dest::Picture;
+        self.state.ends = Ends::Picture;
+        self.picture = Some(Picture::default());
+    }
+
+    fn end_picture(&mut self) {
+        let Some(picture) = self.picture.take() else { return };
+        if picture.data.is_empty() {
+            return;
+        }
+        let graphic = match picture.kind {
+            PictureKind::Unknown => None,
+            PictureKind::Pict => {
+                let own = crate::pict::size(&picture.data).map(|(w, h)| [w, h].map(|n| n as f64));
+                let own = own.unwrap_or(picture.size.map(f64::from));
+                let size = picture.points(own);
+                let whole = size.map(|n| n as u16);
+                Some(Graphic::new(whole[0], whole[1], picture.data.clone()))
+            }
+            PictureKind::Image => {
+                self.seen += 1;
+                if self.reads == Reads::Images {
+                    self.found.push(picture.data);
+                    return;
+                }
+                self.images.get(self.seen - 1).and_then(Option::as_ref).and_then(|image| {
+                    // Without a size on paper a pixel is three quarters of a point, as today.
+                    let own = [image.width, image.height].map(|n| n as f64 * 0.75);
+                    let size = picture.points(own).map(|n| n as u16);
+                    Graphic::from_rgba(image.width, image.height, &image.rgba, (size[0], size[1]))
+                })
+            }
+        };
+        if self.reads == Reads::Images {
+            return;
+        }
+        let Some(graphic) = graphic else { return };
+        let graphic = if picture.crop == [0; 4] { graphic } else { graphic.cropped(picture.cropped()) };
+        // It goes in the text around the group.
+        let chars = self.stack.last().map_or(self.state.chars, |s| s.chars);
+        self.begin(chars);
+        let text = special::GRAPHIC.to_string();
+        self.builder().pieces.push(Piece { text, chars, graphic: Some(Arc::new(graphic)) });
+    }
+
+    // The tables at the file's start.
+
+    fn end_font(&mut self) {
+        let name = std::mem::take(&mut self.name);
+        let Some(n) = self.font else { return };
+        if !name.trim().is_empty() {
+            let font = self.fonts.entry(n).or_default();
+            let name = name.trim();
+            (font.name, font.bold, font.italic) =
+                if self.ours { (name.to_owned(), false, false) } else { family(name) };
+        }
+    }
+
+    fn end_color(&mut self) {
+        let parts = std::mem::take(&mut self.color);
+        // WriteNow and Word have the text's own colour, black, for an entry without parts.
+        let whole = |n: Option<i32>| n.unwrap_or(0).clamp(0, 255) as u16 * 257;
+        let [red, green, blue] = parts.map(whole);
+        self.colors.push(parts.iter().any(Option::is_some).then_some(Rgb { red, green, blue }));
+    }
+
+    // Words.
+
+    fn symbol(&mut self, b: u8) {
+        match b {
+            b'*' => self.starred = true,
+            b'~' => self.put('\u{a0}'),
+            b'-' => self.put(special::SOFT_HYPHEN),
+            // As WriteNow has it (RT2 text): Mac OS Roman has no hyphen that does not break.
+            b'_' => self.put('–'),
+            b'\r' | b'\n' => self.word("par", None, false),
+            b'\t' => self.put('\t'),
+            b'\\' | b'{' | b'}' => self.byte(b),
+            _ => {}
+        }
+    }
+
+    fn word(&mut self, word: &'a str, n: Option<i32>, starred: bool) {
+        let dest = self.state.dest;
+        if dest == Dest::Upr && word == "ud" {
+            return self.to(Dest::Text);
+        }
+        if dest == Dest::Skip || dest == Dest::Upr && word != "u" {
+            return;
+        }
+        if self.destination(word, starred) {
+            return;
+        }
+        let on = n != Some(0);
+        match (dest, word) {
+            (_, "uc") => self.state.fallback = usize::try_from(n.unwrap_or(1)).unwrap_or(0).min(16),
+            (_, "u") => self.unit(n.unwrap_or(0)),
+            (Dest::Fonts, _) => self.font_word(word, n),
+            (Dest::Colors, "red") => self.color[0] = n,
+            (Dest::Colors, "green") => self.color[1] = n,
+            (Dest::Colors, "blue") => self.color[2] = n,
+            (Dest::Style, _) => {
+                if let Some(entry) = self.entries.last_mut() {
+                    entry.word(word, n);
+                }
+            }
+            (Dest::Picture, _) => self.picture_word(word, n),
+            // The first formats of what a field showed last are the field's.
+            (Dest::Text | Dest::Result, _) if self.format_word(word, n) => {}
+            (Dest::Text, _) if self.table_word(word, n) || self.page_word(word, n) => {}
+            (Dest::Text, "deff") => self.set_default_font(n.unwrap_or(0)),
+            (Dest::Text, "ansi") => self.page = 1252,
+            (Dest::Text, "mac") => self.page = code_page::MAC,
+            (Dest::Text, "pc") => self.page = 437,
+            (Dest::Text, "pca") => self.page = 850,
+            (Dest::Text, "ansicpg") => self.page = n.filter(|&n| n > 0).unwrap_or(1252),
+            (Dest::Text, "par") if self.in_cell() => {
+                self.state.para.in_table = true;
+                self.end_paragraph();
+            }
+            (Dest::Text, "par") => self.end_paragraph(),
+            // A document has no lines that end within a paragraph (RT2 breaks).
+            (Dest::Text, "line") => {
+                self.end_paragraph();
+                self.builder().goes_on = true;
+            }
+            (Dest::Text, "page") => self.page_break(Break::Page),
+            (Dest::Text, "column") => self.page_break(Break::Column),
+            (Dest::Text, "sect") => self.end_section(),
+            (Dest::Text, "cell") => self.end_cell(),
+            (Dest::Text, "row") => self.end_row(),
+            // Tables within tables come as paragraphs.
+            (Dest::Text, "nestcell") => {
+                self.state.para.in_table = true;
+                self.end_paragraph();
+            }
+            (Dest::Text, "chftn") if self.in_body() => self.reference = Some(self.state.chars),
+            (Dest::Text, "chftn") if matches!(self.innermost(), Ends::Note) => {
+                self.piece(special::FOOTNOTE_NUMBER, self.state.chars);
+            }
+            (Dest::Text, "chpgn") => self.piece(special::PAGE_NUMBER, self.state.chars),
+            (Dest::Text, "chdate" | "chdpl" | "chdpa") => self.piece(special::DATE, self.state.chars),
+            (Dest::Text, "chtime") => self.piece(special::TIME, self.state.chars),
+            (Dest::Text, "facingp") => self.facing = on,
+            (_, "tab") => self.put('\t'),
+            (_, "lquote") => self.put('‘'),
+            (_, "rquote") => self.put('’'),
+            (_, "ldblquote") => self.put('“'),
+            (_, "rdblquote") => self.put('”'),
+            (_, "bullet") => self.put('•'),
+            (_, "endash") => self.put('–'),
+            (_, "emdash") => self.put('—'),
+            // Mac OS Roman has one space.
+            (_, "emspace" | "enspace" | "qmspace") => self.put(' '),
+            _ => {}
+        }
+    }
+
+    /// Which story the text is in.
+    fn innermost(&self) -> Ends {
+        let story = |ends: &Ends| matches!(ends, Ends::Note | Ends::Band { .. });
+        let open = std::iter::once(&self.state).chain(self.stack.iter().rev()).map(|s| s.ends);
+        open.into_iter().find(story).unwrap_or(Ends::Nothing)
+    }
+
+    /// A word that says what its group is.
+    fn destination(&mut self, word: &str, starred: bool) -> bool {
+        let both = Pages::Both;
+        match word {
+            "fonttbl" => self.to(Dest::Fonts),
+            "colortbl" => self.to(Dest::Colors),
+            "stylesheet" => self.to(Dest::Styles),
+            "header" => self.begin_band(false, both, false),
+            "footer" => self.begin_band(true, both, false),
+            "headerl" if self.facing => self.begin_band(false, Pages::Even, false),
+            "headerr" => self.begin_band(false, if self.facing { Pages::Odd } else { both }, false),
+            "footerl" if self.facing => self.begin_band(true, Pages::Even, false),
+            "footerr" => self.begin_band(true, if self.facing { Pages::Odd } else { both }, false),
+            "headerf" => self.begin_band(false, both, true),
+            "footerf" => self.begin_band(true, both, true),
+            "footnote" => self.begin_note(),
+            "pict" => self.begin_picture(),
+            "field" if self.state.dest == Dest::Text => {
+                self.state.ends = Ends::Field;
+                self.fields.push(None);
+            }
+            "fldinst" if self.state.dest == Dest::Text && !self.fields.is_empty() => {
+                self.state.ends = Ends::Instruction;
+                self.instruction.clear();
+                self.to(Dest::Instruction);
+            }
+            "fldrslt" => {
+                if self.fields.last().is_some_and(Option::is_some) {
+                    self.to(Dest::Result);
+                }
+            }
+            "upr" => self.to(Dest::Upr),
+            // Text, though programs of today know better where it comes from.
+            "listtext" | "pntext" | "shppict" | "result" | "ud" => {}
+            "shpinst" if self.state.dest == Dest::Text => {
+                self.shape_name.clear();
+                self.to(Dest::Shape);
+            }
+            "sn" if self.state.dest == Dest::Shape => {
+                self.shape_name.clear();
+                self.to(Dest::ShapeName);
+            }
+            // A style's own words may be starred too.
+            "cs" | "ds" | "ts" | "tsrowd" if self.state.dest == Dest::Style => return false,
+            _ if starred || skipped(word) => self.to(Dest::Skip),
+            _ => return false,
+        }
+        true
+    }
+
+    fn set_default_font(&mut self, n: i32) {
+        self.default_font = n;
+        self.state.chars.font = n;
+        // The text begins in it, also when the table of fonts was in a group of its own before.
+        for state in &mut self.stack {
+            state.chars.font = n;
+        }
+    }
+
+    fn font_word(&mut self, word: &str, n: Option<i32>) {
+        match (word, n) {
+            ("f", Some(n)) => {
+                self.end_font();
+                self.font = Some(n);
+                self.fonts.insert(n, Font::default());
+            }
+            ("fcharset", Some(n)) => {
+                if let Some(font) = self.font.and_then(|f| self.fonts.get_mut(&f)) {
+                    font.signs = n == 2;
+                    font.page = font.page.or(code_page::of_charset(n));
+                }
+            }
+            ("cpg", Some(n)) => {
+                if let Some(font) = self.font.and_then(|f| self.fonts.get_mut(&f)) {
+                    font.page = Some(n);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn picture_word(&mut self, word: &str, n: Option<i32>) {
+        let Some(p) = &mut self.picture else { return };
+        let value = n.unwrap_or(0);
+        match word {
+            "macpict" => p.kind = PictureKind::Pict,
+            "pngblip" | "jpegblip" => p.kind = PictureKind::Image,
+            "picw" => p.size[0] = value,
+            "pich" => p.size[1] = value,
+            "picwgoal" => p.goal[0] = value,
+            "pichgoal" => p.goal[1] = value,
+            "picscalex" => p.scale[0] = n,
+            "picscaley" => p.scale[1] = n,
+            "piccropt" => p.crop[0] = value,
+            "piccropl" => p.crop[1] = value,
+            "piccropb" => p.crop[2] = value,
+            "piccropr" => p.crop[3] = value,
+            _ => {}
+        }
+    }
+
+    /// The words for characters and paragraphs.
+    fn format_word(&mut self, word: &'a str, n: Option<i32>) -> bool {
+        match word {
+            "plain" => self.state.chars = plain(self.default_font),
+            "pard" => self.state.para = Para::default(),
+            "s" | "cs" if self.inherits && n.is_some() => {
+                let chars = self.state.chars;
+                let paragraph = word == "s";
+                let under = if paragraph { plain(self.default_font) } else { chars };
+                let in_table = self.state.para.in_table;
+                let (chars, para) = self.styled(n, !paragraph, (under, self.state.para.clone()));
+                self.state.chars = chars;
+                if paragraph {
+                    self.state.para = Para { style: n, in_table, ..para };
+                } else {
+                    self.state.chars.style = n;
+                }
+            }
+            _ => return apply(word, n, &mut self.state.chars, &mut self.state.para),
+        }
+        true
+    }
+
+    /// The words for a section and the page.
+    fn page_word(&mut self, word: &str, n: Option<i32>) -> bool {
+        let value = n.unwrap_or(0).clamp(-FAR, FAR);
+        let started = self.first_section.is_some();
+        let both = |reader: &mut Self, set: &dyn Fn(&mut Section)| {
+            set(&mut reader.document);
+            // What is said of the document holds for the section that is open.
+            set(&mut reader.section);
+        };
+        match word {
+            "paperw" => both(self, &|s| s.size[0] = value),
+            "paperh" => both(self, &|s| s.size[1] = value),
+            "margl" => both(self, &|s| s.left = value.max(0)),
+            "margr" => both(self, &|s| s.right = value.max(0)),
+            "gutter" => both(self, &|s| s.gutter = value.max(0)),
+            "guttersxn" => self.section.gutter = value.max(0),
+            "margmirror" => self.mirrored = n != Some(0),
+            "margt" => both(self, &|s| s.top = Some(value)),
+            "margb" => both(self, &|s| s.bottom = Some(value)),
+            "pgwsxn" => self.section.size[0] = value,
+            "pghsxn" => self.section.size[1] = value,
+            "marglsxn" => self.section.left = value.max(0),
+            "margrsxn" => self.section.right = value.max(0),
+            "margtsxn" => self.section.top = Some(value),
+            "margbsxn" => self.section.bottom = Some(value),
+            "deftab" => self.default_tab = value,
+            "pgnstart" => both(self, &|s| s.first_page = value),
+            "pgnstarts" => self.section.first_page = value,
+            "ftnstart" if !started => self.first_note = value,
+            "sectd" => {
+                self.section = self.document;
+                self.section.starts = Break::Page;
+            }
+            "cols" => self.section.columns = value.max(1),
+            "colsx" => self.section.gap = value.max(0),
+            "headery" => self.section.header = value.max(0),
+            "footery" => self.section.footer = value.max(0),
+            "titlepg" => self.section.title_page = true,
+            "sbknone" => self.section.starts = Break::None,
+            "sbkcol" => self.section.starts = Break::Column,
+            "sbkpage" | "sbkodd" | "sbkeven" => self.section.starts = Break::Page,
+            _ => return false,
+        }
+        true
+    }
+
+    fn table_word(&mut self, word: &str, n: Option<i32>) -> bool {
+        let value = n.unwrap_or(0).clamp(-FAR, FAR);
+        // Top, right, bottom and left, as a cell has them.
+        let side = |c: Option<char>| c.and_then(|c| "trblhv".find(c));
+        match word {
+            "trowd" => (self.row, self.cell, self.edge) = (RowDef::default(), CellDef::default(), Edge::None),
+            "trgaph" => self.row.gap = Some(value.max(0)),
+            "trleft" => self.row.left = value,
+            "trrh" => self.row.height = n.unwrap_or(0).saturating_abs().min(600_000),
+            "cellx" => {
+                let cell = std::mem::take(&mut self.cell);
+                self.edge = Edge::None;
+                if self.row.cells.len() < tables::MOST_COLUMNS {
+                    self.row.cells.push(CellDef { right: value, ..cell });
+                }
+            }
+            "clvmrg" => self.cell.goes_down = true,
+            "clmgf" => self.cell.first_across = true,
+            "clmrg" => self.cell.goes_across = true,
+            "clcbpat" => self.cell.back = self.color_of(value),
+            "clcfpat" => self.cell.fore = self.color_of(value),
+            "clshdng" => self.cell.shade = value.clamp(0, 10_000),
+            "brdrt" | "brdrb" | "brdrl" | "brdrr" | "brdrbtw" | "brdrbar" | "box" => self.edge = Edge::None,
+            _ => {
+                if let Some(rest) = word.strip_prefix("clbrdr") {
+                    self.edge = side(rest.chars().next()).filter(|&s| s < 4).map_or(Edge::None, Edge::Cell);
+                    return true;
+                }
+                if let Some(rest) = word.strip_prefix("trbrdr") {
+                    self.edge = side(rest.chars().next()).map_or(Edge::None, Edge::Row);
+                    return true;
+                }
+                return self.line_word(word, n);
+            }
+        }
+        true
+    }
+
+    /// What a line along an edge is like.
+    fn line_word(&mut self, word: &str, n: Option<i32>) -> bool {
+        let Some(kind) = word.strip_prefix("brdr") else { return false };
+        let edge = match self.edge {
+            Edge::None => return true,
+            Edge::Cell(side) => &mut self.cell.borders[side],
+            Edge::Row(side) => &mut self.row.borders[side],
+        };
+        *edge = match kind {
+            "none" | "nil" | "tbl" => Some(line::NONE),
+            "hair" => Some(line::HAIRLINE),
+            "th" => Some(line::THICK),
+            "db" | "triple" | "tnthsg" | "thtnsg" | "tnthtnsg" => Some(line::DOUBLE),
+            "dot" | "dash" | "dashsm" | "dashd" | "dashdd" => Some(line::DOTTED),
+            // The width of a plain line: up to three eighths of a point and from a point and a half on
+            // it is no longer one.
+            "w" => match (*edge, n.unwrap_or(0)) {
+                (Some(line::SINGLE), 1..=7) => Some(line::HAIRLINE),
+                (Some(line::SINGLE), 30..) => Some(line::THICK),
+                (edge, _) => edge,
+            },
+            "cf" | "sp" | "art" | "sh" | "frame" => *edge,
+            _ => Some(line::SINGLE),
+        };
+        true
+    }
+
+    // The document.
+
+    fn document(mut self) -> Document {
+        let paper = self.paper();
+        let page = self.first_section.unwrap_or(self.section);
+        let body = self.end_story();
+        if self.reads == Reads::Clipping {
+            let notes = std::mem::take(&mut self.notes);
+            let mut document = Document { body, footnotes: notes, ..Document::default() };
+            unstyle(&mut document);
+            return document;
+        }
+        let styles = self.sheet();
+        let mut document = Document {
+            body,
+            headers: vec![self.empty_band(&styles, style::HEADER)],
+            footers: vec![self.empty_band(&styles, style::FOOTER)],
+            footnotes: std::mem::take(&mut self.notes),
+            paper,
+            header_pages: Vec::new(),
+            footer_pages: Vec::new(),
+            numbering: Numbering {
+                first_page: page.first_page.clamp(0, 9999) as u16,
+                first_note: self.first_note.clamp(0, 9999) as u16,
+                ..Numbering::default()
+            },
+            styles,
+        };
+        for Band { footer, pages, story } in std::mem::take(&mut self.bands) {
+            let (stories, list) = if footer {
+                (&mut document.footers, &mut document.footer_pages)
+            } else {
+                (&mut document.headers, &mut document.header_pages)
+            };
+            // The one that applies before any marker is for both.
+            if list.is_empty() {
+                list.push(Pages::Both);
+            }
+            stories.push(story);
+            list.push(pages);
+        }
+        self.fit_bands(&mut document);
+        let later = std::mem::take(&mut self.later);
+        if !later.is_empty() {
+            from_second_page(&mut document, later, self.metrics);
+            self.fit_bands(&mut document);
+        }
+        document
+    }
+
+    /// Gives headers and footers the height their text needs, or more if the margins say so.
+    fn fit_bands(&self, document: &mut Document) {
+        let (width, given) = (document.paper.column_width(), self.paper());
+        let most = Twips(document.paper.height.0 * 2 / 5);
+        let tall = |story: &Story| {
+            let height = crate::navigate::Layout::new(story, self.metrics, width).height() + 1.0;
+            Twips(height.round().min(10_000.0) as i32 * 20).min(most)
+        };
+        let fit = |stories: &mut [Story], given_height: Twips| {
+            // The empty lines before the first header take no more room than there is for the others
+            // (RT2 bands) or than the margin gives.
+            let of_others = stories[1..].iter().map(tall).max();
+            let most = if given.fixed_bands { Some(given_height) } else { of_others };
+            while let Some(most) = most
+                && stories[0].paragraphs.len() > 1
+                && tall(&stories[0]) > most
+            {
+                stories[0].paragraphs.pop();
+                stories[0].paragraphs.last_mut().expect("one of several").mark = None;
+            }
+            stories.iter().map(tall).max().unwrap_or_default()
+        };
+        let need = (fit(&mut document.headers, given.header), fit(&mut document.footers, given.footer));
+        let paper = &mut document.paper;
+        paper.fixed_bands = given.fixed_bands && need != (given.header, given.footer);
+        (paper.header, paper.footer) = need;
+        if self.ours {
+            (paper.header, paper.footer) = (given.header, given.footer);
+        } else if paper.fixed_bands {
+            (paper.header, paper.footer) = (need.0.max(given.header), need.1.max(given.footer));
+        }
+    }
+}
+
+/// Puts the headers and footers that a title page does not have where the second page starts. If there
+/// is none, there is no place for them.
+fn from_second_page(document: &mut Document, bands: Vec<Band>, metrics: &dyn Metrics) {
+    let pages = crate::print::print(document, metrics);
+    let first = pages.get(1).and_then(|page| {
+        let body = page.lines.iter().filter(|l| l.part == crate::print::Part::Body);
+        body.map(|l| Position::new(l.paragraph, l.range.start)).min()
+    });
+    let Some(at) = first else { return };
+    let marks = document.body.marks_before(at.paragraph, None)
+        + document.body.paragraphs[at.paragraph].marks_to(at.offset);
+    let mut attached = crate::document::Attached::default();
+    let mut markers = String::new();
+    for Band { footer, pages, story } in bands {
+        let list = if footer { &mut attached.footers } else { &mut attached.headers };
+        list.push((story, pages));
+        markers.push(if footer { special::FOOTER } else { special::HEADER });
+    }
+    let format = document.body.paragraphs[at.paragraph].format_after(at.offset).clone();
+    let format = CharFormat { vertical: VerticalPosition::Normal, ..format };
+    document.body.insert(at, &markers, &format);
+    document.attach(marks, attached);
+}
+
+/// Takes the styles off all text, for a document whose style sheet has not got them.
+fn unstyle(document: &mut Document) {
+    let own = [
+        (std::slice::from_mut(&mut document.body), style::BODY),
+        (&mut document.headers[..], style::HEADER),
+        (&mut document.footers[..], style::FOOTER),
+        (&mut document.footnotes[..], style::FOOTNOTE),
+    ];
+    let mut plain = |p: &mut Paragraph| {
+        p.change_format_on(0, |f| CharFormat { style: 0, ..f.clone() });
+        if p.format.style != style::TABLE {
+            p.format.style = 0;
+        }
+    };
+    for p in own.into_iter().flat_map(|(stories, _)| stories).flat_map(|s| &mut s.paragraphs) {
+        plain(p);
+        let cells = p.table_before.iter_mut().flat_map(|t| &mut t.cells);
+        cells.flat_map(|c| &mut c.story.paragraphs).for_each(&mut plain);
+    }
+}
+
+/// The nearest quarter of a point, in which WriteNow keeps rulers.
+fn quarter(n: i32) -> Twips {
+    Twips((n + if n < 0 { -2 } else { 2 }) / 5 * 5)
+}
+
+/// A story of these paragraphs: the last has no mark, and there is at least one.
+fn story_of(mut paragraphs: Vec<Paragraph>) -> Story {
+    match paragraphs.last_mut() {
+        Some(last) => last.mark = None,
+        None => return Story::default(),
+    }
+    Story { paragraphs }
+}
+
+/// The characters after `\plain`: 12 points in the default font.
+fn plain(font: i32) -> Chars {
+    Chars {
+        font,
+        size: 24,
+        bold: false,
+        italic: false,
+        outline: false,
+        shadow: false,
+        strike: false,
+        hidden: false,
+        capitals: false,
+        small_capitals: false,
+        underline: Underline::None,
+        expand: 0,
+        color: 0,
+        up: 0,
+        script: 0,
+        style: None,
+    }
+}
+
+/// The size of small capitals, both in half points: 10 points in text of 12, 18 in 24 and 8 in 9 and 10
+/// (RT2 smallcaps).
+fn small(size: i32) -> i32 {
+    size.min(2 * (size / 3 + 2))
+}
+
+/// Adds to a name, which nothing needs longer than this.
+fn push_some(text: &mut String, c: char) {
+    if text.len() < 1000 {
+        text.push(c);
+    }
+}
+
+/// The groups that hold no text of the document though nothing at their start says so.
+fn skipped(word: &str) -> bool {
+    const SKIPPED: [&str; 41] = [
+        "info",
+        "author",
+        "title",
+        "subject",
+        "operator",
+        "keywords",
+        "comment",
+        "doccomm",
+        "creatim",
+        "revtim",
+        "printim",
+        "buptim",
+        "nonshppict",
+        "nonesttables",
+        "nesttableprops",
+        "xe",
+        "tc",
+        "tcn",
+        "rxe",
+        "txe",
+        "bkmkstart",
+        "bkmkend",
+        "pn",
+        "pnseclvl",
+        "pntxta",
+        "pntxtb",
+        "ftnsep",
+        "ftnsepc",
+        "ftncn",
+        "aftnsep",
+        "aftnsepc",
+        "aftncn",
+        "listtable",
+        "listoverridetable",
+        "revtbl",
+        "filetbl",
+        "template",
+        "objdata",
+        "objclass",
+        "annotation",
+        "do",
+    ];
+    SKIPPED.contains(&word) || matches!(word, "mmathPr" | "shprslt" | "generator" | "falt" | "panose" | "sv")
+}
+
+/// The words for characters and paragraphs that do not depend on anything else, in the text and in a
+/// style.
+fn apply(word: &str, n: Option<i32>, c: &mut Chars, p: &mut Para) -> bool {
+    let on = n != Some(0);
+    let value = n.unwrap_or(0).clamp(-FAR, FAR);
+    let underline = |kind: Underline| if on { kind } else { Underline::None };
+    match word {
+        "f" => c.font = n.unwrap_or(0).max(0),
+        "fs" => c.size = n.unwrap_or(24).clamp(0, 10_000),
+        "b" => c.bold = on,
+        "i" => c.italic = on,
+        "outl" => c.outline = on,
+        "shad" => c.shadow = on,
+        "strike" | "striked" => c.strike = on,
+        "v" => c.hidden = on,
+        "caps" => c.capitals = on,
+        "scaps" => c.small_capitals = on,
+        "ul" | "ulw" | "ulwave" | "ululdbwave" => c.underline = underline(Underline::Single),
+        "uldb" => c.underline = underline(Underline::Double),
+        "uld" | "ulthd" => c.underline = underline(Underline::Dotted),
+        "ulth" | "ulhwave" => c.underline = underline(Underline::Thick),
+        "uldash" | "uldashd" | "uldashdd" | "ulldash" | "ulthdash" | "ulthldash" | "ulthdashd"
+        | "ulthdashdd" => c.underline = underline(Underline::Dashed),
+        "ulnone" => c.underline = Underline::None,
+        "expnd" => c.expand = value * 5,
+        "expndtw" => c.expand = value,
+        "cf" => c.color = value,
+        "up" => c.up = value,
+        "dn" => c.up = -value,
+        "super" => c.script = i8::from(on),
+        "sub" => c.script = -i8::from(on),
+        "nosupersub" => (c.script, c.up) = (0, 0),
+        "cs" => c.style = n,
+        "s" => p.style = n,
+        "li" | "lin" => p.left = value,
+        "fi" => p.first = value,
+        "ri" | "rin" => p.right = value,
+        "ql" => p.alignment = Alignment::Left,
+        "qc" => p.alignment = Alignment::Center,
+        "qr" => p.alignment = Alignment::Right,
+        "qj" | "qd" => p.alignment = Alignment::Justify,
+        "sl" => p.spacing = value,
+        "slmult" => p.multiple = n == Some(1),
+        "tqc" => p.tab.kind = TabKind::Center,
+        "tqr" => p.tab.kind = TabKind::Right,
+        "tqdec" => p.tab.kind = TabKind::Decimal,
+        "tldot" => p.tab.leader = Some('.'),
+        "tlmdot" => p.tab.leader = Some('·'),
+        "tlhyph" => p.tab.leader = Some('-'),
+        "tlul" | "tlth" => p.tab.leader = Some('_'),
+        "tleq" => p.tab.leader = Some('='),
+        "tx" => {
+            let stop = Stop { at: value, ..std::mem::take(&mut p.tab) };
+            if p.tabs.len() < MOST_TABS {
+                Rc::make_mut(&mut p.tabs).push(stop);
+            }
+        }
+        // An upright line at a tab stop, which is none.
+        "tb" => p.tab = Stop::default(),
+        "keep" => p.keep = on,
+        "keepn" => p.keep_next = on,
+        "pagebb" => p.new_page = on,
+        "intbl" => p.in_table = on,
+        _ => return false,
+    }
+    true
+}
+
+/// A font's family, and whether its name says bold or italic. TextEdit gives the names that fonts have
+/// in PostScript, "Helvetica-BoldOblique"; WriteNow's menu has families.
+fn family(name: &str) -> (String, bool, bool) {
+    let (family, look) = match name.rsplit_once('-') {
+        Some((family, look)) if !name.contains(' ') && !family.is_empty() => (family, look),
+        _ => (name, ""),
+    };
+    let look = look.strip_suffix("MT").unwrap_or(look);
+    let known = |part: &str| matches!(part, "Bold" | "Italic" | "Oblique" | "Regular" | "Roman");
+    let mut rest = look;
+    let (mut bold, mut italic) = (false, false);
+    while let Some(part) =
+        ["Bold", "Italic", "Oblique", "Regular", "Roman"].iter().find(|p| rest.starts_with(**p))
+    {
+        bold |= *part == "Bold";
+        italic |= matches!(*part, "Italic" | "Oblique");
+        rest = &rest[part.len()..];
+    }
+    let whole =
+        if !look.is_empty() && !rest.is_empty() || look.is_empty() && !known(look) { name } else { family };
+    if whole == name && !look.is_empty() {
+        (bold, italic) = (false, false);
+    }
+    let whole = match whole {
+        "TimesNewRomanPSMT" | "TimesNewRomanPS" => "Times New Roman",
+        "ArialMT" => "Arial",
+        "CourierNewPSMT" | "CourierNewPS" => "Courier New",
+        "HelveticaNeue" => "Helvetica Neue",
+        "Times-Roman" => "Times",
+        whole => whole,
+    };
+    (whole.to_owned(), bold, italic)
+}
+
+impl Picture {
+    /// Its size on paper in points, whole and without what is cut off; `own` is what it has itself.
+    fn points(&self, own: [f64; 2]) -> [i32; 2] {
+        let one = |k: usize| {
+            let goal = if self.goal[k] > 0 { f64::from(self.goal[k]) / 20.0 } else { own[k] };
+            (goal * self.scaled(k)).round().clamp(1.0, 5000.0) as i32
+        };
+        [one(0), one(1)]
+    }
+
+    fn scaled(&self, k: usize) -> f64 {
+        self.scale[k].filter(|&n| n > 0).map_or(1.0, |n| f64::from(n) / 100.0)
+    }
+
+    /// What is cut off, in points, at the top, left, bottom and right.
+    fn cropped(&self) -> [i32; 4] {
+        let side = |i: usize, k: usize| {
+            (f64::from(self.crop[i].clamp(-FAR, FAR)) / 20.0 * self.scaled(k)).round() as i32
+        };
+        [side(0, 1), side(1, 0), side(2, 1), side(3, 0)]
+    }
+}
+
+#[cfg(test)]
+mod tests;

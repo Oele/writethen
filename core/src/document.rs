@@ -161,6 +161,22 @@ impl Paragraph {
         }
     }
 
+    /// A paragraph of stretches of text, each in its format or a picture, and the format of its mark.
+    pub fn from_pieces(
+        pieces: impl IntoIterator<Item = (String, CharFormat, Option<Arc<Graphic>>)>,
+        mark: CharFormat,
+        format: ParaFormat,
+    ) -> Paragraph {
+        let mut p = Paragraph::new("", mark.clone(), format);
+        for (text, format, graphic) in pieces {
+            p.runs.push(Run { graphic, ..Run::text(text.len(), format) });
+            p.text.push_str(&text);
+        }
+        p.normalize();
+        p.mark = Some(mark);
+        p
+    }
+
     pub fn text(&self) -> &str {
         &self.text
     }
@@ -259,6 +275,29 @@ impl Paragraph {
     /// The character that fills the room of the tab that starts at `at`.
     pub fn leader_at(&self, at: usize) -> Option<char> {
         self.run_at(at)?.leader
+    }
+
+    /// Fills the room of the tabs at these bytes, in order.
+    pub fn set_leaders(&mut self, tabs: &[(usize, char)]) {
+        let mut tabs = tabs.iter().peekable();
+        let mut runs = Vec::with_capacity(self.runs.len() + 2 * tabs.len());
+        let mut start = 0;
+        for run in std::mem::take(&mut self.runs) {
+            let end = start + run.len;
+            while let Some(&(at, leader)) = tabs.next_if(|(at, _)| *at < end) {
+                if at > start {
+                    runs.push(Run { len: at - start, ..run.clone() });
+                }
+                runs.push(Run { len: 1, leader: Some(leader), ..run.clone() });
+                start = at + 1;
+            }
+            if end > start || run.len == 0 {
+                runs.push(Run { len: end - start, ..run });
+            }
+            start = end;
+        }
+        self.runs = runs;
+        self.normalize();
     }
 
     /// The text without its tabs that have a leader: Count… passes over them (LD1).

@@ -2,6 +2,7 @@
 //! interface. Each rule follows a behaviour observed in WriteNow and written down in `spec/`.
 
 pub mod clock;
+pub mod code_page;
 pub mod count;
 pub mod definition;
 pub mod document;
@@ -18,6 +19,7 @@ pub mod place;
 pub mod preview;
 pub mod print;
 pub mod rtf;
+pub mod rtf_read;
 pub mod ruler;
 pub mod screen;
 pub mod session;
