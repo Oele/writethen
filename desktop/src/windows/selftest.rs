@@ -556,7 +556,9 @@ impl Test {
         self.picture("print-even").await;
         self.press(&["Return"]).await;
         self.answer(window, "Nothing was printed: there is no such page.", "OK").await;
-        self.page(window, "which is no fault of the page", "faults.splice(0).length", json!(1)).await;
+        // What asked for it hears of that, and nothing else is wrong.
+        self.page(window, "which the page was told", "faults.length === 1 || faults", json!(true)).await;
+        self.page(window, "and that is all", "faults.splice(0).length < 2", json!(true)).await;
     }
 
     /// Puts a file into the document, where its insertion point is.

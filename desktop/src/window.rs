@@ -84,8 +84,10 @@ impl Deref for Window {
 /// How long the page may take to hear that its window is to close.
 const PATIENCE: Duration = Duration::from_secs(5);
 const GUIDE: (i32, i32) = (960, 800);
-/// Notes what goes wrong in the page, for the self-test.
-const FAULTS: &str = "window.faults = []; addEventListener('error', (e) => faults.push(`${e.message} ${e.filename}:${e.lineno}`));
+/// Notes what goes wrong in the page, for the self-test. That a size changes twice before it is drawn is no fault: the
+/// page hears of the second time in the next frame.
+const FAULTS: &str = "window.faults = []; addEventListener('error', (e) =>
+         e.message.startsWith('ResizeObserver loop') || faults.push(`${e.message} ${e.filename}:${e.lineno}`));
      addEventListener('unhandledrejection', (e) => faults.push(String(e.reason?.stack ?? e.reason)));";
 
 impl App {
