@@ -417,6 +417,38 @@ fn without(r: Rect, hole: Rect) -> Vec<Rect> {
     .collect()
 }
 
+impl View {
+    /// Draws a table's cells: their fills, and their lines a pixel wide inside their edges.
+    pub(crate) fn draw_cells(&mut self, table: &crate::print::PlacedTable) {
+        let (x, y) = table.corner;
+        let first = self.rules.len();
+        for b in &table.boxes {
+            let rect = Rect { x: b.x, y: b.y, width: b.width, height: b.height };
+            self.fills.push((rect, b.fill));
+            for (line, ink) in cell_lines(rect, b.lines) {
+                match ink {
+                    Ink::Black => self.rules.push(line),
+                    // Which pixels are black goes by the place in the table, not in the cell:
+                    // every other column from the table's left edge, and every other row from
+                    // the second (T4b s6, B2's lines; one table, so perhaps by the window).
+                    Ink::Dotted if line.height == 1.0 => {
+                        let skip = (line.x - x).rem_euclid(2.0);
+                        self.dotted.push(Rect { x: line.x + skip, width: line.width - skip, ..line });
+                    }
+                    Ink::Dotted => {
+                        let skip = (line.y - y + 1.0).rem_euclid(2.0);
+                        self.dotted.push(Rect { y: line.y + skip, height: line.height - skip, ..line });
+                    }
+                    Ink::White => {
+                        let drawn = self.rules.split_off(first);
+                        self.rules.extend(drawn.into_iter().flat_map(|r| without(r, line)));
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The story's tables: each cell's fill, its lines a pixel wide inside its edges, and its
 /// text, as lines after the story's own (T1c: in a 2 by 2 table the lines lie on the cells'
 /// first and last rows and columns, which the next cells share).
@@ -432,36 +464,11 @@ fn tables(
     for (p, paragraph) in story.paragraphs.iter().enumerate() {
         let Some(table) = &paragraph.table_before else { continue };
         let (x, y) = (table.left(layout.width), layout.tops[p] - table.height());
-        let mut lines = Vec::new();
-        let mut boxes = Vec::new();
-        crate::print::table_cells(&mut lines, &mut boxes, p, table, (x, y), metrics);
-        let first = view.rules.len();
-        for b in &boxes {
-            let rect = Rect { x: b.x, y: b.y, width: b.width, height: b.height };
-            view.fills.push((rect, b.fill));
-            for (line, ink) in cell_lines(rect, b.lines) {
-                match ink {
-                    Ink::Black => view.rules.push(line),
-                    // Which pixels are black goes by the place in the table, not in the cell:
-                    // every other column from the table's left edge, and every other row from
-                    // the second (T4b s6, B2's lines; one table, so perhaps by the window).
-                    Ink::Dotted if line.height == 1.0 => {
-                        let skip = (line.x - x).rem_euclid(2.0);
-                        view.dotted.push(Rect { x: line.x + skip, width: line.width - skip, ..line });
-                    }
-                    Ink::Dotted => {
-                        let skip = (line.y - y + 1.0).rem_euclid(2.0);
-                        view.dotted.push(Rect { y: line.y + skip, height: line.height - skip, ..line });
-                    }
-                    Ink::White => {
-                        let drawn = view.rules.split_off(first);
-                        view.rules.extend(drawn.into_iter().flat_map(|r| without(r, line)));
-                    }
-                }
-            }
-        }
+        let mut placed = crate::print::Placed::default();
+        crate::print::table_cells(&mut placed, (crate::print::Part::Body, p), table, (x, y), metrics);
+        placed.tables.iter().for_each(|t| view.draw_cells(t));
         let mut note = story.notes_before(p, Some(0));
-        for l in lines {
+        for l in placed.lines {
             let crate::print::Part::Cell(_, c) = l.part else { continue };
             let cell = &table.cells[c];
             let pieces = pieces(&cell.story.paragraphs[l.paragraph], &l.laid(), l.last, |c| {

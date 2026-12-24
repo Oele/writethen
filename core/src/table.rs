@@ -110,6 +110,18 @@ pub fn new_table(
     }
 }
 
+/// The cells of each row, from left to right, by their places in the table: a cell over several rows is
+/// in the first of them.
+pub fn rows(table: &Table) -> Vec<Vec<usize>> {
+    let mut rows: std::collections::BTreeMap<i16, Vec<usize>> = Default::default();
+    for (i, cell) in table.cells.iter().enumerate() {
+        rows.entry(cell.rect.top).or_default().push(i);
+    }
+    let mut rows: Vec<_> = rows.into_values().collect();
+    rows.iter_mut().for_each(|row| row.sort_by_key(|&i| table.cells[i].rect.left));
+    rows
+}
+
 /// Puts the pieces of `rows` in the cells of a new table of `columns` columns (Text to Table): a
 /// cell over the places of several gets them as paragraphs, row by row; in a black cell they turn
 /// white (T16 format). The pieces get the ruler of `empty`.

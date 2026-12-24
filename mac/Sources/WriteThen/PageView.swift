@@ -163,12 +163,24 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         let p = event.locationInWindow
         if let from = pressed, hypot(p.x - from.x, p.y - from.y) < 3 { return }
         pressed = nil
-        autoscroll(with: event)
+        following?.invalidate()
+        follow(event)
+        // Held still above or below the window, it goes on scrolling (spec/mouse.md).
+        guard let shown = enclosingScrollView?.contentView.bounds, !(shown.minY..<shown.maxY).contains(place(event).y) else { return }
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in self?.follow(event) }
+        RunLoop.current.add(timer, forMode: .common)
+        following = timer
+    }
+
+    private var following: Timer?
+
+    private func follow(_ event: NSEvent) {
         let (x, y) = place(event)
         controller?.act { $0.extend(x: x, y: y) }
     }
 
     override func mouseUp(with event: NSEvent) {
+        following?.invalidate()
         controller?.act { $0.release() }
     }
 

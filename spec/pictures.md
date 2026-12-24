@@ -38,6 +38,8 @@ A picture has two rectangles: where it is drawn, scaled to fit, and its frame, w
 
 The corner scales by the smaller of the two directions' factors; the new height is a whole number, rounded down, and the width follows from it. In a frame that shows only a part, the picture goes along: its edges, counted from the frame's top left corner, are multiplied by the new frame's height and width over the old one's, without the fractions (G3 during). The picture stays chosen after a drag, and the Edit menu says "Undo Scaling" after one of the corner, "Undo Cropping" after one of the right or bottom handle and "Undo Picture Positioning" after one of the picture itself (G3 undo, names).
 
+With ⌥ or ⌘ held a drag does what it does without. With ⇧ it does nothing: the picture stays as it is, and chosen (G4, 13 variants, each once). The frame's own pixels count for the handles and the picture; a press one pixel outside them, at the right, below, at the corner or at the left, is a press in the text: it puts the insertion point there, and a drag selects (G4 nearright, nearbottom, nearcorner, nearleft, six presses each).
+
 During a drag of a handle only the dotted frame changes, to the size the picture will get; the handles are gone and the picture and the text stay as they were. During a drag of the picture itself the mouse pointer is a hand and the picture moves along within the frame (G3 during).
 
 ## Hide Graphics
@@ -64,10 +66,8 @@ Style ▸ Superscript and Subscript are here because pictures follow the same ru
 - ⌘H and ⌘L move selected text up or down by a single point each time. At an insertion point they do what the menu does.
 - A line grows with what its text reaches, its paragraph's mark included. The unmoved ascent and descent of the first character only centre the line in its spacing: text in Subscript in lines of 10 points gives lines of 16.
 
-## Open questions
+## Left out
 
-- Times 12 has an ascent of 9, so 3 points; it got 4 instead when Superscript came right after choosing the font, and in an empty line after a letter had been typed first. In other places it got 3 (L8 times, L10 times12 and times12b).
-- Geneva 36 gave 12 points in one run and 13 in the next (3/8 of 36 is 13.5), with the line 54 and 58 points high.
-- Whether Shift or Option changes what a drag does.
-- A press one pixel below the frame did nothing (G3, once): how far outside the frame a press still counts.
-- Which graphic formats Insert Document/Graphic… reads (for documents, see [editing.md](editing.md)).
+- Times 12 has an ascent of 9, so 3 points; it got 4 instead when Superscript came right after choosing the font, and in an empty line after a letter had been typed first. In other places it got 3 (L8 times, L10 times12 and times12b). It is one pixel, by what was done before.
+- Geneva 36 gave 12 points in one run and 13 in the next (3/8 of 36 is 13.5), with the line 54 and 58 points high. That is a pixel too.
+- Which graphic formats Insert Document/Graphic… reads (for documents, see [editing.md](editing.md)): WriteThen reads today's.

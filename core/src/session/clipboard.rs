@@ -4,13 +4,13 @@
 
 use std::collections::BTreeSet;
 
-use super::{Clip, Session, adopt_attached, adopt_story};
+use super::{Clip, Part, Session, adopt_attached, adopt_story, fit};
 use crate::cluster::compose;
-use crate::document::{Attached, Document, Marks, Paragraph, Story, special};
+use crate::document::{Attached, Break, Document, Marks, Paragraph, Position, Story, special};
 use crate::format::{CharFormat, ParaFormat};
 use crate::layout::Metrics;
 use crate::style::{self, StyleSheet};
-use crate::{rtf, wn, wn_write};
+use crate::{rtf, table, wn, wn_write};
 
 /// The first byte of `Session::clipboard`: what a WriteNow document cannot tell of a clip.
 const CELLS: u8 = 1;
@@ -147,6 +147,67 @@ impl<M: Metrics> Session<M> {
         });
     }
 
+    /// Puts a clip in the chosen cells, which stay chosen: its first line or row in their first row, what
+    /// is between its tabs in cells next to each other, and what is left over in the last of them, each
+    /// piece a paragraph (PA1 tabs-22 to cells-3).
+    pub(super) fn paste_in_cells(&mut self, mut clip: Clip) {
+        let Part::Cell(p, _) = self.target else { return };
+        let (states, chosen) = {
+            let main = self.main_now();
+            let Some(table) = main.paragraphs[p].table_before.as_deref() else { return };
+            let mut chosen = table::rows(table);
+            chosen.iter_mut().for_each(|row| row.retain(|&i| table.cells[i].is_chosen()));
+            chosen.retain(|row| !row.is_empty());
+            (table.cells.iter().map(|c| c.format.state).collect::<Vec<_>>(), chosen)
+        };
+        self.clear_cells();
+        self.go_to_first_chosen();
+        let (format, ruler) = {
+            let first = &self.story.paragraphs[0];
+            (first.format_at(0).clone(), first.format.clone())
+        };
+        self.own_clip(&mut clip, &format, &ruler);
+        clip.story.name_styles(clip.own, self.own_style());
+
+        // The paragraphs and what their markers bring in, for each cell.
+        let mut cells: Vec<(Vec<Paragraph>, Attached)> = states.iter().map(|_| Default::default()).collect();
+        for (r, row) in grid(clip.story).into_iter().enumerate() {
+            let to = &chosen[r.min(chosen.len() - 1)];
+            for (c, paragraphs) in row.into_iter().enumerate() {
+                let marks = paragraphs.iter().map(|p| p.marks_to(p.text().len())).sum();
+                let cell = &mut cells[to[c.min(to.len() - 1)]];
+                cell.0.extend(paragraphs);
+                cell.1.append(clip.attached.take(marks));
+            }
+        }
+        let own = self.own_style();
+        let sheet = self.rest.styles.clone();
+        let mut brought = Vec::new();
+        self.edit_table(|t, m| {
+            for (i, (mut paragraphs, attached)) in cells.into_iter().enumerate() {
+                t.cells[i].format.state = states[i];
+                let Some(last) = paragraphs.len().checked_sub(1) else { continue };
+                let ruler = t.cells[i].story.paragraphs[0].format.clone();
+                paragraphs[..last].iter_mut().for_each(Paragraph::end_with_mark);
+                for p in &mut paragraphs {
+                    fit(p, &ruler, &sheet, own);
+                    (p.break_before, p.keep) = (Break::None, false);
+                }
+                t.cells[i].story = Story { paragraphs };
+                brought.push((i, attached));
+            }
+            table::refit(t, m, &[]);
+        });
+        for (i, attached) in brought {
+            let at = self.main_now().marks_before(p, Some(i));
+            self.rest.attach(at, attached);
+        }
+        // What needs less room now does not make the rows lower (PA1 tabs-joined).
+        self.note_needs();
+        let last = self.story.paragraphs.len() - 1;
+        self.caret(Position::new(last, self.story.paragraphs[last].text().len()));
+    }
+
     /// A clip as this document's own: its styles are this document's of the same name or new
     /// ones, as for Insert Document/Graphic…, and text alone gets `format` and
     /// `ruler`.
@@ -176,6 +237,29 @@ impl<M: Metrics> Session<M> {
             }
         }
     }
+}
+
+/// The rows of a clip and what is in the columns of each: those of a table that stands alone, or a row for
+/// each paragraph, with as many pieces between tabs as the paragraph with most of them has. As with Text to
+/// Table an empty last paragraph is none.
+fn grid(mut story: Story) -> Vec<Vec<Vec<Paragraph>>> {
+    if let Some(t) = story.lone_table() {
+        let texts = |row: Vec<usize>| row.into_iter().map(|i| t.cells[i].story.paragraphs.clone()).collect();
+        return table::rows(t).into_iter().map(texts).collect();
+    }
+    story.flatten_tables(false);
+    let mut lines = story.paragraphs;
+    if lines.len() > 1 && lines.last().is_some_and(|p| p.text().is_empty()) {
+        lines.pop();
+    }
+    let mut rows: Vec<Vec<Paragraph>> = lines.into_iter().map(Paragraph::split_at_tabs).collect();
+    let columns = rows.iter().map(Vec::len).max().unwrap_or(1);
+    for row in &mut rows {
+        let last = &row[row.len() - 1];
+        let chars = last.format_at(last.text().len()).clone();
+        row.resize(columns, Paragraph::new("", chars, last.format.clone()));
+    }
+    rows.into_iter().map(|row| row.into_iter().map(|p| vec![p]).collect()).collect()
 }
 
 /// A character of the ones WriteThen keeps markers, fields and pictures as.

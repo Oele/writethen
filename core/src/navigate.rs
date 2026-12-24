@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use crate::cluster;
-use crate::document::{Paragraph, Position, Story};
+use crate::document::{Paragraph, Position, Story, special};
 use crate::layout::{Frame, Line, Metrics, lay_out};
 use crate::units::Twips;
 
@@ -79,7 +79,7 @@ impl Layout {
         let line = &self.paragraphs[p][l];
         let edges = &line.edges;
         let at = (1..edges.len())
-            .find(|&i| x < line.click_edge(i).1)
+            .find(|&i| x < line.click_edge(i).1 + 1.0)
             .map_or_else(|| edges[edges.len().saturating_sub(2)].0, |i| edges[i - 1].0);
         Position::new(p, at)
     }
@@ -158,6 +158,19 @@ impl Selection {
     pub fn end(&self) -> Position {
         self.anchor.max(self.active)
     }
+
+    /// Where a movement key without Shift goes from: the keys that go back from the start, the others
+    /// from the end, whichever way it was made with the mouse (K7).
+    pub fn leave(&self, mv: Move) -> Position {
+        match mv {
+            Move::Left | Move::WordLeft | Move::Up | Move::WordUp | Move::LineStart | Move::Top => {
+                self.start()
+            }
+            Move::Right | Move::WordRight | Move::Down | Move::WordDown | Move::LineEnd | Move::Bottom => {
+                self.end()
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -183,11 +196,32 @@ pub enum Move {
     Bottom,
 }
 
-/// Letters and digits make words, for the keyboard as for a double click: a hyphen, an
-/// apostrophe, a full stop or a comma between two of them joins them into one word (K3, M2).
-/// Everything else separates words.
+/// What makes a word by itself, for the keyboard as for a double click: letters and digits, the
+/// signs of money and %, a hyphen, a space that does not break and what stands for a page number, a
+/// footnote's reference or a header's marker (M4). (WriteNow took thirty letters of Mac OS Roman, Ê, Ÿ and ƒ among
+/// them, for signs: docs/deviations.md.)
 fn is_word_char(c: char) -> bool {
-    c.is_alphanumeric()
+    match c {
+        // Accents on their own.
+        '\u{2b0}'..='\u{2ff}' => false,
+        '$' | '%' | '-' | '¢' | '£' | '¥' | '€' | '\u{a0}' | '\u{ad}' => true,
+        special::PAGE_NUMBER | special::FOOTNOTE | special::HEADER | special::FOOTER => true,
+        c => c.is_alphanumeric(),
+    }
+}
+
+/// Whether `c` belongs to a word between the characters before and after it: an apostrophe between
+/// two letters or digits, a full stop before a digit and a comma between two digits ("Don't", "3.14",
+/// ".5", "12,345"; not "e.g", M4).
+fn in_word(before: Option<char>, c: char, after: Option<char>) -> bool {
+    let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
+    let letter = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() && is_word_char(c));
+    match c {
+        '\'' | '\u{2019}' => letter(before) && letter(after),
+        '.' => digit(after),
+        ',' => digit(before) && digit(after),
+        c => is_word_char(c),
+    }
 }
 
 fn char_before(story: &Story, pos: Position) -> Option<char> {
@@ -219,33 +253,18 @@ fn forward(story: &Story, pos: Position) -> Option<Position> {
     }
 }
 
-/// The character after `pos` as a word character, treating a paragraph mark as a separator.
-/// Whether the character after `pos` belongs to a word: a word character, or a joiner between
-/// two. A paragraph mark separates words.
+/// Whether the character after `pos` belongs to a word. A paragraph mark separates words.
 fn word_after(story: &Story, pos: Position) -> bool {
     let text = story.paragraphs[pos.paragraph].text();
-    match char_after(story, pos) {
-        Some(c) if is_word_char(c) => true,
-        Some(c) if is_click_joiner(c) => {
-            let next = text[cluster::end(text, pos.offset)..].chars().next();
-            char_before(story, pos).is_some_and(is_word_char) && next.is_some_and(is_word_char)
-        }
-        _ => false,
-    }
+    let next = text[cluster::end(text, pos.offset)..].chars().next();
+    char_after(story, pos).is_some_and(|c| in_word(char_before(story, pos), c, next))
 }
 
 /// Whether the character before `pos` belongs to a word.
 fn word_before(story: &Story, pos: Position) -> bool {
-    let text = story.paragraphs[pos.paragraph].text();
-    match char_before(story, pos) {
-        Some(c) if is_word_char(c) => true,
-        Some(c) if is_click_joiner(c) => {
-            let before = Position::new(pos.paragraph, cluster::start(text, pos.offset));
-            char_before(story, before).is_some_and(is_word_char)
-                && char_after(story, pos).is_some_and(is_word_char)
-        }
-        _ => false,
-    }
+    let before =
+        Position::new(pos.paragraph, cluster::start(story.paragraphs[pos.paragraph].text(), pos.offset));
+    char_before(story, pos).is_some_and(|c| in_word(char_before(story, before), c, char_after(story, pos)))
 }
 
 fn word_left(story: &Story, mut pos: Position) -> Position {
@@ -261,8 +280,15 @@ fn word_left(story: &Story, mut pos: Position) -> Position {
     pos
 }
 
+/// On to the end of the next word. A full stop that is no part of a word takes the character after it
+/// along, so that a word of one letter there is passed over: from "U" in "U.S.A. five" to the end of
+/// "five", and in "e.g. this" to that of "this" (M4 arrows, arrows2). ⌥← has nothing like it.
 fn word_right(story: &Story, mut pos: Position) -> Position {
     while !word_after(story, pos) {
+        let text = story.paragraphs[pos.paragraph].text();
+        if text[pos.offset..].starts_with('.') && pos.offset + 1 < text.len() {
+            pos.offset += 1;
+        }
         match forward(story, pos) {
             Some(p) => pos = p,
             None => return pos,
@@ -274,8 +300,8 @@ fn word_right(story: &Story, mut pos: Position) -> Position {
     pos
 }
 
-/// After ⌥↑ or ⌥↓: inside a word, on to its end; at its start or end, stay; elsewhere on to the
-/// start of the next word (K4 words1 to words8; K2 has the horizontal position halfway across
+/// After ⌥↑ or ⌥↓: inside a word, on to its end; at its start or end or the paragraph's (K7 align-oup),
+/// stay; elsewhere on to the start of the next word (K4 words1 to words8; K2 has the horizontal position halfway across
 /// the space after a word twice, which the ends in those are not).
 fn snap_to_word(story: &Story, pos: Position) -> Position {
     match (word_before(story, pos), word_after(story, pos)) {
@@ -284,11 +310,8 @@ fn snap_to_word(story: &Story, pos: Position) -> Position {
         _ => return pos,
     }
     let mut p = pos;
-    while !word_after(story, p) {
-        match forward(story, p) {
-            Some(q) => p = q,
-            None => return p,
-        }
+    while !word_after(story, p) && p.offset < story.paragraphs[p.paragraph].text().len() {
+        p = forward(story, p).expect("a character after");
     }
     p
 }
@@ -296,15 +319,13 @@ fn snap_to_word(story: &Story, pos: Position) -> Position {
 /// Applies a movement key; with `extend` (Shift) the anchor stays and the selection grows or
 /// shrinks.
 pub fn move_selection(story: &Story, layout: &Layout, sel: Selection, mv: Move, extend: bool) -> Selection {
-    // Without Shift, ← and → on a selection go to its start or end.
-    if !extend && !sel.is_empty() {
-        match mv {
-            Move::Left => return Selection::caret(sel.start()),
-            Move::Right => return Selection::caret(sel.end()),
-            _ => {}
-        }
+    // Without Shift, ← and → on a selection, also with ⌥, go to its start or end; the other keys go on
+    // from there (K7).
+    let from = if extend { sel.active } else { sel.leave(mv) };
+    if !extend && !sel.is_empty() && matches!(mv, Move::Left | Move::Right | Move::WordLeft | Move::WordRight)
+    {
+        return Selection::caret(from);
     }
-    let from = sel.active;
     let mut goal_x = None;
     let to = match mv {
         Move::Left => back(story, from).unwrap_or(from),
@@ -389,24 +410,12 @@ impl Click {
     }
 }
 
-/// Letters and digits make the words of a double click; a hyphen, an apostrophe, a full stop
-/// or a comma between two of them joins them into one word ("well-known", "Don't", "3.14",
-/// "12,345", "e-mail's"). Every other character is a word of its own, spaces one by one.
-fn is_click_word_char(c: char) -> bool {
-    c.is_alphanumeric()
-}
-
-fn is_click_joiner(c: char) -> bool {
-    matches!(c, '-' | '\'' | '\u{2019}' | '.' | ',')
-}
-
 /// The word of a double click on the character at byte `at` of `text`, as a byte range.
 fn click_word(text: &str, at: usize) -> Option<std::ops::Range<usize>> {
     let chars: Vec<(usize, char)> = cluster::clusters(text).map(|c| (c.at, c.head)).collect();
     let i = chars.iter().position(|&(o, _)| o == at)?;
-    let word = |k: usize| chars.get(k).is_some_and(|&(_, c)| is_click_word_char(c));
-    // Whether the character at k belongs to a word: a word character, or a joiner between two.
-    let part = |k: usize| word(k) || (k > 0 && is_click_joiner(chars[k].1) && word(k - 1) && word(k + 1));
+    let char_at = |k: usize| chars.get(k).map(|&(_, c)| c);
+    let part = |k: usize| in_word(k.checked_sub(1).and_then(char_at), chars[k].1, char_at(k + 1));
     let end_of = |k: usize| chars.get(k).map_or(text.len(), |&(o, _)| o);
     if !part(i) {
         return Some(at..end_of(i + 1));
@@ -485,9 +494,26 @@ fn right_of_line(layout: &Layout, x: f64, y: f64) -> bool {
 
 /// Dragging to, or Shift-clicking at, `x`, `y`: the selection runs from the far end of what the
 /// first click selected to the far end of the same unit at the pointer. Past a line's end it
-/// takes the line's last space or the paragraph's mark along (V7 scan, scanline).
-pub fn extend(story: &Story, layout: &Layout, start: &Click, x: f64, y: f64) -> (Selection, bool) {
-    let (from, to, mark) = if start.unit == Unit::Char {
+/// takes the line's last space or the paragraph's mark along (V7 scan, scanline), but only in a `drag`:
+/// a Shift-click ends where a click goes (PA1 over-end, over-enddrag, over-endleft). Above the text it
+/// runs to its start and below it to its end, wherever `x` is (M4 dragabove to shiftbelow).
+pub fn extend(
+    story: &Story,
+    layout: &Layout,
+    start: &Click,
+    x: f64,
+    y: f64,
+    drag: bool,
+) -> (Selection, bool) {
+    let (from, to, mark) = if start.unit == Unit::Char && y < 0.0 {
+        (Position::new(0, 0), Position::new(0, 0), false)
+    } else if start.unit == Unit::Char && y >= layout.height() {
+        let (at, mark) = paragraph_end(story, story.paragraphs.len() - 1);
+        (at, at, mark && drag)
+    } else if start.unit == Unit::Char && !drag {
+        let at = layout.hit(x, y);
+        (at, at, false)
+    } else if start.unit == Unit::Char {
         let (p, l) = layout.line_at(y);
         let lines = &layout.paragraphs[p];
         let end = lines[l].edges.last().map_or(0.0, |e| e.1);

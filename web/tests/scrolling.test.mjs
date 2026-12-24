@@ -39,3 +39,38 @@ pageTest("Go to Page…", async (tab) => {
   await becomes("the second page's top", () => tab.page.locator("#desk").evaluate((d) => d.scrollTop), PAGE);
   assert.equal(await tab.asks(), null);
 });
+
+pageTest("a drag held still below the window, and above it", async (tab) => {
+  const desk = tab.page.locator("#desk");
+  const top = () => desk.evaluate((d) => d.scrollTop);
+  await tab.fill("first" + "\n".repeat(60) + "last");
+  /** Where the window is with the last line at its lower edge. */
+  const last = await desk.evaluate((d) => {
+    const line = window.writethen.view.lines.at(-1);
+    return Math.floor(line.top + line.height - d.clientHeight);
+  });
+  await tab.press("Home");
+  await becomes("the text's start", top, 0);
+  const box = await desk.boundingBox();
+  const { mouse } = tab.page;
+  await mouse.move(box.x + 300, box.y + 200);
+  await mouse.down();
+  await mouse.move(box.x + 300, box.y + box.height + 5);
+  await becomes("below, the text's end without another move", async () => (await top()) >= last, true);
+  await mouse.move(box.x + 300, box.y + box.height - 40);
+  const here = await top();
+  await tab.page.waitForTimeout(200);
+  assert.equal(await top(), here, "back in the window it stops");
+  await mouse.up();
+  assert.match(await tab.selected(), /^\n{40,}last$/);
+
+  await tab.page.waitForTimeout(500); // Not a double click.
+  await mouse.down();
+  await mouse.move(box.x + 300, box.y - 5);
+  await becomes("above, its start", top, 0);
+  await mouse.up();
+  await tab.press("End");
+  await tab.page.waitForTimeout(200);
+  assert.ok((await top()) > 0, "let go of, it stops");
+  assert.match(await tab.selected(), /^first\n{40,}last$/);
+});

@@ -145,6 +145,29 @@ impl Story {
 }
 
 impl Table {
+    /// The table as lines of text: one for each row, with a tab between its cells; a cell of more
+    /// paragraphs breaks the line at each (T9 lines).
+    pub fn into_lines(self) -> Vec<Paragraph> {
+        let mut lines: Vec<Paragraph> = Vec::new();
+        let mut row = None;
+        for cell in self.cells {
+            let same_row = row == Some(cell.rect.top);
+            row = Some(cell.rect.top);
+            for (i, paragraph) in cell.story.paragraphs.into_iter().enumerate() {
+                match lines.last_mut() {
+                    Some(line) if i == 0 && same_row => {
+                        let end = line.text().len();
+                        let format = line.format_typed_at(end);
+                        line.insert(end, "\t", &format);
+                        line.join(paragraph);
+                    }
+                    _ => lines.push(paragraph),
+                }
+            }
+        }
+        lines
+    }
+
     /// The markers its cells hold: footnote references (E5 cellnote) and header and footer
     /// markers (T6 header).
     pub fn marks(&self) -> Marks {
@@ -378,6 +401,19 @@ impl Paragraph {
         self.held.iter().find(|(h, _)| *h == at).map(|(_, f)| f)
     }
 
+    /// The format text typed at `at` gets: one held there, or that of the character before it, footnote
+    /// references left out.
+    pub fn format_typed_at(&self, at: usize) -> CharFormat {
+        if let Some(f) = self.held_at(at) {
+            return f.clone();
+        }
+        let mut offset = at;
+        while offset > 0 && self.text[..offset].ends_with(special::FOOTNOTE) {
+            offset -= special::FOOTNOTE.len_utf8();
+        }
+        self.format_at(if offset > 0 { offset } else { at }).clone()
+    }
+
     pub fn held(&self) -> &[(usize, CharFormat)] {
         &self.held
     }
@@ -486,12 +522,17 @@ impl Paragraph {
     }
 
     /// The pieces of the text between its tabs, each a paragraph with this one's ruler and no
-    /// mark.
+    /// mark. Typing at a piece's end goes on in its tab's format (PA1 note-22).
     pub fn split_at_tabs(mut self) -> Vec<Paragraph> {
         let mut pieces = Vec::new();
         while let Some(tab) = self.text.find('\t') {
+            let format = self.format_at(tab + 1).clone();
             let mut rest = self.split_off(tab);
             rest.delete(0..1);
+            self.mark = None;
+            if tab > 0 {
+                self.hold(tab, &format);
+            }
             pieces.push(std::mem::replace(&mut self, rest));
         }
         pieces.push(self);
@@ -839,6 +880,25 @@ impl Story {
         self.paragraphs.extend(other.paragraphs);
     }
 
+    /// The table that is all there is in the story.
+    pub fn lone_table(&self) -> Option<&Table> {
+        let mut tables = self.paragraphs.iter().filter_map(|p| p.table_before.as_deref());
+        let table = tables.next()?;
+        (tables.next().is_none() && self.paragraphs.iter().all(|p| p.text().is_empty())).then_some(table)
+    }
+
+    /// Puts lines of text in the place of the story's tables, as Table to Text makes them, for a document
+    /// put in a cell (I1 gridcell).
+    pub fn tables_to_text(&mut self) {
+        for mut p in std::mem::take(&mut self.paragraphs) {
+            let table = p.table_before.take();
+            self.paragraphs.extend(table.map(|t| t.into_lines()).unwrap_or_default());
+            self.paragraphs.push(p);
+        }
+        let last = self.paragraphs.len().saturating_sub(1);
+        self.paragraphs[..last].iter_mut().for_each(Paragraph::end_with_mark);
+    }
+
     /// Puts the cells' paragraphs in the place of the story's tables, for pasting into a cell;
     /// with `cells` the story is a table alone, and the empty paragraphs around it go too (T5
     /// cellcopy: "A1", "B1", "A2" and "B2" came as four paragraphs).
@@ -1003,6 +1063,22 @@ pub struct Attached {
 }
 
 impl Attached {
+    pub fn is_empty(&self) -> bool {
+        self.headers.is_empty() && self.footers.is_empty() && self.notes.is_empty()
+    }
+
+    /// Takes the first ones out, as many as `marks` has.
+    pub fn take(&mut self, marks: Marks) -> Attached {
+        fn first<T>(list: &mut Vec<T>, count: usize) -> Vec<T> {
+            list.drain(..count.min(list.len())).collect()
+        }
+        Attached {
+            headers: first(&mut self.headers, marks.headers),
+            footers: first(&mut self.footers, marks.footers),
+            notes: first(&mut self.notes, marks.notes),
+        }
+    }
+
     pub fn append(&mut self, mut more: Attached) {
         self.headers.append(&mut more.headers);
         self.footers.append(&mut more.footers);

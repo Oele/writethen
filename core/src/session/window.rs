@@ -135,6 +135,19 @@ impl<M: Metrics> Session<M> {
         }
     }
 
+    /// A drag with the mouse at `y`, above or below the window: the window scrolls on, to the pages'
+    /// own top and end (M4 scroll, scrollup; not from within its last row, scrollnear). WriteNow
+    /// goes as fast as the machine; the shells call this twenty times a second.
+    pub(super) fn follow_pointer(&mut self, y: f64) {
+        const STEP: f64 = 36.0;
+        if self.scaling.is_some() {
+        } else if y < self.scroll {
+            self.scroll_to(self.scroll - STEP);
+        } else if y >= self.scroll + self.window_height {
+            self.scroll_to(self.scroll + STEP);
+        }
+    }
+
     /// Before typing or deleting: where the insertion point then is in the window, and how far
     /// that is scrolled.
     pub(super) fn place_in_window(&mut self) -> (f64, f64) {
@@ -144,20 +157,31 @@ impl<M: Metrics> Session<M> {
     }
 
     /// After typing or deleting: the text moves and the insertion point stays at its height in
-    /// the window, except that it goes down until it is a third of the window down.
+    /// the window, except that it goes down until it is a third of the window down. When it comes to
+    /// a line of 27 points or more, the window stays as long as that line shows whole (K8).
     pub(super) fn keep_place(&mut self, (before, scroll): (f64, f64)) {
-        let top = self.line_span(self.selection.active).0;
+        const TALL: f64 = 27.0;
+        const NEAR: f64 = 4.0; // K8: 0 (x27) and 3 (x33) pixels are, 5 (x61) are not
+        let (top, bottom) = self.line_span(self.selection.active);
         let third = (self.window_height / 3.0).floor();
         let now = top - scroll;
-        let place = if now > before { before.max(now.min(third)) } else { before };
+        let below = self.window_height - (bottom - scroll);
+        let stays = bottom - top >= TALL && now >= 0.0 && below >= 0.0;
+        let place = match stays {
+            true => now,
+            false if now > before && bottom - top < TALL => before.max(now.min(third)),
+            false => before,
+        };
         self.scroll_to(top - place);
+        self.low = stays && below < NEAR;
     }
 
     /// ⌘↑ and ⌘↓ in the main text: to the first or the last line that shows in the window,
     /// which then shows whole. From that line itself, one window further.
     pub(super) fn move_to_edge(&mut self, down: bool, extend: bool) {
         let layout = self.layout();
-        let from = self.selection.active;
+        let mv = if down { Move::Bottom } else { Move::Top };
+        let from = if extend { self.selection.active } else { self.selection.leave(mv) };
         let on = (from.paragraph, layout.line_of(from));
         let mut target = self.edge_line(&layout, down);
         if target == on {

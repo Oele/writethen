@@ -14,7 +14,7 @@ Observed in WriteNow 4.0.2 on System 7.5.5, untitled document, default settings.
 - Inactive, the ruler is only its scale: a click at y 53, where the active ruler has its alignment buttons, falls on the window's title bar and does nothing (ST4 addruler, twice). The core takes clicks from y 41 down as the title bar's.
 - A selection that ends at a paragraph's start, as a triple-click's does, does not bring that paragraph under the ruler: after a triple-click in the first of two paragraphs, the right-alignment button changed only the first (ST4b addruler).
 
-- A click in the text makes the ruler inactive and puts the insertion point at the start of the first of its paragraphs. When that is the start of the text, the window scrolls to the top of the page (E1, E4); at the third paragraph it stayed (R2 paste). Typing does the same and goes in there; the paragraph shown as selected is not replaced (R2 typing).
+- A click in the text makes the ruler inactive and puts the insertion point at the start of the first of its paragraphs. When the ruler is activated with the text's first paragraph under it, the window scrolls to the top of the page (US5 keymid, clickmid and keysel, whose pictures show it before the click; E1, E4, R1); with a later one it stays (R2 paste). Typing does the same and goes in there; the paragraph shown as selected is not replaced (R2 typing).
 - Select All while the ruler is active selects everything, and the ruler then applies to it (R2 tabsetall).
 
 ## Markers and tabs
@@ -79,10 +79,6 @@ R3 (35 variants, once each) typed three paragraphs, gave the second a ruler of i
 - ⌘Z takes a change of several paragraphs back in one step, together with what else was changed while the ruler was active (undo).
 
 The core implements this in `core/src/ruler.rs` and replays R3's documents.
-
-## Open questions
-
-- After the change in R1 the text is drawn about 80 px lower in the window than before. Why?
 
 ## Experiments
 

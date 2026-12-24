@@ -39,9 +39,11 @@ Experiment K2 does the same with a first paragraph long enough to wrap over seve
 
 **Keeping the horizontal position.** ↑, ↓, ⌘↑ and ⌘↓ put the insertion point at the character edge nearest to a remembered horizontal position; a tie goes to the right edge (K2 optup3, topoptdown). The position is the one the insertion point had before the first vertical move, and it is kept over several of them: after "india." it is 100 pixels from the margin, and ↑ ↑ ↑ ↑ from there lands on lines 7, 6, 5 and 4 at the edge nearest to 100 pixels each time (`discotheques pr|ovide`, `jumping frogs c|an`, `mountains). Pac|k`). K4 tried what makes WriteNow forget the position, with "Alpha bravo charlie.", "Hi" and "Golf hotel india." and ↑ before and after it: ← and →, ⌘← and ⌘→, typing, deleting and a click do; Bold, another size, ⇧↑ followed by ↓ and Page Up do not. ⌘↑ in K2 lands at `The quick brown| fox`: the edge at 101 pixels, not the one at 94 on the left of the "n" under 100.
 
-**⌥↑ and ⌥↓** move one line up or down like ↑ and ↓ and then on to a word boundary: inside a word, to its end; at the start or the end of a word, nowhere; anywhere else, to the start of the next word. Words are those of ⌥← and ⌥→ below: "3.14", "2,5" and "e-mail’s" are one word each (K4 words1 to words8). From the end of the text: ⌥↑ gives `discotheques provide|`, again `jumping frogs can|` (the horizontal position is kept here too), again `waltzing nymph |for` (the edge nearest 100 pixels is after "nymph", between words). From the first line ⌥↓ gives `wizards quietly |hex`, again `judges my vow (|and`; from the start of the first line `|wizards`.
+**⌥↑ and ⌥↓** move one line up or down like ↑ and ↓ and then on to a word boundary: inside a word, to its end; at the start or the end of a word or at the paragraph's end (K7 align-oup), nowhere; anywhere else, to the start of the next word. Words are those of ⌥← and ⌥→ below: "3.14", "2,5" and "e-mail’s" are one word each (K4 words1 to words8). From the end of the text: ⌥↑ gives `discotheques provide|`, again `jumping frogs can|` (the horizontal position is kept here too), again `waltzing nymph |for` (the edge nearest 100 pixels is after "nymph", between words). From the first line ⌥↓ gives `wizards quietly |hex`, again `judges my vow (|and`; from the start of the first line `|wizards`.
 
-**What a word is.** Experiment K3 (run once; one variant again after keys were lost while typing) adds "Don’t stop: it’s 3.14 or 2,5 and e-mail’s fine;  two  spaces." as a third paragraph, puts the insertion point at its end or at the start of the second paragraph with a click, and presses ⌥← or ⌥→ one to twelve times. Words are the same as for a double click (spec/mouse.md): letters and digits, with a hyphen, an apostrophe, a full stop or a comma between two of them joining them into one word. ⌥← goes to the start of the word before the insertion point, passing over everything else; ⌥→ to the end of the word after it.
+**What a word is.** Experiment K3 (run once; one variant again after keys were lost while typing) adds "Don’t stop: it’s 3.14 or 2,5 and e-mail’s fine;  two  spaces." as a third paragraph, puts the insertion point at its end or at the start of the second paragraph with a click, and presses ⌥← or ⌥→ one to twelve times. Words are the same as for a double click ([mouse.md](mouse.md), "Double and triple clicks"). ⌥← goes to the start of the word before the insertion point, passing over everything else; ⌥→ to the end of the word after it.
+
+M4 went through two short texts full of such signs in both directions (arrows, arrowsleft, arrows2, arrowsleft2, each once; the core replays them). ⌥→ has a quirk: when it passes a full stop that joins nothing, it passes the character after it too, so that a word of one letter there is skipped. From the start of "e.g. this" it stops after "e" and "this", and in "U.S.A. five" after "U" and "five"; ⌥← stops before each letter.
 
 | Keys | Stops, in order |
 |---|---|
@@ -83,7 +85,12 @@ Shift with a movement key extends the selection from where it started; the far e
 | ⇧⌘↑ | `Alpha bravo cha\|` (to the end selected) |
 | ⇧← ⇧← ⇧→ | `Golf hotel india\|` (selected only the full stop: the selection shrank back) |
 
-With a selection, ← puts the insertion point at its start and → at its end (after ⇧⌥←: `Golf hotel \|india.` and `Golf hotel india.\|`).
+With a selection, ← puts the insertion point at its start and → at its end (after ⇧⌥←: `Golf hotel \|india.` and `Golf hotel india.\|`), and ⌥← and ⌥→ do the same: they go no word further.
+
+The other keys go on from the selection (K7: seven ways to select times ten keys, each once; the core replays them):
+
+- After a selection with the mouse, Select All or an alignment key, those that go back (↑, ⌥↑, ⌘↑, ⌘←) go on from its start and those that go forward (↓, ⌥↓, ⌘↓, ⌘→) from its end, also when it was dragged backwards.
+- After a selection with Shift they go on from the end that moved: with "juliet ki" selected backwards, ↓ goes to the line below at the place under "juliet" (wordback-down). That is why ⇧↑ followed by ↓ comes back to the same line (K4 shiftup).
 
 ## Deleting
 

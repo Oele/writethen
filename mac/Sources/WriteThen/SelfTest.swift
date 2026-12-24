@@ -281,6 +281,7 @@ final class SelfTest {
         styleKeys(controller)
         undoElsewhere(controller)
         steps(controller)
+        heldDrag(controller)
 
         controller.act { $0.insertTable(format: 1, columns: 2, rows: 2) }
         expect(Panels.table.isOpen, "the table palette")
@@ -1084,6 +1085,30 @@ final class SelfTest {
         expect(words(controller.shown) == typed, "⌘Z takes back what was typed after the panel")
         controller.act { $0.key("BackSpace") }
         expect(words(controller.shown) == text, "and leaves what was typed before it")
+    }
+
+    /// A drag held still below the window goes on to the end of the text, until it is let go.
+    private func heldDrag(_ controller: DocumentWindowController) {
+        let page = controller.page
+        guard let shown = page.enclosingScrollView?.contentView else { return }
+        controller.act { session in for _ in 0..<80 { session.key("Return") } }
+        controller.act { $0.key("Home") }
+        let mouse = { (kind: NSEvent.EventType, y: Double) in
+            NSEvent.mouseEvent(
+                with: kind, location: page.convert(NSPoint(x: page.paperLeft + 100, y: y), to: nil), modifierFlags: [], timestamp: 0,
+                windowNumber: controller.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+        page.mouseDown(with: mouse(.leftMouseDown, 120))
+        page.mouseDragged(with: mouse(.leftMouseDragged, shown.bounds.maxY + 5))
+        let first = controller.top
+        wait { controller.top > first + 400 }
+        expect(controller.top > first + 400, "a drag held below the window scrolls on: \(first), \(controller.top)")
+        page.mouseUp(with: mouse(.leftMouseUp, shown.bounds.maxY + 5))
+        let last = controller.top
+        wait()
+        expect(controller.top == last, "until it is let go")
+        controller.act { $0.key("Right") }
+        controller.act { session in for _ in 0..<80 { session.key("BackSpace") } }
     }
 
     private func type(_ text: String, in controller: DocumentWindowController) {

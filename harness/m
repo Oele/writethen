@@ -8,9 +8,14 @@
 #   m tclick X Y             triple click
 #   m sclick X Y             click with Shift held
 #   m ddrag X1 Y1 X2 Y2      double click at X1,Y1 and drag to X2,Y2 with the second click held
+#   m tdrag X1 Y1 X2 Y2      triple click at X1,Y1 and drag to X2,Y2 with the third click held
 #   m drag X1 Y1 X2 Y2 [MOD] drag with the button down, MOD held throughout (shift, alt = Command)
 #   m drag2 X1 Y1 X2 Y2 X3 Y3  drag to X2,Y2 and on to X3,Y3 without letting go
 #   m jump X1 Y1 X2 Y2       press at X1,Y1 and move to X2,Y2 at once, without the places between
+#   m dragback X1 Y1 X2 Y2 NAME  drag to X2,Y2, take screenshot NAME, and drag back to X1,Y1 before
+#                            letting go: shows what the press took hold of
+#   m draghold X1 Y1 X2 Y2 SECONDS NAME  drag to X2,Y2 and stay there, with a screenshot NAME-1, NAME-2,
+#                            ... after each second and the time of each on the output; then let go
 #   m menu X Y X2 Y2         press on a menu title at X,Y, drag to the item at X2,Y2 and release
 #   m submenu X Y X2 Y2 X3 Y3  press on a menu title, glide to the item at X2,Y2 that opens a submenu,
 #                            then sideways to the submenu item at X3,Y3 and release
@@ -47,7 +52,7 @@ PY=${WRITETHEN_PYTHON:-python3}
 cmd=$1; shift
 if [ -n "${M_LOG:-}" ]; then
   case $cmd in
-    type|key|click|dclick|tclick|sclick|drag|drag2|jump|ddrag|menu|submenu|osubmenu|color|pick|lead) printf '%s\t%s\n' "$cmd" "$*" >> "$M_LOG";;
+    type|key|click|dclick|tclick|sclick|drag|drag2|jump|ddrag|tdrag|menu|submenu|osubmenu|color|pick|lead) printf '%s\t%s\n' "$cmd" "$*" >> "$M_LOG";;
     dragshot) printf 'drag\t%s %s %s %s\n' "$1" "$2" "$3" "$4" >> "$M_LOG";;
   esac
 fi
@@ -84,6 +89,21 @@ case $cmd in
   ddrag) # ddrag X1 Y1 X2 Y2: double-click at X1,Y1 and drag from there to X2,Y2 with the button down
     mv "$1" "$2"; sleep 0.2; xdotool click 1; sleep 0.12; xdotool mousedown 1; sleep 0.3
     glide "$1" "$2" "$3" "$4"; sleep 0.3; xdotool mouseup 1;;
+  tdrag) # tdrag X1 Y1 X2 Y2: triple-click at X1,Y1 and drag from there to X2,Y2 with the button down
+    mv "$1" "$2"; sleep 0.2; xdotool click --repeat 2 --delay 120 1; xdotool mousedown 1; sleep 0.3
+    glide "$1" "$2" "$3" "$4"; sleep 0.3; xdotool mouseup 1;;
+  dragback)
+    mv "$1" "$2"; sleep 0.2; xdotool mousedown 1; sleep 0.3
+    glide "$1" "$2" "$3" "$4"; sleep 0.5
+    import -window root "$LAB/shots/$5.png"
+    glide "$3" "$4" "$1" "$2"; sleep 0.3; xdotool mouseup 1;;
+  draghold)
+    mv "$1" "$2"; sleep 0.2; xdotool mousedown 1; sleep 0.3
+    glide "$1" "$2" "$3" "$4"; date +"from %s.%3N"
+    for i in $(seq 1 "$5"); do
+      sleep 0.7; import -window root "$LAB/shots/$6-$i.png"; date +"$i %s.%3N"
+    done
+    xdotool mouseup 1;;
   drag)
     mv "$1" "$2"; sleep 0.2
     if [ -n "${5:-}" ]; then xdotool keydown "$5"; fi

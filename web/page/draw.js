@@ -4,7 +4,6 @@ import { look } from "./appearance.js";
 import { cssFont, extraWidth, joins, widthOf } from "./core.js";
 
 const UNDERLINE = 4, OUTLINE = 8, SHADOW = 16;
-const NOTHING_VISIBLE = { top: Infinity, bottom: -Infinity };
 
 const rgb = ([r, g, b]) => `rgb(${r >> 8} ${g >> 8} ${b >> 8})`;
 
@@ -283,10 +282,4 @@ function drawBar(c, bar) {
     c.stroke();
     c.fillText(name, x + 17, y);
   }
-}
-
-/** Where the insertion point or the selection's end is, to keep it in the window. */
-export function caretSpan(view) {
-  const r = view.caret ?? view.highlight.at(-1);
-  return r ? { top: r.y, bottom: r.y + r.height } : NOTHING_VISIBLE;
 }

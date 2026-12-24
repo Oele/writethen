@@ -1,7 +1,7 @@
 // WriteThen in a web page: menus, keys, mouse and dialogs round the core.
 
 import { base64, bytesOf, loadCore } from "./core.js";
-import { caretSpan, drawView, viewSize } from "./draw.js";
+import { drawView, viewSize } from "./draw.js";
 import {
   TYPES, aboutDialog, alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, dismiss, focusText,
   lineDialog, pageDialog, pageSetupDialog, pickFile, preferencesDialog, saveDialog, sizeDialog, tableDialog,
@@ -36,9 +36,9 @@ let scrolled = 0; // how far the core knows the window to be scrolled
 let caretOn = true;
 let blink;
 
-/** Asks the core what to show and shows it. The core scrolls to follow the insertion point;
-    with `follow`, the window goes along with a drag. */
-function refresh(follow = false) {
+/** Asks the core what to show and shows it. The core scrolls to follow the insertion point
+    and a drag. */
+function refresh() {
   const now = new Date();
   session.call("set_clock", now.getFullYear(), now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes());
   view = session.json("view_json");
@@ -47,13 +47,7 @@ function refresh(follow = false) {
   space.style.width = `${width}px`;
   document.documentElement.style.setProperty("--paper", space.style.width);
   space.style.height = `${Math.max(height, desk.clientHeight)}px`;
-  if (view.scroll !== scrolled) {
-    desk.scrollTop = scrolled = view.scroll;
-  } else if (follow) {
-    const caret = caretSpan(view);
-    if (caret.top < desk.scrollTop) desk.scrollTop = caret.top - 20;
-    else if (caret.bottom > desk.scrollTop + desk.clientHeight) desk.scrollTop = caret.bottom - desk.clientHeight + 20;
-  }
+  if (view.scroll !== scrolled) desk.scrollTop = scrolled = view.scroll;
   palette.hidden = !view.palette;
   if (view.palette) palette.querySelector("[data-tool='7']").disabled = session.call("chosen_cells") < 2;
   $("name").textContent = name;
@@ -79,9 +73,9 @@ function draw() {
 }
 
 /** Runs one of the core's commands and shows the result. */
-function act(f, follow = false) {
+function act(f) {
   f(session);
-  refresh(follow);
+  refresh();
   if ($("styles").hidden) focusText();
 }
 
@@ -311,8 +305,17 @@ canvas.addEventListener("pointermove", (e) => {
     canvas.style.cursor = CURSORS[handle] ?? "";
     return;
   }
-  if (moved(e) >= 2) act((s) => s.call("extend", x, y), true);
+  if (moved(e) < 2) return;
+  clearInterval(following);
+  act((s) => s.call("extend", x, y));
+  const { top, bottom } = desk.getBoundingClientRect();
+  // Held still above or below the window, it goes on scrolling (spec/mouse.md).
+  if (e.clientY < top || e.clientY >= bottom) {
+    following = setInterval(() => act((s) => s.call("extend", ...place(e))), 50);
+  }
 });
+let following = 0;
+canvas.addEventListener("lostpointercapture", () => clearInterval(following));
 canvas.addEventListener("pointerup", () => act((s) => s.call("release")));
 
 /** The pages the window shows: the core lays out their headers, footers and notes only. */

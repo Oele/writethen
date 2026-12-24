@@ -46,6 +46,10 @@
 #   keptin breakskept   two and breaks before "bravo", both paragraphs kept on the same page
 #   notesafter     notes, in a document with a footnote of its own at its end
 #   cell note head two in a table's cell, in a footnote, in a header
+#   notescell notesnote noteshead    notes in those
+#   gridcell gridnote gridhead       grid in those
+#   layoutcell layoutnote layouthead layout in those
+#   breakscell breaksnote breakshead breaks in those
 #   undo           mid, then the Edit menu held open (I1-undo-menu) and Undo; no "#"
 # Give variant names to run only those.
 set -euo pipefail
@@ -150,5 +154,13 @@ variant wordsright "$MAIN" 'm dclick 90 72; m key alt+b; sleep 0.5; m click 107 
 variant cell 'm key alt+shift+t; sleep 1.5; m key Return; sleep 2' 'm type a' 'insert two'
 variant note 'm type Alpha; m key shift+alt+n; sleep 1.5; m type Own' 'insert two'
 variant head 'm type Alpha; m key shift+alt+h; sleep 2; m type Head' 'insert two'
+CELL='m key alt+shift+t; sleep 1.5; m key Return; sleep 2; m type a'
+NOTE='m type Alpha; m key shift+alt+n; sleep 1.5; m type Own'
+HEAD='m type Alpha; m key shift+alt+h; sleep 2; m type Head'
+for source in notes grid layout breaks; do
+  variant ${source}cell "$CELL" "insert $source"
+  variant ${source}note "$NOTE" "insert $source"
+  variant ${source}head "$HEAD" "insert $source"
+done
 variant undo "$MAIN" 'insert two' 'm hold 90 9 I1-undo-menu > /dev/null' 'm key alt+z'
 "$H/wn" stop > /dev/null

@@ -57,8 +57,16 @@ E10 (28 variants, once each, opartmid and oallmid twice) copied text with rulers
 - Of more than one paragraph, all after the first come with their own ruler and style. The text after the insertion point goes on in the last one and takes its ruler and style, its characters as above: "yankee" became Geneva 18 in Paragraph Style-1 (okeyedmid), "ta four" centred (indented).
 - The first of them joins the text before the insertion point, with that paragraph's ruler and style (part, all, indented, okeyedmid, ousualmid). At the start of a paragraph it keeps its own (two, triple, oall, okeyed, ousual, opartmid, oallmid).
 - Text that ends with a paragraph's mark, as after a triple click, leaves the rest of the paragraph it is pasted in as it was: "Bravo two", centred, pasted in "Echo five" gave "EcBravo two" and "#ho five", both left-aligned (triplemid), and at its end "Echo fiveBravo two" and an empty paragraph, both left-aligned (tripleend). In an empty paragraph at the end of the document the empty paragraph after it takes the ruler of the pasted one (otriple); in one before "Bravo two" it stays as it was (tripleempty).
+- What was pasted from a paragraph's start to the end of the text, a header or a note leaves the first paragraph's ruler there: "x" typed over it stands where the first one stood, whereas Delete leaves that of the last (PA1 over-all, over-tail, intable-head; gone-all, gone-tail).
 - Page breaks come along (broken); Keep on Same Page does not, and the paragraph pasted in keeps its own setting (kept).
 - Pasted in another document, the styles the text uses, those it names in passing included (ostyled), are added to that document's (ostyled, okeyed, ousual, ochars). One with a name that is there already takes the definition there: text of 18 points in Paragraph Style-1 became 14 points (oclash). This is as with Import Styles and Insert Document/Graphic… below.
+
+Between the main text and headers, footers and notes (PA1, each variant once, with E10's documents and small ones of its own; the core replays them):
+
+- Paragraphs keep their rulers and styles as between two places in the text (rulers-head, rulers-note, part-…, usual-…). At the start of a note, after its number, the first of several paragraphs keeps its characters but takes the note's ruler (rulers-note, usual-note), and a piece of one paragraph takes the note's 10 points (mark-note).
+- Page breaks and column breaks do not come along: the text after them starts a paragraph (break-head, break-note, break-cell, column-…). Page numbers, dates and soft hyphens do (mark-head, mark-note).
+- Text with a footnote, a header or a footer is refused, also when it is in a table's cell: a stop alert says "Text containing header, footer, or footnote definitions cannot be inserted in views other than Document View.", and nothing is pasted (note-head, note-foot, note-note, head-head, head-note, tablenote-head). In a cell of the main text it goes in (head-cell).
+- All of a note with its number, pasted into another note, brings the number along as a second one (notenum-note).
 
 ## Change Case
 
@@ -157,7 +165,7 @@ Undo has one level. Its menu item names the last step ("Undo Typing", "Undo Styl
 
 ### Which commands are steps (US1, US4)
 
-Experiments US1 (87 variants) and US4 (34), each variant once after a fresh boot, typed a few words, did one thing, looked at the Edit menu before and after ⌘Z and typed "#". The core replays them to the same text, notes, rulers and paper, and names the steps alike; but for bruler (open questions), four with nothing to undo (nother, saveundo, copyrulers, setupruler, below) and copyfirst, whose text was not saved.
+Experiments US1 (87 variants) and US4 (34), each variant once after a fresh boot, typed a few words, did one thing, looked at the Edit menu before and after ⌘Z and typed "#". The core replays them to the same text, notes, rulers and paper, and names the steps alike; but for four with nothing to undo (nother, saveundo, copyrulers, setupruler, below) and copyfirst, whose text was not saved.
 
 | The Edit menu says "Undo …" | After |
 |---|---|
@@ -185,6 +193,18 @@ US1 typed "Alpha", did something, typed " bravo" and pressed ⌘Z: did "Alpha" s
 - It ends, so that ⌘Z takes " bravo" alone: at any command that is a step, a Style, Size or Font command at the insertion point included (bbold, bboldtwice, bplain, bsize, bfont, bstyle, bpaste, bpastefss); with Copy Ruler and Copy Font-Size-Style (bcopyruler, bcopyfss); with a click where the insertion point is already, → at the text's end, and Select All (bsame, bright, bselall); with Save As, and with another window or a dialog, also one that is cancelled: Count…, Find, Page Setup, Insert Date/Time…, WriteNow Preferences…, Show Clipboard, a new document (bsave, bcount, bfind, bfindshut, bsetup, bdate, bprefs, bclip, bwindow).
 - A soft hyphen, a page number and a break begin a step, and what is typed or deleted after them belongs to it: ⌘Z takes both, and it is then called Typing (bhyphen, bpagenum, bbreak, jcolumn, jbackhyphen). Two soft hyphens are two steps (jhyphen2). What is typed after a date, a new footnote, Cut, Clear, Copy, Paste, Bold, Keep on Same Page or an alignment key is a step of its own (jdate, jnote, jcut, jclear, jcopy, jpaste, jbold, jkeep, jcenter).
 
+### Typing while the ruler is active (US5)
+
+US5 (16 variants, each once) brought the ruler to the front with ⌘R or a click on it, pressed keys and then ⌘Z; the core replays them.
+
+- ⌘R itself is no step and changes nothing (keyundo).
+- The first character typed goes to the start of the paragraph, takes the ruler out of front and is a Typing step of its own. The next one starts another: after "xy" ⌘Z takes the "y" (key, key2, keymid, click, click2, clickmid).
+- With text selected the character does not replace it: it goes to the start of the paragraph (keysel).
+- Backspace, Return and ← act from there as well (keyback, clickback, keyret, keyleft); ⌘B does nothing (keybold).
+- With nothing done since but typing, ⌘Z does nothing while the ruler is active. A tab stop set on it is a step, "Undo Ruler Change", as ever (tab).
+
+So US1's bruler, where one character stayed after ⌘Z, is this rule.
+
 ### When there is nothing to undo
 
 A new document's item is "Can't Undo". It is so again, and the last step can no longer be undone, after Save and Save As, Copy Ruler, Copy Font-Size-Style, and Page Setup that was cancelled (US4 savekey, savemenu, saveundo, copyruler, copyrulers, copyfss, setupmenu), and after typing in another document (US1 nother), as if there were one step for all documents. After Count…, Find, Show Clipboard and a cancelled Insert Date/Time… it stays (countmenu, findmenu, clipmenu, dialogmenu). WriteThen keeps the step in all these cases (docs/deviations.md).
@@ -196,7 +216,8 @@ Experiments V2c, V2d, V3 and V4 (each variant once) made headers, footers and fo
 - Insert New Header (⇧⌘H) and Insert New Footer (⇧⌘F) put a marker at the insertion point in the main text and add a header (or footer) of four empty paragraphs in Header (or Footer) Style; the window switches to Header/Footer View with the insertion point in the new header's last paragraph, or the new footer's first.
 - Insert New Footnote (⇧⌘N) puts a reference at the insertion point, raised and in 10 point (Geneva 10 Superscript in V3, after Geneva 12 text), and adds a note of one paragraph: its number, raised and in 9 point, then the insertion point, where typed text is 10 point and not raised. The window switches to Footnote View.
 - In those views the stories shown one below the other are one text to the arrow keys: ↑ on a note's line went to the line above it in the note before, at the same horizontal position, and ↑ from a footer's first line to its header's last. ↑ on the view's first line goes to the start of the first story, as in the main text (spec/keyboard.md), before a note's number. A click puts the insertion point in the story clicked.
-- A header grows to hold its text: with six lines of Geneva 12 (96 points) the header height (0x120) became 97 points, one more than the lines, as the default 65 is for four, and the main text moved down on every page by as much. Set Header/Footer Height (Page Setup, 0x132) was off, as in a new document. Whether a header also shrinks when its text is deleted, and how the footer grows, is not yet tested; with smaller styles both shrink ("Editing and deleting styles").
+- A header grows to hold its text: with six lines of Geneva 12 (96 points) the header height (0x120) became 97 points, one more than the lines, as the default 65 is for four, and the main text moved down on every page by as much. Set Header/Footer Height (Page Setup, 0x132) was off, as in a new document. It gets lower again as text goes, and the footer does the same: with "x" alone, or nothing, 17 points; after three Returns 113 and after four Backspaces 49 (HB1 headshort, headempty, headmore, headback, footshort, each once). Undo brings the old height back (undone).
+- With several headers the band is as high as the highest of them needs, wherever in the text their markers are (HB1, once each): 113 points with one of seven lines and one of a line, in either order and also when the second starts on a later page (headtwo, tallshort, shorttall); 33 when the tall one is cut down to two lines (headtwoback, bothshort). The four empty lines of the header that every document has from the start do not count beside others, nor beside a lower one that a marker brings in (headshort). Once the last marker is gone the band has the 65 points of a new document's empty header again (markgone).
 - Document View brings back the main text with the insertion point after the marker or reference just made. Text typed there takes the format of the text before the reference, not the reference's raised 10 point (four V4 variants).
 - Deleting a marker or a footnote reference from the main text first asks, with a stop alert, "This operation will delete a header, footer, or footnote marker." (Cancel and OK, OK the default). OK deletes it with its header, footer or note; the following notes are numbered one lower. Cancel (⌘.) leaves everything as it was. Select All and Delete over a header marker deleted the header with the text (V4 hfdelete).
 
@@ -205,6 +226,16 @@ Experiments V2c, V2d, V3 and V4 (each variant once) made headers, footers and fo
 - A table's cell may hold a footnote reference (E5 cellnote). Page Break in a cell does nothing (cellbreak).
 
 E5 (12 variants, each once) logged its actions; the core's session replays them to the same main text, headers, footers and notes, in every format.
+
+**A selection over several of them** (SA1, fifteen variants, each once: two notes, or two headers, in their view). In the Footnote view and the Header/Footer view what is shown is one text for the mouse and the keys:
+
+- ⌘A selects all of the notes, or of the headers and footers. A drag goes from one into another, in both directions, and so does a Shift-click; the highlight runs to the paper's right edge and from its left edge on in the next one, the header's bar and the grey between them left out (bold, drag, dragup, sclick, headdrag).
+- Bold, ⌘K and the centring key change all of it, also a part of the first and of the last, note numbers included (bold, size, center, drag, headbold).
+- Typing, Backspace and ⌘X are refused: "You cannot delete or replace a selection that spans more than one header, footer, or footnote." Nothing changes, and the selection stays (type, back, cut; HB1 allheads).
+- ⌘C copies it as paragraphs, with the notes' numbers, which stay numbers in the main text (copy).
+- ← goes to the start of the first, before its number, and what is typed there goes before the number too; → and ↓ go to the end of the last (left, right, down).
+
+WriteThen's selection does not go from one into another yet: ⌘A takes the one with the insertion point ([deviations](../docs/deviations.md)).
 
 ## Formats at an insertion point
 
@@ -257,13 +288,15 @@ MK1 (each variant once, logged; the core's session replays the eleven logs to th
 
 ## Inserting documents
 
-File ▸ Insert Document/Graphic… with a document puts its text in the place of the selection (RTF does the same, see [import.md](import.md)). Experiment I1 did so 41 times, each variant once, with documents of WriteThen's and of WriteNow's making in short texts, and typed "#" after it. The core replays all of them to the same text, formats, rulers, styles, notes and headers.
+File ▸ Insert Document/Graphic… with a document puts its text in the place of the selection (RTF does the same, see [import.md](import.md)). Experiment I1 did so 53 times, each variant once, with documents of WriteThen's and of WriteNow's making in short texts, and typed "#" after it. The core replays all of them to the same text, formats, rulers, styles, notes and headers.
 
 - The document's first paragraph goes on in the paragraph it is put in, whose style and ruler stay (mid, one), but at the start of a paragraph it keeps its own (start), unless it is the document's only one (onestart). The paragraphs after it keep theirs. The rest of the split paragraph follows the document's last paragraph and gets that one's style and ruler (mid). The insertion point stands after the text put in, and "#" typed there has the format of its last character.
 - Text that goes to another paragraph's style follows it as after Edit… (see "Editing and deleting styles"): what it had as its old style has it becomes as the new one has it, and what was changed by hand stays. So "Source" in a style of 18 points became Geneva 12 in a Geneva 12 paragraph (styled), and "Centred one", 18 points and bold by hand, became Times 18 bold in a paragraph in Times 24 (intimes).
 - Styles go by their names. A style whose name the document already has is that one: its definition stays, and the text put in follows it (clash: 18 points became 14; clashchars; editbody, with a Body Style of 18 points in the source). Other styles in the source are added, also when none of the text put in uses them (styled).
 - Footnotes and the headers and footers that markers bring in come along, and notes are numbered on in their order (notes, notesafter). Page Setup and the source's first header and footer do not (layout).
-- Tables come along (grid). In a table's cell and in a footnote or header the text goes in the same way; in a cell its paragraphs take the ruler of the cell's paragraph (cell, note, head).
+- Tables come along (grid), also into a footnote or a header (gridnote, gridhead). In a table's cell a table becomes lines of text, a tab between its cells, as with Table to Text (gridcell).
+- In a table's cell and in a footnote or header the text goes in the same way; in a cell its paragraphs take the ruler of the cell's paragraph (cell, note, head). Page breaks and Keep on Same Page do not go along there (breakscell, breaksnote, breakshead).
+- Notes and what header and footer markers bring in go along into a cell (notescell). A document that has any is refused in a footnote, header or footer, with the alert that pasting it there gives (notesnote, noteshead).
 - Page breaks and Keep on Same Page come along (breaks). The paragraph it is put in and the ones before it in the same block ([file-format.md](file-format.md)) keep their own setting, and so do the paragraphs up to the source's first break or change of it (keptin, breakskept). After the last such place the rest of the split paragraph takes the source's, and with it the paragraphs that follow in its block, if the ruler and the characters where the two texts meet are the same (breaks, breaksstart, breaksthird); if not, only the rest of the paragraph does (breaksright, breakstimes, breaksbold, breaksallbold).
 - The Edit menu then says "Undo Insert"; ⌘Z takes it all out (undo).
 
@@ -271,8 +304,7 @@ For a text file WriteNow first asks "Does the text file “…” have line brea
 
 ## Open questions
 
-- Inserting documents: what becomes of notes and headers in a document put in a header, a footer or a note (the core leaves them out) and of its tables in a cell (the core puts their text in, as Paste does); a document with other pages in its first header or footer; which kinds of text file besides Mac ones it reads.
-- Pasting (the core's assumptions): a table's cell gives all pasted paragraphs its own ruler; between the text and a header, a footer or a note, a paragraph keeps the style it had by name; plain text from another program takes the format and the ruler of the insertion point; notes and headers go along to another document as they do in the same one.
+- Inserting documents: a document with other pages in its first header or footer; which kinds of text file besides Mac ones it reads.
+- Pasting (the core's assumptions): a table's cell gives all pasted paragraphs its own ruler; plain text from another program takes the format and the ruler of the insertion point; notes and headers go along to another document as they do in the same one.
 - Keep on Same Page for the paragraph after a table: the file has no place for it, and the core leaves the paragraph as it is.
-- What ⌘R does to Undo: the first character typed after it, which leaves the ruler, came to the start of the text and stayed after ⌘Z (US1 bruler, once).
 - Function keys as style keys (F5 did nothing in the emulator).

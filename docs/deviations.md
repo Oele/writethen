@@ -37,3 +37,8 @@ WriteThen copies what WriteNow 4.0.2 does, also where that is unusual. The cases
 | There is é, and no accent to put on an e. | An e and an accent behind it that are typed, pasted or read from a text or RTF file become é, wherever Unicode has one character for the two, because macOS often gives them apart and WriteNow shows the é. In WriteNow documents they stay as they are. |
 | The name of Symbol in the Font menu is in Greek letters: Σψμβολ. | It is in ordinary ones, to be read. |
 | A character typed before Tab is let go is that tab's leader, however soon it comes (LD1), so that fast typing fills a tab with the next letter. | It is when Tab was down for a fifth of a second. |
+| A double click, ⌥← and ⌥→ take some letters for signs, which split a word: Ÿ Â Ê Á Ë È Í Î Ï Ì Ó Ô Ò Ú Û Ù, ı, ƒ, π, µ, Ω, ﬁ and ﬂ (M4 chars1 to on6, arrows). | A letter is a letter: "Être" and "ÎLE" are one word. |
+| A double click on a footnote's first word selects its number too, and typing over it removes the number without a question (M4 notefirst). | It selects the word. |
+| A drag held above or below the window scrolls as fast as the Mac can (M4 scroll). | It scrolls 36 points twenty times a second. |
+| Pasting text with a table in it into a header or a note puts a table there, whose cells take text (PA1 cell-head, cell-note). | The table shows and prints there, but the insertion point does not go into its cells. |
+| In the Header/Footer and Footnote views a selection goes over several headers, footers or notes: ⌘A takes all of them, and a drag or a Shift-click goes from one into another (SA1). Their look can be changed then, and the text copied. | It stays in one; ⌘A takes the one with the insertion point. |

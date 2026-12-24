@@ -29,7 +29,7 @@ Experiment V2b (each variant once) opened two documents made by WriteThen's writ
 - A page's footnotes show below its last line as they are printed, with the rule above them, but not moved by the centring (spec/printing.md): with the reference on Line 010, the first page ended with Line 038, the rule lay 701 below the page's top, from 72 to 190 across, and the note's baseline at 719. The second page's text then starts with Line 039, as on paper.
 - The footnote reference shows its note's number, raised, in the text: "Line 010¹".
 
-The core's page view adds these to the session's view as decorations: lines that cannot be clicked into yet, and the rules.
+The core's page view adds these to the session's view as decorations: lines that cannot be clicked into yet, the rules, and the cells of tables in them ([tables.md](tables.md)).
 
 ## Views (V2, V2c, V2d)
 
@@ -195,10 +195,11 @@ The window never moves beyond the top of the first page or the end. Go to Page�
 - *Before typing, and after everything else that changes the text or its look* (paste, cut, a style, a word found), the line of the insertion point is looked up. If all of it shows, the window stays. If it lies above, or its top is cut off, it comes a quarter of the window down: its top at 130. If it lies below, its bottom comes there (back, find, bold, paste, cutb, cutt).
 - After ⌘↓ the line at the window's bottom counts as lying above: the next thing typed brings its top to 130, even though it shows whole (typing, flush, whole). A click makes it an ordinary line again.
 - *While typing and deleting* the line of the insertion point keeps its place in the window. When text grows downwards the insertion point may sink until its line starts a third of the window down, at 173; from there on the text moves up instead. This holds for Return, for a line that wraps and for Backspace into the line before (typing, middle, wrap, backup, fresh, words).
-- ⌘↑ and ⌘↓ are in spec/keyboard.md. ⌘A does not move the window (all).
+- *In lines of 27 pixels or more* the window does not move while the line that typing or deleting brings the insertion point to shows whole: it may sink to the window's bottom, and then stays there, the text moving up a line at a time. K8 typed 24 lines in heights from 18 to 61 pixels, in larger type and with line spacing, Flexible and Fixed (22 variants, each once, a picture after every second line; three of them delete, or type in the middle): lines of 26 stopped at a third, those of 27 did not. What counts is the height of the new line, not how far the insertion point moves (down24, down12). When the new line ends 0 or 3 pixels above the window's bottom, it counts as after ⌘↓: the next thing typed brings its top to a quarter of the window, as far as the pages go (x27, x33); with 5 pixels it does not (x61).
+- ⌘↑ and ⌘↓ are in spec/keyboard.md. ⌘A shows the start of the text in the same way as Go to Selection: with that in the window it stays (all), with the window on the second page it goes to the top of the first (PA1 break-all).
 - Undo puts the window back where it was at the step it undoes, and Redo where it was when Undo was chosen (undo, undostay, redo).
 
-The core does all of this (`core/src/session/window.rs`); a shell passes on the keys and what its scroll bar does, and draws the view at the scroll the core gives. Replaying K5's logs puts every numbered line of the 283 pictures where WriteNow drew it, and K4's 36 logs give the text WriteNow saved.
+The core does all of this (`core/src/session/window.rs`); a shell passes on the keys and what its scroll bar does, and draws the view at the scroll the core gives. Replaying K5's logs puts every numbered line of the 283 pictures where WriteNow drew it, typing what K8 did puts every line of its 267 there, and K4's 36 logs give the text WriteNow saved.
 
 ## Open questions
 

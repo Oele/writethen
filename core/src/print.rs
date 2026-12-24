@@ -113,6 +113,9 @@ impl CellBox {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PrintedLine {
     pub part: Part,
+    /// In a table in a header, footer or note: the paragraph of it the table stands before, and the
+    /// cell's index. `paragraph` is then one of the cell's.
+    pub cell: Option<(usize, usize)>,
     pub paragraph: usize,
     /// The line's bytes in its paragraph's text.
     pub range: Range<usize>,
@@ -137,6 +140,7 @@ impl PrintedLine {
     ) -> PrintedLine {
         PrintedLine {
             part,
+            cell: None,
             paragraph,
             range: line.range.clone(),
             edges: line.edges.iter().map(|&(at, x)| (at, x + shift)).collect(),
@@ -146,6 +150,21 @@ impl PrintedLine {
             height: line.height,
             baseline: line.baseline,
         }
+    }
+
+    /// The story of its paragraph.
+    pub(crate) fn story<'a>(&self, doc: &'a Document) -> &'a Story {
+        let cell = |story: &'a Story, (p, c): (usize, usize)| -> &'a Story {
+            &story.paragraphs[p].table_before.as_ref().expect("a table").cells[c].story
+        };
+        let story = match self.part {
+            Part::Header(i) => &doc.headers[i],
+            Part::Body => &doc.body,
+            Part::Footer(i) => &doc.footers[i],
+            Part::Footnote(i) => &doc.footnotes[i],
+            Part::Cell(p, c) => cell(&doc.body, (p, c)),
+        };
+        self.cell.map_or(story, |at| cell(story, at))
     }
 
     /// The line as the layout gave it, but at the top of nothing and without its slants.
@@ -178,6 +197,19 @@ pub struct PrintedPage {
     pub boxes: Vec<CellBox>,
 }
 
+/// What a page shows: lines and the cells of tables.
+#[derive(Default)]
+pub(crate) struct Placed {
+    pub lines: Vec<PrintedLine>,
+    pub tables: Vec<PlacedTable>,
+}
+
+/// A table's cells on a page, and where its top left corner is.
+pub(crate) struct PlacedTable {
+    pub corner: (f64, f64),
+    pub boxes: Vec<CellBox>,
+}
+
 /// What a line of the column holds: a paragraph's line, or a table, which goes on one page
 /// whole (T2 long: WriteNow refuses a table taller than a page).
 #[derive(Clone, Debug)]
@@ -195,15 +227,16 @@ impl Item {
     }
 }
 
-/// A table's cells and their text, placed with the table's top left corner at `(x, y)`.
-pub fn table_cells(
-    out: &mut Vec<PrintedLine>,
-    boxes: &mut Vec<CellBox>,
-    paragraph: usize,
+/// A table's cells and their text, placed with the table's top left corner at `(x, y)`. It stands
+/// before `paragraph` of `part`.
+pub(crate) fn table_cells(
+    out: &mut Placed,
+    (part, paragraph): (Part, usize),
     table: &Table,
     (x, y): (f64, f64),
     metrics: &dyn Metrics,
 ) {
+    let mut boxes = Vec::with_capacity(table.cells.len());
     for (c, cell) in table.cells.iter().enumerate() {
         let r = cell.rect;
         let (left, top) = (x + f64::from(r.left), y + f64::from(r.top));
@@ -221,10 +254,14 @@ pub fn table_cells(
             for (l, line) in lines.iter().enumerate() {
                 let top = dy + layout.tops[k] + line.top;
                 let line = (k, line, l + 1 == lines.len());
-                out.push(PrintedLine::new(Part::Cell(paragraph, c), line, top, dx));
+                out.lines.push(match part {
+                    Part::Body => PrintedLine::new(Part::Cell(paragraph, c), line, top, dx),
+                    _ => PrintedLine { cell: Some((paragraph, c)), ..PrintedLine::new(part, line, top, dx) },
+                });
             }
         }
     }
+    out.tables.push(PlacedTable { corner: (x, y), boxes });
 }
 
 /// Where the left edge of the table before a paragraph lies.
@@ -286,23 +323,57 @@ pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
     Column { lines, body, notes: note_heights(doc, metrics) }
 }
 
-/// The footnotes' line heights, in order.
+/// The footnotes' line heights, in order; a table is one line.
 pub fn note_heights(doc: &Document, metrics: &dyn Metrics) -> Vec<Vec<f64>> {
     let metrics = &Widths { metrics, fractional: doc.paper.fractional };
-    doc.footnotes.iter().map(|story| story_lines(story, doc, metrics).map(|l| l.2.height).collect()).collect()
+    doc.footnotes.iter().map(|story| StoryLines::new(story, doc, metrics).heights()).collect()
 }
 
-/// A story's lines: each with its paragraph and whether it is the paragraph's last.
-pub(crate) fn story_lines<'a>(
+/// A header's, footer's or note's lines and tables (PA1 table-head, table-note), one below the other.
+pub(crate) struct StoryLines<'a> {
     story: &'a Story,
-    doc: &'a Document,
+    width: f64,
     metrics: &'a dyn Metrics,
-) -> impl Iterator<Item = (usize, bool, Line)> + 'a {
-    story.paragraphs.iter().enumerate().flat_map(move |(i, p)| {
-        let laid = lay_out_in(p, metrics, &Frame::new(&p.format, doc.paper.width), doc.numbering.auto_notes);
-        let count = laid.len();
-        laid.into_iter().enumerate().map(move |(k, line)| (i, k + 1 == count, line))
-    })
+    /// Each with whether it is its paragraph's last line.
+    pub items: Vec<(Item, bool)>,
+}
+
+impl<'a> StoryLines<'a> {
+    pub fn new(story: &'a Story, doc: &Document, metrics: &'a dyn Metrics) -> StoryLines<'a> {
+        let mut items = Vec::new();
+        for (i, p) in story.paragraphs.iter().enumerate() {
+            items.extend(p.table_before.iter().map(|_| (Item::Table(i), false)));
+            let frame = Frame::new(&p.format, doc.paper.width);
+            let laid = lay_out_in(p, metrics, &frame, doc.numbering.auto_notes);
+            let count = laid.len();
+            items.extend(laid.into_iter().enumerate().map(|(k, line)| (Item::Line(i, line), k + 1 == count)));
+        }
+        StoryLines { story, width: doc.paper.width.as_points(), metrics, items }
+    }
+
+    pub fn height(&self, item: &Item) -> f64 {
+        match item {
+            Item::Line(_, line) => line.height,
+            Item::Table(p) => self.story.paragraphs[*p].table_before.as_ref().map_or(0.0, |t| t.height()),
+        }
+    }
+
+    pub fn heights(&self) -> Vec<f64> {
+        self.items.iter().map(|(item, _)| self.height(item)).collect()
+    }
+
+    /// Puts one of them at `top`, `shift` points to the right.
+    pub fn place(&self, out: &mut Placed, part: Part, n: usize, top: f64, shift: f64) {
+        match &self.items[n] {
+            (Item::Line(p, line), last) => {
+                out.lines.push(PrintedLine::new(part, (*p, line, *last), top, shift));
+            }
+            (Item::Table(p), _) => {
+                let Some(table) = self.story.paragraphs[*p].table_before.as_deref() else { return };
+                table_cells(out, (part, *p), table, (table.left(self.width) + shift, top), self.metrics);
+            }
+        }
+    }
 }
 
 /// The pages of a document. Headers and footers apply from the first page; a header or footer
@@ -340,12 +411,11 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
     let count = windows.last().map_or(0, |w| w.page + 1);
     (0..count)
         .map(|k| {
-            let mut lines = Vec::new();
-            let mut boxes = Vec::new();
+            let mut placed = Placed::default();
             let header = in_force(&header_from, false, k);
             if let Some(story) = doc.headers.get(header) {
                 band(
-                    &mut lines,
+                    &mut placed,
                     Part::Header(header),
                     story,
                     0.0,
@@ -365,23 +435,22 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
                         Item::Table(p) => {
                             let table = doc.body.paragraphs[*p].table_before.as_deref().expect("a table");
                             let left = table_left(doc, *p) + shift;
-                            table_cells(&mut lines, &mut boxes, *p, table, (left, top), metrics);
+                            table_cells(&mut placed, (Part::Body, *p), table, (left, top), metrics);
                             continue;
                         }
                     };
                     let last = body
                         .get(n + 1)
                         .is_none_or(|next| next.paragraph() != paragraph || matches!(next, Item::Table(_)));
-                    lines.push(PrintedLine::new(Part::Body, (paragraph, line, last), top, shift));
+                    placed.lines.push(PrintedLine::new(Part::Body, (paragraph, line, last), top, shift));
                 }
                 if let Some(mut y) = window.notes_top {
                     rule = rule.or(Some(y - RULE_ABOVE_NOTES));
                     for part in &window.notes {
-                        let story = story_lines(&doc.footnotes[part.note], doc, metrics);
-                        for (paragraph, last, line) in story.skip(part.lines.start).take(part.lines.len()) {
-                            let note = Part::Footnote(part.note);
-                            lines.push(PrintedLine::new(note, (paragraph, &line, last), y, shift));
-                            y += line.height;
+                        let story = StoryLines::new(&doc.footnotes[part.note], doc, metrics);
+                        for n in part.lines.clone() {
+                            story.place(&mut placed, Part::Footnote(part.note), n, y, shift);
+                            y += story.height(&story.items[n].0);
                         }
                     }
                 }
@@ -390,7 +459,7 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
             if let Some(story) = doc.footers.get(footer) {
                 let top = height - doc.paper.footer.as_points();
                 band(
-                    &mut lines,
+                    &mut placed,
                     Part::Footer(footer),
                     story,
                     top,
@@ -401,6 +470,8 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
             }
             let number = k + usize::from(doc.numbering.first_page);
             let shift = doc.paper.shift(number).as_points();
+            let Placed { mut lines, tables } = placed;
+            let mut boxes: Vec<CellBox> = tables.into_iter().flat_map(|t| t.boxes).collect();
             for line in &mut lines {
                 line.edges.iter_mut().for_each(|(_, x)| *x += shift);
             }
@@ -429,7 +500,7 @@ pub(crate) fn in_force(doc: &Document, from: &[(usize, usize)], footer: bool, pa
 }
 
 pub(crate) fn band(
-    out: &mut Vec<PrintedLine>,
+    out: &mut Placed,
     part: Part,
     story: &Story,
     top: f64,
@@ -438,11 +509,12 @@ pub(crate) fn band(
     metrics: &dyn Metrics,
 ) {
     let mut y = 0.0;
-    for (paragraph, last, line) in story_lines(story, doc, metrics) {
+    let story = StoryLines::new(story, doc, metrics);
+    for (n, (item, _)) in story.items.iter().enumerate() {
         if y < height {
-            out.push(PrintedLine::new(part, (paragraph, &line, last), top + y, 0.0));
+            story.place(out, part, n, top + y, 0.0);
         }
-        y += line.height;
+        y += story.height(item);
     }
 }
 
@@ -454,13 +526,7 @@ pub(crate) fn band(
 /// nothing, as their icons stand in their place (MK3: a header's page number).
 pub fn pieces(doc: &Document, page: &PrintedPage, line: &PrintedLine, metrics: &dyn Metrics) -> Vec<Piece> {
     let markers = metrics.shows_markers();
-    let story = match line.part {
-        Part::Header(i) => &doc.headers[i],
-        Part::Body => &doc.body,
-        Part::Footer(i) => &doc.footers[i],
-        Part::Footnote(i) => &doc.footnotes[i],
-        Part::Cell(p, c) => &doc.body.paragraphs[p].table_before.as_ref().expect("a table").cells[c].story,
-    };
+    let story = line.story(doc);
     let paragraph = &story.paragraphs[line.paragraph];
     let first_note = usize::from(doc.numbering.first_note.max(1));
     let mut note = first_note - 1

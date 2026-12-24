@@ -13,7 +13,7 @@ use crate::document::{Break, Document, Paper, Story, special};
 use crate::layout::Metrics;
 use crate::navigate::Layout;
 use crate::paginate::{ColumnLine, NotePart, PageFrame, RULE_ABOVE_NOTES, paginate};
-use crate::print::{self, Part, PrintedLine, PrintedPage};
+use crate::print::{self, Part, Placed, PlacedTable, PrintedPage, StoryLines};
 use crate::view::{Bar, Rect, ViewLine};
 use std::ops::Range;
 
@@ -195,7 +195,8 @@ impl PageView {
     }
 
     /// Where a point of the view lies in the column: its x within its column and its y, on
-    /// the page and in the column whose area holds it.
+    /// the page and in the column whose area holds it. Below a page's text it lies at its last line's end, not
+    /// on the next page (PA1 break-where, break-left).
     pub fn to_column(&self, x: f64, y: f64) -> (f64, f64) {
         let page = self.pages.partition_point(|&top| top <= y).saturating_sub(1);
         let column = (x / self.column_pitch).floor().max(0.0) as usize;
@@ -203,7 +204,11 @@ impl PageView {
         let Some(w) = on_page.iter().find(|w| w.column == column).or(on_page.last()) else {
             return (x, y);
         };
-        (x - w.column as f64 * self.column_pitch, w.grid + (y - w.origin))
+        let next =
+            self.windows.iter().map(|n| n.grid).filter(|&grid| grid > w.grid).fold(f64::INFINITY, f64::min);
+        let x = x - w.column as f64 * self.column_pitch;
+        let y = w.grid + (y - w.origin);
+        if y < next { (x, y) } else { (f64::from(i16::MAX), next - 0.5) }
     }
 
     /// What the pages show besides the main text: each page's header and footer, and its
@@ -211,48 +216,32 @@ impl PageView {
     /// With `metrics` showing markers (Show Markers), the markers in headers, footers and notes
     /// are icons (MK3). Only the pages that reach into `visible`, a stretch of the page view,
     /// are given theirs.
-    pub fn decorations(
-        &self,
-        doc: &Document,
-        metrics: &dyn Metrics,
-        visible: Range<f64>,
-    ) -> (Vec<ViewLine>, Vec<Rect>) {
+    pub fn decorations(&self, doc: &Document, metrics: &dyn Metrics, visible: Range<f64>) -> Decorations {
         let markers = metrics.shows_markers();
         let (header, footer) = (doc.paper.header.as_points(), doc.paper.footer.as_points());
-        let mut lines = Vec::new();
-        let mut rules = Vec::new();
+        let mut all = Decorations { lines: Vec::new(), rules: Vec::new(), tables: Vec::new() };
         for (k, &top) in self.pages.iter().enumerate() {
             if top + self.page_height <= visible.start || top >= visible.end {
                 continue;
             }
-            let mut printed: Vec<(f64, PrintedLine)> = Vec::new();
-            let mut add =
-                |shift: f64, out: Vec<PrintedLine>| printed.extend(out.into_iter().map(|l| (shift, l)));
+            // Everything as on paper, and how far each column's notes move to the right.
+            let mut shifts = Vec::new();
+            let mut printed = Placed::default();
             let h = print::in_force(doc, &self.header_from, false, k);
             if let Some(story) = doc.headers.get(h) {
-                let mut out = Vec::new();
-                print::band(&mut out, Part::Header(h), story, 0.0, header, doc, metrics);
-                add(0.0, out);
+                print::band(&mut printed, Part::Header(h), story, 0.0, header, doc, metrics);
             }
             let f = print::in_force(doc, &self.footer_from, true, k);
             if let Some(story) = doc.footers.get(f) {
                 // V2: the footer's lines lie one pixel lower than on paper.
-                let mut out = Vec::new();
-                print::band(
-                    &mut out,
-                    Part::Footer(f),
-                    story,
-                    self.page_height - footer + 1.0,
-                    footer,
-                    doc,
-                    metrics,
-                );
-                add(0.0, out);
+                let from = self.page_height - footer + 1.0;
+                print::band(&mut printed, Part::Footer(f), story, from, footer, doc, metrics);
             }
+            shifts.resize(printed.lines.len(), 0.0);
             for w in self.windows.iter().filter(|w| w.page == k) {
                 let Some(notes_top) = w.notes_top else { continue };
                 let shift = w.column as f64 * self.column_pitch;
-                rules.push(Rect {
+                all.rules.push(Rect {
                     x: 72.0 + shift,
                     y: notes_top - RULE_ABOVE_NOTES,
                     width: 118.0,
@@ -260,49 +249,47 @@ impl PageView {
                 });
                 let mut y = notes_top - top;
                 for part in &w.notes {
-                    let story = print::story_lines(&doc.footnotes[part.note], doc, metrics);
-                    let mut out = Vec::new();
-                    for (paragraph, last, line) in story.skip(part.lines.start).take(part.lines.len()) {
-                        out.push(PrintedLine::new(
-                            Part::Footnote(part.note),
-                            (paragraph, &line, last),
-                            y,
-                            0.0,
-                        ));
-                        y += line.height;
+                    let story = StoryLines::new(&doc.footnotes[part.note], doc, metrics);
+                    let tables = printed.tables.len();
+                    for n in part.lines.clone() {
+                        story.place(&mut printed, Part::Footnote(part.note), n, y, 0.0);
+                        y += story.height(&story.items[n].0);
                     }
-                    add(shift, out);
+                    shifts.resize(printed.lines.len(), shift);
+                    for table in &mut printed.tables[tables..] {
+                        table.corner.0 += shift;
+                        table.boxes.iter_mut().for_each(|b| b.x += shift);
+                    }
                 }
+            }
+            for mut table in printed.tables {
+                table.corner.1 += top;
+                table.boxes.iter_mut().for_each(|b| b.y += top);
+                all.tables.push(table);
             }
             let page = PrintedPage {
                 shift: 0.0,
                 number: k + usize::from(doc.numbering.first_page),
                 rule: None,
-                lines: printed.iter().map(|(_, l)| l.clone()).collect(),
+                lines: printed.lines,
                 boxes: Vec::new(),
             };
-            for ((shift, _), line) in printed.iter().zip(&page.lines) {
+            for (shift, line) in shifts.iter().zip(&page.lines) {
                 let mut pieces = print::pieces(doc, &page, line, metrics);
                 for piece in &mut pieces {
                     piece.x += shift;
                 }
                 let mut icons = Vec::new();
                 if markers {
-                    let story = match line.part {
-                        Part::Header(i) => &doc.headers[i],
-                        Part::Footer(i) => &doc.footers[i],
-                        Part::Footnote(i) => &doc.footnotes[i],
-                        Part::Body => &doc.body,
-                        Part::Cell(p, c) => {
-                            &doc.body.paragraphs[p].table_before.as_ref().expect("a table").cells[c].story
-                        }
-                    };
-                    icons = crate::view::icons(&story.paragraphs[line.paragraph], &line.laid(), |_| true);
+                    icons =
+                        crate::view::icons(&line.story(doc).paragraphs[line.paragraph], &line.laid(), |_| {
+                            true
+                        });
                     for icon in &mut icons {
                         icon.rect.x += shift;
                     }
                 }
-                lines.push(ViewLine {
+                all.lines.push(ViewLine {
                     top: top + line.top,
                     height: line.height,
                     baseline: line.baseline,
@@ -312,8 +299,15 @@ impl PageView {
                 });
             }
         }
-        (lines, rules)
+        all
     }
+}
+
+/// What the pages show besides the main text.
+pub struct Decorations {
+    pub lines: Vec<ViewLine>,
+    pub rules: Vec<Rect>,
+    pub(crate) tables: Vec<PlacedTable>,
 }
 
 /// How a story shows in the Header/Footer or Footnote view.

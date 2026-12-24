@@ -84,6 +84,10 @@ enum Pending {
 /// The alert that deleting a marker brings (V3).
 pub const DELETE_MARKER_ALERT: &str = "This operation will delete a header, footer, or footnote marker.";
 
+/// The alert for pasting text with notes, headers or footers into one (PA1 note-head to
+/// tablenote-head).
+pub const MARKERS_ONLY_IN_TEXT: &str = "Text containing header, footer, or footnote definitions cannot be inserted in views other than Document View.";
+
 /// The alert for adding columns to a table that would not fit (T3, T3c addcol).
 pub const TABLE_TOO_WIDE: &str = "The selected columns cannot be added to the table, because it would make the table too wide to fit on the current page.";
 
@@ -145,6 +149,9 @@ pub struct Session<M: Metrics> {
     click: Click,
     /// The selection the last click or drag made; None once the text changed.
     clicked: Option<Selection>,
+    /// The selection as the movement keys with Shift last left it: from it the other keys go on from the
+    /// end that moved.
+    keyed: Option<Selection>,
     /// The format the next typed character gets, when it was chosen with the insertion point
     /// where it is (⌘B and the like); otherwise typing takes the format before the insertion
     /// point.
@@ -177,7 +184,8 @@ pub struct Session<M: Metrics> {
     pub window_height: f64,
     /// The lines of the paragraphs laid out lately, for [`Self::layout_of`].
     laid: std::cell::RefCell<Laid>,
-    /// ⌘↓ was the last thing to happen, and left its line at the window's bottom.
+    /// The last thing to happen was ⌘↓, and it left its line at the window's bottom, or typing that
+    /// came to a tall line near it.
     low: bool,
     /// The Change Case dialog is up (replays only).
     change_case_dialog: bool,
@@ -260,8 +268,7 @@ pub struct Session<M: Metrics> {
 /// A drag of a chosen picture's handle: from where, and how far so far.
 #[derive(Clone, Copy, Debug)]
 struct Scaling {
-    /// None for a press beside the frame, which does nothing.
-    handle: Option<Handle>,
+    handle: Handle,
     from: (f64, f64),
     by: (i32, i32),
 }
@@ -430,8 +437,10 @@ struct Snapshot {
     view: ViewKind,
     /// The main text's selection, part and scroll while another view shows.
     main: (Selection, Part, f64),
-    /// For a step that changes the styles: them, and how high they make the header and the footer.
-    styles: Option<(StyleSheet, [Twips; 2])>,
+    /// The header's and the footer's height, which follow what is typed in them (HB1 undone).
+    bands: [Twips; 2],
+    /// For a step that changes the styles: them.
+    styles: Option<StyleSheet>,
     /// For a step that changes Page Setup too: it does, and Revert.
     setup: Option<(Paper, Numbering)>,
     /// For Copy, a step too (US1 ncopy), and Cut: what was on the clipboard.
@@ -522,7 +531,7 @@ impl<M: Metrics> Session<M> {
     pub fn open_older(document: Document, metrics: M) -> Session<M> {
         let Paper { header, footer, .. } = document.paper;
         let mut session = Session::open(document, metrics);
-        session.fit_bands();
+        session.fit_bands(true, true);
         for (band, said) in [(&mut session.paper.header, header), (&mut session.paper.footer, footer)] {
             if said != crate::wn2::NOT_MEASURED {
                 *band = said;
@@ -544,6 +553,7 @@ impl<M: Metrics> Session<M> {
             selection: Selection::caret(start),
             click: Click { unit: Unit::Char, from: start, to: start },
             clicked: None,
+            keyed: None,
             typing: None,
             paper,
             rest: document,
@@ -641,7 +651,7 @@ impl<M: Metrics> Session<M> {
             let doc = self.document();
             let tall = |stories: &[Story]| -> f64 {
                 let lines = |s: &Story| {
-                    crate::print::story_lines(s, &doc, &self.metrics).map(|l| l.2.height).sum::<f64>()
+                    crate::print::StoryLines::new(s, &doc, &self.metrics).heights().iter().sum::<f64>()
                 };
                 stories.iter().map(lines).fold(0.0, f64::max)
             };
@@ -997,6 +1007,7 @@ impl<M: Metrics> Session<M> {
             stories: Stories::of(&self.rest),
             view: self.view_kind,
             main: (self.main_selection, self.main_part, self.main_scroll),
+            bands: [self.paper.header, self.paper.footer],
             styles: None,
             setup: None,
             clipboard: None,
@@ -1022,7 +1033,15 @@ impl<M: Metrics> Session<M> {
                 crate::table::show_chosen(t);
             });
         }
-        self.grow_band();
+        // The bands follow the text typed in a header or footer, and markers that came or went (HB1
+        // markgone).
+        let edited = [matches!(self.target, Part::Header(_)), matches!(self.target, Part::Footer(_))];
+        let other = self.undo.as_ref().map(|step| &step.other.stories);
+        let came =
+            |now: &Vec<Story>, before: Option<&Vec<Story>>| before.is_some_and(|b| b.len() != now.len());
+        let headers = came(&self.rest.headers, other.map(|s| &s.headers));
+        let footers = came(&self.rest.footers, other.map(|s| &s.footers));
+        self.fit_bands(edited[0] || headers, edited[1] || footers);
         self.clicked = None;
         self.reveal(self.selection.start());
     }
@@ -1051,7 +1070,7 @@ impl<M: Metrics> Session<M> {
     fn begin_styles(&mut self, name: &'static str) {
         self.begin(name);
         if let Some(step) = &mut self.undo {
-            step.other.styles = Some((self.rest.styles.clone(), [self.paper.header, self.paper.footer]));
+            step.other.styles = Some(self.rest.styles.clone());
         }
     }
 
@@ -1102,8 +1121,7 @@ impl<M: Metrics> Session<M> {
         let Some(mut step) = self.undo.take() else { return };
         (self.alert, self.pending) = (None, None);
         let mut now = self.snapshot();
-        let bands = [self.paper.header, self.paper.footer];
-        now.styles = step.other.styles.is_some().then(|| (self.rest.styles.clone(), bands));
+        now.styles = step.other.styles.is_some().then(|| self.rest.styles.clone());
         now.setup = step.other.setup.is_some().then_some((self.paper, self.rest.numbering));
         now.clipboard = step.other.clipboard.is_some().then(|| self.clipboard.clone());
         let then = std::mem::replace(&mut step.other, now);
@@ -1120,6 +1138,7 @@ impl<M: Metrics> Session<M> {
         (rest.header_pages, rest.footer_pages) = (s.header_pages, s.footer_pages);
         self.view_kind = then.view;
         (self.main_selection, self.main_part, self.main_scroll) = then.main;
+        [self.paper.header, self.paper.footer] = then.bands; // HB1 undone, ST9 undobody, PR1 undo
         if let Some((paper, numbering)) = then.setup {
             if let Some(copied) = &mut self.copied_ruler {
                 crate::ruler::reduce(copied, self.paper.ruler, paper.ruler);
@@ -1133,9 +1152,8 @@ impl<M: Metrics> Session<M> {
         self.clicked = None;
         self.typing = None;
         self.typing_open = false;
-        if let Some((styles, bands)) = then.styles {
+        if let Some(styles) = then.styles {
             self.rest.styles = styles;
-            [self.paper.header, self.paper.footer] = bands; // ST9 undobody, PR1 undo
         }
     }
 
@@ -1233,7 +1251,7 @@ impl<M: Metrics> Session<M> {
         // paragraph before a table does not (T11 maindrag).
         if self.takes_mark() && matches!(self.target, Part::Cell(..)) {
             let last = paragraphs.len() - 1;
-            let format = format_typed_at(&paragraphs[last], paragraphs[last].text().len());
+            let format = paragraphs[last].format_typed_at(paragraphs[last].text().len());
             let ruler = paragraphs[last].format.clone();
             paragraphs[last].mark = Some(format.clone());
             paragraphs.push(Paragraph::new("", format, ruler));
@@ -1423,21 +1441,22 @@ impl<M: Metrics> Session<M> {
 
     /// ⌘V: the clipboard takes the place of the selection, its paragraphs as in `put_in`. The
     /// headers, footers and notes of markers in it come along into the main text (E5) and a cell
-    /// (T6 copy); elsewhere the markers are left out, which is untested.
+    /// (T6 copy); into a header, footer or note such text is refused (PA1 note-head, note-note).
     pub fn paste(&mut self) {
         let Some(mut clip) = self.clipboard.clone() else { return };
+        if !clip.attached.is_empty() && !matches!(self.target, Part::Body | Part::Cell(..)) {
+            self.alert = Some(MARKERS_ONLY_IN_TEXT.to_owned());
+            return;
+        }
         if clip.brings_styles() {
             self.begin_styles("Paste");
         } else {
             self.begin("Paste");
         }
-        // Over several cells it empties them all and goes in the first; they stay chosen (T12
-        // paste).
-        let chosen = self.chosen_cells() > 1;
-        let states = self.edit_table(|t, _| t.cells.iter().map(|c| c.format.state).collect::<Vec<_>>());
-        if chosen {
-            self.clear_cells();
-            self.go_to_first_chosen();
+        if self.chosen_cells() > 1 {
+            self.paste_in_cells(clip);
+            self.finish();
+            return;
         }
         if matches!(self.target, Part::Cell(..)) {
             clip.story.flatten_tables(clip.cells);
@@ -1450,7 +1469,7 @@ impl<M: Metrics> Session<M> {
         // Words get a space before them after anything but a space or an opening bracket, and
         // one after them before a letter (E9).
         let paragraph = &self.story.paragraphs[at.paragraph];
-        let format = format_typed_at(paragraph, at.offset);
+        let format = paragraph.format_typed_at(at.offset);
         let before = paragraph.text()[..at.offset].chars().next_back();
         let ruler = paragraph.format.clone();
         self.own_clip(&mut clip, &format, &ruler);
@@ -1473,9 +1492,6 @@ impl<M: Metrics> Session<M> {
             if !body {
                 p.break_before = Break::None;
             }
-            if !(body || cell) {
-                p.remove_markers();
-            }
         }
         at = self.put_in(at, parts);
         let after = self.story.paragraphs[at.paragraph].text()[at.offset..].chars().next();
@@ -1483,11 +1499,6 @@ impl<M: Metrics> Session<M> {
             at = self.story.insert(at, " ", &format);
         }
         self.caret(at);
-        if let Some(states) = states.filter(|_| chosen) {
-            self.edit_table(|t, _| {
-                t.cells.iter_mut().zip(states).for_each(|(c, state)| c.format.state = state);
-            });
-        }
         self.finish();
     }
 
@@ -2250,7 +2261,7 @@ impl<M: Metrics> Session<M> {
         }
         self.story = slot(&mut doc, self.target).clone();
         self.rest = doc;
-        self.fit_bands();
+        self.fit_bands(true, true);
     }
 
     /// OK in an edited style's dialog: the style gets the new definition, the styles based on
@@ -3181,7 +3192,7 @@ impl<M: Metrics> Session<M> {
             let mut tail = if end.offset == 0 {
                 paragraphs[end.paragraph].clone()
             } else {
-                let format = format_typed_at(&paragraphs[end.paragraph], end.offset);
+                let format = paragraphs[end.paragraph].format_typed_at(end.offset);
                 let mut tail = paragraphs[end.paragraph].split_off(end.offset);
                 tail.set_empty_format(&format);
                 tail
@@ -3259,25 +3270,11 @@ impl<M: Metrics> Session<M> {
         let Some(table) = self.story.paragraphs[p].table_before.take() else { return };
         let body = self.rest.styles.get(style::BODY).and_then(|s| s.para.clone());
         let ruler = ParaFormat { style: 0, ..body.unwrap_or_default() };
-        let mut lines: Vec<Paragraph> = Vec::new();
-        let mut row = None;
-        for cell in table.cells {
-            let same_row = row == Some(cell.rect.top);
-            row = Some(cell.rect.top);
-            for (i, mut paragraph) in cell.story.paragraphs.into_iter().enumerate() {
-                paragraph.format = ruler.clone();
-                match lines.last_mut() {
-                    Some(line) if i == 0 && same_row => {
-                        let end = line.text().len();
-                        let format = format_typed_at(line, end);
-                        line.insert(end, "\t", &format);
-                        line.join(paragraph);
-                    }
-                    _ => lines.push(paragraph),
-                }
-            }
+        let mut lines = table.into_lines();
+        for line in &mut lines {
+            line.format = ruler.clone();
+            line.end_with_mark();
         }
-        lines.iter_mut().for_each(Paragraph::end_with_mark);
         let after = p + lines.len();
         self.story.paragraphs.splice(p..p, lines);
         self.selection =
@@ -3882,7 +3879,7 @@ impl<M: Metrics> Session<M> {
                     Part::Footer(_) => BlockKind::Footer,
                     _ => BlockKind::Note,
                 };
-                (kind, height(&self.layout_of(part)))
+                (kind, self.layout_of(part).height())
             })
             .collect();
         let stack = screen::stack(&stories, self.paper.width.as_points());
@@ -3936,8 +3933,13 @@ impl<M: Metrics> Session<M> {
         let format = CharFormat { size: 10, vertical: VerticalPosition::Superscript(4), ..text.clone() };
         let index = self.marks_to(at).notes;
         self.begin("Insert"); // E11 noteins, noteinsdoc
+        let held = self.story.paragraphs[at.paragraph].held_at(at.offset).cloned();
         let after = self.story.insert(at, &special::FOOTNOTE.to_string(), &format);
-        // Typing after the reference goes on as before it (E5 undonote: a record there).
+        // Typing after the reference goes on as before it (E5 undonote: a record there), also between
+        // two of them (PA1 notenum-note).
+        if let Some(held) = held {
+            self.story.paragraphs[at.paragraph].hold(at.offset, &held);
+        }
         self.story.paragraphs[after.paragraph].hold(after.offset, &text);
         let mut note = Story::default();
         let number =
@@ -4134,47 +4136,26 @@ impl<M: Metrics> Session<M> {
         self.typing_open = true;
     }
 
-    /// A header or footer grows to hold its lines, one point more than they are tall (V3: six
-    /// lines of Geneva 12 made the header 97 points), unless Page Setup sets its height (P17
-    /// fixgrow). For footers, by analogy (untested).
-    fn grow_band(&mut self) {
-        let footer = match self.target {
-            Part::Header(_) => false,
-            Part::Footer(_) => true,
-            _ => return,
-        };
+    /// Makes the headers' band, the footers' or both as high as the highest of them, one point more than
+    /// its lines (V3: 97 points for six lines of Geneva 12), also lower than before (HB1; ST8 editgrown:
+    /// Body Style of 24 points and then of 10 left them at 65 points), unless Page Setup sets their
+    /// heights (P17 fixgrow). The one that every document has from the start, which no marker brings
+    /// in, counts when there is no other (HB1 headshort, headtwoback), or has text.
+    fn fit_bands(&mut self, header: bool, footer: bool) {
         if self.paper.fixed_bands {
             return;
         }
-        let needed = Twips((height(&self.layout()) + 1.0).round() as i32 * 20);
-        let band = if footer { &mut self.paper.footer } else { &mut self.paper.header };
-        if needed > *band {
-            *band = needed;
-        }
-    }
-
-    /// After a change to the styles the header and footer are as high as their text needs, also
-    /// lower than before (ST8 editgrown: Body Style of 24 points and then of 10 left them at 65
-    /// points), unless Page Setup sets their heights.
-    fn fit_bands(&mut self) {
-        if self.paper.fixed_bands {
-            return;
-        }
-        let needed = |parts: Vec<Part>| {
-            let heights = parts.into_iter().map(|p| height(&self.layout_of(p)) + 1.0);
-            heights.fold(None, |a: Option<f64>, b| Some(a.map_or(b, |a| a.max(b))))
+        let needed = |stories: &[Story], part: fn(usize) -> Part| {
+            let empty =
+                |s: &Story| s.paragraphs.iter().all(|p| p.text().is_empty() && p.table_before.is_none());
+            let first = usize::from(stories.len() > 1 && empty(&stories[0]));
+            let heights = (first..stories.len()).map(|i| self.layout_of(part(i)).height() + 1.0);
+            heights.reduce(f64::max).map(|h| Twips(h.round() as i32 * 20))
         };
-        let (header, footer) = (
-            needed((0..self.rest.headers.len()).map(Part::Header).collect()),
-            needed((0..self.rest.footers.len()).map(Part::Footer).collect()),
-        );
-        let points = |h: f64| Twips(h.round() as i32 * 20);
-        if let Some(h) = header {
-            self.paper.header = points(h);
-        }
-        if let Some(f) = footer {
-            self.paper.footer = points(f);
-        }
+        let headers = needed(&self.rest.headers, Part::Header).filter(|_| header);
+        let footers = needed(&self.rest.footers, Part::Footer).filter(|_| footer);
+        self.paper.header = headers.unwrap_or(self.paper.header);
+        self.paper.footer = footers.unwrap_or(self.paper.footer);
     }
 
     /// The metrics the session lays out with.
@@ -4204,7 +4185,7 @@ impl<M: Metrics> Session<M> {
         let Some(graphic) = self.chosen_graphic() else { return };
         let Some(at) = view.highlight.first() else { return };
         let dragged = match self.scaling {
-            Some(Scaling { handle: Some(handle), by, .. }) if by != (0, 0) => {
+            Some(Scaling { handle, by, .. }) if by != (0, 0) => {
                 Some((handle, graphic.dragged(handle, by.0, by.1)))
             }
             _ => None,
@@ -4230,21 +4211,15 @@ impl<M: Metrics> Session<M> {
         }
     }
 
-    /// A press on a chosen picture takes hold of it or of one of its handles. In its line but
-    /// outside its frame it does nothing (G3 again: a pixel below it). Whether it did either.
+    /// A press on a chosen picture takes hold of it or of one of its handles; one pixel outside its
+    /// frame it is a press in the text (G4 near…). Whether it did.
     fn press_chosen(&mut self, x: f64, y: f64) -> bool {
         if self.chosen_graphic().is_none() {
             return false;
         }
         let view = self.view();
         let Some(chosen) = view.chosen else { return false };
-        let handle = chosen.handle_at(x, y);
-        let frame = chosen.frame;
-        let below = frame.y + frame.height;
-        let beside = x >= frame.x && x < frame.x + frame.width && y >= below && y < below + 4.0;
-        if handle.is_none() && !beside {
-            return false;
-        }
+        let Some(handle) = chosen.handle_at(x, y) else { return false };
         self.scaling = Some(Scaling { handle, from: (x, y), by: (0, 0) });
         true
     }
@@ -4252,7 +4227,7 @@ impl<M: Metrics> Session<M> {
     /// The end of a drag of a chosen picture's handle, a step of its own for Undo (G3 undo,
     /// names).
     fn finish_scaling(&mut self) {
-        let Some(Scaling { handle: Some(handle), by, .. }) = self.scaling.take() else { return };
+        let Some(Scaling { handle, by, .. }) = self.scaling.take() else { return };
         let Some(graphic) = self.chosen_graphic().filter(|_| by != (0, 0)) else { return };
         let after = graphic.dragged(handle, by.0, by.1);
         if after == **graphic {
@@ -4377,9 +4352,10 @@ impl<M: Metrics> Session<M> {
             rect.y = y;
         }
         let visible = self.scroll..self.scroll + self.window_height;
-        let (decorations, rules) = pages.decorations(&self.document(), &shown, visible);
-        view.decorations = decorations;
-        view.rules.extend(rules);
+        let shown = pages.decorations(&self.document(), &shown, visible);
+        view.decorations = shown.lines;
+        view.rules.extend(shown.rules);
+        shown.tables.iter().for_each(|t| view.draw_cells(t));
         view.pages = pages
             .pages
             .iter()
@@ -4568,7 +4544,16 @@ impl<M: Metrics> Session<M> {
             format.vertical = VerticalPosition::Normal;
         }
         let mut at = self.selection.start();
+        // Over the text from a paragraph's start to the story's end, the first paragraph's ruler
+        // stays too (PA1 over-tail, intable-head; with Delete the last one's does: gone-tail).
+        let last = self.story.paragraphs.len() - 1;
+        let to_end = Position::new(last, self.story.paragraphs[last].text().len());
+        let ruler = (at.offset == 0 && self.selection.end() == to_end)
+            .then(|| self.story.paragraphs[at.paragraph].format.clone());
         self.delete_selected();
+        if let Some(ruler) = ruler {
+            self.story.paragraphs[at.paragraph].format = ruler;
+        }
         let before = self.story.paragraphs[at.paragraph].text()[..at.offset].chars().next_back();
         // An accent typed by itself goes on the letter before it.
         let joined = cluster::joined(before, c);
@@ -4619,6 +4604,10 @@ impl<M: Metrics> Session<M> {
     /// changed by hand; other styles are added. Notes, headers and footers that markers bring in
     /// come along; Page Setup and the first header and footer do not.
     pub fn insert_document(&mut self, mut source: Document) {
+        if !matches!(self.target, Part::Body | Part::Cell(..)) && source.body.marks() != Marks::default() {
+            self.alert = Some(MARKERS_ONLY_IN_TEXT.to_owned()); // I1 notesnote, noteshead
+            return;
+        }
         self.begin_styles("Insert");
         self.choose_place();
         let in_cell = matches!(self.target, Part::Cell(..));
@@ -4636,8 +4625,10 @@ impl<M: Metrics> Session<M> {
         let sheet = self.rest.styles.clone();
         adopt_attached(&mut attached, &from, &sheet, &number);
         let mut body = source.body;
+        if in_cell {
+            body.tables_to_text();
+        }
         if !in_body {
-            body.flatten_tables(false);
             for p in &mut body.paragraphs {
                 (p.break_before, p.keep) = (Break::None, false);
             }
@@ -4707,21 +4698,20 @@ impl<M: Metrics> Session<M> {
     fn put_in(&mut self, at: Position, mut parts: Vec<Paragraph>) -> Position {
         let own = self.own_style();
         let sheet = &self.rest.styles;
-        // A paragraph's text in the style and with the ruler of another.
-        let fit = |p: &mut Paragraph, to: &ParaFormat| {
-            let style = |f: &ParaFormat| sheet.get(if f.style == 0 { own } else { f.style });
-            if let (Some(was), Some(now)) = (style(&p.format), style(to)) {
-                follow_text(p, (sheet, was), (sheet, now), |n| n, |_| false);
-            }
-            p.format = to.clone();
-        };
+        let fit = |p: &mut Paragraph, to: &ParaFormat| fit(p, to, sheet, own);
         let story_ends = at.paragraph + 1 == self.story.paragraphs.len();
         let paragraphs = &mut self.story.paragraphs;
         let here = paragraphs[at.paragraph].format.clone();
         let count = parts.len();
+        let after_number =
+            paragraphs[at.paragraph].text()[..at.offset].chars().eq([special::FOOTNOTE_NUMBER]);
         parts[..count - 1].iter_mut().for_each(Paragraph::end_with_mark);
         if matches!(self.target, Part::Cell(..)) {
             parts.iter_mut().for_each(|p| fit(p, &here));
+        } else if count > 1 && after_number {
+            // At a note's start the first of several keeps its characters, but not its ruler (PA1
+            // rulers-note, usual-note).
+            parts[0].format = here.clone();
         } else if count == 1 || at.offset > 0 {
             fit(&mut parts[0], &here);
         }
@@ -4873,7 +4863,7 @@ impl<M: Metrics> Session<M> {
             return f.clone();
         }
         let at = self.selection.start();
-        format_typed_at(&self.story.paragraphs[at.paragraph], at.offset)
+        self.story.paragraphs[at.paragraph].format_typed_at(at.offset)
     }
 
     /// One key as xdotool names it, with modifiers: `alt` is ⌘, `super` is ⌥. Returns an
@@ -5045,7 +5035,13 @@ impl<M: Metrics> Session<M> {
             return Ok(());
         }
         if let Some(mv) = mv {
-            self.reveal(self.selection.active);
+            // From a selection made with Shift the keys go on from the end that moved (K7 wordback, K4
+            // shiftup); ← and → always end it at its start or end.
+            let level = matches!(mv, Move::Left | Move::Right | Move::WordLeft | Move::WordRight);
+            if self.keyed == Some(self.selection) && !shift && !level {
+                self.selection.anchor = self.selection.active;
+            }
+            self.reveal(if shift { self.selection.active } else { self.selection.leave(mv) });
             if self.cross_story(mv, shift) || self.cross_table(mv, shift) {
                 self.show_line();
                 return Ok(());
@@ -5059,6 +5055,7 @@ impl<M: Metrics> Session<M> {
                     self.show_line();
                 }
             }
+            self.keyed = shift.then_some(self.selection);
             self.framed = None;
             self.typing = None;
             self.typing_open = false;
@@ -5153,7 +5150,7 @@ impl<M: Metrics> Session<M> {
             ("l", true, false, false) => self.shift_by_key(false),
             ("Tab", false, _, _) => self.type_text("\t"),
             ("a", true, false, false) => {
-                // In a cell too it selects the whole main text, the table with it (T11 all).
+                // The window goes to the start of the text (PA1 break-all). In a cell too it selects the whole main text, the table with it (T11 all).
                 if matches!(self.target, Part::Cell(..)) {
                     self.retarget(Part::Body);
                 }
@@ -5162,6 +5159,7 @@ impl<M: Metrics> Session<M> {
                 self.selection = Selection { anchor: Position::new(0, 0), active: end, goal_x: None };
                 self.typing = None;
                 self.typing_open = false;
+                self.reveal(Position::new(0, 0));
             }
             _ => return Err(format!("key {key}")),
         }
@@ -5306,6 +5304,7 @@ impl<M: Metrics> Session<M> {
         // While the ruler is active, a click in the text only makes it inactive, and leaves the
         // insertion point at the start of the paragraphs it applied to (E1).
         if let Some(paragraphs) = self.ruler.take() {
+            self.end_typing(); // US5 keyclick
             self.caret(Position::new(*paragraphs.start(), 0));
             // At the start of the text the window scrolls to the top of the page (E1, E4), at the
             // third paragraph it stayed (R2 paste).
@@ -5436,6 +5435,13 @@ impl<M: Metrics> Session<M> {
 
     /// Shift-click, or where a drag is, at the view's coordinates (see `click_view`).
     pub fn extend_view(&mut self, x: f64, y: f64) {
+        self.extend_story(x, y);
+        self.follow_pointer(y);
+        // A press with Shift goes on as a drag (M4 shift).
+        self.pressed = true;
+    }
+
+    fn extend_story(&mut self, x: f64, y: f64) {
         if let Some(s) = &mut self.scaling {
             s.by = ((x - s.from.0).round() as i32, (y - s.from.1).round() as i32);
             return;
@@ -5493,7 +5499,7 @@ impl<M: Metrics> Session<M> {
             self.click =
                 Click { unit: self.click.unit, from: self.selection.start(), to: self.selection.end() };
         }
-        let (selection, mark) = navigate::extend(&self.story, &layout, &self.click, x, y);
+        let (selection, mark) = navigate::extend(&self.story, &layout, &self.click, x, y, self.pressed);
         self.selection = selection;
         self.marked = mark.then_some(selection);
         self.words = self.click.by_words().then_some(selection);
@@ -5750,9 +5756,33 @@ impl<M: Metrics> Session<M> {
             _ if self.spacing_dialog.is_some() => return Err(format!("{line} in the Line spacing dialog")),
             // Typing makes the ruler inactive and goes in at the start of its first paragraph,
             // which stays (R2 typing).
+            // The first character is a step of its own for Undo (US5 key2, click2).
             "type" if self.ruler_blocks_menus() => {
                 self.click(0, CONTENT_TOP, 1);
-                self.type_text(args);
+                self.end_typing();
+                let first = args.chars().next().map_or(0, char::len_utf8);
+                self.type_text(&args[..first]);
+                if first < args.len() {
+                    self.end_typing();
+                    self.type_text(&args[first..]);
+                }
+            }
+            // ⌘R brings the ruler to the front, as a click on it does (US5). Undo has nothing to do then
+            // but changes made with it, and ⌘B does nothing; Return, Backspace and the arrows act from
+            // the start of its first paragraph.
+            "key" if args == "alt+r" && self.style_dialog.is_none() => {
+                let paragraphs = self.ruler_paragraphs();
+                self.ruler.get_or_insert(paragraphs);
+            }
+            "key" if args == "alt+b" && self.ruler_blocks_menus() => {}
+            "key"
+                if args == "alt+z"
+                    && self.ruler_blocks_menus()
+                    && self.undo.as_ref().is_none_or(|u| u.name == "Typing") => {}
+            "key" if self.ruler_blocks_menus() && matches!(args, "BackSpace" | "Return" | "Left") => {
+                self.click(0, CONTENT_TOP, 1);
+                self.end_typing();
+                self.key(args)?;
             }
             "type" => self.type_text(args),
             "key" => {
@@ -5896,14 +5926,22 @@ impl<M: Metrics> Session<M> {
                 let key = args.split(' ').nth(4).unwrap_or("");
                 self.ruler_drag((n(0)?, n(1)?), (n(2)?, n(3)?), key)?;
             }
-            "drag" | "ddrag" | "drag2" => {
-                // A drag with ⌘ held is a plain drag, and so is a click with ⌥ (M2 optclick; a real
-                // drag with ⌥ untested); with other keys held, untested.
+            "drag" | "ddrag" | "tdrag" | "drag2" => {
+                // A drag with ⌘ or ⌥ held is a plain drag (M2, M4 opt, G4), one with Shift goes on
+                // from the selection there is (M4 shift).
                 let modifier = args.split(' ').nth(4).filter(|_| command != "drag2").unwrap_or("");
-                if !["", "alt", "super"].contains(&modifier) {
+                if !["", "alt", "super", "shift"].contains(&modifier) {
                     return Err(format!("drag with {modifier}"));
                 }
-                self.click(n(0)?, n(1)?, if command == "ddrag" { 2 } else { 1 });
+                let count = match command {
+                    "ddrag" => 2,
+                    "tdrag" => 3,
+                    _ => 1,
+                };
+                match modifier {
+                    "shift" => self.extend_to(n(0)?, n(1)?),
+                    _ => self.click(n(0)?, n(1)?, count),
+                }
                 // The harness moves the mouse in ten steps, drag2 on to a third place.
                 let mut from = (n(0)?, n(1)?);
                 let mut stops = vec![(n(2)?, n(3)?)];
@@ -5933,19 +5971,6 @@ impl<M: Metrics> Session<M> {
 /// than `(` assumed).
 fn opens(c: char) -> bool {
     matches!(c, '(' | '[' | '{' | '<' | '"' | '“' | '‘' | '«' | '‹')
-}
-
-/// The format text typed at `at` in a paragraph gets: one held there, or that of the character
-/// before it, footnote references left out.
-fn format_typed_at(paragraph: &Paragraph, at: usize) -> CharFormat {
-    if let Some(f) = paragraph.held_at(at) {
-        return f.clone();
-    }
-    let mut offset = at;
-    while offset > 0 && paragraph.text()[..offset].ends_with(special::FOOTNOTE) {
-        offset -= special::FOOTNOTE.len_utf8();
-    }
-    paragraph.format_at(if offset > 0 { offset } else { at }).clone()
 }
 
 /// Changes the case of the text from `start` to `end`. A letter whose other form Mac OS Roman lacks stays,
@@ -6004,6 +6029,16 @@ fn follow_chars(f: &CharFormat, was: &CharFormat, now: &CharFormat) -> CharForma
         };
     }
     follow!(font, size, bold, italic, underline, outline, shadow, condense, extend, strike, color, vertical)
+}
+
+/// Gives a paragraph the style and the ruler of another; its text follows the style. `own` is the style
+/// of rulers that name none.
+fn fit(p: &mut Paragraph, to: &ParaFormat, sheet: &StyleSheet, own: u8) {
+    let style = |f: &ParaFormat| sheet.get(if f.style == 0 { own } else { f.style });
+    if let (Some(was), Some(now)) = (style(&p.format), style(to)) {
+        follow_text(p, (sheet, was), (sheet, now), |n| n, |_| false);
+    }
+    p.format = to.clone();
 }
 
 /// A paragraph's characters when its style changes from `was` in the sheet `old` to `now` in
@@ -6126,11 +6161,6 @@ pub(crate) fn slot(doc: &mut Document, part: Part) -> &mut Story {
             &mut doc.body.paragraphs[p].table_before.as_mut().expect("a table").cells[c].story
         }
     }
-}
-
-/// The height of a laid-out story's lines.
-fn height(layout: &Layout) -> f64 {
-    layout.paragraphs.iter().flat_map(|p| p.iter()).map(|l| l.height).sum()
 }
 
 /// The entry of a menu whose items are 16 pixels apart from `first`, at `y`.
@@ -6508,7 +6538,7 @@ mod tests {
         let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
         let metrics = ScreenMetrics::parse(&metrics);
         let mut paths: Vec<_> = Vec::new();
-        for experiment in ["E5", "T6", "E11", "US2"] {
+        for experiment in ["E5", "T6", "E11", "US2", "PA1", "HB1"] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             paths.extend(entries.flatten().map(|e| e.path()));
         }
@@ -6516,11 +6546,33 @@ mod tests {
         let (mut seen, mut failures) = (0, Vec::new());
         for path in paths.iter().filter(|p| p.extension().is_some_and(|e| e == "log")) {
             let name = path.file_stem().unwrap().to_string_lossy();
+            // ⌘A takes one header here, and all of them in WriteNow; and the insertion point goes into
+            // no table there (docs/deviations.md).
+            if matches!(&*name, "allheads" | "cell-head" | "cell-note") {
+                continue;
+            }
             let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
             let mut want = crate::wn::read(&data).unwrap();
             let mut session = Session::new(&metrics);
             let log = std::fs::read_to_string(path).unwrap();
-            if let Err(e) = log.lines().try_for_each(|line| session.apply(line)) {
+            // PA1 opens E10's documents, or pastes in a new one. Some have the day in their text.
+            let day = crate::clock::Clock { year: 2026, month: 12, day: 24, hour: 2, minute: 30 };
+            session.clock = day;
+            let step = |line: &str| {
+                let next = match line.split_once('\t') {
+                    Some(("opendoc", source)) => {
+                        let source = std::fs::read(lab.join("sources/E10").join(source)).unwrap();
+                        Session::open(crate::wn::read(&source).unwrap(), &metrics)
+                    }
+                    Some(("new", _)) => Session::new(&metrics),
+                    _ => return session.apply(line),
+                };
+                let clip = std::mem::replace(&mut session, next).clipboard();
+                session.clock = day;
+                assert!(clip.is_none_or(|c| session.set_clipboard(&c)));
+                Ok(())
+            };
+            if let Err(e) = log.lines().try_for_each(step) {
                 failures.push(format!("{name}: cannot replay {e}"));
                 continue;
             }
@@ -6569,6 +6621,11 @@ mod tests {
                 };
                 s.paragraphs.iter().map(paragraph).collect()
             };
+            // The bands: a header with a table in it takes more room (PA1 table-head).
+            let bands = |d: &Document| (d.paper.header, d.paper.footer);
+            if bands(&want) != bands(&got) {
+                failures.push(format!("{name}: WriteNow's {:?}, ours {:?}", bands(&want), bands(&got)));
+            }
             let (want, got) = (stories(&want), stories(&got));
             for i in 0..want.len().max(got.len()) {
                 let (w, g) = (want.get(i), got.get(i));
@@ -6677,15 +6734,15 @@ mod tests {
             ("Typing", &["jbackhyphen", "jbold", "jcenter", "jclear", "jcolumn", "jcopy", "jcut", "jdate"]),
             ("Typing", &["jkeep", "jnote", "jpaste", "copytyped", "finder"]),
             // Where WriteThen differs (docs/deviations.md): WriteNow can undo nothing after Save, Copy
-            // Ruler and typing in another document. Its ruler takes the first key typed after ⌘R.
-            ("", &["saveundo", "copyrulers", "nother", "bruler", "setupruler"]),
+            // Ruler and typing in another document.
+            ("", &["saveundo", "copyrulers", "nother", "setupruler"]),
         ];
         let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
         let lab = std::path::Path::new(&lab);
         let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
         let metrics = ScreenMetrics::parse(&metrics);
         let (mut seen, mut failures) = (0, Vec::new());
-        for experiment in ["US1", "US4"] {
+        for experiment in ["US1", "US4", "US5"] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
             paths.sort();
@@ -6727,12 +6784,13 @@ mod tests {
                 // Those that begin with b were made to see where the typing before ⌘Z starts.
                 let step = known.unwrap_or("Typing");
                 let first = [format!("Undo {step}"), format!("Redo {step}")];
-                if !items.is_empty() && items[..2] != first {
+                // With the ruler in front it has nothing to undo, which only the menu says (US5 keyundo).
+                if !items.is_empty() && items[..2] != first && variant != "keyundo" {
                     failures.push(format!("{name}: {items:?} instead of {first:?}"));
                 }
             }
         }
-        eprintln!("replayed {seen} US1 and US4 logs");
+        eprintln!("replayed {seen} US1, US4 and US5 logs");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
@@ -6808,7 +6866,7 @@ mod tests {
         let metrics = ScreenMetrics::parse(&metrics);
         let mut failures = Vec::new();
         let mut seen = 0;
-        for experiment in ["C1", "C1b", "ST3"] {
+        for experiment in ["C1", "C1b", "K7", "ST3", "M4"] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
             paths.sort();
@@ -6817,24 +6875,55 @@ mod tests {
                 let name = format!("{experiment} {stem}");
                 let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
                 let want = crate::wn::read(&data).unwrap();
-                let source = lab.join("sources").join(experiment).join(&stem);
+                let log = std::fs::read_to_string(path).unwrap();
+                // They do not have how long the pointer was held below or above the window.
+                if experiment == "M4" && stem.starts_with("scroll") {
+                    continue;
+                }
+                // M4's logs name the document they opened.
+                let opened = log.lines().find_map(|l| l.strip_prefix("opendoc\t"));
+                let source = lab.join("sources").join(experiment).join(opened.unwrap_or(&stem));
                 let mut session = match std::fs::read(&source) {
                     Ok(d) => Session::open(crate::wn::read(&d).unwrap(), &metrics),
                     Err(_) => Session::new(&metrics),
                 };
-                let log = std::fs::read_to_string(path).unwrap();
-                if let Err(e) = log.lines().try_for_each(|line| session.apply(line)) {
+                let before = session.document().body.text();
+                let mut steps = log.lines().filter(|l| !l.starts_with("opendoc"));
+                if let Err(e) = steps.try_for_each(|line| session.apply(line)) {
                     failures.push(format!("{name}: cannot replay {e}"));
                     continue;
                 }
-                let (w, g) = (want.body.text(), session.document().body.text());
+                let (mut w, mut g) = (want.body.text(), session.document().body.text());
+                // WriteNow took thirty letters for signs, which split a word (docs/deviations.md):
+                // those between the letters of M4's lines "mm?mm", and "Êle".
+                if experiment == "M4" && (stem.starts_with("chars") || stem.starts_with("on")) {
+                    let letters = "ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûüßÆØªºæøÀÃÕŒœÿ";
+                    let sign = |line: &str| {
+                        let c = line.chars().nth(2).unwrap();
+                        c.is_alphabetic() && !letters.contains(c) && !"ˆˇ".contains(c)
+                    };
+                    let line = |(w, before): (&str, &str)| {
+                        if sign(before) {
+                            assert_ne!(w, "#", "{name}: {before}");
+                        }
+                        if sign(before) { "#".to_owned() } else { w.to_owned() }
+                    };
+                    let mut lines: Vec<String> = w.split('\r').zip(before.split('\r')).map(line).collect();
+                    // The clicks after the last of on6's lines went on in that.
+                    if stem == "on6" {
+                        lines.pop();
+                        g.truncate(g.rfind('\r').unwrap());
+                    }
+                    w = lines.join("\r");
+                }
+                let w = w.replace("Ê#le", "#Êle");
                 if w != g {
                     failures.push(format!("{name}: WriteNow {w:?}, ours {g:?}"));
                 }
                 seen += 1;
             }
         }
-        eprintln!("replayed {seen} C1, C1b and ST3 logs");
+        eprintln!("replayed {seen} C1, C1b, K7, ST3 and M4 logs");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
@@ -7142,6 +7231,78 @@ mod tests {
             steps += 1;
         }
         eprintln!("compared {steps} pictures of K5");
+        assert!(failures.is_empty(), "{} of {steps} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// Types what K8 did and compares where the lines are with its pictures (docs/K8/seen.txt: variant,
+    /// step, the baselines of the lines with an "x" that show whole).
+    #[test]
+    fn lab_replay_tall_lines() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let Ok(seen) = std::fs::read_to_string(lab.join("docs/K8/seen.txt")) else { return };
+        let (mut steps, mut failures) = (0, Vec::new());
+        let mut session = Session::new(&metrics);
+        let lines = |session: &mut Session<_>, n: usize| {
+            for _ in 0..n {
+                session.type_text("x");
+                session.key("Return").unwrap();
+            }
+        };
+        for picture in seen.lines() {
+            let mut words = picture.split(' ');
+            let (variant, step) = (words.next().unwrap(), words.next().unwrap());
+            let number: f64 = variant.trim_start_matches(char::is_alphabetic).parse().unwrap();
+            if step == "0" || step == "1" && !variant.starts_with("mid") && !variant.starts_with("back") {
+                session = Session::new(&metrics);
+                if variant.starts_with(['s', 'm']) {
+                    session.size(number as u16);
+                } else if !variant.starts_with("down") {
+                    let mut spaced = vec!["click\t73 36".to_owned(), "dclick\t405 53".to_owned()];
+                    spaced.extend([format!("type\t{number}"), "key\tReturn".to_owned()]);
+                    spaced.extend(["click\t400 300".to_owned(), "click\t400 300".to_owned()]);
+                    if variant.starts_with('f') {
+                        let fixed = ["click\t73 36", "click\t440 53", "click\t400 300", "click\t400 300"];
+                        spaced.extend(fixed.map(str::to_owned));
+                    }
+                    spaced.iter().for_each(|line| session.apply(line).unwrap());
+                }
+                if variant.starts_with("mid") || variant.starts_with("back") {
+                    lines(&mut session, 14);
+                    let y = if variant.starts_with("mid") { 200.0 } else { 64.0 + 7.0 * number + 10.0 };
+                    session.apply(&format!("click\t300 {y}")).unwrap();
+                }
+            }
+            match variant {
+                _ if step == "0" => {}
+                "back32" | "back20" => (0..2).for_each(|_| session.key("BackSpace").unwrap()),
+                "down24" | "down12" => {
+                    session.size(number as u16);
+                    session.type_text("x");
+                    session.size(36 - number as u16);
+                    session.key("Return").unwrap();
+                }
+                _ => lines(&mut session, 2),
+            }
+            let ours: Vec<String> = session
+                .view()
+                .lines
+                .iter()
+                .filter(|l| l.pieces.iter().any(|p| p.text.starts_with('x')))
+                .map(|l| format!("{}", l.top + l.baseline - session.scroll + f64::from(CONTENT_TOP)))
+                .collect();
+            let missing: Vec<&str> = words.filter(|w| !ours.iter().any(|o| o == w)).collect();
+            if !missing.is_empty() {
+                failures.push(format!(
+                    "{variant} {step}: scroll {} without {missing:?}, but {ours:?}",
+                    session.scroll
+                ));
+            }
+            steps += 1;
+        }
+        eprintln!("compared {steps} pictures of K8");
         assert!(failures.is_empty(), "{} of {steps} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
@@ -7532,7 +7693,7 @@ mod tests {
         let lab = std::path::Path::new(&lab);
         let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
         let metrics = ScreenMetrics::parse(&metrics);
-        let mut paths: Vec<_> = ["G1", "G2", "G3", "H1", "H2", "MK4", "MK5", "MK6", "L8", "L9", "L10"]
+        let mut paths: Vec<_> = ["G1", "G2", "G3", "G4", "H1", "H2", "MK4", "MK5", "MK6", "L8", "L9", "L10"]
             .iter()
             .filter_map(|e| std::fs::read_dir(lab.join("docs").join(e)).ok())
             .flat_map(|d| d.flatten().map(|e| e.path()))
@@ -7763,6 +7924,82 @@ mod tests {
         assert_eq!(doc.styles.numbers().count(), 8);
         s.undo();
         assert_eq!(s.document().body.paragraphs[0].text(), "");
+    }
+
+    /// PA1 and I1: a table goes into a header, where it shows and prints, and as lines of text into a
+    /// cell. Text with a footnote goes into neither a header nor a note, and that is no step.
+    #[test]
+    fn tables_and_notes_in_a_header() {
+        let mut table = Session::new(ScreenMetrics::default());
+        table.type_text("A\tB\rC\tD\r");
+        table.key("alt+a").unwrap();
+        table.text_to_table(0);
+        let table = table.document();
+        let tables = |s: &Story| s.paragraphs.iter().filter(|p| p.table_before.is_some()).count();
+        assert_eq!(tables(&table.body), 1);
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text("Alpha");
+        s.key("shift+alt+h").unwrap();
+        s.type_text("x");
+        s.insert_document(table.clone());
+        s.key("alt+d").unwrap();
+        let doc = s.document();
+        assert_eq!(tables(&doc.headers[1]), 1);
+        let printed = crate::print::print(&doc, &ScreenMetrics::default());
+        let cells: Vec<_> = printed[0].lines.iter().filter(|l| l.cell.is_some()).collect();
+        let texts: Vec<_> = cells.iter().map(|l| l.story(&doc).paragraphs[l.paragraph].text()).collect();
+        assert_eq!(texts, ["A", "B", "C", "D"]);
+        assert!(cells.iter().all(|l| l.part == Part::Header(1) && l.top < doc.paper.header.as_points()));
+        assert!(!s.view().fills.is_empty());
+
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text("1\t2");
+        s.key("alt+a").unwrap();
+        s.text_to_table(0);
+        s.key("Tab").unwrap();
+        s.insert_document(table);
+        let doc = s.document();
+        let table = doc.body.paragraphs.iter().find_map(|p| p.table_before.as_ref()).unwrap();
+        let texts: Vec<_> = table.cells.iter().map(|c| c.story.text()).collect();
+        assert_eq!(texts, ["1", "2", "\rA\tB\rC\tD\r", ""]);
+
+        let mut noted = Session::new(ScreenMetrics::default());
+        noted.type_text("Alpha");
+        noted.key("shift+alt+n").unwrap();
+        for view in ["shift+alt+h", "shift+alt+n"] {
+            let mut s = Session::new(ScreenMetrics::default());
+            s.key(view).unwrap();
+            s.type_text("Own");
+            let (before, undo) = (s.document(), s.undo_item());
+            s.insert_document(noted.document());
+            assert_eq!(s.alert.take().as_deref(), Some(MARKERS_ONLY_IN_TEXT));
+            assert!(s.document() == before && s.undo_item() == undo);
+        }
+    }
+
+    /// HB1: the headers' band is as high as the highest header, and gets lower again; Undo and a marker
+    /// that goes take it along.
+    #[test]
+    fn the_headers_band_follows_them() {
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text("Alpha");
+        let line = s.layout().paragraphs[0][0].height;
+        let lines = |s: &Session<_>| ((s.paper.header.as_points() - 1.0) / line).round();
+        assert_eq!(lines(&s), 4.0);
+        s.key("shift+alt+h").unwrap();
+        s.type_text("\r\r");
+        assert_eq!(lines(&s), 6.0);
+        s.key("alt+a").unwrap();
+        s.type_text("x");
+        assert_eq!(lines(&s), 1.0);
+        s.undo();
+        assert_eq!(lines(&s), 6.0);
+        s.undo();
+        s.key("alt+d").unwrap();
+        s.key("BackSpace").unwrap();
+        s.key("Return").unwrap();
+        assert_eq!(s.document().body.text(), "Alpha");
+        assert_eq!(lines(&s), 4.0);
     }
 
     /// A text file with lines broken by hand and without (I1 quirks, quirksyes).

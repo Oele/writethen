@@ -125,7 +125,7 @@ With several cells chosen (T12, A1 to B2 of the 3 by 3 table, each once; T5):
 | Backspace, ⌦ | empties them; the insertion point goes into the first (T5 cellbs, T12 delete) |
 | Edit ▸ Clear, Cut | empties them; they stay chosen (T12 clear, T5 cellcut), and their rows stay as high as they were (US2 clear, cut) |
 | Copy | takes them as a table: pasted into the main text it comes after the paragraph, all its cells chosen, and with an empty paragraph in Table Style after it (T5 cellcut); pasted into a cell, their texts come as paragraphs (cellcopy) |
-| Paste | empties them all, the text goes into the first; they stay chosen (T12 paste) |
+| Paste | empties them all and spreads what is pasted over them (below); they stay chosen (T12 paste; PA1) |
 | Font, Size, Style, Change Case, Paragraph Styles, the ruler | all their text (T12 font, case, parastyle, center, left150; T8 bold) |
 | ← and → | to the start of the first, to the end of the last (T12 left, right) |
 | Tab | to the cell after the last one (T12 tab) |
@@ -153,12 +153,25 @@ Format ▸ Table to Text is dimmed unless the insertion point or the choice is i
 - The new lines are selected, with the last one's mark (cell). The step is "Undo Table to Text"; Undo puts the table back with the insertion point in the cell where it was (undo).
 - With the table within a larger selection, from "above" to "below", the item is not dimmed, and choosing it ended WriteNow with a system error (across, once; [deviations](../docs/deviations.md)).
 
+**Pasting over several chosen cells** (PA1 tabs-22 to rich-22, 15 variants, each once; the core replays them). What is pasted has rows and columns: text has a row for each paragraph, with its pieces between tabs as columns, as many in each as the paragraph with most of them has; copied cells have those of their table.
+
+- Row *r*, column *c* of it goes into the chosen cell in row *r*, column *c* of the chosen ones. What has no cell of its own goes into the last one of its row, and the rows that are left over into the last row. Three lines of "a", "b" over 2 by 2 cells gave "a" and "b", and below them "c" and "e", "d" and "f"; over the first two cells of a row, "a", "c" and "e" in the one and the rest in the other.
+- Several pieces in one cell are paragraphs of it, the empty ones too (marks-22).
+- Chosen cells beyond what was pasted are empty afterwards (tabs-33, tabs-24). One word goes into the first (word-22), four lines without tabs into the two cells of the first column (lines-22).
+- The pieces take the ruler of the cell and keep their characters: "Bravo", 18 points and right-aligned, was 18 points and left-aligned (rich-22). A footnote comes along (note-22).
+- The rows grow but do not get lower: a row of two lines emptied so kept its height (tabs-joined).
+- With one cell chosen, the text goes into it as it is, with its tabs (tabs-one).
+
+## Tables in headers, footers and notes
+
+A table pasted into a header, a footer or a note goes in as a table, with the text around it (PA1 table-head, table-foot, table-note, each once). It shows in the Header/Footer or Footnote view and on the pages, stands as in the main text, and counts for the height of the header or footer. A click in one of its cells puts the insertion point there, and what is typed goes into the cell (PA1 cell-head, cell-note, once each). In WriteThen the insertion point does not go into the cells of such a table.
+
 ## Open questions
 
 - Text to Table with a table in the selection (the item is not dimmed, T9 across; the core does nothing), and with footnotes or breaks in it (the core keeps the notes in the cells and drops the breaks).
 - ↑, ↓ and ⇧Tab with several cells chosen (the core takes ↑ as ←, ↓ as →, and goes to the cell before the first).
 - What tool 2 does when the rows' upper edge crosses a cell.
-- What pasting text with a table in it into a header, a footer or a note does (the core puts the table there).
+- How a table in a header, a footer or a note prints.
 - Whether a dotted line's black pixels go by the place in the table or in the window.
 - What the higher bits of a line style mean (0x80 on a hairline and on every line inside a table; 0x20 and 0x40 on a hairline).
 - How many rows fit on a page before the alert.

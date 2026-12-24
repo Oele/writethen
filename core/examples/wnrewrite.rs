@@ -3,7 +3,7 @@
 //! UTF-8 text, one paragraph per line, in Geneva 12 with the default ruler, or in the font and
 //! size given with `--font NAME` and `--size N` before IN and OUT. In text, a line may start
 //! with a size and a bar ("24|Line 002") to set that paragraph's size, or a font, a size and
-//! styles ("New York 17 bold italic|Line 002"), or an alignment (right, center, justify), indents and tab stops (see `ruler_word`), with a form feed to
+//! styles ("New York 17 bold italic|Line 002"), or an alignment (right, center, justify), indents, tab stops and line spacing (see `ruler_word`), with a form feed to
 //! put a page break before it, and with a tilde, after those, to keep it on the same page. A `^` in a line ends it with a footnote reference; the text
 //! after it is the note, `|` starting another of its paragraphs. `--header TEXT` and `--footer TEXT` give the document a
 //! header and a footer from the first page, of four centred paragraphs as WriteNow makes them:
@@ -21,7 +21,7 @@
 //! `--scroll N` that many points down (WP1).
 
 use writethen_core::document::{Break, Document, Pages, Paragraph, Position, Story, special};
-use writethen_core::format::{Alignment, Tab, TabKind, Underline, VerticalPosition};
+use writethen_core::format::{Alignment, LineSpacing, Tab, TabKind, Underline, VerticalPosition};
 use writethen_core::layout::{Metrics, ScreenMetrics};
 use writethen_core::navigate::Selection;
 use writethen_core::place::WindowPlace;
@@ -71,7 +71,9 @@ fn format_named(name: &str, base: &CharFormat) -> Option<CharFormat> {
 /// `first=2.5` and `end=6` for the indents, all from the paper's left edge.
 fn ruler_word(word: &str) -> bool {
     matches!(word, "right" | "center" | "justify" | "rtab")
-        || word.split_once('=').is_some_and(|(name, _)| matches!(name, "tabs" | "left" | "first" | "end"))
+        || word
+            .split_once('=')
+            .is_some_and(|(name, _)| matches!(name, "tabs" | "left" | "first" | "end" | "fixed" | "flexible"))
 }
 
 fn set_ruler(p: &mut Paragraph, name: &str) {
@@ -107,6 +109,12 @@ fn set_place(p: &mut Paragraph, word: &str) {
         }
         Some(("left", at)) => p.format.left_margin = inches(at).unwrap_or(p.format.left_margin),
         Some(("first", at)) => p.format.first_line = inches(at).unwrap_or(p.format.first_line),
+        // In points.
+        Some((kind @ ("fixed" | "flexible"), points)) => {
+            let height = Twips(points.parse::<f64>().map_or(320, |n| (n * 20.0).round() as i32));
+            p.format.line_spacing =
+                if kind == "fixed" { LineSpacing::Fixed(height) } else { LineSpacing::Flexible(height) };
+        }
         // The format counts it from the paper's right edge, on Letter.
         Some(("end", at)) => {
             p.format.right_margin = inches(at).map_or(p.format.right_margin, |at| Twips(12240 - at.0));
