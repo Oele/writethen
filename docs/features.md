@@ -273,11 +273,11 @@ WriteNow has none of this but the keys of its commands.
 
 | Feature | Mac | Linux | Windows | Web | Note |
 |---|---|---|---|---|---|
-| The text, the selection and the place for a screen reader | part | part | yes | yes | Mac: how letters look is not said when a command changes it. Linux: neither that nor the place is said, as WebKitGTK tells nothing of it; Orca reads the text well. No other screen reader was tried, only what one asks the system for was looked at, and on Windows not even that: it shows the page with Edge's engine, where it was. |
+| The text, the selection and the place for a screen reader | yes | part | yes | yes | With how letters look after a command that changes it. Linux: neither that nor the place is said, as WebKitGTK tells nothing of it; Orca reads the text well. No other screen reader was tried, only what one asks the system for was looked at, and on Windows not even that: it shows the page with Edge's engine, where it was. |
 | Menus without a mouse | yes | yes | yes | yes | Mac: macOS's own. The others: F10 and the arrows. |
-| The ruler without a mouse | no | yes | yes | yes | Mac: its margins, tabs and buttons need the mouse. The others: F6, Tab and the arrows. |
-| Dialogs, panels and buttons with names and states for a screen reader | part | yes | yes | yes | Mac: standard controls have them; the ruler and the table tools were not looked at. |
-| Text in the window that stands out enough (4.5 to 1) in both looks | part | yes | yes | yes | Mac: not measured. |
+| The ruler without a mouse | yes | yes | yes | yes | F6, Tab and the arrows; on the Mac also ⌃Tab. |
+| Dialogs, panels and buttons with names and states for a screen reader | yes | yes | yes | yes | |
+| Text in the window that stands out enough (4.5 to 1) in both looks | yes | yes | yes | yes | Mac: also in dark mode. Its button for Return has the colour that is chosen in macOS. |
 | An insertion point that does not blink, for whoever asks for less motion | yes | yes | yes | yes | |
 
 ## Appearance
