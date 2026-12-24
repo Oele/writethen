@@ -17,6 +17,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::sync::Arc;
+use writethen_core::arrangement::Arrangement;
 use writethen_core::count::Counted;
 use writethen_core::document::{Document, Numbering, Paper, Position};
 use writethen_core::find::FindOptions;
@@ -1793,6 +1794,38 @@ pub unsafe extern "C" fn wt_line_image(
 ) -> *mut u8 {
     let graphic = HorizontalLine { line, fill }.graphic(across.clamp(1, 2000));
     unsafe { give_pixels(pict::draw(graphic.pict()), width, height) }
+}
+
+/// The screen that the documents' windows are laid out on: its size, the smallest a window gets, and how
+/// high a window's title is.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct WtScreen {
+    pub width: f64,
+    pub height: f64,
+    pub smallest_width: f64,
+    pub smallest_height: f64,
+    pub title: f64,
+}
+
+/// View ▸ Clean Up Windows…: where one of the five arrangements puts `count` windows as wide as `widths`
+/// say, as writethen.h has it.
+///
+/// # Safety
+/// `widths` must point at `count` numbers, `screen` at a `WtScreen`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_arrangement_json(
+    arrangement: u32,
+    widths: *const f64,
+    count: usize,
+    screen: *const WtScreen,
+) -> *mut c_char {
+    let widths = if count == 0 { &[] } else { unsafe { std::slice::from_raw_parts(widths, count) } };
+    let on = unsafe { *screen };
+    let arrangement = Arrangement::ALL.get(arrangement as usize).copied().unwrap_or(Arrangement::Fanned);
+    let smallest = (on.smallest_width, on.smallest_height);
+    let frames = arrangement.frames(widths, (on.width, on.height), smallest, on.title);
+    into_c(format!("[{}]", frames.iter().map(rect_json).collect::<Vec<_>>().join(",")))
 }
 
 /// Sets how tall the window shows the document, in points: headers, footers and notes are

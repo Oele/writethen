@@ -58,24 +58,12 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(session.undoItem, "Redo Typing")
     }
 
-    /// CW1, on a screen of 740 by 555 with windows of at least 185 by 130 points.
+    /// The core has the arithmetic, and its tests.
     func testWindowsAreArranged() {
-        let frames = { (arrangement: Arrangement, count: Int) in
-            arrangement.frames(
-                Array(repeating: 630, count: count), on: (740, 555), smallest: (185, 130), title: 10
-            ).map { [$0.x, $0.y, $0.width, $0.height] }
-        }
-        XCTAssertEqual(frames(.fanned, 3), [[0, 20, 630, 535], [0, 10, 630, 545], [0, 0, 630, 555]])
-        XCTAssertEqual(frames(.together, 2), [[0, 0, 630, 555], [0, 0, 630, 555]])
-        XCTAssertEqual(frames(.above, 3), [[0, 0, 630, 185], [0, 185, 630, 185], [0, 370, 630, 185]])
-        XCTAssertEqual(frames(.beside, 1), [[0, 0, 630, 555]])
-        XCTAssertEqual(frames(.beside, 2), [[0, 0, 370, 555], [370, 0, 370, 555]])
-        // Four fit; the fifth goes behind the first, which shows its title.
-        XCTAssertEqual(frames(.beside, 5).map { $0[0] }, [0, 185, 370, 555, 0])
-        XCTAssertEqual(frames(.beside, 5).map { $0[1] }, [10, 0, 0, 0, 0])
-        XCTAssertEqual(frames(.above, 5).map { $0[1] }, [10, 138, 276, 414, 0])
-        XCTAssertEqual(frames(.small, 5).map { Array($0.prefix(2)) }, [[0, 0], [185, 0], [370, 0], [555, 0], [0, 130]])
-        XCTAssertEqual(frames(.small, 5)[4], [0, 130, 185, 130])
+        let frames = Arrangement.beside.frames([630, 630], on: (740, 555), smallest: (185, 130), title: 10)
+        XCTAssertEqual(frames, [Rect(x: 0, y: 0, width: 370, height: 555), Rect(x: 370, y: 0, width: 370, height: 555)])
+        XCTAssertEqual(Arrangement.fanned.frames([630, 48.5], on: (740, 555), smallest: (185, 130), title: 10)[1].width, 48.5)
+        XCTAssertEqual(Arrangement.small.frames([], on: (740, 555), smallest: (185, 130), title: 10), [])
     }
 
     func testACharacterTypedWhileTabIsHeldFillsItsRoom() {

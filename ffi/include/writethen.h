@@ -341,6 +341,16 @@ void wt_insert_text(WtSession *session, const char *text, int32_t line_breaks);
 int32_t wt_insert_line(WtSession *session, int32_t line, int32_t fill);
 uint8_t *wt_line_image(uint8_t line, uint8_t fill, uint16_t across, uint32_t *width, uint32_t *height);
 
+/* View ▸ Clean Up Windows…, which is about no document: where the documents' windows go in an arrangement,
+   0 each title above the next one's, 1 on one place, 2 above each other, 3 beside each other, 4 as small
+   as they go, in rows (spec/screen.md, CW1). For count windows as wide as widths say or as wide as there
+   is room, the front one first, on a screen with room for windows of this size, the smallest a window
+   gets, and how high its title is: [{"x":…,"y":…,"width":…,"height":…},…], y down (wt_string_free). */
+typedef struct {
+    double width, height, smallest_width, smallest_height, title;
+} WtScreen;
+char *wt_arrangement_json(uint32_t arrangement, const double *widths, size_t count, const WtScreen *screen);
+
 uint32_t wt_date_time(WtSession *session, int32_t action);
 
 /* The Find/Replace window (Edit ▸ Find/Replace…). wt_find sets its fields and check boxes and does
