@@ -292,3 +292,17 @@ pageTest("a document saved in Header/Footer View opens in it", async (tab) => {
   await tab.shows("Text");
   assert.ok((await tab.lines()).includes("Text"), "the main text comes back");
 });
+
+pageTest("a file that cannot be read", async (tab) => {
+  await tab.type("stays");
+  // As when it has gone since it was chosen, or the browser is kept out of its folder.
+  await tab.page.evaluate(() => {
+    File.prototype.arrayBuffer = () => Promise.reject(new DOMException("The I/O read operation failed.", "NotReadableError"));
+  });
+  for (const input of ["#file", "#insert-file", "#styles-file"]) {
+    await tab.choose(input, "letter.wn", "anything");
+    await tab.asked("“letter.wn” cannot be read.");
+    await tab.answer("OK");
+  }
+  await tab.shows("stays");
+});

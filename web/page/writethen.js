@@ -10,7 +10,7 @@ import { buildClipboard } from "./clipboard.js";
 import { newDocument, saveAsDefault } from "./default.js";
 import { buildFind } from "./find.js";
 import { findOthers } from "./fonts.js";
-import { host } from "./host.js";
+import { Unreadable, contents, host } from "./host.js";
 import { buildMenus } from "./menus.js";
 import { buildMerging } from "./merge.js";
 import { givePngs, pngOf } from "./png.js";
@@ -426,7 +426,7 @@ async function openFile() {
 $("file").addEventListener("change", (e) => e.target.files[0] && open(e.target.files[0]));
 /** Shows a file's document in the place of this one: whether it does. */
 async function open(file) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await contents(file);
   const next = Session.open(bytes);
   // WriteNow makes a new document of an old one or a MacWrite document, with this name
   // (spec/file-format-2.md, spec/macwrite.md).
@@ -556,7 +556,7 @@ async function insertImage(into, file) {
 
 /** A document, a picture or a text file. */
 async function insertFile(file) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await contents(file);
   const done = session.insertDocument(bytes) || (await Session.rtf(bytes, pixels, (rtf) => rtf.insert(session)))
     || session.insertPict(bytes) || (await insertImage(session, new Blob([bytes])));
   const text = done ? null : textOf(bytes);
@@ -570,7 +570,7 @@ async function insertFile(file) {
 $("insert-file").addEventListener("change", (e) => e.target.files[0] && insertFile(e.target.files[0]));
 
 async function importStyles(file) {
-  const done = session.importStyles(new Uint8Array(await file.arrayBuffer()));
+  const done = session.importStyles(await contents(file));
   refresh();
   if (!done) alertBox(`“${file.name}” is not a WriteNow 4 or MacWrite document or an RTF file.`, ["OK"]);
 }
@@ -662,7 +662,7 @@ spelling.ready(session);
 
 /** A file as a document to merge; an alert, and null, if it is none. */
 async function readToMerge(file) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = await contents(file);
   const known = Session.open(bytes);
   known?.close();
   if (known || (await Session.rtf(bytes, () => null, () => {}))) return { bytes };
@@ -824,6 +824,11 @@ if (host) {
   });
   window.addEventListener("unhandledrejection", ({ reason }) => over || alertBox(reason.message, ["OK"]));
 } else {
+  window.addEventListener("unhandledrejection", (e) => {
+    if (!(e.reason instanceof Unreadable)) return;
+    e.preventDefault();
+    alertBox(e.reason.message, ["OK"]);
+  });
   // Without it the page works as well, only not without a network.
   navigator.serviceWorker?.register("worker.js").catch(() => {});
   window.addEventListener("beforeunload", (e) => !over && changed() && e.preventDefault());

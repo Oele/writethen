@@ -2,7 +2,7 @@
 // text, where the wrong word is selected.
 
 import { alertBox, pickFile } from "./dialogs.js";
-import { host, keep, kept } from "./host.js";
+import { contents, host, keep, kept } from "./host.js";
 
 const ACTIONS = ["Check", "Ignore", "Learn", "Forget"];
 const KEPT = "writethen.learned";
@@ -70,7 +70,7 @@ export function buildSpelling(panel, Session, act, textOf, focusText, mac) {
   };
   /** Load…: a list of the user's beside the English one, instead of the one loaded before. */
   const load = async (file) => {
-    const text = textOf(new Uint8Array(await file.arrayBuffer()));
+    const text = textOf(await contents(file));
     const count = Session.countWords(text);
     if (!count) return alertBox(`“${file.name}” is not a list of words, with one word on each line.`, ["OK"]);
     own = { name: file.name, text };

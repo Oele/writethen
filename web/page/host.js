@@ -38,6 +38,17 @@ class HostFile {
     return (await ask({ ask: "read", file: this.id })).arrayBuffer();
   }
 }
+/** A file that the browser gave a name of, but not what is in it. */
+export class Unreadable extends Error {}
+/** The bytes of a file, the computer's or a browser's File. What asked for them ends if they cannot be
+    read, and the page says so (writethen.js). */
+export async function contents(file) {
+  try {
+    return new Uint8Array(await file.arrayBuffer());
+  } catch (error) {
+    throw file instanceof HostFile ? error : new Unreadable(`“${file.name}” cannot be read.`, { cause: error });
+  }
+}
 const file = async (what) => {
   const given = await told(what);
   return given && new HostFile(given);
