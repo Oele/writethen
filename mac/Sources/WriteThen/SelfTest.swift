@@ -214,6 +214,7 @@ final class SelfTest {
         try clusters()
         try textInPictures()
         try placesOnPaper()
+        try fractionalWidths()
         try heldDrag()
         try merging()
         try recovering()
@@ -974,6 +975,46 @@ final class SelfTest {
             let place = [line.pieces[0].x * scale, (line.top + line.baseline) * scale]
             expect(size == printed.paper.map { Int(($0 * scale).rounded()) }, "the paper's size \(name): \(size)")
             expect(zip(ink, place).allSatisfy { abs($0 - $1) < 2 }, "a line's place on paper \(name): \(ink) for \(place)")
+        }
+        document.close()
+    }
+
+    /// Page Setup's Fractional Widths, off and on: a row of bars shows that characters are drawn, clicked and
+    /// printed where they are laid out. In WriteNow a bar is 14 points wide in Courier 24.
+    private func fractionalWidths() throws {
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
+        controller.act {
+            $0.setFont("Courier")
+            $0.setSize(24)
+            $0.type(String(repeating: "|", count: 30) + "\r")
+        }
+        guard let key = controller.shown.lines.first?.pieces.first?.fontKey else { return expect(false, "a row of bars") }
+        let wide = Fonts.shared.width(of: "|", in: key)
+        expect(abs(wide - 14) > 0.1, "the font's own bar is \(wide) points wide")
+        expect(!controller.session.pageSetup.fractional, "Fractional Widths is off in a new document")
+        for (on, step) in [(false, 14), (true, wide)] {
+            var setup = controller.session.pageSetup
+            setup.fractional = on
+            controller.act { self.expect($0.setPageSetup(setup), "Fractional Widths \(on ? "on" : "off")") }
+            guard let line = controller.shown.lines.first, let piece = line.pieces.first else { return }
+            // The ink of a bar is in the middle of its room.
+            let (ink, room) = (inkEnds(controller)[0], piece.x + 30 * step - step / 2)
+            expect(abs(ink - room) < 2, "the last of 30 bars is drawn at \(ink), laid out at \(room)")
+            controller.act { $0.click(x: piece.x + 20 * step - 1, y: line.top + 8, count: 1) }
+            let caret = controller.shown.caret?.x ?? 0
+            expect(abs(caret - piece.x - 20 * step) < 0.01, "a click after bar 20 puts the insertion point at \(caret)")
+            controller.act { $0.extend(x: piece.x + 25 * step + 1, y: line.top + 8) }
+            let chosen = controller.shown.highlight.first?.width ?? 0
+            expect(abs(chosen - 5 * step) < 0.01, "five bars chosen are \(chosen) wide")
+            picture(controller, on ? "4-bars-fractional" : "4-bars")
+            guard let row = document.session.printed.pages.first?.lines.first(where: { $0.pieces.first?.text.hasPrefix("||") == true }),
+                let image = try paper(document, on ? "bars fractional" : "bars"), let bytes = image.bitmapData
+            else { return expect(false, "bars on paper") }
+            let y = Int(2 * (row.top + row.baseline - 4))
+            let last = (0..<image.pixelsWide).last { bytes[y * image.bytesPerRow + 4 * $0] < 128 } ?? 0
+            let (printed, there) = (Double(last) / 2, row.pieces[0].x + 30 * step - step / 2)
+            expect(abs(printed - there) < 2, "on paper at \(printed), laid out at \(there)")
         }
         document.close()
     }

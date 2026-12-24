@@ -7,6 +7,7 @@
 //! to the caller, who gives them back with [`wt_string_free`] and [`wt_bytes_free`]. The
 //! interface is declared in `include/writethen.h`.
 
+mod classic;
 mod merge;
 mod metrics;
 pub use merge::*;
@@ -43,11 +44,10 @@ pub const WT_EXTEND: u8 = 64;
 
 /// The shell's text measurement. `advance` gives the width of one character (a Unicode scalar
 /// value) in a font, size and style, in points; `vertical` how far the font reaches above and
-/// below the baseline; `fractional_advance` the width of a character in a document with Page
-/// Setup's Fractional Widths on (null: `advance`'s); `cluster_advance` the width, as it is drawn, of
-/// what a reader sees as one character though it is several, such as a letter with an accent of its own
-/// or an emoji of five (null: `advance`'s of all of them). All get `context` back as their first
-/// argument. A session asks for each once, and keeps the answer.
+/// below the baseline; `cluster_advance` the width, as it is drawn, of what a reader sees as one
+/// character though it is several, such as a letter with an accent of its own or an emoji of five (null:
+/// `advance`'s of all of them). All get `context` back as their first argument. A session asks for each
+/// once, and keeps the answer.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct WtMetrics {
@@ -61,7 +61,6 @@ pub struct WtMetrics {
         ascent: *mut f64,
         descent: *mut f64,
     ),
-    pub fractional_advance: Option<WtAdvance>,
     pub cluster_advance: Option<WtClusterAdvance>,
 }
 
@@ -1227,7 +1226,8 @@ pub unsafe extern "C" fn wt_undo_item(session: *mut WtSession) -> *mut c_char {
 /// `vertical` is how many points up the text is, negative for down; `underline` is 0 for none, 1 to 7 for the Underline submenu's items; colours are 16-bit RGB. Positions are
 /// points in the page view: pages as large as the paper, one below the other with a grey
 /// band of 10 between them; `scroll` is how far down the window shows it. A tab's leader is a piece
-/// for each time it stands, its `width` the step to the next.
+/// for each time it stands, its `width` the step to the next. A piece has "words" where its text is not laid
+/// out as wide as it is drawn (writethen.h).
 ///
 /// # Safety
 /// `session` must be a live session.
@@ -2222,8 +2222,15 @@ fn pieces_json(height: f64, baseline: f64, pieces: &[Piece], pictures: &mut Pict
                 )
             });
             let width = p.width.map_or(String::new(), |w| format!(r#","width":{w}"#));
+            // The shells count a text's places in UTF-16.
+            let place = |from: usize| p.text[..from].encode_utf16().count();
+            let words = p.words.iter().map(|w| format!("[{},{},{:.4}]", place(w.from), w.x, w.spread));
+            let words = match words.collect::<Vec<_>>() {
+                words if words.is_empty() => String::new(),
+                words => format!(r#","words":[{}]"#, words.join(",")),
+            };
             format!(
-                r#"{{"x":{},"text":{}{width},{}{graphic}}}"#,
+                r#"{{"x":{},"text":{}{width}{words},{}{graphic}}}"#,
                 p.x,
                 json_string(&p.text.chars().map(|c| shown_in(&f.font, c)).collect::<String>()),
                 look_json(f),
@@ -2537,6 +2544,37 @@ mod tests {
         if style & WT_BOLD != 0 { 8.0 } else { 7.0 }
     }
 
+    /// Page Setup's Fractional Widths on: text is as wide as the shell's fonts are.
+    fn as_wide_as_drawn(s: *mut WtSession) {
+        let mut setup = unsafe { std::mem::zeroed() };
+        unsafe { wt_page_setup(s, &mut setup) };
+        setup.fractional = 1;
+        assert_eq!(unsafe { wt_set_page_setup(s, &setup) }, 0);
+    }
+
+    /// Page Setup's Fractional Widths: off, text is as wide as in WriteNow and the shell hears how far apart
+    /// to draw it, in the window and on paper; on, it is as wide as the shell's fonts are.
+    #[test]
+    fn fractional_widths() {
+        let c = |s: &str| CString::new(s).unwrap();
+        let s = wt_session_new(metrics());
+        unsafe {
+            wt_type(s, c("\u{1d11e} is a\tclef").as_ptr());
+            let both = |s: *mut WtSession| [take(wt_view_json(s)), take(wt_print_json(s))];
+            // The shell's Geneva has characters of 7 points, WriteNow's 12-point one of 2618 / 424.
+            for json in both(s) {
+                let spread = r#""words":[[0,0,-0.8255]]"#;
+                assert_eq!(json.matches(spread).count(), 2, "{json}");
+                assert_eq!(json.matches("words").count(), 2, "{json}");
+            }
+            as_wide_as_drawn(s);
+            for json in both(s) {
+                assert!(json.contains("clef") && !json.contains("words"), "{json}");
+            }
+            wt_session_free(s);
+        }
+    }
+
     extern "C" fn vertical(
         _: *mut c_void,
         _: *const c_char,
@@ -2564,13 +2602,7 @@ mod tests {
     }
 
     fn metrics() -> WtMetrics {
-        WtMetrics {
-            context: std::ptr::null_mut(),
-            advance,
-            vertical,
-            fractional_advance: None,
-            cluster_advance: Some(cluster_advance),
-        }
+        WtMetrics { context: std::ptr::null_mut(), advance, vertical, cluster_advance: Some(cluster_advance) }
     }
 
     fn take(s: *mut c_char) -> String {
@@ -2826,6 +2858,7 @@ mod tests {
         let (a, b) = (wt_session_new(metrics()), wt_session_new(metrics()));
         unsafe {
             assert!(!wt_changed(a) && wt_clipboard_text(a, 0).is_null());
+            [a, b].into_iter().for_each(as_wide_as_drawn);
             wt_type(a, c("One\rTwo").as_ptr());
             wt_key(a, c("alt+a").as_ptr());
             wt_style(a, 1);
@@ -3046,6 +3079,7 @@ mod tests {
     #[test]
     fn click_and_extend() {
         let s = wt_session_new(metrics());
+        as_wide_as_drawn(s);
         unsafe {
             wt_type(s, c"abcdef".as_ptr());
             let json = take(wt_view_json(s));
@@ -3377,6 +3411,7 @@ mod tests {
     fn pictures_and_lines() {
         unsafe {
             let s = wt_session_new(metrics());
+            as_wide_as_drawn(s);
             wt_type(s, c"Alpha ".as_ptr());
             let rgba: Vec<u8> = (0..4 * 20 * 10).map(|i| if i % 4 == 3 { 255 } else { 40 }).collect();
             assert_eq!(wt_insert_image(s, rgba.as_ptr(), 20, 10, 100, 50), 0);

@@ -8,6 +8,7 @@
 #   bars    rows of bars, which show where each character stands
 #   set     justified, centred, right-aligned and tabbed lines
 #   table   a table whose cells have lines that wrap
+#   widths  one paragraph right-aligned in every font and eleven sizes: fw-widths.py adds up how wide it is
 #   f-X     X with Fractional Widths on
 # Give variant names to run only those.
 set -euo pipefail
@@ -21,7 +22,7 @@ SHARED=$LAB/shared/FW1
 SOURCES=$LAB/sources/FW1
 m() { "$H/m" "$@"; }
 mkdir -p "$OUT" "$SHARED/.finf" "$SOURCES"
-VARIANTS=${*:-geneva newyork times helvetica courier monaco bars set table f-geneva f-newyork f-times f-helvetica f-courier f-monaco f-bars f-set f-table}
+VARIANTS=${*:-geneva newyork times helvetica courier monaco bars set table widths f-geneva f-newyork f-times f-helvetica f-courier f-monaco f-bars f-set f-table}
 if [ -n "${FW1_FILES:-}" ]; then
   "$PY" "$HERE/experiments/fw-texts.py" "$SOURCES"
   long="She has decided that she wants to play the violin, so I have been calling around to find out what it costs to rent one."

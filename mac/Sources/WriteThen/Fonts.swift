@@ -68,7 +68,10 @@ final class Fonts: TextMeasurer {
     }
 
     /// A line of text without kerning or ligatures, as wide as its characters together.
-    func line(_ text: String, _ key: FontKey) -> TextLine { TextLine(text, face(key)) }
+    /// `spread` moves each further from the one before.
+    func line(_ text: String, _ key: FontKey, spread: Double = 0) -> TextLine {
+        TextLine(text, face(key), spread)
+    }
 
     func width(of character: Character, in key: FontKey) -> Double {
         // An emoji of five, or a letter with an accent of its own: as it is drawn.
@@ -101,8 +104,9 @@ struct TextLine {
     private let runs: [(font: CTFont, glyphs: [CGGlyph], places: [CGPoint])]
     let width: Double
 
-    init(_ text: String, _ face: Fonts.Face) {
+    init(_ text: String, _ face: Fonts.Face, _ spread: Double) {
         self.face = face
+        let extra = face.extra + spread
         // A kern of 0 switches kerning off.
         let attributes: [CFString: Any] = [
             kCTFontAttributeName: face.font, kCTKernAttributeName: 0, kCTLigatureAttributeName: 0,
@@ -125,13 +129,13 @@ struct TextLine {
             CTRunGetGlyphs(run, all, &glyphs)
             CTRunGetPositions(run, all, &places)
             CTRunGetStringIndices(run, all, &indices)
-            for n in 0..<count { places[n].x += face.extra * Double(before[indices[n]]) }
+            for n in 0..<count { places[n].x += extra * Double(before[indices[n]]) }
             let used = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName]
             runs.append((used.map { $0 as! CTFont } ?? face.font as CTFont, glyphs, places))
         }
         self.runs = runs
         width =
-            CTLineGetTypographicBounds(line, nil, nil, nil) + face.extra * Double(text.count)
+            CTLineGetTypographicBounds(line, nil, nil, nil) + extra * Double(text.count)
     }
 
     /// Draws it with its baseline at `place`, in a view that has y going down. With `stroke`, a

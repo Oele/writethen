@@ -53,3 +53,11 @@ for look in ("Times 12", "Helvetica 11", "Geneva 12"):
               f"{look} tabs=l2.5,r5,d6.5|Violin\tto rent\tby the month\t$18.50 each", f"{look} justify|Room:\t{BODY[2][:230]}"]
 lines += ["Times 12 justify|" + BODY[1].replace("Winter Wheat", "<bold|Winter Wheat>").replace("fifth grade", "<Helvetica 12|fifth grade>")]
 write("set", lines)
+
+# One paragraph of the letter as a measure: right-aligned, each line starts where its width says, and so do an
+# n and two of them with and without a space between, which gives the width of a space (fw-widths.py).
+lines = []
+for font in FONTS.values():
+    for size in (9, 10, 11, 12, 13, 14, 16, 18, 20, 24, 72):
+        lines += [f"{font} {size} right mark={font.replace(' ', '-')}-{size}|{text}" for text in ("nn", "n n", BODY[1])]
+write("widths", lines)

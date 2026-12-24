@@ -20,6 +20,8 @@ pub struct Piece {
     /// How wide it is, underline and all, if that is not just its characters' own widths: a word of
     /// a justified line, whose last character is a space that was made wider.
     pub width: Option<f64>,
+    /// Where its words stand, if that is not where their characters' own widths put them.
+    pub words: Vec<Spread>,
     pub format: CharFormat,
     /// A picture instead of text, its lower left corner at `x` on the baseline.
     pub graphic: Option<Arc<Graphic>>,
@@ -35,6 +37,15 @@ impl Piece {
         let one = |x| Piece { x, width: Some(leader.step), leader: None, ..self.clone() };
         leader.places(self.x, 0.0).into_iter().map(one).collect()
     }
+}
+
+/// A word of a piece, from byte `from` of its text: drawn `x` pixels right of the piece's start, its
+/// characters `spread` pixels further apart than they are wide ([`crate::layout::Word`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spread {
+    pub from: usize,
+    pub x: f64,
+    pub spread: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -529,15 +540,25 @@ pub fn pieces(
     let mut pieces: Vec<Piece> = Vec::new();
     let mut open: Option<Piece> = None;
     let justified = paragraph.format.alignment == Alignment::Justify && !last_line;
+    let mut words = line.words.iter().peekable();
+    let mut word = None;
     for (i, c) in text[line.range.clone()].char_indices() {
         let i = i + line.range.start;
         // `format_at` gives the format before an offset: this character's is the one after it.
         let format = paragraph.format_at(i + c.len_utf8());
+        let mut starts = false;
+        while let Some(next) = words.next_if(|w| w.at <= i) {
+            (word, starts) = (Some(next), true);
+        }
+        let spread = |from, i, start| {
+            let x = x_at(i).unwrap_or(start) - start;
+            Spread { from, x, spread: word.map_or(0.0, |w| w.spread) }
+        };
         if let Some(graphic) = paragraph.graphic_at(i) {
             pieces.extend(open.take());
             let x = x_at(i).unwrap_or(0.0);
-            let (format, graphic) = (format.clone(), Some(graphic.clone()));
-            pieces.push(Piece { x, text: String::new(), width: None, format, graphic, leader: None });
+            let (format, graphic, words) = (format.clone(), Some(graphic.clone()), Vec::new());
+            pieces.push(Piece { x, text: String::new(), width: None, words, format, graphic, leader: None });
             continue;
         }
         let shown = match special(c) {
@@ -557,6 +578,7 @@ pub fn pieces(
                     x: x_at(i).unwrap_or(0.0),
                     text: leader.to_string(),
                     width: Some(l.room),
+                    words: Vec::new(),
                     format: format.clone(),
                     graphic: None,
                     leader: Some(*l),
@@ -565,12 +587,16 @@ pub fn pieces(
             continue;
         }
         match open.as_mut() {
-            Some(o) if &o.format == format => o.text.push_str(&shown),
+            Some(o) if &o.format == format => {
+                o.words.extend(starts.then(|| spread(o.text.len(), i, o.x)));
+                o.text.push_str(&shown);
+            }
             _ => {
                 pieces.extend(open.take());
                 let x = x_at(i).unwrap_or(0.0);
-                let format = format.clone();
-                open = Some(Piece { x, text: shown, width: None, format, graphic: None, leader: None });
+                let (format, words) = (format.clone(), word.map(|_| spread(0, i, x)).into_iter().collect());
+                open =
+                    Some(Piece { x, text: shown, width: None, words, format, graphic: None, leader: None });
             }
         }
         if justified && c == ' ' {
@@ -644,6 +670,70 @@ mod tests {
         let last = v.lines.last().unwrap();
         assert_eq!(last.pieces.len(), 1);
         assert_eq!(last.pieces[0].width, None);
+    }
+
+    /// Every character 7 pixels wide, and drawn 5 pixels wide if it is an i, 7.5 if it is another letter.
+    struct Drawn;
+    impl Metrics for Drawn {
+        fn advance(&self, _: &CharFormat, _: char) -> f64 {
+            7.0
+        }
+        fn drawn(&self, _: &CharFormat, c: char) -> Option<f64> {
+            Some(match c {
+                ' ' => 7.0,
+                'i' => 5.0,
+                _ => 7.5,
+            })
+        }
+    }
+
+    /// Characters that are not drawn as wide as they are laid out: each word has its own place and fills
+    /// its room, a stretch in another format and one after a tab too, and what is in one piece stays there.
+    #[test]
+    fn words_fill_their_room() {
+        let mut story = Story::default();
+        let bold = CharFormat { bold: true, ..CharFormat::default() };
+        let at = story.insert(Position::new(0, 0), "of ini  i\tlo", &CharFormat::default());
+        story.insert(at, "ng", &bold);
+        let shown = |story: &Story, metrics: &dyn Metrics| {
+            let layout = Layout::new(story, metrics, Twips::inches(17) / 2);
+            let v = view(story, &layout, &Selection::caret(Position::new(0, 0)));
+            v.lines.into_iter().flat_map(|l| l.pieces).collect::<Vec<Piece>>()
+        };
+        let pieces = shown(&story, &Drawn);
+        let words = |p: &Piece| p.words.iter().map(|w| (w.from, w.x, w.spread)).collect::<Vec<_>>();
+        assert_eq!(pieces.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(), ["of ini  i", "lo", "ng"]);
+        assert_eq!(words(&pieces[0]), [(0, 0.0, -0.5), (3, 21.0, (2.0 - 0.5 + 2.0) / 3.0), (8, 56.0, 2.0)]);
+        assert_eq!([words(&pieces[1]), words(&pieces[2])], [[(0, 0.0, -0.5)]; 2]);
+        // Where all characters are as much narrower than they are drawn, one word is enough.
+        struct Closer;
+        impl Metrics for Closer {
+            fn advance(&self, _: &CharFormat, _: char) -> f64 {
+                6.75
+            }
+            fn drawn(&self, _: &CharFormat, _: char) -> Option<f64> {
+                Some(7.0)
+            }
+        }
+        assert!(shown(&story, &Closer).iter().all(|p| words(p) == [(0, 0.0, -0.25)]));
+        // With Fractional Widths on they are drawn as they are laid out.
+        let fractional = crate::layout::Widths { metrics: &Drawn, fractional: true };
+        assert!(shown(&story, &fractional).iter().all(|p| p.words.is_empty()));
+        // On paper the same.
+        let mut doc = crate::document::Document { body: story, ..Default::default() };
+        for on in [false, true] {
+            doc.paper.fractional = on;
+            let page = &crate::print::print(&doc, &Drawn)[0];
+            let line = page.lines.iter().find(|l| l.part == crate::print::Part::Body).unwrap();
+            let printed = crate::print::pieces(&doc, page, line, &Drawn);
+            assert_eq!(
+                printed.iter().map(words).collect::<Vec<_>>(),
+                match on {
+                    false => pieces.iter().map(words).collect::<Vec<_>>(),
+                    true => vec![Vec::new(); 3],
+                }
+            );
+        }
     }
 
     #[test]

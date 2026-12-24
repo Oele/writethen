@@ -14,6 +14,7 @@ final class SessionTests: XCTestCase {
     func testTypingShowsWhatWasTyped() {
         let session = Session(measurer: Even())
         XCTAssertFalse(session.changed)
+        asWideAsDrawn(session)
         session.type("Dear “é”,")
         session.setStyle(.bold)
         session.type("x")
@@ -136,6 +137,7 @@ final class SessionTests: XCTestCase {
     /// A family is five characters for Unicode, and one for a reader.
     func testWhatIsSeenAsOneCharacterIsOne() {
         let session = Session(measurer: Even())
+        asWideAsDrawn(session)
         session.type("a👨\u{200d}👩\u{200d}👧b")
         XCTAssertEqual(session.view.caret.map { $0.x - session.view.lines[0].pieces[0].x }, 18, "three of six points")
         XCTAssertTrue(session.key("Left") && session.key("BackSpace"))
@@ -293,6 +295,32 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual([session.format.ruler.left, session.format.ruler.number], [90, 90])
         setup.bindingLeft = 700
         XCTAssertFalse(session.setPageSetup(setup))
+    }
+
+    func testFractionalWidths() throws {
+        let session = Session(measurer: Even())
+        XCTAssertFalse(session.pageSetup.fractional)
+        session.setFont("Courier")
+        session.type("ab cd")
+        // Six points wide each, and seven in WriteNow.
+        var piece = try XCTUnwrap(session.view.lines[0].pieces.first)
+        XCTAssertEqual(piece.spread.map(\.text), ["ab cd"])
+        XCTAssertEqual([piece.spread[0].x, piece.spread[0].by], [72, 1])
+        XCTAssertEqual(session.view.caret?.x, 72 + 35)
+        session.click(x: 72 + 15, y: session.view.lines[0].top + 5, count: 1)
+        XCTAssertEqual(session.view.caret?.x, 72 + 14)
+        XCTAssertEqual(session.printed.pages[0].lines.flatMap(\.pieces).first { $0.text == "ab cd" }?.spread[0].by, 1)
+        asWideAsDrawn(session)
+        piece = try XCTUnwrap(session.view.lines[0].pieces.first)
+        XCTAssertEqual([piece.spread[0].x, piece.spread[0].by], [72, 0])
+        XCTAssertEqual(session.view.caret?.x, 72 + 12)
+    }
+
+    /// Page Setup's Fractional Widths on: text is as wide as the measurer says.
+    private func asWideAsDrawn(_ session: Session) {
+        var setup = session.pageSetup
+        setup.fractional = true
+        XCTAssertTrue(session.setPageSetup(setup))
     }
 
     func testThePreferences() {

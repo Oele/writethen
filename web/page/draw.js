@@ -198,24 +198,40 @@ export function drawPrinted(c, page, pictures) {
   page.rules.forEach(fill);
 }
 
-/** Puts a piece's text on the canvas, with `how` one of its two ways to: as wide as the core laid it out. */
+/** Puts a piece's text on the canvas, with `how` one of its two ways to, a word at a time where the core says
+    how far apart its letters stand: as wide as the core laid it out. */
 function putText(c, how, p, x, y) {
+  for (const word of wordsOf(p)) {
+    c.letterSpacing = `${extraWidth(p.style) + word.spread}px`;
+    putWord(c, how, word, x + word.x, y);
+  }
+}
+const wordsOf = (p) => p.words
+  ? p.words.map(([from, x, spread], n) => ({ ...p, x, spread, text: p.text.slice(from, p.words[n + 1]?.[0]) }))
+  : [{ ...p, x: 0, spread: 0 }];
+function putWord(c, how, p, x, y) {
   if (!joins(p.font, p.style)) return c[how](p.text, x, y);
   for (const letter of letters(p.text)) {
     if (letter !== " ") c[how](letter, x, y);
-    x += textWidth(p, letter);
+    x += widthOf(p.font, p.size, p.style, letter) + p.spread;
   }
+}
+/** How wide a piece is drawn. */
+function pieceWidth(c, p) {
+  const last = wordsOf(p).at(-1);
+  c.letterSpacing = `${extraWidth(p.style) + last.spread}px`;
+  const wide = joins(p.font, p.style)
+    ? letters(last.text).reduce((sum, one) => sum + widthOf(p.font, p.size, p.style, one) + last.spread, 0)
+    : c.measureText(last.text).width;
+  return last.x + wide;
 }
 /** What a reader sees as characters: a letter with its accents, a flag, a family. */
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const letters = (text) => Array.from(graphemes.segment(text), (s) => s.segment);
-const textWidth = (p, text) => letters(text).reduce((sum, letter) => sum + widthOf(p.font, p.size, p.style, letter), 0);
 
 function drawPiece(c, p, y) {
   c.font = cssFont(p.font, p.size, p.style);
-  c.letterSpacing = `${extraWidth(p.style)}px`;
   c.fillStyle = c.strokeStyle = rgb(p.color);
-  const width = p.width ?? (joins(p.font, p.style) ? textWidth(p, p.text) : c.measureText(p.text).width);
   if (p.style & (OUTLINE | SHADOW)) {
     if (p.style & SHADOW) putText(c, "fillText", p, p.x + 1.5, y + 1.5);
     c.lineWidth = 1.5;
@@ -226,6 +242,8 @@ function drawPiece(c, p, y) {
     putText(c, "fillText", p, p.x, y);
     c.fillStyle = color;
   } else putText(c, "fillText", p, p.x, y);
+  if (!p.strike && !(p.style & UNDERLINE)) return;
+  const width = p.width ?? pieceWidth(c, p);
   if (p.strike) c.fillRect(p.x, Math.round(y - p.size * 0.3), width, 1);
   if (p.style & UNDERLINE) drawUnderline(c, p, y, width);
 }

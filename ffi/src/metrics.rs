@@ -1,5 +1,9 @@
 //! The shell's text measurement, asked for each width once: a page of text has a few dozen characters,
 //! and laying out a long document asks for every one of them.
+//!
+//! Text is as wide as the shell's fonts are. But in the fonts that [`classic`] knows its characters stand a
+//! little further apart or closer together, so that lines break near where WriteNow breaks them, unless
+//! Page Setup's Fractional Widths is on (spec/layout.md).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -9,7 +13,7 @@ use writethen_core::format::CharFormat;
 use writethen_core::layout::Metrics;
 use writethen_core::mac_roman::shown_in;
 
-use crate::{WtAdvance, WtMetrics, style_bits};
+use crate::{WtMetrics, classic, style_bits};
 
 pub struct ShellMetrics {
     shell: WtMetrics,
@@ -26,9 +30,20 @@ struct Font {
     /// The widths of the first characters, NaN for one not asked for yet, and of the others.
     first: [f64; 256],
     others: HashMap<char, f64>,
-    fractional: HashMap<char, f64>,
     clusters: HashMap<String, f64>,
     vertical: Option<(f64, f64)>,
+    /// How much further apart its characters stand than they are wide.
+    apart: Option<f64>,
+}
+
+impl Font {
+    /// The width of a character asked for before.
+    fn known(&self, c: char) -> Option<f64> {
+        match self.first.get(u32::from(c) as usize) {
+            Some(width) => Some(*width).filter(|w| !w.is_nan()),
+            None => self.others.get(&c).copied(),
+        }
+    }
 }
 
 impl ShellMetrics {
@@ -50,29 +65,23 @@ impl ShellMetrics {
                 given: CString::new(format.font.replace('\0', "")).unwrap_or_default(),
                 first: [f64::NAN; 256],
                 others: HashMap::new(),
-                fractional: HashMap::new(),
                 clusters: HashMap::new(),
                 vertical: None,
+                apart: None,
             }),
         }
         ask(fonts.last_mut().expect("the font just put there"))
     }
 
-    /// The shell's font of the name has the sign under another character, in the fonts of signs.
-    fn width(&self, font: &Font, advance: WtAdvance, c: char) -> f64 {
-        let shown = u32::from(shown_in(&font.name, c));
-        advance(self.shell.context, font.given.as_ptr(), font.size, font.style, shown)
-    }
-}
-
-impl Metrics for ShellMetrics {
-    fn advance(&self, format: &CharFormat, c: char) -> f64 {
+    /// How wide the shell draws a character.
+    fn width(&self, format: &CharFormat, c: char) -> f64 {
         self.font(format, |font| {
-            let place = u32::from(c) as usize;
-            let known = font.first.get(place).copied().filter(|w| !w.is_nan());
-            known.or_else(|| font.others.get(&c).copied()).unwrap_or_else(|| {
-                let width = self.width(font, self.shell.advance, c);
-                match font.first.get_mut(place) {
+            font.known(c).unwrap_or_else(|| {
+                // The shell's font of the name has the sign under another character, in the fonts of signs.
+                let shown = u32::from(shown_in(&font.name, c));
+                let context = self.shell.context;
+                let width = (self.shell.advance)(context, font.given.as_ptr(), font.size, font.style, shown);
+                match font.first.get_mut(u32::from(c) as usize) {
                     Some(first) => *first = width,
                     None => drop(font.others.insert(c, width)),
                 }
@@ -81,21 +90,43 @@ impl Metrics for ShellMetrics {
         })
     }
 
+    /// How much further apart than they are wide the characters of a font stand, or closer together, so that
+    /// ordinary text is as wide as in WriteNow; 0 in a font that has no number for it.
+    fn apart(&self, format: &CharFormat) -> f64 {
+        let count = classic::TEXT.chars().count() as f64;
+        let average =
+            |format: &CharFormat| classic::TEXT.chars().map(|c| self.width(format, c)).sum::<f64>() / count;
+        let apart = classic::average(format).map_or(0.0, |theirs| match classic::style(format) {
+            Some(wider) => theirs + wider - average(format),
+            None => {
+                let (font, size) = (format.font.clone(), format.size);
+                theirs - average(&CharFormat { font, size, ..CharFormat::default() })
+            }
+        });
+        self.font(format, |font| font.apart = Some(apart));
+        apart
+    }
+}
+
+impl Metrics for ShellMetrics {
+    fn advance(&self, format: &CharFormat, c: char) -> f64 {
+        let (width, apart) = self.font(format, |font| (font.known(c), font.apart));
+        let width = width.unwrap_or_else(|| self.width(format, c));
+        // What has no width of its own, such as an accent, stays where it is.
+        if width > 0.0 { (width + apart.unwrap_or_else(|| self.apart(format))).max(0.0) } else { width }
+    }
+
     fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
-        let Some(advance) = self.shell.fractional_advance else { return self.advance(format, c) };
-        self.font(format, |font| {
-            let known = font.fractional.get(&c).copied();
-            known.unwrap_or_else(|| {
-                let width = self.width(font, advance, c);
-                font.fractional.insert(c, width);
-                width
-            })
-        })
+        self.width(format, c)
+    }
+
+    fn drawn(&self, format: &CharFormat, c: char) -> Option<f64> {
+        Some(self.width(format, c))
     }
 
     fn cluster_advance(&self, format: &CharFormat, cluster: &str) -> f64 {
         let Some(advance) = self.shell.cluster_advance else {
-            return cluster.chars().map(|c| self.advance(format, c)).sum();
+            return cluster.chars().map(|c| self.width(format, c)).sum();
         };
         self.font(format, |font| {
             let known = font.clusters.get(cluster).copied();
@@ -137,7 +168,7 @@ mod tests {
     extern "C" fn advance(asked: *mut c_void, _: *const c_char, size: u16, _: u8, c: u32) -> f64 {
         let asked = unsafe { &*asked.cast::<Cell<usize>>() };
         asked.set(asked.get() + 1);
-        f64::from(size) + f64::from(c)
+        f64::from(size) + f64::from(c) + 0.25
     }
 
     extern "C" fn cluster_advance(
@@ -168,25 +199,56 @@ mod tests {
             context: std::ptr::from_ref(&asked).cast_mut().cast(),
             advance,
             vertical,
-            fractional_advance: Some(advance),
             cluster_advance: Some(cluster_advance),
         };
         let metrics = ShellMetrics::new(shell);
-        let small = CharFormat { size: 10, ..CharFormat::default() };
-        let large = CharFormat { size: 20, ..CharFormat::default() };
+        let small = CharFormat { font: "Palatino".into(), size: 10, ..CharFormat::default() };
+        let large = CharFormat { size: 20, ..small.clone() };
         for _ in 0..3 {
             for (format, size) in [(&small, 10.0), (&large, 20.0)] {
-                assert_eq!(metrics.advance(format, 'A'), size + 65.0);
-                assert_eq!(metrics.advance(format, 'Ж'), size + 1046.0);
-                assert_eq!(metrics.fractional_advance(format, 'A'), size + 65.0);
-                assert_eq!(metrics.cluster_advance(format, "e\u{301}"), size);
-                assert_eq!(metrics.vertical(format), (size, 1.0));
+                assert_eq!(metrics.width(format, 'A'), size + 65.25);
+                assert_eq!(metrics.width(format, 'Ж'), size + 1046.25);
+                assert_eq!(metrics.cluster_advance(format, "e\u{301}"), size + 0.25);
+                assert_eq!(metrics.vertical(format), (size + 0.25, 1.0));
             }
         }
-        assert_eq!(asked.get(), 10);
+        assert_eq!(asked.get(), 8);
         // Another style is another font.
         let bold = CharFormat { bold: true, ..small.clone() };
-        assert_eq!(metrics.advance(&bold, 'A'), 75.0);
-        assert_eq!(asked.get(), 11);
+        assert_eq!(metrics.width(&bold, 'A'), 75.25);
+        assert_eq!(asked.get(), 9);
+    }
+
+    /// In a font that WriteNow's lines are known for, ordinary text is as wide as there, whatever font the
+    /// shell has for it, and every character as much wider or narrower. Other fonts are as they are.
+    #[test]
+    fn text_is_as_wide_as_in_writenow() {
+        extern "C" fn uneven(_: *mut c_void, _: *const c_char, size: u16, style: u8, c: u32) -> f64 {
+            let bold = if style & crate::WT_BOLD != 0 { 0.02 } else { 0.0 };
+            f64::from(size) * (0.3 + f64::from(c % 32) / 80.0 + bold) * f64::from(u8::from(c != 0x301))
+        }
+        let shell =
+            WtMetrics { context: std::ptr::null_mut(), advance: uneven, vertical, cluster_advance: None };
+        let metrics = ShellMetrics::new(shell);
+        let wide = |format: &CharFormat| {
+            classic::TEXT.chars().map(|c| metrics.advance(format, c)).sum::<f64>().round()
+        };
+        let format =
+            |font: &str, size, bold| CharFormat { font: font.into(), size, bold, ..CharFormat::default() };
+        assert_eq!(classic::TEXT.chars().count(), 424);
+        assert_eq!([10, 12, 72].map(|size| wide(&format("Geneva", size, false))), [2022.0, 2618.0, 14733.0]);
+        // Bold is a pixel more for each character, and two in Times 24; in Times 36 it is a font of its own.
+        assert_eq!(wide(&format("Monaco", 9, true)), 2544.0 + 424.0);
+        assert_eq!(wide(&format("Times", 24, true)), 4090.0 + 848.0);
+        assert_eq!(wide(&format("Times", 36, true)), 6042.0 + (36.0f64 * 0.02 * 424.0).round());
+        let times = format("Times", 14, false);
+        let apart = |c| metrics.advance(&times, c) - metrics.drawn(&times, c).unwrap();
+        assert!((apart('i') - apart('W')).abs() < 1e-9);
+        assert_eq!(metrics.advance(&times, '\u{301}'), 0.0);
+        for c in ['i', 'W'] {
+            assert_eq!(metrics.fractional_advance(&times, c), metrics.drawn(&times, c).unwrap());
+            let other = format("Palatino", 14, false);
+            assert_eq!(metrics.advance(&other, c), metrics.drawn(&other, c).unwrap());
+        }
     }
 }

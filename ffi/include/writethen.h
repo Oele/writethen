@@ -24,15 +24,13 @@ enum {
 /* How wide and high the shell's fonts are. A session asks for each once, and keeps the answer. */
 typedef struct WtMetrics {
     void *context;
-    /* The width of one character (a Unicode scalar value), in points. */
+    /* The width of one character (a Unicode scalar value) as it is drawn, in points. With Page Setup's
+       Fractional Widths on text is laid out so; off, in the six ordinary fonts of WriteNow's time, its
+       characters stand further apart or closer together, and the view and the pages say by how much. */
     double (*advance)(void *context, const char *font, uint16_t size, uint8_t style, uint32_t c);
     /* How far the font reaches above and below the baseline, in points. */
     void (*vertical)(void *context, const char *font, uint16_t size, uint8_t style,
                      double *ascent, double *descent);
-    /* The width of one character in a document with Page Setup's Fractional Widths on; NULL:
-       the same as advance's. */
-    double (*fractional_advance)(void *context, const char *font, uint16_t size, uint8_t style,
-                                 uint32_t c);
     /* The width, as it is drawn, of what a reader sees as one character though it is several: a
        letter with an accent of its own, an emoji of five. NULL: advance's of all of them. */
     double (*cluster_advance)(void *context, const char *font, uint16_t size, uint8_t style,
@@ -271,6 +269,11 @@ void wt_insert(WtSession *session, int32_t what);
 
 /* Justified lines. In wt_view_json's and wt_print_json's lines each word of one is a piece of its own,
    with the space after it and "width": how wide the two are together, for an underline.
+
+   Words. Where a piece's text is not laid out as wide as it is drawn, the piece has
+   "words":[[from,x,spread],…]: a word that starts at UTF-16 unit "from" of "text" is drawn "x" points
+   right of the piece's start, each of its characters "spread" points further from the next (closer, if it
+   is negative). It goes on to the next one's "from".
 
    Pictures. A piece in wt_view_json's and wt_print_json's lines that is a picture has an empty
    "text" and "graphic":{"id":1,"frame":[top,left,bottom,right],"picture":[…]}: rectangles in

@@ -853,6 +853,8 @@ impl Test {
         self.page(window, "Revert to Saved", undo, json!(0)).await;
         self.picture_text(window).await;
         self.page(window, "Revert to Saved again", undo, json!(0)).await;
+        self.fractional_widths(window).await;
+        self.page(window, "and once more", undo, json!(0)).await;
         self.menu(window, "File", "Print Preview").await;
         self.page(window, "Print Preview", "!document.getElementById('preview').hidden", json!(true)).await;
         self.picture("preview").await;
@@ -895,6 +897,52 @@ impl Test {
                 && (0.4..0.95).contains(&inks[3]),
             &format!("a letter, nothing, black, and white letters on black are printed: {inks:?}"),
         );
+    }
+
+    /// Page Setup's Fractional Widths, off and on: rows of bars show in the window and on paper that characters
+    /// are drawn as wide as they are laid out.
+    async fn fractional_widths(&self, window: &Rc<Window>) {
+        let bars = "writethen.act((s) => { s.say('key', 'alt+a'); s.say('key', 'Left'); s.say('font', 'Courier'); s.say('type', '|'.repeat(50) + '\\r'); }), 1";
+        self.page(window, "a row of bars", bars, json!(1)).await;
+        let wide = "import('./core.js').then(({ widthOf }) => widthOf('Courier', writethen.view.lines[0].pieces[0].size, 0, '|'))";
+        let wide = window.run(wide).await.ok().and_then(|w| w.as_f64()).unwrap_or_default();
+        self.expect(wide > 7.1, &format!("the font's own bar is {wide} points wide, WriteNow's 7"));
+        // From the first bar's ink to the last one's.
+        let seen = "(() => {
+            const [line, canvas, scale] = [writethen.view.lines[0], document.getElementById('view'), devicePixelRatio];
+            const [x, y] = [line.pieces[0].x, line.top + line.baseline - 4 - document.getElementById('desk').scrollTop];
+            const { data } = canvas.getContext('2d').getImageData(x * scale, y * scale, 400 * scale, 1);
+            const dark = Array.from({ length: 400 * scale }, (_, k) => k).filter((k) => data[4 * k + 3] > 40 && data[4 * k] < 200);
+            return (dark.at(-1) - dark[0]) / scale;
+          })()";
+        let line = "(({ top, baseline, pieces }) => [pieces[0].x, top + baseline])(writethen.session.json('print_json').pages[0].lines.find((l) => l.pieces[0]?.text.startsWith('||')))";
+        for (on, step) in [(0, 7.0), (1, wide)] {
+            let set = format!(
+                "writethen.act((s) => s.setPageSetup({{ ...s.pageSetup(), fractional: {on} }})), writethen.session.pageSetup().fractional"
+            );
+            self.page(window, "Fractional Widths", &set, json!(on)).await;
+            let window_ink = window.run(seen).await.ok().and_then(|w| w.as_f64()).unwrap_or_default();
+            let place = window.run(line).await.unwrap_or_default();
+            let at = |n: usize| place[n].as_f64().unwrap_or_default() as usize;
+            // GTK would ask before it replaces a file.
+            let name = if on == 1 { "bars-fractional" } else { "bars" };
+            let file = format!("{name}-printed");
+            self.printed(window, &file).await;
+            let page = gdk_pixbuf::Pixbuf::from_file(self.folder.join(file + ".png")).expect("the page");
+            let (bytes, row, each) =
+                (page.read_pixel_bytes(), page.rowstride() as usize, page.n_channels() as usize);
+            let dark = |x: &usize| bytes[(at(1) - 4) * row + x * each] < 200;
+            let (first, last) = ((at(0)..at(0) + 400).find(dark), (at(0)..at(0) + 400).rfind(dark));
+            let paper_ink = last.zip(first).map_or(0.0, |(last, first)| (last - first) as f64);
+            self.expect(
+                [window_ink, paper_ink].iter().all(|ink| (ink - 49.0 * step).abs() < 1.6),
+                &format!(
+                    "the last of 50 bars is {window_ink} from the first, {paper_ink} on paper, for {}",
+                    49.0 * step
+                ),
+            );
+            self.picture(name).await;
+        }
     }
 
     async fn appearance(&self, window: &Window) {

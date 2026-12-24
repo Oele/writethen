@@ -75,7 +75,7 @@ The commands for styles are under Styles.
 |---|---|---|---|
 | Font menu with the fonts of WriteNow's time | yes | yes | |
 | The computer's other fonts in the Font menu | yes | part | Web: in Chrome and Edge on a computer, once the user allows it. Other browsers do not tell a page which fonts there are. |
-| The classic fonts themselves | part | part | The computer's own stand in for those it lacks, so lines can break elsewhere than in WriteNow. |
+| The classic fonts themselves | part | part | The computer's own stand in for those it lacks, so lines can break elsewhere than in WriteNow: about one in four. |
 | Sizes from 9 to 72 point, and Other… | yes | yes | |
 | Smaller and Larger | yes | yes | |
 | Plain Text, Bold and Italic | yes | yes | |
@@ -233,7 +233,7 @@ The commands for styles are under Styles.
 | Page Setup: starting page number | yes | yes | |
 | Page Setup: binding margins, alternating | yes | yes | |
 | Page Setup: page wrap factor | yes | yes | |
-| Page Setup: fractional widths | part | part | The document keeps the setting, but the text is measured the same with it on or off. |
+| Page Setup: fractional widths | yes | yes | Off, as in a new document, the letters of Geneva, New York, Times, Helvetica, Courier and Monaco stand a little further apart or closer together, so that lines end near where they do in WriteNow; on, they are as wide as the font has them. |
 | Print Preview, with Print and Done | yes | yes | |
 | Preview: one page or two | yes | yes | |
 | Preview: many pages | yes | yes | |

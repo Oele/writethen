@@ -98,7 +98,6 @@ final class MeasuredText {
                 ascent?.pointee = reach.above
                 descent?.pointee = reach.below
             },
-            fractional_advance: nil,
             cluster_advance: { context, name, size, style, text in
                 guard let context, let name, let text else { return 0 }
                 let measured = Unmanaged<MeasuredText>.fromOpaque(context).takeUnretainedValue()

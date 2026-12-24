@@ -57,13 +57,7 @@ extern "C" fn vertical(
 }
 
 fn metrics() -> WtMetrics {
-    WtMetrics {
-        context: std::ptr::null_mut(),
-        advance,
-        vertical,
-        fractional_advance: None,
-        cluster_advance: Some(cluster_advance),
-    }
+    WtMetrics { context: std::ptr::null_mut(), advance, vertical, cluster_advance: Some(cluster_advance) }
 }
 
 /// A new, empty document.

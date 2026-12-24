@@ -86,18 +86,21 @@ struct Drawing {
 
     private func draw(_ piece: Piece, at baseline: Double) {
         let colour = piece.color.cg
-        let line = Fonts.shared.line(piece.text, piece.fontKey)
-        let place = CGPoint(x: piece.x, y: baseline)
-        if !piece.style.isDisjoint(with: [.outline, .shadow]) {
-            if piece.style.contains(.shadow) {
-                line.draw(in: context, at: CGPoint(x: place.x + 1.5, y: place.y + 1.5), colour)
+        let words = piece.spread.map { (line: Fonts.shared.line($0.text, piece.fontKey, spread: $0.by), x: $0.x) }
+        let put = { (ink: CGColor, by: Double, stroke: Double?) in
+            for word in words {
+                let place = CGPoint(x: word.x + by, y: baseline + by)
+                word.line.draw(in: context, at: place, ink, stroke: stroke)
             }
-            line.draw(in: context, at: place, colour, stroke: 1.5)
-            line.draw(in: context, at: place, Self.white)
-        } else {
-            line.draw(in: context, at: place, colour)
         }
-        let width = piece.width ?? line.width
+        if !piece.style.isDisjoint(with: [.outline, .shadow]) {
+            if piece.style.contains(.shadow) { put(colour, 1.5, nil) }
+            put(colour, 0, 1.5)
+            put(Self.white, 0, nil)
+        } else {
+            put(colour, 0, nil)
+        }
+        let width = piece.width ?? words.last.map { $0.x + $0.line.width - piece.x } ?? 0
         context.setFillColor(colour)
         if piece.strike {
             let y = (baseline - Double(piece.size) * 0.3).rounded()

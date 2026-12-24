@@ -1,0 +1,52 @@
+//! How wide text in six fonts of the old Macs is, so that lines break near where WriteNow breaks them though
+//! a computer has other fonts of these names, or others in their place. It is one number for each font and
+//! size, the width of a text, and no letter's own (spec/layout.md, "Other fonts than WriteNow's").
+
+use writethen_core::format::CharFormat;
+
+/// The text that was measured: ordinary English, from the letter of experiment FW1.
+pub const TEXT: &str = "We have been busy here. John has finished painting the kitchen, in a colour that the shop \
+    calls \"Winter Wheat\" and that everyone else calls yellow, and the children go back to school on Monday. \
+    Emma will be in the fifth grade this year. She has decided that she wants to play the violin, so I have been \
+    calling around to find out what it costs to rent one; it seems to be about $18.50 a month, with the first two \
+    weeks free.";
+
+const SIZES: [u16; 10] = [9, 10, 11, 12, 13, 14, 16, 18, 20, 24];
+
+/// How many pixels wide the text is in WriteNow in each of the sizes, and in one of 72 points, from which the
+/// other sizes follow.
+const WIDTHS: [(&str, [u16; 10], u16); 6] = [
+    ("Geneva", [1886, 2022, 2272, 2618, 2774, 3011, 3264, 3746, 4044, 5236], 14733),
+    ("New York", [1991, 2284, 2486, 2608, 2789, 2980, 3505, 3982, 4561, 5216], 15826),
+    ("Times", [1585, 1689, 1918, 1979, 2216, 2393, 2610, 3075, 3352, 4090], 12084),
+    ("Helvetica", [1661, 1833, 2014, 2246, 2367, 2549, 3020, 3242, 3798, 4241], 13300),
+    ("Courier", [2120, 2544, 2968, 2968, 3392, 3392, 4240, 4664, 5088, 5936], 18232),
+    ("Monaco", [2544, 2544, 2968, 2968, 3392, 3392, 4240, 4664, 5088, 5936], 18232),
+];
+
+/// The width of the text's average character in a font and size without styles; None in other fonts.
+pub fn average(format: &CharFormat) -> Option<f64> {
+    let (_, widths, large) = WIDTHS.iter().find(|w| w.0 == format.font)?;
+    let known = SIZES.iter().position(|&s| s == format.size).map(|k| f64::from(widths[k]));
+    let width = known.unwrap_or(f64::from(*large) * f64::from(format.size) / 72.0);
+    Some(width / TEXT.chars().count() as f64)
+}
+
+/// How much wider a style makes each character, by the rules of spec/layout.md. None where a TrueType font
+/// of the style takes the plain one's place: Times and Helvetica in bold, in a size without a bitmap font.
+pub fn style(format: &CharFormat) -> Option<f64> {
+    let [bold, outline, shadow, condense, extend] =
+        [format.bold, format.outline, format.shadow, format.condense, format.extend]
+            .map(|on| f64::from(u8::from(on)));
+    let bitmap = matches!(format.size, 9 | 10 | 12 | 14 | 18 | 24);
+    if matches!(format.font.as_str(), "Times" | "Helvetica" | "Courier") && format.bold && !bitmap {
+        return None;
+    }
+    Some(match format.font.as_str() {
+        "Times" | "Helvetica" => {
+            let parts = 341.0 * (bold + shadow + extend - condense) + 256.0 * outline;
+            (parts * f64::from(format.size) / 4096.0).round()
+        }
+        _ => bold + outline + 2.0 * shadow + extend - condense,
+    })
+}

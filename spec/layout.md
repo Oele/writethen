@@ -8,7 +8,7 @@ Observed in WriteNow 4.0.2 on System 7.5.5, untitled document, default ruler (te
 - L4: line heights and baselines (below).
 - L11 to L14: 626 paragraphs that WriteThen wrote, in nine fonts, sizes from 9 to 36 points and all styles, with and without Fractional Widths, opened by WriteNow and saved with its line breaks (22 documents, each once). L15 and L16: the insertion point and clicks in italic text.
 - L17: 22 documents of short paragraphs that WriteThen wrote, printed by WriteNow to PostScript, which gives the place of every stretch of text: 3395 lines. Five of them hold the text of five others, with Fractional Widths on. Each ran once, two of them again after a change. In eleven of them the first screen, 336 lines, was compared word by word as well.
-- FW1: 18 documents that WriteThen wrote, nine texts with Fractional Widths off and on: an ordinary letter in Geneva, New York, Times, Helvetica, Courier and Monaco, in 12 points and parts of it in 9, 10, 11, 14 and 18; rows of bars, which show in a photograph where every character stands; justified, centred, right-aligned and tabbed lines; and a table whose cells wrap. Each was saved with its line breaks, photographed and printed, twice, with the same result.
+- FW1: 18 documents that WriteThen wrote, nine texts with Fractional Widths off and on: an ordinary letter in Geneva, New York, Times, Helvetica, Courier and Monaco, in 12 points and parts of it in 9, 10, 11, 14 and 18; rows of bars, which show in a photograph where every character stands; justified, centred, right-aligned and tabbed lines; and a table whose cells wrap. Each was saved with its line breaks, photographed and printed, twice, with the same result. A nineteenth, `widths`, measures a paragraph ("Other fonts than WriteNow's" below).
 - FW2: the height of a line whose Return is in another font (twice).
 
 WriteThen's line breaker (`core/src/layout.rs`) lays out each of these documents with the lab's font widths and is tested against WriteNow's lines: all agree.
@@ -56,8 +56,27 @@ Italic text keeps room for its slant: half its font's ascent, rounded down (6 pi
 - Inside italic text the insertion point stands half the room further right than the character's edge, rounded down (3 pixels in Geneva 12 and Times 18), and after its last character the whole room; the ends of the highlight are in the same places (L15, L16).
 - Clicks count from the characters' edges without that shift, the end of the italic text without its room (L16). After a click at the end of an italic word with plain text after it, the insertion point stood at half the room, not at the whole room as after the arrow keys; WriteThen always shows it at the whole room.
 
-The widths are lab data read from the System's fonts (`harness/fontmetrics`) and never go into this repository. What WriteThen will measure with, given that it cannot ship Apple's fonts, is open (see the plan).
+The widths are lab data read from the System's fonts (`harness/fontmetrics`) and never go into this repository.
 
+### Other fonts than WriteNow's
+
+A computer of today has other fonts of these names, or others in their place, and laid out with their widths text breaks elsewhere. So that lines end near where they do in WriteNow, WriteThen knows one number for each of six fonts and each size: how many pixels wide one paragraph of ordinary English is in WriteNow, with Fractional Widths off and without styles (`ffi/src/classic.rs`, which has the paragraph too). No letter's own width is in it. The shell's font is measured with the same paragraph, and the difference, divided by its 424 characters, is the amount by which every character of that font and size stands further from the next, or closer to it, on the screen and on paper. In Geneva 12 that is 0.38 points with the Geneva of macOS and 0.14 with Verdana; in Times 12 it is −0.08.
+
+- Measured in Geneva, New York, Times, Helvetica, Courier and Monaco at 9, 10, 11, 12, 13, 14, 16, 18, 20 and 24 points, and at 72, from which the other sizes follow in proportion.
+- To measure it again: FW1's document `widths` has the paragraph right-aligned in every font and size, and `experiments/fw-widths.py` adds up where its printed lines start (run twice; all 66 numbers are those of the lab's font widths).
+- Styles follow the rules above: bold makes each character a pixel wider where there is a bitmap font of the size, and so on. In sizes without one, bold in Times, Helvetica and Courier is a font of its own, there and here, and gets the plain font's amount.
+- With Fractional Widths on, text is as wide as the shell's fonts are.
+- Every other font is as wide as the shell has it, whatever the setting. Whole points for each character were no nearer: of Palatino, set from 9 to 18 points in the widths macOS has, 44 of 100 lines end elsewhere either way; and in sizes without a bitmap font, whole points are nearer in Times and Helvetica 11 and further off in 13.
+
+How near that comes, in 323 old documents (76 of WriteNow, 247 of MacWrite, none of them in this repository): of the lines that wrap, how many in a hundred end where no line ends in WriteNow. A line that breaks elsewhere takes those after it in its paragraph along. WriteNow's lines are the core's with the lab's widths, which are the same in every experiment above.
+
+| Documents | Widths | macOS | Windows fonts | Linux fonts |
+|---|---|---|---|---|
+| Fractional Widths off, 12,872 lines | the fonts' own | 68.0 | 59.5 | 57.6 |
+| | as built | 24.3 | 24.0 | 24.5 |
+| Fractional Widths on, 999 lines | the fonts' own, as built | 48.4 | 41.0 | 42.3 |
+
+The fonts: on macOS its own, with the system's serif for New York; for Windows Verdana, Georgia, Times New Roman, Arial, Courier New and Consolas; for Linux DejaVu and Liberation. The same documents' longer paragraphs set in one font and size at a time, 9 to 18 points, 262,426 lines: 15 to 16 in a hundred as built on each of the three, 55 to 65 with the fonts' own widths. As built, Courier and Monaco break nearly as in WriteNow (fewer than 1 in 100 elsewhere); Times 12 differs in 14 of 100 lines, Helvetica 12 in 15, New York 12 in 21 or 22, Geneva 12 in 33 to 35. In a few cases the amount makes it a little worse (Geneva 10 on macOS 44 after 38, Times 10 27 after 24, Helvetica 14 26 after 24). Whole points for each character are much worse in places (Helvetica 9: 87 of 100, where the font's own widths have 20).
 ## Where a line breaks
 
 - A line takes as many words as fit between the paragraph's indents; the first line starts at the first-line indent.

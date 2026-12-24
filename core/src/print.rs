@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use crate::document::{Break, Document, Story, Table, special};
 use crate::format::Rgb;
-use crate::layout::{Frame, Leader, Line, Metrics, Numbers, OnPaper, Widths, lay_out_in, renumbered};
+use crate::layout::{Frame, Leader, Line, Metrics, Numbers, OnPaper, Widths, Word, lay_out_in, renumbered};
 use crate::paginate::{ColumnLine, Page, PageFrame, RULE_ABOVE_NOTES, paginate};
 use crate::units::Twips;
 use crate::view::{self, Piece, Rect};
@@ -159,6 +159,7 @@ pub struct PrintedLine {
     /// Each character edge's byte offset and its position from the paper's left edge.
     pub edges: Vec<(usize, f64)>,
     pub leaders: Vec<Leader>,
+    pub words: Vec<Word>,
     /// The line is its paragraph's last.
     pub last: bool,
     /// Points from the paper's top edge.
@@ -181,6 +182,7 @@ impl PrintedLine {
             range: line.range.clone(),
             edges: line.edges.iter().map(|&(at, x)| (at, x + shift)).collect(),
             leaders: line.leaders.clone(),
+            words: line.words.clone(),
             last,
             top,
             height: line.height,
@@ -203,6 +205,7 @@ impl PrintedLine {
             height: self.height,
             baseline: self.baseline,
             slants: Vec::new(),
+            words: self.words.clone(),
         }
     }
 }

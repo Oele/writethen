@@ -73,6 +73,73 @@ pageTest("Preferences: straight quotation marks, and centimetres", async (tab) =
   await becomes("ticks to an inch", async () => (await tab.ruler()).ticks, 8);
 });
 
+pageTest("Page Setup: Fractional Widths, and letters drawn, clicked and printed where they are laid out", async (tab) => {
+  // Every bar shows where its character stands. In WriteNow each is 7 points wide in Courier 12 (spec/layout.md).
+  await tab.menu("Font", "Courier");
+  await tab.type(`${"|".repeat(50)} |`);
+  const own = await tab.page.evaluate(async () => (await import("./core.js")).widthOf("Courier", 12, 0, "|"));
+  assert.ok(Math.abs(own - 7) > 0.1, `the font's own bar is ${own} wide`);
+  /** Where the bars are drawn, from the line's start, on the page in the window or as it is printed. */
+  const bars = (printed) => tab.page.evaluate(async (printed) => {
+    const { drawPrinted } = await import("./draw.js");
+    const { view, session } = window.writethen;
+    let [canvas, line, top] = [document.getElementById("view"), view.lines[0], document.getElementById("desk").scrollTop];
+    const scale = printed ? 4 : devicePixelRatio;
+    if (printed) {
+      const [page] = session.json("print_json").pages;
+      [canvas, line, top] = [new OffscreenCanvas(612 * scale, 200 * scale), page.lines.find((l) => l.pieces[0]?.text.startsWith("|")), 0];
+      const c = canvas.getContext("2d");
+      c.fillStyle = "white";
+      c.fillRect(0, 0, canvas.width, canvas.height);
+      c.scale(scale, scale);
+      drawPrinted(c, page, () => null);
+    }
+    const [x, y] = [line.pieces[0].x, line.top + line.baseline - 4 - top];
+    const { data } = canvas.getContext("2d").getImageData(x * scale, y * scale, 450 * scale, 1);
+    const dark = (k) => data[4 * k + 3] > 40 && data[4 * k] < 200;
+    const starts = [];
+    for (let k = 1; k < 450 * scale; k++) if (dark(k) && !dark(k - 1)) starts.push(k / scale);
+    return starts;
+  }, printed);
+  const caret = async () => { const { caret, lines } = await tab.view(); return caret.x - lines[0].pieces[0].x; };
+  const click = async (x) => {
+    const { lines: [line] } = await tab.view();
+    const at = await tab.page.evaluate(([x, y]) => {
+      const { left, top } = document.getElementById("view").getBoundingClientRect();
+      return [left + x, top + y - document.getElementById("desk").scrollTop];
+    }, [line.pieces[0].x + x, line.top + 8]);
+    await tab.page.mouse.click(...at);
+  };
+  const near = (seen, wanted, by, what) => assert.ok(Math.abs(seen - wanted) < by, `${what}: ${seen}, not ${wanted}`);
+  const look = async (step) => {
+    near(await caret(), 52 * step, 0.01, "the insertion point after the last bar");
+    for (const printed of [true, false]) {
+      // Not the insertion point, which stands after the last bar.
+      const seen = (await bars(printed)).slice(0, 51);
+      assert.equal(seen.length, 51);
+      seen.forEach((x, n) => near(x - seen[0], (n < 50 ? n : 51) * step, 1.1, `bar ${n}${printed ? " on paper" : ""}`));
+    }
+    // A click right after a bar puts the insertion point there, and the highlight ends between two bars.
+    await click(30 * step - 1);
+    await becomes("30 bars before the insertion point", async () => (await caret()).toFixed(2), (30 * step).toFixed(2));
+    await tab.press("Shift+ArrowRight");
+    const { highlight: [chosen], lines: [line] } = await tab.view();
+    near(chosen.x - line.pieces[0].x, 30 * step, 0.01, "the highlight");
+    near(chosen.width, step, 0.01, "one bar of it");
+    await tab.press("⌘a", "ArrowRight");
+  };
+  await look(7);
+
+  await page(tab);
+  assert.equal(await tab.field("Fractional Widths").isChecked(), false, "off in a new document");
+  await tab.field("Fractional Widths").check();
+  await tab.answer("OK");
+  await becomes("the font's own widths", async () => (await caret()).toFixed(2), (52 * own).toFixed(2));
+  await look(own);
+  await page(tab);
+  assert.equal(await tab.field("Fractional Widths").isChecked(), true);
+});
+
 pageTest("Ruler Reduction takes the rulers along", async (tab) => {
   const reduce = async (percent) => {
     await page(tab);
