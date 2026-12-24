@@ -93,6 +93,7 @@ html[data-appearance=classic] {
   #ruler text { fill: #000; }
   #desk { overflow: scroll; background: var(--light); }
   #style-bar { padding: 3px; gap: 6px; border: 0; border-top: 1px solid; }
+  #style-bar span { display: none; }
   #style-bar select { font-size: inherit; }
 
   #palette, #styles, #clipboard { background: #fff; border-radius: 0; box-shadow: 1px 1px 0 #000; }

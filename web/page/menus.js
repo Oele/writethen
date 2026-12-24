@@ -86,10 +86,11 @@ const MENUS = {
   Edit: (s) => {
     // WriteNow's one item does both.
     const [undo, redo] = [s.text("undo_item"), s.text("redo_item")];
+    const nothing = ["Undo", "Redo", "Can't Undo"];
     const selected = s.json("count_json").of === "selection";
     return [
-      { ...named(undo, "undo", "alt+z"), off: undo === "Can't Undo" },
-      ...(preferences().classic ? [] : [{ ...named(redo, "redo", MAC ? "alt+shift+z" : "alt+y"), off: redo === "Can't Redo" }]), LINE,
+      { ...named(undo, "undo", "alt+z"), off: nothing.includes(undo) },
+      ...(preferences().classic ? [] : [{ ...named(redo, "redo", MAC ? "alt+shift+z" : "alt+y"), off: nothing.includes(redo) }]), LINE,
       named("Cut", "cut", "alt+x"), named("Copy", "copy", "alt+c"), named("Paste", "paste", "alt+v"), call("Clear", "clear"), key("Select All", "alt+a"), LINE,
       named("Find/Replace…", "find", "alt+f"), named("Find Again", "findAgain", "alt+g"), LINE,
       named(s.json("spelling_json").next ? "Check Next" : "Check Spelling…", "spelling", "alt+e"),
@@ -165,7 +166,7 @@ const MENUS = {
       ...["Double", "Thick", "Gray", "Charcoal", "Dashed", "Dotted"].map((u, k) => line(u, 2 + k)), LINE,
       named("Color…", "colour"), LINE,
       { ...style("Superscript", 9, dialog ? "alt+h" : byLook("alt+period", "alt+h")), checked: f.vertical > 0 },
-      { ...style("None", 11), checked: !f.vertical },
+      { ...style(byLook("No Superscript or Subscript", "None"), 11), checked: !f.vertical },
       { ...style("Subscript", 10, "alt+l"), checked: f.vertical < 0 },
     ];
   },

@@ -152,7 +152,7 @@ final class SelfTest {
         choose("Style", "Superscript", in: controller)
         expect(raised() > 1, "Superscript from the menu: \(raised()) points up")
         expect(controller.format.vertical > 0, "and checked in the menu")
-        choose("Style", "None", in: controller)
+        choose("Style", "No Superscript or Subscript", in: controller)
         expect(raised() == 0, "None puts it back")
 
         let copy = folder.appendingPathComponent("letter.txt")
@@ -349,7 +349,7 @@ final class SelfTest {
         expect(controller.session.styles.paragraph.contains { $0.name == "Quotation" }, "and in the list")
         wait()
         let bar = controller.styleBar
-        expect(!bar.isHidden && bar.titles == ["Quotation", ""], "and at the bottom of the window: \(bar.titles)")
+        expect(!bar.isHidden && bar.titles == ["Quotation", "No Character Style"], "and at the bottom of the window: \(bar.titles)")
         picture(controller, "6-style-bar")
         choose("Custom", "Edit/Delete Style…", in: controller)
         expect(Panels.style.isOpen, "the list of styles")
@@ -1874,11 +1874,11 @@ final class SelfTest {
         expect(taken == ["F5"], "another style cannot have its key: \(taken)")
         controller.act { $0.key("alt+period") }
         controller.act { $0.setParagraphStyle(1) }
-        expect(controller.styleBar.titles == ["Body Style", ""], "another style: \(controller.styleBar.titles)")
+        expect(controller.styleBar.titles == ["Body Style", "No Character Style"], "another style: \(controller.styleBar.titles)")
         press("F5", .f5, in: controller)
-        expect(controller.styleBar.titles == ["Quotation", ""], "F5 applies its style: \(controller.styleBar.titles)")
+        expect(controller.styleBar.titles == ["Quotation", "No Character Style"], "F5 applies its style: \(controller.styleBar.titles)")
         press("F1", .f1, in: controller)
-        expect(controller.styleBar.titles == ["Body Style", ""], "F1 undoes it: \(controller.styleBar.titles)")
+        expect(controller.styleBar.titles == ["Body Style", "No Character Style"], "F1 undoes it: \(controller.styleBar.titles)")
         press("F5", .f5, in: controller)
     }
 
@@ -1945,11 +1945,11 @@ final class SelfTest {
         }
         type("Text", in: controller)
         let (edit, breaks) = (off("Edit"), ["Page Break", "Column Break", "Keep on Same Page", "Allow to Cross Page"])
-        expect(edit == ["Can't Redo", "Cut", "Copy", "Clear", "Change Case…"], "off without a selection: \(edit)")
+        expect(edit == ["Redo", "Cut", "Copy", "Clear", "Change Case…"], "off without a selection: \(edit)")
         expect(off("Format") == ["Table to Text"], "off in the text: \(off("Format"))")
         expect(off("View") == ["Header/Footer View", "Footnote View"], "views without anything: \(off("View"))")
         controller.act { $0.key("alt+a") }
-        expect(off("Edit") == ["Can't Redo"], "off with a selection: \(off("Edit"))")
+        expect(off("Edit") == ["Redo"], "off with a selection: \(off("Edit"))")
         // Nothing may take a style away under its dialog. That is there for the document in front.
         controller.comeToFront()
         controller.act { $0.newParagraphStyle() }

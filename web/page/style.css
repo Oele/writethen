@@ -180,7 +180,8 @@ dialog:has(.setup) { width: 40rem; max-width: 95vw; }
 .setup fieldset { margin: 0; padding: .3rem .8rem; border: 1px solid var(--line); border-radius: 6px; }
 .setup label > span { flex: 1; }
 #style-bar { display: flex; gap: .5rem; padding: .25rem .6rem; background: var(--bar); border-top: 1px solid var(--line); }
-#style-bar select { font: inherit; font-size: .85rem; width: 14rem; min-width: 0; padding: .1rem .3rem; }
+#style-bar label { flex: 0 1 14rem; min-width: 0; font-size: .75rem; color: #5c5c57; }
+#style-bar select { display: block; font: inherit; font-size: .85rem; width: 100%; padding: .1rem .3rem; }
 #style-bar[hidden], #find[hidden], #spelling[hidden], #merge[hidden], #preview[hidden], #styles[hidden], #clipboard[hidden] { display: none; }
 #find, #spelling, #merge { position: relative; background: var(--bar); border-top: 1px solid var(--line); }
 /* The titles of the panels that are dragged (window.js); these three have one in Classic only. */

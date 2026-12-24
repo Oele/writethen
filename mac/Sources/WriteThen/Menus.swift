@@ -358,7 +358,9 @@ final class MainMenu: NSObject, NSMenuDelegate {
                 [.strikethroughStyle: single.rawValue]), line,
             CommandItem("Color…") { Dialogs.colour($0) }, line,
             raising("Superscript", "h", modern: ".", .superscript) { $0.format.vertical > 0 },
-            item("None", checked: { $0.format.vertical == 0 }) { $0.setStyle(.noScript) },
+            CommandItem("None", state: {
+                .init(checked: $0.format.vertical == 0, title: Look.isClassic ? "None" : "No Superscript or Subscript")
+            }) { controller in controller.act { $0.setStyle(.noScript) } },
             raising("Subscript", "l", .subscript) { $0.format.vertical < 0 },
         ])
     }

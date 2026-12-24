@@ -138,8 +138,9 @@ export function buildStyles(panel, session, run, focus, mac) {
   };
 }
 
-/** The two pop-ups at the bottom of the window (spec/screen.md): the paragraph's style, and to its
-    right the character style, empty for none. Only a document with a style of its own shows them. */
+/** The two pop-ups at the bottom of the window (spec/screen.md): the paragraph's style, and to its right the character
+    style, in Classic empty for none. Above each stands its name, which Classic does not show. Only a document with a
+    style of its own has them. */
 export function buildStyleBar(bar, session, act) {
   let shown = "";
   return function show() {
@@ -157,7 +158,7 @@ export function buildStyleBar(bar, session, act) {
         else if (n === -3) s.call("style_remove", remove);
         else s.call(apply, n);
       }), !!(styles.dialog || styles.list));
-      return dress(select, { title: what });
+      return element("label", {}, element("span", { textContent: what }), dress(select, { title: what, ariaLabel: what }));
     };
     bar.replaceChildren(
       make("Paragraph Style", "New Paragraph Style…", styles.paragraph, styles.bar.paragraph, "paragraph_style", 0, 0),

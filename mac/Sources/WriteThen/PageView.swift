@@ -547,10 +547,10 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         switch item.action {
         case #selector(undo):
             item.name = controller.session.undoItem
-            return item.name != "Can't Undo" && !controller.styling
+            return !["Undo", "Can't Undo"].contains(item.name) && !controller.styling
         case #selector(redo):
             item.name = controller.session.redoItem
-            return item.name != "Can't Redo" && !controller.styling
+            return !["Redo", "Can't Redo"].contains(item.name) && !controller.styling
         default: return !controller.dimmed.contains(item.name)
         }
     }

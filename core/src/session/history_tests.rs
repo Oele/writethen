@@ -32,7 +32,7 @@ fn align(s: &mut S, to: Alignment) {
 fn undone(s: &mut S) -> Vec<String> {
     let last = s.story.text();
     let mut texts = Vec::new();
-    while s.undo_item() != "Can't Undo" {
+    while s.undo_item() != "Undo" {
         s.undo();
         texts.push(s.story.text());
     }
@@ -40,7 +40,7 @@ fn undone(s: &mut S) -> Vec<String> {
         s.redo();
         assert_eq!(s.story.text(), *text);
     }
-    assert_eq!(s.redo_item(), "Can't Redo");
+    assert_eq!(s.redo_item(), "Redo");
     texts
 }
 
@@ -48,7 +48,7 @@ fn undone(s: &mut S) -> Vec<String> {
 fn typing_is_undone_by_words() {
     let mut s = today();
     typed(&mut s, "One two,  three");
-    assert_eq!((s.undo_item(), s.redo_item()), ("Undo Typing".to_owned(), "Can't Redo".to_owned()));
+    assert_eq!((s.undo_item(), s.redo_item()), ("Undo Typing".to_owned(), "Redo".to_owned()));
     assert_eq!(undone(&mut s), ["One two,  ", "One ", ""]);
     // Deleting is another step than typing, and takes words as well.
     keys(&mut s, &["BackSpace"; 9]);
@@ -98,7 +98,7 @@ fn undo_and_redo_go_where_it_was() {
     let (text, notes) = (ViewKind::Document, ViewKind::Footnotes);
     // The note, its reference, the word, bold, and all.
     assert_eq!(there, [(notes, number, number), (text, 0, 0), (text, 6, 11), (text, 6, 11), (text, 0, 0)]);
-    assert_eq!(s.undo_item(), "Can't Undo");
+    assert_eq!(s.undo_item(), "Undo");
     let mut there = Vec::new();
     for _ in 0..5 {
         // Wherever it is now.
@@ -140,7 +140,7 @@ fn a_change_ends_what_could_be_redone() {
     align(&mut s, Alignment::Left);
     assert_eq!((s.steps(), s.redo_item()), ([1, 1], "Redo Typing".to_owned()));
     align(&mut s, Alignment::Right);
-    assert_eq!((s.steps(), s.redo_item()), ([2, 0], "Can't Redo".to_owned()));
+    assert_eq!((s.steps(), s.redo_item()), ([2, 0], "Redo".to_owned()));
     // Each command is a step, the same one twice as well.
     align(&mut s, Alignment::Center);
     assert_eq!((s.steps(), s.undo_item()), ([3, 0], "Undo Ruler Change".to_owned()));
@@ -252,7 +252,7 @@ fn habits_change_at_any_time() {
     assert_eq!((s.story.text(), s.undo_item()), ("One".to_owned(), "Redo Typing".to_owned()));
     // Undone, it is the one to redo.
     s.set_habits(Habits::Today);
-    assert_eq!((s.undo_item(), s.redo_item()), ("Can't Undo".to_owned(), "Redo Typing".to_owned()));
+    assert_eq!((s.undo_item(), s.redo_item()), ("Undo".to_owned(), "Redo Typing".to_owned()));
     s.redo();
     assert_eq!(s.story.text(), "Onte");
     // Copy is a step only in WriteNow.

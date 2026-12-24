@@ -157,7 +157,7 @@ final class SessionTests: XCTestCase {
         let session = Session(measurer: Even())
         let text = { session.view.lines[0].pieces.map(\.text).joined() }
         session.setHabits(ofToday: true)
-        XCTAssertEqual([session.undoItem, session.redoItem], ["Can't Undo", "Can't Redo"])
+        XCTAssertEqual([session.undoItem, session.redoItem], ["Undo", "Redo"])
         for letter in "One two three" { session.type(String(letter)) }
         session.undo()
         session.undo()
@@ -167,7 +167,7 @@ final class SessionTests: XCTestCase {
         session.redo()
         session.redo()
         XCTAssertEqual(text(), "One two three")
-        XCTAssertEqual(session.redoItem, "Can't Redo")
+        XCTAssertEqual(session.redoItem, "Redo")
         session.markSaved()
         session.type("!")
         XCTAssertTrue(session.changed)

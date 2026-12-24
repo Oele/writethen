@@ -449,12 +449,13 @@ impl<M: Metrics> Session<M> {
         }
     }
 
-    /// What the first item of the Edit menu says.
+    /// What the first item of the Edit menu says. With nothing to take back it is dimmed.
     pub fn undo_item(&self) -> String {
         let undone = |name: &str| self.habits == Habits::WriteNow && !name.is_empty();
         match self.history.names() {
             [Some(name), _] => format!("Undo {name}"),
             [None, Some(name)] if undone(name) => format!("Redo {name}"),
+            _ if self.habits == Habits::Today => "Undo".to_owned(),
             _ => "Can't Undo".to_owned(),
         }
     }
@@ -463,6 +464,7 @@ impl<M: Metrics> Session<M> {
     pub fn redo_item(&self) -> String {
         match self.history.names()[1] {
             Some(name) if self.habits == Habits::Today => format!("Redo {name}"),
+            None if self.habits == Habits::Today => "Redo".to_owned(),
             _ => "Can't Redo".to_owned(),
         }
     }

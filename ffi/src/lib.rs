@@ -1571,7 +1571,7 @@ pub unsafe extern "C" fn wt_set_habits(session: *mut WtSession, today: bool) {
     }
 }
 
-/// What a second item says in today's habits: "Redo Typing" or "Can't Redo", as it always is in WriteNow's.
+/// What a second item says in today's habits: "Redo Typing" or "Redo" alone; always "Can't Redo" in WriteNow's.
 ///
 /// # Safety
 /// `session` must be a live session.
@@ -3338,7 +3338,7 @@ mod tests {
             wt_type(a, c("One ").as_ptr());
             // The step of WriteNow's habits is the first of today's.
             wt_set_habits(a, true);
-            assert_eq!(items(a), ("Undo Typing".into(), "Can't Redo".into()));
+            assert_eq!(items(a), ("Undo Typing".into(), "Redo".into()));
             wt_type(a, c("two ").as_ptr());
             wt_saved(a);
             wt_type(a, c("three").as_ptr());
@@ -3361,7 +3361,7 @@ mod tests {
             assert_eq!(items(a), ("Undo Typing".into(), "Redo Typing".into()));
             // Something else ends what could be redone.
             wt_type(a, c("3").as_ptr());
-            assert_eq!(items(a), ("Undo Typing".into(), "Can't Redo".into()));
+            assert_eq!(items(a), ("Undo Typing".into(), "Redo".into()));
             wt_revert(a);
             assert_eq!((text(a).as_str(), wt_changed(a)), ("One two ", false));
             wt_undo(a);

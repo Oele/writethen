@@ -20,12 +20,12 @@ const BREAKS = ["Page Break", "Column Break", "Keep on Same Page", "Allow to Cro
 // spec/menus.md, "Dimmed items" (experiment M5).
 pageTest("items are dimmed where they do nothing, and so are their keys", async (tab) => {
   await tab.type("one two");
-  assert.deepEqual((await read(tab, "Edit")).off, ["Can't Redo", "Cut", "Copy", "Clear", "Change Case…"]);
+  assert.deepEqual((await read(tab, "Edit")).off, ["Redo", "Cut", "Copy", "Clear", "Change Case…"]);
   assert.deepEqual((await read(tab, "Format")).off, ["Table to Text"]);
   assert.deepEqual(await read(tab, "View"), { off: ["Header/Footer View", "Footnote View"], ticked: ["Document View", "100%"] });
   assert.deepEqual((await read(tab, "Custom")).off, ["Paste Ruler", "Paste Font-Size-Style"]);
   await tab.press("⌘1", "⌘a");
-  assert.deepEqual((await read(tab, "Edit")).off, ["Can't Redo"]);
+  assert.deepEqual((await read(tab, "Edit")).off, ["Redo"]);
   assert.deepEqual((await read(tab, "Custom")).off, ["Paste Font-Size-Style"]);
 
   await tab.press("⇧⌘h");

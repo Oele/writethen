@@ -44,7 +44,7 @@ extension SelfTest {
                 }
             }
             let modern = look == "modern"
-            expect(undone() == ["Herstel invoegen"] + (modern ? ["Opnieuw niet mogelijk"] : []), "\(look): Undo says what it undoes: \(undone())")
+            expect(undone() == ["Herstel invoegen"] + (modern ? ["Opnieuw"] : []), "\(look): Undo says what it undoes: \(undone())")
             if modern {
                 controller.act { $0.undo() }
                 expect(undone().last == "Opnieuw invoegen", "and Redo what it does again: \(undone())")

@@ -191,17 +191,25 @@ pageTest("the styles at the bottom of the window", async (tab) => {
   await tab.press("⌘b");
   await ok(tab);
   await bar.waitFor();
-  assert.deepEqual(await shown(), ["Paragraph Style-1", ""]);
+  assert.deepEqual(await shown(), ["Paragraph Style-1", "No Character Style"]);
   assert.ok((await room()) < before, "it takes some of the window");
   await bar.locator("select").nth(0).selectOption({ label: "Body Style" });
-  await becomes("another style", shown, ["Body Style", ""]);
+  await becomes("another style", shown, ["Body Style", "No Character Style"]);
   await tab.press("⌘z");
-  await becomes("Undo", shown, ["Paragraph Style-1", ""]);
+  await becomes("Undo", shown, ["Paragraph Style-1", "No Character Style"]);
   await bar.locator("select").nth(1).selectOption({ label: "New Character Style…" });
   await tab.page.locator("#styles h2", { hasText: "Character Style" }).waitFor();
   assert.equal(await bar.locator("select:disabled").count(), 2);
   await ok(tab);
   await becomes("the new style", shown, ["Paragraph Style-1", "Character Style-1"]);
+  // The name of each stands above it.
+  const names = bar.locator("label > span");
+  assert.deepEqual(await names.allInnerTexts(), ["Paragraph Style", "Character Style"]);
+  await tab.look("Classic");
+  assert.equal(await names.first().isVisible(), false);
+  await tab.press("⌘a");
+  await tab.menu("Custom", "Body Style");
+  await becomes("empty in Classic", shown, ["Body Style", ""]);
 });
 
 pageTest("a function key applies the style that has it, and with Option opens it", async (tab) => {

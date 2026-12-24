@@ -444,9 +444,10 @@ public final class Session {
     /// time; of the steps only the last one stays then.
     public func setHabits(ofToday today: Bool) { wt_set_habits(session, today) }
 
-    /// "Undo Typing" or "Can't Undo", in English; in WriteNow's habits "Redo Typing" after it was undone.
+    /// "Undo Typing", or "Undo" alone, in English; in WriteNow's habits "Can't Undo", and "Redo Typing" after it was
+    /// undone.
     public var undoItem: String { taken(wt_undo_item(session)) ?? "Can't Undo" }
-    /// "Redo Typing", or "Can't Redo", as always in WriteNow's habits.
+    /// "Redo Typing", or "Redo" alone; in WriteNow's habits "Can't Redo" always.
     public var redoItem: String { taken(wt_redo_item(session)) ?? "Can't Redo" }
     public func undo() { wt_undo(session) }
     public func redo() { wt_redo(session) }

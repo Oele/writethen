@@ -97,16 +97,16 @@ pageTest("Undo and Redo in Modern, step by step", async (tab) => {
   await tab.shows("Alpha bravo ");
   await tab.press("⇧⌘z");
   await tab.shows("Alpha bravo charlie");
-  assert.deepEqual(await steps(tab), ["Undo Typing", "Can't Redo"]);
+  assert.deepEqual(await steps(tab), ["Undo Typing", "Redo"]);
   await tab.menu("Edit", "Undo Typing");
   await tab.menu("Edit", "Redo Typing");
   await tab.shows("Alpha bravo charlie");
   await tab.press("⌘z");
   await tab.type("x");
-  assert.deepEqual(await steps(tab), ["Undo Typing", "Can't Redo"], "a new change ends it");
+  assert.deepEqual(await steps(tab), ["Undo Typing", "Redo"], "a new change ends it");
   // With nothing to do again the key is not WriteNow's Add to Style.
   await tab.press("⌘a", "⌘b", "⇧⌘z", "⌘y");
-  assert.deepEqual(await steps(tab), ["Undo Style Change", "Can't Redo"]);
+  assert.deepEqual(await steps(tab), ["Undo Style Change", "Redo"]);
   // In Classic the last step stays, and undone it is Redo.
   await tab.look("Classic");
   await tab.press("⌘z");

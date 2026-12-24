@@ -206,7 +206,7 @@ The commands for styles are under Styles.
 | Edit/Delete Style…, also to give a style another name or base | yes | yes | yes | yes | |
 | Add to Style, and Remove what was changed by hand | yes | yes | yes | yes | |
 | Import Styles… | yes | yes | yes | yes | |
-| The current styles at the bottom of the window | yes | yes | yes | yes | |
+| The current styles at the bottom of the window | yes | yes | yes | yes | In Modern with a name above each. |
 | Dropping changes by hand when a style is edited (a preference) | yes | yes | yes | yes | |
 
 ## Find/Replace

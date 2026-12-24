@@ -314,9 +314,9 @@ extension SelfTest {
             expect(found == (undo, classic ? nil : redo), "\(look): Edit \(what): \(found)")
         }
 
-        expectItems("(Can't Undo)", "(Can't Redo)", "in a new document")
+        expectItems(classic ? "(Can't Undo)" : "(Undo)", "(Redo)", "in a new document")
         for letter in "One two three" { controller.act { $0.type(String(letter)) } }
-        expectItems("Undo Typing", "(Can't Redo)", "after typing")
+        expectItems("Undo Typing", "(Redo)", "after typing")
         press(z, in: controller)
         if classic {
             expect(text() == "", "Classic: ⌘Z takes back what was typed: \(text())")
@@ -333,7 +333,7 @@ extension SelfTest {
             press(z, Self.shifted, in: controller)
             expect(text() == "One two three", "and the other: \(text())")
             press(z, Self.shifted, in: controller)
-            expectItems("Undo Typing", "(Can't Redo)", "and there is no more")
+            expectItems("Undo Typing", "(Redo)", "and there is no more")
         }
 
         // What was saved is not changed, however one comes back to it.
@@ -403,7 +403,7 @@ extension SelfTest {
         Look.isClassic = classic
         expect(controller.session.undoItem == last, "\(look): the last step stays: \(controller.session.undoItem)")
         controller.undo()
-        if !classic { expectItems("(Can't Undo)", "Redo Add to Style", "after the other look") }
+        if !classic { expectItems("(Undo)", "Redo Add to Style", "after the other look") }
     }
 
     /// A key with Command, as AppKit goes: the window in front, the menus, and then the text.

@@ -1898,10 +1898,13 @@ impl<M: Metrics> Session<M> {
 
     /// What the style pop-ups at the bottom of the window show, in a document with a style of
     /// its own (ST1, ST2, CS1): the paragraph style's name, and the character style's of the
-    /// first selected character, empty for none.
+    /// first selected character, in WriteNow's habits empty for none.
     pub fn style_bar(&self) -> Option<(String, String)> {
-        let own = self.rest.styles.has_own();
-        own.then(|| (self.style_name(self.paragraph_style()), self.style_name(self.character_style())))
+        let character = match self.character_style() {
+            0 if self.habits == Habits::Today => self.language.style_name("No Character Style"),
+            number => self.style_name(number),
+        };
+        self.rest.styles.has_own().then(|| (self.style_name(self.paragraph_style()), character))
     }
 
     /// What a style is called on the screen, empty for none.

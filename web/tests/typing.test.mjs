@@ -17,7 +17,7 @@ pageTest("typing with sizes, styles and underlines", async (tab) => {
   await tab.type(" and H");
   await tab.menu("Style", "Subscript");
   await tab.type("2");
-  await tab.menu("Style", "None");
+  await tab.menu("Style", "No Superscript or Subscript");
   await tab.type("O");
   await tab.shows(`WriteThen in a web page\n${sentence}double and H2O`);
   const pieces = await tab.pieces((p) => [p.text, p.size, p.style, p.underline, Math.sign(p.vertical)]);

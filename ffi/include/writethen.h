@@ -311,8 +311,8 @@ char *wt_undo_item(WtSession *session);
    can be changed at any time, and changes nothing in the document, the selection or the window; of the
    steps only the last one stays. Find and Replace All differ too (wt_find).
    wt_undo takes back the step that wt_undo_item names ("Undo Typing"), as "alt+z" through wt_key does, and
-   wt_redo, in today's habits only, does the one again that wt_redo_item names ("Redo Typing"); "Can't Undo"
-   and "Can't Redo" are to be dimmed. In today's habits Copy is no step, and Undo of a Cut leaves on the
+   wt_redo, in today's habits only, does the one again that wt_redo_item names ("Redo Typing"). "Undo" and
+   "Redo" alone, "Can't Undo" and "Can't Redo" in WriteNow's habits, are to be dimmed. In today's habits Copy is no step, and Undo of a Cut leaves on the
    clipboard what was cut. Both show what they changed, in the view it was made in. */
 void wt_set_habits(WtSession *session, bool today);
 void wt_undo(WtSession *session);
