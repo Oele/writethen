@@ -102,6 +102,40 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(session.view.caret, place)
     }
 
+    func testWhatIsUnderThePointer() throws {
+        let session = Session(measurer: Even())
+        session.setWords(Words("the\nquick\nbrown\nfox"))
+        session.type("the quik brown fox")
+        let line = session.view.lines[0]
+        XCTAssertNil(session.point(x: 72 + 6 * 6, y: line.top + 5))
+        XCTAssertEqual(session.view.caret?.x ?? 0, 72 + 6 * 6, accuracy: 3)
+        XCTAssertEqual(session.guesses.first, "quick")
+        session.put(guess: "quick")
+        XCTAssertEqual(session.view.lines[0].pieces.map(\.text).joined(), "the quick brown fox")
+        XCTAssertEqual(session.guesses, [])
+        // A picture is chosen, and can have its own size again.
+        session.key("alt+Down")
+        XCTAssertTrue(session.insert(pixels: Data(repeating: 99, count: 40 * 30 * 4), width: 40, height: 30, across: 40, down: 30))
+        let picture = try XCTUnwrap(session.view.lines[0].pieces.first { $0.graphic != nil })
+        XCTAssertNil(session.point(x: picture.x + 20, y: session.view.lines[0].top + 5))
+        let corner = try XCTUnwrap(session.view.chosen?.handles.first { $0.kind == .corner }?.rect)
+        XCTAssertFalse(session.isPictureChanged)
+        session.click(x: corner.x + 1, y: corner.y + 1, count: 1)
+        session.extend(x: corner.x + 41, y: corner.y + 31)
+        session.release()
+        XCTAssertTrue(session.isPictureChanged)
+        XCTAssertNotEqual(session.view.chosen?.frame.width, 40)
+        session.restorePicture()
+        XCTAssertEqual(session.view.chosen?.frame.width, 40)
+        // Beside the text nothing moves.
+        session.key("alt+shift+h")
+        session.type("Head")
+        session.show(.document)
+        let (caret, head) = (session.view.caret, try XCTUnwrap(session.view.decorations.first { $0.pieces.first?.text == "Head" }))
+        XCTAssertEqual(session.point(x: 100, y: head.top + 5), .header)
+        XCTAssertEqual(session.view.caret, caret)
+    }
+
     func testStepsForUndo() {
         let session = Session(measurer: Even())
         session.type("Alpha")

@@ -183,6 +183,20 @@ public final class Session {
         return (Data(bytes: bytes, count: count), Int(width), Int(height))
     }
 
+    // MARK: The menu at the pointer
+
+    /// What of a page is no text there, but opens in a view of its own.
+    public enum Beside: Int32 { case header = 1, footer, footnote }
+    /// A right click before its menu opens: what is selected there stays so, a picture is chosen, and elsewhere the
+    /// insertion point goes there. Nothing moves beside the text, where it says what is there.
+    public func point(x: Double, y: Double) -> Beside? { Beside(rawValue: wt_point_at(session, x, y)) }
+    /// For the word with the insertion point, five at most, and none if it is right; `setWords` comes first.
+    public var guesses: [String] { decoded(wt_guesses_json(session)) }
+    public func put(guess: String) { wt_put_guess(session, guess) }
+    /// Whether the chosen picture is not as it was put in, and what makes it so again.
+    public var isPictureChanged: Bool { wt_original_size(session, 1) }
+    public func restorePicture() { _ = wt_original_size(session, 0) }
+
     // MARK: Find/Replace
 
     public enum FindAction: Int32 { case none, find, replace, replaceThenFind, replaceAll }

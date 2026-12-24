@@ -271,6 +271,9 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control), let menu = self.menu(for: event) {
+            return NSMenu.popUpContextMenu(menu, with: event, for: self)
+        }
         window?.makeFirstResponder(self)
         unmarkText()
         takeHandle(event)

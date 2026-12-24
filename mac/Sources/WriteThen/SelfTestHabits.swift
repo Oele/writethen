@@ -1,7 +1,7 @@
 import AppKit
 import Core
 
-/// What a program for the Mac is expected to do today: files dragged onto its text, and keys.
+/// What a program for the Mac is expected to do today: files dragged onto its text, a menu at the pointer, and keys.
 /// Classic has only the first.
 extension SelfTest {
     /// Something dragged over a window by the mouse, as AppKit tells a view of it.
@@ -138,6 +138,172 @@ extension SelfTest {
         }
         expect(controller.top >= 60, "the text goes on under a picture at the window's edge: \(controller.top)")
         page.draggingExited(one)
+    }
+
+    // MARK: The menu at the pointer
+
+    func pointerMenu() throws {
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        defer { document.close() }
+        guard let controller = document.windowControllers.first as? DocumentWindowController, let window = controller.window
+        else { return expect(false, "a document has a window") }
+        controller.comeToFront()
+        let page = controller.page
+        controller.choose(.percent(100))
+        controller.act { $0.type("Dear reader,\rThe second line") }
+        let mouse = { (kind: NSEvent.EventType, x: Double, line: Int, held: NSEvent.ModifierFlags) -> NSEvent in
+            let place = page.inView(NSPoint(x: x, y: controller.shown.lines[line].top + 8))
+            return NSEvent.mouseEvent(
+                with: kind, location: page.convert(place, to: nil), modifierFlags: held, timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        }
+        let titles = { (menu: NSMenu?) in menu?.items.map { $0.isSeparatorItem ? "-" : $0.title } }
+        let isOn = { (item: NSMenuItem) in (item.target as? NSMenuItemValidation)?.validateMenuItem(item) == true }
+        /// Opens the menu there and chooses from it.
+        func choose(_ title: String, x: Double, line: Int) {
+            guard let item = page.menu(for: mouse(.rightMouseDown, x, line, []))?.item(withTitle: title), let action = item.action
+            else { return expect(false, "the pointer's menu has \(title)") }
+            expect(isOn(item), "\(title) can be chosen")
+            _ = NSApp.sendAction(action, to: item.target, from: item)
+        }
+        let (left, all) = (controller.shown.lines[0].pieces[0].x, ["Cut", "Copy", "Paste", "Clear", "-", "Select All"])
+        let caret = controller.shown.caret
+        if Look.isClassic {
+            expect(page.menu(for: mouse(.rightMouseDown, left + 45, 0, [])) == nil, "Classic has no menu at the pointer")
+            expect(controller.shown.caret == caret, "and the right button does nothing")
+            expect(opens { page.mouseDown(with: mouse(.leftMouseDown, left + 45, 0, .control)) } == nil, "nor with Control")
+            page.mouseUp(with: mouse(.leftMouseUp, left + 45, 0, .control))
+            return expect(controller.shown.caret != caret, "which is a click like any other")
+        }
+
+        // The insertion point goes there, but not from what is selected.
+        let there = controller.session.insertion(x: left + 45, y: controller.shown.lines[0].top + 8)
+        let menu = page.menu(for: mouse(.rightMouseDown, left + 45, 0, []))
+        expect(titles(menu) == all, "in the text: \(titles(menu) ?? [])")
+        expect(controller.shown.caret == there && there != caret, "the insertion point is there: \(String(describing: there))")
+        let off = menu?.items.filter { !$0.isSeparatorItem && !isOn($0) }.map(\.title)
+        expect(off == ["Cut", "Copy", "Clear"], "off without a selection: \(off ?? [])")
+        click(x: left + 45, y: controller.shown.lines[0].top + 8, count: 2, in: controller)
+        choose("Copy", x: left + 45, line: 0)
+        expect(NSPasteboard.general.string(forType: .string) == "reader", "the selected word stays so, and is copied")
+        choose("Paste", x: 500, line: 1)
+        expect(words(in: controller)[1] == "The second linereader", "pasted where it was clicked: \(words(in: controller))")
+        choose("Select All", x: left + 45, line: 0)
+        expect(controller.hasSelection, "Select All")
+
+        // Both ways to ask for it.
+        let ways = [
+            ("the right button", { page.rightMouseDown(with: mouse(.rightMouseDown, left + 45, 0, [])) }),
+            ("Control", { page.mouseDown(with: mouse(.leftMouseDown, left + 45, 0, .control)) }),
+        ]
+        for (name, press) in ways {
+            controller.act { $0.key("alt+Down") }
+            let shown = opens(press)
+            expect(shown == all && controller.shown.caret == there, "it opens with \(name): \(shown ?? [])")
+        }
+
+        // A picture gets chosen, and has a menu of its own.
+        controller.act { $0.key("alt+Down") }
+        controller.insert(plain(.red))
+        let pictures = { controller.shown.lines.flatMap(\.pieces).filter { $0.graphic != nil } }
+        let last = controller.shown.lines.count - 1
+        guard let red = pictures().first else { return expect(false, "a picture") }
+        let own = titles(page.menu(for: mouse(.rightMouseDown, red.x + 20, last, [])))
+        expect(own == ["Cut", "Copy", "Paste", "Clear", "-", "Original Size"], "on a picture: \(own ?? [])")
+        let size = { controller.shown.chosen.map { [$0.frame.width, $0.frame.height] } }
+        expect(size() == [40, 30], "which is chosen: \(size() ?? [])")
+        let same = page.menu(for: mouse(.rightMouseDown, red.x + 20, last, []))?.item(withTitle: "Original Size")
+        expect(same.map(isOn) == false, "it has its own size")
+        if let corner = controller.shown.chosen?.handles.first(where: { $0.kind == .corner })?.rect {
+            controller.act {
+                $0.click(x: corner.x + 1, y: corner.y + 1, count: 1)
+                $0.extend(x: corner.x + 41, y: corner.y + 31)
+                $0.release()
+            }
+        }
+        expect(size() != [40, 30], "made larger: \(size() ?? [])")
+        choose("Original Size", x: red.x + 20, line: last)
+        expect(size() == [40, 30], "and as it was again: \(size() ?? [])")
+        choose("Cut", x: red.x + 20, line: last)
+        expect(pictures().isEmpty, "Cut takes it away")
+
+        // For a wrong word there are guesses first.
+        controller.act {
+            $0.key("Return")
+            $0.type("The quik brown fox")
+        }
+        let line = controller.shown.lines.count - 1
+        let word = controller.shown.lines[line].pieces[0].x + 32
+        let guesses = titles(page.menu(for: mouse(.rightMouseDown, word, line, []))) ?? []
+        expect(guesses.first == "Spelling" && guesses.contains("quick") && guesses.count <= 7 + all.count, "guesses: \(guesses)")
+        expect(Array(guesses.suffix(all.count + 1)) == ["-"] + all, "and then the others")
+        choose("quick", x: word, line: line)
+        expect(words(in: controller)[line] == "The quick brown fox", "a guess in its place: \(words(in: controller))")
+        expect(titles(page.menu(for: mouse(.rightMouseDown, word, line, []))) == all, "none for a right word")
+
+        // In a table the tools for its cells.
+        controller.act {
+            $0.key("Return")
+            $0.insertTable(format: 1, columns: 2, rows: 1)
+            $0.type("one")
+        }
+        guard let cell = controller.shown.lines.firstIndex(where: { $0.pieces.first?.text == "one" }) else {
+            return expect(false, "a cell")
+        }
+        let x = controller.shown.lines[cell].pieces[0].x + 5
+        let table = page.menu(for: mouse(.rightMouseDown, x, cell, []))
+        let tools = [
+            "Add Columns", "Add Rows", "Remove Columns", "Remove Rows", "Split Cells into Rows", "Split Cells into Columns",
+            "Join Cells", "Fill…", "Borders…",
+        ]
+        expect(titles(table) == all + ["-"] + tools, "in a table: \(titles(table) ?? [])")
+        expect(table?.item(withTitle: "Join Cells").map(isOn) == false, "one cell has none to join")
+        let cells = controller.shown.lines.count
+        choose("Add Rows", x: x, line: cell)
+        expect(controller.shown.lines.count == cells + 2, "a row more: \(controller.shown.lines.count) lines, \(cells) before")
+        choose("Borders…", x: x, line: cell)
+        wait()
+        guard let sheet = window.attachedSheet else { return expect(false, "Borders… opens its dialog") }
+        expect(page.menu(for: mouse(.rightMouseDown, x, cell, [])) == nil, "no menu under a dialog")
+        window.endSheet(sheet, returnCode: NSApplication.ModalResponse(0))
+        wait()
+
+        // On a header of the pages nothing moves; it can be opened.
+        controller.act {
+            $0.key("alt+shift+h")
+            $0.type("Head")
+            $0.show(.document)
+        }
+        guard let head = controller.shown.decorations.first(where: { $0.pieces.first?.text == "Head" }) else {
+            return expect(false, "the header shows on the page")
+        }
+        let (before, place) = (controller.shown.caret, page.inView(NSPoint(x: head.pieces[0].x + 4, y: head.top + 8)))
+        let on = NSEvent.mouseEvent(
+            with: .rightMouseDown, location: page.convert(place, to: nil), modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        let header = page.menu(for: on)
+        expect(titles(header) == ["Edit Header", "-"] + all, "on a header: \(titles(header) ?? [])")
+        expect(controller.shown.caret == before, "and the insertion point stays")
+        if let item = header?.items.first, let action = item.action { _ = NSApp.sendAction(action, to: item.target, from: item) }
+        expect(controller.shown.view == .headerfooter, "it opens: \(controller.shown.view)")
+    }
+
+    private func words(in controller: DocumentWindowController) -> [String] {
+        controller.shown.lines.map { $0.pieces.map(\.text).joined() }
+    }
+
+    /// The titles in the menu that something opens, which holds everything up until it is closed again.
+    private func opens(_ press: () -> Void) -> [String]? {
+        var menu: NSMenu?
+        let watch = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) {
+            menu = $0.object as? NSMenu
+        }
+        let timer = Timer(timeInterval: 0.5, repeats: true) { _ in menu?.cancelTracking() }
+        RunLoop.main.add(timer, forMode: .common)
+        press()
+        timer.invalidate()
+        NotificationCenter.default.removeObserver(watch)
+        return menu?.items.map { $0.isSeparatorItem ? "-" : $0.title }
     }
 
     // MARK: Keys

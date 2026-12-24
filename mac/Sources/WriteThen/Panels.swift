@@ -256,7 +256,7 @@ final class SpellingPanel: ToolPanel {
     }
 
     /// Gives a document the words before it is checked.
-    private func prepare(_ controller: DocumentWindowController) -> Bool {
+    @discardableResult static func prepare(_ controller: DocumentWindowController) -> Bool {
         guard let words = WordLists.words else { return false }
         controller.session.setWords(words)
         controller.session.learnedWords = UserDefaults.standard.string(forKey: Self.kept) ?? ""
@@ -264,7 +264,7 @@ final class SpellingPanel: ToolPanel {
     }
 
     override func open() {
-        guard let front, prepare(front) else { return NSSound.beep() }
+        guard let front, Self.prepare(front) else { return NSSound.beep() }
         front.act { $0.spelling(.open) }
         super.open()
         update()
@@ -275,7 +275,7 @@ final class SpellingPanel: ToolPanel {
     }
 
     func run(_ action: Session.SpellingAction) {
-        guard let front, front.session.spellingState.open || prepare(front) else { return NSSound.beep() }
+        guard let front, front.session.spellingState.open || Self.prepare(front) else { return NSSound.beep() }
         front.act { $0.spelling(action) }
         if action == .learn || action == .forget {
             UserDefaults.standard.set(front.session.learnedWords, forKey: Self.kept)
@@ -318,7 +318,7 @@ final class SpellingPanel: ToolPanel {
         do {
             let told = try change()
             for window in NSDocumentController.shared.documents.flatMap(\.windowControllers) {
-                if let window = window as? DocumentWindowController { _ = prepare(window) }
+                if let window = window as? DocumentWindowController { Self.prepare(window) }
             }
             update()
             guesses.views.forEach { $0.removeFromSuperview() }
@@ -661,13 +661,25 @@ final class TablePalette: ToolPanel {
     private static let kept = "Table Tools"
     private var isByHand = false
 
+    private static let tools: [(String, Session.TableTool)] = [
+        ("Add Columns", .addColumns), ("Add Rows", .addRows), ("Remove Columns", .removeColumns),
+        ("Remove Rows", .removeRows), ("Split Cells into Rows", .cutIntoRows),
+        ("Split Cells into Columns", .cutIntoColumns), ("Join Cells", .join),
+    ]
+
+    /// The same for the menu at the pointer.
+    static var commands: [CommandItem] {
+        tools.map { title, tool in
+            CommandItem(title, state: { .init(enabled: tool != .join || $0.session.chosenCells > 1) }) { $0.act { $0.use(tool) } }
+        } + [CommandItem("Fill…") { fill($0) }, CommandItem("Borders…") { Dialogs.borders($0) }]
+    }
+
+    private static func fill(_ window: DocumentWindowController) {
+        Dialogs.colour(window, title: "Fill", cells: true) { session, colour in session.fillCells(colour) }
+    }
+
     init() {
-        let tools: [(String, Session.TableTool)] = [
-            ("Add Columns", .addColumns), ("Add Rows", .addRows), ("Remove Columns", .removeColumns),
-            ("Remove Rows", .removeRows), ("Cut Cells into Rows", .cutIntoRows),
-            ("Cut Cells into Columns", .cutIntoColumns), ("Join Cells", .join),
-        ]
-        let buttons = tools.map { title, tool in
+        let buttons = Self.tools.map { title, tool in
             let button = Look.button(title, nil, #selector(use))
             button.tag = Int(tool.rawValue)
             return button
@@ -717,13 +729,6 @@ final class TablePalette: ToolPanel {
         front?.act { $0.use(tool) }
     }
 
-    @objc private func fillCells(_ sender: Any?) {
-        guard let front else { return }
-        Dialogs.colour(front, title: "Fill", cells: true) { session, colour in session.fillCells(colour) }
-    }
-
-    @objc private func drawBorders(_ sender: Any?) {
-        guard let front else { return }
-        Dialogs.borders(front)
-    }
+    @objc private func fillCells(_ sender: Any?) { front.map(Self.fill) }
+    @objc private func drawBorders(_ sender: Any?) { front.map(Dialogs.borders) }
 }

@@ -259,6 +259,7 @@ final class SelfTest {
         for look in [true, false] {
             Look.isClassic = look
             try dropping()
+            try pointerMenu()
         }
         try merging()
         try recovering()
