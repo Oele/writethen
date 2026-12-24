@@ -57,6 +57,9 @@ public final class Session {
     /// Whether the Tab key is held: what is typed meanwhile gives tabs their leaders.
     public func holdTab(_ held: Bool) { wt_hold_tab(session, held ? 1 : 0) }
 
+    /// What is typed next is another step for Undo, as after a dialog.
+    public func endTyping() { wt_end_typing(session) }
+
     /// A key by the name the core knows it by: "Left", "shift+Right", "alt+z" (alt is Command,
     /// super Option). Whether it knows the key.
     @discardableResult

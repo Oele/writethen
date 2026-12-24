@@ -131,7 +131,12 @@ keys.addEventListener("keyup", (e) => e.key === "Tab" && letTabGo());
 keys.addEventListener("keydown", (e) => {
   if (e.key === "Meta" || (e.key.length === 1 && e.timeStamp - tabDown < 200)) letTabGo();
 });
-keys.addEventListener("blur", letTabGo);
+keys.addEventListener("blur", () => {
+  letTabGo();
+  // To a dialog or a panel, not to another program: what is typed next is another step for Undo
+  // (spec/editing.md).
+  if (document.hasFocus()) session.call("end_typing");
+});
 keys.addEventListener("input", (e) => {
   if (e.isComposing) return;
   const text = keys.value;
@@ -148,6 +153,8 @@ keys.addEventListener("compositionend", () => {
 const CLIP = "application/x-writethen";
 let copied = {}; // what this document put on the system's clipboard
 let latest = {}; // what a document in any of WriteThen's tabs put there last
+let away = false; // whether something may have been copied elsewhere since
+window.addEventListener("blur", () => (away = true));
 const tabs = new BroadcastChannel("writethen");
 tabs.onmessage = ({ data }) => (data === "latest?" ? latest.all && tabs.postMessage(latest) : isLatest(data));
 /** Now this is on the system's clipboard. */
@@ -159,12 +166,31 @@ tabs.postMessage("latest?");
 function copy(key) {
   const some = view.highlight.length > 0 || view.chosen;
   act((s) => s.say("key", key));
-  const bytes = some && session.bytes("clipboard");
-  if (!bytes) return null;
-  copied = { all: base64(bytes), text: session.text("clipboard_text", 0) };
-  isLatest(copied);
-  tabs.postMessage(copied);
-  return copied;
+  return some ? share(ownClip()) : null;
+}
+/** What this document's own clipboard holds. */
+function ownClip() {
+  const bytes = session.bytes("clipboard");
+  return bytes ? { all: base64(bytes), text: session.text("clipboard_text", 0) } : { text: "" };
+}
+/** This document has put `clip` on the system's clipboard. */
+function share(clip) {
+  [copied, away] = [clip, false];
+  isLatest(clip);
+  tabs.postMessage(clip);
+  return clip;
+}
+/** ⌘Z. Undone, Copy and Cut give back what was on the clipboard before (spec/editing.md), to other
+    programs too, unless something was copied there in the meantime. */
+function undo() {
+  const copies = / (Copy|Cut)$/.test(session.text("undo_item"));
+  act((s) => s.say("key", "alt+z"));
+  if (!copies || away) return;
+  const clip = ownClip();
+  if (host) {
+    give(clip);
+    share(clip);
+  } else navigator.clipboard?.writeText(clip.text).then(() => share(clip), () => {});
 }
 function paste(all, text) {
   if (all && all !== copied.all && session.setClipboard(bytesOf(all))) copied = {};
@@ -217,13 +243,14 @@ window.addEventListener("focus", async () => {
   const allowed = await navigator.permissions?.query({ name: "clipboard-read" }).catch(() => null);
   if (allowed?.state === "granted") clipboard.refresh();
 });
-/** Copy and Cut from the menu: the browser sends the event the keys send. The program round the page
-    gives other programs the RTF too. */
+/** Puts `put` on the clipboard by the program round the page, which gives other programs the RTF too. */
+const give = (put) => host.copy({ ...put, rtf: session.text("clipboard_text", 1) });
+/** Copy and Cut from the menu: the browser sends the event the keys send. */
 function clip(event, key) {
   focusText();
   if (host) {
     const put = copy(key);
-    if (put) host.copy({ ...put, rtf: session.text("clipboard_text", 1) });
+    if (put) give(put);
     return;
   }
   if (document.execCommand(event)) return;
@@ -570,6 +597,8 @@ const commands = {
   saveAs,
   "alt+o": openFile,
   "alt+s": () => save(),
+  undo,
+  "alt+z": undo,
   cut: () => clip("cut", "alt+x"),
   copy: () => clip("copy", "alt+c"),
   paste: async () => {
@@ -577,7 +606,10 @@ const commands = {
     if (image) pasteImage(image);
     else paste(all, text);
   },
-  clipboard: clipboard.toggle,
+  clipboard: () => {
+    session.call("end_typing");
+    clipboard.toggle();
+  },
   key: (k) => act((s) => s.say("key", k)),
   call: (f, ...args) => act((s) => s.call(f, ...args)),
   font: (f) => act((s) => s.say("font", f)),

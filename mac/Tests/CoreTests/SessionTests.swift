@@ -26,6 +26,22 @@ final class SessionTests: XCTestCase {
         XCTAssertTrue(session.changed)
     }
 
+    func testStepsForUndo() {
+        let session = Session(measurer: Even())
+        session.type("Alpha")
+        session.endTyping()
+        session.type(" bravo")
+        XCTAssertTrue(session.key("alt+a") && session.key("alt+c"))
+        XCTAssertEqual(session.undoItem, "Undo Copy")
+        session.key("alt+z")
+        XCTAssertNil(session.clipboard)
+        session.key("Right")
+        session.type("!")
+        session.key("alt+z")
+        XCTAssertEqual(session.view.lines[0].pieces.map(\.text), ["Alpha bravo"])
+        XCTAssertEqual(session.undoItem, "Redo Typing")
+    }
+
     /// CW1, on a screen of 740 by 555 with windows of at least 185 by 130 points.
     func testWindowsAreArranged() {
         let frames = { (arrangement: Arrangement, count: Int) in

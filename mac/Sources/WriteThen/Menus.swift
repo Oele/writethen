@@ -156,7 +156,8 @@ final class MainMenu: NSObject, NSMenuDelegate {
             CommandItem(
                 "Show Clipboard",
                 state: { _ in .init(title: Panels.clipboard.isOpen ? "Hide Clipboard" : "Show Clipboard") }
-            ) { _ in
+            ) {
+                $0.session.endTyping()
                 if Panels.clipboard.isOpen { Panels.clipboard.panel.orderOut(nil) } else { Panels.clipboard.open() }
             },
         ])

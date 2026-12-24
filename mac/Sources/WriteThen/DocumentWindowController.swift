@@ -120,6 +120,14 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
             self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
         center.addObserver(
             self, selector: #selector(resized), name: NSView.frameDidChangeNotification, object: scrollView.contentView)
+        center.addObserver(
+            self, selector: #selector(windowInFront), name: NSWindow.didBecomeKeyNotification, object: nil)
+    }
+
+    /// A dialog, a panel or another document has the keyboard: what is typed here next is another
+    /// step for Undo. It is not after a visit to another program (spec/editing.md).
+    @objc private func windowInFront(_ notification: Notification) {
+        if notification.object as? NSWindow !== window { session.endTyping() }
     }
 
     /// Another document in the same window, after Revert to Saved.
@@ -246,18 +254,38 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     func copy(with key: String) {
         let some = hasSelection
         act { $0.key(key) }
-        guard some, let everything = session.clipboard else { return }
+        if some { shareClipboard() }
+    }
+
+    /// Whether this document is what put on the pasteboard what is there.
+    private var ownsPasteboard: Bool {
+        Self.pasteboard.count == NSPasteboard.general.changeCount && Self.pasteboard.owner == ObjectIdentifier(session)
+    }
+
+    /// Puts what the core's own clipboard holds on the pasteboard.
+    private func shareClipboard() {
         let board = NSPasteboard.general
         board.clearContents()
-        board.setData(everything, forType: .writeThen)
-        if let rtf = session.clipboardRTF { board.setData(Data(rtf.utf8), forType: .rtf) }
-        if let text = session.clipboardText { board.setString(text, forType: .string) }
+        if let everything = session.clipboard {
+            board.setData(everything, forType: .writeThen)
+            if let rtf = session.clipboardRTF { board.setData(Data(rtf.utf8), forType: .rtf) }
+            if let text = session.clipboardText { board.setString(text, forType: .string) }
+        }
         Self.pasteboard = (board.changeCount, ObjectIdentifier(session))
+    }
+
+    /// ⌘Z. Undone, Copy and Cut give back what was on the clipboard before (spec/editing.md), to
+    /// other programs too, unless something was copied there in the meantime.
+    func undo() {
+        let item = session.undoItem
+        let copies = ownsPasteboard && (item.hasSuffix(" Copy") || item.hasSuffix(" Cut"))
+        act { $0.key("alt+z") }
+        if copies { shareClipboard() }
     }
 
     func paste() {
         let board = NSPasteboard.general
-        if Self.pasteboard.count != board.changeCount || Self.pasteboard.owner != ObjectIdentifier(session) {
+        if !ownsPasteboard {
             if !session.take(board) {
                 guard let image = NSImage(pasteboard: board) else { return NSSound.beep() }
                 return insert(image)

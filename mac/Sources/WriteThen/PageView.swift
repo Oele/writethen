@@ -297,7 +297,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     // MARK: The Edit menu
 
-    @objc func undo(_ sender: Any?) { controller?.act { $0.key("alt+z") } }
+    @objc func undo(_ sender: Any?) { controller?.undo() }
     @objc func cut(_ sender: Any?) { controller?.copy(with: "alt+x") }
     @objc func copy(_ sender: Any?) { controller?.copy(with: "alt+c") }
     @objc func paste(_ sender: Any?) { controller?.paste() }

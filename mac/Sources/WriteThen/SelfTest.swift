@@ -103,6 +103,13 @@ final class SelfTest {
         choose("Edit", "Hide Clipboard", in: controller)
         expect(!Panels.clipboard.isOpen, "Hide Clipboard")
         controller.copy(with: "alt+c")
+        // Undo gives back what was on the clipboard before a copy.
+        click(x: first.pieces[0].x + 45, y: first.top + 8, count: 2, in: controller)
+        controller.copy(with: "alt+c")
+        expect(NSPasteboard.general.string(forType: .string) == "reader", "copied another word")
+        controller.undo()
+        expect(NSPasteboard.general.string(forType: .string) == "Dear", "Undo Copy: the first one again")
+        click(x: first.pieces[0].x + 4, y: first.top + 8, count: 2, in: controller)
         let raised = { controller.shown.lines[0].pieces[0].vertical }
         choose("Style", "Superscript", in: controller)
         expect(raised() > 1, "Superscript from the menu: \(raised()) points up")
@@ -270,6 +277,7 @@ final class SelfTest {
         controller.act { $0.styleList(.cancel) }
         styleKeys(controller)
         undoElsewhere(controller)
+        steps(controller)
 
         controller.act { $0.insertTable(format: 1, columns: 2, rows: 2) }
         expect(Panels.table.isOpen, "the table palette")
@@ -495,7 +503,8 @@ final class SelfTest {
         Panels.spelling.loadWords(list)
         expect(WordLists.name == "words.txt", "a list of the user's: \(WordLists.name ?? "none")")
         expect(unknown() != "Zork", "which has it: \(unknown())")
-        controller.act { $0.key("alt+z") }
+        toStart(controller)
+        for _ in "Zork " { controller.act { $0.key("Delete") } }
     }
 
     /// Clean Up Windows… and Send Window Behind, with one more document.
@@ -960,6 +969,19 @@ final class SelfTest {
         controller.act { $0.key("alt+z") }
         expect(controller.shown.view == .footnotes, "⌘Z again: the note")
         controller.act { $0.key("alt+z") }
+    }
+
+    /// What is typed after a dialog, a panel or another document had the keyboard is a step of its own.
+    private func steps(_ controller: DocumentWindowController) {
+        let text = words(controller.shown)
+        type("x", in: controller)
+        let typed = words(controller.shown)
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: Panels.find.panel)
+        type("y", in: controller)
+        controller.undo()
+        expect(words(controller.shown) == typed, "⌘Z takes back what was typed after the panel")
+        controller.act { $0.key("BackSpace") }
+        expect(words(controller.shown) == text, "and leaves what was typed before it")
     }
 
     private func type(_ text: String, in controller: DocumentWindowController) {

@@ -36,7 +36,7 @@ const MENUS = {
     const undo = s.text("undo_item");
     const entire = s.json("count_json").entire;
     return [
-      { ...key(undo, "alt+z"), off: undo === "Can't Undo" }, LINE,
+      { ...named(undo, "undo", "alt+z"), off: undo === "Can't Undo" }, LINE,
       named("Cut", "cut", "alt+x"), named("Copy", "copy", "alt+c"), named("Paste", "paste", "alt+v"), call("Clear", "clear"), key("Select All", "alt+a"), LINE,
       named("Find/Replace…", "find", "alt+f"), named("Find Again", "findAgain", "alt+g"), LINE,
       named("Check Spelling…", "spelling", "alt+e"),

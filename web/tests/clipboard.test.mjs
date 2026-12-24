@@ -24,6 +24,28 @@ pageTest("copying and pasting with the keys", async (tab) => {
   await pasted(tab, ["Alpha bravo/1"]);
 });
 
+pageTest("Undo gives back what was on the clipboard before Copy and Cut", async (tab) => {
+  await tab.type("Alpha bravo");
+  await tab.press("⌘a", "⌘b", "⌘c");
+  await becomes("the system's clipboard", () => system(tab), "Alpha bravo");
+  await tab.press("ArrowRight", "⇧ArrowLeft", "⌘x");
+  await tab.shows("Alpha brav");
+  await becomes("what was cut", () => system(tab), "o");
+  assert.equal(await tab.undoes(), "Undo Cut");
+  await tab.press("⌘z");
+  await becomes("the system's clipboard after Undo", () => system(tab), "Alpha bravo");
+  await tab.press("ArrowRight", "Enter", "⌘v");
+  await pasted(tab, ["Alpha bravo/1", "Alpha bravo/1"]);
+  await tab.press("⌘a", "⌘c");
+  assert.equal(await tab.undoes(), "Undo Copy");
+  // Something copied in another program meanwhile stays.
+  await write(tab, "from elsewhere");
+  await tab.page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await tab.menu("Edit", "Undo Copy");
+  assert.equal(await tab.undoes(), "Redo Copy");
+  assert.equal(await system(tab), "from elsewhere");
+});
+
 pageTest("text from another program", async (tab) => {
   await tab.type("Alpha");
   await tab.press("⌘a", "⌘b");

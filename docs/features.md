@@ -39,7 +39,7 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 
 | Feature | Mac | Web | Note |
 |---|---|---|---|
-| Undo and Redo, with the name of the step | yes | yes | One step, as in WriteNow. |
+| Undo and Redo, with the name of the step | yes | yes | One step, as in WriteNow; Copy is one too, and Undo then gives back what was on the clipboard. |
 | Cut, Copy and Paste | yes | yes | |
 | Copying with formats to another WriteThen document | yes | yes | Web: between its tabs in one browser. |
 | Copying with formats to other programs | yes | part | Web: RTF, as far as the browser passes it on. |
@@ -130,7 +130,7 @@ The commands for styles are under Styles.
 | A scale in inches with the margins and tabs | yes | yes | |
 | Centimetres on the ruler (a preference) | yes | yes | |
 | Ruler Reduction (in Page Setup), for the ruler and the lengths in the dialog | yes | yes | |
-| Alignment left, centred, right and justified | yes | yes | |
+| Alignment left, centred, right and justified | yes | yes | Also ⇧⌘L, ⇧⌘C, ⇧⌘R and ⇧⌘J. |
 | Left and right margins and first-line indent | yes | yes | |
 | Left, centre, right and decimal tabs | yes | yes | |
 | Snapping to sixteenths of an inch, free with Option | yes | yes | |

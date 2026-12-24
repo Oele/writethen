@@ -71,6 +71,37 @@ pageTest("Undo and Redo", async (tab) => {
   await tab.shows("Alpha");
 });
 
+pageTest("a dialog and a panel end a Typing step, a visit to another program does not", async (tab) => {
+  await tab.type("Alpha");
+  await tab.menu("Edit", "Count…");
+  await tab.answer("OK");
+  await tab.type(" bravo");
+  await tab.menu("Edit", "Find/Replace…");
+  await tab.page.keyboard.press("Escape");
+  await tab.type(" charlie");
+  // As the browser tells it when its window goes to the back: the field keeps the focus in the page.
+  await tab.page.evaluate(() => {
+    const has = document.hasFocus;
+    document.hasFocus = () => false;
+    document.activeElement.dispatchEvent(new FocusEvent("blur"));
+    document.hasFocus = has;
+  });
+  await tab.type(" delta");
+  await tab.press("⌘z");
+  await tab.shows("Alpha bravo");
+});
+
+pageTest("the alignment has keys, and more of them are one step", async (tab) => {
+  const left = async () => (await tab.view()).lines[0].pieces[0].x;
+  await tab.type("Alpha");
+  const margin = await left();
+  await tab.press("⇧⌘c", "⇧⌘r");
+  assert.ok((await left()) > margin + 400, "at the right margin");
+  assert.equal(await tab.undoes(), "Undo Ruler Change");
+  await tab.press("⌘z");
+  assert.equal(await left(), margin);
+});
+
 pageTest("Undo from another view goes back to the step's", async (tab) => {
   await tab.type("Alpha");
   await tab.menu("Format", "Insert New Footnote");
