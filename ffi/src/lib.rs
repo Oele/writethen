@@ -13,6 +13,7 @@ mod metrics;
 pub use merge::*;
 use metrics::ShellMetrics;
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::sync::Arc;
@@ -2172,6 +2173,29 @@ pub unsafe extern "C" fn wt_clipboard_text(session: *mut WtSession, kind: i32) -
         .map_or(std::ptr::null_mut(), into_c)
 }
 
+/// What the session copied or cut last with its pictures as files beside the text, for macOS's RTFD, as JSON
+/// (writethen.h says how). Null if there is nothing, or no picture that has a PNG file (wt_picture_png). Free
+/// with wt_string_free.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_clipboard_rtfd_json(session: *mut WtSession) -> *mut c_char {
+    let Some(WtSession(s, pictures, ..)) = (unsafe { session.as_mut() }) else {
+        return std::ptr::null_mut();
+    };
+    let files = RefCell::new(Vec::new());
+    let rtf = s.clipboard_rtfd(&|graphic| {
+        pictures.png(graphic)?;
+        files.borrow_mut().push(graphic.clone());
+        Some(format!("Picture {}.png", files.borrow().len()))
+    });
+    let files = files.into_inner();
+    let (Some(rtf), false) = (rtf, files.is_empty()) else { return std::ptr::null_mut() };
+    let files: Vec<String> = files.iter().map(|g| graphic_json(pictures.id(g), g.frame(), g)).collect();
+    into_c(format!(r#"{{"rtf":{},"files":[{}]}}"#, json_string(&rtf), files.join(",")))
+}
+
 /// The same with everything it has, for `wt_set_clipboard` of another session. Null if there is
 /// nothing. Free with wt_bytes_free.
 ///
@@ -3483,6 +3507,7 @@ mod tests {
             let alone = r#"{"id":1,"frame":[-2.0, 0.0, 0.0, 5.0],"picture":[-2.0, 0.0, 0.0, 5.0]}"#;
             assert_eq!(take(wt_pictures_json(s, 0)), format!(r#"{{"ids":[1],"alone":{alone}}}"#));
             // What is no PNG file is not taken for one.
+            assert!(wt_clipboard_rtfd_json(s).is_null());
             wt_picture_png(s, 1, rgba.as_ptr(), 40);
             assert!(!take(wt_clipboard_text(s, 1)).contains("pngblip"));
             let png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x14\0\0\0\x08";
@@ -3497,6 +3522,13 @@ mod tests {
             key(c"alt+a");
             key(c"alt+c");
             assert_eq!(take(wt_pictures_json(s, 0)), r#"{"ids":[1],"alone":null}"#);
+            // For macOS each of them is a file beside the text.
+            let rtfd = take(wt_clipboard_rtfd_json(s));
+            assert!(rtfd.contains(r"\\NeXTGraphic Picture 1.png \\width100 \\height40\u000a}"), "{rtfd}");
+            assert!(
+                rtfd.ends_with(&format!(r#""files":[{alone}]}}"#)) && !rtfd.contains("macpict"),
+                "{rtfd}"
+            );
             wt_session_free(s);
         }
     }

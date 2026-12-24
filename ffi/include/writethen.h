@@ -467,11 +467,14 @@ char *wt_field_names_text(const char *text, int32_t line_breaks);
 /* The system's clipboard. Sessions cut, copy and paste by themselves (wt_key "alt+x", "alt+c" and
    "alt+v"). After a cut or a copy the shell puts on the system's clipboard what wt_clipboard_text
    (kind 0 text, 1 RTF; wt_string_free) and wt_clipboard (for other documents of WriteThen;
-   wt_bytes_free) give; null if nothing was copied. Before a paste, if the system's clipboard has
+   wt_bytes_free) give; null if nothing was copied. On the Mac also wt_clipboard_rtfd_json, null if no
+   picture in it has a PNG file (wt_picture_png): {"rtf":"…","files":[…]}, the text of an RTFD package and a
+   "graphic" for each picture in it, the first of which is to lie beside the text as "Picture 1.png". Before a paste, if the system's clipboard has
    changed since, it gives the session what is there with wt_set_clipboard (false: not from
    WriteThen) or wt_set_clipboard_text. wt_clipboard_session gives what a paste would put in as a
    document of its own, for Edit > Show Clipboard (null: nothing; wt_session_free). */
 char *wt_clipboard_text(WtSession *session, int32_t kind);
+char *wt_clipboard_rtfd_json(WtSession *session);
 uint8_t *wt_clipboard(WtSession *session, size_t *len);
 bool wt_set_clipboard(WtSession *session, const uint8_t *data, size_t len);
 void wt_set_clipboard_text(WtSession *session, const char *text);

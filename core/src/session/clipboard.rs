@@ -94,6 +94,11 @@ impl<M: Metrics> Session<M> {
         self.clipboard.as_ref().map(|clip| rtf::to_rtf_with(&self.clip_document(clip), &self.metrics, png))
     }
 
+    /// The clipboard as the text of an RTFD package, with the names that `file` has for its pictures' files.
+    pub fn clipboard_rtfd(&self, file: &dyn Fn(&Graphic) -> Option<String>) -> Option<String> {
+        self.clipboard.as_ref().map(|clip| rtf::to_rtfd(&self.clip_document(clip), &self.metrics, file))
+    }
+
     /// The picture that is all there is on the clipboard.
     pub fn clipboard_picture(&self) -> Option<&Arc<Graphic>> {
         match &self.clipboard.as_ref()?.story.paragraphs[..] {

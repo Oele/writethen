@@ -405,6 +405,9 @@ public final class Session {
 
     public var clipboardText: String? { taken(wt_clipboard_text(session, 0)) }
     public var clipboardRTF: String? { taken(wt_clipboard_text(session, 1)) }
+    /// The text of an RTFD package and its pictures, the first of them "Picture 1.png"; nil if there is none that
+    /// has a PNG file.
+    public var clipboardRTFD: PackagedText? { wt_clipboard_rtfd_json(session).map { decoded($0) } }
     public var clipboard: Data? { bytes(wt_clipboard) }
 
     /// Gives Paste what another document's `clipboard` was. Whether it was that.

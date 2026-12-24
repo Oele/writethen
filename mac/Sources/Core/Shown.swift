@@ -115,6 +115,12 @@ public struct Pictures: Decodable {
     public let alone: Piece.Graphic?
 }
 
+/// RTF with its pictures as files beside it, as macOS has it in an RTFD package.
+public struct PackagedText: Decodable {
+    public let rtf: String
+    public let files: [Piece.Graphic]
+}
+
 public struct Line: Decodable {
     public struct Icon: Decodable {
         public enum Marker: String, Decodable {

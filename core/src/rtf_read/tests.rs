@@ -3,7 +3,7 @@ use std::sync::Arc;
 use super::*;
 use crate::document::{CellRect, Table};
 use crate::graphic::Graphic;
-use crate::rtf::{to_rtf, to_rtf_with};
+use crate::rtf::{to_rtf, to_rtf_with, to_rtfd};
 use crate::style::{StyleKind, StyleSheet};
 
 /// Every character is half as wide as it is high, in whole pixels.
@@ -462,6 +462,11 @@ fn its_own_pictures_come_back_as_they_were() {
     // Of another program it reads the first, as that may have more to it.
     let theirs = rtf.replace("WriteThen", "Another");
     assert_eq!(images(theirs.as_bytes()), [png.to_vec()]);
+    // Beside the text it is there by name, as large as it shows.
+    let rtfd = to_rtfd(&doc, &Even, &|_| Some("Picture 1.png".into()));
+    assert!(rtfd.contains("{{\\NeXTGraphic Picture 1.png \\width500 \\height400\n}\\'c2}"), "{rtfd}");
+    assert!(!rtfd.contains("\\pict"));
+    assert_eq!(to_rtfd(&doc, &Even, &|_| None), to_rtf(&doc, &Even));
 }
 
 #[test]

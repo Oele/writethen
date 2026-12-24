@@ -46,25 +46,32 @@ extension Session {
         return pictures.alone
     }
 
+    /// A picture as a piece has it, as a PNG file.
+    private func png(_ graphic: Piece.Graphic) -> Data? {
+        DrawnPicture(graphic.id, of: self)?.image(graphic)?.representation(using: .png, properties: [:])
+    }
+
+    /// What is on the core's clipboard as a text with its pictures, if it has any: TextEdit and its like see none
+    /// in RTF. `givePNGs` comes first.
+    var clipboardPackage: Data? {
+        guard let text = clipboardRTFD else { return nil }
+        var files = ["TXT.rtf": Data(text.rtf.utf8)]
+        for (n, graphic) in text.files.enumerated() { files["Picture \(n + 1).png"] = png(graphic) }
+        return FileWrapper(directoryWithFileWrappers: files.mapValues { FileWrapper(regularFileWithContents: $0) })
+            .serializedRepresentation
+    }
+
     /// Puts what the core's own clipboard holds on `board`.
     func share(on board: NSPasteboard) {
         board.clearContents()
         guard let everything = clipboard else { return }
         board.setData(everything, forType: .writeThen)
-        let alone = givePNGs(.clipboard)
-        let png = alone.flatMap { DrawnPicture($0.id, of: self)?.image($0) }?.representation(using: .png, properties: [:])
-        if let png {
-            // TextEdit and its like take formatted text before a picture, and see no pictures in RTF.
-            let file = FileWrapper(regularFileWithContents: png)
-            file.preferredFilename = "Picture.png"
-            let text = NSAttributedString(attachment: NSTextAttachment(fileWrapper: file))
-            if let data = text.rtfd(from: NSRange(location: 0, length: text.length), documentAttributes: [:]) {
-                board.setData(data, forType: .rtfd)
-            }
-            board.setData(png, forType: .png)
-        }
+        let alone = givePNGs(.clipboard).flatMap(png)
+        // Formatted text is what a program takes before a picture, where it knows both.
+        if let package = clipboardPackage { board.setData(package, forType: .rtfd) }
+        if let alone { board.setData(alone, forType: .png) }
         if let rtf = clipboardRTF { board.setData(Data(rtf.utf8), forType: .rtf) }
         // A program that finds text, even none, may look no further.
-        if png == nil, let text = clipboardText { board.setString(text, forType: .string) }
+        if alone == nil, let text = clipboardText { board.setString(text, forType: .string) }
     }
 }

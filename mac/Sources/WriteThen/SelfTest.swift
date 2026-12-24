@@ -917,6 +917,33 @@ final class SelfTest {
         let copies = controller.shown.lines.flatMap(\.pieces).compactMap(\.graphic?.id)
         expect(copies.count == 2 && copies[0] == copies[1], "and pasted it is the same: \(copies)")
 
+        // Among words TextEdit gets a text with both; a text without pictures is RTF as before.
+        controller.act {
+            $0.type(" and words")
+            $0.key("alt+a")
+        }
+        controller.copy(with: "alt+c")
+        if let mixed = board.data(forType: .rtfd).flatMap({ NSAttributedString(rtfd: $0, documentAttributes: nil) }) {
+            var sizes: [CGSize] = []
+            mixed.enumerateAttribute(.attachment, in: NSRange(location: 0, length: mixed.length)) { attachment, _, _ in
+                let data = (attachment as? NSTextAttachment)?.fileWrapper?.regularFileContents
+                if let image = data.flatMap(NSBitmapImageRep.init(data:)) { sizes.append(image.size) }
+            }
+            let said = mixed.string.trimmingCharacters(in: .newlines)
+            expect(
+                sizes == [CGSize(width: 160, height: 80), CGSize(width: 160, height: 80)] && said == "\u{fffc}\u{fffc} and words",
+                "among words for TextEdit too: \(sizes), \(said.debugDescription)")
+        } else {
+            expect(false, "a text with pictures is on the clipboard as RTFD")
+        }
+        controller.act {
+            $0.key("Right")
+            $0.key("shift+super+Left")
+        }
+        controller.copy(with: "alt+c")
+        expect(board.data(forType: .rtfd) == nil && board.string(forType: .string) == "words", "words alone are no package")
+        controller.act { $0.key("Right") }
+
         // A photograph of 80 by 60, and what stands in for it.
         guard let photo = NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: 80, pixelsHigh: 60, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,

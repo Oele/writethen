@@ -39,11 +39,25 @@ pub fn to_rtf(doc: &Document, metrics: &dyn Metrics) -> String {
 
 /// The same with the PNG files that `png` has beside the QuickDraw pictures.
 pub fn to_rtf_with(doc: &Document, metrics: &dyn Metrics, png: Pngs) -> String {
+    write(doc, metrics, &|out, graphic| picture(out, graphic, png(graphic).as_deref()))
+}
+
+/// The same as the text of an RTFD package, in which macOS keeps pictures as files of their own: `file` gives
+/// the name of a picture's file, or None for one that is to come as the QuickDraw picture it is.
+pub fn to_rtfd(doc: &Document, metrics: &dyn Metrics, file: &dyn Fn(&Graphic) -> Option<String>) -> String {
+    write(doc, metrics, &|out, graphic| match file(graphic) {
+        Some(name) => attachment(out, graphic, &name),
+        None => picture(out, graphic, None),
+    })
+}
+
+/// `picture` writes a picture.
+fn write(doc: &Document, metrics: &dyn Metrics, picture: &dyn Fn(&mut String, &Graphic)) -> String {
     let columns = doc.paper.columns > 1;
     let mut w = Writer {
         doc,
         metrics,
-        png,
+        picture,
         origin: if columns { COLUMN_MARGIN } else { MARGIN },
         fonts: Vec::new(),
         colors: vec![Rgb::BLACK],
@@ -93,7 +107,7 @@ fn name_text(name: &str) -> String {
 struct Writer<'a> {
     doc: &'a Document,
     metrics: &'a dyn Metrics,
-    png: Pngs<'a>,
+    picture: &'a dyn Fn(&mut String, &Graphic),
     /// What paragraph indents are given relative to.
     origin: Twips,
     fonts: Vec<&'a str>,
@@ -314,9 +328,7 @@ impl<'a> Writer<'a> {
                     special::PAGE_NUMBER => out.push_str("\\chpgn "),
                     special::DATE => out.push_str("\\chdate "),
                     special::TIME => out.push_str("\\chtime "),
-                    special::GRAPHIC => {
-                        run.graphic.iter().for_each(|g| picture(out, g, (self.png)(g).as_deref()))
-                    }
+                    special::GRAPHIC => run.graphic.iter().for_each(|g| (self.picture)(out, g)),
                     // The section has said it, or it is an unknown field, which has no RTF form.
                     c if ('\u{e000}'..='\u{e0ff}').contains(&c) => {}
                     c => {
@@ -495,6 +507,14 @@ fn picture(out: &mut String, graphic: &Graphic, png: Option<&[u8]>) {
     if png.is_some() {
         out.push('}');
     }
+}
+
+/// Writes a picture that is a file beside the text, as macOS writes one: the sign after it is for programs that
+/// do not know the word.
+fn attachment(out: &mut String, graphic: &Graphic, name: &str) {
+    let [top, left, bottom, right] = graphic.frame().map(|points| (points * 20.0).round() as i32);
+    write!(out, "{{{{\\NeXTGraphic {name} \\width{} \\height{}\n}}\\'c2}}", right - left, bottom - top)
+        .unwrap();
 }
 
 /// The width and height in pixels of a PNG file; None if it is none.
