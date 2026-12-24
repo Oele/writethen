@@ -7,7 +7,7 @@ WriteNow 4.0.2 opens the documents of MacWrite, Apple's word processor of 1984, 
 - **MW2**: documents made by hand after the notes (`experiments/mw-files.py`), one subject each, opened by WriteNow and saved as WriteNow documents (46 variants, run twice, with the same documents the second time). Words in parentheses below are its variants. Fifteen of the 247 old documents were opened the same way (once): WriteThen has the same text, looks and rulers in the 13 that WriteNow opens; at the other two, whose print record is empty, it hangs (see norecord below).
 - **MW3**: how WriteNow recognises a document, and what its name, saving, closing, inserting and importing styles do (14 variants, run twice, with the same results).
 - **MW1**: 102 documents, most of them of earlier experiments and differing in one thing, opened by WriteNow and saved as MacWrite (run twice, with the same files the second time).
-- **MW4**: 69 documents that WriteThen wrote as MacWrite, among them ones with a header, notes, tables, pictures and long texts and some of MW2's, opened by WriteNow and saved as WriteNow documents (run twice, with the same results; the files of the second run had a list of free places as well).
+- **MW4**: 69 documents that WriteThen wrote as MacWrite, among them ones with a header, notes, tables, pictures and long texts and some of MW2's, opened by WriteNow and saved as WriteNow documents (run twice, with the same results; the files of the second run had a list of free places as well) and later four more, with a table in a header, in a footer and in a note and with question marks for what Mac OS Roman lacks, also twice).
 
 MacWrite itself was not run.
 
@@ -137,7 +137,7 @@ What a document loses or gets on the way, in MW1's variant. Where the last colum
 | Characters that Mac OS Roman lacks | it has none | question marks: the format has no place for what they were |
 | Date, time and page number in the main text (X1/date, X1/page, pagenum) | left out | |
 | A footnote (footnote, twonotes, X1/notes) | its number stays, the paragraph is parted there, and the notes come after it | the same, without parting the paragraph |
-| A table (X1/table, T1/cells) | each paragraph of a cell is one of its own | a row is a line, with tabs where the columns begin, in headers, footers and footnotes too |
+| A table (X1/table, T1/cells) | each paragraph of a cell is one of its own | a row is a line aligned left, with tabs where the columns begin, in headers, footers and footnotes too |
 | A picture or a horizontal line (H1/inline, G1/resize, X1/line) | at the left margin, with an empty text before it if it starts a paragraph | where it stood |
 | Header and footer (header, footer, X1/header) | with the empty lines that opening a file adds again; a document without them is said to have empty ones | without those lines; one that is not there is said not to be |
 | Headers for left and right pages (V6/pair) | the one for left pages is the header, the other becomes text of the first page | the first one that has text. MacWrite has one header, and one footer |

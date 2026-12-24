@@ -958,6 +958,30 @@ fn tables_in_headers_and_notes() {
     assert!(words(&back.body).contains("A1\tB1"), "{:?}", words(&back.body));
 }
 
+/// A row is aligned left, whatever the table's ruler says, as tabs are only spaces in a centred line (MW4
+/// insert-head); it begins where the table does.
+#[test]
+fn rows_of_a_centred_table() {
+    let mut session = crate::session::Session::new(&Even);
+    session.insert_table_with(2, 2, 2);
+    session.type_text("A1\tB1");
+    let mut doc = session.document();
+    let rows = |doc: &Document| {
+        let back = written_and_read(doc);
+        let row = back.body.paragraphs.iter().find(|p| p.text().starts_with("A1\tB1"));
+        let row = row.unwrap_or_else(|| panic!("{:?}", words(&back.body))).format.clone();
+        (row.alignment, row.left_margin, row.first_line, row.tabs[0].position)
+    };
+    let (left, first, _, tab) = rows(&doc);
+    assert_eq!((left, first), (Alignment::Left, Twips::points(72)));
+    let with_table = doc.body.paragraphs.iter_mut().find_map(|p| p.table_before.as_mut()).expect("a table");
+    with_table.ruler.alignment = Alignment::Center;
+    with_table.ruler.right_margin += Twips::points(-40);
+    // Half of the 40 points, and of the one that the table is narrower than the text.
+    let on = Twips::points(21);
+    assert_eq!(rows(&doc), (Alignment::Left, first + on, first + on, tab + on));
+}
+
 /// The text lies as far from the paper's edge as with the binding margin.
 #[test]
 fn a_binding_margin() {

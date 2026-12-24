@@ -215,7 +215,7 @@ impl Writer<'_> {
         window: &mut Window,
         notes: &mut dyn Iterator<Item = (&Story, usize)>,
     ) {
-        for row in p.table_before.iter().flat_map(|table| rows(table)) {
+        for row in p.table_before.iter().flat_map(|table| self.rows(table)) {
             self.paragraph(&row, window, notes);
         }
         self.paragraph(p, window, notes);
@@ -404,18 +404,66 @@ impl Writer<'_> {
         window.ruler(self.ruler(p), true);
         let [top, left, bottom, right] = graphic.picture();
         let (width, height) = ((right - left).clamp(1.0, 32_000.0), (bottom - top).clamp(1.0, 32_000.0));
-        let f = &p.format;
-        let (from, to) = (f.left_margin.as_points(), (self.doc.paper.width - f.right_margin).as_points());
-        let at = match f.alignment {
-            Alignment::Left | Alignment::Justify => f.first_line.as_points(),
-            Alignment::Center => (from + to - width) / 2.0,
-            Alignment::Right => to - width,
+        let at = match p.format.alignment {
+            Alignment::Left | Alignment::Justify => p.format.first_line.as_points(),
+            _ => self.starts(&p.format, width),
         };
         let left = (at + self.across(Twips(0))).round();
         let rect = [0.0, left, height, left + width].map(|n: f64| n.round() as i16);
         let mut content = rect.map(i16::to_be_bytes).concat();
         content.extend(graphic.pict());
         window.part(-height, 0, content, Vec::new());
+    }
+
+    /// A table's rows as lines, their cells after tabs where the columns are. They are aligned left, as tabs
+    /// are only spaces in others, from where the table begins.
+    fn rows(&self, table: &Table) -> Vec<Paragraph> {
+        let left = Twips::points(self.starts(&table.ruler, f64::from(table.rect.right)).round() as i32);
+        let mut cells: Vec<_> = table.cells.iter().collect();
+        cells.sort_by_key(|cell| (cell.rect.top, cell.rect.left));
+        let mut rows: Vec<Paragraph> = Vec::new();
+        let mut top = None;
+        for cell in cells {
+            let start = left + Twips::points(cell.rect.left.into());
+            if top != Some(cell.rect.top) {
+                top = Some(cell.rect.top);
+                let (alignment, tabs) = (Alignment::Left, Vec::new());
+                let format = ParaFormat {
+                    tabs,
+                    alignment,
+                    left_margin: left,
+                    first_line: left,
+                    ..table.ruler.clone()
+                };
+                rows.push(Paragraph::new("", CharFormat::default(), format));
+            } else if let Some(row) = rows.last_mut() {
+                let format = cell.story.paragraphs[0].format_after(0).clone();
+                row.insert(row.text().len(), "\t", &format);
+                row.format.tabs.push(Tab { position: start, kind: TabKind::Left });
+            }
+            for (k, p) in cell.story.paragraphs.iter().enumerate() {
+                let row = rows.last_mut().expect("just put there");
+                let mut p = p.clone();
+                p.mark = None;
+                if k > 0 {
+                    row.insert(row.text().len(), " ", p.format_after(0));
+                }
+                let format = row.format.clone();
+                row.join(p);
+                row.format = format;
+            }
+        }
+        rows
+    }
+
+    /// Where something `width` points wide starts with a ruler that is not a line of text.
+    fn starts(&self, f: &ParaFormat, width: f64) -> f64 {
+        let (from, to) = (f.left_margin.as_points(), (self.doc.paper.width - f.right_margin).as_points());
+        match f.alignment {
+            Alignment::Left | Alignment::Justify => from,
+            Alignment::Center => (from + to - width) / 2.0,
+            Alignment::Right => to - width,
+        }
     }
 
     /// MacWrite has one header and one footer for all pages: the first ones with words.
@@ -567,37 +615,4 @@ fn look(f: &CharFormat) -> [u8; 4] {
     let style = bits.iter().filter(|(on, _)| *on).map(|(_, bit)| bit).sum();
     let font = crate::wn2::FONTS.iter().find(|(_, name)| *name == f.font).map_or(3, |font| font.0);
     [f.size.clamp(1, 127) as u8, style, 0, font]
-}
-
-/// A table's rows as lines, their cells after tabs where the columns are.
-fn rows(table: &Table) -> Vec<Paragraph> {
-    let mut cells: Vec<_> = table.cells.iter().collect();
-    cells.sort_by_key(|cell| (cell.rect.top, cell.rect.left));
-    let mut rows: Vec<Paragraph> = Vec::new();
-    let mut top = None;
-    for cell in cells {
-        let start = table.ruler.left_margin + Twips::points(cell.rect.left.into());
-        if top != Some(cell.rect.top) {
-            top = Some(cell.rect.top);
-            let format =
-                ParaFormat { tabs: Vec::new(), first_line: table.ruler.left_margin, ..table.ruler.clone() };
-            rows.push(Paragraph::new("", CharFormat::default(), format));
-        } else if let Some(row) = rows.last_mut() {
-            let format = cell.story.paragraphs[0].format_after(0).clone();
-            row.insert(row.text().len(), "\t", &format);
-            row.format.tabs.push(Tab { position: start, kind: TabKind::Left });
-        }
-        for (k, p) in cell.story.paragraphs.iter().enumerate() {
-            let row = rows.last_mut().expect("just put there");
-            let mut p = p.clone();
-            p.mark = None;
-            if k > 0 {
-                row.insert(row.text().len(), " ", p.format_after(0));
-            }
-            let format = row.format.clone();
-            row.join(p);
-            row.format = format;
-        }
-    }
-    rows
 }
