@@ -1,7 +1,8 @@
 //! Saving as MacWrite, as versions 4.5 to 5.0 have it (spec/macwrite.md, experiment MW1).
 //!
-//! What MacWrite has no place for is left out, but not the user's words: a table's rows are lines with tabs,
-//! and footnotes come after the paragraph that names them, where WriteNow puts them too.
+//! What MacWrite has no place for is left out, but not the words of the main text: a table's rows are lines
+//! with tabs, and footnotes come after the paragraph that names them, where WriteNow puts them too. It has
+//! one header and one footer, so of several the first is written.
 
 use super::file::{ENTRY, GLOBALS, PARAGRAPHS, RECORD, WINDOW, status};
 use super::{ICON, ORIGIN, ROOM, blank_lines, line_height, room};
@@ -103,10 +104,15 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Option<Vec<u8>> {
         for (icon, across) in window.icons.into_iter().zip([30, 236, 442]) {
             variables.extend(icon.unwrap_or([-ICON, across]).map(i16::to_be_bytes).concat());
         }
-        variables.extend([0, 0, 0, 0, 0xff, 0xff, 0, 0, 0, 3]);
+        // The place of the icons counts rulers' heights, and typing starts in Geneva 12.
+        variables.extend([0, 0, 0, 0, 0xff, 0xff, 12, 0, 0, 3]);
         let at = GLOBALS + RECORD + number * WINDOW;
         out[at..at + WINDOW].copy_from_slice(&variables);
     }
+    // The places that are free: none before the file's end, which every document names.
+    let at = u32::try_from(out.len()).ok()?;
+    out[18..26].copy_from_slice(&[&at.to_be_bytes()[..], &[0, 8, 0, 8]].concat());
+    out.extend([at + 8, 0].map(u32::to_be_bytes).concat());
     Some(out)
 }
 
