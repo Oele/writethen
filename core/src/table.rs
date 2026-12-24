@@ -602,10 +602,11 @@ pub fn split_rows(table: &mut Table, metrics: &dyn Metrics) {
 }
 
 /// The table palette's tool 6 (T3e cutv: B2 chosen): each chosen cell is cut into two halves
-/// side by side, sharing the line between them, the second empty; both are chosen.
+/// side by side, sharing the line between them, the second empty; both are chosen. One of two points has
+/// nothing between its lines to cut.
 pub fn split_columns(table: &mut Table) {
     let mut new = Vec::new();
-    for c in table.cells.iter_mut().filter(|c| c.is_chosen()) {
+    for c in table.cells.iter_mut().filter(|c| c.is_chosen() && c.rect.right - c.rect.left > 2) {
         let middle = c.rect.left + (c.rect.right - c.rect.left) / 2;
         let mut cell = emptied(c);
         cell.rect.left = middle;
@@ -762,6 +763,18 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Until its cells are two points wide; then there is nothing left to cut.
+    #[test]
+    fn cut_as_narrow_as_it_goes() {
+        let mut t = new_table(1, 1, Format(1), 10, &empty(), &Fixed);
+        for _ in 0..6 {
+            t.cells.iter_mut().for_each(|c| c.format.state = state::CHOSEN);
+            split_columns(&mut t);
+        }
+        let edges: Vec<(i16, i16)> = t.cells.iter().map(|c| (c.rect.left, c.rect.right)).collect();
+        assert_eq!(edges, (0..9).map(|n| (n, n + 2)).collect::<Vec<_>>());
     }
 
     #[test]
