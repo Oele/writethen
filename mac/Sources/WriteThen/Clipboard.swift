@@ -71,7 +71,7 @@ private final class ClipView: KeyView {
     // What is drawn, as text. A picture of another program has none.
     override func isAccessibilityElement() -> Bool { shown != nil || image != nil }
     override func accessibilityRole() -> NSAccessibility.Role? { shown == nil ? .image : .staticText }
-    override func accessibilityLabel() -> String? { shown == nil ? "Picture" : nil }
+    override func accessibilityLabel() -> String? { shown == nil ? "Picture".said : nil }
     override func accessibilityValue() -> Any? { shown == nil ? nil : clip?.reading.text }
 
     func show(_ clip: Session?, _ image: NSImage?) {

@@ -48,8 +48,8 @@ enum Windows {
             let button = NSButton(image: picture(of: arrangement), target: nil, action: nil)
             // In Classic the picture is all there is of it: black lines on white.
             (button.bezelStyle, button.isBordered) = (.regularSquare, !Look.isClassic)
-            button.setAccessibilityLabel(name)
-            (button.toolTip, button.tag) = (name, arrangement.rawValue + 1)
+            button.setAccessibilityLabel(name.said)
+            (button.toolTip, button.tag) = (name.said, arrangement.rawValue + 1)
             return button
         }
         let row = NSStackView(views: buttons)

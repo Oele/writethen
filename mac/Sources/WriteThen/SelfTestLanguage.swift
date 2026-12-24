@@ -1,0 +1,148 @@
+import AppKit
+import Core
+
+/// WriteThen in Dutch: everything that has words is opened once in both looks, with a picture of it. A text that is
+/// still English is wrong, and so is one that has too little room (core/tests/words.rs looks at the table itself).
+extension SelfTest {
+    func inDutch(_ controller: DocumentWindowController) {
+        guard let window = controller.window else { return }
+        let titles = { MainMenu.shared.bar.items.map { $0.title } }
+        let english = titles()
+        // AppKit adds the windows to that menu itself.
+        let listed = { NSApp.windowsMenu?.items.filter { $0.target === window }.count ?? 0 }
+        let kept = Kept.language
+        let before = listed()
+        Kept.language = "nl"
+        expect(Language.code == "nl" && Kept.language == "nl", "Dutch is chosen, and kept")
+        defer {
+            Look.isClassic = false
+            Kept.language = kept
+            Kept.speak("en")
+            wait()
+            expect(titles() == english && NSApp.mainMenu === MainMenu.shared.bar, "English again: \(titles())")
+        }
+        expect(
+            titles() == [
+                "WriteThen", "Archief", "Wijzig", "Opmaak", "Stijlen", "Lettertype", "Grootte", "Letterstijl", "Weergave", "Venster",
+                "Help",
+            ], "the menu bar: \(titles())")
+        expect(listed() == before && NSApp.windowsMenu?.title == "Venster", "the Window menu lists the window as before: \(listed()), \(before)")
+        menusSpeak()
+        for look in ["modern", "classic"] {
+            Look.isClassic = look == "classic"
+            controller.choose(.percent(100))
+            controller.act { $0.insertDate(time: false, updating: true) }
+            wait()
+            let first = MainMenu.shared.bar.items[2].submenu?.items.first
+            first.map { _ = controller.page.validateMenuItem($0) }
+            expect(first?.title == "Herstel invoegen", "\(look): Undo says what it undoes: \(first?.title ?? "")")
+            controller.act { $0.key("alt+shift+h") }
+            picture(window.contentView?.superview, "\(look)-dutch-1-window")
+            controller.act { $0.key("alt+z") }
+            sheets(controller, look)
+            panels(controller, look)
+            controller.act { $0.key("BackSpace") }
+        }
+    }
+
+    private func sheets(_ controller: DocumentWindowController, _ look: String) {
+        let sheets = [
+            ("File", "Page Setup…"), ("File", "WriteThen Preferences…"), ("File", "Merge…"), ("File", "Save As Default Document"),
+            ("Edit", "Count…"), ("Edit", "Change Case…"), ("Format", "Insert Table…"), ("Format", "Insert Date/Time…"),
+            ("Format", "Insert Horizontal Line…"), ("Size", "Other…"), ("Style", "Color…"), ("View", "Go to Page…"),
+            ("Window", "Clean Up Windows…"),
+        ]
+        for (n, (menu, name)) in sheets.enumerated() {
+            choose(menu, name, in: controller)
+            sheet(controller, "\(look)-dutch-2-sheet-\(n + 1)")
+        }
+        Dialogs.borders(controller)
+        sheet(controller, "\(look)-dutch-2-sheet-borders")
+        if let window = controller.window { LookChoice.ask(on: window) }
+        sheet(controller, "\(look)-dutch-2-sheet-look")
+    }
+
+    private func sheet(_ controller: DocumentWindowController, _ name: String) {
+        wait()
+        guard let window = controller.window, let sheet = window.attachedSheet else { return expect(false, "\(name) is a sheet") }
+        picture(sheet.contentView, name)
+        window.endSheet(sheet, returnCode: NSApplication.ModalResponse(-1))
+        wait()
+    }
+
+    private func panels(_ controller: DocumentWindowController, _ look: String) {
+        for (panel, name) in [
+            (Panels.find, "find"), (Panels.spelling, "spelling"), (Panels.merge, "merge"), (Panels.clipboard, "clipboard"),
+        ] as [(ToolPanel, String)] {
+            if panel === Panels.clipboard { choose("Edit", "Show Clipboard", in: controller) } else { panel.panel.orderFront(nil) }
+            if panel === Panels.spelling { Panels.spelling.run(.check) }
+            picture(panel.panel.contentView?.superview, "\(look)-dutch-3-\(name)")
+            panel.panel.close()
+        }
+        // The panel of the styles is for the window in front, which a program from a command line may not have.
+        controller.comeToFront()
+        controller.act { $0.newParagraphStyle() }
+        picture(Panels.style.panel.contentView?.superview, "\(look)-dutch-3-style")
+        controller.act { $0.key("alt+period") }
+        controller.act { $0.openStyleList() }
+        picture(Panels.style.panel.contentView?.superview, "\(look)-dutch-3-styles")
+        controller.act { $0.styleList(.cancel) }
+        controller.act { $0.insertTable(format: 1, columns: 2, rows: 2) }
+        picture(Panels.table.panel.contentView?.superview, "\(look)-dutch-3-table")
+        controller.act { $0.key("alt+z") }
+        Preview.show(controller)
+        wait()
+        picture(Preview.content, "\(look)-dutch-4-preview")
+        Preview.end()
+    }
+
+    /// A new document has its name from macOS, in the language that WriteThen was started in.
+    private func isEnglish(_ text: String) -> Bool { text != "Untitled" && Language.isEnglish(text) }
+
+    /// Every item that WriteThen has made itself; macOS adds some in its own language.
+    private func menusSpeak() {
+        var english: [String] = []
+        func look(_ menu: NSMenu) {
+            for item in menu.items {
+                if item is CommandItem, isEnglish(item.title) { english.append(item.title) }
+                if let sub = item.submenu, sub.name != "Services" { look(sub) }
+            }
+        }
+        look(MainMenu.shared.bar)
+        expect(english.isEmpty, "the menus are Dutch: \(english)")
+    }
+
+    /// Of every picture that is taken while WriteThen speaks another language.
+    func speaks(_ content: NSView?, _ name: String) {
+        guard Language.code != "en", let content else { return }
+        var english: Set<String> = []
+        var narrow: [String] = []
+        let see = { (text: String?) in if let text, self.isEnglish(text) { english.insert(text) } }
+        func look(_ view: NSView) {
+            // The buttons in a title bar are macOS's.
+            guard !view.isHidden, !"\(Swift.type(of: view))".hasPrefix("_NS") else { return }
+            see(view.toolTip)
+            see(view.accessibilityLabel())
+            see(view.accessibilityHelp())
+            var text: String?
+            switch view {
+            case let popup as NSPopUpButton:
+                popup.itemTitles.forEach(see)
+                text = popup.title
+            case let button as NSButton where button.imagePosition != .imageOnly: text = button.title
+            case let label as NSTextField where !label.isEditable && label.maximumNumberOfLines == 1: text = label.stringValue
+            case let label as NSTextField where !label.isEditable: see(label.stringValue)
+            default: break
+            }
+            if let text, !text.isEmpty {
+                see(text)
+                let (needed, room) = (view.intrinsicContentSize.width, view.frame.width)
+                if needed > room + 1 { narrow.append("\(text): \(needed) in \(room)") }
+            }
+            view.subviews.forEach(look)
+        }
+        look(content)
+        if let title = content.window?.title { see(title) }
+        expect(english.isEmpty && narrow.isEmpty, "\(name): still English: \(english.sorted()), too narrow: \(narrow)")
+    }
+}

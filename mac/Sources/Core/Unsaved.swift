@@ -169,7 +169,7 @@ public final class UnsavedCopy: @unchecked Sendable {
             } else {
                 struct Named: Decodable { let name: String }
                 let named = (try? Data(contentsOf: known)).flatMap { try? JSONDecoder().decode(Named.self, from: $0) }
-                strange.append((named?.name ?? "Untitled", url))
+                strange.append((named?.name ?? "Untitled".said, url))
             }
         }
         readable.sort { (made($0.url) ?? .distantPast) < (made($1.url) ?? .distantPast) }
@@ -179,18 +179,21 @@ public final class UnsavedCopy: @unchecked Sendable {
     /// What the user is told of a document that was brought back; `moved`: its file is not what it was.
     public static func message(_ name: String, made: Date, moved: Bool, now: Date = Date()) -> String {
         let (day, time) = (DateFormatter(), DateFormatter())
-        day.locale = Locale(identifier: "en_GB")
+        day.locale = Locale(identifier: Language.code == "en" ? "en_GB" : Language.code)
+        if Language.code != "en" { time.locale = Language.locale }
         (day.dateStyle, time.timeStyle) = (.long, .short)
-        let on = Calendar.current.isDate(made, inSameDayAs: now) ? "" : "on \(day.string(from: made)) "
-        return "“\(name)” was brought back as it was \(on)at \(time.string(from: made)), before it could be saved."
-            + (moved ? " Its file is not what it was: Save asks for a name." : "")
+        let (date, hour) = (day.string(from: made), time.string(from: made))
+        let back = Calendar.current.isDate(made, inSameDayAs: now)
+            ? "“\(name)” was brought back as it was at \(hour), before it could be saved."
+            : "“\(name)” was brought back as it was on \(date) at \(hour), before it could be saved."
+        return back.said + (moved ? " Its file is not what it was: Save asks for a name.".said : "")
     }
 
     public static func triedMessage(_ name: String) -> String {
-        "WriteThen stopped when it brought back “\(name)”. Try once more?"
+        "WriteThen stopped when it brought back “\(name)”. Try once more?".said
     }
 
     public static func strangeMessage(_ name: String) -> String {
-        "A copy of “\(name)” was kept by another version of WriteThen, and this one cannot read it."
+        "A copy of “\(name)” was kept by another version of WriteThen, and this one cannot read it.".said
     }
 }

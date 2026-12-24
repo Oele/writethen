@@ -64,11 +64,16 @@ struct Look {
         didSet {
             guard isClassic != oldValue else { return }
             MainMenu.shared.takeKeys()
-            Panels.renew()
-            Preview.renew()
-            for window in NSDocumentController.shared.documents.flatMap(\.windowControllers) {
-                (window as? DocumentWindowController)?.changeLook()
-            }
+            renew()
+        }
+    }
+
+    /// Lays the open windows out anew.
+    static func renew() {
+        Panels.renew()
+        Preview.renew()
+        for window in NSDocumentController.shared.documents.flatMap(\.windowControllers) {
+            (window as? DocumentWindowController)?.changeLook()
         }
     }
 
@@ -98,19 +103,29 @@ struct Look {
 
     // MARK: Controls
 
+    // Their texts are given in English, and shown in the language chosen (Core/Language.swift). What a user wrote is
+    // not for these: it is put in them afterwards.
+
     static func button(_ title: String, _ target: AnyObject? = nil, _ action: Selector? = nil) -> NSButton {
-        if isClassic { return ClassicButton(.push, title, target, action) }
-        return KeyButton(title: title, target: target, action: action)
+        if isClassic { return ClassicButton(.push, title.said, target, action) }
+        return KeyButton(title: title.said, target: target, action: action)
     }
 
     static func checkBox(_ title: String, _ target: AnyObject? = nil, _ action: Selector? = nil) -> NSButton {
-        if isClassic { return ClassicButton(.check, title, target, action) }
-        return KeyButton(checkboxWithTitle: title, target: target, action: action)
+        if isClassic { return ClassicButton(.check, title.said, target, action) }
+        return KeyButton(checkboxWithTitle: title.said, target: target, action: action)
     }
 
     static func radioButton(_ title: String, _ target: AnyObject? = nil, _ action: Selector? = nil) -> NSButton {
-        if isClassic { return ClassicButton(.radio, title, target, action) }
-        return KeyButton(radioButtonWithTitle: title, target: target, action: action)
+        if isClassic { return ClassicButton(.radio, title.said, target, action) }
+        return KeyButton(radioButtonWithTitle: title.said, target: target, action: action)
+    }
+
+    /// Makes controls as wide as each other: `least`, or more where a text needs it.
+    static func align(_ controls: [NSControl], least: Double) {
+        let widths: [Double] = controls.map { Double($0.intrinsicContentSize.width).rounded(.up) }
+        let wide = max(least, widths.max() ?? 0)
+        for control in controls { control.widthAnchor.constraint(equalToConstant: wide).isActive = true }
     }
 
     static func popUp(pullsDown: Bool = false) -> NSPopUpButton {
@@ -126,14 +141,15 @@ struct Look {
     }
 
     static func label(_ text: String) -> NSTextField {
-        guard isClassic else { return NSTextField(labelWithString: text) }
-        let label = ClassicLabel(labelWithString: text)
+        guard isClassic else { return NSTextField(labelWithString: text.said) }
+        let label = ClassicLabel(labelWithString: text.said)
         (label.font, label.textColor) = (Classic.font, .black)
         return label
     }
 
     /// Words of more than one line.
     static func words(_ text: String, width: Double) -> NSTextField {
+        let text = text.said
         let words = isClassic ? ClassicLabel(wrappingLabelWithString: text) : NSTextField(wrappingLabelWithString: text)
         if isClassic { (words.font, words.textColor, words.isSelectable) = (Classic.font, .black, false) }
         words.preferredMaxLayoutWidth = width
@@ -143,7 +159,7 @@ struct Look {
     /// What a dialog is about; in Classic it may be a question.
     static func heading(_ text: String) -> NSTextField {
         if isClassic { return words(text, width: 380) }
-        let heading = NSTextField(labelWithString: text)
+        let heading = NSTextField(labelWithString: text.said)
         heading.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
         return heading
     }
@@ -155,9 +171,9 @@ struct Look {
 
     /// The picture of a button: one of macOS's symbols, or Classic's instead of it.
     static func icon(_ symbol: String, _ title: String) -> NSImage? {
-        guard isClassic else { return NSImage(systemSymbolName: symbol, accessibilityDescription: title) }
+        guard isClassic else { return NSImage(systemSymbolName: symbol, accessibilityDescription: title.said) }
         let image = Classic.icon(symbol)
-        image?.accessibilityDescription = title
+        image?.accessibilityDescription = title.said
         return image
     }
 

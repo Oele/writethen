@@ -15,8 +15,8 @@ final class StyleBar: NSStackView, NSMenuDelegate {
         spacing = 6
         for (popup, title) in [(paragraph, "Paragraph Style"), (character, "Character Style")] {
             Look.shrink([popup])
-            popup.toolTip = title
-            popup.setAccessibilityLabel(title)
+            popup.toolTip = title.said
+            popup.setAccessibilityLabel(title.said)
             // The first item is what the button shows; the others are made when it opens.
             popup.addItem(withTitle: "")
             popup.menu?.delegate = self

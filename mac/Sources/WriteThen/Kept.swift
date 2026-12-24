@@ -33,6 +33,41 @@ enum Kept {
         }
     }
 
+    /// The language chosen for WriteThen, nil for the computer's. It is macOS's own setting for one application, which
+    /// System Settings shows too, so that macOS's panels are in it from the next start on.
+    static var language: String? {
+        get {
+            let own = Bundle.main.bundleIdentifier.flatMap(UserDefaults.standard.persistentDomain)
+            let first = (own?[languages] as? [String])?.first
+            return first.flatMap { code in Language.all.first { code.hasPrefix($0.code) }?.code }
+        }
+        set {
+            if let newValue {
+                UserDefaults.standard.set([newValue], forKey: languages)
+            } else {
+                UserDefaults.standard.removeObject(forKey: languages)
+            }
+            useLanguage()
+        }
+    }
+
+    private static let languages = "AppleLanguages"
+
+    /// Shows everything in the language chosen, or the first of the computer's that there is.
+    static func useLanguage() {
+        let wanted = UserDefaults.standard.stringArray(forKey: languages) ?? Locale.preferredLanguages
+        speak(Bundle.preferredLocalizations(from: Language.all.map(\.code), forPreferences: wanted).first ?? "en")
+    }
+
+    static func speak(_ code: String) {
+        let before = Language.code
+        Language.use(code)
+        // At the start there is nothing yet.
+        guard Language.code != before, NSApp.mainMenu != nil else { return }
+        MainMenu.renew()
+        Look.renew()
+    }
+
     /// Where the windows of the last hundred files were, the newest last: a file's path, and the place in AppKit's
     /// words, which also say on what screen, so that it finds one near it on another.
     private static var places: [[String]] {

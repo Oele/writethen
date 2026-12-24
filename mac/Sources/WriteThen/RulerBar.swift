@@ -20,7 +20,7 @@ final class RulerBar: NSView, NSTextFieldDelegate {
         super.init(frame: frame)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("Ruler")
+        setAccessibilityLabel("Ruler".said)
         let looks = [
             ("text.alignleft", "Align left"), ("text.justify", "Justify"), ("text.aligncenter", "Centre"),
             ("text.alignright", "Align right"),
@@ -29,23 +29,23 @@ final class RulerBar: NSView, NSTextFieldDelegate {
         alignment.trackingMode = .selectOne
         for (n, (symbol, title)) in looks.enumerated() {
             alignment.setImage(Look.icon(symbol, title), forSegment: n)
-            alignment.setToolTip(title, forSegment: n)
+            alignment.setToolTip(title.said, forSegment: n)
         }
-        alignment.setAccessibilityLabel("Alignment")
+        alignment.setAccessibilityLabel("Alignment".said)
         alignment.target = self
         alignment.action = #selector(align)
         let wells = NSStackView(views: TabShape.allCases.map { TabWell($0, scale) })
         // Classic's buttons share the lines between them.
         wells.spacing = Look.isClassic ? -1 : 2
         spacing.alignment = .right
-        spacing.toolTip = "Line spacing in points"
-        spacing.setAccessibilityLabel("Line spacing in points")
+        spacing.toolTip = "Line spacing in points".said
+        spacing.setAccessibilityLabel("Line spacing in points".said)
         spacing.target = self
         spacing.action = #selector(space)
         (spacing.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = true
-        kind.addItems(withTitles: ["Flexible", "Fixed"])
-        kind.toolTip = "Fixed spacing stays as it is; flexible spacing grows with larger type"
-        kind.setAccessibilityLabel("Kind of line spacing")
+        kind.addItems(withTitles: ["Flexible".said, "Fixed".said])
+        kind.toolTip = "Fixed spacing stays as it is; flexible spacing grows with larger type".said
+        kind.setAccessibilityLabel("Kind of line spacing".said)
         kind.target = self
         kind.action = #selector(chooseKind)
         let closer = SpacingButton(-1, "Less line spacing") { [weak self] in self?.widen(by: -1, goingOn: $0) }
@@ -88,7 +88,7 @@ final class RulerBar: NSView, NSTextFieldDelegate {
         let from: Double = Look.isClassic ? Self.edge : max(Self.edge, min(paperLeft, most))
         if start.constant != from { start.constant = from }
         alignment.selectedSegment = ruler.alignment
-        if spacing.currentEditor() == nil { spacing.doubleValue = ruler.spacing }
+        if spacing.currentEditor() == nil { spacing.stringValue = ruler.spacing.said }
         kind.selectItem(at: ruler.fixed ? 1 : 0)
     }
 
@@ -99,8 +99,7 @@ final class RulerBar: NSView, NSTextFieldDelegate {
     }
 
     @objc private func space() {
-        let points = spacing.doubleValue
-        guard points >= 1 else { return NSSound.beep() }
+        guard let points = Double(typed: spacing.stringValue), points >= 1 else { return NSSound.beep() }
         act? { $0.setSpacing(points) }
     }
 
@@ -125,6 +124,7 @@ final class SpacingButton: NSButton {
     /// `press` gets whether the button has been down since the last call.
     init(_ points: Int, _ title: String, press: @escaping (Bool) -> Void) {
         self.press = press
+        let title = title.said
         super.init(frame: .zero)
         (bezelStyle, imagePosition, toolTip) = (.texturedRounded, .imageOnly, title)
         image = Self.lines(gap: points < 0 ? 2.5 : 4)
@@ -235,11 +235,11 @@ final class TabWell: KeyView {
     init(_ shape: TabShape, _ scale: RulerScale) {
         (self.shape, self.scale) = (shape, scale)
         super.init(frame: .zero)
-        toolTip = "\(shape.title): drag it onto the ruler, or press Return"
+        toolTip = "\(shape.title): drag it onto the ruler, or press Return".said
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel(shape.title)
-        setAccessibilityHelp("Drag it onto the ruler, or press Return")
+        setAccessibilityLabel(shape.title.said)
+        setAccessibilityHelp("Drag it onto the ruler, or press Return".said)
         let side = Look.isClassic ? Classic.cell + 1 : 22
         widthAnchor.constraint(equalToConstant: side).isActive = true
         heightAnchor.constraint(equalToConstant: side).isActive = true
@@ -284,8 +284,8 @@ final class RulerHandle: KeyView {
 
     func take(_ thing: RulerScale.Thing, at place: Double, _ frame: NSRect) {
         (self.thing, self.place, self.frame) = (thing, place, frame)
-        toolTip = thing.title
-        setAccessibilityLabel(thing.title)
+        toolTip = thing.title.said
+        setAccessibilityLabel(thing.title.said)
         noteFocusRingMaskChanged()
         needsDisplay = true
     }
@@ -309,7 +309,7 @@ final class RulerHandle: KeyView {
     // In the numbers of the scale.
     override func accessibilityValue() -> Any? { scale?.inNumbers(place).map { NSNumber(value: $0) } }
     override func accessibilityValueDescription() -> String? {
-        scale?.inNumbers(place).map { String(format: "%g", $0) }
+        scale?.inNumbers(place).map(\.said)
     }
     override func accessibilityMinValue() -> Any? { NSNumber(value: 0) }
     override func accessibilityMaxValue() -> Any? { scale?.inNumbers(.infinity).map { NSNumber(value: $0) } }
@@ -368,7 +368,7 @@ final class RulerScale: NSView {
         super.init(frame: frame)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("Margins and tabs")
+        setAccessibilityLabel("Margins and tabs".said)
     }
 
     required init?(coder: NSCoder) { fatalError("made in code") }

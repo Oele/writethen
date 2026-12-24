@@ -3,6 +3,8 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         CrashTest.shared?.prepare()
+        // The self-test tells what it sees by its English names.
+        if CrashTest.shared == nil, !CommandLine.arguments.contains("--selftest") { Kept.useLanguage() }
         NSApp.mainMenu = MainMenu.shared.bar
         NSDocumentController.shared.autosavingDelay = Recovery.delay
         if !CommandLine.arguments.contains("--selftest") {

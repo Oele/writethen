@@ -36,15 +36,16 @@ extension Format {
             ("Bold", .bold), ("Italic", .italic), ("Outline", .outline), ("Shadow", .shadow), ("Condense", .condense),
             ("Extend", .extend),
         ]
+        let turned = { (name: String, on: Bool) in (on ? "\(name) on" : "\(name) off").said(as: "looks") }
         var looks = styles.filter { before.style.contains($0.1) != style.contains($0.1) }
-            .map { "\($0.0) \(style.contains($0.1) ? "on" : "off")" }
-        if before.strike != strike { looks.append("Strike Thru \(strike ? "on" : "off")") }
-        if before.underline != underline { looks.append(underline > 0 ? "Underline on" : "Underline off") }
+            .map { turned($0.0, style.contains($0.1)) }
+        if before.strike != strike { looks.append(turned("Strike Thru", strike)) }
+        if before.underline != underline { looks.append(turned("Underline", underline > 0)) }
         if before.vertical != vertical {
-            looks.append(vertical > 0 ? "Superscript" : vertical < 0 ? "Subscript" : "No superscript or subscript")
+            looks.append((vertical > 0 ? "Superscript" : vertical < 0 ? "Subscript" : "No superscript or subscript").said)
         }
         if before.font != font { looks.append(font) }
-        if before.size != size { looks.append("\(size) point") }
+        if before.size != size { looks.append("\(size) point".said) }
         return looks.isEmpty ? nil : looks.joined(separator: ", ")
     }
 }

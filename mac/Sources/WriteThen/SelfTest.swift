@@ -233,6 +233,7 @@ final class SelfTest {
         try guide(controller)
         classic(controller)
         looks(controller)
+        inDutch(controller)
         for look in [false, true] {
             Look.isClassic = look
             try withoutMouse()
@@ -1903,9 +1904,9 @@ final class SelfTest {
     }
 
     func choose(_ menu: String, _ title: String, in controller: DocumentWindowController) {
-        let items = MainMenu.shared.bar.item(withTitle: menu)?.submenu?.items ?? []
+        let items = MainMenu.shared.bar.items.first { $0.name == menu }?.submenu?.items ?? []
         items.forEach { _ = controller.validateMenuItem($0) }
-        guard let item = items.first(where: { $0.title == title }) as? CommandItem else {
+        guard let item = items.first(where: { $0.name == title }) as? CommandItem else {
             return expect(false, "\(menu) has \(title)")
         }
         controller.runCommand(item)
@@ -1922,5 +1923,6 @@ final class SelfTest {
         content.cacheDisplay(in: content.bounds, to: image)
         try? image.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent("\(name).png"))
         namesAll(in: content.window, name)
+        speaks(content, name)
     }
 }

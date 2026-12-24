@@ -47,11 +47,12 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         appearance = NSAppearance(named: .aqua)
         setAccessibilityElement(true)
         setAccessibilityRole(.textArea)
-        setAccessibilityLabel("Document")
         registerForDraggedTypes(Dragged.types)
     }
 
     required init?(coder: NSCoder) { fatalError("made in code") }
+
+    override func accessibilityLabel() -> String? { "Document".said }
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { true }
@@ -195,17 +196,19 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     /// The boxes on the bars over headers and footers, which are drawn with the text.
     private var boxes: [Spot] = []
     private var bars: [Rect] = []
+    /// The language that the boxes have their names in.
+    private var language = ""
 
     private func layBoxes() {
         let shown = controller?.shown.bars ?? []
-        if shown.map(\.rect) == bars { return }
-        bars = shown.map(\.rect)
+        if shown.map(\.rect) == bars, language == Language.code { return }
+        (bars, language) = (shown.map(\.rect), Language.code)
         boxes = shown.indices.flatMap { n in
             // They stand where the core takes their clicks (Drawing.swift).
             [("Even", 113.0), ("Odd", 171.0)].map { name, x in
                 let bar = { [weak self] in self?.controller?.shown.bars.dropFirst(n).first }
                 return Spot(
-                    .checkBox, "\(shown[n].footer ? "Footer" : "Header"): \(name)", in: self,
+                    .checkBox, shown[n].footer ? "Footer: \(name)" : "Header: \(name)", in: self,
                     at: { [weak self] in
                         guard let self, let at = bar()?.rect else { return .zero }
                         return inView(Rect(x: x, y: at.y + 3, width: 12, height: 12))
@@ -494,12 +497,12 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         guard let controller else { return false }
         switch item.action {
         case #selector(undo):
-            item.title = controller.session.undoItem
-            return item.title != "Can't Undo" && !controller.styling
+            item.name = controller.session.undoItem
+            return item.name != "Can't Undo" && !controller.styling
         case #selector(redo):
-            item.title = controller.session.redoItem
-            return item.title != "Can't Redo" && !controller.styling
-        default: return !controller.dimmed.contains(item.title)
+            item.name = controller.session.redoItem
+            return item.name != "Can't Redo" && !controller.styling
+        default: return !controller.dimmed.contains(item.name)
         }
     }
 }

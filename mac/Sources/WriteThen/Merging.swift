@@ -42,7 +42,7 @@ enum Merging {
     /// Asks for a file. (A variable for SelfTest.)
     static var choose: (_ message: String) -> URL? = { message in
         let panel = NSOpenPanel()
-        panel.message = message
+        panel.message = message.said
         return panel.runModal() == .OK ? panel.url : nil
     }
 
@@ -79,7 +79,7 @@ enum Merging {
     /// A question of ASK or SET; nil for Stop Merge. (A variable for SelfTest.)
     static var ask: (_ message: String, _ before: String) -> String? = { message, before in
         let field = Look.field(before)
-        field.setAccessibilityLabel(message)
+        field.setAccessibilityLabel(message.said)
         return Question.ask(message, ["Continue", "Stop Merge"], field: field) == 0 ? field.stringValue : nil
     }
 

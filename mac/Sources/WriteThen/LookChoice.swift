@@ -25,14 +25,14 @@ final class TitlePopUps: NSTitlebarAccessoryViewController, NSMenuDelegate {
         for (popup, title) in [(zoom, "Zoom"), (look, "Look & Feel")] {
             Look.shrink([popup])
             popup.isBordered = Look.isClassic
-            popup.toolTip = title
-            popup.setAccessibilityLabel(title)
+            popup.toolTip = title.said
+            popup.setAccessibilityLabel(title.said)
             // The first item is what the button shows; the others are made when it opens.
             popup.addItem(withTitle: "")
             popup.menu?.delegate = self
             row.addView(popup, in: .leading)
         }
-        look.item(at: 0)?.title = LookChoice.looks[Look.isClassic ? 1 : 0].name
+        look.item(at: 0)?.title = LookChoice.looks[Look.isClassic ? 1 : 0].name.said
         // AppKit takes the size it has, and puts it at the bottom of the title bar.
         view = NSView()
         view.addSubview(row)
@@ -164,10 +164,10 @@ final class LookCards: KeyView {
             picture.image = Bundle.main.url(forResource: look.picture, withExtension: "png").flatMap { NSImage(contentsOf: $0) }
             // Two pixels to the point.
             picture.image?.size = NSSize(width: 336, height: 252)
-            picture.setAccessibilityLabel("A letter in \(look.name)")
+            picture.setAccessibilityLabel("A letter in \(look.name)".said)
             let button = Look.radioButton(look.name, self, #selector(pressed))
             button.tag = n
-            button.setAccessibilityHelp(look.lines.joined(separator: " "))
+            button.setAccessibilityHelp(look.lines.map(\.said).joined(separator: " "))
             let lines = look.lines.map { Look.words($0, width: 336) }
             let card = NSStackView(views: [ClassicFrame(picture), button] + lines)
             (card.orientation, card.alignment, card.spacing) = (.vertical, .leading, 6)
@@ -192,7 +192,7 @@ final class LookCards: KeyView {
         ])
         setAccessibilityElement(true)
         setAccessibilityRole(.radioGroup)
-        setAccessibilityLabel("Look & Feel")
+        setAccessibilityLabel("Look & Feel".said)
         show()
     }
 

@@ -183,7 +183,7 @@ final class Spot: NSAccessibilityElement {
         super.init()
         setAccessibilityElement(true)
         setAccessibilityRole(role)
-        setAccessibilityLabel(name)
+        setAccessibilityLabel(name.said)
         setAccessibilityParent(view)
     }
 

@@ -155,7 +155,7 @@ final class Document: NSDocument {
         copy = UnsavedCopy.take(url)
         // One that belongs to another WriteThen is not to go when this document is saved.
         if copy != nil { UnsavedCopy.trying(url, true) } else { autosavedContentsFileURL = nil }
-        let name = copy?.about.name ?? fileURL?.lastPathComponent ?? displayName ?? "Untitled"
+        let name = copy?.about.name ?? fileURL?.lastPathComponent ?? displayName ?? "Untitled".said
         var file = copy?.about.file?.same
         // A document has one window.
         if let there = file.flatMap(NSDocumentController.shared.document(for:)), there !== self { file = nil }
@@ -186,7 +186,7 @@ final class Document: NSDocument {
 
     /// Why there is no copy.
     private var refused: CocoaError {
-        CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: session.saidOfCopy ?? "This document is too long."])
+        CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: session.saidOfCopy ?? "This document is too long.".said])
     }
 
     /// Tells what a copy does not have of the document, on its window if it is there still.
@@ -238,10 +238,10 @@ final class Document: NSDocument {
     override func prepareSavePanel(_ panel: NSSavePanel) -> Bool {
         format = .writeNow
         let types = NSPopUpButton(frame: .zero, pullsDown: false)
-        types.addItems(withTitles: Format.allCases.map(\.title))
+        types.addItems(withTitles: Format.allCases.map(\.title.said))
         (types.target, types.action) = (self, #selector(chooseFormat))
         savePanel = panel
-        let row = NSStackView(views: [NSTextField(labelWithString: "Save as type:"), types])
+        let row = NSStackView(views: [NSTextField(labelWithString: "Save as type:".said), types])
         row.edgeInsets = NSEdgeInsets(top: 10, left: 20, bottom: 10, right: 20)
         row.setFrameSize(row.fittingSize)
         panel.accessoryView = row
@@ -262,7 +262,7 @@ final class Document: NSDocument {
     ) {
         let copy = Format(rawValue: typeName).map { $0 != .writeNow } ?? false
         if copy, url.standardizedFileURL == fileURL?.standardizedFileURL {
-            let message = "That document is currently in use. Save with a different name."
+            let message = "That document is currently in use. Save with a different name.".said
             return completionHandler(CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: message]))
         }
         super.save(to: url, ofType: typeName, for: copy ? .saveToOperation : operation) { [weak self, session] error in

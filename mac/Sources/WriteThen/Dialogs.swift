@@ -10,6 +10,7 @@ final class Sheet {
 
     init(_ title: String, on window: NSWindow?, _ rows: [NSView], buttons: [String] = ["Cancel", "OK"]) {
         self.window = window
+        Dialogs.alignLabels(in: rows)
         let heading = Look.heading(title)
         let row = NSStackView()
         if Look.isClassic { row.spacing = 16 }
@@ -32,7 +33,7 @@ final class Sheet {
         let content = Look.isClassic ? ClassicFrame(stack, window == nil ? [1, 2, 2] : [0, 4, 2]) : stack
         if Look.isClassic { panel.appearance = NSAppearance(named: .aqua) }
         // Nobody sees it, but a screen reader says it.
-        panel.title = title
+        panel.title = title.said
         panel.autorecalculatesKeyViewLoop = true
         panel.contentView = content
         panel.setContentSize(content.fittingSize)
@@ -98,8 +99,8 @@ enum Question {
 
     private static func alert(_ text: String, _ buttons: [String]) -> NSAlert {
         let alert = NSAlert()
-        alert.messageText = text
-        for title in buttons { alert.addButton(withTitle: title) }
+        alert.messageText = text.said
+        for title in buttons { alert.addButton(withTitle: title.said) }
         return alert
     }
 }
@@ -120,16 +121,42 @@ enum Dialogs {
         field.integerValue = value
         field.alignment = .right
         field.widthAnchor.constraint(equalToConstant: 60).isActive = true
-        let name = Look.label(label)
-        name.widthAnchor.constraint(equalToConstant: Look.isClassic ? 170 : 160).isActive = true
-        name.alignment = .right
-        field.setAccessibilityLabel(label.withoutColon)
-        return (NSStackView(views: [name, field]), field)
+        return (labelled(label, field), field)
+    }
+
+    /// What stands before a control, with a room of its own that the longest of a dialog says the width of.
+    private final class RowLabel: NSView {
+        let label: NSTextField
+        let least: Double
+
+        init(_ text: String, least: Double) {
+            (label, self.least) = (Look.label(text), least)
+            super.init(frame: .zero)
+            label.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(label)
+            NSLayoutConstraint.activate([
+                label.trailingAnchor.constraint(equalTo: trailingAnchor), label.topAnchor.constraint(equalTo: topAnchor),
+                label.bottomAnchor.constraint(equalTo: bottomAnchor),
+            ])
+        }
+
+        required init?(coder: NSCoder) { fatalError("made in code") }
+    }
+
+    fileprivate static func alignLabels(in rows: [NSView]) {
+        var labels: [RowLabel] = []
+        func look(in view: NSView) {
+            if let label = view as? RowLabel { labels.append(label) }
+            view.subviews.forEach(look)
+        }
+        rows.forEach(look)
+        let wide = labels.map { max($0.least, $0.label.intrinsicContentSize.width.rounded(.up)) }.max() ?? 0
+        for label in labels { label.widthAnchor.constraint(equalToConstant: wide).isActive = true }
     }
 
     private static func choices(_ names: [String]) -> NSPopUpButton {
         let choice = Look.popUp()
-        choice.addItems(withTitles: names)
+        choice.addItems(withTitles: names.map(\.said))
         return choice
     }
 
@@ -187,8 +214,8 @@ enum Dialogs {
     static func date(_ controller: DocumentWindowController) {
         guard let window = controller.window else { return }
         let (what, how) = (choices(["Date", "Time"]), choices(["Fixed Text", "Updating Marker"]))
-        what.setAccessibilityLabel("What to insert")
-        how.setAccessibilityLabel("As")
+        what.setAccessibilityLabel("What to insert".said)
+        how.setAccessibilityLabel("As".said)
         Sheet("Insert Date/Time", on: window, [what, how]).run {
             guard $0 == 1 else { return }
             controller.act { $0.insertDate(time: what.indexOfSelectedItem == 1, updating: how.indexOfSelectedItem == 1) }
@@ -208,7 +235,8 @@ enum Dialogs {
         let count = controller.session.count
         let rows: [(String, String)] = [
             ("Words:", "\(count.words)"), ("Characters:", "\(count.characters)"), ("Paragraphs:", "\(count.paragraphs)"),
-            ("Characters per word:", count.characters_per_word), ("Words per paragraph:", count.words_per_paragraph),
+            ("Characters per word:", count.characters_per_word.numberSaid.said),
+            ("Words per paragraph:", count.words_per_paragraph.numberSaid.said),
         ]
         let grid = NSGridView(views: rows.map { [Look.label($0.0), Look.label($0.1)] })
         grid.column(at: 0).xPlacement = .trailing
@@ -257,11 +285,8 @@ enum Dialogs {
     }
 
     private static func labelled(_ label: String, _ view: NSView, _ width: Double = 160) -> NSStackView {
-        let name = Look.label(label)
-        name.alignment = .right
-        name.widthAnchor.constraint(equalToConstant: width + (Look.isClassic ? 10 : 0)).isActive = true
-        view.setAccessibilityLabel(label.withoutColon)
-        return NSStackView(views: [name, view])
+        view.setAccessibilityLabel(label.said.withoutColon)
+        return NSStackView(views: [RowLabel(label, least: width + (Look.isClassic ? 10 : 0)), view])
     }
 
     /// Format ▸ Insert Horizontal Line…: its Line and Fill pop-ups, and how it will look.
@@ -290,7 +315,7 @@ enum Dialogs {
         let view = NSImageView()
         view.widthAnchor.constraint(equalToConstant: 300).isActive = true
         view.heightAnchor.constraint(equalToConstant: 30).isActive = true
-        view.setAccessibilityLabel("The line as it will look")
+        view.setAccessibilityLabel("The line as it will look".said)
         let show = { view.image = picture(lines.indexOfSelectedItem, fills.indexOfSelectedItem, 290) }
         show()
         let watcher = ActionWatcher(show)
@@ -315,10 +340,14 @@ enum Dialogs {
         pointer.selectItem(at: Kept.thickPointer ? 1 : 0)
         let looks = choices(["Modern", "Classic"])
         looks.selectItem(at: Kept.classic ? 1 : 0)
+        let languages = Language.all
+        let language = choices(["As the computer has it"] + languages.map(\.name))
+        let spoken = Kept.language.flatMap { code in languages.firstIndex { $0.code == code } }.map { $0 + 1 } ?? 0
+        language.selectItem(at: spoken)
         let keeps = check("Keep changes by hand when a style is edited", !now.dropsChanges)
         let fonts = check("Actual fonts in the Font menu", Kept.actualFonts)
         let rows: [NSView] = [
-            labelled("Quotation marks:", marks), labelled("Ruler increments:", increments), labelled("Look & Feel:", looks),
+            labelled("Language:", language), labelled("Quotation marks:", marks), labelled("Ruler increments:", increments), labelled("Look & Feel:", looks),
             labelled("Text pointer:", pointer), keeps, fonts,
         ]
         Sheet("WriteThen Preferences", on: window, rows).run {
@@ -329,7 +358,11 @@ enum Dialogs {
                 straightQuotes: marks.indexOfSelectedItem == 1, centimetres: increments.indexOfSelectedItem == 1,
                 dropsChanges: keeps.state == .off)
             // After the sheet: it changes the window that the sheet is on.
-            RunLoop.main.perform { Kept.classic = looks.indexOfSelectedItem == 1 }
+            RunLoop.main.perform {
+                Kept.classic = looks.indexOfSelectedItem == 1
+                let chosen = language.indexOfSelectedItem
+                if chosen != spoken { Kept.language = chosen == 0 ? nil : languages[chosen - 1].code }
+            }
         }
     }
 
@@ -345,6 +378,24 @@ enum Dialogs {
         return box
     }
 
+    /// Numbers in the language's form. A point that is typed is its comma too.
+    private final class Decimals: NumberFormatter, @unchecked Sendable {
+        override init() {
+            super.init()
+            locale = Language.locale
+        }
+
+        required init?(coder: NSCoder) { fatalError("made in code") }
+
+        override func getObjectValue(
+            _ value: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for text: String,
+            errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?
+        ) -> Bool {
+            let own = decimalSeparator == "," ? text.replacingOccurrences(of: ".", with: ",") : text
+            return super.getObjectValue(value, for: own, errorDescription: errorDescription)
+        }
+    }
+
     /// A length in the ruler's unit, `unit` points long. One left as it was stays exact.
     private final class Length {
         let field = Look.field()
@@ -353,7 +404,7 @@ enum Dialogs {
 
         init(_ points: Double, _ unit: Double) {
             (before, self.unit) = (points, unit)
-            let format = NumberFormatter()
+            let format = Decimals()
             (format.minimumFractionDigits, format.maximumFractionDigits) = (0, 2)
             (format.minimum, format.maximum) = (0, 50)
             format.numberStyle = .decimal
@@ -379,7 +430,7 @@ enum Dialogs {
         var papers = Self.papers
         if !papers.contains(where: { $0.width == upright[0] && $0.height == upright[1] }) {
             let size = upright.map { String(format: "%.2f", centimetres ? $0 / 72 * 2.54 : $0 / 72) }
-            papers.append(("\(size[0]) × \(size[1]) \(unit)", upright[0], upright[1]))
+            papers.append(("\(size[0]) × \(size[1]) \(unit)".said(as: "paper"), upright[0], upright[1]))
         }
         let paper = choices(papers.map(\.name))
         paper.selectItem(at: papers.firstIndex { $0.width == upright[0] && $0.height == upright[1] } ?? 0)
@@ -451,7 +502,7 @@ enum Dialogs {
     static func importStyles(_ controller: DocumentWindowController) {
         guard let window = controller.window else { return }
         let panel = NSOpenPanel()
-        panel.prompt = "Import"
+        panel.prompt = "Import".said
         panel.beginSheetModal(for: window) {
             guard $0 == .OK, let url = panel.url else { return }
             var done = false
@@ -516,7 +567,7 @@ final class TableFormats: KeyView {
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.radioGroup)
-        setAccessibilityLabel("Format")
+        setAccessibilityLabel("Format".said)
         widthAnchor.constraint(equalToConstant: 4 * 72 - 8).isActive = true
         heightAnchor.constraint(equalToConstant: 2 * 54 - 8).isActive = true
     }
@@ -618,7 +669,7 @@ final class Swatches: KeyView {
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.radioGroup)
-        setAccessibilityLabel("Colors")
+        setAccessibilityLabel("Colors".said)
         widthAnchor.constraint(equalToConstant: Self.width).isActive = true
         heightAnchor.constraint(equalToConstant: Self.side * rows + 62).isActive = true
         addTrackingArea(
@@ -729,11 +780,11 @@ final class MergeRange: NSStackView, NSTextFieldDelegate {
             field.delegate = self
             field.alignment = .right
             field.widthAnchor.constraint(equalToConstant: 60).isActive = true
-            field.setAccessibilityLabel(name)
+            field.setAccessibilityLabel(name.said)
         }
         setAccessibilityElement(true)
         setAccessibilityRole(.radioGroup)
-        setAccessibilityLabel("Range of records to merge")
+        setAccessibilityLabel("Range of records to merge".said)
         let row = NSStackView(views: [some, from, Look.label("To"), to])
         orientation = .vertical
         alignment = .leading

@@ -343,7 +343,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         show(next, page.onPaper(spot), at: spot)
         // From the document's start it still shows that, if the insertion point does too.
         if seen.minY <= 0, active.map({ page.inView($0).maxY < seen.height }) ?? true { scroll(to: 0) }
-        Voice.say(next.title, in: window)
+        Voice.say(next.name.said, in: window)
     }
 
     /// By a hand: `times` as large, and what is under the pointer stays there.
@@ -509,7 +509,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     func chooseInsertion() {
         guard let window else { return }
         let panel = NSOpenPanel()
-        panel.prompt = "Insert"
+        panel.prompt = "Insert".said
         panel.beginSheetModal(for: window) { [weak self] in
             guard $0 == .OK, let url = panel.url else { return }
             self?.insert(url)
@@ -536,7 +536,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
 
     @objc func runCommand(_ sender: NSMenuItem) { saying { (sender as? CommandItem)?.command(self) } }
 
-    /// The titles of the menu items that are dimmed as things are, kept until something changes: every
+    /// The names of the menu items that are dimmed as things are, kept until something changes: every
     /// item asks whenever a menu opens.
     var dimmed: Set<String> {
         let now = dimmedNow ?? session.dimmed
@@ -548,7 +548,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         guard let item = item as? CommandItem else { return true }
         let state = item.state(for: self)
         item.state = state.checked ? .on : .off
-        if let title = state.title { item.title = title }
-        return state.enabled && !dimmed.contains(item.title) && (!styling || item.definesStyles)
+        if let title = state.title { item.name = title }
+        return state.enabled && !dimmed.contains(item.name) && (!styling || item.definesStyles)
     }
 }

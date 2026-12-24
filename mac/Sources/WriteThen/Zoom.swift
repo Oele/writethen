@@ -11,7 +11,8 @@ enum Zoom: Equatable {
     static let sizes = [50, 75, 100, 125, 150, 200, 300, 400]
     static let (least, most, narrowest) = (50, 400, 25)
 
-    var title: String {
+    /// In English.
+    var name: String {
         switch self {
         case .percent(let n): return "\(n)%"
         case .fitWidth: return "Fit Width"

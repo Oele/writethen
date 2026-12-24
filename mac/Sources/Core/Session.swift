@@ -376,14 +376,14 @@ public final class Session {
     /// time; of the steps only the last one stays then.
     public func setHabits(ofToday today: Bool) { wt_set_habits(session, today) }
 
-    /// "Undo Typing" or "Can't Undo"; in WriteNow's habits "Redo Typing" after it was undone.
+    /// "Undo Typing" or "Can't Undo", in English; in WriteNow's habits "Redo Typing" after it was undone.
     public var undoItem: String { taken(wt_undo_item(session)) ?? "Can't Undo" }
     /// "Redo Typing", or "Can't Redo", as always in WriteNow's habits.
     public var redoItem: String { taken(wt_redo_item(session)) ?? "Can't Redo" }
     public func undo() { wt_undo(session) }
     public func redo() { wt_redo(session) }
 
-    /// The titles of the menu items that are dimmed as things are (spec/menus.md, "Dimmed items").
+    /// The menu items that are dimmed as things are (spec/menus.md, "Dimmed items"), by their English names.
     public var dimmed: Set<String> { decoded(wt_dimmed_json(session)) }
 
     /// A picture by the number a piece has for it; nil for one the core cannot draw.

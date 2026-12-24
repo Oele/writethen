@@ -1,0 +1,7 @@
+/* What Finder and macOS's panels say of WriteThen; its own texts are in i18n/nl.json. */
+"WriteNow 4 document" = "WriteNow 4-document";
+"WriteNow 2.2 document" = "WriteNow 2.2-document";
+"MacWrite document" = "MacWrite-document";
+"RTF document" = "RTF-document";
+"Text, MacWrite or old WriteNow document" = "Tekst, MacWrite- of oud WriteNow-document";
+NSHumanReadableCopyright = "Apache-licentie 2.0. Geen band met de makers van WriteNow.";

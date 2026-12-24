@@ -17,17 +17,20 @@ class ToolPanel: NSObject, NSWindowDelegate {
     }
 
     let panel: NSPanel
+    /// In English: by this macOS keeps where it was.
+    var name: String { didSet { panel.title = name.said } }
 
     /// The front document's window; AppKit's main window is never one of the panels.
     var front: DocumentWindowController? { DocumentWindowController.front }
 
     /// With a `size` it can be made larger and smaller; otherwise it is as large as its content.
-    init(_ title: String, _ content: NSView, closable: Bool = true, size: NSSize? = nil) {
+    init(_ name: String, _ content: NSView, closable: Bool = true, size: NSSize? = nil) {
+        self.name = name
         var style: NSWindow.StyleMask = closable ? [.titled, .closable, .utilityWindow] : [.titled, .utilityWindow]
         if size != nil { style.insert(.resizable) }
         panel = Window(contentRect: .zero, styleMask: style, backing: .buffered, defer: true)
         super.init()
-        panel.title = title
+        panel.title = name.said
         panel.isFloatingPanel = true
         panel.becomesKeyOnlyIfNeeded = true
         panel.isReleasedWhenClosed = false
@@ -35,7 +38,7 @@ class ToolPanel: NSObject, NSWindowDelegate {
         panel.autorecalculatesKeyViewLoop = true
         Look.put(content, in: panel)
         Look.fit(panel, to: size ?? content.fittingSize)
-        panel.setFrameAutosaveName(title)
+        panel.setFrameAutosaveName(name)
     }
 
     /// Goes, for another in its place; where its top left corner was, if it was open.
@@ -56,7 +59,7 @@ class ToolPanel: NSObject, NSWindowDelegate {
     var isOpen: Bool { panel.isVisible }
 
     func open() {
-        if !panel.setFrameUsingName(panel.title), let window = front?.window { place(at: window.frame) }
+        if !panel.setFrameUsingName(name), let window = front?.window { place(at: window.frame) }
         panel.orderFront(nil)
     }
 
@@ -121,9 +124,17 @@ private func label(_ text: String, width: Double? = nil) -> NSTextField {
     let label = Look.label(text)
     if let width {
         label.alignment = .right
-        label.widthAnchor.constraint(equalToConstant: width).isActive = true
+        Look.align([label], least: width)
     }
     return label
+}
+
+/// Labels as wide as each other.
+private func labels(_ texts: [String], least: Double) -> [NSTextField] {
+    let labels = texts.map { Look.label($0) }
+    for label in labels { label.alignment = .right }
+    Look.align(labels, least: least)
+    return labels
 }
 
 // MARK: Find/Replace
@@ -161,11 +172,11 @@ final class FindPanel: ToolPanel {
         let titles = ["Find", "Replace", "Replace, then Find", "Replace All"]
         let buttons = titles.map { Look.button($0) }
         for field in [text, replacement] { field.widthAnchor.constraint(equalToConstant: 330).isActive = true }
-        text.setAccessibilityLabel("Find text")
-        replacement.setAccessibilityLabel("Replace with")
+        text.setAccessibilityLabel("Find text".said)
+        replacement.setAccessibilityLabel("Replace with".said)
+        let names = labels(["Find text:", "Replace with:"], least: Look.isClassic ? 100 : 90)
         let rows = [
-            stack([label("Find text:", width: Look.isClassic ? 100 : 90), text], across: true),
-            stack([label("Replace with:", width: Look.isClassic ? 100 : 90), replacement], across: true),
+            stack([names[0], text], across: true), stack([names[1], replacement], across: true),
             stack(boxes, across: true, spacing: 14), stack(buttons, across: true),
         ]
         super.init("Find/Replace", framed(stack(rows, spacing: 12)))
@@ -244,7 +255,7 @@ final class SpellingPanel: ToolPanel {
         guesses.widthAnchor.constraint(equalToConstant: 190).isActive = true
         guesses.heightAnchor.constraint(equalToConstant: 170).isActive = true
         let left = stack(buttons + [loading, removing])
-        for button in buttons + [loading, removing] { button.widthAnchor.constraint(equalToConstant: 90).isActive = true }
+        Look.align(buttons + [loading, removing], least: 90)
         let columns = stack([left, guesses], across: true, spacing: 14)
         columns.alignment = .top
         super.init("Check Spelling", framed(stack([columns, message, after], spacing: 10)))
@@ -292,7 +303,7 @@ final class SpellingPanel: ToolPanel {
 
     @objc private func chooseWords() {
         let open = NSOpenPanel()
-        open.prompt = "Load"
+        open.prompt = "Load".said
         open.beginSheetModal(for: panel) { [weak self] answer in
             guard answer == .OK, let url = open.url else { return }
             // Once this sheet is gone: there may be an alert.
@@ -303,7 +314,7 @@ final class SpellingPanel: ToolPanel {
     func loadWords(_ url: URL) {
         changeWords {
             let count = try WordLists.load(url)
-            return "\(url.lastPathComponent): \(count.formatted()) words beside the English ones."
+            return "\(url.lastPathComponent): \(count.formatted(.number.locale(Language.locale))) words beside the English ones.".said
         }
     }
 
@@ -311,7 +322,7 @@ final class SpellingPanel: ToolPanel {
         let name = WordLists.name ?? ""
         changeWords {
             try WordLists.removeOwn()
-            return "\(name) is not used any more."
+            return "\(name) is not used any more.".said
         }
     }
 
@@ -334,11 +345,11 @@ final class SpellingPanel: ToolPanel {
         guard let state = front?.session.spellingState else { return }
         after.state = state.check_after_replace ? .on : .off
         (removing.isHidden, removing.toolTip) = (WordLists.name == nil, WordLists.name)
-        message.stringValue = state.message ?? ""
+        message.stringValue = (state.message ?? "").said
         guesses.views.forEach { $0.removeFromSuperview() }
         for (n, guess) in state.guesses.enumerated() {
-            let button = Look.button(guess, self, #selector(use))
-            (button.tag, button.isEnabled) = (n, n >= state.dimmed)
+            let button = Look.button("", self, #selector(use))
+            (button.title, button.tag, button.isEnabled) = (guess, n, n >= state.dimmed)
             guesses.addView(button, in: .top)
         }
     }
@@ -363,11 +374,12 @@ final class MergeHelper: ToolPanel {
     private weak var letter: DocumentWindowController?
 
     init() {
-        for popup in [command, field] { popup.widthAnchor.constraint(equalToConstant: 160).isActive = true }
-        command.setAccessibilityLabel("Insert Command")
-        field.setAccessibilityLabel("Insert Fieldname")
+        command.addItems(withTitles: ["Insert Command".said] + Self.commands.map(\.0))
+        field.addItem(withTitle: "Insert Fieldname".said)
+        Look.align([command, field], least: 160)
+        command.setAccessibilityLabel("Insert Command".said)
+        field.setAccessibilityLabel("Insert Fieldname".said)
         super.init("Merge Helper", framed(stack([command, field], across: true, spacing: 12)))
-        command.addItems(withTitles: ["Insert Command"] + Self.commands.map(\.0))
         for popup in [command, field] { (popup.target, popup.action) = (self, #selector(choose)) }
         fill()
     }
@@ -379,7 +391,7 @@ final class MergeHelper: ToolPanel {
 
     private func fill() {
         field.removeAllItems()
-        field.addItem(withTitle: "Insert Fieldname")
+        field.addItem(withTitle: "Insert Fieldname".said)
         // One by one: two fields of the same name are two items.
         for name in names ?? [] { field.menu?.addItem(withTitle: name, action: nil, keyEquivalent: "") }
         field.isEnabled = names?.isEmpty == false
@@ -417,7 +429,7 @@ final class MergeHelper: ToolPanel {
     /// Also for the self-test.
     func insert(command index: Int) {
         guard let text = Self.commands[index].1 else { return chooseData() }
-        front?.act { $0.insertMergeText(text) }
+        front?.act { $0.insertMergeText(text.said) }
     }
 
     func insert(field index: Int) {
@@ -435,7 +447,7 @@ final class StylePanel: ToolPanel {
         "Font", "Size", "Style", "Color", "Super/Sub", "Left Margin", "First Line Indent", "Right Margin", "Alignment",
         "Line Spacing", "Tabs",
     ]
-    private let name = Look.field()
+    private let nameField = Look.field()
     private let (key, next, base) = (Look.popUp(), Look.popUp(), Look.popUp())
     private var boxes: [NSButton] = []
     private let definition = Look.words("", width: 320)
@@ -455,8 +467,8 @@ final class StylePanel: ToolPanel {
             (popup.target, popup.action) = (self, #selector(choose))
             popup.widthAnchor.constraint(equalToConstant: 200).isActive = true
         }
-        name.delegate = self
-        name.widthAnchor.constraint(equalToConstant: 200).isActive = true
+        nameField.delegate = self
+        nameField.widthAnchor.constraint(equalToConstant: 200).isActive = true
         definition.font = Look.now.smallFont
         definition.widthAnchor.constraint(equalToConstant: 320).isActive = true
         boxes = Self.affects.enumerated().map { n, title in
@@ -469,8 +481,8 @@ final class StylePanel: ToolPanel {
         column.width = 300
         list.addTableColumn(column)
         list.headerView = nil
-        list.setAccessibilityLabel("Styles")
-        definition.setAccessibilityLabel("Definition")
+        list.setAccessibilityLabel("Styles".said)
+        definition.setAccessibilityLabel("Definition".said)
         (list.dataSource, list.delegate) = (self, self)
         (list.target, list.doubleAction) = (self, #selector(edit))
         if Look.isClassic { (list.style, list.rowHeight, list.focusRingType) = (.plain, 18, .none) }
@@ -499,27 +511,29 @@ final class StylePanel: ToolPanel {
         open()
         if styles.dialog?.fixed == false {
             panel.makeKeyAndOrderFront(nil)
-            panel.makeFirstResponder(name)
-            name.selectText(nil)
+            panel.makeFirstResponder(nameField)
+            nameField.selectText(nil)
         }
     }
 
     private func layOut(_ styles: Styles) {
-        let line = { (title: String, view: NSView) in
-            view.setAccessibilityLabel(title.withoutColon)
-            return stack([label(title, width: Look.isClassic ? 150 : 130), view], across: true)
+        let texts = ["Name:", "⌘ Key:", "Next paragraph use:", "Base this style on:"]
+        let names = labels(texts, least: Look.isClassic ? 150 : 130)
+        let line = { (n: Int, view: NSView) in
+            view.setAccessibilityLabel(texts[n].said.withoutColon)
+            return stack([names[n], view], across: true)
         }
         var views: [NSView] = []
         var buttons = [Look.button("Cancel", self, #selector(press))]
         buttons[0].keyEquivalent = "\u{1b}"
         if let dialog = styles.dialog {
-            panel.title =
+            name =
                 dialog.marker ? "Footnote Style" : dialog.kind == .paragraph ? "Paragraph Style" : "Character Style"
-            views = [line("Name:", name)]
+            views = [line(0, nameField)]
             if !dialog.marker {
-                views.append(line("⌘ Key:", key))
-                if dialog.kind == .paragraph { views.append(line("Next paragraph use:", next)) }
-                views.append(line("Base this style on:", base))
+                views.append(line(1, key))
+                if dialog.kind == .paragraph { views.append(line(2, next)) }
+                views.append(line(3, base))
             }
             if let affects = dialog.affects {
                 let shown = Array(boxes.prefix(affects.count))
@@ -533,7 +547,7 @@ final class StylePanel: ToolPanel {
             views.append(definition)
             buttons.append(Look.button("OK", self, #selector(press)))
         } else {
-            panel.title = "Edit/Delete Style"
+            name = "Edit/Delete Style"
             let scroll = NSScrollView()
             scroll.documentView = list
             scroll.hasVerticalScroller = true
@@ -553,21 +567,21 @@ final class StylePanel: ToolPanel {
     }
 
     private func fill(_ dialog: Styles.Dialog, _ styles: Styles) {
-        if name.stringValue != dialog.name { name.stringValue = dialog.name }
-        name.isEnabled = !dialog.fixed
+        if nameField.stringValue != dialog.name { nameField.stringValue = dialog.name }
+        nameField.isEnabled = !dialog.fixed
         ok?.isEnabled = !dialog.name.isEmpty
         let same = dialog.kind == .paragraph ? styles.paragraph : styles.character.filter { $0.number != 0 }
         let listed: [(String, Int)?] = [nil] + same.map { (String(repeating: "    ", count: $0.depth ?? 0) + $0.name, $0.number) }
         let keys = front?.session.styleKeys ?? []
-        fill(key, keys.map { $0.map { ($0.label, $0.key) } }, dialog.key)
+        fill(key, keys.map { $0.map { ($0.key == 0 ? "None".said : $0.label, $0.key) } }, dialog.key)
         key.autoenablesItems = false
         for (item, key) in zip(key.itemArray, keys) { item.isEnabled = key?.taken != true }
-        fill(next, [("This Style", 0)] + listed, dialog.next)
+        fill(next, [("This Style".said, 0)] + listed, dialog.next)
         next.autoenablesItems = false
         next.itemArray.first { $0.tag == dialog.number && dialog.editing }?.isEnabled = false
         // Not itself or a style based on it. Body Style has none.
         base.isEnabled = dialog.number != 1
-        fill(base, [("None", 0)] + listed.filter { $0.map { dialog.bases.contains($0.1) } ?? true }, dialog.based_on)
+        fill(base, [("None".said, 0)] + listed.filter { $0.map { dialog.bases.contains($0.1) } ?? true }, dialog.based_on)
         for (box, on) in zip(boxes, dialog.affects ?? []) { box.state = on ? .on : .off }
         definition.stringValue = words(dialog.definition)
     }
@@ -631,15 +645,17 @@ final class StylePanel: ToolPanel {
 
 extension StylePanel: NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     func controlTextDidChange(_ notification: Notification) {
-        front?.session.nameStyle(name.stringValue)
-        ok?.isEnabled = !name.stringValue.isEmpty
+        front?.session.nameStyle(nameField.stringValue)
+        ok?.isEnabled = !nameField.stringValue.isEmpty
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 
     func tableView(_ tableView: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
         guard let style = rows[row] else { return Look.line(dotted: true) }
-        return label(String(repeating: "    ", count: style.depth) + style.name)
+        let row = label("")
+        row.stringValue = String(repeating: "    ", count: style.depth) + style.name
+        return row
     }
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
@@ -691,9 +707,7 @@ final class TablePalette: ToolPanel {
         )
         join = buttons[6]
         Look.shrink(buttons + [fill, borders])
-        for button in buttons + [fill, borders] {
-            button.widthAnchor.constraint(equalToConstant: Look.isClassic ? 190 : 150).isActive = true
-        }
+        Look.align(buttons + [fill, borders], least: Look.isClassic ? 190 : 150)
         super.init("Table", framed(stack(buttons + [fill, borders], spacing: 6), by: 10), closable: false)
         for button in buttons + [fill, borders] { button.target = self }
         panel.setFrameAutosaveName("")

@@ -29,7 +29,7 @@ final class Guide: NSObject, WKNavigationDelegate {
         let window = NSWindow(
             contentRect: page.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered,
             defer: true)
-        window.title = "WriteThen Guide"
+        window.title = "WriteThen Guide".said
         window.contentView = page
         window.isReleasedWhenClosed = false
         window.isRestorable = false

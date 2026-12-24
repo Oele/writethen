@@ -29,7 +29,7 @@ enum WordLists {
         let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .macOSRoman) ?? ""
         let count = Words.count(text)
         guard count > 0 else {
-            let told = "“\(url.lastPathComponent)” is not a list of words, with one word on each line."
+            let told = "“\(url.lastPathComponent)” is not a list of words, with one word on each line.".said
             throw CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: told])
         }
         try FileManager.default.createDirectory(at: own.deletingLastPathComponent(), withIntermediateDirectories: true)

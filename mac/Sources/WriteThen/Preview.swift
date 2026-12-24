@@ -50,7 +50,6 @@ final class Preview: NSWindowController, NSWindowDelegate {
             contentRect: NSRect(x: 0, y: 0, width: 760, height: 640), styleMask: [.titled, .closable, .resizable],
             backing: .buffered, defer: false)
         super.init(window: window)
-        window.title = "Print Preview: \(controller.window?.title ?? "")"
         window.delegate = self
         window.minSize = NSSize(width: 620, height: 320)
         window.center()
@@ -61,11 +60,12 @@ final class Preview: NSWindowController, NSWindowDelegate {
     }
 
     private func layOut(_ window: NSWindow) {
+        window.title = "Print Preview: \(controller.window?.title ?? "")".said
         (views.target, views.action) = (self, #selector(look))
         (facing.target, facing.action) = (self, #selector(look))
         (tools.target, tools.action) = (self, #selector(take))
-        views.setAccessibilityLabel("Views")
-        tools.setAccessibilityLabel("Tools")
+        views.setAccessibilityLabel("Views".said)
+        tools.setAccessibilityLabel("Tools".said)
         let print = Look.button("Print…", self, #selector(printIt))
         let done = Look.button("Done", self, #selector(finish))
         done.keyEquivalent = "\r"
@@ -104,7 +104,7 @@ final class Preview: NSWindowController, NSWindowDelegate {
         let (small, spreads) = (sheets.whole == nil, sheets.facing)
         let set = { (control: NSSegmentedControl, n: Int, symbol: String, title: String) in
             control.setImage(Look.icon(symbol, title), forSegment: n)
-            control.setToolTip(title, forSegment: n)
+            control.setToolTip(title.said, forSegment: n)
         }
         set(views, 0, spreads ? "book" : "rectangle.portrait", spreads ? "One Spread" : "One Page")
         set(views, 1, spreads ? "rectangle.split.2x2" : "rectangle.split.2x1", spreads ? "Two Spreads" : "Two Pages")
@@ -193,11 +193,11 @@ final class PreviewSheets: NSView {
         appearance = NSAppearance(named: .aqua)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
-        setAccessibilityLabel("Pages")
     }
 
     required init?(coder: NSCoder) { fatalError("made in code") }
 
+    override func accessibilityLabel() -> String? { "Pages".said }
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
 
@@ -208,7 +208,8 @@ final class PreviewSheets: NSView {
         let pages = whole.map { [$0] } ?? shown?.pages.map { $0.page } ?? []
         guard let from = pages.first, let to = pages.last else { return "" }
         let (a, b) = (printed.pages[from].number, printed.pages[to].number)
-        return (a == b ? "Page \(a)" : "Pages \(a)–\(b)") + " of \(printed.pages.count)"
+        let count = printed.pages.count
+        return (a == b ? "Page \(a) of \(count)" : "Pages \(a)–\(b) of \(count)").said
     }
 
     /// Follows the window as it is scrolled.

@@ -1,6 +1,32 @@
 import AppKit
 import Core
 
+/// What a menu or an item is called in English, by which the core and WriteThen know it; it shows in the language
+/// chosen.
+extension NSMenuItem {
+    var name: String {
+        get { identifier?.rawValue ?? title }
+        set {
+            if newValue == identifier?.rawValue { return }
+            (identifier, title) = (NSUserInterfaceItemIdentifier(newValue), newValue.said)
+        }
+    }
+
+    convenience init(name: String, _ action: Selector? = nil, _ key: String = "") {
+        self.init(title: "", action: action, keyEquivalent: key)
+        self.name = name
+    }
+}
+
+extension NSMenu {
+    convenience init(name: String) {
+        self.init(title: name.said)
+        identifier = NSUserInterfaceItemIdentifier(name)
+    }
+
+    var name: String { identifier?.rawValue ?? title }
+}
+
 /// A menu item that may have another key in each look: in Classic it is WriteNow's.
 class KeyedItem: NSMenuItem {
     /// A letter or sign, with Command; `shift` with Shift as well.
@@ -12,9 +38,11 @@ class KeyedItem: NSMenuItem {
     private let keys: (classic: Key, modern: Key)
     var key: Key { Look.isClassic ? keys.classic : keys.modern }
 
-    init(_ title: String, _ action: Selector, _ classic: Key, modern: Key?) {
+    /// What is `shown` is no name of WriteThen's: a font's, or a style's.
+    init(_ name: String, shown: String? = nil, _ action: Selector, _ classic: Key, modern: Key?) {
         keys = (classic, modern ?? classic)
-        super.init(title: title, action: action, keyEquivalent: "")
+        super.init(title: shown ?? "", action: action, keyEquivalent: "")
+        if shown == nil { self.name = name }
         takeKey()
     }
 
@@ -32,6 +60,7 @@ final class CommandItem: KeyedItem {
     struct State {
         var enabled = true
         var checked = false
+        /// In English.
         var title: String?
     }
 
@@ -39,14 +68,15 @@ final class CommandItem: KeyedItem {
     private let look: (DocumentWindowController) -> State
 
     /// `key` is a letter or sign, with Command; `shift` with Shift as well. `modern` is its key in Modern, where that
-    /// is another one.
+    /// is another one. What is `shown` is no name of WriteThen's: a font's, or a style's.
     init(
-        _ title: String, _ key: String = "", shift: Bool = false, modern: Key? = nil,
+        _ name: String = "", _ key: String = "", shift: Bool = false, modern: Key? = nil, shown: String? = nil,
         state: @escaping (DocumentWindowController) -> State = { _ in State() },
         command: @escaping (DocumentWindowController) -> Void
     ) {
         (self.command, look) = (command, state)
-        super.init(title, #selector(DocumentWindowController.runCommand), Key(sign: key, shift: shift), modern: modern)
+        super.init(
+            name, shown: shown, #selector(DocumentWindowController.runCommand), Key(sign: key, shift: shift), modern: modern)
     }
 
     required init(coder: NSCoder) { fatalError("made in code") }
@@ -57,7 +87,7 @@ final class CommandItem: KeyedItem {
     var definesStyles: Bool {
         var top = menu
         while let above = top?.supermenu, above.supermenu != nil { top = above }
-        return ["Font", "Size", "Style"].contains(top?.title)
+        return ["Font", "Size", "Style"].contains(top?.name)
     }
 }
 
@@ -66,7 +96,13 @@ final class CommandItem: KeyedItem {
 /// In Classic Superscript has Command-H and Merge Helper Command-M, as in WriteNow, so Hide and Minimize have
 /// no keys there. In Modern they have, and so has Save As…, unless a style of the document has that key.
 final class MainMenu: NSObject, NSMenuDelegate {
-    static let shared = MainMenu()
+    private(set) static var shared = MainMenu()
+
+    /// Another menu bar in the place of this one, when the language has been changed.
+    static func renew() {
+        shared = MainMenu()
+        NSApp.mainMenu = shared.bar
+    }
 
     /// In Modern ⌘. is Superscript, but where there is something to cancel it does that, as anywhere on the Mac.
     private final class Bar: NSMenu {
@@ -86,10 +122,10 @@ final class MainMenu: NSObject, NSMenuDelegate {
     }
 
     let bar: NSMenu = Bar()
-    private let fonts = NSMenu(title: "Font")
-    private let paragraphStyles = NSMenu(title: "Paragraph Styles")
-    private let characterStyles = NSMenu(title: "Character Styles")
-    private let sizes = NSMenu(title: "Zoom")
+    private let fonts = NSMenu(name: "Font")
+    private let paragraphStyles = NSMenu(name: "Paragraph Styles")
+    private let characterStyles = NSMenu(name: "Character Styles")
+    private let sizes = NSMenu(name: "Zoom")
     /// Modern alone has it: in Classic Undo becomes Redo itself.
     private lazy var redo = usual("Can't Redo", #selector(PageView.redo), "z", shift: true)
     private lazy var saveAs = usual("Save As…", #selector(NSDocument.saveAs), modern: .init(sign: "s", shift: true))
@@ -118,14 +154,10 @@ final class MainMenu: NSObject, NSMenuDelegate {
         saveAs.takeKey(isFree: DocumentWindowController.front?.session.styles.have("⇧⌘S") != true)
     }
 
-    private func add(_ menu: NSMenu) {
-        let item = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
-        item.submenu = menu
-        bar.addItem(item)
-    }
+    private func add(_ menu: NSMenu) { bar.addItem(holding(menu)) }
 
-    private func menu(_ title: String, _ items: [NSMenuItem]) -> NSMenu {
-        let menu = NSMenu(title: title)
+    private func menu(_ name: String, _ items: [NSMenuItem]) -> NSMenu {
+        let menu = NSMenu(name: name)
         menu.items = items
         return menu
     }
@@ -161,7 +193,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
     }
 
     private func holding(_ submenu: NSMenu) -> NSMenuItem {
-        let item = NSMenuItem(title: submenu.title, action: nil, keyEquivalent: "")
+        let item = NSMenuItem(name: submenu.name)
         item.submenu = submenu
         return item
     }
@@ -169,7 +201,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
     // MARK: The menus
 
     private var application: NSMenu {
-        let services = NSMenu(title: "Services")
+        let services = NSMenu(name: "Services")
         NSApp.servicesMenu = services
         return menu("WriteThen", [
             usual("About WriteThen", #selector(NSApplication.orderFrontStandardAboutPanel(_:))), line,
@@ -377,7 +409,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
         let whole = front?.session.styles.have("⌘0") == true ? "" : "0"
         let choice = { (zoom: Zoom) in
             CommandItem(
-                zoom.title, modern: CommandItem.Key(sign: zoom == .percent(100) ? whole : ""),
+                zoom.name, modern: CommandItem.Key(sign: zoom == .percent(100) ? whole : ""),
                 state: { .init(checked: $0.zoom == zoom) }
             ) { $0.choose(zoom) }
         }
@@ -429,7 +461,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
     private func fillFonts(_ front: DocumentWindowController?) {
         let size = Int(NSFont.menuFont(ofSize: 0).pointSize)
         let choose = { (name: String) in
-            let item = CommandItem(name, state: { .init(checked: $0.format.font == name) }) {
+            let item = CommandItem(shown: name, state: { .init(checked: $0.format.font == name) }) {
                 $0.act { $0.setFont(name) }
             }
             if Kept.actualFonts {
@@ -445,7 +477,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
     func styleItems(_ styles: Styles, paragraphs: Bool) -> [NSMenuItem] {
         let list = paragraphs ? styles.paragraph : styles.character
         let items = list.map { style in
-            let item = CommandItem(style.name, state: { _ in .init(checked: style.checked) }) {
+            let item = CommandItem(shown: style.name, state: { _ in .init(checked: style.checked) }) {
                 // With Option it is opened, to be changed.
                 let edit = NSApp.currentEvent?.modifierFlags.contains(.option) == true
                 $0.act {
