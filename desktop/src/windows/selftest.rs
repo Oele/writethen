@@ -268,7 +268,10 @@ fn named(name: &str) -> VIRTUAL_KEY {
         "Right" => VK_RIGHT,
         "Left" => VK_LEFT,
         "Down" => VK_DOWN,
-        "F1" => VK_F1,
+        _ if name.len() > 1 => {
+            let number: Option<u16> = name.strip_prefix('F').and_then(|number| number.parse().ok());
+            VIRTUAL_KEY(VK_F1.0 - 1 + number.expect("a key with a name that is known here"))
+        }
         _ => VIRTUAL_KEY(name.to_uppercase().as_bytes()[0].into()),
     }
 }

@@ -280,6 +280,11 @@ impl Test {
         self.page(window, "F10 goes to the menus", focused, json!("File")).await;
         self.press(&["Escape", "F6"]).await;
         self.page(window, "F6 goes to the ruler", focused, json!("Align left")).await;
+        // With Alt too, for when a style has the key.
+        self.press(&["Escape", "alt+F10"]).await;
+        self.page(window, "Alt+F10 goes to the menus", focused, json!("File")).await;
+        self.press(&["Escape", "alt+F6"]).await;
+        self.page(window, "Alt+F6 goes to the ruler", focused, json!("Align left")).await;
         self.press(&["Escape"]).await;
         let read = "document.activeElement.value.endsWith('Large\\nTimes has serifs.')";
         self.page(window, "a screen reader finds the text", read, json!(true)).await;
