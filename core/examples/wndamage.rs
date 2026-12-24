@@ -1,8 +1,10 @@
 //! wndamage ROUNDS FILE...: reads each file ROUNDS times with a few bytes changed, or cut
 //! short (with 0, once as it is), and says where the core panicked. A damaged file may be
 //! refused or read wrongly, but must never bring a program down or keep it busy for seconds.
-//! What is read is also laid out, printed and written. With WNDAMAGE_KEEP=FILE the bytes of
-//! each round are kept there, so that the last one can be looked at.
+//! What is read is also laid out, printed and written, and its pictures are drawn. A file may
+//! also be a QuickDraw picture, as a document has them, as a PICT file or as one in MacBinary.
+//! With WNDAMAGE_KEEP=FILE the bytes of each round are kept there, so that the last one can be
+//! looked at.
 
 use std::collections::BTreeMap;
 use std::panic;
@@ -54,9 +56,13 @@ fn main() {
     });
     let mut numbers = Numbers(0x9e37_79b9_7f4a_7c15);
     let (mut read, mut refused) = (0, 0);
+    let mut slowest = (std::time::Duration::ZERO, String::new());
     let mut panics: BTreeMap<String, (usize, String)> = BTreeMap::new();
     for file in args {
         let data = std::fs::read(&file).expect("readable file");
+        if data.is_empty() {
+            continue;
+        }
         for round in 0..rounds.max(1) {
             let mut bad = data.clone();
             if rounds == 0 {
@@ -80,9 +86,17 @@ fn main() {
             let start = std::time::Instant::now();
             LATEST.lock().unwrap().replace((format!("{file} round {round}"), start));
             let outcome = panic::catch_unwind(panic::AssertUnwindSafe(|| {
+                let picture = [0, 512, 640].into_iter().filter_map(|at| bad.get(at..));
+                if picture.filter_map(|p| writethen_core::pict::layers(p, &metrics)).count() > 0 {
+                    return true;
+                }
                 let doc = writethen_core::macwrite::read(&bad, &metrics);
                 let doc = doc.or_else(|| writethen_core::wn2::read_any(&bad).ok());
                 let Some(doc) = doc else { return false };
+                for run in doc.body.paragraphs.iter().flat_map(|p| p.runs()) {
+                    let pict = run.graphic.as_ref().map(|g| g.pict());
+                    let _ = pict.and_then(|p| writethen_core::pict::layers(p, &metrics));
+                }
                 let session = Session::open(doc, &metrics);
                 let _ = session.view();
                 let _ = writethen_core::print::print(&session.document(), &metrics);
@@ -94,6 +108,7 @@ fn main() {
                 });
                 true
             }));
+            slowest = slowest.max((start.elapsed(), format!("{file} round {round}")));
             match outcome {
                 Ok(true) => read += 1,
                 Ok(false) => refused += 1,
@@ -106,6 +121,7 @@ fn main() {
         }
     }
     println!("{read} read, {refused} refused, {} panics", panics.values().map(|p| p.0).sum::<usize>());
+    println!("the slowest: {:?}, {}", slowest.0, slowest.1);
     for (place, (count, first)) in panics {
         println!("{count:6} {place}\n       {}", first.chars().take(260).collect::<String>());
     }

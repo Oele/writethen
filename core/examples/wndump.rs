@@ -1,10 +1,14 @@
 //! Prints what WriteThen reads from WriteNow files and, with the lab's metrics, from RTF and MacWrite
 //! documents: each paragraph's ruler and runs, and the main text's block heights. For looking at
-//! experiment results; `cargo run --example wndump FILE...`.
+//! experiment results; `cargo run --example wndump FILE...`. With WNDUMP_PICTURES=FOLDER the pictures of all
+//! documents are written there, numbered from 0000.pict.
 
 use writethen_core::document::Break;
 use writethen_core::layout::ScreenMetrics;
 use writethen_core::{macwrite, rtf_read, style::StyleSheet, wn, wn2};
+
+/// How many pictures were written.
+static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 fn main() {
     for path in std::env::args().skip(1) {
@@ -137,6 +141,12 @@ fn story(indent: &str, s: &writethen_core::document::Story) {
                 if let Some(g) = &r.graphic {
                     let (n, shown) = (g.pict().len(), writethen_core::pict::size(g.pict()));
                     println!("{indent}      picture {} by {}, {n} bytes, {shown:?}", g.width(), g.ascent());
+                    if let Ok(folder) = std::env::var("WNDUMP_PICTURES") {
+                        let count = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let path = std::path::Path::new(&folder).join(format!("{count:04}.pict"));
+                        std::fs::write(&path, g.pict()).expect("a writable WNDUMP_PICTURES");
+                        println!("{indent}      in {}", path.display());
+                    }
                 }
                 at += r.len;
             }

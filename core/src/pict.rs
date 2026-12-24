@@ -1,10 +1,22 @@
-//! Draws QuickDraw pictures (PICT, versions 1 and 2) into pixels, a pixel per point, for shells:
-//! no system draws them any more. The format is Apple's, published in Inside Macintosh: Imaging
-//! With QuickDraw, appendix A.
+//! Draws QuickDraw pictures (PICT, versions 1 and 2) for shells: no system draws them any more. The
+//! format is Apple's, published in Inside Macintosh: Imaging With QuickDraw, appendix A, and for
+//! QuickTime's images in Inside Macintosh: QuickTime.
 //!
-//! Drawn: lines, rectangles, rounded rectangles, ovals, arcs, polygons and regions, with patterns
-//! and colours, and bitmaps and pixel maps in every depth, packed or not. Not drawn: text (it
-//! needs the fonts) and QuickTime images. A picture that breaks off shows what came before.
+//! Lines, rectangles, rounded rectangles, ovals, arcs, polygons and regions, with patterns and colours,
+//! bitmaps and pixel maps in every depth, packed or not, and JPEG photographs become pixels, one per
+//! point. Text ([`text`]) stays text, which the shell draws in its own fonts; see [`layers`]. Of
+//! QuickTime's other codecs a picture shows what its maker put in for a Mac without QuickTime, a line
+//! that says what is missing. A picture that breaks off shows what came before.
+
+use crate::layout::Metrics;
+
+mod jpeg;
+mod layers;
+mod quicktime;
+mod text;
+
+use layers::Pile;
+pub use layers::{Layer, Picture, Text};
 
 /// A drawn picture: red, green, blue and alpha for each pixel, row by row; alpha is 0 where
 /// nothing was drawn.
@@ -17,6 +29,13 @@ pub struct Image {
 
 /// Larger pictures are not drawn: a damaged file may claim any size.
 const MOST_PIXELS: usize = 1 << 24;
+
+/// How much any picture may do, in pixels looked at or so, before it is taken to break off: each
+/// operation of a damaged one could go over all its pixels. A large one may go over them 64 times.
+const LEAST_WORK: usize = 1 << 28;
+
+/// Nothing is drawn farther from the picture's origin than this.
+const FAR: i32 = 1 << 20;
 
 type Color = [u8; 3];
 const BLACK: Color = [0; 3];
@@ -43,6 +62,35 @@ impl Rect {
     }
     fn inset(self, dx: i32, dy: i32) -> Rect {
         Rect { top: self.top + dy, left: self.left + dx, bottom: self.bottom - dy, right: self.right - dx }
+    }
+    fn moved(self, dx: i32, dy: i32) -> Rect {
+        Rect { top: self.top + dy, left: self.left + dx, bottom: self.bottom + dy, right: self.right + dx }
+    }
+    fn within(self, other: Rect) -> Rect {
+        Rect {
+            top: self.top.max(other.top),
+            left: self.left.max(other.left),
+            bottom: self.bottom.min(other.bottom),
+            right: self.right.min(other.right),
+        }
+    }
+    /// The smallest that holds both.
+    fn with(self, other: Rect) -> Rect {
+        Rect {
+            top: self.top.min(other.top),
+            left: self.left.min(other.left),
+            bottom: self.bottom.max(other.bottom),
+            right: self.right.max(other.right),
+        }
+    }
+    fn is_empty(self) -> bool {
+        self.width() <= 0 || self.height() <= 0
+    }
+    fn meets(self, other: Rect) -> bool {
+        !self.within(other).is_empty()
+    }
+    fn area(self) -> usize {
+        if self.is_empty() { 0 } else { self.width() as usize * self.height() as usize }
     }
 }
 
@@ -103,37 +151,71 @@ enum Pattern {
 const SOLID: Pattern = Pattern::Bits([0xff; 8]);
 const EMPTY: Pattern = Pattern::Bits([0; 8]);
 
-/// What a region covers: for each row where that changes, the columns where it switches.
+/// What a region covers: its rectangle, or in that from each of `rows` on the columns where it begins and
+/// ends by turns.
 struct Region {
     bounds: Rect,
-    switches: Vec<(i32, Vec<i32>)>,
+    rows: Vec<(i32, Vec<i32>)>,
 }
 
+/// The most columns in a region's rows: more are in no region a picture can hold, unless it is damaged.
+const MOST_COLUMNS: usize = 1 << 20;
+
 impl Region {
+    /// A region has the columns that change from one row to the next.
     fn read(r: &mut Reader) -> Option<Region> {
         let mut r = r.sized()?;
         let bounds = r.rect()?;
-        let mut switches = Vec::new();
-        while let Some(y) = r.i16() {
-            if y == 0x7fff {
+        let mut rows: Vec<(i32, Vec<i32>)> = Vec::new();
+        let mut columns = 0;
+        while let Some(y) = r.i16().filter(|&y| y != 0x7fff && columns < MOST_COLUMNS) {
+            let mut row = rows.last().map_or(Vec::new(), |(_, row)| row.clone());
+            row.extend(std::iter::from_fn(|| r.i16().filter(|&x| x != 0x7fff)));
+            row.sort_unstable();
+            columns += row.len() + 1;
+            rows.push((y, without_pairs(&row)));
+        }
+        Some(Region { bounds, rows })
+    }
+
+    /// A polygon, in the rows that `shown` has.
+    fn polygon(points: &[(i32, i32)], shown: Rect) -> Region {
+        let of = |(x, y): (i32, i32)| Rect { top: y, left: x, bottom: y, right: x };
+        let bounds = points.iter().copied().map(of).reduce(Rect::with).unwrap_or_default();
+        let mut rows = vec![(i32::MIN, Vec::new())];
+        let mut columns = 0;
+        for y in bounds.top.max(shown.top)..bounds.bottom.min(shown.bottom) {
+            // Where the middle of a pixel comes to be inside or outside.
+            let middle = f64::from(y) + 0.5;
+            let crossing = |i: usize| {
+                let ((x1, y1), (x2, y2)) = (points[i], points[(i + 1) % points.len()]);
+                let (x1, y1, x2, y2) = (f64::from(x1), f64::from(y1), f64::from(x2), f64::from(y2));
+                let crosses = (y1 > middle) != (y2 > middle);
+                crosses.then(|| ((x2 - x1) * (middle - y1) / (y2 - y1) + x1 - 0.5).ceil() as i32)
+            };
+            let mut row: Vec<i32> = (0..points.len()).filter_map(crossing).collect();
+            row.sort_unstable();
+            columns += row.len() + 1;
+            if columns > MOST_COLUMNS {
                 break;
             }
-            let mut row = Vec::new();
-            while let Some(x) = r.i16().filter(|&x| x != 0x7fff) {
-                row.push(x);
-            }
-            switches.push((y, row));
+            rows.push((y, without_pairs(&row)));
         }
-        Some(Region { bounds, switches })
+        Region { bounds, rows }
     }
 
     fn contains(&self, x: i32, y: i32) -> bool {
-        if !self.bounds.contains(x, y) || self.switches.is_empty() {
+        if !self.bounds.contains(x, y) || self.rows.is_empty() {
             return self.bounds.contains(x, y);
         }
-        let rows = self.switches.iter().take_while(|(row, _)| *row <= y);
-        rows.flat_map(|(_, xs)| xs).filter(|&&at| at <= x).count() % 2 == 1
+        let row = self.rows.partition_point(|(from, _)| *from <= y);
+        row > 0 && self.rows[row - 1].1.partition_point(|&at| at <= x) % 2 == 1
     }
+}
+
+/// Of sorted columns those that are there an odd number of times: at the others nothing changes.
+fn without_pairs(row: &[i32]) -> Vec<i32> {
+    row.chunk_by(|a, b| a == b).filter(|same| same.len() % 2 == 1).map(|same| same[0]).collect()
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -151,8 +233,10 @@ impl Verb {
     }
 }
 
-struct Drawing {
-    image: Image,
+struct Drawing<'a> {
+    pile: Pile,
+    /// What measures the text; without it text is left out.
+    metrics: Option<&'a dyn Metrics>,
     /// The picture's frame: pixel 0, 0 of the image is its top left corner.
     frame: Rect,
     origin: (i32, i32),
@@ -169,33 +253,63 @@ struct Drawing {
     rects: [Rect; 4],
     polygon: Vec<(i32, i32)>,
     region: Option<Region>,
+    text: text::State,
+    /// Where QuickTime's image went that the last operation drew.
+    photograph: Option<Rect>,
+    /// How much work it has done, and may do.
+    work: usize,
+    most_work: usize,
 }
 
-impl Drawing {
-    fn pixel(&mut self, x: i32, y: i32) -> Option<&mut [u8]> {
+impl Drawing<'_> {
+    /// The pixel of the image at a point of the picture, if it is one that can be drawn on.
+    fn pixel(&self, x: i32, y: i32) -> Option<(usize, usize)> {
         if self.clip.as_ref().is_some_and(|c| !c.contains(x, y)) {
             return None;
         }
         let (x, y) = (x - self.frame.left - self.origin.0, y - self.frame.top - self.origin.1);
         let (x, y) = (usize::try_from(x).ok()?, usize::try_from(y).ok()?);
-        let inside = x < self.image.width && y < self.image.height;
-        let at = 4 * (y * self.image.width + x);
-        inside.then(|| &mut self.image.rgba[at..at + 4])
+        (x < self.pile.image.width && y < self.pile.image.height).then_some((x, y))
     }
 
-    fn put(&mut self, x: i32, y: i32, [r, g, b]: Color) {
-        if let Some(p) = self.pixel(x, y) {
-            p.copy_from_slice(&[r, g, b, 255]);
+    fn put(&mut self, x: i32, y: i32, color: Color) {
+        if let Some((x, y)) = self.pixel(x, y) {
+            self.pile.put(x, y, color);
         }
     }
 
     fn invert(&mut self, x: i32, y: i32) {
-        if let Some(p) = self.pixel(x, y) {
-            // What was not drawn on is the paper's white.
-            let clear = p[3] == 0;
-            p.iter_mut().take(3).for_each(|c| *c = if clear { 0 } else { 255 - *c });
-            p[3] = 255;
+        if let Some((x, y)) = self.pixel(x, y) {
+            self.pile.invert(x, y);
         }
+    }
+
+    /// What of the picture can be drawn on, or a rectangle that holds it.
+    fn shown(&self) -> Rect {
+        let frame = self.frame.moved(self.origin.0, self.origin.1);
+        self.clip.as_ref().map_or(frame, |clip| frame.within(clip.bounds))
+    }
+
+    /// The same rectangle in the image's pixels.
+    fn in_image(&self, r: Rect) -> Rect {
+        r.moved(-self.frame.left - self.origin.0, -self.frame.top - self.origin.1)
+    }
+
+    /// Whether the picture may do this much more.
+    fn may(&mut self, work: usize) -> bool {
+        self.work = self.work.saturating_add(work);
+        self.work <= self.most_work
+    }
+
+    /// Something is to be drawn in `bounds`, though not in `hole`: gives as much of it as shows, if there
+    /// is any.
+    fn begin(&mut self, bounds: Rect, hole: Option<Rect>) -> Option<Rect> {
+        let shown = bounds.within(self.shown());
+        if shown.is_empty() {
+            return None;
+        }
+        self.pile.over(self.in_image(shown), hole.map(|r| self.in_image(r)));
+        Some(shown)
     }
 
     /// One source pixel, black (`on`) or white, in a transfer mode (`srcCopy` 0, `srcOr` 1,
@@ -222,24 +336,34 @@ impl Drawing {
     }
 
     /// Does `verb` to the pixels `inside` holds for, within `bounds`; a frame goes along the
-    /// inside of the shape, as wide as the pen: the pixels that are not in `core`.
+    /// inside of the shape, as wide as the pen: the pixels that are not in `core`. `hole` is a rectangle
+    /// that is all in that.
     fn shape(
         &mut self,
         verb: Verb,
         bounds: Rect,
         inside: impl Fn(i32, i32) -> bool,
         core: impl Fn(i32, i32) -> bool,
+        hole: Option<Rect>,
     ) {
-        let f = self.frame;
-        let (dx, dy) = self.origin;
+        let hole = hole.filter(|r| verb == Verb::Frame && !r.is_empty());
+        let Some(shown) = self.begin(bounds, hole) else { return };
+        let hole = hole.map_or(Rect::default(), |r| r.within(shown));
+        if !self.may(shown.area() - hole.area()) {
+            return;
+        }
         let (pattern, mode) = match verb {
             Verb::Frame | Verb::Paint => (self.pen_pattern.clone(), self.pen_mode),
             Verb::Fill => (self.fill_pattern.clone(), 8),
             Verb::Erase => (self.back_pattern.clone(), 8),
             Verb::Invert => (SOLID, 10),
         };
-        for y in bounds.top.max(f.top + dy)..bounds.bottom.min(f.bottom + dy) {
-            for x in bounds.left.max(f.left + dx)..bounds.right.min(f.right + dx) {
+        for y in shown.top..shown.bottom {
+            let parts = match (hole.top..hole.bottom).contains(&y) {
+                true => [shown.left..hole.left, hole.right..shown.right],
+                false => [shown.left..shown.right, 0..0],
+            };
+            for x in parts.into_iter().flatten() {
                 if inside(x, y) && !(verb == Verb::Frame && core(x, y)) {
                     self.stamp(x, y, &pattern, mode);
                 }
@@ -257,7 +381,8 @@ impl Drawing {
             _ => (r.width(), r.height()),
         };
         let (outer, inner) = (corner(r, self.oval), corner(core, (self.oval.0 - 2 * w, self.oval.1 - 2 * h)));
-        self.shape(verb, r, |x, y| in_round(r, outer, x, y), |x, y| in_round(core, inner, x, y));
+        let hole = (family == 0x30).then_some(core);
+        self.shape(verb, r, |x, y| in_round(r, outer, x, y), |x, y| in_round(core, inner, x, y), hole);
     }
 
     fn arc(&mut self, verb: Verb, r: Rect, start: i32, angle: i32) {
@@ -273,31 +398,21 @@ impl Drawing {
         let (size, core) = ((r.width(), r.height()), r.inset(self.pen_size.0, self.pen_size.1));
         let core_size = (core.width(), core.height());
         let inside = |x, y| in_round(r, size, x, y) && in_wedge(x, y);
-        self.shape(verb, r, inside, |x, y| in_round(core, core_size, x, y));
+        self.shape(verb, r, inside, |x, y| in_round(core, core_size, x, y), None);
     }
 
     fn polygon(&mut self, verb: Verb) {
-        let points = self.polygon.clone();
+        let points = std::mem::take(&mut self.polygon);
         if verb == Verb::Frame {
             points.windows(2).for_each(|w| self.line(w[0], w[1]));
-            return;
-        }
-        let (xs, ys) = (points.iter().map(|p| p.0), points.iter().map(|p| p.1));
-        let (Some(left), Some(top)) = (xs.clone().min(), ys.clone().min()) else { return };
-        let bounds = Rect { left, top, right: xs.max().unwrap_or(left), bottom: ys.max().unwrap_or(top) };
-        let inside = |x: i32, y: i32| {
-            let (px, py) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
-            let mut odd = false;
-            for i in 0..points.len() {
-                let ((x1, y1), (x2, y2)) = (points[i], points[(i + 1) % points.len()]);
-                let (x1, y1, x2, y2) = (f64::from(x1), f64::from(y1), f64::from(x2), f64::from(y2));
-                if (y1 > py) != (y2 > py) && px < (x2 - x1) * (py - y1) / (y2 - y1) + x1 {
-                    odd = !odd;
-                }
+        } else {
+            let shown = self.shown();
+            if self.may(points.len() * shown.height().max(0) as usize) {
+                let region = Region::polygon(&points, shown);
+                self.shape(verb, region.bounds, |x, y| region.contains(x, y), |_, _| false, None);
             }
-            odd
-        };
-        self.shape(verb, bounds, inside, |_, _| false);
+        }
+        self.polygon = points;
     }
 
     fn region(&mut self, verb: Verb) {
@@ -305,33 +420,54 @@ impl Drawing {
         let (w, h) = self.pen_size;
         let core =
             |x, y| [(-w, 0), (w, 0), (0, -h), (0, h)].iter().all(|(dx, dy)| region.contains(x + dx, y + dy));
-        self.shape(verb, region.bounds, |x, y| region.contains(x, y), core);
+        self.shape(verb, region.bounds, |x, y| region.contains(x, y), core, None);
         self.region = Some(region);
     }
 
     /// A line of the pen's size, which hangs below and to the right of its points; the pen is at
     /// its end afterwards.
     fn line(&mut self, from: (i32, i32), to: (i32, i32)) {
-        self.pen = to;
+        // Farther off nothing can be drawn, and nothing overflows.
+        self.pen = (to.0.clamp(-FAR, FAR), to.1.clamp(-FAR, FAR));
         let (dx, dy) = (to.0 - from.0, to.1 - from.1);
         let steps = dx.abs().max(dy.abs());
         let (w, h) = self.pen_size;
+        let pen = |(x, y): (i32, i32)| Rect { top: y, left: x, bottom: y + h, right: x + w };
+        let Some(shown) = self.begin(pen(from).with(pen(to)), None) else { return };
+        let room = (w.min(shown.width()) as usize, h.min(shown.height()) as usize);
+        if !self.may(room.0 * room.1 + (steps as usize + 1) * (room.0 + room.1)) {
+            return;
+        }
         let pattern = self.pen_pattern.clone();
-        // An exclusive-or line touches each pixel once.
-        let mut seen = std::collections::HashSet::new();
+        let mut last = Rect::default();
         for i in 0..=steps {
-            let along = |d: i32| if steps == 0 { 0 } else { (2 * d * i + d.signum() * steps) / (2 * steps) };
-            let (x, y) = (from.0 + along(dx), from.1 + along(dy));
-            for (x, y) in (0..h).flat_map(|b| (0..w).map(move |a| (x + a, y + b))) {
-                if seen.insert((x, y)) {
-                    self.stamp(x, y, &pattern, self.pen_mode);
-                }
+            let along = |d: i32| {
+                let (d, i, steps) = (i64::from(d), i64::from(i), i64::from(steps));
+                if steps == 0 { 0 } else { ((2 * d * i + d.signum() * steps) / (2 * steps)) as i32 }
+            };
+            let now = pen((from.0 + along(dx), from.1 + along(dy))).within(shown);
+            if now.is_empty() {
+                continue;
             }
+            // Where the pen was a step before is drawn: an exclusive-or line touches each pixel once.
+            for y in now.top..now.bottom {
+                let (mut left, mut right) = (now.left, now.right);
+                if (last.top..last.bottom).contains(&y) {
+                    if now.left < last.left {
+                        right = right.min(last.left);
+                    } else {
+                        left = left.max(last.right);
+                    }
+                }
+                (left..right).for_each(|x| self.stamp(x, y, &pattern, self.pen_mode));
+            }
+            last = now;
         }
     }
 
     /// BitsRect and its kin: a bitmap or pixel map, copied from one rectangle to another.
     fn bits(&mut self, r: &mut Reader, code: u16) -> Option<()> {
+        let photograph = self.photograph.take();
         let (packed, masked, direct) = (code & 8 != 0, code & 1 != 0, code & 2 != 0);
         if direct {
             r.u32()?; // the address of the pixels, meaningless here
@@ -369,8 +505,9 @@ impl Drawing {
         }
         let mut rows = Vec::with_capacity(height.min(1 << 14));
         for _ in 0..height {
-            rows.push(self::row(r, row_bytes, packed, depth, packing)?);
+            rows.push(self::row(r, row_bytes, packed, depth, packing, 4 * width + 4)?);
         }
+        let (fore, back) = (self.fore, self.back);
         let planar = depth == 32 && packing == 4 && row_bytes >= 8;
         let color_at = |x: usize, y: usize| -> Option<(bool, Color)> {
             let row: &[u8] = &rows[y];
@@ -394,34 +531,74 @@ impl Drawing {
                     let index = usize::from(*row.get(x * depth / 8)? >> shift) & ((1 << depth) - 1);
                     match colors.get(index) {
                         Some(c) => (*c != WHITE, *c),
-                        None => (index != 0, if index != 0 { self.fore } else { self.back }),
+                        None => (index != 0, if index != 0 { fore } else { back }),
                     }
                 }
             })
         };
-        let mut pixels = Vec::new();
-        let (f, (dx, dy)) = (self.frame, self.origin);
-        for y in target.top.max(f.top + dy)..target.bottom.min(f.bottom + dy) {
-            for x in target.left.max(f.left + dx)..target.right.min(f.right + dx) {
-                let from = |at: i32, start: i32, len: i32, source: i32, source_len: i32, bound: i32| {
-                    let to = i64::from(at - start) * i64::from(source_len) / i64::from(len.max(1));
-                    usize::try_from(to + i64::from(source - bound)).ok()
-                };
-                let sx = from(x, target.left, target.width(), source.left, source.width(), bounds.left);
-                let sy = from(y, target.top, target.height(), source.top, source.height(), bounds.top);
-                let (Some(sx), Some(sy)) = (sx, sy) else { continue };
-                if sx < width && sy < height && mask.as_ref().is_none_or(|m| m.contains(x, y)) {
-                    pixels.extend(color_at(sx, sy).map(|c| (x, y, c)));
+        let colored = depth > 1 || !colors.is_empty();
+        // For a Mac without QuickTime a picture may have a sign over the photograph's place.
+        if photograph == Some(target) && !is_map && !direct {
+            return Some(());
+        }
+        let Some(shown) = self.begin(target, None) else { return Some(()) };
+        if !self.may(width * height + shown.area()) {
+            return None;
+        }
+        for y in shown.top..shown.bottom {
+            for x in shown.left..shown.right {
+                let sx = scaled(x, target.left, target.width(), source.left, source.width());
+                let sy = scaled(y, target.top, target.height(), source.top, source.height());
+                let (sx, sy) = (usize::try_from(sx - bounds.left), usize::try_from(sy - bounds.top));
+                let (Ok(sx), Ok(sy)) = (sx, sy) else { continue };
+                if sx >= width || sy >= height || mask.as_ref().is_some_and(|m| !m.contains(x, y)) {
+                    continue;
+                }
+                let Some((on, color)) = color_at(sx, sy) else { continue };
+                match mode {
+                    // Colours are copied as they are; the modes that leave white out do so.
+                    m if colored && (m & 7 != 1 && m & 7 != 36 & 7 || on) => self.put(x, y, color),
+                    _ if colored => {}
+                    m => self.mix(x, y, on, m),
                 }
             }
         }
-        let colored = depth > 1 || !colors.is_empty();
-        for (x, y, (on, color)) in pixels {
-            match mode {
-                // Colours are copied as they are; the modes that leave white out do so.
-                m if colored && (m & 7 != 1 && m & 7 != 36 & 7 || on) => self.put(x, y, color),
-                _ if colored => {}
-                m => self.mix(x, y, on, m),
+        Some(())
+    }
+
+    /// A photograph of QuickTime's. After it comes what a Mac without QuickTime is to draw instead: a
+    /// PnSize that is 174 high and as wide as what follows is long, words; or else a bitmap in the same place.
+    fn quicktime(&mut self, r: &mut Reader) -> Option<()> {
+        let len = r.u32()? as usize;
+        let mut data = Reader { data: r.take(len)?, at: 0 };
+        let Some(photo) = quicktime::Photograph::read(&mut data) else { return Some(()) };
+        let (target, source) = (photo.target, photo.source);
+        if !self.may(len + 4 * photo.size.0 * photo.size.1) {
+            return None;
+        }
+        let Some(image) = photo.image() else { return Some(()) };
+        if let Some(shown) = self.begin(target, None).filter(|shown| self.may(shown.area())) {
+            for y in shown.top..shown.bottom {
+                for x in shown.left..shown.right {
+                    let sx = scaled(x, target.left, target.width(), source.left, source.width());
+                    let sy = scaled(y, target.top, target.height(), source.top, source.height());
+                    let (Ok(sx), Ok(sy)) = (usize::try_from(sx), usize::try_from(sy)) else { continue };
+                    if sx < image.width
+                        && sy < image.height
+                        && photo.mask.as_ref().is_none_or(|m| m.contains(x, y))
+                    {
+                        let at = 4 * (sy * image.width + sx);
+                        self.put(x, y, [image.rgba[at], image.rgba[at + 1], image.rgba[at + 2]]);
+                    }
+                }
+            }
+        }
+        self.photograph = Some(target);
+        let next = r.at + r.at % 2;
+        if let Some(&[0, 7, 0, 174, high, low]) = r.data.get(next..next + 6) {
+            let after = next + 6 + usize::from(u16::from_be_bytes([high, low]));
+            if after <= r.data.len() {
+                r.at = after;
             }
         }
         Some(())
@@ -429,6 +606,9 @@ impl Drawing {
 
     /// Does the operation `code`; none when the picture breaks off, false at its end.
     fn step(&mut self, r: &mut Reader, code: u16) -> Option<bool> {
+        if !matches!(code, 0x90 | 0x98) {
+            self.photograph = None;
+        }
         match code {
             0x01 => self.clip = Some(Region::read(r)?),
             0x02 => self.back_pattern = r.pattern()?,
@@ -439,7 +619,8 @@ impl Drawing {
             0x0b => self.oval = r.point()?,
             0x0c => {
                 let (dx, dy) = (r.i16()?, r.i16()?);
-                self.origin = (self.origin.0 + dx, self.origin.1 + dy);
+                let to = (self.origin.0 + dx, self.origin.1 + dy);
+                self.origin = (to.0.clamp(-FAR, FAR), to.1.clamp(-FAR, FAR));
             }
             0x0e => self.fore = classic(r.u32()?),
             0x0f => self.back = classic(r.u32()?),
@@ -507,31 +688,34 @@ impl Drawing {
                 }
             }
             0x90 | 0x91 | 0x98..=0x9b => self.bits(r, code)?,
+            0x03..=0x06 | 0x0d | 0x10 | 0x16 | 0x28..=0x2d => self.text_operation(r, code)?,
+            0x8200 => self.quicktime(r)?,
             0xff => return Some(false),
             _ => skip(r, code)?,
         }
-        Some(true)
+        self.may(1).then_some(true)
     }
+}
+
+/// From where in `source` the pixel `at` of a target comes, in one direction, by both their starts and
+/// lengths.
+fn scaled(at: i32, start: i32, len: i32, source: i32, source_len: i32) -> i32 {
+    let on = i64::from(at - start) * i64::from(source_len) / i64::from(len.max(1));
+    (on + i64::from(source)) as i32
 }
 
 /// Passes over the data of an operation that draws nothing here.
 fn skip(r: &mut Reader, code: u16) -> Option<()> {
     let n = match code {
         0x00 | 0x17..=0x19 | 0x1c | 0x1e | 0xb0..=0xcf | 0x8000..=0x80ff => 0,
-        0x04 | 0x11 => 1,
-        0x03 | 0x05 | 0x0d | 0x15 | 0x16 | 0xa0 => 2,
-        0x06 => 4,
-        0x10 => 8,
+        0x11 => 1,
+        0x15 | 0xa0 => 2,
         0x1d | 0x1f => 6,
-        // Text: where, or how far from the last, then its length and characters.
-        0x28 => 4 + text_len(r, 4)?,
-        0x29 | 0x2a => 1 + text_len(r, 1)?,
-        0x2b => 2 + text_len(r, 2)?,
         0xa1 => {
             r.u16()?;
             usize::from(r.u16()?)
         }
-        0x24..=0x27 | 0x2c..=0x2f | 0x92..=0x97 | 0x9c..=0x9f | 0xa2..=0xaf => usize::from(r.u16()?),
+        0x24..=0x27 | 0x2e..=0x2f | 0x92..=0x97 | 0x9c..=0x9f | 0xa2..=0xaf => usize::from(r.u16()?),
         0xd0..=0xfe | 0x8100.. => r.u32()? as usize,
         0x0100..=0x7fff => usize::from(code >> 8) * 2,
         _ => 0,
@@ -539,13 +723,15 @@ fn skip(r: &mut Reader, code: u16) -> Option<()> {
     r.take(n).map(|_| ())
 }
 
-/// The length of a text whose length byte is `at` bytes on, that byte included.
-fn text_len(r: &Reader, at: usize) -> Option<usize> {
-    r.data.get(r.at + at).map(|&n| usize::from(n) + 1)
-}
-
-/// One row of a bitmap's data, unpacked.
-fn row(r: &mut Reader, row_bytes: usize, packed: bool, depth: u16, packing: u16) -> Option<Vec<u8>> {
+/// One row of a bitmap's data, unpacked; no more of it than `most` bytes and a little.
+fn row(
+    r: &mut Reader,
+    row_bytes: usize,
+    packed: bool,
+    depth: u16,
+    packing: u16,
+    most: usize,
+) -> Option<Vec<u8>> {
     if row_bytes < 8 || !packed || (depth >= 16 && packing == 1) {
         return r.take(row_bytes).map(<[u8]>::to_vec);
     }
@@ -556,8 +742,8 @@ fn row(r: &mut Reader, row_bytes: usize, packed: bool, depth: u16, packing: u16)
     let mut data = Reader { data: r.take(len)?, at: 0 };
     // Sixteen-bit pixels are packed as whole words.
     let unit = if depth == 16 { 2 } else { 1 };
-    let mut out = Vec::with_capacity(row_bytes);
-    while let Some(n) = data.i8() {
+    let mut out = Vec::with_capacity(row_bytes.min(most));
+    while let Some(n) = data.i8().filter(|_| out.len() < most) {
         match n {
             0.. => out.extend(data.take((n as usize + 1) * unit)?),
             -128 => {}
@@ -565,9 +751,6 @@ fn row(r: &mut Reader, row_bytes: usize, packed: bool, depth: u16, packing: u16)
                 let one = data.take(unit)?;
                 (0..1 - n).for_each(|_| out.extend(one));
             }
-        }
-        if out.len() > 4 * row_bytes {
-            return None;
         }
     }
     Some(out)
@@ -605,7 +788,7 @@ fn pixel_pattern(r: &mut Reader) -> Option<Pattern> {
     let entries = usize::from(r.u16()?) + 1;
     r.take(8 * entries)?;
     for _ in 0..bounds.height().max(0) {
-        row(r, row_bytes, true, depth, packing)?;
+        row(r, row_bytes, true, depth, packing, 0)?;
     }
     Some(bits)
 }
@@ -642,8 +825,18 @@ pub fn size(pict: &[u8]) -> Option<(usize, usize)> {
     Some((usize::try_from(frame.width()).ok()?, usize::try_from(frame.height()).ok()?))
 }
 
-/// Draws a picture: `pict` as in a PICT file, without its first 512 bytes. None if it is none.
+/// Draws a picture: `pict` as in a PICT file, without its first 512 bytes. None if it is none. Its text,
+/// which needs fonts, is left out: see [`layers`].
 pub fn draw(pict: &[u8]) -> Option<Image> {
+    drawn(pict, None).map(|pile| pile.image)
+}
+
+/// The same with its text, in layers.
+pub fn layers(pict: &[u8], metrics: &dyn Metrics) -> Option<Picture> {
+    drawn(pict, Some(metrics)).map(Pile::finish)
+}
+
+fn drawn(pict: &[u8], metrics: Option<&dyn Metrics>) -> Option<Pile> {
     let (width, height) = size(pict)?;
     if width.checked_mul(height)? > MOST_PIXELS {
         return None;
@@ -651,7 +844,8 @@ pub fn draw(pict: &[u8]) -> Option<Image> {
     let mut r = Reader { data: pict, at: 2 };
     let frame = r.rect()?;
     let mut drawing = Drawing {
-        image: Image { width, height, rgba: vec![0; 4 * width * height] },
+        pile: Pile::new(width, height),
+        metrics,
         frame,
         origin: (0, 0),
         clip: None,
@@ -667,6 +861,10 @@ pub fn draw(pict: &[u8]) -> Option<Image> {
         rects: [Rect::default(); 4],
         polygon: Vec::new(),
         region: None,
+        text: text::State::default(),
+        photograph: None,
+        work: 0,
+        most_work: LEAST_WORK.max(64 * width * height),
     };
     // Version 2's operations are words, on even places.
     let wide = r.data.get(r.at..)?.starts_with(&[0, 0x11]);
@@ -687,7 +885,7 @@ pub fn draw(pict: &[u8]) -> Option<Image> {
             break;
         }
     }
-    Some(drawing.image)
+    Some(drawing.pile)
 }
 
 #[cfg(test)]
