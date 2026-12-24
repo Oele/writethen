@@ -38,6 +38,8 @@ pub fn encode_char(c: char) -> Option<u8> {
 }
 
 /// What the Symbol font shows for the codes from 0x20 on; 0: it has nothing there.
+/// Apple's table at unicode.org, with its two small phis exchanged: Unicode did that to their shapes
+/// afterwards.
 #[rustfmt::skip]
 const SYMBOL: [char; 224] = [
     '\u{0020}', '\u{0021}', '\u{2200}', '\u{0023}', '\u{2203}', '\u{0025}', '\u{0026}', '\u{220d}',
@@ -48,8 +50,8 @@ const SYMBOL: [char; 224] = [
     '\u{0397}', '\u{0399}', '\u{03d1}', '\u{039a}', '\u{039b}', '\u{039c}', '\u{039d}', '\u{039f}',
     '\u{03a0}', '\u{0398}', '\u{03a1}', '\u{03a3}', '\u{03a4}', '\u{03a5}', '\u{03c2}', '\u{03a9}',
     '\u{039e}', '\u{03a8}', '\u{0396}', '\u{005b}', '\u{2234}', '\u{005d}', '\u{22a5}', '\u{005f}',
-    '\u{f8e5}', '\u{03b1}', '\u{03b2}', '\u{03c7}', '\u{03b4}', '\u{03b5}', '\u{03c6}', '\u{03b3}',
-    '\u{03b7}', '\u{03b9}', '\u{03d5}', '\u{03ba}', '\u{03bb}', '\u{03bc}', '\u{03bd}', '\u{03bf}',
+    '\u{203e}', '\u{03b1}', '\u{03b2}', '\u{03c7}', '\u{03b4}', '\u{03b5}', '\u{03d5}', '\u{03b3}',
+    '\u{03b7}', '\u{03b9}', '\u{03c6}', '\u{03ba}', '\u{03bb}', '\u{03bc}', '\u{03bd}', '\u{03bf}',
     '\u{03c0}', '\u{03b8}', '\u{03c1}', '\u{03c3}', '\u{03c4}', '\u{03c5}', '\u{03d6}', '\u{03c9}',
     '\u{03be}', '\u{03c8}', '\u{03b6}', '\u{007b}', '\u{007c}', '\u{007d}', '\u{223c}', '\u{0000}',
     '\u{0000}', '\u{0000}', '\u{0000}', '\u{0000}', '\u{0000}', '\u{0000}', '\u{0000}', '\u{0000}',
@@ -104,7 +106,7 @@ const DINGBATS: [char; 224] = [
 ];
 
 /// The character that a font shows for one of a document's. In Symbol and Zapf Dingbats every code
-/// has a sign of its own: the Mac's `a` in Symbol was an alpha. Today's fonts have those signs
+/// has a sign of its own (SY1): the Mac's `a` in Symbol was an alpha. Today's fonts have those signs
 /// under their own characters, so text for a screen or a printer goes through here.
 pub fn shown_in(font: &str, c: char) -> char {
     let signs = match font {
@@ -142,6 +144,8 @@ mod tests {
     fn signs_of_the_symbol_fonts() {
         let shown = |font, text: &str| text.chars().map(|c| shown_in(font, c)).collect::<String>();
         assert_eq!(shown("Symbol", "Symbol 2-1 ≥ £"), "Σψμβολ 2−1 ≥ ≤");
+        // The upright phi, which today has the second of these places, and the round one.
+        assert_eq!(shown("Symbol", "fj"), "\u{3d5}\u{3c6}");
         assert_eq!(shown("Zapf Dingbats", "4 ln"), "✔ ●■");
         // What Mac OS Roman lacks and codes without a sign stay, and so does every other font.
         assert_eq!(shown("Symbol", "→\t\u{1}ÄŁ"), "→\t\u{1}ÄŁ");

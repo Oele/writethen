@@ -17,8 +17,9 @@ const FONTS = {
   Monaco: 'Monaco, Menlo, Consolas, "DejaVu Sans Mono", monospace',
   "New York": '"New York", Georgia, "DejaVu Serif", serif',
   Palatino: 'Palatino, "Palatino Linotype", "Book Antiqua", "TeX Gyre Pagella", serif',
-  Symbol: 'Symbol, "Standard Symbols PS", serif',
-  "Zapf Dingbats": '"Zapf Dingbats", "ITC Zapf Dingbats", D050000L, "Segoe UI Symbol", serif',
+  // Only Apple's Symbol has its signs under the characters they are; elsewhere ® would be an arrow.
+  Symbol: `${/Mac|iPhone|iPad/.test(navigator.platform) ? "Symbol, " : ""}"STIX Two Text", "Times New Roman", "Liberation Serif", serif`,
+  "Zapf Dingbats": '"Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", serif',
   Times: 'Times, "Times New Roman", "Liberation Serif", serif',
 };
 

@@ -537,13 +537,13 @@ final class SelfTest {
     private func symbols() throws {
         let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
         guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
-        for (font, text) in [("Symbol", "Symbol: a \u{b3} b, D"), ("Zapf Dingbats", " 4 ln")] {
+        for (font, text) in [("Symbol", "Symbol: a \u{b3} b, fj"), ("Zapf Dingbats", " 4 ln")] {
             controller.act { $0.setFont(font) }
             type(text, in: controller)
         }
         wait()
         let shown = words(controller.session.view).joined()
-        expect(shown == "Σψμβολ: α ≥ β, Δ ✔ ●■", "Symbol and Zapf Dingbats: \(shown)")
+        expect(shown == "Σψμβολ: α ≥ β, \u{3d5}\u{3c6} ✔ ●■", "Symbol and Zapf Dingbats: \(shown)")
         let widths = ["Symbol", "Zapf Dingbats"].map { Fonts.shared.width(of: $0 == "Symbol" ? "α" : "✔", in: FontKey(name: $0, size: 12, style: [])) }
         expect(widths.allSatisfy { $0 > 3 && $0 < 14 }, "their widths: \(widths)")
         picture(controller, "9-symbols")

@@ -128,6 +128,13 @@ No Character Style is in italics. The document's own character styles follow it,
 
 The installed fonts, each name drawn in its own font, the current one checked. In the lab: Chicago, Courier, ✓ Geneva, Helvetica, Monaco, New York, Palatino, Symbol, Times. The default font of a new document is Geneva.
 
+Symbol has a sign of its own for every code of a character, and the document keeps the character (SY1, two variants, twice each, and Geneva to compare):
+
+- From ! to ~ and from 0xA1 to 0xFE the signs are those of the font's table at unicode.org (Apple's SYMBOL.TXT): *a* is α, *£* is ≤, 0xF0 the apple; *f* is the upright ϕ and *j* the round φ, which Unicode has the other way round since that table was made (symbol). The codes 0x80 to 0xA0 have an empty box.
+- Quotation marks typed in Symbol become curly ones as in every font, and so are other signs: `"b"` shows as ®β©, `'c'` as ™χ∏. Made Geneva they are “b” and ‘c’ (typed).
+
+Zapf Dingbats was not measured, as the lab's Mac does not have it. WriteThen takes its table from the same place.
+
 ## Size
 
 | Item | Key |
