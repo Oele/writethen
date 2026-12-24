@@ -86,7 +86,7 @@ pageTest("in a program the View menu ends with the documents' windows", async (t
     return JSON.parse(decodeURIComponent((await request).url().split("/host/")[1]));
   };
   const views = ["Header/Footer View", "Footnote View"];
-  assert.deepEqual(await read(tab, "View"), { off: [...views, "Send Window Behind"], ticked: ["Document View", "Untitled"] });
+  assert.deepEqual(await read(tab, "View"), { off: [...views, "Send Window Behind"], ticked: ["Document View", "100%", "Untitled"] });
   await tab.press("⌘=");
   assert.equal(times("send-behind"), 0, "with one window its key does nothing either");
 
@@ -95,7 +95,7 @@ pageTest("in a program the View menu ends with the documents' windows", async (t
   const { windows: before } = answers;
   answers.windows = { windows, cleanUp: true, sendBehind: true };
   try {
-    assert.deepEqual(await read(tab, "View"), { off: views, ticked: ["Document View", "Copy"] });
+    assert.deepEqual(await read(tab, "View"), { off: views, ticked: ["Document View", "100%", "Copy"] });
     assert.deepEqual(await told(() => tab.menu("View", "Untitled 2")), { ask: "raise", window: 9 });
     assert.deepEqual(await told(() => tab.menu("View", "Copy")), { ask: "raise", window: 4 });
     assert.deepEqual(await told(() => tab.press("⌘=")), { ask: "send-behind" });
