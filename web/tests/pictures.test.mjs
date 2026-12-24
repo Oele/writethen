@@ -136,15 +136,22 @@ pageTest("a picture copied alone is one for other programs", async (tab, open) =
     const [item] = await navigator.clipboard.read();
     const image = item.types.includes("image/png") ? await createImageBitmap(await item.getType("image/png")) : null;
     const html = item.types.includes("text/html") ? await (await item.getType("text/html")).text() : "";
-    return [image?.width, image?.height, html.match(/<img[^>]* width="[^>]*>/)?.[0].replace(/src="[^"]*"/, "src")];
+    return [image?.width, image?.height, html.match(/<img[^>]* width="[^"]*" height="[^"]*"/)?.[0].replace(/src="[^"]*"/, "src")];
   }).catch((error) => {
     if (!`${error}`.includes("Clipboard data has changed")) throw error;
+  });
+  // Playwright's WebKit for Linux tells a page of no picture there.
+  const there = [...(WEBKIT && process.platform === "linux" ? [undefined, undefined] : [936, 100]), '<img src width="624" height="66.66666666666667"'];
+  await tab.page.evaluate(() => {
+    const { write } = navigator.clipboard;
+    navigator.clipboard.write = (items) => (window.put = write.call(navigator.clipboard, items).then(() => items[0].types, String));
   });
   // Twice as many pixels as points, of which it loses none.
   await tab.choose("#insert-file", "wide.png", png(936, 100));
   await becomes("its size", () => sizes(tab), [[468, 50]]);
   await tab.press("⌘a", "⌘c");
-  await becomes("the clipboard", system, [936, 100, '<img src width="624" height="66.66666666666667">']);
+  await becomes("the browser takes it", () => tab.page.evaluate(() => window.put), ["image/png", "text/html"]);
+  await becomes("the clipboard", system, there);
   const rtf = await tab.page.evaluate(() => writethen.session.text("clipboard_text", 1));
   assert.deepEqual(pngsIn(rtf), [[936, 100, 5669, 5669]], "144 pixels an inch");
 
@@ -162,7 +169,7 @@ pageTest("a picture copied alone is one for other programs", async (tab, open) =
   await tab.press("⌘a", "⌘c");
   await becomes("text beside it", () => tab.page.evaluate(() => navigator.clipboard.readText()), "\n\n");
   await tab.menu("Edit", "Undo Copy");
-  await becomes("the picture again", system, [936, 100, '<img src width="624" height="66.66666666666667">']);
+  await becomes("the picture again", system, there);
 });
 
 pageTest("Insert Horizontal Line…", async (tab) => {

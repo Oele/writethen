@@ -300,8 +300,9 @@ for (const [event, key] of [["copy", "alt+c"], ["cut", "alt+x"]]) {
     e.clipboardData.setData(CLIP, put.all);
     if (put.image) {
       e.clipboardData.setData("text/html", pictureHtml(put));
-      // An event has room for texts only. This takes its place, where the browser lets it.
-      write(put).catch(() => {});
+      // An event has room for texts only. This takes its place, where the browser lets it: Safari not before
+      // the event is over.
+      setTimeout(() => write(put).catch(() => {}));
     }
   });
 }
