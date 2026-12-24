@@ -518,7 +518,7 @@ window.addEventListener("drop", async (e) => {
   if (!holdsFiles(e)) return;
   e.preventDefault();
   if ($("dialog").open) return;
-  for (const dropped of host ? await host.dropped() : [...e.dataTransfer.files].slice(0, 1)) {
+  for (const dropped of host ? await host.dropped(e.dataTransfer.files) : [...e.dataTransfer.files].slice(0, 1)) {
     if (dropped.type.startsWith("image/")) await insertFile(dropped);
     else await (host ? inWindow(dropped) : open(dropped));
   }

@@ -36,11 +36,13 @@ use crate::window::{App, Window};
 pub mod clipboard;
 pub mod dialogs;
 pub mod disk;
+mod first;
 mod print;
 mod selftest;
 mod turns;
 mod web;
 
+use first::First;
 pub use print::print;
 pub use selftest::run as selftest;
 pub use turns::{aside, pause, spawn, within};
@@ -53,22 +55,28 @@ pub fn prepare() {
     unsafe { OleInitialize(None) }.expect("COM");
 }
 
-/// Opens the files, each in a window, until the last one is closed.
+/// Opens the files, each in a window, until the last one is closed. If WriteThen runs already, that has the
+/// windows.
 pub fn run(files: Vec<PathBuf>) -> ExitCode {
+    let files: Vec<_> = files.into_iter().map(|file| std::path::absolute(&file).unwrap_or(file)).collect();
     let [_, _, state] = folders();
+    let Some(first) = First::new(&state, &files) else { return ExitCode::SUCCESS };
     let app = App::new(Program::new(state.join("web")), Kept::new(), false);
-    let files = files.into_iter().map(|file| {
-        std::path::absolute(&file).map_err(|_| format!("“{}” cannot be opened.", file.display()))
-    });
-    let messages = Rc::new(());
-    for message in app.start(files) {
-        let one = messages.clone();
+    // The program does not end while this has another owner.
+    let busy = Rc::new(());
+    let (this, owned) = (app.clone(), Rc::downgrade(&busy));
+    let open = move |files: Vec<PathBuf>| {
+        let (app, busy) = (this.clone(), owned.upgrade());
         spawn(async move {
-            dialogs::tell(None, &message, "").await;
-            drop(one);
+            for message in app.start(files.into_iter().map(Ok)) {
+                dialogs::tell(None, &message, "").await;
+            }
+            drop(busy);
         });
-    }
-    turns::until(|| app.windows().is_empty() && Rc::strong_count(&messages) == 1);
+    };
+    open(files);
+    first.hears(open);
+    turns::until(|| app.windows().is_empty() && Rc::strong_count(&busy) == 1);
     ExitCode::SUCCESS
 }
 
@@ -172,11 +180,13 @@ pub struct Program {
     /// The window for which Windows is not to log out just now.
     held: Cell<Option<HWND>>,
     printing: print::Printing,
+    /// The files that were just dropped on a window, once the page has passed them on.
+    dragged: RefCell<Option<Vec<PathBuf>>>,
 }
 
 impl Program {
     fn new(web: PathBuf) -> Self {
-        Self { web, held: Cell::default(), printing: Default::default() }
+        Self { web, held: Cell::default(), printing: Default::default(), dragged: RefCell::default() }
     }
 
     /// The same for another program that is tried out in this one.
@@ -215,9 +225,15 @@ impl Program {
         }
     }
 
-    /// The files that were last dragged over a window. The page is told of them, but not where they are,
-    /// and neither is the program yet.
-    pub fn dragged(&self) -> Vec<PathBuf> {
+    /// The files that were dropped on a window. The page passes them on before it asks for them, but the two
+    /// come by ways of their own.
+    pub async fn dragged(&self) -> Vec<PathBuf> {
+        for _ in 0..300 {
+            if let Some(files) = self.dragged.take() {
+                return files;
+            }
+            pause(Duration::from_millis(10)).await;
+        }
         Vec::new()
     }
 }

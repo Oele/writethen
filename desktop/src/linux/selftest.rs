@@ -1,6 +1,6 @@
 //! The self-test on Linux: xdotool types and clicks. desktop/test.sh starts it.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -344,40 +344,8 @@ impl Test {
         }
     }
 
-    /// Files dragged onto a window: a picture, and documents, one of them `file`.
-    pub async fn dropping(&self, second: &Window, file: &Path) {
-        let picture = self.picture("before-the-drop").await;
-        self.drag(second, &[&picture]).await;
-        let pictures = "writethen.view.lines.flatMap((l) => l.pieces).filter((p) => p.graphic).length";
-        self.page(second, "a picture dropped on the window is in the text", pictures, json!(1)).await;
-        self.drag(second, &[file, &self.folder.join("copy.wn")]).await;
-        self.windows(4).await;
-        for name in ["rich (WN4)", "copy.wn"] {
-            let title = json!(format!("{name} – WriteThen"));
-            let there = RefCell::new(None);
-            self.becomes(&format!("a dropped document has a window: {name}"), true, async || {
-                for shown in self.app.windows() {
-                    if shown.run("document.title").await.unwrap_or_default() == title {
-                        there.replace(Some(shown));
-                    }
-                }
-                there.borrow().is_some()
-            })
-            .await;
-            if let Some(shown) = there.into_inner() {
-                self.front(&shown).await;
-                shown.ask_to_close();
-                if name == "rich (WN4)" {
-                    let question = "Save changes to the WriteNow document “rich (WN4)” before closing?";
-                    self.answer(&shown, question, "Don’t Save").await;
-                }
-            }
-        }
-        self.windows(2).await;
-    }
-
     /// Drags files with the mouse from a window of another program, as far as WriteThen can tell.
-    async fn drag(&self, onto: &Window, files: &[&Path]) {
+    pub async fn drag(&self, onto: &Window, files: &[&Path]) {
         let from = gtk::Window::new(gtk::WindowType::Toplevel);
         let handle = gtk::Button::with_label("Files");
         from.add(&handle);

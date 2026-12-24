@@ -4,7 +4,7 @@
 use std::cell::Cell;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::{Child, Command, ExitCode};
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -20,12 +20,16 @@ use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_WICPixelFormat8bppGray, IWICImagingFactory, WICConvertBitmapSource,
     WICDecodeMetadataCacheOnDemand,
 };
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IStream};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IDataObject, IStream};
+use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK, OleInitialize};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::System::WinRT::CreateStreamOverRandomAccessStream;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Shell::{
+    BHID_DataObject, ILCreateFromPathW, ILFree, SHCreateShellItemArrayFromIDLists, SHDoDragDrop,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{BOOL, w};
+use windows::core::{BOOL, HSTRING, w};
 
 use super::print::{self, Chosen};
 use super::{Program, clipboard, spawn, title, turns};
@@ -83,16 +87,42 @@ fn open_dialogs() -> Vec<HWND> {
     own.into_iter().filter(|(_, class)| class == "#32770").map(|(window, _)| window).collect()
 }
 
-/// The window of another process of this program, once it is there.
-fn window_of(process: u32) -> Option<HWND> {
+/// The windows of another process of this program.
+fn windows_of(process: u32) -> Vec<HWND> {
     let all = shown(|found, list| unsafe {
         let _ = EnumWindows(found, list);
     });
-    all.into_iter().filter(|(_, class)| class == "WriteThen").map(|(window, _)| window).find(|window| {
+    let its = |window: &HWND| {
         let mut its = 0;
         unsafe { GetWindowThreadProcessId(*window, Some(&mut its)) };
         its == process
-    })
+    };
+    all.into_iter().filter(|(_, class)| class == "WriteThen").map(|(window, _)| window).filter(its).collect()
+}
+
+/// Drags files from a window of its own once the mouse is pressed on it, until that is let go. It has a loop
+/// for messages, so not on the thread with the windows.
+fn dragged(files: &[HSTRING]) -> windows::core::Result<()> {
+    // SAFETY: all is this thread's own, and there until it is done.
+    unsafe {
+        OleInitialize(None)?;
+        // So that a click in it is its own.
+        const HEARS_THE_MOUSE: WINDOW_STYLE = WINDOW_STYLE(0x100);
+        let how = WS_POPUP | WS_VISIBLE | WS_BORDER | HEARS_THE_MOUSE;
+        let (class, title) = (w!("STATIC"), w!("Files"));
+        let from = CreateWindowExW(WS_EX_TOPMOST, class, title, how, 0, 0, 120, 40, None, None, None, None)?;
+        let mut message = MSG::default();
+        while GetMessageW(&mut message, None, 0, 0).0 > 0 && message.message != WM_LBUTTONDOWN {
+            DispatchMessageW(&message);
+        }
+        let items: Vec<_> = files.iter().map(|file| ILCreateFromPathW(file).cast_const()).collect();
+        let data = SHCreateShellItemArrayFromIDLists(&items)
+            .and_then(|all| all.BindToHandler::<_, IDataObject>(None, &BHID_DataObject));
+        items.into_iter().for_each(|item| ILFree(Some(item)));
+        let done = SHDoDragDrop(Some(from), &data?, None, DROPEFFECT_COPY | DROPEFFECT_LINK);
+        DestroyWindow(from)?;
+        done.map(|_| ())
+    }
 }
 
 /// Clicks on a point of a window.
@@ -431,22 +461,97 @@ impl Test {
         self.choose(file).await;
     }
 
-    /// Files dragged onto a window: the program does not learn yet where they are.
-    pub async fn dropping(&self, _: &Window, _: &Path) {}
+    /// Drags files with the mouse from a window of another program, as far as WriteThen can tell.
+    pub async fn drag(&self, onto: &Window, files: &[&Path]) {
+        let files: Vec<_> = files.iter().map(|file| HSTRING::from(*file)).collect();
+        let done = Rc::new(Cell::new(None));
+        let told = done.clone();
+        spawn(async move { told.set(turns::aside(move || dragged(&files)).await) });
+        pause(500).await;
+        let go = |x, y| unsafe { SetCursorPos(x, y) }.expect("the mouse");
+        go(60, 20);
+        send(&[mouse(MOUSEEVENTF_LEFTDOWN)]);
+        pause(500).await;
+        let mut to = POINT { x: 400, y: 400 };
+        let _ = unsafe { ClientToScreen(onto.hwnd, &mut to) };
+        // The page says whether it takes them each time that the mouse moves.
+        for n in 0..6 {
+            go(to.x + 5 * n, to.y + 5 * n);
+            pause(200).await;
+        }
+        send(&[mouse(MOUSEEVENTF_LEFTUP)]);
+        self.becomes("the files are let go", true, async || done.take().is_some_and(|done| done.is_ok()))
+            .await;
+    }
 
-    /// Starts the program itself, types in its window until it has a copy, and kills it.
-    pub async fn kill(&self, home: &Path, file: &Path) {
+    /// Starts the program itself, with folders of its own.
+    fn start(&self, home: &Path, file: Option<&Path>) -> Child {
         let program = std::env::current_exe().expect("this program");
-        let mut child = Command::new(program)
-            .arg(file)
+        Command::new(program)
+            .args(file)
+            .current_dir(&self.folder)
             .env("APPDATA", home.join("config"))
             .env("LOCALAPPDATA", home.join("state"))
             .spawn()
-            .expect("the program again");
+            .expect("the program again")
+    }
+
+    /// Starts the program itself some times: the first has all the windows.
+    async fn one_program(&self) {
+        let home = self.folder.join("killed");
+        let there = async |process: &Child, titles: &[&str]| {
+            self.becomes(&format!("one program has {titles:?}"), true, async || {
+                let mut there: Vec<_> = windows_of(process.id()).into_iter().map(title).collect();
+                there.sort();
+                there
+                    .iter()
+                    .map(|title| title.strip_suffix(" – WriteThen").unwrap_or(title))
+                    .eq(titles.iter().copied())
+            })
+            .await;
+        };
+        let ends = async |process: &mut Child| {
+            let mut left = 200;
+            while left > 0 && process.try_wait().is_ok_and(|ended| ended.is_none()) {
+                pause(50).await;
+                left -= 1;
+            }
+            let ended = process.try_wait().ok().flatten().and_then(|ended| ended.code());
+            self.expect(ended == Some(0), &format!("it ends well: {ended:?}"));
+        };
+        // Two at once, as Explorer does it: either may be the first.
+        let mut both = ["letter.wn", "copy.wn"]
+            .map(|file| self.start(&home, Some(Path::new(file))))
+            .into_iter()
+            .collect::<Vec<_>>();
+        self.becomes("one of them has a window", true, async || {
+            both.iter().any(|one| !windows_of(one.id()).is_empty())
+        })
+        .await;
+        let first = both.iter().position(|one| !windows_of(one.id()).is_empty()).unwrap_or_default();
+        let mut first = both.remove(first);
+        there(&first, &["copy.wn", "letter.wn"]).await;
+        ends(&mut both[0]).await;
+        ends(&mut self.start(&home, None)).await;
+        there(&first, &["Untitled", "copy.wn", "letter.wn"]).await;
+        // SAFETY: it only asks.
+        let front = title(unsafe { GetForegroundWindow() });
+        self.expect(front == "Untitled – WriteThen", &format!("the new window is in front: {front}"));
+        self.picture("one-program").await;
+        for window in windows_of(first.id()) {
+            // SAFETY: a message without anything in it.
+            let _ = unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+        }
+        ends(&mut first).await;
+    }
+
+    /// Starts the program itself, types in its window until it has a copy, and kills it.
+    pub async fn kill(&self, home: &Path, file: &Path) {
+        let mut child = self.start(home, Some(file));
         let start = Instant::now();
         // Its window cannot be asked anything: what is typed before it is there is lost.
         while copies(home).is_empty() && start.elapsed() < PATIENCE {
-            if let Some(window) = window_of(child.id()) {
+            if let Some(&window) = windows_of(child.id()).first() {
                 click(window, |place| ((place.left + place.right) / 2, (place.top + place.bottom) / 2));
                 pause(100).await;
                 self.type_line("x").await;
@@ -489,5 +594,6 @@ impl Test {
         self.outside(&window, "The system cannot find the file specified").await;
         self.closing(window).await;
         self.recovering().await;
+        self.one_program().await;
     }
 }

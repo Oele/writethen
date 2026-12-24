@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use futures_channel::oneshot;
@@ -15,7 +15,7 @@ use webview2_com::{
     CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler,
     DocumentTitleChangedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler,
     PermissionRequestedEventHandler, PrintToPdfStreamCompletedHandler, ProcessFailedEventHandler,
-    WebResourceRequestedEventHandler, take_pwstr,
+    WebMessageReceivedEventHandler, WebResourceRequestedEventHandler, take_pwstr,
 };
 use windows::Win32::Foundation::{E_ABORT, E_POINTER};
 use windows::Win32::System::Com::IStream;
@@ -192,7 +192,14 @@ fn listen(window: &Rc<Window>, environment: &ICoreWebView2Environment10, page: &
         }
         Ok(())
     }));
+    let this = Rc::downgrade(window);
+    let told = WebMessageReceivedEventHandler::create(Box::new(move |_, about| {
+        let (Some(window), Some(about)) = (this.upgrade(), about) else { return Ok(()) };
+        *window.app.system.dragged.borrow_mut() = Some(dropped(&about.cast()?)?);
+        Ok(())
+    }));
     unsafe {
+        page.add_WebMessageReceived(&told, &mut token)?;
         page.add_WebResourceRequested(&requested, &mut token)?;
         page.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?;
         page.add_NavigationStarting(&starting, &mut token)?;
@@ -201,6 +208,16 @@ fn listen(window: &Rc<Window>, environment: &ICoreWebView2Environment10, page: &
         page.add_PermissionRequested(&asking, &mut token)?;
         page.add_DocumentTitleChanged(&titled, &mut token)?;
         page.add_ProcessFailed(&failed, &mut token)
+    }
+}
+
+/// Where the files are that the page passes on.
+fn dropped(about: &ICoreWebView2WebMessageReceivedEventArgs2) -> Result<Vec<PathBuf>> {
+    unsafe {
+        let (files, mut count) = (about.AdditionalObjects()?, 0);
+        files.Count(&mut count)?;
+        let file = |n| files.GetValueAtIndex(n)?.cast::<ICoreWebView2File>();
+        (0..count).map(|n| file(n).map(|file| text(|text| file.Path(text)).into())).collect()
     }
 }
 

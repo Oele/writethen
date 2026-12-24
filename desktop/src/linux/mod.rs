@@ -221,7 +221,7 @@ impl Program {
         }
     }
 
-    pub fn dragged(&self) -> Vec<PathBuf> {
+    pub async fn dragged(&self) -> Vec<PathBuf> {
         self.dragged.take()
     }
 }

@@ -3,7 +3,7 @@
 //! steps. Prints `ok` or `WRONG` for everything it looks at. This is what the systems have in common; the
 //! steps, and how keys get to a window there, are in linux/selftest.rs and windows/selftest.rs.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -548,6 +548,38 @@ impl Test {
     pub async fn undone(&self, window: &Window) {
         let undo = "writethen.act((s) => { for (let k = 0; k < 9 && s.call('changed'); k++) s.call('revert'); }), writethen.session.call('changed')";
         self.page(window, "Revert to Saved", undo, json!(0)).await;
+    }
+
+    /// Files dragged onto a window: a picture, and documents, one of them `file`.
+    async fn dropping(&self, second: &Window, file: &Path) {
+        let picture = self.picture("before-the-drop").await;
+        self.drag(second, &[&picture]).await;
+        let pictures = "writethen.view.lines.flatMap((l) => l.pieces).filter((p) => p.graphic).length";
+        self.page(second, "a picture dropped on the window is in the text", pictures, json!(1)).await;
+        self.drag(second, &[file, &self.folder.join("copy.wn")]).await;
+        self.windows(4).await;
+        for name in ["rich (WN4)", "copy.wn"] {
+            let title = json!(format!("{name} – WriteThen"));
+            let there = RefCell::new(None);
+            self.becomes(&format!("a dropped document has a window: {name}"), true, async || {
+                for shown in self.app.windows() {
+                    if shown.run("document.title").await.unwrap_or_default() == title {
+                        there.replace(Some(shown));
+                    }
+                }
+                there.borrow().is_some()
+            })
+            .await;
+            if let Some(shown) = there.into_inner() {
+                self.front(&shown).await;
+                shown.ask_to_close();
+                if name == "rich (WN4)" {
+                    let question = "Save changes to the WriteNow document “rich (WN4)” before closing?";
+                    self.answer(&shown, question, "Don’t Save").await;
+                }
+            }
+        }
+        self.windows(2).await;
     }
 
     /// Prints with the system's dialog, and looks at what comes out.

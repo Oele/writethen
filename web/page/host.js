@@ -69,8 +69,12 @@ export const host = start ? {
   // The dialogs: a document to open, and another file.
   open: () => file({ ask: "open" }),
   choose: (title) => file({ ask: "choose", title }),
-  /** The files of the drop that the page was just told of. */
-  dropped: async () => (await told({ ask: "dropped" })).map((given) => new HostFile(given)),
+  /** The files of the drop that the page was just told of. WebView2 shows them to the page, and tells the program where
+      they are if the page passes them on; WebKitGTK has told that already. */
+  dropped: async (files) => {
+    window.chrome?.webview?.postMessageWithAdditionalObjects("dropped", files);
+    return (await told({ ask: "dropped" })).map((given) => new HostFile(given));
+  },
   /** The document that a letter calls `name`, if it is beside the letter. */
   find: (name) => file({ ask: "find", name }),
   /** A window for a file, or with a new document. */

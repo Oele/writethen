@@ -459,12 +459,9 @@ impl Window {
                 found.map_or(Answer::Nothing, |path| self.given(path))
             }
             Ask::Dropped => {
-                let (there, hidden): (Vec<_>, Vec<_>) = app
-                    .system
-                    .dragged()
-                    .into_iter()
-                    .filter(|path| !path.is_dir())
-                    .partition(|path| path.is_file());
+                let dragged = app.system.dragged().await;
+                let (there, hidden): (Vec<_>, Vec<_>) =
+                    dragged.into_iter().filter(|path| !path.is_dir()).partition(|path| path.is_file());
                 if let Some(path) = hidden.first() {
                     let what = format!("“{}” cannot be opened from where it was dragged.", name(path));
                     dialogs::tell(Some(&self), &what, "Choose Open… in the File menu instead.").await;
