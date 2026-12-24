@@ -202,10 +202,11 @@ export function png(width, height) {
 }
 
 /** A test with the page in a new browser profile. A fault in the page fails it. With `worker` "block" the browser
-    keeps no files of the page. */
-export function pageTest(name, body, { width = 1000, height = 640, scale = 1, skip = false, worker = "allow" } = {}) {
+    keeps no files of the page. With `bars` there are scroll bars, which Playwright takes away in Chromium. */
+export function pageTest(name, body, { width = 1000, height = 640, scale = 1, skip = false, worker = "allow", bars = false } = {}) {
   test(name, { skip }, async () => {
-    const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, serviceWorkers: worker, permissions: WEBKIT ? ["clipboard-read"] : ["clipboard-read", "clipboard-write"] });
+    const own = bars && !WEBKIT ? await engine.launch({ ...started, ignoreDefaultArgs: ["--hide-scrollbars"] }) : null;
+    const context = await (own ?? browser).newContext({ viewport: { width, height }, deviceScaleFactor: scale, serviceWorkers: worker, permissions: WEBKIT ? ["clipboard-read"] : ["clipboard-read", "clipboard-write"] });
     const tabs = [];
     const known = (page) => {
       const tab = new Tab(page);
@@ -228,6 +229,7 @@ export function pageTest(name, body, { width = 1000, height = 640, scale = 1, sk
       throw error;
     } finally {
       await context.close();
+      await own?.close();
     }
   });
 }

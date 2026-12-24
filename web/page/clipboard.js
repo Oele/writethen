@@ -49,6 +49,5 @@ export function buildClipboard(panel, read, focusText) {
   scroller.addEventListener("scroll", draw);
   new ResizeObserver(draw).observe(scroller);
   panel.querySelector(".close").addEventListener("click", toggle);
-  panel.addEventListener("keydown", (e) => e.key === "Escape" && toggle());
   return { toggle, refresh, get view() { return view; } };
 }

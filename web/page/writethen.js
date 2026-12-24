@@ -933,15 +933,39 @@ const showStyles = buildStyles($("styles"), () => session, (f) => {
 }, focusText, MAC);
 const showStyleBar = buildStyleBar($("style-bar"), () => session, act);
 
+// With the mouse: a press on what is no control, such as the desk, a scroll bar, the ruler's scale or a dimmed button,
+// leaves the keyboard to the text or gives it back. Find and the panel of the styles have keys of their own.
+let popUp = null; // the one that was opened so last
+window.addEventListener("pointerdown", (e) => {
+  if (over || e.button === 1 || $("dialog").open || !$("preview").hidden) return;
+  const own = "#find, #styles";
+  const control = e.target.closest("a, button:enabled, input, select, textarea, label");
+  popUp = control?.matches("#ruler select, #style-bar select, #merge select") ? control : null;
+  // The clipboard's corner makes it larger, and is the panel itself.
+  if (control || e.target.closest(own) || e.target === $("clipboard")) return;
+  e.preventDefault();
+  if (document.activeElement !== keys && !document.activeElement.closest(own)) focusText();
+});
+
 // Without a mouse: F10 goes to the menus, as it does in other programs, and F6 to the next part of the window
 // that is there. With Alt too where a style has the key.
 const PARTS = ["keys", "ruler", "palette", "style-bar", "find", "spelling", "merge", "styles", "clipboard"].map($);
 const entrance = (part) => (part === keys ? keys
   : [...part.querySelectorAll("button, input, select, [tabindex='0']")].find((e) => !e.disabled && e.offsetParent));
 document.addEventListener("keydown", (e) => {
-  if (over || e.isComposing || $("dialog").open || !$("preview").hidden) return;
+  if (over || e.isComposing || e.defaultPrevented || $("dialog").open || !$("preview").hidden) return;
+  if (e.target !== popUp) popUp = null;
+  else if (!(CSS.supports("selector(:open)") && popUp.matches(":open"))) {
+    // It has shut without another choice: the key is for the text.
+    focusText();
+    if (!keys.dispatchEvent(new KeyboardEvent(e.type, e))) e.preventDefault();
+    return e.stopPropagation();
+  }
   const part = PARTS.findIndex((p) => p.contains(document.activeElement));
+  // The panels that leave the keyboard to the text close from there too.
+  const beside = ["clipboard", "merge", "spelling"].map($).find((p) => !p.hidden && [keys, p].includes(PARTS[part]));
   if (e.key === "Escape" && part >= 1 && part <= 3) focusText();
+  else if (e.key === "Escape" && beside) beside.querySelector(".close").click();
   else if (!/^F(6|10)$/.test(e.key) || (!e.altKey && styleKey(e))) return;
   else if (e.key === "F10" && !e.shiftKey) menus.enter();
   else if (e.key === "F6") {

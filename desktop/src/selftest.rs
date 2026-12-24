@@ -299,6 +299,17 @@ impl Test {
         self.press(&["Escape"]).await;
         let read = "document.activeElement.value.endsWith('Large\\nTimes has serifs.')";
         self.page(window, "a screen reader finds the text", read, json!(true)).await;
+        // It keeps the keyboard when what is round it is clicked, also a pop-up that is put away without a choice.
+        self.click(window, "the ruler's scale", "document.querySelector('#ruler .scale')").await;
+        self.write("+").await;
+        self.click(window, "a pop-up of the ruler", "document.querySelector('#ruler select')").await;
+        pause(500).await;
+        self.press(&["Escape"]).await;
+        pause(500).await;
+        self.write("+").await;
+        self.page(window, "typing after clicks on the ruler", TEXT, json!(format!("{text}++"))).await;
+        self.press(&["BackSpace", "BackSpace"]).await;
+        self.page(window, "and taking that away", TEXT, json!(text)).await;
     }
 
     pub async fn saving(&self, window: &Window) {
