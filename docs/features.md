@@ -273,7 +273,7 @@ WriteNow has none of this but the keys of its commands.
 
 | Feature | Mac | Linux | Windows | Web | Note |
 |---|---|---|---|---|---|
-| The text, the selection and the place for a screen reader | yes | part | yes | yes | With how letters look after a command that changes it. Linux: neither that nor the place is said, as WebKitGTK tells nothing of it; Orca reads the text well. No other screen reader was tried, only what one asks the system for was looked at, and on Windows not even that: it shows the page with Edge's engine, where it was. |
+| The text, the selection and the place for a screen reader | yes | yes | yes | yes | With how letters look after a command that changes it. Linux was tried with Orca, by its log. Elsewhere no screen reader was, only what one asks the system for was looked at, and on Windows not even that: it shows the page with Edge's engine, where it was. |
 | Menus without a mouse | yes | yes | yes | yes | Mac: macOS's own. The others: F10 and the arrows. |
 | The ruler without a mouse | yes | yes | yes | yes | F6, Tab and the arrows; on the Mac also ⌃Tab. |
 | Dialogs, panels and buttons with names and states for a screen reader | yes | yes | yes | yes | |

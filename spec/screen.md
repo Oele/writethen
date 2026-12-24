@@ -223,7 +223,16 @@ On the web page and in the Linux application this is the field that has the keyb
 
 On the Mac the menus are macOS's (⌃F2), and ⌃Tab in the text does what F6 does, as it leaves any text there that has a use for the Tab key itself. Who comes to the ruler that way can use Tab for all that is on it, also with "Keyboard navigation" switched off in macOS's settings. A margin's marker and a tab are sliders with their place in the ruler's numbers as the value, which a screen reader can move too; a tab can be deleted. The colours, the table formats and the pages of Print Preview, which are drawn, are found one by one, and so are the boxes for even and odd pages on a header's bar.
 
-What was looked at is what a screen reader asks for: Chromium's accessibility tree on the page, and AT-SPI in the Linux application, where a selection set from outside was tried too. The Mac's self-test asks the views the same way: it goes through all windows, panels and dialogs in both looks for something that can be clicked and has no name, and measures how much the words on them stand out, also in dark mode. Open: how it sounds. No screen reader itself (VoiceOver, NVDA, Orca) was tried.
+What was looked at is what a screen reader asks for: Chromium's accessibility tree on the page, and AT-SPI in the Linux application, where a selection set from outside was tried too. The Mac's self-test asks the views the same way: it goes through all windows, panels and dialogs in both looks for something that can be clicked and has no name, and measures how much the words on them stand out, also in dark mode.
+
+The Linux application was also tried with a screen reader itself: Orca 50.3 without its voice, on a screen of its own, by what its log says that it speaks. Text by letters, words and lines, selecting, tables from cell to cell, notes and headers, menus, ruler, dialogs, panels and Print Preview are all spoken. WebKitGTK (2.52) leaves Orca without some of it, and the page and the application do that themselves (`mute` in `web/page/host.js`):
+
+- What changes in an element that is to be read out when it does (`role=status`, `aria-live`) is told to nobody. The application announces it.
+- Of a field with another value WebKitGTK says that all of it is gone and all of it has come, and Orca reads the page from beginning to end after a Return. So a small change is made in the field as typing would make it, and another page's text comes while the field is not there, which is silent; then the place is said, and the line.
+- After a dialog of GTK's, such as Open…, it does not say what has the keyboard.
+- ⇧Tab has no name there, and ⇧Ctrl+U begins the number of a character in GTK before the page sees it. In WriteThen they are the cell before and Page Setup….
+
+⌘A is silent with the insertion point at the end of the text: Orca takes the selection for one that comes of typing. Open: how it sounds elsewhere. VoiceOver and NVDA were not tried.
 
 ## Left out
 
