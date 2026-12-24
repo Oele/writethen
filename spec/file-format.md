@@ -455,11 +455,12 @@ The text that `core/examples/wn2rtf --text` reads from each of the 41 F1 and F2 
 
 ## Open questions
 
-- The meaning of the block header's second and third fields (WriteNow does not need them, F4), block type 7, root slots 3 and 9.
-- What *Compact* changes. A document of 3917 bytes, a third of it old blocks, was the same with it and without (UC1 compact, edit).
 - When WriteNow splits a typed text without breaks over several blocks before it gets too tall. H2's document of 24 horizontal lines, two pages long, had its main text in two, the second one's entry without the break bit.
 - Paragraph format record bytes 10 to 15 and 17: always 0 so far.
 - Why WriteNow cuts the zeros off the end of a file of WriteThen's that it opened and closed, and gives it a new date (T19, eight runs; MG5), which it does not do with its own file (T19 theirs-close, once). The text stays the same.
 - The style sheet's bit masks, and the record of a style made with Paragraph Styles ▸ New….
-- The picture record's three words of 1; the first four bytes of a picture's block.
-- Long texts.
+
+## Left out
+
+- The meaning of the block header's second and third fields (WriteNow does not need them, F4), block type 7, root slots 3 and 9, the picture record's three words of 1 and the first four bytes of a picture's block: WriteNow opens what WriteThen writes without them.
+- What *Compact* changes. A document of 3917 bytes, a third of it old blocks, was the same with it and without (UC1 compact, edit), and WriteThen always writes a whole new file.

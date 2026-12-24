@@ -160,9 +160,10 @@ WriteThen reads what WriteNow 4 made of these files (O1 and O2, 86 documents, an
 ## Open questions
 
 - How far down WriteNow 4 opens such a document when the place is on a later page. One of 80 lines that WriteThen wrote with 1087 points as its place, on the second of three pages, opened at 281, the end of the first page (WP1 ours-older, once); BatchPrint_Manual opened at its 2576. WriteThen goes to the place itself.
-- What WriteNow 2.2 itself makes of these files. Only documents that it wrote were at hand, not the program.
 - The words marked *unknown* above, the flag 0x08 of index entries before all.
-- What a column break was in WriteNow 2.2, if it had one: no old document has shown one.
 - Whether it is the number of columns or their width that gives headers without a ruler a margin of a sixteenth of the column: the documents with one column all had one of 530 points or more, those with more columns had 306 or less.
 - Whether WriteNow 4 takes an old document as the data document of a merge or for Insert Document/Graphic…; WriteThen does.
 
+## Left out
+
+- What WriteNow 2.2 itself makes of these files, and what a column break was in it, if it had one: only documents that it wrote were at hand, not the program, and no document has shown one.

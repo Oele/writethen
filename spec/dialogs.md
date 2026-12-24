@@ -152,9 +152,8 @@ Tabs = 1.5 in. Left
 
 **About WriteNow…** In the lab this opens a new, empty untitled document and shows nothing else (seen twice, with and without other documents open). While the LaserWriter 300/LS was the chosen printer it quit WriteNow with "error of type 4" instead, as File > New sometimes did; with LaserWriter 8 neither happens. Not yet understood.
 
-## Open questions
+## Left out
 
-- Where the 0.81 in. and 0.9 in. header/footer heights come from.
-- Why About WriteNow… opens a new document.
-- The full lists of document types for Open and Insert.
-- The pop-up menus in the style dialogs.
+- Where the 0.81 in. and 0.9 in. header/footer heights come from: the values are known, and nothing else goes by them.
+- Why About WriteNow… opens a new document: WriteThen has an About of its own.
+- The full lists of document types for Open and Insert: they are of programs of the time.

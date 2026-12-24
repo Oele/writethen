@@ -170,7 +170,10 @@ One height is fickle (L17 heights, spaces). Where a line ends at a space of anot
 
 ## Open questions
 
-- Whether a picture between italic and plain text keeps the italic text's room.
-- A missing character in a TrueType size; how the widths of sizes above 24 points without a bitmap font, where hdmx has no entry, are rounded.
 - Where leaders stand in a window that is scrolled sideways, and in the Header/Footer and Footnote views.
-- Whether WriteNow uses printer metrics anywhere (it has a LaserWriter 8 chosen in the lab).
+
+## Left out
+
+- Whether a picture between italic and plain text keeps the italic text's room: a pixel or two.
+- A missing character in a TrueType size, and how the widths of sizes above 24 points without a bitmap font, where hdmx has no entry, are rounded: they are matters of an old Mac's fonts.
+- Whether WriteNow uses printer metrics anywhere (it has a LaserWriter 8 chosen in the lab): there is no old printer to ask.

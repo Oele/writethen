@@ -107,6 +107,9 @@ What WriteThen writes itself it reads back the same, but for what RTF cannot say
 
 ## Open questions
 
-- What the other types in the list become: only RTF was tried.
 - Whether WriteNow looks at RTF on the clipboard.
-- What WriteNow does with a file called "letter (WN4)" that is already there when it opens "letter" of RTF (for documents of WriteNow 2.2 it takes "letter (WN4)-1").
+
+## Left out
+
+- What the other types in the list become: only RTF was tried. They are of programs of the time.
+- What WriteNow does with a file called "letter (WN4)" that is already there when it opens "letter" of RTF (for documents of WriteNow 2.2 it takes "letter (WN4)-1"): WriteThen puts no file beside the original.

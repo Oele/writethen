@@ -68,6 +68,6 @@ Its RTF (`core/src/rtf.rs`) is written for the programs of today, and so that Wr
 - The top and bottom margins say how high the header and the footer are, and each header and footer starts a section where its marker is.
 - `{\*\generator WriteThen;}` tells the reader that the file is WriteThen's own.
 
-## Open questions
+## Left out
 
-- Whether a new document takes Show Invisibles from the default document: it showed them after a default document that did (DD1 view), but that may be a setting that lasts for every window. WriteThen's new documents do not show them.
+- Whether a new document takes Show Invisibles from the default document: it showed them after a default document that did (DD1 view), but that may be a setting that lasts for every window. WriteThen's new documents do not show them, and one key does.
