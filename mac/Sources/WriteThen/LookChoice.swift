@@ -66,6 +66,8 @@ final class TitlePopUps: NSTitlebarAccessoryViewController, NSMenuDelegate {
         let front = view.window?.windowController as? DocumentWindowController
         menu.removeAllItems()
         menu.items = [title] + (menu === zoom.menu ? MainMenu.shared.zooms(front) : LookChoice.items)
+        // AppKit gives a key to one item alone, and that is the main menu's, which makes way for a style.
+        for item in menu.items { item.keyEquivalent = "" }
     }
 
     func menuHasKeyEquivalent(

@@ -127,7 +127,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
     private let characterStyles = NSMenu(name: "Character Styles")
     private let sizes = NSMenu(name: "Zoom")
     /// Modern alone has it: in Classic Undo becomes Redo itself.
-    private lazy var redo = usual("Can't Redo", #selector(PageView.redo), "z", shift: true)
+    private lazy var redo = usual("Can't Redo", #selector(PageView.redo), modern: .init(sign: "z", shift: true))
     private lazy var saveAs = usual("Save As…", #selector(NSDocument.saveAs), modern: .init(sign: "s", shift: true))
     /// These two have a second key in Modern (KeysOfToday.swift).
     private(set) lazy var pageBreak = CommandItem("Page Break", "b", shift: true) { $0.act { $0.insert(.pageBreak) } }
@@ -145,13 +145,19 @@ final class MainMenu: NSObject, NSMenuDelegate {
     /// The look has been changed: Modern has the keys of today for a few commands, and Redo.
     func takeKeys() {
         redo.isHidden = Look.isClassic
-        for item in bar.items.flatMap({ $0.submenu?.items ?? [] }) { (item as? KeyedItem)?.takeKey() }
+        let items = bar.items.flatMap { $0.submenu?.items ?? [] }.compactMap { $0 as? KeyedItem }
+        // An item gets no key that another one still has, hidden or not: AppKit takes it away again.
+        for item in items { item.takeKey(isFree: false) }
+        for item in items { item.takeKey() }
         makeWayForStyles()
     }
 
-    /// ⇧⌘S is one of the keys that a style may have.
+    /// ⇧⌘S and ⌘0 are among the keys that a style may have. The Zoom menu was filled when it was opened last, perhaps
+    /// in the other look.
     private func makeWayForStyles() {
-        saveAs.takeKey(isFree: DocumentWindowController.front?.session.styles.have("⇧⌘S") != true)
+        let styles = DocumentWindowController.front?.session.styles
+        saveAs.takeKey(isFree: styles?.have("⇧⌘S") != true)
+        for item in sizes.items { (item as? KeyedItem)?.takeKey(isFree: styles?.have("⌘0") != true) }
     }
 
     private func add(_ menu: NSMenu) { bar.addItem(holding(menu)) }

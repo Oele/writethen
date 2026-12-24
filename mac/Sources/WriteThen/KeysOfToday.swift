@@ -89,9 +89,23 @@ extension PageView {
         return Self.moving.contains(key) || Self.deleting.contains(key) && !isShifted
     }
 
+    /// Says what a key means and nothing else: there is no input method in between, which for some keys with ⌘ says
+    /// nothing at all.
+    private final class Meaning: NSResponder {
+        var asked: [Selector] = []
+        override func doCommand(by selector: Selector) { asked.append(selector) }
+        override func insertText(_ string: Any) {}
+    }
+
     func interpret(_ event: NSEvent) {
         asked = []
-        interpretKeyEvents([event])
+        if !hasMarkedText(), event.modifierFlags.contains(.command), movesOrDeletes(event) {
+            let meaning = Meaning()
+            meaning.interpretKeyEvents([event])
+            asked = meaning.asked
+        } else {
+            interpretKeyEvents([event])
+        }
         obey()
         asked = nil
     }
