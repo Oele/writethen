@@ -117,7 +117,7 @@ The commands for styles are under Styles.
 | Straight quotation marks (a preference) | yes | yes | yes | yes | |
 | Accented letters with dead keys | yes | yes | yes | yes | |
 | Tab leaders, such as dots: a character typed before Tab is let go | yes | yes | yes | yes | |
-| WriteNow's ⌘ keys for the menus' commands | yes | yes | yes | part | Web: browsers keep the keys of New, Plain Text, Insert New Footnote, Insert Table and Change Case. Safari leaves the page the last two, but keeps those of Open…, Merge Helper, Superscript, Subscript and the four that copy and paste a ruler or a font, size and style. |
+| WriteNow's ⌘ keys for the menus' commands | yes | yes | yes | part | Web: browsers keep the keys of New, Plain Text, Insert New Footnote, Insert Table and Change Case. Safari leaves the page the last two, but keeps those of Open…, Merge Helper, Superscript, Subscript and the four that copy and paste a ruler or a font, size and style. The menus there do not show such a key; the page in a window of its own, once installed, has them all but New's. |
 | Arrow keys, also by word and to the edges | yes | yes | yes | yes | |
 | Home, End, Page Up and Page Down scroll | yes | yes | yes | yes | |
 | Selecting with Shift and the movement keys | yes | yes | yes | yes | |

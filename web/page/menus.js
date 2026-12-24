@@ -17,6 +17,13 @@ const named = (label, command, k) => ({ label, key: k, run: (c) => c[command]() 
 /** One of the styles. What looks different with it is drawn so, by the class of its name (style.css). */
 const style = (label, item, k) => ({ label, key: k, look: label.toLowerCase().replace(" ", "-"), run: (c) => c.call("style", item) });
 
+/** Keys that a browser keeps for itself (docs/features.md), which its menus do not promise: Safari some of its own.
+    An installed page has a window without tabs, and there Chromium gives it all of them. */
+const KEPT = /^Apple/.test(navigator.vendor)
+  ? ["alt+t", "alt+shift+n", "alt+o", "alt+m", "alt+h", "alt+l", "alt+1", "alt+2", "alt+3", "alt+4"]
+  : matchMedia("(display-mode: standalone)").matches ? [] : ["alt+t", "alt+shift+n", "alt+shift+t", "alt+shift+w"];
+const isKept = (k) => !host && KEPT.includes(k);
+
 // Insert Table, or Text to Table while text is selected.
 const tableItems = (item) => [
   named(item === 2 ? "Text to Table…" : "Insert Table…", "table", "alt+shift+t"), call("Table to Text", "table_to_text"),
@@ -186,7 +193,7 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
     button.role = item.checked === undefined ? "menuitem" : item.toggles ? "menuitemcheckbox" : "menuitemradio";
     if (item.checked !== undefined) button.ariaChecked = !!item.checked;
     button.classList.toggle("checked", !!item.checked);
-    const shortcut = item.key ? shown(item.key) : item.note && keyLabel(item.note, mac);
+    const shortcut = item.key ? !isKept(item.key) && shown(item.key) : item.note && keyLabel(item.note, mac);
     if (shortcut) {
       button.append(Object.assign(document.createElement("kbd"), { textContent: shortcut, ariaHidden: "true" }));
       button.setAttribute("aria-keyshortcuts", shortcut.replace("Ctrl", "Control").replace("⇧", "Shift+").replace("⌘", "Meta+"));

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { asProgram } from "./menus.mjs";
-import { becomes, pageTest } from "./page.mjs";
+import { asProgram, pageMenus } from "./menus.mjs";
+import { WEBKIT, becomes, pageTest } from "./page.mjs";
 import { answers } from "./site.mjs";
 
 /** The items of a menu that are dimmed, and those that are ticked. */
@@ -160,3 +160,32 @@ for (const [width, height] of [[1366, 633], [640, 400]]) {
     }), true);
   }, { width, height, bars: true });
 }
+
+pageTest("the page's menus show no key that the browser keeps, and the applications' show all", async (tab) => {
+  const without = async () => (await pageMenus(tab)).filter(([title, , , keys]) => !keys && title !== "Font").map(([, , label]) => label);
+  // docs/features.md, "WriteNow's ⌘ keys for the menus' commands".
+  const kept = WEBKIT
+    ? ["Open…", "Merge Helper", "Insert New Footnote", "Copy Ruler", "Paste Ruler", "Copy Font-Size-Style", "Paste Font-Size-Style", "Plain Text", "Superscript", "Subscript"]
+    : ["Change Case…", "Insert New Footnote", "Insert Table…", "Plain Text"];
+  const onPage = await without();
+  assert.equal(onPage.includes("New"), true);
+  await tab.menu("Style", "Plain Text"); // It works all the same.
+  // Where a key comes to the page, it still does what it did.
+  await tab.press("⇧⌘n");
+  await becomes("the footnote", async () => (await tab.told("reading_json")).place, "Footnote 1");
+  await tab.menu("File", "New");
+  await tab.answer("Don’t Save");
+  await asProgram(tab);
+  const inProgram = await without();
+  assert.deepEqual(onPage.filter((label) => !inProgram.includes(label)), ["New", ...kept].sort((a, b) => onPage.indexOf(a) - onPage.indexOf(b)));
+});
+
+pageTest("installed, the page has a window of its own and all keys", async (tab) => {
+  await tab.page.addInitScript(() => {
+    const asked = window.matchMedia.bind(window);
+    window.matchMedia = (query) => (query === "(display-mode: standalone)" ? { matches: true } : asked(query));
+  });
+  await tab.reload();
+  const keys = Object.fromEntries((await pageMenus(tab)).map(([, , label, keys]) => [label, keys]));
+  assert.deepEqual([keys["Insert Table…"], keys["Change Case…"], keys.New].map((k) => !!k), [true, true, false]);
+}, { skip: WEBKIT });
