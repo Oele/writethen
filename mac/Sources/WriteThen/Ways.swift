@@ -60,12 +60,14 @@ enum Ways {
         focus(atItsEnd ? next.reversed() : next)
     }
 
-    /// What there is to go to: the text, the ruler, the table's tools, the styles, and the other panels.
+    /// What there is to go to: the text, the ruler, the table's tools, the styles, the other panels, and the pop-ups in
+    /// the title bar, which full screen has not.
     static func parts(of controller: DocumentWindowController) -> [[NSView]] {
         let open = { (panel: ToolPanel) in panel.isOpen ? panel.panel.contentView.map(stops) ?? [] : [] }
         let panels: [ToolPanel] = [Panels.find, Panels.spelling, Panels.merge, Panels.style, Panels.clipboard]
         let all: [[NSView]] = [[controller.page], stops(in: controller.ruler), open(Panels.table), stops(in: controller.styleBar)]
-        return (all + panels.map(open)).filter { !$0.isEmpty }
+        let title = controller.window?.styleMask.contains(.fullScreen) == true ? [] : stops(in: controller.popUps.view)
+        return (all + panels.map(open) + [title]).filter { !$0.isEmpty }
     }
 
     /// What in a view can have the keyboard now, in its order.

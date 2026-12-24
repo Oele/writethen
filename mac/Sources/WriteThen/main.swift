@@ -5,7 +5,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         CrashTest.shared?.prepare()
         NSApp.mainMenu = MainMenu.shared.bar
         NSDocumentController.shared.autosavingDelay = Recovery.delay
-        if !CommandLine.arguments.contains("--selftest") { Recovery.start() }
+        if !CommandLine.arguments.contains("--selftest") {
+            Recovery.start()
+            LookChoice.start()
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

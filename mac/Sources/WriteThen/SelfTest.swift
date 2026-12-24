@@ -234,6 +234,7 @@ final class SelfTest {
         dialogs(controller)
         try guide(controller)
         classic(controller)
+        looks(controller)
         for look in [false, true] {
             Look.isClassic = look
             try withoutMouse()
@@ -373,7 +374,7 @@ final class SelfTest {
         }
     }
 
-    /// Appearance ▸ Classic in all that is open, and Modern again as it was.
+    /// Look & Feel ▸ Classic in all that is open, and Modern again as it was.
     private func classic(_ controller: DocumentWindowController) {
         let (kept, inFront) = (Kept.classic, Look.isInFront)
         // No window comes to the front where nobody sits.
@@ -523,7 +524,7 @@ final class SelfTest {
     }
 
     /// A window as the screen has it, where the system lets a program take that.
-    private func shot(_ window: NSWindow?, _ name: String) {
+    func shot(_ window: NSWindow?, _ name: String) {
         guard let window else { return }
         let file = folder.appendingPathComponent("\(name).png").path
         let take = try? Process.run(

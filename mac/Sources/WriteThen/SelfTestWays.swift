@@ -203,7 +203,7 @@ extension SelfTest {
         choose("Format", controller.session.tableItem == .textToTable ? "Text to Table…" : "Insert Table…", in: controller)
     }
 
-    private func find<Kind: NSView>(_ kind: Kind.Type, in view: NSView) -> Kind? {
+    func find<Kind: NSView>(_ kind: Kind.Type, in view: NSView) -> Kind? {
         view as? Kind ?? view.subviews.lazy.compactMap { self.find(kind, in: $0) }.first
     }
 
@@ -225,7 +225,7 @@ extension SelfTest {
 
     /// A key pressed in a window, for whatever has the keyboard there. The window itself need not have it: none
     /// comes to the front where nobody sits.
-    private func key(
+    func key(
         _ name: String, _ key: NSEvent.SpecialKey? = nil, _ held: NSEvent.ModifierFlags = [], in window: NSWindow
     ) {
         let event = event(name, key, held, in: window)

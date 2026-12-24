@@ -58,7 +58,13 @@ final class ClassicWindow: NSView {
             guard let middle = drawn.first?.midY.rounded() else { return }
             for n in 0..<6 { context.fill(CGRect(x: 2, y: middle - 6 + 2 * Double(n), width: bounds.width - 4, height: 1)) }
             context.setFillColor(Classic.white)
-            for place in drawn { context.fill(CGRect(x: place.minX - 7, y: 0, width: place.width + 14, height: title - 1)) }
+            let places = drawn.sorted { $0.minX < $1.minX }
+            for (n, place) in places.enumerated() {
+                // As far as the next one, where only the ends of lines would be left.
+                let next = n + 1 < places.count ? places[n + 1].minX : .infinity
+                let end = next - place.maxX < 28 ? next : place.maxX + 7
+                context.fill(CGRect(x: place.minX - 7, y: 0, width: end - place.minX + 7, height: title - 1))
+            }
         }
     }
 }

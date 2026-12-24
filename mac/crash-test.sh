@@ -189,6 +189,13 @@ for ROUND in closed kept; do
   end
   begin nothing
   end
+  # Whoever has never chosen a look is asked for it, but first told what came back.
+  if [ "$ROUND" = closed ]; then
+    begin write && kill -KILL "$PID"
+    end killed
+    begin first-look
+    end
+  fi
 done
 echo "in $SECONDS seconds"
 ! grep "^WRONG" "$LOG" > "$OUT/wrong.txt" && echo "all right" && exit

@@ -19,6 +19,9 @@ enum Recovery {
     /// What was left behind has yet to be opened. As long as that is so AppKit opens no empty document beside it.
     private(set) static var isWaiting = false
 
+    /// Told when all that comes back has done so.
+    static let didLook = Notification.Name("WriteThenDidLookForCopies")
+
     private static var looked = false
     /// Everything that comes back has done so.
     static var hasLooked: Bool { looked && !isWaiting }
@@ -58,6 +61,7 @@ enum Recovery {
         guard !looked else { return }
         looked = true
         bringBack {
+            defer { NotificationCenter.default.post(name: didLook, object: nil) }
             guard isWaiting else { return }
             isWaiting = false
             // Nothing of it could be read, or it was given up.

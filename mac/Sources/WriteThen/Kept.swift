@@ -23,10 +23,11 @@ enum Kept {
         }
     }
 
-    /// The appearance: Classic instead of Modern.
+    /// The look: Classic instead of Modern.
     static var classic: Bool {
         get { UserDefaults.standard.bool(forKey: look) }
         set {
+            if newValue != classic { lookIsChosen = true }
             UserDefaults.standard.set(newValue, forKey: look)
             Look.isClassic = newValue
         }

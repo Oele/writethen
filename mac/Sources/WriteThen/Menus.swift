@@ -46,12 +46,12 @@ final class MainMenu: NSObject, NSMenuDelegate {
     private let fonts = NSMenu(title: "Font")
     private let paragraphStyles = NSMenu(title: "Paragraph Styles")
     private let characterStyles = NSMenu(title: "Character Styles")
-    private let zooms = NSMenu(title: "Zoom")
+    private let sizes = NSMenu(title: "Zoom")
 
     private override init() {
         super.init()
         for menu in [application, file, edit, format, custom, fonts, size, style, view, window, help] { add(menu) }
-        for menu in [fonts, paragraphStyles, characterStyles, zooms] { menu.delegate = self }
+        for menu in [fonts, paragraphStyles, characterStyles, sizes] { menu.delegate = self }
     }
 
     private func add(_ menu: NSMenu) {
@@ -298,18 +298,19 @@ final class MainMenu: NSObject, NSMenuDelegate {
             CommandItem("Zoom Out", ",", shift: true, state: { .init(enabled: $0.nextZoom(larger: false) != nil) }) { window in
                 if let next = window.nextZoom(larger: false) { window.choose(next) }
             },
-            holding(zooms),
+            holding(sizes),
         ])
     }
 
-    /// The present one stands among the others, also when a hand has made it.
-    private func fillZooms(_ front: DocumentWindowController?) {
+    /// View ▸ Zoom, also for the pop-up in the window's title bar. The present one stands among the others, also when a
+    /// hand has made it.
+    func zooms(_ front: DocumentWindowController?) -> [NSMenuItem] {
         let choice = { (zoom: Zoom) in
             CommandItem(zoom.title, state: { .init(checked: $0.zoom == zoom) }) { $0.choose(zoom) }
         }
         var sizes = Set(Zoom.sizes)
         if case .percent(let now)? = front?.zoom { sizes.insert(now) }
-        zooms.items = sizes.sorted().map { choice(.percent($0)) }
+        return sizes.sorted().map { choice(.percent($0)) }
             + [CommandItem("Fit Width", state: { .init(checked: $0.zoom == .fitWidth) }) { $0.choose(.fitWidth) }]
     }
 
@@ -341,8 +342,8 @@ final class MainMenu: NSObject, NSMenuDelegate {
         let front = NSApp.mainWindow?.windowController as? DocumentWindowController
         if menu === fonts {
             fillFonts(front)
-        } else if menu === zooms {
-            fillZooms(front ?? .front)
+        } else if menu === sizes {
+            menu.items = zooms(front ?? .front)
         } else if let front {
             menu.items = styleItems(front.session.styles, paragraphs: menu === paragraphStyles)
         } else {

@@ -40,6 +40,8 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     private(set) var ruler = RulerBar(frame: .zero)
     private let scrollView = NSScrollView()
     private(set) lazy var styleBar = StyleBar(self)
+    /// In the title bar.
+    private(set) var popUps = TitlePopUps()
     /// How far down the core knows the window to be, in points on the paper.
     private var told = 0.0
     /// What was chosen for the pages' size (Zoom.swift).
@@ -73,7 +75,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
 
     required init?(coder: NSCoder) { fatalError("made in code") }
 
-    /// The appearance has been changed: the same window with other controls.
+    /// The look has been changed: the same window with other controls.
     func changeLook() {
         guard let window else { return }
         let typing = window.firstResponder === page
@@ -82,7 +84,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         for name in [NSView.boundsDidChangeNotification, NSView.frameDidChangeNotification] {
             NotificationCenter.default.removeObserver(self, name: name, object: scrollView.contentView)
         }
-        (ruler, styleBar) = (RulerBar(frame: .zero), StyleBar(self))
+        (ruler, styleBar, popUps) = (RulerBar(frame: .zero), StyleBar(self), TitlePopUps())
         layOut(window)
         page.fit()
         scroll(to: down(to: place))
@@ -122,6 +124,8 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
             below.bottomAnchor.constraint(equalTo: content.bottomAnchor),
         ])
         Look.addCorner(to: content, of: scrollView)
+        for n in window.titlebarAccessoryViewControllers.indices.reversed() { window.removeTitlebarAccessoryViewController(at: n) }
+        window.addTitlebarAccessoryViewController(popUps)
         Look.put(content, in: window)
         window.layoutIfNeeded()
         let center = NotificationCenter.default
@@ -196,6 +200,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     private(set) var styling = false
 
     private func showRuler() {
+        popUps.show(zoom: page.zoom)
         ruler.show(format.ruler, paperLeft: page.paperLeft - scrollView.contentView.bounds.minX, zoom: page.zoom)
     }
 

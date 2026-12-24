@@ -38,6 +38,8 @@ final class CrashTest {
         Recovery.folder = folder.appendingPathComponent("unsaved", isDirectory: true)
         DefaultDocument.file = folder.appendingPathComponent("default/WriteThen Default Document.wn")
         WordLists.own = folder.appendingPathComponent("default/Own Words.txt")
+        // A look was chosen at another time, but for the step that is about that.
+        Kept.lookIsChosen = step != "first-look"
         print("      there are \(copies)")
         let done = NSApplication.didFinishRestoringWindowsNotification
         _ = NotificationCenter.default.addObserver(forName: done, object: nil, queue: nil) { _ in
@@ -101,6 +103,10 @@ final class CrashTest {
             unasked()
         case "after-unasked":
             after(other: "Last. Given up.")
+        case "first-look":
+            firstLook()
+            say("ready")
+            begin { NSApp.terminate(nil) }
         case "nothing", "unreadable":
             // The script has put something there that cannot be read, and that is given up.
             if step == "unreadable" { _ = click(["Discard"]) }
@@ -127,6 +133,35 @@ final class CrashTest {
         } else {
             expect(count == 1 && main { self.windows.count == 1 && self.text(self.documents[0]).isEmpty }, "one empty window")
         }
+    }
+
+    /// Whoever has never chosen between Modern and Classic is asked: once, in one window, and not before what came back
+    /// has been told of.
+    private func firstLook() {
+        wait { self.asked.count == 2 }
+        settle()
+        let first = main { self.asked }
+        expect(first.count == 2 && first.allSatisfy { $0.contains("was brought back") }, "first what came back: \(first)")
+        // One by one: over the other window there is a question still.
+        for left in [1, 0] {
+            main {
+                guard let window = self.windows.last(where: { $0.attachedSheet != nil }), let sheet = window.attachedSheet else { return }
+                window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+            }
+            guard left == 1 else { break }
+            sleep(2)
+            let asked = main { self.asked }
+            expect(asked.count == 1 && asked[0].contains("was brought back"), "and nothing over the other: \(asked)")
+        }
+        wait { self.asked.contains { $0.contains("Modern or Classic?") } }
+        sleep(1)
+        look("choice")
+        let asked = main { self.asked }
+        expect(asked.count == 1 && asked[0].contains("Modern or Classic?"), "then one question, for a look: \(asked)")
+        _ = click(["OK"])
+        sleep(1)
+        expect(main { self.asked.isEmpty && Kept.lookIsChosen && !Kept.classic }, "Modern was chosen, and that is kept")
+        main { self.documents.forEach { $0.close() } }
     }
 
     /// Writes in a document that has a file and in one that has none, until there are copies of both.
