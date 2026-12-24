@@ -110,13 +110,26 @@ const DINGBATS: [char; 224] = [
     '\u{27b8}', '\u{27b9}', '\u{27ba}', '\u{27bb}', '\u{27bc}', '\u{27bd}', '\u{27be}', '\u{0000}',
 ];
 
+/// What Chicago shows for the codes from 0x11 on: the menus' signs, with which manuals wrote ⌘Q.
+const CHICAGO: [char; 4] = ['⌘', '✓', '◆', '\u{f8ff}'];
+
 /// The character that a font shows for one of a document's. In Symbol and Zapf Dingbats every code
-/// has a sign of its own (SY1): the Mac's `a` in Symbol was an alpha. Today's fonts have those signs
-/// under their own characters, so text for a screen or a printer goes through here.
+/// has a sign of its own (SY1): the Mac's `a` in Symbol was an alpha. In Chicago that is so for four codes
+/// that are no characters elsewhere. Today's fonts have those signs under their own characters, so text
+/// for a screen or a printer goes through here.
 pub fn shown_in(font: &str, c: char) -> char {
+    if font == "Chicago" {
+        return *(c as usize).checked_sub(0x11).and_then(|at| CHICAGO.get(at)).unwrap_or(&c);
+    }
     let Some(signs) = signs(font) else { return c };
     let sign = encode_char(c).and_then(|code| signs.get(usize::from(code).checked_sub(0x20)?));
     sign.copied().filter(|&sign| sign != '\0').unwrap_or(c)
+}
+
+/// The character that Chicago shows as a sign Mac OS Roman lacks.
+pub fn in_chicago(sign: char) -> Option<char> {
+    let at = CHICAGO.iter().position(|&s| s == sign && encode_char(s).is_none())?;
+    Some(decode_byte(0x11 + at as u8))
 }
 
 /// The font that shows a sign Mac OS Roman lacks, and the character that stands for it there.
@@ -182,7 +195,8 @@ mod tests {
         assert_eq!(shown("Zapf Dingbats", "4 ln"), "✔ ●■");
         // What Mac OS Roman lacks and codes without a sign stay, and so does every other font.
         assert_eq!(shown("Symbol", "→\t\u{1}ÄŁ"), "→\t\u{1}ÄŁ");
-        assert_eq!(shown("Geneva", "Symbol"), "Symbol");
+        assert_eq!(shown("Geneva", "Symbol \u{11}"), "Symbol \u{11}");
+        assert_eq!(shown("Chicago", "\u{11}Q \u{12}\u{13}\u{14}\u{15}"), "⌘Q ✓◆\u{f8ff}\u{15}");
         assert_eq!(
             ["α", "→", "✔", "Ж", "\0"].map(|s| sign(s.chars().next().unwrap())),
             [Some(("Symbol", 'a')), Some(("Symbol", 'Æ')), Some(("Zapf Dingbats", '4')), None, None]

@@ -306,7 +306,14 @@ impl<'a> Writer<'a> {
                     special::GRAPHIC => run.graphic.iter().for_each(|g| picture(out, g)),
                     // The section has said it, or it is an unknown field, which has no RTF form.
                     c if ('\u{e000}'..='\u{e0ff}').contains(&c) => {}
-                    c => out.push_str(&escape(c.encode_utf8(&mut [0; 4]), signs)),
+                    c => {
+                        let sign = mac_roman::shown_in(&run.format.font, c);
+                        if mac_roman::in_chicago(sign) == Some(c) {
+                            write!(out, "\\u{}\\'{:02x}", u32::from(sign), u32::from(c)).unwrap();
+                        } else {
+                            out.push_str(&escape(c.encode_utf8(&mut [0; 4]), signs));
+                        }
+                    }
                 }
             }
             offset += run.len;

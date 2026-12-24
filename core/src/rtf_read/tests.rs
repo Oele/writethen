@@ -95,6 +95,21 @@ fn signs() {
         font("\\f2\\'a7\\u61692?\\'41 \\f0 x"),
         [run("n4", "Zapf Dingbats".to_owned()), run("• x", "Times".to_owned())]
     );
+    // The menus' signs are Chicago's.
+    let rtf = "{\\rtf1{\\fonttbl{\\f0 Chicago;}{\\f1 Times;}}\\u8984?Q\\f1\\u8984?\\u10003?}";
+    let [chicago, times, dingbats] = ["Chicago", "Times", "Zapf Dingbats"].map(str::to_owned);
+    assert_eq!(
+        runs(rtf, |f| f.font.clone()),
+        [run("\u{11}Q", chicago.clone()), run("⌘", times), run("3", dingbats)]
+    );
+    // Other programs get the sign, and a document keeps its codes.
+    let doc = opened(rtf);
+    let written = to_rtf(&doc, &Even);
+    assert!(written.contains("\\u8984\\'11Q"), "{written}");
+    let mut doc = Document::from_text("\u{11}\u{14}\u{3}", false);
+    let whole = |f: &CharFormat| CharFormat { font: chicago.clone(), ..f.clone() };
+    doc.body.paragraphs[0].change_format(0..3, whole);
+    assert_eq!(text(&to_rtf(&doc, &Even)), "\u{11}\u{14}\u{3}");
 }
 
 /// What a reader sees as one character though it is several, some of them signs that have a font of

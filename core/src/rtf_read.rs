@@ -668,9 +668,11 @@ impl<'a> Reader<'a> {
             }
             _ => return,
         }
-        // Control characters mean nothing, and the model has uses of its own for private ones.
+        // Control characters mean nothing, but a WriteNow document can have them; the model has uses of its
+        // own for private ones.
         let private = ('\u{e000}'..='\u{f8fe}').contains(&c);
-        if private || c.is_control() && c != '\t' {
+        let control = c.is_control() && c != '\t' && (!self.ours || matches!(c, '\0' | '\r' | '\n'));
+        if private || control {
             return;
         }
         if (chars.capitals || chars.small_capitals) && c.is_lowercase() {
@@ -693,6 +695,11 @@ impl<'a> Reader<'a> {
             '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}' => return,
             c => c,
         };
+        if let Some(code) = mac_roman::in_chicago(c)
+            && self.fonts.get(&chars.font).is_some_and(|f| f.name == "Chicago")
+        {
+            return self.piece(code, chars);
+        }
         // ✈ behind a joiner is what somebody does, not a sign.
         if mac_roman::encode_char(c).is_none()
             && self.last_char() != Some('\u{200d}')
