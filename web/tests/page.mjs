@@ -96,6 +96,13 @@ export class Tab {
   field(label) {
     return this.dialog.locator("label", { hasText: label }).locator("input, select");
   }
+  /** Chooses "Modern" or "Classic". */
+  async look(name) {
+    await this.menu("File", "WriteThen Preferences…");
+    await this.dialog.locator("select").filter({ has: this.page.locator("option", { hasText: name }) }).selectOption({ label: name });
+    await this.answer("OK");
+    await becomes("the look", () => this.page.evaluate(() => document.documentElement.dataset.appearance ?? "modern"), name.toLowerCase());
+  }
   /** Drags with the mouse, in steps, as a hand does. */
   async drag([x, y], [toX, toY]) {
     const { mouse } = this.page;

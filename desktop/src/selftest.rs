@@ -805,13 +805,13 @@ impl Test {
         self.page(window, "and back", "document.getElementById('preview').hidden", json!(true)).await;
     }
 
-    /// The end of the View menu: the documents' windows, and what puts them elsewhere.
-    /// The menu of the right mouse button in Modern, and by the keyboard.
-    pub async fn right_click(&self, window: &Window) {
+    /// What Modern has of today's programs: the menu of the right mouse button, and their keys.
+    pub async fn habits(&self, window: &Window) {
         const MENU: &str = "((menu) => menu.hidden ? null : [...menu.querySelectorAll('button:enabled')].map((b) => b.firstChild.textContent))
             (document.getElementById('context'))";
         self.press(&["ctrl+n"]).await;
         let second = self.newest(2).await;
+        let screen = second.run("devicePixelRatio").await.unwrap_or_default();
         self.write("The qick").await;
         let first = "writethen.session.json('guesses_json')[0]";
         self.page(&second, "the words come by themselves", first, json!("quick")).await;
@@ -829,6 +829,16 @@ impl Test {
         self.page(&second, "Shift+F10 opens it too", MENU, json!(["Paste", "Select All"])).await;
         self.press(&["Escape"]).await;
         self.page(&second, "and Escape closes it", MENU, json!(null)).await;
+        const ZOOM: &str = "Math.round(writethen.pages.zoom * 100)";
+        for (keys, size) in [("ctrl+equal", 125), ("ctrl+KP_Add", 150), ("ctrl+minus", 125), ("ctrl+0", 100)]
+        {
+            self.press(&[keys]).await;
+            self.page(&second, &format!("{keys} zooms"), ZOOM, json!(size)).await;
+        }
+        self.press(&["ctrl+shift+minus"]).await;
+        let undo = "writethen.session.text('undo_item')";
+        self.page(&second, "a soft hyphen by its key", undo, json!("Undo Soft Hyphen")).await;
+        self.page(&second, "and nothing but the pages is larger", "devicePixelRatio", screen).await;
         self.press(&["ctrl+w"]).await;
         let question = "Save changes to the WriteNow document “Untitled” before closing?";
         self.answer(&second, question, "Don’t Save").await;
@@ -836,6 +846,7 @@ impl Test {
         self.front(window).await;
     }
 
+    /// The end of the View menu: the documents' windows, and what puts them elsewhere.
     pub async fn arranging(&self, window: &Rc<Window>) {
         self.press(&["ctrl+n"]).await;
         let second = self.newest(2).await;
@@ -870,13 +881,13 @@ impl Test {
             };
             order("it is in front of the others", [window, &third, &second]).await;
             self.front(window).await;
-            self.press(&["ctrl+equal"]).await;
+            self.menu(window, "View", "Send Window Behind").await;
             order("Send Window Behind", [&third, &second, window]).await;
             self.front(&third).await;
             self.menu(&third, "View", "Send Window Behind").await;
-            order("from the menu too", [&second, window, &third]).await;
+            order("the next one too", [&second, window, &third]).await;
             self.front(&second).await;
-            self.press(&["ctrl+equal"]).await;
+            self.menu(&second, "View", "Send Window Behind").await;
             order("once more, and the first is back", [window, &third, &second]).await;
             self.front(window).await;
             // One that is maximized gets a place as well.

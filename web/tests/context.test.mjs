@@ -112,9 +112,7 @@ pageTest("Classic has no such menu, and the browser's does not come either", asy
   await right();
   await becomes("the menu", async () => (await items(tab))?.length, 6);
   await tab.page.keyboard.press("Escape");
-  await tab.menu("File", "WriteThen Preferences…");
-  await tab.field("Classic").or(tab.field("Appearance")).last().selectOption({ label: "Classic" });
-  await tab.answer("OK");
+  await tab.look("Classic");
   await right();
   await tab.page.keyboard.press("Shift+F10");
   await tab.page.keyboard.press("ContextMenu");

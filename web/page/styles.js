@@ -12,6 +12,12 @@ const AFFECTS = ["Font", "Size", "Style", "Color", "Super/Sub", "Left Margin", "
 /** A style's key as this computer has it: Ctrl for ⌘ elsewhere than on a Mac. */
 export const keyLabel = (label, mac) => (mac ? label : label.replace("⇧⌘", "Ctrl+Shift+").replace("⌘", "Ctrl+"));
 
+/** Whether a style has this key, with the name the core gives it: "⌘0" or "F6". */
+export function isStyleKey(session, label) {
+  const { paragraph, character } = session.json("styles_json");
+  return [...paragraph, ...character].some((style) => style.key?.label === label);
+}
+
 /** A pop-up: `items` are {value, label, depth} or null for a line. */
 function popup(items, value, change, disabled = false) {
   const select = element("select", { disabled }, ...items.map((item) => (item

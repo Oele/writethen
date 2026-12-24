@@ -105,7 +105,7 @@ The commands for styles are under Styles.
 | Hide Graphics | yes | yes | yes | yes | |
 | Go to Page… and Go to Selection | yes | yes | yes | yes | |
 | Scrolling along with the typing | yes | yes | yes | yes | |
-| Zoom: 50 to 400 % and Fit Width, by the menu, keys, the wheel with Control (⌘) and two fingers on a trackpad | yes | yes | yes | yes | WriteNow has none. On a touch screen by the menu. Mac: in Modern by ⌘+, ⌘- and ⌘0, in Classic by keys that WriteNow does not have. |
+| Zoom: 50 to 400 % and Fit Width, by the menu, keys, the wheel with Control (⌘) and two fingers on a trackpad | yes | yes | yes | yes | WriteNow has none. On a touch screen by the menu. In Modern by ⌘+, ⌘- and ⌘0, in Classic by keys that WriteNow does not have. |
 | Clean Up Windows… | yes | part | yes | - | Mac: in the Window menu. Linux: under X11; under Wayland no program may place its windows, and the command is dimmed. Web: a page has one document. |
 | Send Window Behind | yes | part | yes | - | Mac: in the Window menu. Linux: under X11; under Wayland no program may do it, and the command is dimmed. Web: a page has one document. |
 | Save Window Locations (a preference) | yes | part | yes | - | Mac and Windows: always, for the last hundred files. Linux: the same under X11; under Wayland a file's window is as large as it was, but where it opens is the desktop's choice. Web: the browser has the windows. |

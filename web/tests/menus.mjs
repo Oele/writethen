@@ -57,12 +57,27 @@ const MAC_KEYS = [["Settings…", "⌘,"]];
 /** What an item is called that has the last step's name in it. */
 export const plain = (label) => label.replace(/^(Can't )?Undo.*|^Redo.*/, "Undo");
 
-/** The table of keys in docs/guide/keys.html, of what `pageMenus` found in the program on a Mac. */
-export function keysTable(menus) {
-  const row = (label, keys) => `<tr><td><kbd${keys === "⌘?" ? ' class="help"' : ""}>${keys}</kbd></td><td>${label}</td></tr>`;
-  const part = (title, items) => [`<tr><th colspan="2">${title}</th></tr>`, ...items.map(([label, keys]) => row(label, keys))];
-  const titles = [...new Set(menus.map(([title]) => title))];
-  const parts = titles.map((title) => [title, menus.filter((m) => m[0] === title && m[3]).map((m) => [[m[1], plain(m[2])].filter(Boolean).join(" ▸ "), m[3]])]);
+/** The table of keys in docs/guide/keys.html, of what `pageMenus` found in the program on a Mac. A row for one of
+    the looks alone says which in a third cell, which the Mac's self-test reads too. */
+export async function keysTable(tab) {
+  await asMac(tab);
+  await asProgram(tab);
+  const modern = await pageMenus(tab);
+  await tab.look("Classic");
+  const classic = await pageMenus(tab);
+  await tab.look("Modern");
+  const row = ([label, keys, look]) =>
+    `<tr><td><kbd${keys === "⌘?" ? ' class="help"' : ""}>${keys}</kbd></td><td>${label}</td>${look ? `<td>${look}</td>` : ""}</tr>`;
+  const part = (title, rows) => [`<tr><th colspan="3">${title}</th></tr>`, ...rows.map(row)];
+  const titles = [...new Set(modern.map(([title]) => title))];
+  const parts = titles.map((title) => [title, modern.flatMap((item, k) => {
+    const label = [item[1], plain(item[2])].filter(Boolean).join(" ▸ ");
+    const keys = item[3];
+    // The items are the same in both.
+    const others = classic[k][3];
+    if (item[0] !== title) return [];
+    return keys === others ? [[label, keys]] : [[label, keys, "Modern"], [label, others, "Classic"]];
+  }).filter(([, keys]) => keys)]);
   const rows = [...parts.filter(([, items]) => items.length), ["On the Mac only", MAC_KEYS]].flatMap(([title, items]) => part(title, items));
   return `<table class="keys">\n${rows.join("\n")}\n</table>`;
 }

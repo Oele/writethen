@@ -21,7 +21,7 @@ import { buildReader, buildVoice } from "./reader.js";
 import { FORMAT, buildRecovery } from "./recover.js";
 import { buildRuler } from "./ruler.js";
 import { buildSpelling } from "./spelling.js";
-import { buildStyleBar, buildStyles } from "./styles.js";
+import { buildStyleBar, buildStyles, isStyleKey } from "./styles.js";
 import { buildPanels, buildWindow } from "./window.js";
 
 const $ = (id) => document.getElementById(id);
@@ -149,11 +149,12 @@ const PASSED_ON = new Set(["Left", "Right", "Up", "Down", "Return", "Tab", "Back
 const nameOf = (e) => (e.key === "Unidentified" && e.code === "Tab" ? "Tab" : e.key);
 
 /** Whether it is a function key that a style has: the others stay the browser's. */
-const styleKey = (e) => {
-  if (!/^F\d+$/.test(e.key) || e.ctrlKey || e.metaKey) return false;
-  const { paragraph, character } = session.json("styles_json");
-  return [...paragraph, ...character].some((s) => s.key?.label === e.key);
-};
+const styleKey = (e) => /^F\d+$/.test(e.key) && !e.ctrlKey && !e.metaKey && isStyleKey(session, e.key);
+
+/** Modern's keys for the zoom and for a soft hyphen, by their signs: some keyboards have those with Shift. A Mac
+    leaves Shift out of the sign when ⌘ is held. */
+const SIZING = { "+": "alt+plus", "=": "alt+plus", "-": "alt+minus", 0: "alt+0", _: "alt+shift+minus" };
+const sizing = (e) => (preferences().classic || e.altKey ? null : SIZING[MAC && e.shiftKey && e.key === "-" ? "_" : e.key]);
 
 keys.addEventListener("keydown", (e) => {
   // Safari says that a composition is over before it gives the key that ended it, as number 229.
@@ -164,11 +165,14 @@ keys.addEventListener("keydown", (e) => {
   const key = ofStyle ? e.key : (sign || NAMES[nameOf(e)]) ?? (e.key.length === 1 ? e.key.toLowerCase() : null);
   if (!key || !(isCommand || ofStyle || PASSED_ON.has(key))) return;
   if (isCommand && "cxv".includes(key) && !e.shiftKey && !host) return; // The clipboard's own events follow.
-  const shortcut = `${isCommand ? "alt+" : ""}${e.altKey ? "super+" : ""}${e.shiftKey ? "shift+" : ""}${key}`;
-  if (isCommand && commands[shortcut]) {
+  const shortcut = (isCommand && sizing(e)) || `${isCommand ? "alt+" : ""}${e.altKey ? "super+" : ""}${e.shiftKey ? "shift+" : ""}${key}`;
+  // A style of the document keeps its key.
+  const run = isCommand && !(shortcut === "alt+0" && isStyleKey(session, "⌘0"))
+    && ((preferences().classic ? inClassic : inModern)[shortcut] ?? commands[shortcut]);
+  if (run) {
     e.preventDefault();
     // A core that has stopped says nothing of that any more, and the window can still be closed.
-    if (over || !menus.isDimmed(shortcut)) commands[shortcut]();
+    if (over || !menus.isDimmed(shortcut)) run();
     return;
   }
   e.preventDefault();
@@ -934,8 +938,6 @@ const commands = {
   },
   zoomIn: () => zoomBy(true),
   zoomOut: () => zoomBy(false),
-  "alt+shift+period": () => commands.zoomIn(),
-  "alt+shift+comma": () => commands.zoomOut(),
   goToPage: () => pageDialog(session.call("go_to_page", 0)).then((n) => n && act((s) => s.call("go_to_page", n))),
   "alt+shift+g": () => commands.goToPage(),
   new: () => (host ? host.show() : use(newDocument(Session), "Untitled", null)),
@@ -1018,9 +1020,17 @@ const commands = {
 if (host) Object.assign(commands, {
   "alt+x": commands.cut, "alt+c": commands.copy, "alt+v": commands.paste, "alt+n": commands.new,
   close, "alt+w": close, quit: host.quit, "alt+q": host.quit,
-  raise: host.raise, sendBehind: host.sendBehind, "alt+=": host.sendBehind,
+  raise: host.raise, sendBehind: host.sendBehind,
   cleanUp: () => windowsDialog(Session.arrangement).then((arrangement) => arrangement !== null && host.cleanUp(arrangement)),
 });
+/** The keys that only one of the looks has: WriteNow's in Classic, and those of today's programs in Modern. */
+const inClassic = {
+  "alt+shift+period": commands.zoomIn, "alt+shift+comma": commands.zoomOut, "alt+=": commands.sendBehind,
+};
+const inModern = {
+  "alt+plus": commands.zoomIn, "alt+minus": commands.zoomOut, "alt+0": () => commands.zoom(100),
+  "alt+shift+minus": () => commands.call("insert", 1),
+};
 // The guide's key works everywhere, also in a panel or a dialog. No style can have F1.
 window.addEventListener("keydown", (e) => {
   if (!(MAC ? e.metaKey && e.key === "?" : e.key === "F1" && !e.ctrlKey && !e.altKey)) return;

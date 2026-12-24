@@ -92,8 +92,9 @@ pageTest("in a program the View menu ends with the documents' windows", async (t
   };
   const views = ["Header/Footer View", "Footnote View"];
   assert.deepEqual(await read(tab, "View"), { off: [...views, "Send Window Behind"], ticked: ["Document View", "100%", "Untitled"] });
+  await tab.look("Classic");
   await tab.press("⌘=");
-  assert.equal(times("send-behind"), 0, "with one window its key does nothing either");
+  assert.equal(times("send-behind"), 0, "with one window its key, in Classic, does nothing either");
 
   // Whatever a document is called, it is none of the commands.
   const windows = [[3, "letter.wn"], [4, "Copy"], [9, "Untitled 2"]].map(([window, name]) => ({ window, name, front: window === 4 }));
@@ -104,6 +105,11 @@ pageTest("in a program the View menu ends with the documents' windows", async (t
     assert.deepEqual(await told(() => tab.menu("View", "Untitled 2")), { ask: "raise", window: 9 });
     assert.deepEqual(await told(() => tab.menu("View", "Copy")), { ask: "raise", window: 4 });
     assert.deepEqual(await told(() => tab.press("⌘=")), { ask: "send-behind" });
+    const count = times("send-behind");
+    await tab.look("Modern");
+    await tab.press("⌘=");
+    await becomes("the zoom in Modern", () => tab.page.evaluate(() => window.writethen.pages.zoom), 1.25);
+    assert.equal(times("send-behind"), count);
     await becomes("the others leave the program alone", async () => {
       const count = times("windows");
       await tab.press("⌘b", "⌘b");

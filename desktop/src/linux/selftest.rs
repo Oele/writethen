@@ -364,7 +364,7 @@ impl Test {
         self.printing(&window).await;
         self.real_text().await;
         self.preview(&window).await;
-        self.right_click(&window).await;
+        self.habits(&window).await;
         self.arranging(&window).await;
         self.places(&window).await;
         self.first_look(&window).await;

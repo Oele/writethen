@@ -6,8 +6,8 @@ if (!/Mac|iPhone|iPad/.test(navigator.platform)) {
     const text = key.textContent;
     const held = Object.keys(HELD).filter((sign) => text.includes(sign));
     const last = text.replace(/[⌘⌥⇧]/g, "");
-    key.textContent = key.className === "help" ? "F1"
-      : (held.map((sign) => HELD[sign]).join("") + (NAMES[last] ?? last)).replace(/\+$/, "");
+    const signs = held.map((sign) => HELD[sign]).join("");
+    key.textContent = key.className === "help" ? "F1" : last ? signs + (NAMES[last] ?? last) : signs.slice(0, -1);
   }
 }
 

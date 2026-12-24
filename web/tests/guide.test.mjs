@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { asMac, asProgram, keysTable, macCommands, pageMenus, plain } from "./menus.mjs";
+import { asProgram, keysTable, macCommands, pageMenus, plain } from "./menus.mjs";
 import { becomes, pageTest } from "./page.mjs";
 
 const FOLDER = fileURLToPath(new URL("../../docs/guide/", import.meta.url));
@@ -67,9 +67,7 @@ test("the guide names every command of the Mac's menus", async () => {
 });
 
 pageTest("the guide's table of keys is that of the menus", async (tab) => {
-  await asMac(tab);
-  await asProgram(tab);
-  const table = keysTable(await pageMenus(tab));
+  const table = await keysTable(tab);
   const { "keys.html": page } = await pages(FOLDER);
   assert.ok(page.includes(table), `docs/guide/pictures.sh keys writes it anew:\n${table}`);
 });

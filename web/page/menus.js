@@ -5,7 +5,7 @@ import { CLASSIC, more, others } from "./fonts.js";
 import { ZOOMS } from "./desk.js";
 import { host } from "./host.js";
 import { preferences } from "./preferences.js";
-import { keyLabel } from "./styles.js";
+import { isStyleKey, keyLabel } from "./styles.js";
 
 // An item with `checked` is one of several, of which one is; with `toggles` too it is on or off by itself.
 const LINE = null;
@@ -24,6 +24,9 @@ const KEPT = /^Apple/.test(navigator.vendor)
   : matchMedia("(display-mode: standalone)").matches ? [] : ["alt+t", "alt+shift+n", "alt+shift+t", "alt+shift+w"];
 const isKept = (k) => !host && KEPT.includes(k);
 
+/** The key of an item that has another one in each look, or none: Classic has WriteNow's. */
+const byLook = (modern, classic) => (preferences().classic ? classic : modern);
+
 // Insert Table, or Text to Table while text is selected.
 const tableItems = (item) => [
   named(item === 2 ? "Text to Table…" : "Insert Table…", "table", "alt+shift+t"), call("Table to Text", "table_to_text"),
@@ -31,15 +34,17 @@ const tableItems = (item) => [
 
 /** How large the pages show, which is WriteThen's own: `zoom` says how large now (desk.js). */
 let zoom;
-function zoomItems() {
+function zoomItems(s) {
   const { chosen } = zoom;
   const now = Math.round(zoom.zoom * 100);
   // One that a hand has made with the wheel stands among the others.
   const sizes = chosen === "fit" || ZOOMS.includes(chosen) ? ZOOMS : [...ZOOMS, chosen].sort((a, b) => a - b);
   return [
-    { ...named("Zoom In", "zoomIn", "alt+shift+period"), off: now >= ZOOMS.at(-1) },
-    { ...named("Zoom Out", "zoomOut", "alt+shift+comma"), off: now <= ZOOMS[0] },
-    { heading: "Zoom" }, ...sizes.map((n) => ({ label: `${n}%`, checked: n === chosen, run: (c) => c.zoom(n) })),
+    { ...named("Zoom In", "zoomIn", byLook("alt+plus", "alt+shift+period")), off: now >= ZOOMS.at(-1) },
+    { ...named("Zoom Out", "zoomOut", byLook("alt+minus", "alt+shift+comma")), off: now <= ZOOMS[0] },
+    { heading: "Zoom" }, ...sizes.map((n) => ({
+      label: `${n}%`, key: n === 100 && !isStyleKey(s, "⌘0") && byLook("alt+0"), checked: n === chosen, run: (c) => c.zoom(n),
+    })),
     { label: "Fit Width", checked: chosen === "fit", run: (c) => c.zoom("fit") },
   ];
 }
@@ -59,7 +64,7 @@ const POP_UPS = [
     commands, whatever its document is called. */
 const windowItems = ({ windows, cleanUp, sendBehind }) => [
   LINE, { ...named("Clean Up Windows…", "cleanUp"), off: !cleanUp },
-  { ...named("Send Window Behind", "sendBehind", "alt+="), off: !sendBehind }, LINE,
+  { ...named("Send Window Behind", "sendBehind", byLook(null, "alt+=")), off: !sendBehind }, LINE,
   ...windows.map(({ window, name, front }) => ({ label: name, window, checked: front, run: (c) => c.raise(window) })),
 ];
 
@@ -92,7 +97,7 @@ const MENUS = {
     key("Insert New Footnote", "alt+shift+n"), LINE,
     ...tableItems(s.call("table_item")), LINE,
     call("Insert Page #", "insert", 0), named("Insert Date/Time…", "date"),
-    { ...call("Insert Soft Hyphen", "insert", 1), key: "alt+minus" }, LINE,
+    { ...call("Insert Soft Hyphen", "insert", 1), key: byLook("alt+shift+minus", "alt+minus") }, LINE,
     named("Insert Horizontal Line…", "line"), LINE,
     { ...call("Page Break", "insert", 2), key: "alt+shift+b" }, call("Column Break", "insert", 3),
     key("Keep on Same Page", "alt+shift+k"), key("Allow to Cross Page", "alt+shift+a"),
@@ -165,7 +170,7 @@ const MENUS = {
       { ...call(s.call("invisibles", 1) ? "Hide Invisibles" : "Show Invisibles", "invisibles", 0), key: "alt+;" },
       call(s.call("graphics_hidden", 1) ? "Show Graphics" : "Hide Graphics", "graphics_hidden", 0), LINE,
       call("Go to Selection", "go_to_selection"), named("Go to Page…", "goToPage", "alt+shift+g"), LINE,
-      ...zoomItems(),
+      ...zoomItems(s),
       ...(host ? windowItems(host.windows()) : []),
     ];
   },
@@ -202,7 +207,7 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
   const shown = (k) => {
     if (k === "help") return mac ? "⌘?" : "F1";
     const parts = k.split("+");
-    const last = { minus: "-", period: ".", comma: "," }[parts.at(-1)] ?? parts.at(-1).toUpperCase();
+    const last = { plus: "+", minus: "-", period: ".", comma: "," }[parts.at(-1)] ?? parts.at(-1).toUpperCase();
     const shift = parts.includes("shift");
     return mac ? `${shift ? "⇧" : ""}⌘${last}` : `Ctrl+${shift ? "Shift+" : ""}${last}`;
   };
@@ -237,7 +242,7 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
     const shortcut = item.key ? !isKept(item.key) && shown(item.key) : item.note && keyLabel(item.note, mac);
     if (shortcut) {
       button.append(Object.assign(document.createElement("kbd"), { textContent: shortcut, ariaHidden: "true" }));
-      button.setAttribute("aria-keyshortcuts", shortcut.replace("Ctrl", "Control").replace("⇧", "Shift+").replace("⌘", "Meta+"));
+      button.setAttribute("aria-keyshortcuts", shortcut.replace("Ctrl", "Control").replace("⇧", "Shift+").replace("⌘", "Meta+").replace("++", "+Plus"));
     }
     button.addEventListener("click", (e) => {
       close();

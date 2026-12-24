@@ -3,7 +3,7 @@
 
 import { readFile, writeFile } from "node:fs/promises";
 import { becomes, pageTest } from "../../web/tests/page.mjs";
-import { asMac, asProgram, keysTable, pageMenus } from "../../web/tests/menus.mjs";
+import { keysTable } from "../../web/tests/menus.mjs";
 
 const here = (name) => new URL(name, import.meta.url);
 const wanted = (process.env.WRITETHEN_PICTURES ?? "").split(" ").filter(Boolean);
@@ -332,9 +332,7 @@ picture("preview", { width: 672, height: 420 }, async (tab) => {
 });
 
 pageTest("the table of keys", async (tab) => {
-  await asMac(tab);
-  await asProgram(tab);
-  const table = keysTable(await pageMenus(tab));
+  const table = await keysTable(tab);
   const page = await readFile(here("keys.html"), "utf8");
   await writeFile(here("keys.html"), page.replace(/(<!-- keys.*-->\n)[^]*(<!-- end of keys -->)/, (_, start, end) => `${start}${table}\n${end}`));
 }, { skip: !chosen("keys") });

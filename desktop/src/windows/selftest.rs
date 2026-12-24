@@ -266,6 +266,8 @@ fn named(name: &str) -> VIRTUAL_KEY {
         "period" => VK_OEM_PERIOD,
         "comma" => VK_OEM_COMMA,
         "equal" => VK_OEM_PLUS,
+        "minus" => VK_OEM_MINUS,
+        "KP_Add" => VK_ADD,
         _ if name.len() > 1 => {
             let number: Option<u16> = name.strip_prefix('F').and_then(|number| number.parse().ok());
             VIRTUAL_KEY(VK_F1.0 - 1 + number.expect("a key with a name that is known here"))
@@ -752,7 +754,7 @@ impl Test {
         self.printing(&window).await;
         self.no_even_page(&window).await;
         self.preview(&window).await;
-        self.right_click(&window).await;
+        self.habits(&window).await;
         self.arranging(&window).await;
         self.places(&window).await;
         self.first_look(&window).await;

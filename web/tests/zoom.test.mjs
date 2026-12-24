@@ -47,37 +47,87 @@ pageTest("Zoom In and Zoom Out go from one size of the menu to the next, by thei
   await tab.menu("View", "Zoom Out");
   const seen = [];
   for (let k = 0; k < 6; k++) {
-    await tab.press("⇧⌘Period");
+    await tab.press("⌘+");
     seen.push(await zoom(tab));
   }
   assert.deepEqual(seen, [125, 150, 200, 300, 400, 400]);
   assert.deepEqual(await marked(tab), { ticked: ["400%"], off: ["Zoom In"] });
   seen.length = 0;
   for (let k = 0; k < 8; k++) {
-    await tab.press("⇧⌘Comma");
+    await tab.press("⌘-");
     seen.push(await zoom(tab));
   }
   assert.deepEqual(seen, [300, 200, 150, 125, 100, 75, 50, 50]);
   assert.deepEqual(await marked(tab), { ticked: ["50%"], off: ["Zoom Out"] });
   assert.equal(await tab.page.locator("#said").textContent(), "50%", "a screen reader says it");
-  // On an American keyboard, a German one, a French one and Dvorak's.
-  const keys = [[">", "Period"], [":", "Period"], [".", "Comma"], [">", "KeyE"], ["<", "Comma"], [";", "Comma"], ["<", "KeyW"]];
-  const sizes = await tab.page.evaluate((keys) => keys.map(([key, code]) => {
-    document.getElementById("keys").dispatchEvent(new KeyboardEvent("keydown", { key, code, ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
-    return Math.round(window.writethen.pages.zoom * 100);
-  }), keys);
-  assert.deepEqual(sizes, [75, 100, 125, 150, 125, 100, 75]);
+  // The sign with Shift and without, and the number pad's.
+  assert.deepEqual(await pressed(tab, [["+", "Equal", true], ["=", "Equal"], ["+", "NumpadAdd"], ["-", "NumpadSubtract"], ["-", "Minus"], ["-", "Slash"]]),
+    [75, 100, 125, 100, 75, 50]);
+  assert.deepEqual(await pressed(tab, [["0", "Digit0"], ["+", "Equal"], ["0", "Numpad0"]]), [100, 125, 100]);
   await tab.type("Alpha");
   await tab.shows("Alpha");
   assert.equal(await tab.undoes(), "Undo Typing");
 });
 
+/** The zoom after each of these keys with Control: what it types, which it is, and whether Shift is with it. */
+const pressed = (tab, keys) => tab.page.evaluate((keys) => keys.map(([key, code, shiftKey = false]) => {
+  document.getElementById("keys").dispatchEvent(new KeyboardEvent("keydown", { key, code, ctrlKey: true, shiftKey, bubbles: true, cancelable: true }));
+  return Math.round(window.writethen.pages.zoom * 100);
+}), keys);
+
+pageTest("in Classic the zoom has other keys, as the usual ones are WriteNow's for something else", async (tab) => {
+  await tab.look("Classic");
+  // On an American keyboard, a German one, a French one and Dvorak's.
+  const keys = [[">", "Period"], ["<", "Comma"], [":", "Period"], [".", "Comma"], [">", "KeyE"], ["<", "Comma"], [";", "Comma"], ["<", "KeyW"]];
+  assert.deepEqual(await pressed(tab, keys.map((key) => [...key, true])), [125, 100, 125, 150, 200, 150, 125, 100]);
+  await tab.type("ab");
+  await tab.press("⌘-");
+  assert.equal(await tab.undoes(), "Undo Soft Hyphen");
+  await tab.press("⌘+", "⌘0", "⌘=");
+  assert.equal(await zoom(tab), 100);
+  // The same keys again in Modern.
+  await tab.look("Modern");
+  await tab.press("⌘-");
+  assert.equal(await zoom(tab), 75);
+  await tab.press("⇧⌘Period");
+  assert.equal(await zoom(tab), 75);
+  await tab.type("c");
+  assert.equal(await tab.undoes(), "Undo Typing");
+  await tab.press("⌘_");
+  assert.equal(await tab.undoes(), "Undo Soft Hyphen");
+});
+
+pageTest("a style that has ⌘0 keeps it", async (tab) => {
+  const { page } = tab;
+  await tab.menu("View", "125%");
+  await page.evaluate(() => window.writethen.act((s) => s.call("character_style", -1)));
+  await page.locator("#styles input").first().fill("Loud");
+  await page.locator("#styles select").first().selectOption({ label: "Ctrl+0" });
+  await tab.menu("Style", "Bold");
+  await page.locator("#styles button").filter({ hasText: /^OK$/ }).click();
+  await tab.press("⌘0");
+  await tab.type("a");
+  assert.equal(await zoom(tab), 125);
+  assert.deepEqual(await tab.pieces((p) => `${p.text}/${p.style}`), ["a/1"]);
+  assert.equal((await pageMenus(tab)).find(([, , label]) => label === "100%")[3], "", "and the menu says so");
+});
+
 pageTest("the menu's sizes and keys on a Mac", async (tab) => {
   await asMac(tab);
-  const items = (await pageMenus(tab)).filter(([menu]) => menu === "View");
-  const from = items.findIndex(([, , label]) => label === "Zoom In");
-  assert.deepEqual(items.slice(from).map(([, , label, keys]) => [label, keys]),
-    [["Zoom In", "⇧⌘."], ["Zoom Out", "⇧⌘,"], ...SIZES.map((n) => [`${n}%`, ""]), ["Fit Width", ""]]);
+  const shown = async () => {
+    const items = (await pageMenus(tab)).filter(([menu]) => menu === "View");
+    return items.slice(items.findIndex(([, , label]) => label === "Zoom In")).map(([, , label, keys]) => [label, keys]);
+  };
+  // There Shift is not in the sign when ⌘ is held.
+  await tab.type("a");
+  await tab.page.evaluate(() => document.getElementById("keys").dispatchEvent(
+    new KeyboardEvent("keydown", { key: "-", code: "Minus", metaKey: true, shiftKey: true, bubbles: true, cancelable: true })));
+  assert.equal(await tab.undoes(), "Undo Soft Hyphen");
+  assert.equal(await zoom(tab), 100);
+  const sizes = (own) => [...SIZES.map((n) => [`${n}%`, n === 100 ? own : ""]), ["Fit Width", ""]];
+  assert.deepEqual(await shown(), [["Zoom In", "⌘+"], ["Zoom Out", "⌘-"], ...sizes("⌘0")]);
+  await tab.look("Classic");
+  assert.deepEqual(await shown(), [["Zoom In", "⇧⌘."], ["Zoom Out", "⇧⌘,"], ...sizes("")]);
 });
 
 pageTest("lines, pages, paper and file are the same at every zoom", async (tab) => {
@@ -295,7 +345,7 @@ pageTest("Fit Width goes along with the window", async (tab) => {
   await becomes("a telephone", async () => near(await beside(), [10, 10, 0]) && (await zoom(tab)) < 65, true);
   await tab.page.setViewportSize({ width: 1000, height: 640 });
   await becomes("as at first", () => zoom(tab), first);
-  await tab.press("⇧⌘Comma");
+  await tab.press("⌘-");
   await becomes("smaller, the next of the menu's", () => zoom(tab), SIZES.findLast((n) => n < first));
   assert.equal((await marked(tab)).ticked[0], `${await zoom(tab)}%`, "and it follows no longer");
 });
