@@ -626,7 +626,7 @@ const commands = {
   "alt+p": print,
   preview: () => preview(session).then((next) => {
     if (next === "Print") return print();
-    if (typeof next === "number") act((s) => s.call("go_to_page", next + 1));
+    if (typeof next === "number") act((s) => s.call("show_page", next));
     focusText();
   }),
   "alt+shift+p": () => commands.preview(),

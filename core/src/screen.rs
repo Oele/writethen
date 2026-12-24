@@ -41,13 +41,14 @@ pub struct PageView {
     text_lines: Vec<usize>,
 }
 
-/// What lies above a page's text (see [`PageView::above_text`]).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Above {
-    /// The header band.
-    Band,
-    /// Between the header band and the text, which starts at this y in the column.
-    Gap(f64),
+/// What a point of the pages beside their text lies on (see [`PageView::beside_text`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Beside {
+    /// The header or footer band of the n-th page.
+    Header(usize),
+    Footer(usize),
+    /// The n-th footnote.
+    Note(usize),
 }
 
 /// Where one window of the column (a page's text, or one of its columns) is shown.
@@ -58,8 +59,9 @@ struct Window {
     /// Where the window starts in the column, and where that lies in the view.
     grid: f64,
     origin: f64,
-    /// The window's footnotes and where they start in the view.
+    /// The window's footnotes, where each starts in the view, and where the first does.
     notes: Vec<NotePart>,
+    note_tops: Vec<f64>,
     notes_top: Option<f64>,
 }
 
@@ -77,11 +79,18 @@ impl PageView {
             // On paper the notes follow the text's stretch and 6 points (`paginate`).
             let notes_top =
                 window.notes_top.map(|y| origin + (window.start - window.grid) + (y - window.top));
+            let mut y = notes_top.unwrap_or_default();
+            let note_tops = window.notes.iter().map(|part| {
+                let top = y;
+                y += notes[part.note][part.lines.clone()].iter().sum::<f64>();
+                top
+            });
             windows.push(Window {
                 page: window.page,
                 column: window.column,
                 grid: window.grid,
                 origin,
+                note_tops: note_tops.collect(),
                 notes: window.notes.clone(),
                 notes_top,
             });
@@ -181,17 +190,37 @@ impl PageView {
         window.map_or((0.0, y), |w| (w.column as f64 * self.column_pitch, w.origin + (y - w.grid)))
     }
 
-    /// Where a point of the view lies above a page's text (C1, C1b): in the header band at the
-    /// page's top (`header` high), or between it and the page's text, which then gives the y
-    /// in the column where the page's text starts.
-    pub fn above_text(&self, y: f64, header: f64) -> Option<Above> {
+    /// What a point of the view beside the text lies on: the header band at a page's top or the footer
+    /// band at its bottom (C1, C1b), or a footnote, from the rule above the first on (V10).
+    pub fn beside_text(&self, x: f64, y: f64, paper: &Paper) -> Option<Beside> {
         let page = self.pages.partition_point(|&top| top <= y).checked_sub(1)?;
-        if y - self.pages[page] < header {
-            return Some(Above::Band);
+        let down = y - self.pages[page];
+        if down < paper.header.as_points() {
+            return Some(Beside::Header(page));
         }
+        if (self.page_height - paper.footer.as_points()..self.page_height).contains(&down) {
+            return Some(Beside::Footer(page));
+        }
+        let column = (x / self.column_pitch).floor().max(0.0) as usize;
+        let window = self.windows.iter().find(|w| (w.page, w.column) == (page, column))?;
+        if y < window.notes_top? - RULE_ABOVE_NOTES {
+            return None;
+        }
+        let n = window.note_tops.partition_point(|&top| top <= y).saturating_sub(1);
+        Some(Beside::Note(window.notes[n].note))
+    }
+
+    /// Between a page's header band and its text, the y in the column where that text starts.
+    pub fn above_text(&self, y: f64) -> Option<f64> {
+        let page = self.pages.partition_point(|&top| top <= y).checked_sub(1)?;
         let first =
             self.windows.iter().filter(|w| w.page == page).min_by(|a, b| a.origin.total_cmp(&b.origin))?;
-        (y < first.origin).then_some(Above::Gap(first.grid))
+        (y < first.origin).then_some(first.grid)
+    }
+
+    /// The header or footer that prints on the n-th page, from 1: of all the document's (0 for none).
+    pub fn band_on(&self, doc: &Document, footer: bool, page: usize) -> usize {
+        print::in_force(doc, if footer { &self.footer_from } else { &self.header_from }, footer, page)
     }
 
     /// Where a point of the view lies in the column: its x within its column and its y, on
@@ -227,11 +256,11 @@ impl PageView {
             // Everything as on paper, and how far each column's notes move to the right.
             let mut shifts = Vec::new();
             let mut printed = Placed::default();
-            let h = print::in_force(doc, &self.header_from, false, k);
+            let h = self.band_on(doc, false, k);
             if let Some(story) = doc.headers.get(h) {
                 print::band(&mut printed, Part::Header(h), story, 0.0, header, doc, metrics);
             }
-            let f = print::in_force(doc, &self.footer_from, true, k);
+            let f = self.band_on(doc, true, k);
             if let Some(story) = doc.footers.get(f) {
                 // V2: the footer's lines lie one pixel lower than on paper.
                 let from = self.page_height - footer + 1.0;
@@ -333,6 +362,9 @@ pub struct Stack {
     pub white: Vec<Rect>,
     pub black: Vec<Rect>,
     pub bars: Vec<Bar>,
+    /// How far down the window can be scrolled to show: to where the text of one more story would start
+    /// (TH2 many-new).
+    pub end: f64,
 }
 
 /// Stacks the stories of a Header/Footer or Footnote view, given each one's kind and the
@@ -366,6 +398,7 @@ pub fn stack(stories: &[(BlockKind, f64)], width: f64) -> Stack {
         out.spans.push((start, y));
         y += BLOCK_GAP;
     }
+    out.end = y + 1.0;
     out
 }
 

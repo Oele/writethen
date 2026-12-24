@@ -323,9 +323,12 @@ void wt_change_case(WtSession *session, int32_t choice);
    session. */
 void wt_set_preferences(WtSession *session, bool straight_quotes, bool centimetres, bool drop_changes);
 
-/* View > Go to Page...: scrolls to the top of a page, counted from 1. With 0 it stays and gives the
-   number the dialog proposes, that of the next page. */
+/* View > Go to Page...: scrolls to the top of the page with that number, as pages are numbered on
+   paper. With 0 it stays and gives the number the dialog proposes, that of the next page. */
 uint32_t wt_go_to_page(WtSession *session, uint32_t page);
+
+/* Print Preview's third tool: scrolls to the top of a page, counted from 0, whatever its number. */
+void wt_show_page(WtSession *session, uint32_t page);
 
 /* View > Go to Selection: scrolls to the insertion point or the start of the selection. */
 void wt_go_to_selection(WtSession *session);

@@ -18,8 +18,47 @@ pub enum Part {
     Footer(usize),
     /// A footnote: an index into the document's footnotes.
     Footnote(usize),
-    /// A table's cell: the main text paragraph the table stands before, and the cell's index.
-    Cell(usize, usize),
+    /// A table's cell: the story its table stands in, the paragraph of it the table stands before, and
+    /// the cell's index.
+    Cell(Home, usize, usize),
+}
+
+/// A story of the document itself, in which tables stand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Home {
+    Header(usize),
+    Body,
+    Footer(usize),
+    Footnote(usize),
+}
+
+impl Part {
+    /// The story itself or, for a cell, the one its table stands in.
+    pub fn home(self) -> Home {
+        match self {
+            Part::Header(i) => Home::Header(i),
+            Part::Body => Home::Body,
+            Part::Footer(i) => Home::Footer(i),
+            Part::Footnote(i) => Home::Footnote(i),
+            Part::Cell(home, ..) => home,
+        }
+    }
+
+    /// Whether it is the main text or a cell in it, which may hold markers.
+    pub fn in_main_text(self) -> bool {
+        self.home() == Home::Body
+    }
+}
+
+impl From<Home> for Part {
+    fn from(home: Home) -> Part {
+        match home {
+            Home::Header(i) => Part::Header(i),
+            Home::Body => Part::Body,
+            Home::Footer(i) => Part::Footer(i),
+            Home::Footnote(i) => Part::Footnote(i),
+        }
+    }
 }
 
 /// A table cell on paper (T1c): its rectangle, filled, and the lines along its edges drawn
@@ -113,9 +152,6 @@ impl CellBox {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PrintedLine {
     pub part: Part,
-    /// In a table in a header, footer or note: the paragraph of it the table stands before, and the
-    /// cell's index. `paragraph` is then one of the cell's.
-    pub cell: Option<(usize, usize)>,
     pub paragraph: usize,
     /// The line's bytes in its paragraph's text.
     pub range: Range<usize>,
@@ -140,7 +176,6 @@ impl PrintedLine {
     ) -> PrintedLine {
         PrintedLine {
             part,
-            cell: None,
             paragraph,
             range: line.range.clone(),
             edges: line.edges.iter().map(|&(at, x)| (at, x + shift)).collect(),
@@ -154,17 +189,7 @@ impl PrintedLine {
 
     /// The story of its paragraph.
     pub(crate) fn story<'a>(&self, doc: &'a Document) -> &'a Story {
-        let cell = |story: &'a Story, (p, c): (usize, usize)| -> &'a Story {
-            &story.paragraphs[p].table_before.as_ref().expect("a table").cells[c].story
-        };
-        let story = match self.part {
-            Part::Header(i) => &doc.headers[i],
-            Part::Body => &doc.body,
-            Part::Footer(i) => &doc.footers[i],
-            Part::Footnote(i) => &doc.footnotes[i],
-            Part::Cell(p, c) => cell(&doc.body, (p, c)),
-        };
-        self.cell.map_or(story, |at| cell(story, at))
+        doc.story(self.part).expect("a line of the document")
     }
 
     /// The line as the layout gave it, but at the top of nothing and without its slants.
@@ -228,10 +253,10 @@ impl Item {
 }
 
 /// A table's cells and their text, placed with the table's top left corner at `(x, y)`. It stands
-/// before `paragraph` of `part`.
+/// before `paragraph` of `home`.
 pub(crate) fn table_cells(
     out: &mut Placed,
-    (part, paragraph): (Part, usize),
+    (home, paragraph): (Home, usize),
     table: &Table,
     (x, y): (f64, f64),
     metrics: &dyn Metrics,
@@ -254,10 +279,7 @@ pub(crate) fn table_cells(
             for (l, line) in lines.iter().enumerate() {
                 let top = dy + layout.tops[k] + line.top;
                 let line = (k, line, l + 1 == lines.len());
-                out.lines.push(match part {
-                    Part::Body => PrintedLine::new(Part::Cell(paragraph, c), line, top, dx),
-                    _ => PrintedLine { cell: Some((paragraph, c)), ..PrintedLine::new(part, line, top, dx) },
-                });
+                out.lines.push(PrintedLine::new(Part::Cell(home, paragraph, c), line, top, dx));
             }
         }
     }
@@ -370,7 +392,13 @@ impl<'a> StoryLines<'a> {
             }
             (Item::Table(p), _) => {
                 let Some(table) = self.story.paragraphs[*p].table_before.as_deref() else { return };
-                table_cells(out, (part, *p), table, (table.left(self.width) + shift, top), self.metrics);
+                table_cells(
+                    out,
+                    (part.home(), *p),
+                    table,
+                    (table.left(self.width) + shift, top),
+                    self.metrics,
+                );
             }
         }
     }
@@ -412,7 +440,7 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
                         Item::Table(p) => {
                             let table = doc.body.paragraphs[*p].table_before.as_deref().expect("a table");
                             let left = table_left(doc, *p) + shift;
-                            table_cells(&mut placed, (Part::Body, *p), table, (left, top), metrics);
+                            table_cells(&mut placed, (Home::Body, *p), table, (left, top), metrics);
                             continue;
                         }
                     };
@@ -544,7 +572,9 @@ pub fn pieces(doc: &Document, page: &PrintedPage, line: &PrintedLine, metrics: &
         + paragraph.notes_to(line.range.start)
         + match line.part {
             Part::Body => doc.body.notes_before(line.paragraph, None),
-            Part::Cell(p, c) => doc.body.notes_before(p, Some(c)) + story.notes_before(line.paragraph, None),
+            Part::Cell(Home::Body, p, c) => {
+                doc.body.notes_before(p, Some(c)) + story.notes_before(line.paragraph, None)
+            }
             _ => 0,
         };
     let laid = line.laid();
@@ -558,8 +588,8 @@ pub fn pieces(doc: &Document, page: &PrintedPage, line: &PrintedLine, metrics: &
             note += 1;
             Some(note.to_string())
         }
-        special::FOOTNOTE_NUMBER => match line.part {
-            Part::Footnote(n) => Some((n + first_note).to_string()),
+        special::FOOTNOTE_NUMBER => match line.part.home() {
+            Home::Footnote(n) => Some((n + first_note).to_string()),
             _ => Some(String::new()),
         },
         special::HEADER | special::FOOTER => Some(String::new()),
@@ -851,7 +881,9 @@ mod tests {
                                 // Nothing shows beyond the paper's printed part, 552 points
                                 // wide, or within 3 points of a cell's edges.
                                 let end = match l.part {
-                                    Part::Cell(_, cell) => page.boxes[cell].x + page.boxes[cell].width - 3.0,
+                                    Part::Cell(_, _, cell) => {
+                                        page.boxes[cell].x + page.boxes[cell].width - 3.0
+                                    }
                                     _ => 582.0,
                                 };
                                 let (left, right) = (p.x + left, (p.x + right).min(end));

@@ -1,10 +1,10 @@
 //! What part of the pages the window shows: how it follows the insertion point, and the keys
 //! that move by what is in it (spec/screen.md, "Scrolling"; K4, K5).
 
-use super::{Part, Session, ViewKind};
+use super::{Home, Part, Session, ViewKind};
 use crate::document::Position;
 use crate::layout::Metrics;
-use crate::navigate::{Move, Selection};
+use crate::navigate::Move;
 
 /// What a page up or down leaves in the window of what it showed.
 const OVERLAP: f64 = 20.0;
@@ -19,7 +19,7 @@ impl<M: Metrics> Session<M> {
             let pages = self.page_view();
             pages.pages.len() as f64 * (pages.page_height + crate::screen::BAND)
         } else {
-            self.view().pages.iter().map(|r| r.y + r.height).fold(0.0, f64::max)
+            self.stack().1.end
         };
         (height - self.window_height).max(0.0)
     }
@@ -55,20 +55,30 @@ impl<M: Metrics> Session<M> {
         true
     }
 
-    /// The number View ▸ Go to Page… proposes, counted from 1: that of the page after the one at
-    /// the window's top (K5 gotoself); on the last page its own (assumed).
+    /// The number View ▸ Go to Page… proposes, as pages are numbered on paper (V10 gotoshown): that of
+    /// the page after the one at the window's top (K5 gotoself); on the last page its own (assumed).
     pub fn next_page(&self) -> usize {
         let pages = self.page_view().pages;
-        (pages.partition_point(|&top| top <= self.scroll) + 1).min(pages.len())
+        pages.partition_point(|&top| top <= self.scroll).min(pages.len() - 1) + self.first_page()
     }
 
-    /// Go to Page…: page `n`'s top comes to the window's top, and the insertion point stays (V1,
-    /// K5 goto). A number past the last page goes to that (assumed).
+    /// Go to Page…: the top of the page with the number `n` comes to the window's top, and the insertion
+    /// point stays (V1, K5 goto; V10 goto6). A number below the first page's goes to that (goto2), one
+    /// past the last page's to the last (assumed).
     pub fn go_to_page(&mut self, n: usize) {
+        self.show_page(n.saturating_sub(self.first_page()));
+    }
+
+    /// The `n`th page, from 0, whatever its number, at the window's top: Print Preview's third tool (V9).
+    pub fn show_page(&mut self, n: usize) {
         if self.view_kind == ViewKind::Document {
             let pages = self.page_view().pages;
-            self.scroll_to(pages[n.clamp(1, pages.len()) - 1]);
+            self.scroll_to(pages[n.min(pages.len() - 1)]);
         }
+    }
+
+    fn first_page(&self) -> usize {
+        self.rest.numbering.first_page.into()
     }
 
     /// View ▸ Go to Selection: the insertion point or the start of the selection shows, as before
@@ -92,20 +102,23 @@ impl<M: Metrics> Session<M> {
         let layout = self.layout();
         let line = &layout.paragraphs[at.paragraph][layout.line_of(at)];
         let y = layout.tops[at.paragraph] + line.top;
-        let top = match self.target {
-            Part::Body => self.page_view().place(y).1,
-            Part::Cell(p, c) => {
-                let main = self.main_now();
-                let body = self.layout_of(Part::Body);
-                let table = main.paragraphs[p].table_before.as_deref().expect("a table");
+        let home = self.target.home();
+        // In the story its table stands in.
+        let y = y + match self.target {
+            Part::Cell(_, p, c) => {
+                let story = self.now(home);
+                let table = story.paragraphs[p].table_before.as_deref().expect("a table");
                 let cell = f64::from(table.cells[c].rect.top) + crate::table::INSET;
-                self.page_view().place(body.tops[p] - table.height() + cell + y).1
+                self.layout_of(home.into()).tops[p] - table.height() + cell
             }
-            _ => {
-                let (parts, stack) = self.stack();
-                let story = parts.iter().position(|&p| p == self.target);
-                story.map_or(0.0, |k| stack.tops[k]) + y
-            }
+            _ => 0.0,
+        };
+        let top = if home == Home::Body {
+            self.page_view().place(y).1
+        } else {
+            let (parts, stack) = self.stack();
+            let story = parts.iter().position(|&p| p == home.into());
+            story.map_or(0.0, |k| stack.tops[k]) + y
         };
         (top, top + line.height)
     }
@@ -176,48 +189,62 @@ impl<M: Metrics> Session<M> {
         self.low = stays && below < NEAR;
     }
 
-    /// ⌘↑ and ⌘↓ in the main text: to the first or the last line that shows in the window,
-    /// which then shows whole. From that line itself, one window further.
+    /// ⌘↑ and ⌘↓, but in a table's cell: to the first or the last line that shows in the window, which
+    /// then shows whole. From that line itself, one window further. In the other views the line may be in
+    /// another header or note (SA2 top, bottom, shiftbottom).
     pub(super) fn move_to_edge(&mut self, down: bool, extend: bool) {
-        let layout = self.layout();
         let mv = if down { Move::Bottom } else { Move::Top };
         let from = if extend { self.selection.active } else { self.selection.leave(mv) };
-        let on = (from.paragraph, layout.line_of(from));
-        let mut target = self.edge_line(&layout, down);
-        if target == on {
+        let layout = self.layout();
+        let on = (self.target.home(), from.paragraph, layout.line_of(from));
+        let mut to = self.edge_line(down);
+        if to == on {
             self.scroll_page(down);
-            target = self.edge_line(&layout, down);
+            to = self.edge_line(down);
         }
         let x = self.selection.goal_x.unwrap_or_else(|| layout.x_of(from));
-        let active = if target != on {
-            layout.nearest(target.0, target.1, x)
+        let active = if to != on {
+            self.layout_of(to.0.into()).nearest(to.1, to.2, x)
         } else if down {
             // Already on the text's last line, ⌘↓ goes to its end, and ⌘↑ to its start (S1).
-            Position::new(target.0, self.story.paragraphs[target.0].text().len())
+            Position::new(to.1, self.story.paragraphs[to.1].text().len())
         } else {
             Position::new(0, 0)
         };
-        let anchor = if extend { self.selection.anchor } else { active };
-        self.selection = Selection { anchor, active, goal_x: Some(x) };
+        let active = (to.0, active);
+        self.select_over(if extend { self.anchor() } else { active }, active, Some(x));
         self.show_line();
-        self.low = down && self.line_span(active).1 == self.scroll + self.window_height;
+        self.low = down && self.line_span(self.selection.active).1 == self.scroll + self.window_height;
     }
 
-    /// The first or last line of which something shows in the window.
-    fn edge_line(&self, layout: &crate::navigate::Layout, last: bool) -> (usize, usize) {
-        let pages = self.page_view();
-        let mut lines = (0..layout.paragraphs.len())
-            .flat_map(|p| (0..layout.paragraphs[p].len()).map(move |l| (p, l)))
-            .filter(|&(p, l)| {
+    /// The first or last line of which something shows in the window: its story, paragraph and number.
+    fn edge_line(&self, last: bool) -> (Home, usize, usize) {
+        let pages = (self.view_kind == ViewKind::Document).then(|| self.page_view());
+        let homes = self.homes_of(self.view_kind);
+        let tops = if pages.is_some() { vec![0.0] } else { self.stack().1.tops };
+        let mut found = None;
+        for (&home, story_top) in homes.iter().zip(tops) {
+            let layout = self.layout_of(home.into());
+            for (p, l) in (0..layout.paragraphs.len())
+                .flat_map(|p| (0..layout.paragraphs[p].len()).map(move |l| (p, l)))
+            {
                 let line = &layout.paragraphs[p][l];
-                let top = pages.place(layout.tops[p] + line.top).1;
-                top < self.scroll + self.window_height && top + line.height > self.scroll
-            });
-        let found = if last { lines.next_back() } else { lines.next() };
+                let y = layout.tops[p] + line.top;
+                let top = pages.as_ref().map_or(story_top + y, |pages| pages.place(y).1);
+                if top < self.scroll + self.window_height && top + line.height > self.scroll {
+                    if !last {
+                        return (home, p, l);
+                    }
+                    found = Some((home, p, l));
+                }
+            }
+        }
         found.unwrap_or_else(|| {
             // Nothing but white shows: the text's own end that is nearest.
+            let home = homes[if last { homes.len() - 1 } else { 0 }];
+            let layout = self.layout_of(home.into());
             let p = layout.paragraphs.len() - 1;
-            if last { (p, layout.paragraphs[p].len() - 1) } else { (0, 0) }
+            if last { (home, p, layout.paragraphs[p].len() - 1) } else { (home, 0, 0) }
         })
     }
 }

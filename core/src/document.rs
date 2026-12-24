@@ -986,6 +986,50 @@ impl Story {
         self.paragraphs.drain(from.paragraph + 1..=to.paragraph);
         self.paragraphs[from.paragraph].join(last);
     }
+
+    /// Changes the format of the characters between two places and of the paragraphs' marks among them;
+    /// `change` also gets the style of the paragraph each is in. An empty line at the story's end takes it
+    /// too when that is where they end (SA2 lastempty, headfoot).
+    pub fn change_format(
+        &mut self,
+        start: Position,
+        end: Position,
+        change: impl Fn(u8, &CharFormat) -> CharFormat,
+    ) {
+        let to_end = end == self.end() && start < end;
+        for (i, p) in self.paragraphs.iter_mut().enumerate().take(end.paragraph + 1).skip(start.paragraph) {
+            let from = if i == start.paragraph { start.offset } else { 0 };
+            let style = p.format.style;
+            if i < end.paragraph || (to_end && end.offset == 0) {
+                p.change_format_on(from, |f| change(style, f));
+            } else if from < end.offset {
+                p.change_format(from..end.offset, |f| change(style, f));
+            }
+        }
+    }
+
+    /// The place behind its last character.
+    pub fn end(&self) -> Position {
+        let last = self.paragraphs.len() - 1;
+        Position::new(last, self.paragraphs[last].text().len())
+    }
+
+    /// What Delete, Cut and Clear do with a selection. From a paragraph's start to the end of the story
+    /// the empty paragraph left takes the ruler of the one before it; the first paragraph keeps its own
+    /// (TH1 gone…).
+    pub fn take_out(&mut self, from: Position, to: Position) {
+        let all = from.offset == 0 && from < to && to == self.end();
+        let first = &self.paragraphs[from.paragraph];
+        let before = match from.paragraph {
+            p if p > 0 && first.table_before.is_none() => &self.paragraphs[p - 1],
+            _ => first,
+        };
+        let ruler = all.then(|| before.format.clone());
+        self.delete(from, to);
+        if let Some(ruler) = ruler {
+            self.paragraphs[from.paragraph].format = ruler;
+        }
+    }
 }
 
 /// Which pages a header or footer that a marker brings in is for: the Even and Odd check boxes
@@ -1154,8 +1198,8 @@ impl Document {
             Part::Header(i) => self.headers.get(i),
             Part::Footer(i) => self.footers.get(i),
             Part::Footnote(i) => self.footnotes.get(i),
-            Part::Cell(p, c) => {
-                let table = self.body.paragraphs.get(p)?.table_before.as_deref()?;
+            Part::Cell(home, p, c) => {
+                let table = self.story(home.into())?.paragraphs.get(p)?.table_before.as_deref()?;
                 table.cells.get(c).map(|cell| &cell.story)
             }
         }

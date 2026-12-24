@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { becomes, pageTest } from "./page.mjs";
+
+/** The lines with the headers and notes of the page, as the window draws them besides the main text. */
+const besides = async (tab) => (await tab.view()).decorations.map((line) => line.pieces.map((piece) => piece.text).join(""));
+/** The middle of a line's first piece, in the window. */
+const middle = (tab, line, among = "lines") => tab.page.evaluate(([n, among]) => {
+  const { left, top } = document.getElementById("view").getBoundingClientRect();
+  const line = window.writethen.view[among][n];
+  return [left + line.pieces.at(-1).x, top + line.top + line.baseline - 3 - document.getElementById("desk").scrollTop];
+}, [line, among]);
+
+pageTest("a table in a header is typed in", async (tab) => {
+  const palette = tab.page.locator("#palette");
+  await tab.type("Alpha");
+  await tab.menu("Format", "Insert New Header");
+  await tab.type("Head");
+  await tab.press("Enter");
+  await tab.menu("Format", "Insert Table…");
+  await tab.field("Columns").fill("2");
+  await tab.field("Rows").fill("1");
+  await tab.answer("OK");
+  await palette.waitFor();
+  await tab.type("one");
+  await tab.press("Tab");
+  await tab.type("two");
+  await becomes("its cells", async () => (await tab.lines()).filter((line) => line), ["Head", "one", "two"]);
+  await tab.menu("View", "Document View");
+  await palette.waitFor({ state: "hidden" });
+  assert.deepEqual((await besides(tab)).filter((line) => line), ["Head", "one", "two"]);
+  assert.deepEqual(await tab.lines(), ["Alpha"]);
+  // Printed, it has two cells.
+  assert.equal((await tab.told("print_json")).pages[0].boxes.length, 2);
+});
+
+pageTest("a double click on a header on the page opens it", async (tab) => {
+  await tab.type("Alpha");
+  await tab.menu("Format", "Insert New Header");
+  await tab.type("Head");
+  await tab.menu("View", "Document View");
+  await tab.press("Home");
+  await becomes("the page's top", () => tab.page.evaluate(() => document.getElementById("desk").scrollTop), 0);
+  const at = await middle(tab, (await besides(tab)).indexOf("Head"), "decorations");
+  await tab.page.mouse.click(...at);
+  await tab.type(" bravo");
+  await becomes("the text", () => tab.lines(), ["Alpha bravo"]);
+  // Elsewhere in the header, or it counts as a third click.
+  await tab.page.mouse.dblclick(at[0] - 100, at[1]);
+  await tab.type("er");
+  await becomes("the header", async () => (await tab.lines()).at(-1), "Header");
+});
+
+pageTest("all notes selected change at once, and are not typed over", async (tab) => {
+  await tab.type("Alpha");
+  for (const note of ["One", "Second"]) {
+    await tab.menu("Format", "Insert New Footnote");
+    await tab.type(note);
+    await tab.menu("View", "Document View");
+    await tab.type(" bravo");
+  }
+  await tab.menu("View", "Footnote View");
+  const bold = async () => (await tab.view()).lines.map((line) => line.pieces.every((piece) => piece.style & 1));
+  const lines = await tab.lines();
+  await tab.press("⌘a");
+  await tab.menu("Style", "Bold");
+  assert.deepEqual(await bold(), [true, true]);
+  await tab.type("x");
+  await tab.asked("The selection goes over more than one header, footer or footnote. Delete or replace the text of one at a time.");
+  await tab.answer("OK");
+  assert.deepEqual(await tab.lines(), lines);
+  await tab.press("⌘z");
+  assert.deepEqual(await bold(), [false, false]);
+  // Dragged from the first into the second.
+  await tab.press("ArrowRight");
+  await tab.drag(await middle(tab, 0), (await middle(tab, 1)).map((n, i) => (i ? n : n + 300)));
+  await tab.press("⌘b");
+  assert.deepEqual((await tab.view()).lines.map((line) => line.pieces.at(-1).style & 1), [1, 1]);
+});

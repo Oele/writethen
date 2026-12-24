@@ -151,10 +151,11 @@ impl<M: Metrics> Session<M> {
     /// is between its tabs in cells next to each other, and what is left over in the last of them, each
     /// piece a paragraph (PA1 tabs-22 to cells-3).
     pub(super) fn paste_in_cells(&mut self, mut clip: Clip) {
-        let Part::Cell(p, _) = self.target else { return };
+        let Part::Cell(home, p, _) = self.target else { return };
+        let in_text = self.target.in_main_text();
         let (states, chosen) = {
-            let main = self.main_now();
-            let Some(table) = main.paragraphs[p].table_before.as_deref() else { return };
+            let story = self.now(home);
+            let Some(table) = story.paragraphs[p].table_before.as_deref() else { return };
             let mut chosen = table::rows(table);
             chosen.iter_mut().for_each(|row| row.retain(|&i| table.cells[i].is_chosen()));
             chosen.retain(|row| !row.is_empty());
@@ -198,7 +199,8 @@ impl<M: Metrics> Session<M> {
             }
             table::refit(t, m, &[]);
         });
-        for (i, attached) in brought {
+        // Markers go into the main text only (paste refuses others).
+        for (i, attached) in brought.into_iter().filter(|_| in_text) {
             let at = self.main_now().marks_before(p, Some(i));
             self.rest.attach(at, attached);
         }

@@ -178,9 +178,10 @@ The commands for styles are under Styles.
 | Heights that follow the text or are set in Page Setup | yes | yes | |
 | Numbering of footnotes, with a starting number, or none | yes | yes | |
 | Long footnotes that go on on the next page | yes | yes | |
+| A double click on the page opens the header, footer or note it hits | yes | yes | |
 | A question before a marker is deleted | yes | yes | |
-| Tables in headers, footers and notes | part | part | They show and print; the insertion point does not go into their cells. |
-| Changing the look of several headers, footers or notes at once | no | no | ⌘A, a drag and a Shift-click stay in the one with the insertion point. |
+| Tables in headers, footers and notes | yes | yes | |
+| Changing the look of several headers, footers or notes at once | yes | yes | ⌘A, a drag or a Shift-click selects them. |
 
 ## Styles
 

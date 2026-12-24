@@ -178,6 +178,7 @@ final class SelfTest {
             expect(text(window) == text(controller), "with the same words: \(text(window))")
         }
 
+        try bands()
         try richText(document, controller)
         try macWrite()
         goingBack(again, other, file)
@@ -1233,6 +1234,37 @@ final class SelfTest {
         controller.act { $0.key("alt+z") }
         expect(controller.shown.view == .footnotes, "⌘Z again: the note")
         controller.act { $0.key("alt+z") }
+    }
+
+    /// In a new document: a header's table is typed in, and a header and a footer change together.
+    private func bands() throws {
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
+        type("Text", in: controller)
+        choose("Format", "Insert New Header", in: controller)
+        type("Head\r", in: controller)
+        controller.act { $0.insertTable(format: 1, columns: 2, rows: 1) }
+        expect(Panels.table.isOpen, "the table palette in a header")
+        type("one\ttwo", in: controller)
+        let shown = { self.words(controller.shown).filter { !$0.isEmpty } }
+        expect(shown() == ["Head", "one", "two"], "a header's cells: \(shown())")
+        choose("View", "Document View", in: controller)
+        expect(!Panels.table.isOpen && shown() == ["Text"], "no palette in the text: \(shown())")
+        choose("Format", "Insert New Footer", in: controller)
+        type("Foot", in: controller)
+        controller.act { $0.key("alt+a") }
+        choose("Style", "Bold", in: controller)
+        // Bold leaves a table in the selection as it is.
+        let bold = controller.shown.lines.flatMap(\.pieces).filter { !$0.text.isEmpty && $0.style == .bold }.map(\.text)
+        expect(bold == ["Head", "Foot"], "header and footer in bold: \(bold)")
+        // A double click on a header on the page opens it.
+        choose("View", "Document View", in: controller)
+        let head = controller.shown.decorations.first { $0.pieces.first?.text == "Head" }
+        guard let head else { return expect(false, "the header shows on the page") }
+        click(x: head.pieces[0].x + 4, y: head.top + 8, count: 2, in: controller)
+        type("er", in: controller)
+        expect(shown() == ["Head", "one", "two", "er", "Foot"], "the header is open: \(shown())")
+        document.close()
     }
 
     /// What is typed after a dialog, a panel or another document had the keyboard is a step of its own.

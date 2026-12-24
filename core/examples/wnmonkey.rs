@@ -8,7 +8,7 @@ use std::panic;
 use std::sync::{Arc, Mutex};
 
 use writethen_core::cluster::is_edge;
-use writethen_core::document::{Break, Document, Paper};
+use writethen_core::document::{Break, Document, Paper, Story};
 use writethen_core::find::FindOptions;
 use writethen_core::format::{Alignment, Rgb};
 use writethen_core::graphic::{Graphic, HorizontalLine};
@@ -171,8 +171,12 @@ fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
             format!("header/footer {footer} {:?}", s.insert_header_footer(footer))
         }
         31 => {
-            let kind =
-                n.of(&[ViewKind::Document, ViewKind::Document, ViewKind::HeaderFooter, ViewKind::Footnotes]);
+            let kind = n.of(&[
+                ViewKind::Document,
+                ViewKind::HeaderFooter,
+                ViewKind::HeaderFooter,
+                ViewKind::Footnotes,
+            ]);
             s.show(kind);
             format!("show {kind:?}")
         }
@@ -502,7 +506,8 @@ fn place_comes_back(s: &Session<&ScreenMetrics>, metrics: &ScreenMetrics) -> Res
 /// Whether the paragraphs of the tables' cells all name their style, as the file has it.
 fn cells_name_styles(s: &Session<&ScreenMetrics>) -> Result<(), String> {
     let doc = s.document();
-    let tables = doc.body.paragraphs.iter().filter_map(|p| p.table_before.as_ref());
+    let stories = doc.headers.iter().chain(&doc.footers).chain(&doc.footnotes).chain([&doc.body]);
+    let tables = stories.flat_map(|s| &s.paragraphs).filter_map(|p| p.table_before.as_ref());
     let mut paragraphs = tables.flat_map(|t| &t.cells).flat_map(|c| &c.story.paragraphs);
     match paragraphs.find(|p| p.format.style == 0) {
         Some(p) => Err(format!("a cell's paragraph without a style: {:?}", p.text())),
@@ -539,7 +544,9 @@ fn selection_in_text(s: &Session<&ScreenMetrics>) -> Result<(), String> {
 
 /// The document without which cells are chosen, which Undo need not put back.
 fn unchosen(mut doc: Document) -> Document {
-    for table in doc.body.paragraphs.iter_mut().filter_map(|p| p.table_before.as_deref_mut()) {
+    let bands = doc.headers.iter_mut().chain(&mut doc.footers);
+    let stories = bands.chain(&mut doc.footnotes).chain([&mut doc.body]);
+    for table in stories.flat_map(|s| &mut s.paragraphs).filter_map(|p| p.table_before.as_deref_mut()) {
         table.cells.iter_mut().for_each(|c| c.format.state = 0);
     }
     doc
@@ -547,7 +554,11 @@ fn unchosen(mut doc: Document) -> Document {
 
 /// The first place where two documents' descriptions differ.
 fn differ(a: &Document, b: &Document) -> Option<String> {
-    let (a, b) = (format!("{:?} {:?}", a.body, a.footnotes), format!("{:?} {:?}", b.body, b.footnotes));
+    // The first header and footer are those of a document without any, which a file always has.
+    let own = |bands: &[Story]| format!("{:?}", bands.iter().skip(1).collect::<Vec<_>>());
+    let all =
+        |d: &Document| format!("{:?} {:?} {} {}", d.body, d.footnotes, own(&d.headers), own(&d.footers));
+    let (a, b) = (all(a), all(b));
     let at = a.bytes().zip(b.bytes()).position(|(a, b)| a != b).or((a.len() != b.len()).then_some(0))?;
     let cut = |s: &str| s.chars().skip(at.saturating_sub(120)).take(200).collect::<String>();
     Some(format!("\n    {}\n    {}", cut(&a), cut(&b)))
@@ -563,9 +574,14 @@ fn main() {
     let metrics = ScreenMetrics::parse(&metrics);
     // Few enough that most of the text is wrong, and near enough to it for guesses.
     let words = Arc::new(Words::parse("the\nquick\nbrow\nfix\njump\nx\ny\nxa\ncafe\n"));
-    panic::set_hook(Box::new(|info| *PLACE.lock().unwrap() = info.to_string().replace('\n', " ")));
-    // What each step did, for a session that went wrong.
+    // What each step did and where a panic came from, for a session that went wrong.
     let trace = std::env::var_os("WNMONKEY_TRACE").is_some();
+    panic::set_hook(Box::new(move |info| {
+        *PLACE.lock().unwrap() = info.to_string().replace('\n', " ");
+        if trace {
+            eprintln!("{}", std::backtrace::Backtrace::force_capture());
+        }
+    }));
     let mut wrong = 0;
     for seed in first..first + seeds {
         let mut numbers = Numbers {

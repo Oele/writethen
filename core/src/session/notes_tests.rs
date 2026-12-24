@@ -1,0 +1,388 @@
+//! Tables, selections and places in headers, footers and notes, without the lab.
+
+use super::*;
+
+/// Every character 10 pixels wide.
+struct Tens;
+
+impl Metrics for Tens {
+    fn advance(&self, _: &CharFormat, _: char) -> f64 {
+        10.0
+    }
+}
+
+type S = Session<Tens>;
+
+fn keys(s: &mut S, keys: &[&str]) {
+    keys.iter().for_each(|k| s.key(k).unwrap());
+}
+
+/// "Alpha bravo" with a note behind each word, in Document View.
+fn two_notes() -> S {
+    let mut s = Session::new(Tens);
+    s.type_text("Alpha");
+    s.insert_footnote().unwrap();
+    s.type_text("One");
+    s.show(ViewKind::Document);
+    s.type_text(" bravo");
+    s.insert_footnote().unwrap();
+    s.type_text("Second");
+    s.show(ViewKind::Document);
+    s
+}
+
+fn texts(stories: &[Story]) -> Vec<String> {
+    stories.iter().map(|s| s.text().replace(special::FOOTNOTE_NUMBER, "")).collect()
+}
+
+fn all_bold(story: &Story) -> bool {
+    story.paragraphs.iter().flat_map(|p| p.runs()).all(|r| r.format.bold)
+}
+
+/// Where a line with this text starts in the view, and the middle of its height.
+fn line_at(s: &S, text: &str) -> (f64, f64) {
+    let view = s.view();
+    let line = view.lines.iter().find(|l| {
+        let shown: String = l.pieces.iter().map(|p| p.text.as_str()).collect();
+        shown.ends_with(text)
+    });
+    let line = line.unwrap_or_else(|| panic!("no line {text:?}"));
+    (line.pieces.last().unwrap().x, line.top + line.baseline - 3.0)
+}
+
+/// The table of a story and what is in its cells.
+fn cells(story: &Story) -> Vec<String> {
+    let table = story.paragraphs.iter().find_map(|p| p.table_before.as_deref());
+    table.map_or(Vec::new(), |t| t.cells.iter().map(|c| c.story.text()).collect())
+}
+
+/// TH1: a table in a header, a footer or a note is typed in, clicked into, changed and turned into
+/// text like one in the main text.
+#[test]
+fn tables_outside_the_main_text() {
+    for kind in 0..3 {
+        let mut s = Session::new(Tens);
+        s.type_text("Alpha");
+        match kind {
+            0 => s.insert_header_footer(false).unwrap(),
+            1 => s.insert_header_footer(true).unwrap(),
+            _ => s.insert_footnote().unwrap(),
+        }
+        let story = |s: &S| {
+            let d = s.document();
+            [&d.headers, &d.footers, &d.footnotes][kind].last().unwrap().clone()
+        };
+        s.type_text("Head");
+        s.key("Return").unwrap();
+        s.insert_table_with(1, 2, 2);
+        assert!(s.palette_shown());
+        s.type_text("a");
+        for text in ["b", "c", "d"] {
+            s.key("Tab").unwrap();
+            s.type_text(text);
+        }
+        assert_eq!(cells(&story(&s)), ["a", "b", "c", "d"], "{kind}");
+        assert_eq!(s.table_item(), TableItem::ToText);
+        let (x, y) = line_at(&s, "b");
+        s.click_view(x + 1.0, y, 1);
+        s.release();
+        s.key("super+Right").unwrap();
+        s.type_text("ravo");
+        assert_eq!(cells(&story(&s)), ["a", "bravo", "c", "d"], "{kind}");
+        // The palette's second tool: a row more.
+        s.table_tool(2).unwrap();
+        assert_eq!(cells(&story(&s)).len(), 6, "{kind}");
+        s.undo();
+        assert_eq!(cells(&story(&s)), ["a", "bravo", "c", "d"], "{kind}");
+        let whole = s.document();
+        s.table_to_text();
+        assert!(cells(&story(&s)).is_empty());
+        assert!(story(&s).text().contains("a\tbravo\rc\td"), "{:?}", story(&s).text());
+        s.undo();
+        assert_eq!(cells(&story(&s)), ["a", "bravo", "c", "d"]);
+        assert_eq!(whole.body, s.document().body);
+        if kind < 2 {
+            let paper = s.page_setup().paper;
+            let band = if kind == 0 { paper.header } else { paper.footer };
+            assert!(band > Twips::points(100), "{band:?}");
+        }
+        s.show(ViewKind::Document);
+        assert!(!s.palette_shown());
+    }
+}
+
+/// Find and Replace All look in the cells of a note's table too.
+#[test]
+fn replace_in_a_notes_cells() {
+    let mut s = two_notes();
+    s.show(ViewKind::Footnotes);
+    s.key("Return").unwrap();
+    s.insert_table_with(1, 2, 1);
+    s.type_text("old");
+    s.find.find_text = "old".to_owned();
+    s.find.replace_text = "new and longer".to_owned();
+    s.replace_all();
+    assert_eq!(cells(&s.document().footnotes[1]), ["new and longer", ""]);
+}
+
+/// SA1: Select All takes all notes, whose look changes at once and comes back at once; nothing
+/// deletes or replaces them.
+#[test]
+fn all_notes_selected() {
+    let mut s = two_notes();
+    s.show(ViewKind::Footnotes);
+    let before = s.document();
+    keys(&mut s, &["alt+a", "alt+b"]);
+    assert!(s.document().footnotes.iter().all(all_bold));
+    assert_eq!(s.document().body, before.body);
+    keys(&mut s, &["alt+z"]);
+    assert_eq!(s.document(), before);
+    // They are still selected.
+    keys(&mut s, &["alt+shift+r"]);
+    let ruler = |s: &S| -> Vec<Alignment> {
+        s.document().footnotes.iter().map(|n| n.paragraphs[0].format.alignment).collect()
+    };
+    assert_eq!(ruler(&s), [Alignment::Right, Alignment::Right]);
+    let before = s.document();
+    let refuse = [
+        |s: &mut S| s.type_text("x"),
+        |s: &mut S| s.key("BackSpace").unwrap(),
+        |s: &mut S| s.key("Delete").unwrap(),
+        |s: &mut S| s.key("alt+x").unwrap(),
+        |s: &mut S| s.key("Return").unwrap(),
+        |s: &mut S| s.clear(),
+    ];
+    for (i, command) in refuse.iter().enumerate() {
+        command(&mut s);
+        assert_eq!((s.alert.as_deref(), s.document() == before), (Some(SEVERAL_STORIES), true), "{i}");
+        s.key("Return").unwrap();
+        assert_eq!(s.alert, None);
+    }
+    keys(&mut s, &["alt+c"]);
+    assert!(s.clipboard_text().unwrap().contains("One") && s.clipboard_text().unwrap().contains("Second"));
+    keys(&mut s, &["alt+v"]);
+    assert_eq!((s.alert.clone(), s.document()), (None, before));
+    // An arrow goes to the end it points to.
+    keys(&mut s, &["Right"]);
+    s.type_text("#");
+    assert_eq!(texts(&s.document().footnotes), ["One", "Second#"]);
+    keys(&mut s, &["alt+a", "Left", "Right"]);
+    s.type_text("#");
+    assert_eq!(texts(&s.document().footnotes), ["#One", "Second#"]);
+}
+
+/// SA1, SA2: a drag and Shift with the arrows go on into the next note, from the place they began.
+#[test]
+fn selected_into_the_next_note() {
+    let bold = |s: &S| -> Vec<String> {
+        let runs = |p: &Paragraph| {
+            let mut at = 0;
+            let mut out = String::new();
+            for r in p.runs() {
+                if r.format.bold {
+                    out.push_str(&p.text()[at..at + r.len]);
+                }
+                at += r.len;
+            }
+            out.replace(special::FOOTNOTE_NUMBER, "")
+        };
+        s.document().footnotes.iter().map(|n| runs(&n.paragraphs[0])).collect()
+    };
+    let mut s = two_notes();
+    s.show(ViewKind::Footnotes);
+    let (x, y) = line_at(&s, "One");
+    let (_, below) = line_at(&s, "Second");
+    for (from, to) in [((x, y), (600.0, below)), ((600.0, below), (x, y))] {
+        s.click_view(from.0, from.1, 1);
+        s.extend_view(to.0, to.1);
+        s.release();
+        keys(&mut s, &["alt+b"]);
+        assert_eq!(bold(&s), ["One", "Second"]);
+        keys(&mut s, &["alt+z"]);
+    }
+    s.click_view(600.0, y, 1);
+    s.release();
+    // Over the end of the first, the number and "S".
+    keys(&mut s, &["shift+Left", "shift+Right", "shift+Right", "shift+Right", "shift+Right", "alt+b"]);
+    assert_eq!(bold(&s), ["", "S"]);
+    // Without Shift the arrows go from one to the other.
+    keys(&mut s, &["Right", "alt+Left", "Left"]);
+    s.type_text("1");
+    keys(&mut s, &["Right", "Right"]);
+    s.type_text("2");
+    assert_eq!(texts(&s.document().footnotes), ["One1", "2Second"]);
+    // ⌦ at a note's end would join it with the next, ⌫ at a start does nothing (SA2 delend, backstart).
+    keys(&mut s, &["alt+Left", "BackSpace"]);
+    assert_eq!((s.alert.clone(), s.document().footnotes.len()), (None, 2));
+    keys(&mut s, &["Left", "Delete"]);
+    assert_eq!((s.alert.as_deref(), s.document().footnotes.len()), (Some(SEVERAL_STORIES), 2));
+}
+
+/// A selection that went over two notes and one in the second alone at the same place are not the same.
+#[test]
+fn a_click_ends_a_selection_over_notes() {
+    let mut s = two_notes();
+    s.show(ViewKind::Footnotes);
+    let (_, y) = line_at(&s, "One");
+    let (_, below) = line_at(&s, "Second");
+    s.click_view(0.0, y, 1);
+    s.extend_view(600.0, below);
+    s.release();
+    let end = s.selection.active;
+    s.click_view(600.0, below, 1);
+    s.release();
+    assert_eq!(s.selection, Selection::caret(end));
+    keys(&mut s, &["alt+shift+Left"]);
+    s.type_text("x");
+    assert_eq!(s.alert, None);
+    assert_eq!(s.document().footnotes[0].text(), two_notes().document().footnotes[0].text());
+}
+
+/// TH2: a view opens in the note of the reference at or behind the insertion point, or in the last;
+/// Document View goes back to behind the reference of the note that was edited.
+#[test]
+fn views_open_at_the_marker() {
+    let mut s = two_notes();
+    s.show(ViewKind::Footnotes);
+    assert_eq!((s.target, s.selection.active), (Part::Footnote(1), s.story.end()));
+    s.show(ViewKind::Document);
+    keys(&mut s, &["alt+Up", "alt+Left"]);
+    s.show(ViewKind::Footnotes);
+    assert_eq!((s.target, s.selection.active), (Part::Footnote(0), s.story.end()));
+    s.show(ViewKind::Document);
+    s.type_text("#");
+    assert_eq!(s.document().body.text().replace(special::FOOTNOTE, "*"), "Alpha*# bravo*");
+    s.insert_header_footer(true).unwrap();
+    s.type_text("Foot");
+    s.show(ViewKind::Document);
+    s.show(ViewKind::HeaderFooter);
+    assert_eq!((s.target, s.selection.active), (Part::Footer(1), Position::new(0, 0)));
+}
+
+/// Of thirty notes the one opened shows.
+#[test]
+fn an_opened_note_shows() {
+    let mut s = Session::new(Tens);
+    for i in 0..30 {
+        s.type_text("a");
+        s.insert_footnote().unwrap();
+        s.type_text(&format!("Note {i}"));
+        s.show(ViewKind::Document);
+    }
+    s.insert_footnote().unwrap();
+    let height = s.window_height;
+    let caret = s.view().caret.unwrap();
+    assert!(caret.y >= s.scroll && caret.y + caret.height <= s.scroll + height, "{caret:?} {}", s.scroll);
+}
+
+/// TH1 gone…: what is deleted to a story's end leaves an empty paragraph with the ruler of the one
+/// before it, or of the first when all goes; letter by letter it keeps its own.
+#[test]
+fn the_ruler_left_when_text_goes() {
+    let made = || {
+        let mut s = Session::new(Tens);
+        s.key("alt+shift+c").unwrap();
+        s.type_text("one");
+        keys(&mut s, &["Return", "alt+shift+l"]);
+        s.type_text("two");
+        keys(&mut s, &["Return", "alt+shift+r"]);
+        s.type_text("three");
+        s
+    };
+    let rulers = |s: &S| -> Vec<Alignment> {
+        s.document().body.paragraphs.iter().map(|p| p.format.alignment).collect()
+    };
+    use Alignment::{Center, Left, Right};
+    assert_eq!(rulers(&made()), [Center, Left, Right]);
+    let mut s = made();
+    keys(&mut s, &["alt+a", "BackSpace"]);
+    assert_eq!(rulers(&s), [Center]);
+    let mut s = made();
+    keys(&mut s, &["shift+alt+Left", "alt+x"]);
+    assert_eq!(rulers(&s), [Center, Left, Left]);
+    let mut s = made();
+    keys(&mut s, &["BackSpace"; 5]);
+    assert_eq!((s.document().body.text().as_str(), rulers(&s)), ("one\rtwo\r", vec![Center, Left, Right]));
+}
+
+/// Header and footer change together, but for the cells of a table among them (TH1 shift).
+#[test]
+fn header_with_a_table_and_footer_in_bold() {
+    let mut s = Session::new(Tens);
+    s.insert_header_footer(false).unwrap();
+    s.type_text("Head");
+    s.key("Return").unwrap();
+    s.insert_table_with(1, 2, 1);
+    s.type_text("one\ttwo");
+    s.show(ViewKind::Document);
+    s.insert_header_footer(true).unwrap();
+    s.type_text("Foot");
+    keys(&mut s, &["alt+a", "alt+b"]);
+    let view = s.view();
+    let pieces = view.lines.iter().flat_map(|l| &l.pieces).filter(|p| !p.text.is_empty());
+    let shown: Vec<(&str, bool)> = pieces.map(|p| (p.text.as_str(), p.format.bold)).collect();
+    assert_eq!(shown, [("Head", true), ("one", false), ("two", false), ("Foot", true)]);
+}
+
+/// V10: a click on a header, footer or note on the pages does nothing, nor does a drag from there; a
+/// double click opens it, wherever it hits, at its end or in a footer at its start.
+#[test]
+fn clicks_beside_the_text() {
+    let mut s = two_notes();
+    s.insert_header_footer(false).unwrap();
+    s.type_text("Head");
+    s.show(ViewKind::Document);
+    s.insert_header_footer(true).unwrap();
+    s.type_text("Foot");
+    s.show(ViewKind::Document);
+    let view = s.view();
+    let below = |text: &str| {
+        let line = view.decorations.iter().find(|l| l.pieces.last().is_some_and(|p| p.text.ends_with(text)));
+        line.map(|l| l.top + 8.0).unwrap()
+    };
+    let at = s.selection;
+    for (y, kind, x, typed) in [
+        (below("Head"), ViewKind::HeaderFooter, 100.0, "Head#"),
+        (2.0, ViewKind::HeaderFooter, 300.0, "Head##"),
+        (below("Foot"), ViewKind::HeaderFooter, 500.0, "#Foot"),
+        (below("One"), ViewKind::Footnotes, 80.0, "One#"),
+        (below("Second"), ViewKind::Footnotes, 400.0, "Second#"),
+    ] {
+        s.click_view(x, y, 1);
+        s.extend_view(200.0, 100.0);
+        s.release();
+        assert_eq!((s.view_kind, s.selection), (ViewKind::Document, at), "{typed}");
+        s.click_view(x, y, 1);
+        s.release();
+        s.click_view(x, y, 2);
+        s.extend_view(x, y);
+        s.release();
+        assert_eq!(s.view_kind, kind, "{typed}");
+        s.type_text("#");
+        assert_eq!(s.story.text().trim_matches(['\u{e013}', '\r']), typed);
+        s.show(ViewKind::Document);
+        s.select(at);
+    }
+    // Where nothing prints there is nothing to open.
+    let mut s = Session::new(Tens);
+    s.type_text("Alpha");
+    s.click_view(100.0, 10.0, 1);
+    s.click_view(100.0, 10.0, 2);
+    assert_eq!((s.view_kind, s.selection.active), (ViewKind::Document, Position::new(0, 5)));
+}
+
+/// V10 goto2, goto6, gotoshown: Go to Page… goes by the numbers on paper, Print Preview by the page.
+#[test]
+fn go_to_page_by_number() {
+    let mut s = Session::new(Tens);
+    s.window_height = 300.0;
+    (0..100).for_each(|_| s.key("Return").unwrap());
+    s.rest.numbering.first_page = 5;
+    let tops = s.page_view().pages;
+    s.go_to_page(6);
+    assert_eq!((s.scroll, s.next_page()), (tops[1], 7));
+    s.go_to_page(2);
+    assert_eq!((s.scroll, s.next_page()), (tops[0], 6));
+    s.show_page(2);
+    assert_eq!((s.scroll, s.next_page()), (tops[2], 7));
+}

@@ -44,5 +44,3 @@ WriteThen copies what WriteNow 4.0.2 does, also where that is unusual. The cases
 | A double click, ⌥← and ⌥→ take some letters for signs, which split a word: Ÿ Â Ê Á Ë È Í Î Ï Ì Ó Ô Ò Ú Û Ù, ı, ƒ, π, µ, Ω, ﬁ and ﬂ (M4 chars1 to on6, arrows). | A letter is a letter: "Être" and "ÎLE" are one word. |
 | A double click on a footnote's first word selects its number too, and typing over it removes the number without a question (M4 notefirst). | It selects the word. |
 | A drag held above or below the window scrolls as fast as the Mac can (M4 scroll). | It scrolls 36 points twenty times a second. |
-| Pasting text with a table in it into a header or a note puts a table there, whose cells take text (PA1 cell-head, cell-note). | The table shows and prints there, but the insertion point does not go into its cells. |
-| In the Header/Footer and Footnote views a selection goes over several headers, footers or notes: ⌘A takes all of them, and a drag or a Shift-click goes from one into another (SA1). Their look can be changed then, and the text copied. | It stays in one; ⌘A takes the one with the insertion point. |

@@ -572,6 +572,8 @@ fn selected(data: &[u8], root: &[u8], doc: &Document) -> Option<(Part, Selection
     };
     let (main, bands, notes) =
         (blocks(slot::MAIN_TEXT), blocks(slot::HEADERS_FOOTERS), blocks(slot::FOOTNOTES));
+    let within =
+        |part: Part, cell: Option<(usize, usize)>| cell.map_or(part, |(p, c)| Part::Cell(part.home(), p, c));
     let end = |at: usize| -> Option<(Part, Position)> {
         let (in_block, offset) = (u32_at(root, at).ok()? as usize, u32_at(root, at + 4).ok()? as usize);
         let find = |blocks: &[Block]| {
@@ -579,14 +581,15 @@ fn selected(data: &[u8], root: &[u8], doc: &Document) -> Option<(Part, Selection
         };
         if let Some(k) = find(&main) {
             let (cell, at) = position(&main[..=k], offset)?;
-            return Some((cell.map_or(Part::Body, |(p, c)| Part::Cell(p, c)), at));
+            return Some((within(Part::Body, cell), at));
         }
         let (part, block) = match (find(&bands), find(&notes)) {
             (Some(k), _) => (*doc.bands().get(k)?, &bands[k]),
             (None, Some(k)) => (Part::Footnote(k), &notes[k]),
             _ => return None,
         };
-        Some((part, position(std::slice::from_ref(block), offset)?.1))
+        let (cell, at) = position(std::slice::from_ref(block), offset)?;
+        Some((within(part, cell), at))
     };
     let (start, end) = (end(SELECTION[0])?, end(SELECTION[1])?);
     (start.0 == end.0).then_some((start.0, Selection { anchor: start.1, active: end.1, goal_x: None }))

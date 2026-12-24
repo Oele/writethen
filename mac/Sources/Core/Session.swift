@@ -147,6 +147,8 @@ public final class Session {
     /// The number Go to Page… proposes: the next page's.
     public var nextPage: Int { Int(wt_go_to_page(session, 0)) }
     public func goToPage(_ page: Int) { _ = wt_go_to_page(session, UInt32(max(page, 1))) }
+    /// Print Preview's third tool: a page counted from 0, whatever its number.
+    public func showPage(_ page: Int) { wt_show_page(session, UInt32(max(page, 0))) }
     public func goToSelection() { wt_go_to_selection(session) }
 
     public func changeCase(_ choice: Int) { wt_change_case(session, Int32(choice)) }

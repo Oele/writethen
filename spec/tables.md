@@ -164,7 +164,19 @@ Format ▸ Table to Text is dimmed unless the insertion point or the choice is i
 
 ## Tables in headers, footers and notes
 
-A table pasted into a header, a footer or a note goes in as a table, with the text around it (PA1 table-head, table-foot, table-note, each once). It shows in the Header/Footer or Footnote view and on the pages, stands as in the main text, and counts for the height of the header or footer. A click in one of its cells puts the insertion point there, and what is typed goes into the cell (PA1 cell-head, cell-note, once each). In WriteThen the insertion point does not go into the cells of such a table.
+A table pasted into a header, a footer or a note goes in as a table, with the text around it (PA1 table-head, table-foot, table-note, each once). It shows in the Header/Footer or Footnote view and on the pages, stands as in the main text, and counts for the height of the header or footer.
+
+TH1 (39 variants, each once) made such tables with Format ▸ Insert Table, or pasted them, and worked in them. In a header, a footer and a note a table does what it does in the main text:
+
+- A click, the arrows, Tab and ⇧Tab go into its cells and out of them, Tab past the last cell makes a row, and rows grow with their text, the header with them (insert-head, insert-foot, insert-note, tab, grow, arrows, arrowsback, right, left).
+- The palette stands beside it, and its tools do the same to it, tool 1 with the alert that the table would be too wide (tool1 to tool7). Cells are chosen by dragging, and ⌘B and the ruler change them (chosen, center).
+- Table to Text and Text to Table work (totext, totable). Table to Text gives the lines Body Style, not Header Style.
+- ⌘B on a selection from the text before it to the text after it leaves its cells as they are (shift).
+- ⌘A and Backspace take it away with the text (gone). ⌘Z takes back what was typed or what a tool did, also from Document View (undo, undotool).
+- Insert New Footnote does nothing in its cells (notein).
+- Cells still chosen when Document View comes back stay chosen (chosen, tool2).
+
+The core's session replays all of them to the same document.
 
 ## Open questions
 

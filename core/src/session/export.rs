@@ -3,7 +3,7 @@
 use super::{Session, clipboard::private};
 use crate::document::{Paragraph, special};
 use crate::layout::{Line, Metrics};
-use crate::print::Part;
+use crate::print::{Home, Part};
 use crate::rtf;
 
 impl<M: Metrics> Session<M> {
@@ -23,7 +23,7 @@ impl<M: Metrics> Session<M> {
                     None => {}
                     Some(before) => out.push(if before < cell.rect.left { '\t' } else { '\n' }),
                 }
-                let lines = line_breaks.then(|| self.layout_of(Part::Cell(p, c)));
+                let lines = line_breaks.then(|| self.layout_of(Part::Cell(Home::Body, p, c)));
                 for (i, paragraph) in cell.story.paragraphs.iter().enumerate() {
                     if i > 0 {
                         out.push('\n');

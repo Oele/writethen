@@ -465,11 +465,11 @@ fn tables(
         let Some(table) = &paragraph.table_before else { continue };
         let (x, y) = (table.left(layout.width), layout.tops[p] - table.height());
         let mut placed = crate::print::Placed::default();
-        crate::print::table_cells(&mut placed, (crate::print::Part::Body, p), table, (x, y), metrics);
+        crate::print::table_cells(&mut placed, (crate::print::Home::Body, p), table, (x, y), metrics);
         placed.tables.iter().for_each(|t| view.draw_cells(t));
         let mut note = story.notes_before(p, Some(0));
         for l in placed.lines {
-            let crate::print::Part::Cell(_, c) = l.part else { continue };
+            let crate::print::Part::Cell(_, _, c) = l.part else { continue };
             let cell = &table.cells[c];
             let pieces = pieces(&cell.story.paragraphs[l.paragraph], &l.laid(), l.last, |c| {
                 let before = note;

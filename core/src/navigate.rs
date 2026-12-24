@@ -162,14 +162,7 @@ impl Selection {
     /// Where a movement key without Shift goes from: the keys that go back from the start, the others
     /// from the end, whichever way it was made with the mouse (K7).
     pub fn leave(&self, mv: Move) -> Position {
-        match mv {
-            Move::Left | Move::WordLeft | Move::Up | Move::WordUp | Move::LineStart | Move::Top => {
-                self.start()
-            }
-            Move::Right | Move::WordRight | Move::Down | Move::WordDown | Move::LineEnd | Move::Bottom => {
-                self.end()
-            }
-        }
+        if mv.back() { self.start() } else { self.end() }
     }
 }
 
@@ -194,6 +187,19 @@ pub enum Move {
     /// horizontal position. (In a longer document, untested.)
     Top,
     Bottom,
+}
+
+impl Move {
+    /// Whether it goes towards the start of the text.
+    pub fn back(self) -> bool {
+        use Move::*;
+        matches!(self, Left | WordLeft | LineStart | Up | WordUp | Top)
+    }
+
+    /// ← and →, also with ⌥: without Shift they only end a selection (K7).
+    pub fn level(self) -> bool {
+        matches!(self, Move::Left | Move::Right | Move::WordLeft | Move::WordRight)
+    }
 }
 
 /// What makes a word by itself, for the keyboard as for a double click: letters and digits, the
@@ -322,8 +328,7 @@ pub fn move_selection(story: &Story, layout: &Layout, sel: Selection, mv: Move, 
     // Without Shift, ← and → on a selection, also with ⌥, go to its start or end; the other keys go on
     // from there (K7).
     let from = if extend { sel.active } else { sel.leave(mv) };
-    if !extend && !sel.is_empty() && matches!(mv, Move::Left | Move::Right | Move::WordLeft | Move::WordRight)
-    {
+    if !extend && !sel.is_empty() && mv.level() {
         return Selection::caret(from);
     }
     let mut goal_x = None;
@@ -547,7 +552,8 @@ pub fn extend(
 /// character before or after the insertion point. Returns the new insertion point.
 pub fn delete(story: &mut Story, sel: Selection, forward_delete: bool) -> Position {
     let (from, to) = if !sel.is_empty() {
-        (sel.start(), sel.end())
+        story.take_out(sel.start(), sel.end());
+        return sel.start();
     } else if forward_delete {
         (sel.active, forward(story, sel.active).unwrap_or(sel.active))
     } else {

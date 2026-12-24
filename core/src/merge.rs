@@ -4,7 +4,7 @@
 
 use crate::document::{Break, Document, Marks, Position, Story, special};
 use crate::layout::Metrics;
-use crate::print::Part;
+use crate::print::{Home, Part};
 use crate::session::{document_put_in, slot};
 
 /// The fields of the data document's records (MG1).
@@ -529,10 +529,10 @@ impl Copy {
     /// the last one.
     fn next_part(&mut self, metrics: &impl Metrics) -> bool {
         self.at = Position::new(0, 0);
-        if let Part::Cell(p, c) = self.part {
+        if let Part::Cell(Home::Body, p, c) = self.part {
             let table = self.document.body.paragraphs[p].table_before.as_deref_mut().expect("a table");
             if c + 1 < table.cells.len() {
-                self.part = Part::Cell(p, c + 1);
+                self.part = Part::Cell(Home::Body, p, c + 1);
             } else {
                 crate::table::refit(table, metrics, &[]);
                 (self.part, self.at) = (Part::Body, Position::new(p, 0));
@@ -570,7 +570,7 @@ impl Copy {
         let table = (self.tables..=last).find(|&p| paragraphs[p].table_before.is_some());
         self.tables = table.unwrap_or(last) + 1;
         let Some(p) = table else { return tag };
-        (self.part, self.at) = (Part::Cell(p, 0), Position::new(0, 0));
+        (self.part, self.at) = (Part::Cell(Home::Body, p, 0), Position::new(0, 0));
         self.outside = std::mem::take(&mut self.open);
         self.next_tag()
     }
@@ -604,7 +604,7 @@ impl Copy {
     fn cut(&mut self, from: Position, to: Position) {
         let place = match self.part {
             Part::Body => Some((from.paragraph, to.paragraph, None)),
-            Part::Cell(p, c) => Some((p, p, Some(c))),
+            Part::Cell(Home::Body, p, c) => Some((p, p, Some(c))),
             _ => None,
         };
         if let Some((first, last, cell)) = place {

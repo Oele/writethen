@@ -29,7 +29,7 @@ Experiment V2b (each variant once) opened two documents made by WriteThen's writ
 - A page's footnotes show below its last line as they are printed, with the rule above them, but not moved by the centring (spec/printing.md): with the reference on Line 010, the first page ended with Line 038, the rule lay 701 below the page's top, from 72 to 190 across, and the note's baseline at 719. The second page's text then starts with Line 039, as on paper.
 - The footnote reference shows its note's number, raised, in the text: "Line 010¹".
 
-The core's page view adds these to the session's view as decorations: lines that cannot be clicked into yet, the rules, and the cells of tables in them ([tables.md](tables.md)).
+The core's page view adds these to the session's view as decorations: lines, the rules, and the cells of tables in them ([tables.md](tables.md)).
 
 ## Views (V2, V2c, V2d)
 
@@ -38,11 +38,17 @@ V2 (each variant once) opened a document with a header and footer and one with a
 - The View menu begins with Document View (⌘D), Header/Footer View and Footnote View, the current one checked.
 - Header/Footer View is enabled when the main text has a header or footer marker: not in a new document, and not in V2's documents, whose header and footer were the default ones that a new document already has (spec/file-format.md), which no marker brings in. Footnote View is enabled when the document has a footnote.
 - Insert New Header switches to Header/Footer View with the insertion point in the new header's last paragraph; Insert New Footer, with the insertion point in the new footer's first paragraph; Insert New Footnote switches to Footnote View with the insertion point after the note's number. Document View brings the pages back, scrolled as they were.
+- Chosen in the View menu (TH2, 27 variants, each once), a view opens in the header, footer or note of the first marker at or behind the insertion point in the main text, or of the last marker when none is behind it (at-start, at-between, at-end, mixed-start and others); with text selected its start counts (at-all). The insertion point is at the end of that header or note, or at the start of that footer, wherever it was before (head-mid, head-click, heads-first, headfoot, note-mid).
+- Document View puts the insertion point behind the marker of the header, footer or note it was in, also when that is not where it was in the main text before (at-back, start-back, other-back, heads-back). The pages stay scrolled as they were, even if it then does not show (far-back).
+- Of thirty notes the one with the insertion point shows: its line comes a quarter of the window down, as far as there is something above and below it, as before typing (many-start, many-mid, many-end, many-new).
 - Header/Footer View shows the headers and footers that markers bring in, in the order of their markers, from the top of the text area, on grey:
   - a header: its text on white, as tall as its lines (64 pixels for four empty lines of Geneva 12), a black line, a bar of 19 pixels, three black rows;
   - a footer: a black line, the bar, a black line, its text on white, three black rows;
   - six rows of grey between one and the next.
-  The bar holds an icon of a page with its header (or footer) marked and two check boxes, Even and Odd, both checked for a new header or footer: Even from x 114 to 125, Odd from 172 to 183, 3 to 14 pixels below the bar's top. They choose the pages the header is for (spec/printing.md, V6). The text lies as on the page: "Head" in a new header's last line had its baseline 60 below the top.
+  The bar holds an icon of a page with its header (or footer) marked and two check boxes, Even and Odd, both checked for a new header or footer: Even from x 114 to 125, Odd from 172 to 183, 3 to 14 pixels below the bar's top. They choose the pages the header is for (spec/printing.md, V6). A click unchecks a box or checks it; unchecking the only one that is checked checks the other, so a header always has its pages (V10 neither, neitherback). Typing goes on where the insertion point was (boxtype). A click on a box is no step for Undo: ⌘Z takes back the step before it, here the footer's text, and the box is again as it was then (boxundo). The text lies as on the page: "Head" in a new header's last line had its baseline 60 below the top.
+- On the pages a click on a header, a footer or a note does nothing, and neither does a drag from one into the text (V10, 18 variants, each once but for foottwo; headone, footfrom, notefrom, headdrag). A double click opens the header, footer or note that it hits in its view, also beside its text, with the insertion point where the View menu would put it, not where it was clicked: at the end of the header or note, at the start of the footer (headtwo, headleft, headblank, footword, footlow, footleft, notetwo, noteblank). That is the one under the pointer, not the one next to the insertion point (headother, noteother). The first run of foottwo did not take the two clicks as one, the second did.
+- A double click on a note's reference in the text selects the word with the reference; typing over it brings the question about the marker (refdouble).
+- Print Preview opens from both views too, and Command-period goes back to the view as it was (preview, previewnote).
 - Footnote View shows the footnotes one below the other from the top of the text area, each starting with its number, on white as tall as the notes (18 pixels for one line with its raised number), three black rows below them, grey below that.
 - Header and footer markers take no room while hidden: with both after "Line two", the insertion point stood right after "two", and a footnote reference typed next followed "two" as it would without them. Show Markers (⌘Y) shows each marker as a small icon of a page, 11 pixels apart; the item then reads Hide Markers. The footnote reference then shows as an icon too, raised (V2c, MK1).
 
@@ -187,7 +193,7 @@ K5 (each of its variants once, 283 pictures) opened K4's document of 80 numbered
 | Go to Page… (⇧⌘G) | the page's top edge to the window's top |
 | Go to Selection | as before typing (below), for the insertion point or the start of the selection |
 
-The window never moves beyond the top of the first page or the end. Go to Page… proposes the number after that of the page at the window's top; the insertion point stays (K5 goto, gotoself). A drag of the scroll box over 100 pixels moved the window from 85 to 480 in this two-page document (thumb).
+The window never moves beyond the top of the first page or the end. Go to Page… proposes the number after that of the page at the window's top; the insertion point stays (K5 goto, gotoself). It goes by the numbers on paper: with Starting Page Number 5, 6 went to the second page, 2 to the first, and on the second page it proposed 7 (V10 goto6, goto2, gotoshown). A drag of the scroll box over 100 pixels moved the window from 85 to 480 in this two-page document (thumb).
 
 **Showing the insertion point.**
 
@@ -203,6 +209,10 @@ The core does all of this (`core/src/session/window.rs`); a shell passes on the 
 
 ## Open questions
 
-- Clicking into headers, footers and footnotes on the pages; what the Even and Odd check boxes do; the icon's exact pixels; several notes and long notes in Footnote View.
-- How the scroll box's place follows from the document's length; scrolling sideways; whether Go to Page… counts pages or uses the numbers printed on them.
-- Print Preview: whether each window remembers its own view and Facing; how the grid follows for other numbers of pages than those measured, and on other paper; how many pages fit before it scrolls (between 60 and 110); how far the scroll bar's grey area moves a page at full size that is taller than two windows; the hand sideways on wide paper; opening it from the Header/Footer and Footnote views.
+- After ⌘D from a header that a pasted table had made taller, WriteNow's window stood 15 pixels higher on the pages than WriteThen's: scrolled by 70, not 85 (PA1 table-head, once). What it goes by is not found.
+
+## Left out
+
+- The exact pixels of the icon on a header's or footer's bar: it is WriteNow's artwork. WriteThen writes "Header" or "Footer" there.
+- How the scroll box's place follows from the document's length, and scrolling sideways: the system's scroll bars do both their own way.
+- Of Print Preview: whether each window remembers its own view and Facing, the grid for other numbers of pages than those measured and on other paper, how many pages fit before it scrolls (between 60 and 110), and how far a page at full size moves in a window half its height. A preview changes nothing in a document, and WriteThen's shows every page in all these cases.

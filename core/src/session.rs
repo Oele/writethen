@@ -18,14 +18,16 @@ use crate::graphic::{Graphic, Handle, HorizontalLine};
 use crate::layout::{Frame, Line, Metrics, Widths, lay_out};
 use crate::navigate::{self, Click, Layout, Move, Selection, Unit};
 use crate::place::WindowPlace;
-use crate::print::Part;
-use crate::screen::{self, BlockKind, PageView, Stack};
+use crate::print::{Home, Part};
+use crate::screen::{self, Beside, BlockKind, PageView, Stack};
 use crate::spelling::{self, Words};
 use crate::style::{self, Style, StyleKind, StyleSheet};
 use crate::units::Twips;
 
 mod clipboard;
 mod export;
+#[cfg(test)]
+mod notes_tests;
 mod window;
 
 /// The lab's window: the paper's left edge is at screen x 1, and the page view (`screen.rs`)
@@ -66,6 +68,17 @@ pub enum ViewKind {
     Footnotes,
 }
 
+impl ViewKind {
+    /// The view that has a story.
+    fn of(part: Part) -> ViewKind {
+        match part.home() {
+            Home::Body => ViewKind::Document,
+            Home::Header(_) | Home::Footer(_) => ViewKind::HeaderFooter,
+            Home::Footnote(_) => ViewKind::Footnotes,
+        }
+    }
+}
+
 /// What waits for an alert's OK.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Pending {
@@ -89,6 +102,8 @@ pub const DELETE_MARKER_ALERT: &str = "This operation will delete a header, foot
 pub const MARKERS_ONLY_IN_TEXT: &str = "Text containing header, footer, or footnote definitions cannot be inserted in views other than Document View.";
 
 /// The alert for adding columns to a table that would not fit (T3, T3c addcol).
+/// WriteThen's own words, for what WriteNow refuses too (SA1).
+pub const SEVERAL_STORIES: &str = "The selection goes over more than one header, footer or footnote. Delete or replace the text of one at a time.";
 pub const TABLE_TOO_WIDE: &str = "The selected columns cannot be added to the table, because it would make the table too wide to fit on the current page.";
 
 /// The alert for removing rows or columns where that would remove the whole table (T3, T3c,
@@ -122,10 +137,9 @@ impl Default for TableDialog {
 
 /// What the Format menu offers for tables where the insertion point is (T9, T16): Insert Table;
 /// Text to Table in its place with text selected; Table to Text in a table, Insert Table then
-/// dimmed; neither in the other views.
+/// dimmed. In headers, footers and notes as in the main text (TH1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TableItem {
-    None,
     Insert,
     FromText,
     ToText,
@@ -149,6 +163,9 @@ pub struct Session<M: Metrics> {
     click: Click,
     /// The selection the last click or drag made; None once the text changed.
     clicked: Option<Selection>,
+    /// The story `click` was in.
+    click_home: Home,
+    across: Option<Across>,
     /// The selection as the movement keys with Shift last left it: from it the other keys go on from the
     /// end that moved.
     keyed: Option<Selection>,
@@ -246,6 +263,9 @@ pub struct Session<M: Metrics> {
     /// The mouse button is down: what [`Self::extend_view`] does then is a drag, else a
     /// Shift-click.
     pressed: bool,
+    /// It went down on a header, footer or footnote on the pages: a drag from there does nothing
+    /// (V10 headdrag).
+    beside: bool,
     /// The Find/Replace window. Its fields and check boxes keep their state while WriteNow
     /// runs, also from one document to the next.
     pub find: FindWindow,
@@ -425,11 +445,22 @@ impl Stories {
     }
 }
 
+/// Where a selection that goes from one header, footer or note into another began (SA1). The session's
+/// own selection is then what it has of the story its other end is in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Across {
+    home: Home,
+    anchor: Position,
+    /// The story being edited and the selection in it: with another one there it is over.
+    with: (Part, Selection),
+}
+
 /// All of the document that a step may change, and where the insertion point is: a step undone from
 /// another story or view goes back to its own (T17, E11).
 struct Snapshot {
     story: Story,
     selection: Selection,
+    across: Option<Across>,
     target: Part,
     /// The stories besides the one in `story`.
     body: Story,
@@ -553,6 +584,8 @@ impl<M: Metrics> Session<M> {
             selection: Selection::caret(start),
             click: Click { unit: Unit::Char, from: start, to: start },
             clicked: None,
+            click_home: Home::Body,
+            across: None,
             keyed: None,
             typing: None,
             paper,
@@ -597,6 +630,7 @@ impl<M: Metrics> Session<M> {
             border_marks: [true, true, true, true, false, false],
             save_dialog: false,
             pressed: false,
+            beside: false,
             find: FindWindow::default(),
             spelling: SpellingWindow::default(),
             alert: None,
@@ -692,34 +726,35 @@ impl<M: Metrics> Session<M> {
     /// headers and footers in view, where one of them is (S2; for headers and footers S2 had
     /// only one, the rest is by analogy).
     fn searched(&self) -> Vec<(Part, std::ops::Range<usize>)> {
-        let all = |part: Part| (part, 0..self.story_of(part).paragraphs.len());
-        match self.target {
-            Part::Body | Part::Cell(..) => self.main_places(),
-            Part::Footnote(_) => (0..self.rest.footnotes.len()).map(|i| all(Part::Footnote(i))).collect(),
-            Part::Header(_) | Part::Footer(_) => {
-                let parts = self.view_parts_of(ViewKind::HeaderFooter);
-                let parts = if parts.contains(&self.target) { parts } else { vec![self.target] };
-                parts.into_iter().map(all).collect()
+        match self.target.home() {
+            Home::Body => self.places(Home::Body),
+            Home::Footnote(_) => {
+                (0..self.rest.footnotes.len()).flat_map(|i| self.places(Home::Footnote(i))).collect()
+            }
+            home => {
+                let homes = self.homes_of(ViewKind::HeaderFooter);
+                let homes = if homes.contains(&home) { homes } else { vec![home] };
+                homes.into_iter().flat_map(|h| self.places(h)).collect()
             }
         }
     }
 
-    /// The main text and its tables' cells in the order of the text.
-    fn main_places(&self) -> Vec<(Part, std::ops::Range<usize>)> {
-        let body = self.main_story();
+    /// A story and its tables' cells in the order of the text.
+    fn places(&self, home: Home) -> Vec<(Part, std::ops::Range<usize>)> {
+        let story = self.story_at(home);
         let mut out = Vec::new();
         let mut from = 0;
-        for (i, p) in body.paragraphs.iter().enumerate() {
+        for (i, p) in story.paragraphs.iter().enumerate() {
             if let Some(t) = &p.table_before {
-                out.push((Part::Body, from..i));
+                out.push((home.into(), from..i));
                 out.extend((0..t.cells.len()).map(|c| {
-                    let cell = Part::Cell(i, c);
+                    let cell = Part::Cell(home, i, c);
                     (cell, 0..self.story_of(cell).paragraphs.len())
                 }));
                 from = i;
             }
         }
-        out.push((Part::Body, from..body.paragraphs.len()));
+        out.push((home.into(), from..story.paragraphs.len()));
         out
     }
 
@@ -739,7 +774,7 @@ impl<M: Metrics> Session<M> {
         match find::find(&places, at, start, end, &self.find.find_text, &self.find.options) {
             Some((place, a, b)) => {
                 self.retarget(searched[place].0);
-                self.selection = Selection { anchor: a, active: b, goal_x: None };
+                self.select(Selection { anchor: a, active: b, goal_x: None });
                 self.typing = None;
                 self.typing_open = false;
                 self.reveal(a);
@@ -752,7 +787,7 @@ impl<M: Metrics> Session<M> {
     /// whether or not it is a match (S2 mismatch). With an insertion point it does nothing
     /// (S1 "nosel").
     pub fn replace(&mut self) {
-        if !self.selection.is_empty() {
+        if !self.refuses_pieces() && !self.selection.is_empty() {
             self.replace_selection(&self.find.replace_text.clone());
         }
     }
@@ -765,7 +800,7 @@ impl<M: Metrics> Session<M> {
         self.delete_selected();
         let end = self.story.insert(start, &compose(text), &format);
         self.caret(end);
-        self.selection = Selection { anchor: start, active: end, goal_x: None };
+        self.select(Selection { anchor: start, active: end, goal_x: None });
         self.finish();
     }
 
@@ -803,8 +838,9 @@ impl<M: Metrics> Session<M> {
                 Some(e) => e,
             });
         }
-        for p in &mut doc.body.paragraphs {
-            if let Some(t) = p.table_before.as_deref_mut() {
+        let bands = doc.headers.iter_mut().chain(&mut doc.footers);
+        for story in bands.chain(&mut doc.footnotes).chain([&mut doc.body]) {
+            for t in story.paragraphs.iter_mut().filter_map(|p| p.table_before.as_deref_mut()) {
                 crate::table::refit(t, &self.metrics, &[]);
             }
         }
@@ -839,14 +875,22 @@ impl<M: Metrics> Session<M> {
         let s = &mut self.spelling;
         (s.open, s.message, s.used) = (true, "", false);
         s.guesses.clear();
-        if self.selection.is_empty() {
+        let pieces = self.pieces();
+        if self.selection.is_empty() && pieces.is_none() {
             return;
         }
-        let place = Place { story: &self.story, paragraphs: 0..self.story.paragraphs.len() };
-        let wrong = spelling::words(&place).into_iter().find(|(start, end, word)| {
-            *start >= self.selection.start() && *end <= self.selection.end() && !self.is_spelled(word)
+        let selected = pieces.map_or(vec![(self.target, self.selection)], |pieces| {
+            pieces.into_iter().map(|(home, selection)| (home.into(), selection)).collect()
         });
-        self.show_wrong(wrong.map(|(start, end, word)| (self.target, start, end, word)));
+        let wrong = selected.into_iter().find_map(|(part, selection)| {
+            let story = self.story_of(part);
+            let place = Place { story, paragraphs: 0..story.paragraphs.len() };
+            let wrong = spelling::words(&place).into_iter().find(|(start, end, word)| {
+                *start >= selection.start() && *end <= selection.end() && !self.is_spelled(word)
+            });
+            wrong.map(|(start, end, word)| (part, start, end, word))
+        });
+        self.show_wrong(wrong);
     }
 
     pub fn close_spelling(&mut self) {
@@ -858,11 +902,9 @@ impl<M: Metrics> Session<M> {
     /// its tables' cells, then the headers and footers, then the notes, each in its view (SP3
     /// stories, with one header and one note; footers by analogy).
     pub fn check_spelling(&mut self) {
-        let main = self.main_places();
-        let bands = self.view_parts_of(ViewKind::HeaderFooter);
-        let notes = self.view_parts_of(ViewKind::Footnotes);
-        let whole = |part: Part| (part, 0..self.story_of(part).paragraphs.len());
-        let places: Vec<_> = main.into_iter().chain(bands.into_iter().chain(notes).map(whole)).collect();
+        let homes =
+            [ViewKind::Document, ViewKind::HeaderFooter, ViewKind::Footnotes].map(|v| self.homes_of(v));
+        let places: Vec<_> = homes.into_iter().flatten().flat_map(|h| self.places(h)).collect();
         let from = self.selection.end();
         let at = places
             .iter()
@@ -895,13 +937,9 @@ impl<M: Metrics> Session<M> {
             self.spelling.guesses.clear();
             return;
         };
-        self.show(match part {
-            Part::Body | Part::Cell(..) => ViewKind::Document,
-            Part::Header(_) | Part::Footer(_) => ViewKind::HeaderFooter,
-            Part::Footnote(_) => ViewKind::Footnotes,
-        });
+        self.show(ViewKind::of(part));
         self.retarget(part);
-        self.selection = Selection { anchor: start, active: end, goal_x: None };
+        self.select(Selection { anchor: start, active: end, goal_x: None });
         self.typing = None;
         self.typing_open = false;
         let guesses = spelling::guesses(&word, &self.spelling.words);
@@ -1002,6 +1040,7 @@ impl<M: Metrics> Session<M> {
         Snapshot {
             story: self.story.clone(),
             selection: self.selection,
+            across: self.across,
             target: self.target,
             body: self.rest.body.clone(),
             stories: Stories::of(&self.rest),
@@ -1035,7 +1074,11 @@ impl<M: Metrics> Session<M> {
         }
         // The bands follow the text typed in a header or footer, and markers that came or went (HB1
         // markgone).
-        let edited = [matches!(self.target, Part::Header(_)), matches!(self.target, Part::Footer(_))];
+        let homes = self.pieces().map_or(vec![self.target.home()], |p| p.iter().map(|p| p.0).collect());
+        let edited = [
+            homes.iter().any(|h| matches!(h, Home::Header(_))),
+            homes.iter().any(|h| matches!(h, Home::Footer(_))),
+        ];
         let other = self.undo.as_ref().map(|step| &step.other.stories);
         let came =
             |now: &Vec<Story>, before: Option<&Vec<Story>>| before.is_some_and(|b| b.len() != now.len());
@@ -1130,6 +1173,7 @@ impl<M: Metrics> Session<M> {
         self.undo = Some(step);
         self.low = false;
         (self.story, self.selection, self.target) = (then.story, then.selection, then.target);
+        self.across = then.across;
         // What the palette's tools did to a table goes back with its text (T4c undo), and a
         // table inserted goes (T5 undoinsert).
         self.rest.body = then.body;
@@ -1172,15 +1216,14 @@ impl<M: Metrics> Session<M> {
         if self.view_kind != at.view {
             return;
         }
-        let there = match at.part {
-            Part::Body | Part::Cell(..) if at.view != ViewKind::Document => false,
-            Part::Body => true,
-            Part::Cell(p, c) => {
-                let table = self.story.paragraphs.get(p).and_then(|p| p.table_before.as_ref());
-                table.is_some_and(|t| c < t.cells.len())
-            }
-            part => self.view_parts().contains(&part),
-        };
+        let there = self.homes_of(at.view).contains(&at.part.home())
+            && match at.part {
+                Part::Cell(home, p, c) => {
+                    let paragraph = self.story_at(home).paragraphs.get(p);
+                    paragraph.and_then(|p| p.table_before.as_ref()).is_some_and(|t| c < t.cells.len())
+                }
+                _ => true,
+            };
         if there {
             self.retarget(at.part);
             self.choose_cell();
@@ -1190,7 +1233,7 @@ impl<M: Metrics> Session<M> {
                 paragraphs.get(p.paragraph).is_some_and(|q| q.text().is_char_boundary(p.offset))
             };
             if ends.iter().all(known) {
-                self.selection = at.selection;
+                self.select(at.selection);
                 self.settle();
             }
         }
@@ -1232,7 +1275,7 @@ impl<M: Metrics> Session<M> {
         self.rest = to;
         self.target = Part::Body;
         self.story = std::mem::take(&mut self.rest.body);
-        self.selection = at;
+        self.select(at);
         (self.typing, self.ruler) = (None, None);
         self.finish();
         self.show(view);
@@ -1240,6 +1283,25 @@ impl<M: Metrics> Session<M> {
 
     /// The selection as a story of its own, for the clipboard.
     fn selected(&self) -> Clip {
+        if let Some(pieces) = self.pieces() {
+            // The headers' or notes' paragraphs one after the other (SA1 copy).
+            let last = pieces.len() - 1;
+            let mut paragraphs = Vec::new();
+            for (k, (home, selection)) in pieces.into_iter().enumerate() {
+                let (start, end) = (selection.start(), selection.end());
+                let mut part = self.story_at(home).paragraphs[start.paragraph..=end.paragraph].to_vec();
+                part[end.paragraph - start.paragraph].split_off(end.offset);
+                part[0].delete(0..start.offset);
+                part[0].table_before = None;
+                if k < last {
+                    part.last_mut().expect("a paragraph").end_with_mark();
+                }
+                paragraphs.append(&mut part);
+            }
+            let (own, source) = (self.own_style(), clipboard::Source::Here);
+            let story = Story { paragraphs };
+            return Clip { story, attached: Attached::default(), cells: false, words: false, own, source };
+        }
         let (start, end) = (self.selection.start(), self.selection.end());
         let mut paragraphs = self.story.paragraphs[start.paragraph..=end.paragraph].to_vec();
         let last = paragraphs.len() - 1;
@@ -1271,16 +1333,16 @@ impl<M: Metrics> Session<M> {
 
     /// The chosen cells, if there are several, for the clipboard (T5 cellcut, cellcopy).
     fn selected_cells(&self) -> Option<Clip> {
-        let Part::Cell(p, _) = self.target else { return None };
+        let Part::Cell(home, p, _) = self.target else { return None };
         if self.chosen_cells() < 2 {
             return None;
         }
-        let main = self.main_now();
-        let table = main.paragraphs[p].table_before.as_deref()?;
+        let story = self.now(home);
+        let table = story.paragraphs[p].table_before.as_deref()?;
         let mut attached = Attached::default();
         for (i, cell) in table.cells.iter().enumerate() {
-            if cell.is_chosen() {
-                let first = main.marks_before(p, Some(i));
+            if cell.is_chosen() && home == Home::Body {
+                let first = story.marks_before(p, Some(i));
                 let own = self.rest.attached(first, first + cell.story.marks());
                 attached.headers.extend(own.headers);
                 attached.footers.extend(own.footers);
@@ -1297,15 +1359,89 @@ impl<M: Metrics> Session<M> {
         Some(Clip { story, attached, cells: true, words: false, own: style::BODY, source })
     }
 
+    /// What a selection that goes over several headers, footers or notes takes of each, in their order.
+    fn pieces(&self) -> Option<Vec<(Home, Selection)>> {
+        let across = self.across.filter(|a| a.with == (self.target, self.selection))?;
+        let homes = self.homes_of(self.view_kind);
+        let place = |home: Home| homes.iter().position(|&h| h == home);
+        let (from, to) = (place(across.home)?, place(self.target.home())?);
+        let piece = |&home: &Home| {
+            let (start, end) = (Position::new(0, 0), self.story_at(home).end());
+            let (anchor, active) = match home {
+                _ if home == across.home && from < to => (across.anchor, end),
+                _ if home == across.home => (start, across.anchor),
+                _ if home == self.target.home() => (self.selection.start(), self.selection.end()),
+                _ => (start, end),
+            };
+            (home, Selection { anchor, active, goal_x: None })
+        };
+        Some(homes[from.min(to)..=from.max(to)].iter().map(piece).collect())
+    }
+
+    /// Selects from a place in one story of the view to a place in another, or in the same.
+    fn select_over(&mut self, anchor: (Home, Position), active: (Home, Position), goal_x: Option<f64>) {
+        self.retarget(active.0.into());
+        if anchor.0 == active.0 {
+            self.select(Selection { anchor: anchor.1, active: active.1, goal_x });
+            return;
+        }
+        let homes = self.homes_of(self.view_kind);
+        let place = |home: Home| homes.iter().position(|&h| h == home);
+        let edge = if place(anchor.0) < place(active.0) { Position::new(0, 0) } else { self.story.end() };
+        self.selection = Selection { anchor: edge, active: active.1, goal_x };
+        self.across = Some(Across { home: anchor.0, anchor: anchor.1, with: (self.target, self.selection) });
+    }
+
+    /// Runs `change` with the selection or, when it goes over several headers, footers or notes, with
+    /// what it takes of each one after the other (SA1); what `change` selects is then selected.
+    fn on_pieces(&mut self, change: impl Fn(&mut Self)) {
+        let Some(pieces) = self.pieces() else { return change(self) };
+        let forward = pieces[0].0 != self.target.home();
+        let ruler = self.ruler.take();
+        let last = pieces.len() - 1;
+        let mut ends = Vec::with_capacity(pieces.len());
+        for (k, (home, selection)) in pieces.into_iter().enumerate() {
+            self.retarget(home.into());
+            self.selection = selection;
+            // The very start of the last one is not in the selection.
+            if k < last || !selection.is_empty() {
+                change(self);
+            }
+            ends.push((home, self.selection.start(), self.selection.end()));
+        }
+        let (from, to) = ((ends[0].0, ends[0].1), (ends[last].0, ends[last].2));
+        if forward {
+            self.select_over(from, to, None)
+        } else {
+            self.select_over(to, from, None)
+        }
+        self.ruler = ruler;
+    }
+
+    /// Whether the selection goes over several headers, footers or notes, which no command deletes or
+    /// replaces: an alert says so (SA1 type, back, cut).
+    fn refuses_pieces(&mut self) -> bool {
+        let several = self.pieces().is_some();
+        if several {
+            self.alert = Some(SEVERAL_STORIES.to_owned());
+        }
+        several
+    }
+
+    /// The story the selection starts in, and where.
+    fn first_selected(&self) -> (Part, Selection) {
+        self.pieces().map_or((self.target, self.selection), |pieces| (pieces[0].0.into(), pieces[0].1))
+    }
+
     /// Empties the chosen cells, the stories their markers bring in going with the text (T5
     /// cellbs, celltype).
     fn clear_cells(&mut self) {
-        let Part::Cell(p, _) = self.target else { return };
+        let Part::Cell(home, p, _) = self.target else { return };
         let gone: Vec<(Marks, Marks)> = {
-            let main = self.main_now();
-            let Some(table) = main.paragraphs[p].table_before.as_deref() else { return };
-            let chosen = table.cells.iter().enumerate().filter(|(_, c)| c.is_chosen());
-            chosen.map(|(i, c)| (main.marks_before(p, Some(i)), c.story.marks())).collect()
+            let story = self.now(home);
+            let Some(table) = story.paragraphs[p].table_before.as_deref() else { return };
+            let chosen = table.cells.iter().enumerate().filter(|(_, c)| c.is_chosen() && home == Home::Body);
+            chosen.map(|(i, c)| (story.marks_before(p, Some(i)), c.story.marks())).collect()
         };
         for (first, own) in gone.into_iter().rev() {
             self.rest.detach(first, first + own);
@@ -1324,30 +1460,25 @@ impl<M: Metrics> Session<M> {
     /// The insertion point goes to the start of the first chosen cell, or to the end of the last,
     /// which is then the only one chosen.
     fn leave_chosen(&mut self, first: bool) {
-        let Part::Cell(p, _) = self.target else { return };
+        let Part::Cell(home, p, _) = self.target else { return };
         let to = self.edit_table(|t, _| {
             let mut chosen = (0..t.cells.len()).filter(|&i| t.cells[i].is_chosen());
             if first { chosen.next() } else { chosen.next_back() }
         });
         let Some(to) = to.flatten() else { return };
-        self.retarget(Part::Cell(p, to));
+        self.retarget(Part::Cell(home, p, to));
         self.choose_cell();
-        let last = self.story.paragraphs.len() - 1;
-        self.caret(match first {
-            true => Position::new(0, 0),
-            false => Position::new(last, self.story.paragraphs[last].text().len()),
-        });
+        self.caret(if first { Position::new(0, 0) } else { self.story.end() });
         self.show_line();
     }
 
     /// Puts the insertion point into the first chosen cell, which is then the only one.
     fn go_to_first_chosen(&mut self) {
-        let Part::Cell(p, _) = self.target else { return };
-        let table = self.rest.body.paragraphs[p].table_before.as_deref();
-        let Some(first) = table.and_then(|t| t.cells.iter().position(|c| c.format.state != 0)) else {
+        let Part::Cell(home, p, _) = self.target else { return };
+        let Some(first) = self.table().and_then(|t| t.cells.iter().position(|c| c.format.state != 0)) else {
             return;
         };
-        self.retarget(Part::Cell(p, first));
+        self.retarget(Part::Cell(home, p, first));
         self.choose_cell();
         self.caret(Position::new(0, 0));
     }
@@ -1362,8 +1493,8 @@ impl<M: Metrics> Session<M> {
 
     /// With several cells chosen, changes the text of each with `change` and refits the rows.
     fn on_chosen(&mut self, change: impl Fn(&Self, &mut Story)) {
-        let Part::Cell(p, _) = self.target else { return };
-        let mut stories: Vec<(usize, Story)> = match self.main_now().paragraphs[p].table_before.as_deref() {
+        let Part::Cell(home, p, _) = self.target else { return };
+        let mut stories: Vec<(usize, Story)> = match self.now(home).paragraphs[p].table_before.as_deref() {
             Some(t) => t.cells.iter().map(|c| c.story.clone()).enumerate().collect(),
             None => return,
         };
@@ -1382,7 +1513,8 @@ impl<M: Metrics> Session<M> {
     /// ⌘C: a step, which Undo takes back with the clipboard as it was (US1 ncopy, US4 copytwo).
     /// With nothing selected it does nothing (US1 bcopy).
     pub fn copy(&mut self) {
-        let copied = self.selected_cells().or_else(|| (!self.selection.is_empty()).then(|| self.selected()));
+        let any = !self.selection.is_empty() || self.pieces().is_some();
+        let copied = self.selected_cells().or_else(|| any.then(|| self.selected()));
         if let Some(copied) = copied {
             self.begin("Copy");
             self.put_on_clipboard(copied);
@@ -1400,6 +1532,9 @@ impl<M: Metrics> Session<M> {
     /// Edit ▸ Clear: Cut without the clipboard, a step of its own (US1 nclear, jclear). Several chosen
     /// cells stay chosen (T12 clear).
     pub fn clear(&mut self) {
+        if self.refuses_pieces() {
+            return;
+        }
         if self.chosen_cells() > 1 {
             self.begin("Clear");
             self.clear_cells();
@@ -1413,6 +1548,9 @@ impl<M: Metrics> Session<M> {
 
     /// ⌘X. Undo brings back what was on the clipboard too (US4 copycut).
     pub fn cut(&mut self) {
+        if self.refuses_pieces() {
+            return;
+        }
         // Several cells are emptied and stay chosen (T5 cellcut).
         if let Some(cells) = self.selected_cells() {
             self.begin("Cut");
@@ -1434,7 +1572,8 @@ impl<M: Metrics> Session<M> {
     /// The selected text goes, with a space where it is words.
     fn cut_text(&mut self) {
         self.take_space();
-        self.delete_selected();
+        self.drop_marked_stories(false);
+        self.story.take_out(self.selection.start(), self.selection.end());
         self.caret(self.selection.start());
         self.finish();
     }
@@ -1443,8 +1582,9 @@ impl<M: Metrics> Session<M> {
     /// headers, footers and notes of markers in it come along into the main text (E5) and a cell
     /// (T6 copy); into a header, footer or note such text is refused (PA1 note-head, note-note).
     pub fn paste(&mut self) {
-        let Some(mut clip) = self.clipboard.clone() else { return };
-        if !clip.attached.is_empty() && !matches!(self.target, Part::Body | Part::Cell(..)) {
+        // Over several headers or notes nothing happens (SA2 paste).
+        let Some(mut clip) = self.clipboard.clone().filter(|_| self.pieces().is_none()) else { return };
+        if !clip.attached.is_empty() && !self.target.in_main_text() {
             self.alert = Some(MARKERS_ONLY_IN_TEXT.to_owned());
             return;
         }
@@ -1463,9 +1603,8 @@ impl<M: Metrics> Session<M> {
         }
         let mut at = self.selection.start();
         self.delete_selected();
-        // Markers also into a table's cell (T6 copy; a header's or footer's assumed).
+        // Markers also into the main text's cells (T6 copy; a header's or footer's assumed).
         let body = self.target == Part::Body;
-        let cell = matches!(self.target, Part::Cell(..));
         // Words get a space before them after anything but a space or an opening bracket, and
         // one after them before a letter (E9).
         let paragraph = &self.story.paragraphs[at.paragraph];
@@ -1474,7 +1613,7 @@ impl<M: Metrics> Session<M> {
         let ruler = paragraph.format.clone();
         self.own_clip(&mut clip, &format, &ruler);
         clip.story.name_styles(clip.own, self.own_style());
-        if body || cell {
+        if self.target.in_main_text() {
             self.rest.attach(self.marks_to(at), std::mem::take(&mut clip.attached));
         }
         if clip.words && before.is_some_and(|c| !c.is_whitespace() && !opens(c)) {
@@ -1547,7 +1686,7 @@ impl<M: Metrics> Session<M> {
     /// ⌘H and ⌘L, the keys of Superscript and Subscript: they move selected text a single point,
     /// but do what the menu does to what will be typed (L9 key, L10).
     fn shift_by_key(&mut self, up: bool) {
-        let selected = !self.selection.is_empty() || self.chosen_cells() > 1;
+        let selected = !self.selection.is_empty() || self.chosen_cells() > 1 || self.pieces().is_some();
         self.style(match (selected, up) {
             (true, true) => StyleCommand::Shift(1),
             (true, false) => StyleCommand::Shift(-1),
@@ -1573,11 +1712,11 @@ impl<M: Metrics> Session<M> {
             self.finish();
             return;
         }
-        if self.selection.is_empty() {
+        if self.selection.is_empty() && self.pieces().is_none() {
             return;
         }
         self.begin("Change Case");
-        change_case_in(&mut self.story, self.selection.start(), self.selection.end(), case);
+        self.on_pieces(|s| change_case_in(&mut s.story, s.selection.start(), s.selection.end(), case));
         self.finish();
     }
 
@@ -1600,21 +1739,21 @@ impl<M: Metrics> Session<M> {
 
     /// The paragraph style a paragraph of the story being edited has when its ruler names none.
     fn own_style(&self) -> u8 {
-        match self.target {
-            Part::Body => style::BODY,
-            Part::Header(_) => style::HEADER,
-            Part::Footer(_) => style::FOOTER,
-            Part::Footnote(_) => style::FOOTNOTE,
-            Part::Cell(..) => style::TABLE,
-        }
+        own_style(self.target)
     }
 
     /// The paragraph style of the paragraph where the selection starts.
     pub fn paragraph_style(&self) -> u8 {
-        match self.story.paragraphs[self.selection.start().paragraph].format.style {
-            0 => self.own_style(),
+        match self.first_ruler().style {
+            0 => own_style(self.first_selected().0),
             n => n,
         }
+    }
+
+    /// The ruler of the paragraph where the selection starts.
+    fn first_ruler(&self) -> &ParaFormat {
+        let (part, selection) = self.first_selected();
+        &self.story_of(part).paragraphs[selection.start().paragraph].format
     }
 
     /// The Paragraph Styles submenu's styles, in its order: number, name, indentation depth,
@@ -1699,7 +1838,7 @@ impl<M: Metrics> Session<M> {
     pub fn apply_paragraph_style(&mut self, number: u8) {
         if self.rest.styles.get(number).is_some_and(|s| s.para.is_some()) {
             self.begin("Style Change");
-            self.put_paragraph_style(number);
+            self.on_pieces(|s| s.put_paragraph_style(number));
             self.finish();
         }
     }
@@ -1739,7 +1878,7 @@ impl<M: Metrics> Session<M> {
         } else {
             Position::new(last, self.story.paragraphs[last].text().len())
         };
-        self.selection = Selection { anchor: Position::new(*chosen.start(), 0), active: end, goal_x: None };
+        self.select(Selection { anchor: Position::new(*chosen.start(), 0), active: end, goal_x: None });
         self.typing = None;
     }
 
@@ -1755,11 +1894,15 @@ impl<M: Metrics> Session<M> {
         if number != 0 && self.rest.styles.get(number).is_none() {
             return;
         }
-        if self.selection.is_empty() {
+        if self.selection.is_empty() && self.pieces().is_none() {
             return self.put_character_style(number);
         }
         self.begin("Style Change");
-        self.put_character_style(number);
+        self.on_pieces(|s| {
+            if !s.selection.is_empty() {
+                s.put_character_style(number);
+            }
+        });
         self.finish();
     }
 
@@ -1781,17 +1924,7 @@ impl<M: Metrics> Session<M> {
             return;
         }
         let (start, end) = (self.selection.start(), self.selection.end());
-        let count = end.paragraph - start.paragraph + 1;
-        for (i, paragraph) in self.story.paragraphs.iter_mut().enumerate().skip(start.paragraph).take(count) {
-            let from = if i == start.paragraph { start.offset } else { 0 };
-            let to = if i == end.paragraph { end.offset } else { paragraph.text().len() };
-            let para = paragraph.format.style;
-            if i < end.paragraph {
-                paragraph.change_format_on(from, |f| restyle(para, f));
-            } else if from < to {
-                paragraph.change_format(from..to, |f| restyle(para, f));
-            }
-        }
+        self.story.change_format(start, end, restyle);
     }
 
     /// Custom ▸ Paragraph Styles ▸ New… (⇧⌘Y): opens the Paragraph Style dialog, its name
@@ -1802,7 +1935,7 @@ impl<M: Metrics> Session<M> {
     pub fn new_paragraph_style(&mut self) {
         let name = self.rest.styles.new_paragraph_name();
         let chars = CharFormat { style: 0, ..self.typing_format_for_selection() };
-        let para = Some(self.story.paragraphs[self.selection.start().paragraph].format.clone());
+        let para = Some(self.first_ruler().clone());
         self.style_dialog = Some(StyleDialog {
             kind: StyleKind::Paragraph,
             name,
@@ -1954,8 +2087,8 @@ impl<M: Metrics> Session<M> {
         }
         if let Some(number) = self.rest.styles.add(style) {
             match dialog.kind {
-                StyleKind::Paragraph => self.put_paragraph_style(number),
-                StyleKind::Character => self.put_character_style(number),
+                StyleKind::Paragraph => self.on_pieces(|s| s.put_paragraph_style(number)),
+                StyleKind::Character => self.on_pieces(|s| s.put_character_style(number)),
             }
         }
         self.finish();
@@ -2422,9 +2555,14 @@ impl<M: Metrics> Session<M> {
     /// the story's last (the saved selections of ST4 premove and ST4b premovechar). Whether
     /// the ruler goes back too is not yet seen; the core takes the style's ruler.
     pub fn remove_paragraph_changes(&mut self) {
+        self.begin("Remove");
+        self.on_pieces(Self::take_paragraph_changes);
+        self.finish();
+    }
+
+    fn take_paragraph_changes(&mut self) {
         let (chosen, short) = (self.ruler_paragraphs(), self.stops_short());
         let own = self.own_style();
-        self.begin("Remove");
         for ruler in self.story.rulers_of(chosen.clone(), short) {
             let n = if ruler.style == 0 { own } else { ruler.style };
             if let Some(para) = self.rest.styles.get(n).and_then(|s| s.para.clone()) {
@@ -2448,7 +2586,6 @@ impl<M: Metrics> Session<M> {
             self.story.paragraphs[i] = p;
         }
         self.select_paragraphs(chosen);
-        self.finish();
     }
 
     /// Custom ▸ Character Styles ▸ Remove: the selected characters lose what was changed by
@@ -2456,32 +2593,27 @@ impl<M: Metrics> Session<M> {
     /// word in Character Style-1 lost its italic), the others to their paragraph style's
     /// (ST4c cremoveplain: a bold word became plain). The selection stays.
     pub fn remove_character_changes(&mut self) {
-        if self.selection.is_empty() {
+        if self.selection.is_empty() && self.pieces().is_none() {
             return;
         }
+        self.begin("Remove");
+        self.on_pieces(Self::take_character_changes);
+        self.finish();
+    }
+
+    fn take_character_changes(&mut self) {
         let styles = self.rest.styles.clone();
         let own = self.own_style();
         let (start, end) = (self.selection.start(), self.selection.end());
-        self.begin("Remove");
-        let count = end.paragraph - start.paragraph + 1;
-        for (i, paragraph) in self.story.paragraphs.iter_mut().enumerate().skip(start.paragraph).take(count) {
-            let from = if i == start.paragraph { start.offset } else { 0 };
-            let to = if i == end.paragraph { end.offset } else { paragraph.text().len() };
-            let n = if paragraph.format.style == 0 { own } else { paragraph.format.style };
+        self.story.change_format(start, end, |style, f| {
             let chars = styles
-                .get(n)
+                .get(if style == 0 { own } else { style })
                 .map_or_else(CharFormat::default, |s| CharFormat { style: 0, ..s.chars.clone() });
-            let plain = |f: &CharFormat| match styles.get(f.style).filter(|_| f.style != 0) {
+            match styles.get(f.style).filter(|_| f.style != 0) {
                 Some(c) => CharFormat { style: f.style, ..c.over(&chars) },
-                None => chars.clone(),
-            };
-            if i < end.paragraph {
-                paragraph.change_format_on(from, plain);
-            } else if from < to {
-                paragraph.change_format(from..to, plain);
+                None => chars,
             }
-        }
-        self.finish();
+        });
     }
 
     /// Whether the active ruler disables the Format, Custom, Font, Size and Style menus: outside
@@ -2506,9 +2638,7 @@ impl<M: Metrics> Session<M> {
             return;
         }
         let chars = self.typing_format_for_selection();
-        let p = &self.story.paragraphs[self.selection.start().paragraph];
-        let of_paragraph = if p.format.style == 0 { self.own_style() } else { p.format.style };
-        let ruler = p.format.clone();
+        let (of_paragraph, ruler) = (self.paragraph_style(), self.first_ruler().clone());
         let (number_of_character, character) = (chars.style, self.rest.styles.get(chars.style).cloned());
         let chars = CharFormat { style: 0, ..chars };
         let (number, chars, para) = match character {
@@ -2616,7 +2746,7 @@ impl<M: Metrics> Session<M> {
 
     /// Custom ▸ Copy Ruler (⌘1): the ruler of the paragraph where the selection starts.
     pub fn copy_ruler(&mut self) {
-        self.copied_ruler = Some(self.story.paragraphs[self.selection.start().paragraph].format.clone());
+        self.copied_ruler = Some(self.first_ruler().clone());
         self.end_typing(); // US1 bcopyruler
     }
 
@@ -2626,9 +2756,11 @@ impl<M: Metrics> Session<M> {
     pub fn paste_ruler(&mut self) {
         let Some(ruler) = self.copied_ruler.clone() else { return };
         self.begin("Paste Ruler");
-        let (chosen, short) = (self.ruler_paragraphs(), self.stops_short());
-        self.story.rulers_of(chosen.clone(), short).for_each(|r| *r = ruler.clone());
-        self.select_paragraphs(chosen);
+        self.on_pieces(|s| {
+            let (chosen, short) = (s.ruler_paragraphs(), s.stops_short());
+            s.story.rulers_of(chosen.clone(), short).for_each(|r| *r = ruler.clone());
+            s.select_paragraphs(chosen);
+        });
         self.finish();
     }
 
@@ -2669,7 +2801,7 @@ impl<M: Metrics> Session<M> {
             change(metrics, &mut f);
             f
         };
-        if self.selection.is_empty() && self.chosen_cells() < 2 {
+        if self.selection.is_empty() && self.chosen_cells() < 2 && self.pieces().is_none() {
             let format = apply(&self.metrics, &self.typing_format());
             // The place keeps it when the insertion point leaves, and it is a step of its own,
             // "Undo Style Change" (E6 leave, back, word, menu, undo, undoaway).
@@ -2692,39 +2824,39 @@ impl<M: Metrics> Session<M> {
             self.finish();
             return;
         }
-        let (start, end) = (self.selection.start(), self.selection.end());
-        let paragraphs = &mut self.story.paragraphs[start.paragraph..=end.paragraph];
-        let count = paragraphs.len();
-        for (i, paragraph) in paragraphs.iter_mut().enumerate() {
-            let from = if i == 0 { start.offset } else { 0 };
-            let to = if i == count - 1 { end.offset } else { paragraph.text().len() };
-            if i < count - 1 {
-                paragraph.change_format_on(from, |f| apply(&self.metrics, f));
-            } else if from < to {
-                paragraph.change_format(from..to, |f| apply(&self.metrics, f));
+        self.on_pieces(|s| {
+            let (start, end) = (s.selection.start(), s.selection.end());
+            if start == end {
+                // The end of a note, with the one behind it: what is typed there next takes the format
+                // (SA2 shiftright).
+                let format = apply(&s.metrics, &s.typing_format());
+                s.story.paragraphs[end.paragraph].hold(end.offset, &format);
+                return;
             }
-        }
+            s.story.change_format(start, end, |_, f| apply(&s.metrics, f));
+        });
         self.finish();
     }
 
     /// The format of the first selected character, or what typing would use.
     fn typing_format_for_selection(&self) -> CharFormat {
-        if let Part::Cell(p, _) = self.target
+        if let Part::Cell(home, p, _) = self.target
             && self.chosen_cells() > 1
         {
-            let main = self.main_now();
-            let mut cells = main.paragraphs[p].table_before.iter().flat_map(|t| &t.cells);
+            let story = self.now(home);
+            let mut cells = story.paragraphs[p].table_before.iter().flat_map(|t| &t.cells);
             if let Some(first) = cells.find(|c| c.is_chosen()) {
                 let paragraph = &first.story.paragraphs[0];
                 let one = paragraph.text().chars().next().map_or(0, char::len_utf8);
                 return paragraph.format_at(one).clone();
             }
         }
-        if self.selection.is_empty() {
+        let (part, selection) = self.first_selected();
+        if selection.is_empty() && part == self.target {
             return self.typing_format();
         }
-        let start = self.selection.start();
-        let paragraph = &self.story.paragraphs[start.paragraph];
+        let start = selection.start();
+        let paragraph = &self.story_of(part).paragraphs[start.paragraph];
         if start.offset < paragraph.text().len() {
             let next =
                 start.offset + paragraph.text()[start.offset..].chars().next().map_or(0, char::len_utf8);
@@ -2765,25 +2897,22 @@ impl<M: Metrics> Session<M> {
             return para.clone();
         }
         if self.chosen_cells() > 1
-            && let Part::Cell(p, _) = self.target
-            && let Some(table) = self.main_now().paragraphs[p].table_before.as_deref()
+            && let Part::Cell(home, p, _) = self.target
+            && let Some(table) = self.now(home).paragraphs[p].table_before.as_deref()
             && let Some(first) = table.cells.iter().find(|c| c.is_chosen())
         {
             return first.story.paragraphs[0].format.clone();
         }
-        self.story.paragraphs[*self.ruler_paragraphs().start()].format.clone()
+        self.first_ruler().clone()
     }
 
     /// Where the ruler's 0 is in the view, and how wide the page or cell is that it measures:
     /// from the paper's left edge, or a cell's box, as its text's margins are.
     pub fn ruler_place(&self) -> (f64, f64) {
         let width = self.width_of(self.target).as_points();
-        let Part::Cell(p, c) = self.target else { return (0.0, width) };
-        let paragraph = &self.rest.body.paragraphs[p];
-        let left = paragraph
-            .table_before
-            .as_deref()
-            .map_or(0.0, |t| t.left(self.width_of(Part::Body).as_points()) + f64::from(t.cells[c].rect.left));
+        let Part::Cell(home, _, c) = self.target else { return (0.0, width) };
+        let room = self.width_of(home.into()).as_points();
+        let left = self.table().map_or(0.0, |t| t.left(room) + f64::from(t.cells[c].rect.left));
         (left + crate::table::INSET, width)
     }
 
@@ -2795,7 +2924,7 @@ impl<M: Metrics> Session<M> {
             && self.undo.as_ref().is_some_and(|u| u.name == "Ruler Change" && !u.undone);
         if !open {
             if self.chosen_cells() < 2 {
-                self.select_paragraphs(self.ruler_paragraphs());
+                self.on_pieces(|s| s.select_paragraphs(s.ruler_paragraphs()));
             }
             self.begin("Ruler Change");
         }
@@ -2839,9 +2968,11 @@ impl<M: Metrics> Session<M> {
                 crate::table::refit(t, m, &[]);
             });
         } else {
-            let (paragraphs, short) = (self.ruler_paragraphs(), self.stops_short());
-            let width = self.width_of(self.target);
-            change(&mut self.story, paragraphs, short, width);
+            self.on_pieces(|s| {
+                let (paragraphs, short) = (s.ruler_paragraphs(), s.stops_short());
+                let width = s.width_of(s.target);
+                change(&mut s.story, paragraphs, short, width);
+            });
         }
         self.finish();
     }
@@ -2980,8 +3111,8 @@ impl<M: Metrics> Session<M> {
     pub fn document(&self) -> Document {
         let mut doc = Document { paper: self.paper, ..self.rest.clone() };
         *slot(&mut doc, self.target) = self.story.clone();
-        if let Part::Cell(p, _) = self.target
-            && let Some(t) = doc.body.paragraphs[p].table_before.as_deref_mut()
+        if let Part::Cell(home, p, _) = self.target
+            && let Some(t) = slot(&mut doc, home.into()).paragraphs[p].table_before.as_deref_mut()
         {
             crate::table::refit(t, &self.metrics, &[]);
         }
@@ -2990,49 +3121,70 @@ impl<M: Metrics> Session<M> {
 
     /// The main text.
     fn main_story(&self) -> &Story {
-        if self.target == Part::Body { &self.story } else { &self.rest.body }
+        self.story_at(Home::Body)
+    }
+
+    /// One of the document's own stories. A cell being edited is empty in it: [`Self::now`] has it.
+    fn story_at(&self, home: Home) -> &Story {
+        match home {
+            _ if self.target == home.into() => &self.story,
+            Home::Body => &self.rest.body,
+            Home::Header(i) => &self.rest.headers[i],
+            Home::Footer(i) => &self.rest.footers[i],
+            Home::Footnote(i) => &self.rest.footnotes[i],
+        }
     }
 
     /// One of the document's stories as it is now.
     fn story_of(&self, part: Part) -> &Story {
-        if part == self.target {
-            &self.story
-        } else {
-            match part {
-                Part::Body => &self.rest.body,
-                Part::Header(i) => &self.rest.headers[i],
-                Part::Footer(i) => &self.rest.footers[i],
-                Part::Footnote(i) => &self.rest.footnotes[i],
-                Part::Cell(p, c) => {
-                    &self.main_story().paragraphs[p].table_before.as_ref().expect("a table").cells[c].story
-                }
+        match part {
+            _ if part == self.target => &self.story,
+            Part::Cell(home, p, c) => {
+                &self.story_at(home).paragraphs[p].table_before.as_ref().expect("a table").cells[c].story
             }
+            _ => self.story_at(part.home()),
         }
     }
 
-    /// The width a story is laid out in: the main text a column's, a cell its box's, the
-    /// others the paper's.
+    /// The table whose cell is being edited, that cell without its text.
+    fn table(&self) -> Option<&crate::document::Table> {
+        let Part::Cell(home, p, _) = self.target else { return None };
+        self.story_at(home).paragraphs[p].table_before.as_deref()
+    }
+
+    /// The width a story is laid out in: the main text and a note a column's (P18 notethree), a cell its
+    /// box's, a header or footer the paper's.
     fn width_of(&self, part: Part) -> Twips {
         match part {
             Part::Body => self.paper.column_width(),
-            Part::Cell(p, c) => {
-                let body = if self.target == Part::Body { &self.story } else { &self.rest.body };
-                let r = body.paragraphs[p].table_before.as_ref().expect("a table").cells[c].rect;
+            Part::Cell(home, p, c) => {
+                let story = self.story_at(home);
+                let r = story.paragraphs[p].table_before.as_ref().expect("a table").cells[c].rect;
                 Twips::points(i32::from(r.right - r.left) - 2 * crate::table::INSET as i32)
             }
             _ => self.paper.width,
         }
     }
 
-    /// The main text with the cell being edited in its place, its table's rows fitted to it.
-    fn main_now(&self) -> std::borrow::Cow<'_, Story> {
-        let Part::Cell(p, c) = self.target else { return std::borrow::Cow::Borrowed(self.main_story()) };
-        let mut body = self.rest.body.clone();
-        if let Some(t) = body.paragraphs[p].table_before.as_deref_mut() {
+    /// One of the document's own stories with the cell being edited in its place, its table's rows
+    /// fitted to it.
+    fn now(&self, home: Home) -> std::borrow::Cow<'_, Story> {
+        let story = self.story_at(home);
+        let Part::Cell(_, p, c) = self.target else { return std::borrow::Cow::Borrowed(story) };
+        if self.target.home() != home {
+            return std::borrow::Cow::Borrowed(story);
+        }
+        let mut story = story.clone();
+        if let Some(t) = story.paragraphs[p].table_before.as_deref_mut() {
             t.cells[c].story = self.story.clone();
             crate::table::refit(t, &self.metrics, &[]);
         }
-        std::borrow::Cow::Owned(body)
+        std::borrow::Cow::Owned(story)
+    }
+
+    /// The main text as it is now (see [`Self::now`]).
+    fn main_now(&self) -> std::borrow::Cow<'_, Story> {
+        self.now(Home::Body)
     }
 
     /// Format ▸ Insert Table (⇧⌘T): opens its dialog with the first format, 5 columns and 3
@@ -3042,7 +3194,7 @@ impl<M: Metrics> Session<M> {
         let text = match self.table_item() {
             TableItem::Insert => false,
             TableItem::FromText => true,
-            _ => return,
+            TableItem::ToText => return,
         };
         self.table_dialog = Some(TableDialog { text, ..TableDialog::default() });
     }
@@ -3110,13 +3262,15 @@ impl<M: Metrics> Session<M> {
         else {
             return;
         };
-        if columns == 0 || rows == 0 || self.target != Part::Body {
+        if columns == 0 || rows == 0 || self.table().is_some() || self.refuses_pieces() {
             return;
         }
         let empty = self.table_paragraph();
         let at = self.selection.start();
-        let frame =
-            crate::layout::Frame::new(&self.story.paragraphs[at.paragraph].format, self.width_of(Part::Body));
+        let frame = crate::layout::Frame::new(
+            &self.story.paragraphs[at.paragraph].format,
+            self.width_of(self.target),
+        );
         let width = (frame.right - frame.left).round() as i32;
         self.caret(at);
         let format = crate::table::Format(d.format);
@@ -3131,7 +3285,7 @@ impl<M: Metrics> Session<M> {
     /// is left of the first and last paragraph stays before and after the table (T16 word).
     /// Nothing happens with a table in the selection (untested).
     pub fn text_to_table(&mut self, format: u8) {
-        if self.target != Part::Body || self.view_kind != ViewKind::Document || self.selection.is_empty() {
+        if self.refuses_pieces() || self.table().is_some() || self.selection.is_empty() {
             return;
         }
         let (start, end) = (self.selection.start(), self.selection.end());
@@ -3157,7 +3311,7 @@ impl<M: Metrics> Session<M> {
         let columns = rows.iter().map(Vec::len).max().unwrap_or(1);
         let frame = crate::layout::Frame::new(
             &self.story.paragraphs[start.paragraph].format,
-            self.width_of(Part::Body),
+            self.width_of(self.target),
         );
         let width = (frame.right - frame.left).round() as i32;
         let format = crate::table::Format(format.clamp(1, 8));
@@ -3222,13 +3376,13 @@ impl<M: Metrics> Session<M> {
         self.place_table_before(p, table);
     }
 
-    /// A new table before paragraph `p` of the main text, its cells chosen: the end of the step.
+    /// A new table before paragraph `p` of the story being edited, its cells chosen: the end of the step.
     fn place_table_before(&mut self, p: usize, table: crate::document::Table) {
         let paragraph = &mut self.story.paragraphs[p];
         paragraph.table_before = Some(Box::new(table));
         paragraph.keep = false;
         self.caret(Position::new(p, 0));
-        self.retarget(Part::Cell(p, 0));
+        self.retarget(Part::Cell(self.target.home(), p, 0));
         self.caret(Position::new(0, 0));
         self.finish();
     }
@@ -3246,9 +3400,11 @@ impl<M: Metrics> Session<M> {
     /// paragraph (T3c delrow: the document then empty).
     fn delete_table(&mut self, p: usize, name: &'static str) {
         self.begin(name); // US2 undowhole: Undo chooses the cells again
-        self.retarget(Part::Body);
+        self.retarget(self.target.home().into());
         self.caret(Position::new(p, 0));
-        if let Some(table) = self.story.paragraphs[p].table_before.take() {
+        if let Some(table) = self.story.paragraphs[p].table_before.take()
+            && self.target == Part::Body
+        {
             // The notes of its cells go with it (T6 row).
             let first = self.story.marks_before(p, None);
             self.rest.detach(first, first + table.marks());
@@ -3261,15 +3417,13 @@ impl<M: Metrics> Session<M> {
     /// paragraphs breaks the line at each (T9 lines). The lines are in Body Style, whatever the
     /// rulers in the cells and round the table (T9 rulers). Dimmed outside a table (T9 text).
     pub fn table_to_text(&mut self) {
-        let Part::Cell(p, _) = self.target else { return };
-        if self.view_kind != ViewKind::Document {
-            return;
-        }
+        let Part::Cell(home, p, _) = self.target else { return };
         self.begin("Table to Text");
-        self.retarget(Part::Body);
+        self.retarget(home.into());
         let Some(table) = self.story.paragraphs[p].table_before.take() else { return };
         let body = self.rest.styles.get(style::BODY).and_then(|s| s.para.clone());
-        let ruler = ParaFormat { style: 0, ..body.unwrap_or_default() };
+        let named = if self.own_style() == style::BODY { 0 } else { style::BODY }; // TH1 totext
+        let ruler = ParaFormat { style: named, ..body.unwrap_or_default() };
         let mut lines = table.into_lines();
         for line in &mut lines {
             line.format = ruler.clone();
@@ -3284,15 +3438,15 @@ impl<M: Metrics> Session<M> {
 
     /// Makes the cell being edited the chosen one (see [`crate::table::state`]).
     fn choose_cell(&mut self) {
-        if let Part::Cell(_, c) = self.target {
+        if let Part::Cell(_, _, c) = self.target {
             self.edit_table(|t, _| crate::table::choose(t, c..c + 1));
         }
     }
 
     /// Runs `f` on the table whose cell is being edited, that cell's text in its place.
     fn edit_table<R>(&mut self, f: impl FnOnce(&mut crate::document::Table, &dyn Metrics) -> R) -> Option<R> {
-        let Part::Cell(p, c) = self.target else { return None };
-        let table = self.rest.body.paragraphs[p].table_before.as_deref_mut()?;
+        let Part::Cell(home, p, c) = self.target else { return None };
+        let table = slot(&mut self.rest, home.into()).paragraphs[p].table_before.as_deref_mut()?;
         table.cells[c].story = std::mem::take(&mut self.story);
         let result = f(table, &self.metrics);
         self.story = std::mem::take(&mut table.cells[c].story);
@@ -3310,15 +3464,15 @@ impl<M: Metrics> Session<M> {
     /// A click on the table palette's tool (T3 to T3e, T10): the tools act on the chosen cells.
     /// Tool 9 opens the Borders dialog.
     fn palette_click(&mut self, tool: i32) -> Result<(), String> {
-        let Part::Cell(p, _) = self.target else { return Ok(()) };
-        let Some(table) = self.rest.body.paragraphs[p].table_before.as_deref() else { return Ok(()) };
+        let Part::Cell(home, p, _) = self.target else { return Ok(()) };
+        let Some(table) = self.table() else { return Ok(()) };
         let span = crate::table::chosen_span(table).unwrap_or(table.rect);
         match tool {
             // New columns as wide as the chosen ones; a table already as wide as the column
             // leaves no room (T3, T3c, T3e).
             1 => {
                 let width = i32::from(table.rect.right) + i32::from(span.right - span.left) - 1;
-                if width > self.width_of(Part::Body).as_points().round() as i32 {
+                if width > self.width_of(home.into()).as_points().round() as i32 {
                     self.alert = Some(TABLE_TOO_WIDE.to_owned());
                     // It leaves the whole columns chosen (T14 toowide; T10 add).
                     self.edit_table(|t, _| crate::table::choose_columns(t));
@@ -3467,7 +3621,7 @@ impl<M: Metrics> Session<M> {
             pieces
         };
         let several = self.chosen_cells() > 1;
-        let entire = !several && self.selection.is_empty();
+        let entire = !several && self.selection.is_empty() && self.pieces().is_none();
         let pieces = if entire {
             whole(&self.main_now())
         } else {
@@ -3496,16 +3650,19 @@ impl<M: Metrics> Session<M> {
 
     /// How many cells are chosen in the table the insertion point is in; 0 outside a table.
     pub fn chosen_cells(&self) -> usize {
-        let Part::Cell(p, _) = self.target else { return 0 };
-        self.rest.body.paragraphs[p].table_before.as_deref().map_or(0, crate::table::chosen)
+        self.table().map_or(0, crate::table::chosen)
     }
 
     /// Runs `f`, which may add, move or remove cells, on the table whose cell is being edited,
     /// and goes on editing that cell where it went, or the first cell if it went.
     fn restructure(&mut self, f: impl FnOnce(&mut crate::document::Table, &dyn Metrics)) {
-        let Part::Cell(p, c) = self.target else { return };
-        let first = self.rest.body.marks_before(p, Some(0));
-        let Some(mut table) = self.rest.body.paragraphs[p].table_before.take() else { return };
+        let Part::Cell(home, p, c) = self.target else { return };
+        let in_text = home == Home::Body;
+        let first = if in_text { self.rest.body.marks_before(p, Some(0)) } else { Marks::default() };
+        let marks = |story: &Story| if in_text { story.marks() } else { Marks::default() };
+        let Some(mut table) = slot(&mut self.rest, home.into()).paragraphs[p].table_before.take() else {
+            return;
+        };
         table.cells[c].story = std::mem::take(&mut self.story);
         let corner = (table.cells[c].rect.top, table.cells[c].rect.left);
         let count = table.cells.len();
@@ -3515,7 +3672,7 @@ impl<M: Metrics> Session<M> {
         let spare: Vec<[u8; 8]> = table.cells.iter().map(|c| c.format.rest).collect();
         for (i, cell) in table.cells.iter_mut().enumerate() {
             cell.format.rest = (i as u64).to_le_bytes();
-            attached.push(self.rest.detach(first, first + cell.story.marks()));
+            attached.push(self.rest.detach(first, first + marks(&cell.story)));
         }
         let chosen: Vec<usize> = (0..count).filter(|&i| table.cells[i].is_chosen()).collect();
         f(&mut table, &self.metrics);
@@ -3534,25 +3691,22 @@ impl<M: Metrics> Session<M> {
         for cell in &mut table.cells {
             let old = u64::from_le_bytes(cell.format.rest) as usize;
             cell.format.rest = spare[old];
-            let marks = cell.story.marks();
-            if marks != Marks::default() {
+            let own = marks(&cell.story);
+            if own != Marks::default() {
                 self.rest.attach(at, std::mem::take(&mut attached[old]));
-                at = at + marks;
+                at = at + own;
             }
         }
         let same = table.cells.len() >= count;
-        let c = table
-            .cells
-            .iter()
-            .position(|cell| (cell.rect.top, cell.rect.left) == corner)
-            .filter(|_| same)
-            .unwrap_or(0);
-        if c != 0 || !same {
-            self.selection = Selection::caret(Position::new(0, 0));
+        let at = table.cells.iter().position(|cell| (cell.rect.top, cell.rect.left) == corner);
+        let at = at.filter(|_| same);
+        let c = at.unwrap_or(0);
+        if at != Some(0) {
+            self.select(Selection::caret(Position::new(0, 0)));
         }
         self.story = std::mem::take(&mut table.cells[c].story);
-        self.rest.body.paragraphs[p].table_before = Some(table);
-        self.target = Part::Cell(p, c);
+        slot(&mut self.rest, home.into()).paragraphs[p].table_before = Some(table);
+        self.target = Part::Cell(home, p, c);
     }
 
     /// Insert Table's OK with these choices (the dialog's format 1 to 8, columns and rows),
@@ -3572,17 +3726,15 @@ impl<M: Metrics> Session<M> {
     /// The Format menu's item for tables.
     pub fn table_item(&self) -> TableItem {
         match self.target {
-            _ if self.view_kind != ViewKind::Document => TableItem::None,
             Part::Cell(..) => TableItem::ToText,
-            Part::Body if self.selection.is_empty() => TableItem::Insert,
-            Part::Body => TableItem::FromText,
-            _ => TableItem::None,
+            _ if self.selection.is_empty() && self.pieces().is_none() => TableItem::Insert,
+            _ => TableItem::FromText,
         }
     }
 
     /// Whether the table palette shows: while the insertion point is in a table (T3c).
     pub fn palette_shown(&self) -> bool {
-        matches!(self.target, Part::Cell(..)) && self.view_kind == ViewKind::Document
+        self.table().is_some()
     }
 
     /// A tool of the table palette, 1 to 7 (see `palette_click`): Err for what is not
@@ -3596,9 +3748,7 @@ impl<M: Metrics> Session<M> {
 
     /// The colour tool 8's palette shows as the present one: the first chosen cell's.
     pub fn cells_fill(&self) -> Option<Rgb> {
-        let Part::Cell(p, _) = self.target else { return None };
-        let table = self.rest.body.paragraphs[p].table_before.as_deref()?;
-        table.cells.iter().find(|c| c.is_chosen()).map(|c| c.format.fill)
+        self.table()?.cells.iter().find(|c| c.is_chosen()).map(|c| c.format.fill)
     }
 
     /// Tool 8's colour for the chosen cells (see `palette_fill`).
@@ -3639,19 +3789,19 @@ impl<M: Metrics> Session<M> {
         if self.chosen_cells() > 1 {
             self.leave_chosen(back);
         }
-        let Part::Cell(p, c) = self.target else { return };
-        let count = self.rest.body.paragraphs[p].table_before.as_ref().map_or(0, |t| t.cells.len());
+        let Part::Cell(home, p, c) = self.target else { return };
+        let count = self.table().map_or(0, |t| t.cells.len());
         if !back && c + 1 == count {
             self.begin("Duplicate Row"); // T17 tabend, typeend, endtwice
             let first = self.edit_table(crate::table::add_last_row).unwrap_or(0);
-            self.retarget(Part::Cell(p, first));
+            self.retarget(Part::Cell(home, p, first));
             self.choose_cell();
             self.select_cell_text();
             return;
         }
         let next = if back { c.checked_sub(1) } else { Some(c + 1).filter(|&n| n < count) };
         let Some(next) = next else { return };
-        self.retarget(Part::Cell(p, next));
+        self.retarget(Part::Cell(home, p, next));
         self.choose_cell();
         self.select_cell_text();
         self.typing = None;
@@ -3659,20 +3809,19 @@ impl<M: Metrics> Session<M> {
 
     /// Selects all the text of the cell being edited, its last mark included (T11 tab).
     fn select_cell_text(&mut self) {
-        let last = self.story.paragraphs.len() - 1;
-        let end = Position::new(last, self.story.paragraphs[last].text().len());
-        self.selection = Selection { anchor: Position::new(0, 0), active: end, goal_x: None };
+        let end = self.story.end();
+        self.select(Selection { anchor: Position::new(0, 0), active: end, goal_x: None });
         self.marked = Some(self.selection);
     }
 
     fn layout_of(&self, part: Part) -> Layout {
-        let main = (part == Part::Body).then(|| self.main_now());
-        let story = main.as_deref().unwrap_or_else(|| self.story_of(part));
+        let whole = (!matches!(part, Part::Cell(..))).then(|| self.now(part.home()));
+        let story = whole.as_deref().unwrap_or_else(|| self.story_of(part));
         let width = self.width_of(part);
         let unnumbered = crate::layout::Unnumbered(&self.metrics);
         let metrics: &dyn Metrics = if self.rest.numbering.auto_notes { &self.metrics } else { &unnumbered };
         let (date, time) = (self.clock.date_text(), self.clock.time_text());
-        let page_icons = part != Part::Body;
+        let page_icons = !part.in_main_text();
         let shown = crate::layout::Shown {
             metrics,
             markers: self.show_markers,
@@ -3822,13 +3971,16 @@ impl<M: Metrics> Session<M> {
         (self.alert, self.pending) = (None, None);
         let current = std::mem::take(&mut self.story);
         *slot(&mut self.rest, self.target) = current;
-        // A cell left behind sets its row's height (T1 cellret). Left for the main text, a
-        // table just inserted keeps every cell chosen (T1c: state 1).
-        if let Part::Cell(p, _) = self.target {
-            let body = if to == Part::Body { &mut self.rest.body } else { slot(&mut self.rest, Part::Body) };
-            if let Some(t) = body.paragraphs[p].table_before.as_deref_mut() {
+        // A cell left behind sets its row's height (T1 cellret). Left for the text around it, a
+        // table just inserted keeps every cell chosen (T1c: state 1); left for another view, the
+        // cells stay as they were (TH1 chosen, tool2).
+        let stays = ViewKind::of(self.target) != ViewKind::of(to);
+        if let Part::Cell(home, p, _) = self.target {
+            let paragraphs = &mut slot(&mut self.rest, home.into()).paragraphs;
+            if let Some(t) = paragraphs[p].table_before.as_deref_mut() {
                 crate::table::refit(t, &self.metrics, &[]);
-                for cell in t.cells.iter_mut().filter(|c| c.format.state == crate::table::state::SHOWN) {
+                let shown = |c: &&mut crate::document::Cell| c.format.state == crate::table::state::SHOWN;
+                for cell in t.cells.iter_mut().filter(|_| !stays).filter(shown) {
                     cell.format.state = crate::table::state::CHOSEN;
                 }
             }
@@ -3838,6 +3990,7 @@ impl<M: Metrics> Session<M> {
         self.typing = None;
         self.typing_open = false;
         self.ruler = None;
+        self.across = None;
     }
 
     /// The stories the current view shows, in order: in Header/Footer View the headers and
@@ -3848,23 +4001,27 @@ impl<M: Metrics> Session<M> {
 
     /// The stories a view shows.
     fn view_parts_of(&self, kind: ViewKind) -> Vec<Part> {
+        self.homes_of(kind).into_iter().map(Part::from).collect()
+    }
+
+    fn homes_of(&self, kind: ViewKind) -> Vec<Home> {
         match kind {
-            ViewKind::Document => vec![Part::Body],
+            ViewKind::Document => vec![Home::Body],
             ViewKind::HeaderFooter => {
                 let (mut headers, mut footers) = (0, 0);
-                let mut parts = Vec::new();
+                let mut homes = Vec::new();
                 for c in self.main_story().markers() {
                     if c == special::HEADER {
                         headers += 1;
-                        parts.push(Part::Header(headers));
+                        homes.push(Home::Header(headers));
                     } else if c == special::FOOTER {
                         footers += 1;
-                        parts.push(Part::Footer(footers));
+                        homes.push(Home::Footer(footers));
                     }
                 }
-                parts
+                homes
             }
-            ViewKind::Footnotes => (0..self.rest.footnotes.len()).map(Part::Footnote).collect(),
+            ViewKind::Footnotes => (0..self.rest.footnotes.len()).map(Home::Footnote).collect(),
         }
     }
 
@@ -3886,32 +4043,81 @@ impl<M: Metrics> Session<M> {
         (parts, stack)
     }
 
-    /// View ▸ Document View, Header/Footer View or Footnote View. The main text's selection
-    /// and scroll come back with Document View (V2); another view opens with the insertion
-    /// point at the start of its first story (untested). Without notes, or without headers
-    /// and footers brought in by markers, their view cannot be chosen (V2).
+    /// Behind the marker in the main text that brings in a header, footer or note.
+    fn behind_marker(&self, home: Home) -> Option<(Part, Position)> {
+        let (marker, mut before) = match home {
+            Home::Header(i) => (special::HEADER, i.checked_sub(1)?),
+            Home::Footer(i) => (special::FOOTER, i.checked_sub(1)?),
+            Home::Footnote(i) => (special::FOOTNOTE, i),
+            Home::Body => return None,
+        };
+        for (part, range) in self.places(Home::Body) {
+            for p in range {
+                for (at, _) in self.story_of(part).paragraphs[p].text().match_indices(marker) {
+                    if before == 0 {
+                        return Some((part, Position::new(p, at + marker.len_utf8())));
+                    }
+                    before -= 1;
+                }
+            }
+        }
+        None
+    }
+
+    /// View ▸ Document View, Header/Footer View or Footnote View. Document View brings back the main
+    /// text where it was scrolled to (V2), with the insertion point behind the marker of the header,
+    /// footer or note it was in (TH2 at-back to far-back). Another view opens with the insertion point in
+    /// the story of the first marker behind the main text's, or of the last one: at the end of a header
+    /// or note, at the start of a footer, wherever it was there before (TH2). Without notes, or
+    /// without headers and footers brought in by markers, their view cannot be chosen (V2).
     pub fn show(&mut self, kind: ViewKind) {
         if kind == self.view_kind || self.view_parts_of(kind).is_empty() {
             return;
         }
+        if kind == ViewKind::Document {
+            (self.alert, self.pending) = (None, None);
+            self.view_kind = kind;
+            let behind = self.behind_marker(self.target.home());
+            if let Some((part, at)) = behind {
+                (self.main_part, self.main_selection) = (part, Selection::caret(at));
+            }
+            self.retarget(self.main_part);
+            self.select(self.main_selection);
+            self.scroll = self.main_scroll;
+            return;
+        }
+        let (part, at) = match self.view_kind {
+            ViewKind::Document => (self.target, self.selection.start()),
+            _ => (self.main_part, self.main_selection.start()),
+        };
+        let marks = self.marks_at(part, at);
+        let before = if kind == ViewKind::Footnotes { marks.notes } else { marks.headers + marks.footers };
+        let homes = self.homes_of(kind);
+        self.open_in_view(homes[before.min(homes.len() - 1)]);
+    }
+
+    /// A header, footer or note in its view, with the insertion point at its end, in a footer at its start.
+    fn open_in_view(&mut self, home: Home) {
         (self.alert, self.pending) = (None, None);
         if self.view_kind == ViewKind::Document {
             self.main_selection = self.selection;
             self.main_part = self.target;
             self.main_scroll = self.scroll;
         }
-        self.view_kind = kind;
-        if kind == ViewKind::Document {
-            self.retarget(self.main_part);
-            self.selection = self.main_selection;
-            self.scroll = self.main_scroll;
-            return;
-        }
-        if let Some(&first) = self.view_parts().first() {
-            self.retarget(first);
-            self.caret(Position::new(0, 0));
-        }
-        self.scroll = 0.0;
+        self.view_kind = ViewKind::of(home.into());
+        self.retarget(home.into());
+        self.caret(match home {
+            Home::Footer(_) => Position::new(0, 0),
+            _ => self.story.end(),
+        });
+        self.show_from_quarter();
+    }
+
+    /// Another view than the main text's has opened: the line with the insertion point stands a quarter of
+    /// the window down, as far as there is something above and below it (TH2 many…).
+    fn show_from_quarter(&mut self) {
+        self.low = true;
+        self.reveal(self.selection.start());
     }
 
     /// Format ▸ Insert New Footnote (⇧⌘N): a reference at the insertion point, raised and in
@@ -3922,11 +4128,12 @@ impl<M: Metrics> Session<M> {
         if self.chosen_cells() > 1 {
             self.leave_chosen(true);
         }
-        if !matches!(self.target, Part::Body | Part::Cell(..))
-            || self.view_kind != ViewKind::Document
-            || !self.selection.is_empty()
-        {
-            return Err("Insert New Footnote outside the main text's insertion point".to_owned());
+        // Dimmed in a header, footer or note, in a cell there too (TH1 notein).
+        if !self.target.in_main_text() {
+            return Ok(());
+        }
+        if !self.selection.is_empty() {
+            return Err("Insert New Footnote with a selection".to_owned());
         }
         let at = self.selection.start();
         let text = self.typing_format();
@@ -3953,9 +4160,9 @@ impl<M: Metrics> Session<M> {
         self.main_scroll = self.scroll;
         self.view_kind = ViewKind::Footnotes;
         self.retarget(Part::Footnote(index));
-        self.selection = Selection::caret(Position::new(0, special::FOOTNOTE_NUMBER.len_utf8()));
+        self.select(Selection::caret(Position::new(0, special::FOOTNOTE_NUMBER.len_utf8())));
         self.typing = Some(typed);
-        self.scroll = 0.0;
+        self.show_from_quarter();
         Ok(())
     }
 
@@ -3964,11 +4171,11 @@ impl<M: Metrics> Session<M> {
     /// in its last (first) paragraph, in Header/Footer View (V2c, V2d).
     pub fn insert_header_footer(&mut self, footer: bool) -> Result<(), String> {
         // Also in a table's cell (T6 header).
-        if !matches!(self.target, Part::Body | Part::Cell(..))
-            || self.view_kind != ViewKind::Document
-            || !self.selection.is_empty()
-        {
-            return Err("Insert New Header or Footer outside the main text's insertion point".to_owned());
+        if !self.target.in_main_text() {
+            return Ok(());
+        }
+        if !self.selection.is_empty() {
+            return Err("Insert New Header or Footer with a selection".to_owned());
         }
         let marker = if footer { special::FOOTER } else { special::HEADER };
         let at = self.selection.start();
@@ -3991,7 +4198,7 @@ impl<M: Metrics> Session<M> {
         self.retarget(if footer { Part::Footer(index) } else { Part::Header(index) });
         let paragraph = if footer { 0 } else { self.story.paragraphs.len() - 1 };
         self.caret(Position::new(paragraph, 0));
-        self.scroll = 0.0;
+        self.show_from_quarter();
         Ok(())
     }
 
@@ -4024,15 +4231,15 @@ impl<M: Metrics> Session<M> {
     /// Whether deleting (forward or not) now would delete a header or footer marker or a
     /// footnote reference from the main text.
     fn deletes_marker(&self, forward: bool) -> bool {
-        if !matches!(self.target, Part::Body | Part::Cell(..)) {
+        if !self.target.in_main_text() {
             return false;
         }
-        if let Part::Cell(p, _) = self.target
+        if let Part::Cell(home, p, _) = self.target
             && self.chosen_cells() > 1
         {
             // The markers in all of them (assumed).
-            let main = self.main_now();
-            let cells = main.paragraphs[p].table_before.iter().flat_map(|t| &t.cells);
+            let story = self.now(home);
+            let cells = story.paragraphs[p].table_before.iter().flat_map(|t| &t.cells);
             let marks: Marks = cells.filter(|c| c.format.state != 0).map(|c| c.story.marks()).sum();
             return marks != Marks::default();
         }
@@ -4070,7 +4277,7 @@ impl<M: Metrics> Session<M> {
 
     /// Deletes the headers, footers and notes whose markers deleting would take with it.
     fn drop_marked_stories(&mut self, forward: bool) {
-        if !matches!(self.target, Part::Body | Part::Cell(..)) {
+        if !self.target.in_main_text() {
             return;
         }
         let (from, to) = self.delete_range(forward);
@@ -4080,19 +4287,23 @@ impl<M: Metrics> Session<M> {
     /// How many markers come before a place in the main text, or in the cell being edited:
     /// which header, footer or note one there would bring in.
     fn marks_to(&self, at: Position) -> Marks {
-        let before = match self.target {
-            Part::Cell(p, c) => self.rest.body.marks_before(p, Some(c)),
+        self.marks_at(self.target, at)
+    }
+
+    /// How many come before a place in the main text or one of its cells.
+    fn marks_at(&self, part: Part, at: Position) -> Marks {
+        let before = match part {
+            Part::Cell(Home::Body, p, c) => self.main_story().marks_before(p, Some(c)),
             _ => Marks::default(),
         };
-        before
-            + self.story.marks_before(at.paragraph, None)
-            + self.story.paragraphs[at.paragraph].marks_to(at.offset)
+        let story = self.story_of(part);
+        before + story.marks_before(at.paragraph, None) + story.paragraphs[at.paragraph].marks_to(at.offset)
     }
 
     /// Copies of the headers, footers and notes that the markers between two places of the main
     /// text, or of the cell being edited, bring in.
     fn attached(&self, from: Position, to: Position) -> Attached {
-        if !matches!(self.target, Part::Body | Part::Cell(..)) {
+        if !self.target.in_main_text() {
             return Attached::default();
         }
         self.rest.attached(self.marks_to(from), self.marks_to(to))
@@ -4122,7 +4333,7 @@ impl<M: Metrics> Session<M> {
         {
             end.offset += 1;
         }
-        self.selection = Selection { anchor: start, active: end, goal_x: None };
+        self.select(Selection { anchor: start, active: end, goal_x: None });
     }
 
     /// Deletes (forward or not), as Delete and ⌦ do.
@@ -4252,7 +4463,7 @@ impl<M: Metrics> Session<M> {
         let layout = self.layout_of(Part::Body);
         let pages = self.page_view();
         // In a cell the selection is drawn in the cell (below); the main text shows none.
-        let in_cell = matches!(self.target, Part::Cell(..));
+        let in_cell = self.table().is_some();
         let selection = if in_cell { Selection::caret(Position::new(0, 0)) } else { self.selection };
         // Footnote references show their notes' numbers, and the page number field its page's
         // (V2).
@@ -4301,36 +4512,8 @@ impl<M: Metrics> Session<M> {
                 }
             }
         }
-        if let Part::Cell(p, c) = self.target {
-            let table = main.paragraphs[p].table_before.as_deref().expect("a table");
-            let cell = &table.cells[c];
-            let x = table.left(layout.width) + f64::from(cell.rect.left) + crate::table::INSET;
-            let y = layout.tops[p] - table.height() + f64::from(cell.rect.top) + crate::table::INSET;
-            let text = crate::table::cell_layout(cell, &self.metrics);
-            let mut inner = crate::view::view(&cell.story, &text, &self.selection);
-            if self.takes_mark() {
-                inner.take_mark(&text, &self.selection);
-            }
-            let moved = |r: crate::view::Rect| crate::view::Rect { x: r.x + x, y: r.y + y, ..r };
-            view.caret = inner.caret.map(moved);
-            view.highlight = inner.highlight.into_iter().map(moved).collect();
-            // Chosen cells other than the one being typed in show inverted inside their lines,
-            // 3 pixels in from the cell's edges, and the insertion point does not show
-            // (T3c: after Insert Table, a drag across cells, tool 2).
-            let chosen = |cell: &crate::document::Cell| {
-                matches!(cell.format.state, crate::table::state::CHOSEN | crate::table::state::SHOWN)
-            };
-            let several = table.cells.iter().enumerate().any(|(i, cell)| chosen(cell) && i != c);
-            if several {
-                let (left, top) = (table.left(layout.width), layout.tops[p] - table.height());
-                view.caret = None;
-                view.highlight = table
-                    .cells
-                    .iter()
-                    .filter(|cell| chosen(cell))
-                    .map(|cell| crate::view::cell_box(cell, left, top))
-                    .collect();
-            }
+        if in_cell {
+            self.cell_selection(&mut view, &main, &layout);
         }
         for rect in view.highlight.iter_mut().chain(view.caret.as_mut()) {
             let (dx, y) = pages.place(rect.y);
@@ -4369,13 +4552,50 @@ impl<M: Metrics> Session<M> {
         view
     }
 
+    /// The insertion point or highlight in the cell being edited, or on the chosen cells, in the place of
+    /// those of the view of `story`, in which its table stands.
+    fn cell_selection(&self, view: &mut crate::view::View, story: &Story, layout: &Layout) {
+        let Part::Cell(_, p, c) = self.target else { return };
+        let table = story.paragraphs[p].table_before.as_deref().expect("a table");
+        let (left, top) = (table.left(layout.width), layout.tops[p] - table.height());
+        // Chosen cells other than the one being typed in show inverted inside their lines, 3 pixels in
+        // from the cell's edges, and the insertion point does not show (T3c: after Insert Table, a drag
+        // across cells, tool 2).
+        let chosen = |cell: &crate::document::Cell| {
+            matches!(cell.format.state, crate::table::state::CHOSEN | crate::table::state::SHOWN)
+        };
+        if table.cells.iter().enumerate().any(|(i, cell)| chosen(cell) && i != c) {
+            view.caret = None;
+            let cells = table.cells.iter().filter(|cell| chosen(cell));
+            view.highlight = cells.map(|cell| crate::view::cell_box(cell, left, top)).collect();
+            return;
+        }
+        let cell = &table.cells[c];
+        let x = left + f64::from(cell.rect.left) + crate::table::INSET;
+        let y = top + f64::from(cell.rect.top) + crate::table::INSET;
+        let text = crate::table::cell_layout(cell, &self.metrics);
+        let mut inner = crate::view::view(&cell.story, &text, &self.selection);
+        if self.takes_mark() {
+            inner.take_mark(&text, &self.selection);
+        }
+        let moved = |r: crate::view::Rect| crate::view::Rect { x: r.x + x, y: r.y + y, ..r };
+        view.caret = inner.caret.map(moved);
+        view.highlight = inner.highlight.into_iter().map(moved).collect();
+    }
+
     /// The layout of the story being edited.
     pub fn layout(&self) -> Layout {
         self.layout_of(self.target)
     }
 
+    /// Selects in the story being edited only.
+    fn select(&mut self, selection: Selection) {
+        self.selection = selection;
+        self.across = None;
+    }
+
     fn caret(&mut self, at: Position) {
-        self.selection = Selection::caret(at);
+        self.select(Selection::caret(at));
         self.typing = None;
     }
 
@@ -4402,7 +4622,7 @@ impl<M: Metrics> Session<M> {
         self.caret(Position::new(0, 0));
         let Some(name) = name else { return };
         if let Some((start, end, _)) = crate::merge::data_command(&self.story) {
-            self.selection = Selection { anchor: start, active: end, goal_x: None };
+            self.select(Selection { anchor: start, active: end, goal_x: None });
         }
         self.insert_merge_text(&format!("«DATA {name}»"));
     }
@@ -4410,6 +4630,9 @@ impl<M: Metrics> Session<M> {
     /// Types text over the selection. Straight quotes become curly ones, as WriteNow's Smart
     /// Quotes (on in a new document) makes them. While Tab is held, the text gives tabs their leaders.
     pub fn type_text(&mut self, text: &str) {
+        if !self.find.front && self.refuses_pieces() {
+            return;
+        }
         let text = &compose(text);
         if self.tab_held { self.type_leaders(text) } else { self.type_usual(text) }
     }
@@ -4513,7 +4736,7 @@ impl<M: Metrics> Session<M> {
                 paragraph.insert_leader(at.offset, leader, &format);
                 at.offset + 1
             };
-            self.selection = Selection::caret(Position::new(at.paragraph, end));
+            self.select(Selection::caret(Position::new(at.paragraph, end)));
             self.typing = Some(format);
             self.finish();
             self.typing_open = true;
@@ -4546,8 +4769,7 @@ impl<M: Metrics> Session<M> {
         let mut at = self.selection.start();
         // Over the text from a paragraph's start to the story's end, the first paragraph's ruler
         // stays too (PA1 over-tail, intable-head; with Delete the last one's does: gone-tail).
-        let last = self.story.paragraphs.len() - 1;
-        let to_end = Position::new(last, self.story.paragraphs[last].text().len());
+        let to_end = self.story.end();
         let ruler = (at.offset == 0 && self.selection.end() == to_end)
             .then(|| self.story.paragraphs[at.paragraph].format.clone());
         self.delete_selected();
@@ -4569,7 +4791,7 @@ impl<M: Metrics> Session<M> {
             Some(g) => self.story.insert_graphic(at, g, &format),
             None => self.story.insert(at, c.encode_utf8(&mut [0; 4]), &format),
         };
-        self.selection = Selection::caret(at);
+        self.select(Selection::caret(at));
         self.typing = Some(typing);
         if c == '\r' {
             self.next_paragraph_style(at.paragraph);
@@ -4579,14 +4801,16 @@ impl<M: Metrics> Session<M> {
     /// File ▸ Insert Document/Graphic… with a picture: it takes the selection's place, and its
     /// paragraph is kept on one page (G1).
     pub fn insert_graphic(&mut self, graphic: Graphic) {
+        if self.refuses_pieces() {
+            return;
+        }
         self.begin("Insert");
         self.choose_place();
         self.put(special::GRAPHIC, Some(Arc::new(graphic)));
         if matches!(self.target, Part::Cell(..)) {
             // The cell is left chosen, and what is typed next replaces its text (G2 cell).
-            let last = self.story.paragraphs.len() - 1;
-            let end = Position::new(last, self.story.paragraphs[last].text().len());
-            self.selection = Selection { anchor: Position::new(0, 0), active: end, goal_x: None };
+            let end = self.story.end();
+            self.select(Selection { anchor: Position::new(0, 0), active: end, goal_x: None });
         }
         if self.target == Part::Body {
             let paragraph = &mut self.story.paragraphs[self.selection.active.paragraph];
@@ -4604,8 +4828,11 @@ impl<M: Metrics> Session<M> {
     /// changed by hand; other styles are added. Notes, headers and footers that markers bring in
     /// come along; Page Setup and the first header and footer do not.
     pub fn insert_document(&mut self, mut source: Document) {
-        if !matches!(self.target, Part::Body | Part::Cell(..)) && source.body.marks() != Marks::default() {
+        if !self.target.in_main_text() && source.body.marks() != Marks::default() {
             self.alert = Some(MARKERS_ONLY_IN_TEXT.to_owned()); // I1 notesnote, noteshead
+            return;
+        }
+        if self.refuses_pieces() {
             return;
         }
         self.begin_styles("Insert");
@@ -4633,7 +4860,7 @@ impl<M: Metrics> Session<M> {
                 (p.break_before, p.keep) = (Break::None, false);
             }
         }
-        if !in_body && !in_cell {
+        if !self.target.in_main_text() {
             body.paragraphs.iter_mut().for_each(Paragraph::remove_markers);
         }
         adopt_story(
@@ -4648,7 +4875,7 @@ impl<M: Metrics> Session<M> {
 
         let at = self.selection.start();
         self.delete_selected();
-        if in_body || in_cell {
+        if self.target.in_main_text() {
             self.rest.attach(self.marks_to(at), attached);
         }
         // A file's blocks (spec/file-format.md) decide what Keep on Same Page holds for: the text
@@ -4809,6 +5036,9 @@ impl<M: Metrics> Session<M> {
     /// its own, after a Return, also in an empty paragraph, and with one after it (H1, H2).
     pub fn insert_horizontal_line(&mut self) {
         self.line_open = false;
+        if self.refuses_pieces() {
+            return;
+        }
         let line = self.line;
         self.begin("Insert");
         self.choose_place();
@@ -5027,31 +5257,45 @@ impl<M: Metrics> Session<M> {
         // From several chosen cells ← goes to the start of the first, → to the end of the last
         // (T12 left, right), ↑ and ↓ alike (assumed).
         if let Some(mv) = mv.filter(|_| self.chosen_cells() > 1) {
-            let back = matches!(
-                mv,
-                Move::Left | Move::WordLeft | Move::LineStart | Move::Up | Move::WordUp | Move::Top
-            );
-            self.leave_chosen(back);
+            self.leave_chosen(mv.back());
             return Ok(());
         }
         if let Some(mv) = mv {
             // From a selection made with Shift the keys go on from the end that moved (K7 wordback, K4
             // shiftup); ← and → always end it at its start or end.
-            let level = matches!(mv, Move::Left | Move::Right | Move::WordLeft | Move::WordRight);
-            if self.keyed == Some(self.selection) && !shift && !level {
-                self.selection.anchor = self.selection.active;
+            let goes_on = self.keyed == Some(self.selection) && !mv.level();
+            if let Some(pieces) = self.pieces().filter(|_| !shift) {
+                // From one over several headers or notes too (SA1 left, right, down).
+                let (home, at) = match pieces[if mv.back() { 0 } else { pieces.len() - 1 }] {
+                    _ if goes_on => (self.target.home(), self.selection.active),
+                    (home, piece) => (home, piece.leave(mv)),
+                };
+                self.retarget(home.into());
+                self.caret(at);
+                if mv.level() {
+                    self.show_line();
+                    return Ok(());
+                }
+            } else if goes_on && !shift {
+                self.select(Selection { anchor: self.selection.active, ..self.selection });
             }
             self.reveal(if shift { self.selection.active } else { self.selection.leave(mv) });
             if self.cross_story(mv, shift) || self.cross_table(mv, shift) {
                 self.show_line();
+                self.keyed = shift.then_some(self.selection);
                 return Ok(());
             }
-            match window::to_edge(mv).filter(|_| self.target == Part::Body) {
+            match window::to_edge(mv).filter(|_| self.table().is_none()) {
                 Some(down) => self.move_to_edge(down, shift),
                 None => {
                     let layout = self.layout();
-                    self.selection =
-                        navigate::move_selection(&self.story, &layout, self.selection, mv, shift);
+                    let moved = navigate::move_selection(&self.story, &layout, self.selection, mv, shift);
+                    if self.pieces().is_some() {
+                        let active = (self.target.home(), moved.active);
+                        self.select_over(self.anchor(), active, moved.goal_x);
+                    } else {
+                        self.select(moved);
+                    }
                     self.show_line();
                 }
             }
@@ -5091,7 +5335,18 @@ impl<M: Metrics> Session<M> {
             // Shift changes nothing for the keys that type or delete (K6).
             ("BackSpace", false, _, _) | ("Delete", false, false, _) => {
                 let forward = name == "Delete" || option;
-                if self.chosen_cells() > 1 {
+                let homes = self.homes_of(self.view_kind);
+                let more = homes.last() != Some(&self.target.home());
+                if self.refuses_pieces() {
+                } else if forward
+                    && more
+                    && self.table().is_none()
+                    && self.selection.start() == self.story.end()
+                {
+                    // Before the next header or note (SA2 delend, headend); Backspace behind one does
+                    // nothing (backstart, headback).
+                    self.alert = Some(SEVERAL_STORIES.to_owned());
+                } else if self.chosen_cells() > 1 {
                     // The chosen cells are emptied, and the first one stays chosen (T5 cellbs).
                     self.begin_typing();
                     self.clear_cells();
@@ -5151,12 +5406,11 @@ impl<M: Metrics> Session<M> {
             ("Tab", false, _, _) => self.type_text("\t"),
             ("a", true, false, false) => {
                 // The window goes to the start of the text (PA1 break-all). In a cell too it selects the whole main text, the table with it (T11 all).
-                if matches!(self.target, Part::Cell(..)) {
-                    self.retarget(Part::Body);
-                }
-                let last = self.story.paragraphs.len() - 1;
-                let end = Position::new(last, self.story.paragraphs[last].text().len());
-                self.selection = Selection { anchor: Position::new(0, 0), active: end, goal_x: None };
+                // Of the headers and footers, or the notes, it selects all (SA1).
+                let homes = self.homes_of(self.view_kind);
+                let (first, last) = (homes[0], homes[homes.len() - 1]);
+                self.retarget(last.into());
+                self.select_over((first, Position::new(0, 0)), (last, self.story.end()), None);
                 self.typing = None;
                 self.typing_open = false;
                 self.reveal(Position::new(0, 0));
@@ -5190,14 +5444,23 @@ impl<M: Metrics> Session<M> {
             };
             (bar.even, bar.odd) = (pages != Pages::Odd, pages != Pages::Even);
         }
+        let pieces = self.pieces().unwrap_or_default();
         for (k, &part) in parts.iter().enumerate() {
-            let story = self.story_of(part);
+            let story = &*self.now(part.home());
+            let layout = self.layout_of(part);
             let number = match part {
                 Part::Footnote(i) => (i + usize::from(self.rest.numbering.first_note)).to_string(),
                 _ => String::new(),
             };
             let none = Selection::caret(Position::new(0, 0));
-            let selection = if part == self.target { &self.selection } else { &none };
+            let edited = part.home() == self.target.home();
+            let in_cell = edited && self.table().is_some();
+            let piece = pieces.iter().position(|(home, _)| *home == part.home());
+            let selection = match piece {
+                Some(k) => &pieces[k].1,
+                None if edited && !in_cell => &self.selection,
+                None => &none,
+            };
             let auto = self.rest.numbering.auto_notes;
             let (date, time) = (self.clock.date_text(), self.clock.time_text());
             let markers = self.show_markers;
@@ -5205,7 +5468,7 @@ impl<M: Metrics> Session<M> {
             let iconic = |c: char| markers || c == special::PAGE_NUMBER;
             let mut view = crate::view::view_with(
                 story,
-                &self.layout_of(part),
+                &layout,
                 selection,
                 iconic,
                 self.show_invisibles,
@@ -5217,19 +5480,29 @@ impl<M: Metrics> Session<M> {
                     special::HEADER | special::FOOTER => Some(String::new()),
                     _ => None,
                 },
-                None,
+                Some(&self.metrics),
             );
-            let top = stack.tops[k];
-            for line in &mut view.lines {
-                line.top += top;
+            if in_cell {
+                self.cell_selection(&mut view, story, &layout);
             }
+            // The highlight runs on to the paper's edge where the next story is selected too.
+            if piece.is_some_and(|k| k + 1 < pieces.len()) {
+                view.take_mark(&layout, selection);
+            }
+            let top = stack.tops[k];
+            view.lines.iter_mut().for_each(|line| line.top += top);
             out.lines.append(&mut view.lines);
-            if part == self.target {
-                for rect in view.highlight.iter_mut().chain(view.caret.as_mut()) {
-                    rect.y += top;
-                }
-                out.highlight = view.highlight;
-                out.caret = view.caret;
+            let rects = view.fills.iter_mut().map(|(rect, _)| rect).chain(&mut view.rules);
+            for rect in rects.chain(&mut view.dotted).chain(&mut view.highlight).chain(view.caret.as_mut()) {
+                rect.y += top;
+            }
+            out.fills.append(&mut view.fills);
+            out.rules.append(&mut view.rules);
+            out.dotted.append(&mut view.dotted);
+            if piece.is_some() {
+                out.highlight.append(&mut view.highlight);
+            } else if edited {
+                (out.highlight, out.caret) = (view.highlight, view.caret);
             }
         }
         out
@@ -5253,25 +5526,14 @@ impl<M: Metrics> Session<M> {
                 Part::Footer(i) => (true, i),
                 _ => return false,
             };
+            // The only one that is checked goes over to the other (V10 neither).
             let next = match (self.rest.pages(footer, i), even_box) {
-                (Pages::Both, true) => Pages::Odd,
-                (Pages::Both, false) => Pages::Even,
-                (Pages::Odd, true) | (Pages::Even, false) => Pages::Both,
-                _ => return true,
+                (Pages::Both | Pages::Even, true) => Pages::Odd,
+                (Pages::Both | Pages::Odd, false) => Pages::Even,
+                _ => Pages::Both,
             };
             self.rest.pages_mut(footer)[i] = next;
-            // No step of its own, so ⌘Z for the one before leaves the box as it is now.
-            let pages = self.rest.pages_mut(footer).clone();
-            if let Some(UndoStep { other: Snapshot { stories, .. }, .. }) = &mut self.undo {
-                let (list, kept) = if footer {
-                    (&stories.footers, &mut stories.footer_pages)
-                } else {
-                    (&stories.headers, &mut stories.header_pages)
-                };
-                if list.len() == pages.len() {
-                    *kept = pages;
-                }
-            }
+            // No step of its own: ⌘Z for the one before brings the box back too (V10 boxundo).
             return true;
         }
         false
@@ -5319,6 +5581,9 @@ impl<M: Metrics> Session<M> {
     /// A click (`count` in a row) at the view's coordinates (`view`): in the page view, or in
     /// the Header/Footer or Footnote view in the story clicked.
     pub fn click_view(&mut self, x: f64, y: f64, count: u8) {
+        if self.view_kind == ViewKind::Document && self.click_beside(x, y, count) {
+            return;
+        }
         self.low = false;
         self.click_story(x, y, count);
         // A line that showed in part shows whole then (K5 part, parttop).
@@ -5327,8 +5592,29 @@ impl<M: Metrics> Session<M> {
         }
     }
 
+    /// A click on a header, footer or footnote on the pages does nothing. A double click opens it in
+    /// its view, with the insertion point where [`Self::show`] puts it, wherever it was clicked (V10).
+    fn click_beside(&mut self, x: f64, y: f64, count: u8) -> bool {
+        let view = self.page_view();
+        let Some(beside) = view.beside_text(x, y, &self.paper) else { return false };
+        (self.pressed, self.beside) = (true, true);
+        if count > 1 {
+            let marked = |i: usize| (i > 0).then_some(i);
+            let doc = self.document();
+            let home = match beside {
+                Beside::Header(page) => marked(view.band_on(&doc, false, page)).map(Home::Header),
+                Beside::Footer(page) => marked(view.band_on(&doc, true, page)).map(Home::Footer),
+                Beside::Note(note) => Some(Home::Footnote(note)),
+            };
+            if let Some(home) = home {
+                self.open_in_view(home);
+            }
+        }
+        true
+    }
+
     fn click_story(&mut self, x: f64, y: f64, count: u8) {
-        self.pressed = true;
+        (self.pressed, self.beside) = (true, false);
         if count == 1 && self.press_chosen(x, y) {
             return;
         }
@@ -5337,42 +5623,43 @@ impl<M: Metrics> Session<M> {
         }
         if self.view_kind != ViewKind::Document {
             if let Some((part, y)) = self.stories_at(y) {
-                self.retarget(part);
-                self.click_text(x, y, count);
+                self.click_in(part.home(), x, y, count);
             }
             return;
         }
         let view = self.page_view();
-        // In the header band a click does nothing; between it and the text it puts the
-        // insertion point at the start of the page's text, wherever it was across (C1, C1b: on
-        // the first page; other pages are assumed to be alike), and a double click selects the
-        // first word (ST8 editnew).
-        match view.above_text(y, self.paper.header.as_points()) {
-            Some(screen::Above::Band) => return,
-            Some(screen::Above::Gap(grid)) => return self.click_text(0.0, grid, count),
-            None => {}
+        // Between the header band and the text a click puts the insertion point at the start of the
+        // page's text, wherever it was across (C1, C1b: on the first page; other pages are assumed to
+        // be alike), and a double click selects the first word (ST8 editnew).
+        if let Some(grid) = view.above_text(y) {
+            return self.click_text(0.0, grid, count);
         }
         let (x, y) = view.to_column(x, y);
-        // In a table's cell the click goes to the cell's text; elsewhere to the main text.
-        match self.cell_at(x, y) {
+        self.click_in(Home::Body, x, y, count);
+    }
+
+    /// A click at a point of a story, from its text's left edge and top: in a table's cell it goes to
+    /// the cell's text, elsewhere to the story's own.
+    fn click_in(&mut self, home: Home, x: f64, y: f64, count: u8) {
+        match self.cell_at(home, x, y) {
             Some((p, c, x, y)) => {
-                self.retarget(Part::Cell(p, c));
+                self.retarget(Part::Cell(home, p, c));
                 self.choose_cell();
                 self.click_text(x, y, count);
             }
             None => {
-                self.retarget(Part::Body);
+                self.retarget(home.into());
                 self.click_text(x, y, count);
             }
         }
     }
 
-    /// The table cell at a point in the column (as `PageView::to_column` gives it), if any:
-    /// its paragraph, its number, and the point from the top left of its text.
-    fn cell_at(&self, x: f64, y: f64) -> Option<(usize, usize, f64, f64)> {
-        let main = self.main_now();
-        let layout = self.layout_of(Part::Body);
-        main.paragraphs.iter().enumerate().find_map(|(p, paragraph)| {
+    /// The table cell at a point of a story (in the main text's column as `PageView::to_column` gives
+    /// it), if any: its paragraph, its number, and the point from the top left of its text.
+    fn cell_at(&self, home: Home, x: f64, y: f64) -> Option<(usize, usize, f64, f64)> {
+        let story = self.now(home);
+        let layout = self.layout_of(home.into());
+        story.paragraphs.iter().enumerate().find_map(|(p, paragraph)| {
             let table = paragraph.table_before.as_deref()?;
             let (left, top) = (table.left(layout.width), layout.tops[p] - table.height());
             // On the line between two cells it is the one at the right (T18 cellsbody).
@@ -5395,6 +5682,7 @@ impl<M: Metrics> Session<M> {
     /// A click (`count` in a row) in the text, at pixels from the paper's left edge and the
     /// top of the first line.
     pub fn click_text(&mut self, x: f64, y: f64, count: u8) {
+        self.click_home = self.target.home();
         let layout = self.layout();
         let (selection, mark, click) = navigate::click(&self.story, &layout, x, y, count);
         let chosen = |at: &Position| {
@@ -5405,7 +5693,7 @@ impl<M: Metrics> Session<M> {
         // A double click on a picture chooses it (G2 dclick; more clicks assumed).
         if let Some(at) = Some(layout.char_at(x, y)).filter(|at| count > 1 && chosen(at)) {
             let to = Position::new(at.paragraph, at.offset + special::GRAPHIC.len_utf8());
-            self.selection = Selection { anchor: at, active: to, goal_x: None };
+            self.select(Selection { anchor: at, active: to, goal_x: None });
             self.click = Click { unit: Unit::Char, from: at, to };
             (self.framed, self.words) = (Some(self.selection), Some(self.selection));
             (self.marked, self.clicked, self.typing) = (None, Some(self.selection), None);
@@ -5413,7 +5701,7 @@ impl<M: Metrics> Session<M> {
             return;
         }
         self.framed = None;
-        self.selection = selection;
+        self.select(selection);
         self.click = click;
         self.marked = mark.then_some(selection);
         self.words = self.click.by_words().then_some(selection);
@@ -5424,7 +5712,7 @@ impl<M: Metrics> Session<M> {
 
     /// The mouse button goes up: `extend_to` is a Shift-click from here on, no longer a drag.
     pub fn release(&mut self) {
-        self.pressed = false;
+        (self.pressed, self.beside) = (false, false);
         self.finish_scaling();
     }
 
@@ -5435,6 +5723,9 @@ impl<M: Metrics> Session<M> {
 
     /// Shift-click, or where a drag is, at the view's coordinates (see `click_view`).
     pub fn extend_view(&mut self, x: f64, y: f64) {
+        if self.beside {
+            return;
+        }
         self.extend_story(x, y);
         self.follow_pointer(y);
         // A press with Shift goes on as a drag (M4 shift).
@@ -5446,20 +5737,25 @@ impl<M: Metrics> Session<M> {
             s.by = ((x - s.from.0).round() as i32, (y - s.from.1).round() as i32);
             return;
         }
-        if self.view_kind != ViewKind::Document {
-            // Within the story being edited (across stories untested).
+        let home = self.target.home();
+        let (x, y) = if self.view_kind == ViewKind::Document {
+            self.page_view().to_column(x, y)
+        } else if self.table().is_some() {
+            // Only within the table (into another header or note untested).
             let (parts, stack) = self.stack();
-            if let Some(k) = parts.iter().position(|&p| p == self.target) {
-                self.extend_text(x, y - stack.tops[k]);
+            let Some(k) = parts.iter().position(|&p| p == home.into()) else { return };
+            (x, y - stack.tops[k])
+        } else {
+            if let Some((part, y)) = self.stories_at(y) {
+                self.extend_into(part.home(), x, y);
             }
             return;
-        }
-        let (x, y) = self.page_view().to_column(x, y);
+        };
         // Within a cell a drag selects its text. From one cell into another it chooses the
         // cells of the rectangle they span, drawn inverted (T3c drag, dragrow); the text
         // selection stays (not modelled). Out of the table, untested.
-        if let Part::Cell(p, c) = self.target {
-            let cell = self.cell_at(x, y);
+        if let Part::Cell(_, p, c) = self.target {
+            let cell = self.cell_at(home, x, y);
             match cell {
                 Some((q, d, x, y)) if (q, d) == (p, c) => self.extend_text(x, y),
                 Some((q, d, _, _)) if q == p => {
@@ -5489,18 +5785,54 @@ impl<M: Metrics> Session<M> {
         self.extend_text(x, y);
     }
 
+    /// Shift-click, or where a drag is, in the Header/Footer or Footnote view, at a point of one of its
+    /// stories: from another one the selection goes over all between them (SA1 drag to headdrag).
+    fn extend_into(&mut self, home: Home, x: f64, y: f64) {
+        self.take_up_click();
+        let from = self.click_home;
+        if home == from {
+            self.retarget(home.into());
+            self.across = None;
+            self.clicked = Some(self.selection);
+            return self.extend_text(x, y);
+        }
+        let homes = self.homes_of(self.view_kind);
+        let place = |home: Home| homes.iter().position(|&h| h == home);
+        let on = place(from) < place(home);
+        self.retarget(home.into());
+        let edge = if on { Position::new(0, 0) } else { self.story.end() };
+        let click = Click { unit: self.click.unit, from: edge, to: edge };
+        let layout = self.layout();
+        let to = navigate::extend(&self.story, &layout, &click, x, y, self.pressed).0.active;
+        let anchor = if on { self.click.from } else { self.click.to };
+        self.select_over((from, anchor), (home, to), None);
+        (self.marked, self.words) = (None, None);
+        self.clicked = Some(self.selection);
+        self.typing = None;
+        self.typing_open = false;
+    }
+
+    /// After typing, keys or a command the last click's place no longer counts, but its unit does: the
+    /// selection there is now grows by words after a double click, by paragraphs after a triple one
+    /// (US1 s…, sixteen variants).
+    fn take_up_click(&mut self) {
+        if self.clicked == Some(self.selection) {
+            return;
+        }
+        let (home, from, to) = match self.across.filter(|_| self.pieces().is_some()) {
+            Some(a) => (a.home, a.anchor, a.anchor),
+            None => (self.target.home(), self.selection.start(), self.selection.end()),
+        };
+        self.click = Click { unit: self.click.unit, from, to };
+        self.click_home = home;
+    }
+
     /// Shift-click, or where a drag is, in the text's coordinates (see `click_text`).
     pub fn extend_text(&mut self, x: f64, y: f64) {
         let layout = self.layout();
-        // After typing, keys or a command the last click's place no longer counts, but its unit does:
-        // the selection there is now grows by words after a double click, by paragraphs after a
-        // triple one (US1 s…, sixteen variants).
-        if self.clicked != Some(self.selection) {
-            self.click =
-                Click { unit: self.click.unit, from: self.selection.start(), to: self.selection.end() };
-        }
+        self.take_up_click();
         let (selection, mark) = navigate::extend(&self.story, &layout, &self.click, x, y, self.pressed);
-        self.selection = selection;
+        self.select(selection);
         self.marked = mark.then_some(selection);
         self.words = self.click.by_words().then_some(selection);
         self.clicked = Some(self.selection);
@@ -5508,30 +5840,53 @@ impl<M: Metrics> Session<M> {
         self.typing_open = false;
     }
 
-    /// ↑ or ↓ from the first or last line of a story in the Header/Footer or Footnote view goes
-    /// to the story above or below, keeping the horizontal position (V3). Returns whether it
-    /// did.
+    /// Where the selection was begun.
+    fn anchor(&self) -> (Home, Position) {
+        match self.across.filter(|_| self.pieces().is_some()) {
+            Some(a) => (a.home, a.anchor),
+            None => (self.target.home(), self.selection.anchor),
+        }
+    }
+
+    /// In the Header/Footer or Footnote view the arrows go on from a story into the one above or below,
+    /// with Shift too: ↑ and ↓ from its first or last line, keeping the horizontal position (V3), ← and →
+    /// from its start or end, with ⌥ to the next word (SA2). Returns whether it did.
     fn cross_story(&mut self, mv: Move, shift: bool) -> bool {
-        if self.view_kind == ViewKind::Document || shift || !matches!(mv, Move::Up | Move::Down) {
+        if self.view_kind == ViewKind::Document
+            || self.table().is_some()
+            || !(mv.level() || matches!(mv, Move::Up | Move::Down))
+            || (mv.level() && !shift && !self.selection.is_empty())
+        {
             return false;
         }
         let layout = self.layout();
-        let from = self.selection.active;
-        let dir = if mv == Move::Up { -1 } else { 1 };
-        if layout.step(from.paragraph, layout.line_of(from), dir).is_some() {
+        let from = if shift { self.selection.active } else { self.selection.leave(mv) };
+        let back = mv.back();
+        let goes = if mv.level() {
+            from == if back { Position::new(0, 0) } else { self.story.end() }
+        } else {
+            layout.step(from.paragraph, layout.line_of(from), if back { -1 } else { 1 }).is_none()
+        };
+        let homes = self.homes_of(self.view_kind);
+        let Some(k) = homes.iter().position(|&h| h == self.target.home()).filter(|_| goes) else {
             return false;
-        }
-        let parts = self.view_parts();
-        let Some(k) = parts.iter().position(|&p| p == self.target) else { return false };
-        let next = if dir < 0 { k.checked_sub(1) } else { Some(k + 1).filter(|&j| j < parts.len()) };
-        let Some(next) = next else { return false };
-        let x = self.selection.goal_x.unwrap_or_else(|| layout.x_of(from));
-        self.retarget(parts[next]);
-        let layout = self.layout();
-        let p = if dir < 0 { layout.paragraphs.len() - 1 } else { 0 };
-        let l = if dir < 0 { layout.paragraphs[p].len() - 1 } else { 0 };
-        let at = layout.nearest(p, l, x);
-        self.selection = Selection { anchor: at, active: at, goal_x: Some(x) };
+        };
+        let next = if back { k.checked_sub(1) } else { Some(k + 1).filter(|&j| j < homes.len()) };
+        let Some(next) = next.map(|j| homes[j]) else { return false };
+        let there = self.layout_of(next.into());
+        let (at, goal_x) = if mv.level() {
+            let story = self.story_at(next);
+            let edge = if back { story.end() } else { Position::new(0, 0) };
+            let word = matches!(mv, Move::WordLeft | Move::WordRight);
+            let on = || navigate::move_selection(story, &there, Selection::caret(edge), mv, false).active;
+            (if word { on() } else { edge }, None)
+        } else {
+            let x = self.selection.goal_x.unwrap_or_else(|| layout.x_of(from));
+            let p = if back { there.paragraphs.len() - 1 } else { 0 };
+            let l = if back { there.paragraphs[p].len() - 1 } else { 0 };
+            (there.nearest(p, l, x), Some(x))
+        };
+        self.select_over(if shift { self.anchor() } else { (next, at) }, (next, at), goal_x);
         true
     }
 
@@ -5547,7 +5902,7 @@ impl<M: Metrics> Session<M> {
             Move::Down => (false, false),
             _ => return false,
         };
-        if self.view_kind != ViewKind::Document || shift || !self.selection.is_empty() {
+        if shift || !self.selection.is_empty() {
             return false;
         }
         // The mark at a cell's end is a selection too: the arrow only ends it (T15 uneven).
@@ -5566,17 +5921,18 @@ impl<M: Metrics> Session<M> {
         };
         // The table, by the paragraph after it, and the cell left.
         let (p, c) = match self.target {
-            Part::Body if back => (from.paragraph, None),
-            Part::Body => (from.paragraph + 1, None),
-            Part::Cell(p, c) if back && from.paragraph == 0 => (p, Some(c)),
-            Part::Cell(p, c) if !back && from.paragraph + 1 == self.story.paragraphs.len() => (p, Some(c)),
-            _ => return false,
+            Part::Cell(_, p, c) if back && from.paragraph == 0 => (p, Some(c)),
+            Part::Cell(_, p, c) if !back && from.paragraph + 1 == self.story.paragraphs.len() => (p, Some(c)),
+            Part::Cell(..) => return false,
+            _ if back => (from.paragraph, None),
+            _ => (from.paragraph + 1, None),
         };
-        let main = self.main_now();
-        let Some(after) = main.paragraphs.get(p).filter(|_| at_edge) else { return false };
+        let home = self.target.home();
+        let story = self.now(home);
+        let Some(after) = story.paragraphs.get(p).filter(|_| at_edge) else { return false };
         let Some(table) = after.table_before.as_deref() else { return false };
         let inset = crate::table::INSET;
-        let table_left = table.left(self.width_of(Part::Body).as_points());
+        let table_left = table.left(self.width_of(home.into()).as_points());
         // Where a cell's text starts, from the paper's left edge.
         let left = |c: usize| table_left + f64::from(table.cells[c].rect.left) + inset;
         let x = self.selection.goal_x.unwrap_or_else(|| layout.x_of(from)) + c.map_or(0.0, left);
@@ -5605,25 +5961,23 @@ impl<M: Metrics> Session<M> {
             }
         };
         let (to, x) = match next {
-            Some(next) => (Part::Cell(p, next), x - left(next)),
-            None => (Part::Body, x),
+            Some(next) => (Part::Cell(home, p, next), x - left(next)),
+            None => (home.into(), x),
         };
         // Out of the table: to the end of the text before it, or the start of that after it.
-        if to == Part::Body && back && p == 0 {
+        if next.is_none() && back && p == 0 {
             return true;
         }
-        drop(main);
+        drop(story);
         self.retarget(to);
-        if to != Part::Body {
-            self.choose_cell();
-        }
-        let paragraph = match (to, back) {
-            (Part::Body, true) => p - 1,
-            (Part::Body, false) => p,
+        self.choose_cell();
+        let paragraph = match (next, back) {
+            (None, true) => p - 1,
+            (None, false) => p,
             (_, true) => self.story.paragraphs.len() - 1,
             (_, false) => 0,
         };
-        self.selection = if level {
+        self.select(if level {
             let end = self.story.paragraphs[paragraph].text().len();
             Selection::caret(Position::new(paragraph, if back { end } else { 0 }))
         } else {
@@ -5631,7 +5985,7 @@ impl<M: Metrics> Session<M> {
             let line = if back { layout.paragraphs[paragraph].len() - 1 } else { 0 };
             let at = layout.nearest(paragraph, line, x);
             Selection { anchor: at, active: at, goal_x: Some(x) }
-        };
+        });
         self.typing = None;
         self.typing_open = false;
         true
@@ -6157,9 +6511,21 @@ pub(crate) fn slot(doc: &mut Document, part: Part) -> &mut Story {
         Part::Header(i) => &mut doc.headers[i],
         Part::Footer(i) => &mut doc.footers[i],
         Part::Footnote(i) => &mut doc.footnotes[i],
-        Part::Cell(p, c) => {
-            &mut doc.body.paragraphs[p].table_before.as_mut().expect("a table").cells[c].story
+        Part::Cell(home, p, c) => {
+            let story = slot(doc, home.into());
+            &mut story.paragraphs[p].table_before.as_mut().expect("a table").cells[c].story
         }
+    }
+}
+
+/// The paragraph style a paragraph of a story has when its ruler names none.
+fn own_style(part: Part) -> u8 {
+    match part {
+        Part::Body => style::BODY,
+        Part::Header(_) => style::HEADER,
+        Part::Footer(_) => style::FOOTER,
+        Part::Footnote(_) => style::FOOTNOTE,
+        Part::Cell(..) => style::TABLE,
     }
 }
 
@@ -6538,7 +6904,7 @@ mod tests {
         let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
         let metrics = ScreenMetrics::parse(&metrics);
         let mut paths: Vec<_> = Vec::new();
-        for experiment in ["E5", "T6", "E11", "US2", "PA1", "HB1"] {
+        for experiment in ["E5", "T6", "E11", "US2", "PA1", "HB1", "TH1", "TH2", "SA1", "SA2", "V10"] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             paths.extend(entries.flatten().map(|e| e.path()));
         }
@@ -6546,9 +6912,8 @@ mod tests {
         let (mut seen, mut failures) = (0, Vec::new());
         for path in paths.iter().filter(|p| p.extension().is_some_and(|e| e == "log")) {
             let name = path.file_stem().unwrap().to_string_lossy();
-            // ⌘A takes one header here, and all of them in WriteNow; and the insertion point goes into
-            // no table there (docs/deviations.md).
-            if matches!(&*name, "allheads" | "cell-head" | "cell-note") {
+            // A double click takes the note's number along (docs/deviations.md).
+            if name == "word2" {
                 continue;
             }
             let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
@@ -6587,7 +6952,7 @@ mod tests {
             for w in &mut want.body.paragraphs {
                 // The paragraph after a removed table was left with Keep on Same Page set: not
                 // copied (docs/deviations.md).
-                if matches!(&*name, "row" | "whole" | "totext" | "across") {
+                if matches!(&*name, "row" | "whole" | "totext" | "across" | "gone-main") {
                     w.keep = false;
                 }
             }
@@ -6625,6 +6990,14 @@ mod tests {
             let bands = |d: &Document| (d.paper.header, d.paper.footer);
             if bands(&want) != bands(&got) {
                 failures.push(format!("{name}: WriteNow's {:?}, ours {:?}", bands(&want), bands(&got)));
+            }
+            // Even and Odd.
+            let boxes = |d: &Document| -> Vec<Pages> {
+                let bands = [(false, d.headers.len()), (true, d.footers.len())];
+                bands.iter().flat_map(|&(footer, n)| (1..n).map(move |i| d.pages(footer, i))).collect()
+            };
+            if boxes(&want) != boxes(&got) {
+                failures.push(format!("{name}: WriteNow's {:?}, ours {:?}", boxes(&want), boxes(&got)));
             }
             let (want, got) = (stories(&want), stories(&got));
             for i in 0..want.len().max(got.len()) {
@@ -7946,10 +8319,12 @@ mod tests {
         let doc = s.document();
         assert_eq!(tables(&doc.headers[1]), 1);
         let printed = crate::print::print(&doc, &ScreenMetrics::default());
-        let cells: Vec<_> = printed[0].lines.iter().filter(|l| l.cell.is_some()).collect();
+        let cells: Vec<_> = printed[0].lines.iter().filter(|l| matches!(l.part, Part::Cell(..))).collect();
         let texts: Vec<_> = cells.iter().map(|l| l.story(&doc).paragraphs[l.paragraph].text()).collect();
         assert_eq!(texts, ["A", "B", "C", "D"]);
-        assert!(cells.iter().all(|l| l.part == Part::Header(1) && l.top < doc.paper.header.as_points()));
+        assert!(
+            cells.iter().all(|l| l.part.home() == Home::Header(1) && l.top < doc.paper.header.as_points())
+        );
         assert!(!s.view().fills.is_empty());
 
         let mut s = Session::new(ScreenMetrics::default());
@@ -9045,20 +9420,25 @@ mod tests {
         assert_eq!(pages(&s), Pages::Odd);
         let bar = s.view().bars[0].clone();
         assert_eq!((bar.even, bar.odd), (false, true));
-        // Unchecking the last box is refused; checking Even again gives both.
+        // Unchecking the last box checks the other (V10 neither); checking one more gives both.
         s.apply("click\t177 133").unwrap();
+        assert_eq!(pages(&s), Pages::Even);
+        s.apply("click\t119 133").unwrap();
         assert_eq!(pages(&s), Pages::Odd);
         s.apply("click\t119 133").unwrap();
         s.apply("click\t177 133").unwrap();
         assert_eq!(pages(&s), Pages::Even);
         // The text is untouched by the clicks.
         assert_eq!(s.document().body.text(), "Body\u{e001}");
-        // They are no step: ⌘Z for typing before one leaves the box.
+        // They are no step: ⌘Z for typing before one brings the box back with it (V10 boxundo), and once
+        // more both are as they were.
         s.type_text("Head");
         assert!(s.document().headers[1].text().contains("Head"));
         s.apply("click\t177 133").unwrap();
         s.undo();
         assert!(!s.document().headers[1].text().contains("Head"));
+        assert_eq!(pages(&s), Pages::Even);
+        s.undo();
         assert_eq!(pages(&s), Pages::Both);
     }
 }

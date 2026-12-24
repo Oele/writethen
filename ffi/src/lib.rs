@@ -1351,8 +1351,8 @@ pub unsafe extern "C" fn wt_change_case(session: *mut WtSession, choice: i32) {
     }
 }
 
-/// View ▸ Go to Page…: scrolls to the top of a page, counted from 1. With 0 it stays and gives
-/// the number the dialog proposes, that of the next page.
+/// View ▸ Go to Page…: scrolls to the top of the page with that number, as pages are numbered on paper.
+/// With 0 it stays and gives the number the dialog proposes, that of the next page.
 ///
 /// # Safety
 /// `session` must be a live session.
@@ -1363,6 +1363,17 @@ pub unsafe extern "C" fn wt_go_to_page(session: *mut WtSession, page: u32) -> u3
         s.go_to_page(page as usize);
     }
     s.next_page() as u32
+}
+
+/// Print Preview's third tool: scrolls to the top of a page, counted from 0, whatever its number.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_show_page(session: *mut WtSession, page: u32) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.show_page(page as usize);
+    }
 }
 
 /// View ▸ Go to Selection: scrolls to the insertion point or the start of the selection.
@@ -1762,7 +1773,7 @@ pub unsafe extern "C" fn wt_insert_table(session: *mut WtSession, format: u8, co
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_table_item(session: *mut WtSession) -> i32 {
     match unsafe { self::session(session) }.map(|s| s.table_item()) {
-        None | Some(TableItem::None) => 0,
+        None => 0,
         Some(TableItem::Insert) => 1,
         Some(TableItem::FromText) => 2,
         Some(TableItem::ToText) => 3,
@@ -2253,18 +2264,15 @@ pub unsafe extern "C" fn wt_preview_json(
             page as usize,
             turn as isize,
         );
-        let rect = |r: &writethen_core::view::Rect| {
-            format!(r#"{{"x":{},"y":{},"width":{},"height":{}}}"#, r.x, r.y, r.width, r.height)
-        };
         let pages: Vec<String> = shown
             .pages
             .iter()
             .map(|p| {
-                let label = p.label.as_ref().map_or_else(|| "null".to_owned(), rect);
-                format!(r#"{{"page":{},"rect":{},"label":{}}}"#, p.page, rect(&p.rect), label)
+                let label = p.label.as_ref().map_or_else(|| "null".to_owned(), rect_json);
+                format!(r#"{{"page":{},"rect":{},"label":{}}}"#, p.page, rect_json(&p.rect), label)
             })
             .collect();
-        let blanks: Vec<String> = shown.blanks.iter().map(rect).collect();
+        let blanks: Vec<String> = shown.blanks.iter().map(rect_json).collect();
         into_c(format!(
             r#"{{"pages":[{}],"blanks":[{}],"row":{},"rows":{},"visible":{},"first":{}}}"#,
             pages.join(","),
@@ -2306,6 +2314,10 @@ fn printing<'a>(
     time: &'a str,
 ) -> writethen_core::layout::Shown<'a> {
     writethen_core::layout::Shown { metrics, markers: false, page_icons: false, date, time }
+}
+
+fn rect_json(r: &writethen_core::view::Rect) -> String {
+    format!(r#"{{"x":{},"y":{},"width":{},"height":{}}}"#, r.x, r.y, r.width, r.height)
 }
 
 /// A table cell as JSON (see `wt_print_json`).
@@ -2391,26 +2403,29 @@ fn view_json(
     palette: bool,
     pictures: &mut Pictures,
 ) -> String {
-    let rect = |r: &writethen_core::view::Rect| {
-        format!(r#"{{"x":{},"y":{},"width":{},"height":{}}}"#, r.x, r.y, r.width, r.height)
-    };
     let lines: Vec<String> = view.lines.iter().map(|l| view_line_json(l, pictures)).collect();
-    let highlight: Vec<String> = view.highlight.iter().map(rect).collect();
-    let caret = view.caret.as_ref().map_or_else(|| "null".to_owned(), rect);
-    let pages: Vec<String> = view.pages.iter().map(rect).collect();
+    let highlight: Vec<String> = view.highlight.iter().map(rect_json).collect();
+    let caret = view.caret.as_ref().map_or_else(|| "null".to_owned(), rect_json);
+    let pages: Vec<String> = view.pages.iter().map(rect_json).collect();
     let decorations: Vec<String> = view.decorations.iter().map(|l| view_line_json(l, pictures)).collect();
-    let rules: Vec<String> = view.rules.iter().map(rect).collect();
-    let dotted: Vec<String> = view.dotted.iter().map(rect).collect();
+    let rules: Vec<String> = view.rules.iter().map(rect_json).collect();
+    let dotted: Vec<String> = view.dotted.iter().map(rect_json).collect();
     let fills: Vec<String> = view
         .fills
         .iter()
-        .map(|(r, c)| format!(r#"{{"rect":{},"color":[{},{},{}]}}"#, rect(r), c.red, c.green, c.blue))
+        .map(|(r, c)| format!(r#"{{"rect":{},"color":[{},{},{}]}}"#, rect_json(r), c.red, c.green, c.blue))
         .collect();
     let bars: Vec<String> = view
         .bars
         .iter()
         .map(|b| {
-            format!(r#"{{"rect":{},"footer":{},"even":{},"odd":{}}}"#, rect(&b.rect), b.footer, b.even, b.odd)
+            format!(
+                r#"{{"rect":{},"footer":{},"even":{},"odd":{}}}"#,
+                rect_json(&b.rect),
+                b.footer,
+                b.even,
+                b.odd
+            )
         })
         .collect();
     let alert = alert.map_or_else(|| "null".to_owned(), json_string);
@@ -2424,9 +2439,13 @@ fn view_json(
                     Handle::Corner => "corner",
                     Handle::Inside => "inside",
                 };
-                format!(r#"{{"kind":"{kind}","rect":{}}}"#, rect(r))
+                format!(r#"{{"kind":"{kind}","rect":{}}}"#, rect_json(r))
             });
-            format!(r#"{{"frame":{},"handles":[{}]}}"#, rect(&c.frame), handles.collect::<Vec<_>>().join(","))
+            format!(
+                r#"{{"frame":{},"handles":[{}]}}"#,
+                rect_json(&c.frame),
+                handles.collect::<Vec<_>>().join(",")
+            )
         },
     );
     format!(

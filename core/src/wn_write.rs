@@ -1056,7 +1056,7 @@ mod tests {
     use crate::document::Position;
     use crate::format::{Tab, TabKind};
     use crate::navigate::Selection;
-    use crate::print::Part;
+    use crate::print::{Home, Part};
 
     const UNUSED_BIT: u32 = 0x8000_0000;
 
@@ -1140,7 +1140,9 @@ mod tests {
         doc.footnotes = vec![story("a note")];
         doc.headers = vec![Story::header_footer(), story("one\rtwo")];
         doc.footers = vec![Story::header_footer(), story("below")];
-        for paragraph in [0, 4] {
+        for (home, paragraph) in
+            [(Home::Body, 0), (Home::Body, 4), (Home::Header(1), 1), (Home::Footnote(0), 0)]
+        {
             let mut table = crate::table::new_table(
                 2,
                 2,
@@ -1152,7 +1154,12 @@ mod tests {
             table.cells[1].story = story("cell\r\rmore");
             table.cells[1].story.paragraphs[0].change_format(1..3, |_| bold.clone());
             table.cells[3].story = story("last");
-            doc.body.paragraphs[paragraph].table_before = Some(Box::new(table));
+            let story = match home {
+                Home::Header(i) => &mut doc.headers[i],
+                Home::Footnote(i) => &mut doc.footnotes[i],
+                _ => &mut doc.body,
+            };
+            story.paragraphs[paragraph].table_before = Some(Box::new(table));
         }
         let doc = round_trip(&doc);
         let places = |story: &Story| -> Vec<Position> {
@@ -1164,15 +1171,21 @@ mod tests {
                 })
                 .collect()
         };
-        let mut stories = vec![(ViewKind::Document, Part::Body, doc.body.clone())];
-        for (p, paragraph) in doc.body.paragraphs.iter().enumerate() {
-            let cells = paragraph.table_before.iter().flat_map(|t| &t.cells).enumerate();
-            stories.extend(cells.map(|(c, cell)| (ViewKind::Document, Part::Cell(p, c), cell.story.clone())));
+        let mut stories = Vec::new();
+        for (view, home) in [
+            (ViewKind::Document, Home::Body),
+            (ViewKind::HeaderFooter, Home::Header(1)),
+            (ViewKind::HeaderFooter, Home::Footer(1)),
+            (ViewKind::Footnotes, Home::Footnote(0)),
+        ] {
+            let story = doc.story(home.into()).unwrap();
+            stories.push((view, Part::from(home), story.clone()));
+            for (p, paragraph) in story.paragraphs.iter().enumerate() {
+                let cells = paragraph.table_before.iter().flat_map(|t| &t.cells).enumerate();
+                stories.extend(cells.map(|(c, cell)| (view, Part::Cell(home, p, c), cell.story.clone())));
+            }
         }
-        stories.push((ViewKind::HeaderFooter, Part::Header(1), doc.headers[1].clone()));
-        stories.push((ViewKind::HeaderFooter, Part::Footer(1), doc.footers[1].clone()));
-        stories.push((ViewKind::Footnotes, Part::Footnote(0), doc.footnotes[0].clone()));
-        assert_eq!(stories.len(), 12);
+        assert_eq!(stories.len(), 20);
         for (view, part, story) in stories {
             let places = places(&story);
             for (i, &anchor) in places.iter().enumerate() {

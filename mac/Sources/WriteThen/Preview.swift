@@ -145,7 +145,7 @@ final class Preview: NSWindowController, NSWindowDelegate {
     private func goToPage(_ page: Int) {
         close()
         controller.window?.makeKeyAndOrderFront(nil)
-        controller.act { $0.goToPage(page + 1) }
+        controller.act { $0.showPage(page) }
     }
 
     func windowDidResize(_ notification: Notification) { sheets.lay() }
