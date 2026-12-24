@@ -9,11 +9,21 @@ const element = (tag, props = {}, ...children) => {
   return e;
 };
 
+const SIGNS = { "\t": "^T", "^": "^^" };
+
+/** Pastes into a field, with the signs for what it cannot hold: ^T a tab, ^R a return (spec/find.md). */
+const pasteSigns = (e) => {
+  const text = e.clipboardData.getData("text/plain");
+  if (!/[\t\r\n^]/.test(text)) return;
+  e.preventDefault();
+  document.execCommand("insertText", false, text.replace(/\r\n?|[\n\t^]/g, (c) => SIGNS[c] ?? "^R"));
+};
+
 /** Fills the panel; `run(find, replace, options, action)` does what a button says. Returns what
     shows it, given the core's state. */
 export function buildFind(panel, run, close, mac) {
   const inputs = ["Find text:", "Replace with:"].map((label) => {
-    const input = element("input", { type: "text", autocomplete: "off", spellcheck: false });
+    const input = element("input", { type: "text", autocomplete: "off", spellcheck: false, onpaste: pasteSigns });
     return { input, row: element("label", {}, element("span", { textContent: label }), input) };
   });
   const [find, replace] = inputs.map((i) => i.input);

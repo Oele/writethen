@@ -266,6 +266,7 @@ final class SelfTest {
             wait()
         }
         expect(controller.shown.alert == nil, "the alert has been answered")
+        pasteSigns()
 
         controller.act { $0.key("Home") }
         choose("Edit", "Check Spelling…", in: controller)
@@ -354,6 +355,7 @@ final class SelfTest {
         picture(whole(controller.window), "classic-1-letter")
         shot(controller.window, "classic-shot-letter")
         shot(Panels.find.panel, "classic-shot-find")
+        pasteSigns()
         scrollBar(controller)
         fields()
         controller.act { $0.key("Left") }
@@ -692,6 +694,14 @@ final class SelfTest {
                 error.localizedDescription.hasPrefix("This document is too long for MacWrite"),
                 "a document that is too long: \(error.localizedDescription)")
         }
+    }
+
+    /// The Find/Replace panel's fields write a pasted tab, return and ^ with signs (spec/find.md).
+    private func pasteSigns() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("a\tb\nc^", forType: .string)
+        let pasted = Panels.find.paste()
+        expect(pasted == "a^Tb^Rc^^", "a tab and a return pasted into a field: \(pasted)")
     }
 
     /// The letter as an RTF file and back, and RTF of another program, with a picture, pasted.

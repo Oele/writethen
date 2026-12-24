@@ -210,6 +210,7 @@ The commands for styles are under Styles.
 | Replace, and Replace, then Find | yes | yes | |
 | Replace All, with how many were replaced | yes | yes | |
 | Searching in tables, notes and headers | yes | yes | |
+| Finding returns and tabs, and putting them in (`^R`, `^T`) | yes | yes | |
 
 ## Spelling
 

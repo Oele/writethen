@@ -188,6 +188,12 @@ final class ClassicField: NSTextField {
         needsDisplay = true
     }
 
+    /// Pasted text comes with the signs of the Find/Replace panel.
+    var hasSigns: Bool {
+        get { editor.hasSigns }
+        set { editor.hasSigns = newValue }
+    }
+
     /// Not the window's, which would keep the colours for the fields of Modern.
     private lazy var editor: Editor = {
         let editor = Editor(frame: .zero)
@@ -231,6 +237,9 @@ final class ClassicField: NSTextField {
         }
 
         override func draw(_ dirty: NSRect) { Classic.plainly { _ in super.draw(dirty) } }
+
+        var hasSigns = false
+        override func paste(_ sender: Any?) { if hasSigns { pasteWithSigns() } else { super.paste(sender) } }
     }
 }
 

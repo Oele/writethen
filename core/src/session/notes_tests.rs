@@ -497,3 +497,38 @@ fn page_number_in_the_last_table_of_a_page() {
     let cell = view.lines.iter().flat_map(|l| &l.pieces).find(|p| p.text.ends_with('c')).unwrap();
     assert_eq!((cell.text.as_str(), view.caret.unwrap().x), ("9c", cell.x + 20.0));
 }
+
+/// Find goes over the references of notes and the markers of headers (S3 notefind, notein, headin). Unlike
+/// WriteNow, Replace and Replace All leave them.
+#[test]
+fn replacing_keeps_notes() {
+    let doc = |header: bool| {
+        let mut s = Session::new(Tens);
+        s.type_text("cat");
+        if header {
+            s.insert_header_footer(false)
+        } else {
+            s.insert_footnote()
+        }
+        s.type_text("Mine");
+        s.show(ViewKind::Document);
+        s.type_text("tail cattail");
+        s.key("alt+Up").unwrap();
+        (s.find.find_text, s.find.replace_text) = ("cattail".into(), "x".into());
+        s
+    };
+    let mut s = doc(false);
+    s.replace_all();
+    assert_eq!(s.alert.as_deref(), Some("2 occurrences were replaced."));
+    assert_eq!((s.story.text().as_str(), s.rest.footnotes.len()), ("x\u{e000} x", 1));
+    s.undo();
+    assert_eq!((s.story.text().as_str(), s.rest.footnotes.len()), ("cat\u{e000}tail cattail", 1));
+    s.find_next();
+    assert_eq!((s.selection.start().offset, s.selection.end().offset), (0, 10));
+    s.replace();
+    assert_eq!((s.story.text().as_str(), s.rest.footnotes.len()), ("x\u{e000} cattail", 1));
+    assert_eq!((s.selection.start().offset, s.selection.end().offset), (0, 1));
+    let mut s = doc(true);
+    s.replace_all();
+    assert_eq!((s.story.text().as_str(), s.rest.headers.len()), ("x\u{e001} x", 2));
+}

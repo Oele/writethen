@@ -1034,6 +1034,34 @@ impl Story {
         }
     }
 
+    /// Puts a text in the place of the one between two places. The markers of notes, headers and footers in
+    /// it stay, behind the new text; returns where that ends, and where the markers do.
+    pub fn replace(
+        &mut self,
+        from: Position,
+        to: Position,
+        text: &str,
+        format: &CharFormat,
+    ) -> (Position, Position) {
+        let (mut end, mut kept) = (to, 0);
+        for p in (from.paragraph..=to.paragraph).rev() {
+            let paragraph = self.paragraphs[p].text();
+            let first = if p == from.paragraph { from.offset } else { 0 };
+            let last = if p == to.paragraph { to.offset } else { paragraph.len() };
+            let marker = |c: char| matches!(c, special::FOOTNOTE | special::HEADER | special::FOOTER);
+            let marks = paragraph[first..last].char_indices().filter(|&(_, c)| marker(c));
+            let marks: Vec<usize> = marks.map(|(i, _)| first + i).collect();
+            for at in marks.into_iter().rev() {
+                self.delete(Position::new(p, at + special::FOOTNOTE.len_utf8()), end);
+                end = Position::new(p, at);
+                kept += special::FOOTNOTE.len_utf8();
+            }
+        }
+        self.delete(from, end);
+        let end = self.insert(from, text, format);
+        (end, Position::new(end.paragraph, end.offset + kept))
+    }
+
     /// Changes the format of the characters between two places and of the paragraphs' marks among them;
     /// `change` also gets the style of the paragraph each is in. An empty line at the story's end takes it
     /// too when that is where they end (SA2 lastempty, headfoot).

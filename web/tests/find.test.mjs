@@ -46,6 +46,25 @@ pageTest("Find goes from match to match", async (tab) => {
   await becomes("the first again", () => found(tab), ["cat", true]);
 });
 
+pageTest("Returns and tabs, as ^R and ^T", async (tab) => {
+  await tab.type("one");
+  await tab.press("Tab");
+  await tab.type("two");
+  await tab.press("Enter");
+  await tab.type("three");
+  await tab.press("⌘a", "⌘c", "⌘f");
+  const { find, replace, press } = panel(tab);
+  await find.focus();
+  await tab.press("⌘a", "⌘v");
+  await becomes("what was copied, in the field", () => find.inputValue(), "one^Ttwo^Rthree");
+  await find.fill("^R");
+  await replace.fill("^T");
+  await press("Replace All");
+  await tab.asked("1 occurrences were replaced.");
+  await tab.answer("OK");
+  await tab.shows("one\ttwo\tthree");
+});
+
 pageTest("Replace, and Replace All", async (tab) => {
   await tab.type(TEXT);
   await tab.press("⌘ArrowUp", "⌘f");

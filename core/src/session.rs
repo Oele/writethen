@@ -801,17 +801,23 @@ impl<M: Metrics> Session<M> {
     /// (S1 "nosel").
     pub fn replace(&mut self) {
         if !self.refuses_pieces() && !self.selection.is_empty() {
-            self.replace_selection(&self.find.replace_text.clone());
+            self.replace_selection(&find::field(&self.find.replace_text));
         }
     }
 
-    /// Puts a text in the place of the selection and selects it.
+    /// Puts a text in the place of the selection and selects it. A note whose reference is in the
+    /// selection stays, behind it, where WriteNow drops it without a word (S3 notefind, notein, headin).
     fn replace_selection(&mut self, text: &str) {
         self.begin("Replace");
         let format = self.typing_format_for_selection();
-        let start = self.selection.start();
-        self.delete_selected();
-        let end = self.story.insert(start, &compose(text), &format);
+        let (start, mut to) = (self.selection.start(), self.selection.end());
+        // A table goes with the notes in it.
+        let mut paragraphs = self.story.paragraphs[start.paragraph + 1..=to.paragraph].iter();
+        if paragraphs.any(|p| p.table_before.is_some()) {
+            self.delete_selected();
+            to = start;
+        }
+        let (end, _) = self.story.replace(start, to, &compose(text), &format);
         self.caret(end);
         self.select(Selection { anchor: start, active: end, goal_x: None });
         self.finish();
@@ -835,7 +841,7 @@ impl<M: Metrics> Session<M> {
         };
         self.begin("Replace");
         let mut doc = self.document();
-        let text = compose(&self.find.replace_text).into_owned();
+        let text = compose(&find::field(&self.find.replace_text)).into_owned();
         let mut end = None;
         // From the last to the first, so that the places of those still to do stay right.
         for &(part, a, b) in hits.iter().rev() {
@@ -843,11 +849,10 @@ impl<M: Metrics> Session<M> {
             let paragraph = &story.paragraphs[a.paragraph];
             let first = paragraph.text()[a.offset..].chars().next().map_or(0, char::len_utf8);
             let format = paragraph.format_at(a.offset + first).clone();
-            story.delete(a, b);
-            let after = story.insert(a, &text, &format);
+            let (after, behind) = story.replace(a, b, &text, &format);
             end = Some(match end {
                 None => after,
-                Some(e) if part == last => moved(e, b, after),
+                Some(e) if part == last => moved(e, b, behind),
                 Some(e) => e,
             });
         }
@@ -7894,26 +7899,6 @@ mod tests {
             ("S2", &["cellbody", "docnote", "docall", "notes"]),
             ("S2", &["header", "quotes", "single"]),
         ];
-        let runs_of = |doc: &Document| -> Vec<String> {
-            let mut stories = vec![&doc.body];
-            for p in &doc.body.paragraphs {
-                stories.extend(p.table_before.iter().flat_map(|t| &t.cells).map(|c| &c.story));
-            }
-            stories.extend(&doc.footnotes);
-            stories.extend(doc.headers.iter().skip(1));
-            let paragraph = |p: &Paragraph| {
-                let runs: Vec<String> = p
-                    .runs()
-                    .iter()
-                    .map(|r| format!("{}{}", r.len, if r.format.bold { "b" } else { "" }))
-                    .collect();
-                format!("{:?} {}", p.text(), runs.join(" "))
-            };
-            stories
-                .iter()
-                .map(|s| s.paragraphs.iter().map(paragraph).collect::<Vec<_>>().join(" / "))
-                .collect()
-        };
         let mut failures = Vec::new();
         let mut seen = 0;
         for (experiment, names) in runs {
@@ -7944,6 +7929,96 @@ mod tests {
         }
         eprintln!("replayed {seen} S1 and S2 logs");
         assert!(seen >= 45, "only {seen} logs");
+        assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
+    }
+
+    /// Every story of a document, its tables' cells after the story they are in: each paragraph's text and
+    /// the lengths of its runs, bold ones marked.
+    fn runs_of(doc: &Document) -> Vec<String> {
+        let mut stories = Vec::new();
+        let bands = doc.headers.iter().skip(1).chain(doc.footers.iter().skip(1));
+        for story in std::iter::once(&doc.body).chain(&doc.footnotes).chain(bands) {
+            stories.push(story);
+            for p in &story.paragraphs {
+                stories.extend(p.table_before.iter().flat_map(|t| &t.cells).map(|c| &c.story));
+            }
+        }
+        let paragraph = |p: &Paragraph| {
+            let runs: Vec<String> = p
+                .runs()
+                .iter()
+                .map(|r| format!("{}{}", r.len, if r.format.bold { "b" } else { "" }))
+                .collect();
+            format!("{:?} {}", p.text(), runs.join(" "))
+        };
+        stories.iter().map(|s| s.paragraphs.iter().map(paragraph).collect::<Vec<_>>().join(" / ")).collect()
+    }
+
+    /// Replays S3's logs, each from a window that was not used yet, and compares the documents.
+    #[test]
+    fn lab_replay_find_everywhere() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let Ok(logs) = std::fs::read_dir(lab.join("docs/S3")) else { return };
+        let mut logs: Vec<_> =
+            logs.map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "log")).collect();
+        logs.sort();
+        let mut failures = Vec::new();
+        let mut seen = 0;
+        for path in logs {
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            // The note stays here (replacing_keeps_notes), and so does the end of a cell (find::tests::signs).
+            if ["notein", "notecase", "notefind", "headin", "retcell"].contains(&name.as_str()) {
+                continue;
+            }
+            let want = std::fs::read(path.with_extension("wn"));
+            let mut session = match std::fs::read(lab.join("sources/K4/long")) {
+                Ok(source) if name == "far" => Session::open(crate::wn::read(&source).unwrap(), &metrics),
+                _ => Session::new(&metrics),
+            };
+            let log = std::fs::read_to_string(&path).unwrap();
+            let done = log.lines().try_for_each(|line| {
+                let typed = match line {
+                    "key\tsuper+s" => "ß",
+                    "key\tsuper+q" => "œ",
+                    "key\tsuper+shift+5" => "ﬁ",
+                    "key\tsuper+space" => "\u{a0}",
+                    "key\tsuper+shift+bracketright" => "’",
+                    "key\tsuper+backslash" => "«",
+                    "key\tsuper+shift+backslash" => "»",
+                    "key\tsuper+shift+w" => "„",
+                    "key\tsuper+shift+0" => "‚",
+                    "key\tEnd" => "",
+                    "key\talt+v" if session.find.front => {
+                        let text = session.clipboard_text().unwrap_or_default();
+                        let text = text.replace('\u{ad}', "").replace('\u{a0}', " ").replace('^', "^^");
+                        &text.replace('\t', "^T").replace(['\r', '\n'], "^R")
+                    }
+                    _ => return session.apply(line).inspect(|()| session.alert = None),
+                };
+                session.type_text(typed);
+                Ok(())
+            });
+            if let Err(e) = done {
+                failures.push(format!("{name}: cannot replay {e}"));
+                continue;
+            }
+            if name == "far" {
+                // "Line 10", which was above the window, a quarter of it down.
+                let lines = session.view().lines;
+                let first = lines.iter().find(|l| l.top >= session.scroll).unwrap();
+                assert_eq!(first.pieces[0].text, "Line 02 alpha bravo charlie delta");
+            }
+            let Ok(want) = want else { continue };
+            let (want, got) = (runs_of(&crate::wn::read(&want).unwrap()), runs_of(&session.document()));
+            if got != want {
+                failures.push(format!("{name}:\n  WriteNow: {want:?}\n  ours:     {got:?}"));
+            }
+            seen += 1;
+        }
+        eprintln!("replayed {seen} S3 logs");
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 

@@ -118,14 +118,34 @@ private func label(_ text: String, width: Double? = nil) -> NSTextField {
 
 // MARK: Find/Replace
 
+extension NSTextView {
+    /// Pastes into a field of the panel, with the signs for what it cannot hold: ^R a return, ^T a tab, ^^ the
+    /// sign itself (spec/find.md).
+    func pasteWithSigns() {
+        guard var text = NSPasteboard.general.string(forType: .string) else { return NSSound.beep() }
+        for (what, sign) in [("^", "^^"), ("\t", "^T"), ("\r\n", "^R"), ("\n", "^R"), ("\r", "^R")] {
+            text = text.replacingOccurrences(of: what, with: sign)
+        }
+        insertText(text, replacementRange: selectedRange())
+    }
+}
+
+/// What the panel's fields are typed in; Classic's have an editor of their own.
+private final class SignEditor: NSTextView {
+    override func paste(_ sender: Any?) { pasteWithSigns() }
+}
+
 /// Edit ▸ Find/Replace… One for all documents, as in WriteNow: what is looked for in one can be
 /// looked for in the next.
 final class FindPanel: ToolPanel {
     private let text = Look.field()
     private let replacement = Look.field()
     private let boxes = ["Find Backward", "Wrap Around", "Whole Word", "Match Case"].map { Look.checkBox($0) }
+    private let editor = SignEditor()
 
     init() {
+        editor.isFieldEditor = true
+        for field in [text, replacement] { (field as? ClassicField)?.hasSigns = true }
         let titles = ["Find", "Replace", "Replace, then Find", "Replace All"]
         let buttons = titles.map { Look.button($0) }
         for field in [text, replacement] { field.widthAnchor.constraint(equalToConstant: 330).isActive = true }
@@ -149,6 +169,17 @@ final class FindPanel: ToolPanel {
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(text)
         text.selectText(nil)
+    }
+
+    /// For the self-test: pastes into the first field and gives what it has then.
+    func paste() -> String {
+        open()
+        NSApp.sendAction(#selector(NSText.paste), to: text.currentEditor(), from: nil)
+        return text.stringValue
+    }
+
+    func windowWillReturnFieldEditor(_ sender: NSWindow, to client: Any?) -> Any? {
+        client as? NSTextField === text || client as? NSTextField === replacement ? editor : nil
     }
 
     @objc private func press(_ sender: NSButton) { run(Session.FindAction(rawValue: Int32(sender.tag)) ?? .find) }

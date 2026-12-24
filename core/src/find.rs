@@ -1,10 +1,10 @@
-//! Find/Replace (spec/find.md, experiments S1 and S2): searching stories for a text with the
+//! Find/Replace (spec/find.md, experiments S1 to S3): searching stories for a text with the
 //! window's four options.
 
 use std::ops::Range;
 
 use crate::cluster::{Cluster, clusters, compose};
-use crate::document::{Position, Story};
+use crate::document::{Position, Story, special};
 
 /// The Find/Replace window's check boxes; all off at first.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -47,32 +47,62 @@ impl Letters {
     }
 }
 
-/// A place's characters in one list, with where each one is.
+/// What one of the window's fields stands for: they show a tab as ^T, a return as ^R and ^ as ^^
+/// (S3 signs, caret, caretlow, retfind), and a ^ before anything else is one (caretsign).
+pub fn field(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let sign = match chars.peek() {
+            Some('T' | 't') if c == '^' => '\t',
+            Some('R' | 'r') if c == '^' => '\r',
+            Some('^') if c == '^' => '^',
+            _ => {
+                out.push(c);
+                continue;
+            }
+        };
+        chars.next();
+        out.push(sign);
+    }
+    out
+}
+
+/// What Find passes over, also in the middle of a match (S3 soft, notein, headin).
+fn unseen(c: char) -> bool {
+    matches!(c, special::SOFT_HYPHEN | special::FOOTNOTE | special::HEADER | special::FOOTER)
+}
+
+/// A place's characters in one list, with where each one starts and ends. The last is the mark of its
+/// last paragraph.
 pub(crate) struct Flat {
     letters: Letters,
-    positions: Vec<Position>,
+    places: Vec<(Position, Position)>,
 }
 
 impl Flat {
     pub(crate) fn new(place: &Place) -> Flat {
+        Flat::without(place, |_| false)
+    }
+
+    fn without(place: &Place, unseen: fn(char) -> bool) -> Flat {
         let paragraphs =
             place.story.paragraphs.iter().take(place.paragraphs.end).skip(place.paragraphs.start);
         let room = paragraphs.map(|p| p.text().len() + 1).sum();
         let mut letters = Letters { heads: Vec::with_capacity(room), tails: Vec::new() };
-        let mut positions = Vec::with_capacity(room);
+        let mut places = Vec::with_capacity(room);
         for (i, p) in place.story.paragraphs.iter().enumerate().take(place.paragraphs.end) {
             if i < place.paragraphs.start {
                 continue;
             }
-            for c in clusters(p.text()) {
+            for c in clusters(p.text()).filter(|c| !unseen(c.head)) {
                 letters.push(c);
-                positions.push(Position::new(i, c.at));
+                places.push((Position::new(i, c.at), Position::new(i, c.at + c.text().len())));
             }
-            // The paragraph mark, which a search text cannot hold.
             letters.heads.push('\r');
-            positions.push(Position::new(i, p.text().len()));
+            places.push((Position::new(i, p.text().len()), Position::new(i + 1, 0)));
         }
-        Flat { letters, positions }
+        Flat { letters, places }
     }
 
     /// The first code point of each character.
@@ -86,19 +116,17 @@ impl Flat {
 
     /// The index of the first character at or after `at`.
     fn index(&self, at: Position) -> usize {
-        self.positions.partition_point(|&p| p < at)
+        self.places.partition_point(|p| p.0 < at)
     }
 
-    pub(crate) fn position(&self, index: usize) -> Position {
-        self.positions
-            .get(index)
-            .copied()
-            .unwrap_or_else(|| *self.positions.last().expect("a paragraph mark"))
+    /// Where some of the characters start and end.
+    pub(crate) fn span(&self, range: Range<usize>) -> (Position, Position) {
+        (self.places[range.start].0, self.places[range.end - 1].1)
     }
 
     fn matches_at(&self, at: usize, pattern: &Letters, o: &FindOptions) -> bool {
         let (chars, length) = (self.heads(), pattern.heads.len());
-        if length == 0 || at + length > chars.len() {
+        if length == 0 || at + length >= chars.len() {
             return false;
         }
         let same = |a: char, b: char| a == b || (!o.match_case && fold(a) == fold(b));
@@ -115,12 +143,13 @@ impl Flat {
         }
         if o.whole_word {
             // Letters and digits go on a word, and so does an apostrophe between two of them;
-            // hyphens and underscores do not (S2 words, quotes).
+            // hyphens and underscores do not (S2 words, quotes), nor a return in the match (S3 caretword).
             let word = |i: usize| chars.get(i).is_some_and(|c| c.is_alphanumeric());
             let apostrophe = |i: usize| matches!(chars.get(i), Some('\'' | '\u{2019}'));
             let end = at + length;
             let goes_back = at > 0 && (word(at - 1) || at > 1 && apostrophe(at - 1) && word(at - 2));
-            if goes_back || word(end) || apostrophe(end) && word(end + 1) {
+            let goes_on = word(end) || apostrophe(end) && word(end + 1);
+            if word(at) && goes_back || word(end - 1) && goes_on {
                 return false;
             }
         }
@@ -129,8 +158,10 @@ impl Flat {
 }
 
 /// Letters that differ only in case or accents are the same without Match Case (S2 accent: é
-/// found é, É, e and E; accento: o found ø too). So are those that Mac OS Roman lacks, as far as the
-/// languages in Latin letters have them.
+/// found é, É, e and E; accento: o found ø too), and so are straight, curly and
+/// French quotation marks, but not those on the line (S3 apos, quotes, guillemets, lowquotes): typing
+/// makes curly ones in the text, but not in the window's field. So are the
+/// letters that Mac OS Roman lacks, as far as the languages in Latin letters have them.
 fn fold(c: char) -> char {
     match c.to_lowercase().next().unwrap_or(c) {
         'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' | 'ā' | 'ă' | 'ą' => 'a',
@@ -152,6 +183,9 @@ fn fold(c: char) -> char {
         'ŵ' => 'w',
         'ý' | 'ÿ' | 'ŷ' => 'y',
         'ź' | 'ż' | 'ž' => 'z',
+        '‘' | '’' => '\'',
+        '“' | '”' | '«' | '»' => '"',
+        '\u{a0}' => ' ', // S3 hard, hardcase
         c => c,
     }
 }
@@ -177,15 +211,16 @@ pub fn find(
     pattern: &str,
     o: &FindOptions,
 ) -> Option<(usize, Position, Position)> {
-    let pattern = Letters::new(pattern);
+    let pattern = Letters::new(&field(pattern));
     let search = |place: usize, before: Option<Position>, after: Option<Position>| {
-        let flat = Flat::new(&places[place]);
+        let flat = Flat::without(&places[place], unseen);
         let from = after.map_or(0, |p| flat.index(p));
         let to = before.map_or(flat.heads().len(), |p| flat.index(p));
         let mut starts = from..to;
         let hit = |i: &usize| flat.matches_at(*i, &pattern, o);
         let i = if o.backward { starts.rfind(hit) } else { starts.find(hit) }?;
-        Some((place, flat.position(i), flat.position(i + pattern.heads.len())))
+        let (start, end) = flat.span(i..i + pattern.heads.len());
+        Some((place, start, end))
     };
     if o.backward {
         let earlier =
@@ -207,13 +242,13 @@ pub fn find(
 /// Every match of `pattern` in a place, from its start, not overlapping: what Replace All
 /// replaces (S1 "all": also inside a longer word without Whole Word, with no change of case).
 pub fn all_matches(place: &Place, pattern: &str, o: &FindOptions) -> Vec<(Position, Position)> {
-    let flat = Flat::new(place);
-    let pattern = Letters::new(pattern);
+    let flat = Flat::without(place, unseen);
+    let pattern = Letters::new(&field(pattern));
     let mut out = Vec::new();
     let mut i = 0;
     while i < flat.heads().len() {
         if flat.matches_at(i, &pattern, o) {
-            out.push((flat.position(i), flat.position(i + pattern.heads.len())));
+            out.push(flat.span(i..i + pattern.heads.len()));
             i += pattern.heads.len();
         } else {
             i += 1;
@@ -231,6 +266,25 @@ mod tests {
         let mut s = Story::default();
         s.insert(Position::new(0, 0), text, &CharFormat::default());
         s
+    }
+
+    /// The fields' signs (S3), and the marks that Find goes over or leaves.
+    #[test]
+    fn signs() {
+        assert_eq!(field("a^Tb^rc^^T^x^"), "a\tb\rc^T^x^");
+        let s = story("one\rtwo\u{a0}three\r");
+        let places = [Place { story: &s, paragraphs: 0..3 }];
+        let all = |pattern: &str, o: FindOptions| {
+            let ends = |(a, b): (Position, Position)| ((a.paragraph, a.offset), (b.paragraph, b.offset));
+            all_matches(&places[0], pattern, &o).into_iter().map(ends).collect::<Vec<_>>()
+        };
+        let none = FindOptions::default();
+        // The mark of the last paragraph has to stay: it is none of them.
+        assert_eq!(all("^R", none), [((0, 3), (1, 0)), ((1, 10), (2, 0))]);
+        assert_eq!(all("e^rt", FindOptions { whole_word: true, ..none }), []);
+        assert_eq!(all("one^r", FindOptions { whole_word: true, ..none }), [((0, 0), (1, 0))]);
+        assert_eq!(all("two three", none), [((1, 0), (1, 10))]);
+        assert_eq!(all("two three", FindOptions { match_case: true, ..none }), []);
     }
 
     /// S1's text and what each variant found, as offsets.

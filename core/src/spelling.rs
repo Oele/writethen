@@ -157,7 +157,8 @@ pub fn words(place: &Place) -> Vec<(Position, Position, String)> {
         while letter(i) || joins(i) && letter(i + 1) {
             i += 1;
         }
-        out.push((flat.position(start), flat.position(i), flat.text(start..i)));
+        let (from, to) = flat.span(start..i);
+        out.push((from, to, flat.text(start..i)));
     }
     out
 }
