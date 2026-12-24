@@ -266,7 +266,7 @@ impl<'a> Reader<'a> {
             let Some(n) = entry.number.filter(|&n| n > style::BODY) else { continue };
             if entry.has("cs") {
                 let base = self.number_of(entry.value("sbasedon"), true);
-                let Some(under) = sheet.get(base).filter(|_| !leads_to(sheet, base, n)).cloned() else {
+                let Some(under) = sheet.get(base).filter(|_| sheet.can_base(n, base)).cloned() else {
                     continue;
                 };
                 let Some(own) = sheet.get_mut(n).filter(|s| !s.is_marker()) else { continue };
@@ -280,7 +280,7 @@ impl<'a> Reader<'a> {
             // RT2 styles: one that names none is based on Body Style too.
             let none = if self.ours { 0 } else { style::BODY };
             let base = self.number_of(entry.value("sbasedon"), false);
-            let base = if base == 0 || leads_to(sheet, base, n) { none } else { base };
+            let base = if base == 0 || !sheet.can_base(n, base) { none } else { base };
             let next = self.number_of(entry.value("snext"), false);
             if let Some(own) = sheet.get_mut(n) {
                 own.based_on = base;
@@ -311,19 +311,4 @@ impl<'a> Reader<'a> {
         }
         story
     }
-}
-
-/// Whether style `from` is `to` or based on it.
-fn leads_to(sheet: &StyleSheet, from: u8, to: u8) -> bool {
-    let mut at = from;
-    for _ in 0..=u8::MAX {
-        if at == to {
-            return true;
-        }
-        match sheet.get(at) {
-            Some(style) if style.based_on != 0 => at = style.based_on,
-            _ => return false,
-        }
-    }
-    true
 }

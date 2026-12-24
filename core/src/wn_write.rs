@@ -1066,6 +1066,7 @@ mod tests {
     use crate::format::{Tab, TabKind};
     use crate::navigate::Selection;
     use crate::print::{Home, Part};
+    use crate::style::Style;
 
     const UNUSED_BIT: u32 = 0x8000_0000;
 
@@ -1322,6 +1323,24 @@ mod tests {
         };
         let back = round_trip(&doc);
         assert_eq!(back.body, doc.body);
+    }
+
+    /// A file whose styles are based on each other in a ring is read with all its styles, each of
+    /// them in the menu, and the rest of what they are based on as it was.
+    #[test]
+    fn a_ring_of_styles_is_read_broken() {
+        let mut doc = Document::default();
+        for (name, based_on) in
+            [("One", 9), ("Two", 10), ("Three", 8), ("Self", 11), ("Leaf", 9), ("Lost", 99)]
+        {
+            let style = Style::paragraph(name, &CharFormat::default(), &ParaFormat::default());
+            doc.styles.add(Style { based_on, ..style });
+        }
+        let back = round_trip(&doc);
+        let bases: Vec<u8> = (8..=13).map(|n| back.styles.get(n).unwrap().based_on).collect();
+        assert_eq!(bases, [0, 10, 8, 0, 9, 0]);
+        assert_eq!(back.styles.paragraph_menu().len(), 5 + 6);
+        assert_eq!(round_trip(&back).styles, back.styles);
     }
 
     /// Rulers from RTF, in quarters of a point and with a negative margin.

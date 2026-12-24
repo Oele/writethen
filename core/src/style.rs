@@ -393,6 +393,9 @@ impl Style {
     }
 }
 
+/// How many styles a document can have: a style's number is a byte.
+pub const MOST_STYLES: usize = 255;
+
 /// The styles of a document, numbered from 1. A deleted style leaves its number unused
 /// (`None`), and editing a style left five unused numbers after the others (ES1).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -488,7 +491,42 @@ impl StyleSheet {
 
     /// The numbers of the styles in use.
     pub fn numbers(&self) -> impl Iterator<Item = u8> + '_ {
-        (1..=self.0.len() as u8).filter(|&n| self.get(n).is_some())
+        (1..=self.0.len().min(MOST_STYLES) as u8).filter(|&n| self.get(n).is_some())
+    }
+
+    /// The styles that `number` is based on, the nearest first. It ends whatever the sheet holds: at
+    /// a style that is not there, and before one that came already, where styles are based on each
+    /// other in a ring (`number` itself comes last then, if it is in the ring).
+    pub fn bases(&self, number: u8) -> Vec<u8> {
+        let mut bases = Vec::new();
+        let mut at = number;
+        while let Some(style) = self.get(at) {
+            at = style.based_on;
+            if self.get(at).is_none() || bases.contains(&at) {
+                break;
+            }
+            bases.push(at);
+        }
+        bases
+    }
+
+    /// Whether style `number` can be based on `base`: on none (0), or on one of its kind that is not
+    /// itself and not based on it.
+    pub fn can_base(&self, number: u8, base: u8) -> bool {
+        let alike = || self.get(base).zip(self.get(number)).is_some_and(|(b, s)| b.kind == s.kind);
+        base == 0 || (alike() && base != number && !self.bases(base).contains(&number))
+    }
+
+    /// Bases a style on none where a damaged file has it on one that cannot be its base: one that is
+    /// not there, one of the other kind, or one that is based on it in turn. Such styles would be in
+    /// no menu.
+    pub(crate) fn mend_bases(&mut self) {
+        for n in self.numbers().collect::<Vec<_>>() {
+            let base = self.get(n).map_or(0, |s| s.based_on);
+            if !self.can_base(n, base) {
+                self.get_mut(n).expect("a style in use").based_on = 0;
+            }
+        }
     }
 
     /// Whether the document has a style of its own, beyond those of a new document: its window
@@ -501,24 +539,23 @@ impl StyleSheet {
     /// on none in alphabetical order, each followed by the styles based on it, indented, in
     /// the same order. Gives each style's number and depth.
     pub fn paragraph_menu(&self) -> Vec<(u8, usize)> {
-        let mut out = Vec::new();
-        self.add_children(0, 0, &mut out);
-        out
-    }
-
-    fn add_children(&self, base: u8, depth: usize, out: &mut Vec<(u8, usize)>) {
-        let mut children: Vec<(u8, &Style)> = self
+        let mut styles: Vec<(u8, &Style)> = self
             .numbers()
             .filter_map(|n| self.get(n).map(|s| (n, s)))
-            .filter(|(_, s)| s.kind == StyleKind::Paragraph && s.based_on == base)
+            .filter(|(_, s)| s.kind == StyleKind::Paragraph)
             .collect();
-        children.sort_by_key(|(_, s)| s.name.to_lowercase());
-        for (n, _) in children {
+        // Backwards, as they are taken from the end of `next`.
+        styles.sort_by_key(|(n, s)| std::cmp::Reverse((s.name.to_lowercase(), *n)));
+        let based_on = |base: u8, depth: usize| {
+            styles.iter().filter(move |(_, s)| s.based_on == base).map(move |&(n, _)| (n, depth))
+        };
+        let mut out = Vec::new();
+        let mut next: Vec<(u8, usize)> = based_on(0, 0).collect();
+        while let Some((n, depth)) = next.pop() {
             out.push((n, depth));
-            if depth < 8 {
-                self.add_children(n, depth + 1, out);
-            }
+            next.extend(based_on(n, depth + 1));
         }
+        out
     }
 
     /// The name New… proposes for a paragraph style: Paragraph Style-1 in a new document (ST1);
@@ -567,7 +604,7 @@ impl StyleSheet {
     /// editmany).
     pub fn reserve(&mut self, count: usize) {
         let unused = self.0.iter().filter(|s| s.is_none()).count();
-        let end = (self.0.len() + count.saturating_sub(unused)).min(usize::from(u8::MAX));
+        let end = (self.0.len() + count.saturating_sub(unused)).min(MOST_STYLES);
         self.0.resize(end.max(self.0.len()), None);
     }
 }
@@ -605,5 +642,49 @@ mod tests {
         assert_eq!(sheet.new_paragraph_name(), "Paragraph Style-2");
         assert!(sheet.has_own());
         assert!(!StyleSheet::default().has_own());
+    }
+
+    /// `made` paragraph styles after a new document's, from number 8, with the bases `based_on`.
+    fn sheet_of(based_on: &[u8]) -> StyleSheet {
+        let mut sheet = StyleSheet::default();
+        for (i, &base) in based_on.iter().enumerate() {
+            let style =
+                Style::paragraph(&format!("Made {i:03}"), &CharFormat::default(), &ParaFormat::default());
+            sheet.add(Style { based_on: base, ..style });
+        }
+        sheet
+    }
+
+    /// The menu lists each style once, also one that stands on more than eight others.
+    #[test]
+    fn menu_of_a_long_chain() {
+        let mut bases: Vec<u8> = (7..MOST_STYLES as u8).collect();
+        bases[0] = 0;
+        let sheet = sheet_of(&bases);
+        let menu = sheet.paragraph_menu();
+        assert_eq!(menu.len(), 5 + bases.len());
+        assert_eq!(menu.last(), Some(&(u8::MAX, bases.len() - 1)));
+        assert_eq!(sheet.bases(u8::MAX).len(), bases.len() - 1);
+        assert!(sheet.can_base(8, 0) && !sheet.can_base(8, 8) && !sheet.can_base(8, u8::MAX));
+        assert!(sheet.can_base(u8::MAX, 8) && !sheet.can_base(u8::MAX, 5));
+    }
+
+    /// Styles based on each other in a ring, on themselves, on none that is there or on one of the
+    /// other kind: every walk ends, and mended all are in the menu, those before the ring still
+    /// based on it.
+    #[test]
+    fn rings_are_broken() {
+        // 8 on 9, 9 on 10, 10 on 9, 11 on itself, 12 on a number without a style, 13 on a character
+        // style, 14 on Body Style.
+        let mut sheet = sheet_of(&[9, 10, 9, 11, 200, 5, 1]);
+        assert_eq!((sheet.bases(8), sheet.bases(9)), (vec![9, 10], vec![10, 9]));
+        assert_eq!((sheet.bases(11), sheet.bases(12)), (vec![11], vec![]));
+        assert_eq!(sheet.paragraph_menu().len(), 6);
+        sheet.mend_bases();
+        let bases: Vec<u8> = (8..=14).map(|n| sheet.get(n).unwrap().based_on).collect();
+        assert_eq!(bases, [9, 0, 9, 0, 0, 0, 1]);
+        let menu = sheet.paragraph_menu();
+        assert_eq!(menu.len(), 12);
+        assert!(menu.contains(&(8, 1)) && menu.contains(&(9, 0)) && menu.contains(&(10, 1)));
     }
 }

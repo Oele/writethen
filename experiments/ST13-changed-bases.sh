@@ -1,0 +1,114 @@
+#!/bin/bash
+# ST13: which styles Base this style on offers for a style that is there already, and what a
+# choice does. Each variant in a new document after a fresh boot, logged (docs/ST13/<v>.log),
+# photographed (ST13-<v>-*) and saved (<v>.wn). The styles are paragraph styles made of "Alpha",
+# One based on Body Style, Two on One and Tre on Two, but where it says otherwise.
+#   pops        Edit One: Base this style on and Next paragraph use held open, then Two's; ⌘.
+#   moved       Edit One: Base: Header Style, OK
+#   tonone      Edit One: Base: None, OK
+#   otherbase   "Zig", 18 points and bold, based on none; "Kid" based on Zig; "Zma", 14 points and
+#               bold, based on none; Edit Kid: Base: Zma, OK
+#   nobase      One based on none; Edit One: Base held open, Body Style chosen, OK
+#   chars       character styles Aye, of a bold 18-point word, and Bee, based on Aye; Edit Aye: Base
+#               held open, ⌘.; Edit Bee: Base held open, None chosen, OK
+#   importring  a source with One, 18 points, based on none, and Two, based on One; a new document
+#               with Two, based on none, and One, 14 points, based on Two; Import Styles… from the
+#               source: does One stay based on Two, and does Two become based on One?
+#   importnext  a source with One and Two, whose Next paragraph use is One; a new document with One
+#               and Two without; Import Styles…; Edit Two: Next paragraph use held open
+#   nextgone    One, and Two with One as its Next paragraph use; One deleted; Edit Two: Next
+#               paragraph use held open, ⌘.
+#   ringfile    the file of moved with One's record saying that it is based on Tre, so that the three
+#               are based on each other in a ring; opened, the Paragraph Styles submenu held open,
+#               Edit/Delete Style (ST13-ringfile-list), Size ▸ 18 in Body Style's dialog, OK
+# Edit/Delete Style lists the styles 16 pixels apart from Body Style's at y 173.
+# Give variant names to run only those.
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+H=$HERE/harness
+OUT=${WRITETHEN_LAB:?}/docs/ST13
+m() { "$H/m" "$@"; }
+size() { m menu 293 9 320 "$1"; sleep 0.8; }
+shot() { m move 790 590; sleep 0.5; m shot "ST13-$name-$1" > /dev/null; }
+held() { m popup "$1" "$2" "ST13-$name-$3" > /dev/null; sleep 0.5; }
+OK='m key Return; sleep 1.5'
+CANCEL='m key alt+period; sleep 1.5'
+# pnew NAME Y [SIZE]: a new paragraph style based on the pop-up's item at Y (272: None).
+pnew() {
+  m submenu 200 9 240 123 410 123; sleep 1.5
+  m type "$1"; sleep 0.3
+  if [ "$2" != 272 ]; then m pick 383 272 383 "$2"; sleep 0.8; fi
+  if [ -n "${3:-}" ]; then size "$3"; fi
+  m key Return; sleep 1.5
+}
+edit() { m key shift+alt+e; sleep 2; m click 260 "$1"; sleep 0.5; m click 396 352; sleep 2; }
+CHAIN='pnew One 304; pnew Two 368; pnew Tre 384'
+importing() { OPENDOC_MENU="200 9 240 203" "$H/opendoc" "Macintosh HD:ST13 source"; sleep 2; }
+# after_one NAME: a new paragraph style based on none, with One next.
+after_one() {
+  m submenu 200 9 240 123 410 123; sleep 1.5
+  m type "$1"; sleep 0.3
+  m pick 383 251 383 363; sleep 0.8
+  m key Return; sleep 1.5
+}
+source_doc() {
+  m type Source; sleep 0.3
+  eval "$1"
+  "$H/savedoc" "ST13 source" "$OUT/source-$name.wn" > /dev/null
+  m close; sleep 1
+  m new
+}
+ring_file() {
+  local shared=${WRITETHEN_LAB:?}/shared/ST13
+  mkdir -p "$shared/.finf"
+  "${WRITETHEN_PYTHON:-python3}" -I - "$OUT/moved.wn" "$shared/ring" <<'P'
+import sys
+data = bytearray(open(sys.argv[1], "rb").read())
+def record(name):  # a style's record has its name at 0x24
+    at = data.index(bytes([len(name)]) + name) - 0x24
+    assert data.count(bytes([len(name)]) + name) == 1 and data[at + 0x1c:at + 0x1e] == b"\0\x24"
+    return at
+one, two, tre = record(b"One"), record(b"Two"), record(b"Tre")
+assert data[two + 2] == data[one + 3] and data[tre + 2] == data[two + 3]
+data[one + 2] = data[tre + 3]
+open(sys.argv[2], "wb").write(data)
+P
+  printf 'nX^2nX^n\001\000' > "$shared/.finf/ring"; head -c 22 /dev/zero >> "$shared/.finf/ring"
+  m close; "$H/opendoc" Unix:ST13:ring; sleep 2
+}
+ONLY=" $* "
+variant() {
+  local c; name=$1; shift
+  if [ "$ONLY" != "  " ] && [[ "$ONLY" != *" $name "* ]]; then return; fi
+  "$H/wn" stop > /dev/null; "$H/wn" start > /dev/null; m close
+  m new
+  export M_LOG=$OUT/$name.log; : > "$M_LOG"
+  for c in "$@"; do eval "$c"; sleep 0.5; done
+  unset M_LOG
+  shot after
+  "$H/savedoc" "ST13 $name" "$OUT/$name.wn" > /dev/null || echo "$name: not saved"
+  m key shift+alt+e; sleep 2; shot list
+  echo "$name done"
+}
+mkdir -p "$OUT"
+variant pops 'm type Alpha' "$CHAIN" 'edit 237' 'shot one' 'held 383 272 base' 'held 383 251 next' "$CANCEL" \
+  'edit 253' 'held 383 272 two' "$CANCEL"
+variant moved 'm type Alpha' "$CHAIN" 'edit 237' 'm pick 383 272 383 320' 'shot chosen' "$OK"
+variant tonone 'm type Alpha' "$CHAIN" 'edit 237' 'm pick 383 272 383 240' 'shot chosen' "$OK"
+variant otherbase 'm type Alpha' 'm key alt+a alt+b' 'pnew Zig 272 91' 'pnew Kid 384' 'pnew Zma 272 75' \
+  'edit 269' 'held 383 272 base' 'm pick 383 272 383 288' 'shot chosen' "$OK"
+variant nobase 'm type Alpha' 'pnew One 272' 'edit 253' 'shot one' 'held 383 272 base' \
+  'm pick 383 272 383 304' 'shot chosen' "$OK"
+variant chars "m type 'Alpha bravo charlie.'" 'm dclick 125 70; m key alt+b; sleep 0.5; size 91' \
+  'm submenu 200 9 240 139 410 139; sleep 1.5; m type Aye' "$OK" 'm dclick 190 70' \
+  'm submenu 200 9 240 139 410 139; sleep 1.5; m type Bee; m pick 347 251 347 283' "$OK" \
+  'edit 269' 'held 347 251 base' "$CANCEL" 'edit 285' 'held 347 251 second' 'm pick 347 251 347 219' \
+  'shot chosen' "$OK"
+variant importring 'source_doc "pnew One 272 91; pnew Two 384"' 'm type Alpha' 'pnew Two 272' 'pnew One 384 75' 'importing'
+variant importnext 'source_doc "pnew One 272 91; after_one Two"' 'm type Alpha' 'pnew One 272' 'pnew Two 272' \
+  'importing' 'edit 269' 'held 383 251 next' "$CANCEL"
+variant nextgone 'm type Alpha' 'pnew One 272' 'after_one Two' 'm key shift+alt+e; sleep 2' 'm click 260 253' \
+  'm click 324 352; sleep 1' 'edit 253' 'held 383 251 next' "$CANCEL"
+variant ringfile 'ring_file' 'shot open' 'm hold 200 9 ST13-ringfile-menu 240 123 > /dev/null' \
+  'm key shift+alt+e; sleep 2' 'shot list' 'm click 260 173; m click 396 352; sleep 2' 'size 91' "$OK"
+"$H/wn" stop > /dev/null

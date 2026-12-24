@@ -533,6 +533,15 @@ fn place_comes_back(s: &Session<&ScreenMetrics>, metrics: &ScreenMetrics) -> Res
     Ok(())
 }
 
+/// Whether each style is based on none or on one that can be its base: no rings.
+fn bases_are_there(s: &Session<&ScreenMetrics>) -> Result<(), String> {
+    let sheet = s.styles();
+    match sheet.numbers().find(|&n| sheet.get(n).is_some_and(|s| !sheet.can_base(n, s.based_on))) {
+        Some(n) => Err(format!("style {n} is based on {:?}", sheet.get(n).map(|s| s.based_on))),
+        None => Ok(()),
+    }
+}
+
 /// Whether the paragraphs of the tables' cells all name their style, as the file has it.
 fn cells_name_styles(s: &Session<&ScreenMetrics>) -> Result<(), String> {
     let doc = s.document();
@@ -661,6 +670,7 @@ fn main() {
                 session.check_kept();
                 let _ = session.window_view();
                 cells_name_styles(&session)?;
+                bases_are_there(&session)?;
                 if k % 10 == 9 {
                     let doc = session.document();
                     if doc.body.notes() != doc.footnotes.len() {

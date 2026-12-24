@@ -24,7 +24,7 @@ use crate::paginate::PageFrame;
 use crate::place::WindowPlace;
 use crate::print::Part;
 use crate::session::ViewKind;
-use crate::style::{self, Style, StyleKind, StyleSheet};
+use crate::style::{self, MOST_STYLES, Style, StyleKind, StyleSheet};
 use crate::unicode::{Chars, Recorded};
 use crate::units::Twips;
 
@@ -326,7 +326,7 @@ fn styles(
     let starts = table_entries(content)?;
     let defaults = StyleSheet::default();
     let mut sheet = Vec::new();
-    for (i, &at) in starts.iter().enumerate().skip(1) {
+    for (i, &at) in starts.iter().enumerate().skip(1).take(MOST_STYLES) {
         let flags = u32_at(content, 8 + 8 * i)?;
         // A deleted style leaves its number unused (ES1).
         if flags & UNUSED != 0 {
@@ -377,8 +377,10 @@ fn styles(
             flags,
         }));
     }
-    debug_assert!(count == 0 || sheet.len() + 1 == count);
-    Ok(StyleSheet(sheet))
+    debug_assert!(count == 0 || sheet.len() == (count - 1).min(MOST_STYLES));
+    let mut sheet = StyleSheet(sheet);
+    sheet.mend_bases();
+    Ok(sheet)
 }
 
 pub(crate) mod record {

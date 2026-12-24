@@ -276,6 +276,29 @@ fn styles() {
     assert_eq!(b.runs()[1].format.style, emphasis);
 }
 
+/// Styles based on each other in a ring keep their looks, one of them based on what a style that names
+/// none is based on.
+#[test]
+fn a_ring_of_styles() {
+    let doc = opened(
+        "{\\rtf1{\\fonttbl{\\f0 A;}}{\\stylesheet{\\s0\\fs24 Normal;}{\\s1\\sbasedon2\\fs36 one;}
+        {\\s2\\sbasedon3\\b two;}{\\s3\\sbasedon1\\i three;}{\\s4\\sbasedon4 four;}
+        {\\*\\cs5\\sbasedon6\\b five;}{\\*\\cs6\\sbasedon5\\i six;}}
+        \\pard\\plain\\s1 a\\par\\pard\\plain\\s4 b{\\cs5 c}{\\cs6 d}\\par}",
+    );
+    let sheet = &doc.styles;
+    let named = |name: &str| {
+        let n = sheet.numbers().find(|&n| sheet.get(n).is_some_and(|s| s.name == name)).expect(name);
+        (n, sheet.get(n).unwrap().based_on)
+    };
+    let [(one, a), (two, b), (three, c), (_, d)] = ["one", "two", "three", "four"].map(named);
+    assert_eq!([a, b, c, d], [two, three, style::BODY, style::BODY]);
+    let ((_, e), (six, f)) = (named("five"), named("six"));
+    assert_eq!([e, f], [six, 0]);
+    assert_eq!(sheet.paragraph_menu().len(), 9);
+    assert_eq!(one, doc.body.paragraphs[0].format.style);
+}
+
 /// LibreOffice leaves out what a style's base says, also in the text.
 #[test]
 fn styles_of_libre_office() {

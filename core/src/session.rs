@@ -2097,8 +2097,16 @@ impl<M: Metrics> Session<M> {
     /// selected paragraph (ST1, ST2), a character style to the selection (CS1). An edited style
     /// changes the text in it (see `edit_style`).
     fn make_style(&mut self) {
+        // A shell may have changed the styles under the open dialog. A base that has gone is none:
+        // its number may be the new style's own.
+        if self.style_dialog.as_ref().is_some_and(|d| !self.offers_base(d, d.based_on)) {
+            self.choose_base(0);
+        }
         let Some(dialog) = self.style_dialog.take() else { return };
         if let Some(number) = dialog.editing {
+            if self.rest.styles.get(number).is_none() {
+                return;
+            }
             self.begin_styles("Edit Style");
             let old = self.rest.styles.clone();
             let base = self.rest.styles.get(dialog.based_on).map_or(0, |b| b.char_defines);
@@ -2223,6 +2231,16 @@ impl<M: Metrics> Session<M> {
         Ok(())
     }
 
+    /// Whether a style dialog's Base this style on has style `base`, or None (0): the styles of its
+    /// kind, but for the edited one and those based on it (ST13 pops).
+    fn offers_base(&self, dialog: &StyleDialog, base: u8) -> bool {
+        let sheet = &self.rest.styles;
+        match dialog.editing {
+            Some(number) => sheet.can_base(number, base),
+            None => base == 0 || sheet.get(base).is_some_and(|b| b.kind == dialog.kind),
+        }
+    }
+
     /// Base this style on in a new style's dialog: with a base, the Affects boxes appear,
     /// checked for what the definition so far has otherwise than the base, and the definition
     /// stays (ST5 pheader: a left-aligned paragraph's style based on Header Style had
@@ -2230,6 +2248,9 @@ impl<M: Metrics> Session<M> {
     /// Size ▸ 18 then changed nothing; cbase: a plain 12-point word's style based on a bold
     /// 18-point one had Size and Style checked). None takes the boxes away.
     pub fn choose_base(&mut self, base: u8) {
+        if self.style_dialog.as_ref().is_none_or(|d| !self.offers_base(d, base)) {
+            return;
+        }
         let base_style = self.rest.styles.get(base).cloned();
         let Some(d) = self.style_dialog.as_mut() else { return };
         d.based_on = base;
@@ -2477,23 +2498,10 @@ impl<M: Metrics> Session<M> {
         // WriteNow leaves unused numbers after the others: five after editing Body Style (with
         // its four based on it), two after Header Style (based on Body Style) (ES1, ES2: six
         // edits). Taken here as one for the style, its bases and the styles based on it.
-        let mut bases = 0;
-        let mut base = old.get(number).map_or(0, |s| s.based_on);
-        while base != 0 && bases < 8 {
-            bases += 1;
-            base = old.get(base).map_or(0, |s| s.based_on);
-        }
-        let descends = |mut n: u8| {
-            for _ in 0..8 {
-                n = old.get(n).map_or(0, |s| s.based_on);
-                if n == number {
-                    return true;
-                }
-            }
-            false
-        };
-        let family: Vec<u8> = old.numbers().filter(|&n| n == number || descends(n)).collect();
-        let below = family.len() - 1;
+        let bases = old.bases(number).len();
+        let family: Vec<u8> =
+            old.numbers().filter(|&n| n == number || old.bases(n).contains(&number)).collect();
+        let below = family.len().saturating_sub(1);
         // Two after a character style based on none (ST4 addchar, ST7 edit).
         let character = usize::from(old.get(number).is_some_and(|s| s.kind == StyleKind::Character));
         self.rest.styles.reserve(1 + bases + below + character);
@@ -2510,18 +2518,14 @@ impl<M: Metrics> Session<M> {
         s.chars = CharFormat { style: 0, ..chars };
         s.refresh_tail();
         s.para = para.map(|p| ParaFormat { style: 0, ..p });
+        // Each style once, whatever the sheet holds.
+        let mut left: Vec<u8> = old.numbers().filter(|&n| n != number).collect();
         let mut changed = vec![number];
         while let Some(base) = changed.pop() {
             let (Some(was), Some(now)) = (old.get(base).cloned(), self.rest.styles.get(base).cloned()) else {
                 continue;
             };
-            let children: Vec<u8> = self
-                .rest
-                .styles
-                .numbers()
-                .filter(|&n| self.rest.styles.get(n).is_some_and(|s| s.based_on == base))
-                .collect();
-            for n in children {
+            for n in left.extract_if(.., |&mut n| old.get(n).is_some_and(|s| s.based_on == base)) {
                 if let Some(child) = self.rest.styles.get_mut(n) {
                     child.name_last = false;
                     child.chars = follow_chars(&child.chars, &was.chars, &now.chars);
@@ -2594,11 +2598,16 @@ impl<M: Metrics> Session<M> {
             }
         }
         added.reverse();
+        // The new styles' numbers: after the last, and then the unused ones. A style for which there
+        // is no number is left out.
+        let len = self.rest.styles.0.len();
+        let unused = (1..=len).filter(|n| self.rest.styles.0[n - 1].is_none());
+        let numbers: Vec<usize> = (len + 1..=style::MOST_STYLES).chain(unused).take(added.len()).collect();
+        added.truncate(numbers.len());
         // Numbers in the source become numbers here: by name.
-        let first = self.rest.styles.0.len() as u8 + 1;
         let number_of = |n: u8, sheet: &StyleSheet| -> u8 {
             if let Some(i) = added.iter().position(|(m, _)| *m == n) {
-                return first + i as u8;
+                return numbers[i] as u8;
             }
             source.get(n).and_then(|s| named(sheet, s)).unwrap_or(0)
         };
@@ -2611,8 +2620,12 @@ impl<M: Metrics> Session<M> {
                 s
             })
             .collect();
-        self.rest.styles.0.extend(mapped.into_iter().map(Some));
-        self.rest.styles.0.extend(std::iter::repeat_n(None, merged));
+        let sheet = &mut self.rest.styles.0;
+        for (n, s) in numbers.iter().zip(mapped) {
+            sheet.resize(sheet.len().max(*n), None);
+            sheet[n - 1] = Some(s);
+        }
+        sheet.resize((sheet.len() + merged).min(style::MOST_STYLES).max(sheet.len()), None);
         self.follow_styles(&old, &[]);
         self.finish();
     }
@@ -6891,6 +6904,116 @@ mod tests {
         for p in &s.document().body.paragraphs {
             assert!(p.runs().iter().all(|r| r.format.style != made), "{p:?}");
         }
+    }
+
+    /// A new style whose base has gone when its dialog's OK comes, by whatever a shell let through, is
+    /// based on none: not on itself, whose number that is by then. After that a change of the style
+    /// went round for ever.
+    #[test]
+    fn a_base_that_has_gone() {
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text("alpha bravo");
+        s.key("alt+a").unwrap();
+        let named = |s: &mut Session<_>, name: &str, base: u8| {
+            s.new_character_style();
+            s.name_style(name);
+            s.choose_base(base);
+        };
+        named(&mut s, "One", 0);
+        s.key("Return").unwrap();
+        let one = s.typing_format().style;
+        named(&mut s, "Two", one);
+        assert_eq!(s.style_dialog.as_ref().map(|d| d.based_on), Some(one));
+        // A base that the pop-up does not have.
+        s.choose_base(style::BODY);
+        s.choose_base(99);
+        assert_eq!(s.style_dialog.as_ref().map(|d| d.based_on), Some(one));
+        s.edit_delete_style();
+        s.select_listed_style(one);
+        s.delete_listed_style();
+        s.key("Return").unwrap();
+        let two = s.styles().get(one).unwrap();
+        assert_eq!((two.name.as_str(), two.based_on), ("Two", 0));
+        s.open_style(one);
+        s.style(StyleCommand::Bold);
+        s.key("Return").unwrap();
+        assert!(s.typing_format().bold);
+        // And one that goes while it is edited stays away.
+        s.open_style(one);
+        s.edit_delete_style();
+        s.select_listed_style(one);
+        s.delete_listed_style();
+        s.key("Return").unwrap();
+        assert!(s.styles().get(one).is_none() && s.style_dialog.is_none());
+    }
+
+    /// Whatever the style sheet holds, all that can be done with styles ends. (The readers break a ring,
+    /// so no document that is opened has one.)
+    #[test]
+    fn a_ring_of_styles_ends() {
+        let mut doc = Document::from_text("Alpha\rBravo\rCharlie", false);
+        for based_on in [9, 10, 8, 11, 9, 99] {
+            let style = Style::paragraph("Made", &CharFormat::default(), &ParaFormat::default());
+            doc.styles.add(Style { based_on, next: 8, ..style });
+        }
+        doc.styles.get_mut(style::BODY).unwrap().based_on = style::HEADER;
+        for number in 1..=13 {
+            let mut s = Session::open(doc.clone(), ScreenMetrics::default());
+            s.key("alt+a").unwrap();
+            s.apply_paragraph_style(number);
+            s.open_style(number);
+            s.style(StyleCommand::Bold);
+            s.size(24);
+            s.key("Return").unwrap();
+            s.size(18);
+            s.add_to_style();
+            s.key("alt+c").unwrap();
+            s.key("alt+v").unwrap();
+            assert!(s.paragraph_styles_menu().len() <= 11);
+            let written = crate::wn_write::write(&s.document(), &ScreenMetrics::default());
+            let read = crate::wn::read(&written).unwrap();
+            assert_eq!(read.styles.paragraph_menu().len(), 11);
+            crate::rtf::to_rtf(&s.document(), &ScreenMetrics::default());
+            let mut other = Session::new(ScreenMetrics::default());
+            other.import_styles(&doc.styles);
+            other.insert_document(doc.clone());
+            s.edit_delete_style();
+            s.select_listed_style(number);
+            s.delete_listed_style();
+            s.cancel_style_list();
+            s.key("alt+z").unwrap();
+        }
+    }
+
+    /// Two documents with more styles together than there are numbers: Import Styles… takes what has room.
+    #[test]
+    fn more_styles_than_numbers() {
+        let sheet = |stem: &str, n: u8| {
+            let mut sheet = StyleSheet::default();
+            for i in 0..n {
+                let style = Style::paragraph(
+                    &format!("{stem} {i:03}"),
+                    &CharFormat::default(),
+                    &ParaFormat::default(),
+                );
+                sheet.add(Style {
+                    based_on: if i == 0 { 0 } else { sheet.numbers().last().unwrap() },
+                    ..style
+                });
+            }
+            sheet
+        };
+        let mut doc = Document::from_text("Alpha", false);
+        doc.styles = sheet("Here", 200);
+        doc.styles.0[7] = None;
+        doc.styles.mend_bases();
+        let mut s = Session::open(doc, ScreenMetrics::default());
+        s.import_styles(&sheet("There", 100));
+        let sheet = s.styles();
+        assert_eq!((sheet.0.len(), sheet.numbers().count()), (style::MOST_STYLES, style::MOST_STYLES));
+        let there = sheet.0.iter().flatten().filter(|s| s.name.starts_with("There")).count();
+        assert_eq!(there, style::MOST_STYLES - 7 - 199);
+        assert_eq!(sheet.paragraph_menu().len(), style::MOST_STYLES - 2);
     }
 
     /// Each letter keeps its own format, also the first of a stretch.
