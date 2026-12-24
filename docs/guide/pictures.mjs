@@ -12,6 +12,7 @@ const chosen = (name) => !wanted.length || wanted.includes(name);
 /** A picture `NAME.png`: `body` gets the page as it should be, and says which part of the window to take. */
 function picture(name, size, body) {
   pageTest(name, async (tab) => {
+    await scroll(tab, 85); // The text begins near the top in such a low window.
     const clip = await body(tab);
     // The insertion point blinks: it shows in every picture, or in none.
     await tab.page.evaluate(() => document.fonts.ready);

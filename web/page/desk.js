@@ -12,6 +12,8 @@ const KEPT = "writethen.zoom";
 export const ZOOMS = [50, 75, 100, 125, 150, 200, 300, 400];
 const [LEAST, FIT_LEAST, MOST] = [50, 25, 400];
 const within = (n, least, most) => Math.min(Math.max(n, least), most);
+/** How far down its first page WriteNow's window opens at most, just above the text (spec/screen.md). */
+const OPENS = 85;
 
 /** `desk` scrolls, `space` in it is as large as all there is, `session` gives the session. */
 export function buildDesk(desk, space, session) {
@@ -22,6 +24,7 @@ export function buildDesk(desk, space, session) {
   let zoom = 1;
   let chosen = 100; // or "fit", as it is kept
   try { chosen = known(JSON.parse(kept(KEPT))) ?? chosen; } catch { /* as large as on paper */ }
+  let isOpening = true; // until the document has been shown from the top of its page, or was scrolled away from there
 
   const height = () => desk.clientHeight / zoom;
   const windowIs = (height) => session().call("set_window_height", Math.max(height, 0));
@@ -67,6 +70,19 @@ export function buildDesk(desk, space, session) {
     document.documentElement.style.setProperty("--paper", `${Math.round(width * (chosen === "fit" ? 1 : Math.max(zoom, 1)))}px`);
     return margin !== before[0] || zoom !== before[1];
   }
+  /** In Modern a document that opens at the start of its first page shows that from its top, with the grey, unless
+      the insertion point would be out of the window then. */
+  function showTop() {
+    if (scrolled > OPENS) isOpening = false;
+    if (!isOpening || !margin) return;
+    const at = view.caret ?? view.highlight.at(-1);
+    const end = at ? at.y + at.height : 0;
+    if (end > height() - margin / zoom && end <= scrolled + height()) return;
+    isOpening = false;
+    if (!scrolled) return;
+    session().call("set_scroll", 0);
+    read();
+  }
   const fromScreen = (x, y) => {
     const { left, top } = space.getBoundingClientRect();
     return [(x - left) / zoom, (y - top - margin) / zoom];
@@ -106,8 +122,10 @@ export function buildDesk(desk, space, session) {
     show() {
       const before = scrolled;
       read();
-      if (lay()) read();
-      else if (scrolled === before) return view;
+      const moved = lay();
+      if (moved) read();
+      showTop();
+      if (!moved && scrolled === before) return view;
       const to = down(scrolled);
       desk.scrollTop = to;
       // The core's end is further, by as much as is between two pages.
@@ -116,6 +134,7 @@ export function buildDesk(desk, space, session) {
     /** Another document has come: from its start, unless the core says otherwise. */
     reset() {
       desk.scrollTop = scrolled = 0;
+      isOpening = true;
       windowIs(height() - margin / zoom);
     },
     /** A place on the screen as one in the view, and the other way round. */

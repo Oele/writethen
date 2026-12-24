@@ -45,6 +45,8 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     /// What was chosen for the pages' size (Zoom.swift).
     private(set) var zoom = Kept.zoom
     private var hand = HandZoom()
+    /// Until a document that has come is shown from the top of its page, or was scrolled away from there.
+    private var isOpening = false
     private var pictures: [Int: DrawnPicture] = [:]
     /// The general pasteboard's count when this document last knew what was on it.
     private static var pasteboard: (count: Int, owner: ObjectIdentifier?) = (-1, nil)
@@ -140,7 +142,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     /// Another document in the same window, after Revert to Saved.
     func show(_ session: Session) {
         self.session = session
-        (pictures, told) = ([:], 0)
+        (pictures, told, isOpening) = ([:], 0, true)
         refresh()
     }
 
@@ -168,9 +170,13 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     private func refresh() {
         (shown, format, dimmedNow) = (read(), session.format, nil)
         // The core scrolls to follow the insertion point.
-        let place = abs(shown.scroll - told) > 0.5 ? shown.scroll : nil
+        var place = abs(shown.scroll - told) > 0.5 ? shown.scroll : nil
         // Other pages may be as wide as the window otherwise, and then it shows more or less of them.
         if page.fit() { shown = read() }
+        if opensAtTop() {
+            session.setWindow(top: 0, height: toldHeight)
+            (shown, place) = (read(), 0)
+        }
         page.tellReader()
         if let place {
             told = place
@@ -205,6 +211,17 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         session.setWindow(height: height)
         defer { session.setWindow(height: toldHeight) }
         return session.view
+    }
+
+    /// WriteNow's window opens 85 points down the first page at most, just above the text (spec/screen.md). In Modern
+    /// it shows that page from its top, with the grey, unless the insertion point would be out of the window then.
+    private func opensAtTop() -> Bool {
+        if shown.scroll > 85 { isOpening = false }
+        guard isOpening, page.margin > 0 else { return false }
+        let end = (shown.caret ?? shown.highlight.last)?.bottom ?? 0
+        if end > toldHeight, end <= shown.scroll + height { return false }
+        isOpening = false
+        return shown.scroll > 0
     }
 
     /// Where the window is when the core has it at `place` on the paper. At the start the grey shows too.
@@ -263,6 +280,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     @objc private func resized() {
         let place = page.onPaper(NSPoint(x: 0, y: top)).y
         if page.fit() { scroll(to: down(to: place)) }
+        if opensAtTop() { scroll(to: 0) }
         look()
         showRuler()
     }
@@ -356,6 +374,11 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     /// The window of a file opens where it was the last time, and as large (WriteNow's Save Window Locations).
     /// Any other opens a little below the last one, as AppKit has it.
     func putWhereItWas() {
+        // How much there is room for is known when the window is as large as it was.
+        defer {
+            isOpening = true
+            resized()
+        }
         guard let window, let place = file.flatMap(Kept.place) else { return }
         shouldCascadeWindows = false
         window.setFrame(from: place)

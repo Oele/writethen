@@ -78,6 +78,7 @@ pageTest("a page is the same in both, but for the selection, which Classic inver
   await tab.type("Alpha beta gamma. ");
   await tab.press("⌘b");
   await tab.type("Bold, and long enough for a second line on a page as wide as this one is, whatever the letters.\nDelta");
+  await tab.scrollTo(85); // Where Classic's window is.
   const modern = await paper(tab);
   await choose(tab, "Classic");
   // Not all of it at once: where that fails, Node would need gigabytes to say how.

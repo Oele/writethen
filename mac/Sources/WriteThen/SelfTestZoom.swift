@@ -104,6 +104,66 @@ extension SelfTest {
         expect(Kept.zoom == .percent(100), "and back")
     }
 
+    /// In Modern a document opens at the top of its page, where WriteNow's window is just above the text.
+    func opening() throws {
+        let look = Look.isClassic
+        Look.isClassic = false
+        defer { Look.isClassic = look }
+        /// A new document, or one from a file, in a window that is as high as asked for: its text must fit in there.
+        func opened(_ file: URL? = nil, height: Double = 640) throws -> (Document, DocumentWindowController) {
+            let document = try file.map { try Document(contentsOf: $0, ofType: Document.writeNow) } ?? Document()
+            document.makeWindowControllers()
+            document.showWindows()
+            let controller = document.windowControllers[0] as! DocumentWindowController
+            controller.window?.setContentSize(NSSize(width: 660, height: height))
+            wait()
+            return (document, controller)
+        }
+        /// Whether the insertion point is in the window.
+        let isSeen = { (controller: DocumentWindowController) -> Bool in
+            guard let caret = controller.shown.caret, let clip = controller.page.enclosingScrollView?.contentView else { return false }
+            return clip.bounds.insetBy(dx: -1, dy: -1).contains(controller.page.inView(caret))
+        }
+        let (new, controller) = try opened()
+        defer { new.close() }
+        expect(controller.top == 0 && isSeen(controller), "a new document at the top of its page: \(controller.top)")
+        expect(!new.isDocumentEdited && !new.session.changed, "which is no change")
+        picture(controller, "5-opened")
+
+        controller.act { $0.type((1...60).map { "Line \($0)" }.joined(separator: "\r")) }
+        goToStart(controller)
+        for (scroll, top) in [(85.0, 0.0), (300, 320)] {
+            controller.scroll(to: scroll + controller.page.margin)
+            let file = folder.appendingPathComponent("scrolled \(Int(scroll)).wn")
+            try new.data(ofType: Document.writeNow).write(to: file)
+            let (again, other) = try opened(file)
+            expect(other.top == top, "a file scrolled by \(scroll) opens at \(other.top)")
+            again.close()
+        }
+
+        // Where the insertion point would be out of the window it goes first, until there is room.
+        Kept.zoom = .percent(300)
+        let file = folder.appendingPathComponent("scrolled 85.wn")
+        let (kept, first) = try opened(file, height: 300)
+        first.keepPlace()
+        kept.close()
+        let (large, low) = try opened(file, height: 300)
+        defer { large.close() }
+        expect(low.top > 85 && isSeen(low), "at 300 % in a low window: \(low.top)")
+        low.window?.setContentSize(NSSize(width: 660, height: 640))
+        wait()
+        expect(low.top == 0 && isSeen(low), "and in a higher one: \(low.top)")
+        Kept.zoom = .percent(100)
+
+        Look.isClassic = true
+        let (old, classic) = try opened()
+        defer { old.close() }
+        expect(classic.top == 85, "in Classic as in WriteNow: \(classic.top)")
+        Look.isClassic = false
+        wait()
+        expect(classic.top == 0, "and at the top when it becomes Modern: \(classic.top)")
+    }
+
     /// The insertion point goes to the start of the text, from anywhere.
     private func goToStart(_ controller: DocumentWindowController) {
         controller.act {

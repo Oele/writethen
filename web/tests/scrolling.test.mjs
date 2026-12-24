@@ -148,9 +148,9 @@ for (const [look, above, below] of [["Modern", 20, 20], ["Classic", 0, 10]]) {
   pageTest(`above the first page and below the last, ${look}`, async (tab) => {
     await tab.page.evaluate((classic) => localStorage.setItem("writethen.preferences", JSON.stringify({ classic })), look === "Classic");
     await tab.reload();
-    // On a low window a new document opens with its first line near the top.
-    assert.equal(await tab.scrolled(), 85);
-    assert.equal((await grey(tab))[0], -85);
+    // On a low window a new document opens with its first line near the top in Classic, as in WriteNow.
+    const opens = look === "Modern" ? [0, above] : [85, -85];
+    assert.deepEqual([await tab.scrolled(), (await grey(tab))[0]], opens);
     await tab.press("⇧⌘b", "⇧⌘b", "Home");
     await becomes("Home", () => tab.scrolled(), 0);
     assert.equal((await grey(tab))[0], above);
@@ -186,6 +186,61 @@ for (const [look, above, below] of [["Modern", 20, 20], ["Classic", 0, 10]]) {
     assert.ok((await tab.scrolled()) > 0, "further than the window is high");
   }, { height: 600 });
 }
+
+pageTest("a document opens at the top of its page in Modern, where WriteNow's window is just above the text", async (tab) => {
+  /** The grey above, how far the core's window is scrolled, and whether the insertion point is in the window. */
+  const opened = async () => {
+    const isSeen = await tab.page.evaluate(() => {
+      const { view: { caret }, pages } = window.writethen;
+      const { top } = document.getElementById("desk").getBoundingClientRect();
+      const [from, to] = [caret.y, caret.y + caret.height].map((y) => pages.toScreen(0, y)[1]);
+      return from >= top && to <= top + document.getElementById("desk").clientHeight;
+    });
+    return [(await grey(tab))[0], await tab.scrolled(), isSeen];
+  };
+  const appearance = (classic) => tab.page.evaluate((classic) => localStorage.setItem("writethen.preferences", JSON.stringify({ classic })), classic);
+  /** The document as a file of this name, with the window scrolled so far. */
+  const file = async (scroll) => Buffer.from(await tab.page.evaluate((scroll) => {
+    const { session } = window.writethen;
+    session.call("set_scroll", scroll);
+    return [...session.save()];
+  }, scroll));
+  const open = async (name, content) => {
+    await tab.choose("#file", `${name}.wn`, content);
+    await becomes("the file", () => tab.title(), `${name}.wn – WriteThen`);
+  };
+  assert.deepEqual(await opened(), [20, 0, true], "a new one");
+  assert.equal(await tab.page.evaluate(() => window.writethen.session.call("changed")), 0, "which is no change");
+
+  await tab.fill("Alpha\n".repeat(60));
+  await tab.press("⌘a", "ArrowLeft");
+  const files = [await file(85), await file(300)];
+  await tab.press("⌘a", "ArrowRight");
+  files.push(await file(85));
+  await tab.page.evaluate(() => { window.writethen.act((s) => s.call("saved")); });
+  await open("Start", files[0]);
+  assert.deepEqual(await opened(), [20, 0, true], "one from WriteNow, with the insertion point at its start");
+  await open("Elsewhere", files[1]);
+  assert.deepEqual((await opened()).slice(1), [300, false], "one that was scrolled stays where it was");
+  await open("End", files[2]);
+  assert.deepEqual(await opened(), [20, 0, false], "nothing is lost of an insertion point out of the window");
+
+  // Where the insertion point would be out of the window it goes first, until there is room.
+  await tab.page.setViewportSize({ width: 1366, height: 200 });
+  await open("Low", files[0]);
+  assert.deepEqual((await opened()).slice(1), [85, true], "in a low window");
+  await tab.page.setViewportSize({ width: 1366, height: 633 });
+  await becomes("and a higher one", opened, [20, 0, true]);
+
+  await appearance(true);
+  await tab.reload();
+  assert.deepEqual(await opened(), [-85, 85, true], "Classic");
+  await appearance(false);
+  await tab.menu("File", "WriteThen Preferences…");
+  await tab.field("Appearance").selectOption({ label: "Modern" });
+  await tab.answer("OK");
+  await becomes("Modern again", opened, [20, 0, true]);
+}, { width: 1366, height: 633 });
 
 pageTest("a high window has the first page under the grey, whichever appearance is chosen then", async (tab) => {
   await tab.fill("Alpha\nBravo");

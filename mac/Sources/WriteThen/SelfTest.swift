@@ -252,6 +252,7 @@ final class SelfTest {
         try newYork()
         try fractionalWidths()
         try zoom()
+        try opening()
         try heldDrag()
         try merging()
         try recovering()
