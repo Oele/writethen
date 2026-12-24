@@ -41,6 +41,7 @@ let toldChanged = false; // whether the program round the page knows of changes 
 let view;
 let format;
 let caretOn = true;
+let landing = null; // where a picture that is being dragged would go
 const pages = buildDesk(desk, space, () => session);
 /** Whoever asks the computer for less motion has an insertion point that does not blink. */
 const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -114,7 +115,8 @@ function draw() {
   if (over) return;
   const pictures = session.call("graphics_hidden", 1) ? null : (id) => session.picture(id);
   const focused = caretOn && document.activeElement === keys;
-  drawView(canvas, view, pages.shown, focused, pictures);
+  if (landing) drawView(canvas, { ...view, caret: landing }, pages.shown, true, pictures);
+  else drawView(canvas, view, pages.shown, focused, pictures);
 }
 
 /** Runs one of the core's commands and shows the result. */
@@ -611,14 +613,41 @@ async function bringBack(copy, trying) {
 // A file dropped on the window: a picture goes in the text, another file opens.
 // WebKitGTK shows a page the files' addresses only, and says nothing of which files they are.
 const holdsFiles = (e) => e.dataTransfer.types.includes("Files") || (!!host && e.dataTransfer.types.includes("text/uri-list"));
-window.addEventListener("dragover", (e) => holdsFiles(e) && e.preventDefault());
+const isPicture = (file) => file.type.startsWith("image/");
+/** Whether there may be a picture among them: not every browser tells before they are dropped. */
+function holdsPicture(e) {
+  const files = [...e.dataTransfer.items].filter((item) => item.kind === "file");
+  return !files.length || files.some(isPicture);
+}
+/** Shows where in the text a picture that is dragged there goes. */
+function showLanding(at) {
+  if (JSON.stringify(at) === JSON.stringify(landing)) return;
+  landing = at;
+  draw();
+}
+const isOnDesk = (e) => desk.contains(e.target) && !$("dialog").open && $("styles").hidden; // As for a click.
+window.addEventListener("dragover", (e) => {
+  const holds = holdsFiles(e);
+  if (holds) e.preventDefault();
+  showLanding(holds && isOnDesk(e) && holdsPicture(e) ? session.json("insertion_json", ...place(e)) : null);
+});
+// It leaves the window, or the drag was given up.
+window.addEventListener("dragleave", (e) => e.relatedTarget || showLanding(null));
 window.addEventListener("drop", async (e) => {
+  showLanding(null);
   if (!holdsFiles(e)) return;
   e.preventDefault();
   if ($("dialog").open) return;
+  let at = isOnDesk(e) && place(e);
   for (const dropped of host ? await host.dropped(e.dataTransfer.files) : [...e.dataTransfer.files].slice(0, 1)) {
-    if (dropped.type.startsWith("image/")) await insertFile(dropped);
-    else await (host ? inWindow(dropped) : open(dropped));
+    if (!isPicture(dropped)) {
+      await (host ? inWindow(dropped) : open(dropped));
+      continue;
+    }
+    // The next one goes behind it.
+    if (at) session.call("drop_at", ...at);
+    at = null;
+    await insertFile(dropped);
   }
 });
 // A file that the computer opens with WriteThen, where it is installed as an application.
@@ -1049,7 +1078,7 @@ recovery = buildRecovery({
 resized.observe(desk);
 refresh();
 focusText();
-window.writethen = { get session() { return session; }, get view() { return view; }, act, clipboard, pages };
+window.writethen = { get session() { return session; }, get view() { return view; }, get landing() { return landing; }, act, clipboard, pages };
 const asked = await host?.opened();
 if (asked?.back) await recovery.bring(asked.back);
 // A window that was opened for a file is of no use without it.

@@ -165,6 +165,7 @@ The commands for styles are under Styles.
 | Inserting a QuickDraw picture (PICT) | yes | yes | yes | yes | |
 | Inserting a picture of today (PNG, JPEG and others) | yes | yes | yes | yes | |
 | Everything in a QuickDraw picture drawn | part | part | part | part | Its text too, in today's fonts, and QuickTime's JPEG images. For other QuickTime images the words show that the picture has in their stead. |
+| Dragging a picture from another program to its place in the text | no | yes | yes | yes | The place shows meanwhile. A document that is dragged onto the window opens. Mac: nothing can be dragged onto its window. |
 | Pasting a picture from another program | yes | yes | yes | yes | |
 | Copying a picture to another program | yes | yes | yes | part | A picture copied alone is a PNG file too, as sharp as it is; among text it is in the RTF, as PNG and as a QuickDraw picture, and on the Mac in RTFD, which TextEdit takes. Web: among text as far as the browser passes RTF on. |
 | Choosing a picture and scaling it by its corner | yes | yes | yes | yes | |

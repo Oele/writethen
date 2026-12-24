@@ -562,6 +562,13 @@ pub enum StyleCommand {
     Color(Rgb),
 }
 
+/// Where the text of a table's cell begins in the story that the table stands in, above its paragraph `p`.
+fn cell_corner(table: &crate::document::Table, c: usize, layout: &Layout, p: usize) -> (f64, f64) {
+    let r = table.cells[c].rect;
+    let (left, top) = (table.left(layout.width), layout.tops[p] - table.height());
+    (left + f64::from(r.left) + crate::table::INSET, top + f64::from(r.top) + crate::table::INSET)
+}
+
 impl<M: Metrics> Session<M> {
     /// A new, empty document.
     pub fn new(metrics: M) -> Session<M> {
@@ -4794,8 +4801,7 @@ impl<M: Metrics> Session<M> {
             return;
         }
         let cell = &table.cells[c];
-        let x = left + f64::from(cell.rect.left) + crate::table::INSET;
-        let y = top + f64::from(cell.rect.top) + crate::table::INSET;
+        let (x, y) = cell_corner(table, c, layout, p);
         let text = crate::table::cell_layout(cell, &self.metrics, self.numbers_at(self.target));
         let mut inner = crate::view::view(&cell.story, &text, &self.selection);
         if self.takes_mark() {
@@ -5872,37 +5878,71 @@ impl<M: Metrics> Session<M> {
         if self.view_kind == ViewKind::HeaderFooter && self.toggle_pages(x, y) {
             return;
         }
-        if self.view_kind != ViewKind::Document {
-            if let Some((part, y)) = self.stories_at(y) {
-                self.click_in(part.home(), x, y, count);
-            }
-            return;
-        }
-        let view = self.pages();
-        // Between the header band and the text a click puts the insertion point at the start of the
-        // page's text, wherever it was across (C1, C1b: on the first page; other pages are assumed to
-        // be alike), and a double click selects the first word (ST8 editnew).
-        if let Some(grid) = view.above_text(y) {
-            return self.click_text(0.0, grid, count);
-        }
-        let (x, y) = view.to_column(x, y);
-        self.click_in(Home::Body, x, y, count);
+        self.click_at(x, y, count);
     }
 
-    /// A click at a point of a story, from its text's left edge and top: in a table's cell it goes to
-    /// the cell's text, elsewhere to the story's own.
-    fn click_in(&mut self, home: Home, x: f64, y: f64, count: u8) {
-        match self.cell_at(home, x, y) {
-            Some((p, c, x, y)) => {
-                self.retarget(Part::Cell(home, p, c));
-                self.choose_cell();
-                self.click_text(x, y, count);
-            }
-            None => {
-                self.retarget(home.into());
-                self.click_text(x, y, count);
-            }
+    fn click_at(&mut self, x: f64, y: f64, count: u8) {
+        let Some((part, x, y)) = self.text_at(x, y) else { return };
+        self.retarget(part);
+        if matches!(part, Part::Cell(..)) {
+            self.choose_cell();
         }
+        self.click_text(x, y, count);
+    }
+
+    /// The text at a point of the view, a cell's or a story's own, and where in it that is, from its left
+    /// edge and its top; none on a header, footer or footnote of the pages.
+    fn text_at(&self, x: f64, y: f64) -> Option<(Part, f64, f64)> {
+        let (home, x, y) = if self.view_kind == ViewKind::Document {
+            let view = self.pages();
+            if view.beside_text(x, y, &self.paper).is_some() {
+                return None;
+            }
+            // Between the header band and the text a click puts the insertion point at the start of the
+            // page's text, wherever it was across (C1, C1b: on the first page; other pages are assumed to
+            // be alike), and a double click selects the first word (ST8 editnew).
+            if let Some(grid) = view.above_text(y) {
+                return Some((Part::Body, 0.0, grid));
+            }
+            let (x, y) = view.to_column(x, y);
+            (Home::Body, x, y)
+        } else {
+            let (part, y) = self.stories_at(y)?;
+            (part.home(), x, y)
+        };
+        Some(match self.cell_at(home, x, y) {
+            Some((p, c, x, y)) => (Part::Cell(home, p, c), x, y),
+            None => (home.into(), x, y),
+        })
+    }
+
+    /// Where what is dragged over the text would go into it: the insertion point that a click there gives, as
+    /// [`Self::view`] places it. Nothing changes.
+    pub fn insertion_at(&self, x: f64, y: f64) -> Option<crate::view::Rect> {
+        let (part, x, y) = self.text_at(x, y)?;
+        let layout = self.layout_of(part);
+        let (selection, ..) = navigate::click(self.story_of(part), &layout, x, y, 1);
+        let mut caret = crate::view::caret(&layout, selection.active);
+        if let Part::Cell(home, p, c) = part {
+            let story = self.now(home);
+            let table = story.paragraphs[p].table_before.as_deref().expect("a table");
+            let (left, top) = cell_corner(table, c, &self.layout_of(home.into()), p);
+            (caret.x, caret.y) = (caret.x + left, caret.y + top);
+        }
+        let (right, top) = if self.view_kind == ViewKind::Document {
+            self.pages().place(caret.y)
+        } else {
+            let (parts, stack) = self.stack();
+            (0.0, caret.y + stack.tops[parts.iter().position(|shown| shown.home() == part.home())?])
+        };
+        Some(crate::view::Rect { x: caret.x + right, y: top, ..caret })
+    }
+
+    /// The insertion point goes to where [`Self::insertion_at`] says, for what is let go there. Unlike a click
+    /// this takes no hold of a chosen picture, and changes no check box.
+    pub fn drop_at(&mut self, x: f64, y: f64) {
+        self.low = false;
+        self.click_at(x, y, 1);
     }
 
     /// The table cell at a point of a story (in the main text's column as `PageView::to_column` gives

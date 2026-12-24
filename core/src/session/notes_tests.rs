@@ -533,3 +533,63 @@ fn replacing_keeps_notes() {
     s.replace_all();
     assert_eq!((s.story.text().as_str(), s.rest.headers.len()), ("x\u{e001} x", 2));
 }
+
+/// A picture dragged over the text shows its place where a click there puts the insertion point, on every page, in
+/// a cell and in every view, and nothing changes before it is let go.
+#[test]
+fn what_is_dragged_shows_its_place() {
+    let made = |kind| {
+        let mut s = Session::new(Tens);
+        s.type_text("Alpha bravo\rcharlie");
+        s.insert_footnote();
+        s.type_text("A note");
+        s.show(ViewKind::Document);
+        s.insert_header_footer(false);
+        s.type_text("Head");
+        s.show(ViewKind::Document);
+        s.type_text("\r");
+        s.insert_table_with(1, 3, 2);
+        s.type_text("One two");
+        s.retarget(Part::Body);
+        s.caret(s.story.end());
+        s.type_text(&"\rmore words ".repeat(60));
+        s.show(kind);
+        s
+    };
+    for kind in [ViewKind::Document, ViewKind::HeaderFooter, ViewKind::Footnotes] {
+        let (still, mut clicked) = (made(kind), made(kind));
+        let (selection, target) = (still.selection, still.target);
+        let (mut places, mut cells) = (0, 0);
+        for y in (0..1600).step_by(7) {
+            for x in (0..612).step_by(29) {
+                let (x, y) = (f64::from(x), f64::from(y));
+                let before = clicked.view().caret;
+                clicked.click_view(x, y, 1);
+                clicked.release();
+                let there = still.insertion_at(x, y);
+                assert_eq!(clicked.view().caret, there.or(before), "{kind:?} at {x}, {y}");
+                places += usize::from(there.is_some());
+                cells += usize::from(there.is_some() && matches!(clicked.target, Part::Cell(..)));
+            }
+        }
+        assert!(places > 3000 && (cells > 30) == (kind == ViewKind::Document), "{kind:?}: {places}, {cells}");
+        assert_eq!((still.selection, still.target), (selection, target));
+    }
+}
+
+/// Let go on a picture that is chosen it does not take the place of that.
+#[test]
+fn what_is_dropped_leaves_a_chosen_picture() {
+    let mut s = Session::new(Tens);
+    s.type_text("Alpha ");
+    let picture = || Graphic::from_rgba(100, 50, &[0; 4 * 100 * 50], (100, 50)).unwrap();
+    s.insert_graphic(picture());
+    let caret = s.view().caret.unwrap();
+    let inside = (caret.x - 50.0, caret.y + 20.0);
+    s.click_view(inside.0, inside.1, 2);
+    assert!(s.chosen_graphic().is_some());
+    s.drop_at(inside.0 + 20.0, inside.1);
+    assert!(s.chosen_graphic().is_none() && s.selection.is_empty());
+    s.insert_graphic(picture());
+    assert_eq!(s.document().body.text().matches(special::GRAPHIC).count(), 2);
+}

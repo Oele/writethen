@@ -134,6 +134,10 @@ void wt_style_remove(WtSession *session, bool character);
 bool wt_import_styles(WtSession *session, const uint8_t *data, size_t len);
 void wt_extend(WtSession *session, double x, double y);
 void wt_release(WtSession *session);
+/* A picture dragged over the view: where it would go into the text, as wt_view_json's "caret" or null, and
+   the insertion point to that place once it is let go. */
+char *wt_insertion_json(WtSession *session, double x, double y);
+void wt_drop_at(WtSession *session, double x, double y);
 
 /* Font, Size and Style menus, on the selection or for the text typed next. wt_style items:
    0 Plain Text, 1 Bold, 2 Italic, 3 Underline, 4 Outline, 5 Shadow, 6 Condense, 7 Extend,

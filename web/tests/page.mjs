@@ -234,15 +234,17 @@ export function pageTest(name, body, { width = 1000, height = 640, scale = 1, sk
   });
 }
 
-/** Drops a file on the window. */
-export const drop = (tab, name, mime, content) => tab.page.evaluate(([name, type, bytes]) => {
-  const dataTransfer = new DataTransfer();
-  dataTransfer.items.add(new File([new Uint8Array(bytes)], name, { type }));
-  const [over, drop] = ["dragover", "drop"].map((kind) => new DragEvent(kind, { dataTransfer, bubbles: true, cancelable: true }));
-  document.getElementById("view").dispatchEvent(over);
-  document.getElementById("view").dispatchEvent(drop);
-  return [over.defaultPrevented, drop.defaultPrevented];
-}, [name, mime, [...Buffer.from(content)]]);
+/** Drops a file on the window, at a place in it, or takes other `steps` of a drag: whether the page took each. */
+export const drop = (tab, name, mime, content, [clientX, clientY] = [0, 0], steps = ["dragover", "drop"]) =>
+  tab.page.evaluate(([name, type, bytes, at, steps]) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([new Uint8Array(bytes)], name, { type }));
+    return steps.map((step) => {
+      const event = new DragEvent(step, { ...at, dataTransfer, bubbles: true, cancelable: true });
+      document.getElementById("view").dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+  }, [name, mime, [...Buffer.from(content)], { clientX, clientY }, steps]);
 
 /** A test with a browser of its own, which `restart` kills and starts again: what is on the disk stays. */
 export function browserTest(name, body) {

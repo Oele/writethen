@@ -580,9 +580,23 @@ impl Test {
     /// Files dragged onto a window: a picture, and documents, one of them `file`.
     async fn dropping(&self, second: &Window, file: &Path) {
         let picture = self.picture("before-the-drop").await;
+        // It shows its place while it is over the text, and goes there: 425 down in the window, not to the end.
+        let lines = "writethen.act((s) => s.say('type', '\\r'.repeat(30))), window.shown = null,
+            addEventListener('dragover', () => { shown = writethen.landing; }),
+            window.line = writethen.view.lines.findLastIndex((l) => l.top <= writethen.pages.fromScreen(425, 425)[1]),
+            line > 3 && line < 30";
+        self.page(second, "lines of text under the mouse", lines, json!(true)).await;
         self.drag(second, &[&picture]).await;
-        let pictures = "writethen.view.lines.flatMap((l) => l.pieces).filter((p) => p.graphic).length";
-        self.page(second, "a picture dropped on the window is in the text", pictures, json!(1)).await;
+        let there = "writethen.view.lines.findIndex((l) => l.pieces.some((p) => p.graphic)) === line";
+        self.page(
+            second,
+            "a picture dropped on the window is in the text, where it was let go",
+            there,
+            json!(true),
+        )
+        .await;
+        let marked = "shown && [shown.width, shown.y === writethen.view.lines[line].top, writethen.landing]";
+        self.page(second, "its place showed before", marked, json!([1, true, null])).await;
         self.drag(second, &[file, &self.folder.join("copy.wn")]).await;
         self.windows(4).await;
         for name in ["rich (WN4)", "copy.wn"] {

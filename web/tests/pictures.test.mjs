@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { WEBKIT, becomes, pageTest, png } from "./page.mjs";
+import { WEBKIT, becomes, drop, pageTest, png } from "./page.mjs";
 
 const words = (...list) => list.flatMap((n) => [(n >> 8) & 255, n & 255]);
 const file = (picture) => Buffer.from([...new Array(512).fill(0), ...words(picture.length + 2), ...picture]);
@@ -92,6 +92,39 @@ pageTest("an image goes in as large as it is, or as wide as the text", async (ta
   await becomes("the wide one", () => sizes(tab), [[240, 160], [468, 50]]);
   await tab.press("Backspace");
   await becomes("Backspace", () => sizes(tab), [[240, 160]]);
+});
+
+pageTest("a picture that is dragged shows its place in the text, and goes there", async (tab) => {
+  await tab.type("Alpha\nbravo\ncharlie");
+  const inserted = async () => (await tab.view()).caret;
+  const last = await inserted();
+  // Where a click beside the second line puts the insertion point, one dropped there goes too.
+  const beside = await place(tab, 400, (await tab.view()).lines[1].top + 5);
+  await tab.page.mouse.click(...beside);
+  const there = await inserted();
+  await tab.press("⌘a", "ArrowRight", "⇧ArrowLeft");
+  const selected = await tab.selected();
+  assert.deepEqual([selected, there.y < last.y], ["e", true]);
+  const marked = () => colour(tab, Math.round(there.x), there.y + 6);
+  assert.equal(await marked(), "255,255,255");
+  const photo = ["photo.png", "image/png", png(40, 20)];
+  const move = (...file) => drop(tab, ...file, beside, ["dragover"]);
+  await move(...photo);
+  assert.equal(await marked(), "0,0,0");
+  assert.equal(await tab.selected(), "e", "the selection stays");
+  // It is gone with the picture, and a document that will open has none.
+  await drop(tab, ...photo, beside, ["dragleave"]);
+  assert.equal(await marked(), "255,255,255");
+  await move("letter.rtf", "application/rtf", "{\\rtf1 letter}");
+  assert.equal(await marked(), "255,255,255");
+  await move(...photo);
+  await drop(tab, ...photo, beside, ["drop"]);
+  await becomes("its size", () => sizes(tab), [[40, 20]]);
+  const [at] = await pictures(tab);
+  assert.deepEqual([at.x, (await tab.text()).split("\n").length], [Math.round(there.x), 3]);
+  await tab.type("!");
+  const lines = (await tab.view()).lines.map((line) => line.pieces.map((p) => (p.graphic ? "[]" : p.text)).join(""));
+  assert.deepEqual(lines, ["Alpha", "bravo[]!", "charlie"]);
 });
 
 pageTest("a picture of another program is pasted; text beside it goes first", async (tab) => {

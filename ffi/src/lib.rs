@@ -799,6 +799,29 @@ pub unsafe extern "C" fn wt_extend(session: *mut WtSession, x: f64, y: f64) {
     }
 }
 
+/// Where a picture that is dragged over the view would go into the text, as wt_view_json has its "caret"; null on
+/// a header, footer or footnote of the pages, where a click does nothing either. Nothing changes.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_insertion_json(session: *mut WtSession, x: f64, y: f64) -> *mut c_char {
+    unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| {
+        into_c(s.insertion_at(x, y).as_ref().map_or_else(|| "null".to_owned(), rect_json))
+    })
+}
+
+/// It is let go there: the insertion point goes where wt_insertion_json says, for what is inserted next.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_drop_at(session: *mut WtSession, x: f64, y: f64) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.drop_at(x, y);
+    }
+}
+
 /// The mouse button goes up after `wt_click` and the `wt_extend`s of a drag.
 ///
 /// # Safety

@@ -5,7 +5,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::document::{Paragraph, Story};
+use crate::document::{Paragraph, Position, Story};
 use crate::format::{Alignment, CharFormat, Rgb};
 use crate::graphic::Graphic;
 use crate::graphic::Handle;
@@ -309,6 +309,12 @@ pub fn cell_box(cell: &crate::document::Cell, left: f64, top: f64) -> Rect {
     }
 }
 
+/// The insertion point at a place of a laid-out story.
+pub fn caret(layout: &Layout, at: Position) -> Rect {
+    let line = &layout.paragraphs[at.paragraph][layout.line_of(at)];
+    Rect { x: layout.x_of(at), y: layout.tops[at.paragraph] + line.top, width: 1.0, height: line.height }
+}
+
 /// The view of a laid-out story with a selection.
 pub fn view(story: &Story, layout: &Layout, selection: &Selection) -> View {
     view_with((story, layout), selection, &EVERYWHERE, |_| false, false, |_, _, _| None, None)
@@ -377,12 +383,7 @@ pub fn view_with(
             });
         }
     }
-    let caret = selection.is_empty().then(|| {
-        let at = selection.active;
-        let l = layout.line_of(at);
-        let line = &layout.paragraphs[at.paragraph][l];
-        Rect { x: layout.x_of(at), y: layout.tops[at.paragraph] + line.top, width: 1.0, height: line.height }
-    });
+    let caret = selection.is_empty().then(|| caret(layout, selection.active));
     let mut view = View {
         lines,
         highlight: highlight(story, layout, selection),
