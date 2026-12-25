@@ -29,10 +29,14 @@ extension NSMenu {
 
 /// A menu item that may have another key in each look: in Classic it is WriteNow's.
 class KeyedItem: NSMenuItem {
-    /// A letter or sign, with Command; `shift` with Shift as well.
+    /// A letter or sign, with Command; `shift` and `option` with those as well.
     struct Key {
         var sign = ""
         var shift = false
+        var option = false
+        var held: NSEvent.ModifierFlags {
+            NSEvent.ModifierFlags.command.union(shift ? .shift : []).union(option ? .option : [])
+        }
     }
 
     private let keys: (classic: Key, modern: Key)
@@ -49,7 +53,7 @@ class KeyedItem: NSMenuItem {
     /// Has the key of the look there is now, unless that is another's.
     func takeKey(isFree: Bool = true) {
         let key = isFree ? key : Key()
-        (keyEquivalent, keyEquivalentModifierMask) = (key.sign, key.shift ? [.command, .shift] : .command)
+        (keyEquivalent, keyEquivalentModifierMask) = (key.sign, key.held)
     }
 
     required init(coder: NSCoder) { fatalError("made in code") }
@@ -102,8 +106,21 @@ final class MainMenu: NSObject, NSMenuDelegate {
 
     /// Another menu bar in the place of this one, when the language has been changed.
     static func renew() {
+        let before = shared
         shared = MainMenu()
+        // AppKit has put this there when the program started, and does so once.
+        if let recent = before.openRecent, let menu = recent.menu, let file = shared.bar.items[1].submenu {
+            let place = menu.index(of: recent)
+            menu.removeItem(recent)
+            file.insertItem(recent, at: place)
+        }
         NSApp.mainMenu = shared.bar
+    }
+
+    /// File ▸ Open Recent.
+    var openRecent: NSMenuItem? {
+        let clears = #selector(NSDocumentController.clearRecentDocuments)
+        return bar.items[1].submenu?.items.first { $0.submenu?.items.contains { $0.action == clears } == true }
     }
 
     /// In Modern ⌘. is Superscript, but where there is something to cancel it does that, as anywhere on the Mac.
@@ -221,7 +238,8 @@ final class MainMenu: NSObject, NSMenuDelegate {
             CommandItem("Settings…", ",") { Dialogs.preferences($0) }, line,
             holding(services), line,
             usual("Hide WriteThen", #selector(NSApplication.hide), modern: .init(sign: "h")),
-            usual("Hide Others", #selector(NSApplication.hideOtherApplications)),
+            usual(
+                "Hide Others", #selector(NSApplication.hideOtherApplications), modern: .init(sign: "h", option: true)),
             usual("Show All", #selector(NSApplication.unhideAllApplications)), line,
             usual("Quit WriteThen", #selector(NSApplication.terminate), "q"),
         ])

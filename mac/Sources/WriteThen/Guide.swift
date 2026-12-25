@@ -34,6 +34,7 @@ final class Guide: NSObject, WKNavigationDelegate {
         window.contentView = page
         window.isReleasedWhenClosed = false
         window.isRestorable = false
+        window.tabbingMode = .disallowed
         window.center()
         return window
     }()

@@ -34,6 +34,8 @@ class ToolPanel: NSObject, NSWindowDelegate {
         panel.isFloatingPanel = true
         panel.becomesKeyOnlyIfNeeded = true
         panel.isReleasedWhenClosed = false
+        // It comes to where the document is, also when that is as large as the screen.
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.delegate = self
         panel.autorecalculatesKeyViewLoop = true
         Look.put(content, in: panel)

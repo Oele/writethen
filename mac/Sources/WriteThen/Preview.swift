@@ -52,6 +52,7 @@ final class Preview: NSWindowController, NSWindowDelegate {
         super.init(window: window)
         window.delegate = self
         window.minSize = NSSize(width: 620, height: 320)
+        window.tabbingMode = .disallowed
         window.center()
         layOut(window)
         sheets.changed = { [weak self] in self?.tell() }
