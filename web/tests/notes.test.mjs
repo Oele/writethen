@@ -130,6 +130,15 @@ pageTest("what goes with deleted text is said first, and Return does not delete 
   await tab.look("Classic");
   await tab.press("⌘a", "Backspace");
   await asked("This operation will delete a header, footer, or footnote marker.");
+  // Its button keeps the keyboard when all is drawn anew, as in a window that becomes another size. The page hears that
+  // before this does.
+  await tab.page.evaluate(() => {
+    const desk = document.getElementById("desk");
+    window.sizes = [desk.clientWidth];
+    new ResizeObserver(() => window.sizes.push(desk.clientWidth)).observe(desk);
+  });
+  await tab.page.setViewportSize({ width: 500, height: 800 });
+  await becomes("a narrower window", () => tab.page.evaluate(() => window.sizes.at(-1) < window.sizes[0]), true);
   await tab.page.keyboard.press("Enter");
   await becomes("OK", async () => (await tab.lines()).join(""), "");
 });

@@ -81,11 +81,15 @@ function refresh() {
   recovery.touched();
   // In Modern Return does not delete what somebody may not know of.
   const answers = !view.alert?.includes("delete") ? ["OK"] : preferences().classic ? ["OK", "Cancel"] : ["Cancel", "Delete"];
-  if (view.alert) alertBox(view.alert, answers).then((answer) => {
+  // Asked again while it is there, as when the window becomes another size, its button would lose the keyboard.
+  if (!view.alert || (view.alert === question.alert && question.form.isConnected && $("dialog").open)) return;
+  alertBox(view.alert, answers).then((answer) => {
     session.say("key", answer === "Cancel" ? "alt+period" : "Return");
     refresh();
   });
+  question = { alert: view.alert, form: $("dialog").firstChild };
 }
+let question = {}; // what the core asked last, and its form in the window for dialogs
 
 /** The field that has the keyboard goes to the insertion point: a screen magnifier shows where that is, and an
     input method opens its window there. */
