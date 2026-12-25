@@ -1793,8 +1793,8 @@ final class SelfTest {
             told = [document?.displayName, error?.localizedDescription, (error as NSError?)?.localizedRecoverySuggestion]
         }
         wait { told != nil }
-        let right = told?[0] == nil && told?[1]?.contains("is a document of Word") == true && told?[2]?.contains("Rich Text") == true
-        expect(right, "a document of Word: \(told ?? [])")
+        let right = told?[0] == nil && told?[1]?.contains("is a document of Word that cannot be read") == true && told?[2]?.contains("another copy") == true
+        expect(right, "a damaged document of Word: \(told ?? [])")
     }
 
     /// What is asked of a text file, only where its lines do not tell whether they were broken by hand.
