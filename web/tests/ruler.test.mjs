@@ -140,6 +140,26 @@ pageTest("the field and the switch for the line spacing", async (tab) => {
   await becomes("the most", async () => (await tab.ruler()).spacing, 127);
 });
 
+// Chromium takes the second click of two that are close for one that widens a selection there is, and that was the
+// text's: the field had the keyboard, and what was typed went nowhere.
+pageTest("a click in the field for the line spacing soon after Return is for the field", async (tab) => {
+  await tab.type("Alpha");
+  await tab.press("⌘a");
+  const field = tab.page.getByLabel("Line spacing in points");
+  const { mouse, keyboard } = tab.page;
+  await mouse.move(...(await middle(tab, field)));
+  for (const [clickCount, points] of [[1, 30], [2, 40], [3, 50]]) {
+    await mouse.down({ clickCount });
+    await mouse.up({ clickCount });
+    await keyboard.press("Home");
+    await keyboard.press("Shift+End");
+    await keyboard.type(`${points}`);
+    assert.equal(await field.inputValue(), `${points}`, `click ${clickCount}`);
+    await keyboard.press("Enter");
+    await becomes("the line spacing", async () => (await tab.ruler()).spacing, points);
+  }
+});
+
 pageTest("Return and Escape in the field for the line spacing go back to the text", async (tab) => {
   await tab.type("Alpha");
   const field = tab.page.getByLabel("Line spacing in points");

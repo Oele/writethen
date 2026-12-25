@@ -46,7 +46,11 @@ export function numberField(value, min, max, { decimals = false, optional = fals
     return e.offsetY < input.clientHeight / 2 ? 1 : -1;
   };
   let next;
-  input.addEventListener("mousedown", (e) => arrow(e) && e.preventDefault()); // No other place for the caret.
+  input.addEventListener("mousedown", (e) => {
+    if (arrow(e)) e.preventDefault(); // No other place for the caret.
+    // The second click of two while the keyboard is elsewhere: Chromium would leave the selection where it is.
+    else if (e.detail > 1) input.focus();
+  });
   input.addEventListener("pointerdown", (e) => {
     const by = e.button === 0 && arrow(e);
     if (!by) return;
