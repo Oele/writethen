@@ -405,7 +405,10 @@ final class MainMenu: NSObject, NSMenuDelegate {
     private var view: NSMenu {
         let showing = { (kind: View.Kind) in { (c: DocumentWindowController) in c.shown.view == kind } }
         return menu("View", [
-            item("Document View", "d", checked: showing(.document)) { $0.show(.document) },
+            CommandItem("Document View", "d", state: { controller in
+                let isBack = controller.shown.view != .document && !Look.isClassic
+                return .init(checked: controller.shown.view == .document, title: isBack ? "Back to the Text" : "Document View")
+            }) { $0.act { $0.show(.document) } },
             item("Header/Footer View", checked: showing(.headerfooter)) { $0.show(.headerfooter) },
             item("Footnote View", checked: showing(.footnotes)) { $0.show(.footnotes) }, line,
             CommandItem(

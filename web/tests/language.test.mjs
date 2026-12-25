@@ -112,7 +112,7 @@ pageTest("the words that are painted on the page are in Dutch too", async (tab) 
     await tab.menu("Opmaak", item);
     const names = [name, "Even", "Oneven"];
     await becomes(`the bar of the ${name}`, () => tab.page.evaluate((names) => names.filter((text) => window.painted.has(text)), names), names);
-    await tab.menu("Beeld", "Document");
+    await tab.menu("Beeld", "Terug naar de tekst");
   }
   assert.deepEqual(await tab.page.evaluate(() => ["Header", "Footer", "Odd"].filter((text) => window.painted.has(text))), []);
 }, { locale: "nl-NL" });

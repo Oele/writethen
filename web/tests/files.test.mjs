@@ -453,7 +453,7 @@ pageTest("a document saved in Header/Footer View opens in it", async (tab) => {
   await becomes("the title", () => tab.title(), "Header.wn – WriteThen");
   await tab.type("ing");
   assert.ok((await tab.lines()).includes("Heading"), "typing goes on in the header");
-  await tab.menu("View", "Document View");
+  await tab.menu("View", "Back to the Text");
   await tab.shows("Text");
   assert.ok((await tab.lines()).includes("Text"), "the main text comes back");
 });

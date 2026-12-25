@@ -175,7 +175,7 @@ pageTest("on a header it opens that in its view", async (tab) => {
   await tab.page.keyboard.press("Escape");
   await tab.menu("Format", "Insert New Header");
   await tab.type("Top");
-  await tab.menu("View", "Document View");
+  await tab.menu("View", "Back to the Text");
   await rightClickAt(tab, 100, 20);
   await becomes("the menu", () => items(tab), ["Edit Header", "-", ...NONE]);
   await item(tab, "Edit Header").click();

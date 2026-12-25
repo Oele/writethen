@@ -35,7 +35,7 @@ extension SelfTest {
         expect(Voice.said == "Italic on", "\(look): the arrows say nothing of it: \(Voice.said)")
         choose("Format", "Insert New Header", in: controller)
         expect(Voice.said.contains("Header"), "\(look): a new place is said: \(Voice.said)")
-        choose("View", "Document View", in: controller)
+        backToTheText(in: controller)
 
         // Through the window.
         key("F6", .f6, in: window)

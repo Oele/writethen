@@ -171,8 +171,9 @@ const MENUS = {
   View: (s) => {
     const { view } = s.json("view_json");
     const shows = (label, k, kind, shortcut) => ({ ...call(label, "show_view", k), key: shortcut, checked: view === kind });
+    const isBack = view !== "document" && !preferences().classic;
     return [
-      shows("Document View", 0, "document", "alt+d"), shows("Header/Footer View", 1, "headerfooter"),
+      isBack ? { ...call("Back to the Text", "show_view", 0), key: "alt+d" } : shows("Document View", 0, "document", "alt+d"), shows("Header/Footer View", 1, "headerfooter"),
       shows("Footnote View", 2, "footnotes"), LINE,
       { ...call(s.call("markers", 1) ? "Hide Markers" : "Show Markers", "markers", 0), key: byLook("alt+shift+d", "alt+y") },
       { ...call(s.call("invisibles", 1) ? "Hide Invisibles" : "Show Invisibles", "invisibles", 0), key: "alt+;" },

@@ -25,7 +25,7 @@ pageTest("a table in a header is typed in", async (tab) => {
   await tab.press("Tab");
   await tab.type("two");
   await becomes("its cells", async () => (await tab.lines()).filter((line) => line), ["Head", "one", "two"]);
-  await tab.menu("View", "Document View");
+  await tab.menu("View", "Back to the Text");
   await palette.waitFor({ state: "hidden" });
   assert.deepEqual((await besides(tab)).filter((line) => line), ["Head", "one", "two"]);
   assert.deepEqual(await tab.lines(), ["Alpha"]);
@@ -37,7 +37,7 @@ pageTest("a double click on a header on the page opens it", async (tab) => {
   await tab.type("Alpha");
   await tab.menu("Format", "Insert New Header");
   await tab.type("Head");
-  await tab.menu("View", "Document View");
+  await tab.menu("View", "Back to the Text");
   await tab.scrollTo(0);
   await becomes("the page's top", () => tab.scrolled(), 0);
   const at = await middle(tab, (await besides(tab)).indexOf("Head"), "decorations");
@@ -55,7 +55,7 @@ pageTest("all notes selected change at once, and are not typed over", async (tab
   for (const note of ["One", "Second"]) {
     await tab.menu("Format", "Insert New Footnote");
     await tab.type(note);
-    await tab.menu("View", "Document View");
+    await tab.menu("View", "Back to the Text");
     await tab.type(" bravo");
   }
   await tab.menu("View", "Footnote View");
@@ -82,7 +82,7 @@ pageTest("text stands behind a note's number of two digits, not on it", async (t
     await tab.type("a");
     await tab.menu("Format", "Insert New Footnote");
     await tab.type(`note ${note}`);
-    await tab.menu("View", "Document View");
+    await tab.menu("View", "Back to the Text");
   }
   await tab.type("behind");
   await becomes("the text", async () => (await tab.lines())[0].endsWith("10behind"), true);
@@ -117,7 +117,7 @@ pageTest("what goes with deleted text is said first, and Return does not delete 
   await tab.type("Alpha");
   await tab.menu("Format", "Insert New Footnote");
   await tab.type("Note");
-  await tab.menu("View", "Document View");
+  await tab.menu("View", "Back to the Text");
   await tab.press("⌘a", "Backspace");
   await asked("This also deletes the footnote that belongs to this text.");
   await tab.page.keyboard.press("Enter");

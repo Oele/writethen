@@ -1576,7 +1576,7 @@ final class SelfTest {
             }
         }
         // The panels that a step before has used give some items another name, which has the same key.
-        let other = ["Find Next": "Find/Replace…", "Check Next": "Check Spelling…", "Text to Table…": "Insert Table…",
+        let other = ["Back to the Text": "Document View", "Find Next": "Find/Replace…", "Check Next": "Check Spelling…", "Text to Table…": "Insert Table…",
                      "Hide Markers": "Show Markers", "Hide Invisibles": "Show Invisibles"]
         for name in ["Classic", "Modern"] {
             Look.isClassic = name == "Classic"
@@ -2044,7 +2044,7 @@ final class SelfTest {
         controller.act { $0.type("Alpha") }
         choose("Format", "Insert New Footnote", in: controller)
         controller.act { $0.type("Note") }
-        choose("View", "Document View", in: controller)
+        backToTheText(in: controller)
         for deletes in [false, true] {
             controller.act { $0.key("alt+a") }
             controller.act { $0.key("BackSpace") }
@@ -2123,7 +2123,7 @@ final class SelfTest {
         type("one\ttwo", in: controller)
         let shown = { self.words(controller.shown).filter { !$0.isEmpty } }
         expect(shown() == ["Head", "one", "two"], "a header's cells: \(shown())")
-        choose("View", "Document View", in: controller)
+        backToTheText(in: controller)
         expect(!Panels.table.isOpen && shown() == ["Text"], "no palette in the text: \(shown())")
         choose("Format", "Insert New Footer", in: controller)
         type("Foot", in: controller)
@@ -2133,7 +2133,7 @@ final class SelfTest {
         let bold = controller.shown.lines.flatMap(\.pieces).filter { !$0.text.isEmpty && $0.style == .bold }.map(\.text)
         expect(bold == ["Head", "Foot"], "header and footer in bold: \(bold)")
         // A double click on a header on the page opens it.
-        choose("View", "Document View", in: controller)
+        backToTheText(in: controller)
         let head = controller.shown.decorations.first { $0.pieces.first?.text == "Head" }
         guard let head else { return expect(false, "the header shows on the page") }
         click(x: head.pieces[0].x + 4, y: head.top + 8, count: 2, in: controller)
@@ -2348,6 +2348,11 @@ final class SelfTest {
             return expect(false, "\(menu) has \(title)")
         }
         controller.runCommand(item)
+    }
+
+    /// The first command of View, which tells the way back in Modern.
+    func backToTheText(in controller: DocumentWindowController) {
+        choose("View", Look.isClassic ? "Document View" : "Back to the Text", in: controller)
     }
 
     func picture(_ controller: DocumentWindowController, _ name: String) {
