@@ -416,7 +416,23 @@ impl Test {
         self.page(window, "later it can be saved", "writethen.session.call('changed')", json!(0)).await;
     }
 
+    /// There is nothing to lose in a window that is closed while its page still comes, and it asks nothing.
+    async fn closed_at_once(&self) {
+        let before = self.app.windows().len();
+        for wait in [0, 20, 50, 100, 200, 400] {
+            self.app.show(None);
+            let window = self.app.windows().pop().expect("a window");
+            pause(wait).await;
+            window.ask_to_close();
+            self.becomes(&format!("a window closes after {wait} ms"), before, async || {
+                self.app.windows().len()
+            })
+            .await;
+        }
+    }
+
     pub async fn windows_and_clipboard(&self, window: &Window) {
+        self.closed_at_once().await;
         // The same bytes come back when the file is opened and saved in another window.
         let copy = self.folder.join("copy.wn");
         fs::copy(self.folder.join("letter.wn"), &copy).unwrap();

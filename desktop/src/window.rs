@@ -63,6 +63,8 @@ pub struct Window {
     pub guide: bool,
     /// The page is there: from now on nothing else may take a document's place.
     loaded: Cell<bool>,
+    /// The page has asked something, first what it was opened for: from now on there may be something in it to lose.
+    asked: Cell<bool>,
     /// What it was opened for.
     opened: Cell<Option<usize>>,
     /// It was made for a new document, and may take a file in its place.
@@ -90,6 +92,8 @@ impl Deref for Window {
 
 /// How long the page may take to hear that its window is to close.
 const PATIENCE: Duration = Duration::from_secs(5);
+/// The same while the page is still coming: what is asked then can be lost, and is asked again.
+const SOON: Duration = Duration::from_secs(1);
 const GUIDE: (i32, i32) = (960, 800);
 /// Notes what goes wrong in the page, for the self-test. That a size changes twice before it is drawn is no fault: the
 /// page hears of the second time in the next frame.
@@ -285,6 +289,7 @@ impl Window {
             moving: Cell::new(false),
             guide,
             loaded: Cell::new(false),
+            asked: Cell::new(false),
             opened: Cell::new(opened),
             new: opened.is_none(),
             own: RefCell::default(),
@@ -335,10 +340,18 @@ impl Window {
         system::spawn(async move {
             // Until the page is ready there is nothing in it to lose.
             let script = "writethenHost.onclose ? (writethenHost.onclose(), true) : false";
-            match system::within(PATIENCE, window.run(script)).await {
+            let mut answer = None;
+            if !window.asked.get() {
+                answer = system::within(SOON, window.run(script)).await;
+            }
+            if !matches!(answer, Some(Ok(_))) && !window.gone.get() {
+                answer = system::within(PATIENCE, window.run(script)).await;
+            }
+            match answer {
                 Some(Ok(Value::Bool(true))) => {}
                 Some(Ok(_)) => window.close(),
                 _ if window.gone.get() => {}
+                _ if !window.asked.get() => window.close(),
                 _ => window.page_is_gone().await,
             }
         });
@@ -489,6 +502,7 @@ impl Window {
 
     async fn answer(self: Rc<Self>, ask: Ask, body: Vec<u8>) -> Answer {
         let app = &self.app;
+        self.asked.set(true);
         match ask {
             Ask::Opened => match self.opened.take() {
                 Some(file) => {
