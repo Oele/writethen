@@ -1,7 +1,7 @@
 // WriteThen in Dutch (i18n/): the page in the computer's language or the one chosen, and nothing left in English.
 
 import assert from "node:assert/strict";
-import { pageTest } from "./page.mjs";
+import { becomes, pageTest } from "./page.mjs";
 import { asMac } from "./menus.mjs";
 
 const bar = (tab) => tab.page.locator("#menus > .menu > button").allTextContents();
@@ -100,6 +100,25 @@ pageTest("a Dutch computer has a page in Dutch, in both looks", async (tab) => {
   await tab.page.evaluate(() => { document.documentElement.dataset.appearance = "classic"; });
   await everything(tab, look);
   assert.deepEqual([...new Set(faults)], []);
+}, { locale: "nl-NL" });
+
+pageTest("the words that are painted on the page are in Dutch too", async (tab) => {
+  await tab.page.evaluate(() => {
+    const { fillText } = CanvasRenderingContext2D.prototype;
+    window.painted = new Set();
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
+      window.painted.add(text);
+      return fillText.call(this, text, ...rest);
+    };
+  });
+  // The bar below a header and a footer, in their own view.
+  for (const [item, name] of [["Nieuwe koptekst invoegen", "Koptekst"], ["Nieuwe voettekst invoegen", "Voettekst"]]) {
+    await tab.menu("Opmaak", item);
+    const names = [name, "Even", "Oneven"];
+    await becomes(`the bar of the ${name}`, () => tab.page.evaluate((names) => names.filter((text) => window.painted.has(text)), names), names);
+    await tab.menu("Beeld", "Document");
+  }
+  assert.deepEqual(await tab.page.evaluate(() => ["Header", "Footer", "Odd"].filter((text) => window.painted.has(text))), []);
 }, { locale: "nl-NL" });
 
 pageTest("dates in Dutch, and what is asked and said of a file", async (tab) => {

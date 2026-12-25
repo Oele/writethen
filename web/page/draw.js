@@ -2,6 +2,7 @@
 
 import { look } from "./appearance.js";
 import { extraWidth, joins, textFont, widthOf } from "./core.js";
+import { say } from "./words.js";
 
 const UNDERLINE = 4, OUTLINE = 8, SHADOW = 16;
 
@@ -367,7 +368,7 @@ function drawBar(c, bar) {
   c.letterSpacing = "0px";
   c.font = font;
   const y = r.y + r.height / 2 + 4;
-  c.fillText(bar.footer ? "Footer" : "Header", r.x + 8, y);
+  c.fillText(say(bar.footer ? "Footer" : "Header"), r.x + 8, y);
   // The check boxes stand where the core takes their clicks (V6).
   for (const [x, name, checked] of [[113, "Even", bar.even], [171, "Odd", bar.odd]]) {
     const top = r.y + 3;
@@ -385,6 +386,6 @@ function drawBar(c, bar) {
       c.lineTo(x, top + 12);
     }
     c.stroke();
-    c.fillText(name, x + 17, y);
+    c.fillText(say(name), x + 17, y);
   }
 }
