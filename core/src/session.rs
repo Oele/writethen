@@ -5409,17 +5409,22 @@ impl<M: Metrics> Session<M> {
         }
     }
 
-    /// The mark before a letter that stands alone is an apostrophe: ’s morgens, ’t is, hij heeft ’m. That shows when
-    /// `next` comes behind the letter, which is no letter then and no mark that closes.
+    /// The mark before a letter that stands alone is an apostrophe: ’s morgens, ’t is, hij heeft ’m. So is the one
+    /// before a year's last two digits: de jaren ’50. That shows when `next` comes behind them, which is no letter or
+    /// digit then and no mark that closes.
     fn mend_apostrophe(&mut self, at: Position, next: char) {
         let paragraph = &mut self.story.paragraphs[at.paragraph];
         let text = &paragraph.text()[..at.offset];
-        let alone = ["‘k", "‘m", "‘n", "‘r", "‘s", "‘t"].iter().any(|word| text.ends_with(word));
+        let Some((start, sign)) = text.char_indices().rev().take(3).find(|&(_, c)| c == '‘') else {
+            return;
+        };
+        let mark = start..start + sign.len_utf8();
+        let word = &text[mark.end..];
+        let is_year = word.len() == 2 && word.bytes().all(|c| c.is_ascii_digit());
+        let alone = is_year || matches!(word, "k" | "m" | "n" | "r" | "s" | "t");
         if !alone || next.is_alphanumeric() || matches!(next, '\'' | '"') {
             return;
         }
-        let end = at.offset - 1;
-        let mark = end - '‘'.len_utf8()..end;
         let format = paragraph.format_after(mark.start).clone();
         // Both marks have as many bytes: nothing behind them moves.
         paragraph.delete(mark.clone());
@@ -8125,17 +8130,31 @@ mod tests {
     #[test]
     fn apostrophes() {
         let typed = "'s morgens at 't kind 'n ei, zag 'm (of 'r?) in 's-Hertogenbosch: ''t is goed.' 'stil' 'n' 'k\r'90";
-        let text = |habits| {
+        let text = |habits, typed: &str| {
             let mut s = Session::new(ScreenMetrics::default());
             s.set_habits(habits);
             typed.chars().for_each(|c| s.type_text(&c.to_string()));
             s.document().body.text()
         };
         assert_eq!(
-            text(Habits::Today),
+            text(Habits::Today, typed),
             "’s morgens at ’t kind ’n ei, zag ’m (of ’r?) in ’s-Hertogenbosch: ‘’t is goed.’ ‘stil’ ‘n’ ’k\r‘90"
         );
-        assert!(text(Habits::WriteNow).starts_with("‘s morgens at ‘t kind"));
+        assert!(text(Habits::WriteNow, typed).starts_with("‘s morgens at ‘t kind"));
+        let typed = "de jaren '50, '60-'70 en ('80) '90\r'50 mensen' '1984' '19' '5 '555 '12a '50";
+        assert_eq!(
+            text(Habits::Today, typed),
+            "de jaren ’50, ’60-’70 en (’80) ’90\r’50 mensen’ ‘1984’ ‘19’ ‘5 ‘555 ‘12a ‘50"
+        );
+        assert!(text(Habits::WriteNow, typed).starts_with("de jaren ‘50, ‘60"));
+        // Undo takes back what was typed, and nothing of the mark by itself.
+        for (typed, left) in [("de jaren '50 en", "de jaren ’50 "), ("nu 's avonds", "nu ’s ")] {
+            let mut s = Session::new(ScreenMetrics::default());
+            s.set_habits(Habits::Today);
+            typed.chars().for_each(|c| s.type_text(&c.to_string()));
+            s.undo();
+            assert_eq!(s.document().body.text(), left);
+        }
         // Bold as it was, and with straight marks nothing is mended.
         let mut s = Session::new(ScreenMetrics::default());
         s.set_habits(Habits::Today);
