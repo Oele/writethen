@@ -127,16 +127,24 @@ function active() {
   return reader.backward ? highlight[0] : { ...highlight.at(-1), x: highlight.at(-1).x + highlight.at(-1).width };
 }
 /** The core scrolls up and down to follow the insertion point. Where the page is wider than the window, this goes
-    along to its sides, once it has moved. */
+    along to its sides, once it has moved: no further to the right than it must, so that the line's start is in sight
+    where there is room for both. Within a line the page stays where it is for as long as the insertion point shows. */
 function showCaret() {
   const at = active();
   if (!at || (at.x === went.x && at.y === went.y)) return;
-  went = at;
+  const middle = at.y + at.height / 2;
+  const line = view.lines.findLast(({ top, height, pieces }) => top <= middle && middle < top + height && !(pieces[0]?.x > at.x));
+  const isSame = line?.top === went.line;
+  went = { x: at.x, y: at.y, line: line?.top };
   if (dragging) return; // That scrolls by itself.
-  const [x] = pages.toScreen(at.x, at.y);
   const { left } = desk.getBoundingClientRect();
-  if (x < left || x + 2 > left + desk.clientWidth) desk.scrollLeft += x - left - desk.clientWidth / 2;
+  const [start, x] = [line?.pieces[0]?.x ?? at.x, at.x].map((x) => pages.toScreen(x, at.y)[0] - left);
+  const shows = (x) => x >= 0 && x + 2 <= desk.clientWidth;
+  if (shows(x) && (isSame || shows(start) || x + AHEAD - start > desk.clientWidth)) return;
+  desk.scrollLeft += x + AHEAD - desk.clientWidth;
 }
+/** So many pixels show behind the insertion point. */
+const AHEAD = 12;
 let went = {}; // where it was then
 
 function ruler() {

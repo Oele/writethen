@@ -394,6 +394,52 @@ pageTest("typing and moving stay in the window at every zoom", async (tab) => {
   }
 });
 
+pageTest("the start of a new line is in sight, and the page stays still within one", async (tab) => {
+  const { page } = tab;
+  await choose(tab, 200);
+  const at = () => page.evaluate(() => document.getElementById("desk").scrollLeft);
+  const startShows = async () => {
+    const { left } = await tab.ruler();
+    const [x] = await toScreen(tab, left, 0);
+    return x >= (await deskIs(tab)).left;
+  };
+  // Typed as far as beyond the side, the page goes along by no more than what is typed.
+  let before = await at();
+  assert.ok(await startShows());
+  for (const letter of "The quick brown fox jumps over the lazy dog, it ") {
+    await tab.type(letter);
+    assert.ok(await caretShows(tab), "typing");
+    const now = await at();
+    assert.ok(now >= before && now - before <= 40, `from ${before} to ${now}`);
+    before = now;
+  }
+  assert.ok(!(await startShows()), "the line is wider than the window");
+  // Back in the line the page stays, for as long as the insertion point shows.
+  for (let k = 0; k < 5; k++) await tab.press("ArrowLeft");
+  assert.equal(await at(), before);
+  // A click in a line does not move it from under the hand.
+  const { caret } = await tab.view();
+  await page.mouse.click(...(await toScreen(tab, caret.x - 60, caret.y + 4)));
+  await becomes("the click", async () => (await tab.view()).caret.x < caret.x - 30, true);
+  assert.equal(await at(), before);
+  await tab.press("⌘ArrowRight", "Enter");
+  assert.deepEqual([await at(), await startShows(), await caretShows(tab)], [0, true, true], "a new line");
+  await tab.type("Alpha bravo");
+  assert.equal(await at(), 0, "where there is room for all of it the page does not move");
+  // Scrolled by hand, so that the start is hidden: typing in the line leaves it, the next line does not.
+  const [, second] = (await tab.view()).lines;
+  const hidden = await page.evaluate((x) => {
+    const desk = document.getElementById("desk");
+    desk.scrollLeft = window.writethen.pages.toScreen(x, 0)[0] - desk.getBoundingClientRect().left + 20;
+    return desk.scrollLeft;
+  }, second.pieces[0].x);
+  assert.ok(hidden > 0);
+  await tab.type(" charlie");
+  assert.equal(await at(), hidden);
+  await tab.press("Enter");
+  assert.deepEqual([await at(), await startShows()], [0, true]);
+}, { width: 500 });
+
 pageTest("a drag past the side of the window goes on there", async (tab) => {
   await tab.fill("The quick brown fox jumps over the lazy dog, and the dog does not mind it at all. ".repeat(3));
   await choose(tab, 400);
