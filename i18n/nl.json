@@ -59,7 +59,7 @@
     "Print Preview": "Afdrukvoorbeeld",
     "Print…": ["Afdrukken…", "Druk af…"],
     "Merge Helper": "Samenvoeghulp",
-    "Save As Default Document": ["Opslaan als standaarddocument", "Bewaar als standaarddocument"]
+    "Save As Default Document…": ["Opslaan als standaarddocument…", "Bewaar als standaarddocument…"]
   },
   "Edit": {
     "Edit": ["Bewerken", "Wijzig"],

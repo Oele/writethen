@@ -31,7 +31,7 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 | Revert to Backup | yes | yes | yes | yes | To the document as it was saved the time before. WriteThen keeps that while the document is open, not in the file. |
 | Merge… | yes | yes | yes | part | Linux: as a Flatpak it asks for the data document. Web: a page cannot look for that, so it asks for each document that the letter names; the letters take the letter's place, as the page has one document. |
 | Merge Helper | yes | yes | yes | yes | |
-| Save As Default Document | yes | yes | yes | yes | With a button to go back to WriteThen's own, which WriteNow lacks. Modern says what a default document is. |
+| Save As Default Document | yes | yes | yes | yes | With a button to go back to WriteThen's own, which WriteNow lacks. Modern says what a default document is, and Return does not make one. |
 | WriteNow Preferences… | part | part | part | part | It has the language, the quotation marks, the ruler's unit, which is the region's until one chooses, the pointer, what happens to changes by hand, the fonts in the Font menu, and Look & Feel. The others have rows under their subjects, or are for an old Mac. |
 | Opening a document from the desktop | yes | yes | yes | part | Mac: from the Finder. Web: when it is installed as an application, in Chrome or Edge. |
 | Working without a network | yes | yes | yes | yes | Web: after the first visit. |

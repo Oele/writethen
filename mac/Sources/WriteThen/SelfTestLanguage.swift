@@ -71,7 +71,7 @@ extension SelfTest {
 
     private func sheets(_ controller: DocumentWindowController, _ look: String) {
         let sheets = [
-            ("File", "Page Setup…"), ("File", "WriteThen Preferences…"), ("File", "Merge…"), ("File", "Save As Default Document"),
+            ("File", "Page Setup…"), ("File", "WriteThen Preferences…"), ("File", "Merge…"), ("File", "Save As Default Document…"),
             ("Edit", "Count…"), ("Edit", "Change Case…"), ("Format", "Insert Table…"), ("Format", "Insert Date/Time…"),
             ("Format", "Insert Horizontal Line…"), ("Size", "Other…"), ("Style", "Color…"), ("View", "Go to Page…"),
             ("Window", "Clean Up Windows…"),

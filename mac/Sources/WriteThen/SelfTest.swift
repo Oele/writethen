@@ -437,7 +437,7 @@ final class SelfTest {
         controller.act { $0.key("alt+z") }
         choose("View", "Document View", in: controller)
         sheets(controller, "classic-2-sheet")
-        choose("File", "Save As Default Document", in: controller)
+        choose("File", "Save As Default Document…", in: controller)
         wait()
         if let window = controller.window, let sheet = window.attachedSheet {
             picture(sheet.contentView, "classic-2-question")
@@ -1848,7 +1848,7 @@ final class SelfTest {
             return words(window.shown)
         }
         func answer(_ code: NSApplication.ModalResponse) {
-            choose("File", "Save As Default Document", in: controller)
+            choose("File", "Save As Default Document…", in: controller)
             wait()
             guard let window = controller.window, let sheet = window.attachedSheet else {
                 return expect(false, "Save As Default Document asks")
@@ -1858,9 +1858,9 @@ final class SelfTest {
         }
         toStart(controller)
         let text = words(controller.shown)
-        answer(.alertSecondButtonReturn)
-        expect(try made() == ["X"], "Cancel keeps no default document")
         answer(.alertFirstButtonReturn)
+        expect(try made() == ["X"], "Cancel keeps no default document")
+        answer(.alertSecondButtonReturn)
         let after = try made()
         expect(after.first == "X" + text[0] && after.count == text.count, "a new document after it: \(after)")
         answer(.alertThirdButtonReturn)

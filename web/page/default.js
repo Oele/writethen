@@ -23,7 +23,7 @@ export async function saveAsDefault(session, name, classic) {
   const [there, yes, back] = [!!kept(KEPT), ...(classic ? ["Replace", "Restore Original"] : ["Begin Like This", "Begin Empty Again"])];
   const answer = classic
     ? await alertBox(`Replace existing WriteThen Default Document with “${name}”?`, ["Cancel", yes, ...(there ? [back] : [])])
-    : await alertBox(`Do you want every new document to begin like “${name}”, with all its words?`, [yes, "Cancel", ...(there ? [back] : [])],
+    : await alertBox(`Do you want every new document to begin like “${name}”, with all its words?`, ["Cancel", yes, ...(there ? [back] : [])],
       there ? "Now they begin like the document for which you chose this before."
         : "Its styles, paper and margins go with it. Choose this command once more to begin empty again.");
   const text = answer === yes ? base64(session.bytes("default_document")) : null;

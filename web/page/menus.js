@@ -78,7 +78,7 @@ const MENUS = {
     { ...call(s.call("revert_item") === 2 ? "Revert to Backup" : "Revert to Saved", "revert"), off: !s.call("revert_item") }, LINE,
     named("Page Setup…", "pageSetup", "alt+shift+u"), named("Print Preview", "preview", "alt+shift+p"),
     named("Print…", "print", "alt+p"), named("Merge…", "merge"), named("Merge Helper", "mergeHelper", byLook(!MAC && "alt+m", "alt+m")), LINE,
-    named("Save As Default Document", "saveAsDefault"), named("WriteThen Preferences…", "preferences"),
+    named("Save As Default Document…", "saveAsDefault"), named("WriteThen Preferences…", "preferences"),
     named("About WriteThen…", "about"), ...(host ? [LINE, named("Quit", "quit", "alt+q")] : []),
   ],
   Edit: (s) => {

@@ -21,7 +21,7 @@ impl<M: Metrics> Session<M> {
         };
         dim(
             !document,
-            &["Page Setup…", "Print Preview", "Merge…", "Merge Helper", "Save As Default Document"],
+            &["Page Setup…", "Print Preview", "Merge…", "Merge Helper", "Save As Default Document…"],
         );
         dim(!some || pieces, &["Cut", "Clear"]);
         dim(!some, &["Copy", "Change Case…"]);
@@ -53,7 +53,7 @@ mod tests {
         "Print Preview",
         "Merge…",
         "Merge Helper",
-        "Save As Default Document",
+        "Save As Default Document…",
         "Insert New Header",
         "Insert New Footer",
         "Insert New Footnote",

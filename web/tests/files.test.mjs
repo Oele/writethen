@@ -373,9 +373,10 @@ pageTest("Save As Default Document", async (tab) => {
   await tab.press("⌘b");
   await tab.type("Dear ,\nYours");
   await tab.press(...beforeComma);
-  await tab.menu("File", "Save As Default Document");
+  await tab.menu("File", "Save As Default Document…");
   await tab.asked(question("Untitled"));
-  await tab.answer("Cancel");
+  // Return says no.
+  await tab.press("Enter");
   await tab.menu("File", "New");
   await tab.answer("Don’t Save");
   await tab.shows("");
@@ -383,7 +384,7 @@ pageTest("Save As Default Document", async (tab) => {
   await tab.press("⌘b");
   await tab.type("Dear ,\nYours");
   await tab.press(...beforeComma);
-  await tab.menu("File", "Save As Default Document");
+  await tab.menu("File", "Save As Default Document…");
   await tab.answer("Begin Like This");
   await tab.reload();
   await tab.shows("Dear ,\nYours");
@@ -399,17 +400,17 @@ pageTest("Save As Default Document", async (tab) => {
   await tab.shows("Milk");
   assert.deepEqual(await tab.pieces((p) => p.style), [1]);
 
-  await tab.menu("File", "Save As Default Document");
+  await tab.menu("File", "Save As Default Document…");
   await tab.answer("Begin Empty Again");
   await tab.menu("File", "New");
   await tab.shows("");
 
   // In Classic it asks as WriteNow does.
   await tab.look("Classic");
-  await tab.menu("File", "Save As Default Document");
+  await tab.menu("File", "Save As Default Document…");
   await tab.asked("Replace existing WriteThen Default Document with “Untitled”?");
   await tab.answer("Replace");
-  await tab.menu("File", "Save As Default Document");
+  await tab.menu("File", "Save As Default Document…");
   await tab.answer("Restore Original");
 });
 

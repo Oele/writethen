@@ -37,12 +37,12 @@ enum DefaultDocument {
         let more = classic ? nil
             : isKept ? "Now they begin like the document for which you chose this before."
             : "Its styles, paper and margins go with it. Choose this command once more to begin empty again."
-        let buttons = classic ? ["Cancel", "Replace"] : ["Begin Like This", "Cancel"]
+        let buttons = ["Cancel", classic ? "Replace" : "Begin Like This"]
         let back = !isKept ? [] : [classic ? "Restore Original" : "Begin Empty Again"]
         Question.ask(question, more: more, buttons + back, on: window) { answer in
             do {
                 switch answer {
-                case classic ? 1 : 0: try keep(controller.session)
+                case 1: try keep(controller.session)
                 case 2: try restore()
                 default: break
                 }

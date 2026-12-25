@@ -258,7 +258,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
             usual("Print…", #selector(NSDocument.printDocument), "p"),
             CommandItem("Merge…") { Dialogs.merge($0) },
             CommandItem("Merge Helper", "m", modern: .init()) { _ in Panels.merge.open() }, line,
-            CommandItem("Save As Default Document") { DefaultDocument.ask($0) },
+            CommandItem("Save As Default Document…") { DefaultDocument.ask($0) },
             CommandItem("WriteThen Preferences…") { Dialogs.preferences($0) },
         ])
         made.delegate = self
