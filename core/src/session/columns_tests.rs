@@ -75,6 +75,20 @@ fn a_line_between_two_columns_is_dragged() {
     assert_eq!(edges(&s), [0, 24, 441, 466]);
 }
 
+/// Room above the paragraph below a table is not the table's.
+#[test]
+fn the_lines_are_where_the_table_is() {
+    let mut doc = with_table(3, 2).document();
+    let lines = |doc: &Document| {
+        let mut s = Session::open(doc.clone(), Tens);
+        s.set_habits(Habits::Today);
+        s.view().columns
+    };
+    let before = lines(&doc);
+    doc.body.paragraphs[1].format.room.above = crate::units::Twips::points(40);
+    assert_eq!((lines(&doc).len(), lines(&doc)), (3, before));
+}
+
 /// In the middle, a table gets wider on both sides, and its line stays under the hand.
 #[test]
 fn the_end_of_a_table_in_the_middle() {

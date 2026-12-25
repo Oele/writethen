@@ -59,7 +59,7 @@ impl<M: Metrics> Session<M> {
             let layout = self.layout_of(home.into());
             for (paragraph, t) in tables {
                 let height = t.height();
-                let top = layout.tops[paragraph] - height;
+                let top = layout.table_top(paragraph, t);
                 let (right, top) = if document { self.pages().place(top) } else { (0.0, above + top) };
                 if top >= visible.end || top + height <= visible.start {
                     continue;
