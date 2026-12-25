@@ -1460,7 +1460,9 @@ impl Test {
             s.say('key', 'alt+Up'); }), 1";
         let guesses = "writethen.session.json('spelling_json').guesses.includes('trein')";
         self.page(&second, "a Dutch paragraph", writes, json!(1)).await;
-        let checks = "[...document.querySelectorAll('#spelling button')].find((b) => b.textContent === 'Check').click(), 1";
+        // It is dimmed until the panel has its first words.
+        let checks = "(() => { const check = [...document.querySelectorAll('#spelling button')].find((b) => b.textContent === 'Check');
+            if (check.disabled) return 0; check.click(); return 1; })()";
         self.page(&second, "Check", checks, json!(1)).await;
         self.page(&second, "guesses in Dutch by themselves", guesses, json!(true)).await;
         self.page(&second, "Dutch", &chooses("nl"), json!("nl")).await;
