@@ -81,6 +81,11 @@ export class Tab {
   ready() {
     return this.page.waitForFunction(() => window.writethen);
   }
+  /** Waits until the page's worker has kept all its files, and gets what the page asks for (web/page/worker.js). */
+  kept() {
+    return becomes("that the page is kept for when there is no network", () =>
+      this.page.evaluate(() => !!navigator.serviceWorker.controller), true);
+  }
 
   // What a user does.
 

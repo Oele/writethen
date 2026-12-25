@@ -5,7 +5,7 @@ import { pageTest } from "./page.mjs";
 
 pageTest("without a network", async (tab) => {
   const { page } = tab;
-  await page.evaluate(() => navigator.serviceWorker.ready);
+  await tab.kept();
   await page.context().setOffline(true);
   await tab.reload();
   await tab.type("No network here");

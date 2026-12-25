@@ -269,7 +269,7 @@ pageTest("the Dutch words without a network: once they were there they stay", as
     await page.locator("#spelling form").waitFor();
     await becomes("the language", () => languages(tab).inputValue(), code);
   };
-  await page.evaluate(() => navigator.serviceWorker.ready);
+  await tab.kept();
   gone.add(LIST);
   try {
     // The page is in Dutch, but nobody has chosen that for the spelling, and two words may be anything: so English will do.

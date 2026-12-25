@@ -323,7 +323,7 @@ pageTest("the guide on a narrow window", async (tab) => {
 
 pageTest("the guide without a network", async (tab, open) => {
   const { page } = tab;
-  await page.evaluate(() => navigator.serviceWorker.ready);
+  await tab.kept();
   await page.context().setOffline(true);
   const guide = await opened(tab, open, () => tab.press(HELP));
   await guide.page.locator("nav a").filter({ hasText: "Tables" }).click();
