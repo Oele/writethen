@@ -397,7 +397,11 @@ pageTest("the window in which one chooses a look can be read", async (tab) => {
 pageTest("the insertion point stands still for whoever asks for less motion", async (tab) => {
   await tab.type("Alpha");
   const picture = () => tab.page.evaluate(() => document.getElementById("view").toDataURL());
-  const first = await picture();
+  // It shows after whatever is done, for half a second.
+  const first = await tab.page.evaluate(() => {
+    window.writethen.act(() => {});
+    return document.getElementById("view").toDataURL();
+  });
   await becomes("blinking", async () => (await picture()) !== first, true);
   await tab.page.emulateMedia({ reducedMotion: "reduce" });
   // It shows from then on, without a key.

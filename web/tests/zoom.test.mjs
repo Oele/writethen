@@ -293,8 +293,8 @@ pageTest("the wheel with Control: the place under the pointer stays there, over 
     assert.ok(now.every((n, k) => Math.abs(n - under[k]) <= 3), `${what}: ${now}, not ${under}`);
   };
   for (const [turns, by] of [[6, -100], [3, 100]]) {
-    const before = await zoom(tab);
     for (let k = 0; k < turns; k++) {
+      const before = await zoom(tab);
       await mouse.wheel(0, by);
       await becomes("larger or smaller", async () => (await zoom(tab)) !== before, true);
       await isUnder(`${by} at ${await zoom(tab)}`);

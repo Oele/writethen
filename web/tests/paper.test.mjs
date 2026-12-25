@@ -123,10 +123,11 @@ pageTest("a page that SVG might show otherwise is a picture", async (tab) => {
 // Only Chromium makes a PDF here.
 pageTest("a browser prints text as text, each word where it belongs", async (tab) => {
   const { page } = tab;
+  // The last font below comes with the page, once something asks for it, and is measured as another until then.
+  await page.evaluate(() => document.fonts.load('12px "WriteThen Classic"'));
   await act(tab, `(s) => {
     s.setPageSetup({ ...s.pageSetup(), paperWidth: 842, paperHeight: 595, scale: 75 });
     s.call("ruler_align", 1, 0);
-    // The last one comes with the page.
     for (const [font, size] of [["Geneva", 12], ["Times", 14], ["Courier", 9], ["Helvetica", 24], ["WriteThen Classic", 12]]) {
       s.say("font", font);
       s.call("size", size);

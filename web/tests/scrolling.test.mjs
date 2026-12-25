@@ -62,6 +62,7 @@ pageTest("a long document: the page has the lines in the window, and all of it i
   assert.equal(await tab.selected(), all.join("\n"));
   // A selection that is not in the window at all can still be copied and typed over.
   await tab.scrollTo(0);
+  await becomes("the start", () => tab.scrolled(), 0);
   const { x, y } = await desk.boundingBox();
   const line = (await tab.view()).lines[0];
   const left = await tab.page.locator("#view").evaluate((v) => v.getBoundingClientRect().left);
@@ -115,8 +116,9 @@ pageTest("a drag held still below the window, and above it", async (tab) => {
   await becomes("above, its start", top, 0);
   await mouse.up();
   await tab.scrollTo(300);
+  await becomes("scrolled by hand", top, 300);
   await tab.page.waitForTimeout(200);
-  assert.ok((await top()) > 0, "let go of, it stops");
+  assert.equal(await top(), 300, "let go of, it stops");
   assert.match(await tab.selected(), /^first\n{40,}(last)?$/);
 });
 

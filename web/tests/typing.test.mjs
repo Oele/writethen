@@ -203,13 +203,16 @@ pageTest("a table, with Tab from cell to cell and its palette", async (tab) => {
 
 pageTest("a character typed before Tab is let go fills its room", async (tab) => {
   const { keyboard } = tab.page;
+  /** From now on the events of the page come at this time, in milliseconds, however fast the computer is. */
+  const at = (time) => tab.page.evaluate((time) => Object.defineProperty(Event.prototype, "timeStamp", { value: time, configurable: true }), time);
   /** The first line's pieces, the leaders' characters after each other as one. */
   const shown = async () => (await tab.lines())[0].replace(/(.)\1{2,}/g, "[$1]");
   // From the third stop, at 2 inches, the tab goes to the one at 6.
   await tab.press("Tab", "Tab");
   await tab.type("Soup");
+  await at(1000);
   await keyboard.down("Tab");
-  await tab.page.waitForTimeout(250);
+  await at(1250);
   await tab.type(".");
   await keyboard.up("Tab");
   await tab.type("2.");
@@ -229,14 +232,17 @@ pageTest("a character typed before Tab is let go fills its room", async (tab) =>
   assert.equal((await tab.lines())[1], ".x");
   // Typed fast, the next letter often comes before Tab is up.
   await tab.press("Enter");
+  await at(3000);
   await keyboard.down("Tab");
+  await at(3150);
   await tab.type("z");
   await keyboard.up("Tab");
   assert.equal((await tab.lines())[2], "z");
   // The window loses the keyboard while the key is down: it is as if it was let go.
   await tab.press("Enter");
+  await at(5000);
   await keyboard.down("Tab");
-  await tab.page.waitForTimeout(250);
+  await at(5250);
   await tab.page.evaluate(() => document.activeElement.blur());
   await tab.page.evaluate(() => window.writethen.act(() => {}));
   await tab.type("y");

@@ -21,7 +21,19 @@ async function shut({ page }, asks = true) {
   await Promise.all([asked, page.waitForEvent("close"), page.close({ runBeforeUnload: true })]);
 }
 /** What else the browser keeps about copies, the first word of each. */
-const marks = ({ page }) => page.evaluate(() => Object.keys(localStorage).map((name) => name.split(".")[1]).filter((name) => name !== "look-chosen"));
+const words = () => Object.keys(localStorage).map((name) => name.split(".")[1]).filter((name) => name !== "look-chosen");
+const marks = (tab, wanted) => becomes("the marks", () => tab.page.evaluate(words), wanted);
+/** Waits for what another page of the site sees, which is none of WriteThen's. A tab that ends is not enough: the browser
+    lets go of its locks a moment later, and WebKit's program that keeps localStorage hears late what the tab put there. */
+async function elsewhere(tab, what, get, wanted) {
+  const page = await tab.page.context().newPage();
+  await page.goto(new URL("guide/index.html", tab.page.url()).href);
+  await becomes(what, () => page.evaluate(get), wanted);
+  await page.close();
+}
+/** The tabs that are gone have let go of their copies; `alive` others have theirs. */
+const released = (tab, alive = 0) => elsewhere(tab, "the copies that a tab has", async () =>
+  (await navigator.locks.query()).held.filter(({ name }) => name.startsWith("writethen-copy-")).length, alive);
 const broughtBack = (tab, name) => becomes("the message", async () =>
   (await tab.asks())?.replace(/ at \d\d?:\d\d( [AP]M)?,/, " at TIME,") ?? null,
 `“${name}” was brought back as it was at TIME, before it could be saved.`);
@@ -35,10 +47,12 @@ pageTest("a crash of the tab", async (tab, open) => {
   await tab.dialog.getByLabel("Text", { exact: true }).check();
   await tab.saved(() => tab.answer("Save"));
   await crash(tab.page);
+  await released(tab);
   // Closed without an answer it stays for the next time.
   const seen = await open();
   await broughtBack(seen, "Untitled");
   await shut(seen, false);
+  await released(tab);
   const next = await open();
   await broughtBack(next, "Untitled");
   await next.answer("OK");
@@ -54,6 +68,7 @@ pageTest("a crash of the tab", async (tab, open) => {
   await next.type("!");
   await kept(next, "letter.wn");
   await crash(next.page);
+  await released(tab);
   const last = await open();
   await broughtBack(last, "letter.wn");
   await last.answer("OK");
@@ -70,9 +85,9 @@ pageTest("the choice of a look waits until what came back was told", async (tab,
   await tab.type("Dear Bea");
   await kept(tab, "Untitled");
   await tab.page.evaluate(() => localStorage.removeItem("writethen.look-chosen"));
-  // WebKit tells the program that keeps it a moment later.
-  await tab.page.waitForTimeout(500);
+  await elsewhere(tab, "nothing is chosen", () => localStorage.getItem("writethen.look-chosen"), null);
   await crash(tab.page);
+  await released(tab);
   const next = await open();
   await broughtBack(next, "Untitled");
   await next.answer("OK");
@@ -159,6 +174,7 @@ pageTest("while someone goes on typing", async (tab, open) => {
   await clock.runFor(2_500);
   await kept(tab, "Untitled");
   await crash(tab.page);
+  await released(tab);
   const next = await open();
   await next.shows("aaaaaaaaaaaaaab");
 });
@@ -167,6 +183,7 @@ pageTest("what is brought back only goes after the usual question", async (tab, 
   await tab.type("Nothing much");
   await kept(tab, "Untitled");
   await crash(tab.page);
+  await released(tab);
   const next = await open();
   await broughtBack(next, "Untitled");
   assert.deepEqual(await next.dialog.locator(".buttons button").allTextContents(), ["OK"]);
@@ -204,14 +221,12 @@ pageTest("a tab that was closed does not come back", async (tab, open) => {
   // The document of a tab that is open is left to it.
   assert.equal(await next.asks(), null);
   await shut(tab);
-  // Only then is its mark swept up; the browser lets go of the lock a moment after the tab is gone.
-  await becomes("the tab's lock is gone", () => next.page.evaluate(async () => (await navigator.locks.query()).held
-    .filter(({ name }) => name.startsWith("writethen-copy-")).length), 0);
+  // Only then is its mark swept up.
+  await released(next);
   await next.reload();
   assert.equal(await next.asks(), null);
   await kept(next);
-  // The mark goes after the copy.
-  await becomes("no marks", () => marks(next), []);
+  await marks(next, []);
   // Nor one that is loaded anew.
   await next.type("Given up too");
   await kept(next, "Untitled");
@@ -231,6 +246,7 @@ pageTest("several tabs, each with its own", async (tab, open) => {
   }
   await crash(tab.page);
   await crash(second.page);
+  await released(tab, 1);
   const next = await open();
   await broughtBack(next, "Untitled");
   // The newest first, and the other in a tab of its own.
@@ -259,6 +275,7 @@ pageTest("a copy of another version stays as it is", async (tab, open) => {
   await tab.type("Mine");
   await becomes("the copies", async () => (await copies(tab)).length, 2);
   await crash(tab.page);
+  await released(tab);
   const next = await open();
   // What it can read first, and the other when there is nothing else to show.
   await broughtBack(next, "Untitled");
@@ -304,6 +321,7 @@ pageTest("a document that stops the page", async (tab, open) => {
   await tab.type("Trouble");
   await kept(tab, "Untitled");
   await crash(tab.page);
+  await released(tab);
   // The page dies while it shows the document.
   const dying = await tab.page.context().newPage();
   await dying.addInitScript(() => {
@@ -314,8 +332,9 @@ pageTest("a document that stops the page", async (tab, open) => {
     };
   });
   await dying.goto(tab.page.url());
-  await becomes("the mark", () => marks({ page: dying }), ["tried"]);
+  await elsewhere(tab, "the mark", words, ["tried"]);
   await dying.close();
+  await released(tab);
   const question = "WriteThen stopped when it brought back “Untitled”. Try once more?";
   for (const answer of ["Cancel", "Try Again"]) {
     const other = await open();
@@ -325,10 +344,11 @@ pageTest("a document that stops the page", async (tab, open) => {
       await other.shows("");
       await kept(other, "Untitled");
       await other.page.close();
+      await released(tab);
     } else {
       await broughtBack(other, "Untitled");
       await other.shows("Trouble");
-      await becomes("no marks", () => marks(other), []);
+      await marks(other, []);
     }
   }
 });

@@ -169,6 +169,8 @@ const OPEN = {
 async function openPanel(tab, id) {
   await OPEN[id](tab);
   await tab.page.locator(`#${id}`).waitFor();
+  // Once it has its words this one looks at the selection, which may not change before that.
+  if (id === "spelling") await tab.page.locator("#spelling button:enabled", { hasText: "Check" }).waitFor();
 }
 /** Drags a panel by its title, from left of the middle, where the name is. */
 async function pull(tab, id, across, down) {

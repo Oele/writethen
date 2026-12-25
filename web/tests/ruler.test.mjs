@@ -92,9 +92,10 @@ pageTest("justified lines are drawn to the right margin", async (tab) => {
   assert.ok(ragged.slice(0, -1).some((end) => end < right - 6), `without it some lines are shorter: ${ragged}`);
   await tab.page.getByTitle("Justify").click();
   await becomes("the alignment", async () => (await tab.ruler()).alignment, 1);
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  const ends = await inkEnds(tab);
-  for (const end of ends.slice(0, -1)) assert.ok(Math.abs(end - right) <= 3, `lines end at ${ends}, not at ${right}`);
+  let ends;
+  await becomes(`the lines but the last end at ${right}`, async () =>
+    (ends = await inkEnds(tab)).slice(0, -1).filter((end) => Math.abs(end - right) > 3), []);
+  assert.equal(ends.length, ragged.length);
   assert.equal(ends.at(-1), ragged.at(-1), "but the paragraph's last line does not");
 });
 
@@ -330,16 +331,17 @@ pageTest("the margins' marks have their names beside them, and the first line's 
   const name = await middle(tab, tab.page.locator("#ruler .name", { hasText: "Right margin" }));
   await tab.drag(name, by(name, -72));
   await becomes("the right margin", async () => (await tab.ruler()).right, 468);
-  // A finger that touches a tab is told what it is.
-  await tab.page.evaluate(() => {
+  // A finger that touches a tab is told what it is, for two seconds.
+  const touched = await tab.page.evaluate(() => {
     const tab = [...document.querySelectorAll("#ruler .handle")].find((g) => g.textContent.includes("Left tab"));
     const { left, top } = tab.querySelector("rect").getBoundingClientRect();
     tab.setPointerCapture = () => {};
     for (const type of ["pointerdown", "pointerup"]) {
       tab.dispatchEvent(new PointerEvent(type, { pointerType: "touch", pointerId: 5, clientX: left + 6, clientY: top + 4, bubbles: true }));
     }
+    return document.querySelector("#ruler .held").textContent;
   });
-  assert.equal(await held.textContent(), "Left tab");
+  assert.equal(touched, "Left tab");
   await held.waitFor({ state: "detached" });
   // There is no room for them in a narrow window, and none in Classic.
   await tab.page.setViewportSize({ width: 500, height: 800 });

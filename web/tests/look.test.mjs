@@ -134,6 +134,7 @@ pageTest("the first time the user chooses a look, once: Return and Escape take M
   await silent(other);
   await tab.press("Enter");
   await isKept(tab);
+  await isKept(other);
   assert.equal(await look(tab), "Modern");
   for (const one of [tab, other]) {
     await one.reload();

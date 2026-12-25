@@ -82,6 +82,12 @@ pageTest("Cut, Copy and Paste from the menu, also to another tab", async (tab, o
   await tab.menu("Edit", "Copy");
   await becomes("the system's clipboard", () => system(tab), "a\nb");
   const other = await open();
+  // It has asked the other tabs what was copied last. Who asks after it has the answer after it.
+  await other.page.evaluate(() => new Promise((resolve) => {
+    const tabs = new BroadcastChannel("writethen");
+    tabs.onmessage = ({ data }) => data.all && resolve(tabs.close());
+    tabs.postMessage("latest?");
+  }));
   await other.menu("Edit", "Paste");
   await pasted(other, ["a/1", "b/1"]);
   await other.press("⌘a", "⌘v");

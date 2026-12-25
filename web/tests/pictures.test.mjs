@@ -250,8 +250,8 @@ pageTest("the text of a picture is drawn, between what is under and over it", as
   await tab.drag(corner, [corner[0] + 160, corner[1] + 80]);
   await becomes("its new size", () => sizes(tab), [[320, 160]]);
   const [large] = await pictures(tab);
-  await becomes("the letter erased", async () => ink(tab, large.x + 64, large.y + 20, 200, 48), 0);
-  assert(await ink(tab, large.x + 16, large.y + 20, 40, 44) > 0.1, "the letter that is left");
+  await becomes("the letter erased, and the one that is left", async () => [await ink(tab, large.x + 64, large.y + 20, 200, 48),
+    await ink(tab, large.x + 16, large.y + 20, 40, 44) > 0.1], [0, true]);
 });
 
 pageTest("a photograph of QuickTime's in a picture", async (tab) => {
