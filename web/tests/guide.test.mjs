@@ -330,18 +330,21 @@ pageTest("the guide without a network", async (tab, open) => {
   await page.context().setOffline(false);
 });
 
-pageTest("as a program it asks for the guide's window", async (tab) => {
+pageTest("as a program it asks for the guide's window", async (tab, open) => {
   const asked = await asProgram(tab);
   await tab.press(HELP);
   await becomes("what is asked", () => asked.filter((what) => what === "guide").length, 1);
   await tab.menu("Help", "WriteThen Guide");
   await becomes("what is asked", () => asked.filter((what) => what === "guide").length, 2);
-  // There the guide closes its window with a key.
-  for (const [page, key] of [["index", "Escape"], ["index", "Control+w"], ["nl/index", "Escape"]]) {
-    await tab.page.goto(new URL(`/guide/${page}.html`, tab.page.url()).href);
-    await tab.page.locator("h1").waitFor();
+  // There the guide closes its window with a key. Each has one of its own here: a page that is left while it asks for
+  // something has a fault in WebKit.
+  for (const [name, key] of [["index", "Escape"], ["index", "Control+w"], ["nl/index", "Escape"]]) {
+    const { page } = open.tab(await tab.page.context().newPage());
+    await page.addInitScript(() => (window.writethenHost = { region: "US", kept: {} }));
+    await page.goto(new URL(`/guide/${name}.html`, tab.page.url()).href);
+    await page.locator("h1").waitFor();
     const before = asked.filter((what) => what === "close").length;
-    await tab.page.keyboard.press(key);
+    await page.keyboard.press(key);
     await becomes(key, () => asked.filter((what) => what === "close").length, before + 1);
   }
 });
