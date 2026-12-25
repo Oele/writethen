@@ -1,7 +1,7 @@
 import AppKit
 import Core
 
-/// View ▸ Zoom, and the grey above the first page and below the last.
+/// The zoom, and the grey above the first page and below the last.
 extension SelfTest {
     /// What a window shows of its document, dot by dot.
     private struct Seen {
@@ -227,12 +227,13 @@ extension SelfTest {
         }
     }
 
-    /// By its item in View ▸ Zoom, which is filled when it opens.
+    /// By its item in the pop-up of the title bar, which is filled when it opens.
     private func choose(zoom title: String, in controller: DocumentWindowController) {
-        let menu = MainMenu.shared.bar.item(withTitle: "View")?.submenu?.item(withTitle: "Zoom")?.submenu
-        menu.map { $0.delegate?.menuNeedsUpdate?($0) }
-        guard let item = menu?.items.first(where: { $0.title == title }) as? CommandItem else {
-            return expect(false, "View ▸ Zoom has \(title)")
+        let menu = controller.popUps.zoom.menu
+        menu.map(controller.popUps.menuNeedsUpdate)
+        // The first says how large it is now.
+        guard let item = menu?.items.dropFirst().first(where: { $0.title == title }) as? CommandItem else {
+            return expect(false, "the pop-up has \(title)")
         }
         let voice = Voice.isOn
         Voice.isOn = { true }

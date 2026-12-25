@@ -486,15 +486,12 @@ extension SelfTest {
         let zoom = { controller.page.zoom }
         let (equals, minus, zero, comma, period): (CGKeyCode, CGKeyCode, CGKeyCode, CGKeyCode, CGKeyCode) = (24, 27, 29, 43, 47)
         let (padPlus, padMinus, padZero): (CGKeyCode, CGKeyCode, CGKeyCode) = (69, 78, 82)
-        /// Opens the pop-up in the title bar, and then View ▸ Zoom: the key that is shown with 100%.
+        /// Opens the pop-up in the title bar: the key that is shown with 100%.
         let keyOf100 = { () -> String in
             controller.popUps.zoom.menu.map(controller.popUps.menuNeedsUpdate)
-            let menu = MainMenu.shared.bar.item(withTitle: "View")?.submenu?.item(withTitle: "Zoom")?.submenu
-            menu.map(MainMenu.shared.menuNeedsUpdate)
-            return menu?.item(withTitle: "100%")?.keyEquivalent ?? "no 100%"
+            return controller.popUps.zoom.menu?.items.dropFirst().first { $0.title == "100%" }?.keyEquivalent ?? "no 100%"
         }
 
-        // The sizes stay as they were filled, and take no key in Classic all the same.
         controller.comeToFront()
         Look.isClassic = false
         let shown = keyOf100()

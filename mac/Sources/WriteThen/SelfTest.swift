@@ -1557,7 +1557,6 @@ final class SelfTest {
                 ? MainMenu.shared.styleItems(controller.session.styles, paragraphs: menu.title == "Paragraph Styles") : menu.items
             for item in items where !item.isSeparatorItem && !item.isHidden {
                 if let sub = item.submenu {
-                    if sub.title == "Zoom" { sub.delegate?.menuNeedsUpdate?(sub) }
                     if sub.title != "Services" { look(sub, item.title + " ▸ ") }
                     continue
                 }
@@ -1573,7 +1572,7 @@ final class SelfTest {
                 }
                 // The system adds some of its own, and fonts, sizes and styles have names enough.
                 let isOwn = item is CommandItem && !isStyles && menu.title != "Font"
-                if isOwn, !title.hasSuffix(" Point"), !title.hasSuffix("%"), !named.contains(title) { unnamed.append(title) }
+                if isOwn, !title.hasSuffix(" Point"), !named.contains(title) { unnamed.append(title) }
             }
         }
         // The panels that a step before has used give some items another name, which has the same key.
@@ -1592,6 +1591,11 @@ final class SelfTest {
             expect(keys.count > 30, "\(name): \(keys.count) keys in the guide")
             (there, unnamed) = ([:], [])
             MainMenu.shared.bar.items.compactMap(\.submenu).forEach { look($0, "") }
+            // One of the sizes in the title bar has a key too.
+            controller.popUps.zoom.menu.map(controller.popUps.menuNeedsUpdate)
+            for item in controller.popUps.zoom.menu?.items ?? [] where !item.keyEquivalent.isEmpty {
+                there[item.title] = "⌘" + item.keyEquivalent
+            }
             expect(unnamed.isEmpty, "\(name): commands that the guide does not name: \(unnamed)")
             let found = Dictionary(there.map { (other[$0.key] ?? $0.key, $0.value) }, uniquingKeysWith: { first, _ in first })
             let wrong = keys.filter { found[$0.key] != $0.value }.map { "\($0.key) \($0.value), here \(found[$0.key] ?? "none")" }

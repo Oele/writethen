@@ -37,15 +37,13 @@ const tableItems = (item) => [
 
 /** How large the pages show, which is WriteThen's own: `zoom` says how large now (desk.js). */
 let zoom;
-function zoomItems(s) {
+const percent = () => Math.round(zoom.zoom * 100);
+function sizeItems(s) {
   const { chosen } = zoom;
-  const now = Math.round(zoom.zoom * 100);
   // One that a hand has made with the wheel stands among the others.
   const sizes = chosen === "fit" || ZOOMS.includes(chosen) ? ZOOMS : [...ZOOMS, chosen].sort((a, b) => a - b);
   return [
-    { ...named("Zoom In", "zoomIn", byLook("alt+plus", "alt+shift+period")), off: now >= ZOOMS.at(-1) },
-    { ...named("Zoom Out", "zoomOut", byLook("alt+minus", "alt+shift+comma")), off: now <= ZOOMS[0] },
-    { heading: "Zoom" }, ...sizes.map((n) => ({
+    ...sizes.map((n) => ({
       label: `${n}%`, key: n === 100 && !isStyleKey(s, "⌘0") && byLook("alt+0"), checked: n === chosen, run: (c) => c.zoom(n),
     })),
     { label: "Fit Width", checked: chosen === "fit", run: (c) => c.zoom("fit") },
@@ -55,7 +53,7 @@ function zoomItems(s) {
 /** The two pop-ups at the right of the bar, beside the menus: a name for who does not see where they are, what each
     shows, and its items. */
 const POP_UPS = [
-  ["Zoom", () => `${Math.round(zoom.zoom * 100)}%`, (s) => zoomItems(s).filter((i) => i.checked !== undefined)],
+  ["Zoom", () => `${percent()}%`, sizeItems],
   ["Look & Feel", () => (preferences().classic ? "Classic" : "Modern"), () => {
     const { classic } = preferences();
     const look = (label, is) => ({ label, checked: classic === is, run: (c) => c.look(is) });
@@ -180,7 +178,8 @@ const MENUS = {
       { ...call(s.call("invisibles", 1) ? "Hide Invisibles" : "Show Invisibles", "invisibles", 0), key: "alt+;" },
       call(s.call("graphics_hidden", 1) ? "Show Graphics" : "Hide Graphics", "graphics_hidden", 0), LINE,
       call("Go to Selection", "go_to_selection"), named("Go to Page…", "goToPage", "alt+shift+g"), LINE,
-      ...zoomItems(s),
+      { ...named("Zoom In", "zoomIn", byLook("alt+plus", "alt+shift+period")), off: percent() >= ZOOMS.at(-1) },
+      { ...named("Zoom Out", "zoomOut", byLook("alt+minus", "alt+shift+comma")), off: percent() <= ZOOMS[0] },
       ...(host ? windowItems(host.windows()) : []),
     ];
   },

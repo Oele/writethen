@@ -66,8 +66,26 @@ final class TitlePopUps: NSTitlebarAccessoryViewController, NSMenuDelegate {
         guard let title = menu.items.first else { return }
         let front = view.window?.windowController as? DocumentWindowController
         menu.removeAllItems()
-        menu.items = [title] + (menu === zoom.menu ? MainMenu.shared.zooms(front) : LookChoice.items)
-        // AppKit gives a key to one item alone, and that is the main menu's, which makes way for a style.
+        menu.items = [title] + (menu === zoom.menu ? sizes(front) : LookChoice.items)
+    }
+
+    /// The present one stands among the others, also when a hand has made it.
+    private func sizes(_ front: DocumentWindowController?) -> [NSMenuItem] {
+        // It shows here, and PageView takes it.
+        let whole = front?.session.styles.have("⌘0") == true ? "" : "0"
+        let choice = { (zoom: Zoom) in
+            CommandItem(
+                zoom.name, modern: CommandItem.Key(sign: zoom == .percent(100) ? whole : ""),
+                state: { .init(checked: $0.zoom == zoom) }
+            ) { $0.choose(zoom) }
+        }
+        var sizes = Set(Zoom.sizes)
+        if case .percent(let now)? = front?.zoom { sizes.insert(now) }
+        return (sizes.sorted().map { .percent($0) } + [.fitWidth]).map(choice)
+    }
+
+    /// AppKit gives a key to one item alone, and the next window has such a pop-up too.
+    func menuDidClose(_ menu: NSMenu) {
         for item in menu.items { item.keyEquivalent = "" }
     }
 

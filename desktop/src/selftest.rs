@@ -196,6 +196,17 @@ impl Test {
 
     pub async fn menu(&self, window: &Window, title: &str, item: &str) {
         self.open_menu(window, title).await;
+        self.item(window, item).await;
+    }
+
+    /// Chooses how large the pages show, in the pop-up at the right.
+    async fn sizes(&self, window: &Window, item: &str) {
+        self.click(window, "the sizes", "document.querySelector('#pop-ups .menu > button')").await;
+        self.item(window, item).await;
+    }
+
+    /// Clicks an item of the menu that is open.
+    async fn item(&self, window: &Window, item: &str) {
         let find = format!(
             "[...document.querySelectorAll('#menus .open .items button')].find((b) => b.firstChild.textContent === {})",
             json!(item)
@@ -1440,11 +1451,11 @@ impl Test {
         self.front(window).await;
     }
 
-    /// View's Zoom by the menu and the keys, with the page drawn as sharp as the screen is. The next window
+    /// The zoom by the pop-up and the keys, with the page drawn as sharp as the screen is. The next window
     /// shows as large.
     async fn zoom(&self, window: &Window) {
         const ZOOM: &str = "Math.round(writethen.pages.zoom * 100)";
-        self.menu(window, "View", "125%").await;
+        self.sizes(window, "125%").await;
         self.page(window, "125 %", ZOOM, json!(125)).await;
         self.press(&["ctrl+shift+period"]).await;
         self.page(window, "the next larger one", ZOOM, json!(150)).await;
@@ -1472,7 +1483,7 @@ impl Test {
         self.wheel_with_control(window, [0, 1].map(|n| middle[n].as_f64().unwrap_or_default())).await;
         self.page(window, "larger by the wheel", &format!("{ZOOM} > 105 && {ZOOM} < 125"), json!(true)).await;
         self.page(window, "and nothing but the pages", "devicePixelRatio", screen).await;
-        self.menu(window, "View", "100%").await;
+        self.sizes(window, "100%").await;
         self.becomes("that is kept too", true, async || {
             self.app.kept.get("writethen.zoom").as_deref() == Some("100")
         })

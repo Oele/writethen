@@ -35,7 +35,7 @@ pageTest("two pop-ups show how large the pages are and the look, and change both
     // Whatever else does it shows there too.
     await tab.menu("View", "Zoom In");
     assert.equal((await shown(tab))[0], "200%");
-    await tab.menu("View", "Fit Width");
+    await choose(tab, 0, "Fit Width");
     // Classic's window may get another width by it, and the pages with that.
     await becomes("the zoom that fits", () => tab.page.evaluate(() =>
       document.querySelector("#pop-ups button").textContent === `${Math.round(window.writethen.pages.zoom * 100)}%`), true);

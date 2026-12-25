@@ -144,7 +144,6 @@ final class MainMenu: NSObject, NSMenuDelegate {
     private let fonts = NSMenu(name: "Font")
     private let paragraphStyles = NSMenu(name: "Paragraph Styles")
     private let characterStyles = NSMenu(name: "Character Styles")
-    private let sizes = NSMenu(name: "Zoom")
     /// Modern alone has it: in Classic Undo becomes Redo itself.
     private lazy var redo = usual("Can't Redo", #selector(PageView.redo), modern: .init(sign: "z", shift: true))
     /// WriteThen's own, in Modern alone. It defines a paragraph style too, as the ruler does.
@@ -162,7 +161,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
     private override init() {
         super.init()
         for menu in [application, file, edit, format, custom, fonts, size, style, view, window, help] { add(menu) }
-        for menu in [fonts, paragraphStyles, characterStyles, sizes] { menu.delegate = self }
+        for menu in [fonts, paragraphStyles, characterStyles] { menu.delegate = self }
         takeKeys()
     }
 
@@ -176,12 +175,9 @@ final class MainMenu: NSObject, NSMenuDelegate {
         makeWayForStyles()
     }
 
-    /// ⇧⌘S and ⌘0 are among the keys that a style may have. The Zoom menu was filled when it was opened last, perhaps
-    /// in the other look.
+    /// ⇧⌘S is among the keys that a style may have.
     private func makeWayForStyles() {
-        let styles = DocumentWindowController.front?.session.styles
-        saveAs.takeKey(isFree: styles?.have("⇧⌘S") != true)
-        for item in sizes.items { (item as? KeyedItem)?.takeKey(isFree: styles?.have("⌘0") != true) }
+        saveAs.takeKey(isFree: DocumentWindowController.front?.session.styles.have("⇧⌘S") != true)
     }
 
     private func add(_ menu: NSMenu) { bar.addItem(holding(menu)) }
@@ -426,7 +422,6 @@ final class MainMenu: NSObject, NSMenuDelegate {
             CommandItem("Go to Selection") { $0.act { $0.goToSelection() } },
             CommandItem("Go to Page…", "g", shift: true) { Dialogs.page($0) }, line,
             zooming("Zoom In", ".", modern: "+", larger: true), zooming("Zoom Out", ",", modern: "-", larger: false),
-            holding(sizes),
         ])
     }
 
@@ -434,23 +429,6 @@ final class MainMenu: NSObject, NSMenuDelegate {
         CommandItem(
             title, key, shift: true, modern: CommandItem.Key(sign: modern), state: { .init(enabled: $0.nextZoom(larger: larger) != nil) }
         ) { $0.zoom(larger: larger) }
-    }
-
-    /// View ▸ Zoom, also for the pop-up in the window's title bar. The present one stands among the others, also when a
-    /// hand has made it.
-    func zooms(_ front: DocumentWindowController?) -> [NSMenuItem] {
-        // It shows here, and PageView takes it.
-        let whole = front?.session.styles.have("⌘0") == true ? "" : "0"
-        let choice = { (zoom: Zoom) in
-            CommandItem(
-                zoom.name, modern: CommandItem.Key(sign: zoom == .percent(100) ? whole : ""),
-                state: { .init(checked: $0.zoom == zoom) }
-            ) { $0.choose(zoom) }
-        }
-        var sizes = Set(Zoom.sizes)
-        if case .percent(let now)? = front?.zoom { sizes.insert(now) }
-        return sizes.sorted().map { choice(.percent($0)) }
-            + [CommandItem("Fit Width", state: { .init(checked: $0.zoom == .fitWidth) }) { $0.choose(.fitWidth) }]
     }
 
     private var window: NSMenu {
@@ -481,8 +459,6 @@ final class MainMenu: NSObject, NSMenuDelegate {
         let front = NSApp.mainWindow?.windowController as? DocumentWindowController
         if menu === fonts {
             fillFonts(front)
-        } else if menu === sizes {
-            menu.items = zooms(front ?? .front)
         } else if menu === saveAs.menu {
             makeWayForStyles()
         } else if let front {

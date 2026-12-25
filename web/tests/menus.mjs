@@ -44,6 +44,15 @@ export async function pageMenus({ page }) {
   return all;
 }
 
+/** The sizes in the pop-up beside them: [size, keys, whether it is ticked] each. */
+export async function pageSizes(tab) {
+  await tab.sizes();
+  const found = await tab.page.locator("#pop-ups .open .items button").evaluateAll((all) =>
+    all.map((b) => [b.firstChild.textContent, b.querySelector("kbd")?.textContent ?? "", b.classList.contains("checked")]));
+  await tab.press("Escape");
+  return found;
+}
+
 /** The commands in the source of the Mac's menu bar, whose self-test looks at the menus themselves. */
 export async function macCommands() {
   const source = await readFile(new URL("../../mac/Sources/WriteThen/Menus.swift", import.meta.url), "utf8");
@@ -81,7 +90,9 @@ export const plain = (label) => label.replace(/^(?:Can't )?(Undo|Redo)\b.*/, "$1
 export async function keysTable(tab, code = "en") {
   const label = ([, heading, item]) => [heading, plain(item)].filter(Boolean).join(" ▸ ");
   const read = async () => {
-    const items = (await pageMenus(tab)).map((item) => [item[0], label(item), item[3]]);
+    // One of the sizes has a key too.
+    const sizes = (await pageSizes(tab)).map(([size, keys]) => ["View", size, keys]);
+    const items = [...(await pageMenus(tab)).map((item) => [item[0], label(item), item[3]]), ...sizes];
     return { items, key: (title, label) => items.find((item) => item[0] === title && item[1] === label)?.[2] ?? "" };
   };
   await asProgram(tab);

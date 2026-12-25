@@ -22,7 +22,7 @@ pageTest("items are dimmed where they do nothing, and so are their keys", async 
   await tab.type("one two");
   assert.deepEqual((await read(tab, "Edit")).off, ["Redo", "Cut", "Copy", "Clear", "Change Case…"]);
   assert.deepEqual((await read(tab, "Format")).off, ["Table to Text"]);
-  assert.deepEqual(await read(tab, "View"), { off: ["Header/Footer View", "Footnote View"], ticked: ["Document View", "100%"] });
+  assert.deepEqual(await read(tab, "View"), { off: ["Header/Footer View", "Footnote View"], ticked: ["Document View"] });
   assert.deepEqual((await read(tab, "Custom")).off, ["Paste Ruler", "Paste Font-Size-Style"]);
   await tab.press("⌘1", "⌘a");
   assert.deepEqual((await read(tab, "Edit")).off, ["Redo"]);
@@ -33,7 +33,7 @@ pageTest("items are dimmed where they do nothing, and so are their keys", async 
   assert.deepEqual((await read(tab, "File")).off,
     ["Revert to Saved", "Page Setup…", "Print Preview", "Merge…", "Merge Helper", "Save As Default Document"]);
   assert.deepEqual((await read(tab, "Format")).off, [...VIEWS, ...BREAKS]);
-  assert.deepEqual(await read(tab, "View"), { off: ["Footnote View", "Go to Page…"], ticked: ["Header/Footer View", "100%"] });
+  assert.deepEqual(await read(tab, "View"), { off: ["Footnote View", "Go to Page…"], ticked: ["Header/Footer View"] });
   await tab.press("⇧⌘g", "⇧⌘u", "⇧⌘p");
   assert.equal(await tab.dialog.isVisible(), false, "no dialog from a dimmed item's key");
   await tab.press("⌘d", "⇧⌘g");
@@ -91,7 +91,7 @@ pageTest("in a program the View menu ends with the documents' windows", async (t
     return JSON.parse(decodeURIComponent((await request).url().split("/host/")[1]));
   };
   const views = ["Header/Footer View", "Footnote View"];
-  assert.deepEqual(await read(tab, "View"), { off: [...views, "Send Window Behind"], ticked: ["Document View", "100%", "Untitled"] });
+  assert.deepEqual(await read(tab, "View"), { off: [...views, "Send Window Behind"], ticked: ["Document View", "Untitled"] });
   await tab.look("Classic");
   await tab.press("⌘=");
   assert.equal(times("send-behind"), 0, "with one window its key, in Classic, does nothing either");
@@ -101,7 +101,7 @@ pageTest("in a program the View menu ends with the documents' windows", async (t
   const { windows: before } = answers;
   answers.windows = { windows, cleanUp: true, sendBehind: true };
   try {
-    assert.deepEqual(await read(tab, "View"), { off: views, ticked: ["Document View", "100%", "Copy"] });
+    assert.deepEqual(await read(tab, "View"), { off: views, ticked: ["Document View", "Copy"] });
     assert.deepEqual(await told(() => tab.menu("View", "Untitled 2")), { ask: "raise", window: 9 });
     assert.deepEqual(await told(() => tab.menu("View", "Copy")), { ask: "raise", window: 4 });
     assert.deepEqual(await told(() => tab.press("⌘=")), { ask: "send-behind" });

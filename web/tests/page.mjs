@@ -90,6 +90,11 @@ export class Tab {
     await this.page.locator("#menus .menu > button").filter({ hasText: new RegExp(`^${title}$`) }).click();
     await this.page.locator("#menus .open .items button").filter({ hasText: labelled(item) }).nth(which).click();
   }
+  /** Opens the pop-up that says how large the pages show, and chooses a size there, if one is given. */
+  async sizes(item) {
+    await this.page.locator("#pop-ups button[aria-haspopup]").first().click();
+    if (item) await this.page.locator("#pop-ups .open .items button").filter({ hasText: labelled(item) }).click();
+  }
   /** A button of the dialog, when the dialog has it. */
   answer(label) {
     return this.dialog.locator(".buttons button").filter({ hasText: labelled(label) }).click();

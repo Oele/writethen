@@ -1,24 +1,23 @@
-// View ▸ Zoom (docs/deviations.md): how large the pages show, and nothing else.
+// The zoom (docs/deviations.md): how large the pages show, and nothing else.
 
 import assert from "node:assert/strict";
-import { asMac, pageMenus } from "./menus.mjs";
+import { asMac, pageMenus, pageSizes } from "./menus.mjs";
 import { becomes, pageTest, png } from "./page.mjs";
 
 const SIZES = [50, 75, 100, 125, 150, 200, 300, 400];
 const zoom = (tab) => tab.page.evaluate(() => Math.round(window.writethen.pages.zoom * 100));
 const choose = async (tab, size) => {
-  await tab.menu("View", size === "fit" ? "Fit Width" : `${size}%`);
+  await tab.sizes(size === "fit" ? "Fit Width" : `${size}%`);
   if (size !== "fit") await becomes("the zoom", () => zoom(tab), size);
 };
-/** What the View menu has ticked under Zoom, and what of it is dimmed. */
+/** Which size is ticked in the pop-up, and which of the View menu's two commands is dimmed. */
 async function marked(tab) {
   const { page } = tab;
   await page.locator("#menus .menu > button").filter({ hasText: /^View$/ }).click();
-  const items = await page.locator("#menus .open .items button").evaluateAll((all) =>
-    all.map((b) => [b.firstChild.textContent, b.disabled, b.classList.contains("checked")]));
+  const off = await page.locator("#menus .open .items button:disabled", { hasText: /^Zoom/ }).evaluateAll((all) =>
+    all.map((b) => b.firstChild.textContent));
   await page.keyboard.press("Escape");
-  const zooms = items.slice(items.findIndex(([label]) => label === "Zoom In"));
-  return { ticked: zooms.filter((i) => i[2]).map((i) => i[0]), off: zooms.filter((i) => i[1]).map((i) => i[0]) };
+  return { ticked: (await pageSizes(tab)).filter((size) => size[2]).map(([size]) => size), off };
 }
 /** A place in the view as one in the window, and the other way round. */
 const toScreen = (tab, x, y) => tab.page.evaluate((at) => window.writethen.pages.toScreen(...at), [x, y]);
@@ -38,7 +37,7 @@ const caretShows = (tab) => tab.page.evaluate(() => {
   return x >= left - 1 && x < left + desk.clientWidth && y >= top - 1 && below <= top + desk.clientHeight + 1;
 });
 
-pageTest("Zoom In and Zoom Out go from one size of the menu to the next, by their keys too", async (tab) => {
+pageTest("Zoom In and Zoom Out go from one size to the next, by their keys too", async (tab) => {
   assert.equal(await zoom(tab), 100, "it starts as large as on paper");
   assert.deepEqual(await marked(tab), { ticked: ["100%"], off: [] });
   await tab.menu("View", "Zoom In");
@@ -99,7 +98,7 @@ pageTest("in Classic the zoom has other keys, as the usual ones are WriteNow's f
 
 pageTest("a style that has ⌘0 keeps it", async (tab) => {
   const { page } = tab;
-  await tab.menu("View", "125%");
+  await tab.sizes("125%");
   await page.evaluate(() => window.writethen.act((s) => s.call("character_style", -1)));
   await page.locator("#styles input").first().fill("Loud");
   await page.locator("#styles select").first().selectOption({ label: "Ctrl+0 (instead of Zoom to 100%)" });
@@ -109,14 +108,15 @@ pageTest("a style that has ⌘0 keeps it", async (tab) => {
   await tab.type("a");
   assert.equal(await zoom(tab), 125);
   assert.deepEqual(await tab.pieces((p) => `${p.text}/${p.style}`), ["a/1"]);
-  assert.equal((await pageMenus(tab)).find(([, , label]) => label === "100%")[3], "", "and the menu says so");
+  assert.equal((await pageSizes(tab)).find(([size]) => size === "100%")[1], "", "and the pop-up says so");
 });
 
-pageTest("the menu's sizes and keys on a Mac", async (tab) => {
+pageTest("the sizes and keys on a Mac", async (tab) => {
   await asMac(tab);
   const shown = async () => {
     const items = (await pageMenus(tab)).filter(([menu]) => menu === "View");
-    return items.slice(items.findIndex(([, , label]) => label === "Zoom In")).map(([, , label, keys]) => [label, keys]);
+    const last = items.slice(items.findIndex(([, , label]) => label === "Zoom In")).map(([, , label, keys]) => [label, keys]);
+    return [...last, ...(await pageSizes(tab)).map(([size, keys]) => [size, keys])];
   };
   // There Shift is not in the sign when ⌘ is held.
   await tab.type("a");
@@ -351,7 +351,7 @@ pageTest("Fit Width goes along with the window", async (tab) => {
   await tab.page.setViewportSize({ width: 1000, height: 640 });
   await becomes("as at first", () => zoom(tab), first);
   await tab.press("⌘-");
-  await becomes("smaller, the next of the menu's", () => zoom(tab), SIZES.findLast((n) => n < first));
+  await becomes("smaller, the next of the pop-up's", () => zoom(tab), SIZES.findLast((n) => n < first));
   assert.equal((await marked(tab)).ticked[0], `${await zoom(tab)}%`, "and it follows no longer");
 });
 
