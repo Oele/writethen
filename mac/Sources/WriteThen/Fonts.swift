@@ -126,9 +126,25 @@ final class Fonts: TextMeasurer {
 
     /// A line of text without kerning or ligatures, as wide as its characters together.
     /// `wide` draws them that much wider, and `spread` then moves each further from the one before.
+    /// The last few pages' are kept: after a letter all of the window is drawn again, and nearly all of it is as it was.
     func line(_ text: String, _ key: FontKey, spread: Double = 0, wide: Double = 1) -> TextLine {
-        TextLine(text, face(key), spread, wide)
+        let place = LineKey(text: text, font: key, spread: spread, wide: wide)
+        if let line = lines[place] { return line }
+        let line = linesBefore[place] ?? TextLine(text, face(key), spread, wide)
+        if lines.count >= Self.mostLines { (linesBefore, lines) = (lines, [:]) }
+        lines[place] = line
+        return line
     }
+
+    private struct LineKey: Hashable {
+        let text: String
+        let font: FontKey
+        let spread, wide: Double
+    }
+
+    /// Those of late, and those of a while before, which go when there are as many new ones.
+    private var (lines, linesBefore): ([LineKey: TextLine], [LineKey: TextLine]) = ([:], [:])
+    private static let mostLines = 2000
 
     func width(of character: Character, in key: FontKey) -> Double {
         // An emoji of five, or a letter with an accent of its own: as it is drawn.

@@ -84,13 +84,19 @@ final class RulerBar: NSView, NSTextFieldDelegate {
     func show(_ ruler: Format.Ruler, paperLeft: Double, zoom: Double) {
         scale.show(ruler, paperLeft: paperLeft, zoom: zoom)
         // In Modern the buttons begin over the paper's left edge, as the scale does, as far as there is room for them.
-        let most: Double = bounds.width - row.fittingSize.width - Self.edge
+        let most: Double = bounds.width - rowWidth - Self.edge
         let from: Double = Look.isClassic ? Self.edge : max(Self.edge, min(paperLeft, most))
         if start.constant != from { start.constant = from }
-        alignment.selectedSegment = ruler.alignment
-        if spacing.currentEditor() == nil { spacing.stringValue = ruler.spacing.said }
-        kind.selectItem(at: ruler.fixed ? 1 : 0)
+        // This is done after every key, and AppKit lays the window out again for some of these, also when they get what
+        // they had.
+        if alignment.selectedSegment != ruler.alignment { alignment.selectedSegment = ruler.alignment }
+        let (points, fixed) = (ruler.spacing.said, ruler.fixed ? 1 : 0)
+        if spacing.currentEditor() == nil, spacing.stringValue != points { spacing.stringValue = points }
+        if kind.indexOfSelectedItem != fixed { kind.selectItem(at: fixed) }
     }
+
+    /// What is in the row stays as wide as it is: a look or a language has a ruler of its own.
+    private lazy var rowWidth = Double(row.fittingSize.width)
 
     @objc private func align() {
         let chosen = alignment.selectedSegment
