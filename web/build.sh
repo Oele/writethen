@@ -2,7 +2,10 @@
 # Builds the web page into target/web: the core as WebAssembly beside the files in page/.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-cargo build --release --target wasm32-unknown-unknown -p writethen-web
+# Without the names of the functions, which are 6 of every 100 bytes sent over the network: only the browser's console
+# shows them, where the core has stopped. To see them there: CARGO_PROFILE_RELEASE_STRIP=none web/build.sh.
+CARGO_PROFILE_RELEASE_STRIP="${CARGO_PROFILE_RELEASE_STRIP:-symbols}" \
+  cargo build --release --target wasm32-unknown-unknown -p writethen-web
 mkdir -p target/web
 cp web/page/* target/wasm32-unknown-unknown/release/writethen_web.wasm target/web/
 cp mac/icon.svg font/classic.ttf core/LICENSE-UNICODE target/web/
