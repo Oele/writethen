@@ -204,6 +204,9 @@ pageTest("a tab that was closed does not come back", async (tab, open) => {
   // The document of a tab that is open is left to it.
   assert.equal(await next.asks(), null);
   await shut(tab);
+  // Only then is its mark swept up; the browser lets go of the lock a moment after the tab is gone.
+  await becomes("the tab's lock is gone", () => next.page.evaluate(async () => (await navigator.locks.query()).held
+    .filter(({ name }) => name.startsWith("writethen-copy-")).length), 0);
   await next.reload();
   assert.equal(await next.asks(), null);
   await kept(next);
