@@ -4913,7 +4913,8 @@ impl<M: Metrics> Session<M> {
                 |s: &Story| s.paragraphs.iter().all(|p| p.text().is_empty() && p.table_before.is_none());
             let first = usize::from(stories.len() > 1 && empty(&stories[0]));
             let heights = (first..stories.len()).map(|i| self.layout_of(part(i)).height() + 1.0);
-            heights.reduce(f64::max).map(|h| Twips(h.round() as i32 * 20))
+            // A file has 16 bits for it, and long before that a page has no room for more.
+            heights.reduce(f64::max).map(|h| Twips::points(i32::from(h.round() as u16)))
         };
         let headers = needed(&self.rest.headers, Part::Header).filter(|_| header);
         let footers = needed(&self.rest.footers, Part::Footer).filter(|_| footer);
@@ -9928,6 +9929,22 @@ mod tests {
         s.key("Return").unwrap();
         assert_eq!(s.document().body.text(), "Alpha");
         assert_eq!(lines(&s), 4.0);
+    }
+
+    /// What a file has of a header as long as a book is what the window has.
+    #[test]
+    fn a_header_is_no_higher_than_a_file_can_say() {
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text("Alpha");
+        s.insert_header_footer(false);
+        s.type_text(&"\r".repeat(40));
+        s.key("alt+a").unwrap();
+        let room = SomeRoom { above: Some(Twips::points(2000)), ..SomeRoom::default() };
+        s.change_ruler(crate::ruler::Change::Room(room), crate::ruler::DragKey::None);
+        assert!(s.layout().height() > 65_535.0);
+        let doc = s.document();
+        let back = crate::wn::read(&crate::wn_write::write(&doc, s.metrics())).expect("a document");
+        assert_eq!(back.paper, doc.paper);
     }
 
     /// A text file with lines broken by hand and without (I1 quirks, quirksyes).
