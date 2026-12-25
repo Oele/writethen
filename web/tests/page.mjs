@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { crc32, deflateSync } from "node:zlib";
-import { PATIENCE, becomes, serve } from "./site.mjs";
+import { PATIENCE, becomes, held, serve } from "./site.mjs";
 
 export { becomes };
 
@@ -58,6 +58,10 @@ export class Tab {
     const fault = (text) => known.test(text) || this.faults.push(text);
     page.on("pageerror", (error) => fault(error.stack || String(error)));
     page.on("console", (message) => message.type() === "error" && fault(message.text()));
+    // What the page asks the program round it (web/page/host.js), until it has the answer.
+    this.questions = new Set();
+    page.on("request", (request) => new URL(request.url()).pathname.startsWith("/host/") && this.questions.add(request));
+    for (const end of ["requestfinished", "requestfailed"]) page.on(end, (request) => this.questions.delete(request));
   }
 
   async open() {
@@ -68,6 +72,8 @@ export class Tab {
     // Its question about a changed document.
     const accept = (dialog) => dialog.accept();
     this.page.once("dialog", accept);
+    // A page that is left while it asks something has a fault in WebKit.
+    await becomes("the questions without an answer", () => this.questions.size, 0);
     await this.page.reload();
     this.page.off("dialog", accept);
     await this.ready();
@@ -268,6 +274,7 @@ export function pageTest(name, body, {
       if (faults.length) error.message += `\nThe page: ${faults.join("\n")}`;
       throw error;
     } finally {
+      held.clear();
       await context.close();
       await own?.close();
     }

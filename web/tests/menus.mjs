@@ -10,16 +10,14 @@ export async function asProgram(tab) {
   const { page } = tab;
   asked.length = 0;
   await page.addInitScript(() => (window.writethenHost = { region: "US", kept: {} }));
-  await page.reload();
-  await tab.ready();
+  await tab.reload();
   return asked;
 }
 
 /** From now on the page takes the computer for a Mac. */
 export async function asMac(tab) {
   await tab.page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "MacIntel" }));
-  await tab.page.reload();
-  await tab.ready();
+  await tab.reload();
 }
 
 /** The page's menus as they are now: [menu, heading or null, command, keys] each. */

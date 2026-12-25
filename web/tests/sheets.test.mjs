@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { WEBKIT, pageTest } from "./page.mjs";
+import { WEBKIT, becomes, pageTest } from "./page.mjs";
 import { texts } from "./pdf.mjs";
 
 /** The page in a program that prints one sheet at a time (web/page/host.js). `print` prints with the key for it: `use`
@@ -21,8 +21,10 @@ async function inProgram(tab) {
   };
   return {
     print: async (use) => {
-      const used = new Promise((resolve, reject) => (print = (what) => use(what, sheet).then(resolve, reject)));
+      let used;
+      print = (what) => (used = use(what, sheet));
       await page.keyboard.press("Control+p");
+      await becomes("that the page prints", () => !!used, true);
       await used;
       await page.waitForFunction(() => !document.getElementById("print").firstChild && document.getElementById("printing").hidden);
     },

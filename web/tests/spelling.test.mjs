@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { becomes, pageTest } from "./page.mjs";
-import { gone } from "./site.mjs";
+import { gone, held } from "./site.mjs";
 
 const press = (tab, label) => tab.page.locator("#spelling button").filter({ hasText: new RegExp(`^${label}$`) }).click();
 /** The word found, and the guesses or the message. */
@@ -301,10 +301,7 @@ pageTest("while the words are fetched the panel waits, and can be shut", async (
   const { page } = tab;
   let come;
   const later = new Promise((resolve) => (come = resolve));
-  await page.route("**/words/dutch.txt", async (route) => {
-    await later;
-    await route.continue();
-  });
+  held.set("words/dutch.txt", () => later);
   const files = fetched(tab);
   await tab.type("het fietz");
   await tab.press("⌘Home", "⌘e");

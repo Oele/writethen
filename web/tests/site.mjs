@@ -25,6 +25,11 @@ export const answers = {
     for what the worker fetches. */
 export const gone = new Set();
 
+/** What the server waits for before it gives a file, by its name, or answers one of those words: a function that gets
+    the question; until the end of the test. In a page that is there already it is better than Playwright's `page.route`:
+    Chromium says that it has begun before the page knows of it, and what the page asks for next may go past it. */
+export const held = new Map();
+
 /** Serves target/web, with `head` before everything else in the page: its address, and `close`, after which
     nothing answers there. `hear` gets what a page posts to it. */
 export async function serve(head = "", hear = () => {}) {
@@ -36,13 +41,16 @@ export async function serve(head = "", hear = () => {}) {
         hear(await new Response(request).text());
         return response.end();
       }
-      const { ask } = JSON.parse(decodeURIComponent(what));
+      const question = JSON.parse(decodeURIComponent(what));
+      const { ask } = question;
       asked.push(ask);
+      await held.get(ask)?.(question);
       if (!answers[ask]) response.statusCode = 204;
       return response.end(answers[ask] && JSON.stringify(answers[ask]));
     }
     const name = pathname === "/" ? "index.html" : pathname.slice(1);
     if (gone.has(name)) return request.socket.destroy();
+    await held.get(name)?.();
     const known = /^[\w-]+(\/[\w-]+)*(\.\w+)?$/.test(name);
     let content = known && (await readFile(SITE + name).catch(() => null));
     if (head && name === "index.html") content = String(content).replace("<title>", `${head}<title>`);

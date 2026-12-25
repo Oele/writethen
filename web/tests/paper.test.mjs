@@ -2,23 +2,20 @@ import assert from "node:assert/strict";
 import { asProgram } from "./menus.mjs";
 import { WEBKIT, becomes, pageTest, png } from "./page.mjs";
 import { texts } from "./pdf.mjs";
+import { held } from "./site.mjs";
 
-/** Without the worker that keeps the page for later: a program has none, and `printing` may not see what goes through it. */
+/** Without the worker that keeps the page for later: a program has none. */
 const PROGRAM = { worker: "block" };
 /** Prints as in a program that prints pages for itself (web/page/host.js); `look` sees what there is for the printer. */
 async function printing(tab, look) {
   const { page } = tab;
-  let [begin, end] = [];
-  const [begun, ended] = [new Promise((resolve) => (begin = resolve)), new Promise((resolve) => (end = resolve))];
-  await page.route(/%22print%22/, async (route) => {
-    begin(JSON.parse(decodeURIComponent(route.request().url().split("/host/")[1])));
-    await ended;
-    await route.fulfill({ status: 204 });
-  });
-  await tab.press("⌘p");
-  const asked = await begun;
-  await page.emulateMedia({ media: "print" });
+  let [asked, end] = [];
+  const ended = new Promise((resolve) => (end = resolve));
+  held.set("print", (question) => ((asked = question), ended));
   try {
+    await tab.press("⌘p");
+    await becomes("that the page prints", () => !!asked, true);
+    await page.emulateMedia({ media: "print" });
     await look(asked);
   } finally {
     await page.emulateMedia({ media: null });

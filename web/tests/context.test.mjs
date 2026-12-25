@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import { becomes, pageTest, png } from "./page.mjs";
+import { held } from "./site.mjs";
 
 const context = (tab) => tab.page.locator("#context");
 /** Where on the screen a place in the view is. */
@@ -187,10 +188,7 @@ pageTest("on a header it opens that in its view", async (tab) => {
 pageTest("a wrong word has its guesses there, once the list of words has come", async (tab) => {
   let come;
   const later = new Promise((resolve) => (come = resolve));
-  await tab.page.route("**/words/english.txt", async (route) => {
-    await later;
-    await route.continue();
-  });
+  held.set("words/english.txt", () => later);
   await tab.reload();
   await tab.type("The qick fox");
   await rightClick(tab, -22);
