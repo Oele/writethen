@@ -450,7 +450,7 @@ jobs:
           unzip -l WriteThen.zip | grep -q 'WriteThen.app/Contents/CodeResources$' ||
             signed="It is signed, and Apple is still looking it over. If macOS refuses it, wait a while, or choose **Open Anyway** in System Settings, Privacy & Security."
           cat > notes.md <<END
-          The macOS application as of commit $GITHUB_SHA (build $BUILD), for macOS 13 and later on Intel and Apple processors. It is replaced whenever a change passes the tests.
+          **For the Mac** there is [WriteThen.zip](https://github.com/$GH_REPO/releases/download/preview/WriteThen.zip), for macOS 13 and later on Intel and Apple processors, as of commit $GITHUB_SHA (build $BUILD). It is replaced whenever a change passes the tests.
 
           $signed
 
@@ -467,7 +467,7 @@ jobs:
           else
             gh release create preview --target "$GITHUB_SHA" --title "$title" --notes-file notes.md --prerelease
           fi
-          gh release upload preview WriteThen.zip --clobber
+          gh release upload preview "WriteThen.zip#WriteThen for the Mac (build $BUILD)" --clobber
   # The package for Linux joins that release. It waits for no Mac, and no Mac for it.
   publish-linux:
     needs: [tested, core, linux, linux-elsewhere]
