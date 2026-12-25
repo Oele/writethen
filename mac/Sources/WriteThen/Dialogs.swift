@@ -840,10 +840,13 @@ final class CellsPicture: NSView {
         frame.fill()
         // Some words in each.
         NSColor(white: 0.8, alpha: 1).setFill()
-        for corner in several ? [(0.0, 0.0), (0.5, 0), (0, 0.5), (0.5, 0.5)] : [(0, 0)] {
-            for (down, width) in [(13.0, 63.0), (25, 63), (37, 39)] {
-                let start = NSPoint(x: frame.minX + corner.0 * frame.width + 12, y: frame.minY + corner.1 * frame.height + down)
-                NSRect(origin: start, size: NSSize(width: width, height: 5)).fill()
+        let corners: [(CGFloat, CGFloat)] = several ? [(0, 0), (0.5, 0), (0, 0.5), (0.5, 0.5)] : [(0, 0)]
+        let words: [(CGFloat, CGFloat)] = [(13, 63), (25, 63), (37, 39)]
+        for (across, along) in corners {
+            for (down, width) in words {
+                let left = frame.minX + across * frame.width + 12
+                let top = frame.minY + along * frame.height + down
+                NSRect(x: left, y: top, width: width, height: 5).fill()
             }
         }
         let ends = [
@@ -852,7 +855,7 @@ final class CellsPicture: NSView {
             (frame.minX, frame.midY, frame.maxX, frame.midY), (frame.midX, frame.minY, frame.midX, frame.maxY),
         ]
         for ((x, y, toX, toY), style) in zip(ends, styles) {
-            let line = { (width: Double, aside: Double, dashed: Bool) in
+            let line = { (width: CGFloat, aside: CGFloat, dashed: Bool) in
                 let level = y == toY
                 let path = NSBezierPath()
                 path.move(to: NSPoint(x: x + (level ? 0 : aside), y: y + (level ? aside : 0)))
