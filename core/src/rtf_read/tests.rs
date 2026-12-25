@@ -4,6 +4,7 @@ use super::*;
 use crate::document::{CellRect, Position, Table};
 use crate::graphic::Graphic;
 use crate::rtf::{to_rtf, to_rtf_with, to_rtfd};
+use crate::sections::tests::{bands_differ, with_header, without_bands};
 use crate::style::{StyleKind, StyleSheet};
 
 /// Every character is half as wide as it is high, in whole pixels.
@@ -546,7 +547,7 @@ fn nothing_too_deep_or_too_much() {
 
 // Round trips.
 
-/// A document in words, but for what RTF has no words for or `to_rtf` does not say:
+/// A document in words without its headers and footers, and but for what RTF has no words for or `to_rtf` does not say:
 /// - colours keep eight of their sixteen bits, and gray and charcoal underlines become a single and a
 ///   thick one;
 /// - a semicolon in the name of a font or a style becomes a comma;
@@ -554,8 +555,7 @@ fn nothing_too_deep_or_too_much() {
 /// - the format that typing in an empty paragraph gets is that of its mark;
 /// - of a style: which of its attributes it sets itself although its base has the same, its key and
 ///   whether a footnote style is transparent;
-/// - a header's or footer's marker stands at the start of its paragraph, in the format of its text, and one
-///   in a table's cell at the start of the first;
+/// - where on its page the marker of a header or a footer is (see [`bands_differ`]);
 /// - the cells' chosen state, and which of two cells draws the line between them;
 /// - the Page Wrap Factor, the percentages of Page Setup, Fractional Widths and Auto-Number Footnotes;
 /// - whether the heights of headers and footers are fixed: they are if the text needs others;
@@ -563,7 +563,7 @@ fn nothing_too_deep_or_too_much() {
 ///   the tabs of a paragraph that go to one stop have the same;
 /// - a second tab stop at one place;
 /// - the room around a table, which its neighbours get;
-/// - the header and the footer that apply before any marker: they come back with one.
+/// - the header and the footer that apply before any marker.
 ///
 /// Styles that every document has are left out if the document read from the RTF has got them only so:
 /// `styles` are the numbers to describe.
@@ -603,21 +603,7 @@ pub(crate) fn said(doc: &Document, styles: &[u8], metrics: &dyn Metrics) -> Vec<
         }
     }
     story(&doc.body, style::BODY, width, &number, metrics, &mut out);
-    let marks = doc.body.marks();
-    let used = |stories: &[Story], count: usize| -> Vec<Story> {
-        // The one that applies before the first marker is written as if a marker brought it in.
-        stories.iter().skip(1).take(count).cloned().collect()
-    };
-    for (own, stories, pages) in [
-        (style::HEADER, used(&doc.headers, marks.headers), &doc.header_pages),
-        (style::FOOTER, used(&doc.footers, marks.footers), &doc.footer_pages),
-    ] {
-        for (i, s) in stories.iter().enumerate() {
-            out.push(format!("band {own} {:?}", pages.get(i + 1).copied().unwrap_or_default()));
-            story(s, own, width, &number, metrics, &mut out);
-        }
-    }
-    for s in doc.footnotes.iter().take(marks.notes) {
+    for s in doc.footnotes.iter().take(doc.body.marks().notes) {
         out.push("note".to_owned());
         story(s, style::FOOTNOTE, width, &number, metrics, &mut out);
     }
@@ -727,45 +713,10 @@ fn line_of(style: u8) -> &'static str {
     }
 }
 
-/// The document with markers for the header and the footer that apply before any.
-fn marked(doc: &Document) -> Document {
-    let mut doc = doc.clone();
-    let has = |c: char| {
-        let first = &doc.body.paragraphs[0];
-        let in_cells = first.table_before.iter().flat_map(|t| &t.cells).flat_map(|c| c.story.markers());
-        let mut here: Vec<char> = in_cells.collect();
-        if first.table_before.is_none() {
-            here.extend(first.text().chars());
-        }
-        here.contains(&c)
-    };
-    let text = |s: &Story| s.paragraphs.iter().any(|p| !p.text().is_empty());
-    let header = !has(special::HEADER) && doc.headers.first().is_some_and(text);
-    let footer = !has(special::FOOTER) && doc.footers.first().is_some_and(text);
-    let mut attached = crate::document::Attached::default();
-    let mut markers = String::new();
-    if header {
-        attached.headers.push((doc.headers[0].clone(), Pages::Both));
-        markers.push(special::HEADER);
-    }
-    if footer {
-        attached.footers.push((doc.footers[0].clone(), Pages::Both));
-        markers.push(special::FOOTER);
-    }
-    let first = match &mut doc.body.paragraphs[0].table_before {
-        Some(table) => &mut table.cells[0].story,
-        None => &mut doc.body,
-    };
-    let format = first.paragraphs[0].format_at(0).clone();
-    first.insert(Position::new(0, 0), &markers, &format);
-    doc.attach(crate::document::Marks::default(), attached);
-    doc
-}
-
 /// The first line in which two descriptions differ.
 pub(crate) fn differ(a: &Document, b: &Document, metrics: &dyn Metrics) -> Option<String> {
     let styles: Vec<u8> = a.styles.numbers().collect();
-    let (a, b) = (said(&marked(a), &styles, metrics), said(b, &styles, metrics));
+    let (a, b) = (said(a, &styles, metrics), said(b, &styles, metrics));
     let n = (0..a.len().max(b.len())).find(|&i| a.get(i) != b.get(i))?;
     let line = |of: &[String]| of.get(n).map(|s| s.chars().collect::<Vec<char>>()).unwrap_or_default();
     let (a, b) = (line(&a), line(&b));
@@ -1091,24 +1042,90 @@ fn marked_end(mut p: Paragraph) -> Paragraph {
     p
 }
 
+/// Programs of today show on a page the headers and footers of the section at its top.
+#[test]
+fn headers_that_other_programs_show() {
+    // Wherever the marker is on the first page, all of that shows it. The footer ends as far from the paper's end as
+    // the document has it.
+    let mut doc = with_header(2, Position::new(1, 3), "top");
+    let format = CharFormat::default();
+    doc.body.paragraphs[1].insert(0, &special::FOOTER.to_string(), &format);
+    doc.footers = doc.headers.clone();
+    doc.footer_pages = doc.header_pages.clone();
+    doc.paper.footer = Twips(1300);
+    let rtf = to_rtf(&doc, &Even);
+    assert!(rtf.contains("\\sectd\\sbknone\\headery0\\footery20\n{\\header\n"), "{rtf}");
+    assert!(rtf.contains("\\par\n}\n{\\footer\n") && !rtf.contains("\\sect\n"), "{rtf}");
+    let back = opened(&rtf);
+    assert_eq!(back.body.paragraphs[0].markers(), [special::HEADER, special::FOOTER]);
+
+    // On a later one the section starts at the page's top, and the one before ends with a paragraph, also an empty one.
+    let plain = Document::from_text(&vec!["alpha bravo"; 200].join("\n"), false);
+    let top = crate::print::starts(&plain, &Even).tops[2].unwrap().paragraph;
+    let mut doc = with_header(200, Position::new(top + 4, 3), "top");
+    let length = doc.body.paragraphs[top - 1].text().len();
+    doc.body.paragraphs[top - 1].delete(0..length);
+    let rtf = to_rtf(&doc, &Even);
+    assert_eq!(rtf[..rtf.find("\\sect\n").unwrap()].matches("\\par\n").count(), top - 1);
+    assert!(rtf.contains("\\sect\n\\sectd\\sbknone\\headery0\\footery0\n{\\header\n"), "{rtf}");
+    let back = opened(&rtf);
+    assert_eq!(
+        (back.body.paragraphs.len(), back.body.paragraphs[top].markers()),
+        (200, vec![special::HEADER])
+    );
+    // One that the first page has not got, and one for the left pages.
+    let second = crate::print::starts(&plain, &Even).tops[1].unwrap().paragraph;
+    let mut doc = with_header(200, Position::new(second, 0), "top");
+    assert!(to_rtf(&doc, &Even).contains("\\footery0\\titlepg\n{\\header\n"));
+    doc.header_pages[1] = Pages::Even;
+    let rtf = to_rtf(&doc, &Even);
+    assert!(
+        rtf.contains("\\facingp") && rtf.contains("{\\headerl\n") && !rtf.contains("{\\headerr\n"),
+        "{rtf}"
+    );
+    // With left and right pages one for both is there twice, and comes back as one.
+    let mut doc = with_header(2, Position::new(0, 0), "top");
+    doc.paper.alternate = true;
+    let rtf = to_rtf(&doc, &Even);
+    assert!(rtf.contains("{\\headerl\n") && rtf.contains("{\\headerr\n"), "{rtf}");
+    assert_eq!(opened(&rtf).header_pages, [Pages::Both; 2]);
+
+    // A table and the text of the paragraph after it can be in two sections.
+    let rtf = "{\\rtf1{\\*\\generator WriteThen;}\\sectd\\sbknone\\headery0 a\\par\\trowd\\cellx900\\intbl b\\cell\\row
+        \\pard\\plain\\sl-20\\slmult0\\fs2\\sect\\sectd\\sbknone\\headery0{\\header h}\\pard\\plain c\\par}";
+    let doc = opened(rtf);
+    assert_eq!((doc.body.paragraphs.len(), doc.body.paragraphs[1].table_before.is_some()), (2, true));
+    // In the files of its first months the section begins where the marker is.
+    let old = "{\\rtf1{\\*\\generator WriteThen;}\\sectd\\sbknone\\headery300 a\\par\n\\sect
+        \\sectd\\sbknone\\headery300{\\header h\\par}\\pard\\plain b\\par}";
+    let doc = opened(old);
+    assert_eq!(lines(&doc.body), "a\n\u{e001}b");
+}
+
 /// What is written reads back the same.
 #[test]
 fn made_up_documents_round_trip() {
     let mut numbers = Numbers(0x9e37_79b9_7f4a_7c15);
     let watch = crate::watch::Watch::of_test();
+    let mut others = 0;
     for i in 0..600 {
         watch.on(format!("document {i}"));
         let doc = numbers.document();
         let rtf = to_rtf(&doc, &Even);
         let back = read(rtf.as_bytes(), &[], &Even).unwrap();
-        if let Some(d) = differ(&doc, &back, &Even) {
+        if let Some(d) = differ(&without_bands(&doc), &without_bands(&back), &Even) {
             panic!("document {i}, line {d}");
         }
+        // Letters larger than the page is wide have their lines end elsewhere for a marker beside them.
+        let (bands, other) = bands_differ([&doc, &back], Document::clone, &Even);
+        others += usize::from(other || bands.is_some());
         // And the second time nothing changes any more.
         let again = to_rtf(&back, &Even);
         let twice = read(again.as_bytes(), &[], &Even).unwrap();
-        assert_eq!(differ(&back, &twice, &Even), None, "document {i} again");
+        assert_eq!(differ(&without_bands(&back), &without_bands(&twice), &Even), None, "document {i} again");
     }
+    println!("{others} have other headers on their pages");
+    assert!(others < 40);
 }
 
 /// Damaged files are read as far as they go: whatever comes of it can be shown, printed and saved.
@@ -1247,11 +1264,17 @@ fn space_between_paragraphs() {
 #[test]
 fn lab_round_trips() {
     let Some((metrics, documents)) = of_the_lab() else { return };
-    let (mut seen, mut failures) = (0, Vec::new());
+    let (mut seen, mut failures, mut others) = (0, Vec::new(), Vec::new());
     for (name, doc) in documents {
         seen += 1;
         let back = read(to_rtf(&doc, &metrics).as_bytes(), &[], &metrics).unwrap();
-        failures.extend(differ(&doc, &back, &metrics).map(|d| format!("{name} {d}")));
+        let without = differ(&without_bands(&doc), &without_bands(&back), &metrics);
+        failures.extend(without.map(|d| format!("{name} {d}")));
+        let (bands, other) = bands_differ([&doc, &back], Document::clone, &metrics);
+        failures.extend(bands.map(|d| format!("{name} {d}")));
+        others.extend(other.then_some(name));
     }
+    println!("{} have other headers on their pages: {others:?}", others.len());
+    assert!(others.len() < 10);
     none_differs(seen, &failures);
 }

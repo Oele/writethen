@@ -1,16 +1,15 @@
 mod pictures;
 mod tables;
 
-use std::rc::Rc;
 use std::sync::Arc;
 
 use super::*;
 use crate::document::Story;
 use crate::docx::zip::ZipWriter;
-use crate::docx::{OWN_STYLES, sections, to_docx};
+use crate::docx::{OWN_STYLES, to_docx};
 use crate::format::{Alignment, CharFormat, LineSpacing, TabKind, VerticalPosition};
-use crate::print::{Starts, starts};
-use crate::rtf_read::tests::{Even, Numbers, differ, none_differs, of_the_lab, said};
+use crate::rtf_read::tests::{Even, Numbers, differ, none_differs, of_the_lab};
+use crate::sections::tests::{bands_differ, without_bands};
 use crate::style::{StyleKind, affects};
 use crate::units::Twips;
 use crate::words::Language;
@@ -711,96 +710,6 @@ fn as_word_holds_it(doc: &Document) -> Document {
     doc
 }
 
-/// The document without the markers of its headers and footers, and without these but for the first ones' height.
-fn without_bands(doc: &Document) -> Document {
-    let mut out = doc.clone();
-    let is = |c: char| matches!(c, special::HEADER | special::FOOTER);
-    for p in &mut out.body.paragraphs {
-        let without = |p: &mut Paragraph| {
-            while let Some(at) = p.text().find(is) {
-                p.delete(at..at + special::HEADER.len_utf8());
-            }
-        };
-        let cells = p.table_before.iter_mut().flat_map(|t| &mut t.cells);
-        cells.flat_map(|c| &mut c.story.paragraphs).for_each(without);
-        without(p);
-    }
-    (out.header_pages, out.footer_pages) = (vec![Pages::Both], vec![Pages::Both]);
-    out.headers = vec![Story::header_footer()];
-    out.footers = vec![Story::header_footer()];
-    out
-}
-
-/// The headers and footers of each page, given their numbers; those without text as none.
-fn on_pages(doc: &Document, bands: &[[usize; 2]], metrics: &dyn Metrics) -> Vec<[Rc<String>; 2]> {
-    let held = as_word_holds_it(doc);
-    let text = |story: &Story| {
-        let shows = story.paragraphs.iter().any(|p| !p.text().is_empty() || p.table_before.is_some());
-        let of = |body| Document { body, styles: held.styles.clone(), ..Document::default() };
-        Rc::new(if shows { said(&of(story.clone()), &[], metrics).join("\n") } else { String::new() })
-    };
-    let [headers, footers] = [&held.headers, &held.footers].map(|s| s.iter().map(text).collect::<Vec<_>>());
-    let of = |texts: &[Rc<String>], n: usize| texts.get(n).cloned().unwrap_or_default();
-    bands.iter().map(|[h, f]| [of(&headers, *h), of(&footers, *f)]).collect()
-}
-
-/// Where the pages of a document that was read back have other headers and footers than Word gives them; and whether
-/// Word's are others than the document's own, as with a paragraph that is longer than a page, or cannot be compared.
-fn bands_differ(doc: &Document, back: &Document, metrics: &dyn Metrics) -> (Option<String>, bool) {
-    let own = on_pages(doc, &crate::print::bands(doc, metrics), metrics);
-    let word = on_pages(doc, &bands_in_word(doc, metrics), metrics);
-    let read = on_pages(back, &crate::print::bands(back, metrics), metrics);
-    let other = word.iter().zip(&read).position(|(a, b)| a != b);
-    let say = |page: usize| {
-        let sections = sections::sections(doc, metrics);
-        let [doc, back] = [doc, back].map(|doc| {
-            let Starts { bands, tops } = starts(doc, metrics);
-            let tops = tops.iter().map(|t| t.map(|t| (t.paragraph, t.after_table, t.offset)));
-            format!("{bands:?} {:?}", tops.collect::<Vec<_>>())
-        });
-        let [own, word, read] =
-            [&own, &word, &read].map(|b| b[page].each_ref().map(|s| s.as_str()).join("\n"));
-        let (mut word, mut read) = (word.lines(), read.lines());
-        let (word, read) = std::iter::from_fn(|| Some((word.next()?, read.next().unwrap_or("nothing"))))
-            .find(|(a, b)| a != b)
-            .unwrap_or_default();
-        format!(
-            "page {page}:\n  own {own:.300}\n  word {word:.300}\n  read {read:.300}\n  {sections:.300?}\n  {doc:.2000}\n  {back:.2000}"
-        )
-    };
-    // A marker beside a large picture or in a word that is parted may give the line another end.
-    if word.len() != read.len() {
-        return (None, true);
-    }
-    (other.map(say), own != word)
-}
-
-/// The headers and footers of each page as Word finds them in what is written.
-fn bands_in_word(doc: &Document, metrics: &dyn Metrics) -> Vec<[usize; 2]> {
-    let sections = sections::sections(doc, metrics);
-    let tops = starts(doc, metrics).tops;
-    let (mut out, mut at) = (Vec::new(), (0, false));
-    for (page, top) in tops.iter().enumerate() {
-        let number = page + usize::from(doc.numbering.first_page);
-        let kind = if number % 2 == 0 && sections::has_facing_pages(doc) { "even" } else { "default" };
-        at = top.map_or(at, |top| (top.paragraph, top.after_table));
-        let mut on_page = [0, 0];
-        for (i, section) in sections.iter().enumerate().filter(|(i, s)| *i == 0 || s.at <= at) {
-            let mut bands = section.bands.clone();
-            if page > 0 && i == 0 {
-                bands.extend(section.from_second.iter().flatten());
-            }
-            for ((footer, n), kinds) in sections::kept(doc, &bands) {
-                if kinds.contains(&kind) {
-                    on_page[usize::from(footer)] = n;
-                }
-            }
-        }
-        out.push(on_page);
-    }
-    out
-}
-
 /// Where two documents differ but for what Word has no place for.
 fn differs(a: &Document, b: &Document, metrics: &dyn Metrics) -> Option<String> {
     let [a, b] = [a, b].map(as_word_holds_it);
@@ -848,7 +757,7 @@ fn made_up_documents_round_trip() {
             panic!("document {i}, line {d}");
         }
         // Letters larger than the page is wide have their lines end elsewhere for a marker beside them.
-        let (bands, other) = bands_differ(&doc, &back.document, &Even);
+        let (bands, other) = bands_differ([&doc, &back.document], as_word_holds_it, &Even);
         others += usize::from(other || bands.is_some());
         // And the second time nothing changes any more.
         let again = to_docx(&back.document, &Even, None);
@@ -868,7 +777,7 @@ fn lab_round_trips() {
         seen += 1;
         let back = read(&to_docx(&doc, &metrics, None), &[], &metrics).unwrap();
         failures.extend(differs(&doc, &back.document, &metrics).map(|d| format!("{name} {d}")));
-        let (bands, other) = bands_differ(&doc, &back.document, &metrics);
+        let (bands, other) = bands_differ([&doc, &back.document], as_word_holds_it, &metrics);
         failures.extend(bands.map(|d| format!("{name} {d}")));
         others.extend(other.then_some(name));
     }

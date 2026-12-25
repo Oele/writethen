@@ -104,7 +104,7 @@ As Word, LibreOffice and TextEdit write them (word, libre, cocoa), WriteNow open
 - Damaged and huge files are read as far as they go, within limits on groups, paragraphs, cells and pictures.
 - Control characters are left out, but for those in RTF that WriteThen wrote: a document can have them ([macwrite.md](macwrite.md)), and they are written as `\uN\'xx`, or as the sign that Chicago shows for them.
 
-What WriteThen writes itself it reads back the same, but for what RTF cannot say or WriteThen's documents and RTF say differently: a colour's lower 8 of 16 bits, the grey underlines, Condense and Extend together, a format chosen in an empty paragraph, a semicolon in a name, a style's ⌘ key and Affects boxes that change nothing, where in a paragraph a header's marker stands, which cells were chosen, the Page Wrap Factor, Page Setup's percentages, Fractional Widths and Auto-Number Footnotes, and leaders other than `. · - _ =`. The full list is in `core/src/rtf_read/tests.rs`, which compares every document in the lab and made-up ones.
+What WriteThen writes itself it reads back the same, but for what RTF cannot say or WriteThen's documents and RTF say differently: a colour's lower 8 of 16 bits, the grey underlines, Condense and Extend together, a format chosen in an empty paragraph, a semicolon in a name, a style's ⌘ key and Affects boxes that change nothing, where on its page a header's marker stands (it comes back at the top), which cells were chosen, the Page Wrap Factor, Page Setup's percentages, Fractional Widths and Auto-Number Footnotes, and leaders other than `. · - _ =`. The full list is in `core/src/rtf_read/tests.rs`, which compares every document in the lab and made-up ones.
 
 ## Left out
 

@@ -34,6 +34,7 @@ pub mod rtf;
 pub mod rtf_read;
 pub mod ruler;
 pub mod screen;
+mod sections;
 pub mod session;
 pub mod spelling;
 #[cfg(test)]

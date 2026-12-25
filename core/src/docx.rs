@@ -10,7 +10,6 @@ pub(crate) mod xml;
 pub(crate) mod zip;
 
 mod pictures;
-pub(crate) mod sections;
 mod styles;
 mod tables;
 mod written;
@@ -26,12 +25,12 @@ use crate::format::{
 use crate::graphic::Graphic;
 use crate::layout::{self, Metrics};
 use crate::mac_roman;
-use crate::rtf::{BELOW_BAND, COLUMN_MARGIN, MARGIN, Pngs, room_beside_tables};
+use crate::rtf::{BELOW_BAND, COLUMN_MARGIN, FILLER, MARGIN, Pngs, room_beside_tables};
+use crate::sections::{self, Section, has_facing_pages};
 use crate::style;
 use crate::units::Twips;
 use pictures::Media;
 pub(crate) use pictures::{ORIGINAL, POINT};
-use sections::{Section, has_facing_pages};
 pub(crate) use styles::OWN_STYLES;
 use styles::{Height, Styles};
 pub(crate) use tables::BESIDE_TEXT;
@@ -256,9 +255,6 @@ fn fonts_of<'a>(story: &'a Story, names: &mut Vec<&'a str>) {
     }
 }
 
-/// How large, in half points, the end of the paragraph is that parts a table from the paragraph it stands before.
-pub(crate) const FILLER: u16 = 2;
-
 struct Writer<'a> {
     doc: &'a Document,
     metrics: &'a dyn Metrics,
@@ -305,22 +301,8 @@ impl Writer<'_> {
     /// Begins a section.
     fn begin_section(&mut self, section: &Section, starts: Break) {
         let first = section.at == (0, false);
-        let from_second = section.from_second.as_deref().unwrap_or_default();
-        let bands = [&section.bands, from_second].concat();
-        // Of those on the first page all that show there are also for the others, as far as these have none.
-        let on_first =
-            section.from_second.as_ref().map_or(Vec::new(), |_| sections::kept(self.doc, &section.bands));
-        let kept = sections::kept(self.doc, &bands);
         let mut out = String::from("<w:sectPr>");
-        for band in bands {
-            let mut kinds: Vec<&str> =
-                kept.iter().filter(|k| k.0 == band).flat_map(|k| k.1.clone()).collect();
-            if on_first.iter().any(|k| k.0 == band) {
-                kinds.push("first");
-            }
-            if kinds.is_empty() {
-                continue;
-            }
+        for (band, kinds) in section.kinds(self.doc) {
             let id = self.band(band);
             let word = if band.0 { "footer" } else { "header" };
             for kind in kinds {
@@ -335,10 +317,8 @@ impl Writer<'_> {
             };
             write!(out, "<w:type w:val=\"{kind}\"/>").unwrap();
         }
-        // Word has a footer end so far above the paper's end, and WriteNow's starts at the top of its room (P6).
-        if let Some(&(_, n)) = from_second.iter().chain(&section.bands).find(|band| band.0) {
-            let height = crate::print::band_height(self.doc, &self.doc.footers[n], self.metrics);
-            self.below_footer = (self.doc.paper.footer.0 - (height * 20.0).ceil() as i32).clamp(0, FARTHEST);
+        if let Some(below) = section.below_footer(self.doc, self.metrics) {
+            self.below_footer = below.min(FARTHEST);
         }
         self.page(&mut out, first);
         if section.from_second.is_some() {

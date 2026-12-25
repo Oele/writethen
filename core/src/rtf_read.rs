@@ -867,7 +867,8 @@ impl<'a> Reader<'a> {
         }
         for footer in std::mem::take(&mut self.waiting) {
             let c = if footer { special::FOOTER } else { special::HEADER };
-            let chars = Chars { up: 0, script: 0, ..chars };
+            // Beside raised text one that is not would make the line higher.
+            let chars = if self.ours { chars } else { Chars { up: 0, script: 0, ..chars } };
             self.builder().pieces.push(Piece { text: c.into(), chars, graphic: None });
         }
     }
@@ -1092,10 +1093,19 @@ impl<'a> Reader<'a> {
         if !self.in_body() {
             return;
         }
-        if !self.builder().pieces.is_empty() {
+        let is_filler =
+            !self.builder().rows.is_empty() && self.state.chars.size == i32::from(crate::rtf::FILLER);
+        if !self.builder().pieces.is_empty() || self.is_by_page() && !is_filler {
             self.end_paragraph();
         }
         self.new_section = true;
+    }
+
+    /// Whether WriteThen wrote this RTF with sections as Word has them: a page has the headers and footers of the one
+    /// at its top, and the end of a section is that of its last paragraph. Until December 2026 a section began at the
+    /// marker, and its headers stood 15 points from the edge.
+    fn is_by_page(&self) -> bool {
+        self.ours && !self.literal && self.section.header == 0
     }
 
     /// An empty paragraph where the text has none: after a table or a page break that another one
@@ -1441,6 +1451,24 @@ impl<'a> Reader<'a> {
         }
         let band = Band { footer, pages, story };
         let titled = self.section.title_page && self.first_section.is_none();
+        if self.is_by_page() {
+            let is_same = |b: &Band| b.footer == footer && b.story == band.story;
+            let is_later = titled && !first;
+            // One that the first page has too is there from the start.
+            if is_later && self.bands.iter().any(is_same) {
+                return;
+            }
+            // One for left and right pages is there twice.
+            let of_section = is_later || self.waiting.last() == Some(&footer);
+            let list = if is_later { &mut self.later } else { &mut self.bands };
+            if let Some(left) = list.last_mut().filter(|b| is_same(b))
+                && of_section
+                && (left.pages, pages) == (Pages::Even, Pages::Odd)
+            {
+                left.pages = Pages::Both;
+                return;
+            }
+        }
         match (first, titled) {
             // A first page's of another section, or where it is not asked for.
             (true, false) => {}
@@ -1449,7 +1477,10 @@ impl<'a> Reader<'a> {
                 self.bands.push(band);
                 self.waiting.push(footer);
                 // RTF's are where WriteNow puts them (RT2 bands).
-                if self.literal && self.first_section.is_some() && self.section.starts != Break::Page {
+                if (self.literal || self.is_by_page())
+                    && self.first_section.is_some()
+                    && self.section.starts != Break::Page
+                {
                     self.flowing.push((footer, self.bands.iter().filter(|b| b.footer == footer).count()));
                 }
             }

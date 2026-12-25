@@ -11,13 +11,14 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::sync::Arc;
 
-use crate::document::{Break, Cell, Document, Marks, Pages, Paragraph, Story, Table, special};
+use crate::document::{Break, Cell, Document, Paragraph, Story, Table, special};
 use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Room, TabKind, Underline, VerticalPosition,
 };
 use crate::graphic::Graphic;
 use crate::layout::{self, Metrics};
 use crate::mac_roman;
+use crate::sections::{Section, has_facing_pages, sections};
 use crate::style::{self, Style, StyleKind, affects};
 use crate::table::{INSET, line};
 use crate::units::Twips;
@@ -28,6 +29,10 @@ pub(crate) const MARGIN: Twips = Twips::inches(1);
 pub(crate) const COLUMN_MARGIN: Twips = Twips(180);
 /// The text starts this far below the header, which itself starts as far from the paper's edge (P1).
 pub(crate) const BELOW_BAND: i32 = 300;
+
+/// How large, in half points, the end of the paragraph is that parts a table from the paragraph it stands before, where a
+/// section starts with that one.
+pub(crate) const FILLER: u16 = 2;
 
 /// The PNG file of a whole picture, where the application gives one: the core cannot draw text.
 pub type Pngs<'a> = &'a dyn Fn(&Graphic) -> Option<Arc<[u8]>>;
@@ -62,6 +67,8 @@ fn write(doc: &Document, metrics: &dyn Metrics, picture: &dyn Fn(&mut String, &G
         fonts: Vec::new(),
         colors: vec![Rgb::BLACK],
         rooms: doc.has_rooms(),
+        sections: sections(doc, metrics),
+        facing: doc.paper.alternate || has_facing_pages(doc),
     };
     // The first is what other programs take where nothing is said.
     if let Some(body) = doc.styles.get(style::BODY) {
@@ -90,7 +97,7 @@ fn write(doc: &Document, metrics: &dyn Metrics, picture: &dyn Fn(&mut String, &G
     }
     out.push_str("}\n{\\*\\generator WriteThen;}\n");
     w.page(&mut out);
-    w.story(&mut out, &doc.body, style::BODY, &mut Marks::default());
+    w.story(&mut out, &doc.body, style::BODY, &mut 0);
     out.push('}');
     out
 }
@@ -115,6 +122,9 @@ struct Writer<'a> {
     colors: Vec<Rgb>,
     /// Whether there is room between any paragraphs, which then all say theirs.
     rooms: bool,
+    sections: Vec<Section>,
+    /// Whether left and right pages differ, in their margins or in what they have at the top and the bottom.
+    facing: bool,
 }
 
 impl<'a> Writer<'a> {
@@ -193,94 +203,81 @@ impl<'a> Writer<'a> {
         if width > paper.height.0 {
             out.push_str("\\landscape");
         }
-        let pages = self.doc.header_pages.iter().chain(&self.doc.footer_pages);
-        if paper.alternate || pages.into_iter().any(|p| *p != Pages::Both) {
+        if self.facing {
             out.push_str("\\facingp");
         }
         write!(out, "\\deftab31680\\ftnbj\\pgnstart{}", numbering.first_page).unwrap();
         writeln!(out, "\\ftnstart{}", numbering.first_note).unwrap();
     }
 
-    /// Begins a section, whose headers and footers are those that the markers bring in, the first of
-    /// which `from` counts; before the first section's markers there is one of each that applies already.
-    fn section(&self, out: &mut String, starts: &str, markers: &[char], from: Marks, first: bool) {
-        write!(out, "\\sectd\\{starts}\\headery{BELOW_BAND}\\footery{BELOW_BAND}").unwrap();
+    /// Begins a section, the first or one that starts so.
+    fn section(&self, out: &mut String, n: usize, starts: Break) {
+        let section = &self.sections[n];
+        let kind = match starts {
+            _ if n == 0 => "sbknone",
+            Break::None => "sbknone",
+            Break::Page => "sbkpage",
+            Break::Column => "sbkcol",
+        };
+        // Without a footer of its own it has that of the one before.
+        let below = self.sections[..=n].iter().rev().find_map(|s| s.below_footer(self.doc, self.metrics));
+        write!(out, "\\sectd\\{kind}\\headery0\\footery{}", below.unwrap_or(0)).unwrap();
+        if section.from_second.is_some() {
+            out.push_str("\\titlepg");
+        }
         if self.doc.paper.columns > 1 {
             write!(out, "\\cols{}\\colsx{}", self.doc.paper.columns, 2 * COLUMN_MARGIN.0).unwrap();
         }
         out.push('\n');
-        let mut bands = Vec::new();
-        for (marker, stories) in [(special::HEADER, &self.doc.headers), (special::FOOTER, &self.doc.footers)]
-        {
-            let text = |s: &Story| s.paragraphs.iter().any(|p| !p.text().is_empty());
-            if first && !markers.contains(&marker) && stories.first().is_some_and(text) {
-                bands.push((marker, 0));
-            }
-        }
-        let mut next = from;
-        for &marker in markers {
-            let count = if marker == special::HEADER { &mut next.headers } else { &mut next.footers };
-            *count += 1;
-            bands.push((marker, *count));
-        }
-        for (marker, n) in bands {
-            let doc = self.doc;
-            let (word, own, stories, pages) = if marker == special::HEADER {
-                ("header", style::HEADER, &doc.headers, &doc.header_pages)
-            } else {
-                ("footer", style::FOOTER, &doc.footers, &doc.footer_pages)
+        // Those of the first page come first.
+        let kinds = section.kinds(self.doc);
+        let first = kinds.iter().filter(|(_, kinds)| kinds.contains(&"first")).map(|(band, _)| (*band, "f"));
+        let sides = kinds.iter().flat_map(|(band, kinds)| {
+            // With left and right pages one for both is there for each: not every program shows it on both.
+            let [right, left] = ["default", "even"].map(|kind| kinds.contains(&kind));
+            let sides = match (right, left || right && !has_facing_pages(self.doc)) {
+                (true, true) if !self.facing => &[""][..],
+                (true, true) => &["l", "r"],
+                (true, false) => &["r"],
+                (false, true) => &["l"],
+                (false, false) => &[],
             };
-            let Some(story) = stories.get(n) else { continue };
-            let side = match pages.get(n) {
-                Some(Pages::Even) => "l",
-                Some(Pages::Odd) => "r",
-                _ => "",
+            sides.iter().map(|side| (*band, *side))
+        });
+        for ((is_footer, n), side) in first.chain(sides) {
+            let (word, own, story) = match is_footer {
+                true => ("footer", style::FOOTER, &self.doc.footers[n]),
+                false => ("header", style::HEADER, &self.doc.headers[n]),
             };
             writeln!(out, "{{\\{word}{side}").unwrap();
-            self.story(out, story, own, &mut Marks { notes: usize::MAX, ..Marks::default() });
+            self.story(out, story, own, &mut { usize::MAX });
             out.push_str("}\n");
         }
     }
 
-    /// Writes a story's paragraphs. Those that name no style have `own`; `seen` counts the markers in the
-    /// main text so far.
-    fn story(&self, out: &mut String, story: &Story, own: u8, seen: &mut Marks) {
-        let bands = |markers: Vec<char>| -> Vec<char> {
-            markers.into_iter().filter(|c| matches!(*c, special::HEADER | special::FOOTER)).collect()
-        };
+    /// The section that starts with a paragraph of the main text, or only with its text and not the table before it.
+    fn section_at(&self, at: (usize, bool)) -> Option<usize> {
+        self.sections.binary_search_by_key(&at, |section| section.at).ok()
+    }
+
+    /// Writes a story's paragraphs. Those that name no style have `own`; `notes` counts the main text's so far.
+    fn story(&self, out: &mut String, story: &Story, own: u8, notes: &mut usize) {
+        // RTF changes headers and footers between paragraphs, where a new section starts.
+        let section_at = |at| if own == style::BODY { self.section_at(at) } else { None };
         for (i, p) in story.paragraphs.iter().enumerate() {
-            // RTF changes headers and footers between paragraphs, where a new section starts.
-            let cells = p.table_before.iter().flat_map(|t| &t.cells);
-            let in_cells = bands(cells.flat_map(|c| c.story.markers()).collect());
-            let in_text = bands(p.text().chars().collect());
-            let mut first = own == style::BODY && i == 0;
             let mut breaks = p.break_before;
-            for (markers, before_table) in [(&in_cells, true), (&in_text, false)] {
-                let here = !markers.is_empty() || first && before_table == p.table_before.is_some();
-                if own == style::BODY && here {
-                    if !first {
-                        out.push_str("\\sect");
-                    }
-                    let starts = match breaks {
-                        // The first section starts none.
-                        _ if first => "sbknone",
-                        Break::None => "sbknone",
-                        Break::Page => "sbkpage",
-                        Break::Column => "sbkcol",
-                    };
-                    if !first {
-                        breaks = Break::None;
-                    }
-                    self.section(out, starts, markers, *seen, first);
-                    let count = |c| markers.iter().filter(|m| **m == c).count();
-                    seen.headers += count(special::HEADER);
-                    seen.footers += count(special::FOOTER);
-                    first = false;
-                }
-                if let (Some(table), true) = (&p.table_before, before_table) {
-                    out.push_str(break_word(std::mem::take(&mut breaks)));
-                    let left = table.left(self.doc.paper.column_width().as_points());
-                    self.table(out, table, Twips((left * 20.0).round() as i32) - self.origin, seen);
+            if let Some(n) = section_at((i, false)) {
+                self.section(out, n, breaks);
+                breaks = if i == 0 { breaks } else { Break::None };
+            }
+            if let Some(table) = &p.table_before {
+                out.push_str(break_word(std::mem::take(&mut breaks)));
+                let left = table.left(self.doc.paper.column_width().as_points());
+                self.table(out, table, Twips((left * 20.0).round() as i32) - self.origin, notes);
+                if let Some(n) = section_at((i, true)) {
+                    // A section ends with a paragraph, and here with one that hardly shows.
+                    writeln!(out, "\\pard\\plain\\sl-20\\slmult0\\fs{FILLER}\\sect").unwrap();
+                    self.section(out, n, Break::None);
                 }
             }
             out.push_str(break_word(breaks));
@@ -291,8 +288,9 @@ impl<'a> Writer<'a> {
                     out.push_str("\\keepn");
                 }
             }
-            self.paragraph(out, p, room_beside_tables(story, i), own, None, seen);
-            out.push_str("\\par\n");
+            self.paragraph(out, p, room_beside_tables(story, i), own, None, notes);
+            // The end of a section is that of its last paragraph.
+            out.push_str(if section_at((i + 1, false)).is_some() { "\\sect\n" } else { "\\par\n" });
         }
     }
 
@@ -304,7 +302,7 @@ impl<'a> Writer<'a> {
         room: Room,
         own: u8,
         cell: Option<Twips>,
-        seen: &mut Marks,
+        notes: &mut usize,
     ) {
         write!(out, "\\s{}", if p.format.style == 0 { own } else { p.format.style }).unwrap();
         // A leader is a tab stop's, in a document a tab's own (LD1).
@@ -327,12 +325,11 @@ impl<'a> Writer<'a> {
                 match c {
                     special::FOOTNOTE => {
                         out.push_str("\\chftn ");
-                        if let Some(note) = self.doc.footnotes.get(seen.notes) {
-                            seen.notes += 1;
+                        if let Some(note) = self.doc.footnotes.get(*notes) {
+                            *notes += 1;
                             out.push_str("{\\footnote\n");
                             // A footnote holds no footnotes.
-                            let mut none = Marks { notes: usize::MAX, ..Marks::default() };
-                            self.story(out, note, style::FOOTNOTE, &mut none);
+                            self.story(out, note, style::FOOTNOTE, &mut { usize::MAX });
                             out.push('}');
                         }
                     }
@@ -367,7 +364,7 @@ impl<'a> Writer<'a> {
     /// Writes a table with its left edge at `left`, a row for each height at which a cell
     /// starts. A cell that is higher than its row goes on in the next one. WriteNow writes its
     /// cells as paragraphs with fields between them, which no program reads as a table (X1).
-    fn table(&self, out: &mut String, table: &Table, left: Twips, seen: &mut Marks) {
+    fn table(&self, out: &mut String, table: &Table, left: Twips, notes: &mut usize) {
         let tops: BTreeSet<i16> = table.cells.iter().map(|c| c.rect.top).collect();
         let tops: Vec<i16> = tops.into_iter().collect();
         let points = |n: i16| Twips::points(i32::from(n));
@@ -414,7 +411,7 @@ impl<'a> Writer<'a> {
                     for (i, p) in cell.story.paragraphs.iter().enumerate() {
                         out.push_str(if i == 0 { "\\pard\\intbl" } else { "\\par\n\\pard\\intbl" });
                         let width = crate::table::text_width(cell);
-                        self.paragraph(out, p, p.format.room, style::TABLE, Some(width), seen);
+                        self.paragraph(out, p, p.format.room, style::TABLE, Some(width), notes);
                     }
                 } else {
                     out.push_str("\\pard\\intbl");

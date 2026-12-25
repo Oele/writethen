@@ -1125,7 +1125,7 @@ impl<'p> Walker<'p> {
         let breaks = self.flow.breaks.take();
         self.before();
         self.make_readable();
-        let is_filler = ends_section && self.flow.mark.size == i32::from(crate::docx::FILLER);
+        let is_filler = ends_section && self.flow.mark.size == i32::from(crate::rtf::FILLER);
         let r = &mut self.names.r;
         r.state.chars = self.flow.mark;
         if r.ours

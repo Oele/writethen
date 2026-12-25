@@ -3,6 +3,7 @@ use crate::document::{Pages, Position};
 use crate::docx_read::read;
 use crate::format::Rgb;
 use crate::rtf_read::tests::Even;
+use crate::sections::tests::with_header;
 use crate::style::Style;
 use crate::words::Language;
 
@@ -182,18 +183,6 @@ fn headings() {
 fn the_same_twice() {
     let doc = Document::from_text("Alpha\nbravo", false);
     assert_eq!(to_docx(&doc, &Even, None), to_docx(&doc, &Even, None));
-}
-
-/// A document of so many short paragraphs with a header that starts in one of them.
-fn with_header(paragraphs: usize, at: Position, header: &str) -> Document {
-    let mut doc = Document::from_text(&vec!["alpha bravo"; paragraphs].join("\n"), false);
-    let format = doc.body.paragraphs[0].format_at(0).clone();
-    doc.body.insert(at, special::HEADER.encode_utf8(&mut [0; 4]), &format);
-    let mut story = Story::header_footer();
-    story.paragraphs[0].insert(0, header, &format);
-    doc.headers = vec![Story::header_footer(), story];
-    doc.header_pages = vec![Pages::Both; 2];
-    doc
 }
 
 fn between<'a>(text: &'a str, from: &str, to: &str) -> &'a str {

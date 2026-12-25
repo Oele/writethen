@@ -1,9 +1,13 @@
-//! Which sections a document has in Word. There a header or a footer is a section's, and a page shows those of the
-//! section at its top; in a WriteNow document one is a page's from its marker's page on, wherever on the page that is.
+//! Which sections a document has in Word's files, a .docx and RTF. There a header or a footer is a section's, and a page
+//! shows those of the section at its top; in a WriteNow document one is a page's from its marker's page on, wherever on
+//! the page that is.
+
+#[cfg(test)]
+pub(crate) mod tests;
 
 use crate::document::{Document, Pages, Story};
 use crate::layout::Metrics;
-use crate::print::{Starts, Top, starts};
+use crate::print::{Starts, Top, band_height, starts};
 
 /// A header or a footer (true), by its number in the document.
 pub(crate) type Band = (bool, usize);
@@ -17,6 +21,35 @@ pub(crate) struct Section {
     /// Those from the section's second page on. Only the first section has any: Word knows of one page that is
     /// another, and the headers stay where they are when the text changes.
     pub(crate) from_second: Option<Vec<Band>>,
+}
+
+impl Section {
+    /// Its headers and footers, each with the pages it is for: the "first", the "even" ones and all others, the
+    /// "default".
+    pub(crate) fn kinds(&self, doc: &Document) -> Vec<(Band, Vec<&'static str>)> {
+        let from_second = self.from_second.as_deref().unwrap_or_default();
+        let all = [&self.bands, from_second].concat();
+        let kept = kept(doc, &all);
+        // Of those on the first page all that show there are also for the others, as far as these have none.
+        let on_first = if self.from_second.is_some() { self::kept(doc, &self.bands) } else { Vec::new() };
+        let is = |band: Band| move |of: &&(Band, Vec<&'static str>)| of.0 == band;
+        let kinds = all.into_iter().map(|band| {
+            let mut kinds: Vec<_> = kept.iter().filter(is(band)).flat_map(|of| of.1.clone()).collect();
+            if on_first.iter().any(|of| is(band)(&of)) {
+                kinds.push("first");
+            }
+            (band, kinds)
+        });
+        kinds.filter(|(_, kinds)| !kinds.is_empty()).collect()
+    }
+
+    /// How far its footer's text ends above the paper's end, in twips, if it has a footer. In Word that is given, and
+    /// WriteNow's starts at the top of its room (P6).
+    pub(crate) fn below_footer(&self, doc: &Document, metrics: &dyn Metrics) -> Option<i32> {
+        let (_, n) = self.from_second.iter().chain([&self.bands]).flatten().find(|band| band.0)?;
+        let height = band_height(doc, &doc.footers[*n], metrics);
+        Some((doc.paper.footer.0 - (height * 20.0).ceil() as i32).max(0))
+    }
 }
 
 pub(crate) fn has_facing_pages(doc: &Document) -> bool {
