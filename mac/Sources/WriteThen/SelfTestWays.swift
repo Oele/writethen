@@ -210,7 +210,7 @@ extension SelfTest {
         expect(self.name(of: Ways.focused(in: window)) == name, "Tab comes to \(name)")
     }
 
-    private func event(
+    func event(
         _ name: String, _ key: NSEvent.SpecialKey? = nil, _ held: NSEvent.ModifierFlags = [], in window: NSWindow
     ) -> NSEvent {
         let typed = key.map { String($0.unicodeScalar) } ?? (name == "Escape" ? "\u{1b}" : name)

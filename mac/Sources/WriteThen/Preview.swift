@@ -46,7 +46,7 @@ final class Preview: NSWindowController, NSWindowDelegate {
         controller.session.setClock(Date())
         sheets = PreviewSheets(controller.session) { [weak controller] in controller?.picture($0) }
         (sheets.view, sheets.facing) = (Self.kept.view, Self.kept.facing)
-        let window = NSWindow(
+        let window = PreviewWindow(
             contentRect: NSRect(x: 0, y: 0, width: 760, height: 640), styleMask: [.titled, .closable, .resizable],
             backing: .buffered, defer: false)
         super.init(window: window)
@@ -137,7 +137,6 @@ final class Preview: NSWindowController, NSWindowDelegate {
     private func leaveBar() { if NSApp.currentEvent?.type != .keyDown { window?.makeFirstResponder(sheets) } }
 
     @objc private func finish(_ sender: Any?) { close() }
-    override func cancelOperation(_ sender: Any?) { close() }
 
     @objc private func printIt(_ sender: Any?) {
         close()
@@ -160,6 +159,16 @@ final class Preview: NSWindowController, NSWindowDelegate {
     static var content: NSView? { open?.window?.contentView }
     static var sheets: PreviewSheets? { open?.sheets }
     static func end() { open?.close() }
+}
+
+/// Escape and ⌘. close it, as Return does, whatever in it has the keyboard: a window asks nobody else about them.
+private final class PreviewWindow: NSWindow {
+    override func sendEvent(_ event: NSEvent) {
+        let held = event.modifierFlags.intersection([.shift, .option, .command, .control])
+        let sign = event.type == .keyDown ? event.charactersIgnoringModifiers : nil
+        if (sign == "\u{1b}" && held.isEmpty) || (sign == "." && held == .command) { return close() }
+        super.sendEvent(event)
+    }
 }
 
 /// The reduced pages, or one at full size. The view is taller than the window by a step for each

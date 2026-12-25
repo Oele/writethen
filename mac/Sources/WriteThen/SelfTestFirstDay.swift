@@ -12,6 +12,7 @@ extension SelfTest {
         try foundWord()
         try copyForWord()
         try wayBack()
+        try outOfThePreview()
     }
 
     /// The Finder and the title bars have the icon from here, and not from the file itself.
@@ -184,5 +185,19 @@ extension SelfTest {
         wait()
         key("Escape", in: window)
         expect(controller.shown.view == .headerfooter && controller.wayBack.isHidden, "Classic has neither")
+    }
+
+    /// Escape closes Print Preview, by the way that a key comes to a window.
+    private func outOfThePreview() throws {
+        let (document, controller) = try new("On paper")
+        defer { document.close() }
+        for (sign, held) in [("Escape", NSEvent.ModifierFlags()), (".", .command)] {
+            choose("File", "Print Preview", in: controller)
+            wait { Preview.sheets != nil }
+            guard let window = Preview.content?.window else { return expect(false, "Print Preview opens") }
+            window.sendEvent(event(sign, nil, held, in: window))
+            wait()
+            expect(Preview.content == nil && !window.isVisible, "\(sign) closes it")
+        }
     }
 }
