@@ -210,7 +210,8 @@ pageTest("a tab that was closed does not come back", async (tab, open) => {
   await next.reload();
   assert.equal(await next.asks(), null);
   await kept(next);
-  assert.deepEqual(await marks(next), []);
+  // The mark goes after the copy.
+  await becomes("no marks", () => marks(next), []);
   // Nor one that is loaded anew.
   await next.type("Given up too");
   await kept(next, "Untitled");
@@ -327,7 +328,7 @@ pageTest("a document that stops the page", async (tab, open) => {
     } else {
       await broughtBack(other, "Untitled");
       await other.shows("Trouble");
-      assert.deepEqual(await marks(other), []);
+      await becomes("no marks", () => marks(other), []);
     }
   }
 });
