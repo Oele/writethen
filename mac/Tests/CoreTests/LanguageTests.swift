@@ -25,11 +25,11 @@ final class LanguageTests: XCTestCase {
         let made = Date(timeIntervalSince1970: 1_798_000_000)
         Language.use("nl")
         let told = UnsavedCopy.message("brief.wn", made: made, moved: true, now: made + 86400 * 3)
-        XCTAssertTrue(told.hasPrefix("“brief.wn” is teruggehaald zoals het was op 2"), told)
+        XCTAssertTrue(told.hasPrefix("“brief.wn” was nog niet bewaard. Dit is de tekst van 2"), told)
         XCTAssertTrue(told.contains("december 2026 om "), told)
         XCTAssertTrue(told.hasSuffix("bij Bewaar geef je een nieuwe naam."), told)
         let today = UnsavedCopy.message("brief.wn", made: made, moved: false, now: made)
-        XCTAssertTrue(today.hasPrefix("“brief.wn” is teruggehaald zoals het was om "), today)
+        XCTAssertTrue(today.hasPrefix("“brief.wn” was nog niet bewaard. Dit is de tekst van "), today)
     }
 
     func testLooks() throws {
