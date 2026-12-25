@@ -165,12 +165,12 @@ extension SelfTest {
     /// A new document has its name from macOS, in the language that WriteThen was started in.
     private func isEnglish(_ text: String) -> Bool { text != "Untitled" && Language.isEnglish(text) }
 
-    /// The menu of the right mouse button, for a word in a table that is no English one.
+    /// The menu of the right mouse button, for a word in a table that is wrong in both languages.
     private func pointerMenus(_ controller: DocumentWindowController) {
         guard let window = controller.window else { return }
         controller.act {
             $0.insertTable(format: 1, columns: 2, rows: 1)
-            $0.type("een")
+            $0.type("treinn")
         }
         defer { (0..<2).forEach { _ in controller.act { $0.undo() } } }
         guard let caret = controller.shown.caret else { return expect(false, "the insertion point is in the table") }
