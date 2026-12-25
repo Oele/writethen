@@ -1,7 +1,7 @@
 //! Random things done in a session, as a shell would do them: for the tests, and for the example `wnmonkey`,
 //! which has this file too.
 
-use super::document::{Break, Document, Paper};
+use super::document::{Break, Document, Paper, Position};
 use super::find::FindOptions;
 use super::format::{Alignment, Rgb, SomeRoom};
 use super::graphic::{Graphic, HorizontalLine};
@@ -11,6 +11,7 @@ use super::ruler::{Change, DragKey};
 use super::session::{Case, Habits, Session, StyleCommand, TableItem, ViewKind};
 use super::table::line;
 use super::units::Twips;
+use super::{docx, docx_read};
 
 /// A small generator of the same numbers every run (xorshift).
 pub struct Numbers {
@@ -131,7 +132,7 @@ const WORDS: [&str; 20] = [
 /// Does one of them, and says which.
 pub fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
     let (x, y) = (n.next(620) as f64, n.next(900) as f64);
-    match n.next(67) {
+    match n.next(70) {
         0..=9 => {
             let word = n.of(&WORDS);
             // Now and then as a leader: before Tab is let go.
@@ -425,6 +426,44 @@ pub fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
             let change = room(n);
             s.change_ruler(change, n.of(&[DragKey::None, DragKey::Command, DragKey::Shift]));
             format!("{change:?}")
+        }
+        67 => {
+            // A line between two columns of a table.
+            let lines = s.window_view().columns;
+            let Some(line) = lines.get(n.next(lines.len())) else {
+                s.insert_table_with(1, 3, 2);
+                return "table for its columns".to_owned();
+            };
+            let (x, y, by) =
+                (line.x + 2.0, line.y + line.height / 2.0, n.of(&[-200.0, -30.0, -3.0, 0.0, 9.0, 80.0]));
+            s.click_view(x, y, 1);
+            s.extend_view(x + by / 2.0, y);
+            s.window_view();
+            s.extend_view(x + by, y + 3.0);
+            s.release();
+            format!("drag a column's line by {by}")
+        }
+        68 => {
+            // An accent for the letter before the insertion point, or another word for one that is there.
+            let reading = s.reading();
+            let count = reading.text.encode_utf16().count();
+            let end = if n.next(3) > 0 { reading.selected.end } else { n.next(count + 2) };
+            let part = end.saturating_sub(n.of(&[1, 1, 1, 2, 9]))..end;
+            let text = n.of(&["\u{e9}", "\u{f6}", "x\u{301}", "quick", ""]);
+            s.type_over(part.clone(), text);
+            format!("type {text:?} over {part:?}")
+        }
+        69 => {
+            let file = docx::to_docx(&s.document(), s.metrics(), None);
+            // Word's format does not have Fractional Widths.
+            let mut read = docx_read::read(&file, &[], &s.metrics().metrics).expect("our own .docx").document;
+            if n.next(2) == 0 {
+                s.revert(read, Selection::caret(Position::new(0, 0)));
+                return "become what a .docx keeps".to_owned();
+            }
+            read.body.paragraphs.truncate(12);
+            n.kept = read;
+            "keep what a .docx keeps".to_owned()
         }
         _ if s.habits() == Habits::Today && n.next(2) == 0 => {
             s.redo();

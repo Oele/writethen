@@ -17,7 +17,8 @@ use writethen_core::navigate::Selection;
 use writethen_core::session::{Habits, Session};
 use writethen_core::spelling::Words;
 use writethen_core::{
-    document, find, format, graphic, layout, navigate, paginate, print, ruler, session, table, units, wn2,
+    document, docx, docx_read, find, format, graphic, layout, navigate, paginate, print, ruler, session,
+    table, units, wn2,
 };
 
 use random::{Numbers, Trail, parted, step};
