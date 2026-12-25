@@ -343,6 +343,49 @@ pageTest("another language can be chosen while the panel waits for the words of 
   assert.equal(await tab.asks(), null);
 }, { worker: "block" });
 
+pageTest("nor does it matter whose words are there first", async (tab) => {
+  const { page } = tab;
+  const [english, dutch] = ["english", "dutch"].map((name) => {
+    let come;
+    const later = new Promise((resolve) => (come = resolve));
+    held.set(`words/${name}.txt`, () => later);
+    return come;
+  });
+  await page.evaluate(() => localStorage.setItem("writethen.spelling-language", "en"));
+  await tab.reload();
+  // The browser takes its time to say whether there is a list of the user's: the longer for whom asks after `later`.
+  await page.evaluate(() => {
+    const { match } = Cache.prototype;
+    globalThis.asked = [];
+    globalThis.come = [];
+    globalThis.later = () => (globalThis.until = new Promise((resolve) => come.push(resolve)));
+    later();
+    Cache.prototype.match = async function (what) {
+      if (what === "own-words") {
+        asked.push(come.length);
+        await until;
+      }
+      return match.call(this, what);
+    };
+  });
+  const asked = (when) => becomes("it asks for a list of the user's", () => page.evaluate((n) => globalThis.asked.includes(n), when), true);
+  await tab.type("een fietz");
+  await tab.press("⌘e");
+  await becomes("what it says", () => page.locator("#spelling .guesses").textContent(), "The word list is being fetched…");
+  await languages(tab).selectOption("nl");
+  english();
+  await asked(1);
+  await page.evaluate(() => void globalThis.later());
+  dutch();
+  await asked(2);
+  // The panel gets its words now, and whoever chose the other language has to wait.
+  await page.evaluate(() => globalThis.come[0]());
+  await page.waitForTimeout(500);
+  await page.evaluate(() => globalThis.come[1]());
+  await becomes("the word in Dutch", async () => (await shown(tab))[0], "fietz");
+  assert.equal(await tab.asks(), null);
+}, { worker: "block" });
+
 pageTest("until a language to check in is chosen the page's own goes first", async (tab) => {
   const { page } = tab;
   const speak = async (menu, item, field, name) => {

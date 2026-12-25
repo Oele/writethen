@@ -32,6 +32,7 @@ export function buildSpelling(panel, Session, current, act, textOf, focusText, m
   let own; // the user's list beside them, {name, text}
   let looked = ""; // the languages that the panel shows what it shows in
   let waiting = 0;
+  let everything; // that it waits for
   let opening = 0;
   let began = false; // whether the check has begun by itself and nothing was done since
   const guesses = element("div", { className: "guesses", ariaLive: "polite" });
@@ -132,7 +133,12 @@ export function buildSpelling(panel, Session, current, act, textOf, focusText, m
     return !!current() && give(current()) && (all || !isForeign(anywhere));
   };
   /** The same with the panel open, which has nothing else to do so long. */
-  const waited = async (anywhere) => {
+  const waited = (anywhere) => {
+    const words = waitFor(anywhere);
+    everything = Promise.allSettled([everything, words]).then(() => {});
+    return words;
+  };
+  const waitFor = async (anywhere) => {
     const wait = (more) => {
       waiting += more;
       for (const button of buttons.querySelectorAll("button, input")) button.disabled = !!waiting;
@@ -213,10 +219,12 @@ export function buildSpelling(panel, Session, current, act, textOf, focusText, m
     opening += 1;
     let there;
     try {
-      // Another language may be chosen while these words are on their way: then it goes by the words of that one.
-      for (let now; now !== languages().join();) {
+      // Another language may be chosen while these words are on their way: then it goes by the words of that one, once
+      // whoever has chosen it has them too. Before that a check does nothing.
+      for (let now; waiting || now !== languages().join();) {
         now = languages().join();
         there = await waited(true);
+        await everything;
       }
     } finally {
       opening -= 1;
