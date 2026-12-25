@@ -51,7 +51,10 @@ footer a:only-child[rel="next"] { margin-left: auto; }
   .contents { display: inline-block; padding: 1rem 1rem 0; }
   .languages { float: none; position: absolute; top: 1rem; right: 1rem; margin: 0; }
   main { padding: 1rem 1rem 2rem; }
-  .keys td:nth-child(2) { overflow-wrap: anywhere; hyphens: auto; }
+  /* The longest word of a column may be wider than the telephone leaves it. */
+  main td { padding-right: 0.5rem; overflow-wrap: anywhere; hyphens: auto; }
+  main td:first-child { width: 26%; }
+  main table { font-size: 0.92rem; }
   nav { position: static; height: auto; padding: 1rem 0 2rem; border: 0; border-top: 1px solid var(--line); }
 }
 @media print {
