@@ -50,11 +50,11 @@ pageTest("Count… counts what the view shows", async (tab) => {
   await tab.type("one two");
   await tab.press("⇧⌘n");
   await tab.type("three");
-  assert.deepEqual(await counted("Count…"), ["Counting words in footnotes…", "1"]);
+  assert.deepEqual(await counted("Count…"), ["In footnotes", "1"]);
   await tab.press("⌘d");
-  assert.deepEqual(await counted("Count…"), ["Counting words in entire document…", "2"]);
+  assert.deepEqual(await counted("Count…"), ["In the entire document", "2"]);
   await tab.press("⌘a");
-  assert.deepEqual(await counted("Count Selection…"), ["Counting words in selected text…", "2"]);
+  assert.deepEqual(await counted("Count Selection…"), ["In the selected text", "2"]);
 });
 
 pageTest("on a narrow window the document's name gives way before the menus take a second line", async (tab) => {

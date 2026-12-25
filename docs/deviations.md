@@ -66,6 +66,7 @@ WriteThen copies what WriteNow 4.0.2 does, also where that is unusual. The cases
 | A character typed before Tab is let go is that tab's leader, however soon it comes (LD1), so that fast typing fills a tab with the next letter. | It is when Tab was down for a fifth of a second. |
 | A double click, ⌥← and ⌥→ take some letters for signs, which split a word: Ÿ Â Ê Á Ë È Í Î Ï Ì Ó Ô Ò Ú Û Ù, ı, ƒ, π, µ, Ω, ﬁ and ﬂ (M4 chars1 to on6, arrows). Count… does so with Ê, µ and π (N2 signs). | A letter is a letter: "Être" and "ÎLE" are one word. |
 | Save As Default Document has no "…" in the menu, though it asks something first ([menus.md](../spec/menus.md)). | It has. |
+| The dialog of Count… is titled "Counting words in entire document…", also when it is done ([dialogs.md](../spec/dialogs.md)). | It says "In the entire document", with the numbers below. |
 | Count… counts a paragraph more when all notes are selected with ⌘A than when the same text is selected with ⇧⌘↑ (N2 allnote, notekeys). | It counts the ends of paragraphs that are selected, however they are. |
 | Replace and Replace All drop a note, header or footer whose reference or marker is in the text they replace, without a question (S3 notefind, notein, headin). | They leave it, behind the new text. |
 | Find finds `^R`, a return, also at the end of a table's cells and before a table, where it cannot go: Replace All puts its text into every cell (S3 retcell). | It finds the returns that can be taken away. |

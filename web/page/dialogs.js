@@ -395,8 +395,7 @@ export async function countDialog(count) {
   const table = element("table", {}, ...rows.map(([label, n]) =>
     element("tr", {}, element("th", { scope: "row", textContent: `${label}:` }), element("td", {}, shownNumber(n)))));
   const what = {
-    document: "Counting words in entire document…", headers: "Counting words in headers and footers…",
-    footnotes: "Counting words in footnotes…", selection: "Counting words in selected text…",
+    document: "In the entire document", headers: "In headers and footers", footnotes: "In footnotes", selection: "In the selected text",
   };
   await show("Count", [element("p", { textContent: what[count.of] }), table], ["OK"]);
 }
