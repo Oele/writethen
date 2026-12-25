@@ -407,7 +407,8 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         }
         let moves = [.leftArrow, .rightArrow, .upArrow, .downArrow].contains(event.specialKey)
         if !movesOrDeletes(event), let name = name(of: event) {
-            if moves && !event.modifierFlags.contains(.command) || !composed.isEmpty, isTaken(event) { return }
+            let chooses = moves && !event.modifierFlags.contains(.command) || name == "Return"
+            if chooses || !composed.isEmpty, isTaken(event) { return }
             // It comes here when Redo is dimmed. For the core it is Add to Style, which has another key in Modern.
             if !Look.isClassic, name == "alt+shift+z" { return redo(nil) }
             if tab, !event.isARepeat { tabDown = event.timestamp }
@@ -530,7 +531,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     /// Whether an input method has a use for a key that has a name here: the arrows go through the accents of a held
-    /// key, and Return may end what is being composed. If it has none, AppKit says what the key means.
+    /// key, and Return takes one of them or ends what is being composed. If it has none, AppKit says what the key means.
     private func isTaken(_ event: NSEvent) -> Bool {
         asked = []
         defer { asked = nil }
