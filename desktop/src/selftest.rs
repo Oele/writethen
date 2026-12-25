@@ -1283,6 +1283,8 @@ impl Test {
         self.becomes("nothing is kept", None, async || self.app.kept.get(CHOSEN)).await;
         self.press(&["F1"]).await;
         self.page(&guide, "the guide in English again", HEADING, json!("WriteThen Guide")).await;
+        // Its keys come with the last of it.
+        self.page(&guide, "all of it", "document.readyState", json!("complete")).await;
         self.front(&guide).await;
         self.press(&["ctrl+w"]).await;
         self.windows(2).await;
