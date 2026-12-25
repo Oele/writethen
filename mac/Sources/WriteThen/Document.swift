@@ -52,6 +52,8 @@ final class Document: NSDocument {
     /// or of Word. It is a new document then, and the file stays as it was: Save asks where to put the
     /// document.
     private var madeName: String?
+    /// That file.
+    private var madeOf: URL?
     /// What the user is to know of what the document does not have of the file it was made from.
     private var leftOut: String?
 
@@ -82,7 +84,7 @@ final class Document: NSDocument {
         }
         if madeName != nil, let source = fileURL {
             NSDocumentController.shared.noteNewRecentDocumentURL(source)
-            (fileURL, fileType, fileModificationDate) = (nil, Self.writeNow, nil)
+            (madeOf, fileURL, fileType, fileModificationDate) = (source, nil, Self.writeNow, nil)
         }
         let back = autosavedContentsFileURL.map(takeBack)
         let window = DocumentWindowController(session: session)
@@ -262,7 +264,17 @@ final class Document: NSDocument {
         row.setFrameSize(row.fittingSize)
         panel.accessoryView = row
         panel.allowedContentTypes = [format.type]
+        if fileURL == nil, let folder = madeOf?.deletingLastPathComponent(), Self.isOwn(folder) { panel.directoryURL = folder }
         return true
+    }
+
+    /// Whether somebody keeps files in that folder: a program for mail has what came with a letter in one of its own,
+    /// where nobody finds a document again. iCloud Drive and its like are in the Library too.
+    static func isOwn(_ folder: URL) -> Bool {
+        let folders = Set(folder.resolvingSymlinksInPath().pathComponents)
+        let ofPrograms = folders.contains("Library") && folders.isDisjoint(with: ["Mobile Documents", "CloudStorage"])
+        let isTemporary = folders.isSuperset(of: ["var", "folders"])
+        return !ofPrograms && !isTemporary && FileManager.default.isWritableFile(atPath: folder.path)
     }
 
     /// The kinds of file to choose from: WriteNow's list in Classic. In Modern the older ones stand last, below a line.

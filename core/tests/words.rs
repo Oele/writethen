@@ -32,6 +32,10 @@ const TESTS: [&str; 4] = ["SelfTest", "CrashTest", "selftest", "tests"];
 
 /// What no reader sees, or what is no text: the names of fonts and keys, and under what something is kept.
 const NOT_SHOWN: &[&str] = &[
+    // Folders.
+    "CloudStorage",
+    "Library",
+    "Mobile Documents",
     // Fonts.
     "Athens",
     "Avant Garde",

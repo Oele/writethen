@@ -8,6 +8,7 @@ extension SelfTest {
         icon()
         try windowsApart()
         try roomForAFile()
+        try folderItCameFrom()
     }
 
     /// The Finder and the title bars have the icon from here, and not from the file itself.
@@ -72,5 +73,29 @@ extension SelfTest {
         opened.showWindows()
         let there = NSDocumentController.shared.documents
         expect(!there.contains(empty) && there.contains(written), "a file takes the place of an empty window, and of no other")
+    }
+
+    private func save(_ document: Document, as format: Document.Format, _ name: String) -> Error? {
+        var end: Error??
+        document.save(to: folder.appendingPathComponent(name), ofType: format.rawValue, for: .saveAsOperation) { end = .some($0) }
+        wait { end != nil }
+        return end ?? nil
+    }
+
+    /// A letter of another program's is a new document, and Save begins in the folder that it came from.
+    private func folderItCameFrom() throws {
+        let (written, _) = try new("From Word")
+        defer { written.close() }
+        _ = save(written, as: .word, "from word.docx")
+        let letter = folder.appendingPathComponent("from word.docx")
+        let opened = try Document(contentsOf: letter, ofType: Document.Format.word.rawValue)
+        opened.makeWindowControllers()
+        defer { opened.close() }
+        let panel = NSSavePanel()
+        _ = opened.prepareSavePanel(panel)
+        let place = panel.directoryURL?.resolvingSymlinksInPath().path
+        expect(place == folder.resolvingSymlinksInPath().path, "Save goes to the folder it came from: \(place ?? "")")
+        let mail = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Containers")
+        expect(!Document.isOwn(mail), "but not to a program's own")
     }
 }
