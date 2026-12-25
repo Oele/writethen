@@ -389,11 +389,15 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
 
     func windowDidBecomeKey(_ notification: Notification) { page.keyboardChanged() }
     func windowDidResignKey(_ notification: Notification) { page.keyboardChanged() }
+    func windowDidResignMain(_ notification: Notification) { page.needsDisplay = true }
 
     /// The document the panels work on: the last one that was in front.
     private(set) static weak var front: DocumentWindowController?
 
-    func windowDidBecomeMain(_ notification: Notification) { comeToFront() }
+    func windowDidBecomeMain(_ notification: Notification) {
+        comeToFront()
+        page.needsDisplay = true
+    }
 
     func comeToFront() {
         Self.front = self

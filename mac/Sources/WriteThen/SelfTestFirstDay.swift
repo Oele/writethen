@@ -9,6 +9,7 @@ extension SelfTest {
         try windowsApart()
         try roomForAFile()
         try folderItCameFrom()
+        try foundWord()
     }
 
     /// The Finder and the title bars have the icon from here, and not from the file itself.
@@ -97,5 +98,22 @@ extension SelfTest {
         expect(place == folder.resolvingSymlinksInPath().path, "Save goes to the folder it came from: \(place ?? "")")
         let mail = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Containers")
         expect(!Document.isOwn(mail), "but not to a program's own")
+    }
+
+    /// Find/Replace has the keyboard, and what it found has the colour of what is selected.
+    private func foundWord() throws {
+        let (document, controller) = try new("The word is here")
+        defer { document.close() }
+        let isOpen = Panels.find.isOpen
+        Panels.find.open()
+        Panels.find.fill("word", "", .find)
+        wait()
+        if controller.window?.isMainWindow == true, Panels.find.isInUse {
+            expect(controller.page.isInFront, "a word that was found is seen while the panel has the keyboard")
+        } else {
+            print("      the program is not in front: \(NSApp.isActive)")
+        }
+        shot(controller.window, "first-day-found")
+        if !isOpen { Panels.find.panel.close() }
     }
 }

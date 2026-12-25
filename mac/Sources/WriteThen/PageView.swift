@@ -110,7 +110,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         look.desk.fill(dirty, in: context)
         context.translateBy(x: paperLeft, y: margin)
         context.scaleBy(x: zoom, y: zoom)
-        let highlight = look.selection.map { (hasKeyboard ? $0.active : $0.inactive).usingColorSpace(.sRGB)?.cgColor }
+        let highlight = look.selection.map { (isInFront ? $0.active : $0.inactive).usingColorSpace(.sRGB)?.cgColor }
         let hidden = controller.session.hidesGraphics
         let dots = zoom * convertToBacking(NSSize(width: 1, height: 1)).width
         let drawing = Drawing(context: context, dots: dots, zoom: zoom) { hidden ? nil : controller.picture($0) }
@@ -136,6 +136,9 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     private var hasKeyboard: Bool { window?.isKeyWindow == true && window?.firstResponder === self }
+
+    /// Also while Find/Replace has the keyboard: what it found is to be seen, and the grey of a window behind is pale.
+    var isInFront: Bool { window?.isMainWindow == true && window?.firstResponder === self }
 
     private func restartCaret() {
         caretOn = true
