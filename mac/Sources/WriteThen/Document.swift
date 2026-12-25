@@ -68,7 +68,18 @@ final class Document: NSDocument {
         set { super.displayName = newValue }
     }
 
+    /// New, empty and without a question on it.
+    private var isUntouched: Bool {
+        fileURL == nil && madeName == nil && copy == nil && !session.changed && controller?.window?.attachedSheet == nil
+    }
+
     override func makeWindowControllers() {
+        // What is opened takes the place of the empty window that the application began with.
+        if fileURL != nil {
+            for case let other as Document in NSDocumentController.shared.documents where other !== self && other.isUntouched {
+                other.close()
+            }
+        }
         if madeName != nil, let source = fileURL {
             NSDocumentController.shared.noteNewRecentDocumentURL(source)
             (fileURL, fileType, fileModificationDate) = (nil, Self.writeNow, nil)

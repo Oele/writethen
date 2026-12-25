@@ -66,7 +66,8 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         window.minSize = NSSize(width: 420, height: 240)
         window.setFrameAutosaveName("Document")
         window.center()
-        shouldCascadeWindows = true
+        // AppKit does that for windows from a nib file alone: see `offTheOthers`.
+        shouldCascadeWindows = false
         layOut(window)
         page.controller = self
         refresh()
@@ -410,15 +411,16 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     // MARK: Its place on the screen
 
     /// The window of a file opens where it was the last time, and as large (WriteNow's Save Window Locations).
-    /// Any other opens a little below the last one, as AppKit has it.
+    /// Any other opens in the middle, or where the last one was left. Either is a little below one that is there already.
     func putWhereItWas() {
         // How much there is room for is known when the window is as large as it was.
         defer {
             isOpening = true
             resized()
         }
-        guard let window, let place = file.flatMap(Kept.place) else { return }
-        shouldCascadeWindows = false
+        guard let window else { return }
+        defer { offTheOthers(window) }
+        guard let place = file.flatMap(Kept.place) else { return }
         window.setFrame(from: place)
         // AppKit is content with a corner in sight when the screen it was on is not there. The hand needs the title.
         let title = NSRect(x: window.frame.minX, y: window.frame.maxY - 28, width: window.frame.width, height: 28)
@@ -432,6 +434,15 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
             x: min(max(window.frame.minX, room.minX), room.maxX - size.width),
             y: min(max(window.frame.minY, room.minY), room.maxY - size.height))
         window.setFrame(NSRect(origin: corner, size: size), display: false)
+    }
+
+    /// On one place a window would hide the other wholly, and its document would seem to be gone.
+    private func offTheOthers(_ window: NSWindow) {
+        let corner = { (window: NSWindow) in NSPoint(x: window.frame.minX, y: window.frame.maxY) }
+        let taken = Windows.all.filter { $0 !== window }.map(corner)
+        var place = corner(window)
+        for _ in taken where taken.contains(place) { place = window.cascadeTopLeft(from: place) }
+        window.setFrameTopLeftPoint(place)
     }
 
     func keepPlace() {

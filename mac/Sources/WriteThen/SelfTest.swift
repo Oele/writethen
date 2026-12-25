@@ -1740,6 +1740,12 @@ final class SelfTest {
         let place = NSRect(x: screen.minX + 37, y: screen.minY + 41, width: 503, height: 407)
         first.window?.setFrame(place, display: true)
         wait()
+        let (beside, below) = try opened()
+        expect(below.size == place.size && below.minX > place.minX, "a file's window is not on another one: \(below)")
+        beside.close()
+        first.window?.setFrame(place, display: true)
+        first.keepPlace()
+        first.window?.orderOut(nil)
         let (second, there) = try opened()
         expect(there == place, "a file's window is where it was: \(there)")
         second.close()
@@ -1751,6 +1757,7 @@ final class SelfTest {
         let (fourth, inSight) = try opened()
         expect(screen.contains(inSight) && inSight.size == place.size, "on another screen it is in sight: \(inSight)")
         fourth.close()
+        first.window?.orderFront(nil)
     }
 
     /// The core gives what the pages in the window have: others come as it is scrolled, and what is selected
