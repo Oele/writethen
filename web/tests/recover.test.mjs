@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { asProgram } from "./menus.mjs";
-import { becomes, browserTest, crash, pageTest } from "./page.mjs";
+import { SAVE, becomes, browserTest, crash, pageTest } from "./page.mjs";
 
 /** The copies that are kept, as the page stores them: their names and formats. */
 const copies = (tab) => tab.page.evaluate(() => new Promise((resolve, reject) => {
@@ -161,13 +161,18 @@ pageTest("while someone goes on typing", async (tab, open) => {
   await next.shows("aaaaaaaaaaaaaab");
 });
 
-pageTest("what is brought back can be declined", async (tab, open) => {
+pageTest("what is brought back only goes after the usual question", async (tab, open) => {
   await tab.type("Nothing much");
   await kept(tab, "Untitled");
   await crash(tab.page);
   const next = await open();
   await broughtBack(next, "Untitled");
-  await next.answer("Discard");
+  assert.deepEqual(await next.dialog.locator(".buttons button").allTextContents(), ["OK"]);
+  await next.answer("OK");
+  await next.shows("Nothing much");
+  await next.menu("File", "New");
+  await next.asked(SAVE("Untitled"));
+  await next.answer("Don’t Save");
   await next.shows("");
   assert.equal(await changed(next), 0);
   await kept(next);
@@ -249,9 +254,15 @@ pageTest("a copy of another version stays as it is", async (tab, open) => {
   await becomes("the copies", async () => (await copies(tab)).length, 2);
   await crash(tab.page);
   const next = await open();
-  // What it can read first.
+  // What it can read first, and the other when there is nothing else to show.
   await broughtBack(next, "Untitled");
-  await next.answer("Discard");
+  await next.answer("OK");
+  await next.menu("File", "New");
+  await next.asked(SAVE("Untitled"));
+  await next.answer("Don’t Save");
+  await kept(next, "Plan");
+  await next.page.reload();
+  await next.ready();
   const strange = "A copy of “Plan” was kept by another version of WriteThen, and this one cannot read it.";
   await next.asked(strange);
   await next.answer("OK");

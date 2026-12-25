@@ -1748,17 +1748,12 @@ impl Test {
         .await;
         let window = test.newest(1).await;
         test.page(&window, "it was brought back again", said, json!(back)).await;
-        test.button(&window, "Discard").await;
-        test.page(
-            &window,
-            "a new document",
-            "[document.title, writethen.session.call('changed')]",
-            json!(["Untitled – WriteThen", 0]),
-        )
-        .await;
-        test.becomes("the copy is gone", 0, async || copies(&home).len()).await;
+        test.button(&window, "OK").await;
+        // Who does not want it closes it.
         test.press(&["ctrl+w"]).await;
+        test.answer(&window, "Do you want to save the changes to “crash.wn”?", "Don’t Save").await;
         test.windows(0).await;
+        test.becomes("the copy is gone", 0, async || copies(&home).len()).await;
         self.wrong.set(self.wrong.get() + test.wrong.get());
 
         // Another program has changed the file meanwhile.

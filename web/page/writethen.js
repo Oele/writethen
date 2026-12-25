@@ -687,9 +687,9 @@ async function bringBack(copy, trying) {
   const brought = day ? `“${name}” was brought back as it was on ${day} at ${time}, before it could be saved.`
     : `“${name}” was brought back as it was at ${time}, before it could be saved.`;
   const moved = copy.moved ? ` ${say("Its file is not what it was: Save asks for a name.")}` : "";
-  if ((await alertBox(say(brought) + moved, ["OK", "Discard"])) !== "Discard") return true;
-  put(newDocument(Session), untitled, null);
-  return false;
+  // Who does not want it closes it, and is asked then: nothing goes by one wrong button.
+  await alertBox(say(brought) + moved, ["OK"]);
+  return true;
 }
 // A file dropped on the window: a picture goes in the text, another file opens.
 // WebKitGTK shows a page the files' addresses only, and says nothing of which files they are.

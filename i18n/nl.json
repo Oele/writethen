@@ -397,8 +397,8 @@
     "The document itself has not changed.": "Het document zelf is niet veranderd.",
     "WriteNow shows question marks for 1 character that it does not have. WriteThen still shows it in the copy.": "WriteNow toont een vraagteken voor 1 teken dat het niet heeft. WriteThen toont het teken in de kopie nog wel.",
     "WriteNow shows question marks for {1} characters that it does not have. WriteThen still shows them in the copy.": "WriteNow toont vraagtekens voor {1} tekens die het niet heeft. WriteThen toont ze in de kopie nog wel.",
-    "“{1}” was brought back as it was at {2}, before it could be saved.": ["“{1}” is teruggehaald zoals het was om {2}, voordat het was opgeslagen.", "“{1}” is teruggehaald zoals het was om {2}, voordat het was bewaard."],
-    "“{1}” was brought back as it was on {2} at {3}, before it could be saved.": ["“{1}” is teruggehaald zoals het was op {2} om {3}, voordat het was opgeslagen.", "“{1}” is teruggehaald zoals het was op {2} om {3}, voordat het was bewaard."],
+    "“{1}” was brought back as it was at {2}, before it could be saved.": ["“{1}” was nog niet opgeslagen. Dit is de tekst van {2}.", "“{1}” was nog niet bewaard. Dit is de tekst van {2}."],
+    "“{1}” was brought back as it was on {2} at {3}, before it could be saved.": ["“{1}” was nog niet opgeslagen. Dit is de tekst van {2} om {3}.", "“{1}” was nog niet bewaard. Dit is de tekst van {2} om {3}."],
     "Its file is not what it was: Save asks for a name.": ["Het bestand is intussen veranderd: bij Opslaan geef je een nieuwe naam.", "Het bestand is intussen veranderd: bij Bewaar geef je een nieuwe naam."],
     "WriteThen stopped when it brought back “{1}”. Try once more?": "WriteThen stopte bij het terughalen van “{1}”. Nog een keer proberen?",
     "A copy of “{1}” was kept by another version of WriteThen, and this one cannot read it.": "Een andere versie van WriteThen heeft een kopie van “{1}” bewaard die deze versie niet kan lezen."

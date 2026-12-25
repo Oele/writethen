@@ -264,10 +264,10 @@ pageTest("the guide has the commands of the computer it is read on", async (tab)
   };
   await tab.page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "Linux x86_64", configurable: true }));
   const elsewhere = await commands();
-  for (const one of ["Bewerken ▸ Ongedaan maken", "Bestand ▸ Opslaan als…", "Weggooien"]) assert.ok(elsewhere.includes(one), one);
+  for (const one of ["Bewerken ▸ Ongedaan maken", "Bestand ▸ Opslaan als…", "Niet opslaan"]) assert.ok(elsewhere.includes(one), one);
   await tab.page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "MacIntel" }));
   const mac = await commands();
-  for (const one of ["Wijzig ▸ Herstel", "Archief ▸ Bewaar als…", "Gooi weg"]) assert.ok(mac.includes(one), one);
+  for (const one of ["Wijzig ▸ Herstel", "Archief ▸ Bewaar als…", "Bewaar niet"]) assert.ok(mac.includes(one), one);
 });
 
 pageTest("the guide has the keys of the computer it is read on", async (tab) => {

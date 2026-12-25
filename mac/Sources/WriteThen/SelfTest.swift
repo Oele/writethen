@@ -1859,10 +1859,12 @@ final class SelfTest {
         expect(second.fileURL == nil && second.isDocumentEdited, "without its file, which is not what it was: \(second.displayName!)")
         expect(other.session.revertItem == .none, "and never saved")
         expect(text(question.contentView).contains("Save asks for a name."), "which it says too")
-        other.window?.endSheet(question, returnCode: .alertSecondButtonReturn)
-        wait { !documents.documents.contains(second) }
+        other.window?.endSheet(question, returnCode: .alertFirstButtonReturn)
+        wait()
+        expect(documents.documents.contains(second) && second.isDocumentEdited, "it stays until it is closed")
+        second.close()
         let names = try files.contentsOfDirectory(atPath: Recovery.folder.path)
-        expect(!documents.documents.contains(second) && !names.contains("moved.wn") && !names.contains("moved.json"), "Discard: \(names)")
+        expect(!names.contains("moved.wn") && !names.contains("moved.json"), "and its copy goes then: \(names)")
     }
 
     private func save(_ document: Document, to file: URL) {

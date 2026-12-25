@@ -171,15 +171,8 @@ final class Document: NSDocument {
         // That it is told shows that the document can be shown.
         if let copy { UnsavedCopy.trying(copy.url, false) }
         guard let window = windowControllers.first?.window else { return }
-        Question.ask(message, ["OK", "Discard"], on: window) { answer in
-            guard answer == 1 else { return }
-            self.updateChangeCount(.changeCleared)
-            // After the sheet.
-            RunLoop.main.perform {
-                self.close()
-                if NSDocumentController.shared.documents.isEmpty { NSDocumentController.shared.newDocument(nil) }
-            }
-        }
+        // Who does not want it closes it, and is asked then: nothing goes by one wrong button.
+        Question.ask(message, on: window)
     }
 
     // MARK: Saving

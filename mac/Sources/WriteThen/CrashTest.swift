@@ -363,7 +363,7 @@ final class CrashTest {
         }
     }
 
-    /// What was changed at such an end is there again, or it was given up. Discard throws it away.
+    /// What was changed at such an end is there again, or it was given up.
     private func after(other text: String) {
         if isThere("asked") {
             nothing()
@@ -376,9 +376,11 @@ final class CrashTest {
                     && self.filed.map(self.text)?.hasPrefix(Self.given) == true && self.other.map(self.text) == text
             }
             expect(right, "nobody was asked, and both are back: \(main { self.list })")
-            for _ in 1...2 { _ = click(["Discard"]) }
-            wait { self.documents.count == 1 && self.asking.isEmpty }
-            expect(main { !self.documents.contains { $0.isDocumentEdited } }, "Discard: \(main { self.list })")
+            endSheets()
+            expect(main { self.documents.count == 2 && self.documents.allSatisfy { $0.isDocumentEdited } }, "both stay: \(main { self.list })")
+            // Given up now, as after Don't Save.
+            main { self.documents.forEach { $0.close() } }
+            wait { self.copies.isEmpty }
             expect(copies.isEmpty, "no copies: \(copies)")
         }
         main { self.documents.forEach { $0.close() } }
