@@ -97,8 +97,6 @@ pageTest("what the page saves as RTF comes back", async (tab) => {
   const saved = await tab.saved(() => tab.answer("Save"));
   assert.equal(saved.name, "copy.rtf");
   await tab.choose("#file", saved.name, saved.content);
-  await tab.asked(SAVE("Untitled"));
-  await tab.answer("Don’t Save");
   await becomes("the title", () => tab.title(), "copy – WriteThen");
   assert.deepEqual(await looks(tab), before);
 });

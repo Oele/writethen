@@ -70,9 +70,13 @@ final class Document: NSDocument {
         set { super.displayName = newValue }
     }
 
+    /// A copy for Word or as RTF did for its file: there is nothing to save, and still it is a letter of somebody's.
+    private var isCopied = false
+
     /// New, empty and without a question on it.
     private var isUntouched: Bool {
-        fileURL == nil && madeName == nil && copy == nil && !session.changed && controller?.window?.attachedSheet == nil
+        fileURL == nil && madeName == nil && copy == nil && !isCopied && !session.changed
+            && controller?.window?.attachedSheet == nil
     }
 
     override func makeWindowControllers() {
@@ -300,7 +304,7 @@ final class Document: NSDocument {
     }
 
     /// In another format it saves a copy, as WriteNow does (X2): the document keeps its name and
-    /// its changes stay unsaved.
+    /// its changes stay unsaved. In Modern a copy that has all of a document without a file will do for its file.
     override func save(
         to url: URL, ofType typeName: String, for operation: NSDocument.SaveOperationType,
         completionHandler: @escaping (Error?) -> Void
@@ -319,9 +323,16 @@ final class Document: NSDocument {
             let made = Format(rawValue: typeName)
             let tells = [.macWrite, .older, .word].contains(made)
             let said = error == nil && tells ? session.saidOfCopy : nil
-            // The document has not been saved. macOS would close one that was asked about on closing, and what the
+            let hasAll = error == nil && said == nil && (made == .word || made == .rtf)
+            let isKept = hasAll && !Look.isClassic && self?.fileURL == nil
+            if isKept {
+                self?.isCopied = true
+                session.markSaved()
+                self?.updateChangeCount(.changeCleared)
+            }
+            // Else the document has not been saved. macOS would close one that was asked about on closing, and what the
             // copy lacks would be gone; of a cancelled save it says nothing, and leaves the document open.
-            completionHandler(copy ? error ?? CocoaError(.userCancelled) : error)
+            completionHandler(copy && !isKept ? error ?? CocoaError(.userCancelled) : error)
             // After the sheet of the save panel: this is one too.
             if let said { RunLoop.main.perform { self?.tell(said) } }
         }

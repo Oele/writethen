@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { SAVE, becomes, drop, pageTest, png } from "./page.mjs";
+import { becomes, drop, pageTest, png } from "./page.mjs";
 
 /** With a heading, tracked changes, two comments, a table, a footer, a PNG picture and one that nobody can show. */
 const letter = await readFile(new URL("../../core/tests/files/edited.docx", import.meta.url));
@@ -44,16 +44,65 @@ pageTest("what the page saves for Word comes back", async (tab) => {
   const saved = await tab.saved(() => tab.answer("Save"));
   assert.equal(saved.name, "copy.docx");
   assert.ok(saved.content.includes("word/media/image1.png"), "the picture as Word shows it");
-  // It was a copy, and there is nothing to tell of it.
-  assert.equal(await tab.title(), "• Untitled – WriteThen");
+  // It has everything: there is nothing to tell of it, and nothing to save when the document goes.
+  await becomes("the title", () => tab.title(), "Untitled – WriteThen");
   assert.equal(await tab.dialog.isVisible(), false);
   await tab.choose("#file", saved.name, saved.content);
-  await tab.asked(SAVE("Untitled"));
-  await tab.answer("Don’t Save");
   await becomes("the title", () => tab.title(), "copy – WriteThen");
   assert.deepEqual([await text(tab), await tab.pieces((p) => [p.text, p.font, p.size, p.style]), await pictures(tab)], before);
   assert.equal(await tab.dialog.isVisible(), false);
 });
+
+pageTest("a copy for Word is no file of the document's own", async (tab) => {
+  const copy = async () => {
+    await tab.menu("File", "Save As…");
+    await type(tab, "Word (.docx)").check();
+    await tab.saved(() => tab.answer("Save"));
+  };
+  await tab.type("Alpha");
+  await copy();
+  await becomes("nothing to save", () => tab.title(), "Untitled – WriteThen");
+  await tab.type(" bravo");
+  assert.equal(await tab.title(), "• Untitled – WriteThen", "but what is typed after it");
+  await tab.press("⌘s");
+  await tab.saved(() => tab.answer("Save"));
+  await becomes("the title", () => tab.title(), "Untitled.wn – WriteThen");
+  await tab.type(" charlie");
+  await copy();
+  assert.equal(await tab.title(), "• Untitled.wn – WriteThen", "its own file does not have that yet");
+  await tab.look("Classic");
+  await tab.menu("File", "New");
+  await tab.asked("Save changes to the WriteNow document “Untitled.wn” before closing?");
+  await tab.answer("Don’t Save");
+  await tab.type("Alpha");
+  await copy();
+  await tab.menu("File", "New");
+  await tab.asked("Save changes to the WriteNow document “Untitled” before closing?");
+  await tab.answer("Cancel");
+});
+
+/** In a program (web/page/host.js) an empty window takes the next file. */
+pageTest("a letter that was saved for Word keeps its window", async (tab) => {
+  const { page } = tab;
+  const asked = [];
+  await page.addInitScript(() => (window.writethenHost = { region: "US", kept: {} }));
+  await page.route("**/host/**", (route) => {
+    const what = JSON.parse(decodeURIComponent(route.request().url().split("/host/")[1]));
+    asked.push(what.ask);
+    if (what.ask === "save-as") return route.fulfill({ json: { file: 1, name: "letter.docx", type: what.types.findIndex(({ label }) => label === "Word (.docx)") } });
+    if (what.ask === "open") return route.fulfill({ json: { file: 2, name: "other.docx" } });
+    return what.ask === "fonts" ? route.fulfill({ json: [] }) : route.fulfill({ status: 204 });
+  });
+  await page.reload();
+  await tab.ready();
+  await tab.type("Alpha");
+  await becomes("something to save", () => page.title(), "• Untitled – WriteThen");
+  await tab.menu("File", "Save As…");
+  await becomes("nothing to save", () => page.title(), "Untitled – WriteThen");
+  await tab.menu("File", "Open…");
+  await becomes("a window for the other", () => asked.includes("show"), true);
+  assert.equal(await text(tab), "Alpha");
+}, { worker: "block" });
 
 pageTest("Insert Document/Graphic… and Import Styles… with a document of Word", async (tab) => {
   await tab.type("Alpha");

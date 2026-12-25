@@ -867,7 +867,8 @@ async function save(replace = false) {
 }
 
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-/** In another format it saves a copy: the document keeps its name and its changes (spec/export.md). */
+/** In another format it saves a copy: the document keeps its name and its changes (spec/export.md). In Modern a copy
+    that has all of a document without a file will do for its file. */
 async function saveAs() {
   const chosen = await saveDialog(name, preferences().classic);
   if (!chosen) return false;
@@ -895,7 +896,10 @@ async function saveAs() {
   if (wrong) return failed(wrong);
   if (!host) download(copy, chosen.name, type);
   if (said) await alertBox(said, ["OK"]);
-  return false;
+  if (said || named || preferences().classic || (chosen.type !== 5 && chosen.type !== 6)) return false;
+  // Nothing to save, and still no empty window for the next file.
+  fresh = false;
+  return markSaved();
 }
 
 /** Asks for the settings until the core takes them or it is cancelled. */

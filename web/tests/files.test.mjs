@@ -54,11 +54,13 @@ pageTest("Save As… in each type", async (tab) => {
   assert.equal(broken.name, "My letter.txt");
   assert.ok(lines.length > 2, "a line to each line of the page");
   assert.equal(`${lines.slice(0, -1).join("")}\n${lines.at(-1)}`, text);
+  // Those were copies without its looks: the document is still to be saved.
+  assert.equal(await tab.title(), "• Untitled – WriteThen");
   const rtf = await saveAs(tab, "My letter", "RTF");
   assert.equal(rtf.name, "My letter.rtf");
   assert.match(rtf.content.toString("latin1"), /^\{\\rtf1[^]*The quick brown fox[^]*\\par[^]*Second[^]*\}\s*$/);
-  // Those were copies: the document has no name yet.
-  assert.equal(await tab.title(), "• Untitled – WriteThen");
+  // A copy too, though with everything: the document has no name yet.
+  await becomes("the title", () => tab.title(), "Untitled – WriteThen");
   const own = await saveAs(tab, "My letter", "WriteThen");
   assert.equal(own.name, "My letter.wn");
   assert.equal(own.content.toString("latin1", 0, 8), "WriteNow");

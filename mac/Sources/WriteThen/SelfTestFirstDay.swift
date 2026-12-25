@@ -10,6 +10,7 @@ extension SelfTest {
         try roomForAFile()
         try folderItCameFrom()
         try foundWord()
+        try copyForWord()
     }
 
     /// The Finder and the title bars have the icon from here, and not from the file itself.
@@ -115,5 +116,27 @@ extension SelfTest {
         }
         shot(controller.window, "first-day-found")
         if !isOpen { Panels.find.panel.close() }
+    }
+
+    /// Whoever has saved a letter for Word has saved it: closing it asks nothing, until something is changed.
+    private func copyForWord() throws {
+        let (document, controller) = try new("Saved for Word")
+        defer { document.close() }
+        expect(document.isDocumentEdited, "a letter that is not saved")
+        let words = save(document, as: .text, "first day.txt")
+        expect(Self.isCopy(words) && document.isDocumentEdited, "nor is it with its text alone")
+        let error = save(document, as: .word, "first day.docx")
+        let isSaved = !document.isDocumentEdited && document.fileURL == nil
+        expect(error == nil && isSaved, "saved for Word: \(error?.localizedDescription ?? "")")
+        let another = try Document(contentsOf: folder.appendingPathComponent("first day.wn"), ofType: Document.writeNow)
+        another.makeWindowControllers()
+        another.close()
+        expect(controller.window?.isVisible == true, "it keeps its window when another file is opened")
+        type("!", in: controller)
+        expect(document.isDocumentEdited, "and changed again")
+        Look.isClassic = true
+        defer { Look.isClassic = false }
+        let copy = save(document, as: .word, "first day.docx")
+        expect(Self.isCopy(copy) && document.isDocumentEdited, "in Classic it is a copy")
     }
 }

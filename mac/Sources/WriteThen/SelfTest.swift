@@ -14,7 +14,7 @@ final class SelfTest {
     init(_ folder: URL) { self.folder = folder.absoluteURL }
 
     /// What a save says that made a copy and leaves the document unsaved.
-    private static func isCopy(_ error: Error?) -> Bool { (error as? CocoaError)?.code == .userCancelled }
+    static func isCopy(_ error: Error?) -> Bool { (error as? CocoaError)?.code == .userCancelled }
 
     func expect(_ right: Bool, _ what: String) {
         print("\(right ? "ok   " : "WRONG") \(what)")
@@ -903,14 +903,15 @@ final class SelfTest {
         let words = { (text: String) in text.split(whereSeparator: \.isWhitespace).map(String.init) }
         let text = { (c: DocumentWindowController) in words(c.session.text(lineBreaks: false)) }
         let file = folder.appendingPathComponent("letter.docx")
-        let edited = letter.isDocumentEdited
+        // Without a file of its own, it is saved with that (`copyForWord`).
+        let (own, edited) = (letter.fileURL, letter.isDocumentEdited)
         var saved = false
         letter.save(to: file, ofType: kind, for: .saveAsOperation) { error in
-            self.expect(Self.isCopy(error), "saved as Word: \(error?.localizedDescription ?? "")")
+            self.expect(own == nil ? error == nil : Self.isCopy(error), "saved as Word: \(error?.localizedDescription ?? "")")
             saved = true
         }
         wait { saved }
-        expect(letter.fileURL != file && letter.isDocumentEdited == edited, "which is a copy")
+        expect(letter.fileURL == own && letter.isDocumentEdited == (own != nil && edited), "which is a copy")
         expect(written.window?.attachedSheet == nil, "of which nothing is to be told")
         let bytes = try Data(contentsOf: file)
         let options: [NSAttributedString.DocumentReadingOptionKey: Any] = [.documentType: NSAttributedString.DocumentType.officeOpenXML]
