@@ -349,6 +349,7 @@ final class SelfTest {
         checkInDutch(controller)
         Panels.spelling.panel.close()
 
+        cancelStyles(controller)
         controller.act { $0.newParagraphStyle() }
         expect(Panels.style.isOpen, "the Paragraph Style dialog")
         choose("Style", "Italic", in: controller)
@@ -389,6 +390,33 @@ final class SelfTest {
         wait()
         picture(Preview.content, "8-preview")
         preview(controller)
+    }
+
+    /// The styles' dialogs have no box to close them, but Escape and ⌘. are their Cancel, in Modern as well, where ⌘.
+    /// is Superscript's in the text.
+    private func cancelStyles(_ controller: DocumentWindowController) {
+        let before = controller.session.styles.paragraph.count
+        let dialogs: [(String, (Session) -> Void)] = [
+            ("Paragraph Style", { $0.newParagraphStyle() }), ("Character Style", { $0.newCharacterStyle() }),
+            ("Edit/Delete Style", { $0.openStyleList() }),
+        ]
+        let panel = Panels.style.panel
+        for (name, open) in dialogs {
+            controller.act(open)
+            expect(Panels.style.isOpen, "\(name) opens")
+            // A name's field takes the keyboard anywhere, AppKit's list only in the window in front: where nobody sits
+            // there is none.
+            let (has, isList) = (panel.firstResponder, controller.session.styles.list != nil)
+            let isRight = isList ? has is NSTableView || !panel.isKeyWindow : has is NSText
+            expect(isRight, "\(name) has the keyboard: \(has?.className ?? "none")")
+            key("Escape", in: panel)
+            expect(!Panels.style.isOpen, "\(name): Escape cancels it")
+            controller.act(open)
+            expect(Panels.style.isOpen, "\(name) opens again")
+            expect(panel.performKeyEquivalent(with: event(".", nil, .command, in: panel)), "\(name): ⌘. is taken")
+            expect(!Panels.style.isOpen, "\(name): and cancels it")
+        }
+        expect(controller.session.styles.paragraph.count == before, "and no style is made")
     }
 
     private func sheets(_ controller: DocumentWindowController, _ name: String) {

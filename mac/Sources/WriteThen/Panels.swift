@@ -4,7 +4,11 @@ import Core
 /// A small window that stays over the documents and works on the one in front.
 class ToolPanel: NSObject, NSWindowDelegate {
     private final class Window: NSPanel {
-        override func cancelOperation(_ sender: Any?) { performClose(sender) }
+        private var owner: ToolPanel? { delegate as? ToolPanel }
+
+        override func cancelOperation(_ sender: Any?) {
+            if owner?.cancel() != true { performClose(sender) }
+        }
 
         override func sendEvent(_ event: NSEvent) {
             if event.type == .keyDown, Ways.take(event, in: self) { return }
@@ -12,7 +16,10 @@ class ToolPanel: NSObject, NSWindowDelegate {
         }
 
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
-            super.performKeyEquivalent(with: event) || DocumentWindowController.front?.page.takes(event) == true
+            // In Modern ⌘. is Superscript's, but not while there is something to cancel.
+            let held = event.modifierFlags.intersection([.command, .shift, .option, .control])
+            if event.charactersIgnoringModifiers == ".", held == .command, owner?.cancel() == true { return true }
+            return super.performKeyEquivalent(with: event) || DocumentWindowController.front?.page.takes(event) == true
         }
     }
 
@@ -72,6 +79,9 @@ class ToolPanel: NSObject, NSWindowDelegate {
 
     /// Shows what the front document has now.
     func update() {}
+
+    /// Escape, or ⌘., where there is a Cancel for it; the other panels close, if they have a box for that.
+    func cancel() -> Bool { false }
 }
 
 /// The panels there are; they follow the front document.
@@ -546,11 +556,11 @@ final class StylePanel: ToolPanel {
         Look.fit(panel, to: content.fittingSize)
         guard new else { return }
         open()
-        if styles.dialog?.fixed == false {
-            panel.makeKeyAndOrderFront(nil)
-            panel.makeFirstResponder(nameField)
-            nameField.selectText(nil)
-        }
+        // It has the keyboard, in the name or the list, as on the web page, so that Escape comes to its Cancel.
+        let isNamed = styles.dialog?.fixed == false
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(isNamed ? nameField : styles.list != nil ? list : nil)
+        if isNamed { nameField.selectText(nil) }
     }
 
     private func layOut(_ styles: Styles) {
@@ -670,11 +680,16 @@ final class StylePanel: ToolPanel {
     @objc private func toggle(_ sender: NSButton) { act { $0.toggleAffects(sender.tag) } }
 
     /// Cancel, or OK with 1.
-    @objc private func press(_ sender: NSButton) {
+    @objc private func press(_ sender: NSButton) { leave(sender.tag == 1 ? "Return" : "alt+period") }
+
+    override func cancel() -> Bool {
+        leave("alt+period")
+        return true
+    }
+
+    private func leave(_ key: String) {
         let list = styles?.list != nil
-        act {
-            if list { $0.styleList(.cancel) } else { $0.key(sender.tag == 1 ? "Return" : "alt+period") }
-        }
+        act { if list { $0.styleList(.cancel) } else { $0.key(key) } }
     }
 
     @objc private func listPress(_ sender: NSButton) { act { $0.styleList(.delete) } }
