@@ -447,12 +447,17 @@ jobs:
           fi
           # Apple's approval is a file in the application, where it came in time (mac/sign.sh).
           first="macOS asks once whether to open a program from the internet: click **Open**."
-          unzip -l WriteThen.zip | grep -q 'WriteThen.app/Contents/CodeResources$' ||
+          eerst="macOS vraagt één keer of je een programma van internet wilt openen: klik op **Open**."
+          if ! unzip -l WriteThen.zip | grep -q 'WriteThen.app/Contents/CodeResources$'; then
             first="Apple is still looking this one over. If macOS refuses to open it, try again in a few hours, or click **Open Anyway** in System Settings ▸ Privacy & Security."
+            eerst="Apple bekijkt deze versie nog. Wil macOS hem niet openen, probeer het dan over een paar uur nog eens, of klik op **Open toch** in Systeeminstellingen ▸ Privacy en beveiliging."
+          fi
           files=https://github.com/$GH_REPO/releases/download/preview
           page=https://${GH_REPO%/*}.github.io/${GH_REPO#*/}
           cat > notes.md <<END
           WriteThen is a free word processor that works like WriteNow, which many people wrote with on the Macs of the 1990s. You can [try it in your browser]($page/) first.
+
+          **In het Nederlands:** heb je een Mac, download dan **[WriteThen.zip]($files/WriteThen.zip)**. Open de map Downloads, en dubbelklik op WriteThen.zip als je dat daar ziet. Sleep WriteThen naar de map Apps en open het daar. $eerst De bestanden voor Windows en Linux staan hieronder. Hoe alles werkt, lees je in [de handleiding]($page/guide/nl/). Is je computer in het Nederlands, dan is WriteThen dat ook.
 
           ## On a Mac
 
@@ -474,8 +479,6 @@ jobs:
           ## How it works
 
           [The guide]($page/guide/) explains it. You also find it in WriteThen itself, in the menu Help. This is an early version, so keep copies of documents that matter to you.
-
-          **In het Nederlands:** staat je computer in het Nederlands, dan is WriteThen dat ook. Hoe alles werkt, lees je in [de handleiding]($page/guide/nl/).
 
           ---
 
