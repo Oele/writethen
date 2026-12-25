@@ -106,7 +106,8 @@ pageTest("in a program the View menu ends with the documents' windows", async (t
     assert.deepEqual(await told(() => tab.menu("View", "Untitled 2")), { ask: "raise", window: 9 });
     assert.deepEqual(await told(() => tab.menu("View", "Copy")), { ask: "raise", window: 4 });
     assert.deepEqual(await told(() => tab.press("⌘=")), { ask: "send-behind" });
-    const count = times("send-behind");
+    const count = 1;
+    await becomes("that was noted", () => times("send-behind"), count);
     await tab.look("Modern");
     await tab.press("⌘=");
     await becomes("the zoom in Modern", () => tab.page.evaluate(() => window.writethen.pages.zoom), 1.25);
