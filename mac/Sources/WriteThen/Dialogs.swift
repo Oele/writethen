@@ -491,7 +491,8 @@ enum Dialogs {
     }
 
     /// Format ▸ Space Between Paragraphs…: what the selected paragraphs have in common. What differs between them is
-    /// empty, and stays as it is with each unless it is filled in.
+    /// empty, and stays as it is with each unless it is filled in. So does that there is none between those of one
+    /// style, which a file can bring along.
     static func paragraphSpace(_ controller: DocumentWindowController) {
         guard let window = controller.window else { return }
         let now = controller.session.paragraphSpace
@@ -504,17 +505,13 @@ enum Dialogs {
             return field
         }
         let (above, below) = (field(now.above), field(now.below))
-        let none = check("None between paragraphs of the same style", now.none == true)
-        if now.none == nil { (none.allowsMixedState, none.state) = (true, .mixed) }
-        let rows = [labelled("Above, in points:", above), labelled("Below, in points:", below), none]
+        let rows = [labelled("Above, in points:", above), labelled("Below, in points:", below)]
         Sheet("Space Between Paragraphs", on: window, rows).run(focus: above) {
             guard $0 == 1 else { return }
             let new = { (field: NSTextField, before: Double?) -> Double? in
                 Double(typed: field.stringValue).flatMap { $0 == before ? nil : $0 }
             }
-            let same = none.state == .mixed || (none.state == .on) == now.none
-            let space = ParagraphSpace(
-                above: new(above, now.above), below: new(below, now.below), none: same ? nil : none.state == .on)
+            let space = ParagraphSpace(above: new(above, now.above), below: new(below, now.below), none: nil)
             controller.act { $0.setParagraphSpace(space) }
         }
     }

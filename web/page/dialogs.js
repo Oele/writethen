@@ -402,16 +402,15 @@ export async function countDialog(count) {
 }
 
 /** Space Between Paragraphs…: `now` is what the selected paragraphs have in common (wt_paragraph_space_json). What they
-    do not is empty here. What is left as it was, or empty, is negative in the answer: it stays with each of them. */
+    do not is empty here. What is left as it was, or empty, is negative in the answer: it stays with each of them. So does
+    that there is none between those of one style, which a file can bring along. */
 export async function paragraphSpaceDialog(now) {
   const [above, below] = [now.above, now.below].map((points) => numberField(points, 0, 1584, { decimals: true, optional: true }));
-  const none = element("input", { type: "checkbox", checked: !!now.none, indeterminate: now.none === null });
   const name = "Space Between Paragraphs";
-  const answer = await show(name, [title(name), fields(field("Above, in points", above), field("Below, in points", below)),
-    element("label", {}, none, element("span", { textContent: "None between paragraphs of the same style" }))]);
+  const answer = await show(name, [title(name), fields(field("Above, in points", above), field("Below, in points", below))]);
   if (answer !== "OK") return null;
   const points = (input, before) => (input.number === null || input.number === before ? -1 : input.number);
-  return [points(above, now.above), points(below, now.below), none.indeterminate || none.checked === now.none ? -1 : +none.checked];
+  return [points(above, now.above), points(below, now.below), -1];
 }
 
 export async function sizeDialog() {

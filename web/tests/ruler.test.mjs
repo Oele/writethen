@@ -146,10 +146,10 @@ pageTest("space between paragraphs, and the highlight over it", async (tab) => {
   await tab.fill("One\nTwo\nThree");
   const [first] = await spaces(tab);
   const lines = (...tops) => becomes("where the lines are", () => spaces(tab), tops.map((top) => first + top));
-  const [above, below, none] = [tab.field("Above, in points"), tab.field("Below, in points"), tab.field("None between paragraphs of the same style")];
-  const told = () => Promise.all([above.inputValue(), below.inputValue(), none.evaluate((box) => (box.indeterminate ? null : box.checked))]);
+  const [above, below] = [tab.field("Above, in points"), tab.field("Below, in points")];
+  const told = () => Promise.all([above, below].map((field) => field.inputValue()));
   await tab.menu("Format", SPACE);
-  assert.deepEqual(await told(), ["0", "0", false]);
+  assert.deepEqual(await told(), ["0", "0"]);
   await above.fill("6.5");
   await tab.answer("OK");
   await lines(0, 16, 39);
@@ -158,7 +158,7 @@ pageTest("space between paragraphs, and the highlight over it", async (tab) => {
   // What differs is empty, and stays as it is.
   await tab.press("⌘a");
   await tab.menu("Format", SPACE);
-  assert.deepEqual(await told(), ["", "0", false]);
+  assert.deepEqual(await told(), ["", "0"]);
   assert.equal(await above.evaluate((input) => input === document.activeElement), true, "the first field has the keyboard");
   await below.fill("10");
   await below.press("Enter");
@@ -177,17 +177,24 @@ pageTest("space between paragraphs, and the highlight over it", async (tab) => {
   }, first + 21);
   assert.notDeepEqual(await drawn(), [255, 255, 255]);
 
-  // None within a style; nothing changed is no step.
-  await tab.menu("Format", SPACE);
-  assert.deepEqual(await told(), ["", "10", false]);
-  await none.check();
-  await tab.answer("OK");
+  // None within a style, as a file can have it, stays when the rest is changed.
+  await tab.page.evaluate(() => window.writethen.act((s) => s.call("set_paragraph_space", -1, -1, 1)));
   await lines(0, 16, 32);
+  await tab.menu("Format", SPACE);
+  assert.deepEqual(await told(), ["", "10"]);
+  await below.fill("9");
+  await tab.answer("OK");
+  assert.deepEqual(await tab.told("paragraph_space_json"), { above: null, below: 9, none: true });
+  await tab.press("⌘z", "⌘z");
+  await lines(0, 26, 52);
+  // Nothing changed is no step.
   await tab.press("ArrowRight");
   await tab.menu("Format", SPACE);
-  assert.deepEqual(await told(), ["6.5", "10", true]);
+  assert.deepEqual(await told(), ["6.5", "10"]);
   await tab.answer("OK");
   await tab.press("⌘z");
+  await lines(0, 16, 32 + 7);
+  await tab.press("⇧⌘z");
   await lines(0, 26, 52);
 
   // No more than Word has, and nothing below none.

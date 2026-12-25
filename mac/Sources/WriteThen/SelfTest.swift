@@ -2200,8 +2200,7 @@ final class SelfTest {
         else { return expect(false, "a document has a window") }
         controller.comeToFront()
         func all(_ view: NSView?) -> [NSView] { view.map { [$0] + $0.subviews.flatMap(all) } ?? [] }
-        /// Types in the dialog's two fields and answers OK, and Cancel where it `stays` then: what they had, and the
-        /// check box.
+        /// Types in the dialog's two fields and answers OK, and Cancel where it `stays` then: what they had.
         func ask(_ typed: [String?], _ name: String, stays: Bool = false) -> [String] {
             choose("Format", command, in: controller)
             wait { window.attachedSheet != nil }
@@ -2210,8 +2209,7 @@ final class SelfTest {
             let parts = all(sheet.contentView)
             let fields = parts.compactMap { $0 as? NSTextField }.filter(\.isEditable)
             let buttons = parts.compactMap { $0 as? NSButton }
-            let state = buttons.first { $0.title.hasPrefix("None between") }?.state
-            let had = fields.map(\.stringValue) + [state == .mixed ? "mixed" : state == .on ? "on" : "off"]
+            let had = fields.map(\.stringValue)
             for (field, text) in zip(fields, typed) {
                 guard let text else { continue }
                 sheet.makeFirstResponder(field)
@@ -2229,17 +2227,22 @@ final class SelfTest {
         }
         let tops = { controller.shown.lines.map { $0.top - controller.shown.lines[0].top } }
         type("One\rTwo\rThree", in: controller)
-        expect(ask(["6,5"], "space-1-sheet") == ["0", "0", "off"], "none at first")
+        expect(ask(["6,5"], "space-1-sheet") == ["0", "0"], "none at first")
         expect(tops() == [0, 16, 39], "seven points above the last: \(tops())")
         expect(controller.session.undoItem == "Undo Ruler Change", "Undo has its name: \(controller.session.undoItem)")
         controller.act { $0.key("alt+a") }
         let had = ask([nil, "10"], "space-2-sheet")
-        expect(had == ["", "0", "off"], "what differs is empty: \(had)")
+        expect(had == ["", "0"], "what differs is empty: \(had)")
         expect(tops() == [0, 26, 52], "ten below each: \(tops())")
         expect(controller.session.paragraphSpace == ParagraphSpace(above: nil, below: 10, none: false), "and what differs stays")
         let marked = controller.shown.highlight.map(\.height)
         expect(marked == [16, 10, 16, 10, 16], "the highlight goes on between them: \(marked)")
         picture(controller, "space-3-highlight")
+        // None within a style, as a file can have it, stays when the rest is changed.
+        controller.act { $0.setParagraphSpace(ParagraphSpace(above: nil, below: nil, none: true)) }
+        _ = ask([nil, "9"], "space-4-sheet")
+        expect(controller.session.paragraphSpace == ParagraphSpace(above: nil, below: 9, none: true), "none within a style stays")
+        for _ in 1...2 { controller.act { $0.key("alt+z") } }
         let step = controller.session.undoItem
         controller.act { $0.key("Right") }
         _ = ask([], "space-4-sheet")

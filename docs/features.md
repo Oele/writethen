@@ -146,7 +146,7 @@ The commands for styles are under Styles.
 | Line spacing in points, fixed or flexible | yes | yes | yes | yes | |
 | Buttons for a point more or less line spacing | yes | yes | yes | yes | |
 | Shift and ⌘ for the line spacing | yes | yes | yes | yes | |
-| Space above and below paragraphs, and none between those of one style | yes | yes | yes | yes | WriteNow has none. In Modern by *Space Between Paragraphs…* in the Format menu, also for a paragraph style; Classic shows it. RTF files have it too. |
+| Space above and below paragraphs, and none between those of one style | yes | yes | yes | yes | WriteNow has none. In Modern by *Space Between Paragraphs…* in the Format menu, also for a paragraph style; Classic shows it. RTF files have it too. That there is none between those of one style comes with a file, and stays; there is no command for it. |
 
 ## Tables
 
