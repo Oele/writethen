@@ -2138,6 +2138,7 @@ impl<M: Metrics> Session<M> {
                 sets,
                 base: name(d.based_on),
                 transparent: d.transparent,
+                scale: self.ruler_scale(),
                 language: self.language,
             }
             .lines();
@@ -2149,6 +2150,7 @@ impl<M: Metrics> Session<M> {
             sets: (s.char_sets, s.para_sets),
             base: name(s.based_on),
             transparent: s.transparent(),
+            scale: self.ruler_scale(),
             language: self.language,
         }
         .lines()

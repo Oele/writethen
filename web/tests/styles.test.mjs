@@ -246,3 +246,26 @@ pageTest("a function key applies the style that has it, and with Option opens it
   await tab.page.locator("#menus .open .items button", { hasText: "Header Style" }).click({ modifiers: ["Alt"] });
   await becomes("a style chosen with Option", () => panel.locator("input").first().inputValue(), "Header Style");
 });
+
+pageTest("a style's margins and tabs are in the ruler's unit, also with a reduced ruler", async (tab) => {
+  const lengths = async () => (await definition(tab)).filter((line) => /marge|regel =|Tabs/.test(line));
+  const panel = tab.page.locator("#styles");
+  const shows = async (what, wanted) => {
+    await tab.menu("Stijlen", "Nieuw…");
+    await panel.waitFor();
+    await becomes(what, lengths, wanted);
+    await tab.press("Escape");
+    await panel.waitFor({ state: "hidden" });
+  };
+  // The margins of a new document are at 70 and 71 points, the first tab at 113.
+  await shows("centimetres", ["Linkermarge = 2,47 cm", "Eerste regel = 2,47 cm", "Rechtermarge = 2,5 cm", "Tabs = 3,99 cm Links"]);
+  // 88, 89 and 141 points, with 90 for an inch.
+  await tab.menu("Bestand", "Pagina-instelling…");
+  await tab.field("Liniaal verkleinen").fill("80");
+  await tab.answer("OK");
+  await shows("the ruler's centimetres", ["Linkermarge = 2,48 cm", "Eerste regel = 2,48 cm", "Rechtermarge = 2,51 cm", "Tabs = 3,98 cm Links"]);
+  await tab.menu("Bestand", "Voorkeuren voor WriteThen…");
+  await tab.field("Liniaal in").selectOption({ label: "Inches" });
+  await tab.answer("OK");
+  await shows("its inches", ["Linkermarge = 0,98 inch", "Eerste regel = 0,98 inch", "Rechtermarge = 0,99 inch", "Tabs = 1,57 inch Links"]);
+}, { locale: "nl-NL" });

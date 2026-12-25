@@ -1,7 +1,8 @@
 //! A style's definition in words, as the style dialogs and Edit/Delete Style show it
-//! (spec/dialogs.md, "The definition in words"; experiments ST6 and ST7).
+//! (spec/dialogs.md, "The definition in words"; experiments ST6, ST7 and ST14).
 
 use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Room, TabKind, Underline};
+use crate::ruler::Scale;
 use crate::session::palette;
 use crate::style::affects;
 use crate::units::Twips;
@@ -19,6 +20,8 @@ pub struct Definition<'a> {
     pub base: Option<&'a str>,
     /// Whether a character style leaves the text's other styles as they are.
     pub transparent: bool,
+    /// The ruler that the margins and tabs are measured with.
+    pub scale: Scale,
     /// The language to write it in.
     pub language: Language,
 }
@@ -90,14 +93,21 @@ impl Definition<'_> {
         let Some(p) = self.para else { return Vec::new() };
         let sets = |bit: u16| self.sets.1 & bit == bit;
         let mut lines = Vec::new();
+        let measure = |length: Twips| {
+            let (n, unit) = self.scale.measure(length);
+            (rounded(n), unit)
+        };
         if sets(affects::LEFT_MARGIN) {
-            lines.push(self.say(&format!("Left margin = {} in.", inches(p.left_margin))));
+            let (n, unit) = measure(p.left_margin);
+            lines.push(self.say(&format!("Left margin = {n} {unit}")));
         }
         if sets(affects::FIRST_LINE) {
-            lines.push(self.say(&format!("First line indent = {} in.", inches(p.first_line))));
+            let (n, unit) = measure(p.first_line);
+            lines.push(self.say(&format!("First line indent = {n} {unit}")));
         }
         if sets(affects::RIGHT_MARGIN) {
-            lines.push(self.say(&format!("Right margin = {} in.", inches(p.right_margin))));
+            let (n, unit) = measure(p.right_margin);
+            lines.push(self.say(&format!("Right margin = {n} {unit}")));
         }
         if sets(affects::ALIGNMENT) {
             let kind = match p.alignment {
@@ -135,7 +145,8 @@ impl Definition<'_> {
                         TabKind::Right => "Right",
                         TabKind::Decimal => "Decimal",
                     };
-                    self.say(&format!("{} in. {kind}", inches(t.position)))
+                    let (n, unit) = measure(t.position);
+                    self.say(&format!("{n} {unit} {kind}"))
                 })
                 .collect();
             if tabs.is_empty() {
@@ -189,10 +200,6 @@ fn rounded(n: f64) -> String {
     format!("{hundredths}")
 }
 
-fn inches(t: Twips) -> String {
-    rounded(t.as_inches())
-}
-
 /// WriteThen's name for a colour: WriteNow has a name of its own for each of its palette's
 /// colours, WriteThen says which hue it is and how dark, by its place in the palette.
 pub fn color_name(color: Rgb) -> String {
@@ -223,6 +230,8 @@ mod tests {
     use crate::format::{Tab, VerticalPosition};
     use crate::style::{ALL_CHAR, ALL_PARA};
 
+    const INCHES: Scale = Scale { reduction: 100, centimetres: false };
+
     fn text(d: Definition) -> Vec<String> {
         d.lines().into_iter().map(|l| l.unwrap_or_else(|| "...".to_owned())).collect()
     }
@@ -237,6 +246,7 @@ mod tests {
             sets: (ALL_CHAR, ALL_PARA),
             base: None,
             transparent: false,
+            scale: INCHES,
             language: Language::default(),
         };
         assert_eq!(
@@ -280,6 +290,45 @@ mod tests {
         );
     }
 
+    /// ST14: the margins and tabs as the ruler has them. The left margin was dragged to 113 points at 100 %; Ruler
+    /// Reduction takes all to 90 points for an inch at 80 % and to 102 at 70 %.
+    #[test]
+    fn by_the_ruler() {
+        let chars = CharFormat::default();
+        let measured = |para: &ParaFormat, reduction: u16, centimetres: bool| {
+            let mut para = para.clone();
+            crate::ruler::reduce(&mut para, 100, reduction);
+            text(Definition {
+                chars: &chars,
+                para: Some(&para),
+                sets: (0, affects::LEFT_MARGIN | affects::FIRST_LINE | affects::RIGHT_MARGIN | affects::TABS),
+                base: None,
+                transparent: false,
+                scale: Scale { reduction, centimetres },
+                language: Language::default(),
+            })
+        };
+        let new = ParaFormat::default();
+        let left =
+            ParaFormat { left_margin: Twips::points(113), first_line: Twips::points(113), ..new.clone() };
+        let tabs = ["Tabs = 3.81 cm Left", "          5.08 cm Left", "          15.24 cm Left"];
+        let margins = ["Left margin = 2.54 cm", "First line indent = 2.54 cm", "Right margin = 2.54 cm"];
+        for reduction in [100, 80, 70] {
+            assert_eq!(measured(&new, reduction, true), [&margins[..], &tabs].concat(), "{reduction}");
+        }
+        let dragged = ["Left margin = 3.99 cm", "First line indent = 3.99 cm", "Right margin = 2.54 cm"];
+        assert_eq!(measured(&left, 100, true), [&dragged[..], &tabs].concat());
+        let inches = [
+            "Left margin = 1 in.",
+            "First line indent = 1 in.",
+            "Right margin = 1 in.",
+            "Tabs = 1.5 in. Left",
+            "          2 in. Left",
+            "          6 in. Left",
+        ];
+        assert_eq!(measured(&new, 70, false), inches);
+    }
+
     /// ST6 based: only the checked attributes, the two kinds apart; ES3 tsize: Table Style.
     #[test]
     fn based_style() {
@@ -292,6 +341,7 @@ mod tests {
             sets: (0, 0),
             base: Some("Body Style"),
             transparent: false,
+            scale: INCHES,
             language: Language::default(),
         };
         assert_eq!(text(d), ["Based on: Body Style"]);
@@ -322,6 +372,7 @@ mod tests {
             sets: (ALL_CHAR, 0),
             base: None,
             transparent: true,
+            scale: INCHES,
             language,
         };
         assert_eq!(

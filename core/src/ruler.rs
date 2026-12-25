@@ -69,6 +69,13 @@ impl Scale {
         whole * 100 / i64::from(self.reduction.max(1))
     }
 
+    /// How many inches or centimetres a length is in the words of a style's definition, and which of the two. The inch
+    /// is in whole points there: at 70 % 102 points are 1 in., or 2.54 cm (ST14).
+    pub fn measure(self, length: Twips) -> (f64, &'static str) {
+        let inches = length.as_points() / f64::from(inch(self.reduction));
+        if self.centimetres { (inches * 2.54, "cm") } else { (inches, "in.") }
+    }
+
     /// From one number to the next, in points.
     pub fn number(self) -> f64 {
         self.unit() as f64 / 65536.0
@@ -94,11 +101,15 @@ impl Scale {
     }
 }
 
+/// The inch at a Ruler Reduction in percent, in whole points.
+fn inch(percent: u16) -> i32 {
+    7200 / i32::from(percent.max(1))
+}
+
 /// A ruler after another Ruler Reduction, in percent: what stood at an inch stands at an inch, so
 /// each place grows or shrinks with the inch in whole points, to the nearest point (D3 mixed: at 70 %
 /// the inch is 102 points long, and 189 becomes 268, 234 becomes 332).
 pub fn reduce(format: &mut ParaFormat, from: u16, to: u16) {
-    let inch = |percent: u16| 7200 / i32::from(percent.max(1));
     let (old, new) = (inch(from), inch(to));
     let follow = |t: &mut Twips| *t = Twips::points((2 * t.0 * new + 20 * old).div_euclid(40 * old));
     [&mut format.left_margin, &mut format.first_line, &mut format.right_margin].into_iter().for_each(follow);
