@@ -1,6 +1,7 @@
 // The ruler: a scale with the margins' markers and the tabs, and the buttons for alignment,
 // tabs and line spacing. Positions are points from the ruler's 0 (wt_format_json).
 
+import { focusText } from "./dialogs.js";
 import { numberField } from "./numbers.js";
 import { dress, element, number, say } from "./words.js";
 
@@ -93,12 +94,19 @@ export function buildRuler(place, act) {
     });
     for (const end of ["pointerup", "pointercancel"]) b.addEventListener(end, () => clearTimeout(next));
   }
-  // What is no number is refused: Return says so, and who goes elsewhere finds the spacing as it is.
+  // What is no number is refused: Return says so, and who goes elsewhere finds the spacing as it is. Else Return goes
+  // back to the text, which sets what was typed. After an arrow key, which does so too, the field keeps the keyboard.
   spacing.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || spacing.number !== null) return;
+    if (/^Arrow(Up|Down)$/.test(e.key) && e.defaultPrevented) spacing.focus();
+    if (e.key !== "Enter") return;
     e.preventDefault();
-    spacing.reportValidity();
+    if (spacing.number === null) spacing.reportValidity();
+    else focusText();
   });
+  // Escape goes back to the text as well (writethen.js), and before that the spacing is as it was.
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && e.target === spacing) spacing.number = shown.spacing;
+  }, true);
   spacing.addEventListener("change", () => {
     if (spacing.number === null) spacing.number = shown.spacing;
     else act((s) => s.call("ruler_spacing", spacing.number, 0));

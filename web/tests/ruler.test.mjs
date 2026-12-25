@@ -140,6 +140,40 @@ pageTest("the field and the switch for the line spacing", async (tab) => {
   await becomes("the most", async () => (await tab.ruler()).spacing, 127);
 });
 
+pageTest("Return and Escape in the field for the line spacing go back to the text", async (tab) => {
+  await tab.type("Alpha");
+  const field = tab.page.getByLabel("Line spacing in points");
+  const spacing = async () => (await tab.ruler()).spacing;
+  // Without a change, with one, and with one that is not to be.
+  for (const [typed, key, wanted] of [[null, "Enter", 16], ["30", "Enter", 30], ["40", "Escape", 30], ["", "Escape", 30], ["2x", "Escape", 30]]) {
+    await field.click();
+    if (typed !== null) await field.fill(typed);
+    await field.press(key);
+    await becomes(`${key} after ${typed}`, () => tab.page.evaluate(() => document.activeElement.id), "keys");
+    assert.deepEqual([await spacing(), await field.inputValue()], [wanted, `${wanted}`], `${key} after ${typed}`);
+    await tab.page.keyboard.type("b");
+  }
+  await tab.shows("Alphabbbbb");
+  const steps = [];
+  while (steps.length < 9 && (await tab.undoes()) !== "Undo") {
+    steps.push(await tab.undoes());
+    await tab.press("⌘z");
+  }
+  assert.equal(steps.filter((step) => step === "Undo Ruler Change").length, 1, `one step for the one change: ${steps}`);
+  assert.equal(await spacing(), 16);
+  // The arrow keys go on in the field, a step each.
+  await field.click();
+  for (const key of ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowUp"]) await tab.page.keyboard.press(key);
+  assert.deepEqual([await spacing(), await field.inputValue()], [18, "18"]);
+  await tab.page.keyboard.press("Escape");
+  assert.equal(await spacing(), 18);
+  // What is no number stays to be mended.
+  await field.click();
+  await field.fill("2x");
+  await field.press("Enter");
+  assert.deepEqual([await field.evaluate((input) => input === document.activeElement), await field.inputValue()], [true, "2x"]);
+});
+
 const spaces = (tab) => tab.page.evaluate(() => window.writethen.view.lines.map((line) => line.top));
 const SPACE = "Space Between Paragraphs…";
 
