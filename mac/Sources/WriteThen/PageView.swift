@@ -35,6 +35,8 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     weak var controller: DocumentWindowController?
     /// What is being composed with an input method or a dead key; the core does not know it yet.
     private var composed = ""
+    /// What an input method has selected in that.
+    private var chosen = NSRange()
     private var caretOn = true
     private var blinking: Timer?
     /// What is being dragged over it, and where in the text that would go (Dropping.swift).
@@ -397,7 +399,9 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         if tab, event.modifierFlags.contains(.control), let controller {
             return Ways.go(back: event.modifierFlags.contains(.shift), from: self, in: controller)
         }
-        if composed.isEmpty, !movesOrDeletes(event), let name = name(of: event) {
+        let moves = [.leftArrow, .rightArrow, .upArrow, .downArrow].contains(event.specialKey)
+        if !movesOrDeletes(event), let name = name(of: event) {
+            if moves && !event.modifierFlags.contains(.command) || !composed.isEmpty, isTaken(event) { return }
             // It comes here when Redo is dimmed. For the core it is Add to Style, which has another key in Modern.
             if !Look.isClassic, name == "alt+shift+z" { return redo(nil) }
             if tab, !event.isARepeat { tabDown = event.timestamp }
@@ -407,7 +411,6 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
                 if tab { session.holdTab(true) }
             }
             // With Command, or if it is a style's own, it may change how letters look. The arrows go through them.
-            let moves = [.leftArrow, .rightArrow, .upArrow, .downArrow].contains(event.specialKey)
             if name.contains("F") || (event.modifierFlags.contains(.command) && !moves) {
                 controller?.command(press)
             } else {
@@ -436,36 +439,75 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     // MARK: Typing (NSTextInputClient)
 
+    // The system counts in the text that a screen reader finds, with what is being composed in the place of the
+    // selection.
+    private static let nowhere = NSRange(location: NSNotFound, length: 0)
+
     private func text(_ string: Any) -> String {
         (string as? NSAttributedString)?.string ?? string as? String ?? ""
     }
 
+    /// What typed text is to come in the place of, if that is not just the selection: the letter for which an accent
+    /// was chosen while its key was held, or a word that dictation puts right. All of what is composed goes.
+    private func replaced(by range: NSRange) -> NSRange? {
+        guard range.location != NSNotFound else { return nil }
+        let (selected, count) = (reading.selected, composed.utf16.count)
+        var there = range
+        if count > 0 {
+            there.location = min(range.location, selected.location)
+            there.length = max(NSMaxRange(range) - count, selected.location) + selected.length - there.location
+        }
+        return there == selected ? nil : there
+    }
+
     func insertText(_ string: Any, replacementRange: NSRange) {
         obey()
+        let there = replaced(by: replacementRange)
         composed = ""
         let typed = text(string).replacingOccurrences(of: "\n", with: "\r")
-        guard !typed.isEmpty else { return needsDisplay = true }
-        controller?.act { $0.type(typed) }
+        if let there {
+            controller?.act { $0.type(typed, over: there) }
+        } else if typed.isEmpty {
+            needsDisplay = true
+        } else {
+            controller?.act { $0.type(typed) }
+        }
     }
 
     func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
-        composed = text(string)
+        if let there = replaced(by: replacementRange) {
+            composed = ""
+            controller?.act { $0.type("", over: there) }
+        }
+        (composed, chosen) = (text(string), selectedRange)
         needsDisplay = true
     }
 
     func unmarkText() {
         guard !composed.isEmpty else { return }
-        insertText(composed, replacementRange: NSRange(location: NSNotFound, length: 0))
+        insertText(composed, replacementRange: Self.nowhere)
         inputContext?.discardMarkedText()
     }
 
     func hasMarkedText() -> Bool { !composed.isEmpty }
     func markedRange() -> NSRange {
-        composed.isEmpty ? NSRange(location: NSNotFound, length: 0) : NSRange(location: 0, length: composed.utf16.count)
+        composed.isEmpty ? Self.nowhere : NSRange(location: reading.selected.location, length: composed.utf16.count)
     }
-    func selectedRange() -> NSRange { NSRange(location: composed.utf16.count, length: 0) }
+    func selectedRange() -> NSRange {
+        let selected = reading.selected
+        return composed.isEmpty ? selected : NSRange(location: selected.location + chosen.location, length: chosen.length)
+    }
     func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }
-    func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? { nil }
+
+    /// What stands round the insertion point tells dictation whether a sentence begins.
+    func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? {
+        let whole = NSMutableString(string: reading.text)
+        if !composed.isEmpty { whole.replaceCharacters(in: reading.selected, with: composed) }
+        guard range.location != NSNotFound, range.location <= whole.length else { return nil }
+        let there = NSRange(location: range.location, length: min(range.length, whole.length - range.location))
+        actualRange?.pointee = there
+        return NSAttributedString(string: whole.substring(with: there))
+    }
     func characterIndex(for point: NSPoint) -> Int { NSNotFound }
 
     /// Where the input method's window goes: under the insertion point.
@@ -478,9 +520,16 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     var asked: [Selector]?
 
     override func doCommand(by selector: Selector) {
-        // Keys that mean something in other text views and nothing in WriteNow.
-        guard !Look.isClassic else { return }
         if asked == nil { obey([selector]) } else { asked?.append(selector) }
+    }
+
+    /// Whether an input method has a use for a key that has a name here: the arrows go through the accents of a held
+    /// key, and Return may end what is being composed. If it has none, AppKit says what the key means.
+    private func isTaken(_ event: NSEvent) -> Bool {
+        asked = []
+        defer { asked = nil }
+        interpretKeyEvents([event])
+        return asked?.isEmpty == true
     }
 
     // MARK: The Edit menu

@@ -405,7 +405,17 @@ public final class Session {
 
     /// Selects a part of the text of `reading`.
     public func select(read range: NSRange) {
-        wt_read_at(session, UInt32(max(range.location, 0)), UInt32(max(range.location + range.length, 0)), false)
+        let (start, end) = Self.ends(range)
+        wt_read_at(session, start, end, false)
+    }
+    /// Types in the place of a part of it; an empty text only takes that out.
+    public func type(_ text: String, over range: NSRange) {
+        let (start, end) = Self.ends(range)
+        wt_type_over(session, start, end, text)
+    }
+    /// The system may name a range that is nowhere.
+    private static func ends(_ range: NSRange) -> (UInt32, UInt32) {
+        (UInt32(clamping: range.location), UInt32(clamping: NSMaxRange(range)))
     }
     /// What the Color palette shows, of the text or of the chosen cells.
     public func palette(cells: Bool = false) -> Palette { decoded(wt_palette_json(session, cells)) }

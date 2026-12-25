@@ -214,15 +214,25 @@ impl Typed {
         Typed { deleting: false, first, last, count: text.chars().count() }
     }
 
+    /// The same in the place of a text that was there.
+    pub(super) fn over(text: &str, there: &str) -> Typed {
+        let typed = Typed::text(text);
+        Typed { count: typed.count.saturating_sub(there.chars().count()), ..typed }
+    }
+
     /// Delete with a character before the insertion point, or behind it; None for a selection.
     pub(super) fn deleted(c: Option<char>) -> Typed {
         Typed { deleting: true, first: c, last: c, count: c.map_or(LONGEST_WORD, |_| 1) }
     }
 
     /// Whether it is one step with what was typed before it: up to the end of the word and the spaces behind
-    /// it (backwards, those before it). A return is one of its own.
+    /// it (backwards, those before it). A return is one of its own. What makes the text no longer goes with
+    /// everything: an accent that takes the place of its letter.
     fn goes_on(&self, before: &Typed) -> bool {
         let space = |c: Option<char>| c.is_none_or(char::is_whitespace);
+        if !self.deleting && !before.deleting && (self.count == 0 || before.count == 0) {
+            return true;
+        }
         self.deleting == before.deleting
             && self.first != Some('\r')
             && (space(self.first) || !space(before.last))
@@ -398,6 +408,7 @@ impl<M: Metrics> Session<M> {
         match before {
             Some(before) if self.habits == Habits::WriteNow || typed.goes_on(&before) => {
                 typed.count += before.count;
+                typed.last = typed.last.or(before.last);
                 self.history.rename("Typing");
             }
             _ => self.begin("Typing"),

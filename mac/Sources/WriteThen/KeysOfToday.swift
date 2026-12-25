@@ -117,8 +117,10 @@ extension PageView {
         obey(now)
     }
 
-    /// Does all of it as one, or nothing if some of it is unknown here.
+    /// Does all of it as one, or nothing if some of it is unknown here. In Classic keys that mean something in other
+    /// text views mean nothing, as in WriteNow.
     func obey(_ commands: [Selector]) {
+        if Look.isClassic { return }
         let keys = commands.compactMap(Self.key)
         if keys.count == commands.count {
             controller?.act { session in

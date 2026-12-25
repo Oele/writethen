@@ -5108,10 +5108,23 @@ impl<M: Metrics> Session<M> {
     /// Types a text in a step that does not end with it.
     fn type_in(&mut self, text: &str) {
         self.begin_typing(Typed::text(text));
+        self.put_typed(text);
+    }
+
+    fn put_typed(&mut self, text: &str) {
         self.choose_place();
         text.chars().for_each(|c| self.put(c, None));
         self.fit_all();
         self.typing_open = true;
+    }
+
+    /// No dialog, alert or Find has what is typed.
+    fn types_in_text(&self) -> bool {
+        !self.find.front
+            && self.alert.is_none()
+            && self.page_dialog.is_none()
+            && self.table_dialog.is_none()
+            && self.style_dialog.is_none()
     }
 
     /// Types text while the Tab key is still held (LD1): right after a tab its first character
@@ -5124,13 +5137,8 @@ impl<M: Metrics> Session<M> {
             let at = self.selection.active;
             let line = self.story.paragraphs.get(at.paragraph).map_or("", |p| p.text());
             let after_tab = self.selection.is_empty() && line[..at.offset].ends_with('\t');
-            let elsewhere = self.find.front
-                || self.alert.is_some()
-                || self.page_dialog.is_some()
-                || self.table_dialog.is_some()
-                || self.style_dialog.is_some();
             // A leader is one code point: an emoji of several is typed.
-            if elsewhere || !after_tab || c == '\t' || typed.is_several() {
+            if !self.types_in_text() || !after_tab || c == '\t' || typed.is_several() {
                 self.type_usual(typed.text());
                 continue;
             }

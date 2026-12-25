@@ -275,6 +275,7 @@ final class SelfTest {
             Look.isClassic = look
             try dropping()
             try pointerMenu()
+            try textInput()
             try manySteps()
         }
         try merging()

@@ -117,7 +117,7 @@ The commands for styles are under Styles.
 |---|---|---|---|---|---|
 | Typing, with quotation marks made curly | yes | yes | yes | yes | |
 | Straight quotation marks (a preference) | yes | yes | yes | yes | |
-| Accented letters with dead keys | yes | yes | yes | yes | |
+| Accented letters with dead keys | yes | yes | yes | yes | Mac: also from the list that a held key shows, and what dictation puts right takes the place of the words it was. |
 | Tab leaders, such as dots: a character typed before Tab is let go | yes | yes | yes | yes | |
 | WriteNow's ⌘ keys for the menus' commands | yes | yes | yes | part | Web: browsers keep the keys of New, Plain Text, Insert New Footnote, Insert Table and Change Case. Safari leaves the page the last two, but keeps those of Open…, Merge Helper, Superscript, Subscript and the four that copy and paste a ruler or a font, size and style. The menus there do not show such a key; the page in a window of its own, once installed, has them all but New's. |
 | The keys that these commands have in most programs now (Modern) | yes | yes | yes | yes | ⇧⌘Z and ⌘Y are Redo, ⇧⌘S Save As…, ⌘Return a page break and F7 Check Spelling. On a Mac ⌘H is Hide and ⌘M Minimize, elsewhere Ctrl+H is Find/Replace. WriteNow's commands with such a key have another or none. A style that has ⇧⌘S or F7 keeps it. |

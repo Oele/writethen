@@ -4,7 +4,8 @@
 
 use std::ops::Range;
 
-use super::{Part, Session};
+use super::history::Typed;
+use super::{Part, Session, compose};
 use crate::cluster;
 use crate::document::{Position, Story, special};
 use crate::layout::Metrics;
@@ -44,8 +45,8 @@ impl<M: Metrics> Session<M> {
         Reading { text: lines.text, selected, backward: active < anchor, place: self.place_name() }
     }
 
-    /// The reader, or whatever else works on the text of [`Self::reading`], selects a part of it.
-    pub fn read_at(&mut self, selected: Range<usize>, backward: bool) {
+    /// Where a part of the text of [`Self::reading`] is.
+    fn places_of(&self, part: Range<usize>) -> Option<(Position, Position)> {
         let places = self.lines_read().places;
         let find = |n: usize| {
             let k = places.partition_point(|&(at, _)| at < n);
@@ -53,7 +54,49 @@ impl<M: Metrics> Session<M> {
             let text = self.story.paragraphs[paragraph].text();
             Some(Position::new(paragraph, cluster::next_edge(text, offset)))
         };
-        let (Some(start), Some(end)) = (find(selected.start), find(selected.end)) else { return };
+        Some((find(part.start)?, find(part.end)?))
+    }
+
+    /// Types in the place of a part of the text of [`Self::reading`], as an input method does: the accent that is
+    /// chosen for a letter that is there already, or what dictation takes for another word. Behind the letter it is
+    /// one step for Undo with it. Without a text the part is only taken out.
+    pub fn type_over(&mut self, part: Range<usize>, text: &str) {
+        let here = self.types_in_text() && self.pieces().is_none();
+        let Some((anchor, active)) = self.places_of(part).filter(|_| here) else {
+            return self.type_text(text);
+        };
+        let text = &compose(text);
+        let over = Selection { anchor, active, goal_x: None };
+        let goes_on = self.typing_open && self.selection == Selection::caret(active);
+        self.select(over);
+        self.words = None;
+        if self.deletes_marker(false) {
+            // It asks first, and what it asks about stays selected.
+            return if text.is_empty() { self.delete_by_key(false) } else { self.type_text(text) };
+        }
+        let place = self.place_in_window();
+        // Undo puts the insertion point back behind the letter.
+        self.caret(active);
+        self.typing_open = goes_on;
+        let there = &self.story.paragraphs[active.paragraph].text()[..active.offset];
+        let there = there.get(anchor.offset..).filter(|_| anchor.paragraph == active.paragraph);
+        self.begin_typing(Typed::over(text, there.unwrap_or_default()));
+        self.select(over);
+        if text.is_empty() {
+            let format = self.typing_format_for_selection();
+            self.take_out(false);
+            self.typing = Some(format);
+        } else {
+            self.put_typed(text);
+        }
+        self.end_step();
+        self.typing_open = true;
+        self.keep_place(place);
+    }
+
+    /// The reader, or whatever else works on the text of [`Self::reading`], selects a part of it.
+    pub fn read_at(&mut self, selected: Range<usize>, backward: bool) {
+        let Some((start, end)) = self.places_of(selected) else { return };
         let (anchor, active) = if backward { (end, start) } else { (start, end) };
         self.select(Selection { anchor, active, goal_x: None });
         self.typing = None;
@@ -188,7 +231,7 @@ impl<M: Metrics> Session<M> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::ViewKind;
+    use super::super::{Habits, ViewKind};
     use super::*;
     use crate::document::Document;
     use crate::format::CharFormat;
@@ -240,6 +283,141 @@ mod tests {
         assert_eq!(read(&s), lines.replace("👍🏽.", "👍🏽|.|"));
         s.type_text("!");
         assert!(read(&s).ends_with("End 👍🏽!|"));
+    }
+
+    /// The letter behind the insertion point gives way, as the accents of a held key have it.
+    fn accent(s: &mut S, accent: &str) {
+        let end = s.reading().selected.end;
+        s.type_over(end - 1..end, accent);
+    }
+
+    /// In WriteNow's habits that is what Undo does next.
+    fn redo(s: &mut S) {
+        if s.habits() == Habits::Today { s.redo() } else { s.undo() }
+    }
+
+    #[test]
+    fn an_accent_takes_the_place_of_its_letter() {
+        for habits in [Habits::WriteNow, Habits::Today] {
+            let mut s = Session::new(Tens);
+            s.set_habits(habits);
+            s.type_text("Dear ");
+            s.end_typing();
+            s.key("alt+b").unwrap();
+            for c in ["R", "e", "n", "e"] {
+                s.type_text(c);
+            }
+            let typed = s.undo_item();
+            accent(&mut s, "é");
+            assert_eq!(read(&s), "Dear René|");
+            let bold = s.story.paragraphs[0].format_at(9).bold;
+            assert!(bold, "as the letter was");
+            // With the rest of the word it is one step.
+            s.type_text("e");
+            assert_eq!((read(&s), s.undo_item()), ("Dear Renée|".to_owned(), typed));
+            s.undo();
+            assert_eq!(read(&s), "Dear |");
+            redo(&mut s);
+            assert_eq!(read(&s), "Dear Renée|");
+            // One that was typed before comes back.
+            s.end_typing();
+            accent(&mut s, "ë");
+            assert_eq!(read(&s), "Dear Renéë|");
+            s.undo();
+            assert_eq!(read(&s), "Dear Renée|");
+        }
+    }
+
+    #[test]
+    fn a_letter_taken_back_for_another() {
+        for habits in [Habits::WriteNow, Habits::Today] {
+            let mut s = Session::new(Tens);
+            s.set_habits(habits);
+            s.type_text("Rene");
+            accent(&mut s, "");
+            assert_eq!(read(&s), "Ren|");
+            s.type_text("é");
+            s.type_text("e");
+            assert_eq!(read(&s), "Renée|");
+            s.undo();
+            assert_eq!(read(&s), "|", "{habits:?}: one step");
+            // And when it was not the last thing typed.
+            redo(&mut s);
+            s.end_typing();
+            accent(&mut s, "");
+            s.type_text("ë");
+            assert_eq!(read(&s), "Renéë|");
+            s.undo();
+            assert_eq!(read(&s), "Renée|");
+        }
+    }
+
+    /// A text without spaces is parted after twenty letters, but not between a letter and its accent.
+    #[test]
+    fn an_accent_at_the_end_of_a_long_step() {
+        let mut s = Session::new(Tens);
+        s.set_habits(Habits::Today);
+        (0..20).for_each(|_| s.type_text("e"));
+        accent(&mut s, "é");
+        s.undo();
+        assert_eq!(read(&s), "|");
+    }
+
+    #[test]
+    fn an_accent_behind_characters_of_several() {
+        for before in ["👨‍👩‍👧", "🇳🇱", "e\u{331}", "𝄞", "’", "\t"] {
+            let mut s = Session::new(Tens);
+            s.type_text(before);
+            s.type_text("e");
+            accent(&mut s, "é");
+            assert_eq!(read(&s), format!("{before}é|"));
+        }
+        // A letter that is one of several goes as a whole.
+        let mut s = Session::new(Tens);
+        s.type_text("xe\u{331}");
+        s.type_over(1..3, "é");
+        assert_eq!(read(&s), "xé|");
+    }
+
+    #[test]
+    fn an_accent_in_every_text() {
+        type Go = fn(&mut S);
+        let to_each: [(&str, Go); 3] = [
+            ("Header 1", |s| keys(s, &["alt+shift+h"])),
+            ("Footnote 1", S::insert_footnote),
+            ("Table, row 1, column 1", |s| s.insert_table_with(1, 3, 2)),
+        ];
+        for (place, go) in to_each {
+            let mut s = Session::new(Tens);
+            s.type_text("Above\r");
+            go(&mut s);
+            s.type_text("One cafe");
+            accent(&mut s, "é");
+            assert_eq!(s.reading().place, place);
+            assert!(read(&s).ends_with("One café|"), "{place}: {}", read(&s));
+            s.type_text(".");
+            s.undo();
+            assert!(!read(&s).contains("caf"), "{place}: {}", read(&s));
+        }
+    }
+
+    /// Dictation puts right what it took for another word, wherever that is, and goes on from there.
+    #[test]
+    fn a_word_put_right() {
+        let mut s = Session::new(Tens);
+        s.type_text("there are too of them");
+        s.type_over(10..13, "two");
+        assert_eq!(read(&s), "there are two| of them");
+        s.undo();
+        assert!(read(&s).contains("too"), "a step of its own: {}", read(&s));
+        // A footnote is not typed over without a question.
+        let mut s = Session::new(Tens);
+        s.type_text("one");
+        s.insert_footnote();
+        s.show(ViewKind::Document);
+        let end = s.reading().text.len();
+        s.type_over(2..end, "x");
+        assert!(s.alert.is_some() && s.reading().text.starts_with("one"));
     }
 
     #[test]

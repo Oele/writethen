@@ -2221,6 +2221,18 @@ pub unsafe extern "C" fn wt_read_at(session: *mut WtSession, start: u32, end: u3
     }
 }
 
+/// Types text in the place of a part of the text that `wt_reading_json` gives now, in its units; without a text it
+/// only takes that part out.
+///
+/// # Safety
+/// `session` must be a live session and `text` a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_type_over(session: *mut WtSession, start: u32, end: u32, text: *const c_char) {
+    if let (Some(s), Some(t)) = unsafe { (self::session(session), self::text(text)) } {
+        s.type_over(start.min(end) as usize..end as usize, t);
+    }
+}
+
 /// Tells how far the window is scrolled: the y in the view's coordinates at its top. The core
 /// moves it too, to follow the insertion point and for Home, End, Page Up and Page Down:
 /// wt_view_json's "scroll" is where it stands.
@@ -3548,6 +3560,24 @@ mod tests {
             assert!(take(wt_format_json(a)).contains(r#""alignment":2"#));
             wt_session_free(a);
             wt_session_free(b);
+        }
+    }
+
+    /// The accent chosen for a letter that is there, where a character of several units stands before it.
+    #[test]
+    fn typing_over_a_letter() {
+        let s = wt_session_new(metrics());
+        unsafe {
+            for text in ["👍🏽 ", "caf", "e"] {
+                wt_type(s, CString::new(text).unwrap().as_ptr());
+            }
+            wt_type_over(s, 8, 9, c"é".as_ptr());
+            wt_type(s, c"s".as_ptr());
+            let read = take(wt_reading_json(s));
+            assert!(read.starts_with(r#"{"text":"👍🏽 cafés","start":10,"end":10,"#), "{read}");
+            wt_type_over(s, 7, 10, c"".as_ptr());
+            assert!(take(wt_reading_json(s)).starts_with(r#"{"text":"👍🏽 ca","start":7,"#));
+            wt_session_free(s);
         }
     }
 

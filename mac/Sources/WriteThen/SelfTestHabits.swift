@@ -422,7 +422,7 @@ extension SelfTest {
 
     private static let shifted: CGEventFlags = [.maskCommand, .maskShift]
 
-    private func pressed(_ key: CGKeyCode, _ held: CGEventFlags) -> NSEvent? {
+    func pressed(_ key: CGKeyCode, _ held: CGEventFlags) -> NSEvent? {
         let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true)
         // An arrow says itself that it is one.
         event?.flags = held.union(event?.flags.intersection([.maskNumericPad, .maskSecondaryFn]) ?? [])
