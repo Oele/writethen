@@ -453,7 +453,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         guard Self.front === self else { return }
         // Its panels go with it; the next document's come when it is in front.
         Self.front = nil
-        for panel in [Panels.style, Panels.table] as [ToolPanel] { panel.update() }
+        for panel in [Panels.style, Panels.table, Panels.spelling] as [ToolPanel] { panel.update() }
     }
 
     // MARK: Its place on the screen

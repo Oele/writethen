@@ -356,6 +356,8 @@ final class SelfTest {
         Panels.spelling.removeWords()
         expect(WordLists.name == nil, "Remove takes it away")
         checkInDutch(controller)
+        withoutADocument()
+        controller.comeToFront()
         Panels.spelling.panel.close()
 
         cancelStyles(controller)
@@ -664,6 +666,26 @@ final class SelfTest {
         for _ in "Those fiets wiell " { controller.act { $0.key("Delete") } }
         choose("Automatic")
         eachInItsLanguage(controller, check: check)
+    }
+
+    /// The words in Check Spelling go with the document that they were for.
+    private func withoutADocument() {
+        let document = Document()
+        document.makeWindowControllers()
+        document.showWindows()
+        guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
+        controller.comeToFront()
+        type("A lettr ", in: controller)
+        toStart(controller)
+        Panels.spelling.run(.check)
+        func buttons(in view: NSView?) -> [String] {
+            (view as? NSButton).map { [$0.title] } ?? (view?.subviews ?? []).flatMap { buttons(in: $0) }
+        }
+        let guess = controller.session.spellingState.guesses.last ?? ""
+        let titles = { buttons(in: Panels.spelling.panel.contentView) }
+        expect(!guess.isEmpty && titles().contains(guess), "Check Spelling has a guess: \(guess) in \(titles())")
+        document.close()
+        expect(Panels.spelling.isOpen && !titles().contains(guess), "and without the document none: \(titles())")
     }
 
     /// Without a choice a paragraph is checked in the language that it is in, also one written while the window is open.

@@ -390,7 +390,11 @@ final class SpellingPanel: ToolPanel {
     }
 
     override func update() {
-        guard let state = front?.session.spellingState else { return }
+        guard let state = front?.session.spellingState else {
+            // The last document is closed: the words in here were for that.
+            guesses.views.forEach { $0.removeFromSuperview() }
+            return message.stringValue = ""
+        }
         after.state = state.check_after_replace ? .on : .off
         (removing.isHidden, removing.toolTip) = (WordLists.name == nil, WordLists.name)
         language.selectItem(at: WordLists.choice)
