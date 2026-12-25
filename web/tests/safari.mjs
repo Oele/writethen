@@ -81,7 +81,12 @@ async function menu(title, item) {
   await button("#menus .open .items button", item);
 }
 const answer = (label) => button("#dialog .buttons button", label);
-const fill = (selector, text) => there((selector, text) => { document.querySelector(selector).value = text; }, selector, text);
+/** Puts a text in a field, once it is there. */
+const fill = (selector, text) => becomes(selector, () => there((selector, text) => {
+  const field = document.querySelector(selector);
+  if (field) field.value = text;
+  return field?.value ?? null;
+}, selector, text), text);
 
 // What the page shows.
 
@@ -221,7 +226,10 @@ async function asUser(file) {
   const site = await serve(`${HEAD}<script>setInterval(() => fetch("/", { method: "POST", body: JSON.stringify({
     since: performance.timeOrigin, there: !!window.writethen, text: window.writethen?.session.text("export", 0), title: document.title,
     asks: document.querySelector("#dialog[open] p")?.textContent ?? null, faults: faults.splice(0), buttons: buttons(),
+    copied: isCopied,
   }) }), 200);
+  let isCopied = false;
+  setInterval(async () => (isCopied = await (${copied})(", not saved").catch(() => false)), 500);
   // Its window closes without a question.
   addEventListener("beforeunload", (e) => e.stopImmediatePropagation());
   // Where they are on the screen.
@@ -271,7 +279,7 @@ async function asUser(file) {
   await step("what was not saved comes back when the page's program was killed", async () => {
     events('keystroke ", not saved"');
     await is("the text", "text", "from elsewhere, not saved");
-    await pause(5_000);
+    await is("a copy for after a crash", "copied", true);
     // Safari loads the page anew by itself, but not if the next program ends as well. So they go one by one, as
     // Safari has spare ones, until the page that was there says no more.
     const { since } = said;
@@ -290,6 +298,22 @@ async function asUser(file) {
   await quit();
   await site.close();
 }
+
+/** Whether the page has kept a copy of its document with these words in it (web/page/recover.js), which it does when
+    nothing was typed for three seconds. */
+const copied = (words) => new Promise((resolve, reject) => {
+  const asked = indexedDB.open("writethen", 1);
+  asked.onupgradeneeded = () => asked.result.createObjectStore("copies", { keyPath: "id" });
+  asked.onerror = () => reject(asked.error);
+  asked.onsuccess = () => {
+    const all = asked.result.transaction("copies").objectStore("copies").getAll();
+    all.onerror = () => reject(all.error);
+    all.onsuccess = () => {
+      asked.result.close();
+      resolve(all.result.some(({ bytes }) => String.fromCharCode(...bytes).includes(words)));
+    };
+  };
+});
 
 /** Goes before everything else in the page. */
 const HEAD = `<script>
@@ -354,12 +378,12 @@ try {
     await press("Enter");
     await type("Hello");
     await shows("Dear Ann\nHello");
-    const dark = await there(() => {
+    const dark = () => there(() => {
       const canvas = document.getElementById("view");
       const { data } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
       return data.filter((value, k) => k % 4 === 0 && value < 80 && data[k + 3] > 200).length;
     });
-    assert.ok(dark > 100, `it is drawn: ${dark} dark pixels`);
+    await becomes("more than 100 dark pixels, as it is drawn", async () => (await dark()) > 100, true);
   });
   await step("a style, and Undo", async () => {
     await press("⌘a");
@@ -406,7 +430,7 @@ try {
     await answer("Save");
     await allow();
     await becomes("in the folder for downloads", async () => readdirSync(DOWNLOADS).filter((name) => name.includes(saved.slice(0, -3))), [saved]);
-    assert.equal(await there(() => window.writethen.session.call("changed")), 0, "it counts as saved");
+    await becomes("what counts as changed", () => there(() => window.writethen.session.call("changed")), 0);
   });
   await step("opening a file", async () => {
     const wanted = await text();
@@ -494,8 +518,7 @@ try {
   const kept = async () => {
     await anew();
     await type("Not saved");
-    // The copy is made when nothing was typed for three seconds.
-    await pause(5_000);
+    await becomes("a copy for after a crash", () => there(copied, "Not saved"), true);
   };
   const comesBack = async () => {
     await becomes("the message", async () => (await asks())?.replace(/ at .*,/, ","), "“Untitled” was brought back as it was, before it could be saved.");
