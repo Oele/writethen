@@ -141,6 +141,60 @@ class Segments: NSSegmentedControl {
 
 /// Square buttons that share the lines between them; the one that is chosen is black.
 final class ClassicSegments: Segments {
+    override class var cellClass: AnyClass? {
+        get { Cell.self }
+        set {}
+    }
+
+    private func place(_ n: Int) -> NSRect {
+        NSRect(x: Double(n) * Classic.cell, y: 0, width: Classic.cell + 1, height: Classic.cell + 1)
+    }
+
+    private func press(_ n: Int) -> Bool {
+        guard isEnabled, (0..<segmentCount).contains(n), isEnabled(forSegment: n) else { return false }
+        selectedSegment = n
+        needsDisplay = true
+        return sendAction(action, to: target)
+    }
+
+    /// Other programs, such as a screen reader, find the buttons where they are drawn here. AppKit's are wider.
+    private final class Cell: NSSegmentedCell {
+        private var parts: [Part] = []
+
+        override func accessibilityChildren() -> [Any]? {
+            guard let control = controlView as? ClassicSegments else { return super.accessibilityChildren() }
+            if parts.count != segmentCount { parts = (0..<segmentCount).map { Part($0, in: control, self) } }
+            return parts
+        }
+
+        override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+            (accessibilityChildren() as? [Part])?.first { $0.accessibilityFrame().contains(point) } ?? self
+        }
+    }
+
+    private final class Part: NSAccessibilityElement {
+        private let n: Int
+        private weak var control: ClassicSegments?
+
+        init(_ n: Int, in control: ClassicSegments, _ cell: Cell) {
+            (self.n, self.control) = (n, control)
+            super.init()
+            setAccessibilityRole(.radioButton)
+            setAccessibilityParent(cell)
+        }
+
+        override func accessibilityLabel() -> String? {
+            control?.toolTip(forSegment: n) ?? control?.image(forSegment: n)?.accessibilityDescription
+        }
+        override func accessibilityValue() -> Any? { NSNumber(value: control?.selectedSegment == n) }
+        override func isAccessibilityEnabled() -> Bool { control?.isEnabled == true && control?.isEnabled(forSegment: n) == true }
+        override func accessibilityPerformPress() -> Bool { control?.press(n) ?? false }
+        override func accessibilityFrame() -> NSRect {
+            guard let control, let window = control.window else { return .zero }
+            return window.convertToScreen(control.convert(control.place(n), to: nil))
+        }
+    }
+
     override var intrinsicContentSize: NSSize {
         NSSize(width: Classic.cell * Double(segmentCount) + 1, height: Classic.cell + 1)
     }
@@ -150,7 +204,7 @@ final class ClassicSegments: Segments {
     override func draw(_ dirty: NSRect) {
         Classic.plainly { context in
             for n in 0..<segmentCount {
-                let place = NSRect(x: Double(n) * Classic.cell, y: 0, width: Classic.cell + 1, height: Classic.cell + 1)
+                let place = place(n)
                 let picture = Classic.boxed(image(forSegment: n), pressed: n == selectedSegment)
                 picture.draw(in: place, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
                 if !isEnabled || !isEnabled(forSegment: n) { Classic.dim(place.insetBy(dx: 1, dy: 1), in: context) }
@@ -172,11 +226,7 @@ final class ClassicSegments: Segments {
     }
 
     override func mouseDown(with event: NSEvent) {
-        let n = Int(convert(event.locationInWindow, from: nil).x / Classic.cell)
-        guard isEnabled, (0..<segmentCount).contains(n), isEnabled(forSegment: n) else { return }
-        selectedSegment = n
-        needsDisplay = true
-        sendAction(action, to: target)
+        _ = press(Int(convert(event.locationInWindow, from: nil).x / Classic.cell))
     }
 }
 

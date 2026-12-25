@@ -69,6 +69,8 @@ extension SelfTest {
         key("Left", .leftArrow, in: window)
         expect(ruler().alignment == 0, "\(look): and back: \(ruler().alignment)")
 
+        if Look.isClassic { placesOfButtons(controller) }
+
         // The spacing.
         tab(to: "More line spacing", in: window)
         let spacing = ruler().spacing
@@ -160,6 +162,23 @@ extension SelfTest {
         expect(controller.session.text(lineBreaks: false).contains("\t"), "\(look): in the text the Tab key types a tab")
         palettes(controller, look)
         document.close()
+    }
+
+    /// Classic's buttons for the alignment are for other programs where they are drawn, and can be pressed there.
+    private func placesOfButtons(_ controller: DocumentWindowController) {
+        guard let control = find(ClassicSegments.self, in: controller.ruler), let window = control.window,
+            let parts = control.cell?.accessibilityChildren()?.compactMap({ $0 as? NSAccessibilityElement })
+        else { return expect(false, "the buttons for the alignment") }
+        let all = window.convertToScreen(control.convert(control.bounds, to: nil))
+        let names = parts.map { $0.accessibilityLabel() ?? "" }
+        expect(names == ["Align left", "Justify", "Centre", "Align right"], "the buttons for the alignment: \(names)")
+        for (n, part) in parts.enumerated() {
+            let wanted = all.minX + Double(n) * Classic.cell
+            let place = part.accessibilityFrame()
+            expect(place.minX == wanted && place.width == Classic.cell + 1, "\(names[n]) is at \(place), for \(wanted)")
+            expect(part.accessibilityPerformPress() && controller.format.ruler.alignment == n, "and it can be pressed")
+        }
+        _ = parts.first?.accessibilityPerformPress()
     }
 
     /// Whoever clicks in the field of the line spacing goes on writing after Return or Tab, and after Escape.
