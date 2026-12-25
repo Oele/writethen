@@ -25,6 +25,33 @@ final class Fonts: TextMeasurer {
         return face
     }
 
+    private var lettered: [String: Bool] = [:]
+
+    /// Whether a font's letters are letters, by how high and how wide they are. A font of signs has those in their
+    /// places, as Webdings has, and nobody could read its name in them. The page does the same (web/page/core.js).
+    func hasLetters(_ name: String) -> Bool {
+        if let known = lettered[name] { return known }
+        let font = face(FontKey(name: name, size: 12, style: [])).font.withSize(100) as CTFont
+        let bounds = "xpHlim".utf16.map { letter -> CGRect? in
+            var (letter, glyph) = (letter, CGGlyph())
+            guard CTFontGetGlyphsForCharacters(font, &letter, &glyph, 1) else { return nil }
+            return CTFontGetBoundingRectsForGlyphs(font, .default, &glyph, nil, 1)
+        }
+        let all = bounds.compactMap { $0 }
+        // Another font has those that are not there.
+        let isRead = all.count < bounds.count || Self.areLetters(all)
+        lettered[name] = isRead
+        return isRead
+    }
+
+    /// The bounds of x, p, H, l, i and m at 100 points.
+    private static func areLetters(_ all: [CGRect]) -> Bool {
+        let (x, p, h, l, i, m) = (all[0], all[1], all[2], all[3], all[4], all[5])
+        return x.maxY > 0 && h.maxY > x.maxY - 1 && l.maxY > x.maxY - 1 && p.minY < x.minY + 1 && i.width < m.width
+            // One of capitals only has no tail to its p.
+            && (p.minY < x.minY - 5 || i.width < 0.6 * m.width)
+    }
+
     private func makeFace(_ key: FontKey) -> Face {
         let manager = NSFontManager.shared
         let size = CGFloat(key.size) * Self.larger(key.name, CGFloat(key.size))

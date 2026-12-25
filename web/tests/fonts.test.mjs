@@ -73,6 +73,36 @@ pageTest("the menus show the fonts and the styles as they look", async (tab) => 
   assert.doesNotMatch(await css("Courier", "fontFamily"), /Courier/);
 });
 
+// What browsers say of these at 100 points: how far their x, p, H, l, i and m go up and down, and how wide i and m are.
+const FONTS = {
+  "Signs One": [[70, 11], [73, 0], [74, 0], [73, 0], [60, 0, 80], [60, 0, 28]], // Webdings
+  "Signs Two": [[77, 23], [50, 2], [68, 0], [74, 0], [60, 0, 31], [60, 0, 54]], // Standard Symbols
+  "Signs Three": [[70, 0], [70, 0], [71, 0], [71, 0], [70, 0, 65], [70, 0, 81]], // Dingbats
+  "No Ink": [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0, 0], [0, 0, 0]],
+  "Letters One": [[44, 1], [44, 20], [69, 0], [70, 0], [66, 0, 24], [44, 0, 80]], // Computer Modern
+  "Letters Two": [[41, 16], [41, 26], [68, 0], [68, 0], [60, 0, 24], [41, 0, 62]], // Zapf Chancery
+  "Letters Three": [[42, 0], [43, 19], [56, 0], [60, 0], [63, 0, 60], [43, 0, 60]], // Courier in WebKitGTK, with the room beside each letter
+  "Capitals Only": [[70, 0], [70, 0], [70, 0], [70, 0], [70, 0, 20], [70, 0, 80]],
+};
+pageTest("the name of a font with signs for letters is in the menu's own", async (tab) => {
+  await tab.page.evaluate((fonts) => {
+    const { measureText } = CanvasRenderingContext2D.prototype;
+    CanvasRenderingContext2D.prototype.measureText = function (text) {
+      const known = Object.keys(fonts).find((name) => this.font.includes(name));
+      if (!known || !"xpHlim".includes(text)) return measureText.call(this, text);
+      const [up, down, wide = 50] = fonts[known]["xpHlim".indexOf(text)];
+      return { width: 50, actualBoundingBoxAscent: up, actualBoundingBoxDescent: down, actualBoundingBoxLeft: 0, actualBoundingBoxRight: wide };
+    };
+  }, FONTS);
+  for (const name of Object.keys(FONTS)) {
+    await tab.page.evaluate((name) => window.writethen.act((s) => s.say("font", name)), name);
+    await open(tab);
+    const family = await tab.page.locator("#menus .open .items button.checked span").first().evaluate((span) => getComputedStyle(span).fontFamily);
+    assert.equal(family.includes(name), /Letters|Capitals/.test(name), `${name}: ${family}`);
+    await tab.press("Escape");
+  }
+});
+
 pageTest("Symbol shows its own signs, and the text keeps its characters", async (tab) => {
   await tab.menu("Font", "Symbol");
   await tab.type("a >= b");

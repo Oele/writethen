@@ -1508,6 +1508,11 @@ final class SelfTest {
         let (fonts, style) = (MainMenu.shared.bar.item(withTitle: "Font")?.submenu, MainMenu.shared.bar.item(withTitle: "Style")?.submenu)
         let items = (style?.items ?? []) + (style?.item(withTitle: "Underline")?.submenu?.items ?? []) + (fonts?.items.prefix(9) ?? [])
         expect(items.filter { $0.attributedTitle != nil }.count == 23, "23 titles look as what they do")
+        let signs = (fonts?.items ?? []).filter { ["Webdings", "Wingdings", "Wingdings 2", "Wingdings 3"].contains($0.title) }
+        let unread = signs.filter { $0.attributedTitle != nil }.map(\.title)
+        expect(unread.isEmpty, "the names of \(signs.count) fonts of signs can be read: \(unread)")
+        let plain = (fonts?.items ?? []).filter { $0 is CommandItem && $0.attributedTitle == nil }.map(\.title)
+        print("Fonts of signs: \(plain.joined(separator: ", "))")
         // Started from a command line the program is not in front, and most items are off, until it has
         // opened a menu.
         opened(style, "menu-off")

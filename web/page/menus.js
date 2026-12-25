@@ -1,6 +1,6 @@
 // The menu bar, with WriteNow's menus and items.
 
-import { cssFont } from "./core.js";
+import { cssFont, hasLetters } from "./core.js";
 import { CLASSIC, more, others } from "./fonts.js";
 import { ZOOMS } from "./desk.js";
 import { host } from "./host.js";
@@ -238,7 +238,7 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
   /** What a command looks like in its menu. */
   const entry = (item, off, again) => {
     const label = element("span", { className: item.look ?? "" }, item.name ?? say(item.label));
-    if (item.font) {
+    if (item.font && hasLetters(item.font)) {
       // The size and the height of the line stay the menu's.
       label.style.font = cssFont(item.font, 16, 0);
       Object.assign(label.style, { fontSize: "inherit", lineHeight: "inherit" });

@@ -477,7 +477,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
             let item = CommandItem(shown: name, state: { .init(checked: $0.format.font == name) }) {
                 $0.act { $0.setFont(name) }
             }
-            if Kept.actualFonts {
+            if Kept.actualFonts, Fonts.shared.hasLetters(name) {
                 let font = Fonts.shared.face(FontKey(name: name, size: size, style: [])).font.withSize(CGFloat(size))
                 item.attributedTitle = NSAttributedString(string: name, attributes: [.font: font])
             }
