@@ -130,4 +130,18 @@ final class FastTests: XCTestCase {
         XCTAssertEqual(words.map(\.by), [0.5, -0.25, 0])
         XCTAssertEqual(words.map(\.wide), [1, 1, 1.08])
     }
+
+    /// Of the pages of a book only those are read that are drawn, and they stay as they were.
+    func testPrintedPagesOneByOne() throws {
+        let session = Session(measurer: Even())
+        for n in 1...300 { session.type("Line \(n)\r") }
+        let printed = session.printed
+        session.key("alt+a")
+        session.type("Nothing")
+        XCTAssertGreaterThan(printed.pages.count, 4)
+        XCTAssertEqual(printed.pages[1].number, 2)
+        XCTAssertEqual(printed.pages[0].lines.first?.pieces.first?.text, "Line 1")
+        XCTAssertEqual(printed.known.keys.sorted(), [0, 1])
+        XCTAssertEqual(session.printed.pages.count, 1)
+    }
 }

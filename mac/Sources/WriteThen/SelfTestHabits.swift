@@ -555,6 +555,18 @@ extension SelfTest {
         let taken = pressed(equals, Self.shifted).map { menusTake($0, for: controller) }
         expect(taken == true && zoom() == 1.25, "the menu's ⌘+: \(zoom())")
 
+        // A key of two commands, one of them with Shift, is each one's own.
+        let isBold = { controller.format.style.contains(.bold) }
+        for look in [true, false] {
+            Look.isClassic = look
+            let name = look ? "Classic" : "Modern"
+            press(11, false)
+            expect(isBold(), "\(name): ⌘B is Bold: \(step())")
+            press(11, false)
+            press(11, true)
+            expect(!isBold() && step() == "Undo Page Break", "\(name): ⇧⌘B is a page break: \(step())")
+        }
+
         // At the smallest size ⌘- is still no soft hyphen; that has another key.
         controller.choose(.percent(50))
         controller.act { $0.type("x") }

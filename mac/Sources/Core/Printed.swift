@@ -28,7 +28,7 @@ public final class Printed {
     public let scale: Double
     private let count: Int
     private let (session, made): (Session, OpaquePointer)
-    private var known: [Int: Page] = [:]
+    private(set) var known: [Int: Page] = [:]
 
     init(_ session: Session) {
         guard let made = wt_printed_new(session.session) else { fatalError("the core gave no pages") }

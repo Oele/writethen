@@ -94,6 +94,12 @@ The plan grows with the project. It starts small: one agent, one experiment at a
   - What is not on the pages in the window is passed on without being looked at, and a shell gets only what is.
   - Lines that are in no layout now may take 32 MB, for Undo.
 
+  The Mac application works 4 to 6 ms over a letter on GitHub's Intel Macs, in 2 pages as in 800, and the letter is on the screen with the next picture; `WriteThen --selftest FOLDER --books BOOK…` (`mac/Sources/WriteThen/SelfTestSpeed.swift`) says it of all that people do in such books. Four more things do that there:
+  - It reads the JSON of the window and of the printed pages by hand (`Core/Fast.swift`), and a printed page when it is drawn. So Print and Print Preview open 800 pages in a second.
+  - Lines of text that are as they were are drawn again, and not made again (`Fonts.swift`).
+  - The ruler above the text is laid out again only when something in it is another.
+  - The copy for a crash is made on another thread, from the document as it was: whoever types waits 3 ms for that of 800 pages.
+
   Tests count the work a key makes, not the time. In debug builds, and after each step of `wnmonkey`, all that is kept is compared with what is worked out anew.
 - `JSC_useConcurrentJIT=0` in `desktop/src/linux/mod.rs` can go when no system that the package is for has WebKitGTK 2.50 any more (Debian 12 and Ubuntu 22.04 have it). Between two instructions after a call its compiled WebAssembly has values below the stack pointer, where a signal writes over them; [WebKit's bug 299586](https://bugs.webkit.org/show_bug.cgi?id=299586) mended that, and 2.52 has it.
 - [x] The page in Safari, on Intel and on Apple's processors: `web/tests/safari.mjs`, for every change on GitHub's Macs before it goes to main, on Apple's processors only on branches `try/safari…`, as GitHub seldom has such a Mac to spare. With `300` it also has 300 fresh cores type the same letter each and compares them after every character with what the first one showed. Tried on WebKitGTK 2.50.6, that finds the fault above: 4, 4 and 6 of 300, and with `JSC_useConcurrentJIT=0` 0 of 300, twice. In Safari 27.2 on Intel it was 0 of 2,400, so there it is rarer than about 1 in 800, no more than that.

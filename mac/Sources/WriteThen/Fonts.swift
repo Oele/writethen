@@ -130,11 +130,19 @@ final class Fonts: TextMeasurer {
     func line(_ text: String, _ key: FontKey, spread: Double = 0, wide: Double = 1) -> TextLine {
         let place = LineKey(text: text, font: key, spread: spread, wide: wide)
         if let line = lines[place] { return line }
-        let line = linesBefore[place] ?? TextLine(text, face(key), spread, wide)
+        let line = linesBefore[place] ?? make(text, face(key), spread, wide)
         if lines.count >= Self.mostLines { (linesBefore, lines) = (lines, [:]) }
         lines[place] = line
         return line
     }
+
+    private func make(_ text: String, _ face: Face, _ spread: Double, _ wide: Double) -> TextLine {
+        made += 1
+        return TextLine(text, face, spread, wide)
+    }
+
+    /// How many have been made (SelfTest.swift).
+    private(set) var made = 0
 
     private struct LineKey: Hashable {
         let text: String

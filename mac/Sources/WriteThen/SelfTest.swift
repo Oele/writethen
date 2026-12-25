@@ -42,6 +42,10 @@ final class SelfTest {
             let language = WordLists.chosen
             WordLists.chosen = nil
             defer { WordLists.chosen = language }
+            if !Self.books.isEmpty {
+                try speed(Self.books)
+                exit(0)
+            }
             widths()
             try letter()
         } catch {
@@ -264,6 +268,7 @@ final class SelfTest {
         try preferences()
         try symbols()
         try justified()
+        try longText()
         try leaders()
         try clusters()
         try textInPictures()
@@ -1025,6 +1030,36 @@ final class SelfTest {
         expect(ends.dropLast().allSatisfy { abs($0 - right) <= 8 }, "justified to \(right): \(ends)")
         expect(ends.last == ragged.last, "but the last line")
         picture(controller, "4-justified")
+        document.close()
+    }
+
+    /// What a letter makes the application do in a long text, counted and not timed (SelfTestSpeed.swift): the lines that
+    /// are as they were are drawn and not made again, and a copy of the document waits for its turn, not who types.
+    private func longText() throws {
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
+        let page = controller.page
+        let draw = {
+            guard let bitmap = page.bitmapImageRepForCachingDisplay(in: page.visibleRect) else { return }
+            page.cacheDisplay(in: page.visibleRect, to: bitmap)
+        }
+        controller.act { $0.type((1...400).map { "Line \($0)\r" }.joined()) }
+        type("ab", in: controller)
+        draw()
+        let before = Fonts.shared.made
+        type("c", in: controller)
+        draw()
+        let (made, lines) = (Fonts.shared.made - before, controller.shown.lines.count)
+        expect((1...2).contains(made) && lines > 40, "a letter makes \(made) line of the \(lines) that show")
+        Recovery.disk.suspend()
+        var isKept = false
+        document.autosave(withImplicitCancellability: false) { _ in isKept = true }
+        type("d", in: controller)
+        expect(!isKept && words(controller.shown).last == "abcd", "typed before the copy is made")
+        Recovery.disk.resume()
+        wait { isKept }
+        let copy = document.copy.flatMap { try? Data(contentsOf: $0.url) }.flatMap { Session(document: $0, measurer: Fonts.shared) }
+        expect(copy?.text(lineBreaks: false).hasSuffix("Line 400\nabc") == true, "which is of the time it was asked for")
         document.close()
     }
 
