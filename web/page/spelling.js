@@ -211,7 +211,16 @@ export function buildSpelling(panel, Session, current, act, textOf, focusText, m
     panel.hidden = false;
     failed.clear();
     opening += 1;
-    const there = await waited(true).finally(() => (opening -= 1));
+    let there;
+    try {
+      // Another language may be chosen while these words are on their way: then it goes by the words of that one.
+      for (let now; now !== languages().join();) {
+        now = languages().join();
+        there = await waited(true);
+      }
+    } finally {
+      opening -= 1;
+    }
     // It may have been shut meanwhile.
     if (panel.hidden || !current()) return true;
     panel.hidden = !give(current());

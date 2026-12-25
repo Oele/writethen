@@ -321,6 +321,28 @@ pageTest("while the words are fetched the panel waits, and can be shut", async (
   assert.deepEqual(files.filter((name) => name === "dutch.txt"), ["dutch.txt"]);
 }, { worker: "block" });
 
+pageTest("another language can be chosen while the panel waits for the words of the first", async (tab) => {
+  const { page } = tab;
+  const [english, dutch] = ["english", "dutch"].map((name) => {
+    let come;
+    const later = new Promise((resolve) => (come = resolve));
+    held.set(`words/${name}.txt`, () => later);
+    return come;
+  });
+  await page.evaluate(() => localStorage.setItem("writethen.spelling-language", "en"));
+  await tab.reload();
+  await tab.type("een fietz");
+  await tab.press("⌘e");
+  await becomes("what it says", () => page.locator("#spelling .guesses").textContent(), "The word list is being fetched…");
+  await languages(tab).selectOption("nl");
+  await Promise.all([page.waitForEvent("requestfinished", (request) => request.url().endsWith("/english.txt")), english()]);
+  dutch();
+  await becomes("the word in Dutch", async () => (await shown(tab))[0], "fietz");
+  assert.deepEqual([await page.locator("#spelling").isVisible(), await languages(tab).inputValue()], [true, "nl"]);
+  // Nor is anything said of the first, of which it needs no words any more.
+  assert.equal(await tab.asks(), null);
+}, { worker: "block" });
+
 pageTest("until a language to check in is chosen the page's own goes first", async (tab) => {
   const { page } = tab;
   const speak = async (menu, item, field, name) => {
