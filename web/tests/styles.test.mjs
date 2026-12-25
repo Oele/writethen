@@ -117,10 +117,16 @@ pageTest("a style is renamed, with a name that no other has", async (tab) => {
 
 pageTest("the size and raise keys work while a style is defined", async (tab) => {
   await tab.type("Alpha");
-  await tab.menu("Custom", "New…");
-  await tab.page.locator("#styles").waitFor();
-  await tab.press("⌘k", "⌘k", "⌘j", "⌘h", "⌘h", "⌘l");
-  await becomes("the definition", async () => (await definition(tab)).filter((l) => /^(Size|Super)/.test(l)), ["Size = 13 pt.", "Super/Subscript = 1 pt."]);
+  const defined = async () => (await definition(tab)).filter((l) => /^(Size|Super)/.test(l));
+  for (const [look, height] of [["Modern", "-4 pt."], ["Classic", "1 pt."]]) {
+    await tab.look(look);
+    await tab.menu("Custom", "New…");
+    await tab.page.locator("#styles").waitFor();
+    await tab.press("⌘k", "⌘k", "⌘j", "⌘h", "⌘h", "⌘l");
+    await becomes(`the definition in ${look}`, defined, ["Size = 13 pt.", `Super/Subscript = ${height}`]);
+    await tab.press("Escape");
+    await tab.page.locator("#styles").waitFor({ state: "hidden" });
+  }
 });
 
 pageTest("the list of styles, and a transparent character style", async (tab) => {

@@ -90,7 +90,7 @@ The commands for styles are under Styles.
 | Color, with WriteNow's 88 colours | yes | yes | yes | yes | |
 | The current colour and its name in the palette | yes | yes | yes | yes | The names are WriteThen's own. |
 | Superscript, Subscript and None in the menu | yes | yes | yes | yes | |
-| Raising and lowering by a point with ⌘H and ⌘L | yes | yes | yes | part | In Modern ⌘. raises, unless it has something to cancel. Web: Safari keeps ⌘H and ⌘L. |
+| Raising and lowering by a point with ⌘H and ⌘L (Classic) | yes | yes | yes | part | In Modern the keys do what the menu does, and ⌘. is Superscript, unless it has something to cancel. Web: Safari keeps ⌘H and ⌘L. |
 | Check marks for the selected text's format | yes | yes | yes | yes | |
 | Fonts and styles in the menus shown as they look | yes | yes | yes | yes | A preference shows the fonts' names in the menu's own letters. |
 

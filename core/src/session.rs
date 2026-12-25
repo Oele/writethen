@@ -571,7 +571,8 @@ pub enum StyleCommand {
     Condense,
     Extend,
     Strike,
-    /// Superscript and Subscript move text up or down from where it is, None puts it back.
+    /// Superscript and Subscript move text up or down from where it is, None puts it back. In today's habits
+    /// they go from the line, and the one that the first character already has puts it back too.
     Superscript,
     NoScript,
     Subscript,
@@ -1864,6 +1865,7 @@ impl<M: Metrics> Session<M> {
             Some(d) => d.chars.clone(),
             None => self.typing_format_for_selection(),
         };
+        let today = self.habits == Habits::Today;
         // The toggles go by the first selected character (E1): on if it is off, else off. Choosing
         // Outline twice gave plain text again (E3 "outline2").
         self.change_chars("Style Change", move |metrics, f| match command {
@@ -1883,8 +1885,12 @@ impl<M: Metrics> Session<M> {
                 // Three eighths of the font's ascent, rounded down (L9: Geneva and Times from 9
                 // to 72 points), and from where the text already is (L10).
                 let by = (metrics.vertical(f).0 * 3.0 / 8.0).floor().clamp(1.0, 100.0) as i16;
-                let up = command == StyleCommand::Superscript;
-                f.vertical = VerticalPosition::from_shift(f.vertical.shift() + if up { by } else { -by });
+                let by = if command == StyleCommand::Superscript { by } else { -by };
+                f.vertical = VerticalPosition::from_shift(match first.vertical.shift().signum() {
+                    _ if !today => f.vertical.shift() + by,
+                    has if has == by.signum() => 0,
+                    _ => by,
+                });
             }
             StyleCommand::NoScript => f.vertical = VerticalPosition::Normal,
             StyleCommand::Shift(by) => {
@@ -1894,11 +1900,13 @@ impl<M: Metrics> Session<M> {
         });
     }
 
-    /// ⌘H and ⌘L, the keys of Superscript and Subscript: they move selected text a single point,
-    /// but do what the menu does to what will be typed (L9 key, L10).
+    /// ⌘H and ⌘L, the keys of Superscript and Subscript: they move selected text a single point, and
+    /// what a style's dialog defines (D2), but do what the menu does to what will be typed (L9 key, L10).
+    /// In today's habits they always do that.
     fn shift_by_key(&mut self, up: bool) {
         let selected = !self.selection.is_empty() || self.chosen_cells() > 1 || self.pieces().is_some();
-        self.style(match (selected, up) {
+        let by_a_point = self.habits == Habits::WriteNow && (selected || self.style_dialog.is_some());
+        self.style(match (by_a_point, up) {
             (true, true) => StyleCommand::Shift(1),
             (true, false) => StyleCommand::Shift(-1),
             (false, true) => StyleCommand::Superscript,
@@ -3023,11 +3031,11 @@ impl<M: Metrics> Session<M> {
             "alt+i" => self.style(StyleCommand::Italic),
             "alt+u" => self.style(StyleCommand::Underline),
             "alt+t" => self.style(StyleCommand::Plain),
-            // A point at a time each, ⌘H and ⌘L too (D2).
+            // A point at a time each (D2).
             "alt+k" => self.grow(1),
             "alt+j" => self.grow(-1),
-            "alt+h" => self.style(StyleCommand::Shift(1)),
-            "alt+l" => self.style(StyleCommand::Shift(-1)),
+            "alt+h" => self.shift_by_key(true),
+            "alt+l" => self.shift_by_key(false),
             "BackSpace" => {
                 if let Some(d) = self.style_dialog.as_mut().filter(|d| !d.fixed_name()) {
                     if d.all {
@@ -8112,7 +8120,8 @@ mod tests {
         assert_eq!(s.story.paragraphs[0].text(), "“‘a’ ‘b’” ‘“c” “d”’ <“e”> “”");
     }
 
-    /// In today's habits a letter that stands alone has an apostrophe, whichever way its mark curled at first.
+    /// In today's habits a letter that stands alone has an apostrophe, whichever way its mark curled at first, and so
+    /// has a year without its century.
     #[test]
     fn apostrophes() {
         let typed = "'s morgens at 't kind 'n ei, zag 'm (of 'r?) in 's-Hertogenbosch: ''t is goed.' 'stil' 'n' 'k\r'90";

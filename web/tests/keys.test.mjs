@@ -121,7 +121,7 @@ pageTest("commands that have another key in Modern, or a second one", async (tab
   const heights = () => tab.pieces((p) => p.vertical);
   await tab.type("one");
   await tab.press("⌘a", "⌘.");
-  assert.deepEqual(await heights(), [1], "Superscript, by a point");
+  assert.deepEqual(await heights(), [4], "Superscript");
   await tab.press("ArrowRight", "⌘Enter");
   assert.equal((await tab.view()).pages.length, 2, "Page Break");
   assert.equal(await tab.undoes(), "Undo Page Break");
@@ -136,6 +136,22 @@ pageTest("commands that have another key in Modern, or a second one", async (tab
   await tab.press("Escape");
 });
 
+pageTest("Superscript and Subscript, and off again, by the menu and the keys", async (tab) => {
+  await tab.type("one");
+  await tab.press("⌘a");
+  const looks = () => tab.page.evaluate(() => {
+    const { session, view } = window.writethen;
+    return [session.json("format_json").vertical, ...view.lines[0].pieces.map((p) => p.vertical)];
+  });
+  const [up, down] = [["Superscript", "⌘."], ["Subscript", "⌘l"]];
+  for (const by of [(item) => tab.menu("Style", item[0]), (item) => tab.press(item[1])]) {
+    for (const [item, height] of [[down, -4], [down, 0], [up, 4], [down, -4], [up, 4], [up, 0]]) {
+      await by(item);
+      await becomes(`${item[0]}, to ${height}`, looks, [height, height]);
+    }
+  }
+});
+
 pageTest("while a style is defined ⌘. is Cancel and ⌘H Superscript, and a style keeps its key", async (tab) => {
   const { page } = tab;
   const panel = page.locator("#styles");
@@ -145,7 +161,7 @@ pageTest("while a style is defined ⌘. is Cancel and ⌘H Superscript, and a st
   await tab.type("one");
   await open();
   await press("h");
-  await becomes("Superscript", async () => (await tab.told("styles_json")).dialog.definition.some((line) => /^Super.*1/.test(line ?? "")), true);
+  await becomes("Superscript", async () => (await tab.told("styles_json")).dialog.definition.some((line) => /^Super.*4/.test(line ?? "")), true);
   assert.equal(await page.locator("#find").isVisible(), false);
   await press(".");
   await panel.waitFor({ state: "hidden" });

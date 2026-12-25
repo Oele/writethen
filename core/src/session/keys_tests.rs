@@ -307,3 +307,81 @@ fn what_deleting_words_leaves() {
     s.key("Return").unwrap();
     assert_eq!((s.story.paragraphs[0].text(), s.rest.footnotes.len()), ("", 0));
 }
+
+/// Superscript and Subscript go from the line, and off again, by the menu and by their keys alike.
+#[test]
+fn raised_and_lowered() {
+    let heights = |s: &S| {
+        let paragraph = &s.story.paragraphs[0];
+        [0, 1, 2].map(|k| paragraph.format_after(k).vertical.shift())
+    };
+    let mut s = with("abc");
+    s.set_habits(Habits::Today);
+    let by = {
+        s.key("alt+a").unwrap();
+        s.style(StyleCommand::Superscript);
+        heights(&s)[0]
+    };
+    assert!(by > 1);
+    s.style(StyleCommand::Superscript);
+    assert_eq!(heights(&s), [0; 3]);
+    for (up, down) in [("alt+h", "alt+l"), ("menu", "menu")] {
+        let press = |s: &mut S, key: &str, command| match key {
+            "menu" => s.style(command),
+            key => s.key(key).unwrap(),
+        };
+        select(&mut s, (0, 1), (0, 2));
+        for (raise, height) in [(false, -by), (true, by), (false, -by), (false, 0), (true, by)] {
+            let (key, command) =
+                if raise { (up, StyleCommand::Superscript) } else { (down, StyleCommand::Subscript) };
+            press(&mut s, key, command);
+            assert_eq!(heights(&s), [0, height, 0], "{key} {command:?}");
+        }
+        // The first character says which way it goes, and all of the selection goes there.
+        select(&mut s, (0, 1), (0, 3));
+        press(&mut s, up, StyleCommand::Superscript);
+        assert_eq!(heights(&s), [0; 3]);
+        select(&mut s, (0, 2), (0, 3));
+        press(&mut s, down, StyleCommand::Subscript);
+        select(&mut s, (0, 0), (0, 3));
+        press(&mut s, up, StyleCommand::Superscript);
+        assert_eq!(heights(&s), [by; 3]);
+        s.style(StyleCommand::NoScript);
+        assert_eq!(heights(&s), [0; 3]);
+        // What is typed next.
+        select(&mut s, (0, 3), (0, 3));
+        for wanted in [by, 0] {
+            press(&mut s, up, StyleCommand::Superscript);
+            assert_eq!(s.typing_format().vertical.shift(), wanted);
+        }
+    }
+    // A height that is none of the menu's own, as a file can have it.
+    s.key("alt+a").unwrap();
+    s.style(StyleCommand::Shift(1));
+    s.key("alt+l").unwrap();
+    assert_eq!(heights(&s), [-by; 3]);
+    s.style(StyleCommand::NoScript);
+    // A style's dialog.
+    s.new_paragraph_style();
+    let defined = |s: &S| s.style_dialog.as_ref().unwrap().chars.vertical.shift();
+    for (key, height) in [("alt+h", by), ("alt+l", -by), ("alt+l", 0)] {
+        s.key(key).unwrap();
+        assert_eq!(defined(&s), height, "{key}");
+    }
+    // WriteNow's habits: a point at a time, and from where the text is.
+    s.key("Escape").unwrap();
+    s.set_habits(Habits::WriteNow);
+    s.key("alt+a").unwrap();
+    for (key, height) in [("alt+l", -1), ("alt+l", -2), ("alt+h", -1)] {
+        s.key(key).unwrap();
+        assert_eq!(heights(&s), [height; 3], "{key}");
+    }
+    for height in [by - 1, 2 * by - 1] {
+        s.style(StyleCommand::Superscript);
+        assert_eq!(heights(&s), [height; 3]);
+    }
+    s.new_paragraph_style();
+    let was = defined(&s);
+    s.key("alt+h").unwrap();
+    assert_eq!(defined(&s), was + 1);
+}
