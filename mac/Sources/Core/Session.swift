@@ -411,6 +411,16 @@ public final class Session {
         let (start, end) = Self.ends(range)
         wt_read_at(session, start, end, false)
     }
+    /// Where a part of it shows, or as much as its first line has; nil if it does not.
+    public func rect(read range: NSRange) -> Rect? {
+        let (start, end) = Self.ends(range)
+        return decoded(wt_read_rect_json(session, start, end))
+    }
+    /// The place in it of the character that shows at a point of the view; nil if none of it does.
+    public func character(x: Double, y: Double) -> Int? {
+        let n = wt_read_point(session, x, y)
+        return n < 0 ? nil : Int(n)
+    }
     /// Types in the place of a part of it; an empty text only takes that out.
     public func type(_ text: String, over range: NSRange) {
         let (start, end) = Self.ends(range)

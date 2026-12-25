@@ -1667,6 +1667,11 @@ final class SelfTest {
         let given = page.accessibilityFrame(for: NSRange(location: 7, length: 4))
         expect(abs(given.minX - onScreen.minX) < 1 && abs(given.minY - onScreen.minY) < 1, "and where that is: \(given)")
     }
+        // A reader goes on without taking the selection along.
+        let next = page.accessibilityFrame(for: NSRange(location: 14, length: 4))
+        expect((-8..<1).contains(next.maxY - given.minY) && abs(next.width - given.width) < 1, "the word below it: \(next)")
+        let under = page.accessibilityRange(for: NSPoint(x: next.minX + 1, y: next.midY))
+        expect(under == NSRange(location: 14, length: 1), "and the letter at a place: \(under)")
 
     /// What is said of a file that WriteThen cannot read.
     private func ofAnotherProgram() throws {

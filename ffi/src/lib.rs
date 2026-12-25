@@ -2226,6 +2226,28 @@ pub unsafe extern "C" fn wt_read_at(session: *mut WtSession, start: u32, end: u3
     }
 }
 
+/// Where a part of that text shows, or as much of it as its first line has, as wt_view_json has its "caret"; null
+/// if it does not.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_read_rect_json(session: *mut WtSession, start: u32, end: u32) -> *mut c_char {
+    unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| {
+        let rect = s.read_rect(start.min(end) as usize..end as usize);
+        into_c(rect.as_ref().map_or_else(|| "null".to_owned(), rect_json))
+    })
+}
+
+/// The place in that text of the character that shows at a point of the view, or -1 where none of it does.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_read_point(session: *mut WtSession, x: f64, y: f64) -> i32 {
+    unsafe { self::session(session) }.and_then(|s| s.read_point(x, y)).map_or(-1, |n| n as i32)
+}
+
 /// Types text in the place of a part of the text that `wt_reading_json` gives now, in its units; without a text it
 /// only takes that part out.
 ///
@@ -3592,6 +3614,12 @@ mod tests {
             wt_type(s, c"s".as_ptr());
             let read = take(wt_reading_json(s));
             assert!(read.starts_with(r#"{"text":"👍🏽 cafés","start":10,"end":10,"#), "{read}");
+            let rect = take(wt_read_rect_json(s, 7, 8));
+            let sides: Vec<f64> =
+                rect.split([':', ',', '}']).filter_map(|side| side.trim().parse().ok()).collect();
+            let [x, y, width, height] = sides[..] else { panic!("{rect}") };
+            assert_eq!(wt_read_point(s, x + width / 2.0, y + height / 2.0), 7);
+            assert_eq!(wt_read_point(s, x + 200.0, y), -1);
             wt_type_over(s, 7, 10, c"".as_ptr());
             assert!(take(wt_reading_json(s)).starts_with(r#"{"text":"👍🏽 ca","start":7,"#));
             wt_session_free(s);

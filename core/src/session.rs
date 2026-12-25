@@ -6167,10 +6167,20 @@ impl<M: Metrics> Session<M> {
     /// Where what is dragged over the text would go into it: the insertion point that a click there gives, as
     /// [`Self::view`] places it. Nothing changes.
     pub fn insertion_at(&self, x: f64, y: f64) -> Option<crate::view::Rect> {
+        let (part, at) = self.position_at(x, y)?;
+        self.caret_at(part, at)
+    }
+
+    /// The place in the text that a click there gives.
+    fn position_at(&self, x: f64, y: f64) -> Option<(Part, Position)> {
         let (part, x, y) = self.text_at(x, y)?;
-        let layout = self.layout_of(part);
-        let (selection, ..) = navigate::click(self.story_of(part), &layout, x, y, 1);
-        let mut caret = crate::view::caret(&layout, selection.active);
+        let (selection, ..) = navigate::click(self.story_of(part), &self.layout_of(part), x, y, 1);
+        Some((part, selection.active))
+    }
+
+    /// Where the insertion point shows, or would show, at a place in the text; none if its view is not the one there.
+    fn caret_at(&self, part: Part, at: Position) -> Option<crate::view::Rect> {
+        let mut caret = crate::view::caret(&self.layout_of(part), at);
         if let Part::Cell(home, p, c) = part {
             let story = self.now(home);
             let table = story.paragraphs[p].table_before.as_deref().expect("a table");

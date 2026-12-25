@@ -368,12 +368,16 @@ char *wt_view_json(WtSession *session);
    each line in the window; a picture or a footnote's reference has its name there, in square brackets.
    "start" and "end" are the selection, in UTF-16 units, and "backward" whether its first end moves.
    "place" is where that is: "Page 2", "Footnote 1", "Table, row 1, column 3"; it is said when it
-   changes. wt_read_at selects a part of the same text. wt_type_over types in the place of a part, for an input
-   method: the accent that is chosen for a letter that is there already, or what dictation takes for another
-   word. Behind that letter it is one step for Undo with it. With an empty text the part only goes, for what is
+   changes. wt_read_at selects a part of the same text. wt_read_rect_json says where a part of it shows,
+   as wt_view_json has its "caret", or as much of it as its first line has, and null if it does not;
+   wt_read_point the place in it of the character at a point of the view, -1 where none of it is. wt_type_over
+   types in the place of a part, for an input method: the accent that is chosen for a letter that is there
+   already, or what dictation takes for another word. Behind that letter it is one step for Undo with it. With an empty text the part only goes, for what is
    being composed instead of it. */
 char *wt_reading_json(WtSession *session);
 void wt_read_at(WtSession *session, uint32_t start, uint32_t end, bool backward);
+char *wt_read_rect_json(WtSession *session, uint32_t start, uint32_t end);
+int32_t wt_read_point(WtSession *session, double x, double y);
 void wt_type_over(WtSession *session, uint32_t start, uint32_t end, const char *text);
 
 /* wt_set_window_height: how tall the window shows the document, in points; wt_set_scroll: how far

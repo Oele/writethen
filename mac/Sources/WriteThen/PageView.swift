@@ -245,15 +245,20 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     override func accessibilityAttributedString(for range: NSRange) -> NSAttributedString? {
         reading.part(range).map { NSAttributedString(string: $0) }
     }
-    /// Where text is on the screen is known of the insertion point and what is selected; of other text, that it
-    /// is in the window.
+    /// What the reader puts its frame round: from the first line of it to its end.
     override func accessibilityFrame(for range: NSRange) -> NSRect {
-        guard let window, let shown = controller?.shown else { return .zero }
-        let selected = reading.selected
-        let here = range.location <= selected.location + selected.length && selected.location <= range.location + range.length
-        let places = here ? (shown.caret.map { [$0] } ?? shown.highlight).map(inView) : []
+        guard let window, let session = controller?.session else { return .zero }
+        let end = NSRange(location: NSMaxRange(range), length: 0)
+        let places = [range, end].compactMap { session.rect(read: $0).map(inView) }
         let place = places.dropFirst().reduce(places.first ?? visibleRect) { $0.union($1) }
         return window.convertToScreen(convert(place, to: nil))
+    }
+    /// The character that the pointer is on, which the reader may follow.
+    override func accessibilityRange(for point: NSPoint) -> NSRange {
+        let nowhere = NSRange(location: NSNotFound, length: 0)
+        guard let window else { return nowhere }
+        let place = onPaper(convert(window.convertPoint(fromScreen: point), from: nil))
+        return controller?.session.character(x: place.x, y: place.y).map { NSRange(location: $0, length: 1) } ?? nowhere
     }
 
     // MARK: The mouse

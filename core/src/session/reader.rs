@@ -10,6 +10,7 @@ use crate::cluster;
 use crate::document::{Position, Story, special};
 use crate::layout::Metrics;
 use crate::navigate::Selection;
+use crate::view::Rect;
 
 /// Outside the main text, which goes by pages, so many lines are read at a time.
 const LINES: usize = 100;
@@ -102,6 +103,45 @@ impl<M: Metrics> Session<M> {
         self.typing = None;
         self.low = false;
         self.show_line();
+    }
+
+    /// Where a part of the text of [`Self::reading`] shows, or as much of it as its first line has.
+    pub fn read_rect(&self, part: Range<usize>) -> Option<Rect> {
+        let places = self.lines_read().places;
+        let find = |n: usize| places.get(places.partition_point(|&(at, _)| at < n)).or(places.last());
+        let (&(_, from), &(_, to)) = (find(part.start)?, find(part.end)?);
+        let start = self.caret_at(self.target, from)?;
+        let end = self.caret_at(self.target, to).filter(|end| end.y == start.y);
+        let width = end.map_or_else(|| self.rest_of_line(self.target, from), |end| end.x - start.x);
+        Some(Rect { width: width.max(0.0), ..start })
+    }
+
+    /// The character that shows at a point of the view, by its place.
+    fn shown_at(&self, x: f64, y: f64) -> Option<(Part, Position)> {
+        let (part, x_in, y_in) = self.text_at(x, y)?;
+        let layout = self.layout_of(part);
+        let (p, line) = layout.line_at(y_in);
+        let line = &layout.paragraphs[p][line];
+        let (offset, _) = line.edges.windows(2).find(|e| (e[0].1..e[1].1).contains(&x_in))?[0];
+        let at = Position::new(p, offset);
+        // Beside the text the nearest line does not count.
+        let there = self.caret_at(part, at)?;
+        (there.y..there.y + there.height).contains(&y).then_some((part, at))
+    }
+
+    /// The place in the text of [`Self::reading`] of the character that shows at a point of the view; none if that
+    /// is not in it.
+    pub fn read_point(&self, x: f64, y: f64) -> Option<usize> {
+        let (_, at) = self.shown_at(x, y).filter(|(part, _)| *part == self.target)?;
+        let places = self.lines_read().places;
+        places.iter().find(|(_, place)| *place == at).map(|&(n, _)| n)
+    }
+
+    /// How wide the text is from a place to the end of its line.
+    fn rest_of_line(&self, part: Part, at: Position) -> f64 {
+        let layout = self.layout_of(part);
+        let line = &layout.paragraphs[at.paragraph][layout.line_of(at)];
+        line.edges.last().map_or(0.0, |&(_, x)| x - layout.x_of(at))
     }
 
     /// The page as it is numbered on paper, or what else is being edited.
@@ -418,6 +458,46 @@ mod tests {
         let end = s.reading().text.len();
         s.type_over(2..end, "x");
         assert!(s.alert.is_some() && s.reading().text.starts_with("one"));
+    }
+
+    /// A screen reader frames what it reads: characters of ten points, from the margin at 72.
+    #[test]
+    fn where_the_text_that_is_read_shows() {
+        let mut s = Session::new(Tens);
+        s.type_text(&format!("One two {}\rthree", "a".repeat(60)));
+        let line = s.read_rect(0..3).expect("the first line");
+        let caret = s.view().caret.expect("an insertion point");
+        assert_eq!((line.x, line.width, line.height), (72.0, 30.0, caret.height));
+        assert_eq!(s.read_rect(4..7).map(|r| (r.x, r.y, r.width)), Some((112.0, line.y, 30.0)));
+        let text = s.reading().text;
+        let (second, last) = (text.find('a').unwrap(), text.find('t').unwrap());
+        assert_eq!((last, text.rfind("three")), (4, Some(text.len() - 5)));
+        // Over more lines the first one counts, and at the end of all there is nothing to show.
+        assert_eq!(s.read_rect(0..second + 5).map(|r| (r.x, r.y, r.width)), Some((72.0, line.y, 80.0)));
+        let end = s.read_rect(text.len()..text.len()).expect("the end");
+        assert_eq!((end.x, end.y, end.width), (caret.x, caret.y, 0.0));
+        // And back from a place.
+        for (n, across) in [(0, 0.0), (0, 9.0), (5, 52.0), (7, 70.0)] {
+            assert_eq!(s.read_point(72.0 + across, line.y + 5.0), Some(n), "{across} points across");
+        }
+        for (x, y) in [(caret.x + 9.0, caret.y + 5.0), (71.0, line.y + 5.0), (80.0, 300.0), (80.0, 10.0)] {
+            assert_eq!(s.read_point(x, y), None, "nothing at {x}, {y}");
+        }
+    }
+
+    /// What is read is one text, a cell's alone.
+    #[test]
+    fn a_place_in_another_text() {
+        let mut s = Session::new(Tens);
+        s.type_text("above\r");
+        let above = s.read_rect(1..2).expect("a letter that shows");
+        let (x, y) = (above.x + above.width / 2.0, above.y + above.height / 2.0);
+        s.key("alt+shift+t").unwrap();
+        s.key("Return").unwrap();
+        s.type_text("cell");
+        let caret = s.view().caret.expect("an insertion point");
+        assert_eq!(s.read_point(caret.x - 9.0, caret.y + 5.0), Some(3));
+        assert_eq!(s.read_point(x, y), None, "that is the main text");
     }
 
     #[test]
