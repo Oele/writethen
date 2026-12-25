@@ -379,8 +379,8 @@ final class MainMenu: NSObject, NSMenuDelegate {
         ])
     }
 
-    /// Superscript or Subscript. Their keys move selected text by a point, the menu by three eighths of
-    /// the font's height (spec/pictures.md).
+    /// Superscript or Subscript. In Classic their keys move selected text by a point, the menu by three eighths of
+    /// the font's height (spec/pictures.md); in Modern the keys do what the menu does.
     private func raising(
         _ title: String, _ key: String, modern: String? = nil, _ kind: Session.StyleItem,
         checked: @escaping (DocumentWindowController) -> Bool

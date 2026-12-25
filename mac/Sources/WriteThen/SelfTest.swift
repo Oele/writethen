@@ -158,6 +158,15 @@ final class SelfTest {
         expect(controller.format.vertical > 0, "and checked in the menu")
         choose("Style", "No Superscript or Subscript", in: controller)
         expect(raised() == 0, "None puts it back")
+        let side = { raised() > 0 ? 1 : raised() < 0 ? -1 : 0 }
+        for wanted in [-1, 0] {
+            choose("Style", "Subscript", in: controller)
+            expect(side() == wanted, "Subscript, and chosen again it puts the text back: \(raised())")
+        }
+        for (key, wanted) in [("alt+l", -1), ("alt+h", 1), ("alt+h", 0)] {
+            controller.act { $0.key(key) }
+            expect(side() == wanted && abs(raised()) != 1, "\(key) does what the menu does: \(raised())")
+        }
 
         let copy = folder.appendingPathComponent("letter.txt")
         var saved = false
