@@ -761,7 +761,7 @@ fn with_header(mut header: Vec<Paragraph>) -> Document {
     let mut doc = Document::from_text("body", false);
     doc.body.paragraphs[0].insert(0, &special::HEADER.to_string(), &CharFormat::default());
     header.last_mut().unwrap().mark = None;
-    doc.headers = vec![Story::header_footer(), Story { paragraphs: header }];
+    doc.headers = vec![Story::header_footer(), Story::new(header)];
     doc.header_pages = vec![Pages::Both; 2];
     doc
 }
@@ -797,7 +797,7 @@ fn notes_and_tables_are_text() {
     let raised = CharFormat { vertical: VerticalPosition::Superscript(4), size: 10, ..CharFormat::default() };
     doc.body.insert(Position::new(0, 3), &special::FOOTNOTE.to_string(), &raised);
     let note = format!("{}The note", special::FOOTNOTE_NUMBER);
-    doc.footnotes = vec![Story { paragraphs: paragraphs(&note) }];
+    doc.footnotes = vec![Story::new(paragraphs(&note))];
     doc.numbering.first_note = 7;
     let back = written_and_read(&doc);
     assert_eq!(words(&back.body), "One7 two\n7The note\nthree");
@@ -855,7 +855,7 @@ fn question_marks_are_told() {
     assert_eq!(words(&written_and_read(&Document::from_text("x\u{304}y", false)).body), "x?y");
     // Those of notes, tables, headers and footers count, and Symbol has signs of its own.
     let mut doc = with_header(paragraphs("→"));
-    doc.footnotes = vec![Story { paragraphs: paragraphs("łł") }];
+    doc.footnotes = vec![Story::new(paragraphs("łł"))];
     doc.body.paragraphs[0].insert(0, &special::FOOTNOTE.to_string(), &CharFormat::default());
     let symbol = CharFormat { font: "Symbol".to_owned(), ..CharFormat::default() };
     doc.body.paragraphs[0].insert(0, "α→", &symbol);
@@ -897,7 +897,7 @@ fn headers_that_are_left_out_are_told() {
                 };
                 let mut paragraphs = paragraphs(text);
                 paragraphs[0].mark = None;
-                stories.push(Story { paragraphs });
+                stories.push(Story::new(paragraphs));
                 pages.push(on);
             }
         }

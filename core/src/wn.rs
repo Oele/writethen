@@ -931,7 +931,7 @@ pub(crate) fn story(
     let (ruler, chars) = (held.ruler.clone().unwrap_or(ruler), held.chars.clone().unwrap_or(chars));
     // A paragraph has only the room that is recorded for it.
     let ruler = ParaFormat { room: Room::default(), ..ruler };
-    let mut story = Story { paragraphs: vec![Paragraph::new("", chars.clone(), ruler)] };
+    let mut story = Story::new(vec![Paragraph::new("", chars.clone(), ruler)]);
     let mut format = chars;
     let mut pos = Position::new(0, 0);
     // A table being read, with the position in its last cell (T1).
@@ -1056,11 +1056,7 @@ pub(crate) fn story(
                                     hold_places(&mut last.story, &mut cell_places);
                                 }
                                 let paragraph = Paragraph::new("", format.clone(), ruler);
-                                t.cells.push(Cell {
-                                    format: cell,
-                                    rect,
-                                    story: Story { paragraphs: vec![paragraph] },
-                                });
+                                t.cells.push(Cell { format: cell, rect, story: Story::new(vec![paragraph]) });
                                 *at = Position::new(0, 0);
                             }
                         }

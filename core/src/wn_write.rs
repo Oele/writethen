@@ -16,6 +16,7 @@ use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind
 use crate::graphic::Graphic;
 use crate::layout::{Frame, Metrics, Widths, lay_out};
 use crate::place::WindowPlace;
+use crate::print::Part;
 use crate::rooms;
 use crate::session::ViewKind;
 use crate::style::{self, StyleSheet};
@@ -74,7 +75,13 @@ pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &WindowPlace) -> V
     let mut main_index = Vec::new();
     // The selection's two ends: the paragraph and the offset in it, and then the block and the offset in
     // that.
-    let story = doc.story(place.part).unwrap_or(&doc.body);
+    // The paragraphs are known by where they are in memory, which copies of a story have in common: so this
+    // one gets a list of its own.
+    let part = if doc.story(place.part).is_some() { place.part } else { Part::Body };
+    let mut own = doc.clone();
+    own.own_story(part);
+    let doc = &own;
+    let story = doc.story(part).unwrap_or(&doc.body);
     let sought = [place.selection.start(), place.selection.end()]
         .map(|at| story.paragraphs.get(at.paragraph).map(|p| (p, at.offset)));
     let mut ends = [None; 2];
@@ -1078,7 +1085,7 @@ mod tests {
     use crate::document::Position;
     use crate::format::{Tab, TabKind};
     use crate::navigate::Selection;
-    use crate::print::{Home, Part};
+    use crate::print::Home;
     use crate::style::Style;
 
     const UNUSED_BIT: u32 = 0x8000_0000;
@@ -1236,6 +1243,26 @@ mod tests {
         }
     }
 
+    /// The cells of a new table and a note that was copied share their paragraphs, and are places of their own.
+    #[test]
+    fn the_place_is_found_among_copies() {
+        let mut doc = Document::from_text("Alpha", false);
+        doc.body.insert(
+            Position::new(0, 1),
+            &special::FOOTNOTE.to_string().repeat(3),
+            &CharFormat::default(),
+        );
+        doc.footnotes = vec![Document::from_text("a note", false).body; 3];
+        let empty = &Story::default().paragraphs[0];
+        let table = crate::table::new_table(3, 2, crate::table::Format(1), 100, empty, &Mono);
+        doc.body.paragraphs[0].table_before = Some(Box::new(table));
+        let cells = (0..6).map(|c| (ViewKind::Document, Part::Cell(Home::Body, 0, c)));
+        for (view, part) in cells.chain((0..3).map(|i| (ViewKind::Footnotes, Part::Footnote(i)))) {
+            let place = WindowPlace { view, part, main_scroll: 0.0, ..WindowPlace::start(&doc.paper) };
+            assert_eq!(crate::wn::place(&write_at(&doc, &Mono, &place)).map(|place| place.part), Some(part));
+        }
+    }
+
     /// A damaged file can say any size (BS1): what a page can hold stays, and what it cannot is 127.
     #[test]
     fn sizes_that_fit_a_page() {
@@ -1285,7 +1312,7 @@ mod tests {
         let mut doc = Document::default();
         let line =
             |i: usize| Paragraph::new(&format!("{i:04}"), CharFormat::default(), ParaFormat::default());
-        doc.body.paragraphs = (0..8000).map(line).collect();
+        doc.body = Story::new((0..8000).map(line).collect());
         // Read back, every paragraph but the last has its mark's format.
         for p in &mut doc.body.paragraphs[..7999] {
             p.mark = Some(CharFormat::default());
@@ -1890,9 +1917,8 @@ mod tests {
         doc.body.insert(Position::new(0, 4), &special::FOOTNOTE.to_string(), &CharFormat::default());
         doc.headers = vec![Story::header_footer()];
         doc.headers[0].paragraphs[2].table_before = table(2);
-        doc.footnotes = vec![Story {
-            paragraphs: vec![Paragraph::new("", CharFormat::default(), ParaFormat::default()); 3],
-        }];
+        let empty = Paragraph::new("", CharFormat::default(), ParaFormat::default());
+        doc.footnotes = vec![Story::new(vec![empty; 3])];
         doc.footnotes[0].paragraphs[1].table_before = table(1);
         assert_eq!(blocks(&doc), [vec![PLAIN], vec![USED | TABLE, PLAIN], vec![USED | TABLE]]);
     }

@@ -79,7 +79,7 @@ fn story(mut paragraphs: Vec<Paragraph>) -> Story {
         p.keep_anew = p.keep && kept && p.break_before == Break::None;
         kept = p.keep;
     }
-    Story { paragraphs }
+    Story::new(paragraphs)
 }
 
 struct Reader<'a> {

@@ -167,7 +167,7 @@ mod tests {
     }
 
     fn story(n: &mut Numbers, most: usize, tables: Option<i32>) -> Story {
-        let mut story = Story { paragraphs: Vec::new() };
+        let mut story = Story::new(Vec::new());
         for i in 0..1 + n.below(most) {
             let mut p = paragraph(n, tables.is_none());
             if n.one_in(9) {

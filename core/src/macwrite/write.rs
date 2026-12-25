@@ -309,7 +309,7 @@ impl Writer<'_> {
         let plain = plain.into_iter().filter(|piece| !piece.0.is_empty());
         let text = Paragraph::from_pieces(plain, end.clone(), p.format.clone());
         window.ruler(self.ruler(&text), false);
-        let story = Story { paragraphs: vec![text] };
+        let story = Story::new(vec![text]);
         let layout = Layout::new(&story, self.metrics, self.doc.paper.width);
         let text = &story.paragraphs[0];
         window.put_icons(&fields, &layout, self.across(Twips(0)));

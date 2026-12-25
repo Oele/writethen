@@ -163,7 +163,7 @@ impl<M: Metrics> Session<M> {
             })
             .collect();
         self.clipboard = Some(Clip {
-            story: Story { paragraphs },
+            story: Story::new(paragraphs),
             attached: Attached::default(),
             cells: false,
             words: false,
@@ -223,7 +223,7 @@ impl<M: Metrics> Session<M> {
                     fit(p, &ruler, &sheet, own);
                     (p.break_before, p.keep, p.keep_anew) = (Break::None, false, false);
                 }
-                t.cells[i].story = Story { paragraphs };
+                t.cells[i].story = Story::new(paragraphs);
                 brought.push((i, attached));
             }
             table::refit(t, m, &[]);
@@ -277,7 +277,7 @@ impl<M: Metrics> Session<M> {
 /// Table an empty last paragraph is none.
 fn grid(mut story: Story) -> Vec<Vec<Vec<Paragraph>>> {
     if let Some(t) = story.lone_table() {
-        let texts = |row: Vec<usize>| row.into_iter().map(|i| t.cells[i].story.paragraphs.clone()).collect();
+        let texts = |row: Vec<usize>| row.into_iter().map(|i| t.cells[i].story.paragraphs.to_vec()).collect();
         return table::rows(t).into_iter().map(texts).collect();
     }
     story.flatten_tables(false);

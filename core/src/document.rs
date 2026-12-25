@@ -993,15 +993,104 @@ pub mod special {
     }
 }
 
+/// A story's paragraphs. Copies share the list, as they share each paragraph, until one of them is changed: so
+/// copying a book takes no longer than copying a letter, and it is known at once whether nothing has changed.
+#[derive(Clone, Default)]
+pub struct Paragraphs(Arc<Vec<Paragraph>>);
+
+impl Paragraphs {
+    /// Whether nothing was changed in either since one was copied from the other.
+    pub(crate) fn is_copy_of(&self, other: &Paragraphs) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    pub fn into_vec(self) -> Vec<Paragraph> {
+        Arc::unwrap_or_clone(self.0)
+    }
+}
+
+impl Deref for Paragraphs {
+    type Target = Vec<Paragraph>;
+
+    fn deref(&self) -> &Vec<Paragraph> {
+        &self.0
+    }
+}
+
+impl DerefMut for Paragraphs {
+    fn deref_mut(&mut self) -> &mut Vec<Paragraph> {
+        Arc::make_mut(&mut self.0)
+    }
+}
+
+impl From<Vec<Paragraph>> for Paragraphs {
+    fn from(list: Vec<Paragraph>) -> Paragraphs {
+        Paragraphs(Arc::new(list))
+    }
+}
+
+impl IntoIterator for Paragraphs {
+    type Item = Paragraph;
+    type IntoIter = std::vec::IntoIter<Paragraph>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.into_vec().into_iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a Paragraphs {
+    type Item = &'a Paragraph;
+    type IntoIter = std::slice::Iter<'a, Paragraph>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a mut Paragraphs {
+    type Item = &'a mut Paragraph;
+    type IntoIter = std::slice::IterMut<'a, Paragraph>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.deref_mut().iter_mut()
+    }
+}
+
+impl PartialEq for Paragraphs {
+    fn eq(&self, other: &Paragraphs) -> bool {
+        self.is_copy_of(other) || *self.0 == *other.0
+    }
+}
+
+impl Eq for Paragraphs {}
+
+impl std::hash::Hash for Paragraphs {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+    }
+}
+
+impl std::fmt::Debug for Paragraphs {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
 /// A run of paragraphs that flows on its own: the main text, a header, a footer, a footnote.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Story {
-    pub paragraphs: Vec<Paragraph>,
+    pub paragraphs: Paragraphs,
+}
+
+impl Story {
+    pub fn new(paragraphs: Vec<Paragraph>) -> Story {
+        Story { paragraphs: paragraphs.into() }
+    }
 }
 
 impl Default for Story {
     fn default() -> Self {
-        Story { paragraphs: vec![Paragraph::new("", CharFormat::default(), ParaFormat::default())] }
+        Story::new(vec![Paragraph::new("", CharFormat::default(), ParaFormat::default())])
     }
 }
 
@@ -1010,7 +1099,7 @@ impl Story {
     /// F3).
     pub fn header_footer() -> Story {
         let format = ParaFormat { alignment: crate::format::Alignment::Center, ..ParaFormat::default() };
-        let mut story = Story { paragraphs: vec![Paragraph::new("", CharFormat::default(), format)] };
+        let mut story = Story::new(vec![Paragraph::new("", CharFormat::default(), format)]);
         story.insert(Position::new(0, 0), "\r\r\r", &CharFormat::default());
         story
     }
@@ -1106,7 +1195,7 @@ impl Story {
         }
         let last = flat.len().saturating_sub(1);
         flat[..last].iter_mut().for_each(Paragraph::end_with_mark);
-        self.paragraphs = flat;
+        self.paragraphs = flat.into();
     }
 
     /// For text that goes from one story to another: a paragraph that names no style has the
@@ -1645,6 +1734,22 @@ impl Document {
         }
     }
 
+    /// The same to change it, with a list of paragraphs that no other story shares.
+    pub(crate) fn own_story(&mut self, part: Part) -> Option<&mut Story> {
+        let story = match part {
+            Part::Body => &mut self.body,
+            Part::Header(i) => self.headers.get_mut(i)?,
+            Part::Footer(i) => self.footers.get_mut(i)?,
+            Part::Footnote(i) => self.footnotes.get_mut(i)?,
+            Part::Cell(home, p, c) => {
+                let paragraph = self.own_story(home.into())?.paragraphs.get_mut(p)?;
+                &mut paragraph.table_before.as_deref_mut()?.cells.get_mut(c)?.story
+            }
+        };
+        story.paragraphs = story.paragraphs.to_vec().into();
+        Some(story)
+    }
+
     /// The headers and footers in the order a file has them: the two every document has, then the ones
     /// markers bring in.
     pub fn bands(&self) -> Vec<Part> {
@@ -1772,7 +1877,7 @@ mod tests {
     #[test]
     fn copies_share_until_one_is_changed() {
         let paragraph = Paragraph::new("Alpha", CharFormat::default(), ParaFormat::default());
-        let mut story = Story { paragraphs: vec![paragraph; 3] };
+        let mut story = Story::new(vec![paragraph; 3]);
         let before = story.clone();
         assert!(!story.paragraphs[1].has(special::PAGE_NUMBER));
         assert_eq!(story.paragraphs[1].marks(), Marks::default());

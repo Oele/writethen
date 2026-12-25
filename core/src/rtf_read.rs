@@ -2102,7 +2102,7 @@ fn story_of(mut paragraphs: Vec<Paragraph>) -> Story {
         Some(last) => last.mark = None,
         None => return Story::default(),
     }
-    Story { paragraphs }
+    Story::new(paragraphs)
 }
 
 /// The characters after `\plain`: 12 points in the default font.

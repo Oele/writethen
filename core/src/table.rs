@@ -48,13 +48,13 @@ pub fn new_table(
 ) -> Table {
     let (columns, rows) = (columns.max(1), rows.max(1));
     let w = column_width(width, columns);
-    let story = Story { paragraphs: vec![empty.clone()] };
+    let story = Story::new(vec![empty.clone()]);
     // Text in a black cell is white (T1 f6, f8, T2 heading).
     let white = {
         let mut paragraph = empty.clone();
         let format = CharFormat { color: Rgb::WHITE, ..empty.format_at(0).clone() };
         paragraph.set_empty_format(&format);
-        Story { paragraphs: vec![paragraph] }
+        Story::new(vec![paragraph])
     };
     let story_on = |fill: Rgb| if fill == Rgb::BLACK { white.clone() } else { story.clone() };
     let line = Layout::new(&story, metrics, Twips::points(w) - Twips::points(2 * INSET as i32)).height();
@@ -149,7 +149,7 @@ pub fn fill(table: &mut Table, columns: usize, rows: Vec<Vec<Paragraph>>, empty:
         let last = paragraphs.len().saturating_sub(1);
         paragraphs[..last].iter_mut().for_each(Paragraph::end_with_mark);
         if !paragraphs.is_empty() {
-            cell.story = Story { paragraphs };
+            cell.story = Story::new(paragraphs);
         }
     }
 }
@@ -487,7 +487,7 @@ pub fn choose_columns(table: &mut Table) {
 fn emptied(c: &Cell) -> Cell {
     let first = &c.story.paragraphs[0];
     let empty = Paragraph::new("", first.runs()[0].format.clone(), first.format.clone());
-    Cell { format: c.format.clone(), rect: c.rect, story: Story { paragraphs: vec![empty] } }
+    Cell { format: c.format.clone(), rect: c.rect, story: Story::new(vec![empty]) }
 }
 
 /// Orders the cells row by row, left to right, as WriteNow saves them.
@@ -991,7 +991,7 @@ mod tests {
     #[test]
     fn a_table_ends_where_its_numbers_do() {
         let mut t = new_table(2, 2, Format(1), 468, &empty(), &Fixed);
-        t.cells[0].story.paragraphs = vec![empty(); 3000];
+        t.cells[0].story.paragraphs = vec![empty(); 3000].into();
         refit(&mut t, &Fixed, &[]);
         assert_eq!(t.height(), f64::from(i16::MAX));
         assert!(t.cells.iter().all(|c| 0 <= c.rect.top && c.rect.top < c.rect.bottom), "{:?}", t.rect);

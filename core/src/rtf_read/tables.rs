@@ -158,7 +158,14 @@ fn line_of(row: Row, origin: i32, width: i32, first: bool, last: bool) -> Line {
             paragraphs.push(empty(pieces.last()));
         }
         let format = CellFormat { fill: fill(&cell), borders, ..CellFormat::default() };
-        pieces.push(Piece { left, right, goes_down: cell.goes_down, spans: false, format, paragraphs });
+        pieces.push(Piece {
+            left,
+            right,
+            goes_down: cell.goes_down,
+            spans: false,
+            format,
+            paragraphs: paragraphs.into_vec(),
+        });
         left = right;
     }
     Line { height, pieces }
@@ -166,7 +173,11 @@ fn line_of(row: Row, origin: i32, width: i32, first: bool, last: bool) -> Line {
 
 /// The paragraphs of a cell that is joined to another, unless it is empty.
 fn worthy(story: Story) -> Vec<Paragraph> {
-    if story.paragraphs.iter().all(|p| p.text().is_empty()) { Vec::new() } else { story.paragraphs }
+    if story.paragraphs.iter().all(|p| p.text().is_empty()) {
+        Vec::new()
+    } else {
+        story.paragraphs.into_vec()
+    }
 }
 
 /// An empty paragraph for a cell that has none.
@@ -252,7 +263,7 @@ fn cell(piece: Piece, top: i32, height: i32) -> Cell {
         bottom: (top + height + 1) as i16,
         right: (right + 1) as i16,
     };
-    Cell { format, rect, story: Story { paragraphs } }
+    Cell { format, rect, story: Story::new(paragraphs) }
 }
 
 /// All paragraphs of a story but the last have a mark.
@@ -303,7 +314,7 @@ fn table(lines: &[Line], window: i32, metrics: &dyn Metrics) -> Option<Table> {
             cells[i].rect.bottom = (top + line.height + 1) as i16;
             cells[i].format.borders[2] = piece.format.borders[2];
             let all = &mut cells[i].story.paragraphs;
-            all.extend(worthy(Story { paragraphs: piece.paragraphs.clone() }));
+            all.extend(worthy(Story::new(piece.paragraphs.clone())));
             end_story(all);
         }
         above = here;

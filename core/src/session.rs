@@ -1466,7 +1466,7 @@ impl<M: Metrics> Session<M> {
                 paragraphs.append(&mut part);
             }
             let (own, source) = (self.own_style(), clipboard::Source::Here);
-            let story = Story { paragraphs };
+            let story = Story::new(paragraphs);
             return Clip { story, attached: Attached::default(), cells: false, words: false, own, source };
         }
         let (start, end) = (self.selection.start(), self.selection.end());
@@ -1487,7 +1487,7 @@ impl<M: Metrics> Session<M> {
         }
         let attached = self.attached(start, end);
         let (words, source) = (self.takes_words(), clipboard::Source::Here);
-        Clip { story: Story { paragraphs }, attached, cells: false, words, own: self.own_style(), source }
+        Clip { story: Story::new(paragraphs), attached, cells: false, words, own: self.own_style(), source }
     }
 
     /// Whether the selection takes a paragraph's mark along (see `marked`). The main text's last
@@ -1522,7 +1522,7 @@ impl<M: Metrics> Session<M> {
         let body = self.rest.styles.get(style::BODY).and_then(|s| s.para.clone()).unwrap_or_default();
         after.table_before =
             Some(Box::new(crate::table::chosen_cells(table, ParaFormat { style: 0, ..body })?));
-        let (story, source) = (Story { paragraphs: vec![empty, after] }, clipboard::Source::Here);
+        let (story, source) = (Story::new(vec![empty, after]), clipboard::Source::Here);
         Some(Clip { story, attached, cells: true, words: false, own: style::BODY, source })
     }
 
@@ -1843,7 +1843,7 @@ impl<M: Metrics> Session<M> {
                 p.break_before = Break::None;
             }
         }
-        at = self.put_in(at, parts, only_text);
+        at = self.put_in(at, parts.into_vec(), only_text);
         let after = self.story.paragraphs[at.paragraph].text()[at.offset..].chars().next();
         if clip.words && after.is_some_and(char::is_alphanumeric) {
             at = self.story.insert(at, " ", &format);
@@ -5504,7 +5504,7 @@ impl<M: Metrics> Session<M> {
                 p.keep = keep;
             }
         }
-        let end = self.put_in(at, parts, matches!(self.target, Part::Cell(..)));
+        let end = self.put_in(at, parts.into_vec(), matches!(self.target, Part::Cell(..)));
         self.caret(end);
         self.finish();
     }

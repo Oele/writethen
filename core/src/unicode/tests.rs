@@ -78,7 +78,7 @@ impl Numbers {
             }
             p
         };
-        Story { paragraphs: (0..paragraphs).map(|_| paragraph(self)).collect() }
+        Story::new((0..paragraphs).map(|_| paragraph(self)).collect())
     }
 
     fn document(&mut self) -> Document {

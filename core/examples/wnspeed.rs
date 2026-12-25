@@ -139,7 +139,7 @@ fn book(pages: usize) -> Document {
                 plain.clone(),
                 ParaFormat { style: style::HEADER, ..ParaFormat::default() },
             );
-            headers.push(Story { paragraphs: vec![header] });
+            headers.push(Story::new(vec![header]));
         } else if page % 2 == 0 {
             paragraphs.push(of_style(CHAPTER + 1, &n.words(4)));
         }
@@ -160,7 +160,7 @@ fn book(pages: usize) -> Document {
                 let format = ParaFormat { style: style::FOOTNOTE, ..ParaFormat::default() };
                 let mut note = Paragraph::new(&n.words(20), small.clone(), format);
                 note.insert(0, &special::FOOTNOTE_NUMBER.to_string(), &number);
-                footnotes.push(Story { paragraphs: vec![note] });
+                footnotes.push(Story::new(vec![note]));
             }
             if k == 3 && page % 10 == 3 {
                 let mut made = table::new_table(3, 5, Format(1), 468, &empty, &Rough);
@@ -179,7 +179,7 @@ fn book(pages: usize) -> Document {
             paragraphs.push(p);
         }
     }
-    doc.body.paragraphs = paragraphs;
+    doc.body.paragraphs = paragraphs.into();
     (doc.headers, doc.footnotes) = (headers, footnotes);
     doc
 }
