@@ -268,6 +268,11 @@ export async function loadCore(url, stopped) {
     static said(text, context) {
       return withString(text, (t) => withString(context, (c) => take(wasm.wt_say(t, c))));
     }
+    /** What was typed in a field for a number, or null if it is none (numbers.js). */
+    static typed(text) {
+      const n = withString(text, (p) => wasm.wt_typed_number(p));
+      return Number.isNaN(n) ? null : n;
+    }
     /** Those there are, as {code, name}. */
     static languages() {
       return JSON.parse(take(wasm.wt_languages_json()));

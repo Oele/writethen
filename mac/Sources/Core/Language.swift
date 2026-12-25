@@ -35,9 +35,10 @@ extension Double {
     /// A number as it is shown: 2.5, or 2,5.
     public var said: String { String(format: "%g", self).numberSaid }
 
-    /// What was typed: a point and a comma mean the same.
+    /// What was typed in a field: a point and a comma mean the same.
     public init?(typed text: String) {
-        self.init(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "."))
+        self = wt_typed_number(text)
+        if isNaN { return nil }
     }
 }
 

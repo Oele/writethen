@@ -18,6 +18,7 @@ pub mod mac_roman;
 pub mod macwrite;
 pub mod merge;
 pub mod navigate;
+pub mod numbers;
 pub mod paginate;
 pub mod pict;
 pub mod place;

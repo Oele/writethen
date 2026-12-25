@@ -125,10 +125,7 @@ enum Dialogs {
     /// A whole number in a field, with what it is before it.
     private static func field(_ label: String, _ value: Int, _ range: ClosedRange<Int>) -> (row: NSView, field: NSTextField) {
         let field = Look.field()
-        let format = NumberFormatter()
-        format.allowsFloats = false
-        (format.minimum, format.maximum) = (range.lowerBound as NSNumber, range.upperBound as NSNumber)
-        field.formatter = format
+        field.formatter = Numbers(Double(range.lowerBound)...Double(range.upperBound), decimals: 0)
         field.integerValue = value
         field.alignment = .right
         field.widthAnchor.constraint(equalToConstant: 60).isActive = true
@@ -403,11 +400,18 @@ enum Dialogs {
         return box
     }
 
-    /// Numbers in the language's form. A point that is typed is its comma too.
-    private final class Decimals: NumberFormatter, @unchecked Sendable {
-        override init() {
+    /// The number of a field, in the language's form. A comma and a point that are typed are both the decimal sign, and
+    /// what is no number, or not within `range`, is refused.
+    fileprivate final class Numbers: NumberFormatter, @unchecked Sendable {
+        private let range: ClosedRange<Double>
+
+        init(_ range: ClosedRange<Double>, decimals: Int = 2) {
+            self.range = range
             super.init()
             locale = Language.locale
+            numberStyle = .decimal
+            usesGroupingSeparator = false
+            (minimumFractionDigits, maximumFractionDigits) = (0, decimals)
         }
 
         required init?(coder: NSCoder) { fatalError("made in code") }
@@ -416,8 +420,12 @@ enum Dialogs {
             _ value: AutoreleasingUnsafeMutablePointer<AnyObject?>?, for text: String,
             errorDescription: AutoreleasingUnsafeMutablePointer<NSString?>?
         ) -> Bool {
-            let own = decimalSeparator == "," ? text.replacingOccurrences(of: ".", with: ",") : text
-            return super.getObjectValue(value, for: own, errorDescription: errorDescription)
+            guard !text.isEmpty else { return super.getObjectValue(value, for: text, errorDescription: errorDescription) }
+            guard let number = Double(typed: text), range.contains(number),
+                maximumFractionDigits > 0 || number == number.rounded()
+            else { return false }
+            value?.pointee = number as NSNumber
+            return true
         }
     }
 
@@ -429,18 +437,14 @@ enum Dialogs {
 
         init(_ points: Double, _ unit: Double) {
             (before, self.unit) = (points, unit)
-            let format = Decimals()
-            (format.minimumFractionDigits, format.maximumFractionDigits) = (0, 2)
-            (format.minimum, format.maximum) = (0, 50)
-            format.numberStyle = .decimal
-            field.formatter = format
+            field.formatter = Numbers(0...50)
             field.doubleValue = points / unit
             field.alignment = .right
             field.widthAnchor.constraint(equalToConstant: 60).isActive = true
             shown = field.stringValue
         }
 
-        var points: Double { field.stringValue == shown ? before : (field.doubleValue * unit).rounded() }
+        var points: Double { field.stringValue == shown ? before : ((Double(typed: field.stringValue) ?? 0) * unit).rounded() }
     }
 
     /// Format ▸ Space Between Paragraphs…: what the selected paragraphs have in common. What differs between them is
@@ -450,12 +454,7 @@ enum Dialogs {
         let now = controller.session.paragraphSpace
         let field = { (points: Double?) -> NSTextField in
             let field = Look.field()
-            let format = Decimals()
-            format.numberStyle = .decimal
-            (format.minimumFractionDigits, format.maximumFractionDigits) = (0, 2)
-            (format.minimum, format.maximum) = (0, 1584)
-            format.usesGroupingSeparator = false
-            field.formatter = format
+            field.formatter = Numbers(0...1584)
             if let points { field.doubleValue = points }
             field.alignment = .right
             field.widthAnchor.constraint(equalToConstant: 60).isActive = true
@@ -468,7 +467,7 @@ enum Dialogs {
         Sheet("Space Between Paragraphs", on: window, rows).run(focus: above) {
             guard $0 == 1 else { return }
             let new = { (field: NSTextField, before: Double?) -> Double? in
-                field.stringValue.isEmpty || field.doubleValue == before ? nil : field.doubleValue
+                Double(typed: field.stringValue).flatMap { $0 == before ? nil : $0 }
             }
             let same = none.state == .mixed || (none.state == .on) == now.none
             let space = ParagraphSpace(
@@ -904,9 +903,7 @@ final class MergeRange: NSStackView, NSTextFieldDelegate {
         super.init(frame: .zero)
         for button in [all, some] { (button.target, button.action) = (self, #selector(press)) }
         all.state = .on
-        let format = NumberFormatter()
-        format.allowsFloats = false
-        (format.minimum, format.maximum) = (1, 65535)
+        let format = Dialogs.Numbers(1...65535, decimals: 0)
         for (field, name) in [(from, "From"), (to, "To")] {
             field.formatter = format
             field.delegate = self

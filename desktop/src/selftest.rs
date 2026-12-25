@@ -901,7 +901,14 @@ impl Test {
         let field = "document.querySelector('#dialog[open] input:focus')?.value ?? null";
         self.page(window, "a field for the space above has the keyboard", field, json!("0")).await;
         self.press(&["Tab"]).await;
-        self.write("8").await;
+        self.write("1.000,5").await;
+        self.press(&["Return"]).await;
+        let refused = "(({ value, validationMessage }) => [value, validationMessage])(document.querySelector('#dialog[open] input:focus'))";
+        let wanted = json!(["1.000,5", "Type a number from 0 to 1584."]);
+        self.page(window, "what is no number is refused, and stays", refused, wanted).await;
+        self.picture("number-refused").await;
+        self.press(&["ctrl+a"]).await;
+        self.write("8,0").await;
         self.picture("paragraph-space").await;
         self.press(&["Return"]).await;
         let tops = "(({ lines }) => lines.map((line) => line.top - lines[0].top))(writethen.view)";
@@ -1253,6 +1260,16 @@ impl Test {
         self.picture("dutch-look").await;
         self.press(&["Escape"]).await;
         self.page(&third, "it closes", "document.getElementById('dialog').open", json!(false)).await;
+        // A comma is the decimal sign whatever the computer's language is.
+        self.menu(&third, "Bestand", "Pagina-instelling…").await;
+        let left = "[...document.querySelectorAll('#dialog label')].find((l) => l.textContent.startsWith('Inbindmarge')).querySelector('input')";
+        self.click(&third, "the binding margin", left).await;
+        self.press(&["ctrl+a"]).await;
+        self.write("2,5").await;
+        self.picture("dutch-page-setup").await;
+        self.press(&["Return"]).await;
+        let margin = "(({ session }) => (session.pageSetup().bindingLeft / session.json('format_json').ruler.number).toFixed(1))(writethen)";
+        self.page(&third, "2,5 is two and a half", margin, json!("2.5")).await;
         // What the program asks itself when a page is gone.
         self.end_page(&third);
         self.decide(true, "Wat er is veranderd sinds het document is opgeslagen, gaat dan verloren.").await;

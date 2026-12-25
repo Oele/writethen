@@ -1,6 +1,7 @@
 // The ruler: a scale with the margins' markers and the tabs, and the buttons for alignment,
 // tabs and line spacing. Positions are points from the ruler's 0 (wt_format_json).
 
+import { numberField } from "./numbers.js";
 import { dress, element, say } from "./words.js";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -64,7 +65,7 @@ export function buildRuler(place, act) {
     b.addEventListener("pointerdown", (e) => drag(e, (at, m) => at !== null && act((s) => s.call("ruler_tab", -1, at, k, held(m))), path));
   });
   gap();
-  const spacing = element("input", { type: "number", min: 1, max: 127, ariaLabel: "Line spacing in points",
+  const spacing = numberField(null, 1, 127, { decimals: true, ariaLabel: "Line spacing in points",
     title: "Line spacing: how many points high a line is, from 1 to 127" });
   const kind = element("select", { ariaLabel: "Kind of line spacing",
     title: "Fixed spacing stays as it is; flexible spacing grows with larger type" },
@@ -92,7 +93,16 @@ export function buildRuler(place, act) {
     });
     for (const end of ["pointerup", "pointercancel"]) b.addEventListener(end, () => clearTimeout(next));
   }
-  spacing.addEventListener("change", () => act((s) => s.call("ruler_spacing", +spacing.value || 16, 0)));
+  // What is no number is refused: Return says so, and who goes elsewhere finds the spacing as it is.
+  spacing.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || spacing.number !== null) return;
+    e.preventDefault();
+    spacing.reportValidity();
+  });
+  spacing.addEventListener("change", () => {
+    if (spacing.number === null) spacing.number = shown.spacing;
+    else act((s) => s.call("ruler_spacing", spacing.number, 0));
+  });
   // A pop-up's change does not tell which keys are held.
   let keys = {};
   for (const kindOf of ["pointerdown", "pointerup", "keydown", "keyup"]) kind.addEventListener(kindOf, (e) => (keys = e));
@@ -183,7 +193,7 @@ export function buildRuler(place, act) {
     shown = format.ruler;
     zoom = size;
     left = paper.left - scale.getBoundingClientRect().left;
-    if (document.activeElement !== spacing) spacing.value = shown.spacing;
+    if (document.activeElement !== spacing) spacing.number = shown.spacing;
     kind.value = shown.fixed ? "1" : "0";
     // Most keys change nothing here, and what has the keyboard keeps it.
     const now = JSON.stringify([say("Left margin"), shown, left, zoom, paper.right, place.clientWidth, place.offsetHeight]);

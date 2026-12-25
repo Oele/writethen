@@ -339,6 +339,10 @@
     "Keep changes by hand when a style is edited": "Eigen wijzigingen houden als een stijl verandert",
     "Actual fonts in the Font menu": "Lettertypen in het menu tonen zoals ze zijn"
   },
+  "Numbers in fields": {
+    "Type a whole number from {1} to {2}.": "Vul een heel getal in, van {1} tot en met {2}.",
+    "Type a number from {1} to {2}.": "Vul een getal in, van {1} tot en met {2}."
+  },
   "Page Setup": {
     "Page Setup": "Pagina-instelling",
     "Paper": "Papier",

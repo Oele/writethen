@@ -95,6 +95,10 @@ dialog::backdrop { background: #0002; }
 dialog p { margin: 0 0 1rem; }
 dialog label { display: flex; align-items: center; gap: .6rem; margin: .5rem 0; }
 dialog input, dialog select { font: inherit; padding: .25rem .4rem; }
+dialog input.number { width: 5rem; border: 1px solid var(--edge); border-radius: 4px; background: #fff; }
+/* One more or less with the mouse (numbers.js). */
+html:not([data-appearance=classic]) :is(dialog, #ruler) input.number:enabled:is(:hover, :focus) {
+  background: #fff url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='14'><path d='M1 5l3-3.5L7 5zM1 9l3 3.5L7 9z' fill='%23666'/></svg>") right 4px center no-repeat; }
 dialog .heading { font-weight: 600; }
 dialog .sample { display: grid; grid-template-columns: auto 1fr; align-items: start; }
 .sample div { grid-column: 2; max-height: 9rem; overflow: hidden; padding: .5rem .7rem; border: 1px solid var(--line); overflow-wrap: anywhere; }
@@ -175,7 +179,6 @@ dialog:has(.setup) { width: 40rem; max-width: 95vw; }
 .setup { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .8rem; }
 .setup fieldset { margin: 0; padding: .3rem .8rem; border: 1px solid var(--line); border-radius: 6px; }
 .setup label > span { flex: 1; }
-.setup input[type=number] { width: 5rem; }
 #style-bar { display: flex; gap: .5rem; padding: .25rem .6rem; background: var(--bar); border-top: 1px solid var(--line); }
 #style-bar select { font: inherit; font-size: .85rem; width: 14rem; min-width: 0; padding: .1rem .3rem; }
 #style-bar[hidden], #find[hidden], #spelling[hidden], #merge[hidden], #preview[hidden], #styles[hidden], #clipboard[hidden] { display: none; }

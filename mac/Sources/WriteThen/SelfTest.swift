@@ -2023,7 +2023,7 @@ final class SelfTest {
         }
         let tops = { controller.shown.lines.map { $0.top - controller.shown.lines[0].top } }
         type("One\rTwo\rThree", in: controller)
-        expect(ask(["6.5"], "space-1-sheet") == ["0", "0", "off"], "none at first")
+        expect(ask(["6,5"], "space-1-sheet") == ["0", "0", "off"], "none at first")
         expect(tops() == [0, 16, 39], "seven points above the last: \(tops())")
         expect(controller.session.undoItem == "Undo Ruler Change", "Undo has its name: \(controller.session.undoItem)")
         controller.act { $0.key("alt+a") }
@@ -2039,6 +2039,7 @@ final class SelfTest {
         _ = ask([], "space-4-sheet")
         expect(controller.session.undoItem == step, "nothing changed is no step: \(controller.session.undoItem)")
         _ = ask([nil, "2000"], "space-4-sheet", stays: true)
+        _ = ask([nil, "1.234,5"], "space-4-sheet", stays: true)
         expect(window.attachedSheet == nil && tops() == [0, 26, 52], "and Cancel leaves all as it is: \(tops())")
 
         controller.act { $0.newParagraphStyle() }

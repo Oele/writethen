@@ -14,7 +14,7 @@ final class LanguageTests: XCTestCase {
         XCTAssertEqual(["Cut", "Undo Typing", "Dotted"].map(\.said), ["Knip", "Herstel typen", "Gestippeld"])
         XCTAssertEqual([2.5, 16, -0.25].map(\.said), ["2,5", "16", "-0,25"])
         XCTAssertEqual(["2.5", "2,5", " 3 "].map { Double(typed: $0) }, [2.5, 2.5, 3])
-        XCTAssertNil(Double(typed: "2,5,1"))
+        XCTAssertEqual(["2,5,1", "1.234,5", "two", ""].map { Double(typed: $0) }, [nil, nil, nil, nil])
         XCTAssertEqual(["12.5", "«", ""].map(\.said), ["12.5", "«", ""])
         XCTAssertEqual("Nothing of the kind".said, "Nothing of the kind")
         Language.use("xx")

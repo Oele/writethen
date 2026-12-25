@@ -184,6 +184,15 @@ pub unsafe extern "C" fn wt_region_has_centimetres(region: *const c_char) -> boo
     unsafe { self::region(region) }.centimetres
 }
 
+/// What was typed in a field for a number, with a comma or a full stop as its decimal sign; NaN if it is no number.
+///
+/// # Safety
+/// `text` must be a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_typed_number(text: *const c_char) -> f64 {
+    writethen_core::numbers::typed(&unsafe { CStr::from_ptr(text) }.to_string_lossy()).unwrap_or(f64::NAN)
+}
+
 unsafe fn region(code: *const c_char) -> Region {
     if code.is_null() {
         return Region::US;
@@ -3849,6 +3858,8 @@ mod tests {
             wt_session_free(default);
             assert!(wt_region_has_centimetres(c"CA".as_ptr()));
             assert!(!wt_region_has_centimetres(c"US".as_ptr()));
+            assert_eq!(wt_typed_number(c"2,5".as_ptr()), 2.5);
+            assert!(wt_typed_number(c"1.234,5".as_ptr()).is_nan());
         }
     }
 

@@ -33,6 +33,9 @@ export function say(text, context = "") {
 /** A number of the core's, which has a decimal point. */
 export const number = (text) => say(String(text).replace(".", say(".", "decimals")));
 
+/** The number that somebody typed, with a comma or a point, or null if it is none. */
+export const typed = (text) => core.typed(text);
+
 /** Gives an element texts, some of TEXTS, with the `context` for those that need one: now, and again when
     another language is chosen. */
 export function dress(e, { context, ...texts }) {

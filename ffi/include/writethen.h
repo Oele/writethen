@@ -48,6 +48,10 @@ void wt_set_language(const char *code, bool mac);
 char *wt_languages_json(void);
 char *wt_say(const char *text, const char *context);
 
+/* What was typed in a field for a number, NaN if that is something else: a comma is the decimal sign as a full
+   stop is, whatever the language, so that "2,5" is never 25. */
+double wt_typed_number(const char *text);
+
 typedef struct WtSession WtSession;
 
 WtSession *wt_session_new(WtMetrics metrics);

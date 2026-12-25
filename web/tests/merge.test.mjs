@@ -54,7 +54,7 @@ pageTest("Merge… makes a letter for each record of the range", async (tab) => 
   await tab.fill("«DATA people.txt»Dear «Name» of «city»");
   await tab.menu("File", "Merge…");
   await tab.asked("Range of records to merge:");
-  const [from] = await tab.dialog.locator("input[type=number]").all();
+  const [from] = await tab.dialog.getByRole("spinbutton").all();
   await from.fill("2");
   assert.equal(await tab.dialog.locator("input[type=radio]").nth(1).isChecked(), true, "typing chooses the range");
   await tab.answer("New Document");

@@ -133,7 +133,7 @@ html[data-appearance=classic] {
   dialog .buttons { gap: 1rem; margin: 1.2rem 5px 5px; }
   dialog hr { width: 100%; border: 0; border-top: 1px dotted; }
   dialog .heading { font-weight: inherit; }
-  dialog input[type=number] { min-width: 4rem; }
+  dialog input.number { width: 4rem; }
   .about h2 { font: inherit; }
   .about img { width: 64px; content: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' width='64' height='64' shape-rendering='crispEdges'><path d='M.5.5h31v31H.5zM0 8.5h32M4.5 1v5M8.5 1v3M12.5 1v5M16.5 1v3M20.5 1v5M24.5 1v3M28.5 1v5' fill='none' stroke='%23000'/><path d='M6 13h7v2h-2l2 8 2-7h2l2 7 2-8h-2v-2h7v2h-2l-3 12h-3l-2-7-2 7h-3L8 15H6z'/></svg>"); }
   dialog:has(.setup) { width: 46rem; }

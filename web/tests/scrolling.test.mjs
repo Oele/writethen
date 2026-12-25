@@ -77,7 +77,7 @@ pageTest("a long document: the page has the lines in the window, and all of it i
 
 pageTest("Go to Page…", async (tab) => {
   await tab.press("⇧⌘b", "⇧⌘b", "⇧⌘g");
-  await tab.dialog.locator("input[type=number]").fill("2");
+  await tab.dialog.getByRole("spinbutton").fill("2");
   await tab.answer("OK");
   await becomes("the second page's top", () => tab.scrolled(), PAGE);
   assert.equal(await tab.asks(), null);

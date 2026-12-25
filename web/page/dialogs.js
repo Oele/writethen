@@ -3,6 +3,7 @@
 import { host } from "./host.js";
 import { languagePopUp } from "./lists.js";
 import { LOOKS } from "./looks.js";
+import { numberField } from "./numbers.js";
 import { chosenLanguage, date, dress, element, languages, number as shownNumber, say } from "./words.js";
 import { VERSION } from "./version.js"; // Written by build.sh.
 
@@ -89,7 +90,6 @@ const field = (label, input) => {
 const fields = (...rows) => element("div", { className: "fields" }, ...rows);
 /** What a dialog is, above what does not say so itself. */
 const title = (textContent) => element("p", { className: "heading", textContent });
-const number = (value, min, max) => element("input", { type: "number", value, min, max, required: true });
 const option = (name, label, checked) =>
   element("label", {}, element("input", { type: "radio", name, checked }), element("span", { textContent: label }));
 
@@ -154,7 +154,7 @@ export async function aboutDialog() {
 /** Merge…: the records, as numbers from 1 or -1 where none is given, and whether the letters go to
     the printer. */
 export async function mergeDialog() {
-  const [from, to] = [1, 2].map(() => Object.assign(number("", 1, 65535), { required: false }));
+  const [from, to] = [1, 2].map(() => numberField(null, 1, 65535, { optional: true }));
   const [all, some] = [option("records", "All", true), option("records", "From", false)];
   from.oninput = to.oninput = () => (some.querySelector("input").checked = true);
   some.append(from, element("span", { textContent: "To" }), to);
@@ -163,7 +163,7 @@ export async function mergeDialog() {
     element("p", { textContent: "Send merged documents to:" }),
   ], ["Cancel", "New Document", "Printer"]);
   if (answer === "Cancel") return null;
-  const given = (input) => (some.querySelector("input").checked && input.value ? +input.value : -1);
+  const given = (input) => ((some.querySelector("input").checked && input.number) || -1);
   return { from: given(from), to: given(to), printer: answer === "Printer" };
 }
 
@@ -231,7 +231,7 @@ export async function tableDialog(text = false) {
     };
     formats.append(button);
   }
-  const [columns, rows] = [number(5, 1, 40), number(3, 1, 60)];
+  const [columns, rows] = [numberField(5, 1, 40), numberField(3, 1, 60)];
   columns.autofocus = true; // It has the keyboard, and not the formats before it (spec/tables.md).
   const size = text ? [] : [fields(field("Columns", columns), field("Rows", rows))];
   const name = text ? "Text to Table" : "Insert Table";
@@ -244,7 +244,7 @@ export async function tableDialog(text = false) {
     e.target.form.requestSubmit(e.target.form.elements[0]);
   });
   const answer = await show(name, [title(name), formats, ...size]);
-  return answer === "OK" ? { format, columns: +columns.value, rows: +rows.value } : null;
+  return answer === "OK" ? { format, columns: columns.number, rows: rows.number } : null;
 }
 
 // Paper, width and height in points.
@@ -265,22 +265,21 @@ export async function pageSetupDialog(now, unit, centimetres) {
     const input = element("input", { type: "checkbox", checked: !!checked });
     return { input, row: element("label", {}, input, element("span", { textContent: label })) };
   };
-  const count = (value, min, max) => number(value, min, max);
-  const length = (points) => Object.assign(number(shown(points), 0, 50), { step: "any" });
+  const length = (points) => numberField(shown(points), 0, 50, { decimals: true });
   const paper = element("select", {}, ...papers.map(([textContent, w, h], value) =>
     element("option", { textContent, context: "paper", value, selected: w === upright[0] && h === upright[1] })));
   const across = check("Landscape", now.paperWidth > now.paperHeight);
-  const scale = count(now.scale, 25, 400);
-  const firstPage = count(now.firstPage, 0, 65535);
+  const scale = numberField(now.scale, 25, 400);
+  const firstPage = numberField(now.firstPage, 0, 65535);
   const autoNotes = check("Auto-Number Footnotes", now.autoNotes);
-  const firstNote = count(now.firstNote, 1, 65535);
+  const firstNote = numberField(now.firstNote, 1, 65535);
   const bands = check("Set Header/Footer Height", now.fixedBands);
   const [header, footer, left, right] = [now.header, now.footer, now.bindingLeft, now.bindingRight].map(length);
-  const columns = count(now.columns, 1, 10);
+  const columns = numberField(now.columns, 1, 10);
   const alternate = check("Alternate", now.alternate);
   const fractional = check("Fractional Widths", now.fractional);
-  const wrap = count(now.wrap, 6, 64);
-  const ruler = count(now.ruler, 25, 400);
+  const wrap = numberField(now.wrap, 6, 64);
+  const ruler = numberField(now.ruler, 25, 400);
   const dim = () => {
     header.disabled = footer.disabled = !bands.input.checked;
     firstNote.disabled = !autoNotes.input.checked;
@@ -296,7 +295,7 @@ export async function pageSetupDialog(now, unit, centimetres) {
     group(bands.row, field(`Header, ${name}`, header), field(`Footer, ${name}`, footer)))]);
   if (answer !== "OK") return null;
   // A length left as it was stays exact.
-  const points = (input, before) => (+input.value === shown(before) ? before : Math.round(input.value * unit));
+  const points = (input, before) => (input.number === shown(before) ? before : Math.round(input.number * unit));
   const [, w, h] = papers[+paper.value];
   return {
     paperWidth: across.input.checked ? h : w,
@@ -305,16 +304,16 @@ export async function pageSetupDialog(now, unit, centimetres) {
     footer: points(footer, now.footer),
     bindingLeft: points(left, now.bindingLeft),
     bindingRight: points(right, now.bindingRight),
-    wrap: +wrap.value,
-    scale: +scale.value,
-    columns: +columns.value,
-    firstPage: +firstPage.value,
-    firstNote: +firstNote.value,
+    wrap: wrap.number,
+    scale: scale.number,
+    columns: columns.number,
+    firstPage: firstPage.number,
+    firstNote: firstNote.number,
     autoNotes: +autoNotes.input.checked,
     fixedBands: +bands.input.checked,
     alternate: +alternate.input.checked,
     fractional: +fractional.input.checked,
-    ruler: +ruler.value,
+    ruler: ruler.number,
   };
 }
 
@@ -409,25 +408,25 @@ export async function countDialog(count) {
 /** Space Between Paragraphs…: `now` is what the selected paragraphs have in common (wt_paragraph_space_json). What they
     do not is empty here. What is left as it was, or empty, is negative in the answer: it stays with each of them. */
 export async function paragraphSpaceDialog(now) {
-  const [above, below] = [now.above, now.below].map((points) => Object.assign(number(points ?? "", 0, 1584), { step: "any", required: false }));
+  const [above, below] = [now.above, now.below].map((points) => numberField(points, 0, 1584, { decimals: true, optional: true }));
   const none = element("input", { type: "checkbox", checked: !!now.none, indeterminate: now.none === null });
   const name = "Space Between Paragraphs";
   const answer = await show(name, [title(name), fields(field("Above, in points", above), field("Below, in points", below)),
     element("label", {}, none, element("span", { textContent: "None between paragraphs of the same style" }))]);
   if (answer !== "OK") return null;
-  const points = (input, before) => (input.value === "" || +input.value === before ? -1 : +input.value);
+  const points = (input, before) => (input.number === null || input.number === before ? -1 : input.number);
   return [points(above, now.above), points(below, now.below), none.indeterminate || none.checked === now.none ? -1 : +none.checked];
 }
 
 export async function sizeDialog() {
-  const size = number(12, 1, 500);
-  return (await show("Size", [field("Size in points", size)])) === "OK" ? +size.value : null;
+  const size = numberField(12, 1, 500);
+  return (await show("Size", [field("Size in points", size)])) === "OK" ? size.number : null;
 }
 
 /** Go to Page…, with the number the core proposes. */
 export async function pageDialog(next) {
-  const page = number(next, 1, 9999);
-  return (await show("Go to Page", [field("Go to page", page)])) === "OK" ? +page.value : null;
+  const page = numberField(next, 1, 9999);
+  return (await show("Go to Page", [field("Go to page", page)])) === "OK" ? page.number : null;
 }
 
 /** What Save As… offers, in WriteNow's order, and what the names of such files end with. Their places are the numbers
