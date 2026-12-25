@@ -1135,6 +1135,7 @@ const commands = {
   paragraphSpace: () => paragraphSpaceDialog(session.json("paragraph_space_json"))
     .then((space) => space && act((s) => s.call("set_paragraph_space", ...space))),
   size: () => sizeDialog().then((n) => n && command((s) => s.call("size", n))),
+  "alt+shift+o": () => commands.size(),
   colour: () => colourDialog(session.json("palette_json", false)).then((c) => c && act((s) => s.call("color", ...c))),
   date: () => (preferences().classic
     ? dateDialog().then((d) => d && act((s) => {

@@ -328,7 +328,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
             item("\(points) Point", checked: { $0.format.size == points }) { $0.setSize(points) }
         }
         return menu("Size", sizes + [
-            line, CommandItem("Other…") { Dialogs.size($0) }, line,
+            line, CommandItem("Other…", "o", shift: true) { Dialogs.size($0) }, line,
             pressing("Smaller", "alt+j", "j"), pressing("Larger", "alt+k", "k"),
         ])
     }

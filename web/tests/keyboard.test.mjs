@@ -137,6 +137,10 @@ pageTest("what is typed in a dialog that opens takes the place of what its first
   await tab.type("18");
   await tab.press("Enter");
   assert.equal((await tab.told("format_json")).size, 18);
+  await tab.press("⇧⌘o");
+  await tab.type("20");
+  await tab.press("Enter");
+  assert.equal((await tab.told("format_json")).size, 20, "by its key");
   await tab.press("⇧⌘b", "⇧⌘b", "⇧⌘g");
   await tab.type("2");
   await tab.press("Enter");

@@ -141,7 +141,7 @@ const MENUS = {
     const { size } = s.json("format_json");
     return [
       ...[9, 10, 12, 14, 18, 24, 36, 48, 60, 72].map((n) => ({ ...call(`${n} Point`, "size", n), checked: n === size })),
-      LINE, named("Other…", "size"), LINE, key("Smaller", "alt+j"), key("Larger", "alt+k"),
+      LINE, named("Other…", "size", "alt+shift+o"), LINE, key("Smaller", "alt+j"), key("Larger", "alt+k"),
     ];
   },
   Style: (s) => {
