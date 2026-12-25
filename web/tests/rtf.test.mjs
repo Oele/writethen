@@ -65,6 +65,7 @@ for (const [look, classic, { begun, closed, title, revert }] of [
       assert.equal(await tab.asks(), null);
     }
     await begins();
+    const was = await tab.text();
     await tab.type("x");
     assert.equal(await tab.title(), title);
     // "Saved" is what it never was.
@@ -72,6 +73,13 @@ for (const [look, classic, { begun, closed, title, revert }] of [
     const item = tab.page.locator("#menus .open .items button", { hasText: "Revert to" });
     assert.deepEqual([await item.textContent(), await item.isEnabled()], revert);
     await tab.press("Escape");
+    if (classic) {
+      // B2 rtf: to the text of the file, not to an empty document.
+      await tab.menu("File", "Revert to Saved");
+      await tab.shows(was);
+      await tab.press("⌘z");
+      await tab.shows(`x${was}`);
+    }
     await goes();
   }, { classic });
 }

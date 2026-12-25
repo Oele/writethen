@@ -11,7 +11,7 @@ A command or field stands in the text between « and » (⌥\ and ⇧⌥\):
 
 Merge… asks for the *Range of records to merge:* All, or From … To …, and where to send the letters: New Document or Printer (Return). What the buttons do:
 
-- **New Document** makes an untitled document with all letters, one after the other. It counts as changed: closing it asks whether to save (MG3 closing).
+- **New Document** makes an untitled document with all letters, one after the other. It counts as changed: closing it asks whether to save (MG3 closing), and Revert to Saved empties it (B2, [export.md](export.md)).
 - **Printer** makes the first letter in a window of its own and opens the Print dialog over it (MG4 printer). Cancel there leaves the letter in front, with no other window (printcancel).
 - **From … To …** Records count from 1. Without a To the letters go on to the last record, without a From they start at the first (rfrom, rto); 0 for the first is 1 (rzero), and a To beyond the last is the last (rbeyond). With a From beyond the last record there is one empty letter (rafter). With a To before the From nothing happens (rturned). The fields do not take letters (rletters), and typing in one chooses the range instead of All.
 

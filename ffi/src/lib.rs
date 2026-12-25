@@ -125,6 +125,8 @@ struct Kept {
     brought_back: bool,
     /// It was made of a file of another kind, which stays as it was, and has yet to be saved.
     made: bool,
+    /// The empty document that a text file's words were put in: what it is a change of in WriteNow's habits (B2).
+    empty: Option<Document>,
     /// The document as `wt_copy` gave it last.
     copied: Option<Document>,
     /// What wt_copy_said tells.
@@ -322,9 +324,9 @@ pub unsafe extern "C" fn wt_session_open_text(
     metrics: WtMetrics,
 ) -> *mut WtSession {
     let Some(doc) = (unsafe { text_document(text, line_breaks) }) else { return std::ptr::null_mut() };
-    let (new, metrics) = (Document::for_region(unsafe { self::region(region) }), ShellMetrics::new(metrics));
+    let new = Document::for_region(unsafe { self::region(region) });
     let at = WindowPlace::start(&new.paper);
-    start(Session::open_text_like(new, &at, doc, metrics))
+    of_text(new, &at, doc, metrics)
 }
 
 /// The same for who has a default document, from the bytes `wt_default_document` gave: the text looks as what
@@ -344,7 +346,14 @@ pub unsafe extern "C" fn wt_session_open_text_like(
     let Some(((like, at), doc)) = default.zip(unsafe { text_document(text, line_breaks) }) else {
         return std::ptr::null_mut();
     };
-    start(Session::open_text_like(like, &at, doc, ShellMetrics::new(metrics)))
+    of_text(like, &at, doc, metrics)
+}
+
+/// A session on a text file's words, which look as what one would type in the document `like`.
+fn of_text(like: Document, at: &WindowPlace, text: Document, metrics: WtMetrics) -> *mut WtSession {
+    let filled = |like, text| Session::open_text_like(like, at, text, ShellMetrics::new(metrics));
+    let empty = Some(filled(like.clone(), Document::default()).document());
+    begin(filled(like, text), Kept { empty, ..Kept::default() })
 }
 
 /// Whether the lines of a text file were broken by hand, as JSON: "byHand" true or false, or null where the text does
@@ -2638,9 +2647,10 @@ pub unsafe extern "C" fn wt_changed(session: *mut WtSession) -> bool {
 }
 
 /// Whether the document is another than when it was made, opened or saved.
-fn differs(WtSession(s, _, saved, _): &WtSession) -> bool {
+fn differs(WtSession(s, _, saved, kept): &WtSession) -> bool {
+    let was = kept.empty.as_ref().filter(|_| s.habits() == Habits::WriteNow).unwrap_or(saved);
     let now = s.document();
-    now != *saved && now.unchosen() != saved.unchosen()
+    now != *was && now.unchosen() != was.unchosen()
 }
 
 /// Tells that the document has been saved as it is now.
@@ -2699,7 +2709,8 @@ pub unsafe extern "C" fn wt_brought_back(session: *mut WtSession, file: *const u
 
 /// What the File menu's Revert item does now: 1 Revert to Saved, for a document that is changed; 2
 /// Revert to Backup, to the document as it was saved the time before; 0 nothing. One that was never saved goes back to
-/// what it began as in WriteNow's habits; in today's there is nothing saved to go back to.
+/// what it began as in WriteNow's habits, which is an empty one for a text file's words and a merge's letters (B1, B2);
+/// in today's there is nothing saved to go back to.
 ///
 /// # Safety
 /// `session` must be a live session.
@@ -2725,8 +2736,10 @@ pub unsafe extern "C" fn wt_revert(session: *mut WtSession) {
     let Some(WtSession(s, _, saved, kept)) = (unsafe { whole(session) }) else { return };
     match (item, kept.saved, &kept.backup) {
         (1, at, _) => {
-            s.revert(saved.clone(), at.unwrap_or(Selection::caret(Position::new(0, 0))));
-            *saved = s.document();
+            // Only WriteNow's habits let one go back that was never saved.
+            let to = kept.empty.as_mut().unwrap_or(saved);
+            s.revert(to.clone(), at.unwrap_or(Selection::caret(Position::new(0, 0))));
+            *to = s.document();
         }
         (2, _, Some((backup, at))) => s.revert(backup.clone(), *at),
         _ => {}
@@ -3650,6 +3663,50 @@ mod tests {
         }
     }
 
+    /// A text file's words are put in a new document, and in WriteNow's habits that is what it goes back to: an empty
+    /// one (B2 text, text-early).
+    #[test]
+    fn made_of_a_text_file() {
+        let c = |s: &str| CString::new(s).unwrap();
+        let state = |s| unsafe { (take(wt_export(s, 0)), wt_changed(s), wt_revert_item(s)) };
+        let is = |text: &str, changed, item| (text.to_owned(), changed, item);
+        unsafe {
+            let a = wt_session_new(metrics());
+            wt_type(a, c("Default").as_ptr());
+            let mut len = 0;
+            let default = wt_default_document(a, &mut len);
+            wt_session_free(a);
+            for s in [
+                wt_session_open_text(c("One\nTwo").as_ptr(), 0, c("NL").as_ptr(), metrics()),
+                wt_session_open_text_like(default, len, c("One\nTwo").as_ptr(), 0, metrics()),
+            ] {
+                // In today's habits all of it is in the file.
+                wt_set_habits(s, true);
+                assert_eq!(state(s), is("One\nTwo", false, 0));
+                wt_set_habits(s, false);
+                assert_eq!(state(s), is("One\nTwo", true, 1), "at once");
+                let mut before = std::mem::zeroed();
+                wt_page_setup(s, &mut before);
+                wt_type(s, c("New ").as_ptr());
+                assert_eq!(state(s), is("New One\nTwo", true, 1));
+                wt_revert(s);
+                assert_eq!(state(s), is("", false, 0));
+                let mut after = std::mem::zeroed();
+                wt_page_setup(s, &mut after);
+                assert_eq!(
+                    (after.paper_width, after.paper_height),
+                    (before.paper_width, before.paper_height)
+                );
+                wt_key(s, c("alt+z").as_ptr());
+                assert_eq!(state(s), is("New One\nTwo", true, 1));
+                wt_saved(s);
+                assert_eq!(state(s), is("New One\nTwo", false, 2));
+                wt_session_free(s);
+            }
+            wt_bytes_free(default, len);
+        }
+    }
+
     /// A copy as MacWrite opens as a new document, and the document itself has not been saved.
     #[test]
     fn saving_as_macwrite() {
@@ -4419,6 +4476,13 @@ mod tests {
             let want =
                 "Dear Bob«Street *** Merge error:  Unrecognized field name.  It may be misspelled. *** »";
             assert_eq!(take(wt_export(merged, 0)), want);
+            // B2 merge, merge-early: they are typed in an empty document, as it were.
+            assert_eq!(wt_revert_item(merged), 1);
+            wt_revert(merged);
+            let state = (take(wt_export(merged, 0)), wt_changed(merged), wt_revert_item(merged));
+            assert_eq!(state, (String::new(), false, 0));
+            wt_key(merged, c"alt+z".as_ptr());
+            assert_eq!((take(wt_export(merged, 0)).as_str(), wt_changed(merged)), (want, true));
             let merge = wt_merge_new(letter, -1, -1, metrics());
             take(wt_merge_step(merge));
             wt_merge_text(merge, c"Name\nCy".as_ptr(), 0);

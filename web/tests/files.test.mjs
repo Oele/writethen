@@ -233,7 +233,11 @@ pageTest("opening a text file in Classic, with and without line breaks", async (
   assert.equal(await nameField(tab).inputValue(), "notes.wn");
   await tab.answer("Cancel");
   await tab.choose("#file", "more.txt", file);
+  await tab.asked(BREAKS("more.txt"));
   await tab.answer("Yes");
+  // The first was never saved (B2 text-close).
+  await tab.asked("Save changes to the WriteNow document “notes” before closing?");
+  await tab.answer("Don’t Save");
   await tab.shows("Line one Line two\n\nLine four");
 }, { classic: true });
 
@@ -314,6 +318,21 @@ pageTest("in Classic a document that was never saved goes back to the empty one 
   await tab.shows("");
   await tab.press("⌘z");
   await tab.shows("One");
+}, { classic: true });
+
+pageTest("and so does one made of a text file, whose words were put in it", async (tab) => {
+  // B2 text, text-early.
+  await tab.choose("#file", "list.txt", "Milk\nBread");
+  await tab.asked(BREAKS("list.txt"));
+  await tab.answer("No");
+  await tab.shows("Milk\nBread");
+  assert.deepEqual(await revertItem(tab), ["Revert to Saved", true]);
+  await tab.type("Soft ");
+  await tab.menu("File", "Revert to Saved");
+  await tab.shows("");
+  assert.deepEqual(await revertItem(tab), ["Revert to Saved", false]);
+  await tab.press("⌘z");
+  await tab.shows("Soft Milk\nBread");
 }, { classic: true });
 
 pageTest("Revert to Saved, and without changes Revert to Backup", async (tab) => {

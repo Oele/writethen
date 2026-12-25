@@ -13,7 +13,7 @@ What WriteNow writes as RTF is in [export.md](export.md). MacWrite documents hav
 ## The document
 
 - As with a document of WriteNow 2.2 ([file-format-2.md](file-format-2.md)), WriteNow makes a new document beside the file, called like it with " (WN4)" after the name: "letter.rtf" gives "letter.rtf (WN4)" (RT3 name). The RTF file is left as it was.
-- The document counts as changed: closing it at once asks whether to save the changes to "source (WN4)" (RT3 close). ⌘S brings the Save As dialog with that name and the type WriteNow (RT3 save), so nothing is ever written over the RTF file.
+- The document counts as changed: closing it at once asks whether to save the changes to "source (WN4)" (RT3 close). ⌘S brings the Save As dialog with that name and the type WriteNow (RT3 save), so nothing is ever written over the RTF file. Revert to Saved goes back to the text as it was imported (B2, [export.md](export.md)).
 - A file that was cut off, and one with nonsense after its first words, open as far as they go, without an alert (RT3 cut, garbage).
 - Insert Document/Graphic… puts the text in the place of the selection with its formats, and the insertion point after it (RT3 insert, insertmargins). What has the file's own Body Style takes the document's; the file's other styles are added (insertstyles). Notes, headers and footers (as markers) and tables come along (insertnotes, insertbands, inserttable).
 - Import Styles… takes the file's styles, its Body Style as well: text in Body Style changed from Geneva 12 to the file's Times 10 (RT3 import). A file without a style sheet gives Body Style margins of 1 1/4 inch and flexible spacing of 1 point (RT3 importbare).
