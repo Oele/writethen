@@ -348,6 +348,8 @@ mod tests {
         let dutch = Language::find("nl", true);
         assert_eq!(dutch.style_name("Body Style"), "Hoofdtekst");
         assert_eq!(dutch.style_named("Hoofdtekst"), "Body Style");
+        // Word's own, which it says in the reader's language too.
+        assert_eq!([dutch.style_name("Heading 2"), dutch.style_named("Kop 2")], ["Kop 2", "Heading 2"]);
         assert_eq!(dutch.style_name("Paragraph Style-12"), "Alineastijl-12");
         assert_eq!(dutch.style_named("Alineastijl-12"), "Paragraph Style-12");
         // A name of the user's own may be a word of the program's.

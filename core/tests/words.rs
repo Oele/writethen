@@ -401,6 +401,10 @@ fn every_text_has_a_translation() {
     }
 }
 
+/// The styles that Word's own documents bring with them, by the names that Word shows in English.
+const OF_WORD: [&str; 8] =
+    ["Title", "Subtitle", "List Paragraph", "No Spacing", "Quote", "Caption", "Strong", "Emphasis"];
+
 #[test]
 fn nothing_is_left_over() {
     let strings: BTreeSet<String> =
@@ -419,8 +423,14 @@ fn nothing_is_left_over() {
             };
             names.contains(key) || texts.iter().any(made)
         };
-        let unused: Vec<&str> =
-            known(language).into_iter().filter(|key| *key != "English" && !is_used(key)).collect();
+        let of_word = |key: &str| {
+            let heading = key.strip_prefix("Heading ").is_some_and(|level| level.len() == 1);
+            heading || OF_WORD.contains(&key)
+        };
+        let unused: Vec<&str> = known(language)
+            .into_iter()
+            .filter(|key| *key != "English" && !is_used(key) && !of_word(key))
+            .collect();
         assert!(
             unused.is_empty(),
             "{} has these, which are nowhere:\n{}",
