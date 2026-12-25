@@ -461,7 +461,7 @@ final class MainMenu: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         let front = NSApp.mainWindow?.windowController as? DocumentWindowController
         if menu === fonts {
-            fillFonts(front)
+            fillFonts()
         } else if menu === saveAs.menu {
             makeWayForStyles()
         } else if let front {
@@ -471,19 +471,16 @@ final class MainMenu: NSObject, NSMenuDelegate {
         }
     }
 
-    private func fillFonts(_ front: DocumentWindowController?) {
-        let size = Int(NSFont.menuFont(ofSize: 0).pointSize)
+    /// No font is looked at here (FontNames.swift).
+    private func fillFonts() {
         let choose = { (name: String) in
             let item = CommandItem(shown: name, state: { .init(checked: $0.format.font == name) }) {
                 $0.act { $0.setFont(name) }
             }
-            if Kept.actualFonts, Fonts.shared.hasLetters(name) {
-                let font = Fonts.shared.face(FontKey(name: name, size: size, style: [])).font.withSize(CGFloat(size))
-                item.attributedTitle = NSAttributedString(string: name, attributes: [.font: font])
-            }
+            if let title = FontNames.shared.title(name) { item.attributedTitle = title }
             return item
         }
-        fonts.items = Fonts.classic.map(choose) + [line] + Fonts.others.map(choose)
+        fonts.items = Fonts.classic.map(choose) + [line] + FontNames.shared.others.map(choose)
     }
 
     /// A submenu of Custom, also for the pop-ups at the bottom of the window.

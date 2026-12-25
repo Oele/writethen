@@ -1502,8 +1502,28 @@ final class SelfTest {
         wait()
     }
 
+    /// The Font menu waits for no font: the names are there at once, and in their own letters when all fonts have been
+    /// looked at, which another thread does.
+    private func fontNames() {
+        let new = FontNames()
+        let (names, first) = (new.others, new.title("Courier"))
+        expect(names.count > 9 && first == nil, "\(names.count) names while no font has been looked at")
+        var isDone = false
+        FontNames.shared.look { isDone = true }
+        wait { isDone }
+        guard let menu = MainMenu.shared.bar.item(withTitle: "Font")?.submenu else { return expect(false, "a Font menu") }
+        let faces = Fonts.shared.count
+        let from = DispatchTime.now().uptimeNanoseconds
+        menu.delegate?.menuNeedsUpdate?(menu)
+        print("The Font menu was filled in \((DispatchTime.now().uptimeNanoseconds - from) / 1_000_000) ms")
+        let own = menu.items.filter { $0.attributedTitle != nil }.count
+        expect(menu.items.count == names.count + 10 && own > names.count / 2, "\(own) of \(menu.items.count) names in their own letters")
+        expect(Fonts.shared.count == faces, "no font was made for that")
+    }
+
     /// Every menu, as text: what is in it and what is off.
     private func menus(_ controller: DocumentWindowController) throws {
+        fontNames()
         // Without a window in front most of them are off.
         controller.window?.makeKeyAndOrderFront(nil)
         var out = ""

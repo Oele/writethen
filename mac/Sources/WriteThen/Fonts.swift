@@ -17,6 +17,8 @@ final class Fonts: TextMeasurer {
     }
 
     private var faces: [FontKey: Face] = [:]
+    /// How many have been made (SelfTest.swift).
+    var count: Int { faces.count }
 
     func face(_ key: FontKey) -> Face {
         if let face = faces[key] { return face }
@@ -25,13 +27,10 @@ final class Fonts: TextMeasurer {
         return face
     }
 
-    private var lettered: [String: Bool] = [:]
-
     /// Whether a font's letters are letters, by how high and how wide they are. A font of signs has those in their
     /// places, as Webdings has, and nobody could read its name in them. The page does the same (web/page/core.js).
-    func hasLetters(_ name: String) -> Bool {
-        if let known = lettered[name] { return known }
-        let font = face(FontKey(name: name, size: 12, style: [])).font.withSize(100) as CTFont
+    static func hasLetters(_ font: CTFont) -> Bool {
+        let font = CTFontCreateCopyWithAttributes(font, 100, nil, nil)
         let bounds = "xpHlim".utf16.map { letter -> CGRect? in
             var (letter, glyph) = (letter, CGGlyph())
             guard CTFontGetGlyphsForCharacters(font, &letter, &glyph, 1) else { return nil }
@@ -39,9 +38,7 @@ final class Fonts: TextMeasurer {
         }
         let all = bounds.compactMap { $0 }
         // Another font has those that are not there.
-        let isRead = all.count < bounds.count || Self.areLetters(all)
-        lettered[name] = isRead
-        return isRead
+        return all.count < bounds.count || areLetters(all)
     }
 
     /// The bounds of x, p, H, l, i and m at 100 points.
@@ -148,14 +145,10 @@ final class Fonts: TextMeasurer {
         return (CTFontGetAscent(font).rounded(), CTFontGetDescent(font).rounded())
     }
 
-    /// The Font menu: the fonts of WriteNow's time first, then the others of this Mac.
+    /// The fonts of WriteNow's time, which are first in the Font menu.
     static let classic = [
         "Chicago", "Courier", "Geneva", "Helvetica", "Monaco", "New York", "Palatino", "Symbol", "Times",
     ]
-
-    static var others: [String] {
-        NSFontManager.shared.availableFontFamilies.filter { !classic.contains($0) && !$0.hasPrefix(".") }
-    }
 }
 
 /// Text ready to be drawn. Its glyphs are placed here: Core Text moves pairs like "AW" together

@@ -99,7 +99,10 @@ enum Kept {
     /// The Font menu shows every name in its own font.
     static var actualFonts: Bool {
         get { !UserDefaults.standard.bool(forKey: plain) }
-        set { UserDefaults.standard.set(!newValue, forKey: plain) }
+        set {
+            UserDefaults.standard.set(!newValue, forKey: plain)
+            FontNames.shared.look()
+        }
     }
 
     /// The pointer over the text is a thick one. A window shows it after its next change.

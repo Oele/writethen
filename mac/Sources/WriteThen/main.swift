@@ -15,6 +15,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         CrashTest.shared?.run()
+        // When the first window is there.
+        if !CommandLine.arguments.contains("--selftest") { FontNames.shared.look(after: 1) }
         // `WriteThen --selftest FOLDER` tries the application out and leaves pictures there.
         let arguments = CommandLine.arguments
         if let n = arguments.firstIndex(of: "--selftest"), n + 1 < arguments.count {
