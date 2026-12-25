@@ -6,6 +6,13 @@ import { locale } from "./words.js";
 
 const KEPT = "writethen.date-form";
 
+/** Tells the core what time it is, for its markers. The time that it was told. */
+export function setClock(session) {
+  const now = new Date();
+  session.call("set_clock", now.getFullYear(), now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes());
+  return now;
+}
+
 /** For Intl: the language that WriteThen speaks as it is written here, for `words`, and one for a date in `numbers`. As
     many read English who live elsewhere, that is then the region's own: 24-12-2026 in the Netherlands. */
 function locales() {
@@ -14,25 +21,25 @@ function locales() {
   return { words, numbers: here && words.language === "en" ? new Intl.Locale(`und-${here}`).maximize() : words };
 }
 
-/** The forms as text and those of a marker, each with its name and what it makes of now. The one that was chosen last
+/** The forms as text and those of a marker, each with its name and what it makes of now. The one that was `chosen` last
     is the first of its kind. */
 export function dateForms(session) {
-  const now = new Date();
+  const now = setClock(session);
   const { words, numbers } = locales();
   const form = (locale, options) => new Intl.DateTimeFormat(locale, options).format(now);
   const forms = [
     { name: "long", text: form(words, { dateStyle: "long" }) },
     { name: "weekday", text: form(words, { dateStyle: "full" }) },
-    { name: "short", text: form(words, { day: "numeric", month: "short", year: "numeric" }) },
     { name: "numbers", text: form(numbers, { day: "numeric", month: "numeric", year: "numeric" }) },
     { name: "time", text: form(words, { timeStyle: "short" }) },
   ];
   // What a marker shows, in the one form that WriteNow has for it.
   const markers = [["marker-date", 0], ["marker-time", 1]].map(([name, time]) => ({ name, text: session.text("date_text", time) }));
-  const last = kept(KEPT);
-  return [forms, markers].map((group) => [...group.filter(({ name }) => name === last), ...group.filter(({ name }) => name !== last)]);
+  // An older WriteThen may have kept one that is not here.
+  const last = [...forms, ...markers].find(({ name }) => name === kept(KEPT)) ?? forms[0];
+  last.chosen = true;
+  return [forms, markers].map((group) => [...group.filter((form) => form === last), ...group.filter((form) => form !== last)]);
 }
-export const lastForm = () => kept(KEPT) ?? "long";
 
 /** Puts one of them in the text, and keeps which it was. */
 export function insertDate(session, { name, text }) {

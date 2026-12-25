@@ -627,6 +627,8 @@ final class DateChoice: NSStackView {
     private var buttons: [NSButton] = []
 
     init(_ session: Session, now: Date = Date()) {
+        // One clock for both kinds.
+        session.setClock(now)
         // The language that WriteThen speaks, as it is written here.
         let words = Locale.current.language.languageCode?.identifier == Language.code
             ? Locale.current : Locale(identifier: "\(Language.code)_\(Kept.region)")
@@ -642,14 +644,15 @@ final class DateChoice: NSStackView {
             : Locale(identifier: Locale.Language(identifier: "und-\(Kept.region)").maximalIdentifier)
         let texts = [
             Form(name: "long", text: form("dMMMMy", words)), Form(name: "weekday", text: form("EEEEdMMMMy", words)),
-            Form(name: "short", text: form("dMMMy", words)), Form(name: "numbers", text: form("dMy", numbers)),
-            Form(name: "time", text: form("jmm", words)),
+            Form(name: "numbers", text: form("dMy", numbers)), Form(name: "time", text: form("jmm", words)),
         ]
         let markers = [
             Form(name: "marker-date", text: session.dateText(time: false)),
             Form(name: "marker-time", text: session.dateText(time: true)),
         ]
-        let last = UserDefaults.standard.string(forKey: Self.kept) ?? "long"
+        // An older WriteThen may have kept one that is not here.
+        let kept = UserDefaults.standard.string(forKey: Self.kept)
+        let last = (texts + markers).first { $0.name == kept }?.name ?? "long"
         let groups = [texts, markers].map { group in group.filter { $0.name == last } + group.filter { $0.name != last } }
         forms = groups.flatMap { $0 }
         super.init(frame: .zero)

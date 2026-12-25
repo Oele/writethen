@@ -1816,18 +1816,25 @@ final class SelfTest {
 
     /// Insert Date/Time… in Modern puts in the form that is chosen, and has that one first the next time.
     private func dates() {
-        let (key, session) = ("DateForm", Session(measurer: Fonts.shared))
+        let (key, session, now) = ("DateForm", Session(measurer: Fonts.shared), Date())
         let kept = UserDefaults.standard.string(forKey: key)
         defer { UserDefaults.standard.set(kept, forKey: key) }
         UserDefaults.standard.removeObject(forKey: key)
         let buttons = { (choice: DateChoice) in choice.arrangedSubviews.compactMap { $0 as? NSButton } }
-        let choice = DateChoice(session)
+        // What the window showed last was an hour ago.
+        session.setClock(now.addingTimeInterval(-3600))
+        let choice = DateChoice(session, now: now)
         let forms = buttons(choice).map(\.title)
-        expect(forms.count == 7 && buttons(choice)[0].state == .on, "the forms of a date: \(forms)")
-        buttons(choice)[3].performClick(nil)
+        expect(forms.count == 6 && buttons(choice)[0].state == .on, "the forms of a date: \(forms)")
+        let minutes = [forms[3], forms[5]].map { $0.split(separator: ":").last?.prefix(2) }
+        let hours = [forms[3], forms[5]].map { Int($0.split(separator: ":")[0]).map { $0 % 12 } }
+        expect(minutes[0] == minutes[1] && hours[0] == hours[1], "the text and the marker have the same time: \(forms)")
+        buttons(choice)[2].performClick(nil)
         choice.insert(in: session)
-        expect(session.text(lineBreaks: false) == forms[3], "a date as text: \(session.text(lineBreaks: false))")
-        expect(buttons(DateChoice(session)).first?.title == forms[3], "and that form comes first")
+        expect(session.text(lineBreaks: false) == forms[2], "a date as text: \(session.text(lineBreaks: false))")
+        expect(buttons(DateChoice(session)).first?.title == forms[2], "and that form comes first")
+        UserDefaults.standard.set("short", forKey: key)
+        expect(buttons(DateChoice(session)).first?.state == .on, "one that an older WriteThen has kept is not missed")
     }
 
     /// File ▸ Save As Default Document, a new document after it, and the way back.

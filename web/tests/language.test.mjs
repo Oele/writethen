@@ -119,10 +119,9 @@ pageTest("the words that are painted on the page are in Dutch too", async (tab) 
 
 pageTest("dates in Dutch, and what is asked and said of a file", async (tab) => {
   await tab.menu("Opmaak", "Datum/tijd invoegen…");
-  const [long, weekday, short, numbers, time, date] = await tab.dialog.locator("label").allTextContents();
+  const [long, weekday, numbers, time, date] = await tab.dialog.locator("label").allTextContents();
   assert.match(long, /^\d\d? \p{Ll}+ \d{4}$/u);
   assert.match(weekday, new RegExp(`^\\p{Ll}+dag ${long}$`, "u"));
-  assert.match(short, /^\d\d? \p{Ll}{3} \d{4}$/u);
   assert.match(numbers, /^\d\d?-\d\d?-\d{4}$/);
   assert.match(time, /^\d\d:\d\d$/);
   assert.match(date, /^\p{Ll}\p{Ll} \d\d? \p{Ll}{3} \d{4}$/u);

@@ -9,7 +9,7 @@ import {
   paragraphSpaceDialog, pickFile, preferencesDialog, saveDialog, sizeDialog, tableDialog, windowsDialog,
 } from "./dialogs.js";
 import { buildClipboard } from "./clipboard.js";
-import { dateForms, insertDate, lastForm } from "./dates.js";
+import { dateForms, insertDate, setClock } from "./dates.js";
 import { newDocument, saveAsDefault, textDocument } from "./default.js";
 import { buildFind } from "./find.js";
 import { findOthers } from "./fonts.js";
@@ -62,8 +62,7 @@ still.addEventListener("change", () => refresh());
 function refresh() {
   // A core that has stopped has nothing to show any more, also where the window becomes another size meanwhile.
   if (over) return;
-  const now = new Date();
-  session.call("set_clock", now.getFullYear(), now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes());
+  setClock(session);
   view = pages.show();
   format = session.json("format_json");
   palette.hidden = !view.palette;
@@ -1119,7 +1118,7 @@ const commands = {
       s.call("date_time", d.marker ? 4 : 3);
       s.call("date_time", 5);
     }))
-    : dateFormDialog(dateForms(session), lastForm()).then((form) => form && act((s) => insertDate(s, form)))),
+    : dateFormDialog(dateForms(session)).then((form) => form && act((s) => insertDate(s, form)))),
 };
 // In a window of its own the page has the keys that a browser keeps for itself.
 if (host) Object.assign(commands, {

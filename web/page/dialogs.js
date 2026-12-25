@@ -462,10 +462,9 @@ export async function saveDialog(name, classic) {
   return given ? { name: fileName(given, type), type } : null;
 }
 
-/** Insert Date/Time… in Modern: one of the forms of dates.js, those as text or those of a marker; `last` is the name of
-    the last choice. */
-export async function dateFormDialog([forms, markers], last) {
-  const options = [...forms, ...markers].map(({ name, text }) => option("form", text, name === last));
+/** Insert Date/Time… in Modern: one of the forms of dates.js, those as text or those of a marker. */
+export async function dateFormDialog([forms, markers]) {
+  const options = [...forms, ...markers].map(({ text, chosen }) => option("form", text, !!chosen));
   const group = (label, ...some) => [element("p", { textContent: `${label}:` }), choice(label, ...some)];
   const answer = await show("Insert Date/Time", [
     title("Insert Date/Time"), ...group("As text, which stays as it is", ...options.slice(0, forms.length)),

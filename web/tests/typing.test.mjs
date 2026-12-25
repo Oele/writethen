@@ -328,23 +328,24 @@ pageTest("Insert Date/Time…: the forms of a letter, the last one first, and a 
   await tab.menu("Format", "Insert Date/Time…");
   const all = await forms();
   // The narrow space that some browsers have before PM is a plain one in the document.
-  const wanted = [/^\d+ \p{L}+ \d{4}$/u, /^\p{L}+, \d+ \p{L}+ \d{4}$/u, /^\d+ \p{L}{3}\.? \d{4}$/u, /^\d+-\d+-\d{4}$/, /^\d\d:\d\d$/, /^\w{3}, \w{3} \d+, \d{4}$/, /^\d+:\d\d [AP]M$/];
+  const wanted = [/^\d+ \p{L}+ \d{4}$/u, /^\p{L}+, \d+ \p{L}+ \d{4}$/u, /^\d+-\d+-\d{4}$/, /^\d\d:\d\d$/, /^\w{3}, \w{3} \d+, \d{4}$/, /^\d+:\d\d [AP]M$/];
+  assert.equal(all.length, wanted.length);
   all.forEach((text, n) => assert.match(text, wanted[n]));
   assert.equal(await checked(), all[0]);
-  await tab.dialog.getByText(all[3], { exact: true }).click();
+  await tab.dialog.getByText(all[2], { exact: true }).click();
   await tab.answer("OK");
-  await tab.shows(all[3]);
+  await tab.shows(all[2]);
   await tab.type("!");
-  await tab.shows(`${all[3]}!`);
+  await tab.shows(`${all[2]}!`);
   await tab.press("⌘z", "⌘z");
   await tab.shows("");
   await tab.reload();
   await tab.menu("Format", "Insert Date/Time…");
-  assert.deepEqual(await forms(), [all[3], ...all.filter((_, n) => n !== 3)], "the last choice comes first");
-  assert.equal(await checked(), all[3]);
-  await tab.dialog.getByText(all[5], { exact: true }).click();
+  assert.deepEqual(await forms(), [all[2], ...all.filter((_, n) => n !== 2)], "the last choice comes first");
+  assert.equal(await checked(), all[2]);
+  await tab.dialog.getByText(all[4], { exact: true }).click();
   await tab.answer("OK");
-  await becomes("a marker", async () => (await tab.lines()).join(""), all[5]);
+  await becomes("a marker", async () => (await tab.lines()).join(""), all[4]);
   await tab.menu("View", "Show Markers");
   await becomes("its icon", async () => (await tab.view()).lines.flatMap((line) => line.icons).map((icon) => icon.marker), ["date"]);
   await tab.look("Classic");
@@ -352,6 +353,23 @@ pageTest("Insert Date/Time…: the forms of a letter, the last one first, and a 
   assert.deepEqual(await forms(), ["Date", "Time", "Fixed Text", "Updating Marker"]);
   await tab.answer("Cancel");
 }, { locale: "en-NL", timezoneId: "Europe/Amsterdam" });
+
+pageTest("the time as text and that of the marker are of one clock", async (tab) => {
+  const { clock } = tab.page;
+  await clock.setFixedTime(new Date("2026-12-25T01:45:59"));
+  await tab.type("a");
+  // What was drawn last is of a minute ago.
+  await clock.setFixedTime(new Date("2026-12-25T01:46:01"));
+  // And a form that an older WriteThen has kept is not missed.
+  await tab.page.evaluate(() => { localStorage["writethen.date-form"] = "short"; });
+  await tab.menu("Format", "Insert Date/Time…");
+  const all = await tab.dialog.locator("label").allInnerTexts();
+  const [text, marker] = [all[3], all[5]].map((time) => time.match(/\d+:\d\d/)?.[0]);
+  assert.equal(text, marker);
+  assert.match(text, /:46$/);
+  assert.equal(await tab.dialog.locator("label:has(input:checked)").innerText(), all[0]);
+  await tab.answer("Cancel");
+});
 
 pageTest("three clicks colour the paragraph, and nothing of the line after it", async (tab) => {
   await tab.type("Alpha");
