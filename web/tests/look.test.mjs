@@ -107,6 +107,13 @@ pageTest("its pictures are in the language of the page", async (tab) => {
   const pictures = () => tab.dialog.locator("img").evaluateAll((all) =>
     Promise.all(all.map((i) => i.decode().then(() => [i.getAttribute("src"), i.naturalWidth, i.naturalHeight]))));
   assert.deepEqual(await pictures(), [["look-modern-nl.png", 672, 504], ["look-classic-nl.png", 672, 504]]);
+  const words = (await tab.dialog.innerText()).split("\n").filter((line) => line.trim());
+  assert.deepEqual(words, [
+    "Modern of Klassiek?", "Je documenten zijn in allebei hetzelfde.",
+    "Modern", "Ziet eruit als andere programma’s van nu.", "Sneltoetsen en Ongedaan maken werken ook zoals daar.",
+    "Klassiek", "Ziet eruit als een programma uit 1990, in zwart-wit.", "Sneltoetsen en Ongedaan maken werken zoals in WriteNow.",
+    "Je kunt altijd opnieuw kiezen, rechtsboven in het venster.", "OK",
+  ]);
   // Each language of the program has its own.
   const missing = await tab.page.evaluate(async () => {
     const others = window.writethen.session.constructor.languages().map(({ code }) => code).filter((code) => code !== "en");
@@ -143,22 +150,23 @@ pageTest("the first time the user chooses a look, once: Return and Escape take M
   await silent(tab);
 }, FIRST);
 
-pageTest("Classic by the keyboard, and the same window later on from the pop-up", async (tab) => {
+pageTest("Classic by the keyboard, and with the mouse Modern again", async (tab) => {
   await becomes("the window", () => open(tab), TITLE);
   await tab.press("ArrowRight", "Enter");
   await becomes("the look", () => look(tab), "Classic");
   await tab.reload();
   await silent(tab);
   assert.equal(await look(tab), "Classic");
-  await choose(tab, 1, "Compare Modern and Classic…");
-  assert.deepEqual(await chosen(tab), ["Classic", true]);
-  await tab.dialog.locator("label", { hasText: "Modern" }).locator("img").click();
-  await tab.press("Escape");
-  assert.equal(await look(tab), "Classic", "Escape leaves it");
-  await choose(tab, 1, "Compare Modern and Classic…");
-  await tab.dialog.locator("label", { hasText: "Modern" }).locator("img").click();
-  await tab.answer("OK");
-  assert.equal(await look(tab), "Modern");
+  for (const [leave, after] of [[() => tab.press("Escape"), "Classic"], [() => tab.answer("OK"), "Modern"]]) {
+    await tab.page.evaluate(() => localStorage.removeItem("writethen.look-chosen"));
+    await tab.reload();
+    await becomes("the window", () => open(tab), TITLE);
+    assert.deepEqual(await chosen(tab), ["Classic", true]);
+    await tab.dialog.locator("label", { hasText: "Modern" }).locator("img").click();
+    await leave();
+    await isKept(tab);
+    assert.equal(await look(tab), after);
+  }
 }, FIRST);
 
 pageTest("who has Classic already is asked with that, and who has chosen by another way is not asked", async (tab) => {

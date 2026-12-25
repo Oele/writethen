@@ -58,11 +58,6 @@ async function everything(tab, look) {
     await look(item);
     await page.keyboard.press("Escape");
   }
-  await page.locator("#pop-ups .menu > button").nth(1).click();
-  await page.locator("#pop-ups .open .items button").last().click();
-  await tab.dialog.waitFor();
-  await look("both looks");
-  await page.keyboard.press("Escape");
   for (const [menu, item, panel] of [[1, "Zoeken/vervangen…", "find"], [1, "Spelling controleren…", "spelling"], [0, "Samenvoeghulp", "merge"],
     [1, "Klembord tonen", "clipboard"], [3, "Nieuw…", "styles"]]) {
     await open(menu, item);

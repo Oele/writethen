@@ -1099,7 +1099,6 @@ const commands = {
     spelling.follow();
   }),
   look: lookLike,
-  looks: chooseLook,
   about: aboutDialog,
   guide: () => (host ? host.guide() : openGuide()),
   count: () => countDialog(session.json("count_json")),

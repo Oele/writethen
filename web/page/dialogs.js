@@ -357,10 +357,9 @@ export async function lookDialog(classic) {
   // With its pictures, unless they take long: without a network one can choose too.
   const pictures = Promise.allSettled(cards.map((card) => card.querySelector("img").decode()));
   await Promise.race([pictures, new Promise((enough) => setTimeout(enough, 1000))]);
-  const later = "At the top right of the window you can go from one to the other whenever you like, or in the menu File, under WriteThen Preferences…";
   const answer = await show("Look & Feel", [element("h2", { textContent: "Modern or Classic?" }),
-    element("p", { textContent: "WriteThen comes in two looks. A document is the same in both, line for line and page for page." }), row,
-    element("p", { textContent: later })], ["OK"]);
+    element("p", { textContent: "Your documents are the same in both." }), row,
+    element("p", { textContent: "You can choose again at any time, at the top right of the window." })], ["OK"]);
   return answer === "OK" ? cards[1].querySelector("input").checked : classic;
 }
 

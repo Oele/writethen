@@ -14,9 +14,9 @@ pageTest("without a network", async (tab) => {
   await tab.menu("Edit", "Check Spelling…");
   await page.locator("#spelling").waitFor();
   assert.equal(await page.evaluate(async () => (await fetch("words/english.txt")).ok), true);
-  // The two looks beside each other, with their pictures.
-  await tab.menu("Modern", "Compare Modern and Classic…");
-  await tab.dialog.locator("img").evaluateAll((all) => Promise.all(all.map((image) => image.decode())));
+  // And the pictures of the two looks, for the window at the first start.
+  const pictures = ["look-modern.png", "look-classic.png"];
+  assert.deepEqual(await page.evaluate((all) => Promise.all(all.map(async (name) => (await fetch(name)).ok)), pictures), [true, true]);
   await page.context().setOffline(false);
 });
 

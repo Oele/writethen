@@ -97,19 +97,15 @@ final class TitlePopUps: NSTitlebarAccessoryViewController, NSMenuDelegate {
 
 /// The window with both looks side by side.
 enum LookChoice {
-    /// What the application says of them. What becomes different between them gets its line here, for the page in
+    /// What the application says of them: two sentences at most, as the pictures tell the rest. The page has them in
     /// web/page/looks.js.
     static let looks: [(name: String, picture: String, lines: [String])] = [
         ("Modern", "look-modern", [
             "Looks like the other programs on your Mac.",
-            "The page lies on grey, with the ruler above it.",
-            "What you select has the colour you chose in macOS.",
-            "Its keys and its Undo are those of other programs today.",
+            "Its keys and its Undo work as they do there.",
         ]),
         ("Classic", "look-classic", [
-            "Looks like a program of 1990: black and white, with letters of its own.",
-            "The page lies on a pattern of dots, in a window with lines in its title.",
-            "What you select turns white on black.",
+            "Looks like a program of 1990, in black and white.",
             "Its keys and its Undo are those of WriteNow.",
         ]),
     ]
@@ -122,15 +118,15 @@ enum LookChoice {
                 RunLoop.main.perform { Kept.classic = n == 1 }
             }
         }
-        return [choice(0), choice(1), .separator(), CommandItem("Compare Modern and Classic…") { $0.window.map { ask(on: $0) } }]
+        return [choice(0), choice(1)]
     }
 
     /// Shows them. Return takes the one that is chosen, and Escape leaves it as it is.
     static func ask(on window: NSWindow) {
         let cards = LookCards(chosen: Look.isClassic ? 1 : 0)
         let sheet = Sheet("Modern or Classic?", on: window, [
-            Look.words("WriteThen comes in two looks. A document is the same in both, line for line and page for page.", width: 720), cards,
-            Look.words("You can go from one to the other whenever you like: at the top right of the window, or in WriteThen’s Settings.", width: 720),
+            Look.words("Your documents are the same in both.", width: 720), cards,
+            Look.words("You can choose again at any time, at the top right of the window.", width: 720),
         ], buttons: ["OK"])
         cards.cancel = { sheet.close(with: -1) }
         sheet.run(focus: cards) { answer in

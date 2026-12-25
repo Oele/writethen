@@ -381,13 +381,18 @@ for (const look of ["Modern", "Classic"]) {
       assert.deepEqual(await faint(tab), [], title);
       await tab.press("Escape");
     }
-    for (const [title, item] of [["File", "Page Setup…"], ["File", "About WriteThen…"], ["Edit", "Count…"], ["Style", "Color…"], [look, "Compare Modern and Classic…"]]) {
+    for (const [title, item] of [["File", "Page Setup…"], ["File", "About WriteThen…"], ["Edit", "Count…"], ["Style", "Color…"]]) {
       await tab.menu(title, item);
       assert.deepEqual(await faint(tab), [], item);
       await tab.press("Escape");
     }
   });
 }
+
+pageTest("the window in which one chooses a look can be read", async (tab) => {
+  await becomes("the window", () => tab.dialog.isVisible(), true);
+  assert.deepEqual(await faint(tab), []);
+}, { chosen: false });
 
 pageTest("the insertion point stands still for whoever asks for less motion", async (tab) => {
   await tab.type("Alpha");

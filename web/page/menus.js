@@ -57,7 +57,7 @@ const POP_UPS = [
   ["Look & Feel", () => (preferences().classic ? "Classic" : "Modern"), () => {
     const { classic } = preferences();
     const look = (label, is) => ({ label, checked: classic === is, run: (c) => c.look(is) });
-    return [look("Modern", false), look("Classic", true), LINE, named("Compare Modern and Classic…", "looks")];
+    return [look("Modern", false), look("Classic", true)];
   }],
 ];
 
