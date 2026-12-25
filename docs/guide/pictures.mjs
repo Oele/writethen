@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { becomes, pageTest } from "../../web/tests/page.mjs";
-import { keysTable } from "../../web/tests/menus.mjs";
+import { asMac, keysTable } from "../../web/tests/menus.mjs";
 
 const here = (name) => new URL(name, import.meta.url);
 const wanted = (process.env.WRITETHEN_PICTURES ?? "").split(" ").filter(Boolean);
@@ -69,9 +69,10 @@ const [WIDTH, WIDE] = [672, 800];
 
 /** Pictures `NAME.png`: `body` gets the page as it should be with what is written there, and says which part of the
     window to take. One with `menus` shows them, and in another language the window is wider for that and all in it a
-    little smaller. One for a `folder` of its own is there in every language, as `NAME-nl.png` in another. */
-function picture(name, { folder, menus = false, ...size }, body) {
-  for (const [code, texts] of Object.entries(TEXTS).filter(([, texts]) => folder || shown(texts).includes(name))) {
+    little smaller. One for a `folder` of its own is there in every language, as `NAME-nl.png` in another, and one for
+    the `mac` in every other one. */
+function picture(name, { folder, menus = false, mac = false, ...size }, body) {
+  for (const [code, texts] of Object.entries(TEXTS).filter(([code, texts]) => (folder ? !mac || code !== "en" : shown(texts).includes(name)))) {
     pageTest(texts.folder + name, async (tab) => {
       await scroll(tab, 85); // The text begins near the top in such a low window.
       const clip = await body(tab, texts);
@@ -157,15 +158,19 @@ picture("classic", { menus: true, height: 470 }, async (tab, texts) => {
 });
 
 // For the page itself (web/page/looks.js), which shows them at half their size. Not made smaller, as the dots of
-// Classic would be a blur and the letter would not be as large in both: in Dutch the menus take two rows.
+// Classic would be a blur and the letter would not be as large in both: in Dutch the menus take two rows. Where a Mac
+// has other names for the menus, its application has pictures of its own (mac/build.sh).
 for (const name of ["Modern", "Classic"]) {
-  picture(`look-${name.toLowerCase()}`, { height: 504, scale: 1, folder: "../../web/page" }, async (tab, texts) => {
-    await letter(tab, texts);
-    await look(tab, name);
-    await select(tab, 0, 2);
-    await scroll(tab, 0);
-    await tab.page.mouse.move(400, 300);
-  });
+  for (const mac of [false, true]) {
+    picture(`look-${name.toLowerCase()}`, { height: 504, scale: 1, folder: mac ? "../../mac/looks" : "../../web/page", mac }, async (tab, texts) => {
+      if (mac) await asMac(tab);
+      await letter(tab, texts);
+      await look(tab, name);
+      await select(tab, 0, 2);
+      await scroll(tab, 0);
+      await tab.page.mouse.move(400, 300);
+    });
+  }
 }
 
 picture("invisibles", { height: 300 }, async (tab, texts) => {

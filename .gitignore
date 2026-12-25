@@ -8,4 +8,5 @@ run/
 !/docs/guide/pictures/*.png
 !/docs/guide/*/pictures/*.png
 !/web/page/look-*.png
+!/mac/looks/look-*.png
 /target/
