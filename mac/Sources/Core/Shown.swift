@@ -75,12 +75,14 @@ public struct Piece: Decodable {
     /// The words to draw, each with its x, how much further apart its characters are drawn, and how much wider.
     public var spread: [(text: String, x: Double, by: Double, wide: Double)] {
         guard let words else { return [(text, x, 0, 1)] }
-        let start = x
-        let letters = Array(text.utf16)
+        let letters = text.utf16
+        // Where a word ends, the next one begins.
+        var from = letters.index(letters.startIndex, offsetBy: Int(words.first?.first ?? 0))
         return words.indices.map { n in
-            let end = n + 1 < words.count ? Int(words[n + 1][0]) : letters.count
-            let word = String(decoding: letters[Int(words[n][0])..<end], as: UTF16.self)
-            return (word, start + words[n][1], words[n][2], words[n].count > 3 ? words[n][3] : 1)
+            let more = n + 1 < words.count ? Int(words[n + 1][0]) - Int(words[n][0]) : letters.count
+            let end = letters.index(from, offsetBy: more, limitedBy: letters.endIndex) ?? letters.endIndex
+            defer { from = end }
+            return (String(text[from..<end]), x + words[n][1], words[n][2], words[n].count > 3 ? words[n][3] : 1)
         }
     }
 }

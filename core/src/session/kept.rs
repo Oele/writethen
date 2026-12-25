@@ -20,7 +20,7 @@ use crate::print::StoryLines;
 use crate::screen::{PageView, on_same_pages};
 use crate::units::Twips;
 use crate::view::{EVERYWHERE, Rect, ViewLine};
-use crate::wn_write;
+use crate::wn_write::{self, KnownHeights, ToWrite};
 use crate::words::Language;
 
 /// What the lines of a paragraph depend on besides the paragraph, the width and the numbers.
@@ -58,6 +58,7 @@ pub(super) struct Kept {
     numbered: Option<KeptNumbered>,
     pages: Option<KeptPages>,
     cell: Option<KeptCell>,
+    file: Option<KeptFile>,
 }
 
 /// A story, and where its lines are.
@@ -96,6 +97,17 @@ struct KeptCell {
     now: Story,
 }
 
+/// The heights that the last file or copy got, which are not always those of the window's lines.
+struct KeptFile {
+    body: Story,
+    notes: Vec<Story>,
+    width: Twips,
+    fractional: bool,
+    /// What the first paragraph shows.
+    numbers: Numbers,
+    heights: (Vec<f64>, Vec<f64>),
+}
+
 struct KeptPages {
     /// For what is no part of the layout: breaks, and what is kept on one page.
     story: Story,
@@ -126,6 +138,25 @@ const MOST_SPARE: usize = 32 << 20;
 fn room(paragraph: &Paragraph, lines: &[Line]) -> usize {
     let line = |line: &Line| size_of::<Line>() + line.edges.len() * size_of::<f64>();
     paragraph.text().len() + lines.iter().map(line).sum::<usize>()
+}
+
+impl KeptFile {
+    /// The heights of what is as it was.
+    fn known(&self, body: &Story, notes: &[Story]) -> KnownHeights {
+        let (start, end) = body.shared_with(&self.body);
+        let (count, before) = (body.paragraphs.len(), self.body.paragraphs.len());
+        // Those after a new note show other numbers.
+        let numbered = notes.len() == self.notes.len();
+        let height = |(i, p): (usize, &Paragraph)| {
+            let same = i < start || i + end >= count && (numbered || !Numbers::shown_by(p));
+            same.then(|| self.heights.0[if i < start { i } else { i + before - count }])
+        };
+        let note = |(note, (before, height)): (&Story, (&Story, &f64))| (note == before).then_some(*height);
+        let mut of_notes: Vec<_> =
+            notes.iter().zip(self.notes.iter().zip(&self.heights.1)).map(note).collect();
+        of_notes.resize(notes.len(), None);
+        KnownHeights { body: body.paragraphs.iter().enumerate().map(height).collect(), notes: of_notes }
+    }
 }
 
 impl Kept {
@@ -199,7 +230,8 @@ impl<M: Metrics> Session<M> {
             kept.clock = (self.clock, self.language);
         }
         if kept.shows != shows {
-            *kept = Kept { shows, clock: (self.clock, self.language), ..Kept::default() };
+            let file = kept.file.take();
+            *kept = Kept { shows, clock: (self.clock, self.language), file, ..Kept::default() };
         }
         kept
     }
@@ -324,35 +356,53 @@ impl<M: Metrics> Session<M> {
 
     /// The document as WriteNow 4 saves it, with the window at `place`.
     pub fn saved(&self, place: &WindowPlace) -> Vec<u8> {
-        wn_write::write_with(&self.document(), &self.metrics, place, &self.known_heights())
+        self.to_write(place).bytes()
     }
 
-    /// The heights a file has, as far as the window's lines have the same: a file goes by the paper's width and
-    /// has no markers in it, what shows the date or time may be as wide as it was when it was made, and in a file
-    /// a page number is that of the first page.
-    fn known_heights(&self) -> wn_write::KnownHeights {
+    /// The same, of which only this part needs the session: in a long document it is the small one.
+    pub fn to_write(&self, place: &WindowPlace) -> ToWrite {
+        let doc = self.document();
+        let (width, fractional, numbers) = (doc.paper.width, doc.paper.fractional, wn_write::numbers(&doc));
+        let last = self.kept().file.take();
+        let last =
+            last.filter(|last| (last.width, last.fractional, last.numbers) == (width, fractional, numbers));
+        let (body, notes) = (doc.body.clone(), doc.footnotes.clone());
+        let made = ToWrite::new(doc, &self.metrics, place, &self.known_heights(&body, &notes, last.as_ref()));
+        let (of_body, of_notes) = made.heights();
+        let heights = (of_body.to_vec(), of_notes.to_vec());
+        self.kept().file = Some(KeptFile { body, notes, width, fractional, numbers, heights });
+        made
+    }
+
+    /// The heights a file has, as far as the window's lines or those of the `last` file have the same. A file goes by
+    /// the paper's width and has no markers in it, what shows the date or time may be as wide as it was when it was
+    /// made, and in a file a page number is that of the first page.
+    fn known_heights(&self, body: &Story, notes: &[Story], last: Option<&KeptFile>) -> KnownHeights {
+        let mut known = match last {
+            None => KnownHeights { body: vec![None; body.paragraphs.len()], notes: vec![None; notes.len()] },
+            Some(last) => last.known(body, notes),
+        };
         if self.show_markers
             || !self.rest.numbering.auto_notes
             || self.paper.column_width() != self.paper.width
         {
-            return wn_write::KnownHeights::default();
+            return known;
         }
         let other = [special::DATE, special::TIME, special::PAGE_NUMBER];
         let same = |p: &Paragraph| !other.iter().any(|&c| p.has(c));
-        let (story, layout) = (self.main_now(), self.layout_of(Part::Body));
-        let body = |(i, p)| same(p).then(|| layout.height_of(i));
-        let heights = self.note_heights();
-        // The page has the room round a note's paragraphs too, and in a list of its own its tables.
-        let note = |(i, heights): (usize, &Vec<f64>)| {
-            let note = self.now(Home::Footnote(i));
-            let known =
-                !note.has_rooms() && note.paragraphs.iter().all(|p| same(p) && p.table_before.is_none());
-            known.then(|| heights.iter().sum())
-        };
-        wn_write::KnownHeights {
-            body: story.paragraphs.iter().enumerate().map(body).collect(),
-            notes: heights.iter().enumerate().map(note).collect(),
+        let layout = self.layout_of(Part::Body);
+        for (i, _) in body.paragraphs.iter().enumerate().filter(|(_, p)| same(p)) {
+            known.body[i] = Some(layout.height_of(i));
         }
+        // The page has the room round a note's paragraphs too, and in a list of its own its tables.
+        for (i, heights) in self.note_heights().iter().enumerate() {
+            if !notes[i].has_rooms()
+                && notes[i].paragraphs.iter().all(|p| same(p) && p.table_before.is_none())
+            {
+                known.notes[i] = Some(heights.iter().sum());
+            }
+        }
+        known
     }
 
     /// The pages of the main text as it is laid out now.
@@ -592,13 +642,27 @@ mod tests {
         s.rest.footnotes[7].paragraphs[0].insert(2, &special::TIME.to_string(), &CharFormat::default());
         s.rest.footnotes[8].paragraphs[0].format.room.above = Twips::points(9);
         assert!(saved(&s, "with a date, a time and room above a note").0 < 2_000);
+        // The window's lines are others with markers, and those of the last file do.
         s.toggle_markers();
-        saved(&s, "with markers");
+        assert!(saved(&s, "with markers").0 < 2_000);
+        s.type_text("n");
+        assert!(saved(&s, "and a letter").0 < 4_000);
+        s.insert_footnote();
+        s.type_text("A note");
+        s.insert_table_with(1, 2, 2);
+        s.key("Return").expect("the dialog's OK");
+        // Those after it show other numbers.
+        let (took, all) = saved(&s, "and a note with a table");
+        assert!(took < all / 2, "{took} of {all}");
+        s.undo();
+        saved(&s, "without the table");
         s.toggle_markers();
         let mut setup = s.page_setup();
         setup.paper.columns = 2;
         assert!(s.set_page_setup(setup));
         saved(&s, "in two columns");
+        s.type_text("n");
+        assert!(saved(&s, "and a letter").0 < 4_000);
         s.rest.numbering.auto_notes = false;
         saved(&s, "without numbers");
     }

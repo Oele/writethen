@@ -64,10 +64,10 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
 /// The same with the window somewhere else than at the start, where it is again when the document is
 /// opened (WP1; `wn::place`).
 pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &WindowPlace) -> Vec<u8> {
-    write_with(doc, metrics, place, &KnownHeights::default())
+    ToWrite::new(doc.clone(), metrics, place, &KnownHeights::default()).bytes()
 }
 
-/// How high the lines of the main text's paragraphs are together, and those of the notes, where that is known
+/// How high the lines of the main text's paragraphs are together, and all of each note, where that is known
 /// before: then they need not be broken into lines for the file, which takes longer than all the rest.
 #[derive(Default)]
 pub(crate) struct KnownHeights {
@@ -75,14 +75,71 @@ pub(crate) struct KnownHeights {
     pub notes: Vec<Option<f64>>,
 }
 
-/// The same with the heights that are known.
-pub(crate) fn write_with(
-    doc: &Document,
-    metrics: &dyn Metrics,
-    place: &WindowPlace,
-    known: &KnownHeights,
-) -> Vec<u8> {
-    let metrics = &Widths { metrics, fractional: doc.paper.fractional };
+/// Those of all that a file has.
+struct Heights {
+    body: Vec<f64>,
+    bands: Vec<f64>,
+    notes: Vec<f64>,
+}
+
+impl Heights {
+    fn of(doc: &Document, metrics: &dyn Metrics, known_heights: &KnownHeights) -> Heights {
+        let metrics = &Widths { metrics, fractional: doc.paper.fractional };
+        let known = |list: &[Option<f64>], i: usize| list.get(i).copied().flatten();
+        let first = numbers(doc);
+        let mut numbers = first;
+        let height = |(i, p): (usize, &Paragraph)| {
+            let shown = numbers.after(p.table_marks().notes);
+            numbers = shown.after(p.marks().notes);
+            known(&known_heights.body, i).unwrap_or_else(|| lines_height(p, doc, metrics, &shown))
+        };
+        let note = |(i, story)| {
+            let numbers = Numbers { note: first.note + i, ..first };
+            known(&known_heights.notes, i).unwrap_or_else(|| story_height(story, doc, metrics, &numbers))
+        };
+        Heights {
+            body: doc.body.paragraphs.iter().enumerate().map(height).collect(),
+            bands: bands(doc).iter().map(|(story, _)| story_height(story, doc, metrics, &first)).collect(),
+            notes: doc.footnotes.iter().enumerate().map(note).collect(),
+        }
+    }
+}
+
+/// A document for a file, with all that takes the fonts: the rest any thread can do.
+pub struct ToWrite {
+    doc: Document,
+    place: WindowPlace,
+    heights: Heights,
+}
+
+impl ToWrite {
+    pub(crate) fn new(
+        doc: Document,
+        metrics: &dyn Metrics,
+        place: &WindowPlace,
+        known: &KnownHeights,
+    ) -> ToWrite {
+        let heights = Heights::of(&doc, metrics, known);
+        ToWrite { doc, place: *place, heights }
+    }
+
+    /// The heights it has, for the next time.
+    pub(crate) fn heights(&self) -> (&[f64], &[f64]) {
+        (&self.heights.body, &self.heights.notes)
+    }
+
+    /// The file.
+    pub fn bytes(&self) -> Vec<u8> {
+        write_known(&self.doc, &self.place, &self.heights)
+    }
+}
+
+/// What the first paragraph shows, in a file always with the notes' numbers.
+pub(crate) fn numbers(doc: &Document) -> Numbers {
+    Numbers { auto: true, ..Numbers::of(&doc.numbering) }
+}
+
+fn write_known(doc: &Document, place: &WindowPlace, known: &Heights) -> Vec<u8> {
     let mut tables = Tables::new();
     let mut out = Out::new();
 
@@ -105,18 +162,8 @@ pub(crate) fn write_with(
     let mut ends = [None; 2];
     let mut encoder = Encoder::new(BODY, &doc.styles, sought);
     let paragraphs = &doc.body.paragraphs;
-    let known_height = |list: &[Option<f64>], i: usize| list.get(i).copied().flatten();
-    let first = Numbers { auto: true, ..Numbers::of(&doc.numbering) };
-    let mut numbers = first;
-    let height = |(i, p): (usize, &Paragraph)| {
-        let shown = numbers.after(p.table_marks().notes);
-        numbers = shown.after(p.marks().notes);
-        match known_height(&known.body, i) {
-            Some(lines) => table_height(p) + lines,
-            None => paragraph_height(p, doc, metrics, &shown),
-        }
-    };
-    let heights: Vec<f64> = paragraphs.iter().enumerate().map(height).collect();
+    let heights: Vec<f64> =
+        paragraphs.iter().zip(&known.body).map(|(p, lines)| table_height(p) + lines).collect();
     let window = crate::paginate::PageFrame::of(&doc.paper).window();
     let mut from = 0;
     while from < paragraphs.len() {
@@ -150,38 +197,21 @@ pub(crate) fn write_with(
         main_index.push((e, group.iter().flat_map(|p| p.markers()).collect::<Vec<char>>()));
         from = to;
     }
-    let default_header = || header_footer_default(HEADER_STYLE);
-    let default_footer = || header_footer_default(FOOTER_STYLE);
-    let mut hf_stories = vec![
-        (or_default(doc.headers.first(), default_header), HEADER_STYLE),
-        (or_default(doc.footers.first(), default_footer), FOOTER_STYLE),
-    ];
-    let (mut headers, mut footers) = (doc.headers.iter().skip(1), doc.footers.iter().skip(1));
-    for c in doc.body.markers() {
-        match c {
-            special::HEADER => hf_stories.push((or_default(headers.next(), default_header), HEADER_STYLE)),
-            special::FOOTER => hf_stories.push((or_default(footers.next(), default_footer), FOOTER_STYLE)),
-            _ => {}
-        }
-    }
     let mut hf_index = Vec::new();
     let mut hf_blocks = Vec::new();
-    for (story, style) in &hf_stories {
+    for ((story, style), height) in bands(doc).iter().zip(&known.bands) {
         let b = Encoder::new(*style, &doc.styles, sought).block(&story.paragraphs, &mut tables);
         let at = out.coded(kind::TEXT, &b.text);
-        hf_index.push(b.entry(at, story_height(story, doc, metrics, &first)));
+        hf_index.push(b.entry(at, *height as u32));
         hf_blocks.push(at);
         b.ends(at, &mut ends);
     }
     let mut footnote_index = Vec::new();
     let mut footnote_blocks = Vec::new();
-    for (i, story) in doc.footnotes.iter().enumerate() {
+    for (story, height) in doc.footnotes.iter().zip(&known.notes) {
         let b = Encoder::new(FOOTNOTE_STYLE, &doc.styles, sought).block(&story.paragraphs, &mut tables);
         let at = out.coded(kind::TEXT, &b.text);
-        let numbers = Numbers { note: first.note + i, ..first };
-        let height = known_height(&known.notes, i).map(|height| height as u32);
-        let height = height.unwrap_or_else(|| story_height(story, doc, metrics, &numbers));
-        footnote_index.push(b.entry(at, height));
+        footnote_index.push(b.entry(at, *height as u32));
         footnote_blocks.push(at);
         b.ends(at, &mut ends);
     }
@@ -864,6 +894,26 @@ pub(crate) fn put_text(out: &mut Coded, text: &str, font: &str) {
     }
 }
 
+/// The headers and footers as a file has them, each with its style: the first ones, and then those that markers in
+/// the main text bring in, in the order of the markers.
+fn bands(doc: &Document) -> Vec<(Cow<'_, Story>, u8)> {
+    let default_header = || header_footer_default(HEADER_STYLE);
+    let default_footer = || header_footer_default(FOOTER_STYLE);
+    let mut stories = vec![
+        (or_default(doc.headers.first(), default_header), HEADER_STYLE),
+        (or_default(doc.footers.first(), default_footer), FOOTER_STYLE),
+    ];
+    let (mut headers, mut footers) = (doc.headers.iter().skip(1), doc.footers.iter().skip(1));
+    for c in doc.body.markers() {
+        match c {
+            special::HEADER => stories.push((or_default(headers.next(), default_header), HEADER_STYLE)),
+            special::FOOTER => stories.push((or_default(footers.next(), default_footer), FOOTER_STYLE)),
+            _ => {}
+        }
+    }
+    stories
+}
+
 fn or_default(story: Option<&Story>, default: impl Fn() -> Story) -> Cow<'_, Story> {
     story.map_or_else(|| Cow::Owned(default()), Cow::Borrowed)
 }
@@ -877,14 +927,14 @@ fn header_footer_default(_style: u8) -> Story {
 /// so that text can be added to it, and fonts that are taller there do no harm.
 const BLOCK_HEIGHT: f64 = 16384.0;
 
-/// The height of a story's lines in pixels, as the index blocks record it.
-fn story_height(story: &Story, doc: &Document, metrics: &dyn Metrics, numbers: &Numbers) -> u32 {
-    story.paragraphs.iter().map(|p| paragraph_height(p, doc, metrics, numbers)).sum::<f64>() as u32
+/// The height of a story in pixels, of which the index blocks record the whole ones.
+fn story_height(story: &Story, doc: &Document, metrics: &dyn Metrics, numbers: &Numbers) -> f64 {
+    story.paragraphs.iter().map(|p| table_height(p) + lines_height(p, doc, metrics, numbers)).sum()
 }
 
-fn paragraph_height(p: &Paragraph, doc: &Document, metrics: &dyn Metrics, numbers: &Numbers) -> f64 {
+fn lines_height(p: &Paragraph, doc: &Document, metrics: &dyn Metrics, numbers: &Numbers) -> f64 {
     let lines = lay_out_in(p, metrics, &Frame::new(&p.format, doc.paper.width), numbers);
-    table_height(p) + lines.iter().map(|l| l.height).sum::<f64>()
+    lines.iter().map(|l| l.height).sum()
 }
 
 /// The table before a paragraph counts with its height in points (T1: 43 for two rows of one line).

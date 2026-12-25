@@ -119,4 +119,15 @@ final class FastTests: XCTestCase {
         XCTAssertFalse(session.view.bars.isEmpty)
         try compare(session)
     }
+
+    /// A line's words by the places in it that they begin at, which count an emoji as two.
+    func testWords() throws {
+        let json = #"{"x":72,"text":"één 😀 twee","words":[[0,0,0.5],[4,30,-0.25],[7,55.5,0,1.08]],"font":"Times","size":12,"#
+            + #""style":0,"color":[0,0,0],"vertical":0,"underline":0,"strike":false}"#
+        let words = try read(json) { try Piece(from: &$0) }.spread
+        XCTAssertEqual(words.map(\.text), ["één ", "😀 ", "twee"])
+        XCTAssertEqual(words.map(\.x), [72, 102, 127.5])
+        XCTAssertEqual(words.map(\.by), [0.5, -0.25, 0])
+        XCTAssertEqual(words.map(\.wide), [1, 1, 1.08])
+    }
 }

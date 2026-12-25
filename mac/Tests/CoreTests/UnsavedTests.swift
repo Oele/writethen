@@ -96,7 +96,7 @@ final class UnsavedTests: XCTestCase {
         session.markSaved()
         let file = session.file
         session.type(" Two")
-        let copy = try XCTUnwrap(session.unsavedCopy())
+        let copy = try XCTUnwrap(session.unsavedCopy()).file
         XCTAssertNil(session.unsavedCopy())
         let alone = try XCTUnwrap(Session(document: copy, measurer: Even()))
         alone.broughtBack(from: nil)

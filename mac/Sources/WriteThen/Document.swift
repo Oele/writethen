@@ -146,7 +146,7 @@ final class Document: NSDocument {
         else { return completionHandler(nil) }
         self.copy = copy
         Recovery.disk.async {
-            let done = (try? copy.keep(document)) != nil
+            let done = (try? copy.keep(document.file)) != nil
             DispatchQueue.main.async {
                 // So macOS knows it too, when it opens the windows of the last time again.
                 if done, self.copy === copy { self.autosavedContentsFileURL = copy.url }

@@ -16,6 +16,7 @@ use metrics::ShellMetrics;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_void};
+use std::fmt::Write;
 use std::sync::{Arc, PoisonError, RwLock};
 use writethen_core::arrangement::Arrangement;
 use writethen_core::count::Counted;
@@ -42,7 +43,8 @@ use writethen_core::screen::Beside;
 use writethen_core::session::{Case, Habits, PageSetup, Session, TableItem, ViewKind};
 use writethen_core::spelling::Words;
 use writethen_core::units::Twips;
-use writethen_core::view::{Piece, Spread, View};
+use writethen_core::view::{Piece, Rect, Spread, View};
+use writethen_core::wn_write::ToWrite;
 use writethen_core::wn2;
 use writethen_core::words::Language;
 
@@ -2259,7 +2261,7 @@ pub unsafe extern "C" fn wt_arrangement_json(
     let arrangement = Arrangement::ALL.get(arrangement as usize).copied().unwrap_or(Arrangement::Fanned);
     let smallest = (on.smallest_width, on.smallest_height);
     let frames = arrangement.frames(widths, (on.width, on.height), smallest, on.title);
-    into_c(format!("[{}]", frames.iter().map(rect_json).collect::<Vec<_>>().join(",")))
+    into_c(rects_json(&frames))
 }
 
 /// Sets how tall the window shows the document, in points: headers, footers and notes are
@@ -2679,15 +2681,52 @@ pub unsafe extern "C" fn wt_saved(session: *mut WtSession) {
 /// `session` must be a live session and `len` writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_copy(session: *mut WtSession, len: *mut usize) -> *mut u8 {
-    let Some(WtSession(s, _, _, kept)) = (unsafe { whole(session) }) else { return std::ptr::null_mut() };
+    match unsafe { copy(session) } {
+        Some(copy) => unsafe { give_bytes(copy.bytes(), len) },
+        None => {
+            unsafe { *len = 0 };
+            std::ptr::null_mut()
+        }
+    }
+}
+
+unsafe fn copy(session: *mut WtSession) -> Option<ToWrite> {
+    let WtSession(s, _, _, kept) = unsafe { whole(session) }?;
     let now = s.document();
     if kept.copied.as_ref() == Some(&now) {
-        unsafe { *len = 0 };
-        return std::ptr::null_mut();
+        return None;
     }
-    let bytes = s.saved(&s.place());
     kept.copied = Some(now);
-    unsafe { give_bytes(bytes, len) }
+    Some(s.to_write(&s.place()))
+}
+
+/// `wt_copy` in two parts, for shells in which nobody is to wait for it: this one is short, also for a book. What it
+/// gives is the document as it is now, whatever happens to the session. Free with `wt_copy_free`.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_copy_new(session: *mut WtSession) -> *mut ToWrite {
+    unsafe { copy(session) }.map_or(std::ptr::null_mut(), |copy| Box::into_raw(Box::new(copy)))
+}
+
+/// The other part, on any thread: the bytes. Free with wt_bytes_free.
+///
+/// # Safety
+/// `copy` must be from `wt_copy_new` and `len` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_copy_bytes(copy: *const ToWrite, len: *mut usize) -> *mut u8 {
+    let Some(copy) = (unsafe { copy.as_ref() }) else { return std::ptr::null_mut() };
+    unsafe { give_bytes(copy.bytes(), len) }
+}
+
+/// # Safety
+/// `copy` must come from `wt_copy_new` and not be used afterwards.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_copy_free(copy: *mut ToWrite) {
+    if !copy.is_null() {
+        drop(unsafe { Box::from_raw(copy) });
+    }
 }
 
 /// Tells that the document, just opened, is such a copy: it is a changed one. `file` is what the file has
@@ -2970,9 +3009,7 @@ fn view_line_json(l: &writethen_core::view::ViewLine, pictures: &mut Pictures) -
         .map(|i| {
             use writethen_core::view::Invisible;
             let (kind, r) = match *i {
-                Invisible::Space { x, y } => {
-                    ("space", writethen_core::view::Rect { x, y, width: 1.0, height: 1.0 })
-                }
+                Invisible::Space { x, y } => ("space", Rect { x, y, width: 1.0, height: 1.0 }),
                 Invisible::Tab { rect } => ("tab", rect),
                 Invisible::Paragraph { rect } => ("paragraph", rect),
             };
@@ -3081,8 +3118,35 @@ fn printing<'a>(
     writethen_core::layout::Shown { metrics, markers: false, page_icons: false, date, time }
 }
 
-fn rect_json(r: &writethen_core::view::Rect) -> String {
-    format!(r#"{{"x":{},"y":{},"width":{},"height":{}}}"#, r.x, r.y, r.width, r.height)
+fn rect_json(r: &Rect) -> String {
+    let mut out = String::new();
+    put_rect(&mut out, r);
+    out
+}
+
+/// A list of them. A view has all of a book's pages, after every letter.
+fn rects_json(rects: &[Rect]) -> String {
+    let mut out = String::with_capacity(2 + 64 * rects.len());
+    out.push('[');
+    for (n, r) in rects.iter().enumerate() {
+        out.push_str(if n == 0 { "" } else { "," });
+        put_rect(&mut out, r);
+    }
+    out + "]"
+}
+
+fn put_rect(out: &mut String, r: &Rect) {
+    for (name, n) in
+        [(r#"{"x":"#, r.x), (r#","y":"#, r.y), (r#","width":"#, r.width), (r#","height":"#, r.height)]
+    {
+        out.push_str(name);
+        // Most are whole, and those are written many times as fast.
+        let whole = n as i64;
+        let written =
+            if whole != 0 && whole as f64 == n { write!(out, "{whole}") } else { write!(out, "{n}") };
+        written.expect("a string takes all");
+    }
+    out.push('}');
 }
 
 /// A table cell as JSON (see `wt_print_json`).
@@ -3170,12 +3234,11 @@ impl WtPrinted {
             line_json(l.top, l.height, l.baseline, &pieces, pictures)
         };
         let lines: Vec<String> = page.lines.iter().map(line).collect();
-        let rules: Vec<String> = page.rules.iter().map(rect_json).collect();
         let boxes: Vec<String> = page.boxes.iter().map(cell_box_json).collect();
         format!(
-            r#"{{"number":{},"rules":[{}],"lines":[{}],"boxes":[{}]}}"#,
+            r#"{{"number":{},"rules":{},"lines":[{}],"boxes":[{}]}}"#,
             page.number,
-            rules.join(","),
+            rects_json(&page.rules),
             lines.join(","),
             boxes.join(",")
         )
@@ -3244,18 +3307,13 @@ fn view_json(
     pictures: &mut Pictures,
 ) -> String {
     let lines: Vec<String> = view.lines.iter().map(|l| view_line_json(l, pictures)).collect();
-    let highlight: Vec<String> = view.highlight.iter().map(rect_json).collect();
     let caret = view.caret.as_ref().map_or_else(|| "null".to_owned(), rect_json);
-    let pages: Vec<String> = view.pages.iter().map(rect_json).collect();
     let decorations: Vec<String> = view.decorations.iter().map(|l| view_line_json(l, pictures)).collect();
-    let rules: Vec<String> = view.rules.iter().map(rect_json).collect();
-    let dotted: Vec<String> = view.dotted.iter().map(rect_json).collect();
     let fills: Vec<String> = view
         .fills
         .iter()
         .map(|(r, c)| format!(r#"{{"rect":{},"color":[{},{},{}]}}"#, rect_json(r), c.red, c.green, c.blue))
         .collect();
-    let columns: Vec<String> = view.columns.iter().map(rect_json).collect();
     let bars: Vec<String> = view
         .bars
         .iter()
@@ -3290,18 +3348,18 @@ fn view_json(
         },
     );
     format!(
-        r#"{{"view":"{}","lines":[{}],"highlight":[{}],"caret":{},"pages":[{}],"decorations":[{}],"rules":[{}],"dotted":[{}],"bars":[{}],"fills":[{}],"columns":[{}],"chosen":{},"selected":{},"scroll":{},"alert":{},"palette":{}}}"#,
+        r#"{{"view":"{}","lines":[{}],"highlight":{},"caret":{},"pages":{},"decorations":[{}],"rules":{},"dotted":{},"bars":[{}],"fills":[{}],"columns":{},"chosen":{},"selected":{},"scroll":{},"alert":{},"palette":{}}}"#,
         kind,
         lines.join(","),
-        highlight.join(","),
+        rects_json(&view.highlight),
         caret,
-        pages.join(","),
+        rects_json(&view.pages),
         decorations.join(","),
-        rules.join(","),
-        dotted.join(","),
+        rects_json(&view.rules),
+        rects_json(&view.dotted),
         bars.join(","),
         fills.join(","),
-        columns.join(","),
+        rects_json(&view.columns),
         chosen,
         view.selected,
         scroll,
@@ -3488,7 +3546,21 @@ mod tests {
             assert!(wt_changed(a));
             wt_key(a, c("Right").as_ptr());
             wt_type(a, c("!").as_ptr());
+            // In two parts, the second on another thread, when the document has gone on.
+            let now = bytes(wt_save, a);
+            let two = wt_copy_new(a) as usize;
+            wt_type(a, c("?").as_ptr());
+            let made = std::thread::spawn(move || {
+                let (two, mut len) = (two as *mut ToWrite, 0);
+                let at = wt_copy_bytes(two, &mut len);
+                let bytes = std::slice::from_raw_parts(at, len).to_vec();
+                wt_bytes_free(at, len);
+                wt_copy_free(two);
+                bytes
+            });
+            assert_eq!(Some(made.join().unwrap()), now);
             assert!(bytes(wt_copy, a).is_some());
+            assert!(wt_copy_new(a).is_null());
             wt_session_free(a);
 
             // Without its file it stays changed until it is saved, and there is nothing to go back to.

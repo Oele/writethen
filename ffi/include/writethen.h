@@ -596,6 +596,12 @@ void wt_revert(WtSession *session);
    wt_brought_back tells of a session just opened from such a copy: it counts as changed. file is what
    the file has that it was saved in, for Revert to Saved, or NULL: it has never been saved. */
 uint8_t *wt_copy(WtSession *session, size_t *len);
+/* The same in two parts, so that nobody who types waits for a book: wt_copy_new is short, and gives the document as
+   it is then, or NULL as wt_copy does. wt_copy_bytes makes the bytes of it, on any thread. */
+typedef struct WtCopy WtCopy;
+WtCopy *wt_copy_new(WtSession *session);
+uint8_t *wt_copy_bytes(const WtCopy *copy, size_t *len);
+void wt_copy_free(WtCopy *copy);
 void wt_brought_back(WtSession *session, const uint8_t *file, size_t len);
 
 /* The document in another format (wt_string_free), in UTF-8: kind 0 text, 1 text with a line feed

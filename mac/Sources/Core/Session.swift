@@ -506,8 +506,8 @@ public final class Session {
     public var defaultDocument: Data { bytes(wt_default_document) ?? Data() }
     public var changed: Bool { wt_changed(session) }
     public func markSaved() { wt_saved(session) }
-    /// `file` for the copy that is kept of a changed document; nil while it is as it was the last time.
-    public func unsavedCopy() -> Data? { bytes(wt_copy) }
+    /// The document as it is now, for the copy that is kept of a changed one; nil while it is as it was the last time.
+    public func unsavedCopy() -> Snapshot? { wt_copy_new(session).map(Snapshot.init) }
     /// The document, just opened from such a copy, counts as changed; `file` is what the file has that it
     /// was saved in, if there is one.
     public func broughtBack(from file: Data?) {
@@ -576,6 +576,22 @@ public final class Session {
         return Data(bytes: bytes, count: count)
     }
 
+}
+
+/// A document as it was at some time.
+public final class Snapshot {
+    private let made: OpaquePointer
+
+    init(_ made: OpaquePointer) { self.made = made }
+    deinit { wt_copy_free(made) }
+
+    /// What `Session.file` was then. Of a book it takes some time, and any thread may ask for it.
+    public var file: Data {
+        var count = 0
+        guard let bytes = wt_copy_bytes(made, &count) else { return Data() }
+        defer { wt_bytes_free(bytes, count) }
+        return Data(bytes: bytes, count: count)
+    }
 }
 
 /// A string the core gives away.
