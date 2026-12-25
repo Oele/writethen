@@ -1415,6 +1415,13 @@ impl Test {
         self.becomes("and back", sized, place).await;
         self.becomes("it is kept", true, async || self.app.kept.get("writethen.window").is_some()).await;
         self.menu(window, "Edit", "Show Clipboard").await;
+        self.page(
+            window,
+            "the panel is there",
+            "document.getElementById('clipboard').offsetWidth > 0",
+            json!(true),
+        )
+        .await;
         let [left, top, right, bottom] = place_now("clipboard").await;
         self.pull(window, [left + 60., top + 10.], [left + 90., top - 50.]).await;
         let dragged = [left + 30., top - 60., right + 30., bottom - 60.];
