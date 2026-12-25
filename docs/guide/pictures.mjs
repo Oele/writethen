@@ -172,7 +172,7 @@ picture("invisibles", { height: 300 }, async (tab, texts) => {
   await tab.fill(texts.seeds);
   await menu(tab, "View", "Show Invisibles");
   await scroll(tab, 0);
-  return below(tab, { x: 56, y: 131, width: 560, height: 90 });
+  return below(tab, { x: 56, y: 139, width: 560, height: 90 });
 });
 
 picture("styles-of-letters", { height: 420 }, async (tab, texts) => {
@@ -203,13 +203,13 @@ picture("styles-of-letters", { height: 420 }, async (tab, texts) => {
   await tab.fill(last);
   await scroll(tab, 0);
   await tab.page.mouse.move(5, 5);
-  return below(tab, { x: 60, y: 136, width: 560, height: 120 });
+  return below(tab, { x: 60, y: 144, width: 560, height: 120 });
 });
 
 picture("ruler", { menus: true, height: 300 }, async (tab) => {
   await tab.fill("Alpha");
   await press(tab, "alt+shift+j");
-  return { height: 100 };
+  return { height: 108 };
 });
 
 picture("tabs", { menus: true, height: 420 }, async (tab, texts) => {
@@ -243,7 +243,7 @@ picture("tabs", { menus: true, height: 420 }, async (tab, texts) => {
     await priced(price);
   }
   await scroll(tab, 0);
-  return { y: 34, height: 220 };
+  return { y: 34, height: 228 };
 });
 
 picture("style", { height: 520 }, async (tab, texts) => {
@@ -270,7 +270,7 @@ picture("table", { menus: true, height: 460 }, async (tab, texts) => {
   }
   await tab.press("ArrowUp", "ArrowUp");
   await scroll(tab, 0);
-  return { y: 34, height: 420 };
+  return { y: 34, height: 428 };
 });
 
 picture("header", { height: 420 }, async (tab, texts) => {
@@ -283,10 +283,10 @@ picture("header", { height: 420 }, async (tab, texts) => {
   await call(tab, "style", 0);
   await tab.type(page);
   await menu(tab, "Format", "Insert Page #");
-  return below(tab, { x: 13, y: 66, width: 632, height: 60 });
+  return below(tab, { x: 13, y: 74, width: 632, height: 60 });
 });
 
-picture("note", { height: 420 }, async (tab, texts) => {
+picture("note", { height: 440 }, async (tab, texts) => {
   await tab.fill(`${"\n".repeat(32)}${texts.noted}`);
   await press(tab, "alt+shift+n");
   await tab.fill(texts.note);
@@ -295,7 +295,7 @@ picture("note", { height: 420 }, async (tab, texts) => {
   await scroll(tab, 1000);
   const [{ y, height }] = (await tab.view()).pages;
   await scroll(tab, y + height - 300);
-  return below(tab, { x: 20, y: 65, width: 632, height: 290 });
+  return below(tab, { x: 20, y: 73, width: 632, height: 290 });
 });
 
 picture("picture", { height: 460 }, async (tab, texts) => {
@@ -338,7 +338,7 @@ picture("picture", { height: 460 }, async (tab, texts) => {
   const [x, y] = await place();
   await tab.page.mouse.dblclick(x + 60, y + 60);
   await tab.page.mouse.move(5, 5);
-  return below(tab, { x: 56, y: 131, width: 560, height: 230 });
+  return below(tab, { x: 56, y: 139, width: 560, height: 230 });
 });
 
 picture("page-setup", { height: 640 }, async (tab) => {
