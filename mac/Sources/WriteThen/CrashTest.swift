@@ -255,7 +255,7 @@ final class CrashTest {
         guard stopped else { return }
 
         closeWindow(of: one)
-        written = save("own", as: "WriteNow")
+        written = save("own", as: "WriteThen (.wn, opens in WriteNow 4 too)")
         wait { self.documents.count == 1 }
         expect(main { self.documents.map(self.text) == [two] }, "saved in its own format it closes: \(main { self.list })")
         expect(written == one && copies.count == 2, "and is in its file, without a copy for after a crash: \(written ?? "none"), \(copies)")

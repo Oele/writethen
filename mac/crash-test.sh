@@ -49,7 +49,7 @@ on run {pid, sought, wanted}
                 set seen to seen & " " & (name of part)
               else if sought is "format" and role of part is "AXPopUpButton" then
                 set seen to seen & " " & (value of part)
-                if value of part is "WriteNow" then
+                if value of part starts with "WriteThen" then
                   set formats to contents of part
                   click formats
                   set pulledDown to true

@@ -451,6 +451,8 @@ final class LineEnds: NSStackView {
 struct OtherKind: LocalizedError {
     let told: [String]
     var errorDescription: String? { told.first?.said }
+    /// AppKit has a sentence of its own for a file that cannot be opened, and puts this behind it.
+    var failureReason: String? { told.first?.said }
     var recoverySuggestion: String? { told.last?.said }
 }
 

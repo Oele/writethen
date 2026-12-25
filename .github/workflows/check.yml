@@ -121,11 +121,16 @@ jobs:
           name: app
           path: target/mac/WriteThen.zip
           retention-days: 5
-      - run: target/mac/WriteThen.app/Contents/MacOS/WriteThen --selftest target/mac/selftest
-        timeout-minutes: 5
-      # Once more in the debugger, which shows where a crash comes from, and what AppKit had to say.
-      - if: failure()
-        timeout-minutes: 4
+      - id: selftest
+        timeout-minutes: 10
+        run: |
+          target/mac/WriteThen.app/Contents/MacOS/WriteThen --selftest target/mac/selftest && code=0 || code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          exit "$code"
+      # If it did not come to its end (1 says that a step is wrong), once more in the debugger, which shows where a
+      # crash comes from, and what AppKit had to say.
+      - if: ${{ failure() && steps.selftest.conclusion == 'failure' && steps.selftest.outputs.code != '1' }}
+        timeout-minutes: 10
         run: |
           cat > "$RUNNER_TEMP/debug" <<'END'
           breakpoint set --name objc_exception_throw
@@ -148,7 +153,8 @@ jobs:
       - if: ${{ !cancelled() && hashFiles('target/mac/WriteThen.zip') != '' }}
         run: |
           # One that the self-test left behind, waiting for an answer, would be in the way of this and of Safari.
-          killall -9 lldb WriteThen || true
+          killall -9 lldb debugserver WriteThen || true
+          sleep 2
           bash mac/crash-test.sh
         timeout-minutes: 10
       - uses: actions/upload-artifact@v7
