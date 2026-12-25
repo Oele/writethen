@@ -98,6 +98,20 @@ pageTest("Print Preview: the magnifier, the hand and the way back", async (tab) 
   assert.ok((await tab.text()).endsWith("page 12.#"));
 }, { width: 900 });
 
+pageTest("Print Preview: a key that comes at once", async (tab) => {
+  await twelve(tab);
+  // In one turn of the page, before it has another frame.
+  const seen = await tab.page.evaluate(() => {
+    const preview = document.getElementById("preview");
+    const press = (key, more) => {
+      document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, ...more, bubbles: true, cancelable: true }));
+      return [preview.hidden, preview.querySelector(".sheets canvas")?.title];
+    };
+    return [press("p", { shiftKey: true, ctrlKey: true, metaKey: true }), press("Home"), press("Enter")];
+  });
+  assert.deepEqual(seen, [[false, "Page 12"], [false, "Page 1"], [true, undefined]]);
+}, { width: 900 });
+
 /** Makes printing leave what it would print, instead of opening the browser's dialog. */
 const catchPrint = (tab) => tab.page.evaluate(() => {
   window.print = () => {

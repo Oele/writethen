@@ -297,6 +297,8 @@ export function preview(session) {
       else draw(rows);
       e.preventDefault();
     };
+    // Now, and not in the next frame: a key can come before that.
+    draw();
     const seen = new ResizeObserver(() => draw());
     seen.observe(sheets);
     sheets.focus();
