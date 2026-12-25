@@ -31,7 +31,7 @@ pageTest("items are dimmed where they do nothing, and so are their keys", async 
   await tab.press("⇧⌘h");
   await tab.type("Head");
   assert.deepEqual((await read(tab, "File")).off,
-    ["Page Setup…", "Print Preview", "Merge…", "Merge Helper", "Save As Default Document"]);
+    ["Revert to Saved", "Page Setup…", "Print Preview", "Merge…", "Merge Helper", "Save As Default Document"]);
   assert.deepEqual((await read(tab, "Format")).off, [...VIEWS, ...BREAKS]);
   assert.deepEqual(await read(tab, "View"), { off: ["Footnote View", "Go to Page…"], ticked: ["Header/Footer View", "100%"] });
   await tab.press("⇧⌘g", "⇧⌘u", "⇧⌘p");

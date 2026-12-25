@@ -37,12 +37,12 @@ pageTest("an RTF file opens as a new document, and is never written over", async
   assert.equal(saved.content.toString("latin1", 0, 8), "WriteNow");
 });
 
-const states = { closed: SAVE("letter"), title: "• letter – WriteThen" };
-for (const [look, classic, { begun, closed, title }] of [
+const states = { closed: SAVE("letter"), title: "• letter – WriteThen", revert: ["Revert to Saved", false] };
+for (const [look, classic, { begun, closed, title, revert }] of [
   ["Modern", false, { ...states, begun: "letter – WriteThen" }],
   ["Classic", true, {
     begun: "letter (WN4) – WriteThen", closed: "Save changes to the WriteNow document “letter (WN4)” before closing?",
-    title: "letter (WN4) – WriteThen",
+    title: "letter (WN4) – WriteThen", revert: ["Revert to Saved", true],
   }],
 ]) {
   pageTest(`what is made of a file has nothing to save before it is changed, but in WriteNow: ${look}`, async (tab) => {
@@ -67,6 +67,11 @@ for (const [look, classic, { begun, closed, title }] of [
     await begins();
     await tab.type("x");
     assert.equal(await tab.title(), title);
+    // "Saved" is what it never was.
+    await tab.page.locator("#menus .menu > button", { hasText: /^File$/ }).click();
+    const item = tab.page.locator("#menus .open .items button", { hasText: "Revert to" });
+    assert.deepEqual([await item.textContent(), await item.isEnabled()], revert);
+    await tab.press("Escape");
     await goes();
   }, { classic });
 }

@@ -566,11 +566,11 @@ char *wt_copy_said(WtSession *session);
 uint8_t *wt_default_document(WtSession *session, size_t *len);
 bool wt_changed(WtSession *session);
 void wt_saved(WtSession *session);
-/* File ▸ Revert to Saved (1), for one never saved to what it began as, or, for a document without
-   changes, Revert to Backup (2), the document as it was saved the time before: wt_revert_item tells
-   which it is now, 0 for neither, and wt_revert does it, as one step that Undo takes back. After
-   Revert to Backup the document is a changed one. A WriteNow file holds its own backup; wt_save
-   writes none. */
+/* File ▸ Revert to Saved (1), for one never saved to what it began as (in today's habits there is nothing
+   to go back to then), or, for a document without changes, Revert to Backup (2), the document as it was
+   saved the time before: wt_revert_item tells which it is now, 0 for neither, and wt_revert does it, as
+   one step that Undo takes back. After Revert to Backup the document is a changed one. A WriteNow file
+   holds its own backup; wt_save writes none. */
 int32_t wt_revert_item(WtSession *session);
 void wt_revert(WtSession *session);
 /* The copy a shell keeps of a changed document, to bring it back after a crash or a power cut. wt_copy

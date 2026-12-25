@@ -2622,17 +2622,17 @@ pub unsafe extern "C" fn wt_brought_back(session: *mut WtSession, file: *const u
 
 /// What the File menu's Revert item does now: 1 Revert to Saved, for a document that is changed; 2
 /// Revert to Backup, to the document as it was saved the time before; 0 nothing. One that was never saved goes back to
-/// what it began as.
+/// what it began as in WriteNow's habits; in today's there is nothing saved to go back to.
 ///
 /// # Safety
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_revert_item(session: *mut WtSession) -> i32 {
     let Some(session) = (unsafe { session.as_ref() }) else { return 0 };
-    let WtSession(_, _, _, kept) = session;
+    let WtSession(s, _, _, kept) = session;
     let has_saved = kept.saved.is_some();
     if !kept.brought_back && differs(session) {
-        return 1;
+        return i32::from(has_saved || s.habits() == Habits::WriteNow);
     }
     if has_saved && kept.backup.is_some() { 2 } else { 0 }
 }
@@ -3453,6 +3453,11 @@ mod tests {
             wt_revert(a);
             assert_eq!((take(wt_export(a, 0)), wt_revert_item(a)), (String::new(), 0));
             assert_eq!(wt_key(a, c("alt+z").as_ptr()), 0);
+            // Not in today's habits: it says "saved", and nothing is.
+            for (today, item) in [(true, 0), (false, 1)] {
+                wt_set_habits(a, today);
+                assert_eq!(wt_revert_item(a), item);
+            }
             assert_eq!(take(wt_export(a, 0)), "One");
             wt_saved(a);
             assert_eq!(wt_revert_item(a), 2);
@@ -3555,7 +3560,7 @@ mod tests {
                 wt_set_habits(s, true);
                 assert_eq!((wt_changed(s), wt_revert_item(s)), (false, 0));
                 wt_type(s, c("Two ").as_ptr());
-                assert_eq!((wt_changed(s), wt_revert_item(s)), (true, 1));
+                assert_eq!((wt_changed(s), wt_revert_item(s)), (true, 0), "nothing was saved");
                 wt_key(s, c("alt+z").as_ptr());
                 assert_eq!((text(s).as_str(), wt_changed(s)), ("One", false));
                 wt_saved(s);

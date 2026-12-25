@@ -297,21 +297,30 @@ pageTest("a document that WriteNow saved", async (tab) => {
   await tab.shows("Alpha Centred one\nTimes two");
 }, { skip: !(lab && existsSync(lab)) && "needs the private lab" });
 
-pageTest("Revert to Saved, and without changes Revert to Backup", async (tab) => {
-  const item = async () => {
-    await tab.page.locator("#menus .menu > button", { hasText: /^File$/ }).click();
-    const found = tab.page.locator("#menus .open .items button", { hasText: "Revert to" });
-    const state = [await found.textContent(), await found.isEnabled()];
-    await tab.press("Escape");
-    return state;
-  };
+/** What the File menu has for Revert now, and whether it can be chosen. */
+async function revertItem(tab) {
+  await tab.page.locator("#menus .menu > button", { hasText: /^File$/ }).click();
+  const found = tab.page.locator("#menus .open .items button", { hasText: "Revert to" });
+  const state = [await found.textContent(), await found.isEnabled()];
+  await tab.press("Escape");
+  return state;
+}
+
+pageTest("in Classic a document that was never saved goes back to the empty one it began as", async (tab) => {
+  // B1 never.
   await tab.type("One");
-  assert.deepEqual(await item(), ["Revert to Saved", true]);
-  // A document that was never saved goes back to the empty one it began as (B1 never).
+  assert.deepEqual(await revertItem(tab), ["Revert to Saved", true]);
   await tab.menu("File", "Revert to Saved");
   await tab.shows("");
   await tab.press("⌘z");
   await tab.shows("One");
+}, { classic: true });
+
+pageTest("Revert to Saved, and without changes Revert to Backup", async (tab) => {
+  const item = () => revertItem(tab);
+  await tab.type("One");
+  // It was never saved, and is not emptied by a command that says so.
+  assert.deepEqual(await item(), ["Revert to Saved", false]);
   await tab.menu("File", "Save");
   await tab.saved(() => tab.answer("Save"));
   assert.deepEqual(await item(), ["Revert to Backup", true]);

@@ -892,7 +892,9 @@ final class SelfTest {
             "made of an RTF file: \(document.displayName ?? ""), changed: \(document.isDocumentEdited)")
         document.showWindows()
         type("x", in: controller)
-        expect(document.isDocumentEdited, "changed")
+        expect(
+            document.isDocumentEdited && controller.session.revertItem == (classic ? .saved : .none),
+            "changed, and was never saved: \(controller.session.revertItem)")
         document.close()
     }
 

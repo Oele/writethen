@@ -27,7 +27,7 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 | The document's name says whether there are changes that are not saved (Modern) | yes | yes | yes | yes | As *Edited* behind the name, and a dot in the title of the window or the tab. Mac: the system's dot in the close button. |
 | Save | yes | yes | yes | part | Web: every save downloads a copy, as a page cannot write over a file. |
 | Save As… | yes | yes | yes | yes | Modern calls WriteNow 4's kind of file WriteThen, and has MacWrite and WriteNow 2.2 last, as older kinds. |
-| Revert to Saved | yes | yes | yes | yes | Undo takes it back, as in WriteNow. |
+| Revert to Saved | yes | yes | yes | yes | Undo takes it back, as in WriteNow. In Modern it is dimmed while the document was never saved. |
 | Revert to Backup | yes | yes | yes | yes | To the document as it was saved the time before. WriteThen keeps that while the document is open, not in the file. |
 | Merge… | yes | yes | yes | part | Linux: as a Flatpak it asks for the data document. Web: a page cannot look for that, so it asks for each document that the letter names; the letters take the letter's place, as the page has one document. |
 | Merge Helper | yes | yes | yes | yes | |
