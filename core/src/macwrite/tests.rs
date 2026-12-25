@@ -268,7 +268,7 @@ fn looks() {
     let look = |size, font| {
         let doc = main_text(vec![plain(), styled(&[(b"a", size, 0, font)])]);
         let f = doc.body.paragraphs[0].format_at(9);
-        (f.font.clone(), f.size)
+        (f.font.to_string(), f.size)
     };
     for (font, name) in [(0, "Chicago"), (2, "New York"), (20, "Times"), (22, "Courier"), (4711, "Geneva")] {
         assert_eq!(look(14, font), (name.to_owned(), 14));
@@ -508,7 +508,7 @@ fn put_in_another_document() {
 fn styles() {
     let doc = main_text(vec![ruler(80, 480, 0, 0, 40, &[160]), styled(&[(b"a", 14, 1, 20)])]);
     let body = doc.styles.get(style::BODY).unwrap();
-    assert_eq!((body.chars.font.as_str(), body.chars.size, body.chars.bold), ("Times", 14, false));
+    assert_eq!((&*body.chars.font, body.chars.size, body.chars.bold), ("Times", 14, false));
     assert_eq!(body.para.as_ref().unwrap().left_margin, Twips(2880));
     let header = doc.styles.get(style::HEADER).unwrap();
     assert_eq!((header.chars.size, header.para.as_ref().unwrap().alignment), (14, Alignment::Center));
@@ -821,7 +821,7 @@ fn what_macwrite_has_not() {
         strike: true,
         condense: true,
         underline: Underline::Double,
-        font: "Optima".to_owned(),
+        font: "Optima".into(),
         size: 300,
         ..CharFormat::default()
     };
@@ -857,7 +857,7 @@ fn question_marks_are_told() {
     let mut doc = with_header(paragraphs("→"));
     doc.footnotes = vec![Story::new(paragraphs("łł"))];
     doc.body.paragraphs[0].insert(0, &special::FOOTNOTE.to_string(), &CharFormat::default());
-    let symbol = CharFormat { font: "Symbol".to_owned(), ..CharFormat::default() };
+    let symbol = CharFormat { font: "Symbol".into(), ..CharFormat::default() };
     doc.body.paragraphs[0].insert(0, "α→", &symbol);
     let three = "3 characters that MacWrite does not have became question marks in the copy. ";
     assert!(told(&doc).unwrap().starts_with(three));
@@ -1130,7 +1130,7 @@ fn said(doc: &Document) -> Vec<String> {
                 // The fonts that are not on the lab's Mac are Geneva there.
                 let there =
                     ["Chicago", "New York", "Monaco", "Palatino", "Times", "Helvetica", "Courier", "Symbol"];
-                let font = if there.contains(&font.as_str()) { font } else { "Geneva" };
+                let font = if there.contains(&&**font) { font } else { "Geneva" };
                 let look = (font, size, style::style_bits(&r.format), vertical);
                 let said = but_icons(&p.text()[at - r.len..at].replace(special::is_private, ""));
                 if !said.trim().is_empty() {

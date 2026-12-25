@@ -116,11 +116,11 @@ fn looks() {
     };
     // What a text is in without a word on it.
     let plain = of("");
-    assert_eq!((plain.font.as_str(), plain.size), ("Times New Roman", 10));
+    assert_eq!((&*plain.font, plain.size), ("Times New Roman", 10));
     let f = of(
         "<w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\"/><w:b/><w:i w:val=\"true\"/><w:strike/><w:sz w:val=\"25\"/>",
     );
-    assert_eq!((f.font.as_str(), f.size, f.bold, f.italic, f.strike), ("Arial", 12, true, true, true));
+    assert_eq!((&*f.font, f.size, f.bold, f.italic, f.strike), ("Arial", 12, true, true, true));
     let f = of("<w:b w:val=\"0\"/><w:i w:val=\"off\"/><w:outline/><w:shadow/><w:color w:val=\"FF8000\"/>");
     assert_eq!((f.bold, f.italic, f.outline, f.shadow), (false, false, true, true));
     assert_eq!(f.color, Rgb { red: 0xffff, green: 0x8080, blue: 0 });
@@ -179,7 +179,7 @@ fn styles() {
         ("vers", "Heading 1")
     );
     let f = &vers.runs()[0].format;
-    assert_eq!((f.font.as_str(), f.size, f.bold, f.italic), ("Calibri", 16, true, true));
+    assert_eq!((&*f.font, f.size, f.bold, f.italic), ("Calibri", 16, true, true));
     assert_eq!(vers.format.alignment, Alignment::Center);
     assert_eq!(vers.format.line_spacing, LineSpacing::Fixed(Twips(360)));
     for p in [normal, gone] {

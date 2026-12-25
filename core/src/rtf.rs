@@ -145,7 +145,7 @@ impl<'a> Writer<'a> {
     }
 
     fn collect_format(&mut self, format: &'a CharFormat) {
-        if !self.fonts.contains(&format.font.as_str()) {
+        if !self.fonts.contains(&&*format.font) {
             self.fonts.push(&format.font);
         }
         self.color(format.color);
@@ -432,7 +432,7 @@ impl<'a> Writer<'a> {
             write!(out, "\\cs{}", f.style).unwrap();
         }
         if set(affects::FONT) {
-            let font = self.fonts.iter().position(|n| *n == f.font).unwrap_or(0);
+            let font = self.fonts.iter().position(|n| f.font == *n).unwrap_or(0);
             write!(out, "\\f{font}").unwrap();
         }
         if set(affects::SIZE) {

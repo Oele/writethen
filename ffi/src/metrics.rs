@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::CString;
 
-use writethen_core::format::CharFormat;
+use writethen_core::format::{CharFormat, FontName};
 use writethen_core::layout::Metrics;
 use writethen_core::mac_roman::shown_in;
 
@@ -23,7 +23,7 @@ pub struct ShellMetrics {
 
 /// What the shell said of a font in a size and style.
 struct Font {
-    name: String,
+    name: FontName,
     size: u16,
     style: u8,
     given: CString,

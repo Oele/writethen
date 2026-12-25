@@ -14,8 +14,11 @@ fn main() {
     let metrics = ScreenMetrics::parse(
         &std::fs::read_to_string(std::path::Path::new(&lab).join("metrics.txt")).unwrap(),
     );
-    let format =
-        CharFormat { font: font.replace('_', " "), size: size.parse().unwrap(), ..CharFormat::default() };
+    let format = CharFormat {
+        font: font.replace('_', " ").into(),
+        size: size.parse().unwrap(),
+        ..CharFormat::default()
+    };
     let (ascent, descent) = metrics.vertical(&format);
     println!("ascent {ascent} descent {descent}");
     for text in text {

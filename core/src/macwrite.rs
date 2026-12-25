@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use crate::document::{Break, Document, Numbering, Pages, Paper, Paragraph, Position, Story, special};
 use crate::format::{
-    Alignment, CharFormat, LineSpacing, ParaFormat, Room, Tab, TabKind, Underline, VerticalPosition,
+    Alignment, CharFormat, FontName, LineSpacing, ParaFormat, Room, Tab, TabKind, Underline, VerticalPosition,
 };
 use crate::graphic::Graphic;
 use crate::layout::{Metrics, Shown};
@@ -62,7 +62,7 @@ pub fn read(data: &[u8], metrics: &dyn Metrics) -> Option<Document> {
 pub fn read_to_insert(data: &[u8], metrics: &dyn Metrics) -> Option<Document> {
     let mut document = read(data, metrics)?;
     for own in document.styles.0.iter_mut().flatten() {
-        (own.chars.font, own.chars.size, own.para) = (String::new(), 0, None);
+        (own.chars.font, own.chars.size, own.para) = (FontName::from(""), 0, None);
     }
     Some(document)
 }
@@ -562,7 +562,7 @@ fn chars(size: u8, style: u8, font: u16) -> CharFormat {
     let known = crate::wn2::FONTS.iter().find(|(n, _)| u16::from(*n) == font);
     let on = |bit: u8| style & bit != 0;
     CharFormat {
-        font: known.map_or("Geneva", |(_, name)| name).to_owned(),
+        font: known.map_or("Geneva", |(_, name)| name).into(),
         size: match size {
             1..=127 => u16::from(size).max(4),
             _ => 12,

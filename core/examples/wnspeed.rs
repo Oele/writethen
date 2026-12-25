@@ -90,7 +90,7 @@ const PAGES_OF_A_CHAPTER: usize = 20;
 /// The book's own styles: Chapter, Heading and Quotation.
 fn styles() -> StyleSheet {
     let mut sheet = StyleSheet::default();
-    let large = |size| CharFormat { size, bold: true, font: "Helvetica".to_owned(), ..CharFormat::default() };
+    let large = |size| CharFormat { size, bold: true, font: "Helvetica".into(), ..CharFormat::default() };
     let centred = ParaFormat { alignment: Alignment::Center, ..ParaFormat::default() };
     let sides = Twips::points(108);
     let inside =

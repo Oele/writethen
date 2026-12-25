@@ -7,7 +7,9 @@
 
 use crate::cluster::Once;
 use crate::document::{Break, Document, Numbering, Pages, Paper, Paragraph, Story, special};
-use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Room, Tab, TabKind, Underline};
+use crate::format::{
+    Alignment, CharFormat, FontName, LineSpacing, ParaFormat, Rgb, Room, Tab, TabKind, Underline,
+};
 use crate::graphic::Graphic;
 use crate::mac_roman;
 use crate::place::WindowPlace;
@@ -309,7 +311,7 @@ struct Texts<'a> {
     paper: Paper,
     /// Dots per inch across, which is what widths count in.
     across: i32,
-    fonts: Vec<String>,
+    fonts: Vec<FontName>,
     pictures: Vec<Vec<u8>>,
     /// How many bytes of text were read. No more than the file has: entries that all lead to one
     /// long block would fill the memory.
@@ -443,7 +445,7 @@ impl Texts<'_> {
 
     fn char_record(&mut self, out: &mut Vec<u8>, state: &State) {
         let known = FONTS.iter().find(|(n, _)| *n == state.font);
-        let name = known.map_or_else(|| CharFormat::default().font, |(_, name)| (*name).to_owned());
+        let name = known.map_or_else(|| CharFormat::default().font, |(_, name)| (*name).into());
         let font = self.fonts.iter().position(|f| *f == name).unwrap_or_else(|| {
             self.fonts.push(name);
             self.fonts.len() - 1
@@ -857,7 +859,7 @@ impl Encoder {
     }
 
     fn chars(&mut self, out: &mut Vec<u8>, f: &CharFormat) -> u8 {
-        let number = FONTS.iter().find(|(_, name)| *name == f.font).unwrap_or(&FONTS[0]).0;
+        let number = FONTS.iter().find(|(_, name)| f.font == *name).unwrap_or(&FONTS[0]).0;
         // Every kind of underline becomes the plain one.
         let underline = if f.underline == Underline::None { 0 } else { 0x04 };
         let chars = [0, number, f.size.min(255) as u8, style_bits(f) | underline];

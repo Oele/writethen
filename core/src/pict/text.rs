@@ -52,7 +52,7 @@ impl State {
         let name = self.names.get(&self.font).map(String::as_str).or_else(known);
         let on = |bit: u8| self.face & bit != 0;
         CharFormat {
-            font: name.unwrap_or("Geneva").to_owned(),
+            font: name.unwrap_or("Geneva").into(),
             size: if self.size == 0 { 12 } else { self.size.min(2048) },
             bold: on(1),
             italic: on(2),
@@ -311,7 +311,7 @@ mod tests {
         let made = made.text(0x28, &[40, 60], "b").op(0x03, &[1234]).text(0x28, &[60, 20], "c");
         let made = made.op(0x2c, &[]).bytes(&name).op(0x0d, &[0]).text(0x28, &[60, 60], "d");
         let texts = made.texts();
-        let looks: Vec<_> = texts.iter().map(|(_, t)| (t.format.font.as_str(), t.format.size)).collect();
+        let looks: Vec<_> = texts.iter().map(|(_, t)| (&*t.format.font, t.format.size)).collect();
         assert_eq!(looks, [("Chicago", 12), ("Helvetica", 9), ("Geneva", 9), ("Times", 12)]);
         let styles: Vec<_> = texts.iter().map(|(_, t)| crate::style::style_bits(&t.format)).collect();
         assert_eq!(styles, [0, 5, 5, 5]);

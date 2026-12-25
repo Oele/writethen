@@ -108,7 +108,8 @@ impl std::fmt::Debug for Paragraph {
 /// typing there will get.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Content {
-    text: String,
+    /// Shared with the paragraph as it was before, when only how it looks was changed.
+    text: Arc<String>,
     runs: Vec<Run>,
     /// The paragraph mark's own format: that of the Return that was typed. An empty line is as
     /// high as its mark, and keeps the mark's format when another one is chosen for typing
@@ -301,7 +302,7 @@ impl From<Content> for Paragraph {
 impl Paragraph {
     pub fn new(text: &str, chars: CharFormat, format: ParaFormat) -> Paragraph {
         Paragraph::from(Content {
-            text: text.to_owned(),
+            text: Arc::new(text.to_owned()),
             runs: vec![Run::text(text.len(), chars)],
             mark: None,
             held: Vec::new(),
@@ -322,7 +323,7 @@ impl Paragraph {
         let mut p = Paragraph::new("", mark.clone(), format);
         for (text, format, graphic) in pieces {
             p.runs.push(Run { graphic, ..Run::text(text.len(), format) });
-            p.text.push_str(&text);
+            Arc::make_mut(&mut p.text).push_str(&text);
         }
         p.normalize();
         p.mark = Some(mark);
@@ -367,7 +368,8 @@ impl Paragraph {
         if !known.insert(Arc::as_ptr(&self.0).cast()) {
             return 0;
         }
-        let mut room = size_of::<Shared>() + self.text.len() + self.runs.len() * size_of::<Run>();
+        let mut room = size_of::<Shared>() + self.runs.len() * size_of::<Run>();
+        room += if known.insert(Arc::as_ptr(&self.text).cast()) { self.text.len() } else { 0 };
         for graphic in self.runs.iter().filter_map(|run| run.graphic.as_ref()) {
             let pict = graphic.shared_pict();
             room += if known.insert(pict.as_ptr().cast()) { pict.len() } else { 0 };
@@ -578,7 +580,7 @@ impl Content {
         assert!(self.text.is_char_boundary(at), "insert inside a character");
         self.held.retain(|(h, _)| *h != at);
         self.held.iter_mut().filter(|(h, _)| *h > at).for_each(|(h, _)| *h += s.len());
-        self.text.insert_str(at, s);
+        Arc::make_mut(&mut self.text).insert_str(at, s);
         let index = self.split_runs_at(at);
         self.runs.insert(index, run);
         self.normalize();
@@ -658,7 +660,7 @@ impl Content {
         let keep = self.format_at(range.start).clone();
         self.held.retain(|(h, _)| *h < range.start || *h > range.end);
         self.held.iter_mut().filter(|(h, _)| *h > range.end).for_each(|(h, _)| *h -= range.len());
-        self.text.replace_range(range.clone(), "");
+        Arc::make_mut(&mut self.text).replace_range(range.clone(), "");
         let first = self.split_runs_at(range.start);
         let last = self.split_runs_at(range.end);
         self.runs.drain(first..last);
@@ -703,7 +705,7 @@ impl Content {
         let after = self.held.iter().filter(|(h, _)| *h > at);
         let tail_held = after.map(|(h, f)| (h - at, f.clone())).collect();
         self.held.retain(|(h, _)| *h < at);
-        let tail_text = self.text.split_off(at);
+        let tail_text = Arc::make_mut(&mut self.text).split_off(at);
         let empty = tail_text.is_empty();
         let index = self.split_runs_at(at);
         let mut tail_runs = self.runs.split_off(index);
@@ -715,7 +717,7 @@ impl Content {
         }
         self.normalize();
         let mut tail = Content {
-            text: tail_text,
+            text: Arc::new(tail_text),
             runs: tail_runs,
             mark: self.mark.take(),
             held: tail_held,
@@ -742,7 +744,7 @@ impl Content {
             self.runs.clear();
         }
         self.held.extend(other.held.into_iter().map(|(h, f)| (self.text.len() + h, f)));
-        self.text.push_str(&other.text);
+        Arc::make_mut(&mut self.text).push_str(&other.text);
         self.runs.extend(other.runs);
         self.normalize();
     }
@@ -1399,7 +1401,8 @@ impl Story {
         })
     }
 
-    /// The room above a paragraph's table and above its first line, in points. A table has room around it as a paragraph has, by its own ruler.
+    /// The room above a paragraph's table and above its first line, in points. A table has room around it as a
+    /// paragraph has, by its own ruler.
     pub fn gaps(&self, paragraph: usize) -> [f64; 2] {
         let mut upper = paragraph.checked_sub(1).map(|before| &self.paragraphs[before].format);
         let mut above = |lower| match upper.replace(lower) {

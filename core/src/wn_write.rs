@@ -12,7 +12,7 @@ use std::sync::Arc;
 use crate::document::{
     Break, CellFormat, CellRect, Document, Numbering, Pages, Paper, Paragraph, Story, Table, special,
 };
-use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, TabKind};
+use crate::format::{Alignment, CharFormat, FontName, LineSpacing, ParaFormat, Rgb, TabKind};
 use crate::graphic::Graphic;
 use crate::layout::{Frame, Metrics, Widths, lay_out};
 use crate::place::WindowPlace;
@@ -343,7 +343,7 @@ impl Out {
 /// The fonts and colours the texts use, in the order of their first use, and their pictures.
 #[derive(Clone)]
 struct Tables {
-    fonts: Vec<String>,
+    fonts: Vec<FontName>,
     colors: Vec<Rgb>,
     pictures: Vec<Arc<Graphic>>,
 }
@@ -373,8 +373,8 @@ impl Tables {
     }
 
     fn font(&mut self, name: &str) -> u16 {
-        let i = self.fonts.iter().position(|f| f == name).unwrap_or_else(|| {
-            self.fonts.push(name.to_owned());
+        let i = self.fonts.iter().position(|f| *f == *name).unwrap_or_else(|| {
+            self.fonts.push(name.into());
             self.fonts.len() - 1
         });
         i as u16

@@ -63,7 +63,7 @@ impl Numbers {
         let paragraph = |n: &mut Numbers| {
             let mut p = Paragraph::new("", CharFormat::default(), ParaFormat::default());
             for _ in 0..n.next(4) {
-                let font = ["Geneva", "Symbol", "Zapf Dingbats", "Times"][n.next(4)].to_owned();
+                let font = ["Geneva", "Symbol", "Zapf Dingbats", "Times"][n.next(4)].into();
                 let format = CharFormat { font, bold: n.next(2) == 0, ..CharFormat::default() };
                 let at = p.text().len();
                 if n.next(4) == 0 {
@@ -119,7 +119,7 @@ impl Numbers {
             doc.styles.0.push(Some(Style { kind: StyleKind::Paragraph, stored_name: true, name, ..body }));
         }
         if self.next(3) == 0 {
-            let font = ["Ελληνικά", "????????", "ヒラギノ"][self.next(3)].to_owned();
+            let font = ["Ελληνικά", "????????", "ヒラギノ"][self.next(3)].into();
             doc.body.paragraphs.push(Paragraph::new(
                 "x",
                 CharFormat { font, ..CharFormat::default() },

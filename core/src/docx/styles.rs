@@ -5,7 +5,7 @@ use std::fmt::Write;
 
 use super::{HEAD, Ruler, SPACES, escape, paragraph_format, underline};
 use crate::document::Document;
-use crate::format::{CharFormat, Rgb, Underline, VerticalPosition};
+use crate::format::{CharFormat, FontName, Rgb, Underline, VerticalPosition};
 use crate::style::{self, Style, StyleKind, StyleSheet, affects};
 use crate::units::Twips;
 
@@ -96,7 +96,7 @@ struct Named {
 /// What a style, or text beside its styles, says of characters: nothing of what is None.
 #[derive(Clone, Debug, Default)]
 struct Says {
-    font: Option<String>,
+    font: Option<FontName>,
     size: Option<u16>,
     bold: Option<bool>,
     italic: Option<bool>,

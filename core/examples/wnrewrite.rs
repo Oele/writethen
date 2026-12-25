@@ -61,11 +61,11 @@ fn format_named(name: &str, base: &CharFormat) -> Option<CharFormat> {
         }
     }
     if !font.is_empty() {
-        f.font = font.join(" ");
+        f.font = font.join(" ").into();
     }
     let fonts =
         ["Chicago", "Courier", "Geneva", "Helvetica", "Monaco", "New York", "Palatino", "Symbol", "Times"];
-    (!name.is_empty() && (font.is_empty() || fonts.contains(&f.font.as_str()))).then_some(f)
+    (!name.is_empty() && (font.is_empty() || fonts.contains(&&*f.font))).then_some(f)
 }
 
 /// Words of a line's format that are its paragraph's: an alignment; `rtab` for a ruler with
@@ -173,7 +173,7 @@ fn main() {
     while args.len() > 2 && args[0].starts_with("--") {
         let value = args.remove(1);
         match args.remove(0).as_str() {
-            "--font" => format.font = value,
+            "--font" => format.font = value.into(),
             "--size" => format.size = value.parse().unwrap_or(format.size),
             "--header" => header = Some(value),
             "--footer" => footer = Some(value),

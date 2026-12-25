@@ -2,6 +2,9 @@
 //!
 //! The defaults are those of a new WriteNow 4.0.2 document (spec/dialogs.md, Body Style).
 
+use std::ops::Deref;
+use std::sync::Arc;
+
 use crate::units::Twips;
 
 /// A colour as 16-bit red, green and blue, as the classic Mac OS stores it.
@@ -61,12 +64,60 @@ impl VerticalPosition {
     }
 }
 
+/// A font's name. Copies share it: a book has as many as it has pieces of bold and plain text.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct FontName(Arc<str>);
+
+impl Deref for FontName {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<&str> for FontName {
+    fn from(name: &str) -> FontName {
+        FontName(name.into())
+    }
+}
+
+impl From<String> for FontName {
+    fn from(name: String) -> FontName {
+        FontName(name.into())
+    }
+}
+
+impl PartialEq<str> for FontName {
+    fn eq(&self, name: &str) -> bool {
+        *self.0 == *name
+    }
+}
+
+impl PartialEq<&str> for FontName {
+    fn eq(&self, name: &&str) -> bool {
+        *self.0 == **name
+    }
+}
+
+impl std::fmt::Debug for FontName {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::fmt::Display for FontName {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
 /// How a run of characters looks.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct CharFormat {
     /// The font's name. Documents name fonts; which font is installed under that name is the
     /// application's business.
-    pub font: String,
+    pub font: FontName,
     /// Size in whole points.
     pub size: u16,
     pub bold: bool,
@@ -86,7 +137,7 @@ pub struct CharFormat {
 impl Default for CharFormat {
     fn default() -> Self {
         CharFormat {
-            font: "Geneva".to_owned(),
+            font: "Geneva".into(),
             size: 12,
             bold: false,
             italic: false,
@@ -297,7 +348,7 @@ mod tests {
         assert_eq!(tabs, [1.5, 2.0, 6.0]);
         assert_eq!(p.line_spacing, LineSpacing::Flexible(Twips::points(16)));
         let c = CharFormat::default();
-        assert_eq!((c.font.as_str(), c.size), ("Geneva", 12));
+        assert_eq!((&*c.font, c.size), ("Geneva", 12));
     }
 
     #[test]
@@ -312,7 +363,7 @@ mod tests {
             ..CharFormat::default()
         };
         c = c.plain();
-        assert_eq!((c.font.as_str(), c.size, c.bold, c.strike), ("Times", 24, false, false));
+        assert_eq!((&*c.font, c.size, c.bold, c.strike), ("Times", 24, false, false));
         assert_eq!(c.underline, Underline::None);
         assert_eq!(c.color.red, 0xffff);
     }

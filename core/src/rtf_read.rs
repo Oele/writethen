@@ -1231,7 +1231,7 @@ impl<'a> Reader<'a> {
         let (least, most) = if self.ours { (1, 5000) } else { (4, LARGEST_MADE) };
         let size = (c.size / 2).clamp(least, most.into()) as u16;
         let mut format = CharFormat {
-            font: font.to_owned(),
+            font: font.into(),
             size,
             bold: c.bold || bold,
             italic: c.italic || italic,

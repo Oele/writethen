@@ -28,7 +28,7 @@ const WIDTHS: [(&str, [u16; 10], u16); 8] = [
 
 /// The width of the text's average character in a font and size without styles; None in other fonts.
 pub fn average(format: &CharFormat) -> Option<f64> {
-    let (_, widths, large) = WIDTHS.iter().find(|w| w.0 == format.font)?;
+    let (_, widths, large) = WIDTHS.iter().find(|w| format.font == w.0)?;
     let known = SIZES.iter().position(|&s| s == format.size).map(|k| f64::from(widths[k]));
     let width = known.unwrap_or(f64::from(*large) * f64::from(format.size) / 72.0);
     Some(width / TEXT.chars().count() as f64)
@@ -40,7 +40,7 @@ pub fn style(format: &CharFormat) -> Option<f64> {
     let [bold, outline, shadow, condense, extend] =
         [format.bold, format.outline, format.shadow, format.condense, format.extend]
             .map(|on| f64::from(u8::from(on)));
-    let font = format.font.as_str();
+    let font = &*format.font;
     let bitmap = matches!(format.size, 10 | 12 | 14 | 18 | 24) || format.size == 9 && font != "Palatino";
     if matches!(font, "Times" | "Helvetica" | "Courier" | "Palatino") && format.bold && !bitmap {
         return None;

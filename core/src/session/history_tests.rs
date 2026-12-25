@@ -280,13 +280,18 @@ fn steps_have_limits() {
     }
     assert_eq!(s.document(), last);
     // Each of these keeps all of the text once more.
-    s.type_text(&"x".repeat(10_000));
     s.history.limits.1 = 50_000;
+    for letter in 'a'..='t' {
+        s.key("alt+a").unwrap();
+        s.type_text(&letter.to_string().repeat(10_000));
+    }
+    assert!((3..6).contains(&s.steps()[0]), "{:?}", s.steps());
+    // Another look of all of it does not.
     for k in 0..20 {
         s.key("alt+a").unwrap();
         s.size(10 + k);
     }
-    assert!((3..6).contains(&s.steps()[0]), "{:?}", s.steps());
+    assert!(s.steps()[0] > 20, "{:?}", s.steps());
     s.history.limits.1 = 0;
     s.size(9);
     assert_eq!(s.steps(), [1, 0]);

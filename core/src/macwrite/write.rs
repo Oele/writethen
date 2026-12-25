@@ -624,6 +624,6 @@ fn look(f: &CharFormat) -> [u8; 4] {
         (f.vertical.shift() < 0, 64),
     ];
     let style = bits.iter().filter(|(on, _)| *on).map(|(_, bit)| bit).sum();
-    let font = crate::wn2::FONTS.iter().find(|(_, name)| *name == f.font).map_or(3, |font| font.0);
+    let font = crate::wn2::FONTS.iter().find(|(_, name)| f.font == *name).map_or(3, |font| font.0);
     [f.size.clamp(1, 127) as u8, style, 0, font]
 }

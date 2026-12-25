@@ -10,7 +10,8 @@ use crate::definition::Definition;
 use crate::document::{Attached, Break, Document, Marks, Pages, Paper, Paragraph, Position, Story, special};
 use crate::find::{self, FindOptions, Place};
 use crate::format::{
-    Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, SomeRoom, TabKind, Underline, VerticalPosition,
+    Alignment, CharFormat, FontName, LineSpacing, ParaFormat, Rgb, SomeRoom, TabKind, Underline,
+    VerticalPosition,
 };
 use crate::graphic::{Graphic, Handle, HorizontalLine};
 use crate::layout::{Metrics, Numbers, Widths};
@@ -3069,7 +3070,7 @@ impl<M: Metrics> Session<M> {
 
     /// A Font menu item: "Font Change" (E3).
     pub fn font(&mut self, name: &str) {
-        let name = name.to_owned();
+        let name = FontName::from(name);
         self.change_chars("Font Change", move |_, f| f.font = name.clone());
     }
 

@@ -1453,7 +1453,7 @@ impl ScreenMetrics {
 
     /// The family's number and the character's code.
     fn family_and_code(&self, format: &CharFormat, c: char) -> Option<(i32, u32)> {
-        let family = *self.families.get(&format.font)?;
+        let family = *self.families.get(&*format.font)?;
         Some((family, crate::mac_roman::encode_char(c).map_or(u32::from(b'?'), u32::from)))
     }
 }
@@ -1479,7 +1479,7 @@ impl Metrics for ScreenMetrics {
     /// down, shadow one up and two down. (The sums give WriteNow's line heights for Geneva 12,
     /// 17 and 18 pixels; how they split around the baseline is an assumption.)
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
-        let Some(&family) = self.families.get(&format.font) else { return (0.0, 0.0) };
+        let Some(&family) = self.families.get(&*format.font) else { return (0.0, 0.0) };
         let wanted = width_styles(format);
         let drawn = self.drawn(family, format.size, wanted);
         let added = wanted & !drawn.0;
@@ -1498,7 +1498,7 @@ impl Metrics for ScreenMetrics {
     /// What the bitmap font says its widest character is, or the outline font, rounded up; the
     /// styles add to it what they add to a character (LD2).
     fn widest(&self, format: &CharFormat) -> f64 {
-        let Some(&family) = self.families.get(&format.font) else { return 0.0 };
+        let Some(&family) = self.families.get(&*format.font) else { return 0.0 };
         let wanted = width_styles(format);
         let (style, bitmap) = self.drawn(family, format.size, wanted);
         let of = |size: u16| self.widest.get(&(family, size, style)).copied().map_or(0.0, f64::from);
@@ -1757,7 +1757,7 @@ pub(crate) mod tests {
             1.0
         }
         fn vertical(&self, f: &CharFormat) -> (f64, f64) {
-            match (f.font.as_str(), f.size) {
+            match (&*f.font, f.size) {
                 ("Geneva", 12) => (12.0, 3.0),
                 ("Geneva", 9) => (10.0, 2.0),
                 ("Times", 12) => (9.0, 3.0),
@@ -1914,7 +1914,7 @@ pub(crate) mod tests {
     #[test]
     fn baselines_measured_in_l5() {
         let line = |font: &str, size: u16, spacing: LineSpacing| {
-            let chars = CharFormat { font: font.to_owned(), size, ..CharFormat::default() };
+            let chars = CharFormat { font: font.into(), size, ..CharFormat::default() };
             let p = Paragraph::new("H", chars, ParaFormat { line_spacing: spacing, ..ParaFormat::default() });
             line_height(&p, &Fonts, 0..1)
         };

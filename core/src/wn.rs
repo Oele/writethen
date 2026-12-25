@@ -15,7 +15,8 @@ use crate::document::{
     Break, Cell, CellFormat, CellRect, Document, Pages, Paragraph, Position, Story, Table, special,
 };
 use crate::format::{
-    Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Room, Tab, TabKind, Underline, VerticalPosition,
+    Alignment, CharFormat, FontName, LineSpacing, ParaFormat, Rgb, Room, Tab, TabKind, Underline,
+    VerticalPosition,
 };
 use crate::graphic::Graphic;
 use crate::mac_roman;
@@ -265,8 +266,8 @@ fn table_entries(content: &[u8]) -> Result<Vec<usize>, ReadError> {
         .collect()
 }
 
-fn fonts(content: &[u8], chars: &[(usize, char)]) -> Result<Vec<String>, ReadError> {
-    font_names(content)?.into_iter().map(|at| pascal_at(content, at, chars)).collect()
+fn fonts(content: &[u8], chars: &[(usize, char)]) -> Result<Vec<FontName>, ReadError> {
+    font_names(content)?.into_iter().map(|at| Ok(pascal_at(content, at, chars)?.into())).collect()
 }
 
 /// Where the fonts' names are.
@@ -338,7 +339,7 @@ fn colors(content: &[u8]) -> Result<Vec<Rgb>, ReadError> {
 fn styles(
     content: &[u8],
     recorded_chars: &[(usize, char)],
-    fonts: &[String],
+    fonts: &[FontName],
     colors: &[Rgb],
 ) -> Result<StyleSheet, ReadError> {
     let count = u32_at(content, 0)? as usize;
@@ -426,7 +427,7 @@ pub(crate) mod record {
 }
 
 /// Decodes a character format record's fourteen bytes. Returns None when the record is shorter.
-fn char_format(r: &[u8], fonts: &[String], colors: &[Rgb]) -> Option<CharFormat> {
+fn char_format(r: &[u8], fonts: &[FontName], colors: &[Rgb]) -> Option<CharFormat> {
     if r.len() < 14 {
         return None;
     }
@@ -922,7 +923,7 @@ pub(crate) struct Held {
 /// the picture with a number.
 pub(crate) fn story(
     blocks: &[Block],
-    fonts: &[String],
+    fonts: &[FontName],
     colors: &[Rgb],
     pictures: &dyn Fn(u16) -> Vec<u8>,
     (ruler, chars): (ParaFormat, CharFormat),
@@ -1144,7 +1145,7 @@ mod tests {
     fn formatting_holds_from_one_header_to_the_next() {
         let start = || (ParaFormat::default(), CharFormat::default());
         let mut held = Held::default();
-        let fonts = ["Geneva".to_owned(), "Times".to_owned()];
+        let fonts = ["Geneva".into(), "Times".into()];
         let mut read = |text: &[u8]| {
             let chars = Cow::default();
             let rooms = Cow::default();
@@ -1158,7 +1159,7 @@ mod tests {
         assert_eq!((&plain.format, plain.format_at(1)), (&start().0, &start().1));
         let first = read(b"\xff\0\x01\0\x12\0\0\0\0\0\0\0\0\0\0\xf7First\r");
         let second = read(b"Second\r");
-        assert_eq!((second.format_at(1).font.as_str(), second.format_at(1).size), ("Times", 18));
+        assert_eq!((&*second.format_at(1).font, second.format_at(1).size), ("Times", 18));
         assert_eq!((&first.format, first.format_at(1)), (&second.format, second.format_at(1)));
     }
 

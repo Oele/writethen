@@ -212,7 +212,7 @@ fn fonts(doc: &Document) -> String {
     let mut names: Vec<&str> = Vec::new();
     let stories = [&doc.body].into_iter().chain(&doc.headers).chain(&doc.footers).chain(&doc.footnotes);
     stories.for_each(|s| fonts_of(s, &mut names));
-    names.extend(doc.styles.0.iter().flatten().map(|s| s.chars.font.as_str()));
+    names.extend(doc.styles.0.iter().flatten().map(|s| &*s.chars.font));
     names.sort_unstable();
     names.dedup();
     let mut out = format!("{HEAD}<w:fonts {SPACES}>");
@@ -247,7 +247,7 @@ fn fonts_of<'a>(story: &'a Story, names: &mut Vec<&'a str>) {
     for p in &story.paragraphs {
         let new = p.runs().iter().map(|r| &r.format).chain(&p.mark);
         new.for_each(|f| {
-            if names.last() != Some(&f.font.as_str()) {
+            if names.last() != Some(&&*f.font) {
                 names.push(&f.font);
             }
         });

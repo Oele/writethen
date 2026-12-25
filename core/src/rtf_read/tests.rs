@@ -80,7 +80,7 @@ fn signs() {
     let font = |rtf: &str| {
         let fonts =
             "{\\rtf1\\ansi{\\fonttbl{\\f0 Times;}{\\f1\\fcharset2 Symbol;}{\\f2\\fcharset2 Wingdings;}}";
-        runs(&format!("{fonts}{rtf}}}"), |f| f.font.clone())
+        runs(&format!("{fonts}{rtf}}}"), |f| f.font.to_string())
     };
     let symbol = |s| vec![run(s, "Symbol".to_owned())];
     // As a code, as Word has it in Unicode, and as the sign itself in a font with letters.
@@ -104,7 +104,7 @@ fn signs() {
     let rtf = "{\\rtf1{\\fonttbl{\\f0 Chicago;}{\\f1 Times;}}\\u8984?Q\\f1\\u8984?\\u10003?}";
     let [chicago, times, dingbats] = ["Chicago", "Times", "Zapf Dingbats"].map(str::to_owned);
     assert_eq!(
-        runs(rtf, |f| f.font.clone()),
+        runs(rtf, |f| f.font.to_string()),
         [run("\u{11}Q", chicago.clone()), run("⌘", times), run("3", dingbats)]
     );
     // Other programs get the sign, and a document keeps its codes.
@@ -112,7 +112,7 @@ fn signs() {
     let written = to_rtf(&doc, &Even);
     assert!(written.contains("\\u8984\\'11Q"), "{written}");
     let mut doc = Document::from_text("\u{11}\u{14}\u{3}", false);
-    let whole = |f: &CharFormat| CharFormat { font: chicago.clone(), ..f.clone() };
+    let whole = |f: &CharFormat| CharFormat { font: chicago.as_str().into(), ..f.clone() };
     doc.body.paragraphs[0].change_format(0..3, whole);
     assert_eq!(text(&to_rtf(&doc, &Even)), "\u{11}\u{14}\u{3}");
 }
@@ -123,7 +123,7 @@ fn signs() {
 fn several_that_are_one() {
     let font = |text: &str| {
         let codes: String = text.encode_utf16().map(|u| format!("\\u{}?", u as i16)).collect();
-        runs(&format!("{{\\rtf1{{\\fonttbl{{\\f0 Times;}}}}{codes}}}"), |f| f.font.clone())
+        runs(&format!("{{\\rtf1{{\\fonttbl{{\\f0 Times;}}}}{codes}}}"), |f| f.font.to_string())
     };
     let times = |s: &str| vec![run(s, "Times".to_owned())];
     // Composed, in one run or two, and on a letter that alone is one of Symbol.
@@ -263,7 +263,7 @@ fn styles() {
         \\s3\\qc\\b\\fs36 a\\par\\pard\\plain\\fs20 b {\\cs11\\i c}\\par}",
     );
     let sheet = &doc.styles;
-    assert_eq!(sheet.get(style::BODY).map(|s| (s.chars.font.as_str(), s.chars.size)), Some(("Times", 10)));
+    assert_eq!(sheet.get(style::BODY).map(|s| (&*s.chars.font, s.chars.size)), Some(("Times", 10)));
     let named = |name: &str| {
         let n = sheet.numbers().find(|&n| sheet.get(n).is_some_and(|s| s.name == name)).expect(name);
         (n, sheet.get(n).unwrap())
@@ -310,7 +310,7 @@ fn styles_of_libre_office() {
         \\pard\\plain \\s2\\fs36\\b a\\par\\pard\\plain\\s3 b\\par}",
     );
     let f = &doc.body.paragraphs[0].runs()[0].format;
-    assert_eq!((f.font.as_str(), f.size, f.bold), ("B", 18, true));
+    assert_eq!((&*f.font, f.size, f.bold), ("B", 18, true));
     assert_eq!(doc.body.paragraphs[1].text(), "b");
 }
 
@@ -779,9 +779,7 @@ impl Numbers {
             [color.red, color.green, color.blue] = [0; 3].map(|_| self.below(256) as u16 * 257);
         }
         CharFormat {
-            font: self
-                .of(&["Geneva", "Times", "Symbol", "Zapf Dingbats", "Helvetica-Bold", "A;b{c"])
-                .to_owned(),
+            font: self.of(&["Geneva", "Times", "Symbol", "Zapf Dingbats", "Helvetica-Bold", "A;b{c"]).into(),
             size: 4 + self.below(124) as u16,
             bold: self.one_in(3),
             italic: self.one_in(3),
