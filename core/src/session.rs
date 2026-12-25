@@ -412,6 +412,11 @@ pub struct FindWindow {
     replace_focused: bool,
 }
 
+/// A selection, the format that typing takes there, and how far the window is scrolled.
+type Before = (history::Spot, Option<CharFormat>, f64);
+
+const NOTHING_WRONG: &str = "No more misspelled words were found.";
+
 /// The Check Spelling window (spec/dialogs.md, spec/spelling.md).
 #[derive(Clone, Debug)]
 pub struct SpellingWindow {
@@ -427,6 +432,9 @@ pub struct SpellingWindow {
     pub message: &'static str,
     /// What was selected when it was last used.
     at: Option<(Part, Selection)>,
+    /// Where the insertion point was, and the window, when the check began by itself, until something else is
+    /// done.
+    before: Option<Box<Before>>,
     /// Where there are more than one, each paragraph goes by the one that knows more of its words.
     lists: Vec<Arc<Words>>,
     learned: BTreeSet<String>,
@@ -444,6 +452,7 @@ impl Default for SpellingWindow {
             dimmed: 0,
             message: "",
             at: None,
+            before: None,
             lists: vec![Arc::default()],
             learned: BTreeSet::new(),
             forgotten: BTreeSet::new(),
@@ -1042,13 +1051,78 @@ impl<M: Metrics> Session<M> {
         self.spelling.forgotten = forgotten.iter().map(plain).collect();
     }
 
-    /// Edit ▸ Check Spelling… (⌘E): opens the window. With text selected it takes the first word that has
-    /// some of it, right or wrong, and shows its guesses; a right one is itself the first, dimmed (SP1
-    /// selected, SP4 closed, notesall, chosen, rightfirst, rightpart).
+    /// Edit ▸ Check Spelling… (⌘E): opens the window. In today's habits it begins with Check, but where one
+    /// word is selected, which it shows as WriteNow does.
     pub fn open_spelling(&mut self) {
         if self.checks_next() {
             return self.check_spelling();
         }
+        // With several cells chosen it only shows the first word.
+        let begins = self.habits == Habits::Today && self.chosen_cells() < 2;
+        let before = begins.then(|| self.as_before());
+        self.look_up(before);
+    }
+
+    /// Looks up again what is selected, after a change of the lists. A check that began by itself goes on where
+    /// the word is right after all, and one that found nothing wrong begins again.
+    pub fn look_up_again(&mut self) {
+        let goes_on = self.checks_next();
+        let ended = goes_on && self.habits == Habits::Today && self.spelling.message == NOTHING_WRONG;
+        let before = self.spelling.before.take().or_else(|| ended.then(|| self.as_before()));
+        self.look_up(before.filter(|_| goes_on));
+    }
+
+    fn as_before(&self) -> Box<Before> {
+        Box::new((self.spot(), self.typing.clone(), self.scroll))
+    }
+
+    /// Shows the selected word. With `before` it begins to check, but where one word was selected, and it can be
+    /// stopped as if nothing had been done.
+    fn look_up(&mut self, before: Option<Box<Before>>) {
+        self.look_up_selected();
+        let Some(before) = before else { return };
+        let (part, was) = before.0.place();
+        let now = self.selection;
+        let one =
+            part == self.target && !was.is_empty() && now.start() <= was.start() && was.end() <= now.end();
+        let nothing = self.spelling.guesses.is_empty() && self.spelling.message.is_empty();
+        if nothing || self.spelling.dimmed == 1 && !one {
+            self.check_spelling();
+        }
+        if self.spelling.message == NOTHING_WRONG {
+            self.go_back(*before);
+            self.spelling.at = Some((self.target, self.selection));
+        } else if (self.target, self.selection) != (part, was) {
+            self.spelling.before = Some(before);
+        }
+    }
+
+    fn go_back(&mut self, (spot, typing, scroll): Before) {
+        self.go_to_spot(spot);
+        (self.typing, self.scroll) = (typing, scroll);
+    }
+
+    /// Whether the check has begun by itself and nothing was done since: whoever goes on typing then does that
+    /// where the insertion point was, and not in the place of a word.
+    pub fn check_began(&self) -> bool {
+        self.spelling.before.is_some() && self.checks_next()
+    }
+
+    /// Ends such a check, everything being as it was before. Whether there was one.
+    fn stop_check(&mut self) -> bool {
+        let began = self.check_began();
+        if let Some(before) = self.spelling.before.take().filter(|_| began) {
+            self.go_back(*before);
+            self.spelling.message = "";
+            self.spelling.guesses.clear();
+        }
+        began
+    }
+
+    /// The window opens. With text selected it takes the first word that has some of it, right or wrong, and
+    /// shows its guesses; a right one is itself the first, dimmed (SP1 selected, SP4 closed, notesall, chosen,
+    /// rightfirst, rightpart).
+    fn look_up_selected(&mut self) {
         let s = &mut self.spelling;
         (s.open, s.message, s.dimmed) = (true, "", 0);
         s.at = Some((self.target, self.selection));
@@ -1082,6 +1156,7 @@ impl<M: Metrics> Session<M> {
     }
 
     pub fn close_spelling(&mut self) {
+        self.stop_check();
         self.spelling.open = false;
     }
 
@@ -1090,6 +1165,7 @@ impl<M: Metrics> Session<M> {
     /// its tables' cells, then the headers and footers, then the notes, each in its view (SP3
     /// stories, with one header and one note; footers by analogy).
     pub fn check_spelling(&mut self) {
+        self.spelling.before = None;
         let places = self.all_places();
         let from = self.selection.end();
         let at = places
@@ -1121,7 +1197,7 @@ impl<M: Metrics> Session<M> {
     /// Selects a wrong word and gives its guesses, or says that there is none.
     fn show_wrong(&mut self, found: Option<(Part, Position, Position, String)>) {
         let Some((part, start, end, word)) = found else {
-            (self.spelling.message, self.spelling.dimmed) = ("No more misspelled words were found.", 0);
+            (self.spelling.message, self.spelling.dimmed) = (NOTHING_WRONG, 0);
             self.spelling.guesses.clear();
             self.spelling.at = Some((self.target, self.selection));
             return;
@@ -1184,7 +1260,7 @@ impl<M: Metrics> Session<M> {
         if s.lists.iter().any(|list| list.has(&word)) {
             s.forgotten.insert(word);
         }
-        (s.message, s.dimmed) = ("", 0);
+        (s.message, s.dimmed, s.before) = ("", 0, None);
         s.guesses.clear();
     }
 
@@ -1696,6 +1772,7 @@ impl<M: Metrics> Session<M> {
     /// headers, footers and notes of markers in it come along into the main text (E5) and a cell
     /// (T6 copy); into a header, footer or note such text is refused (PA1 note-head, note-note).
     pub fn paste(&mut self) {
+        self.stop_check();
         // Over several headers or notes nothing happens (SA2 paste).
         let Some(mut clip) = self.clipboard.clone().filter(|_| self.pieces().is_none()) else { return };
         if !clip.attached.is_empty() && !self.target.in_main_text() {
@@ -3527,6 +3604,7 @@ impl<M: Metrics> Session<M> {
         if d.text {
             return self.text_to_table(d.format);
         }
+        self.stop_check();
         let (Ok(columns), Ok(rows)) = (d.columns.trim().parse::<usize>(), d.rows.trim().parse::<usize>())
         else {
             return;
@@ -4173,6 +4251,7 @@ impl<M: Metrics> Session<M> {
     /// then "Bravo"; with the insertion point before "bravo." in "Alpha bravo.", "Alpha " stayed
     /// on the first page). A column break in a one-column document also starts a new page.
     pub fn insert_break(&mut self, kind: Break) {
+        self.stop_check();
         if self.target != Part::Body {
             return;
         }
@@ -4459,6 +4538,7 @@ impl<M: Metrics> Session<M> {
     /// text, which stays (IS1 note), raised and in 10 point, and a note that starts with its number,
     /// raised and in 9 point, where typing goes on in 10 point (V3, F3); the window shows the notes.
     pub fn insert_footnote(&mut self) {
+        self.stop_check();
         // With several cells chosen it goes in the first, before its text (T12 note).
         if self.chosen_cells() > 1 {
             self.leave_chosen(true);
@@ -4503,6 +4583,7 @@ impl<M: Metrics> Session<M> {
     /// point and a header (footer) of four empty centred paragraphs, with the insertion point
     /// in its last (first) paragraph, in Header/Footer View (V2c, V2d).
     pub fn insert_header_footer(&mut self, footer: bool) {
+        self.stop_check();
         // Also in a table's cell (T6 header).
         if !self.target.in_main_text() {
             return;
@@ -5061,6 +5142,7 @@ impl<M: Metrics> Session<M> {
     fn select(&mut self, selection: Selection) {
         self.selection = selection;
         self.across = None;
+        self.spelling.before = None;
     }
 
     fn caret(&mut self, at: Position) {
@@ -5072,6 +5154,7 @@ impl<M: Metrics> Session<M> {
     /// selection, with the insertion point behind it (MG4 selected, within). Undo calls it
     /// "Replace" (undo).
     pub fn insert_merge_text(&mut self, text: &str) {
+        self.stop_check();
         self.replace_selection(text);
         self.caret(self.selection.end());
         self.end_step();
@@ -5100,6 +5183,9 @@ impl<M: Metrics> Session<M> {
     /// Types text over the selection. Straight quotes become curly ones, as WriteNow's Smart
     /// Quotes (on in a new document) makes them. While Tab is held, the text gives tabs their leaders.
     pub fn type_text(&mut self, text: &str) {
+        if self.types_in_text() {
+            self.stop_check();
+        }
         if !self.find.front && self.refuses_pieces() {
             return;
         }
@@ -5286,6 +5372,7 @@ impl<M: Metrics> Session<M> {
     /// File ▸ Insert Document/Graphic… with a picture: it takes the selection's place, and its
     /// paragraph is kept on one page (G1).
     pub fn insert_graphic(&mut self, graphic: Graphic) {
+        self.stop_check();
         if self.refuses_pieces() {
             return;
         }
@@ -5314,6 +5401,7 @@ impl<M: Metrics> Session<M> {
     /// changed by hand; other styles are added. Notes, headers and footers that markers bring in
     /// come along; Page Setup and the first header and footer do not.
     pub fn insert_document(&mut self, mut source: Document) {
+        self.stop_check();
         if !self.target.in_main_text() && source.body.marks() != Marks::default() {
             self.alert = Some(MARKERS_ONLY_IN_TEXT.to_owned()); // I1 notesnote, noteshead
             return;
@@ -5519,6 +5607,7 @@ impl<M: Metrics> Session<M> {
     /// OK in the Insert Horizontal Line… dialog: a line from margin to margin in a paragraph of
     /// its own, after a Return, also in an empty paragraph, and with one after it (H1, H2).
     pub fn insert_horizontal_line(&mut self) {
+        self.stop_check();
         self.line_open = false;
         if self.refuses_pieces() {
             return;
@@ -5828,6 +5917,11 @@ impl<M: Metrics> Session<M> {
             _ => None,
         };
         if style.is_some_and(|k| self.style_key(k, option)) {
+            return Ok(());
+        }
+        // Of a check that began by itself they delete nothing.
+        let deletes = !command && matches!(name, "BackSpace" | "Delete") || name.starts_with("delete-");
+        if deletes && self.stop_check() {
             return Ok(());
         }
         match (name, command, option, shift) {
@@ -9403,6 +9497,132 @@ mod tests {
         s.use_guess(0);
         s.use_guess(0);
         assert_eq!(s.story.paragraphs[0].text(), "Quick and QUICK run.");
+    }
+
+    /// In today's habits the command begins with Check, but for one word that is selected.
+    #[test]
+    fn spelling_begins_at_once() {
+        let mut s = spelling("The quikc brown jmps here.");
+        s.set_habits(Habits::Today);
+        s.close_spelling();
+        s.open_spelling();
+        assert_eq!((selected_word(&s), s.spelling.guesses.clone()), ("quikc", vec!["quick".to_owned()]));
+        assert!(s.checks_next());
+        s.open_spelling();
+        assert_eq!(selected_word(&s), "jmps");
+        // Text typed in its place goes on as text.
+        s.type_text("j");
+        assert!(!s.checks_next());
+        let select = |s: &mut Session<ScreenMetrics>, from, to| {
+            s.close_spelling();
+            s.select(Selection {
+                anchor: Position::new(0, from),
+                active: Position::new(0, to),
+                goal_x: None,
+            });
+            s.open_spelling();
+        };
+        // One word shows its guesses, right as it may be; of more the first that is wrong is found.
+        select(&mut s, 10, 15);
+        assert_eq!((selected_word(&s), s.spelling.dimmed), ("brown", 1));
+        select(&mut s, 0, 15);
+        assert_eq!((selected_word(&s), s.spelling.dimmed), ("quikc", 0));
+        // Another list of words looks at the same word again, and at nothing where nothing is selected.
+        s.look_up_again();
+        assert_eq!(selected_word(&s), "quikc");
+        s.caret(Position::new(0, 0));
+        s.look_up_again();
+        assert!(s.selection.is_empty());
+    }
+
+    /// Who did not mean to check goes on where the insertion point was, and no word is lost.
+    #[test]
+    fn spelling_stops_at_once() {
+        let end = "The quikc brown jmps here.".len();
+        let begun = || {
+            let mut s = spelling("The quikc brown jmps here.");
+            s.set_habits(Habits::Today);
+            s.close_spelling();
+            s.caret(Position::new(0, end));
+            s.open_spelling();
+            assert_eq!((selected_word(&s), s.check_began()), ("quikc", true));
+            s
+        };
+        let text = |s: &Session<ScreenMetrics>| s.story.paragraphs[0].text().to_owned();
+        let mut s = begun();
+        s.type_text(" And");
+        assert_eq!(text(&s), "The quikc brown jmps here. And");
+        assert!(!s.check_began() && s.spelling.guesses.is_empty() && s.spelling.open);
+        s.undo();
+        assert_eq!((text(&s).len(), s.selection), (end, Selection::caret(Position::new(0, end))));
+        // These only go back, as does closing the window.
+        for key in ["BackSpace", "Delete", "delete-word-left"] {
+            let mut s = begun();
+            s.key(key).unwrap();
+            assert_eq!((text(&s).len(), s.selection.active.offset, s.selection.is_empty()), (end, end, true));
+            s.key("BackSpace").unwrap();
+            assert_eq!(text(&s).len(), end - 1);
+        }
+        // What a command puts in the text takes no word's place either.
+        let commands: [fn(&mut Session<ScreenMetrics>); 6] = [
+            |s| s.insert_break(Break::Page),
+            |s| s.insert_horizontal_line(),
+            |s| s.insert_table_with(1, 2, 2),
+            |s| s.insert_footnote(),
+            |s| s.insert_dated("today"),
+            |s| s.paste(),
+        ];
+        for (n, command) in commands.into_iter().enumerate() {
+            let mut s = begun();
+            s.copy();
+            command(&mut s);
+            s.show(ViewKind::Document);
+            s.retarget(Part::Body);
+            assert!(text(&s).starts_with("The quikc brown jmps here."), "{n}: {}", text(&s));
+        }
+        let mut s = begun();
+        s.close_spelling();
+        assert_eq!(s.selection, Selection::caret(Position::new(0, end)));
+        // Bold that was chosen before is still chosen.
+        let mut s = spelling("The quikc");
+        s.set_habits(Habits::Today);
+        s.close_spelling();
+        s.style(StyleCommand::Bold);
+        s.open_spelling();
+        s.type_text("A");
+        assert!(s.story.paragraphs[0].format_at(0).bold);
+        // Once something was done, or the word was selected by hand, typing takes its place.
+        let found = |s: &Session<ScreenMetrics>| s.selection;
+        let mut s = begun();
+        s.check_spelling();
+        s.type_text("jumps");
+        assert_eq!(text(&s), "The quikc brown jumps here.");
+        let mut s = begun();
+        s.select(found(&s));
+        assert!(s.checks_next() && !s.check_began());
+        s.type_text("quick");
+        assert_eq!(text(&s), "The quick brown jmps here.");
+        // With nothing wrong everything stays, also what was selected.
+        let mut s = spelling("The quick brown");
+        s.set_habits(Habits::Today);
+        s.close_spelling();
+        let all = Selection { anchor: Position::new(0, 0), active: Position::new(0, 15), goal_x: None };
+        for selection in [all, Selection::caret(Position::new(0, 7))] {
+            s.close_spelling();
+            s.select(selection);
+            s.open_spelling();
+            assert_eq!((s.selection, s.spelling.message), (selection, NOTHING_WRONG));
+            assert!(s.checks_next());
+            // Another list that comes in later leaves it so, unless a word is wrong by it.
+            s.look_up_again();
+            assert_eq!((s.selection, s.spelling.message), (selection, NOTHING_WRONG));
+            s.set_words(Arc::new(Words::parse("the\nquick")));
+            s.look_up_again();
+            assert_eq!(selected_word(&s), "brown");
+            s.key("BackSpace").unwrap();
+            assert_eq!(s.selection, selection);
+            s.set_words(Arc::new(Words::parse("the\nquick\nbrown")));
+        }
     }
 
     /// SP1 ignore, learn, forget, selected and SP3 ignored.

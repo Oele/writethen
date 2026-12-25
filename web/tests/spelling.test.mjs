@@ -11,12 +11,16 @@ const shown = async (tab) => {
   return [await tab.selected(), buttons.length ? buttons.join(" ") : await guesses.textContent()];
 };
 
+/** The window has its words, and in Modern it shows what it began with. */
+const begun = (tab) => becomes("the window has its words", () => tab.page.locator("#spelling").evaluate((panel) =>
+  !panel.querySelector(".buttons button").disabled
+    && (document.documentElement.dataset.appearance === "classic" || !!panel.querySelector(".guesses").textContent)), true);
+
 pageTest("Check Spelling… from word to word", async (tab) => {
   await tab.type("The quikc brown fox jmps over the lazzy dog. Teh zork end.");
   await tab.press("⌘Home", "⌘e");
   await tab.page.locator("#spelling form").waitFor();
-  await press(tab, "Check");
-  await becomes("the first", () => shown(tab), ["quikc", "quick"]);
+  await becomes("the first, at once", () => shown(tab), ["quikc", "quick"]);
   await press(tab, "quick");
   // The guesses are the words one change away, in the order spec/spelling.md gives.
   await becomes("it goes on", () => shown(tab), ["jmps", "jumps amps imps umps"]);
@@ -40,19 +44,18 @@ pageTest("Check Spelling… from word to word", async (tab) => {
   await tab.shows("");
   await tab.type("zork jmps");
   await tab.menu("Edit", "Check Spelling…");
-  await press(tab, "Check");
   await becomes("in the next document", async () => (await shown(tab))[0], "jmps");
   // And on the next visit.
   await tab.reload();
   await tab.type("zork wrod");
   await tab.press("⌘e");
-  await press(tab, "Check");
   await becomes("after a reload", async () => { const [word, guesses] = await shown(tab); return [word, guesses.split(" ")[0]]; }, ["wrod", "word"]);
 });
 
 pageTest("Load… puts a list of the user's beside WriteThen's own", async (tab) => {
   const message = () => tab.page.locator("#spelling .guesses").textContent();
   const check = async (wanted) => {
+    await begun(tab);
     await tab.press("⌘Home", "⌘Home");
     await press(tab, "Check");
     await becomes("the first unknown word", async () => (await shown(tab))[0], wanted);
@@ -84,12 +87,85 @@ pageTest("typing goes on while the spelling panel is open", async (tab) => {
   await tab.type("wrod");
   await tab.press("⌘e");
   await tab.page.locator("#spelling form").waitFor();
-  await press(tab, "Check");
   await becomes("the word is selected", () => tab.selected(), "wrod");
+  await press(tab, "Check");
   await tab.type("word");
   await tab.shows("word");
   assert.equal(await tab.page.locator("#spelling").isVisible(), true);
 });
+
+pageTest("Return is Check while nothing was done in the text since", async (tab) => {
+  await tab.type("wrod jmps wrod");
+  await tab.press("⌘Home", "⌘e");
+  const word = async () => (await shown(tab))[0];
+  await becomes("the first", word, "wrod");
+  await tab.press("Enter");
+  await becomes("the second", word, "jmps");
+  assert.equal(await tab.text(), "wrod jmps wrod");
+  // What is typed in the word's place is text, and the Return after it too.
+  await tab.type("jumps");
+  await tab.press("Enter");
+  assert.equal(await tab.text(), "wrod jumps\n wrod");
+  await press(tab, "Check");
+  await becomes("the last", () => tab.selected(), "wrod");
+  // After an arrow key it is a key of the text again.
+  await tab.press("ArrowRight", "Enter");
+  assert.equal(await tab.text(), "wrod jumps\n wrod\n");
+});
+
+pageTest("a check that was opened by accident stops when somebody types on", async (tab) => {
+  await tab.type("wrod and some more text");
+  const guesses = () => tab.page.locator("#spelling .guesses button").count();
+  const opened = async () => {
+    await tab.press("F7");
+    await becomes("the first word", async () => [await tab.selected(), await guesses() > 0], ["wrod", true]);
+  };
+  await opened();
+  await tab.type(" and");
+  assert.equal(await tab.text(), "wrod and some more text and");
+  assert.equal(await guesses(), 0, "nor has the window guesses for a word that is not selected");
+  // Backspace only goes back, and Escape shuts the window too.
+  await opened();
+  await tab.press("Backspace");
+  assert.deepEqual([await tab.text(), await tab.selected()], ["wrod and some more text and", ""]);
+  await opened();
+  await tab.press("Escape");
+  assert.equal(await tab.page.locator("#spelling").isVisible(), false);
+  await tab.type("!");
+  assert.equal(await tab.text(), "wrod and some more text and!");
+  // Once Check was asked for, what is typed takes the place of the word, as that of any selected text.
+  await opened();
+  await press(tab, "Check");
+  await tab.type("word");
+  assert.equal(await tab.text(), "word and some more text and!");
+});
+
+pageTest("with nothing wrong Check Spelling… says so, and the text stays where it is", async (tab) => {
+  await tab.fill("Some text\n".repeat(120));
+  await tab.press("⌘Home");
+  const desk = () => tab.page.evaluate(() => document.getElementById("desk").scrollTop);
+  await tab.page.evaluate(() => { document.getElementById("desk").scrollTop = 700; });
+  await becomes("scrolled", desk, 700);
+  await tab.press("F7");
+  await becomes("the message", async () => (await shown(tab))[1], "No more misspelled words were found.");
+  assert.deepEqual([await desk(), await tab.selected()], [700, ""]);
+  // The words of another language may come later.
+  await tab.page.evaluate(() => window.writethen.act((s) => s.call("spelling", 7)));
+  assert.deepEqual([await desk(), (await tab.told("spelling_json")).message], [700, "No more misspelled words were found."]);
+  await tab.type("A ");
+  assert.equal((await tab.text()).startsWith("A Some text"), true);
+});
+
+pageTest("in Classic Check Spelling waits for Check, and Return goes into the text", async (tab) => {
+  await tab.type("wrod");
+  await tab.press("⌘Home", "⌘e");
+  await tab.page.locator("#spelling form").waitFor();
+  assert.equal(await tab.selected(), "");
+  await press(tab, "Check");
+  await becomes("the word", () => tab.selected(), "wrod");
+  await tab.press("Enter");
+  await becomes("in its place", () => tab.text(), "\n");
+}, { classic: true });
 
 // SP4 (spec/spelling.md): a selected word, right or wrong, is shown with its guesses.
 pageTest("⌘E on a selected word, then from word to word; Forget", async (tab) => {
@@ -115,6 +191,7 @@ pageTest("⌘E on a selected word, then from word to word; Forget", async (tab) 
 const languages = (tab) => tab.page.locator("#spelling").getByLabel(/^(Language|Taal)/);
 /** The first word that Check stops at from the document's start. */
 const stopsAt = async (tab, wanted, check = "Check") => {
+  await begun(tab);
   await tab.press("⌘a", "ArrowLeft");
   await press(tab, check);
   await becomes("the first unknown word", async () => (await shown(tab))[0], wanted);
@@ -279,6 +356,9 @@ const ENGLISH = "The rain came down yesterday and the wind was colld.";
 /** The word that Check stops at next, with a guess that is among those for it. */
 const next = async (tab, wrong, guess) => {
   await press(tab, "Check");
+  await stands(tab, wrong, guess);
+};
+const stands = async (tab, wrong, guess) => {
   await becomes(wrong, async () => {
     const [word, all] = await shown(tab);
     return [word, all.split(" ").includes(guess)];
@@ -295,7 +375,7 @@ pageTest("each paragraph is checked in the language that it is in", async (tab) 
   await tab.type("was watter");
   await tab.press("⌘Home", "⌘e");
   await page.locator("#spelling form").waitFor();
-  await next(tab, "colld", "cold");
+  await stands(tab, "colld", "cold");
   await next(tab, "kouwd", "koud");
   await next(tab, "watter", "water");
   assert.equal((await shown(tab))[1].split(" ").includes("hatter"), false, "it goes by the Dutch before it");

@@ -27,7 +27,7 @@ const MOST_ROOM: usize = 64 << 20;
 const LONGEST_WORD: usize = 20;
 
 /// Where the insertion point or the selection is, and what the window shows.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(super) struct Spot {
     selection: Selection,
     across: Option<Across>,
@@ -38,6 +38,12 @@ pub(super) struct Spot {
     /// What more there is to the selection as long as it is this one: the session's `marked`, `tabled`,
     /// `framed` and `words`.
     more: [Option<Selection>; 4],
+}
+
+impl Spot {
+    pub(super) fn place(&self) -> (Part, Selection) {
+        (self.target, self.selection)
+    }
 }
 
 /// All of the document that a step may change, and where the insertion point is: a step undone from
@@ -312,7 +318,7 @@ impl<M: Metrics> Session<M> {
         self.history = History { past, future, ..History::default() };
     }
 
-    fn spot(&self) -> Spot {
+    pub(super) fn spot(&self) -> Spot {
         Spot {
             selection: self.selection,
             across: self.across,
@@ -324,7 +330,7 @@ impl<M: Metrics> Session<M> {
     }
 
     /// Goes there, in the document it was taken from.
-    fn go_to_spot(&mut self, spot: Spot) {
+    pub(super) fn go_to_spot(&mut self, spot: Spot) {
         self.retarget(spot.target);
         self.view_kind = spot.view;
         self.take_spot(spot);
@@ -374,6 +380,7 @@ impl<M: Metrics> Session<M> {
     pub(super) fn begin(&mut self, name: &'static str) {
         // An alert still unanswered was about what the text was before.
         (self.alert, self.pending) = (None, None);
+        self.spelling.before = None;
         let mut other = self.snapshot();
         let history = &mut self.history;
         (history.typed, history.given_up) = (None, std::mem::take(&mut history.future));
@@ -500,6 +507,7 @@ impl<M: Metrics> Session<M> {
         let steps = if again { &mut history.future } else { &mut history.past };
         let Some(mut step) = steps.pop() else { return };
         (self.alert, self.pending) = (None, None);
+        self.spelling.before = None;
         let (today, view) = (self.habits == Habits::Today, self.view_kind);
         let spot = std::mem::replace(&mut step.spot, step.other.spot.clone());
         if today {

@@ -298,10 +298,7 @@ final class SpellingPanel: ToolPanel {
 
     private func lookAgain() {
         Self.prepareAll()
-        front?.act {
-            $0.spelling(.close)
-            $0.spelling(.open)
-        }
+        front?.act { $0.spelling(.lookUpSelected) }
         update()
     }
 

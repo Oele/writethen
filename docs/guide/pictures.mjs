@@ -370,7 +370,7 @@ picture("spelling", { menus: true, height: 420 }, async (tab, texts) => {
   await tab.fill(report.replace(snails.right, snails.wrong));
   await press(tab, "alt+a", "Left");
   await menu(tab, "Edit", "Check Spelling…");
-  await button(tab, "#spelling", "Check");
+  await tab.page.locator("#spelling .guesses button").first().waitFor();
   await scroll(tab, 60);
 });
 

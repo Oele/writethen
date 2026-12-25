@@ -78,6 +78,7 @@ function refresh() {
   ruler();
   showStyles();
   showStyleBar();
+  spelling.followText(session);
   recovery.touched();
   // In Modern Return does not delete what somebody may not know of.
   const answers = !view.alert?.includes("delete") ? ["OK"] : preferences().classic ? ["OK", "Cancel"] : ["Cancel", "Delete"];
@@ -188,6 +189,10 @@ keys.addEventListener("keydown", (e) => {
   if (modern && e.key === "F7" && !ofStyle && !(e.ctrlKey || e.altKey || e.metaKey || e.shiftKey)) {
     e.preventDefault();
     if (over || !menus.isDimmed("alt+e")) commands.spelling();
+    return;
+  }
+  if (modern && key === "Return" && !(isCommand || e.altKey || e.shiftKey) && !over && spelling.checksByReturn()) {
+    e.preventDefault();
     return;
   }
   if (!key || !(isCommand || ofStyle || PASSED_ON.has(key))) return;

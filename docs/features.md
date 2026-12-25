@@ -226,7 +226,7 @@ The commands for styles are under Styles.
 
 | Feature | Mac | Linux | Windows | Web | Note |
 |---|---|---|---|---|---|
-| Check, through tables, notes and headers too | yes | yes | yes | yes | With free lists of words, not WriteNow's dictionary. |
+| Check, through tables, notes and headers too | yes | yes | yes | yes | With free lists of words, not WriteNow's dictionary. In Modern it begins with the command, and Return goes on until something is done in the text. |
 | Guesses to click, and Check after replace | yes | yes | yes | yes | |
 | Ignore | yes | yes | yes | yes | |
 | Learn and Forget, also for the next documents | yes | yes | yes | yes | |

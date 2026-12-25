@@ -262,7 +262,7 @@ public final class Session {
 
     // MARK: Check Spelling
 
-    public enum SpellingAction: Int32 { case open, check, ignore, learn, forget, checkAfterReplace, close }
+    public enum SpellingAction: Int32 { case open, check, ignore, learn, forget, checkAfterReplace, close, lookUpSelected }
 
     /// The words to check with, a list for each language. Each paragraph goes by the one that knows more of its words;
     /// where they do not tell, by that of the paragraph before, and at the start by the first.

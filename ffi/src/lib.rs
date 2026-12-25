@@ -1561,7 +1561,7 @@ pub unsafe extern "C" fn wt_set_learned_words(session: *mut WtSession, words: *c
 }
 
 /// The Check Spelling window (Edit ▸ Check Spelling…): 0 opens it, 1 is Check, 2 Ignore, 3 Learn,
-/// 4 Forget, 5 its check box Check after replace, 6 closes it.
+/// 4 Forget, 5 its check box Check after replace, 6 closes it, 7 looks up again what is selected.
 ///
 /// # Safety
 /// `session` must be a live session.
@@ -1576,6 +1576,7 @@ pub unsafe extern "C" fn wt_spelling(session: *mut WtSession, action: i32) {
         4 => s.forget_word(),
         5 => s.spelling.check_after_replace = !s.spelling.check_after_replace,
         6 => s.close_spelling(),
+        7 => s.look_up_again(),
         _ => {}
     }
 }
@@ -1603,9 +1604,10 @@ pub unsafe extern "C" fn wt_spelling_json(session: *mut WtSession) -> *mut c_cha
         let w = &s.spelling;
         let guesses: Vec<String> = w.guesses.iter().map(|g| json_string(g)).collect();
         into_c(format!(
-            r#"{{"open":{},"next":{},"check_after_replace":{},"guesses":[{}],"dimmed":{},"message":{}}}"#,
+            r#"{{"open":{},"next":{},"began":{},"check_after_replace":{},"guesses":[{}],"dimmed":{},"message":{}}}"#,
             w.open,
             s.checks_next(),
+            s.check_began(),
             w.check_after_replace,
             guesses.join(","),
             w.dimmed,
@@ -4216,7 +4218,7 @@ mod tests {
             wt_type(s, c"The quikc fox zork".as_ptr());
             wt_spelling(s, 0);
             wt_spelling(s, 1);
-            let shown = r#"{"open":true,"next":true,"check_after_replace":true,"guesses":["quick"],"dimmed":0,"message":""}"#;
+            let shown = r#"{"open":true,"next":true,"began":false,"check_after_replace":true,"guesses":["quick"],"dimmed":0,"message":""}"#;
             assert_eq!(take(wt_spelling_json(s)), shown);
             wt_use_guess(s, 0);
             assert!(

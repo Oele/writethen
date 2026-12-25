@@ -341,10 +341,15 @@ char *wt_count_json(WtSession *session);
    wt_words_count: how many words a text of the user's has as such a list, to go after the others;
    0 if it is something else.
    wt_spelling: 0 opens the window, 1 is Check, 2 Ignore, 3 Learn, 4 Forget, 5 its check box Check
-   after replace, 6 closes it; wt_use_guess: a guess's button, from 0. wt_spelling_json: {"open",
-   "next","check_after_replace","guesses":["quick",…],"dimmed","message"}; "dimmed" is how many of the
-   guesses are, from the first, and the message stands in their place. The word is the selection.
-   "next": 0 goes on checking, as 1 does, and the menu item is Check Next.
+   after replace, 6 closes it, 7 looks up again what is selected, after a change of the words. In
+   today's habits (wt_set_habits) 0 begins with Check, but where one word is selected. "began" says so
+   until something else is done: what is typed meanwhile comes where the insertion point was, a key
+   that deletes only goes back there, and so does 6. wt_use_guess: a guess's button, from 0.
+   wt_spelling_json: {"open","next","began","check_after_replace",
+   "guesses":["quick",…],"dimmed","message"}; "dimmed" is how many of the guesses are, from the first,
+   and the message stands in their place. The word is the selection. "next": nothing was done in the
+   text since. 0 goes on checking, as 1 does, the menu item is Check Next, and in today's habits
+   Return is Check, which is for the shell to do.
    wt_learned_words: what Learn and Forget have done, a word on each line, for the shell to keep
    and give to its other documents with wt_set_learned_words. */
 typedef struct WtWords WtWords;

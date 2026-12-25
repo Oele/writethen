@@ -24,13 +24,15 @@ extension PageView {
         return true
     }
 
-    /// Those for the text: ⌘Y, which is Redo as on other systems, and ⌘Return, a page break.
+    /// Those for the text: ⌘Y, which is Redo as on other systems, ⌘Return, a page break, and Return, which is Check
+    /// with Check Spelling open, until something is done in the text.
     func takesInText(_ event: NSEvent) -> Bool {
         let held = event.modifierFlags.intersection([.command, .option, .control, .shift])
-        guard !Look.isClassic, event.type == .keyDown, held == .command, let controller else { return false }
-        switch event.charactersIgnoringModifiers {
-        case "y": controller.redo()
-        case "\r": controller.run(MainMenu.shared.pageBreak)
+        guard !Look.isClassic, event.type == .keyDown, let controller else { return false }
+        switch (held, event.charactersIgnoringModifiers) {
+        case (.command, "y"): controller.redo()
+        case (.command, "\r"): controller.run(MainMenu.shared.pageBreak)
+        case ([], "\r") where Panels.spelling.isOpen && controller.session.spellingState.next: Panels.spelling.run(.check)
         default: return false
         }
         return true

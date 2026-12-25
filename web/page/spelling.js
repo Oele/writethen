@@ -33,11 +33,13 @@ export function buildSpelling(panel, Session, current, act, textOf, focusText, m
   let looked = ""; // the languages that the panel shows what it shows in
   let waiting = 0;
   let opening = 0;
+  let began = false; // whether the check has begun by itself and nothing was done since
   const guesses = element("div", { className: "guesses", ariaLive: "polite" });
   const after = element("input", { type: "checkbox", checked: true, ariaLabel: "Check after replace" });
   const tell = (message) => guesses.append(element("span", { textContent: message }));
   const show = (s) => {
     const now = s.json("spelling_json");
+    began = now.began;
     after.checked = now.check_after_replace;
     guesses.replaceChildren(...now.guesses.map((guess, k) =>
       element("button", { type: "button", disabled: k < now.dimmed, onclick: () => run((s) => s.call("use_guess", k)) }, guess)));
@@ -146,7 +148,7 @@ export function buildSpelling(panel, Session, current, act, textOf, focusText, m
     if (panel.hidden) return act(give);
     run((s) => {
       give(s);
-      for (const what of [6, 0]) s.call("spelling", what);
+      s.call("spelling", 7);
     });
   };
   /** Checks in another language from now on, or with "" in the one that each paragraph is in. */
@@ -216,6 +218,14 @@ export function buildSpelling(panel, Session, current, act, textOf, focusText, m
     if (!panel.hidden) action(0);
     return there;
   };
+  /** After anything in the text: whoever goes on typing has ended a check that began by itself. */
+  const followText = (s) => began && !s.json("spelling_json").began && show(s);
+  /** Return in the text, in Modern: Check, until something is done in the text. Whether it was. */
+  const checksByReturn = () => {
+    if (panel.hidden || waiting || !current().json("spelling_json").next) return false;
+    action(1);
+    return true;
+  };
   /** Another window of the program has kept something: words, or a language. */
   const learned = async (session) => {
     session.say("set_learned_words", kept(KEPT) ?? "");
@@ -230,5 +240,5 @@ export function buildSpelling(panel, Session, current, act, textOf, focusText, m
     await getWords(!!unasked, unasked);
     if (lists.size > before && !panel.hidden && !waiting) lookAgain();
   };
-  return { open, ready, learned, fetchWords, follow };
+  return { open, ready, learned, fetchWords, follow, followText, checksByReturn };
 }

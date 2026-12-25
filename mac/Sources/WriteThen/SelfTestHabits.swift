@@ -419,6 +419,35 @@ extension SelfTest {
         if !classic { expectItems("(Undo)", "Redo Add to Style", "after the other look") }
     }
 
+    /// Check Spelling begins at once in Modern, and Return is Check until something is typed.
+    private func byReturn(_ key: CGKeyCode, in controller: DocumentWindowController) {
+        let (before, step) = (words(in: controller), controller.session.undoItem)
+        controller.act {
+            $0.key("alt+a")
+            $0.type("quikc quikc")
+            $0.key("Home")
+        }
+        choose("Edit", "Check Spelling…", in: controller)
+        let selected = {
+            controller.act { $0.key("alt+c") }
+            return controller.session.clipboardText ?? ""
+        }
+        expect(selected() == "quikc", "it begins with the first word: \(selected())")
+        // Who did not mean to goes on typing where he was.
+        controller.act { $0.type("a ") }
+        expect(words(in: controller) == ["a quikc quikc"], "typed on: \(words(in: controller))")
+        controller.undo()
+        choose("Edit", "Check Spelling…", in: controller)
+        press(key, [], in: controller)
+        expect(words(in: controller) == ["quikc quikc"] && selected() == "quikc", "Return goes on: \(words(in: controller))")
+        controller.act { $0.type("quick") }
+        press(key, [], in: controller)
+        expect(words(in: controller) == ["quikc quick", ""], "and ends a paragraph after typing: \(words(in: controller))")
+        Panels.spelling.panel.close()
+        for _ in 0..<9 where controller.session.undoItem != step { controller.undo() }
+        expect(words(in: controller) == before, "all of it is undone: \(words(in: controller))")
+    }
+
     /// A key with Command, as AppKit goes: the window in front, the menus, and then the text.
     private func press(_ key: CGKeyCode, _ held: CGEventFlags = .maskCommand, in controller: DocumentWindowController) {
         guard let event = pressed(key, held) else { return Self.taker = "nobody" }
@@ -744,6 +773,7 @@ extension SelfTest {
         press(f7, [], in: controller)
         expect(Panels.spelling.isOpen, "F7 opens Check Spelling")
         Panels.spelling.panel.close()
+        byReturn(returning, in: controller)
 
         // A style of the document that has the key keeps it.
         for (code, title) in [(0xe7, "Seven"), (0x53, "Save")] {
