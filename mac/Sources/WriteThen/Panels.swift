@@ -16,9 +16,11 @@ class ToolPanel: NSObject, NSWindowDelegate {
         }
 
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
-            // In Modern ⌘. is Superscript's, but not while there is something to cancel.
+            // In Modern ⌘. is Superscript's, but not while there is something to cancel. A panel without a box to close
+            // it leaves ⌘W without an answer, and what is typed next would land in its field.
             let held = event.modifierFlags.intersection([.command, .shift, .option, .control])
-            if event.charactersIgnoringModifiers == ".", held == .command, owner?.cancel() == true { return true }
+            let cancels = held == .command && [".", "w"].contains(event.charactersIgnoringModifiers)
+            if cancels, owner?.cancel() == true { return true }
             return super.performKeyEquivalent(with: event) || DocumentWindowController.front?.page.takes(event) == true
         }
     }
@@ -80,7 +82,7 @@ class ToolPanel: NSObject, NSWindowDelegate {
     /// Shows what the front document has now.
     func update() {}
 
-    /// Escape, or ⌘., where there is a Cancel for it; the other panels close, if they have a box for that.
+    /// Escape, ⌘. or ⌘W, where there is a Cancel for it; the other panels close, if they have a box for that.
     func cancel() -> Bool { false }
 }
 

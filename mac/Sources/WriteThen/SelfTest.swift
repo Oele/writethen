@@ -401,8 +401,8 @@ final class SelfTest {
         preview(controller)
     }
 
-    /// The styles' dialogs have no box to close them, but Escape and ⌘. are their Cancel, in Modern as well, where ⌘.
-    /// is Superscript's in the text.
+    /// The styles' dialogs have no box to close them, but Escape, ⌘. and ⌘W are their Cancel, in Modern as well, where
+    /// ⌘. is Superscript's in the text.
     private func cancelStyles(_ controller: DocumentWindowController) {
         let before = controller.session.styles.paragraph.count
         let dialogs: [(String, (Session) -> Void)] = [
@@ -420,12 +420,15 @@ final class SelfTest {
             expect(isRight, "\(name) has the keyboard: \(has?.className ?? "none")")
             key("Escape", in: panel)
             expect(!Panels.style.isOpen, "\(name): Escape cancels it")
-            controller.act(open)
-            expect(Panels.style.isOpen, "\(name) opens again")
-            expect(panel.performKeyEquivalent(with: event(".", nil, .command, in: panel)), "\(name): ⌘. is taken")
-            expect(!Panels.style.isOpen, "\(name): and cancels it")
+            for sign in [".", "w"] {
+                controller.act(open)
+                expect(Panels.style.isOpen, "\(name) opens again")
+                expect(panel.performKeyEquivalent(with: event(sign, nil, .command, in: panel)), "\(name): ⌘\(sign) is taken")
+                expect(!Panels.style.isOpen, "\(name): and cancels it")
+            }
         }
         expect(controller.session.styles.paragraph.count == before, "and no style is made")
+        expect(controller.window?.isVisible == true, "and the document stays")
     }
 
     private func sheets(_ controller: DocumentWindowController, _ name: String) {
