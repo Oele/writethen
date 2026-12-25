@@ -181,6 +181,14 @@ for (const language of ["en", ...OTHERS]) {
       assert.equal(text.match(/<img/g)?.length ?? 0, text.match(/<img src="[^"]*" width="\d+" alt="[^"]+"/g)?.length ?? 0, name);
     }
     const script = await readFile(FOLDER + "pictures.mjs", "utf8");
+    // Those with menus are there once more for the Mac's application, as large, where a Mac has other names for them.
+    if (language !== "en") {
+      const shows = [...script.matchAll(/^picture\("([^"]+)", \{ menus: true/gm)].map(([, name]) => `${name}.png`).sort();
+      const onMac = new URL(`../../mac/guide/${folderOf(language)}pictures/`, import.meta.url);
+      assert.deepEqual((await readdir(onMac)).sort(), shows, "the Mac's pictures");
+      const size = async (file) => (await readFile(file)).subarray(16, 24).toString("hex");
+      for (const name of shows) assert.equal(await size(new URL(name, onMac)), await size(`${FOLDER}${folderOf(language)}pictures/${name}`), name);
+    }
     const known = [...script.matchAll(/^picture\("([^"]+)"/gm)].map(([, name]) => `/guide/${folderOf(language)}pictures/${name}.png`);
     const [there, shown] = [files, used].map((all) => [...all].filter((file) => file.startsWith(`/guide/${folderOf(language)}pictures/`)).sort());
     assert.deepEqual(there.filter((file) => !known.includes(file)), [], "pictures that the script does not make");

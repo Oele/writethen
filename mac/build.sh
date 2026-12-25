@@ -33,11 +33,12 @@ cp "$BUILT/WriteThen" $APP/MacOS/WriteThen
 cp mac/Info.plist $APP/Info.plist
 if [ -n "${BUILD:-}" ]; then plutil -replace CFBundleVersion -string "$BUILD" $APP/Info.plist; fi
 cp words/english.txt words/dutch.txt words/COPYRIGHT font/classic.ttf mac/WriteThen.icns core/LICENSE-UNICODE web/page/look-*.png $APP/Resources/
-# In place of the page's, where a Mac has other names for the menus.
+# These and the guide's below in place of the page's, where a Mac has other names for the menus.
 cp mac/looks/look-*.png $APP/Resources/
 cp -R mac/*.lproj $APP/Resources/
 rm -rf target/mac/WriteThen.app/Contents/Resources/guide
 bash docs/guide/build.sh $APP/Resources/guide
+cp -R mac/guide/. $APP/Resources/guide/
 # With Apple's hardened runtime, as in what is published (mac/sign.sh), so that every test is a test of that too.
 codesign --force --options runtime --sign - target/mac/WriteThen.app
 echo "target/mac/WriteThen.app"

@@ -69,22 +69,27 @@ const [WIDTH, WIDE] = [672, 800];
 
 /** Pictures `NAME.png`: `body` gets the page as it should be with what is written there, and says which part of the
     window to take. One with `menus` shows them, and in another language the window is wider for that and all in it a
-    little smaller. One for a `folder` of its own is there in every language, as `NAME-nl.png` in another, and one for
-    the `mac` in every other one. */
-function picture(name, { folder, menus = false, mac = false, ...size }, body) {
-  for (const [code, texts] of Object.entries(TEXTS).filter(([code, texts]) => (folder ? !mac || code !== "en" : shown(texts).includes(name)))) {
-    pageTest(texts.folder + name, async (tab) => {
-      await scroll(tab, 85); // The text begins near the top in such a low window.
-      const clip = await body(tab, texts);
-      // The insertion point blinks: it shows in every picture, or in none.
-      await tab.page.evaluate(() => document.fonts.ready);
-      const whole = { x: 0, y: 0, ...tab.page.viewportSize() };
-      const path = here(folder ? `${folder}/${name}${code === "en" ? "" : `-${code}`}.png` : `${texts.folder}pictures/${name}.png`).pathname;
-      await tab.page.screenshot({ path, clip: { ...whole, ...clip }, caret: "initial" });
-    }, {
-      height: 520, ...(menus && code !== "en" ? { width: WIDE, scale: (2 * WIDTH) / WIDE } : { width: WIDTH, scale: 2 }),
-      ...size, locale: texts.locale, speaks: code === "en" ? null : code, skip: !chosen(texts.folder, name),
-    });
+    little smaller. A Mac has other names for some menus there, so its application has such pictures of its own, which
+    mac/build.sh puts in the place of these. One for a `folder` of its own is there in every language, as `NAME-nl.png`
+    in another. */
+function picture(name, { folder, menus = false, ...size }, body) {
+  for (const [code, texts] of Object.entries(TEXTS).filter(([, texts]) => folder || shown(texts).includes(name))) {
+    const [own, onMac] = folder ? [`${folder}/${name}${code === "en" ? "" : `-${code}`}`, `../../mac/looks/${name}-${code}`]
+      : [`${texts.folder}pictures/${name}`, `../../mac/guide/${texts.folder}pictures/${name}`];
+    for (const path of menus && code !== "en" ? [own, onMac] : [own]) {
+      pageTest(path, async (tab) => {
+        if (path === onMac) await asMac(tab);
+        await scroll(tab, 85); // The text begins near the top in such a low window.
+        const clip = await body(tab, texts);
+        // The insertion point blinks: it shows in every picture, or in none.
+        await tab.page.evaluate(() => document.fonts.ready);
+        const whole = { x: 0, y: 0, ...tab.page.viewportSize() };
+        await tab.page.screenshot({ path: new URL(`${path}.png`, import.meta.url).pathname, clip: { ...whole, ...clip }, caret: "initial" });
+      }, {
+        height: 520, ...(menus && code !== "en" ? { width: WIDE, scale: (2 * WIDTH) / WIDE } : { width: WIDTH, scale: 2 }),
+        ...size, locale: texts.locale, speaks: code === "en" ? null : code, skip: !chosen(texts.folder, name),
+      });
+    }
   }
 }
 
@@ -158,19 +163,15 @@ picture("classic", { menus: true, height: 470 }, async (tab, texts) => {
 });
 
 // For the page itself (web/page/looks.js), which shows them at half their size. Not made smaller, as the dots of
-// Classic would be a blur and the letter would not be as large in both: in Dutch the menus take two rows. Where a Mac
-// has other names for the menus, its application has pictures of its own (mac/build.sh).
+// Classic would be a blur and the letter would not be as large in both: in Dutch the menus take two rows.
 for (const name of ["Modern", "Classic"]) {
-  for (const mac of [false, true]) {
-    picture(`look-${name.toLowerCase()}`, { height: 504, scale: 1, folder: mac ? "../../mac/looks" : "../../web/page", mac }, async (tab, texts) => {
-      if (mac) await asMac(tab);
-      await letter(tab, texts);
-      await look(tab, name);
-      await select(tab, 0, 2);
-      await scroll(tab, 0);
-      await tab.page.mouse.move(400, 300);
-    });
-  }
+  picture(`look-${name.toLowerCase()}`, { menus: true, width: WIDTH, height: 504, scale: 1, folder: "../../web/page" }, async (tab, texts) => {
+    await letter(tab, texts);
+    await look(tab, name);
+    await select(tab, 0, 2);
+    await scroll(tab, 0);
+    await tab.page.mouse.move(400, 300);
+  });
 }
 
 picture("invisibles", { height: 300 }, async (tab, texts) => {
