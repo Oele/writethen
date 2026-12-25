@@ -408,7 +408,7 @@ pageTest("a document opens with its window where it was when it was saved", asyn
 
   // One of WriteNow 2.2 says only how far it was scrolled.
   await tab.choose("#file", "Older.wn", files[1].content);
-  await becomes("the title", () => tab.title(), "• Older (WN4) – WriteThen");
+  await becomes("the title", () => tab.title(), "Older – WriteThen");
   await becomes("the place", () => tab.scrolled(), 700);
   await tab.type("!");
   await tab.shows([`!${lines[0]}`, ...lines.slice(1)].join("\n"));

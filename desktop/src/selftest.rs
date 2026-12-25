@@ -537,7 +537,7 @@ impl Test {
         fs::write(&file, rtf).unwrap();
         self.expect(self.app.show_path(file.clone()).is_ok(), "an RTF file from the desktop");
         let second = self.newest(2).await;
-        self.page(&second, "it is a new document", "document.title", json!("• rich (WN4) – WriteThen")).await;
+        self.page(&second, "it is a new document", "document.title", json!("rich – WriteThen")).await;
         self.page(&second, "with its formats", LOOKS, rich.clone()).await;
         self.press(&["ctrl+s"]).await;
         self.save_as(Some("rich"), 0, None).await;
@@ -575,8 +575,7 @@ impl Test {
         fs::write(&file, macwrite(&["Dear Ann,", "hello"])).unwrap();
         self.expect(self.app.show_path(file.clone()).is_ok(), "a MacWrite document from the desktop");
         let second = self.newest(2).await;
-        self.page(&second, "it is a new one", "document.title", json!("• old letter (WN4) – WriteThen"))
-            .await;
+        self.page(&second, "it is a new one", "document.title", json!("old letter – WriteThen")).await;
         self.page(&second, "with its text", TEXT, json!("Dear Ann,\nhello")).await;
         self.picture("macwrite").await;
         // What a copy as MacWrite lacks is said once it is there.
@@ -590,7 +589,7 @@ impl Test {
         self.picture("macwrite-lost").await;
         self.answer(&second, said, "OK").await;
         self.press(&["ctrl+w"]).await;
-        self.answer(&second, "Do you want to save the changes to “old letter (WN4)”?", "Don’t Save").await;
+        self.answer(&second, "Do you want to save the changes to “old letter”?", "Don’t Save").await;
         self.windows(1).await;
         self.expect(fs::read(&file).unwrap() == macwrite(&["Dear Ann,", "hello"]), "the file is as it was");
         self.front(window).await;
@@ -628,7 +627,7 @@ impl Test {
         self.page(second, "its place showed before", marked, json!([1, true, null])).await;
         self.drag(second, &[file, &self.folder.join("copy.wn")]).await;
         self.windows(4).await;
-        for name in ["• rich (WN4)", "copy.wn"] {
+        for name in ["rich", "copy.wn"] {
             let title = json!(format!("{name} – WriteThen"));
             let there = RefCell::new(None);
             self.becomes(&format!("a dropped document has a window: {name}"), true, async || {
@@ -642,11 +641,8 @@ impl Test {
             .await;
             if let Some(shown) = there.into_inner() {
                 self.front(&shown).await;
+                // Without a question, also what was made of the RTF file: nothing in it was changed.
                 shown.ask_to_close();
-                if name.ends_with("rich (WN4)") {
-                    let question = "Do you want to save the changes to “rich (WN4)”?";
-                    self.answer(&shown, question, "Don’t Save").await;
-                }
             }
         }
         self.windows(2).await;

@@ -46,6 +46,7 @@ let untitled = say(host?.untitled ?? "Untitled");
 let name = untitled;
 let named = false; // whether Save knows what to call it
 let unsaved = false; // whether it is one that was made elsewhere and has never been saved
+let fresh = true; // whether it is still the one that the page began with
 let toldChanged = false; // whether the program round the page knows of changes that are not saved
 let view;
 let format;
@@ -571,7 +572,7 @@ async function use(next, title, own) {
 }
 function put(next, title, own) {
   session.close();
-  [session, name, named, unsaved, copied] = [next, title, !!own, false, {}];
+  [session, name, named, unsaved, fresh, copied] = [next, title, !!own, false, false, {}];
   host?.adopt(own);
   spelling.ready(session);
   merging.ready();
@@ -592,7 +593,7 @@ function tellChanges() {
   if (host && now !== toldChanged) host.changed((toldChanged = now));
 }
 /** Whether another document can come in the place of this one, which is new and empty. */
-const untouched = () => !named && !changed() && name === untitled;
+const untouched = () => fresh && !named && !changed();
 /** WriteNow's question before a changed document goes; false for Cancel. */
 async function leave() {
   if (!changed()) return true;
@@ -612,13 +613,14 @@ async function openFile() {
   $("file").click();
 }
 $("file").addEventListener("change", (e) => e.target.files[0] && open(e.target.files[0]));
+/** What a document is called that is made of a file of another kind: an older one, MacWrite, RTF. The file stays as
+    it is, so Save asks for a name. WriteNow puts its version behind it (spec/file-format-2.md, spec/import.md). */
+const nameMade = (file) => file.name.replace(/\.(wn|mw|rtf|docx?)$/i, "") + (preferences().classic ? " (WN4)" : "");
 /** Shows a file's document in the place of this one: whether it does. */
 async function open(file) {
   const bytes = await contents(file);
   const next = Session.open(bytes);
-  // WriteNow makes a new document of an old one or a MacWrite document, with this name
-  // (spec/file-format-2.md, spec/macwrite.md).
-  if (next && Session.older(bytes)) return use(next, `${file.name.replace(/\.(wn|mw)$/i, "")} (WN4)`, null);
+  if (next && Session.older(bytes)) return use(next, nameMade(file), null);
   if (next) {
     const done = await use(next, file.name ?? untitled, file.name === null ? null : file);
     unsaved = done && file.name === null;
@@ -626,10 +628,8 @@ async function open(file) {
     recovery.touched();
     return done;
   }
-  // An RTF file stays as it is: WriteNow makes a new document of it too (spec/import.md).
-  const title = `${file.name.replace(/\.rtf$/i, "")} (WN4)`;
   let shown = false;
-  if (await Session.rtf(bytes, pixels, async (rtf) => (shown = await use(rtf.open(), title, null)))) return shown;
+  if (await Session.rtf(bytes, pixels, async (rtf) => (shown = await use(rtf.open(), nameMade(file), null)))) return shown;
   const text = await textIn(file, bytes, 0);
   if (text === null) return false;
   const breaks = await askLineBreaks(file.name, text);

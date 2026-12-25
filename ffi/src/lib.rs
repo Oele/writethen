@@ -121,6 +121,8 @@ struct Kept {
     backup: Option<(Document, Selection)>,
     /// It was brought back without the file it was saved in, so it counts as changed, whatever it holds.
     brought_back: bool,
+    /// It was made of a file of another kind, which stays as it was, and has yet to be saved.
+    made: bool,
     /// The document as `wt_copy` gave it last.
     copied: Option<Document>,
     /// What wt_copy_said tells.
@@ -229,16 +231,15 @@ pub unsafe extern "C" fn wt_session_open(data: *const u8, len: usize, metrics: W
     unsaved(session)
 }
 
-/// A session on what was made of a file of another format. Nobody has saved that yet: it counts as changed
-/// (O4, RT3 close: WriteNow asks when it is closed at once).
+/// A session on what was made of a file of another kind, all of which go through here. Nobody has saved that yet: in
+/// WriteNow's habits it counts as changed (O4, RT3 close: WriteNow asks when it is closed at once), in today's not
+/// before something is changed in it, as all that it holds is in the file it was made of.
 fn unsaved(session: Session<ShellMetrics>) -> *mut WtSession {
-    let new = start(session);
-    unsafe { (*new).2 = Document::default() };
-    new
+    begin(session, Kept { made: true, ..Kept::default() })
 }
 
-/// Whether bytes that wt_session_open takes are a document of WriteNow 2.2 or older, or of MacWrite. It
-/// opens as a new document then, which counts as changed (spec/file-format-2.md, spec/macwrite.md).
+/// Whether bytes that wt_session_open takes are a document of WriteNow 2.2 or older, or of MacWrite. It opens as a new
+/// document then, which has yet to be saved (spec/file-format-2.md, spec/macwrite.md).
 ///
 /// # Safety
 /// `data` must point at `len` bytes.
@@ -434,7 +435,7 @@ pub unsafe extern "C" fn wt_rtf_set_image(
     *place = Some(Image { width, height, rgba });
 }
 
-/// Opens it as a new document, which counts as changed.
+/// Opens it as a new document, which has yet to be saved.
 ///
 /// # Safety
 /// `rtf` must be live.
@@ -2546,15 +2547,23 @@ pub unsafe extern "C" fn wt_default_document(session: *mut WtSession, len: *mut 
 }
 
 /// Whether the document is another than when it was made, opened or last given to `wt_saved`: also not after
-/// Undo or Redo has brought back what it was then. Which cells are chosen in a table makes no difference.
+/// Undo or Redo has brought back what it was then. Which cells are chosen in a table makes no difference. One made of
+/// a file of another kind is changed until it is saved, in WriteNow's habits.
 ///
 /// # Safety
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_changed(session: *mut WtSession) -> bool {
-    let Some(WtSession(s, _, saved, kept)) = (unsafe { session.as_ref() }) else { return false };
+    unsafe { session.as_ref() }.is_some_and(|session| {
+        let WtSession(s, _, _, kept) = session;
+        kept.brought_back || kept.made && s.habits() == Habits::WriteNow || differs(session)
+    })
+}
+
+/// Whether the document is another than when it was made, opened or saved.
+fn differs(WtSession(s, _, saved, _): &WtSession) -> bool {
     let now = s.document();
-    kept.brought_back || (now != *saved && now.unchosen() != saved.unchosen())
+    now != *saved && now.unchosen() != saved.unchosen()
 }
 
 /// Tells that the document has been saved as it is now.
@@ -2612,18 +2621,20 @@ pub unsafe extern "C" fn wt_brought_back(session: *mut WtSession, file: *const u
 }
 
 /// What the File menu's Revert item does now: 1 Revert to Saved, for a document that is changed; 2
-/// Revert to Backup, to the document as it was saved the time before; 0 nothing.
+/// Revert to Backup, to the document as it was saved the time before; 0 nothing. One that was never saved goes back to
+/// what it began as.
 ///
 /// # Safety
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_revert_item(session: *mut WtSession) -> i32 {
-    let changed = unsafe { wt_changed(session) };
-    match unsafe { session.as_ref() } {
-        Some(WtSession(_, _, _, kept)) if changed && !kept.brought_back => 1,
-        Some(WtSession(_, _, _, kept)) if kept.saved.is_some() && kept.backup.is_some() => 2,
-        _ => 0,
+    let Some(session) = (unsafe { session.as_ref() }) else { return 0 };
+    let WtSession(_, _, _, kept) = session;
+    let has_saved = kept.saved.is_some();
+    if !kept.brought_back && differs(session) {
+        return 1;
     }
+    if has_saved && kept.backup.is_some() { 2 } else { 0 }
 }
 
 /// Goes back to the document that item tells of, as one step that Undo takes back. After Revert to
@@ -3512,6 +3523,47 @@ mod tests {
             let at_the_start = format!("!{text}").replace('\r', "\n");
             assert_eq!(opened, [(700.0, at_the_end.clone()), (700.0, at_the_start), (start, at_the_end)]);
             wt_session_free(a);
+        }
+    }
+
+    /// What was made of a file of another kind has yet to be saved. Closed at once it asks for that in WriteNow's
+    /// habits alone: nothing of it would be lost.
+    #[test]
+    fn made_of_a_file_of_another_kind() {
+        let c = |s: &str| CString::new(s).unwrap();
+        let text = |s| unsafe { take(wt_export(s, 0)) };
+        unsafe {
+            let a = wt_session_new(metrics());
+            wt_type(a, c("One").as_ptr());
+            let rtf = take(wt_export(a, 2));
+            let files = [wt_save_older, wt_save_macwrite].map(|save| {
+                let mut len = 0;
+                let at = save(a, &mut len);
+                let bytes = std::slice::from_raw_parts(at, len).to_vec();
+                wt_bytes_free(at, len);
+                bytes
+            });
+            wt_session_free(a);
+            let r = wt_rtf_new(rtf.as_ptr(), rtf.len());
+            let made = files.iter().map(|file| wt_session_open(file.as_ptr(), file.len(), metrics()));
+            for s in made.chain([wt_rtf_open(r, metrics())]) {
+                assert_eq!((wt_changed(s), wt_revert_item(s)), (true, 0));
+                wt_type(s, c("Two ").as_ptr());
+                assert_eq!((wt_changed(s), wt_revert_item(s)), (true, 1));
+                wt_revert(s);
+                assert_eq!((text(s).as_str(), wt_changed(s)), ("One", true), "what it began as");
+                wt_set_habits(s, true);
+                assert_eq!((wt_changed(s), wt_revert_item(s)), (false, 0));
+                wt_type(s, c("Two ").as_ptr());
+                assert_eq!((wt_changed(s), wt_revert_item(s)), (true, 1));
+                wt_key(s, c("alt+z").as_ptr());
+                assert_eq!((text(s).as_str(), wt_changed(s)), ("One", false));
+                wt_saved(s);
+                wt_type(s, c("Two ").as_ptr());
+                assert_eq!((wt_changed(s), wt_revert_item(s)), (true, 1));
+                wt_session_free(s);
+            }
+            wt_rtf_free(r);
         }
     }
 

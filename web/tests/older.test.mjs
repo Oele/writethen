@@ -33,18 +33,15 @@ pageTest("a document saved as WriteNow 2.2 opens as a new one", async (tab) => {
   await tab.shows("");
 
   await tab.choose("#file", "letter.wn", older.content);
-  await becomes("the title", () => tab.title(), "• letter (WN4) – WriteThen");
+  await becomes("the title", () => tab.title(), "letter – WriteThen");
   await tab.shows("Alpha bravo charlie");
   assert.deepEqual(await tab.pieces((p) => [p.font, p.style]), [["Geneva", 0], ["Geneva", 1], ["Times", 1]]);
   // Nobody has saved the new document, and Save asks where to.
-  await tab.menu("File", "New");
-  await tab.asked(SAVE("letter (WN4)"));
-  await tab.answer("Cancel");
   await tab.press("⌘s");
-  assert.deepEqual([await nameField(tab).inputValue(), await type(tab, "WriteThen").isChecked()], ["letter (WN4).wn", true]);
+  assert.deepEqual([await nameField(tab).inputValue(), await type(tab, "WriteThen").isChecked()], ["letter.wn", true]);
   const saved = await tab.saved(() => tab.answer("Save"));
   assert.equal(saved.content.toString("latin1", 0, 8), "WriteNow");
-  await becomes("the title once saved", () => tab.title(), "letter (WN4).wn – WriteThen");
+  await becomes("the title once saved", () => tab.title(), "letter.wn – WriteThen");
 });
 
 pageTest("a paragraph too large for WriteNow 2.2", async (tab) => {
@@ -88,6 +85,6 @@ pageTest("an older document as the data document of a merge", async (tab) => {
 const manual = `${process.env.WRITETHEN_LAB}/samples/old/Set_Paths_Docs`;
 pageTest("a document that WriteNow 2 wrote", async (tab) => {
   await tab.choose("#file", "Set Paths", await readFile(manual));
-  await becomes("the title", () => tab.title(), "• Set Paths (WN4) – WriteThen");
+  await becomes("the title", () => tab.title(), "Set Paths – WriteThen");
   assert.ok((await tab.text()).includes("Hello, and welcome to Set Paths version 1.3"));
 }, { skip: !existsSync(manual) });

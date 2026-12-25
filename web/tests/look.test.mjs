@@ -58,6 +58,8 @@ pageTest("the pop-ups stay at the right, and a long name gives way", async (tab)
   const [bar] = await places();
   await tab.choose("#file", `${"seeds ".repeat(60)}.rtf`, "{\\rtf1 Beans}");
   await tab.shows("Beans");
+  await tab.type("a");
+  await tab.shows("aBeans");
   for (const width of [1000, 500]) {
     await tab.page.setViewportSize({ width, height: 640 });
     const [now, name, pops] = await places();

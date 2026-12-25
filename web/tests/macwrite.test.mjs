@@ -15,15 +15,12 @@ const letter = macwrite(
 
 pageTest("a MacWrite document opens as a new one, and is never written over", async (tab) => {
   await tab.choose("#file", "letter", letter);
-  await becomes("the title", () => tab.title(), "• letter (WN4) – WriteThen");
+  await becomes("the title", () => tab.title(), "letter – WriteThen");
   assert.deepEqual(await looks(tab), [["Dear ", "Geneva", 12, 0], ["Ann", "Times", 14, 1], [",", "Geneva", 12, 0], ["café", "Geneva", 12, 0]]);
 
-  await tab.menu("File", "New");
-  await tab.asked(SAVE("letter (WN4)"));
-  await tab.answer("Cancel");
   // Save asks for a name, and proposes a WriteNow document.
   await tab.press("⌘s");
-  assert.deepEqual([await nameField(tab).inputValue(), await type(tab, "WriteThen").isChecked()], ["letter (WN4).wn", true]);
+  assert.deepEqual([await nameField(tab).inputValue(), await type(tab, "WriteThen").isChecked()], ["letter.wn", true]);
   const saved = await tab.saved(() => tab.answer("Save"));
   assert.equal(saved.content.toString("latin1", 0, 8), "WriteNow");
 });
@@ -64,7 +61,7 @@ pageTest("a MacWrite document as the data document of a merge", async (tab) => {
 
 pageTest("a MacWrite document dropped on the window", async (tab) => {
   assert.deepEqual(await drop(tab, "letter.mw", "", letter), [true, true]);
-  await becomes("the title", () => tab.title(), "• letter (WN4) – WriteThen");
+  await becomes("the title", () => tab.title(), "letter – WriteThen");
   await tab.shows("Dear Ann,\ncafé");
 });
 
@@ -94,7 +91,7 @@ pageTest("a document saved as MacWrite opens as a new one", async (tab) => {
   await tab.shows("");
 
   await tab.choose("#file", "letter.mw", copy.content);
-  await becomes("the title", () => tab.title(), "• letter (WN4) – WriteThen");
+  await becomes("the title", () => tab.title(), "letter – WriteThen");
   assert.deepEqual(await looks(tab), [["Dear ", "Geneva", 12, 0], ["Ann", "Geneva", 12, 1], [", café", "Times", 12, 0]]);
 });
 

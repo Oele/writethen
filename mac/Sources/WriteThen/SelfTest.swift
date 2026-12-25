@@ -204,7 +204,7 @@ final class SelfTest {
         let renewed = try Document(contentsOf: old, ofType: Document.writeNow)
         renewed.makeWindowControllers()
         expect(
-            renewed.fileURL == nil && renewed.isDocumentEdited && renewed.displayName == "old letter (WN4)",
+            renewed.fileURL == nil && !renewed.isDocumentEdited && renewed.displayName == "old letter",
             "a WriteNow 2.2 document opens as a new one: \(renewed.displayName ?? "")")
         if let window = renewed.windowControllers.first as? DocumentWindowController {
             // The table's cells are paragraphs now: the format has no tables.
@@ -279,6 +279,7 @@ final class SelfTest {
             try pointerMenu()
             try textInput()
             try manySteps()
+            try madeOfAFile()
         }
         try merging()
         try recovering()
@@ -753,8 +754,8 @@ final class SelfTest {
         let document = try Document(contentsOf: url, ofType: "public.data")
         document.makeWindowControllers()
         expect(
-            document.fileURL == nil && document.fileType == Document.writeNow && document.isDocumentEdited
-                && document.displayName == "macwrite letter (WN4)",
+            document.fileURL == nil && document.fileType == Document.writeNow && !document.isDocumentEdited
+                && document.displayName == "macwrite letter",
             "a MacWrite document opens as a new one: \(document.displayName ?? "")")
         guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
         document.showWindows()
@@ -781,7 +782,7 @@ final class SelfTest {
         expect(codes == [0x574f_5244, 0x4d41_4341], "of the type WORD and the creator MACA: \(codes)")
         let again = try Document(contentsOf: copy, ofType: "public.data")
         again.makeWindowControllers()
-        expect(again.displayName == "macwrite copy (WN4)", "it opens as a new document: \(again.displayName ?? "")")
+        expect(again.displayName == "macwrite copy", "it opens as a new document: \(again.displayName ?? "")")
         if let window = again.windowControllers.first as? DocumentWindowController {
             let pieces = window.shown.lines.flatMap(\.pieces)
             expect(
@@ -843,8 +844,8 @@ final class SelfTest {
         let document = try Document(contentsOf: file, ofType: Document.Format.rtf.rawValue)
         document.makeWindowControllers()
         expect(
-            document.fileURL == nil && document.fileType == Document.writeNow && document.isDocumentEdited
-                && document.displayName == "letter (WN4)",
+            document.fileURL == nil && document.fileType == Document.writeNow && !document.isDocumentEdited
+                && document.displayName == "letter",
             "an RTF file opens as a new document: \(document.displayName ?? "")")
         guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
         document.showWindows()
@@ -878,6 +879,21 @@ final class SelfTest {
         expect((try? Data(contentsOf: file)) == bytes, "the RTF file is as it was")
         document.close()
         written.comeToFront()
+    }
+
+    /// What is made of a file of another kind has nothing to save before something is changed in it, but in Classic.
+    private func madeOfAFile() throws {
+        let document = try Document(contentsOf: folder.appendingPathComponent("letter.rtf"), ofType: Document.Format.rtf.rawValue)
+        document.makeWindowControllers()
+        guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
+        let classic = Look.isClassic
+        expect(
+            document.displayName == (classic ? "letter (WN4)" : "letter") && document.isDocumentEdited == classic,
+            "made of an RTF file: \(document.displayName ?? ""), changed: \(document.isDocumentEdited)")
+        document.showWindows()
+        type("x", in: controller)
+        expect(document.isDocumentEdited, "changed")
+        document.close()
     }
 
     /// The preferences about changes by hand and the pointer.

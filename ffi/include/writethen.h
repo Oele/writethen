@@ -551,7 +551,8 @@ void wt_string_free(char *s);
 /* The document as WriteNow 4 bytes, or as WriteNow 2.2 or MacWrite ones, which keep less (NULL if it
    is too long for those); give them back with wt_bytes_free. wt_changed: whether the document is
    another than when it was made, opened or last given to wt_saved; it is not when Undo or Redo has
-   brought back what it was then.
+   brought back what it was then. One made of a file of another kind (an older one, MacWrite, RTF) has
+   yet to be saved: in WriteNow's habits (wt_set_habits) it counts as changed until then.
    wt_default_document: the WriteNow 4 bytes with the place of the selection, for File > Save As
    Default Document; the shell keeps them and gives them to wt_session_new_from for every new
    document.

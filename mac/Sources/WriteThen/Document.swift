@@ -53,12 +53,12 @@ final class Document: NSDocument {
     /// document.
     private var madeName: String?
 
-    /// What WriteNow calls the document it makes of an older one or of another program's
-    /// (spec/file-format-2.md), without the file's extension.
+    /// What the document is called that is made of an older one or of another program's, without the file's
+    /// extension. WriteNow puts its version behind it (spec/file-format-2.md).
     private func nameMade(without ends: String...) -> String {
         let name = fileURL?.lastPathComponent ?? displayName ?? "Document"
         let end = ends.first { name.lowercased().hasSuffix($0) } ?? ""
-        return name.dropLast(end.count) + " (WN4)"
+        return name.dropLast(end.count) + (Look.isClassic ? " (WN4)" : "")
     }
 
     override var displayName: String! {
@@ -75,7 +75,7 @@ final class Document: NSDocument {
         let window = DocumentWindowController(session: session)
         addWindowController(window)
         window.putWhereItWas()
-        // One made from an older document or another program's has yet to be saved: closing it asks.
+        // In Classic one made from an older document or another program's counts as changed: closing it asks.
         if session.changed { updateChangeCount(.changeDone) }
         // Its window is on the screen by then.
         if let back { DispatchQueue.main.async { self.tell(broughtBack: back) } }

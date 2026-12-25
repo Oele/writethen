@@ -26,19 +26,50 @@ const paste = (tab, types) => tab.page.evaluate((types) => {
 
 pageTest("an RTF file opens as a new document, and is never written over", async (tab) => {
   await tab.choose("#file", "letter.rtf", letter);
-  await becomes("the title", () => tab.title(), "• letter (WN4) – WriteThen");
+  await becomes("the title", () => tab.title(), "letter – WriteThen");
   assert.deepEqual((await looks(tab)).slice(0, 3), [["Café", "Times New Roman", 18, 1], ["Dear ", "Times New Roman", 12, 0], ["Ann", "Helvetica", 12, 2]]);
   assert.deepEqual(await pictures(tab), [[120, 80]]);
 
-  await tab.menu("File", "New");
-  await tab.asked(SAVE("letter (WN4)"));
-  await tab.answer("Cancel");
   // Save asks for a name, and proposes a WriteNow document.
   await tab.press("⌘s");
-  assert.deepEqual([await nameField(tab).inputValue(), await type(tab, "WriteThen").isChecked()], ["letter (WN4).wn", true]);
+  assert.deepEqual([await nameField(tab).inputValue(), await type(tab, "WriteThen").isChecked()], ["letter.wn", true]);
   const saved = await tab.saved(() => tab.answer("Save"));
   assert.equal(saved.content.toString("latin1", 0, 8), "WriteNow");
 });
+
+const states = { closed: SAVE("letter"), title: "• letter – WriteThen" };
+for (const [look, classic, { begun, closed, title }] of [
+  ["Modern", false, { ...states, begun: "letter – WriteThen" }],
+  ["Classic", true, {
+    begun: "letter (WN4) – WriteThen", closed: "Save changes to the WriteNow document “letter (WN4)” before closing?",
+    title: "letter (WN4) – WriteThen",
+  }],
+]) {
+  pageTest(`what is made of a file has nothing to save before it is changed, but in WriteNow: ${look}`, async (tab) => {
+    const begins = async () => {
+      await tab.choose("#file", "letter.rtf", letter);
+      await becomes("the title", () => tab.title(), begun);
+    };
+    const goes = async () => {
+      await tab.menu("File", "New");
+      await tab.asked(closed);
+      await tab.answer("Don’t Save");
+      await tab.shows("");
+    };
+    await begins();
+    // All of it is in the file.
+    if (classic) await goes();
+    else {
+      await tab.menu("File", "New");
+      await tab.shows("");
+      assert.equal(await tab.asks(), null);
+    }
+    await begins();
+    await tab.type("x");
+    assert.equal(await tab.title(), title);
+    await goes();
+  }, { classic });
+}
 
 pageTest("what the page saves as RTF comes back", async (tab) => {
   await tab.type("Alpha ");
@@ -55,7 +86,7 @@ pageTest("what the page saves as RTF comes back", async (tab) => {
   await tab.choose("#file", saved.name, saved.content);
   await tab.asked(SAVE("Untitled"));
   await tab.answer("Don’t Save");
-  await becomes("the title", () => tab.title(), "• copy (WN4) – WriteThen");
+  await becomes("the title", () => tab.title(), "copy – WriteThen");
   assert.deepEqual(await looks(tab), before);
 });
 
@@ -89,12 +120,12 @@ pageTest("an RTF file as the data document of a merge", async (tab) => {
 
 pageTest("files dropped on the window", async (tab) => {
   assert.deepEqual(await drop(tab, "letter.rtf", "application/rtf", letter), [true, true]);
-  await becomes("the title", () => tab.title(), "• letter (WN4) – WriteThen");
+  await becomes("the title", () => tab.title(), "letter – WriteThen");
   // A picture goes in the text.
   await tab.press("⌘a", "Backspace");
   await drop(tab, "photo.png", "image/png", png(240, 160));
   await becomes("the picture", () => pictures(tab), [[240, 160]]);
-  assert.equal(await tab.title(), "• letter (WN4) – WriteThen");
+  assert.equal(await tab.title(), "• letter – WriteThen");
 });
 
 pageTest("another program's text is pasted with its formats", async (tab) => {
