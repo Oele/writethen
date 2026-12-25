@@ -91,6 +91,11 @@ final class CrashTest {
             for _ in 1...2 where !dontSave() { begin { NSApp.terminate(nil) } }
         case "copy":
             copy()
+        case "accents":
+            accents()
+            main { self.giveUp() }
+            say("ready")
+            begin { NSApp.terminate(nil) }
         case "quit":
             // The script does it, as the Dock would.
             quit {}
@@ -259,13 +264,16 @@ final class CrashTest {
         wait { self.documents.count == 1 }
         expect(main { self.documents.map(self.text) == [two] }, "saved in its own format it closes: \(main { self.list })")
         expect(written == one && copies.count == 2, "and is in its file, without a copy for after a crash: \(written ?? "none"), \(copies)")
-        main {
-            for document in self.documents {
-                document.updateChangeCount(.changeCleared)
-                document.close()
-            }
-        }
+        main { self.giveUp() }
         begin { NSApp.terminate(nil) }
+    }
+
+    /// Closes everything without a question.
+    private func giveUp() {
+        for document in documents {
+            document.updateChangeCount(.changeCleared)
+            document.close()
+        }
     }
 
     /// New documents with these texts, next to those that are there, and each with its copy for after a crash.
@@ -517,6 +525,122 @@ final class CrashTest {
         print("      \(step): \(file.path)")
         let text = main { Session(document: data, measurer: Fonts.shared)?.text(lineBreaks: false) } ?? String(data: data, encoding: .utf8)
         return text?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // MARK: A key that is held
+
+    /// The e is held after "Ren" until macOS shows the list of its accents, and one is chosen, by its number and by the
+    /// arrows. Which one a number stands for is macOS's own. On a Mac where no list comes that is told: it is no fault
+    /// of WriteThen.
+    private func accents() {
+        nothing()
+        guard let window = main({ self.documents.first?.windowControllers.first as? DocumentWindowController }) else {
+            return expect(false, "a document has a window")
+        }
+        let keyboard = main { window.page.inputContext?.selectedKeyboardInputSource.map { "\($0)" } ?? "unknown" }
+        let wanted = UserDefaults.standard.object(forKey: "ApplePressAndHoldEnabled").map { "\($0)" }
+        print("      accents: the keyboard is \(keyboard), ApplePressAndHoldEnabled is \(wanted ?? "not set")")
+        var byScript = true
+        for classic in [false, true] {
+            main { Look.isClassic = classic }
+            for arrows in [false, true] {
+                let name = "\(classic ? "Classic" : "Modern"), by \(arrows ? "arrows" : "number")"
+                var chosen = choose(name, arrows: arrows, byScript: byScript, in: window)
+                if chosen == nil, byScript {
+                    byScript = false
+                    chosen = choose(name, arrows: arrows, byScript: byScript, in: window)
+                }
+                guard let chosen else { return print("      accents: no list for a held key on this Mac, and nothing was tried") }
+                expect(isAccented(chosen), "\(name): the accent takes the place of its letter: “\(chosen)”")
+            }
+        }
+        main { Look.isClassic = false }
+    }
+
+    /// "Ren" and one letter more, an e with an accent.
+    private func isAccented(_ text: String) -> Bool {
+        let letters = text.decomposedStringWithCanonicalMapping.unicodeScalars.dropFirst(3)
+        return text.count == 4 && text.hasPrefix("Ren") && letters.first == "e" && letters.count > 1
+    }
+
+    /// The text after that; nil if there was no list. The keys come from the script, as from the keyboard, or from here
+    /// as AppKit hands them on.
+    private func choose(_ name: String, arrows: Bool, byScript: Bool, in window: DocumentWindowController) -> String? {
+        let text = { window.session.reading.text }
+        main {
+            window.act {
+                $0.key("alt+a")
+                $0.type("Ren")
+            }
+            NSApp.activate(ignoringOtherApps: true)
+            window.window?.makeKeyAndOrderFront(nil)
+            window.window?.makeFirstResponder(window.page)
+        }
+        wait(3) { window.window?.isKeyWindow == true }
+        let before = shown(near: window)
+        if byScript { press("hold e") } else { key(14, held: true, in: window) }
+        usleep(300_000)
+        let list = shown(near: window).filter { before[$0.key] == nil }.values.sorted()
+        let held = main(text)
+        look(name + (byScript ? "" : " from here"))
+        switch (byScript, arrows) {
+        case (true, false): press("type 2")
+        case (true, true): press("code 124 124 36")
+        case (false, false): key(19, in: window)
+        case (false, true): for code: CGKeyCode in [124, 124, 36] { key(code, in: window) }
+        }
+        wait(2) { text() != held }
+        usleep(300_000)
+        let after = main(text)
+        print("      accents: \(name), keys from \(byScript ? "the script" : "here"): “\(held)”, \(list), “\(after)”")
+        if !list.isEmpty || isAccented(after) { return after }
+        // Should there be one all the same, it is not to be in the way.
+        if byScript { press("code 53") } else { key(53, in: window) }
+        return nil
+    }
+
+    /// What there is on the screen near the insertion point besides the document, by the numbers of the windows.
+    private func shown(near controller: DocumentWindowController) -> [Int: String] {
+        main { () -> [Int: String] in
+            guard let window = controller.window, let caret = controller.shown.caret, let screen = NSScreen.screens.first else {
+                return [:]
+            }
+            let place = window.convertToScreen(controller.page.convert(controller.page.inView(caret), to: nil))
+            // The window server counts from the top.
+            let around = CGRect(x: place.minX - 200, y: screen.frame.maxY - place.maxY - 120, width: 400, height: 260)
+            let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            var found: [Int: String] = [:]
+            for one in all as? [[String: Any]] ?? [] {
+                guard let number = one[kCGWindowNumber as String] as? Int, number != window.windowNumber,
+                    let sides = one[kCGWindowBounds as String] as? NSDictionary,
+                    let bounds = CGRect(dictionaryRepresentation: sides as CFDictionary),
+                    // Less wide is what tells of the keyboard's language.
+                    (120..<700).contains(bounds.width), bounds.height < 200, bounds.intersects(around)
+                else { continue }
+                found[number] = "\(one[kCGWindowOwnerName as String] as? String ?? "") \(bounds)"
+            }
+            return found
+        }
+    }
+
+    /// A key once, or held with its repeats.
+    private func key(_ code: CGKeyCode, held: Bool = false, in controller: DocumentWindowController) {
+        let send = { (down: Bool, again: Bool) in
+            self.main {
+                let made = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
+                made?.setIntegerValueField(.keyboardEventAutorepeat, value: again ? 1 : 0)
+                if let made, let event = NSEvent(cgEvent: made) { controller.window?.sendEvent(event) }
+            }
+        }
+        send(true, false)
+        if held {
+            usleep(400_000)
+            for _ in 0..<15 {
+                send(true, true)
+                usleep(80_000)
+            }
+        }
+        send(false, false)
     }
 
     // MARK: Documents

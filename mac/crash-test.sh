@@ -75,8 +75,38 @@ end run
 END
 }
 
+# Keys, as from the keyboard: `strike hold e` for a second and a half, `strike type 2`, or `strike code 124 36` by
+# their numbers.
+strike() {
+  osascript - "$PID" "$@" >> "$LOG" 2>&1 << 'END'
+on run arguments
+  set pid to (item 1 of arguments) as integer
+  set way to item 2 of arguments
+  set those to items 3 thru -1 of arguments
+  with timeout of 10 seconds
+    tell application "System Events"
+      set frontmost of (first process whose unix id is pid) to true
+      repeat with one in those
+        set sign to contents of one
+        if way is "hold" then
+          key down sign
+          delay 1.5
+          key up sign
+        else if way is "type" then
+          keystroke sign
+        else
+          key code (sign as integer)
+          delay 0.2
+        end if
+      end repeat
+    end tell
+  end timeout
+end run
+END
+}
+
 # Waits until a command succeeds, that many seconds at most, and does what the application asks for meanwhile:
-# a picture, or something in a save panel.
+# a picture, something in a save panel, or keys.
 within() {
   local limit=$((SECONDS + $1))
   shift
@@ -88,7 +118,10 @@ within() {
     fi
     if [ -e "$OUT/press" ]; then
       read -r sought wanted < "$OUT/press"
-      press "$sought" "$wanted"
+      case $sought in
+        hold | type | code) strike "$sought" $wanted ;;
+        *) press "$sought" "$wanted" ;;
+      esac
       rm -f "$OUT/press"
     fi
     sleep 0.1
@@ -150,6 +183,7 @@ trap finish EXIT
 for ROUND in closed kept; do
   echo "== windows $ROUND" >> "$LOG"
   rm -rf "$OUT/unsaved" "$OUT/saved.wn"
+  defaults write "$ID" ApplePressAndHoldEnabled -bool true
   defaults write "$ID" NSQuitAlwaysKeepsWindows -bool "$([ "$ROUND" = kept ] && echo true || echo false)"
   # Two changed documents: both are back after a kill, and one of them, not saved then either, once more.
   begin write && kill -KILL "$PID"
@@ -167,6 +201,9 @@ for ROUND in closed kept; do
   # does not matter for that, and once is enough.
   if [ "$ROUND" = closed ]; then
     begin copy
+    end
+    # Not about what is kept, but here is who can hold a key: the list of its accents, and one of them chosen.
+    begin accents
     end
   fi
   # Asked to by another program, as the Dock does it.
