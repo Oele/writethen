@@ -3,7 +3,7 @@
 # without a warning. Only GitHub does this, for what it publishes, with these in the environment:
 #   SIGN_KEY, SIGN_CERTIFICATE     the private key (PEM) and the "Developer ID Application" certificate (base64 of the .cer)
 #   NOTARY_KEY, NOTARY_KEY_ID, NOTARY_ISSUER   the key for Apple's notary service (.p8) and what it is known by
-# `sign.sh sign` before the application is tried, so that what is tried is what is published; `sign.sh approve` after.
+# The application has passed its tests by then, with the same hardened runtime (build.sh). Only the signature is new.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 APP=target/mac/WriteThen.app
@@ -59,8 +59,5 @@ approve() {
   spctl --assess --type execute --verbose=2 "$APP"
 }
 
-case ${1:-} in
-  sign) sign ;;
-  approve) approve ;;
-  *) echo "sign.sh sign|approve" >&2; exit 2 ;;
-esac
+sign
+approve

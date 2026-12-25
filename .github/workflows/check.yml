@@ -1,5 +1,7 @@
 # The tests that need no private lab: those skip themselves without WRITETHEN_LAB. What passes on
 # main can be tried at once: the web page on GitHub Pages, the applications as downloads.
+# When a branch try/… has tried the very commit that main gets, and nothing failed, main tests nothing again: it
+# publishes what was built and tested there. Else it does all itself, and publishes that.
 name: check
 on:
   push:
@@ -9,8 +11,32 @@ on:
   pull_request:
 permissions:
   contents: read
+env:
+  GH_REPO: ${{ github.repository }}
 jobs:
+  tested:
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      build: ${{ steps.look.outputs.build }}
+      # Without this line main always does all itself.
+      trial: ${{ steps.look.outputs.trial }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: look
+        run: bash .github/trial.sh >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
   core:
+    needs: tested
+    if: ${{ !needs.tested.outputs.trial }}
     runs-on: ubuntu-latest
     continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
     timeout-minutes: 20
@@ -28,12 +54,15 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/playwright" --ignore-scripts --no-audit --no-fund playwright-core@1.65.1
           WRITETHEN_PLAYWRIGHT="$RUNNER_TEMP/playwright/node_modules/playwright-core" bash web/test.sh
-      - if: github.ref == 'refs/heads/main'
-        uses: actions/upload-pages-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
+          name: web
           path: target/web
+          retention-days: 5
   # All tests of the web page in Playwright's WebKit, which is close to Safari and needs no Mac.
   webkit:
+    needs: tested
+    if: ${{ !needs.tested.outputs.trial }}
     runs-on: ubuntu-24.04
     continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
     timeout-minutes: 20
@@ -87,10 +116,11 @@ jobs:
           node "$WRITETHEN_PLAYWRIGHT/cli.js" install webkit
           WRITETHEN_BROWSER=$(echo "$PLAYWRIGHT_BROWSERS_PATH"/webkit-*/pw_run.sh) bash web/test.sh
   # The macOS application, which tries itself out and leaves pictures of what it shows, and the web page in Safari.
-  # All that needs a Mac is in this one job: what waits a quarter of an hour for a Mac is cancelled by GitHub, and
+  # All that a Mac has to try is in this one job: what waits a quarter of an hour for a Mac is cancelled by GitHub, and
   # counts as a run that went wrong. Trials of what no Mac shows are named try/windows….
   mac:
-    if: ${{ !startsWith(github.ref, 'refs/heads/try/windows') }}
+    needs: tested
+    if: ${{ !needs.tested.outputs.trial && !startsWith(github.ref, 'refs/heads/try/windows') }}
     runs-on: macos-15-intel
     continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
     # One at a time: of the runs that wait, only the newest stays, and on a trial it does not wait.
@@ -106,14 +136,8 @@ jobs:
       - run: swift --version && sw_vers
       - run: bash mac/build.sh test
         env:
-          UNIVERSAL: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/try/sign')) && '1' || '' }}
-          BUILD: ${{ github.run_number }}
-      # What is published has the maker's signature, and is tried with it.
-      - if: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/try/sign') }}
-        run: bash mac/sign.sh sign
-        env:
-          SIGN_KEY: ${{ secrets.SIGN_KEY }}
-          SIGN_CERTIFICATE: ${{ secrets.SIGN_CERTIFICATE }}
+          UNIVERSAL: 1
+          BUILD: ${{ needs.tested.outputs.build }}
       # Before the test, so that the crash test has it also when that goes wrong.
       - run: lipo -archs target/mac/WriteThen.app/Contents/MacOS/WriteThen && ditto -c -k --keepParent target/mac/WriteThen.app target/mac/WriteThen.zip
       - uses: actions/upload-artifact@v7
@@ -165,21 +189,6 @@ jobs:
           path: target/mac/crash
           if-no-files-found: ignore
           retention-days: 5
-      # Apple looks at it, and approves it for every Mac. This one takes the place of the one from before the tests.
-      - if: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/try/sign') }}
-        timeout-minutes: 25
-        run: bash mac/sign.sh approve
-        env:
-          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
-          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
-          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
-      - if: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/try/sign') }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: app
-          path: target/mac/WriteThen.zip
-          retention-days: 5
-          overwrite: true
       # The page in Safari itself, by its own driver, before a change goes to main.
       - if: ${{ !cancelled() && github.ref != 'refs/heads/main' }}
         timeout-minutes: 12
@@ -198,6 +207,8 @@ jobs:
   # The application for Linux, built on the oldest Ubuntu it is for, so that it runs on the newer ones
   # too. It is installed from its package and tries itself out on a screen that nobody sees.
   linux:
+    needs: tested
+    if: ${{ !needs.tested.outputs.trial }}
     runs-on: ubuntu-22.04
     continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
     timeout-minutes: 40
@@ -212,7 +223,7 @@ jobs:
         timeout-minutes: 20
       - run: bash desktop/build.sh
         env:
-          BUILD: ${{ github.run_number }}
+          BUILD: ${{ needs.tested.outputs.build }}
       - run: cargo clippy -p writethen-desktop --all-targets -- -D warnings
       - run: cargo test -p writethen-desktop
       - run: bash .github/packages.sh ./target/desktop/WriteThen-amd64.deb && writethen --version
@@ -243,10 +254,10 @@ jobs:
           name: package
           path: target/desktop/WriteThen-amd64.deb
           retention-days: 5
-  # The application for Windows. The runner has a screen, with keys and a mouse, and WebView2. Nothing of it
-  # is published yet: until then what goes wrong here is no failed run on main either, of which GitHub would
-  # send mail.
+  # The application for Windows. The runner has a screen, with keys and a mouse, and WebView2.
   windows:
+    needs: tested
+    if: ${{ !needs.tested.outputs.trial }}
     runs-on: windows-2025
     continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
     timeout-minutes: 40
@@ -260,7 +271,7 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component clippy --target wasm32-unknown-unknown && rustup default stable
       - run: bash desktop/windows/build.sh
         env:
-          BUILD: ${{ github.run_number }}
+          BUILD: ${{ needs.tested.outputs.build }}
       - run: cargo clippy -p writethen-desktop --all-targets -- -D warnings
       - run: cargo test -p writethen-desktop
       # The program as it is handed out. The runner's own window goes out of the way first.
@@ -354,41 +365,70 @@ jobs:
           name: flatpak
           path: target/desktop/WriteThen.flatpak
           retention-days: 5
+  # Each of these takes what it publishes from that trial, or from this run once all that it needs here succeeded.
   publish-web:
-    needs: [core, webkit]
-    if: github.ref == 'refs/heads/main'
+    needs: [tested, core, webkit]
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && (success() || needs.tested.outputs.trial) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency: publish-web
     permissions:
+      actions: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: bash .github/gh.sh run download "$RUN" --name web --dir web
+        env:
+          RUN: ${{ needs.tested.outputs.trial || github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: web
       - id: deploy
         uses: actions/deploy-pages@v5
-  # One release, "preview", that always has the application of the newest commit that passed.
+  # One release, "preview", that always has the application of the newest commit that passed. Only here it gets the
+  # maker's signature and Apple's approval, and only this job has the keys for them: it builds and tests nothing. A
+  # branch try/sign… tries that without publishing.
   publish-mac:
-    needs: [core, mac]
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    concurrency: publish-mac
+    needs: [tested, core, mac]
+    if: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/try/sign')) && !cancelled() && (success() || needs.tested.outputs.trial) }}
+    runs-on: macos-15-intel
+    continue-on-error: ${{ startsWith(github.ref, 'refs/heads/try/') }}
+    timeout-minutes: 30
+    concurrency: publish-mac-${{ github.ref }}
     permissions:
+      actions: read
       contents: write
     env:
+      BUILD: ${{ needs.tested.outputs.build }}
+      RUN: ${{ needs.tested.outputs.trial || github.run_id }}
       GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@v7
         with:
-          name: app
-      - run: |
+          persist-credentials: false
+      - run: bash .github/gh.sh run download "$RUN" --name app --dir target/mac && ditto -x -k target/mac/WriteThen.zip target/mac && bash mac/sign.sh
+        env:
+          SIGN_KEY: ${{ secrets.SIGN_KEY }}
+          SIGN_CERTIFICATE: ${{ secrets.SIGN_CERTIFICATE }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+      # Signed it starts too: ten seconds later it is still there to be ended.
+      - run: target/mac/WriteThen.app/Contents/MacOS/WriteThen & sleep 10; kill $!
+      - if: github.ref == 'refs/heads/main'
+        working-directory: target/mac
+        run: |
+          gh() { bash ../../.github/gh.sh "$@"; }
           # The title holds the build that is there; an older run that ends later leaves it alone.
           there=$(gh release view preview --json name -q .name 2> /dev/null | grep -o '[0-9]*)$' | tr -d ')' || true)
-          if [ "${there:-0}" -gt "$GITHUB_RUN_NUMBER" ]; then
+          if [ "${there:-0}" -gt "$BUILD" ]; then
             echo "build $there is newer"; exit 0
           fi
           # Apple's approval is a file in the application, where it came in time (mac/sign.sh).
@@ -396,7 +436,7 @@ jobs:
           unzip -l WriteThen.zip | grep -q 'WriteThen.app/Contents/CodeResources$' ||
             signed="It is signed, and Apple is still looking it over. If macOS refuses it, wait a while, or choose **Open Anyway** in System Settings, Privacy & Security."
           cat > notes.md <<END
-          The macOS application as of commit $GITHUB_SHA (build $GITHUB_RUN_NUMBER), for macOS 13 and later on Intel and Apple processors. It is replaced whenever a change passes the tests.
+          The macOS application as of commit $GITHUB_SHA (build $BUILD), for macOS 13 and later on Intel and Apple processors. It is replaced whenever a change passes the tests.
 
           $signed
 
@@ -406,7 +446,7 @@ jobs:
 
           **For Windows** 10 and 11 on 64-bit Intel and AMD processors there is WriteThen-windows-x64-setup.exe, which needs no administrator, and WriteThen-windows-x64.zip, with the program alone. They are not signed, so Windows warns the first time: choose **More info**, then **Run anyway**.
           END
-          title="WriteThen for macOS, preview (build $GITHUB_RUN_NUMBER)"
+          title="WriteThen for macOS, preview (build $BUILD)"
           if gh release view preview > /dev/null 2>&1; then
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/preview" -f sha="$GITHUB_SHA" -F force=true > /dev/null
             gh release edit preview --title "$title" --notes-file notes.md --prerelease
@@ -416,73 +456,58 @@ jobs:
           gh release upload preview WriteThen.zip --clobber
   # The package for Linux joins that release. It waits for no Mac, and no Mac for it.
   publish-linux:
-    needs: [core, linux, linux-elsewhere]
-    if: github.ref == 'refs/heads/main'
+    needs: [tested, core, linux, linux-elsewhere]
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && (success() || needs.tested.outputs.trial) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency: publish-linux
     permissions:
+      actions: read
       contents: write
     env:
+      BUILD: ${{ needs.tested.outputs.build }}
+      RUN: ${{ needs.tested.outputs.trial || github.run_id }}
       GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@v7
         with:
-          name: package
-      - run: |
-          # Its version ends in the build that is there; an older run that ends later leaves it alone.
-          there=0
-          if gh release download preview --pattern WriteThen-amd64.deb --dir there 2> /dev/null; then
-            there=$(dpkg-deb --field there/WriteThen-amd64.deb Version | grep -o '[0-9]*$')
-          fi
-          if [ "$there" -gt "$GITHUB_RUN_NUMBER" ]; then
-            echo "build $there is newer"; exit 0
-          fi
-          gh release upload preview WriteThen-amd64.deb --clobber
-  # And the Flatpak. Beside its name the release says which build it is.
+          persist-credentials: false
+      - run: bash .github/publish.sh package WriteThen-amd64.deb
+  # And the Flatpak.
   publish-flatpak:
-    needs: [core, linux, linux-elsewhere, flatpak]
-    if: github.ref == 'refs/heads/main'
+    needs: [tested, core, linux, linux-elsewhere, flatpak]
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && (success() || needs.tested.outputs.trial) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency: publish-flatpak
     permissions:
+      actions: read
       contents: write
     env:
+      BUILD: ${{ needs.tested.outputs.build }}
+      RUN: ${{ needs.tested.outputs.trial || github.run_id }}
       GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@v7
         with:
-          name: flatpak
-      - run: |
-          there=$(gh release view preview --json assets -q '.assets[] | select(.name == "WriteThen.flatpak") | .label' | grep -o '[0-9]*' || true)
-          if [ "${there:-0}" -gt "$GITHUB_RUN_NUMBER" ]; then
-            echo "build $there is newer"; exit 0
-          fi
-          gh release upload preview "WriteThen.flatpak#WriteThen.flatpak (build $GITHUB_RUN_NUMBER)" --clobber
+          persist-credentials: false
+      - run: bash .github/publish.sh flatpak WriteThen.flatpak
   # And the installer and the zip for Windows.
   publish-windows:
-    needs: [core, windows]
-    if: github.ref == 'refs/heads/main'
+    needs: [tested, core, windows]
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && (success() || needs.tested.outputs.trial) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency: publish-windows
     permissions:
+      actions: read
       contents: write
     env:
+      BUILD: ${{ needs.tested.outputs.build }}
+      RUN: ${{ needs.tested.outputs.trial || github.run_id }}
       GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@v7
         with:
-          name: windows-package
-      - run: |
-          there=$(gh release view preview --json assets -q '.assets[] | select(.name == "WriteThen-windows-x64.zip") | .label' | grep -o '[0-9]*)$' | tr -d ')' || true)
-          if [ "${there:-0}" -gt "$GITHUB_RUN_NUMBER" ]; then
-            echo "build $there is newer"; exit 0
-          fi
-          for file in WriteThen-windows-x64.zip WriteThen-windows-x64-setup.exe; do
-            gh release upload preview "$file#$file (build $GITHUB_RUN_NUMBER)" --clobber
-          done
+          persist-credentials: false
+      - run: bash .github/publish.sh windows-package WriteThen-windows-x64.zip WriteThen-windows-x64-setup.exe
