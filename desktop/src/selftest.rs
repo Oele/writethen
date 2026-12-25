@@ -159,19 +159,16 @@ impl Test {
             }
             self.type_line(line).await;
         }
-        // A click may overtake keys that are still on their way to the page.
+        // A click may overtake keys that are still on their way to the page, but not all of a dialog of the system.
         let Some(window) = self.app.windows().into_iter().find(|window| window.is_active()) else {
             return;
         };
-        let mut before = Value::Null;
-        loop {
-            pause(200).await;
-            let now = window.run(TEXT).await.unwrap_or_default();
-            if now == before {
-                return;
-            }
-            before = now;
-        }
+        let end: String = text.replace('\n', " ");
+        let end: String = end.chars().skip(end.chars().count().saturating_sub(8)).collect();
+        // The field with the keyboard has a line for each line on the screen.
+        let there = "(({ value, selectionStart: at }) => value?.slice(0, at).replace(/\\s+/g, ' ').slice(-LENGTH))(document.activeElement)"
+            .replace("LENGTH", &end.chars().count().to_string());
+        self.page(&window, "typed to its end", &there, json!(end)).await;
     }
 
     /// Clicks on what a script finds in a window's page.
@@ -472,8 +469,10 @@ impl Test {
         let text = window.run(TEXT).await.unwrap_or_default();
         self.page(&second, "with the same text", TEXT, text.clone()).await;
         let before = fs::read(&copy).unwrap();
+        let written = || fs::metadata(&copy).and_then(|file| file.modified()).ok();
+        let opened = written();
         self.press(&["ctrl+s"]).await;
-        self.becomes("it is saved", true, async || fs::metadata(&copy).is_ok()).await;
+        self.becomes("it is saved", true, async || written().is_some_and(|now| Some(now) != opened)).await;
         self.page(&second, "and has nothing left to save", "writethen.session.call('changed')", json!(0))
             .await;
         self.expect(fs::read(&copy).unwrap() == before, "opened and saved, the bytes are the same");
@@ -1074,8 +1073,12 @@ impl Test {
             self.becomes("a window is maximized", true, async || second.place().maximized).await;
             // Windows puts such a window in front.
             self.front(window).await;
+            self.becomes("three windows, the letter in front", (3, true), async || {
+                let all = system.stacked(self.app.windows());
+                (all.len(), all.first().is_some_and(|first| Rc::ptr_eq(first, window)))
+            })
+            .await;
             let all = system.stacked(self.app.windows());
-            self.expect(all.len() == 3 && Rc::ptr_eq(&all[0], window), "three windows, the letter in front");
             for (name, arrangement) in [
                 ("Each title above the next", Arrangement::Fanned),
                 ("Small, in rows", Arrangement::Small),

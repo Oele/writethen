@@ -593,7 +593,11 @@ impl Test {
         let done = Rc::new(Cell::new(None));
         let told = done.clone();
         spawn(async move { told.set(turns::aside(move || dragged(&files)).await) });
-        pause(500).await;
+        self.becomes("a window with files", true, async || {
+            // SAFETY: it only asks.
+            unsafe { FindWindowW(w!("STATIC"), w!("Files")) }.is_ok()
+        })
+        .await;
         let go = |x, y| unsafe { SetCursorPos(x, y) }.expect("the mouse");
         go(60, 20);
         send(&[mouse(MOUSEEVENTF_LEFTDOWN)]);
@@ -712,9 +716,11 @@ impl Test {
         self.ends(&mut both[0]).await;
         self.ends(&mut self.start(&home, None)).await;
         there(&first, &["Untitled", "copy.wn", "letter.wn"]).await;
-        // SAFETY: it only asks.
-        let front = title(unsafe { GetForegroundWindow() });
-        self.expect(front == "Untitled – WriteThen", &format!("the new window is in front: {front}"));
+        self.becomes("the new window is in front", "Untitled – WriteThen".to_owned(), async || {
+            // SAFETY: it only asks.
+            title(unsafe { GetForegroundWindow() })
+        })
+        .await;
         self.picture("one-program").await;
         for window in windows_of(first.id()) {
             // SAFETY: a message without anything in it.
