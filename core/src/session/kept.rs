@@ -15,10 +15,12 @@ use crate::clock::Clock;
 use crate::document::{Numbering, Paper, Paragraph, Story, special};
 use crate::layout::{Frame, Line, Metrics, Numbers, lay_out_in};
 use crate::navigate::Layout;
+use crate::place::WindowPlace;
 use crate::print::StoryLines;
 use crate::screen::{PageView, on_same_pages};
 use crate::units::Twips;
 use crate::view::{EVERYWHERE, Rect, ViewLine};
+use crate::wn_write;
 use crate::words::Language;
 
 /// What the lines of a paragraph depend on besides the paragraph, the width and the numbers.
@@ -320,6 +322,39 @@ impl<M: Metrics> Session<M> {
         heights
     }
 
+    /// The document as WriteNow 4 saves it, with the window at `place`.
+    pub fn saved(&self, place: &WindowPlace) -> Vec<u8> {
+        wn_write::write_with(&self.document(), &self.metrics, place, &self.known_heights())
+    }
+
+    /// The heights a file has, as far as the window's lines have the same: a file goes by the paper's width and
+    /// has no markers in it, what shows the date or time may be as wide as it was when it was made, and in a file
+    /// a page number is that of the first page.
+    fn known_heights(&self) -> wn_write::KnownHeights {
+        if self.show_markers
+            || !self.rest.numbering.auto_notes
+            || self.paper.column_width() != self.paper.width
+        {
+            return wn_write::KnownHeights::default();
+        }
+        let other = [special::DATE, special::TIME, special::PAGE_NUMBER];
+        let same = |p: &Paragraph| !other.iter().any(|&c| p.has(c));
+        let (story, layout) = (self.main_now(), self.layout_of(Part::Body));
+        let body = |(i, p)| same(p).then(|| layout.height_of(i));
+        let heights = self.note_heights();
+        // The page has the room round a note's paragraphs too, and in a list of its own its tables.
+        let note = |(i, heights): (usize, &Vec<f64>)| {
+            let note = self.now(Home::Footnote(i));
+            let known =
+                !note.has_rooms() && note.paragraphs.iter().all(|p| same(p) && p.table_before.is_none());
+            known.then(|| heights.iter().sum())
+        };
+        wn_write::KnownHeights {
+            body: story.paragraphs.iter().enumerate().map(body).collect(),
+            notes: heights.iter().enumerate().map(note).collect(),
+        }
+    }
+
     /// The pages of the main text as it is laid out now.
     pub(super) fn pages(&self) -> Arc<PageView> {
         let (story, layout, notes) = (self.main_now(), self.layout_of(Part::Body), self.note_heights());
@@ -522,6 +557,71 @@ mod tests {
             let looked = after.looked - before.looked;
             assert!(work == [1, 1, 0] && looked <= 60, "{work:?}, {looked} looked at of {paragraphs}");
         }
+    }
+
+    /// Counts how often a character's width is asked for: that is what breaking lines takes.
+    #[derive(Default)]
+    struct Asked(std::cell::Cell<usize>);
+
+    impl Metrics for Asked {
+        fn advance(&self, f: &CharFormat, _: char) -> f64 {
+            self.0.set(self.0.get() + 1);
+            f64::from(f.size) / 2.0
+        }
+    }
+
+    /// A copy against a crash is made while somebody types: the lines are there already.
+    #[test]
+    fn saving_breaks_no_lines() {
+        let mut s = Session::open(long(200).document(), Asked::default());
+        s.insert_table_with(1, 3, 2);
+        s.key("Return").expect("the dialog's OK");
+        s.pages();
+        let saved = |s: &Session<Asked>, what: &str| {
+            let asked = || s.metrics().metrics.0.replace(0);
+            let place = s.place();
+            asked();
+            let bytes = s.saved(&place);
+            let took = asked();
+            assert!(bytes == wn_write::write_at(&s.document(), s.metrics(), &place), "{what}");
+            (took, asked())
+        };
+        let (took, all) = saved(&s, "as it is");
+        assert!(took < 2_000 && all > 60_000, "{took} of {all}");
+        s.type_text(&special::DATE.to_string());
+        s.rest.footnotes[7].paragraphs[0].insert(2, &special::TIME.to_string(), &CharFormat::default());
+        s.rest.footnotes[8].paragraphs[0].format.room.above = Twips::points(9);
+        assert!(saved(&s, "with a date, a time and room above a note").0 < 2_000);
+        s.toggle_markers();
+        saved(&s, "with markers");
+        s.toggle_markers();
+        let mut setup = s.page_setup();
+        setup.paper.columns = 2;
+        assert!(s.set_page_setup(setup));
+        saved(&s, "in two columns");
+        s.rest.numbering.auto_notes = false;
+        saved(&s, "without numbers");
+    }
+
+    /// From the thousandth on a note's number is wider than the room that a line keeps for one.
+    #[test]
+    fn a_file_has_the_heights_that_long_numbers_give() {
+        let text: Vec<String> = (60..120).map(|n| "n ".repeat(n)[..n].to_owned()).collect();
+        let mut doc = Document::from_text(&text.join("\r"), false);
+        for p in &mut doc.body.paragraphs {
+            let end = p.text().len();
+            p.insert(end, &special::FOOTNOTE.to_string(), &CharFormat::default());
+            doc.footnotes.push(Document::from_text("Note", false).body);
+        }
+        let mut heights = |first| {
+            doc.numbering.first_note = first;
+            let s = Session::open(doc.clone(), Even);
+            let bytes = s.saved(&s.place());
+            assert!(bytes == wn_write::write_at(&s.document(), s.metrics(), &s.place()), "from {first} on");
+            crate::wn::main_text_heights(&bytes).unwrap()
+        };
+        assert_eq!(heights(1), heights(900));
+        assert_ne!(heights(1), heights(1000));
     }
 
     /// Each minute the clock goes on, which is nothing to a text without a date or time.

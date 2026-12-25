@@ -171,6 +171,11 @@ impl Layout {
         (&self.tops, &self.gaps, &self.before) == (&other.tops, &other.gaps, &other.before)
     }
 
+    /// How high a paragraph's lines are together.
+    pub(crate) fn height_of(&self, paragraph: usize) -> f64 {
+        self.heights[paragraph][1]
+    }
+
     /// The paragraph with the story's `n`-th line, or the last one.
     pub(crate) fn paragraph_of(&self, n: usize) -> usize {
         self.before[1..].partition_point(|end| end.lines <= n).min(self.paragraphs.len() - 1)

@@ -370,10 +370,7 @@ fn main() {
     }
 
     for (name, what) in [
-        (
-            "saving, or a copy for recovery",
-            (|s| wn_write::write(&s.document(), s.metrics()).len()) as fn(&Session<Rough>) -> usize,
-        ),
+        ("saving, or a copy for recovery", (|s| s.saved(&s.place()).len()) as fn(&Session<Rough>) -> usize),
         ("printing all pages", |s| writethen_core::print::print(&s.document(), s.metrics()).len()),
         ("export as RTF", |s| s.export_rtf(&|_| None).len()),
         ("Count", |s| s.count().words),

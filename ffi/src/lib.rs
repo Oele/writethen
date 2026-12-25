@@ -2560,7 +2560,7 @@ unsafe fn give_bytes(bytes: Vec<u8>, len: *mut usize) -> *mut u8 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_save(session: *mut WtSession, len: *mut usize) -> *mut u8 {
     let Some(s) = (unsafe { self::session(session) }) else { return std::ptr::null_mut() };
-    unsafe { give_bytes(writethen_core::wn_write::write_at(&s.document(), s.metrics(), &s.place()), len) }
+    unsafe { give_bytes(s.saved(&s.place()), len) }
 }
 
 /// The same as WriteNow 2.2, which keeps less (spec/file-format-2.md); null if it is too long for that.
@@ -2634,7 +2634,7 @@ pub unsafe extern "C" fn wt_default_document(session: *mut WtSession, len: *mut 
         selection: s.main_place(),
         ..WindowPlace::start(&s.document().paper)
     };
-    unsafe { give_bytes(writethen_core::wn_write::write_at(&s.document(), s.metrics(), &at), len) }
+    unsafe { give_bytes(s.saved(&at), len) }
 }
 
 /// Whether the document is another than when it was made, opened or last given to `wt_saved`: also not after
@@ -2685,7 +2685,7 @@ pub unsafe extern "C" fn wt_copy(session: *mut WtSession, len: *mut usize) -> *m
         unsafe { *len = 0 };
         return std::ptr::null_mut();
     }
-    let bytes = writethen_core::wn_write::write_at(&now, s.metrics(), &s.place());
+    let bytes = s.saved(&s.place());
     kept.copied = Some(now);
     unsafe { give_bytes(bytes, len) }
 }

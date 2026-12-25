@@ -119,6 +119,9 @@ fn place_comes_back(s: &Session<&ScreenMetrics>, metrics: &ScreenMetrics) -> Res
         at.main_scroll.round(),
     );
     let bytes = writethen_core::wn_write::write_at(&doc, metrics, &at);
+    if s.saved(&at) != bytes {
+        return Err("a session saves it otherwise".to_owned());
+    }
     let read = writethen_core::wn::place(&bytes).ok_or("no place in the file")?;
     if read != at {
         return Err(format!("the place read is {read:?} for {at:?}"));

@@ -14,7 +14,7 @@ use crate::document::{
 };
 use crate::format::{Alignment, CharFormat, FontName, LineSpacing, ParaFormat, Rgb, TabKind};
 use crate::graphic::Graphic;
-use crate::layout::{Frame, Metrics, Widths, lay_out};
+use crate::layout::{Frame, Metrics, Numbers, Widths, lay_out_in};
 use crate::place::WindowPlace;
 use crate::print::Part;
 use crate::rooms;
@@ -64,6 +64,24 @@ pub fn write(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
 /// The same with the window somewhere else than at the start, where it is again when the document is
 /// opened (WP1; `wn::place`).
 pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &WindowPlace) -> Vec<u8> {
+    write_with(doc, metrics, place, &KnownHeights::default())
+}
+
+/// How high the lines of the main text's paragraphs are together, and those of the notes, where that is known
+/// before: then they need not be broken into lines for the file, which takes longer than all the rest.
+#[derive(Default)]
+pub(crate) struct KnownHeights {
+    pub body: Vec<Option<f64>>,
+    pub notes: Vec<Option<f64>>,
+}
+
+/// The same with the heights that are known.
+pub(crate) fn write_with(
+    doc: &Document,
+    metrics: &dyn Metrics,
+    place: &WindowPlace,
+    known: &KnownHeights,
+) -> Vec<u8> {
     let metrics = &Widths { metrics, fractional: doc.paper.fractional };
     let mut tables = Tables::new();
     let mut out = Out::new();
@@ -87,7 +105,18 @@ pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &WindowPlace) -> V
     let mut ends = [None; 2];
     let mut encoder = Encoder::new(BODY, &doc.styles, sought);
     let paragraphs = &doc.body.paragraphs;
-    let heights: Vec<f64> = paragraphs.iter().map(|p| paragraph_height(p, doc, metrics)).collect();
+    let known_height = |list: &[Option<f64>], i: usize| list.get(i).copied().flatten();
+    let first = Numbers { auto: true, ..Numbers::of(&doc.numbering) };
+    let mut numbers = first;
+    let height = |(i, p): (usize, &Paragraph)| {
+        let shown = numbers.after(p.table_marks().notes);
+        numbers = shown.after(p.marks().notes);
+        match known_height(&known.body, i) {
+            Some(lines) => table_height(p) + lines,
+            None => paragraph_height(p, doc, metrics, &shown),
+        }
+    };
+    let heights: Vec<f64> = paragraphs.iter().enumerate().map(height).collect();
     let window = crate::paginate::PageFrame::of(&doc.paper).window();
     let mut from = 0;
     while from < paragraphs.len() {
@@ -140,16 +169,19 @@ pub fn write_at(doc: &Document, metrics: &dyn Metrics, place: &WindowPlace) -> V
     for (story, style) in &hf_stories {
         let b = Encoder::new(*style, &doc.styles, sought).block(&story.paragraphs, &mut tables);
         let at = out.coded(kind::TEXT, &b.text);
-        hf_index.push(b.entry(at, story_height(story, doc, metrics)));
+        hf_index.push(b.entry(at, story_height(story, doc, metrics, &first)));
         hf_blocks.push(at);
         b.ends(at, &mut ends);
     }
     let mut footnote_index = Vec::new();
     let mut footnote_blocks = Vec::new();
-    for story in &doc.footnotes {
+    for (i, story) in doc.footnotes.iter().enumerate() {
         let b = Encoder::new(FOOTNOTE_STYLE, &doc.styles, sought).block(&story.paragraphs, &mut tables);
         let at = out.coded(kind::TEXT, &b.text);
-        footnote_index.push(b.entry(at, story_height(story, doc, metrics)));
+        let numbers = Numbers { note: first.note + i, ..first };
+        let height = known_height(&known.notes, i).map(|height| height as u32);
+        let height = height.unwrap_or_else(|| story_height(story, doc, metrics, &numbers));
+        footnote_index.push(b.entry(at, height));
         footnote_blocks.push(at);
         b.ends(at, &mut ends);
     }
@@ -846,15 +878,18 @@ fn header_footer_default(_style: u8) -> Story {
 const BLOCK_HEIGHT: f64 = 16384.0;
 
 /// The height of a story's lines in pixels, as the index blocks record it.
-fn story_height(story: &Story, doc: &Document, metrics: &dyn Metrics) -> u32 {
-    story.paragraphs.iter().map(|p| paragraph_height(p, doc, metrics)).sum::<f64>() as u32
+fn story_height(story: &Story, doc: &Document, metrics: &dyn Metrics, numbers: &Numbers) -> u32 {
+    story.paragraphs.iter().map(|p| paragraph_height(p, doc, metrics, numbers)).sum::<f64>() as u32
 }
 
-/// A table counts with its height in points (T1: 43 for two rows of one line).
-fn paragraph_height(p: &Paragraph, doc: &Document, metrics: &dyn Metrics) -> f64 {
-    let table = p.table_before.as_ref().map_or(0, |t| t.rect.bottom.max(0));
-    let lines = lay_out(p, metrics, &Frame::new(&p.format, doc.paper.width));
-    f64::from(table) + lines.iter().map(|l| l.height).sum::<f64>()
+fn paragraph_height(p: &Paragraph, doc: &Document, metrics: &dyn Metrics, numbers: &Numbers) -> f64 {
+    let lines = lay_out_in(p, metrics, &Frame::new(&p.format, doc.paper.width), numbers);
+    table_height(p) + lines.iter().map(|l| l.height).sum::<f64>()
+}
+
+/// The table before a paragraph counts with its height in points (T1: 43 for two rows of one line).
+fn table_height(p: &Paragraph) -> f64 {
+    f64::from(p.table_before.as_ref().map_or(0, |t| t.rect.bottom.max(0)))
 }
 
 /// The style sheet (spec/file-format.md): entries 0 and 1 both Body Style's record, then one
