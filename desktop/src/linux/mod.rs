@@ -497,7 +497,9 @@ impl Frame {
 
     /// Gives it a place on the screen, title and all.
     pub fn put(&self, outline: Rect) {
-        let (frame, (width, height)) = (self.outline(), self.gtk.size());
+        let Some((_, _, width, height)) = self.gtk.window().map(|window| window.geometry()) else { return };
+        // Both are what the screen says now. GTK's own size may still be that of a window that was maximized.
+        let frame = self.outline();
         self.gtk.move_(outline.x as i32, outline.y as i32);
         self.gtk.resize(
             (outline.width as i32 - (frame.width as i32 - width)).max(1),

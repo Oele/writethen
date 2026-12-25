@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use writethen_core::arrangement::Arrangement;
+use writethen_core::view::Rect;
 
 use crate::ask::base64;
 use crate::kept::{Kept, LOOK, PLACES};
@@ -1077,6 +1078,20 @@ impl Test {
             self.menu(&second, "View", "Send Window Behind").await;
             order("once more, and the first is back", [window, &third, &second]).await;
             self.front(window).await;
+            // The screen knows what a window that was maximized measures before the program has heard of it.
+            let normal = second.place();
+            second.go(Place { maximized: true, ..normal });
+            self.becomes("it fills the screen", true, async || second.place().maximized).await;
+            pause(300).await;
+            second.go(normal);
+            second.outline();
+            std::thread::sleep(Duration::from_millis(500));
+            second.put(Rect { x: 40., y: 40., width: 700., height: 600. });
+            self.becomes("one that was maximized gets its size", [40., 40., 700., 600.], async || {
+                let Rect { x, y, width, height } = second.outline();
+                [x, y, width, height]
+            })
+            .await;
             // One that is maximized gets a place as well.
             second.go(Place { maximized: true, ..second.place() });
             self.becomes("a window is maximized", true, async || second.place().maximized).await;
