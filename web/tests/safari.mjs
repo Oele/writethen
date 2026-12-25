@@ -60,8 +60,17 @@ async function press(...combinations) {
     await keys([...held.map(down), down(KEYS[key] ?? key), up(KEYS[key] ?? key), ...held.reverse().map(up)]);
   }
 }
-/** The driver's name for the first element that has a selector. */
-const element = async (value) => Object.values(await ask("POST", "/element", { using: "css selector", value }))[0];
+/** The driver's name for the first element that has a selector. Once, in Safari 27.2, the driver answered "unknown
+    error" and nothing else, although the page had just named the element: it is asked twice. */
+const element = async (value) => {
+  const find = () => ask("POST", "/element", { using: "css selector", value });
+  const found = await find().catch((error) => {
+    if (!error.message.includes("unknown error")) throw error;
+    console.log("       the driver found nothing, and is asked again");
+    return find();
+  });
+  return Object.values(found)[0];
+};
 /** Clicks on the element that a function in the page gives. */
 async function click(what, find, ...args) {
   // It goes from page to driver by a mark that is put on it.
