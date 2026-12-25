@@ -62,17 +62,27 @@ export const widthOf = (font, size, style, character) => cached(`${font}/${size}
   ruler.font = textFont(font, size, style);
   return ruler.measureText(character).width + extraWidth(style);
 });
-/** Whether a font's letters are letters, by how high and how wide they are. A font of signs has those in their places,
-    as Webdings has, and nobody could read its name in them. */
-export const hasLetters = (font) => cached(`letters/${font}`, () => {
+/** How far letters stand below the middle of their line. */
+const below = ({ fontBoundingBoxAscent: up, fontBoundingBoxDescent: down }) => (up - down) / 2;
+/** Of texts in a font as CSS names it: how far they stand below the middle of a line, and how wide the widest is. */
+export function sizesOf(texts, css) {
+  ruler.font = css;
+  return { below: below(ruler.measureText("x")), wide: texts.reduce((most, text) => Math.max(most, ruler.measureText(text).width), 0) };
+}
+/** How the name of a font is in its own letters: how far these stand below the middle of a line, and how wide it is, in
+    parts of the size. The first time that takes some milliseconds, as the browser has to read the font. Null for a font
+    of signs, by how high and how wide its letters are: it has signs in their places, as Webdings has, and nobody could
+    read its name in them. */
+export const inOwnLetters = (font) => cached(`letters/${font}`, () => {
   ruler.font = cssFont(font, 100, 0);
   const [x, p, H, l, i, m] = [..."xpHlim"].map((letter) => {
     const { actualBoundingBoxAscent: up, actualBoundingBoxDescent: down, actualBoundingBoxLeft: left, actualBoundingBoxRight: right } = ruler.measureText(letter);
     return { up, down, wide: left + right };
   });
-  return x.up > 0 && H.up > x.up - 1 && l.up > x.up - 1 && p.down > x.down - 1 && i.wide <= m.wide
+  const isRead = x.up > 0 && H.up > x.up - 1 && l.up > x.up - 1 && p.down > x.down - 1 && i.wide <= m.wide
     // One of capitals only has no tail to its p.
     && (p.down > x.down + 5 || i.wide < 0.6 * m.wide);
+  return isRead ? { below: below(ruler.measureText("x")) / 100, wide: ruler.measureText(font).width / 100 } : null;
 });
 /** Whether the browser kerns a font's text or joins its letters though a canvas is told not to, as
     WebKitGTK does: then a text is not as wide as its characters, and they have to be drawn one by one. */

@@ -78,7 +78,7 @@ The commands for styles are under Styles.
 | Feature | Mac | Linux | Windows | Web | Note |
 |---|---|---|---|---|---|
 | Font menu with the fonts of WriteNow's time | yes | yes | yes | yes | |
-| The computer's other fonts in the Font menu | yes | yes | yes | part | The name of one with signs for letters is in the menu's own letters. Web: in Chrome and Edge on a computer, once the user allows it. Other browsers do not tell a page which fonts there are. |
+| The computer's other fonts in the Font menu | yes | yes | yes | part | However many there are, the menu opens at once, and a name gets the letters of its font when it is in sight. That of one with signs for letters is in the menu's own. Web: in Chrome and Edge on a computer, once the user allows it. Other browsers do not tell a page which fonts there are. |
 | The classic fonts themselves | part | part | part | part | The computer's own stand in for those it lacks, so lines can break elsewhere than in WriteNow: about one in four. |
 | Sizes from 9 to 72 point, and Other… | yes | yes | yes | yes | |
 | Smaller and Larger | yes | yes | yes | yes | |

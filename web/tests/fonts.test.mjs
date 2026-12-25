@@ -50,8 +50,8 @@ pageTest("the menus show the fonts and the styles as they look", async (tab) => 
   const css = (name, of) => tab.page.locator("#menus .open .items button span", { hasText: new RegExp(`^${name}$`) })
     .evaluate((span, of) => getComputedStyle(span)[of], of);
   await open(tab);
-  assert.match(await css("Courier", "fontFamily"), /^Courier/);
-  assert.match(await css("New York", "fontFamily"), /^"?New York/);
+  await becomes("Courier in its own letters", async () => /^Courier/.test(await css("Courier", "fontFamily")), true);
+  await becomes("New York too", async () => /^"?New York/.test(await css("New York", "fontFamily")), true);
   const size = await css("Times", "fontSize");
   await tab.press("Escape");
   await tab.page.locator("#menus .menu > button", { hasText: /^Style$/ }).click();
@@ -70,7 +70,70 @@ pageTest("the menus show the fonts and the styles as they look", async (tab) => 
   await tab.answer("OK");
   await tab.reload();
   await open(tab);
+  await tab.page.waitForTimeout(300);
   assert.doesNotMatch(await css("Courier", "fontFamily"), /Courier/);
+});
+
+// The browser has to read a font before it can say anything of its letters, which takes milliseconds for each.
+pageTest("the Font menu asks nothing of a font before its name is in sight, and nothing moves when it has its letters", async (tab) => {
+  const { page } = tab;
+  await page.evaluate(async () => {
+    const all = Array.from({ length: 800 }, (_, k) => `Made Up ${String(k).padStart(3, "0")}`);
+    window.queryLocalFonts = async () => all.map((family) => ({ family }));
+    await (await import("./fonts.js")).findOthers();
+    const { measureText } = CanvasRenderingContext2D.prototype;
+    window.asked = [];
+    CanvasRenderingContext2D.prototype.measureText = function (text) {
+      const font = /Made Up \d+/.exec(this.font)?.[0];
+      if (font && text === "x") window.asked.push(font);
+      return measureText.call(this, text);
+    };
+    const title = [...document.querySelectorAll("#menus .menu > button")].find((b) => b.textContent === "Font");
+    const list = title.nextSibling;
+    /** Where the names and the menu are, and which names have letters of their own. */
+    window.names = () => {
+      const { top, right, bottom } = list.getBoundingClientRect();
+      const rows = [...list.querySelectorAll("button")].filter((b) => b.checkVisibility({ contentVisibilityAuto: true }))
+        .map((b) => ({ name: b.textContent, box: b.getBoundingClientRect(), own: !!b.firstChild.style.fontFamily }))
+        .filter(({ box }) => box.bottom > top && box.top < bottom);
+      return { places: rows.map(({ name, box }) => `${name} ${box.top} ${box.bottom}`), own: rows.map((row) => row.own), right, height: list.scrollHeight };
+    };
+    /** The menu as it is once it is open, before anything else is done, or as the first frame shows it. */
+    window.opened = async (inFrame) => {
+      title.click();
+      const [asked, all] = [window.asked.length, list.querySelectorAll("button").length];
+      if (inFrame) await new Promise((shown) => requestAnimationFrame(() => setTimeout(shown)));
+      return { ...window.names(), asked, all };
+    };
+  });
+  const names = () => page.evaluate(() => window.names());
+  const named = (place) => place.replace(/ [\d.]+ [\d.]+$/, "");
+  const asked = () => page.evaluate(() => new Set(window.asked).size);
+  const settled = () => becomes("all in sight have their own letters", async () => (await names()).own.every(Boolean), true);
+  const first = await page.evaluate(() => window.opened());
+  assert.ok(first.places.length > 15, `${first.places.length} names in sight`);
+  assert.deepEqual([first.own.some(Boolean), first.asked, first.all >= 809], [false, 0, true]);
+  await settled();
+  const then = await names();
+  assert.deepEqual([then.places, then.right], [first.places, first.right]);
+  // Those in sight, and some below them.
+  const fonts = await asked();
+  assert.ok(fonts < 2 * first.places.length, `${fonts} fonts with ${first.places.length} in sight`);
+  // At the end of the menu too, and those between are left alone.
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("End");
+  await becomes("the last one", async () => (await names()).places.some((place) => /^Made Up 799|^This/.test(place)), true);
+  await settled();
+  const later = await asked();
+  assert.ok(later > fonts && later < 4 * first.places.length, `${later} fonts then`);
+  const last = await names();
+  assert.ok(Math.abs(last.height - first.height) < 2, "the menu is as long as it was");
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), "Made Up 799");
+  // The second time it is where it was, and they are there from the first frame.
+  await tab.press("Escape", "Escape");
+  await page.evaluate(() => (window.asked = []));
+  const again = await page.evaluate(() => window.opened(true));
+  assert.deepEqual([again.places.map(named), again.right, again.own.every(Boolean), again.asked], [last.places.map(named), last.right, true, 0]);
 });
 
 // What browsers say of these at 100 points: how far their x, p, H, l, i and m go up and down, and how wide i and m are.
@@ -97,6 +160,9 @@ pageTest("the name of a font with signs for letters is in the menu's own", async
   for (const name of Object.keys(FONTS)) {
     await tab.page.evaluate((name) => window.writethen.act((s) => s.say("font", name)), name);
     await open(tab);
+    // The menu's names get their letters from the top down.
+    await becomes("Times has its own letters", () => tab.page.locator("#menus .open .items .font").evaluateAll((all) => all.some((row) => row.firstChild.style.fontFamily.includes("Times"))), true);
+    await tab.page.waitForTimeout(100);
     const family = await tab.page.locator("#menus .open .items button.checked span").first().evaluate((span) => getComputedStyle(span).fontFamily);
     assert.equal(family.includes(name), /Letters|Capitals/.test(name), `${name}: ${family}`);
     await tab.press("Escape");

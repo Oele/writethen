@@ -318,6 +318,8 @@ impl Test {
         self.open_menu(window, "Font").await;
         let fonts = "document.querySelectorAll('#menus .open .items button').length > 9";
         self.page(window, "the computer's fonts are in the Font menu", fonts, json!(true)).await;
+        let own = "[...document.querySelectorAll('#menus .open .font span')].slice(0, 9).every((name) => name.style.fontFamily)";
+        self.page(window, "in their own letters", own, json!(true)).await;
         self.picture("fonts").await;
         self.press(&["Escape"]).await;
         self.open_menu(window, "Style").await;

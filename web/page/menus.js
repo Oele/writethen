@@ -1,7 +1,6 @@
 // The menu bar, with WriteNow's menus and items.
 
-import { cssFont, hasLetters } from "./core.js";
-import { CLASSIC, more, others } from "./fonts.js";
+import { CLASSIC, more, others, showNames } from "./fonts.js";
 import { ZOOMS } from "./desk.js";
 import { host } from "./host.js";
 import { MAC } from "./keys.js";
@@ -131,8 +130,7 @@ const MENUS = {
   },
   Font: (s) => {
     const { font } = s.json("format_json");
-    const looks = !preferences().plainFonts;
-    const choose = (f) => ({ name: f, checked: f === font, font: looks && f, run: (c) => c.font(f) });
+    const choose = (f) => ({ name: f, checked: f === font, font: f, run: (c) => c.font(f) });
     const own = CLASSIC.includes(font) || others().includes(font) ? [] : [font];
     return [
       ...[...CLASSIC, ...own].map(choose), ...(others().length ? [LINE, ...others().map(choose)] : []),
@@ -207,6 +205,9 @@ const contextItems = (s, { on, edit, picture }) => {
   ];
 };
 
+/** So many names of fonts stand together, for the browser to pass over as long as they are out of sight (style.css). */
+const BLOCK = 50;
+
 /** Fills the bar. `pages` says how large the pages show. `focus` gives the keyboard back to the text. Returns `enter`,
     which goes to the bar with the keyboard; `isDimmed`: whether the item with a key is dimmed, as the key does nothing
     then either; `tell`, for when the document's name, whether it has changes, or what a pop-up shows is another; and `openContext`, for the menu
@@ -226,7 +227,9 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
   });
   const titles = [];
   const isOpen = () => bar.querySelector(".open");
+  let endNames;
   const close = () => {
+    endNames?.();
     titles.forEach((title) => {
       title.parentElement.classList.remove("open");
       title.ariaExpanded = "false";
@@ -238,12 +241,7 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
   /** What a command looks like in its menu. */
   const entry = (item, off, again) => {
     const label = element("span", { className: item.look ?? "" }, item.name ?? say(item.label));
-    if (item.font && hasLetters(item.font)) {
-      // The size and the height of the line stay the menu's.
-      label.style.font = cssFont(item.font, 16, 0);
-      Object.assign(label.style, { fontSize: "inherit", lineHeight: "inherit" });
-    }
-    const button = element("button", { disabled: !!off, tabIndex: -1 }, label);
+    const button = element("button", { className: item.font ? "font" : "", disabled: !!off, tabIndex: -1 }, label);
     button.role = item.checked === undefined ? "menuitem" : item.toggles ? "menuitemcheckbox" : "menuitemradio";
     if (item.checked !== undefined) button.ariaChecked = !!item.checked;
     button.classList.toggle("checked", !!item.checked);
@@ -258,10 +256,12 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
     });
     return button;
   };
-  /** Puts the items in a list; `off` dims all but what defines the style whose dialog is open. */
+  /** Puts the items in a list; `off` dims all but what defines the style whose dialog is open. Returns the buttons that are
+      the name of a font, with that. */
   const fill = (list, items, off, again) => {
     const dimmed = session().json("dimmed_json");
     list.replaceChildren();
+    const fonts = new Map();
     let place = list; // the list, or what stands under a heading
     for (const item of items) {
       if (item === LINE) {
@@ -270,8 +270,15 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
       } else if (item.heading) {
         place = element("div", { role: "group", ariaLabel: item.heading }, element("h2", { textContent: item.heading, ariaHidden: "true" }));
         list.append(place);
-      } else place.append(entry(item, (off && !item.defines) || isOff(item, dimmed), again));
+      } else {
+        if (item.font && fonts.size && fonts.size % BLOCK === 0) list.append((place = element("div", { className: "block", role: "none" })));
+        const button = entry(item, (off && !item.defines) || isOff(item, dimmed), again);
+        place.append(button);
+        if (item.font) fonts.set(button, item.font);
+      }
     }
+    for (const block of list.querySelectorAll(".block")) block.style.setProperty("--rows", block.childElementCount);
+    return fonts;
   };
   const open = (menu, items) => {
     close();
@@ -279,8 +286,9 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
     // While a style is being defined only what defines it works, and Help.
     const styles = session().json("styles_json");
     const off = items !== MENUS.Help && !pops.contains(menu) && (styles.list || (styles.dialog && ![MENUS.Font, MENUS.Size, MENUS.Style].includes(items)));
-    fill(list, items(session()), off, () => open(menu, items));
+    const fonts = fill(list, items(session()), off, () => open(menu, items));
     menu.classList.add("open");
+    if (fonts.size) endNames = showNames(list, fonts, !preferences().plainFonts);
     // As high as there is room for under the bar.
     list.style.setProperty("--top", `${menu.getBoundingClientRect().bottom}px`);
     list.classList.remove("long");
