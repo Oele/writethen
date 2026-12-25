@@ -88,6 +88,7 @@ extension SelfTest {
         expect(
             Ways.focused(in: window) === page && ruler().spacing == 20,
             "\(look): Escape goes back to the text, without what was typed: \(at()), \(ruler().spacing)")
+        spacingByMouse(controller, window, look)
 
         // A tab: from its well, moved, and taken away.
         key("F6", .f6, in: window)
@@ -159,6 +160,40 @@ extension SelfTest {
         expect(controller.session.text(lineBreaks: false).contains("\t"), "\(look): in the text the Tab key types a tab")
         palettes(controller, look)
         document.close()
+    }
+
+    /// Whoever clicks in the field of the line spacing goes on writing after Return or Tab, and after Escape.
+    private func spacingByMouse(_ controller: DocumentWindowController, _ window: NSWindow, _ look: String) {
+        guard let field = find(NSTextField.self, in: controller.ruler) else { return expect(false, "\(look): a field") }
+        let (before, lines) = (controller.format.ruler.spacing, controller.shown.lines.count)
+        let commands = [("Return", #selector(NSResponder.insertNewline)), ("Tab", #selector(NSResponder.insertTab))]
+        let type = { (text: String) in
+            guard let editor = field.currentEditor() as? NSTextView else { return }
+            editor.selectAll(nil)
+            editor.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+        }
+        for (typed, (name, command)) in zip(["24", "26"], commands) {
+            window.makeFirstResponder(field)
+            guard let editor = field.currentEditor() as? NSTextView else { return expect(false, "\(look): its editor") }
+            type("no number")
+            editor.doCommand(by: command)
+            expect(field.currentEditor() != nil, "\(look): \(name): what is no number stays in the field")
+            type(typed)
+            editor.doCommand(by: command)
+            expect(
+                controller.format.ruler.spacing == Double(typed) && Ways.focused(in: window) === controller.page,
+                "\(look): \(name) sets the line spacing and goes back to the text: \(controller.format.ruler.spacing)")
+            controller.undo()
+            expect(controller.format.ruler.spacing == before, "\(look): in one step: \(controller.format.ruler.spacing)")
+        }
+        window.makeFirstResponder(field)
+        type("no number")
+        (field.currentEditor() as? NSTextView)?.doCommand(by: commands[0].1)
+        key("Escape", in: window)
+        expect(
+            Ways.focused(in: window) === controller.page && field.stringValue == before.said,
+            "\(look): Escape has the old number: \(field.stringValue) for \(before.said)")
+        expect(controller.shown.lines.count == lines, "\(look): nothing of it is in the text")
     }
 
     /// The dialogs with drawings to choose from.

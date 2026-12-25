@@ -104,6 +104,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
 
     private func layOut(_ window: NSWindow) {
         ruler.act = { [weak self] change in self?.act(change) }
+        ruler.leave = { [weak self] in self?.window?.makeFirstResponder(self?.page) }
         (wayBack.button.target, wayBack.button.action) = (self, #selector(goBack))
         scrollView.documentView = page
         scrollView.hasVerticalScroller = true

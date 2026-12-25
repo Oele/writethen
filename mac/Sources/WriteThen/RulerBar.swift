@@ -8,6 +8,8 @@ final class RulerBar: NSView, NSTextFieldDelegate {
 
     /// Does something to the document.
     var act: (((Session) -> Void) -> Void)?
+    /// Gives the keyboard back to the text.
+    var leave: (() -> Void)?
     private let scale = RulerScale(frame: .zero)
     private let alignment = Look.segments(Segments())
     private let spacing = Look.field("16")
@@ -42,6 +44,7 @@ final class RulerBar: NSView, NSTextFieldDelegate {
         spacing.setAccessibilityLabel("Line spacing in points".said)
         spacing.target = self
         spacing.action = #selector(space)
+        spacing.delegate = self
         (spacing.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = true
         kind.addItems(withTitles: ["Flexible".said, "Fixed".said])
         kind.toolTip = "Fixed spacing stays as it is; flexible spacing grows with larger type".said
@@ -90,7 +93,8 @@ final class RulerBar: NSView, NSTextFieldDelegate {
         // This is done after every key, and AppKit lays the window out again for some of these, also when they get what
         // they had.
         if alignment.selectedSegment != ruler.alignment { alignment.selectedSegment = ruler.alignment }
-        let (points, fixed) = (ruler.spacing.said, ruler.fixed ? 1 : 0)
+        let fixed = ruler.fixed ? 1 : 0
+        points = ruler.spacing.said
         if spacing.currentEditor() == nil, spacing.stringValue != points { spacing.stringValue = points }
         if kind.indexOfSelectedItem != fixed { kind.selectItem(at: fixed) }
     }
@@ -104,9 +108,23 @@ final class RulerBar: NSView, NSTextFieldDelegate {
         act? { $0.align(chosen, with: key) }
     }
 
+    /// The line spacing in words, as the document has it.
+    private var points = ""
+
     @objc private func space() {
-        guard let points = Double(typed: spacing.stringValue), points >= 1 else { return NSSound.beep() }
-        act? { $0.setSpacing(points) }
+        guard let typed = Double(typed: spacing.stringValue), typed >= 1 else {
+            spacing.stringValue = points
+            return NSSound.beep()
+        }
+        act? { $0.setSpacing(typed) }
+    }
+
+    /// Return and Tab in the line spacing use it and go back to the text, as OK in WriteNow's dialog did: what is typed
+    /// next belongs there. With what is no number the field keeps the keyboard. Escape is `Ways`'.
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard [#selector(NSResponder.insertNewline), #selector(NSResponder.insertTab)].contains(selector) else { return false }
+        if Double(typed: textView.string).map({ $0 >= 1 }) == true { leave?() } else { NSSound.beep() }
+        return true
     }
 
     private func widen(by points: Int, goingOn: Bool) {
