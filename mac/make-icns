@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""make-icns FOLDER OUT: puts pictures of icon.svg, FOLDER/16.png to FOLDER/1024.png (any browser
+"""make-icns FOLDER OUT: puts pictures of icon.svg, FOLDER/32.png to FOLDER/1024.png (any browser
 can make them), in an icns file: a header, then for each size its type, length and PNG."""
 import pathlib
 import struct
 import sys
 
+# Not icp4 and icp5, the two smallest for a screen with 1 pixel a point: the Finder and the title bars show noise for a
+# PNG there. Without them macOS makes these sizes of the others.
 TYPES = {
-    "icp4": 16, "icp5": 32, "ic07": 128, "ic08": 256, "ic09": 512,
+    "ic07": 128, "ic08": 256, "ic09": 512,
     "ic11": 32, "ic12": 64, "ic13": 256, "ic14": 512, "ic10": 1024,  # for screens with 2 pixels a point
 }
 folder, out = map(pathlib.Path, sys.argv[1:])

@@ -285,6 +285,7 @@ final class SelfTest {
         }
         try merging()
         try recovering()
+        try firstDay()
         controller.comeToFront()
 
         let pdf = folder.appendingPathComponent("letter.pdf")
