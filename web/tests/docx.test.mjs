@@ -36,6 +36,7 @@ pageTest("what the page saves for Word comes back", async (tab) => {
   await tab.press("⌘b");
   await tab.type("bravo");
   await tab.choose("#insert-file", "red.png", png(40, 20));
+  await becomes("the picture", () => pictures(tab), [[40, 20]]);
   const before = [await text(tab), await tab.pieces((p) => [p.text, p.font, p.size, p.style]), await pictures(tab)];
   await tab.menu("File", "Save As…");
   await nameField(tab).fill("copy");
