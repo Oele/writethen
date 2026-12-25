@@ -402,7 +402,7 @@ public final class Session {
 
     // MARK: What there is to show
 
-    public var view: View { decoded(wt_view_json(session)) }
+    public var view: View { read(wt_view_json(session)) }
     public var format: Format { decoded(wt_format_json(session)) }
     public var reading: Reading { decoded(wt_reading_json(session)) }
 
@@ -432,7 +432,7 @@ public final class Session {
     }
     /// What the Color palette shows, of the text or of the chosen cells.
     public func palette(cells: Bool = false) -> Palette { decoded(wt_palette_json(session, cells)) }
-    public var printed: Printed { decoded(wt_print_json(session)) }
+    public var printed: Printed { read(wt_print_json(session)) }
     public var styles: Styles { decoded(wt_styles_json(session)) }
 
     public enum PreviewView: Int32 { case one, two, many }
@@ -595,4 +595,13 @@ func decoded<Value: Decodable>(_ text: UnsafeMutablePointer<CChar>?) -> Value {
     } catch {
         fatalError("the core gave a \(Value.self) that cannot be read: \(error)")
     }
+}
+
+/// The same for what `Fast.swift` reads.
+func read<Value: Fast>(_ text: UnsafeMutablePointer<CChar>?) -> Value {
+    guard let text else { fatalError("the core gave no \(Value.self)") }
+    defer { wt_string_free(text) }
+    var json = FastJSON(text)
+    guard let value = try? Value(from: &json) else { fatalError("the core gave a \(Value.self) that cannot be read") }
+    return value
 }

@@ -1,4 +1,5 @@
-// What the core says a window shows, prints and has set: its JSON (see writethen.h) as values.
+// What the core says a window shows, prints and has set: its JSON (see writethen.h) as values. What is not Decodable is
+// read by Fast.swift.
 
 public struct Rect: Decodable, Equatable {
     public var x, y, width, height: Double
@@ -123,17 +124,17 @@ public struct PackagedText: Decodable {
     public let files: [Piece.Graphic]
 }
 
-public struct Line: Decodable {
-    public struct Icon: Decodable {
-        public enum Marker: String, Decodable {
+public struct Line {
+    public struct Icon {
+        public enum Marker: String {
             case header, footer, footnote, page, date, time, hyphen
         }
         public let marker: Marker
         public let x, y: Double
     }
 
-    public struct Invisible: Decodable {
-        public enum Kind: String, Decodable { case space, tab, paragraph }
+    public struct Invisible {
+        public enum Kind: String { case space, tab, paragraph }
         public let kind: Kind
         public let x, y, width, height: Double
     }
@@ -145,22 +146,22 @@ public struct Line: Decodable {
 }
 
 /// What a document's window shows (`wt_view_json`), in points from the view's top left.
-public struct View: Decodable {
-    public enum Kind: String, Decodable { case document, headerfooter, footnotes }
+public struct View {
+    public enum Kind: String { case document, headerfooter, footnotes }
 
-    public struct Fill: Decodable {
+    public struct Fill {
         public let rect: Rect
         public let color: Colour
     }
 
-    public struct Bar: Decodable {
+    public struct Bar {
         public let rect: Rect
         public let footer, even, odd: Bool
     }
 
-    public struct Chosen: Decodable {
-        public struct Handle: Decodable {
-            public enum Kind: String, Decodable { case right, bottom, corner, inside }
+    public struct Chosen {
+        public struct Handle {
+            public enum Kind: String { case right, bottom, corner, inside }
             public let kind: Kind
             public let rect: Rect
         }
@@ -194,19 +195,21 @@ public struct View: Decodable {
     public let scroll: Double
     public let alert: String?
     public let palette: Bool
+    /// How far it can be scrolled: to the right and the bottom of everything in it, with the band after the last page as
+    /// between two. It is asked for many times, and a book has hundreds of pages: it is worked out once.
+    public let size: (width: Double, height: Double)
 
     /// Whether the alert asks for OK or Cancel; the others only tell something.
     public var alertCancels: Bool { alert?.contains("delete") ?? false }
 
-    /// How far it can be scrolled: to the right and the bottom of everything in it, with the
-    /// band after the last page as between two.
-    public var size: (width: Double, height: Double) {
-        let places = pages + bars.map(\.rect)
-        return (places.map(\.right).max() ?? 0, (places.map(\.bottom).max() ?? 0) + band)
-    }
-
     /// What is after the last page, as between two.
-    public var band: Double { bars.isEmpty ? 10 : 0 }
+    public var band: Double { Self.band(bars) }
+    private static func band(_ bars: [Bar]) -> Double { bars.isEmpty ? 10 : 0 }
+
+    static func size(_ pages: [Rect], _ bars: [Bar]) -> (width: Double, height: Double) {
+        let places = [pages, bars.map(\.rect)].joined()
+        return (places.map(\.right).max() ?? 0, (places.map(\.bottom).max() ?? 0) + band(bars))
+    }
 
     /// The pages that reach between `top` and `bottom`: the core gives the lines and all else of the
     /// pages in the window only.
@@ -251,8 +254,8 @@ public struct Format: Decodable {
 }
 
 /// The printed pages (`wt_print_json`), in points of the paper.
-public struct Printed: Decodable {
-    public struct Box: Decodable {
+public struct Printed {
+    public struct Box {
         public let x, y, width, height: Double
         public let fill: Colour
         public let rules, dotted: [Rect]
@@ -260,7 +263,7 @@ public struct Printed: Decodable {
         public var rect: Rect { Rect(x: x, y: y, width: width, height: height) }
     }
 
-    public struct Page: Decodable {
+    public struct Page {
         public let number: Int
         public let rules: [Rect]
         public let lines: [Line]
