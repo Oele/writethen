@@ -79,12 +79,16 @@ extension SelfTest {
         expect(seen(controller) == "Reneë", "shown before it is chosen: \(seen(controller))")
         // The keyboard's own, where it is one that has them.
         guard let accent = pressed(14, .maskAlternate), let letter = pressed(14, []) else { return }
+        // The window has only just come, and the system may not have given it the keyboard yet.
+        page.window?.makeFirstResponder(page)
+        page.inputContext?.activate()
+        print("      the keyboard is \(NSTextInputContext.current === page.inputContext ? "the page's" : "another's")")
         page.keyDown(with: accent)
         let isDead = page.hasMarkedText()
         page.keyDown(with: letter)
         let typed = seen(controller).dropFirst(5)
         print("      ⌥e and e: \(typed), \(isDead ? "composed" : "not composed")")
-        expect(!isDead || typed == "é", "⌥e and e: \(typed)")
+        expect(isDead ? typed == "é" : typed.hasSuffix("e"), "⌥e and e: \(typed)")
         page.unmarkText()
     }
 
