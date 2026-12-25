@@ -446,21 +446,42 @@ jobs:
             echo "build $there is newer"; exit 0
           fi
           # Apple's approval is a file in the application, where it came in time (mac/sign.sh).
-          signed="It is signed, and Apple has approved it: macOS only asks once whether to open a program from the internet."
+          first="macOS asks once whether to open a program from the internet: click **Open**."
           unzip -l WriteThen.zip | grep -q 'WriteThen.app/Contents/CodeResources$' ||
-            signed="It is signed, and Apple is still looking it over. If macOS refuses it, wait a while, or choose **Open Anyway** in System Settings, Privacy & Security."
+            first="Apple is still looking this one over. If macOS refuses to open it, try again in a few hours, or click **Open Anyway** in System Settings ▸ Privacy & Security."
+          files=https://github.com/$GH_REPO/releases/download/preview
+          page=https://${GH_REPO%/*}.github.io/${GH_REPO#*/}
           cat > notes.md <<END
-          **For the Mac** there is [WriteThen.zip](https://github.com/$GH_REPO/releases/download/preview/WriteThen.zip), for macOS 13 and later on Intel and Apple processors, as of commit $GITHUB_SHA (build $BUILD). It is replaced whenever a change passes the tests.
+          WriteThen is a free word processor that works like WriteNow, which many people wrote with on the Macs of the 1990s. You can [try it in your browser]($page/) first.
 
-          $signed
+          ## On a Mac
 
-          **For Linux** there is WriteThen-amd64.deb, for Ubuntu 22.04, Debian 12 and later, and what is made from them. Open it with the software centre, or install it with \`sudo apt install ./WriteThen-amd64.deb\`. It is replaced whenever a change passes its own tests; \`writethen --version\` tells which one it is.
+          For macOS 13 and later.
 
-          **For other distributions with Flatpak** there is WriteThen.flatpak: \`flatpak install ./WriteThen.flatpak\`.
+          1. Download **[WriteThen.zip]($files/WriteThen.zip)**.
+          2. Open your Downloads folder. If you see WriteThen.zip there, double-click it.
+          3. Drag WriteThen to your Applications folder, and open it there. $first
 
-          **For Windows** 10 and 11 on 64-bit Intel and AMD processors there is WriteThen-windows-x64-setup.exe, which needs no administrator, and WriteThen-windows-x64.zip, with the program alone. They are not signed, so Windows warns the first time: choose **More info**, then **Run anyway**.
+          ## On Windows
+
+          For Windows 10 and 11. Download **[WriteThen-windows-x64-setup.exe]($files/WriteThen-windows-x64-setup.exe)** and open it. Windows does not know WriteThen yet, so it warns you: click **More info**, then **Run anyway**. To use WriteThen without installing it, take [WriteThen-windows-x64.zip]($files/WriteThen-windows-x64.zip).
+
+          ## On Linux
+
+          - Ubuntu 22.04, Debian 12 and later, and what is made from them: download **[WriteThen-amd64.deb]($files/WriteThen-amd64.deb)** and open it with the software centre, or type \`sudo apt install ./WriteThen-amd64.deb\`.
+          - Others, with Flatpak: download **[WriteThen.flatpak]($files/WriteThen.flatpak)** and type \`flatpak install ./WriteThen.flatpak\`.
+
+          ## How it works
+
+          [The guide]($page/guide/) explains it. You also find it in WriteThen itself, in the menu Help. This is an early version, so keep copies of documents that matter to you.
+
+          **In het Nederlands:** staat je computer in het Nederlands, dan is WriteThen dat ook. Hoe alles werkt, lees je in [de handleiding]($page/guide/nl/).
+
+          ---
+
+          These files are replaced whenever a change has passed all tests. The one for the Mac is build $BUILD, of commit $GITHUB_SHA.
           END
-          title="WriteThen for macOS, preview (build $BUILD)"
+          title="WriteThen, preview (build $BUILD)"
           if gh release view preview > /dev/null 2>&1; then
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/preview" -f sha="$GITHUB_SHA" -F force=true > /dev/null
             gh release edit preview --title "$title" --notes-file notes.md --prerelease
