@@ -2,7 +2,7 @@ import AppKit
 import Core
 import UniformTypeIdentifiers
 
-/// A WriteNow 4 document, or an older one, a MacWrite document, an RTF or a text file opened as one. (The
+/// A WriteNow 4 document, or an older one, a MacWrite or Word document, an RTF or a text file opened as one. (The
 /// name for Info.plist.)
 @objc(WTDocument)
 final class Document: NSDocument {
@@ -48,10 +48,12 @@ final class Document: NSDocument {
         windowControllers.first as? DocumentWindowController
     }
 
-    /// The name of a document made from a text or RTF file or from a document of WriteNow 2.2 or older or of
-    /// MacWrite. It is a new document then, and the file stays as it was: Save asks where to put the
+    /// The name of a document made from a text or RTF file or from a document of WriteNow 2.2 or older, of MacWrite
+    /// or of Word. It is a new document then, and the file stays as it was: Save asks where to put the
     /// document.
     private var madeName: String?
+    /// What the user is to know of what the document does not have of the file it was made from.
+    private var leftOut: String?
 
     /// What the document is called that is made of an older one or of another program's, without the file's
     /// extension. WriteNow puts its version behind it (spec/file-format-2.md).
@@ -79,6 +81,7 @@ final class Document: NSDocument {
         if session.changed { updateChangeCount(.changeDone) }
         // Its window is on the screen by then.
         if let back { DispatchQueue.main.async { self.tell(broughtBack: back) } }
+        if let leftOut { DispatchQueue.main.async { self.tell(leftOut) } }
     }
 
     /// Nothing is saved before the user says so, as in WriteNow.
@@ -94,6 +97,7 @@ final class Document: NSDocument {
         case .older:
             if let older = session.olderFile { older } else { throw refused }
         case .rtf: rtf
+        case .word: word
         case .writeNow, nil: session.file
         }
     }
@@ -101,6 +105,11 @@ final class Document: NSDocument {
     private var rtf: Data {
         session.givePNGs(.document)
         return Data(session.rtf.utf8)
+    }
+
+    private var word: Data {
+        session.givePNGs(.document)
+        return session.wordFile
     }
 
     // MARK: Bringing back (Recovery)
@@ -191,7 +200,7 @@ final class Document: NSDocument {
         }
     }
 
-    /// WriteNow's types in Save As…, in its order and by the names `data(ofType:)` gets.
+    /// WriteNow's types in Save As…, in its order with Word behind them, by the names `data(ofType:)` gets.
     enum Format: String, CaseIterable {
         case writeNow = "org.writethen.writenow4"
         case text = "public.plain-text"
@@ -199,6 +208,7 @@ final class Document: NSDocument {
         case macWrite = "org.writethen.macwrite"
         case older = "org.writethen.writenow2"
         case rtf = "public.rtf"
+        case word = "org.openxmlformats.wordprocessingml.document"
 
         var title: String {
             switch self {
@@ -208,6 +218,7 @@ final class Document: NSDocument {
             case .macWrite: "MacWrite"
             case .older: "WriteNow 2.2"
             case .rtf: "RTF"
+            case .word: "Word (.docx)"
             }
         }
 
@@ -218,6 +229,8 @@ final class Document: NSDocument {
             case .macWrite: UTType(importedAs: rawValue)
             case .text, .lines: .plainText
             case .rtf: .rtf
+            // macOS itself knows it.
+            case .word: UTType(rawValue) ?? .data
             }
         }
     }
@@ -245,7 +258,7 @@ final class Document: NSDocument {
     static func types(classic: Bool) -> NSPopUpButton {
         let types = NSPopUpButton(frame: .zero, pullsDown: false)
         var kinds: [Format?] = Format.allCases
-        if !classic { kinds = [.writeNow, .rtf, .text, .lines, nil, .macWrite, .older] }
+        if !classic { kinds = [.writeNow, .rtf, .word, .text, .lines, nil, .macWrite, .older] }
         for kind in kinds {
             guard let kind else {
                 types.menu?.addItem(.separator())
@@ -281,7 +294,8 @@ final class Document: NSDocument {
                 self?.forgetCopy()
             }
             let made = Format(rawValue: typeName)
-            let said = error == nil && (made == .macWrite || made == .older) ? session.saidOfCopy : nil
+            let tells = [.macWrite, .older, .word].contains(made)
+            let said = error == nil && tells ? session.saidOfCopy : nil
             // The document has not been saved. macOS would close one that was asked about on closing, and what the
             // copy lacks would be gone; of a cancelled save it says nothing, and leaves the document open.
             completionHandler(copy ? error ?? CocoaError(.userCancelled) : error)
@@ -320,7 +334,8 @@ final class Document: NSDocument {
             if Session.isOlder(data) { madeName = nameMade(without: ".wn", ".mw") }
         } else if let richText = RichText(data) {
             session = Session(richText, measurer: Fonts.shared)
-            madeName = nameMade(without: ".rtf")
+            madeName = nameMade(without: ".rtf", ".docx")
+            leftOut = richText.said
         } else {
             let name = fileURL?.lastPathComponent ?? displayName ?? "Text"
             let text = try TextFile.text(data, of: name, for: .open)

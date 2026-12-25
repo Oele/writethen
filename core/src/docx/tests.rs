@@ -4,6 +4,7 @@ use crate::docx_read::read;
 use crate::format::Rgb;
 use crate::rtf_read::tests::Even;
 use crate::style::Style;
+use crate::words::Language;
 
 /// A part of the file that a document becomes.
 fn part(doc: &Document, name: &str) -> String {
@@ -316,7 +317,9 @@ fn pictures() {
         doc.body.paragraphs[0].insert_graphic(0, graphic.clone().into(), &format);
     }
     let png: std::sync::Arc<[u8]> = b"\x89PNG and so on"[..].into();
-    let file = to_docx_with(&doc, &Even, None, &|_| Some(png.clone()));
+    let written = to_docx_with(&doc, &Even, None, &|_| Some(png.clone()));
+    assert_eq!(written.said(Language::ENGLISH), None);
+    let file = written.bytes;
     let zip = zip::Zip::open(&file).unwrap();
     let text = |name: &str| String::from_utf8(zip.part(name).unwrap().bytes).unwrap();
     assert_eq!(zip.names().filter(|name| name.starts_with("word/media/")).count(), 2);
@@ -329,7 +332,7 @@ fn pictures() {
     let types = text("[Content_Types].xml");
     assert!(types.contains("Extension=\"png\" ContentType=\"image/png\""));
     // Its own files it reads as they were; of others it takes what Word shows.
-    assert!(crate::docx_read::images(&file).is_empty());
+    assert!(crate::docx_read::images(&file).unwrap().is_empty());
     let back = read(&file, &[], &Even).unwrap().document;
     assert_eq!(back.pictures()[0].pict(), graphic.pict());
     let p = &back.body.paragraphs[0];
@@ -337,4 +340,31 @@ fn pictures() {
         (p.text(), p.runs()[0].graphic.as_ref().unwrap().frame()),
         ("\u{e003}\u{e003}ab", graphic.frame())
     );
+}
+
+/// What is said of a copy in which somebody would miss something.
+#[test]
+fn told_of_a_copy() {
+    let mut doc = Document::from_text("ab", false);
+    let said = |doc: &Document| {
+        let written = to_docx_with(doc, &Even, None, &|_| None);
+        [Language::ENGLISH, Language::find("nl", false)].map(|l| written.said(l).unwrap_or_default())
+    };
+    assert_eq!(said(&doc), ["", ""]);
+    let graphic = Graphic::from_rgba(1, 1, &[9; 4], (30, 20)).unwrap();
+    for (count, told) in
+        [(1, "1 picture in the copy. WriteThen still shows it."), (2, "2 pictures in the copy.")]
+    {
+        doc.body.paragraphs[0].insert_graphic(0, graphic.clone().into(), &CharFormat::default());
+        let [english, dutch] = said(&doc);
+        assert!(english.starts_with(&format!("Word cannot show {told}")), "{count}: {english}");
+        assert!(dutch.contains("kopie") && !dutch.contains("copy"), "{dutch}");
+    }
+    // As with Reduce or enlarge in Page Setup, by which more goes on the paper.
+    doc.paper.height = Twips::points(23 * 72);
+    let [english, dutch] = said(&doc);
+    assert!(english.ends_with(
+        "still shows them. Word has no pages larger than 22 inches (56 cm), so those of the copy are smaller."
+    ));
+    assert!(dutch.contains("56 cm") && !dutch.contains("pages"), "{dutch}");
 }

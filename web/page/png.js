@@ -50,7 +50,7 @@ export function pngOf(picture, graphic) {
   return data.slice(0, 44) + btoa(String.fromCharCode(...part("pHYs", new Uint8Array(about.buffer)))) + data.slice(44);
 }
 
-/** Gives the core PNG files of the pictures that the RTF of its clipboard or, with `whole`, of the document is
+/** Gives the core PNG files of the pictures that the RTF of its clipboard or, with `whole`, a copy of the document is
     to have; returns the one that is alone on the clipboard, if one is, as a piece's `graphic`. */
 export function givePngs(session, whole) {
   const { ids, alone } = session.picturesOf(whole);

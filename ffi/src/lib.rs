@@ -20,12 +20,14 @@ use std::sync::{Arc, PoisonError, RwLock};
 use writethen_core::arrangement::Arrangement;
 use writethen_core::count::Counted;
 use writethen_core::document::{Document, Numbering, Paper, Position};
+use writethen_core::docx_read::{self, LeftOut, Wanted};
 use writethen_core::find::FindOptions;
 use writethen_core::foreign::{self, Use};
 use writethen_core::format::{
     Alignment, CharFormat, LineSpacing, SomeRoom, TabKind, Underline, VerticalPosition,
 };
 use writethen_core::graphic::{Graphic, Handle, HorizontalLine};
+use writethen_core::layout::Metrics;
 use writethen_core::line_breaks::LineBreaks;
 use writethen_core::mac_roman::shown_in;
 use writethen_core::macwrite;
@@ -373,43 +375,80 @@ unsafe fn text_document(text: *const c_char, line_breaks: i32) -> Option<Documen
     Some(Document::from_text(&text, line_breaks != 0))
 }
 
-/// An RTF file on its way into a document (spec/import.md).
-pub struct WtRtf {
+/// A text with its formats that another program made, on its way into a document: RTF (spec/import.md) or Word's
+/// .docx (docs/docx.md).
+pub struct WtRichText {
     data: Vec<u8>,
-    /// Its PNG and JPEG pictures, for the shell to decode, and what it made of them.
-    images: Vec<Vec<u8>>,
-    decoded: Vec<Option<Image>>,
+    images: Images,
+    /// What was left out when it was read last.
+    left_out: LeftOut,
 }
 
-/// Takes a file or what another program put on the clipboard: null if it is no RTF. Free with wt_rtf_free.
+/// Its pictures for the shell to decode, and what it made of them.
+enum Images {
+    Rtf(Vec<Vec<u8>>, Vec<Option<Image>>),
+    Docx(Vec<Wanted>, Vec<Option<Graphic>>),
+}
+
+impl WtRichText {
+    fn new(data: &[u8]) -> Option<WtRichText> {
+        let images = if rtf_read::is_rtf(data) {
+            let images = rtf_read::images(data);
+            let decoded = images.iter().map(|_| None).collect();
+            Images::Rtf(images, decoded)
+        } else {
+            let images = docx_read::images(data).ok()?;
+            let decoded = images.iter().map(|_| None).collect();
+            Images::Docx(images, decoded)
+        };
+        Some(WtRichText { data: data.to_vec(), images, left_out: LeftOut::default() })
+    }
+
+    fn read(&mut self, metrics: &dyn Metrics) -> Option<Document> {
+        match &self.images {
+            Images::Rtf(_, decoded) => rtf_read::read(&self.data, decoded, metrics),
+            Images::Docx(_, decoded) => {
+                let opened = docx_read::read(&self.data, decoded, metrics).ok()?;
+                self.left_out = opened.left_out;
+                Some(opened.document)
+            }
+        }
+    }
+}
+
+/// The document of RTF or a .docx without its pictures, for its text or its styles.
+fn read_rich_text(data: &[u8], metrics: &dyn Metrics) -> Option<Document> {
+    let docx = || docx_read::read(data, &[], metrics).ok().map(|opened| opened.document);
+    rtf_read::read(data, &[], metrics).or_else(docx)
+}
+
+/// Takes a file or what another program put on the clipboard: null if it is neither RTF nor a .docx that can
+/// be read. Free with wt_rich_free.
 ///
 /// # Safety
 /// `data` must point at `len` bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wt_rtf_new(data: *const u8, len: usize) -> *mut WtRtf {
+pub unsafe extern "C" fn wt_rich_new(data: *const u8, len: usize) -> *mut WtRichText {
     if data.is_null() {
         return std::ptr::null_mut();
     }
-    let data = unsafe { std::slice::from_raw_parts(data, len) };
-    if !rtf_read::is_rtf(data) {
-        return std::ptr::null_mut();
-    }
-    let images = rtf_read::images(data);
-    let decoded = images.iter().map(|_| None).collect();
-    Box::into_raw(Box::new(WtRtf { data: data.to_vec(), images, decoded }))
+    let made = WtRichText::new(unsafe { std::slice::from_raw_parts(data, len) });
+    made.map_or(std::ptr::null_mut(), |rich| Box::into_raw(Box::new(rich)))
 }
 
-/// The bytes of its PNG or JPEG picture `index`, from 0; null after the last. The shell decodes each and
-/// gives it back with wt_rtf_set_image before it uses the RTF; pictures it does not are left out. The bytes
-/// stay the RTF's.
+/// The bytes of its picture `index`, from 0, that the shell is to decode, such as a PNG or JPEG file; null
+/// after the last. The shell gives each back with wt_rich_set_image before it uses the text; pictures it does
+/// not are left out. The bytes stay the text's.
 ///
 /// # Safety
-/// `rtf` must be live and `len` valid.
+/// `rich` must be live and `len` valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wt_rtf_image(rtf: *const WtRtf, index: usize, len: *mut usize) -> *const u8 {
-    let Some(image) = unsafe { rtf.as_ref() }.and_then(|r| r.images.get(index)) else {
-        return std::ptr::null();
-    };
+pub unsafe extern "C" fn wt_rich_image(rich: *const WtRichText, index: usize, len: *mut usize) -> *const u8 {
+    let image = unsafe { rich.as_ref() }.and_then(|rich| match &rich.images {
+        Images::Rtf(images, _) => images.get(index),
+        Images::Docx(images, _) => images.get(index).map(|wanted| &wanted.bytes),
+    });
+    let Some(image) = image else { return std::ptr::null() };
     unsafe { *len = image.len() };
     image.as_ptr()
 }
@@ -417,32 +456,44 @@ pub unsafe extern "C" fn wt_rtf_image(rtf: *const WtRtf, index: usize, len: *mut
 /// Picture `index` as pixels, as wt_insert_image takes them.
 ///
 /// # Safety
-/// `rtf` must be live and `rgba` point at 4 × width × height bytes.
+/// `rich` must be live and `rgba` point at 4 × width × height bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wt_rtf_set_image(
-    rtf: *mut WtRtf,
+pub unsafe extern "C" fn wt_rich_set_image(
+    rich: *mut WtRichText,
     index: usize,
     rgba: *const u8,
     width: u32,
     height: u32,
 ) {
-    let Some(place) = unsafe { rtf.as_mut() }.and_then(|r| r.decoded.get_mut(index)) else { return };
+    let Some(rich) = (unsafe { rich.as_mut() }) else { return };
     if rgba.is_null() || !(1..=4000).contains(&width) || !(1..=4000).contains(&height) {
         return;
     }
     let (width, height) = (width as usize, height as usize);
     let rgba = unsafe { std::slice::from_raw_parts(rgba, 4 * width * height) }.to_vec();
-    *place = Some(Image { width, height, rgba });
+    let image = Image { width, height, rgba };
+    match &mut rich.images {
+        Images::Rtf(_, decoded) => {
+            if let Some(place) = decoded.get_mut(index) {
+                *place = Some(image);
+            }
+        }
+        Images::Docx(images, decoded) => {
+            if let (Some(wanted), Some(place)) = (images.get(index), decoded.get_mut(index)) {
+                *place = wanted.graphic(&image);
+            }
+        }
+    }
 }
 
 /// Opens it as a new document, which has yet to be saved.
 ///
 /// # Safety
-/// `rtf` must be live.
+/// `rich` must be live.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wt_rtf_open(rtf: *const WtRtf, metrics: WtMetrics) -> *mut WtSession {
+pub unsafe extern "C" fn wt_rich_open(rich: *mut WtRichText, metrics: WtMetrics) -> *mut WtSession {
     let metrics = ShellMetrics::new(metrics);
-    let read = unsafe { rtf.as_ref() }.and_then(|r| rtf_read::read(&r.data, &r.decoded, &metrics));
+    let read = unsafe { rich.as_mut() }.and_then(|rich| rich.read(&metrics));
     let Some(doc) = read else { return std::ptr::null_mut() };
     unsaved(Session::open(doc, metrics))
 }
@@ -450,42 +501,54 @@ pub unsafe extern "C" fn wt_rtf_open(rtf: *const WtRtf, metrics: WtMetrics) -> *
 /// File ▸ Insert Document/Graphic… with it.
 ///
 /// # Safety
-/// `rtf` must be live and `session` a live session.
+/// `rich` must be live and `session` a live session.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wt_rtf_insert(rtf: *const WtRtf, session: *mut WtSession) {
-    let (Some(r), Some(s)) = (unsafe { rtf.as_ref() }, unsafe { self::session(session) }) else { return };
-    if let Some(doc) = rtf_read::read(&r.data, &r.decoded, s.metrics()) {
+pub unsafe extern "C" fn wt_rich_insert(rich: *mut WtRichText, session: *mut WtSession) {
+    let (Some(rich), Some(s)) = (unsafe { rich.as_mut() }, unsafe { self::session(session) }) else { return };
+    if let Some(doc) = rich.read(s.metrics()) {
         s.insert_document(doc);
     }
 }
 
-/// Gives Paste it, as the clipboard of another program had it. `text` is the same without formats, or null:
+/// What to tell the user once wt_rich_open or wt_rich_insert has shown it: what of the file is not there; null if
+/// there is nothing to tell. Free with wt_string_free.
+///
+/// # Safety
+/// `rich` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_rich_said(rich: *const WtRichText) -> *mut c_char {
+    let said = unsafe { rich.as_ref() }.and_then(|rich| rich.left_out.said(language()));
+    said.map_or(std::ptr::null_mut(), into_c)
+}
+
+/// Gives Paste RTF, as the clipboard of another program had it. `text` is the same without formats, or null:
 /// whether that ends with a line end tells whether the last paragraph was copied whole.
 ///
 /// # Safety
-/// `rtf` must be live, `session` a live session and `text` a NUL-terminated string or null.
+/// `rich` must be live, `session` a live session and `text` a NUL-terminated string or null.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wt_rtf_set_clipboard(
-    rtf: *const WtRtf,
+pub unsafe extern "C" fn wt_rich_set_clipboard(
+    rich: *const WtRichText,
     session: *mut WtSession,
     text: *const c_char,
 ) {
-    let (Some(r), Some(s)) = (unsafe { rtf.as_ref() }, unsafe { self::session(session) }) else { return };
+    let (Some(rich), Some(s)) = (unsafe { rich.as_ref() }, unsafe { self::session(session) }) else { return };
     let ended = !text.is_null() && {
         let text = unsafe { CStr::from_ptr(text) }.to_bytes();
         matches!(text.last(), Some(b'\n' | b'\r'))
     };
-    if let Some(doc) = rtf_read::read_clipping(&r.data, &r.decoded, s.metrics()) {
+    let Images::Rtf(_, decoded) = &rich.images else { return };
+    if let Some(doc) = rtf_read::read_clipping(&rich.data, decoded, s.metrics()) {
         s.set_clipboard_document(doc, ended);
     }
 }
 
 /// # Safety
-/// `rtf` must come from wt_rtf_new and not be used afterwards.
+/// `rich` must come from wt_rich_new and not be used afterwards.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wt_rtf_free(rtf: *mut WtRtf) {
-    if !rtf.is_null() {
-        drop(unsafe { Box::from_raw(rtf) });
+pub unsafe extern "C" fn wt_rich_free(rich: *mut WtRichText) {
+    if !rich.is_null() {
+        drop(unsafe { Box::from_raw(rich) });
     }
 }
 
@@ -911,8 +974,8 @@ pub unsafe extern "C" fn wt_style_remove(session: *mut WtSession, character: boo
     }
 }
 
-/// Custom ▸ Import Styles… from the WriteNow or MacWrite document or RTF file in `data`: false if it cannot
-/// be read.
+/// Custom ▸ Import Styles… from the WriteNow, MacWrite or Word document or RTF file in `data`: false if it
+/// cannot be read.
 ///
 /// # Safety
 /// `session` must be a live session; `data` must point to `len` readable bytes.
@@ -923,7 +986,7 @@ pub unsafe extern "C" fn wt_import_styles(session: *mut WtSession, data: *const 
         return false;
     }
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
-    let read = rtf_read::read(bytes, &[], s.metrics())
+    let read = read_rich_text(bytes, s.metrics())
         .or_else(|| macwrite::read(bytes, s.metrics()))
         .or_else(|| writethen_core::wn::read(bytes).ok());
     let Some(doc) = read else { return false };
@@ -2518,8 +2581,22 @@ pub unsafe extern "C" fn wt_save_macwrite(session: *mut WtSession, len: *mut usi
     bytes.map_or(std::ptr::null_mut(), |bytes| unsafe { give_bytes(bytes, len) })
 }
 
-/// What to tell the user about the last copy of wt_save_older or wt_save_macwrite: once it is saved, what
-/// the format does not have of it, or why there is none; null if there is nothing to tell. Free with
+/// The same as Word's .docx (docs/docx.md), with the PNG files that wt_picture_png gave of the pictures.
+///
+/// # Safety
+/// `session` must be a live session and `len` writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_save_docx(session: *mut WtSession, len: *mut usize) -> *mut u8 {
+    let Some(WtSession(s, pictures, _, kept)) = (unsafe { whole(session) }) else {
+        return std::ptr::null_mut();
+    };
+    let written = s.export_docx(&|graphic| pictures.png(graphic));
+    kept.said = written.said(s.language);
+    unsafe { give_bytes(written.bytes, len) }
+}
+
+/// What to tell the user about the last copy of wt_save_older, wt_save_macwrite or wt_save_docx: once it is saved,
+/// what the format does not have of it, or why there is none; null if there is nothing to tell. Free with
 /// wt_string_free.
 ///
 /// # Safety
@@ -3541,7 +3618,7 @@ mod tests {
             let a = wt_session_new(metrics());
             wt_type(a, c("One").as_ptr());
             let rtf = take(wt_export(a, 2));
-            let files = [wt_save_older, wt_save_macwrite].map(|save| {
+            let files = [wt_save_older, wt_save_macwrite, wt_save_docx].map(|save| {
                 let mut len = 0;
                 let at = save(a, &mut len);
                 let bytes = std::slice::from_raw_parts(at, len).to_vec();
@@ -3549,9 +3626,10 @@ mod tests {
                 bytes
             });
             wt_session_free(a);
-            let r = wt_rtf_new(rtf.as_ptr(), rtf.len());
-            let made = files.iter().map(|file| wt_session_open(file.as_ptr(), file.len(), metrics()));
-            for s in made.chain([wt_rtf_open(r, metrics())]) {
+            let [older, macwrite, docx] = &files;
+            let made = [older, macwrite].map(|file| wt_session_open(file.as_ptr(), file.len(), metrics()));
+            let rich = [rtf.as_bytes(), docx].map(|file| wt_rich_new(file.as_ptr(), file.len()));
+            for s in made.into_iter().chain(rich.map(|r| wt_rich_open(r, metrics()))) {
                 assert_eq!((wt_changed(s), wt_revert_item(s)), (true, 0));
                 wt_type(s, c("Two ").as_ptr());
                 assert_eq!((wt_changed(s), wt_revert_item(s)), (true, 1));
@@ -3568,7 +3646,7 @@ mod tests {
                 assert_eq!((wt_changed(s), wt_revert_item(s)), (true, 1));
                 wt_session_free(s);
             }
-            wt_rtf_free(r);
+            rich.into_iter().for_each(|r| wt_rich_free(r));
         }
     }
 
@@ -4153,6 +4231,65 @@ mod tests {
         }
     }
 
+    /// A document of Word opened, put in the text and written, and what is told of it.
+    #[test]
+    fn docx_files() {
+        let docx = include_bytes!("../../core/tests/files/edited.docx");
+        let told = "WriteThen left out 2 comments, the text that was marked as deleted and 1 picture that it cannot show.";
+        let words = "The garden\nDear Ann, the new seeds are in.\nBeans\t12\nPeas\t30\n[Picture: The plan]\n";
+        unsafe {
+            assert!(wt_rich_new(docx.as_ptr(), 10).is_null());
+            let r = wt_rich_new(docx.as_ptr(), docx.len());
+            assert!(wt_rich_said(r).is_null());
+            let mut len = 0;
+            let image = wt_rich_image(r, 0, &mut len);
+            assert!(std::slice::from_raw_parts(image, len).starts_with(b"\x89PNG"));
+            assert!(wt_rich_image(r, 1, &mut len).is_null());
+            wt_rich_set_image(r, 0, [90; 4 * 4 * 8].as_ptr(), 4, 8);
+            let opened = wt_rich_open(r, metrics());
+            assert!(wt_changed(opened));
+            assert_eq!(take(wt_export(opened, 0)) + "\n", words);
+            assert_eq!(take(wt_rich_said(r)), told);
+            let s = wt_session_new(metrics());
+            wt_type(s, c"One ".as_ptr());
+            wt_rich_insert(r, s);
+            assert!(take(wt_export(s, 0)).starts_with("One The garden\nDear Ann, the new seeds are in.\n"));
+            wt_rich_free(r);
+
+            // What is written has the picture for Word only if the shell gave its PNG file.
+            let written = |s| {
+                let mut len = 0;
+                let bytes = wt_save_docx(s, &mut len);
+                let copy = std::slice::from_raw_parts(bytes, len).to_vec();
+                wt_bytes_free(bytes, len);
+                copy
+            };
+            written(opened);
+            assert_eq!(
+                take(wt_copy_said(opened)),
+                "Word cannot show 1 picture in the copy. WriteThen still shows it."
+            );
+            assert_eq!(take(wt_pictures_json(opened, 1)), r#"{"ids":[1],"alone":null}"#);
+            wt_picture_png(opened, 1, b"\x89PNG".as_ptr(), 4);
+            let copy = written(opened);
+            assert!(wt_copy_said(opened).is_null() && wt_changed(opened));
+            let r = wt_rich_new(copy.as_ptr(), copy.len());
+            assert!(wt_rich_image(r, 0, &mut len).is_null(), "it has the picture as it was");
+            let back = wt_rich_open(r, metrics());
+            assert_eq!(take(wt_export(back, 0)) + "\n", words);
+            assert_eq!((*back).0.document().pictures().len(), 1);
+            assert!(wt_rich_said(r).is_null());
+            // The clipboard has RTF only.
+            wt_rich_set_clipboard(r, s, std::ptr::null());
+            assert!(wt_clipboard_text(s, 0).is_null());
+            assert!(wt_import_styles(s, docx.as_ptr(), docx.len()));
+            assert!(take(wt_styles_json(s)).contains("Heading 1"));
+            assert_eq!(take(wt_field_names(docx.as_ptr(), docx.len())), r#"["the garden"]"#);
+            wt_rich_free(r);
+            [opened, s, back].into_iter().for_each(|s| wt_session_free(s));
+        }
+    }
+
     /// RTF opened, put in the text and pasted, with a picture that the shell decodes.
     #[test]
     fn rtf_files() {
@@ -4162,36 +4299,36 @@ mod tests {
         };
         let rtf = b"{\\rtf1\\ansi{\\fonttbl{\\f0 Times;}}\\pard caf\\'e9 {\\b bold}{\\pict\\pngblip 0102}\\par two\\par}";
         unsafe {
-            assert!(wt_rtf_new(c"{rt".as_ptr().cast(), 3).is_null());
-            assert!(wt_rtf_new(std::ptr::null(), 0).is_null());
-            let r = wt_rtf_new(rtf.as_ptr(), rtf.len());
+            assert!(wt_rich_new(c"{rt".as_ptr().cast(), 3).is_null());
+            assert!(wt_rich_new(std::ptr::null(), 0).is_null());
+            let r = wt_rich_new(rtf.as_ptr(), rtf.len());
             let mut len = 0;
-            let image = wt_rtf_image(r, 0, &mut len);
+            let image = wt_rich_image(r, 0, &mut len);
             assert_eq!(std::slice::from_raw_parts(image, len), [1, 2]);
-            assert!(wt_rtf_image(r, 1, &mut len).is_null());
-            let bare = wt_rtf_open(r, metrics());
+            assert!(wt_rich_image(r, 1, &mut len).is_null());
+            let bare = wt_rich_open(r, metrics());
             assert_eq!(text(bare), "café bold\ntwo");
             assert!(wt_changed(bare));
 
-            wt_rtf_set_image(r, 0, [90; 4 * 4 * 8].as_ptr(), 4, 8);
-            wt_rtf_set_image(r, 1, [90; 4].as_ptr(), 1, 1);
-            let whole = wt_rtf_open(r, metrics());
+            wt_rich_set_image(r, 0, [90; 4 * 4 * 8].as_ptr(), 4, 8);
+            wt_rich_set_image(r, 1, [90; 4].as_ptr(), 1, 1);
+            let whole = wt_rich_open(r, metrics());
             assert_eq!(text(whole), "café bold\u{e003}\ntwo");
 
             let s = wt_session_new(metrics());
             wt_type(s, c"One ".as_ptr());
-            wt_rtf_insert(r, s);
+            wt_rich_insert(r, s);
             assert_eq!(text(s), "One café bold\u{e003}\ntwo");
             assert_eq!(take(wt_undo_item(s)), "Undo Insert");
             for (copied, pasted) in [(c"two", "two"), (c"two\r\n", "two\n")] {
                 let s = wt_session_new(metrics());
-                wt_rtf_set_clipboard(r, s, copied.as_ptr());
+                wt_rich_set_clipboard(r, s, copied.as_ptr());
                 wt_key(s, c"alt+v".as_ptr());
                 assert_eq!(text(s), format!("café bold\u{e003}\n{pasted}"));
                 assert_eq!((*s).0.document().body.paragraphs[0].format_at(1).font, "Times");
                 wt_session_free(s);
             }
-            wt_rtf_free(r);
+            wt_rich_free(r);
             [bare, whole, s].into_iter().for_each(|s| wt_session_free(s));
         }
     }

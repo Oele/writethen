@@ -357,7 +357,7 @@ impl Test {
 
         // Copies in other formats; the document stays what it is.
         self.menu(window, "File", "Save As…").await;
-        self.save_as(None, 2, None).await;
+        self.save_as(None, 3, None).await;
         self.becomes("a copy as text", true, async || {
             fs::read_to_string(self.folder.join("letter.txt"))
                 .is_ok_and(|text| text.starts_with("Dear reader,\n"))
@@ -371,7 +371,7 @@ impl Test {
         })
         .await;
         self.menu(window, "File", "Save As…").await;
-        self.save_as(None, 4, None).await;
+        self.save_as(None, 5, None).await;
         self.becomes("a copy as MacWrite", true, async || {
             fs::read(self.folder.join("letter.mw")).is_ok_and(|file| {
                 file.starts_with(&[0, 6]) && file.windows(12).any(|words| words == b"Dear reader,")
@@ -581,7 +581,7 @@ impl Test {
         // What a copy as MacWrite lacks is said once it is there.
         second.run("writethen.session.say('type', '→')").await.unwrap();
         self.menu(&second, "File", "Save As…").await;
-        self.save_as(Some("lost"), 4, None).await;
+        self.save_as(Some("lost"), 5, None).await;
         let said = "1 character that MacWrite does not have became a question mark in the copy. \
             The document itself has not changed.";
         self.page(&second, "it says what is lost", ASKS, json!(said)).await;
@@ -592,6 +592,44 @@ impl Test {
         self.answer(&second, "Do you want to save the changes to “old letter”?", "Don’t Save").await;
         self.windows(1).await;
         self.expect(fs::read(&file).unwrap() == macwrite(&["Dear Ann,", "hello"]), "the file is as it was");
+        self.front(window).await;
+    }
+
+    /// A document of Word: opened, with what it does not have of the file, and saved as such again.
+    pub async fn word(&self, window: &Window) {
+        let docx = include_bytes!("../../core/tests/files/edited.docx");
+        let file = self.folder.join("edited.docx");
+        fs::write(&file, docx).unwrap();
+        self.expect(self.app.show_path(file.clone()).is_ok(), "a document of Word from the desktop");
+        let second = self.newest(2).await;
+        let said = "WriteThen left out 2 comments, the text that was marked as deleted and 1 picture that it \
+            cannot show.";
+        self.page(&second, "it says what is left out", ASKS, json!(said)).await;
+        self.picture("word").await;
+        self.answer(&second, said, "OK").await;
+        self.page(&second, "it is a new one", "document.title", json!("edited – WriteThen")).await;
+        let words = "The garden\nDear Ann, the new seeds are in.\nBeans\t12\nPeas\t30\n[Picture: The plan]";
+        self.page(&second, "with its text", TEXT, json!(words)).await;
+        self.menu(&second, "File", "Save As…").await;
+        self.save_as(Some("to Word"), 2, None).await;
+        let copy = self.folder.join("to Word.docx");
+        self.becomes("a copy for Word", true, async || {
+            fs::read(&copy).is_ok_and(|file| file.starts_with(b"PK") && file != docx)
+        })
+        .await;
+        self.page(&second, "of which nothing is to be told", ASKS, json!(null)).await;
+        self.expect(self.app.show_path(copy).is_ok(), "which opens");
+        let third = self.newest(3).await;
+        self.page(&third, "as a new one too", "document.title", json!("to Word – WriteThen")).await;
+        self.page(&third, "with the same text", TEXT, json!(words)).await;
+        self.page(&third, "and nothing is told of it", ASKS, json!(null)).await;
+        // Nothing was changed in either.
+        for (shown, left) in [(&third, 2), (&second, 1)] {
+            self.front(shown).await;
+            self.press(&["ctrl+w"]).await;
+            self.windows(left).await;
+        }
+        self.expect(fs::read(&file).unwrap() == docx, "the file is as it was");
         self.front(window).await;
     }
 

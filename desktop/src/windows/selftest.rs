@@ -764,6 +764,7 @@ impl Test {
         self.windows_and_clipboard(&window).await;
         self.rich_text(&window).await;
         self.mac_write(&window).await;
+        self.word(&window).await;
         self.printing(&window).await;
         self.no_even_page(&window).await;
         self.preview(&window).await;

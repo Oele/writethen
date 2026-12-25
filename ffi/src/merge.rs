@@ -6,9 +6,9 @@ use std::ffi::c_char;
 use writethen_core::document::Document;
 use writethen_core::format::CharFormat;
 use writethen_core::layout::Metrics;
+use writethen_core::macwrite;
 use writethen_core::merge::{Data, Merge, Step};
 use writethen_core::session::Session;
-use writethen_core::{macwrite, rtf_read};
 
 /// A merge under way, with the shell's text measurement and the name of the document it waits for.
 pub struct WtMerge(Merge, ShellMetrics, String);
@@ -71,7 +71,7 @@ pub unsafe extern "C" fn wt_merge_step(merge: *mut WtMerge) -> *mut c_char {
     })
 }
 
-/// The document the last step asked for, as the bytes of a WriteNow or MacWrite document or of an RTF
+/// The document the last step asked for, as the bytes of a WriteNow, MacWrite or Word document or of an RTF
 /// file, whose PNG and JPEG pictures are left out; null if there is none. False if they cannot be read,
 /// which counts as none.
 ///
@@ -169,7 +169,7 @@ pub unsafe extern "C" fn wt_data_command(session: *mut WtSession) -> *mut c_char
 }
 
 /// The field names a data document gives, for the Merge Helper's Insert Fieldname menu, as a JSON
-/// list; null if the bytes are no document of WriteNow or MacWrite and no RTF.
+/// list; null if the bytes are no document of WriteNow, MacWrite or Word and no RTF.
 ///
 /// # Safety
 /// `data` must be null or point at `len` readable bytes.
@@ -199,7 +199,7 @@ unsafe fn read(data: *const u8, len: usize, metrics: &dyn Metrics) -> Option<Doc
         return None;
     }
     let data = unsafe { std::slice::from_raw_parts(data, len) };
-    rtf_read::read(data, &[], metrics)
+    crate::read_rich_text(data, metrics)
         .or_else(|| macwrite::read_to_insert(data, metrics))
         .or_else(|| writethen_core::wn2::read_any(data).ok())
 }

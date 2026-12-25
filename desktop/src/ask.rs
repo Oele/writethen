@@ -266,13 +266,15 @@ mod tests {
 
     #[test]
     fn a_type_has_its_extension() {
-        let types: Vec<_> = [".wn", ".txt", ".txt", ".mw", ".wn", ".rtf"]
+        let types: Vec<_> = [".wn", ".txt", ".txt", ".mw", ".wn", ".rtf", ".docx"]
             .map(|extension| Type { extension: extension.into(), ..Type::default() })
             .into();
         for (name, wanted, becomes) in [
             ("Untitled", 0, "Untitled.wn"),
             ("letter.wn", 1, "letter.txt"),
             ("letter.WN", 5, "letter.rtf"),
+            ("letter.docx", 6, "letter.docx"),
+            ("letter.rtf", 6, "letter.docx"),
             ("letter.wn", 3, "letter.mw"),
             ("letter.txt", 0, "letter.wn"),
             ("Version 1.5", 0, "Version 1.5.wn"),

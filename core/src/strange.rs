@@ -6,7 +6,7 @@ use super::format::{LineSpacing, ParaFormat, Room, Tab, TabKind};
 use super::layout::ScreenMetrics;
 use super::session::{Session, StyleCommand, ViewKind};
 use super::units::Twips;
-use super::{macwrite, preview, print, rtf, rtf_read, whole, wn_write, wn2};
+use super::{docx, docx_read, macwrite, preview, print, rtf, rtf_read, whole, wn_write, wn2};
 
 /// Gives some number below another.
 pub type Below<'a> = &'a mut dyn FnMut(usize) -> usize;
@@ -238,7 +238,8 @@ fn files(doc: &Document, metrics: &ScreenMetrics) -> Files {
     let old = wn2::write(doc).map(|file| ("WriteNow 2", file));
     let macwrite = macwrite::write(doc, metrics).ok().map(|copy| ("MacWrite", copy.bytes));
     let rtf = rtf::to_rtf(doc, metrics).into_bytes();
-    let new = [("WriteNow 4", wn_write::write(doc, metrics)), ("RTF", rtf)];
+    let docx = docx::to_docx(doc, metrics, None);
+    let new = [("WriteNow 4", wn_write::write(doc, metrics)), ("RTF", rtf), ("Word", docx)];
     new.into_iter().chain(old).chain(macwrite).collect()
 }
 
@@ -246,6 +247,9 @@ fn files(doc: &Document, metrics: &ScreenMetrics) -> Files {
 pub fn read(file: &[u8], metrics: &ScreenMetrics) -> Option<Document> {
     if rtf_read::is_rtf(file) {
         return rtf_read::read(file, &[], metrics);
+    }
+    if let Ok(opened) = docx_read::read(file, &[], metrics) {
+        return Some(opened.document);
     }
     macwrite::read(file, metrics).or_else(|| wn2::read_any(file).ok())
 }

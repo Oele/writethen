@@ -63,7 +63,7 @@ fn main() {
         let start = Instant::now();
         // A grey one for each picture that a shell would decode.
         let grey = Image { width: 2, height: 2, rgba: vec![0x80; 16] };
-        let wanted: Vec<_> = docx_read::images(&data).iter().map(|w| w.graphic(&grey)).collect();
+        let wanted: Vec<_> = docx_read::images(&data).iter().flatten().map(|w| w.graphic(&grey)).collect();
         let read = docx_read::read(&data, &wanted, &Even);
         let time = start.elapsed().as_millis();
         match read {

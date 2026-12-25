@@ -10,6 +10,6 @@
   "categories": ["productivity"],
   "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }],
   "file_handlers": [
-    { "action": "./", "accept": { "application/x-writenow": [".wn"], "application/x-macwrite": [".mw"], "application/rtf": [".rtf"], "text/plain": [".txt", ".text"] }, "launch_type": "multiple-clients" }
+    { "action": "./", "accept": { "application/x-writenow": [".wn"], "application/x-macwrite": [".mw"], "application/rtf": [".rtf"], "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"], "text/plain": [".txt", ".text"] }, "launch_type": "multiple-clients" }
   ]
 }

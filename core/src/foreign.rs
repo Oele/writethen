@@ -1,5 +1,7 @@
 //! Files that WriteThen cannot read: what they are, as far as that shows, and what somebody can do who has one.
 
+use crate::docx_read::{self, Refusal};
+
 /// Where the file was to go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Use {
@@ -24,13 +26,9 @@ enum Sign {
 use Sign::{Holds, Named, Start};
 
 const ZIP: &[u8] = b"PK\x03\x04";
-/// The old documents of Microsoft's programs, and the name of the part of them that Word's have.
-const OLE: &[u8] = b"\xd0\xcf\x11\xe0";
-const WORD_PART: &[u8] = b"W\0o\0r\0d\0D\0o\0c\0u\0m\0e\0n\0t\0";
 
 const KINDS: &[(&[u8], Sign, Told)] = &[
-    (ZIP, Holds(b"word/document.xml"), WORD),
-    (OLE, Holds(WORD_PART), WORD),
+    (ZIP, Named(".docx"), DAMAGED_WORD),
     (ZIP, Named(".pages"), PAGES),
     (ZIP, Holds(b"mimetypeapplication/vnd.oasis.opendocument.text"), OPEN_DOCUMENT),
     (b"%PDF", Start, PDF),
@@ -47,9 +45,17 @@ const KINDS: &[(&[u8], Sign, Told)] = &[
     (b"\0\0\0", Holds(b"ftypavif"), PICTURE),
 ];
 
-const WORD: Told = (
-    "“{}” is a document of Word.",
-    "In Word, choose Save As and the kind Rich Text Format (.rtf). WriteThen can open the file that this makes.",
+const LOCKED: Told = (
+    "“{}” has a password, and WriteThen cannot open it.",
+    "Take the password away in the program that it was made with, and save it there.",
+);
+const OLD_WORD: Told = (
+    "“{}” is a document of an old Word (.doc).",
+    "In Word, choose Save As and the kind Word Document (.docx). WriteThen can open the file that this makes.",
+);
+const DAMAGED_WORD: Told = (
+    "“{}” is a document of Word that cannot be read. It may be damaged.",
+    "Look for another copy of it, in a backup for instance.",
 );
 const PAGES: Told = (
     "“{}” is a document of Pages.",
@@ -75,7 +81,7 @@ const STRANGE_PICTURE: Told = (
 );
 const UNKNOWN: Told = (
     "WriteThen does not know what kind of file “{}” is.",
-    "If another program can open it, save it there as RTF or as text. WriteThen can open the file that this makes.",
+    "If another program can open it, save it there as Word (.docx), RTF or text. WriteThen can open the file that this makes.",
 );
 
 /// Whether a file has nothing but text in it.
@@ -90,15 +96,24 @@ pub fn told(name: &str, data: &[u8], to: Use) -> Option<(String, &'static str)> 
         return None;
     }
     let holds = |part: &[u8]| data.windows(part.len()).any(|w| w == part);
-    let kind = KINDS.iter().find(|(start, sign, _)| {
-        data.starts_with(start)
-            && match sign {
-                Start => true,
-                Holds(part) => holds(part),
-                Named(end) => name.to_lowercase().ends_with(end),
-            }
-    });
-    let (what, more) = match kind.map_or(UNKNOWN, |(.., told)| *told) {
+    let of_word = match docx_read::refusal(data) {
+        Some(Refusal::Locked) => Some(LOCKED),
+        Some(Refusal::OldWord) => Some(OLD_WORD),
+        Some(Refusal::Damaged) => Some(DAMAGED_WORD),
+        Some(Refusal::NoText) | None => None,
+    };
+    let kind = || {
+        let found = KINDS.iter().find(|(start, sign, _)| {
+            data.starts_with(start)
+                && match sign {
+                    Start => true,
+                    Holds(part) => holds(part),
+                    Named(end) => name.to_lowercase().ends_with(end),
+                }
+        });
+        found.map(|(.., told)| *told)
+    };
+    let (what, more) = match of_word.or_else(kind).unwrap_or(UNKNOWN) {
         PICTURE if to == Use::Insert => STRANGE_PICTURE,
         PICTURE if to == Use::Other => (PICTURE.0, ""),
         told => told,
@@ -113,10 +128,16 @@ mod tests {
     #[test]
     fn what_a_file_is() {
         let zip = |part: &str| [ZIP, b"\x14\0\0\0", part.as_bytes(), b"\0\x01"].concat();
+        // The name of what is in it, at the start of an entry of 128 bytes.
+        let ole = |part: &str| {
+            let name: Vec<u8> = part.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            [&b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"[..], &[0; 504], &name, &[0; 128]].concat()
+        };
         for (name, data, start) in [
-            ("a.docx", zip("word/document.xml"), "“a.docx” is a document of Word."),
-            ("a.doc", [OLE, b"\0\0", WORD_PART].concat(), "“a.doc” is a document of Word."),
-            ("a.xls", [OLE, b"\0\0W\0o\0r\0k\0"].concat(), "WriteThen does not know"),
+            ("a.docx", zip("word/document.xml"), "“a.docx” is a document of Word that cannot be read."),
+            ("a.doc", ole("WordDocument"), "“a.doc” is a document of an old Word (.doc)."),
+            ("b.docx", ole("EncryptedPackage"), "“b.docx” has a password"),
+            ("a.xls", ole("Workbook"), "WriteThen does not know"),
             ("A.Pages", zip("Index/Document.iwa"), "“A.Pages” is a document of Pages."),
             ("a.numbers", zip("Index/Document.iwa"), "WriteThen does not know"),
             (

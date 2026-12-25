@@ -329,6 +329,32 @@ final class SessionTests: XCTestCase {
         XCTAssertTrue(session.importStyles(from: rtf))
     }
 
+    func testWord() throws {
+        // This file is in mac/Tests/CoreTests.
+        let root = (0..<4).reduce(URL(fileURLWithPath: #filePath)) { url, _ in url.deletingLastPathComponent() }
+        let file = try Data(contentsOf: root.appendingPathComponent("core/tests/files/edited.docx"))
+        XCTAssertNil(RichText(file.prefix(700)) { _ in nil })
+        XCTAssertEqual(
+            Session.told(of: "a.docx", file.prefix(700), for: .open)?.first,
+            "“a.docx” is a document of Word that cannot be read. It may be damaged.")
+        let richText = try XCTUnwrap(RichText(file) { _ in (Data(repeating: 9, count: 4 * 4 * 8), 4, 8) })
+        XCTAssertNil(richText.said)
+        let opened = Session(richText, measurer: Even())
+        XCTAssertTrue(opened.changed)
+        XCTAssertTrue(opened.text(lineBreaks: false).hasPrefix("The garden\nDear Ann, the new seeds are in.\nBeans\t12\n"))
+        XCTAssertEqual(
+            richText.said,
+            "WriteThen left out 2 comments, the text that was marked as deleted and 1 picture that it cannot show.")
+        // Without the PNG file of a picture Word has nothing to show.
+        XCTAssertNotNil(try XCTUnwrap(RichText(opened.wordFile) { _ in nil }))
+        XCTAssertEqual(opened.saidOfCopy, "Word cannot show 1 picture in the copy. WriteThen still shows it.")
+        XCTAssertEqual(opened.pictures(.document).ids, [1])
+        opened.setPNG(Data([1, 2]), ofPicture: 1)
+        let copy = Session(try XCTUnwrap(RichText(opened.wordFile) { _ in nil }), measurer: Even())
+        XCTAssertNil(opened.saidOfCopy)
+        XCTAssertEqual(copy.text(lineBreaks: false), opened.text(lineBreaks: false))
+    }
+
     func testANewDocumentAfterTheDefault() throws {
         let one = Session(measurer: Even())
         one.type("ab")

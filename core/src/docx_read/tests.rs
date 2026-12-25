@@ -13,6 +13,7 @@ use crate::print::{Starts, starts};
 use crate::rtf_read::tests::{Even, Numbers, differ, none_differs, of_the_lab, said};
 use crate::style::{StyleKind, affects};
 use crate::units::Twips;
+use crate::words::Language;
 
 const SPACES: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" \
     xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" \
@@ -611,6 +612,37 @@ fn rooms() {
     assert_eq!([style.room.below, doc.body.paragraphs[0].format.room.below], [Twips(160); 2]);
 }
 
+/// What the user is told of what is not there.
+#[test]
+fn told_of_what_is_left_out() {
+    let said = |left_out: LeftOut| {
+        [Language::ENGLISH, Language::find("nl", false)].map(|l| left_out.said(l).unwrap_or_default())
+    };
+    let none = LeftOut { links: 3, formulas: 2, ..LeftOut::default() };
+    assert_eq!(said(none), ["", ""]);
+    let comments = LeftOut { comments: 1, ..LeftOut::default() };
+    assert_eq!(said(comments), ["WriteThen left out 1 comment.", "Weggelaten: 1 opmerking."]);
+    let two = LeftOut { comments: 3, deletions: 7, ..none };
+    assert_eq!(
+        said(two),
+        [
+            "WriteThen left out 3 comments and the text that was marked as deleted.",
+            "Weggelaten: 3 opmerkingen en de tekst die als verwijderd was gemarkeerd."
+        ]
+    );
+    let all = LeftOut { pictures: 1, drawings: 1, bands: 1, documents: 2, damaged: true, ..two };
+    assert_eq!(
+        said(all),
+        [
+            "The file is damaged. What could be read of it is here. WriteThen left out 3 comments, the text that was \
+             marked as deleted, 2 pictures that it cannot show, 1 header or footer and 2 documents within it.",
+            "Het bestand is beschadigd. Dit is wat ervan te lezen was. Weggelaten: 3 opmerkingen, de tekst die als \
+             verwijderd was gemarkeerd, 2 afbeeldingen die WriteThen niet kan tonen, 1 kop- of voettekst en 2 \
+             documenten die erin zaten."
+        ]
+    );
+}
+
 // Round trips.
 
 /// Raises the end of a paragraph that is not raised by so much as its last text as `to` says of that.
@@ -925,7 +957,7 @@ fn damaged_files_are_read() {
                 bad = again.finish();
             }
             let Ok(read) = read(&bad, &[], &Even) else { continue };
-            images(&bad);
+            images(&bad).unwrap();
             crate::print::print(&read.document, &Even);
             let bytes = crate::wn_write::write(&read.document, &Even);
             assert!(crate::wn::read(&bytes).is_ok());

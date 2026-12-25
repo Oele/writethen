@@ -68,6 +68,10 @@ sleep 1; click 22 16; sleep 1; scrot "$FOLDER/menu.png"; click 60 196
 answer "Save As" "$PWD/two.rtf"
 expect "RTF, by the name" grep -aq '^{\\rtf1' two.rtf
 expect "the document keeps its name" front "one.wn – WriteThen"
+sleep 1; click 22 16; sleep 1; click 60 196
+answer "Save As" "$PWD/two.docx"
+expect "Word, by the name" grep -aq '^PK' two.docx
+expect "it keeps its name then too" front "one.wn – WriteThen"
 cp one.wn "three é.wn"
 flatpak run --file-forwarding $ID @@ "three é.wn" @@
 expect "a file opened from elsewhere" front "three é.wn – WriteThen"
@@ -99,7 +103,7 @@ flatpak run --die-with-parent $ID &
 expect "it comes back after a crash, not saved yet" front "• one.wn – WriteThen"
 sleep 2; scrot "$FOLDER/back.png"; key Return; sleep 1; key ctrl+s
 expect "and is saved in its file" grep -aq "Not saved" one.wn
-expect "nothing is left beside the files" test "$(ls | tr '\n' ' ')" = "one.wn three é.wn two.rtf "
+expect "nothing is left beside the files" test "$(ls | tr '\n' ' ')" = "one.wn three é.wn two.docx two.rtf "
 flatpak kill $ID
 [ $wrong = 0 ] || { ls -la; echo "$wrong wrong"; exit 1; }
 echo "all right, with the desktop's dialogs too"

@@ -61,6 +61,11 @@ Root: HKA; Subkey: "Software\Classes\.rtf\OpenWithProgids"; ValueType: string; V
 Root: HKA; Subkey: "Software\Classes\WriteThen.rtf"; ValueType: string; ValueName: ""; ValueData: "{cm:DocumentOf,RTF}"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\WriteThen.rtf\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\WriteThen.exe,0"
 Root: HKA; Subkey: "Software\Classes\WriteThen.rtf\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\WriteThen.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\.docx"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.docx\OpenWithProgids"; ValueType: string; ValueName: "WriteThen.docx"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\WriteThen.docx"; ValueType: string; ValueName: ""; ValueData: "{cm:DocumentOf,Word}"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\WriteThen.docx\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\WriteThen.exe,0"
+Root: HKA; Subkey: "Software\Classes\WriteThen.docx\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\WriteThen.exe"" ""%1"""
 
 [UninstallDelete]
 ; What WebView2 keeps for itself. Preferences and copies of what was not saved stay.

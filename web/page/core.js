@@ -179,25 +179,30 @@ export async function loadCore(url, stopped) {
     }
   }
 
-  /** RTF, a file or from the clipboard, on its way into a document; `close` frees it. */
-  class Rtf {
+  /** A text of another program with its formats, on its way into a document: RTF, a file or from the clipboard, or a
+      .docx; `close` frees it. */
+  class RichText {
     constructor(at) {
       this.at = at;
     }
     /** A new document with it. */
     open() {
-      return new Session(wasm.web_rtf_open(this.at));
+      return new Session(wasm.web_rich_open(this.at));
     }
     /** File ▸ Insert Document/Graphic… with it. */
     insert(session) {
-      wasm.wt_rtf_insert(this.at, session.at);
+      wasm.wt_rich_insert(this.at, session.at);
     }
-    /** What Paste is to put in; `text` is the same without formats. */
+    /** After either: what to tell the user of what is not there; null for nothing. */
+    said() {
+      return take(wasm.wt_rich_said(this.at));
+    }
+    /** What Paste is to put in, of RTF; `text` is the same without formats. */
     give(session, text) {
-      withString(text, (p) => wasm.wt_rtf_set_clipboard(this.at, session.at, p));
+      withString(text, (p) => wasm.wt_rich_set_clipboard(this.at, session.at, p));
     }
     close() {
-      wasm.wt_rtf_free(this.at);
+      wasm.wt_rich_free(this.at);
     }
   }
 
@@ -318,23 +323,23 @@ export async function loadCore(url, stopped) {
       const at = withBytes(bytes, (p, n) => wasm.web_new_from(p, n));
       return at ? new Session(at) : null;
     }
-    /** Calls `use` with the bytes as RTF: whether they are any. `decode` makes ImageData of the bytes of a
-        PNG or JPEG file, or null. */
-    static async rtf(bytes, decode, use) {
-      const at = withBytes(bytes, (p, n) => wasm.wt_rtf_new(p, n));
+    /** Calls `use` with the bytes as RTF or a .docx: whether they are either. `decode` makes ImageData of the bytes
+        of a picture's file, such as PNG or JPEG, or null. */
+    static async richText(bytes, decode, use) {
+      const at = withBytes(bytes, (p, n) => wasm.wt_rich_new(p, n));
       if (!at) return false;
       for (let k = 0; ; k++) {
         const size = wasm.web_alloc(4);
-        const from = wasm.wt_rtf_image(at, k, size);
+        const from = wasm.wt_rich_image(at, k, size);
         const length = new DataView(wasm.memory.buffer).getUint32(size, true);
         wasm.web_free(size, 4);
         if (!from) break;
         const image = await decode(new Uint8Array(wasm.memory.buffer).slice(from, from + length));
-        if (image) withBytes(image.data, (p) => wasm.wt_rtf_set_image(at, k, p, image.width, image.height));
+        if (image) withBytes(image.data, (p) => wasm.wt_rich_set_image(at, k, p, image.width, image.height));
       }
-      const rtf = new Rtf(at);
-      await use(rtf);
-      rtf.close();
+      const text = new RichText(at);
+      await use(text);
+      text.close();
       return true;
     }
     static openText(text, breaks) {

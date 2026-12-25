@@ -1,6 +1,7 @@
 // WriteThen in Dutch (i18n/): the page in the computer's language or the one chosen, and nothing left in English.
 
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { becomes, pageTest } from "./page.mjs";
 import { asMac } from "./menus.mjs";
 
@@ -133,7 +134,11 @@ pageTest("dates in Dutch, and what is asked and said of a file", async (tab) => 
   await tab.answer("OK");
   await tab.shows(long);
   await tab.choose("#file", "brief.docx", Buffer.from("PK\x03\x04\0\0word/document.xml\0\x01", "latin1"));
-  await tab.asked("“brief.docx” is een document van Word.");
+  await tab.asked("“brief.docx” is een document van Word dat niet te lezen is. Misschien is het beschadigd.");
+  assert.deepEqual(await wrong(tab), []);
+  await tab.answer("OK");
+  await tab.choose("#insert-file", "tuin.docx", await readFile(new URL("../../core/tests/files/edited.docx", import.meta.url)));
+  await tab.asked("Weggelaten: 2 opmerkingen, de tekst die als verwijderd was gemarkeerd en 1 afbeelding die WriteThen niet kan tonen.");
   assert.deepEqual(await wrong(tab), []);
   await tab.answer("OK");
   await tab.choose("#insert-file", "Cut.txt", "This is the first line of a note, which goes on in\nthe second.\n\nCut");

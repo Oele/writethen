@@ -329,8 +329,8 @@ public final class Session {
         wt_style_list(session, action.rawValue, UInt8(clamping: number))
     }
 
-    /// Custom ▸ Import Styles… from a WriteNow 4 or MacWrite document or an RTF file; false if it cannot be
-    /// read.
+    /// Custom ▸ Import Styles… from a document of WriteNow 4, MacWrite or Word or an RTF file; false if it cannot
+    /// be read.
     public func importStyles(from document: Data) -> Bool {
         document.withUnsafeBytes { wt_import_styles(session, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
     }
@@ -482,7 +482,7 @@ public final class Session {
 
     public func pictures(_ of: Pictures.Place) -> Pictures { decoded(wt_pictures_json(session, of.rawValue)) }
 
-    /// Gives a picture as a PNG file, for `rtf` and `clipboardRTF`.
+    /// Gives a picture as a PNG file, for `rtf`, `wordFile` and `clipboardRTF`.
     public func setPNG(_ png: Data, ofPicture id: Int) {
         png.withUnsafeBytes { wt_picture_png(session, id, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
         pngs.insert(id)
@@ -497,7 +497,9 @@ public final class Session {
     public var olderFile: Data? { bytes(wt_save_older) }
     /// The same as MacWrite; nil if it is too long for that.
     public var macWriteFile: Data? { bytes(wt_save_macwrite) }
-    /// What to tell the user about the last of these two, once it is saved: what it does not have of the
+    /// The same as Word's .docx, with the pictures that `setPNG` gave.
+    public var wordFile: Data { bytes(wt_save_docx) ?? Data() }
+    /// What to tell the user about the last of these three, once it is saved: what it does not have of the
     /// document, or, if it is nil, why. Nil if there is nothing to tell.
     public var saidOfCopy: String? { taken(wt_copy_said(session)) }
     /// The same with the place of the selection, for new documents to start with.

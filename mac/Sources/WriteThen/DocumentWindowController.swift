@@ -521,7 +521,11 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     func insert(_ url: URL) {
         do {
             let data = try Data(contentsOf: url)
-            if let richText = RichText(data) { return act { $0.insert(richText) } }
+            if let richText = RichText(data) {
+                act { $0.insert(richText) }
+                if let said = richText.said, let window { Question.ask(said, on: window) }
+                return
+            }
             var done = false
             act { done = $0.insert(file: data) }
             if done { return }

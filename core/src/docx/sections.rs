@@ -30,10 +30,6 @@ pub(crate) fn kept(doc: &Document, bands: &[Band]) -> Vec<(Band, Vec<&'static st
     let mut taken = [[false; 2]; 2];
     let mut out = Vec::new();
     for &(footer, n) in bands.iter().rev() {
-        let stories = if footer { &doc.footers } else { &doc.headers };
-        if n >= stories.len() {
-            continue;
-        }
         let pages = if n == 0 { Pages::Both } else { doc.pages(footer, n) };
         let on = [pages != Pages::Even || !facing, pages != Pages::Odd && facing];
         let mut kinds = Vec::new();
@@ -50,7 +46,8 @@ pub(crate) fn kept(doc: &Document, bands: &[Band]) -> Vec<(Band, Vec<&'static st
     out
 }
 
-/// The sections, the first of which starts with the document.
+/// The sections, the first of which starts with the document. All of their bands are there: a damaged document can have
+/// markers of some that are not.
 pub(crate) fn sections(doc: &Document, metrics: &dyn Metrics) -> Vec<Section> {
     // One of each applies before any marker, if there is something to it.
     let always = [(false, &doc.headers), (true, &doc.footers)];
@@ -61,7 +58,9 @@ pub(crate) fn sections(doc: &Document, metrics: &dyn Metrics) -> Vec<Section> {
         return vec![first];
     }
     let Starts { bands, tops } = starts(doc, metrics);
-    let on = |page: usize| bands.iter().filter(move |(p, _)| *p == page).map(|(_, band)| *band);
+    let there = |(footer, n): Band| n < if footer { &doc.footers } else { &doc.headers }.len();
+    let on =
+        |page: usize| bands.iter().filter(move |(p, band)| *p == page && there(*band)).map(|(_, band)| *band);
     first.bands.extend(on(0));
     let last = bands.iter().map(|(page, _)| *page).max().unwrap_or(0);
     let mut sections = vec![first];

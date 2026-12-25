@@ -6,7 +6,7 @@
 use std::alloc::{Layout, alloc_zeroed, dealloc};
 use std::ffi::{CStr, c_char, c_void};
 
-use writethen_ffi::{WtMerge, WtMetrics, WtRtf, WtSession};
+use writethen_ffi::{WtMerge, WtMetrics, WtRichText, WtSession};
 
 #[link(wasm_import_module = "page")]
 unsafe extern "C" {
@@ -114,13 +114,13 @@ pub unsafe extern "C" fn web_open_text_like(
     unsafe { writethen_ffi::wt_session_open_text_like(data, len, text, line_breaks, metrics()) }
 }
 
-/// Opens an RTF file: see `wt_rtf_open`.
+/// Opens an RTF or Word file: see `wt_rich_open`.
 ///
 /// # Safety
-/// `rtf` must come from `wt_rtf_new`.
+/// `rich` must come from `wt_rich_new`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rtf_open(rtf: *const WtRtf) -> *mut WtSession {
-    unsafe { writethen_ffi::wt_rtf_open(rtf, metrics()) }
+pub unsafe extern "C" fn web_rich_open(rich: *mut WtRichText) -> *mut WtSession {
+    unsafe { writethen_ffi::wt_rich_open(rich, metrics()) }
 }
 
 /// What Show Clipboard shows: see `wt_clipboard_session`.

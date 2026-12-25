@@ -3,5 +3,6 @@
 "WriteNow 2.2 document" = "WriteNow 2.2-document";
 "MacWrite document" = "MacWrite-document";
 "RTF document" = "RTF-document";
+"Word document" = "Word-document";
 "Text, MacWrite or old WriteNow document" = "Tekst, MacWrite- of oud WriteNow-document";
 NSHumanReadableCopyright = "Apache-licentie 2.0. Geen band met de makers van WriteNow.";

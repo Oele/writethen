@@ -192,7 +192,8 @@ final class SelfTest {
         let kinds = { (classic: Bool) in Document.types(classic: classic).itemArray.map { $0.isSeparatorItem ? "-" : $0.title } }
         expect(
             kinds(false) == [
-                "WriteThen (.wn, opens in WriteNow 4 too)", "RTF", "Text", "Text with line breaks", "-", "MacWrite", "WriteNow 2.2",
+                "WriteThen (.wn, opens in WriteNow 4 too)", "RTF", "Word (.docx)", "Text", "Text with line breaks", "-", "MacWrite",
+                "WriteNow 2.2",
             ], "the kinds of file: \(kinds(false))")
         expect(kinds(true).first == "WriteNow" && !kinds(true).contains("-"), "and WriteNow's in Classic: \(kinds(true))")
         document.save(to: old, ofType: Document.Format.older.rawValue, for: .saveAsOperation) { error in
@@ -219,6 +220,7 @@ final class SelfTest {
         try bands()
         try dimmed()
         try richText(document, controller)
+        try word(document, controller)
         try macWrite()
         goingBack(again, other, file)
         try whereItWas(folder.appendingPathComponent("long.wn"))
@@ -896,6 +898,96 @@ final class SelfTest {
             document.isDocumentEdited && controller.session.revertItem == (classic ? .saved : .none),
             "changed, and was never saved: \(controller.session.revertItem)")
         document.close()
+    }
+
+    /// The letter as a document of Word and back, beside what macOS reads and writes of these, and what is told of one
+    /// that is not there as a whole.
+    private func word(_ letter: Document, _ written: DocumentWindowController) throws {
+        let kind = Document.Format.word.rawValue
+        let words = { (text: String) in text.split(whereSeparator: \.isWhitespace).map(String.init) }
+        let text = { (c: DocumentWindowController) in words(c.session.text(lineBreaks: false)) }
+        let file = folder.appendingPathComponent("letter.docx")
+        let edited = letter.isDocumentEdited
+        var saved = false
+        letter.save(to: file, ofType: kind, for: .saveAsOperation) { error in
+            self.expect(Self.isCopy(error), "saved as Word: \(error?.localizedDescription ?? "")")
+            saved = true
+        }
+        wait { saved }
+        expect(letter.fileURL != file && letter.isDocumentEdited == edited, "which is a copy")
+        expect(written.window?.attachedSheet == nil, "of which nothing is to be told")
+        let bytes = try Data(contentsOf: file)
+        let options: [NSAttributedString.DocumentReadingOptionKey: Any] = [.documentType: NSAttributedString.DocumentType.officeOpenXML]
+        let seen = try NSAttributedString(data: bytes, options: options, documentAttributes: nil)
+        let missing = Set(text(written)).subtracting(words(seen.string))
+        expect(missing.isEmpty, "macOS reads all of its words: \(missing)")
+
+        let document = try Document(contentsOf: file, ofType: kind)
+        document.makeWindowControllers()
+        expect(
+            document.fileURL == nil && document.fileType == Document.writeNow && !document.isDocumentEdited
+                && document.displayName == "letter",
+            "a document of Word opens as a new one: \(document.displayName ?? "")")
+        guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
+        document.showWindows()
+        expect(text(controller) == text(written), "with the same words: \(text(controller))")
+        let bold = controller.shown.lines.flatMap(\.pieces).filter { $0.style == .bold }.map(\.text)
+        expect(bold.contains("WriteThen"), "and their looks: \(bold)")
+        picture(controller, "3-word")
+
+        let plain = NSMutableAttributedString(string: "By macOS, ", attributes: [.font: NSFont(name: "Helvetica", size: 14)!])
+        plain.append(NSAttributedString(string: "café", attributes: [.font: NSFont(name: "Helvetica-Bold", size: 14)!]))
+        let all = NSRange(location: 0, length: plain.length)
+        let theirs = folder.appendingPathComponent("macos.docx")
+        try plain.data(from: all, documentAttributes: [.documentType: NSAttributedString.DocumentType.officeOpenXML]).write(to: theirs)
+        toStart(controller)
+        controller.insert(theirs)
+        let pieces = controller.shown.lines[0].pieces
+        expect(
+            pieces.prefix(2).map(\.text) == ["By macOS, ", "café"] && pieces[0].font == "Helvetica" && pieces[1].style == .bold,
+            "one that macOS wrote, put in: \(pieces.map(\.text))")
+        expect(controller.window?.attachedSheet == nil, "nothing is told of it")
+
+        controller.insert(try commented())
+        wait { controller.window?.attachedSheet != nil }
+        let told = "WriteThen left out 1 comment and the text that was marked as deleted."
+        if let window = controller.window, let sheet = window.attachedSheet {
+            let said = sheet.contentView.map(texts) ?? []
+            expect(said.contains(told), "what is left out is told: \(said)")
+            picture(sheet.contentView, "3-word-told")
+            window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
+            wait { window.attachedSheet == nil }
+        } else {
+            expect(false, "what is left out is told")
+        }
+        expect((try? Data(contentsOf: file)) == bytes, "the file is as it was")
+        document.close()
+        written.comeToFront()
+    }
+
+    /// The labels in a view.
+    private func texts(_ view: NSView) -> [String] {
+        ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap(texts)
+    }
+
+    /// A document of Word with a comment and a word that was taken out.
+    private func commented() throws -> URL {
+        let parts = folder.appendingPathComponent("word parts")
+        try FileManager.default.createDirectory(at: parts.appendingPathComponent("word"), withIntermediateDirectories: true)
+        let text = """
+            <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p>\
+            <w:r><w:t>Kept</w:t><w:commentReference w:id="0"/></w:r>\
+            <w:del w:id="1" w:author="Ann"><w:r><w:delText>gone</w:delText></w:r></w:del></w:p></w:body></w:document>
+            """
+        try Data("<Types/>".utf8).write(to: parts.appendingPathComponent("[Content_Types].xml"))
+        try Data(text.utf8).write(to: parts.appendingPathComponent("word/document.xml"))
+        let file = folder.appendingPathComponent("commented.docx")
+        let zip = Process()
+        (zip.executableURL, zip.currentDirectoryURL) = (URL(fileURLWithPath: "/usr/bin/zip"), parts)
+        zip.arguments = ["-q", "-r", file.path, "."]
+        try zip.run()
+        zip.waitUntilExit()
+        return file
     }
 
     /// The preferences about changes by hand and the pointer.

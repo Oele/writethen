@@ -128,7 +128,7 @@ impl<'d> Package<'d> {
         let main = main.unwrap_or_else(|| "word/document.xml".to_owned());
         let document = Text { text: read(&main).ok_or(Refusal::Damaged)?, relations: relations(&main) };
         if !is_text(&document.text) {
-            return Err(Refusal::NoText);
+            return Err(if damaged.get() { Refusal::Damaged } else { Refusal::NoText });
         }
         let named = |kind: &str| document.relations.iter().find(|r| r.kind == kind && !r.outside);
         // Without the list of what belongs to what, Word's own names for them.

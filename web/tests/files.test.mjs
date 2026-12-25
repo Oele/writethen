@@ -25,7 +25,7 @@ pageTest("Save As… in Modern and in Classic, and what is asked before a docume
   assert.equal(await tab.page.evaluate(() => document.getElementById(document.getElementById("dialog").getAttribute("aria-describedby")).textContent), await more());
   await tab.answer("Cancel");
   await tab.menu("File", "Save As…");
-  assert.deepEqual(await kinds(tab), ["WriteThen (.wn, opens in WriteNow 4 too)", "RTF", "Text", "Text with line breaks", "-", "MacWrite", "WriteNow 2.2"]);
+  assert.deepEqual(await kinds(tab), ["WriteThen (.wn, opens in WriteNow 4 too)", "RTF", "Word (.docx)", "Text", "Text with line breaks", "-", "MacWrite", "WriteNow 2.2"]);
   await tab.answer("Cancel");
   await saveAs(tab, "Letter", "WriteThen");
   await tab.type("Two");
@@ -39,7 +39,7 @@ pageTest("Save As… in Modern and in Classic, and what is asked before a docume
   assert.equal(await more(), null);
   await tab.answer("Cancel");
   await tab.menu("File", "Save As…");
-  assert.deepEqual(await kinds(tab), ["WriteNow", "Text", "Text with line breaks", "MacWrite", "WriteNow 2.2", "RTF"]);
+  assert.deepEqual(await kinds(tab), ["WriteNow", "Text", "Text with line breaks", "MacWrite", "WriteNow 2.2", "RTF", "Word (.docx)"]);
   await tab.answer("Cancel");
 });
 
@@ -269,9 +269,9 @@ pageTest("files that are no documents", async (tab) => {
   await tab.asked("WriteThen does not know what kind of file “thing” is.");
   await tab.answer("OK");
   const more = () => tab.page.evaluate(() => document.querySelector("#dialog .more")?.textContent ?? null);
-  await tab.choose("#file", "minutes.doc", [0xd0, 0xcf, 0x11, 0xe0, 0, ...Buffer.from("WordDocument", "utf16le")]);
-  await tab.asked("“minutes.doc” is a document of Word.");
-  assert.equal(await more(), "In Word, choose Save As and the kind Rich Text Format (.rtf). WriteThen can open the file that this makes.");
+  await tab.choose("#file", "minutes.pdf", "%PDF-1.4\n");
+  await tab.asked("“minutes.pdf” is a PDF, which is made to be read and printed, and not to be changed.");
+  assert.match(await more(), /^Open the document that it was made from/);
   await tab.answer("OK");
   await tab.choose("#file", "red.png", png(2, 2));
   await tab.asked("“red.png” is a picture.");

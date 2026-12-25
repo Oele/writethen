@@ -429,12 +429,12 @@ export async function pageDialog(next) {
   return (await show("Go to Page", [field("Go to page", page)])) === "OK" ? page.number : null;
 }
 
-/** What Save As… offers, in WriteNow's order, and what the names of such files end with. Their places are the numbers
-    that `saveDialog` gives. */
-const TYPES = [["WriteNow", ".wn"], ["Text", ".txt"], ["Text with line breaks", ".txt"], ["MacWrite", ".mw"], ["WriteNow 2.2", ".wn"], ["RTF", ".rtf"]]
+/** What Save As… offers, in WriteNow's order with Word behind them, and what the names of such files end with. Their
+    places are the numbers that `saveDialog` gives. */
+const TYPES = [["WriteNow", ".wn"], ["Text", ".txt"], ["Text with line breaks", ".txt"], ["MacWrite", ".mw"], ["WriteNow 2.2", ".wn"], ["RTF", ".rtf"], ["Word (.docx)", ".docx"]]
   .map(([label, extension], number) => ({ label, extension, number, older: false }));
 /** The same in Modern: the older kinds stand last, below a line. */
-const MODERN = [0, 5, 1, 2, 3, 4].map((n) => ({ ...TYPES[n], older: n === 3 || n === 4 }));
+const MODERN = [0, 5, 6, 1, 2, 3, 4].map((n) => ({ ...TYPES[n], older: n === 3 || n === 4 }));
 MODERN[0].label = "WriteThen (.wn, opens in WriteNow 4 too)";
 
 // The names of files, by the same rule as the applications have (desktop/src/ask.rs).

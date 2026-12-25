@@ -56,7 +56,7 @@ fn two() -> Image {
 /// The document of such a file, all of whose images are these two pixels.
 fn shown(runs: &str, files: &[&[u8]]) -> Opened {
     let file = with(runs, files);
-    let pictures: Vec<_> = images(&file).iter().map(|w| w.graphic(&two())).collect();
+    let pictures: Vec<_> = images(&file).unwrap().iter().map(|w| w.graphic(&two())).collect();
     read(&file, &pictures, &Even).unwrap()
 }
 
@@ -74,7 +74,7 @@ fn a_shell_decodes_them() {
     let png = [&[0x89], &PNG.as_bytes()[2..]].concat();
     let runs = pic("r0", (30, 20), "", "") + &pic("r1", (3, 2), "", "") + &pic("r0", (6, 4), "", "");
     let file = with(&runs, &[&png, b"GIF89a"]);
-    let wanted = images(&file);
+    let wanted = images(&file).unwrap();
     assert_eq!(wanted.iter().map(|w| w.bytes.len()).collect::<Vec<_>>(), [png.len(), 6]);
     let pictures: Vec<_> = wanted.iter().map(|w| w.graphic(&two())).collect();
     let doc = read(&file, &pictures, &Even).unwrap().document;
@@ -128,7 +128,7 @@ fn cut_turned_and_in_groups() {
 fn photographs() {
     let jpeg = crate::pict::tests::a_jpeg();
     let file = with(&pic("r0", (40, 20), "", ""), &[&jpeg]);
-    assert!(images(&file).is_empty());
+    assert!(images(&file).unwrap().is_empty());
     let doc = read(&file, &[], &Even).unwrap().document;
     let graphic = Arc::clone(doc.pictures()[0]);
     assert_eq!(graphic.frame(), [-20.0, 0.0, 0.0, 40.0]);
@@ -140,7 +140,7 @@ fn photographs() {
     assert_eq!(back.pictures()[0].pict(), graphic.pict());
     // On its side the shell has to.
     let turned = with(&pic("r0", (40, 20), "", "rot=\"5400000\""), &[&jpeg]);
-    assert_eq!(images(&turned).len(), 1);
+    assert_eq!(images(&turned).unwrap().len(), 1);
 }
 
 #[test]

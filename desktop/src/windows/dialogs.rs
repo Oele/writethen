@@ -62,8 +62,8 @@ pub async fn open(parent: &Frame, title: &str, documents: bool, folder: &Path) -
         // Every file shows at first: a document of WriteNow's time has no extension.
         let mut types = vec![(HSTRING::from(say("All files")), HSTRING::from("*.*"))];
         if documents {
-            let own = say("WriteThen, WriteNow, MacWrite, RTF and text documents");
-            types.push((own.into(), "*.wn;*.mw;*.rtf;*.txt".into()));
+            let own = say("WriteThen, WriteNow, MacWrite, Word, RTF and text documents");
+            types.push((own.into(), "*.wn;*.mw;*.rtf;*.docx;*.txt".into()));
         }
         // SAFETY: COM is there for the thread with the windows.
         let dialog: IFileOpenDialog =

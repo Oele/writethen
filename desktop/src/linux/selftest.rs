@@ -364,6 +364,7 @@ impl Test {
         self.read_aloud(&window).await;
         self.rich_text(&window).await;
         self.mac_write(&window).await;
+        self.word(&window).await;
         // In a Flatpak the dialog is the desktop's, which is not the program's to answer.
         self.app.system.printing.unasked.set(Path::new("/.flatpak-info").exists());
         self.printing(&window).await;

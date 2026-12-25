@@ -34,7 +34,7 @@ extension DrawnPicture {
 }
 
 extension Session {
-    /// Gives the core PNG files of the pictures that the RTF of its clipboard or its document is to have.
+    /// Gives the core PNG files of the pictures that the RTF of its clipboard or a copy of its document is to have.
     /// Returns the one that is alone on the clipboard, if one is.
     @discardableResult
     func givePNGs(_ of: Pictures.Place) -> Piece.Graphic? {

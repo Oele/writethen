@@ -7,9 +7,9 @@ WriteThen is an open-source word processor that aims to behave like **WriteNow**
 **Status:** applications for macOS, Linux and Windows and a web page that can be tried, all unfinished: [docs/features.md](docs/features.md) lists what each has. What exists:
 
 - a specification of WriteNow's behaviour in [`spec/`](spec/): menus, dialogs, the file format, line breaking, keyboard and mouse, editing and undo, find and replace, printing, each backed by experiments;
-- a Rust core in [`core/`](core/) that reads and writes documents of WriteNow 4 and of WriteNow 2.2 and older (WriteNow opens what it writes, and so does libmwaw), reads and writes RTF and MacWrite documents, breaks lines as WriteNow does, and replays the lab's recorded keyboard, mouse and editing sessions with WriteNow's results;
+- a Rust core in [`core/`](core/) that reads and writes documents of WriteNow 4 and of WriteNow 2.2 and older (WriteNow opens what it writes, and so does libmwaw), reads and writes RTF, MacWrite and Word documents (.docx), breaks lines as WriteNow does, and replays the lab's recorded keyboard, mouse and editing sessions with WriteNow's results;
 - a C interface for the native application shells in [`ffi/`](ffi/);
-- a web page in [`web/`](web/) with the core as WebAssembly: writing, styles, tables, pictures, the ruler, notes, headers and footers, find and replace, spelling, page setup, print preview and printing, opening and saving WriteNow documents, RTF and text;
+- a web page in [`web/`](web/) with the core as WebAssembly: writing, styles, tables, pictures, the ruler, notes, headers and footers, find and replace, spelling, page setup, print preview and printing, opening and saving documents of WriteNow and Word, RTF and text;
 - the macOS application in [`mac/`](mac/), in Swift with AppKit;
 - the applications for Linux and Windows in [`desktop/`](desktop/): the web page in windows of its own, with files, fonts, the clipboard and printers as a program has them, on Linux with GTK and WebKitGTK, on Windows with WebView2;
 - all of them in English and in Dutch, from one table for each language in [`i18n/`](i18n/).
@@ -20,7 +20,7 @@ WriteThen is an open-source word processor that aims to behave like **WriteNow**
 - **On Linux** (Ubuntu 22.04, Debian 12 and later, and what is made from them): `WriteThen-amd64.deb` from [the preview release](https://github.com/Oele/writethen/releases/tag/preview). Open it with the software centre, or install it with `sudo apt install ./WriteThen-amd64.deb`. It asks for no network.
 - **On another Linux** that has Flatpak: `WriteThen.flatpak` from the same release. Install it with `flatpak install ./WriteThen.flatpak`, which gets GNOME's libraries from Flathub if they are not there yet. It has no network either, and sees no files but those you choose, open or drop.
 - **On Windows** (10 or 11, 64-bit Intel or AMD): `WriteThen-windows-x64-setup.exe` from the same release, which needs no administrator, or `WriteThen-windows-x64.zip`, whose program runs without being installed. They are not signed, so Windows warns the first time: choose More info, then Run anyway.
-- **On a Chromebook:** open the page in Chrome and install it with the button in the address bar. It then has a window of its own and opens `.wn`, `.rtf` and text files.
+- **On a Chromebook:** open the page in Chrome and install it with the button in the address bar. It then has a window of its own and opens `.wn`, `.docx`, `.rtf` and text files.
 - **On a Mac** (macOS 13 or later): [the preview release](https://github.com/Oele/writethen/releases/tag/preview). It is signed, and Apple looks each build over, so macOS only asks once whether to open a program from the internet.
 
 **Help ▸ WriteThen Guide** explains how it is used, in all of them and [on the web](https://oele.github.io/writethen/guide/).
@@ -65,4 +65,4 @@ WriteThen is an independent project, inspired by WriteNow. It is not affiliated 
 
 ## License
 
-Apache License 2.0, see [LICENSE](LICENSE). The letters of the Classic look, in [`font/`](font/), were drawn for WriteThen and come under it too. The word lists in [`words/`](words/) come from SCOWL (English) and OpenTaal (Dutch) and have their own, similarly free terms: see [words/COPYRIGHT](words/COPYRIGHT). What the core knows of Unicode's characters comes from two Rust crates, unicode-segmentation and unicode-normalization (MIT or Apache 2.0), and in them from Unicode's data files: see [core/LICENSE-UNICODE](core/LICENSE-UNICODE).
+Apache License 2.0, see [LICENSE](LICENSE). The letters of the Classic look, in [`font/`](font/), were drawn for WriteThen and come under it too. The word lists in [`words/`](words/) come from SCOWL (English) and OpenTaal (Dutch) and have their own, similarly free terms: see [words/COPYRIGHT](words/COPYRIGHT). What the core knows of Unicode's characters comes from two Rust crates, unicode-segmentation and unicode-normalization (MIT or Apache 2.0), and in them from Unicode's data files: see [core/LICENSE-UNICODE](core/LICENSE-UNICODE). Word documents are packed and unpacked by a third, miniz_oxide (MIT, Zlib or Apache 2.0).

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use writethen_core::words::{Language, split_context, split_end};
 
 /// The sources with texts for the screen; of a folder all but the tests.
-const SOURCES: [&str; 16] = [
+const SOURCES: [&str; 18] = [
     "core/src/session.rs",
     "core/src/session",
     "core/src/definition.rs",
@@ -18,6 +18,8 @@ const SOURCES: [&str; 16] = [
     "core/src/style.rs",
     "core/src/wn2.rs",
     "core/src/macwrite/write.rs",
+    "core/src/docx/written.rs",
+    "core/src/docx_read/left_out.rs",
     "mac/Sources/Core",
     "mac/Sources/WriteThen",
     "web/page",
@@ -97,6 +99,7 @@ const NOT_SHOWN: &[&str] = &[
     "WriteNow",
     "WriteNow 2.2",
     "WriteThen",
+    "Word (.docx)",
     "WriteThen Default Document.wn",
     "{1} – WriteThen",
     "{1}{2} – WriteThen",
@@ -111,8 +114,8 @@ const NOT_SHOWN: &[&str] = &[
     "The program does not know this.",
     "Refused",
     // For the terminal.
-    "Usage: writethen [FILE]...\nA word processor that aims to behave like WriteNow, for its documents, RTF and text \
-     files.\n\n  --selftest FOLDER   tries the program out, with pictures and files in the folder\n  --version           \
+    "Usage: writethen [FILE]...\nA word processor that aims to behave like WriteNow, for its documents, Word, RTF and \
+     text files.\n\n  --selftest FOLDER   tries the program out, with pictures and files in the folder\n  --version           \
      tells the version",
     // Names that systems know.
     "Cache-Control",

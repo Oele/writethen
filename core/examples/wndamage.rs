@@ -17,7 +17,8 @@ use std::time::Duration;
 use strange::{strange_files, use_all};
 use writethen_core::layout::ScreenMetrics;
 use writethen_core::{
-    document, format, layout, macwrite, preview, print, rtf, rtf_read, session, units, whole, wn_write, wn2,
+    document, docx, docx_read, format, layout, macwrite, preview, print, rtf, rtf_read, session, units,
+    whole, wn_write, wn2,
 };
 
 #[path = "../src/strange.rs"]

@@ -26,13 +26,18 @@ fn filters(documents: bool) -> Vec<FileFilter> {
     all.set_name(Some(&say("All files")));
     all.add_pattern("*");
     let own = FileFilter::new();
-    own.set_name(Some(&say("WriteThen, WriteNow, MacWrite, RTF and text documents")));
-    for pattern in ["*.wn", "*.WN", "*.mw", "*.MW", "*.rtf", "*.RTF"] {
+    own.set_name(Some(&say("WriteThen, WriteNow, MacWrite, Word, RTF and text documents")));
+    for pattern in ["*.wn", "*.WN", "*.mw", "*.MW", "*.rtf", "*.RTF", "*.docx", "*.DOCX"] {
         own.add_pattern(pattern);
     }
-    for kind in
-        ["application/x-writenow", "application/x-macwrite", "application/rtf", "text/rtf", "text/plain"]
-    {
+    for kind in [
+        "application/x-writenow",
+        "application/x-macwrite",
+        "application/rtf",
+        "text/rtf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "text/plain",
+    ] {
         own.add_mime_type(kind);
     }
     if documents { vec![all, own] } else { vec![all] }

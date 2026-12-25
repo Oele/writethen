@@ -9,6 +9,7 @@
 //! Damaged files are read as far as they go. A part of the file is no larger than it can be by its size in the
 //! file, and paragraphs, elements within elements and stories within stories have limits.
 
+mod left_out;
 mod lists;
 mod package;
 mod pictures;
@@ -28,9 +29,10 @@ use crate::rtf_read::{
     plain,
     tables::{MOST_COLUMNS, fill},
 };
+pub use left_out::LeftOut;
 use lists::{Label, Lists};
 use package::Package;
-pub use package::{Kind, kind};
+use package::{Kind, kind};
 pub use pictures::Wanted;
 use pictures::{Drawing, Pictures, Place};
 use styles::Styles;
@@ -65,52 +67,20 @@ pub struct Opened {
     pub left_out: LeftOut,
 }
 
-/// What of a file did not come into the document, or not as it was.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct LeftOut {
-    pub comments: usize,
-    /// Stretches of text that a tracked change took out.
-    pub deletions: usize,
-    /// Pictures that cannot be shown. Words stand for most of them.
-    pub pictures: usize,
-    /// Charts, and drawings that are no pictures.
-    pub drawings: usize,
-    /// Documents within the document.
-    pub documents: usize,
-    /// Addresses that a link goes to and its text does not show.
-    pub links: usize,
-    /// Headers and footers that there is no place for: those of the first page of a section after the first, and
-    /// those for pages that there are none of.
-    pub bands: usize,
-    /// Formulas, which came as text.
-    pub formulas: usize,
-    /// Some of the file could not be read.
-    pub damaged: bool,
-}
-
 /// The images in a .docx that a shell is to decode, in the order in which [`read`] takes the pictures of them.
-pub fn images(data: &[u8]) -> Vec<Wanted> {
-    if kind(data) != Some(Kind::Docx) {
-        return Vec::new();
-    }
-    let Ok(package) = Package::open(data) else { return Vec::new() };
+pub fn images(data: &[u8]) -> Result<Vec<Wanted>, Refusal> {
+    let package = open(data)?;
     let mut walker = Walker::new(&package, &[], &NoMetrics);
     walker.names.r.reads = Reads::Images;
     walker.pictures.wanted = Some(Vec::new());
     walker.document();
-    walker.pictures.wanted.unwrap_or_default()
+    Ok(walker.pictures.wanted.unwrap_or_default())
 }
 
 /// Reads a .docx. `pictures` are those of [`images`], each by its [`Wanted::graphic`]; words stand for those that are
 /// missing.
 pub fn read(data: &[u8], pictures: &[Option<Graphic>], metrics: &dyn Metrics) -> Result<Opened, Refusal> {
-    match kind(data) {
-        Some(Kind::Docx) => {}
-        Some(Kind::Locked) => return Err(Refusal::Locked),
-        Some(Kind::OldWord) => return Err(Refusal::OldWord),
-        None => return Err(Refusal::Damaged),
-    }
-    let package = Package::open(data)?;
+    let package = open(data)?;
     let mut walker = Walker::new(&package, pictures, metrics);
     walker.document();
     let mut left_out = walker.left_out;
@@ -118,6 +88,21 @@ pub fn read(data: &[u8], pictures: &[Option<Graphic>], metrics: &dyn Metrics) ->
     let document = walker.names.r.document();
     left_out.bands += walker.names.r.lost_bands;
     Ok(Opened { document, left_out })
+}
+
+/// Why a file that has to do with Word is not opened; None for one that is, and for any other file.
+pub fn refusal(data: &[u8]) -> Option<Refusal> {
+    kind(data)?;
+    open(data).err()
+}
+
+fn open(data: &[u8]) -> Result<Package<'_>, Refusal> {
+    match kind(data) {
+        Some(Kind::Docx) => Package::open(data),
+        Some(Kind::Locked) => Err(Refusal::Locked),
+        Some(Kind::OldWord) => Err(Refusal::OldWord),
+        None => Err(Refusal::Damaged),
+    }
 }
 
 /// Whether an element that is on or off is on.

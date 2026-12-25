@@ -22,11 +22,13 @@ pub(super) struct Media<'a> {
     known: HashMap<*const u8, (usize, Option<usize>)>,
     /// How many pictures there have been.
     count: usize,
+    /// And how many of them only WriteThen can show.
+    pub(super) unseen: usize,
 }
 
 impl<'a> Media<'a> {
     pub(super) fn new(png: Pngs<'a>) -> Media<'a> {
-        Media { png, files: Vec::new(), known: HashMap::new(), count: 0 }
+        Media { png, files: Vec::new(), known: HashMap::new(), count: 0, unseen: 0 }
     }
 
     /// The endings of the files, each with its type.
@@ -60,6 +62,7 @@ impl<'a> Media<'a> {
             files
         });
         self.count += 1;
+        self.unseen += usize::from(self.files[shown].1 == "pict");
         let n = self.count;
 
         let ([top, left, bottom, right], frame) = (graphic.picture(), graphic.frame());

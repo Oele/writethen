@@ -309,7 +309,7 @@ function paste(all, text) {
 }
 /** Pastes another program's text with its formats, from the bytes of its RTF. */
 async function pasteRtf(rtf, text) {
-  const done = text !== copied.text && (await Session.rtf(rtf, pixels, (r) => r.give(session, text)));
+  const done = text !== copied.text && (await Session.richText(rtf, pixels, (r) => r.give(session, text)));
   if (done) {
     copied = {};
     act((s) => s.say("key", "alt+v"));
@@ -342,7 +342,7 @@ const clipboard = buildClipboard($("clipboard"), async (known) => {
   const [all, text, image, rtf] = known ? [known.all] : await onClipboard();
   const holder = Session.create();
   if (all) holder.setClipboard(bytesOf(all));
-  else if (rtf && (await Session.rtf(rtf, pixels, (r) => r.give(holder, text)))) { /* with its formats */ }
+  else if (rtf && (await Session.richText(rtf, pixels, (r) => r.give(holder, text)))) { /* with its formats */ }
   else if (text) holder.say("set_clipboard_text", text);
   else if (image && (await insertImage(holder, image))) ["alt+a", "alt+c"].forEach((key) => holder.say("key", key));
   const clip = holder.clip();
@@ -613,8 +613,8 @@ async function openFile() {
   $("file").click();
 }
 $("file").addEventListener("change", (e) => e.target.files[0] && open(e.target.files[0]));
-/** What a document is called that is made of a file of another kind: an older one, MacWrite, RTF. The file stays as
-    it is, so Save asks for a name. WriteNow puts its version behind it (spec/file-format-2.md, spec/import.md). */
+/** What a document is called that is made of a file of another kind: an older one, MacWrite, RTF, Word. The file stays
+    as it is, so Save asks for a name. WriteNow puts its version behind it (spec/file-format-2.md, spec/import.md). */
 const nameMade = (file) => file.name.replace(/\.(wn|mw|rtf|docx?)$/i, "") + (preferences().classic ? " (WN4)" : "");
 /** Shows a file's document in the place of this one: whether it does. */
 async function open(file) {
@@ -628,8 +628,13 @@ async function open(file) {
     recovery.touched();
     return done;
   }
-  let shown = false;
-  if (await Session.rtf(bytes, pixels, async (rtf) => (shown = await use(rtf.open(), nameMade(file), null)))) return shown;
+  let [shown, said] = [false, null];
+  const isRich = await Session.richText(bytes, pixels, async (rich) => {
+    shown = await use(rich.open(), nameMade(file), null);
+    said = shown && rich.said();
+  });
+  if (said) await alertBox(said, ["OK"]);
+  if (isRich) return shown;
   const text = await textIn(file, bytes, 0);
   if (text === null) return false;
   const breaks = await askLineBreaks(file.name, text);
@@ -793,7 +798,12 @@ async function insertImage(into, file) {
 /** A document, a picture or a text file. */
 async function insertFile(file) {
   const bytes = await contents(file);
-  const done = session.insertDocument(bytes) || (await Session.rtf(bytes, pixels, (rtf) => rtf.insert(session)))
+  let said = null;
+  const insert = (rich) => {
+    rich.insert(session);
+    said = rich.said();
+  };
+  const done = session.insertDocument(bytes) || (await Session.richText(bytes, pixels, insert))
     || session.insertPict(bytes) || (await insertImage(session, new Blob([bytes])));
   const text = done ? null : await textIn(file, bytes, 1);
   if (text !== null) {
@@ -801,6 +811,7 @@ async function insertFile(file) {
     if (breaks !== null) session.insertText(text, breaks);
   }
   refresh();
+  if (said) await alertBox(said, ["OK"]);
 }
 $("insert-file").addEventListener("change", (e) => e.target.files[0] && insertFile(e.target.files[0]));
 
@@ -847,6 +858,7 @@ async function save(replace = false) {
   return (await alertBox(question, ["Cancel", "Replace"])) === "Replace" && save(true);
 }
 
+const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 /** In another format it saves a copy: the document keeps its name and its changes (spec/export.md). */
 async function saveAs() {
   const chosen = await saveDialog(name, preferences().classic);
@@ -860,13 +872,14 @@ async function saveAs() {
     return markSaved();
   }
   const text = (kind) => ({ copy: session.text("export", kind) });
-  if (chosen.type === 5) givePngs(session, true);
+  if (chosen.type === 5 || chosen.type === 6) givePngs(session, true);
   const [type, made] = [
     ["text/plain;charset=utf-8", () => text(0)],
     ["text/plain;charset=utf-8", () => text(1)],
     ["application/octet-stream", () => session.copy("macwrite")],
     ["application/octet-stream", () => session.copy("older")],
     ["application/rtf", () => text(2)],
+    [DOCX, () => session.copy("docx")],
   ][chosen.type - 1];
   const { copy, said } = made();
   if (copy === null) return failed({ message: said });
@@ -904,7 +917,7 @@ async function readToMerge(file) {
   const bytes = await contents(file);
   const known = Session.open(bytes);
   known?.close();
-  if (known || (await Session.rtf(bytes, () => null, () => {}))) return { bytes };
+  if (known || (await Session.richText(bytes, () => null, () => {}))) return { bytes };
   const text = await textIn(file, bytes, 2);
   if (text === null) return null;
   // Each line of a list is a record: only WriteNow asks.

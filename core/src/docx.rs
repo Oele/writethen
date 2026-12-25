@@ -13,12 +13,13 @@ mod pictures;
 pub(crate) mod sections;
 mod styles;
 mod tables;
+mod written;
 
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::rc::Rc;
 
-use crate::document::{Break, Document, Paragraph, Story, special};
+use crate::document::{Break, Document, Paper, Paragraph, Story, special};
 use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Room, TabKind, Underline, VerticalPosition,
 };
@@ -34,6 +35,7 @@ use sections::{Section, has_facing_pages};
 pub(crate) use styles::OWN_STYLES;
 use styles::{Height, Styles};
 pub(crate) use tables::BESIDE_TEXT;
+pub use written::Written;
 use xml::escape;
 use zip::ZipWriter;
 
@@ -57,11 +59,11 @@ const WORD_TYPE: &str = "application/vnd.openxmlformats-officedocument.wordproce
 /// Writes `doc` as .docx. `metrics` tell which tab stop a tab with a leader goes to; `language` is that of the
 /// text, such as "en-US", if it is known.
 pub fn to_docx(doc: &Document, metrics: &dyn Metrics, language: Option<&str>) -> Vec<u8> {
-    to_docx_with(doc, metrics, language, &|_| None)
+    to_docx_with(doc, metrics, language, &|_| None).bytes
 }
 
 /// The same with the PNG files that `png` has of the pictures. No program of today shows one without.
-pub fn to_docx_with(doc: &Document, metrics: &dyn Metrics, language: Option<&str>, png: Pngs) -> Vec<u8> {
+pub fn to_docx_with(doc: &Document, metrics: &dyn Metrics, language: Option<&str>, png: Pngs) -> Written {
     let origin = if doc.paper.columns > 1 { COLUMN_MARGIN } else { MARGIN };
     let mut w = Writer {
         doc,
@@ -129,7 +131,15 @@ pub fn to_docx_with(doc: &Document, metrics: &dyn Metrics, language: Option<&str
     for (name, data) in media.files() {
         zip.add(&format!("word/{name}"), data);
     }
-    zip.finish()
+    let is_large = |side: i32| side > FARTHEST;
+    let too_large = paper_size(&doc.paper).into_iter().any(is_large);
+    Written { bytes: zip.finish(), unseen: media.unseen, too_large }
+}
+
+/// How wide and high the paper is in Word: with its binding margins.
+fn paper_size(paper: &Paper) -> [i32; 2] {
+    let [inside, outside] = paper.binding.map(|b| b.0);
+    [paper.width.0 + inside + outside, paper.height.0]
 }
 
 /// What a part names: the others that belong to it.
@@ -380,8 +390,7 @@ impl Writer<'_> {
     fn page(&self, out: &mut String, first: bool) {
         let paper = &self.doc.paper;
         let [inside, outside] = paper.binding.map(|b| b.0);
-        let [width, height] =
-            [paper.width.0 + inside + outside, paper.height.0].map(|side| side.clamp(144, FARTHEST));
+        let [width, height] = paper_size(paper).map(|side| side.clamp(144, FARTHEST));
         write!(out, "<w:pgSz w:w=\"{width}\" w:h=\"{height}\"").unwrap();
         if width > height {
             out.push_str(" w:orient=\"landscape\"");

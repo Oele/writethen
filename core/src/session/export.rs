@@ -1,10 +1,10 @@
-//! The document as text and RTF, for Save As (X1, spec/export.md).
+//! The document as text, RTF and .docx, for Save As (X1, spec/export.md, docs/docx.md).
 
 use super::{Session, clipboard::private};
 use crate::document::{Paragraph, special};
 use crate::layout::{Line, Metrics};
 use crate::print::{Home, Part};
-use crate::rtf;
+use crate::{docx, rtf};
 
 impl<M: Metrics> Session<M> {
     /// The main text with a line feed between paragraphs, a table's cells with tabs between
@@ -42,6 +42,11 @@ impl<M: Metrics> Session<M> {
     /// The document as RTF, with the PNG files that `png` has of its pictures.
     pub fn export_rtf(&self, png: rtf::Pngs) -> String {
         rtf::to_rtf_with(&self.document(), &self.metrics, png)
+    }
+
+    /// The same as Word's .docx.
+    pub fn export_docx(&self, png: rtf::Pngs) -> docx::Written {
+        docx::to_docx_with(&self.document(), &self.metrics, None, png)
     }
 }
 

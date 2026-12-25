@@ -82,21 +82,24 @@ char *wt_line_breaks_json(const char *text);
 WtSession *wt_session_open_text_like(const uint8_t *data, size_t len, const char *text, int32_t line_breaks,
                                      WtMetrics metrics);
 
-/* RTF, a file or what another program put on the clipboard (spec/import.md). wt_rtf_new: NULL if it is
-   none. wt_rtf_image gives its PNG and JPEG pictures, from 0 until NULL; the shell decodes each and gives
-   the pixels back with wt_rtf_set_image, as for wt_insert_image, before it uses the RTF. The bytes stay the
-   RTF's, and pictures the shell cannot read are left out.
-   wt_rtf_open opens it as a new document that nobody has saved yet, wt_rtf_insert is File ▸ Insert
-   Document/Graphic…, and wt_rtf_set_clipboard gives it to Paste; its text is the same without formats, or
+/* A text with its formats that another program made: RTF, a file or from the clipboard (spec/import.md), or
+   Word's .docx (docs/docx.md). wt_rich_new: NULL if it is neither, or cannot be read. wt_rich_image gives the
+   PNG, JPEG and other pictures in it that the shell is to decode, from 0 until NULL; it gives the pixels of
+   each back with wt_rich_set_image, as for wt_insert_image, before it uses the text. The bytes stay the
+   text's, and pictures the shell cannot read are left out.
+   wt_rich_open opens it as a new document that nobody has saved yet, wt_rich_insert is File ▸ Insert
+   Document/Graphic…, and after either wt_rich_said tells what the user is to know of what is not there (NULL:
+   nothing; wt_string_free). wt_rich_set_clipboard gives RTF to Paste; its text is the same without formats, or
    NULL, and tells whether the last paragraph was copied whole. */
-typedef struct WtRtf WtRtf;
-WtRtf *wt_rtf_new(const uint8_t *data, size_t len);
-const uint8_t *wt_rtf_image(const WtRtf *rtf, size_t index, size_t *len);
-void wt_rtf_set_image(WtRtf *rtf, size_t index, const uint8_t *rgba, uint32_t width, uint32_t height);
-WtSession *wt_rtf_open(const WtRtf *rtf, WtMetrics metrics);
-void wt_rtf_insert(const WtRtf *rtf, WtSession *session);
-void wt_rtf_set_clipboard(const WtRtf *rtf, WtSession *session, const char *text);
-void wt_rtf_free(WtRtf *rtf);
+typedef struct WtRichText WtRichText;
+WtRichText *wt_rich_new(const uint8_t *data, size_t len);
+const uint8_t *wt_rich_image(const WtRichText *rich, size_t index, size_t *len);
+void wt_rich_set_image(WtRichText *rich, size_t index, const uint8_t *rgba, uint32_t width, uint32_t height);
+WtSession *wt_rich_open(WtRichText *rich, WtMetrics metrics);
+void wt_rich_insert(WtRichText *rich, WtSession *session);
+char *wt_rich_said(const WtRichText *rich);
+void wt_rich_set_clipboard(const WtRichText *rich, WtSession *session, const char *text);
+void wt_rich_free(WtRichText *rich);
 void wt_session_free(WtSession *session);
 
 void wt_type(WtSession *session, const char *text);
@@ -183,8 +186,8 @@ void wt_style_affects(WtSession *session, int32_t index);
    wt_style_dialog_name sets the name,
    wt_style_transparent a character style's Opaque or Transparent. wt_add_to_style is
    Custom ▸ Add to Style (⇧⌘Z); wt_style_remove the Paragraph (false) or Character (true)
-   Styles submenu's Remove; wt_import_styles Import Styles… from the bytes of a WriteNow or MacWrite
-   document or an RTF file (false if unreadable). */
+   Styles submenu's Remove; wt_import_styles Import Styles… from the bytes of a WriteNow, MacWrite or
+   Word document or an RTF file (false if unreadable). */
 char *wt_style_keys_json(WtSession *session);
 void wt_style_dialog_choose(WtSession *session, int32_t key, int32_t next, int32_t base);
 void wt_style_dialog_name(WtSession *session, const char *name);
@@ -428,7 +431,7 @@ void wt_insert(WtSession *session, int32_t what);
    wt_pictures_json gives the pictures on the session's clipboard (of 0) or in the document (1):
    {"ids":[…],"alone":null}, where "alone" is a "graphic" as above if one is all that is on the clipboard.
    wt_picture_png takes the PNG file the shell made of a whole picture; what wt_clipboard_text and
-   wt_export give as RTF after that has it beside the QuickDraw picture, for programs of today.
+   wt_export give as RTF after that, and wt_save_docx, has it beside the QuickDraw picture, for programs of today.
    wt_graphics_hidden: View ▸ Hide Graphics, toggles (query 0) or only tells whether the shell is to
    draw a grey box in each picture's place. "chosen" in the view is null or a picture chosen with
    a double click: {"frame":{…},"handles":[{"kind":"right" | "bottom" | "corner","rect":{…}}]}, a
@@ -549,19 +552,20 @@ size_t wt_chosen_cells(WtSession *session);
 void wt_string_free(char *s);
 
 /* The document as WriteNow 4 bytes, or as WriteNow 2.2 or MacWrite ones, which keep less (NULL if it
-   is too long for those); give them back with wt_bytes_free. wt_changed: whether the document is
+   is too long for those), or as Word's .docx (docs/docx.md); give them back with wt_bytes_free. wt_changed: whether the document is
    another than when it was made, opened or last given to wt_saved; it is not when Undo or Redo has
-   brought back what it was then. One made of a file of another kind (an older one, MacWrite, RTF) has
+   brought back what it was then. One made of a file of another kind (an older one, MacWrite, RTF, Word) has
    yet to be saved: in WriteNow's habits (wt_set_habits) it counts as changed until then.
    wt_default_document: the WriteNow 4 bytes with the place of the selection, for File > Save As
    Default Document; the shell keeps them and gives them to wt_session_new_from for every new
    document.
-   wt_copy_said: what to tell the user about the last copy of wt_save_older or wt_save_macwrite, once
-   it is saved: what the format does not have of the document, or, if there is no copy, why; NULL if
+   wt_copy_said: what to tell the user about the last copy of wt_save_older, wt_save_macwrite or
+   wt_save_docx, once it is saved: what the format does not have of the document, or, if there is no copy, why; NULL if
    there is nothing to tell. */
 uint8_t *wt_save(WtSession *session, size_t *len);
 uint8_t *wt_save_older(WtSession *session, size_t *len);
 uint8_t *wt_save_macwrite(WtSession *session, size_t *len);
+uint8_t *wt_save_docx(WtSession *session, size_t *len);
 char *wt_copy_said(WtSession *session);
 uint8_t *wt_default_document(WtSession *session, size_t *len);
 bool wt_changed(WtSession *session);
@@ -589,8 +593,8 @@ char *wt_export(WtSession *session, int32_t kind);
    data document it names, counted from 1 (-1: none given); NULL if to comes before from, as
    WriteNow does nothing then. wt_merge_step goes on until something is needed (wt_string_free):
    {"kind":"document","name":"…","data":true} the document a DATA command names, or with false an
-   INCLUDE command, to give with wt_merge_document (bytes of a WriteNow or MacWrite document or
-   of an RTF file, false if they are none; NULL: not found) or wt_merge_text (see
+   INCLUDE command, to give with wt_merge_document (bytes of a WriteNow, MacWrite or Word
+   document or of an RTF file, false if they are none; NULL: not found) or wt_merge_text (see
    wt_session_open_text); {"kind":"ask","message":"…","before":"…"} an answer, shown the one
    before it, to give with wt_merge_answer; {"kind":"problem","message":"…"} tells of an error in
    the letter: WriteNow asks whether to stop or continue; {"kind":"done"}. wt_merge_finish frees
