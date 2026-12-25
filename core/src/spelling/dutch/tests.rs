@@ -109,6 +109,8 @@ fn guesses() {
         ("pannekoek", "pannenkoek"),
         ("verkeersveilgheid", "verkeersveiligheid"),
         ("accomodatie", "accommodatie"),
+        ("burgermeester", "burgemeester"),
+        ("harterlijk", "hartelijk"),
         ("Ijsland", "IJsland"),
         ("ijsland", "IJsland"),
         ("Iejs", "IJs"),

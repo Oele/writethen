@@ -127,7 +127,8 @@ fn seams<'a>(words: &'a Words, word: &'a str) -> impl Iterator<Item = usize> {
 
 /// The guesses for a word in lower case, the likeliest first: two letters swapped, then what sounds alike,
 /// then the other changes of one letter, in the order they have in English. If none of that is a word, two
-/// things that sound alike. Names stand behind the other words, but a longer word that only lacks its
+/// things that sound alike. Compounds that are not in the list stand behind the words that are, for a short
+/// part fits nearly anywhere ("burgermeesterm"), and names behind both, but a longer word that only lacks its
 /// capital does not: "Amsterdam".
 pub(super) fn guesses(letters: &str, words: &Words) -> Vec<String> {
     let is_name = |word: &str| words.entry(word).is_some_and(|e| e.has(mark::CAPITAL));
@@ -135,18 +136,23 @@ pub(super) fn guesses(letters: &str, words: &Words) -> Vec<String> {
         Some((a, b)) => a.len() > 2 && b.len() > 2 && knows(words, a, true) && knows(words, b, true),
         None => knows(words, word, true),
     };
-    let (mut found, mut names) = (Vec::new(), Vec::new());
+    let (mut found, mut compounds, mut names) = (Vec::new(), Vec::new(), Vec::new());
     let mut add = |mut changed: Vec<String>| {
         changed.retain(|w| right(w));
-        // The list's own words stand before compounds of them.
         changed.sort_unstable_by_key(|w| (words.entry(w).is_none(), w.clone()));
         for word in changed {
-            let behind = is_name(&word) && (word != letters || word.chars().count() < 5);
-            if !found.contains(&word) && !names.contains(&word) {
-                if behind { &mut names } else { &mut found }.push(word);
+            let kind = if is_name(&word) && (word != letters || word.chars().count() < 5) {
+                &mut names
+            } else if words.entry(&word).is_none() && !word.contains(['\'', '-']) {
+                &mut compounds
+            } else {
+                &mut found
+            };
+            if !kind.contains(&word) {
+                kind.push(word);
             }
         }
-        found.len() + names.len()
+        found.len() + compounds.len() + names.len()
     };
     let [mut swapped, put_in, left_out, other] = changes(letters);
     // Not two that are the same.
@@ -159,6 +165,7 @@ pub(super) fn guesses(letters: &str, words: &Words) -> Vec<String> {
     if count == 0 {
         add(alike.iter().flat_map(|w| self::alike(w)).collect());
     }
+    found.append(&mut compounds);
     found.append(&mut names);
     found
 }
