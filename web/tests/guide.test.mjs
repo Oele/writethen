@@ -205,9 +205,12 @@ pageTest("Help opens the guide in a tab of its own", async (tab, open) => {
   assert.equal(new URL(guide.page.url()).pathname, "/guide/index.html");
   // All pages one after the other, by the links at the bottom.
   const seen = [await guide.page.locator("h1").textContent()];
-  while (await guide.page.locator("footer [rel=next]").count()) {
-    await guide.page.locator("footer [rel=next]").click();
-    await becomes("the page in the contents", () => guide.page.locator("nav [aria-current]").textContent(), await guide.page.locator("h1").textContent());
+  const next = guide.page.locator("footer [rel=next]");
+  while (await next.count()) {
+    const to = await next.evaluate((link) => link.href);
+    await next.click();
+    await guide.page.waitForURL(to);
+    assert.equal(await guide.page.locator("nav [aria-current]").textContent(), await guide.page.locator("h1").textContent());
     seen.push(await guide.page.locator("h1").textContent());
   }
   assert.deepEqual(seen, await guide.page.locator("nav a").allTextContents());
