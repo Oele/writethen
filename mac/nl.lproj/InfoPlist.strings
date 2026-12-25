@@ -5,4 +5,5 @@
 "RTF document" = "RTF-document";
 "Word document" = "Word-document";
 "Text, MacWrite or old WriteNow document" = "Tekst, MacWrite- of oud WriteNow-document";
+NSLocalNetworkUsageDescription = "Dit is om printers te vinden, zodat je kunt afdrukken.";
 NSHumanReadableCopyright = "Apache-licentie 2.0. Geen band met de makers van WriteNow.";

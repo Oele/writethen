@@ -15,6 +15,8 @@
 	<key>LSMinimumSystemVersion</key><string>13.0</string>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSPrincipalClass</key><string>NSApplication</string>
+	<!-- macOS asks for the network when the printer's panel opens, and says this below its question. -->
+	<key>NSLocalNetworkUsageDescription</key><string>This is for finding printers, so that you can print.</string>
 	<key>NSHumanReadableCopyright</key><string>Apache License 2.0. Not affiliated with the makers of WriteNow.</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>

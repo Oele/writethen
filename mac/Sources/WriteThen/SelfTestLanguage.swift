@@ -29,6 +29,7 @@ extension SelfTest {
         expect(listed() == before && NSApp.windowsMenu?.title == "Venster", "the Window menu lists the window as before: \(listed()), \(before)")
         menusSpeak()
         wordsInDutch()
+        askingForPrinters()
         guideSpeaks()
         for look in ["modern", "classic"] {
             Look.isClassic = look == "classic"
@@ -59,6 +60,15 @@ extension SelfTest {
             panels(controller, look)
             controller.act { $0.key("BackSpace") }
         }
+    }
+
+    /// What macOS says below its question about the network, when somebody prints for the first time.
+    private func askingForPrinters() {
+        let key = "NSLocalNetworkUsageDescription"
+        let english = Bundle.main.infoDictionary?[key] as? String ?? ""
+        let file = Bundle.main.url(forResource: "InfoPlist", withExtension: "strings", subdirectory: nil, localization: "nl")
+        let dutch = file.flatMap { NSDictionary(contentsOf: $0) }?[key] as? String ?? ""
+        expect(english.contains("printers") && dutch.contains("printers") && dutch != english, "it is for printers: \(english) \(dutch)")
     }
 
     /// The language that spelling is checked in: WriteThen's own, until another is chosen in Check Spelling.
