@@ -58,7 +58,7 @@ Where the last column is empty, WriteThen does the same. Elsewhere WriteNow lose
 | `\sl1000` (spacing) | 50 points | flexible, 1 point: old programs write it for that |
 | `\sb \sa` (spacing) | left out | kept, with `\contextualspace`: WriteThen has space between paragraphs, WriteNow has none ([file-format.md](file-format.md), "The space between paragraphs"). `\sbauto1` and `\saauto1`, for which Word has 14 points as a browser does, are 14 points |
 | `\keep \keepn` (keep) | left out | Keep on Same Page |
-| `\line` (breaks) | a new paragraph | |
+| `\line` (breaks) | a new paragraph | so is the line separator (`\u8232`), which TextEdit writes for it (compared once with `textutil` of macOS 27) |
 | `\page \column`, `\pagebb` (breaks, keep) | a break, with an empty paragraph before it | without the empty paragraph |
 
 ### Styles

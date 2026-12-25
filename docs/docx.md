@@ -71,6 +71,7 @@ Word's fonts and its way of breaking lines are its own, so a line or a page may 
 - All of these files are right by the schemas of the standard. Word is strict about them, where other programs mend in silence.
 - 3,445 files by other programs, of which 2,400 name Word as the program that made them and 90 LibreOffice, are read without a fault, and their text was compared with all the text in the file. Some 20 are of the form that Google Docs gives them; none were by Pages.
 - LibreOffice's pages of 215 of our files were compared with ours, line for line, and what LibreOffice saves of 365 of them was read again.
+- Apple's own programs were tried on 205 of our files with macOS 27. TextEdit's reader (`textutil`) has all of the text, the tables and the formats that paragraphs and letters have themselves, but knows no styles, headers or footnotes, also in files by Word and LibreOffice: so what its style says of a paragraph's font is Times there. RTF keeps its fonts and rulers in it. Quick Look, which shows a file in the Finder, follows the styles, but takes no font from the document's defaults: that is why *Normal* names it too. What TextEdit itself saves as .docx has no tables; they come as paragraphs.
 - Damaged files, 20,000 of them, bring nothing down.
 
 **Not one of our files was opened in Word itself yet.**

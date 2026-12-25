@@ -667,6 +667,8 @@ impl<'a> Reader<'a> {
 
     fn put_in(&mut self, c: char, chars: Chars) {
         match self.state.dest {
+            // As TextEdit writes `\line`.
+            Dest::Text if matches!(c, '\u{2028}' | '\u{2029}') => return self.word("line", None, false),
             Dest::Text => {}
             Dest::Fonts if c == ';' => return self.end_font(),
             Dest::Fonts => return push_some(&mut self.name, c),
@@ -1093,17 +1095,14 @@ impl<'a> Reader<'a> {
         if !self.in_body() {
             return;
         }
-        let is_filler =
-            !self.builder().rows.is_empty() && self.state.chars.size == i32::from(crate::rtf::FILLER);
-        if !self.builder().pieces.is_empty() || self.is_by_page() && !is_filler {
+        if !self.builder().pieces.is_empty() {
             self.end_paragraph();
         }
         self.new_section = true;
     }
 
     /// Whether WriteThen wrote this RTF with sections as Word has them: a page has the headers and footers of the one
-    /// at its top, and the end of a section is that of its last paragraph. Until December 2026 a section began at the
-    /// marker, and its headers stood 15 points from the edge.
+    /// at its top. Until December 2026 a section began at the marker, and its headers stood 15 points from the edge.
     fn is_by_page(&self) -> bool {
         self.ours && !self.literal && self.section.header == 0
     }

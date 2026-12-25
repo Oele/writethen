@@ -251,7 +251,7 @@ fn breaks() {
         [is("a", Break::None), is("b", Break::Page)]
     );
     // A line that ends within a paragraph, as RTF's.
-    assert_eq!(text("<w:p><w:r><w:t>a</w:t><w:br/><w:t>b</w:t></w:r></w:p>"), "a\nb");
+    assert_eq!(text("<w:p><w:r><w:t>a</w:t><w:br/><w:t>b\u{2028}c</w:t></w:r></w:p>"), "a\nb\nc");
 }
 
 #[test]

@@ -72,6 +72,7 @@ fn characters() {
     );
     assert_eq!(text("{\\rtf1 a\\~b\\-c\\_d\\{\\}\\\\\\tab e\\emdash\\bullet}"), "a\u{a0}b\u{ad}c–d{}\\\te—•");
     assert_eq!(text("{\\rtf1 a\\par b\\\rc\\line d\\par}"), "a\nb\nc\nd");
+    assert_eq!(text("{\\rtf1 a\\uc0\\u8232 b\\par}"), "a\nb");
 }
 
 #[test]
@@ -1066,7 +1067,7 @@ fn headers_that_other_programs_show() {
     let length = doc.body.paragraphs[top - 1].text().len();
     doc.body.paragraphs[top - 1].delete(0..length);
     let rtf = to_rtf(&doc, &Even);
-    assert_eq!(rtf[..rtf.find("\\sect\n").unwrap()].matches("\\par\n").count(), top - 1);
+    assert_eq!(rtf[..rtf.find("{\\nonshppict\\par}\\sect\n").unwrap()].matches("\\par\n").count(), top - 1);
     assert!(rtf.contains("\\sect\n\\sectd\\sbknone\\headery0\\footery0\n{\\header\n"), "{rtf}");
     let back = opened(&rtf);
     assert_eq!(

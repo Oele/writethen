@@ -173,6 +173,8 @@ fn headings() {
     }
     assert_eq!(styles.matches("<w:outlineLvl w:val=\"0\"/>").count(), 2);
     assert!(styles.contains("<w:lang w:val=\"nl-NL\"/>"));
+    // Beside the document's defaults, for Quick Look.
+    assert!(between(&styles, "w:styleId=\"Normal\"", "</w:style>").contains("<w:rFonts w:ascii=\"Geneva\""));
     let back = read(&to_docx(&doc, &Even, None), &[], &Even).unwrap().document;
     let names: Vec<_> = back.styles.numbers().map(|n| back.styles.get(n).unwrap().name.clone()).collect();
     assert_eq!(names[7..], ["Kop 1", "Heading 1 2", "Verse long", "title"]);

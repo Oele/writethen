@@ -30,6 +30,10 @@ pub(crate) const COLUMN_MARGIN: Twips = Twips(180);
 /// The text starts this far below the header, which itself starts as far from the paper's edge (P1).
 pub(crate) const BELOW_BAND: i32 = 300;
 
+/// The end of a section is that of its last paragraph. Apple's reader knows no sections and would join the two
+/// paragraphs, but it reads what `\nonshppict` tells Word and LibreOffice to leave out.
+const END_OF_SECTION: &str = "{\\nonshppict\\par}\\sect\n";
+
 /// How large, in half points, the end of the paragraph is that parts a table from the paragraph it stands before, where a
 /// section starts with that one.
 pub(crate) const FILLER: u16 = 2;
@@ -289,8 +293,7 @@ impl<'a> Writer<'a> {
                 }
             }
             self.paragraph(out, p, room_beside_tables(story, i), own, None, notes);
-            // The end of a section is that of its last paragraph.
-            out.push_str(if section_at((i + 1, false)).is_some() { "\\sect\n" } else { "\\par\n" });
+            out.push_str(if section_at((i + 1, false)).is_some() { END_OF_SECTION } else { "\\par\n" });
         }
     }
 

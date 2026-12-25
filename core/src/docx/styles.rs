@@ -495,13 +495,18 @@ impl Styles {
                 write!(out, "<w:pPr>{says}</w:pPr>").unwrap();
             }
         }
-        let own = match self.says(n) {
+        let mut own = match self.says(n) {
             Some((own, _)) => own,
             None => {
                 let base = base.and_then(|base| self.sheet.get(base)).map_or(&self.default, |b| &b.chars);
                 Says::all(&s.chars).beside(&Says::all(base))
             }
         };
+        // Quick Look of macOS and iOS takes no font from the document's defaults.
+        if base.is_none() && !character {
+            own.font.get_or_insert_with(|| s.chars.font.clone());
+            own.size.get_or_insert(s.chars.size);
+        }
         let mut says = String::new();
         own.write(&mut says, None);
         if !says.is_empty() {
