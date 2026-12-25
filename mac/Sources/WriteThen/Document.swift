@@ -66,8 +66,19 @@ final class Document: NSDocument {
     }
 
     override var displayName: String! {
-        get { fileURL == nil ? madeName ?? super.displayName : super.displayName }
-        set { super.displayName = newValue }
+        get { fileURL == nil ? madeName ?? ownName ?? super.displayName : super.displayName }
+        set { (ownName, super.displayName) = (nil, newValue) }
+    }
+
+    /// The name of a new document where AppKit's is that of one that came back: AppKit does not count those.
+    private var ownName: String?
+
+    /// "Untitled 2" if there is an "Untitled" already, or the first number after that which is free.
+    private static func free(_ name: String, beside others: [String]) -> String {
+        guard others.contains(name) else { return name }
+        let words = name.split(separator: " ")
+        let first = words.count > 1 && Int(words[words.count - 1]) != nil ? words.dropLast().joined(separator: " ") : name
+        return (2...).lazy.map { "\(first) \($0)" }.first { !others.contains($0) } ?? name
     }
 
     /// A copy for Word or as RTF did for its file: there is nothing to save, and still it is a letter of somebody's.
@@ -91,6 +102,11 @@ final class Document: NSDocument {
             (madeOf, fileURL, fileType, fileModificationDate) = (source, nil, Self.writeNow, nil)
         }
         let back = autosavedContentsFileURL.map(takeBack)
+        if fileURL == nil, madeName == nil, let name = displayName {
+            let others = NSDocumentController.shared.documents.filter { $0 !== self }.compactMap(\.displayName)
+            let free = Self.free(name, beside: others)
+            if free != name { ownName = free }
+        }
         let window = DocumentWindowController(session: session)
         addWindowController(window)
         window.putWhereItWas()

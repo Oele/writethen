@@ -226,6 +226,15 @@ final class CrashTest {
         }
         expect(right, "what was saved does not come back, the other does: \(main { self.list })")
         endSheets()
+        // The one that came back has a name that AppKit does not count.
+        let names = main { () -> [String?] in
+            NSDocumentController.shared.newDocument(nil)
+            NSDocumentController.shared.newDocument(nil)
+            let new = self.documents.filter { self.text($0).isEmpty && $0.fileURL == nil }
+            defer { new.forEach { $0.close() } }
+            return [self.other?.displayName] + new.map(\.displayName)
+        }
+        expect(names.count == 3 && Set(names).count == 3, "new ones have names of their own: \(names)")
         let window = main { self.other?.windowControllers.first?.window }
         begin { window?.performClose(nil) }
         _ = dontSave()
