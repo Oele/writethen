@@ -176,9 +176,24 @@ impl Test {
 
     /// Clicks on what a script finds in a window's page.
     pub async fn click(&self, window: &Window, what: &str, find: &str) {
+        // Only when it has been drawn and stays where it is: before that a click on it goes to what was there.
         let script = format!(
-            "(() => {{ const e = {find}; if (!e) return null; e.scrollIntoView({{ block: 'nearest' }});
-               const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()"
+            "(async () => {{
+                const place = () => {{
+                    const e = {find};
+                    if (!e) return null;
+                    e.scrollIntoView({{ block: 'nearest' }});
+                    const r = e.getBoundingClientRect();
+                    return [r.x + r.width / 2, r.y + r.height / 2];
+                }};
+                const before = place();
+                await new Promise((drawn) => {{
+                    requestAnimationFrame(() => requestAnimationFrame(drawn));
+                    setTimeout(drawn, 300);
+                }});
+                const now = place();
+                return before && now && String(before) === String(now) ? now : null;
+            }})()"
         );
         let start = Instant::now();
         loop {

@@ -421,11 +421,11 @@ extension SelfTest {
 
     /// Check Spelling begins at once in Modern, and Return is Check until something is typed.
     private func byReturn(_ key: CGKeyCode, in controller: DocumentWindowController) {
-        let (before, step) = (words(in: controller), controller.session.undoItem)
+        let before = words(in: controller)
         controller.act {
             $0.key("alt+a")
             $0.type("quikc quikc")
-            $0.key("Home")
+            $0.key("document-start")
         }
         choose("Edit", "Check Spelling…", in: controller)
         let selected = {
@@ -444,7 +444,7 @@ extension SelfTest {
         press(key, [], in: controller)
         expect(words(in: controller) == ["quikc quick", ""], "and ends a paragraph after typing: \(words(in: controller))")
         Panels.spelling.panel.close()
-        for _ in 0..<9 where controller.session.undoItem != step { controller.undo() }
+        for _ in 0..<9 where words(in: controller) != before { controller.undo() }
         expect(words(in: controller) == before, "all of it is undone: \(words(in: controller))")
     }
 
@@ -517,7 +517,9 @@ extension SelfTest {
         let (padPlus, padMinus, padZero): (CGKeyCode, CGKeyCode, CGKeyCode) = (69, 78, 82)
         /// Opens the pop-up in the title bar: the key that is shown with 100%.
         let keyOf100 = { () -> String in
+            // As AppKit does when it is opened and closed.
             controller.popUps.zoom.menu.map(controller.popUps.menuNeedsUpdate)
+            defer { controller.popUps.zoom.menu.map(controller.popUps.menuDidClose) }
             return controller.popUps.zoom.menu?.items.dropFirst().first { $0.title == "100%" }?.keyEquivalent ?? "no 100%"
         }
 
