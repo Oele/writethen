@@ -432,7 +432,7 @@ public final class Session {
     }
     /// What the Color palette shows, of the text or of the chosen cells.
     public func palette(cells: Bool = false) -> Palette { decoded(wt_palette_json(session, cells)) }
-    public var printed: Printed { read(wt_print_json(session)) }
+    public var printed: Printed { Printed(self) }
     public var styles: Styles { decoded(wt_styles_json(session)) }
 
     public enum PreviewView: Int32 { case one, two, many }

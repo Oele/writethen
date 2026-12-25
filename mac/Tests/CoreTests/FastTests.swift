@@ -71,10 +71,14 @@ final class FastTests: XCTestCase {
     }
 
     private func compare(_ session: Session) throws {
-        for (text, value) in [(wt_view_json(session.session), session.view as Any), (wt_print_json(session.session), session.printed)] {
-            let json = try JSONSerialization.jsonObject(with: Data(try XCTUnwrap(taken(text)).utf8))
-            compare(value, json, "\(type(of: value))")
+        let read = { (text: UnsafeMutablePointer<CChar>?) in
+            try JSONSerialization.jsonObject(with: Data(try XCTUnwrap(taken(text)).utf8))
         }
+        compare(session.view, try read(wt_view_json(session.session)), "View")
+        let (printed, json) = (session.printed, try XCTUnwrap(read(wt_print_json(session.session)) as? [String: Any]))
+        compare(printed.paper, json["paper"], "paper")
+        compare(printed.scale, json["scale"], "scale")
+        compare(Array(printed.pages), json["pages"], "pages")
     }
 
     func testViewsAndPrintedPages() throws {

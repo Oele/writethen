@@ -445,11 +445,11 @@ final class PrintedPages: NSView {
 
     override func draw(_ dirty: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        for (n, page) in printed.pages.enumerated() where rectForPage(n + 1).intersects(dirty) {
+        for n in printed.pages.indices where rectForPage(n + 1).intersects(dirty) {
             context.saveGState()
             context.translateBy(x: 0, y: paper.height * Double(n))
             context.scaleBy(x: printed.scale / 100, y: printed.scale / 100)
-            Drawing(context: context, picture: picture).draw(page)
+            Drawing(context: context, picture: picture).draw(printed.pages[n])
             context.restoreGState()
         }
     }

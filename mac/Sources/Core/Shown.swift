@@ -253,28 +253,6 @@ public struct Format: Decodable {
     public let ruler: Ruler
 }
 
-/// The printed pages (`wt_print_json`), in points of the paper.
-public struct Printed {
-    public struct Box {
-        public let x, y, width, height: Double
-        public let fill: Colour
-        public let rules, dotted: [Rect]
-
-        public var rect: Rect { Rect(x: x, y: y, width: width, height: height) }
-    }
-
-    public struct Page {
-        public let number: Int
-        public let rules: [Rect]
-        public let lines: [Line]
-        public let boxes: [Box]
-    }
-
-    public let paper: [Double]
-    public let scale: Double
-    public let pages: [Page]
-}
-
 /// Where Print Preview's pages lie (`wt_preview_json`), in pixels of the room asked for.
 public struct PreviewPages: Decodable {
     public struct Page: Decodable {

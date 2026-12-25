@@ -311,11 +311,3 @@ extension Printed.Page: Fast {
         try json.close()
     }
 }
-
-extension Printed: Fast {
-    init(from json: inout FastJSON) throws {
-        try json.open()
-        (paper, scale, pages) = (try json.numbers("paper"), try json.number("scale"), try json.all("pages"))
-        try json.close()
-    }
-}

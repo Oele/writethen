@@ -3123,38 +3123,116 @@ fn cell_box_json(b: &print::CellBox) -> String {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_print_json(session: *mut WtSession) -> *mut c_char {
     let Some(WtSession(s, pictures, ..)) = (unsafe { whole(session) }) else { return std::ptr::null_mut() };
-    let doc = s.document();
-    // Date and time fields print the time of printing (P16).
-    let (date, time) = (s.clock.date_text(s.language), s.clock.time_text(s.language));
-    let metrics = printing(s.metrics(), &date, &time);
-    let mut out = format!(
-        r#"{{"paper":[{},{}],"scale":{},"pages":["#,
-        doc.paper.full_width().as_points(),
-        doc.paper.height.as_points(),
-        doc.paper.scale,
-    );
+    let printed = WtPrinted::new(s);
+    let mut out = format!("{},{}", printed.paper_json(), r#""pages":["#);
     // One after the other into the same text: of a book it is tens of megabytes.
-    for (k, page) in print::print(&doc, &metrics).into_iter().enumerate() {
-        let lines: Vec<String> = page
-            .lines
-            .iter()
-            .map(|l| {
-                let pieces = print::pieces(&doc, &page, l, &metrics);
-                line_json(l.top, l.height, l.baseline, &pieces, pictures)
-            })
-            .collect();
+    for k in 0..printed.pages.len() {
+        out += if k == 0 { "" } else { "," };
+        out += &printed.page_json(k, s.metrics(), pictures);
+    }
+    into_c(out + "]}")
+}
+
+/// A document as it goes on paper, as it was when that was asked for: for shells that want the pages of
+/// `wt_print_json` one by one.
+pub struct WtPrinted {
+    doc: Document,
+    pages: Vec<print::PrintedPage>,
+    date: String,
+    time: String,
+}
+
+impl WtPrinted {
+    fn new(s: &Session<ShellMetrics>) -> WtPrinted {
+        let doc = s.document();
+        // Date and time fields print the time of printing (P16).
+        let (date, time) = (s.clock.date_text(s.language), s.clock.time_text(s.language));
+        let pages = print::print(&doc, &printing(s.metrics(), &date, &time));
+        WtPrinted { doc, pages, date, time }
+    }
+
+    /// The beginning of `wt_print_json`, without a bracket at its end.
+    fn paper_json(&self) -> String {
+        let paper = &self.doc.paper;
+        let (width, height) = (paper.full_width().as_points(), paper.height.as_points());
+        format!(r#"{{"paper":[{width},{height}],"scale":{}"#, paper.scale)
+    }
+
+    fn page_json(
+        &self,
+        k: usize,
+        metrics: &dyn writethen_core::layout::Metrics,
+        pictures: &mut Pictures,
+    ) -> String {
+        let (page, metrics) = (&self.pages[k], printing(metrics, &self.date, &self.time));
+        let line = |l| {
+            let pieces = print::pieces(&self.doc, page, l, &metrics);
+            line_json(l.top, l.height, l.baseline, &pieces, pictures)
+        };
+        let lines: Vec<String> = page.lines.iter().map(line).collect();
         let rules: Vec<String> = page.rules.iter().map(rect_json).collect();
         let boxes: Vec<String> = page.boxes.iter().map(cell_box_json).collect();
-        out += if k == 0 { "" } else { "," };
-        out += &format!(
+        format!(
             r#"{{"number":{},"rules":[{}],"lines":[{}],"boxes":[{}]}}"#,
             page.number,
             rules.join(","),
             lines.join(","),
             boxes.join(",")
-        );
+        )
     }
-    into_c(out + "]}")
+}
+
+/// The printed pages, to be asked for one by one; the document may change meanwhile. Free with
+/// `wt_printed_free`.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_printed_new(session: *mut WtSession) -> *mut WtPrinted {
+    unsafe { self::session(session) }
+        .map_or(std::ptr::null_mut(), |s| Box::into_raw(Box::new(WtPrinted::new(s))))
+}
+
+/// `wt_print_json` with how many pages there are instead of them: `{"paper":[width,height],"scale":100,"count":1}`.
+///
+/// # Safety
+/// `printed` must be from `wt_printed_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_printed_json(printed: *const WtPrinted) -> *mut c_char {
+    unsafe { printed.as_ref() }.map_or(std::ptr::null_mut(), |p| {
+        into_c(format!(r#"{},"count":{}}}"#, p.paper_json(), p.pages.len()))
+    })
+}
+
+/// One of `wt_print_json`'s pages, counted from 0; null if there is none.
+///
+/// # Safety
+/// `printed` must be from `wt_printed_new`, and `session` the live session it was made of.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_printed_page_json(
+    printed: *const WtPrinted,
+    session: *mut WtSession,
+    page: u32,
+) -> *mut c_char {
+    let (Some(p), Some(WtSession(s, pictures, ..))) =
+        (unsafe { printed.as_ref() }, unsafe { whole(session) })
+    else {
+        return std::ptr::null_mut();
+    };
+    let page = page as usize;
+    if page >= p.pages.len() {
+        return std::ptr::null_mut();
+    }
+    into_c(p.page_json(page, s.metrics(), pictures))
+}
+
+/// # Safety
+/// `printed` must come from `wt_printed_new` and not be used afterwards.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_printed_free(printed: *mut WtPrinted) {
+    if !printed.is_null() {
+        drop(unsafe { Box::from_raw(printed) });
+    }
 }
 
 fn view_json(
@@ -4009,6 +4087,15 @@ mod tests {
                 ),
                 "{printed}"
             );
+            // The same pages one by one, as they were.
+            let pages = wt_printed_new(s);
+            wt_type(s, c"more".as_ptr());
+            assert_eq!(take(wt_printed_json(pages)), r#"{"paper":[612,792],"scale":100,"count":1}"#);
+            let page = take(wt_printed_page_json(pages, s, 0));
+            assert_eq!(printed, format!(r#"{{"paper":[612,792],"scale":100,"pages":[{page}]}}"#));
+            assert!(wt_printed_page_json(pages, s, 1).is_null());
+            wt_printed_free(pages);
+            wt_undo(s);
             let mut len = 0;
             let bytes = wt_save(s, &mut len);
             assert!(len > 0);

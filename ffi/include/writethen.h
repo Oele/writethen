@@ -272,6 +272,15 @@ void wt_set_paragraph_space(WtSession *session, double above, double below, int3
    rules black, the dotted ones black for a point, white for a point and so on, from their
    start. */
 char *wt_print_json(WtSession *session);
+/* The same pages one by one, for a book, whose pages are tens of megabytes together. wt_printed_new lays them
+   out, and they stay as the document was then. wt_printed_json is wt_print_json with "count" instead of
+   "pages", and wt_printed_page_json one of those, from 0; NULL if there is no such page. It takes the session
+   that the pages are of. */
+typedef struct WtPrinted WtPrinted;
+WtPrinted *wt_printed_new(WtSession *session);
+char *wt_printed_json(const WtPrinted *printed);
+char *wt_printed_page_json(const WtPrinted *printed, WtSession *session, uint32_t page);
+void wt_printed_free(WtPrinted *printed);
 /* Print Preview, for a room of `width` by `height` pixels and `count` printed pages: view 0 (one
    page), 1 (two) or 2 (many), or spreads with `facing`; first the row that `page` (from 0) is on,
    moved on by `turn` rows, as far as there are rows:
