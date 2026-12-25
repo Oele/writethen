@@ -5386,6 +5386,9 @@ impl<M: Metrics> Session<M> {
             at.offset = letter.start;
             paragraph.delete(letter);
         }
+        if self.habits == Habits::Today && !self.straight_quotes && joined.is_none() {
+            self.mend_apostrophe(at, c);
+        }
         let c = joined.unwrap_or(if self.straight_quotes { c } else { smart_quote(before, c) });
         at = match graphic {
             Some(g) => self.story.insert_graphic(at, g, &format),
@@ -5396,6 +5399,23 @@ impl<M: Metrics> Session<M> {
         if c == '\r' {
             self.next_paragraph_style(at.paragraph);
         }
+    }
+
+    /// The mark before a letter that stands alone is an apostrophe: ’s morgens, ’t is, hij heeft ’m. That shows when
+    /// `next` comes behind the letter, which is no letter then and no mark that closes.
+    fn mend_apostrophe(&mut self, at: Position, next: char) {
+        let paragraph = &mut self.story.paragraphs[at.paragraph];
+        let text = &paragraph.text()[..at.offset];
+        let alone = ["‘k", "‘m", "‘n", "‘r", "‘s", "‘t"].iter().any(|word| text.ends_with(word));
+        if !alone || next.is_alphanumeric() || matches!(next, '\'' | '"') {
+            return;
+        }
+        let end = at.offset - 1;
+        let mark = end - '‘'.len_utf8()..end;
+        let format = paragraph.format_after(mark.start).clone();
+        // Both marks have as many bytes: nothing behind them moves.
+        paragraph.delete(mark.clone());
+        self.story.insert(Position::new(at.paragraph, mark.start), "’", &format);
     }
 
     /// File ▸ Insert Document/Graphic… with a picture: it takes the selection's place, and its
@@ -8090,6 +8110,35 @@ mod tests {
         let mut s = Session::new(ScreenMetrics::default());
         s.type_text("\"'a' 'b'\" '\"c\" \"d\"' <\"e\"> \"\"");
         assert_eq!(s.story.paragraphs[0].text(), "“‘a’ ‘b’” ‘“c” “d”’ <“e”> “”");
+    }
+
+    /// In today's habits a letter that stands alone has an apostrophe, whichever way its mark curled at first.
+    #[test]
+    fn apostrophes() {
+        let typed = "'s morgens at 't kind 'n ei, zag 'm (of 'r?) in 's-Hertogenbosch: ''t is goed.' 'stil' 'n' 'k\r'90";
+        let text = |habits| {
+            let mut s = Session::new(ScreenMetrics::default());
+            s.set_habits(habits);
+            typed.chars().for_each(|c| s.type_text(&c.to_string()));
+            s.document().body.text()
+        };
+        assert_eq!(
+            text(Habits::Today),
+            "’s morgens at ’t kind ’n ei, zag ’m (of ’r?) in ’s-Hertogenbosch: ‘’t is goed.’ ‘stil’ ‘n’ ’k\r‘90"
+        );
+        assert!(text(Habits::WriteNow).starts_with("‘s morgens at ‘t kind"));
+        // Bold as it was, and with straight marks nothing is mended.
+        let mut s = Session::new(ScreenMetrics::default());
+        s.set_habits(Habits::Today);
+        s.key("alt+b").unwrap();
+        s.type_text("'s");
+        s.key("alt+b").unwrap();
+        s.type_text(" ");
+        let paragraph = &s.story.paragraphs[0];
+        assert_eq!((paragraph.text(), paragraph.format_after(0).bold), ("’s ", true));
+        s.straight_quotes = true;
+        s.type_text("'s ");
+        assert_eq!(s.story.paragraphs[0].text(), "’s 's ");
     }
 
     /// Replays E1's logs and compares text, rulers' alignment and character formats with the

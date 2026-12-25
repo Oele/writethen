@@ -88,6 +88,7 @@ WriteThen copies what WriteNow 4.0.2 does, also where that is unusual. The cases
 | WriteNow | Today |
 |---|---|
 | Undo takes back the last step, and then becomes Redo, which does it again ([editing.md](../spec/editing.md)). | Undo takes back one step after the other, at least the last thousand unless they changed very much (see below), and Redo does them again, the last one undone first. A new change ends what could be redone. |
+| A mark ' typed after a space opens, whatever comes behind it: ‘s morgens, ‘t is ([keyboard.md](../spec/keyboard.md), K9). | Before a k, m, n, r, s or t that stands alone it becomes an apostrophe as soon as the next character shows that: ’s morgens, ’t is. |
 | All typing and deleting between two moves of the insertion point is one step. | A step is about a word with the spaces after it, or, when deleting backwards, before it. Return is one of its own. So are deleting after typing and typing after deleting. A text without spaces is parted after 20 characters. |
 | A soft hyphen, a page number and a break become part of what is typed around them. Several alignments by key are one step, and so is all that is done with the ruler while it is active. | Each command is a step. What a held spacing button does is one. |
 | Copy is a step. Undo after Copy or Cut brings back what was on the clipboard. | Copy is none, and what was copied or cut last stays on the clipboard. |
