@@ -323,10 +323,9 @@ final class SelfTest {
         expect(words(controller.shown).first?.hasPrefix("Dear friend") == true, "replaced: \(words(controller.shown)[0])")
         picture(Panels.find.panel.contentView, "5-find")
         expect(controller.shown.alert != nil, "says how many: \(controller.shown.alert ?? "")")
-        if let window = controller.window, let sheet = window.attachedSheet {
+        if let sheet = sheet(on: controller.window) {
             picture(sheet.contentView, "5-alert")
-            window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
-            wait()
+            end(sheet, .alertFirstButtonReturn)
         }
         expect(controller.shown.alert == nil, "the alert has been answered")
         pasteSigns()
@@ -353,8 +352,9 @@ final class SelfTest {
         controller.act { $0.key("Return") }
         expect(!Panels.style.isOpen, "the style is defined")
         expect(controller.session.styles.paragraph.contains { $0.name == "Quotation" }, "and in the list")
-        wait()
         let bar = controller.styleBar
+        wait { !bar.isHidden }
+        wait()
         expect(!bar.isHidden && bar.titles == ["Quotation", "No Character Style"], "and at the bottom of the window: \(bar.titles)")
         picture(controller, "6-style-bar")
         choose("Custom", "Edit/Delete Style…", in: controller)
@@ -392,14 +392,12 @@ final class SelfTest {
         ]
         for (n, (menu, title)) in sheets.enumerated() {
             choose(menu, title, in: controller)
-            wait()
-            guard let window = controller.window, let sheet = window.attachedSheet else {
+            guard let sheet = sheet(on: controller.window) else {
                 expect(false, "\(title) opens a sheet")
                 continue
             }
             picture(sheet.contentView, "\(name)\(n + 1)")
-            window.endSheet(sheet, returnCode: NSApplication.ModalResponse(0))
-            wait()
+            end(sheet, NSApplication.ModalResponse(0))
         }
     }
 
@@ -438,12 +436,10 @@ final class SelfTest {
         choose("View", "Document View", in: controller)
         sheets(controller, "classic-2-sheet")
         choose("File", "Save As Default Document…", in: controller)
-        wait()
-        if let window = controller.window, let sheet = window.attachedSheet {
+        if let sheet = sheet(on: controller.window) {
             picture(sheet.contentView, "classic-2-question")
             shot(sheet, "classic-shot-question")
-            window.endSheet(sheet, returnCode: NSApplication.ModalResponse(1))
-            wait()
+            end(sheet, NSApplication.ModalResponse(1))
         } else {
             expect(false, "a question in Classic")
         }
@@ -811,8 +807,7 @@ final class SelfTest {
         expect(document.session.saidOfCopy == said, "it says so: \(document.session.saidOfCopy ?? "")")
         if let sheet = window.attachedSheet {
             picture(sheet.contentView, "3-macwrite-lost")
-            window.endSheet(sheet, returnCode: .alertFirstButtonReturn)
-            wait()
+            end(sheet, .alertFirstButtonReturn)
         }
         expect(window.attachedSheet == nil, "once")
         expect(try Data(contentsOf: copy).range(of: Data("? ? ".utf8)) != nil, "the question marks are there")
@@ -1036,9 +1031,10 @@ final class SelfTest {
         let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
         guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
         type("\t\tSoup", in: controller)
-        send(.keyDown, "", .tab, in: controller)
-        wait()
-        type(".", in: controller)
+        // At their own times, however fast the computer is.
+        send(.keyDown, "", .tab, at: 1000, in: controller)
+        send(.keyDown, ".", nil, at: 1000.25, in: controller)
+        send(.keyUp, ".", nil, at: 1000.3, in: controller)
         send(.keyUp, "", .tab, in: controller)
         type("2.", in: controller)
         let pieces = controller.shown.lines[0].pieces
@@ -1046,8 +1042,9 @@ final class SelfTest {
         let dots = pieces.dropFirst().dropLast()
         expect(!dots.isEmpty && dots.allSatisfy { $0.text == "." }, "with a leader: \(dots.map(\.x))")
         type("\r", in: controller)
-        send(.keyDown, "", .tab, in: controller)
-        type("H", in: controller)
+        send(.keyDown, "", .tab, at: 2000, in: controller)
+        send(.keyDown, "H", nil, at: 2000.15, in: controller)
+        send(.keyUp, "H", nil, at: 2000.2, in: controller)
         send(.keyUp, "", .tab, in: controller)
         expect(controller.shown.lines[1].pieces.map(\.text) == ["H"], "typed fast, a letter is no leader")
         picture(controller, "4-leader")
@@ -1407,8 +1404,7 @@ final class SelfTest {
         Panels.merge.panel.close()
 
         choose("File", "Merge…", in: controller)
-        wait()
-        guard let window = controller.window, let sheet = window.attachedSheet else { return expect(false, "Merge… opens a sheet") }
+        guard let sheet = sheet(on: controller.window) else { return expect(false, "Merge… opens a sheet") }
         picture(sheet.contentView, "9-merge")
         let range = MergeRange()
         range.fill(from: 2, to: 3)
@@ -1416,8 +1412,8 @@ final class SelfTest {
         asked = []
         let before = documents.documents
         // New Document.
-        window.endSheet(sheet, returnCode: NSApplication.ModalResponse(1))
-        wait()
+        end(sheet, NSApplication.ModalResponse(1))
+        wait { documents.documents.contains { !before.contains($0) } }
         expect(asked == ["message", "message", "message"], "a question for each letter: \(asked)")
         let letters = documents.documents.first { !before.contains($0) } as? Document
         guard let merged = letters?.windowControllers.first as? DocumentWindowController else {
@@ -1429,9 +1425,10 @@ final class SelfTest {
         // To its end and through the preview: pages are out of sight there, above and below.
         merged.comeToFront()
         merged.act { $0.key("End") }
-        wait()
+        wait { merged.shown.scroll > merged.shown.pages[1].y }
         expect(merged.shown.scroll > merged.shown.pages[1].y, "at the last page: \(merged.shown.scroll)")
         choose("File", "Print Preview", in: merged)
+        wait { Preview.sheets != nil }
         wait()
         guard let sheets = Preview.sheets else { return expect(false, "Print Preview of three pages") }
         for view in [Session.PreviewView.many, .one] {
@@ -1486,6 +1483,21 @@ final class SelfTest {
     func wait(until done: () -> Bool) {
         let limit = Date(timeIntervalSinceNow: 10)
         while !done(), Date() < limit { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
+    }
+
+    /// The sheet of a window, once it is there and has come down.
+    func sheet(on window: NSWindow?) -> NSWindow? {
+        wait { window?.attachedSheet != nil }
+        wait()
+        return window?.attachedSheet
+    }
+
+    /// Answers a sheet, and waits until it is gone and what was asked for is done.
+    func end(_ sheet: NSWindow, _ answer: NSApplication.ModalResponse) {
+        let window = sheet.sheetParent
+        window?.endSheet(sheet, returnCode: answer)
+        wait { window?.attachedSheet !== sheet }
+        wait()
     }
 
     /// Every menu, as text: what is in it and what is off.
@@ -1698,7 +1710,7 @@ final class SelfTest {
         let again = try Document(contentsOf: file, ofType: Document.writeNow)
         guard let other = shown(again) else { return expect(false, "a window") }
         defer { again.close() }
-        wait()
+        wait { abs(other.top - 700) < 1 }
         expect(abs(window.top - 700) < 1 && abs(other.top - window.top) < 1, "it opens where it was: \(other.top)")
         type("!", in: other)
         expect(words(other.shown).last == "Line 150!", "and typing goes on there: \(words(other.shown).last ?? "")")
@@ -1709,7 +1721,7 @@ final class SelfTest {
         let older = try Document(contentsOf: old, ofType: Document.writeNow)
         guard let third = shown(older) else { return expect(false, "a window") }
         defer { older.close() }
-        wait()
+        wait { abs(third.top - 700) < 1 }
         expect(abs(third.top - 700) < 1, "one of WriteNow 2.2 too: \(third.top)")
         onlyTheWindow(window)
     }
@@ -1744,18 +1756,18 @@ final class SelfTest {
     /// need not be among them.
     private func onlyTheWindow(_ window: DocumentWindowController) {
         window.scroll(to: 0)
-        wait()
+        wait { words(window.shown).first == "Line 1" }
         let first = words(window.shown)
         expect(first.first == "Line 1" && !first.contains("Line 150"), "the first pages' lines: \(first.count)")
         window.scroll(to: .infinity)
-        wait()
+        wait { words(window.shown).last == "Line 150" }
         let last = words(window.shown)
         expect(last.last == "Line 150" && !last.contains("Line 1"), "scrolled, the last ones': \(last.count)")
         guard let line = window.shown.lines.last, let piece = line.pieces.first else { return }
         // In the middle of the number: with the font's own widths that begins some 30 points from the line's.
         click(x: piece.x + 40, y: line.top + 8, count: 2, in: window)
         window.scroll(to: 0)
-        wait()
+        wait { window.shown.highlight.isEmpty }
         expect(window.hasSelection && window.shown.highlight.isEmpty, "selected outside the window")
         window.copy(with: "alt+c")
         let copied = NSPasteboard.general.string(forType: .string)
@@ -1770,7 +1782,7 @@ final class SelfTest {
         expect(page.accessibilityRole() == .textArea && page.accessibilitySelectedText() == "150", "the selection is read")
         expect(text().hasSuffix("Line 150") && !text().contains("Line 1\n"), "the page with it is read: \(text().prefix(20))")
         window.scroll(to: 0)
-        wait()
+        wait { words(window.shown).first == "Line 1" }
         // ⌘↑ would go back to the page with the selection first.
         if let line = window.shown.lines.first, let piece = line.pieces.first {
             click(x: piece.x + 1, y: line.top + 8, count: 1, in: window)
@@ -1780,7 +1792,7 @@ final class SelfTest {
         let second = page.accessibilityRange(forLine: 1)
         expect(page.accessibilityString(for: second) == "Line 2\n" && page.accessibilityLine(for: 7) == 1, "its second line")
         page.setAccessibilitySelectedTextRange(NSRange(location: 7, length: 4))
-        wait()
+        wait { page.accessibilitySelectedText() == "Line" }
         expect(page.accessibilitySelectedText() == "Line" && window.hasSelection, "selected by a reader")
         guard let place = window.shown.highlight.first, let screen = page.window else { return }
         let onScreen = screen.convertToScreen(page.convert(page.inView(place), to: nil))
@@ -1854,12 +1866,10 @@ final class SelfTest {
         }
         func answer(_ code: NSApplication.ModalResponse) {
             choose("File", "Save As Default Document…", in: controller)
-            wait()
-            guard let window = controller.window, let sheet = window.attachedSheet else {
+            guard let sheet = sheet(on: controller.window) else {
                 return expect(false, "Save As Default Document asks")
             }
-            window.endSheet(sheet, returnCode: code)
-            wait()
+            end(sheet, code)
         }
         toStart(controller)
         let text = words(controller.shown)
@@ -1940,7 +1950,7 @@ final class SelfTest {
         type("Given up. ", in: controller)
         wait { document.autosavedContentsFileURL != nil }
         document.close()
-        wait()
+        wait { !files.fileExists(atPath: copy.url.path) }
         let there = try files.contentsOfDirectory(atPath: Recovery.folder.path)
         expect(document.copy == nil && !there.contains(copy.url.lastPathComponent), "nor of what was given up")
 
@@ -2320,11 +2330,12 @@ final class SelfTest {
     }
 
     private func send(
-        _ kind: NSEvent.EventType, _ name: String, _ key: NSEvent.SpecialKey?, in controller: DocumentWindowController
+        _ kind: NSEvent.EventType, _ name: String, _ key: NSEvent.SpecialKey?,
+        at time: TimeInterval = ProcessInfo.processInfo.systemUptime, in controller: DocumentWindowController
     ) {
         let typed = key.map { String($0.unicodeScalar) } ?? name
         let event = NSEvent.keyEvent(
-            with: kind, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            with: kind, location: .zero, modifierFlags: [], timestamp: time,
             windowNumber: controller.window?.windowNumber ?? 0, context: nil, characters: typed,
             charactersIgnoringModifiers: typed, isARepeat: false, keyCode: 0)
         guard let event else { return }

@@ -164,8 +164,8 @@ final class CrashTest {
         let asked = main { self.asked }
         expect(asked.count == 1 && asked[0].contains("Modern or Classic?"), "then one question, for a look: \(asked)")
         _ = click(["OK"])
-        sleep(1)
-        expect(main { self.asked.isEmpty && Kept.lookIsChosen && !Kept.classic }, "Modern was chosen, and that is kept")
+        let chosen = wait { self.asked.isEmpty && Kept.lookIsChosen && !Kept.classic }
+        expect(chosen, "Modern was chosen, and that is kept")
         main { self.documents.forEach { $0.close() } }
     }
 
@@ -210,6 +210,7 @@ final class CrashTest {
         expect(main { self.filed?.isDocumentEdited == false && self.asked.isEmpty }, "Save asks nothing: \(main { self.asked })")
         let now = main { (try? Data(contentsOf: self.file)).flatMap { Session(document: $0, measurer: Fonts.shared) }?.text(lineBreaks: false) }
         expect(now?.hasPrefix(Self.changed + Self.saved) == true, "it is in its file: \(now ?? "")")
+        wait { self.copies.count == 2 }
         expect(copies.count == 2 && copies.contains { $0.hasSuffix(".wn") }, "the other one still has its copy: \(copies)")
     }
 
@@ -230,6 +231,7 @@ final class CrashTest {
         _ = dontSave()
         wait { self.other == nil }
         expect(main { self.other == nil }, "closed: \(main { self.list })")
+        wait { self.copies.isEmpty }
         expect(copies.isEmpty, "no copies: \(copies)")
         main { self.documents.forEach { $0.close() } }
         let dock = event("rapp")
@@ -263,6 +265,7 @@ final class CrashTest {
         written = save("own", as: "WriteThen (.wn, opens in WriteNow 4 too)")
         wait { self.documents.count == 1 }
         expect(main { self.documents.map(self.text) == [two] }, "saved in its own format it closes: \(main { self.list })")
+        wait { self.copies.count == 2 }
         expect(written == one && copies.count == 2, "and is in its file, without a copy for after a crash: \(written ?? "none"), \(copies)")
         main { self.giveUp() }
         begin { NSApp.terminate(nil) }
@@ -581,8 +584,11 @@ final class CrashTest {
         wait(3) { window.window?.isKeyWindow == true }
         let before = shown(near: window)
         if byScript { press("hold e") } else { key(14, held: true, in: window) }
-        usleep(300_000)
-        let list = shown(near: window).filter { before[$0.key] == nil }.values.sorted()
+        var list: [String] = []
+        for _ in 0..<7 where list.isEmpty {
+            usleep(300_000)
+            list = shown(near: window).filter { before[$0.key] == nil }.values.sorted()
+        }
         let held = main(text)
         look(name + (byScript ? "" : " from here"))
         switch (byScript, arrows) {
@@ -591,7 +597,8 @@ final class CrashTest {
         case (false, false): key(19, in: window)
         case (false, true): for code: CGKeyCode in [124, 124, 36] { key(code, in: window) }
         }
-        wait(2) { text() != held }
+        wait(2) { self.isAccented(text()) }
+        // Nothing more comes after it.
         usleep(300_000)
         let after = main(text)
         print("      accents: \(name), keys from \(byScript ? "the script" : "here"): “\(held)”, \(list), “\(after)”")

@@ -165,8 +165,7 @@ extension SelfTest {
     private func palettes(_ controller: DocumentWindowController, _ look: String) {
         guard let window = controller.window else { return }
         choose("Style", "Color…", in: controller)
-        wait()
-        if let sheet = window.attachedSheet, let swatches = sheet.firstResponder as? Swatches {
+        if let sheet = sheet(on: window), let swatches = sheet.firstResponder as? Swatches {
             let first = swatches.told.name
             key("Right", .rightArrow, in: sheet)
             key("Down", .downArrow, in: sheet)
@@ -181,9 +180,7 @@ extension SelfTest {
             expect(false, "\(look): the colours have the keyboard: \(String(describing: window.attachedSheet?.firstResponder))")
         }
         insertTable(controller)
-        wait()
-        let formats = window.attachedSheet?.contentView.flatMap { find(TableFormats.self, in: $0) }
-        if let sheet = window.attachedSheet, let formats {
+        if let sheet = sheet(on: window), let formats = sheet.contentView.flatMap({ find(TableFormats.self, in: $0) }) {
             expect(formats.canBecomeKeyView && sheet.makeFirstResponder(formats), "\(look): the formats take the keyboard")
             key("Right", .rightArrow, in: sheet)
             key("Down", .downArrow, in: sheet)
@@ -476,8 +473,10 @@ extension SelfTest {
                 ("Style", "Color…"), ("Format", "Insert Table…"), ("Format", "Insert Date/Time…"), ("File", "Page Setup…"),
             ] {
                 if item == "Insert Table…" { insertTable(controller) } else { choose(menu, item, in: controller) }
-                wait()
-                guard let window = controller.window, let sheet = window.attachedSheet else { continue }
+                guard let window = controller.window, let sheet = sheet(on: window) else {
+                    expect(false, "\(item) opens a sheet, \(title)")
+                    continue
+                }
                 standsOut(sheet, "\(item) \(title)")
                 picture(sheet.contentView, "\(title)-\(item.filter(\.isLetter))")
                 window.endSheet(sheet, returnCode: NSApplication.ModalResponse(0))

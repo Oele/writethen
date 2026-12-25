@@ -88,8 +88,7 @@ extension SelfTest {
         sheet(controller, "\(look)-dutch-2-sheet-borders")
         if let window = controller.window {
             LookChoice.ask(on: window)
-            wait()
-            let cards = window.attachedSheet?.contentView.flatMap { find(LookCards.self, in: $0) }
+            let cards = sheet(on: window)?.contentView.flatMap { find(LookCards.self, in: $0) }
             let sizes = cards?.pictures.map { $0.image?.representations.first.map { [$0.pixelsWide, $0.pixelsHigh] } ?? [] }
             expect(sizes == [[672, 504], [672, 504]], "\(look): the Dutch pictures of both looks: \(sizes ?? [])")
         }
@@ -114,11 +113,9 @@ extension SelfTest {
     }
 
     private func sheet(_ controller: DocumentWindowController, _ name: String) {
-        wait()
-        guard let window = controller.window, let sheet = window.attachedSheet else { return expect(false, "\(name) is a sheet") }
+        guard let sheet = sheet(on: controller.window) else { return expect(false, "\(name) is a sheet") }
         picture(sheet.contentView, name)
-        window.endSheet(sheet, returnCode: NSApplication.ModalResponse(-1))
-        wait()
+        end(sheet, NSApplication.ModalResponse(-1))
     }
 
     private func panels(_ controller: DocumentWindowController, _ look: String) {

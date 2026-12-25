@@ -77,9 +77,7 @@ extension SelfTest {
         let was = Look.isClassic
         func ask() -> (NSWindow, LookCards)? {
             LookChoice.ask(on: window)
-            wait { window.attachedSheet != nil }
-            wait()
-            guard let sheet = window.attachedSheet, let cards = find(LookCards.self, in: sheet.contentView!) else {
+            guard let sheet = sheet(on: window), let cards = find(LookCards.self, in: sheet.contentView!) else {
                 expect(false, "\(look): the window with both looks")
                 return nil
             }

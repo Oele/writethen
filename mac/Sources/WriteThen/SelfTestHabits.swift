@@ -266,8 +266,7 @@ extension SelfTest {
         choose("Add Rows", x: x, line: cell)
         expect(controller.shown.lines.count == cells + 2, "a row more: \(controller.shown.lines.count) lines, \(cells) before")
         choose("Borders…", x: x, line: cell)
-        wait()
-        guard let sheet = window.attachedSheet else { return expect(false, "Borders… opens its dialog") }
+        guard let sheet = sheet(on: window) else { return expect(false, "Borders… opens its dialog") }
         picture(sheet.contentView, "6-borders")
         let chosen = popUps(in: sheet.contentView).map { $0.titleOfSelectedItem ?? "" }
         expect(chosen == ["Line", "Line", "Line", "Line", "Line"], "all round and for each edge what it is: \(chosen)")
@@ -278,8 +277,7 @@ extension SelfTest {
         let now = popUps(in: sheet.contentView).map { $0.titleOfSelectedItem ?? "" }
         expect(now == ["Dotted", "Dotted", "Dotted", "Dotted", "Dotted"], "all round goes to each: \(now)")
         expect(page.menu(for: mouse(.rightMouseDown, x, cell, [])) == nil, "no menu under a dialog")
-        window.endSheet(sheet, returnCode: NSApplication.ModalResponse(0))
-        wait()
+        end(sheet, NSApplication.ModalResponse(0))
 
         // On a header of the pages nothing moves; it can be opened.
         controller.act {

@@ -36,19 +36,20 @@ extension SelfTest {
         let place = window.frame
         window.addTabbedWindow(other, ordered: .above)
         second.comeToFront()
-        wait()
+        wait { window.tabGroup?.windows.count == 2 && other.frame == window.frame }
         expect(window.tabGroup?.windows.count == 2 && other.frame == window.frame, "two tabs in one place: \(other.frame), \(window.frame)")
         let ruler = second.ruler.convert(second.ruler.bounds, to: nil)
         expect(ruler.maxY <= other.contentLayoutRect.maxY + 0.5, "the ruler is below the tabs: \(ruler.maxY), \(other.contentLayoutRect.maxY)")
         shot(other, "windows-tabs")
         type("!", in: second)
         other.selectNextTab(nil)
-        wait()
+        wait { window.tabGroup?.selectedWindow === window && DocumentWindowController.front === first }
         expect(window.tabGroup?.selectedWindow === window && DocumentWindowController.front === first, "the next tab is the front document")
         type("?", in: first)
         let texts = [first, second].map(\.session.reading.text)
         expect(texts == ["First?", "Second!"], "what is typed goes where it shows: \(texts)")
         other.moveTabToNewWindow(nil)
+        wait { (other.tabGroup?.windows.count ?? 1) == 1 }
         wait()
         expect((other.tabGroup?.windows.count ?? 1) == 1, "and a window of its own again")
         window.setFrame(place, display: true)
@@ -69,7 +70,7 @@ extension SelfTest {
         guard window.styleMask.contains(.fullScreen) else { return print("      no full screen here") }
         print("      a panel that was open is there: \(Panels.find.panel.isOnActiveSpace)")
         Panels.find.open()
-        wait()
+        wait { window.isOnActiveSpace && Panels.find.panel.isOnActiveSpace }
         expect(window.isOnActiveSpace && Panels.find.panel.isOnActiveSpace, "a panel comes over a document in full screen")
         type("!", in: controller)
         expect(controller.session.reading.text == "First?!", "typed there: \(controller.session.reading.text)")
@@ -78,6 +79,7 @@ extension SelfTest {
         window.toggleFullScreen(nil)
         wait { !window.styleMask.contains(.fullScreen) }
         for _ in 0..<4 { wait() }
+        wait { window.frame == place }
         expect(window.frame == place, "and back where it was: \(window.frame), \(place)")
     }
 }
