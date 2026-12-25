@@ -77,7 +77,7 @@ fn move_to(
             gone(due);
             continue;
         }
-        put(doc, top, &marker_of(footer).to_string(), own);
+        put(doc, top, &marker_of(footer).to_string(), own, metrics);
         due.push(((footer, n), Some(target)));
     }
     due.reverse();
@@ -94,7 +94,7 @@ pub(crate) fn from_second_page(doc: &mut Document, bands: Vec<Band>, metrics: &d
         list.push((story, pages));
         markers.push(marker_of(footer));
     }
-    put(doc, top, &markers, attached);
+    put(doc, top, &markers, attached, metrics);
     true
 }
 
@@ -103,8 +103,9 @@ pub(crate) fn second_page(doc: &Document, metrics: &dyn Metrics) -> Option<Top> 
     starts(doc, metrics).tops.into_iter().skip(1).flatten().next()
 }
 
-/// Puts markers at the top of a page, and the headers and footers that they bring in.
-fn put(doc: &mut Document, top: Top, markers: &str, bands: Attached) {
+/// Puts markers at the top of a page, and the headers and footers that they bring in. In a cell they may take a
+/// word to the next line.
+fn put(doc: &mut Document, top: Top, markers: &str, bands: Attached, metrics: &dyn Metrics) {
     let cell = (!top.after_table).then_some((0, 0));
     let p = paragraph_at(doc, top.paragraph, cell);
     // Only after a space can a line end before a marker, and not if a tab follows: elsewhere it would stay on the
@@ -117,6 +118,11 @@ fn put(doc: &mut Document, top: Top, markers: &str, bands: Attached) {
     let format = CharFormat { vertical: VerticalPosition::Normal, ..p.format_after(at).clone() };
     let own = p.marks_to(at);
     p.insert(at, markers, &format);
+    if cell.is_some()
+        && let Some(table) = doc.body.paragraphs[top.paragraph].table_before.as_deref_mut()
+    {
+        crate::table::refit(table, metrics, &[]);
+    }
     let before = doc.body.marks_before(top.paragraph, cell.map(|_| 0));
     doc.attach(before + own, bands);
 }

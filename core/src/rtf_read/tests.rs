@@ -429,6 +429,22 @@ fn tables() {
     assert_eq!(lines(&doc.headers[1]).trim(), "a\nb");
 }
 
+/// A marker that comes at the start of a page may take a cell's last word to the next line.
+#[test]
+fn a_marker_in_the_first_cell_of_a_page() {
+    for width in (200..1200).step_by(20) {
+        let doc = opened(&format!(
+            "{{\\rtf1\\titlepg{{\\header H}}{{\\headerf T}}a\\page
+            \\trowd\\cellx{width}\\cellx4000\\pard\\intbl a bc def\\cell g\\cell\\row\\pard h}}"
+        ));
+        let table = doc.body.paragraphs.iter().find_map(|p| p.table_before.as_deref()).expect("the table");
+        assert!(table.cells[0].story.text().contains(special::HEADER), "{width}");
+        let mut again = table.clone();
+        crate::table::refit(&mut again, &Even, &[]);
+        assert_eq!(table.rect, again.rect, "{width}");
+    }
+}
+
 /// Where a table stands: its left edge in points from the paper's, and its ruler's alignment.
 #[test]
 fn places_of_tables() {
