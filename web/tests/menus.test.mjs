@@ -83,6 +83,7 @@ pageTest("on a narrow window the document's name gives way before the menus take
 pageTest("in a program the View menu ends with the documents' windows", async (tab) => {
   const { page } = tab;
   const asked = await asProgram(tab);
+  assert.equal(await tab.page.locator("#menus .name").count(), 0, "the window's own title has the document's name");
   const times = (what) => asked.filter((one) => one === what).length;
   /** What the program is asked for when `action` is done. */
   const told = async (action) => {

@@ -368,7 +368,8 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
   const [nameOf, edited] = [element("span"), element("span")];
   const about = element("div", { className: "name", ariaHidden: "true" }, nameOf, edited);
   const pops = element("div", { id: "pop-ups", role: "none" });
-  bar.append(about, pops);
+  // A program has it in the title of its window, just above.
+  bar.append(...(host ? [] : [about]), pops);
   const shows = POP_UPS.map(([name, now, items]) => {
     const title = add(pops, name, items);
     return () => {
