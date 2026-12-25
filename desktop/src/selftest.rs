@@ -1105,6 +1105,11 @@ impl Test {
             self.press(&["ctrl+w"]).await;
         }
         self.windows(1).await;
+        let place = Place::of_size((SIZE.0, 9000), false, system.room());
+        window.go(place);
+        self.becomes("as high as there is room for", place.size, async || window.place().size).await;
+        let (all, room) = (window.outline().height, f64::from(system.room().unwrap_or_default().1));
+        self.expect(all <= room, &format!("with its title: {all} of {room}"));
         window.go(Place::of_size(SIZE, false, system.room()));
         self.front(window).await;
     }

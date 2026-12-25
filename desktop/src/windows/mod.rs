@@ -64,6 +64,8 @@ pub use turns::{aside, pause, spawn, within};
 
 /// Whether the page is to tell a screen reader itself what its view does not. WebView2 leaves nothing out.
 pub const MUTE: bool = false;
+/// What a window's title adds to its size: here that is all of it.
+pub const TITLE: i32 = 0;
 
 /// The country or region of the system's settings, by two letters; a number stands for more than one.
 pub fn region() -> String {

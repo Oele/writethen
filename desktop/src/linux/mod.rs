@@ -47,6 +47,8 @@ const ID: &str = "org.writethen.WriteThen";
 /// WebKitGTK tells a screen reader nothing of what changes in an element with role=status or aria-live, nor what
 /// has the keyboard when the window gets it back. The page does that itself (web/page/reader.js).
 pub const MUTE: bool = true;
+/// So high is what the desktop puts above a window at most, with its title: a size here is that of the rest.
+pub const TITLE: i32 = 40;
 /// An option of WebKitGTK's JavaScript engine.
 const ENGINE: (&str, &str) = ("JSC_useConcurrentJIT", "0");
 

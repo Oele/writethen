@@ -46,7 +46,7 @@ const TITLE: (f64, f64) = (100., 28.);
 impl Place {
     /// So large, where the system wants it, on a screen with this room.
     pub fn of_size(size: (i32, i32), maximized: bool, room: Option<(i32, i32)>) -> Self {
-        let (across, down) = room.unwrap_or(size);
+        let (across, down) = room.map_or(size, |(across, down)| (across, down - system::TITLE));
         let size = (size.0.clamp(400, across.max(400)), size.1.clamp(300, down.max(300)));
         Self { at: None, size, maximized }
     }
@@ -61,14 +61,14 @@ impl Place {
         let Some(screen) = nearest(screens, |scale| title(self.size.0, scale)) else { return self };
         let (room, scale) = (screen.room, screen.scale);
         let largest = [room.width, room.height].map(|length| (length / scale) as i32);
-        self.size = (self.size.0.min(largest[0]), self.size.1.min(largest[1]));
+        self.size = (self.size.0.min(largest[0]), self.size.1.min(largest[1] - system::TITLE));
         let seen = shared(&room, &title(self.size.0, scale));
         if seen.width < TITLE.0 * scale || seen.height < TITLE.1 * scale * 0.7 {
             let inside = |at: f64, size: i32, from: f64, room: f64| {
                 at.min(from + room - f64::from(size) * scale).max(from) as i32
             };
             let x = inside(x, self.size.0, room.x, room.width);
-            self.at = Some((x, inside(y, self.size.1, room.y, room.height)));
+            self.at = Some((x, inside(y, self.size.1 + system::TITLE, room.y, room.height)));
         }
         self
     }
@@ -277,13 +277,16 @@ mod tests {
         }
         // Too far, also only just.
         assert_eq!(place(2000, 100).within(&one), place(480, 100));
-        assert_eq!(place(1200, 1010).within(&one), place(480, 324));
+        assert_eq!(place(1200, 1010).within(&one), place(480, 324 - system::TITLE));
         assert_eq!(place(-750, -400).within(&one), place(0, 30));
         // On a second screen, and when that has gone or has become smaller.
         let two = [one[0], screen(1280., 0., 1920., 1080., 1.)];
         assert_eq!(place(2000, 100).within(&two), place(2000, 100));
         let small = [one[0], screen(1280., 0., 640., 480., 1.)];
-        assert_eq!(place(1300, 10).within(&small), Place { size: (640, 480), ..place(1300, 10) });
+        assert_eq!(
+            place(1300, 10).within(&small),
+            Place { size: (640, 480 - system::TITLE), ..place(1300, 10) }
+        );
         // Dots of the page that are two of the screen's.
         let fine = [screen(0., 0., 2560., 2000., 2.)];
         assert_eq!(place(2300, 1900).within(&fine), place(2300, 1900));
@@ -298,7 +301,7 @@ mod tests {
     fn a_new_window_fits_the_screen() {
         let size = |size, room| Place::of_size(size, false, room).size;
         assert_eq!(size(SIZE, Some((1920, 1050))), SIZE);
-        assert_eq!(size(SIZE, Some((1024, 728))), (860, 728));
+        assert_eq!(size(SIZE, Some((1024, 728))), (860, 728 - system::TITLE));
         assert_eq!(size((10, 10), None), (400, 300));
     }
 }
