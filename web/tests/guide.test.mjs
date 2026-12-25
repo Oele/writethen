@@ -90,7 +90,7 @@ function parts(text, isMac) {
   };
   return {
     commands: named("b"), labels: named("i"), keys: all(/<kbd[^>]*>([^<]*)</g),
-    links: all(/<a href="([^"]*)"/g), places: all(/ id="([^"]*)"/g), pictures: all(/<img src="([^"]*)" (width="\d+")/g),
+    links: all(/<a href="([^"]*)"/g), places: all(/ id="([^"]*)"/g), pictures: all(/<img src="([^"]*)"/g),
     headings: [text.match(/<h2/g)?.length],
   };
 }
@@ -224,10 +224,10 @@ pageTest("Help opens the guide in a tab of its own", async (tab, open) => {
 
 pageTest("Help opens the guide in the language of the program", async (tab, open) => {
   const { page } = tab;
-  const guide = await opened(tab, open, () => tab.menu("Help", "WriteThen-gids"));
+  const guide = await opened(tab, open, () => tab.menu("Help", "Handleiding"));
   const at = () => new URL(guide.page.url()).pathname;
   const [title, lang] = [await guide.title(), await guide.page.evaluate(() => document.documentElement.lang)];
-  assert.deepEqual([at(), title, lang], ["/guide/nl/index.html", "WriteThen-gids", "nl"]);
+  assert.deepEqual([at(), title, lang], ["/guide/nl/index.html", "Handleiding bij WriteThen", "nl"]);
   // Each page leads to the same one in the other language and back; one that is not there yet is the English one.
   await guide.page.locator("nav a").filter({ hasText: "Tabellen" }).click();
   await becomes("the page", at, "/guide/nl/tables.html");

@@ -1261,11 +1261,11 @@ impl Test {
         self.front(&second).await;
         self.press(&["F1"]).await;
         let guide = self.windows(3).await.pop().expect("a window");
-        self.page(&guide, "the guide in Dutch", HEADING, json!("WriteThen-gids")).await;
+        self.page(&guide, "the guide in Dutch", HEADING, json!("Handleiding bij WriteThen")).await;
         let commands = "[...document.querySelectorAll('main td b')].slice(0, 2).map((b) => b.textContent)";
         let known = json!(["Bewerken ▸ Ongedaan maken", "Beeld ▸ Inzoomen"]);
         self.page(&guide, "its commands", commands, known).await;
-        self.becomes("its title", "WriteThen-gids".into(), async || guide.title()).await;
+        self.becomes("its title", "Handleiding bij WriteThen".into(), async || guide.title()).await;
         self.picture("dutch-guide").await;
         self.front(&second).await;
         self.write("Dag").await;

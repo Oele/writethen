@@ -29,6 +29,7 @@ const TEXTS = {
     note: "Nor do they like coffee, but that is dear.",
     afterNote: " We put a ring of it round the new plants, and slept well.",
     boat: "The boat, before we painted it.",
+    list: "people.txt",
     people: "Name\tCity\tAmount\nRosa Alder\tLeeds\t40\nTom Birch\tYork\t25",
     // Every second one is a field.
     merged: ["Dear ", "name", ",\n\nThank you for your gift of £", "amount", ". The new bridge over the pond is almost paid for. We hope to see you there, if ", "city", " is not too far."],
@@ -39,7 +40,7 @@ const TEXTS = {
     folder: "nl/",
     locale: "nl-NL",
     letter: "Roos Elsman\nMolenpad 12\nBerkendam\n\n3 maart 2027\n\nBeste Tom,\n\nDank je wel voor de zaden. De bonen zijn al op, en de eerste komen tot aan het keukenraam. De klaprozen nemen de tijd, zoals je al zei.\n\nKom in juni eens kijken. Dan zijn er aardbeien, en de trein stopt nog steeds bij de brug als je het de machinist vraagt.",
-    seeds: "Zaden voor Tom\nBonen\tveertig\nKlaprozen\teen handje, niet meer",
+    seeds: "Zaden voor Tom\nPrei\tveertig\nKlaprozen\teen handje, niet meer",
     lowAndHigh: ["H", "2", "O, 35 m", "2", " tuin"],
     dishes: [["Bonensoep", "4,50"], ["Preitaart met kaas", "11,25"], ["Peren in rode wijn", "6,80"]],
     report: "De tuin in maart\nDe eerste week was nat, en niemand kwam buiten, behalve om naar de slakken te kijken. Daarna kwam de zon, en met de zon de buren.",
@@ -51,6 +52,7 @@ const TEXTS = {
     note: "Van koffie houden ze ook niet, maar die is duur.",
     afterNote: " We legden er een ring van om de nieuwe planten, en sliepen goed.",
     boat: "De boot, voordat we hem schilderden.",
+    list: "adressen.txt",
     people: "Naam\tPlaats\tBedrag\nRoos Elsman\tBerkendam\t40\nTom Lindeman\tOoststede\t25",
     merged: ["Beste ", "naam", ",\n\nDank je wel voor je gift van € ", "bedrag", ". De nieuwe brug over de vijver is bijna betaald. We hopen je daar te zien, als ", "plaats", " niet te ver weg is."],
     chapter: "Hoofdstuk",
@@ -80,7 +82,7 @@ function picture(name, { folder, menus = false, ...size }, body) {
       await tab.page.screenshot({ path, clip: { ...whole, ...clip }, caret: "initial" });
     }, {
       height: 520, ...(menus && code !== "en" ? { width: WIDE, scale: (2 * WIDTH) / WIDE } : { width: WIDTH, scale: 2 }),
-      ...size, locale: texts.locale, skip: !chosen(texts.folder, name),
+      ...size, locale: texts.locale, speaks: code === "en" ? null : code, skip: !chosen(texts.folder, name),
     });
   }
 }
@@ -110,12 +112,14 @@ const press = (tab, ...keys) => tab.page.evaluate((keys) => window.writethen.act
 const scroll = (tab, top) => tab.scrollTo(top);
 /** A part of the window that lies `y` below the menus, which may take two rows. */
 const below = async (tab, { y, ...part }) => ({ ...part, y: y + (await tab.page.locator("#ruler").boundingBox()).y });
-/** Where something is, with some room round it. */
+/** Where something is, with some room round it, and nothing of what is behind its edge. */
 async function round(tab, selector, room = 0) {
   const boxes = await tab.page.locator(selector).evaluateAll((all) => all.map((e) => e.getBoundingClientRect().toJSON()));
   const [left, top] = [Math.min(...boxes.map((b) => b.left)), Math.min(...boxes.map((b) => b.top))];
   const [right, bottom] = [Math.max(...boxes.map((b) => b.right)), Math.max(...boxes.map((b) => b.bottom))];
-  return { x: left - room, y: top - room, width: right - left + 2 * room, height: bottom - top + 2 * room };
+  // In halves of a pixel, as the pictures are twice as large.
+  const y = Math.ceil((top - room) * 2) / 2;
+  return { x: left - room, y, width: right - left + 2 * room, height: Math.floor((bottom + room) * 2) / 2 - y };
 }
 
 async function letter(tab, texts) {
@@ -199,7 +203,7 @@ picture("styles-of-letters", { height: 420 }, async (tab, texts) => {
   await tab.fill(last);
   await scroll(tab, 0);
   await tab.page.mouse.move(5, 5);
-  return below(tab, { x: 72, y: 136, width: 560, height: 120 });
+  return below(tab, { x: 60, y: 136, width: 560, height: 120 });
 });
 
 picture("ruler", { menus: true, height: 300 }, async (tab) => {
@@ -279,7 +283,7 @@ picture("header", { height: 420 }, async (tab, texts) => {
   await call(tab, "style", 0);
   await tab.type(page);
   await menu(tab, "Format", "Insert Page #");
-  return below(tab, { x: 20, y: 65, width: 632, height: 60 });
+  return below(tab, { x: 13, y: 66, width: 632, height: 60 });
 });
 
 picture("note", { height: 420 }, async (tab, texts) => {
@@ -374,7 +378,7 @@ picture("merge", { menus: true, height: 420 }, async (tab, texts) => {
   const [first, ...others] = texts.merged;
   await tab.fill(first);
   await menu(tab, "File", "Merge Helper");
-  await tab.choose("#dialog input[type=file]", "people.txt", texts.people);
+  await tab.choose("#dialog input[type=file]", texts.list, texts.people);
   await tab.answer(await said(tab, "Open"));
   await tab.page.locator("#merge").waitFor();
   await press(tab, "alt+Right");

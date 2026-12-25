@@ -201,8 +201,8 @@ extension SelfTest {
     private func guideSpeaks() {
         let guide = Guide.shared
         guide.open(nil)
-        wait { guide.window.title == "WriteThen-gids" && !guide.page.isLoading }
-        expect(guide.window.title == "WriteThen-gids", "the guide in Dutch: \(guide.window.title)")
+        wait { guide.window.title == "Handleiding bij WriteThen" && !guide.page.isLoading }
+        expect(guide.window.title == "Handleiding bij WriteThen", "the guide in Dutch: \(guide.window.title)")
         let commands = askGuide("[...document.querySelectorAll('main td b')].slice(0, 2).map((b) => b.textContent).join()") as? String
         expect(commands == "Wijzig ▸ Herstel,Weergave ▸ Zoom in", "its commands: \(commands ?? "")")
         expect(askGuide("document.images[0].naturalWidth > 0") as? Bool == true, "its pictures")

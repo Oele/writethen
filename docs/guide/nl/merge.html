@@ -1,0 +1,40 @@
+<!-- English: 0d8e780343d2888045a48564da1ca41156c9589b -->
+<h1>Eén brief aan veel mensen</h1>
+<p>Je schrijft een brief één keer, en WriteThen maakt er een voor iedereen op een lijst, met de naam ingevuld. Dat heet <em>samenvoegen</em>. Je hebt er twee documenten voor nodig: een lijst en een brief.</p>
+<h2>De lijst</h2>
+<p>Maak een nieuw document. Op de eerste regel staat wat er in de lijst staat, en op elke regel daarna één persoon. Zet er komma’s of tabs tussen:</p>
+<pre>Naam, Plaats, Bedrag
+Roos Elsman, Berkendam, 40
+Tom Lindeman, Ooststede, 25
+Ines Kolk, Berkendam, 60</pre>
+<p>Naam, Plaats en Bedrag zijn de <em>velden</em> van deze lijst. Staat er in een veld zelf een komma, zet er dan aanhalingstekens omheen: <span class="typed">"12,50"</span>. Bewaar de lijst onder een korte naam, bijvoorbeeld <em>adressen</em>, op dezelfde plaats als de brief. Sluit de lijst daarna.</p>
+<p>Staat je lijst in Excel? Bewaar de lijst daar als tekst met tabs, en niet als CSV. In een CSV-bestand staan vaak puntkomma’s tussen de velden, en daar kan WriteThen niet mee overweg.</p>
+<h2>De brief</h2>
+<ol>
+<li>Schrijf de brief, en laat open wat voor iedereen anders is.</li>
+<li>Kies <b data-elsewhere="Bestand ▸ Samenvoeghulp">Archief ▸ Samenvoeghulp</b>, en kies de lijst. Aan het begin van de brief zie je nu het woord DATA met de naam van de lijst, tussen de tekens « en ». Daaraan ziet WriteThen welke lijst bij de brief hoort. Het wordt niet afgedrukt.</li>
+<li>Klik waar een naam moet komen, en kies het veld bij <i data-elsewhere="Veldnaam invoegen">Voeg veldnaam in</i>, onder in het venster. Je ziet dan <span class="typed">«naam»</span>. Doe hetzelfde op de andere plaatsen.</li>
+</ol>
+<figure><img src="pictures/merge.png" width="672" alt="Een brief met velden tussen de tekens « en », en daaronder de Samenvoeghulp met twee menu’s."><figcaption>Een brief met velden, en daaronder de Samenvoeghulp.</figcaption></figure>
+<p>Wat wordt ingevuld, krijgt het lettertype en de grootte van het teken « ervoor.</p>
+<h2>Samenvoegen</h2>
+<ol>
+<li>Bewaar de brief.</li>
+<li>Kies <b data-elsewhere="Bestand ▸ Afdruk samenvoegen…">Archief ▸ Voeg afdruk samen…</b>, en klik op <i>Nieuw document</i>. Alle brieven komen in één nieuw document, elk op een eigen pagina.</li>
+<li>Lees ze door, en druk ze af.</li>
+</ol>
+<p>Met <i>Printer</i> worden ze meteen afgedrukt. Met <i>Van</i> en <i>Tot en met</i> maak je maar een deel van de brieven, bijvoorbeeld die voor de tweede tot en met de vierde persoon.</p>
+<p>Een pagina in een browser mag niet in je mappen kijken. Daarom kan WriteThen daar nog een keer om de lijst vragen. Het nieuwe document komt in de plaats van de brief.</p>
+<h2>Andere woorden voor sommige mensen</h2>
+<p>Met <i data-elsewhere="Opdracht invoegen">Voeg opdracht in</i> in de Samenvoeghulp kan er meer. Het handigst is een opdracht die naar een veld kijkt, en daarna de ene of de andere tekst kiest:</p>
+<pre>«IF Bedrag &gt; 50»Dank je wel voor je royale gift.«ELSE»Dank je wel voor je gift.«ENDIF»</pre>
+<table>
+<tr><td><i>IF</i>, <i>IF ELSE</i></td><td>Tekst voor een deel van de brieven. Vergelijk met = (gelijk aan), &lt;&gt; (niet gelijk aan), en bij getallen ook met &gt; (meer dan), &lt; (minder dan), &gt;= en &lt;=. Schrijf een getal hier met een punt: 12.50 en niet 12,50. Doe dat ook in de lijst.</td></tr>
+<tr><td><i>SET</i></td><td>Vult in alle brieven hetzelfde in. Na <span class="typed">«SET dag = maandag»</span> komt er maandag op elke plaats waar <span class="typed">«dag»</span> staat. Met <span class="typed">=?</span> vraagt WriteThen je één keer wat het moet zijn.</td></tr>
+<tr><td><i>ASK</i></td><td>Vraagt je bij elke brief wat het moet zijn.</td></tr>
+<tr><td><i>INCLUDE</i></td><td>Zet er een ander document in.</td></tr>
+<tr><td><i>OMIT</i></td><td>Slaat deze brief over. Zet het achter een IF, dan geldt het alleen voor sommige mensen.</td></tr>
+<tr><td><i>NEXT</i></td><td>Gaat op dezelfde pagina door met de volgende persoon. Dat is voor etiketten.</td></tr>
+</table>
+<h2>Als er iets niet klopt</h2>
+<p>WriteThen zegt wat er is, bijvoorbeeld dat de brief een veld heeft dat niet in de lijst staat. Met <i data-elsewhere="Samenvoegen stoppen">Stop samenvoegen</i> houd je op, en kun je het verbeteren. Met <i data-elsewhere="Doorgaan">Ga door</i> ga je door. Op die plaats in de brieven staat dan een opmerking.</p>
