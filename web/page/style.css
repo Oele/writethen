@@ -192,6 +192,7 @@ html:not([data-appearance=classic]) #find .wrap { display: none; }
 #find form > label input { flex: 1; min-width: 0; font: inherit; padding: .2rem .4rem; }
 #find .buttons, #find .boxes, #spelling .buttons, #spelling .guesses, #merge .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
 :is(#find, #spelling) label > [type=checkbox] { margin-right: .4rem; }
+#spelling label > select { margin-left: .4rem; }
 #spelling .own { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #spelling .own[hidden] { display: none; }
 #spelling .guesses { gap: .4rem; min-height: 2rem; padding-top: .4rem; border-top: 1px solid var(--line); }
