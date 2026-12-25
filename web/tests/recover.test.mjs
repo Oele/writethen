@@ -70,6 +70,8 @@ pageTest("the choice of a look waits until what came back was told", async (tab,
   await tab.type("Dear Bea");
   await kept(tab, "Untitled");
   await tab.page.evaluate(() => localStorage.removeItem("writethen.look-chosen"));
+  // WebKit tells the program that keeps it a moment later.
+  await tab.page.waitForTimeout(500);
   await crash(tab.page);
   const next = await open();
   await broughtBack(next, "Untitled");

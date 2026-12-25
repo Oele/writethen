@@ -237,7 +237,12 @@ extension SelfTest {
             }
             if let text, !text.isEmpty {
                 see(text)
-                let (needed, room) = (view.intrinsicContentSize.width, view.frame.width)
+                let room = view.frame.width
+                var needed = view.intrinsicContentSize.width
+                // A pop-up would have room for the longest of its items: its menu does, and it shows the chosen one.
+                if let popup = view as? NSPopUpButton, let font = popup.font {
+                    needed = min(needed, text.size(withAttributes: [.font: font]).width + 40)
+                }
                 if needed > room + 1 { narrow.append("\(text): \(needed) in \(room)") }
             }
             view.subviews.forEach(look)

@@ -27,7 +27,7 @@ final class StyleBar: NSStackView, NSMenuDelegate {
                 continue
             }
             let name = Look.label(title)
-            (name.font, name.textColor) = (.systemFont(ofSize: 10), .secondaryLabelColor)
+            name.font = .systemFont(ofSize: 10)
             // The pop-up says it already.
             name.setAccessibilityElement(false)
             let named = NSStackView(views: [name, popup])
