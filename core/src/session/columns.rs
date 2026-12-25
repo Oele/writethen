@@ -41,23 +41,26 @@ impl<M: Metrics> Session<M> {
             return Vec::new();
         }
         let document = self.view_kind == ViewKind::Document;
+        // Of a story in another view only what the window shows of it, too.
         let homes: Vec<(Home, f64)> = if document {
             vec![(Home::Body, 0.0)]
         } else {
             let (parts, stack) = self.stack();
-            parts.iter().map(|part| part.home()).zip(stack.tops).collect()
+            let homes = parts.iter().map(|part| part.home()).zip(stack.tops).zip(stack.spans);
+            let shown = homes.filter(|(_, span)| span.0 < visible.end && visible.start < span.1);
+            shown.map(|(home, _)| home).collect()
         };
         let mut lines = Vec::new();
         for (home, above) in homes {
-            let story = self.now(home);
-            let tables = story.paragraphs.iter().enumerate();
-            let tables: Vec<_> =
-                tables.filter_map(|(p, paragraph)| Some((p, paragraph.table_before.as_deref()?))).collect();
-            if tables.is_empty() {
-                continue;
-            }
-            let layout = self.layout_of(home.into());
-            for (paragraph, t) in tables {
+            let (story, layout) = (self.now(home), self.layout_of(home.into()));
+            let within = if document {
+                self.pages().column_in(visible)
+            } else {
+                visible.start - above..visible.end - above
+            };
+            for paragraph in layout.paragraphs_in(&within) {
+                self.worked(|work| work.looked += 1);
+                let Some(t) = story.paragraphs[paragraph].table_before.as_deref() else { continue };
                 let height = t.height();
                 let top = layout.table_top(paragraph, t);
                 let (right, top) = if document { self.pages().place(top) } else { (0.0, above + top) };

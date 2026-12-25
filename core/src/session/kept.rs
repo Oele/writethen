@@ -7,8 +7,8 @@
 //! everything out anew and compares.
 
 use std::cell::RefMut;
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Weak};
 
 use super::{Home, Part, Session};
 use crate::clock::Clock;
@@ -16,7 +16,7 @@ use crate::document::{Numbering, Paper, Paragraph, Story, special};
 use crate::layout::{Frame, Line, Metrics, Numbers, lay_out_in};
 use crate::navigate::Layout;
 use crate::print::StoryLines;
-use crate::screen::PageView;
+use crate::screen::{PageView, on_same_pages};
 use crate::units::Twips;
 use crate::view::{EVERYWHERE, Rect, ViewLine};
 use crate::words::Language;
@@ -31,8 +31,11 @@ pub(super) struct Shows {
 
 type Lines = Arc<Vec<Line>>;
 
-/// The lines of a paragraph that shows these numbers.
-type Numbered = (Numbers, Lines);
+/// The width that lines were made for, and whether page numbers are icons in them.
+type Form = (Twips, bool);
+
+/// The lines of a paragraph that shows these numbers, as long as a layout or [`Kept::spare`] has them.
+type Numbered = (Numbers, Weak<Vec<Line>>);
 
 /// The heights of the lines of each note.
 type Heights = Arc<Vec<Vec<f64>>>;
@@ -42,9 +45,12 @@ pub(super) struct Kept {
     shows: Shows,
     /// What the date and time in it are of.
     clock: (Clock, Language),
-    /// The lines of paragraphs, by the width and whether page numbers are icons; of those that show numbers,
-    /// with each set of them.
-    lines: HashMap<(Twips, bool), HashMap<Paragraph, Vec<Numbered>>>,
+    /// The lines of paragraphs; of those that show numbers, with each set of them.
+    lines: HashMap<Form, HashMap<Paragraph, Vec<Numbered>>>,
+    /// Those that are in no layout now, the last one gone at the end, and about how many bytes they have: Undo
+    /// and the other view may want them back.
+    spare: VecDeque<(Form, Paragraph, Lines)>,
+    spare_room: usize,
     layouts: HashMap<Part, KeptLayout>,
     notes: Option<KeptNotes>,
     numbered: Option<KeptNumbered>,
@@ -58,6 +64,8 @@ struct KeptLayout {
     width: Twips,
     numbers: Numbers,
     layout: Arc<Layout>,
+    /// Whether it shows a date or time that is over.
+    dated: bool,
 }
 
 struct KeptNotes {
@@ -105,45 +113,72 @@ pub struct Work {
     pub layouts: usize,
     /// Times the lines went on their pages.
     pub pages: usize,
+    /// Paragraphs looked at for that and to show the window: the others are only passed on.
+    pub looked: usize,
 }
 
-/// With how many sets of numbers the lines of one paragraph are kept, besides those in a layout.
-const SETS: usize = 64;
+/// So many bytes of lines are kept that are in no layout now: twice those of a book of 500 pages.
+const MOST_SPARE: usize = 32 << 20;
 
-/// Whether one of the layouts that are kept has these lines.
-fn in_use((_, lines): &Numbered) -> bool {
-    Arc::strong_count(lines) > 1
+/// About how many bytes the lines of a paragraph take, with its text, which may be only theirs by now.
+fn room(paragraph: &Paragraph, lines: &[Line]) -> usize {
+    let line = |line: &Line| size_of::<Line>() + line.edges.len() * size_of::<f64>();
+    paragraph.text().len() + lines.iter().map(line).sum::<usize>()
 }
-
-/// So many paragraphs' lines are kept that are in no layout now, and as many again as are: Undo and the
-/// other view may want them back.
-const SPARE: usize = 1_000;
 
 impl Kept {
     /// The date or time that markers show is another: what has one goes.
     fn forget_dated(&mut self) {
         let dated = |p: &Paragraph| p.has(special::DATE) || p.has(special::TIME);
         let is_dated = |story: &Story| story.paragraphs.iter().any(dated);
-        for lines in self.lines.values_mut() {
-            lines.retain(|p, _| !dated(p));
+        for kept in self.layouts.values_mut() {
+            kept.dated |= is_dated(&kept.story);
         }
-        self.layouts.retain(|_, kept| !is_dated(&kept.story));
+        self.spare.retain(|(_, p, _)| !dated(p));
+        self.spare_room = self.spare.iter().map(|(_, p, lines)| room(p, lines)).sum();
+        for lines in self.lines.values_mut() {
+            lines.retain(|p, sets| {
+                sets.retain(|(_, lines)| lines.strong_count() > 0);
+                !dated(p) && !sets.is_empty()
+            });
+        }
         self.notes.take_if(|kept| kept.notes.iter().any(is_dated));
         // The pages are known by the layout they were made of.
     }
 
-    /// Forgets the lines that are in none of the layouts kept, when they have become many.
-    fn tidy(&mut self) {
-        let count: usize = self.lines.values().map(HashMap::len).sum();
-        let used: usize = self.layouts.values().map(|kept| kept.layout.paragraphs.len()).sum();
-        if count <= SPARE + 3 * used {
-            return;
+    /// Keeps the lines of a layout that are not in the one that takes its place, and forgets the oldest of
+    /// those when they have become many.
+    fn spare(&mut self, form: Form, gone: &KeptLayout, now: &KeptLayout) {
+        let (start, end) = gone.story.shared_with(&now.story);
+        let count = gone.layout.paragraphs.len();
+        for (p, lines) in gone.layout.paragraphs.iter().enumerate() {
+            let same = if p < start {
+                Some(p)
+            } else {
+                (p + end >= count).then(|| p + now.layout.paragraphs.len() - count)
+            };
+            if same.is_none_or(|same| !Arc::ptr_eq(lines, &now.layout.paragraphs[same])) {
+                let paragraph = &gone.story.paragraphs[p];
+                self.spare_room += room(paragraph, lines);
+                self.spare.push_back((form, paragraph.clone(), lines.clone()));
+            }
         }
-        for lines in self.lines.values_mut() {
-            lines.retain(|_, sets| {
-                sets.retain(in_use);
-                !sets.is_empty()
-            });
+        while self.spare_room > MOST_SPARE
+            && let Some((form, paragraph, lines)) = self.spare.pop_front()
+        {
+            self.spare_room -= room(&paragraph, &lines);
+            drop(lines);
+            #[expect(
+                clippy::mutable_key_type,
+                reason = "a paragraph is equal, and has its hash, by its content"
+            )]
+            let known = self.lines.entry(form).or_default();
+            if let Some(sets) = known.get_mut(&paragraph) {
+                sets.retain(|(_, lines)| lines.strong_count() > 0);
+                if sets.is_empty() {
+                    known.remove(&paragraph);
+                }
+            }
         }
     }
 }
@@ -167,7 +202,7 @@ impl<M: Metrics> Session<M> {
         kept
     }
 
-    fn worked(&self, how: impl FnOnce(&mut Work)) {
+    pub(super) fn worked(&self, how: impl FnOnce(&mut Work)) {
         let mut work = self.work.get();
         how(&mut work);
         self.work.set(work);
@@ -190,35 +225,40 @@ impl<M: Metrics> Session<M> {
         let kept = &mut *kept;
         if let Some(there) = kept.layouts.get(&part)
             && (there.width, there.numbers) == (width, numbers)
+            && !there.dated
             && there.story == *story
         {
             return there.layout.clone();
         }
-        let page_icons = !part.in_main_text();
+        let form = (width, !part.in_main_text());
         let (date, time) = (&self.clock.date_text(self.language), &self.clock.time_text(self.language));
-        let shown = &self.shown(page_icons, date, time);
+        let shown = &self.shown(form.1, date, time);
         #[expect(clippy::mutable_key_type, reason = "a paragraph is equal, and has its hash, by its content")]
-        let lines = kept.lines.entry((width, page_icons)).or_default();
-        let mut broken = 0;
-        let layout = Arc::new(Layout::of(story, width, numbers, |p, numbers| {
+        let lines = kept.lines.entry(form).or_default();
+        let (mut looked, mut broken) = (0, 0);
+        let made = kept.layouts.get(&part).filter(|there| there.width == width && !there.dated);
+        let made = made.map(|there| (&*there.layout, &there.story, there.numbers));
+        let layout = Arc::new(Layout::of(story, width, numbers, made, |p, numbers| {
             let numbers = if Numbers::shown_by(p) { *numbers } else { Numbers::default() };
-            let same = |laid: &&Numbered| laid.0 == numbers;
-            if let Some((_, lines)) = lines.get(p).and_then(|sets| sets.iter().find(same)) {
-                return lines.clone();
+            looked += 1;
+            let same = |laid: &Numbered| laid.1.upgrade().filter(|_| laid.0 == numbers);
+            if let Some(lines) = lines.get(p).and_then(|sets| sets.iter().find_map(same)) {
+                return lines;
             }
             broken += 1;
             let new = Arc::new(lay_out_in(p, shown, &Frame::new(&p.format, width), &numbers));
-            let sets = lines.entry(p.clone()).or_default();
-            if sets.len() >= SETS {
-                sets.retain(in_use);
-            }
-            sets.push((numbers, new.clone()));
+            lines.entry(p.clone()).or_default().push((numbers, Arc::downgrade(&new)));
             new
         }));
-        self.worked(|work| (work.paragraphs, work.layouts) = (work.paragraphs + broken, work.layouts + 1));
-        let now = KeptLayout { story: story.clone(), width, numbers, layout: layout.clone() };
+        self.worked(|work| {
+            (work.paragraphs, work.layouts) = (work.paragraphs + broken, work.layouts + 1);
+            work.looked += looked;
+        });
+        let now = KeptLayout { story: story.clone(), width, numbers, layout: layout.clone(), dated: false };
+        if let Some(gone) = kept.layouts.remove(&part) {
+            kept.spare((gone.width, form.1), &gone, &now);
+        }
         kept.layouts.insert(part, now);
-        kept.tidy();
         layout
     }
 
@@ -267,7 +307,12 @@ impl<M: Metrics> Session<M> {
                     Some(there) if same(there, i) => there.heights[i].clone(),
                     _ => anew(i),
                 };
-                Arc::new((0..count).map(of).collect::<Vec<_>>())
+                let heights: Vec<_> = (0..count).map(of).collect();
+                match &before {
+                    // The pages are known by them.
+                    Some(there) if *there.heights == heights => there.heights.clone(),
+                    _ => Arc::new(heights),
+                }
             }
         };
         let notes = (0..count).map(|i| self.now(Home::Footnote(i)).into_owned()).collect();
@@ -278,19 +323,32 @@ impl<M: Metrics> Session<M> {
     /// The pages of the main text as it is laid out now.
     pub(super) fn pages(&self) -> Arc<PageView> {
         let (story, layout, notes) = (self.main_now(), self.layout_of(Part::Body), self.note_heights());
-        if let Some(there) = &self.kept().pages
-            && Arc::ptr_eq(&there.layout, &layout)
-            && Arc::ptr_eq(&there.notes, &notes)
-            && there.paper == self.paper
-            && there.story == *story
-        {
-            return there.view.clone();
-        }
-        let view = Arc::new(PageView::of_layout(&story, &layout, &self.paper, &notes));
-        self.worked(|work| work.pages += 1);
+        let before = self.kept().pages.take();
+        let before = before.filter(|there| Arc::ptr_eq(&there.notes, &notes) && there.paper == self.paper);
+        let view = match before {
+            Some(there) if Arc::ptr_eq(&there.layout, &layout) && there.story == *story => {
+                let view = there.view.clone();
+                self.kept().pages = Some(there);
+                return view;
+            }
+            // A letter in a line moves no other line.
+            Some(there) if self.on_same_pages((&story, &layout), &there) => there.view,
+            _ => {
+                self.worked(|work| work.pages += 1);
+                Arc::new(PageView::of_layout(&story, &layout, &self.paper, &notes))
+            }
+        };
         let story = story.into_owned();
         self.kept().pages = Some(KeptPages { story, layout, notes, paper: self.paper, view: view.clone() });
         view
+    }
+
+    /// Whether a story's lines go on their pages as those that are there did.
+    fn on_same_pages(&self, now: (&Story, &Layout), there: &KeptPages) -> bool {
+        let mut looked = 0;
+        let same = on_same_pages(now, (&there.story, &there.layout), there.notes.len(), &mut looked);
+        self.worked(|work| work.looked += looked);
+        same
     }
 
     /// The story `around` with what is typed in one of its cells now, as `make` puts it there.
@@ -327,6 +385,7 @@ impl<M: Metrics> Session<M> {
         check("highlight", &part.highlight, &all.highlight, seen);
         check("rules", &part.rules, &all.rules, seen);
         check("dotted lines", &part.dotted, &all.dotted, seen);
+        check("columns' lines", &part.columns, &all.columns, seen);
         check("fills", &part.fills, &all.fills, |(r, _)| seen(r));
         assert!(part.chosen.is_none() || part.chosen == all.chosen, "another picture is chosen");
         assert_eq!((part.selected, part.caret, &part.pages), (all.selected, all.caret, &all.pages));
@@ -336,6 +395,7 @@ impl<M: Metrics> Session<M> {
     /// Works out anew what is kept, and panics if it is something else: then a change was missed. What a
     /// session shows is looked at so in debug builds and by the example `wnmonkey`.
     pub fn check_kept(&self) {
+        let looked = self.work.get().looked;
         self.check_window();
         let parts = || {
             let mut parts = self.view_parts();
@@ -360,7 +420,7 @@ impl<M: Metrics> Session<M> {
         let known = stories.flat_map(|story| &story.paragraphs).all(Paragraph::is_as_known);
         assert!(known, "a paragraph was changed and it is not known");
         *self.kept.borrow_mut() = before.0;
-        self.work.set(before.1);
+        self.work.set(Work { looked, ..before.1 });
     }
 }
 
@@ -370,6 +430,7 @@ mod tests {
     use crate::document::{Document, special};
     use crate::format::CharFormat;
     use crate::print::Home;
+    use crate::session::{Habits, ViewKind};
 
     struct Even;
 
@@ -382,7 +443,8 @@ mod tests {
     /// So many paragraphs of a few lines, each fifth with a note, and the insertion point in the middle.
     fn long(paragraphs: usize) -> Session<Even> {
         let text = "Alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima. ".repeat(4);
-        let mut doc = Document::from_text(&vec![text; paragraphs].join("\r"), false);
+        let text: Vec<String> = (0..paragraphs).map(|n| format!("{n} {text}")).collect();
+        let mut doc = Document::from_text(&text.join("\r"), false);
         for p in doc.body.paragraphs.iter_mut().step_by(5) {
             p.insert(5, &special::FOOTNOTE.to_string(), &CharFormat::default());
             doc.footnotes.push(Document::from_text("Note", false).body);
@@ -397,32 +459,68 @@ mod tests {
         session
     }
 
-    /// What `act` makes the session work out, up to and with the view, which has the lines of two pages.
+    /// What `act` makes the session work out, up to and with the view, which has the lines of two pages, and what
+    /// a screen reader gets.
     fn work(session: &mut Session<Even>, act: impl FnOnce(&mut Session<Even>)) -> [usize; 3] {
         let before = session.work();
         act(session);
         let shown = session.window_view().lines.len();
         assert!((20..=130).contains(&shown), "{shown} lines");
+        session.reading();
         let after = session.work();
         [after.paragraphs - before.paragraphs, after.layouts - before.layouts, after.pages - before.pages]
     }
 
     /// Counted, not timed: what a key takes does not grow with the document. The numbers are paragraphs
-    /// broken into lines, stories put together and times the pages were made.
+    /// broken into lines, stories put together and times the pages were made. No more paragraphs are looked at
+    /// than are on the pages in the window, a few times.
     #[test]
     fn a_key_takes_as_much_in_a_long_document() {
-        for paragraphs in [30, 900] {
+        let work = |s: &mut Session<Even>, act: &dyn Fn(&mut Session<Even>)| {
+            let before = s.work().looked;
+            let worked = work(s, act);
+            let looked = s.work().looked - before;
+            assert!(looked <= 80, "{looked} paragraphs were looked at");
+            worked
+        };
+        let habits = [Habits::WriteNow, Habits::Today];
+        for (paragraphs, habits) in [30, 900].into_iter().flat_map(|n| habits.map(|habits| (n, habits))) {
             let s = &mut long(paragraphs);
+            s.set_habits(habits);
             let key = |key: &'static str| move |s: &mut Session<Even>| s.key(key).expect("a key");
-            assert_eq!(work(s, |s| s.type_text("n")), [1, 1, 1], "a letter in {paragraphs}");
-            assert_eq!(work(s, |s| s.type_text("n")), [1, 1, 1], "another");
-            assert_eq!(work(s, key("Return")), [2, 1, 1], "Return");
-            assert_eq!(work(s, key("BackSpace")), [0, 1, 1], "back: the lines are still there");
-            assert_eq!(work(s, key("Right")), [0, 0, 0], "an arrow");
-            assert_eq!(work(s, |s| s.scrolled(700.0)), [0, 0, 0], "scrolling");
-            assert_eq!(work(s, |s| s.click_view(200.0, 300.0, 1)), [0, 0, 0], "a click");
-            assert_eq!(work(s, key("alt+z")), [0, 1, 1], "Undo: as it was before typing");
-            assert_eq!(work(s, key("alt+a")), [0, 0, 0], "Select All");
+            assert_eq!(work(s, &|s| s.type_text("n")), [1, 1, 0], "a letter in {paragraphs}");
+            assert_eq!(work(s, &|s| s.type_text("n")), [1, 1, 0], "another");
+            assert_eq!(work(s, &|s| s.type_text(&"n".repeat(60))), [1, 1, 1], "a line more");
+            assert_eq!(work(s, &key("Return")), [2, 1, 1], "Return");
+            assert_eq!(work(s, &key("BackSpace")), [0, 1, 1], "back: the lines are still there");
+            assert_eq!(work(s, &key("Right")), [0, 0, 0], "an arrow");
+            assert_eq!(work(s, &|s| s.scrolled(700.0)), [0, 0, 0], "scrolling");
+            assert_eq!(work(s, &|s| s.click_view(200.0, 300.0, 1)), [0, 0, 0], "a click");
+            assert_eq!(work(s, &key("alt+z")), [0, 1, 1], "Undo: as it was before typing");
+            assert_eq!(work(s, &key("alt+a")), [0, 0, 0], "Select All");
+        }
+    }
+
+    /// The Footnote View has all the notes one below the other: those out of the window are only passed on.
+    #[test]
+    fn a_letter_takes_as_much_among_many_notes() {
+        let habits = [Habits::WriteNow, Habits::Today];
+        for (paragraphs, habits) in [30, 900].into_iter().flat_map(|n| habits.map(|habits| (n, habits))) {
+            let s = &mut long(paragraphs);
+            s.set_habits(habits);
+            s.show(ViewKind::Footnotes);
+            s.window_view();
+            let before = s.work();
+            s.type_text("n");
+            assert!(s.window_view().caret.is_some());
+            let after = s.work();
+            let work = [
+                after.paragraphs - before.paragraphs,
+                after.layouts - before.layouts,
+                after.pages - before.pages,
+            ];
+            let looked = after.looked - before.looked;
+            assert!(work == [1, 1, 0] && looked <= 60, "{work:?}, {looked} looked at of {paragraphs}");
         }
     }
 
@@ -441,17 +539,38 @@ mod tests {
         s.check_kept();
     }
 
-    /// A long document's lines are not kept in every form they ever had.
+    /// A long document's lines are not kept in every form they ever had, and those that were there last are.
     #[test]
     fn lines_do_not_pile_up() {
         let s = &mut long(900);
+        s.set_habits(crate::session::Habits::Today);
         s.key("alt+a").expect("a key");
-        for size in 9..30 {
+        for size in 9..60 {
             s.size(size);
-            s.window_view();
+            s.pages();
         }
-        let count: usize = s.kept.borrow().lines.values().map(HashMap::len).sum();
-        assert!(count <= SPARE + 4 * 1_000, "{count}");
+        let kept = s.kept.borrow();
+        let spare: usize = kept.spare.iter().map(|(_, paragraph, lines)| room(paragraph, lines)).sum();
+        assert_eq!(spare, kept.spare_room);
+        assert!((MOST_SPARE / 2..=MOST_SPARE).contains(&spare), "{spare}");
+        let known: usize = kept.lines.values().map(HashMap::len).sum();
+        assert_eq!(known, kept.spare.len() + 900);
+        drop(kept);
+        let before = s.work();
+        s.undo();
+        s.pages();
+        assert_eq!(s.work().paragraphs, before.paragraphs, "Undo breaks no lines");
+    }
+
+    /// Nor are those of one very long paragraph for each letter.
+    #[test]
+    fn one_long_paragraph_does_not_pile_up() {
+        let mut s = Session::open(Document::from_text(&"Alpha bravo ".repeat(20_000), false), Even);
+        for _ in 0..40 {
+            s.type_text("n");
+        }
+        let kept = s.kept.borrow();
+        assert!(kept.spare_room <= MOST_SPARE && kept.spare.len() < 20, "{}", kept.spare.len());
     }
 
     /// What is kept must go when anything it is made of does, and not only the text: these change nothing else.

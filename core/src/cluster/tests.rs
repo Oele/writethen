@@ -197,7 +197,7 @@ mod editing {
             let line = &layout.paragraphs[0][0];
             let places: Vec<usize> = line.edges.iter().map(|e| e.0).collect();
             assert_eq!(places, [0, 1, 1 + one.len(), 2 + one.len()], "{one:?}");
-            assert_eq!(line.edges[2].1 - line.edges[1].1, 10.0, "{one:?}");
+            assert_eq!(line.edges.get(2).1 - line.edges.get(1).1, 10.0, "{one:?}");
             // A line of them with no space in it is broken between them.
             let long = Document::from_text(&one.repeat(200), false);
             let layout = Layout::new(&long.body, &Tens, Twips(6000));

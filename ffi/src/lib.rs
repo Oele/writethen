@@ -2651,8 +2651,7 @@ pub unsafe extern "C" fn wt_changed(session: *mut WtSession) -> bool {
 /// Whether the document is another than when it was made, opened or saved.
 fn differs(WtSession(s, _, saved, kept): &WtSession) -> bool {
     let was = kept.empty.as_ref().filter(|_| s.habits() == Habits::WriteNow).unwrap_or(saved);
-    let now = s.document();
-    now != *was && now.unchosen() != was.unchosen()
+    !s.document().is_same_but_for_chosen(was)
 }
 
 /// Tells that the document has been saved as it is now.

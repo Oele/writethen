@@ -4,7 +4,7 @@
 use std::collections::{HashSet, VecDeque};
 
 use super::{Across, Clip, Part, Session, Stories, ViewKind};
-use crate::document::{Numbering, Paper, Paragraph, Story};
+use crate::document::{Numbering, Paper, Paragraph, Story, shared};
 use crate::layout::Metrics;
 use crate::navigate::Selection;
 use crate::style::{Style, StyleSheet};
@@ -113,22 +113,19 @@ pub(super) struct History {
 }
 
 /// Takes from the start and the end of a list what is the same in the one above it.
-fn share<T: Clone>(list: &mut Vec<T>, above: &[T], same: impl Fn(&T, &T) -> bool) -> Shared {
-    let start = list.iter().zip(above).take_while(|(a, b)| same(a, b)).count();
-    let left = list.len().min(above.len()) - start;
-    let ends = list.iter().rev().zip(above.iter().rev()).take(left);
-    let end = ends.take_while(|(a, b)| same(a, b)).count();
-    *list = list[start..list.len() - end].to_vec();
-    (start, end)
+fn share<T: Clone, L: AsRef<[T]> + From<Vec<T>>>(
+    list: &mut L,
+    above: &[T],
+    same: impl Fn(&T, &T) -> bool,
+) -> Shared {
+    let common = shared(list.as_ref(), above, same);
+    *list = own(list.as_ref(), common).to_vec().into();
+    common
 }
 
 /// Gives a list back what [`share`] took.
-fn complete<T: Clone>(list: &mut Vec<T>, above: &[T], (start, end): Shared) {
-    let mut whole = Vec::with_capacity(start + list.len() + end);
-    whole.extend_from_slice(&above[..start]);
-    whole.append(list);
-    whole.extend_from_slice(&above[above.len() - end..]);
-    *list = whole;
+fn complete<T: Clone, L: AsRef<[T]> + From<Vec<T>>>(list: &mut L, above: &[T], (start, end): Shared) {
+    *list = [&above[..start], list.as_ref(), &above[above.len() - end..]].concat().into();
 }
 
 /// What is left of a list without what it shares.
@@ -138,8 +135,8 @@ fn own<T>(list: &[T], (start, end): Shared) -> &[T] {
 
 /// Whether nothing was changed in a story since the other was copied from it, or the other way round.
 fn is_copy(a: &Story, b: &Story) -> bool {
-    a.paragraphs.len() == b.paragraphs.len()
-        && a.paragraphs.iter().zip(&b.paragraphs).all(|(a, b)| a.is_copy_of(b))
+    a.paragraphs.is_copy_of(&b.paragraphs)
+        || a.paragraphs.len() == b.paragraphs.len() && a.shared_with(b).0 == a.paragraphs.len()
 }
 
 impl Snapshot {

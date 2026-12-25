@@ -344,6 +344,17 @@ impl Paragraph {
         special::bit(c) & self.facts().special != 0
     }
 
+    /// With no cell of the table before it chosen.
+    fn unchosen(&self) -> Paragraph {
+        let mut p = self.clone();
+        // Only a paragraph that is changed is no copy any more.
+        if p.table_before.as_ref().is_some_and(|table| table.cells.iter().any(Cell::is_chosen)) {
+            let cells = p.table_before.iter_mut().flat_map(|table| &mut table.cells);
+            cells.for_each(|cell| cell.format.state = 0);
+        }
+        p
+    }
+
     /// Whether it is a copy of the other, or the other way round, and neither was changed since. Of others that
     /// are the same it may say no.
     pub fn is_copy_of(&self, other: &Paragraph) -> bool {
@@ -454,16 +465,7 @@ impl Content {
 
     /// The markers the text up to `at` holds.
     pub fn marks_to(&self, at: usize) -> Marks {
-        let mut marks = Marks::default();
-        for c in self.text[..at].chars() {
-            match c {
-                special::HEADER => marks.headers += 1,
-                special::FOOTER => marks.footers += 1,
-                special::FOOTNOTE => marks.notes += 1,
-                _ => {}
-            }
-        }
-        marks
+        Marks::of(&self.text[..at])
     }
 
     /// How many footnote references the text up to `at` holds.
@@ -993,6 +995,14 @@ pub mod special {
     }
 }
 
+/// How many entries at the start and how many at the end of a list are those of another.
+pub(crate) fn shared<T>(list: &[T], other: &[T], same: impl Fn(&T, &T) -> bool) -> (usize, usize) {
+    let start = list.iter().zip(other).take_while(|(a, b)| same(a, b)).count();
+    let left = list.len().min(other.len()) - start;
+    let ends = list.iter().rev().zip(other.iter().rev()).take(left);
+    (start, ends.take_while(|(a, b)| same(a, b)).count())
+}
+
 /// A story's paragraphs. Copies share the list, as they share each paragraph, until one of them is changed: so
 /// copying a book takes no longer than copying a letter, and it is known at once whether nothing has changed.
 #[derive(Clone, Default)]
@@ -1020,6 +1030,12 @@ impl Deref for Paragraphs {
 impl DerefMut for Paragraphs {
     fn deref_mut(&mut self) -> &mut Vec<Paragraph> {
         Arc::make_mut(&mut self.0)
+    }
+}
+
+impl AsRef<[Paragraph]> for Paragraphs {
+    fn as_ref(&self) -> &[Paragraph] {
+        &self.0
     }
 }
 
@@ -1383,20 +1399,27 @@ impl Story {
         })
     }
 
-    /// The room above each paragraph's table and above its first line, and that below the last paragraph, in
-    /// points. A table has room around it as a paragraph has, by its own ruler.
-    pub fn gaps(&self) -> (Vec<[f64; 2]>, f64) {
-        let mut upper: Option<&ParaFormat> = None;
+    /// The room above a paragraph's table and above its first line, in points. A table has room around it as a paragraph has, by its own ruler.
+    pub fn gaps(&self, paragraph: usize) -> [f64; 2] {
+        let mut upper = paragraph.checked_sub(1).map(|before| &self.paragraphs[before].format);
         let mut above = |lower| match upper.replace(lower) {
             Some(upper) => Room::between(upper, lower),
             None => Room::points(lower.room.above),
         };
-        let gaps = self.paragraphs.iter().map(|p| {
-            let table = p.table_before.as_deref().map_or(0.0, |t| above(&t.ruler));
-            [table, above(&p.format)]
-        });
-        let gaps = gaps.collect();
-        (gaps, upper.map_or(0.0, |last| Room::points(last.room.below)))
+        let p = &self.paragraphs[paragraph];
+        let table = p.table_before.as_deref().map_or(0.0, |t| above(&t.ruler));
+        [table, above(&p.format)]
+    }
+
+    /// The room below the last paragraph, in points.
+    pub fn gap_below(&self) -> f64 {
+        self.paragraphs.last().map_or(0.0, |last| Room::points(last.format.room.below))
+    }
+
+    /// How many paragraphs at the start and how many at the end it has in common with another: those that were
+    /// not changed since one was copied from the other.
+    pub(crate) fn shared_with(&self, other: &Story) -> (usize, usize) {
+        shared(&self.paragraphs, &other.paragraphs, Paragraph::is_copy_of)
     }
 
     /// The run each paragraph belongs to of those that stay on one page: kept paragraphs next to each other,
@@ -1483,6 +1506,29 @@ pub struct Document {
 /// what one of them leaves out counts as what it stands for.
 impl PartialEq for Document {
     fn eq(&self, other: &Document) -> bool {
+        self.is_like(other, |one, other| one == other)
+    }
+}
+
+impl Eq for Document {}
+
+impl Document {
+    /// Whether they have the same content but for which cells are chosen in their tables.
+    pub fn is_same_but_for_chosen(&self, other: &Document) -> bool {
+        self.is_like(other, |one, other| {
+            one.paragraphs.is_copy_of(&other.paragraphs)
+                || one.paragraphs.len() == other.paragraphs.len()
+                    && one.paragraphs.iter().zip(&other.paragraphs).all(|(one, other)| {
+                        one == other
+                            || one.table_before.is_some()
+                                && other.table_before.is_some()
+                                && one.unchosen() == other.unchosen()
+                    })
+        })
+    }
+
+    /// Whether they have the same content, their stories being compared by `same`.
+    fn is_like(&self, other: &Document, same: impl Fn(&Story, &Story) -> bool) -> bool {
         // By name, so that no new field is forgotten here.
         let Document {
             body,
@@ -1495,17 +1541,17 @@ impl PartialEq for Document {
             numbering,
             styles,
         } = self;
-        *body == other.body
-            && *footnotes == other.footnotes
+        let mut notes = footnotes.iter().zip(&other.footnotes);
+        same(body, &other.body)
+            && footnotes.len() == other.footnotes.len()
+            && notes.all(|(one, other)| same(one, other))
             && *paper == other.paper
             && *numbering == other.numbering
             && *styles == other.styles
-            && self.has_the_bands_of(other, false)
-            && self.has_the_bands_of(other, true)
+            && self.has_the_bands_of(other, false, &same)
+            && self.has_the_bands_of(other, true, &same)
     }
 }
-
-impl Eq for Document {}
 
 impl Document {
     /// The document without which cells are chosen in its tables. That is in the file, but a click changes it.
@@ -1514,11 +1560,7 @@ impl Document {
         let bands = doc.headers.iter_mut().chain(&mut doc.footers);
         let stories = bands.chain(&mut doc.footnotes).chain([&mut doc.body]);
         for p in stories.flat_map(|s| &mut s.paragraphs) {
-            // Only a paragraph that is changed is no copy any more.
-            if p.table_before.as_ref().is_some_and(|table| table.cells.iter().any(Cell::is_chosen)) {
-                let cells = p.table_before.iter_mut().flat_map(|table| &mut table.cells);
-                cells.for_each(|cell| cell.format.state = 0);
-            }
+            *p = p.unchosen();
         }
         doc
     }
@@ -1530,6 +1572,21 @@ pub struct Marks {
     pub headers: usize,
     pub footers: usize,
     pub notes: usize,
+}
+
+impl Marks {
+    pub(crate) fn of(text: &str) -> Marks {
+        let mut marks = Marks::default();
+        for c in text.chars() {
+            match c {
+                special::HEADER => marks.headers += 1,
+                special::FOOTER => marks.footers += 1,
+                special::FOOTNOTE => marks.notes += 1,
+                _ => {}
+            }
+        }
+        marks
+    }
 }
 
 impl std::ops::Add for Marks {
@@ -1710,12 +1767,19 @@ impl Document {
     }
 
     /// Whether the headers (`footer` false) or footers and the pages they are for are the same.
-    fn has_the_bands_of(&self, other: &Document, footer: bool) -> bool {
+    fn has_the_bands_of(
+        &self,
+        other: &Document,
+        footer: bool,
+        equal: impl Fn(&Story, &Story) -> bool,
+    ) -> bool {
         let [ours, theirs] = [self, other].map(|doc| if footer { &doc.footers } else { &doc.headers });
         let same = match (ours.as_slice(), theirs.as_slice()) {
             // The first one is there without a marker, and then it is empty.
             ([], [first]) | ([first], []) => *first == Story::header_footer(),
-            (ours, theirs) => ours == theirs,
+            (ours, theirs) => {
+                ours.len() == theirs.len() && ours.iter().zip(theirs).all(|(one, other)| equal(one, other))
+            }
         };
         same && (0..ours.len().max(theirs.len())).all(|i| self.pages(footer, i) == other.pages(footer, i))
     }

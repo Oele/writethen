@@ -5,7 +5,9 @@ use std::ops::Range;
 
 use crate::document::{Break, Document, Story, Table, special};
 use crate::format::Rgb;
-use crate::layout::{Frame, Leader, Line, Metrics, Numbers, OnPaper, Widths, Word, lay_out_in, renumbered};
+use crate::layout::{
+    Edges, Frame, Leader, Line, Metrics, Numbers, OnPaper, Widths, Word, lay_out_in, renumbered,
+};
 use crate::paginate::{ColumnLine, Page, PageFrame, RULE_ABOVE_NOTES, paginate};
 use crate::units::Twips;
 use crate::view::{self, Piece, Rect};
@@ -156,8 +158,7 @@ pub struct PrintedLine {
     pub paragraph: usize,
     /// The line's bytes in its paragraph's text.
     pub range: Range<usize>,
-    /// Each character edge's byte offset and its position from the paper's left edge.
-    pub edges: Vec<(usize, f64)>,
+    pub edges: Edges,
     pub leaders: Vec<Leader>,
     pub words: Vec<Word>,
     /// The line is its paragraph's last.
@@ -176,11 +177,13 @@ impl PrintedLine {
         top: f64,
         shift: f64,
     ) -> PrintedLine {
+        let mut edges = line.edges.clone();
+        edges.shift(shift);
         PrintedLine {
             part,
             paragraph,
             range: line.range.clone(),
-            edges: line.edges.iter().map(|&(at, x)| (at, x + shift)).collect(),
+            edges,
             leaders: line.leaders.clone(),
             words: line.words.clone(),
             last,
@@ -315,17 +318,17 @@ pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
     let mut note = 0;
     let numbers = Numbers::of(&doc.numbering);
     let kept = doc.body.kept_runs();
-    let (gaps, _) = doc.body.gaps();
     for (i, p) in doc.body.paragraphs.iter().enumerate() {
+        let gaps = doc.body.gaps(i);
         if let Some(t) = &p.table_before {
             let before = note;
             note += p.table_marks().notes;
             let notes = before.min(doc.footnotes.len())..note.min(doc.footnotes.len());
-            y += gaps[i][0];
+            y += gaps[0];
             lines.push(ColumnLine {
                 top: y,
                 height: t.height(),
-                gap: gaps[i][0],
+                gap: gaps[0],
                 break_before: p.break_before,
                 kept: kept[i],
                 table: true,
@@ -340,7 +343,7 @@ pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
             let refs = p.text()[line.range.clone()].chars().filter(|&c| c == special::FOOTNOTE).count();
             let notes = note.min(doc.footnotes.len())..(note + refs).min(doc.footnotes.len());
             note += refs;
-            let gap = if k == 0 { gaps[i][1] } else { 0.0 };
+            let gap = if k == 0 { gaps[1] } else { 0.0 };
             y += gap;
             lines.push(ColumnLine {
                 top: y,
@@ -402,17 +405,18 @@ impl<'a> StoryLines<'a> {
     fn new(story: &'a Story, width: Twips, numbers: Numbers, metrics: &'a dyn Metrics) -> StoryLines<'a> {
         let mut items = Vec::new();
         let mut gaps = Vec::new();
-        let (between, below) = story.gaps();
         for (i, p) in story.paragraphs.iter().enumerate() {
+            let above = story.gaps(i);
             items.extend(p.table_before.iter().map(|_| (Item::Table(i), false)));
-            gaps.extend(p.table_before.iter().map(|_| between[i][0]));
+            gaps.extend(p.table_before.iter().map(|_| above[0]));
             let frame = Frame::new(&p.format, width);
             let laid = lay_out_in(p, metrics, &frame, &numbers);
             let count = laid.len();
-            gaps.extend((0..count).map(|k| if k == 0 { between[i][1] } else { 0.0 }));
+            gaps.extend((0..count).map(|k| if k == 0 { above[1] } else { 0.0 }));
             items.extend(laid.into_iter().enumerate().map(|(k, line)| (Item::Line(i, line), k + 1 == count)));
         }
-        StoryLines { story, width: width.as_points(), metrics, numbers, items, gaps, below }
+        let (width, below) = (width.as_points(), story.gap_below());
+        StoryLines { story, width, metrics, numbers, items, gaps, below }
     }
 
     /// The rule above the notes, where they go on with this one's `n`-th line at `top`, `shift` points
@@ -552,7 +556,7 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
             let Placed { mut lines, tables } = placed;
             let mut boxes: Vec<CellBox> = tables.into_iter().flat_map(|t| t.boxes).collect();
             for line in &mut lines {
-                line.edges.iter_mut().for_each(|(_, x)| *x += shift);
+                line.edges.shift(shift);
             }
             boxes.iter_mut().for_each(|b| b.x += shift);
             rules.iter_mut().for_each(|r| r.x += shift);
@@ -658,7 +662,7 @@ pub fn on_page(
     let numbers = Numbers::of(&doc.numbering).after(doc.body.notes_before(paragraph, None));
     let frame = Frame::new(&p.format, doc.paper.column_width());
     let edges = renumbered(p, metrics, &frame, &line.range, &Numbers { page, ..numbers });
-    Some(Line { edges, ..line.clone() })
+    Some(Line { edges: edges.into(), ..line.clone() })
 }
 
 /// The header (`footer` false) or footer page `page` (from 0) shows, given the pages the
@@ -939,9 +943,10 @@ mod tests {
                         let fickle = fickle(line);
                         // With Fractional Widths the driver starts anew inside a justified line.
                         let fractional = doc.paper.fractional && name.starts_with("FW1");
-                        let edges = line.edges.windows(2).filter(move |_| fractional);
+                        let edges =
+                            line.edges.iter().zip(line.edges.iter().skip(1)).filter(move |_| fractional);
                         let text = line.story(&doc).paragraphs[line.paragraph].text();
-                        let single = edges.map(move |e| (e[0].1, y, text[e[0].0..e[1].0].to_owned(), fickle));
+                        let single = edges.map(move |(a, b)| (a.1, y, text[a.0..b.0].to_owned(), fickle));
                         let pieces = pieces.into_iter().filter(move |_| !fractional);
                         single.chain(pieces.map(move |p| (p.x, y, driven(p.text), fickle)))
                     });

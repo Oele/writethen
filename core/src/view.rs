@@ -110,7 +110,7 @@ pub enum Invisible {
 
 /// The invisibles of one laid-out line (`last` if it ends its paragraph).
 pub fn invisibles(paragraph: &Paragraph, line: &Line, last: bool) -> Vec<Invisible> {
-    let edge = |i: usize| line.edges.iter().find(|(at, _)| *at == i).map(|(_, x)| *x);
+    let edge = |i: usize| line.edges.x_at(i);
     let mut out = Vec::new();
     let text = paragraph.text();
     for (i, c) in text[line.range.clone()].char_indices() {
@@ -384,17 +384,14 @@ pub fn view_with(
     metrics: Option<(&dyn crate::layout::Metrics, crate::layout::Numbers)>,
 ) -> View {
     let mut lines = Vec::new();
-    let mut note = 0;
-    let mut first_lines = Vec::with_capacity(story.paragraphs.len());
-    let mut next = 0;
-    for (p, paragraph) in story.paragraphs.iter().enumerate() {
-        note += paragraph.table_marks().notes;
-        first_lines.push(next);
+    for p in layout.paragraphs_in(within) {
+        let paragraph = &story.paragraphs[p];
+        let before = layout.before(p);
+        let mut note = before.notes + paragraph.table_marks().notes;
         let count = layout.paragraphs[p].len();
         for (l, line) in layout.paragraphs[p].iter().enumerate() {
             let top = layout.tops[p] + line.top;
-            let n = next;
-            next += 1;
+            let n = before.lines + l;
             if !within.contains(&top) {
                 if paragraph.has(crate::document::special::FOOTNOTE) {
                     let text = &paragraph.text()[line.range.clone()];
@@ -443,7 +440,7 @@ pub fn view_with(
         if Marker::of(c).is_some() && iconic(c) {
             Some(String::new())
         } else {
-            special(Place::TableBefore(first_lines[p]), note, c)
+            special(Place::TableBefore(layout.before(p).lines), note, c)
         }
     });
     view
@@ -561,14 +558,15 @@ fn tables(
     mut special: impl FnMut(usize, usize, char) -> Option<String>,
 ) {
     let Some((metrics, numbers)) = metrics else { return };
-    for (p, paragraph) in story.paragraphs.iter().enumerate() {
-        let Some(table) = &paragraph.table_before else { continue };
+    for p in layout.paragraphs_in(within) {
+        let Some(table) = &story.paragraphs[p].table_before else { continue };
         let (x, y) = (table.left(layout.width), layout.table_top(p, table));
         if !within.contains(&y) {
             continue;
         }
         let mut placed = crate::print::Placed::default();
-        let mut numbers = numbers.after(story.notes_before(p, Some(0)));
+        let mut note = layout.before(p).notes;
+        let mut numbers = numbers.after(note);
         let page = special(p, 0, crate::document::special::PAGE_NUMBER);
         numbers.page = page.and_then(|page| page.parse().ok()).unwrap_or(numbers.page);
         crate::print::table_cells(
@@ -580,7 +578,6 @@ fn tables(
             numbers,
         );
         placed.tables.iter().for_each(|t| view.draw_cells(t));
-        let mut note = story.notes_before(p, Some(0));
         for l in placed.lines {
             let crate::print::Part::Cell(_, _, c) = l.part else { continue };
             // What is taller than any table can be ends with the table.
@@ -607,7 +604,7 @@ fn tables(
 
 /// The icons of a line's markers for which `iconic` holds (MK1).
 pub fn icons(paragraph: &Paragraph, line: &Line, iconic: impl Fn(char) -> bool) -> Vec<Icon> {
-    let x_at = |i: usize| line.edges.iter().find(|(at, _)| *at == i).map(|(_, x)| *x);
+    let x_at = |i: usize| line.edges.x_at(i);
     let mut icons = Vec::new();
     for (i, c) in paragraph.text()[line.range.clone()].char_indices() {
         let (Some(marker), Some(x)) = (Marker::of(c), x_at(line.range.start + i)) else { continue };
@@ -632,7 +629,7 @@ pub fn pieces(
     mut special: impl FnMut(char) -> Option<String>,
 ) -> Vec<Piece> {
     let text = paragraph.text();
-    let x_at = |i: usize| line.edges.iter().find(|(at, _)| *at == i).map(|(_, x)| *x);
+    let x_at = |i: usize| line.edges.x_at(i);
     let mut pieces: Vec<Piece> = Vec::new();
     let mut open: Option<Piece> = None;
     let justified = paragraph.format.alignment == Alignment::Justify && !last_line;

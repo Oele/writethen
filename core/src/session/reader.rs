@@ -122,7 +122,8 @@ impl<M: Metrics> Session<M> {
         let layout = self.layout_of(part);
         let (p, line) = layout.line_at(y_in);
         let line = &layout.paragraphs[p][line];
-        let (offset, _) = line.edges.windows(2).find(|e| (e[0].1..e[1].1).contains(&x_in))?[0];
+        let mut edges = line.edges.iter().zip(line.edges.iter().skip(1));
+        let ((offset, _), _) = edges.find(|(start, end)| (start.1..end.1).contains(&x_in))?;
         let at = Position::new(p, offset);
         // Beside the text the nearest line does not count.
         let there = self.caret_at(part, at)?;
@@ -141,7 +142,7 @@ impl<M: Metrics> Session<M> {
     fn rest_of_line(&self, part: Part, at: Position) -> f64 {
         let layout = self.layout_of(part);
         let line = &layout.paragraphs[at.paragraph][layout.line_of(at)];
-        line.edges.last().map_or(0.0, |&(_, x)| x - layout.x_of(at))
+        line.edges.last().map_or(0.0, |(_, x)| x - layout.x_of(at))
     }
 
     /// The page as it is numbered on paper, or what else is being edited.
@@ -172,8 +173,7 @@ impl<M: Metrics> Session<M> {
     fn page_read(&self) -> (usize, usize) {
         let layout = self.layout();
         let at = self.selection.active;
-        let before: usize = layout.paragraphs[..at.paragraph].iter().map(|lines| lines.len()).sum();
-        let page = self.pages().page_of_line(before + layout.line_of(at));
+        let page = self.pages().page_of_line(layout.before(at.paragraph).lines + layout.line_of(at));
         (page, page + usize::from(self.rest.numbering.first_page))
     }
 
@@ -183,9 +183,14 @@ impl<M: Metrics> Session<M> {
         let in_body = self.target == Part::Body;
         let (page, number) = if in_body { self.page_read() } else { (0, 0) };
         let pages = self.pages();
-        let before: usize = layout.paragraphs[..at.paragraph].iter().map(|lines| lines.len()).sum();
-        let block = (before + layout.line_of(at)) / LINES;
-        let is_read = |n: usize| if in_body { pages.page_of_line(n) == page } else { n / LINES == block };
+        let last = story.paragraphs.len() - 1;
+        let read = if in_body {
+            pages.lines_of(page, layout.before(last + 1).lines)
+        } else {
+            let block = (layout.before(at.paragraph).lines + layout.line_of(at)) / LINES;
+            block * LINES..(block + 1) * LINES
+        };
+        let is_read = |n: usize| read.contains(&n);
 
         let (mut text, mut places, mut units) = (String::new(), Vec::new(), 0);
         let mut say = |what: &str| {
@@ -193,15 +198,14 @@ impl<M: Metrics> Session<M> {
             units += what.encode_utf16().count();
             units
         };
-        let mut n = 0;
-        let last = story.paragraphs.len() - 1;
-        for (p, paragraph) in story.paragraphs.iter().enumerate() {
-            let count = layout.paragraphs[p].len();
-            // Quick over what is not read.
-            if !(0..count).any(|l| is_read(n + l)) {
-                n += count;
-                continue;
+        let first = layout.paragraph_of(read.start);
+        let mut n = layout.before(first).lines;
+        for (p, paragraph) in story.paragraphs.iter().enumerate().skip(first) {
+            if n >= read.end {
+                break;
             }
+            self.worked(|work| work.looked += 1);
+            let count = layout.paragraphs[p].len();
             for (l, line) in layout.paragraphs[p].iter().enumerate() {
                 n += 1;
                 if !is_read(n - 1) {
@@ -251,7 +255,8 @@ impl<M: Metrics> Session<M> {
         let numbers = self.numbers_at(self.target);
         Some(match c {
             special::FOOTNOTE if numbers.auto => {
-                let before = story.notes_before(at.paragraph, None);
+                let before = self.layout().before(at.paragraph).notes
+                    + story.paragraphs[at.paragraph].table_marks().notes;
                 let number = numbers.reference + before + story.paragraphs[at.paragraph].notes_to(at.offset);
                 self.language.say(&format!("[footnote {number}]"), "")
             }

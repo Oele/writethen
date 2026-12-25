@@ -937,7 +937,7 @@ mod tests {
             layout.paragraphs[0].iter().map(|l| text[l.range.clone()].trim_end()).collect();
         assert_eq!(lines, ["B1 holds a longer text that has to", "wrap in its cell, on and on and on"]);
         // The text starts 4 points into the box (Table Style's margin), the box 3 into the cell.
-        assert_eq!(layout.paragraphs[0][0].edges[0].1, 4.0);
+        assert_eq!(layout.paragraphs[0][0].edges.get(0).1, 4.0);
         // Every row 22 points high, as before the text was typed, then fitted again.
         let mut ours = theirs.clone();
         let mut tops: Vec<i16> = ours.cells.iter().map(|c| c.rect.top).collect();
@@ -980,7 +980,7 @@ mod tests {
         let layout = cell_layout(&t.cells[1], &Fixed, Numbers::default());
         let on_the_stop: Vec<&str> = std::iter::zip(&t.cells[1].story.paragraphs, &layout.paragraphs)
             .map(|(p, lines)| {
-                let &(i, _) = lines[0].edges.iter().find(|e| e.1 == 100.0).expect("a character on the stop");
+                let (i, _) = lines[0].edges.iter().find(|e| e.1 == 100.0).expect("a character on the stop");
                 &p.text()[i..]
             })
             .collect();

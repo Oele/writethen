@@ -437,7 +437,7 @@ fn in_headers_and_notes() {
     });
     let before = s.document().paper.header;
     s.change_ruler(change, DragKey::None);
-    let own = |s: &Session<Tens>| s.document().headers.iter().map(|h| h.gaps().0.len()).max().unwrap();
+    let own = |s: &Session<Tens>| s.document().headers.iter().map(|h| h.paragraphs.len()).max().unwrap();
     assert!(own(&s) > 0);
     assert_eq!(s.document().paper.header, before + Twips::points(12));
 

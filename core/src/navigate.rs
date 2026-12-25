@@ -1,7 +1,7 @@
 //! Moving the insertion point and selecting, with the keyboard (spec/keyboard.md, experiments
 //! K1 and K2) and the mouse (spec/mouse.md, experiment M1).
 
-use std::ops::RangeInclusive;
+use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
 
 use crate::cluster;
@@ -18,11 +18,64 @@ pub struct Layout {
     pub tops: Vec<f64>,
     /// The room there is above each paragraph's table and above its first line.
     pub gaps: Vec<[f64; 2]>,
+    /// The height of the table before each paragraph, and of its lines.
+    heights: Vec<[f64; 2]>,
+    /// What there is before each paragraph and the table before it, and in all of the story.
+    before: Vec<Before>,
     /// The room below the last paragraph.
     pub below: f64,
     /// How wide the page, column or cell is that the story stands in, its margins included.
     pub width: f64,
 }
+
+/// What a story has before some place in it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Before {
+    /// Lines, tables not counted.
+    pub lines: usize,
+    /// Footnote references, those in tables too.
+    pub notes: usize,
+    /// Paragraphs that show a page number, but for those in tables.
+    pub page_numbers: usize,
+}
+
+impl Before {
+    /// What a paragraph with these lines and the table before it have.
+    fn of(p: &Paragraph, lines: &[Line]) -> Before {
+        Before {
+            lines: lines.len(),
+            notes: p.table_marks().notes + p.marks().notes,
+            page_numbers: usize::from(p.has(special::PAGE_NUMBER)),
+        }
+    }
+}
+
+impl std::ops::Add for Before {
+    type Output = Before;
+
+    fn add(self, more: Before) -> Before {
+        Before {
+            lines: self.lines + more.lines,
+            notes: self.notes + more.notes,
+            page_numbers: self.page_numbers + more.page_numbers,
+        }
+    }
+}
+
+impl std::ops::Sub for Before {
+    type Output = Before;
+
+    fn sub(self, less: Before) -> Before {
+        Before {
+            lines: self.lines - less.lines,
+            notes: self.notes - less.notes,
+            page_numbers: self.page_numbers - less.page_numbers,
+        }
+    }
+}
+
+/// A layout made before, of what story, and with what numbers its first paragraph shows.
+pub(crate) type Made<'a> = (&'a Layout, &'a Story, Numbers);
 
 impl Layout {
     /// Left-aligned layout; other alignments are not yet placed.
@@ -32,36 +85,95 @@ impl Layout {
 
     /// With the numbers its first paragraph shows.
     pub fn numbered(story: &Story, metrics: &dyn Metrics, paper_width: Twips, numbers: Numbers) -> Layout {
-        Layout::of(story, paper_width, numbers, |p, numbers| {
+        Layout::of(story, paper_width, numbers, None, |p, numbers| {
             Arc::new(lay_out_in(p, metrics, &Frame::new(&p.format, paper_width), numbers))
         })
     }
 
-    /// The same with the lines `lines` has for each paragraph and the numbers it shows.
+    /// The same with the lines `lines` has for each paragraph and the numbers it shows. The paragraphs that
+    /// `made`, a layout of the same width, has too are not worked out anew, nor even looked at.
     pub(crate) fn of(
         story: &Story,
         paper_width: Twips,
-        mut numbers: Numbers,
+        numbers: Numbers,
+        made: Option<Made>,
         mut lines: impl FnMut(&Paragraph, &Numbers) -> Arc<Vec<Line>>,
     ) -> Layout {
-        let laid = |p: &Paragraph| {
-            numbers = numbers.after(p.table_marks().notes);
-            let laid = lines(p, &numbers);
-            numbers = numbers.after(p.marks().notes);
-            laid
+        let count = story.paragraphs.len();
+        let mut new = Layout {
+            paragraphs: Vec::with_capacity(count),
+            tops: Vec::with_capacity(count),
+            gaps: Vec::with_capacity(count),
+            heights: Vec::with_capacity(count),
+            before: Vec::with_capacity(count + 1),
+            below: story.gap_below(),
+            width: paper_width.as_points(),
         };
-        let paragraphs: Vec<Arc<Vec<Line>>> = story.paragraphs.iter().map(laid).collect();
-        let mut tops = Vec::with_capacity(paragraphs.len());
-        let (gaps, below) = story.gaps();
-        let mut y = 0.0;
-        for ((lines, p), gaps) in paragraphs.iter().zip(&story.paragraphs).zip(&gaps) {
+        let (start, end) = made.map_or((0, 0), |(_, of, _)| story.shared_with(of));
+        let (mut y, mut before) = (0.0, Before::default());
+        for (i, p) in story.paragraphs.iter().enumerate() {
+            let there = made.filter(|_| i < start || i + end >= count).map(|(made, _, first)| {
+                (made, if i < start { i } else { i + made.tops.len() - count }, first)
+            });
+            let laid = match there {
+                Some((made, k, first))
+                    if numbers.after(before.notes) == first.after(made.before[k].notes)
+                        || !Numbers::shown_by(p) =>
+                {
+                    made.paragraphs[k].clone()
+                }
+                _ => lines(p, &numbers.after(before.notes + p.table_marks().notes)),
+            };
+            let (heights, own) = match there {
+                Some((made, k, _)) if Arc::ptr_eq(&laid, &made.paragraphs[k]) => {
+                    (made.heights[k], made.before[k + 1] - made.before[k])
+                }
+                _ => {
+                    let table = p.table_before.as_ref().map_or(0.0, |t| f64::from(t.rect.bottom));
+                    ([table, laid.iter().map(|l| l.height).sum()], Before::of(p, &laid))
+                }
+            };
+            let gaps = match there {
+                // The room above a paragraph is also that below the one before it.
+                Some((made, k, _)) if i < start || i + end > count => made.gaps[k],
+                _ => story.gaps(i),
+            };
             y += gaps[0];
-            y += p.table_before.as_ref().map_or(0.0, |t| f64::from(t.rect.bottom));
+            y += heights[0];
             y += gaps[1];
-            tops.push(y);
-            y += lines.iter().map(|l| l.height).sum::<f64>();
+            new.tops.push(y);
+            y += heights[1];
+            new.paragraphs.push(laid);
+            new.gaps.push(gaps);
+            new.heights.push(heights);
+            new.before.push(before);
+            before = before + own;
         }
-        Layout { paragraphs, tops, gaps, below, width: paper_width.as_points() }
+        new.before.push(before);
+        new
+    }
+
+    /// What there is before a paragraph and the table before it; behind the last, in all of the story.
+    pub fn before(&self, paragraph: usize) -> Before {
+        self.before[paragraph]
+    }
+
+    /// The paragraphs of which a line, or the table before it, may have its top `within` a stretch of the story.
+    pub(crate) fn paragraphs_in(&self, within: &Range<f64>) -> Range<usize> {
+        let first = self.tops.partition_point(|&top| top < within.start).saturating_sub(1);
+        // The table before the first one below it may start in it.
+        let end = self.tops.partition_point(|&top| top < within.end) + 1;
+        first..end.min(self.tops.len()).max(first)
+    }
+
+    /// Whether each paragraph has its place, and as many lines, as in another layout.
+    pub(crate) fn places_as(&self, other: &Layout) -> bool {
+        (&self.tops, &self.gaps, &self.before) == (&other.tops, &other.gaps, &other.before)
+    }
+
+    /// The paragraph with the story's `n`-th line, or the last one.
+    pub(crate) fn paragraph_of(&self, n: usize) -> usize {
+        self.before[1..].partition_point(|end| end.lines <= n).min(self.paragraphs.len() - 1)
     }
 
     /// The top of the table before a paragraph.
@@ -80,7 +192,9 @@ impl Layout {
     /// The line at height `y` from the top of the story: above the first line counts as the
     /// first, below the last as the last.
     pub fn line_at(&self, y: f64) -> (usize, usize) {
-        for (p, lines) in self.paragraphs.iter().enumerate() {
+        // The one before may reach a rounding off below the top of its neighbour.
+        let first = self.tops.partition_point(|&top| top <= y).saturating_sub(2);
+        for (p, lines) in self.paragraphs.iter().enumerate().skip(first) {
             for (l, line) in lines.iter().enumerate() {
                 if y < self.tops[p] + line.top + line.height {
                     return (p, l);
@@ -107,7 +221,7 @@ impl Layout {
         let edges = &line.edges;
         let at = (1..edges.len())
             .find(|&i| x < line.click_edge(i).1 + 1.0)
-            .map_or_else(|| edges[edges.len().saturating_sub(2)].0, |i| edges[i - 1].0);
+            .map_or_else(|| edges.get(edges.len().saturating_sub(2)).0, |i| edges.get(i - 1).0);
         Position::new(p, at)
     }
 
@@ -523,7 +637,7 @@ pub fn move_selection(story: &Story, layout: &Layout, sel: Selection, mv: Move, 
             let end = if i + 1 < lines.len() {
                 // Before the trailing spaces' last character: the next line's start is a
                 // different place (K9 end).
-                line.edges[line.edges.len() - 2].0
+                line.edges.get(line.edges.len() - 2).0
             } else {
                 line.range.end
             };
@@ -707,7 +821,7 @@ pub fn extend(
         let end = lines[l].edges.last().map_or(0.0, |e| e.1);
         if l + 1 < lines.len() {
             let last = lines[l].edges.len() - 1;
-            let before = lines[l].edges[last.saturating_sub(1)].1;
+            let before = lines[l].edges.get(last.saturating_sub(1)).1;
             let past = x - before >= end - x;
             let at = if past { Position::new(p, lines[l].range.end) } else { layout.hit(x, y) };
             (at, at, false)

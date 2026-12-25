@@ -9,13 +9,14 @@
 //! footnotes, with their rule, 6 points below its text's stretch, as on paper but not
 //! centred.
 
-use crate::document::{Break, Document, Marks, Paper, Story, special};
+use crate::document::{Break, Document, Kept, Marks, Paper, Paragraph, Story, special};
 use crate::layout::Metrics;
 use crate::navigate::Layout;
 use crate::paginate::{ColumnLine, NotePart, PageFrame, RULE_ABOVE_NOTES, paginate};
 use crate::print::{self, Part, Placed, PlacedTable, PrintedPage, StoryLines};
 use crate::view::{Bar, Place, Rect, ViewLine};
 use std::ops::Range;
+use std::sync::Arc;
 
 /// The grey band between pages: a black line, eight rows of pattern, a black line (V1).
 pub const BAND: f64 = 10.0;
@@ -125,56 +126,18 @@ impl PageView {
     /// The page view of a story's lines as the session lays them out, with the footnotes'
     /// line heights.
     pub fn of_layout(story: &Story, layout: &Layout, paper: &Paper, notes: &[Vec<f64>]) -> PageView {
-        let mut lines = Vec::new();
+        let mut lines = Vec::with_capacity(layout.before(story.paragraphs.len()).lines);
         let mut markers = Vec::new();
-        let mut note = 0;
         let mut text_lines = Vec::new();
-        let kept = story.kept_runs();
-        for (p, paragraph) in story.paragraphs.iter().enumerate() {
-            // A table is one line of the column: it goes on a page whole (T2 long).
-            if let Some(t) = &paragraph.table_before {
-                let marks = paragraph.table_marks();
-                let range = note.min(notes.len())..(note + marks.notes).min(notes.len());
-                note += marks.notes;
+        for (p, kept) in story.kept_runs().into_iter().enumerate() {
+            column_of((story, layout), p, kept, notes.len(), |line, marks| {
                 markers.extend(std::iter::repeat_n((lines.len(), special::HEADER), marks.headers));
                 markers.extend(std::iter::repeat_n((lines.len(), special::FOOTER), marks.footers));
-                lines.push(ColumnLine {
-                    top: layout.table_top(p, t),
-                    height: t.height(),
-                    gap: layout.gaps[p][0],
-                    break_before: paragraph.break_before,
-                    kept: kept[p],
-                    table: true,
-                    picture: None,
-                    notes: range,
-                });
-            }
-            // Most have none of these characters, and need not be read.
-            let marked = paragraph.marks() != Marks::default();
-            for (k, line) in layout.paragraphs[p].iter().enumerate() {
-                let starts = k == 0 && paragraph.table_before.is_none();
-                text_lines.push(lines.len());
-                let mut refs = 0;
-                for c in paragraph.text()[line.range.clone()].chars().take_while(|_| marked) {
-                    match c {
-                        special::FOOTNOTE => refs += 1,
-                        special::HEADER | special::FOOTER => markers.push((lines.len(), c)),
-                        _ => {}
-                    }
+                if !line.table {
+                    text_lines.push(lines.len());
                 }
-                let range = note.min(notes.len())..(note + refs).min(notes.len());
-                note += refs;
-                lines.push(ColumnLine {
-                    top: layout.tops[p] + line.top,
-                    height: line.height,
-                    gap: if k == 0 { layout.gaps[p][1] } else { 0.0 },
-                    break_before: if starts { paragraph.break_before } else { Break::None },
-                    kept: kept[p],
-                    table: false,
-                    picture: paragraph.has(special::GRAPHIC).then_some(p),
-                    notes: range,
-                });
-            }
+                lines.push(line);
+            });
         }
         let mut view = PageView::new(&lines, notes, paper);
         for (line, c) in markers {
@@ -186,6 +149,19 @@ impl PageView {
             view.text_lines = text_lines;
         }
         view
+    }
+
+    /// The lines on a page, of `count` that there are.
+    pub(crate) fn lines_of(&self, page: usize, count: usize) -> Range<usize> {
+        let before = |page: usize| {
+            let (mut from, mut to) = (0, count);
+            while from < to {
+                let half = from.midpoint(to);
+                (from, to) = if self.page_of_line(half) < page { (half + 1, to) } else { (from, half) };
+            }
+            from
+        };
+        before(page)..before(page + 1)
     }
 
     /// The page the n-th line is on, counted from 0.
@@ -404,6 +380,83 @@ impl PageView {
         }
         all
     }
+}
+
+/// Gives what a paragraph has in the column, the table before it and its lines, with the markers in each, to
+/// `add`. `notes` is how many notes there are.
+fn column_of(
+    (story, layout): (&Story, &Layout),
+    p: usize,
+    kept: Option<Kept>,
+    notes: usize,
+    mut add: impl FnMut(ColumnLine, Marks),
+) {
+    let paragraph = &story.paragraphs[p];
+    let mut note = layout.before(p).notes;
+    let mut refer = |marks: Marks| {
+        let first = note;
+        note += marks.notes;
+        first.min(notes)..note.min(notes)
+    };
+    // A table is one line of the column: it goes on a page whole (T2 long).
+    if let Some(t) = &paragraph.table_before {
+        let marks = paragraph.table_marks();
+        let line = ColumnLine {
+            top: layout.table_top(p, t),
+            height: t.height(),
+            gap: layout.gaps[p][0],
+            break_before: paragraph.break_before,
+            kept,
+            table: true,
+            picture: None,
+            notes: refer(marks),
+        };
+        add(line, marks);
+    }
+    // Most have none of these characters, and need not be read.
+    let marked = paragraph.marks() != Marks::default();
+    let picture = paragraph.has(special::GRAPHIC).then_some(p);
+    for (k, line) in layout.paragraphs[p].iter().enumerate() {
+        let starts = k == 0 && paragraph.table_before.is_none();
+        let marks = if marked { Marks::of(&paragraph.text()[line.range.clone()]) } else { Marks::default() };
+        let line = ColumnLine {
+            top: layout.tops[p] + line.top,
+            height: line.height,
+            gap: if k == 0 { layout.gaps[p][1] } else { 0.0 },
+            break_before: if starts { paragraph.break_before } else { Break::None },
+            kept,
+            table: false,
+            picture,
+            notes: refer(marks),
+        };
+        add(line, marks);
+    }
+}
+
+/// Whether a story goes on the pages line by line as another does: what is written on the lines is no matter.
+/// `notes` is how many notes there are; `looked` gets one more for each paragraph that had to be looked at.
+pub(crate) fn on_same_pages(
+    now: (&Story, &Layout),
+    then: (&Story, &Layout),
+    notes: usize,
+    looked: &mut usize,
+) -> bool {
+    let lines = |(story, layout): (&Story, &Layout), p: usize| {
+        let mut all = Vec::new();
+        column_of((story, layout), p, None, notes, |line, marks| all.push((line, marks)));
+        all
+    };
+    // What the runs that are kept on a page go by.
+    let kept = |p: &Paragraph| (p.keep, p.keep_anew, p.break_before);
+    let count = now.0.paragraphs.len();
+    count == then.0.paragraphs.len()
+        && now.1.places_as(then.1)
+        && (0..count).all(|p| {
+            let (one, other) = (&now.0.paragraphs[p], &then.0.paragraphs[p]);
+            let same = one.is_copy_of(other) && Arc::ptr_eq(&now.1.paragraphs[p], &then.1.paragraphs[p]);
+            *looked += usize::from(!same);
+            same || kept(one) == kept(other) && lines(now, p) == lines(then, p)
+        })
 }
 
 /// What the pages show besides the main text.

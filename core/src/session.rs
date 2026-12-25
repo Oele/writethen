@@ -4200,7 +4200,7 @@ impl<M: Metrics> Session<M> {
         match (part, part.home()) {
             (Part::Cell(_, p, c), Home::Body) => {
                 if self.story_of(part).paragraphs.iter().any(|p| p.has(special::PAGE_NUMBER)) {
-                    let before = self.layout_of(Part::Body).paragraphs[..p].iter().map(|l| l.len()).sum();
+                    let before = self.layout_of(Part::Body).before(p).lines;
                     numbers.page += self.pages().page_of(crate::view::Place::TableBefore(before));
                 }
                 numbers.after(self.story_at(Home::Body).notes_before(p, Some(c)))
@@ -4212,7 +4212,7 @@ impl<M: Metrics> Session<M> {
 
     /// Moves what stands behind page numbers in the main text by the digits of the page it is on.
     fn number_pages(&self, story: &Story, layout: Arc<Layout>) -> Arc<Layout> {
-        if !story.paragraphs.iter().any(|p| p.has(special::PAGE_NUMBER)) {
+        if layout.before(story.paragraphs.len()).page_numbers == 0 {
             return layout;
         }
         self.kept_numbered(layout, |layout, notes| {
@@ -5034,6 +5034,7 @@ impl<M: Metrics> Session<M> {
         let first_note = usize::from(numbering.first_note.max(1));
         let (date, time) = (self.clock.date_text(self.language), self.clock.time_text(self.language));
         let markers = self.show_markers;
+        self.worked(|work| work.looked += layout.paragraphs_in(within).len());
         let mut view = crate::view::view_with(
             (&main, &layout),
             &selection,
@@ -6060,18 +6061,22 @@ impl<M: Metrics> Session<M> {
         }
         let pieces = self.pieces().unwrap_or_default();
         for (k, &part) in parts.iter().enumerate() {
+            let piece = pieces.iter().position(|(home, _)| *home == part.home());
+            let edited = part.home() == self.target.home();
+            if !(shown[k] || edited || piece.is_some()) {
+                continue;
+            }
             let story = &*self.now(part.home());
+            self.worked(|work| work.looked += story.paragraphs.len());
             let layout = self.layout_of(part);
             let number = match part {
                 Part::Footnote(i) => (i + usize::from(self.rest.numbering.first_note)).to_string(),
                 _ => String::new(),
             };
             let none = Selection::caret(Position::new(0, 0));
-            let edited = part.home() == self.target.home();
             let in_cell = edited && self.table().is_some();
             // Nothing of a story outside the window is drawn, but it may have the insertion point.
             let within = &if shown[k] { crate::view::EVERYWHERE } else { f64::INFINITY..f64::INFINITY };
-            let piece = pieces.iter().position(|(home, _)| *home == part.home());
             let selection = match piece {
                 Some(k) => &pieces[k].1,
                 None if edited && !in_cell => &self.selection,

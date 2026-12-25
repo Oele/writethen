@@ -482,24 +482,90 @@ pub fn stops(p: &Paragraph, metrics: &dyn Metrics, paper: Twips) -> Vec<(usize, 
     let mut out = Vec::new();
     for line in lay_out(p, metrics, &frame) {
         let first = line.range.start == 0;
-        let mut edges = line.edges.iter();
         for (i, _) in p.text()[line.range.clone()].match_indices('\t') {
             let at = line.range.start + i;
-            let x = edges.find(|(e, _)| *e == at).map(|(_, x)| *x);
-            let stop = x.and_then(|x| frame.next_stop(x, first)).map(|(stop, _)| stop);
+            let stop = line.edges.x_at(at).and_then(|x| frame.next_stop(x, first)).map(|(stop, _)| stop);
             out.push((at, stop.map(|stop| Twips((stop * 20.0).round() as i32))));
         }
     }
     out
 }
 
-/// One laid-out line: its byte range in the paragraph's text and, for each character edge in
-/// it from `range.start` to `range.end`, the byte offset and the horizontal position in pixels
-/// from the paper's left edge.
+/// The edges of a line's characters, from its first one's start to its last one's end: of each the byte offset
+/// in the paragraph's text and the horizontal position, in pixels from the paper's left edge. A book has as many
+/// as it has letters, so they take no more room than they need.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Edges {
+    start: usize,
+    /// How many bytes after the first each is; nothing if all characters are of one byte.
+    after: Box<[u32]>,
+    x: Box<[f64]>,
+}
+
+impl Edges {
+    pub fn len(&self) -> usize {
+        self.x.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.x.is_empty()
+    }
+
+    fn at(&self, i: usize) -> usize {
+        self.start + self.after.get(i).map_or(i, |&after| after as usize)
+    }
+
+    /// The `i`-th one.
+    pub fn get(&self, i: usize) -> (usize, f64) {
+        (self.at(i), self.x[i])
+    }
+
+    pub fn first(&self) -> Option<(usize, f64)> {
+        self.iter().next()
+    }
+
+    pub fn last(&self) -> Option<(usize, f64)> {
+        self.iter().next_back()
+    }
+
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = (usize, f64)> + ExactSizeIterator + Clone + '_ {
+        (0..self.len()).map(|i| self.get(i))
+    }
+
+    /// Where the one at a byte is, if there is one.
+    pub fn x_at(&self, byte: usize) -> Option<f64> {
+        let after = byte.checked_sub(self.start)?;
+        let i = match self.after.is_empty() {
+            true => after,
+            false => self.after.binary_search(&u32::try_from(after).ok()?).ok()?,
+        };
+        self.x.get(i).copied()
+    }
+
+    /// Moves them to the right.
+    pub(crate) fn shift(&mut self, by: f64) {
+        self.x.iter_mut().for_each(|x| *x += by);
+    }
+}
+
+impl From<Vec<(usize, f64)>> for Edges {
+    fn from(edges: Vec<(usize, f64)>) -> Edges {
+        let start = edges.first().map_or(0, |edge| edge.0);
+        let after = edges.iter().map(|edge| (edge.0 - start) as u32);
+        let single = after.clone().enumerate().all(|(i, after)| i == after as usize);
+        Edges {
+            start,
+            after: if single { Box::default() } else { after.collect() },
+            x: edges.iter().map(|edge| edge.1).collect(),
+        }
+    }
+}
+
+/// One laid-out line: its byte range in the paragraph's text and its characters' edges.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
     pub range: Range<usize>,
-    pub edges: Vec<(usize, f64)>,
+    pub edges: Edges,
     /// What fills the room of its tabs.
     pub leaders: Vec<Leader>,
     /// The top of the line, from the top of its paragraph.
@@ -568,13 +634,13 @@ impl Line {
 
     /// Where the insertion point shows at byte `at`.
     pub fn caret(&self, at: usize) -> Option<f64> {
-        let x = self.edges.iter().find(|e| e.0 == at)?.1;
+        let x = self.edges.x_at(at)?;
         Some(x + self.slant(at).map_or(0.0, |s| s.caret))
     }
 
     /// Edge `i` as clicks count it.
     pub fn click_edge(&self, i: usize) -> (usize, f64) {
-        let (at, x) = self.edges[i];
+        let (at, x) = self.edges.get(i);
         (at, x - self.slant(at).map_or(0.0, |s| s.click))
     }
 }
@@ -668,6 +734,7 @@ fn lay_out_with(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame, numbers: &N
         // that ends on the right margin (LD2 stops).
         let rest = (filled && !metrics.on_paper()).then_some(frame.right + 1.0);
         let leaders = leaders(p, metrics, &edges, rest);
+        let edges = Edges::from(edges);
         lines.push(Line { range: start..end, edges, leaders, top, height, baseline, slants, words });
         // A tab that takes the rest of the line has an empty line after it (L17 breaks).
         if end >= text.len() && !filled {
@@ -1562,7 +1629,7 @@ pub(crate) mod tests {
         let start_after_tab = |text: &str, stop: f64, kind: TabKind| -> f64 {
             let p = Paragraph::new(text, CharFormat::default(), ParaFormat::default());
             let frame = Frame { first: 10.0, left: 10.0, right: 100.0, tabs: vec![(stop, kind)] };
-            lay_out(&p, &Mono, &frame)[0].edges[1].1
+            lay_out(&p, &Mono, &frame)[0].edges.get(1).1
         };
         assert_eq!(start_after_tab("\tabcd", 40.0, TabKind::Left), 40.0);
         assert_eq!(start_after_tab("\tabcd", 40.0, TabKind::Right), 36.0);
@@ -1580,7 +1647,7 @@ pub(crate) mod tests {
         let before = |text: &str| {
             let p = Paragraph::new(&format!("\t{text}"), CharFormat::default(), ParaFormat::default());
             let frame = Frame { first: 0.0, left: 0.0, right: 200.0, tabs: vec![(100.0, TabKind::Decimal)] };
-            let start = lay_out(&p, &Mono, &frame)[0].edges[1].1;
+            let start = lay_out(&p, &Mono, &frame)[0].edges.get(1).1;
             text.chars().take((100.0 - start) as usize).collect::<String>()
         };
         for (text, left) in [
@@ -1637,7 +1704,7 @@ pub(crate) mod tests {
             let p = Paragraph::new(text, CharFormat::default(), ParaFormat::default());
             let tabs = vec![(20.0, TabKind::Decimal), (40.0, TabKind::Decimal)];
             let lines = lay_out(&p, &Mono, &Frame { first: 0.0, left: 0.0, right: 42.0, tabs });
-            (lines.len(), lines[0].edges[1].1, lines[0].edges[6].1)
+            (lines.len(), lines[0].edges.get(1).1, lines[0].edges.get(6).1)
         };
         assert_eq!(places("\t4,50\t1,2 of 3.5"), (1, 19.0, 32.0));
         assert_eq!(places("\t4,50\t1,2 and a longer text 3.5"), (2, 19.0, 24.0));
@@ -1670,8 +1737,8 @@ pub(crate) mod tests {
             let ours: Vec<f64> = line
                 .edges
                 .iter()
-                .filter(|&&(o, _)| o > 0 && &p.text()[o - 1..o] == "\t")
-                .map(|&(_, x)| x)
+                .filter(|&(o, _)| o > 0 && &p.text()[o - 1..o] == "\t")
+                .map(|(_, x)| x)
                 .collect();
             if ours != measured {
                 failures.push(format!("{name}: WriteNow {measured:?}, ours {ours:?}"));
@@ -1727,7 +1794,7 @@ pub(crate) mod tests {
             lay_out(&p, &Fonts, &Frame { first: 0.0, left: 0.0, right, tabs: Vec::new() })
         };
         let line = &lines("aaa bbb ccc", 4..7, Alignment::Left, 100.0)[0];
-        let x = |at: usize| (line.edges[at].1, line.caret(at).unwrap(), line.click_edge(at).1);
+        let x = |at: usize| (line.edges.get(at).1, line.caret(at).unwrap(), line.click_edge(at).1);
         assert_eq!(x(4), (4.0, 4.0, 4.0));
         assert_eq!(x(5), (5.0, 8.0, 5.0));
         assert_eq!(x(7), (13.0, 13.0, 7.0));
@@ -1739,7 +1806,7 @@ pub(crate) mod tests {
         assert_eq!((count(8..11, 17.0), count(8..11, 16.0)), (1, 2));
         assert_eq!((count(0..0, 11.0), count(0..0, 10.0)), (1, 2));
         let last = &lines("aaa bbb", 4..7, Alignment::Right, 100.0)[0];
-        assert_eq!((last.edges[0].1, last.edges[7].1, last.caret(7)), (87.0, 94.0, Some(100.0)));
+        assert_eq!((last.edges.get(0).1, last.edges.get(7).1, last.caret(7)), (87.0, 94.0, Some(100.0)));
         // L17 slants: the room counts once where the line wraps too, and on paper not at all.
         let mut p = Paragraph::new(
             "aaa bbb ccc",
@@ -1748,9 +1815,9 @@ pub(crate) mod tests {
         );
         p.change_format(4..7, italic);
         let frame = Frame { first: 0.0, left: 0.0, right: 14.0, tabs: Vec::new() };
-        assert_eq!(lay_out(&p, &Fonts, &frame)[0].edges[0].1, 1.0);
+        assert_eq!(lay_out(&p, &Fonts, &frame)[0].edges.get(0).1, 1.0);
         let paper = lay_out(&p, &OnPaper(Fonts), &frame);
-        assert_eq!((paper[0].range.clone(), paper[0].edges[0].1), (0..8, 7.0));
+        assert_eq!((paper[0].range.clone(), paper[0].edges.get(0).1), (0..8, 7.0));
     }
 
     /// With Fractional Widths each run counts as whole pixels (L11 to L14).
@@ -1792,7 +1859,7 @@ pub(crate) mod tests {
             let ruler = ParaFormat { alignment, ..ParaFormat::default() };
             let p = Paragraph::new(text, CharFormat::default(), ruler);
             let frame = Frame { first: 0.0, left: 0.0, right: 100.0, tabs: vec![(40.0, kind)] };
-            lay_out(&p, &Parts, &frame)[0].edges[usize::from(text.starts_with('\t'))].1
+            lay_out(&p, &Parts, &frame)[0].edges.get(usize::from(text.starts_with('\t'))).1
         };
         assert_eq!(start("aaaaa", Alignment::Right, TabKind::Left), 96.0);
         assert_eq!(start("aaaa", Alignment::Right, TabKind::Left), 97.0);
@@ -2126,7 +2193,7 @@ pub(crate) mod tests {
                 lines.sort_by(|a, b| a.top.total_cmp(&b.top));
                 for line in lines {
                     for l in &line.leaders {
-                        let x = line.edges.iter().find(|e| e.0 == l.at).unwrap().1;
+                        let x = line.edges.x_at(l.at).unwrap();
                         let places = l.places(x, 30.0);
                         if let Some(first) = places.first() {
                             let text = doc.body.paragraphs[line.paragraph].text();
