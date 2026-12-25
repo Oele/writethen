@@ -980,8 +980,8 @@ impl Test {
         self.picture("paragraph-space-selected").await;
     }
 
-    /// The first line's mark and the line between two columns, dragged by the mouse, and what is said before a note
-    /// goes with its text.
+    /// The first line's mark and the line between two columns, dragged by the mouse, the ways back from a note, and
+    /// what is said before it goes with its text.
     async fn ruler_and_table(&self, window: &Window) {
         let at = async |script: &str| {
             let at = window.run(script).await.unwrap_or_default();
@@ -998,7 +998,16 @@ impl Test {
         self.page(window, "its mark is taken beside it", first, json!(36)).await;
         self.press(&["ctrl+shift+n"]).await;
         self.write("Below").await;
-        self.press(&["ctrl+d", "BackSpace"]).await;
+        let view = "[writethen.view.view, document.getElementById('way-back').hidden]";
+        self.page(window, "a note stands alone, with a way back", view, json!(["footnotes", false])).await;
+        self.picture("way-back").await;
+        self.click(window, "Back to the Text", "document.querySelector('#way-back button')").await;
+        self.page(window, "it leads to the text, and is gone", view, json!(["document", true])).await;
+        self.menu(window, "View", "Footnote View").await;
+        self.page(window, "the notes again", view, json!(["footnotes", false])).await;
+        self.press(&["Escape"]).await;
+        self.page(window, "Escape leads back too", view, json!(["document", true])).await;
+        self.press(&["BackSpace"]).await;
         self.answer(window, "This also deletes the footnote that belongs to this text.", "Cancel").await;
         self.press(&["ctrl+shift+t", "Return"]).await;
         let place = "writethen.session.json('reading_json').place";

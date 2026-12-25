@@ -142,3 +142,92 @@ pageTest("what goes with deleted text is said first, and Return does not delete 
   await tab.page.keyboard.press("Enter");
   await becomes("OK", async () => (await tab.lines()).join(""), "");
 });
+
+/** The button above the headers, footers or notes. */
+const back = (tab) => tab.page.locator("#way-back button");
+const there = async (tab) => (await tab.view()).view;
+
+pageTest("the way back from a note stands above it, and is Escape too", async (tab) => {
+  const long = Array.from({ length: 60 }, (_, n) => `line ${n + 1}`).join("\n");
+  await tab.fill(long);
+  assert.equal(await back(tab).isVisible(), false);
+  // From a line in the middle, which stays where it is in the window.
+  await tab.page.evaluate(() => writethen.act((s) => {
+    s.say("key", "alt+a");
+    s.say("key", "Left");
+    for (let n = 0; n < 45; n++) s.say("key", "Down");
+    for (let n = 0; n < 7; n++) s.say("key", "Up");
+  }));
+  const place = async () => [await tab.scrolled(), (await tab.view()).caret?.y];
+  await tab.menu("Format", "Insert New Footnote");
+  await becomes("the note", () => there(tab), "footnotes");
+  assert.equal(await back(tab).innerText(), "Back to the Text");
+  // Above the paper, at its left edge, and the note is in sight.
+  const [button, desk, paper] = await Promise.all(["#way-back button", "#desk", "#space"].map((e) => tab.page.locator(e).boundingBox()));
+  assert.ok(button.y + button.height <= desk.y && Math.abs(button.x - paper.x) < 12, JSON.stringify([button, desk, paper]));
+  await tab.type("of a line");
+  await back(tab).click();
+  await becomes("the text", () => there(tab), "document");
+  assert.equal(await back(tab).isVisible(), false);
+  const before = await place();
+  // The text has the keyboard, behind the number of the note.
+  await tab.type("!");
+  const lines = () => tab.page.evaluate(() => writethen.session.text("export", 0).split("\n").slice(37, 40));
+  await becomes("what is typed", lines, ["line 38", "!line 39", "line 40"]);
+  await tab.press("Backspace");
+  await tab.menu("View", "Footnote View");
+  await becomes("the note again", () => there(tab), "footnotes");
+  await tab.press("Escape");
+  await becomes("the text again", () => there(tab), "document");
+  assert.deepEqual(await place(), before);
+  // Nothing to go back from.
+  await tab.press("Escape");
+  assert.deepEqual([await there(tab), await place()], ["document", before]);
+});
+
+pageTest("Escape cancels first what is open, and then goes back from a footer", async (tab) => {
+  await tab.type("Alpha");
+  await tab.menu("Format", "Insert New Footer");
+  await becomes("the footer", () => there(tab), "headerfooter");
+  await tab.type("Foot");
+  await tab.menu("Edit", "Check Spelling…");
+  await tab.page.locator("#spelling").waitFor();
+  await tab.press("Escape");
+  await tab.page.locator("#spelling").waitFor({ state: "hidden" });
+  assert.equal(await there(tab), "headerfooter");
+  await tab.page.locator("#menus button", { hasText: "Format" }).first().click();
+  await tab.press("Escape");
+  assert.equal(await there(tab), "headerfooter");
+  // Without a mouse: the button is behind the ruler, and Escape leaves it as it does the ruler.
+  await tab.press("F6", "F6");
+  assert.equal(await tab.page.evaluate(() => document.activeElement.textContent), "Back to the Text");
+  await tab.press("Escape");
+  assert.deepEqual([await there(tab), await tab.page.evaluate(() => document.activeElement.id)], ["headerfooter", "keys"]);
+  await tab.press("F6", "F6", " ");
+  await becomes("the text", () => there(tab), "document");
+  await tab.type(" bravo");
+  await becomes("typed there", () => tab.lines(), ["Alpha bravo"]);
+  // While a style is defined there is no other view.
+  await tab.menu("View", "Header/Footer View");
+  await tab.menu("Custom", "New…");
+  await tab.page.locator("#styles").waitFor();
+  assert.equal(await back(tab).isDisabled(), true);
+  await tab.page.locator("#styles button", { hasText: "Cancel" }).click();
+  await becomes("the button again", () => back(tab).isEnabled(), true);
+});
+
+pageTest("Classic has no other way back than WriteNow's", async (tab) => {
+  await tab.type("Alpha");
+  await tab.menu("Format", "Insert New Footnote");
+  await tab.type("Note");
+  await becomes("the note", () => there(tab), "footnotes");
+  assert.equal(await back(tab).isVisible(), false);
+  await tab.press("Escape");
+  await tab.page.waitForTimeout(100);
+  assert.equal(await there(tab), "footnotes");
+  // The other look has the button at once.
+  await tab.look("Modern");
+  await back(tab).waitFor();
+  await tab.look("Classic");
+  await back(tab).waitFor({ state: "hidden" });
+}, { classic: true });

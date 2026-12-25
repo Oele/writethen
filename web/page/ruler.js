@@ -234,6 +234,7 @@ export function buildRuler(place, act) {
     // In two rows they need all there is.
     const room = first.bottom < last.top ? 0 : right - last.right - parseFloat(getComputedStyle(buttons).paddingRight);
     root.setProperty("--tools", `${Math.round(Math.min(paper.left, first.left + room) - left)}px`);
+    root.setProperty("--paper-left", `${Math.round(paper.left - left)}px`);
     root.setProperty("--paper-right", `${Math.round(paper.right)}px`);
     root.setProperty("--ruler-bottom", `${Math.round(place.getBoundingClientRect().bottom)}px`);
   }

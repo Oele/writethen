@@ -288,7 +288,7 @@ picture("header", { height: 420 }, async (tab, texts) => {
   await call(tab, "style", 0);
   await tab.type(page);
   await menu(tab, "Format", "Insert Page #");
-  return below(tab, { x: 13, y: 74, width: 632, height: 60 });
+  return below(tab, { x: 13, y: 74, width: 632, height: 95 });
 });
 
 picture("note", { height: 440 }, async (tab, texts) => {

@@ -98,7 +98,7 @@ The commands for styles are under Styles.
 
 | Feature | Mac | Linux | Windows | Web | Note |
 |---|---|---|---|---|---|
-| Document View, with pages as on paper | yes | yes | yes | yes | In Modern the command is called *Back to the Text* in the two other views. |
+| Document View, with pages as on paper | yes | yes | yes | yes | In Modern the command is called *Back to the Text* in the two other views, where a button and Escape do it too. |
 | Header/Footer View and Footnote View | yes | yes | yes | yes | |
 | Bring Ruler to Front | - | - | - | - | The ruler always shows and always works. |
 | Show Markers | yes | yes | yes | yes | |

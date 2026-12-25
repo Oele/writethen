@@ -11,6 +11,7 @@ extension SelfTest {
         try folderItCameFrom()
         try foundWord()
         try copyForWord()
+        try wayBack()
     }
 
     /// The Finder and the title bars have the icon from here, and not from the file itself.
@@ -138,5 +139,50 @@ extension SelfTest {
         defer { Look.isClassic = false }
         let copy = save(document, as: .word, "first day.docx")
         expect(Self.isCopy(copy) && document.isDocumentEdited, "in Classic it is a copy")
+    }
+
+    /// Out of a note by the button above it and by Escape: the text is where it was in the window, with the insertion
+    /// point behind the note's number.
+    private func wayBack() throws {
+        let (document, controller) = try new((1...60).map { "Line \($0)" }.joined(separator: "\r"))
+        defer { document.close() }
+        guard let window = controller.window else { return }
+        controller.act { session in for _ in 1...8 { session.key("Up") } }
+        choose("Format", "Insert New Footnote", in: controller)
+        let bar = controller.wayBack
+        let button = bar.button
+        wait()
+        let isThere = !bar.isHidden && bar.frame.height > 20
+        expect(controller.shown.view == .footnotes && isThere, "a way back stands above a note: \(bar.frame)")
+        expect(button.title == "Back to the Text" && button.isEnabled, "it is called \(button.title)")
+        type("A note", in: controller)
+        shot(window, "first-day-note")
+        button.performClick(nil)
+        wait()
+        let place = { [controller.top, controller.shown.caret?.y ?? -1] }
+        let there = place()
+        let isGone = bar.isHidden && bar.frame.height == 0
+        expect(controller.shown.view == .document && isGone, "it goes back, and is gone: \(bar.frame)")
+        let (page, at) = (controller.page, controller.shown.caret.map(controller.page.inView))
+        let isSeen = at.map { page.visibleRect.contains($0) } == true
+        expect(window.firstResponder === page && isSeen, "the text has the keyboard, with the number in sight: \(there)")
+        choose("View", "Footnote View", in: controller)
+        wait()
+        key("Escape", in: window)
+        wait()
+        expect(controller.shown.view == .document && place() == there, "Escape goes back too, to the same place: \(place())")
+        type("!", in: controller)
+        let line = controller.session.text(lineBreaks: false).split(separator: "\n").first { $0.contains("!") }
+        expect(line?.hasPrefix("Line 52") == true && line?.hasSuffix("!") == true, "behind the number: \(line ?? "")")
+
+        choose("Format", "Insert New Footer", in: controller)
+        wait()
+        expect(controller.shown.view == .headerfooter && !bar.isHidden, "a footer has it too")
+        shot(window, "first-day-footer")
+        Look.isClassic = true
+        defer { Look.isClassic = false }
+        wait()
+        key("Escape", in: window)
+        expect(controller.shown.view == .headerfooter && controller.wayBack.isHidden, "Classic has neither")
     }
 }

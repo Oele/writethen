@@ -189,6 +189,11 @@ dialog:has(.setup) { width: 40rem; max-width: 95vw; }
 .setup { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .8rem; }
 .setup fieldset { margin: 0; padding: .3rem .8rem; border: 1px solid var(--line); border-radius: 6px; }
 .setup label > span { flex: 1; }
+/* Above the headers, footers or notes, at the left edge of the paper. */
+#way-back { padding: .25rem .7rem .3rem max(.7rem, var(--paper-left, 0px)); background: var(--bar); border-bottom: 1px solid var(--line); }
+#way-back button { padding: .15rem .8rem; background: #fff; border: 1px solid var(--edge); border-radius: 6px; }
+#way-back button:hover:enabled { background: #e3e3de; }
+#way-back button:disabled { opacity: .5; }
 #style-bar { display: flex; gap: .5rem; padding: .25rem .6rem; background: var(--bar); border-top: 1px solid var(--line); }
 #style-bar label { flex: 0 1 14rem; min-width: 0; font-size: .75rem; color: #5c5c57; }
 #style-bar select { display: block; font: inherit; font-size: .85rem; width: 100%; padding: .1rem .3rem; }

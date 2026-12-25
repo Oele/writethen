@@ -29,7 +29,7 @@ import { buildPanels, buildWindow } from "./window.js";
 import { clock, date, element, keepLanguage, readWords, say, speak } from "./words.js";
 
 const $ = (id) => document.getElementById(id);
-const [desk, space, canvas, keys, palette] = ["desk", "space", "view", "keys", "palette"].map($);
+const [desk, space, canvas, keys, palette, wayBack] = ["desk", "space", "view", "keys", "palette", "way-back"].map($);
 let blink;
 let recovery; // what keeps a copy of the document, once the page is there
 let over = false; // whether the core has stopped
@@ -53,6 +53,7 @@ let format;
 let caretOn = true;
 let landing = null; // where a picture that is being dragged would go
 const pages = buildDesk(desk, space, () => session);
+wayBack.append(element("button", { textContent: "Back to the Text", onclick: goBack }));
 /** Whoever asks the computer for less motion has an insertion point that does not blink. */
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 still.addEventListener("change", () => refresh());
@@ -64,6 +65,8 @@ function refresh() {
   if (over) return;
   setClock(session);
   view = pages.show();
+  // It takes its room from the pages.
+  if (showWayBack()) view = pages.show();
   format = session.json("format_json");
   palette.hidden = !view.palette;
   if (view.palette) palette.querySelector("[data-tool='7']").disabled = session.call("chosen_cells") < 2;
@@ -77,6 +80,7 @@ function refresh() {
   ruler();
   showStyles();
   showStyleBar();
+  wayBack.firstChild.disabled = !$("styles").hidden;
   spelling.followText(session);
   recovery.touched();
   // In Modern Return does not delete what somebody may not know of.
@@ -90,6 +94,19 @@ function refresh() {
   question = { alert: view.alert, form: $("dialog").firstChild };
 }
 let question = {}; // what the core asked last, and its form in the window for dialogs
+
+/** In Modern the headers and footers, and the notes, have the first command of View above them: they stand alone in the
+    window, and where the text has gone to is not to be guessed. Says whether it came or went. */
+function showWayBack() {
+  const hidden = view.view === "document" || preferences().classic;
+  if (wayBack.hidden === hidden) return false;
+  wayBack.hidden = hidden;
+  return true;
+}
+function goBack() {
+  act((s) => s.call("show_view", 0));
+  focusText();
+}
 
 /** The field that has the keyboard goes to the insertion point: a screen magnifier shows where that is, and an
     input method opens its window there. */
@@ -1175,11 +1192,11 @@ window.addEventListener("pointerdown", (e) => {
 
 // Without a mouse: F10 goes to the menus, as it does in other programs, and F6 to the next part of the window
 // that is there. With Alt too where a style has the key.
-const PARTS = ["keys", "ruler", "palette", "style-bar", "find", "spelling", "merge", "styles", "clipboard", "pop-ups"].map($);
+const PARTS = ["keys", "ruler", "way-back", "palette", "style-bar", "find", "spelling", "merge", "styles", "clipboard", "pop-ups"].map($);
 const entrance = (part) => (part === keys ? keys
   : [...part.querySelectorAll("button, input, select, [tabindex='0']")].find((e) => !e.disabled && e.offsetParent));
 document.addEventListener("keydown", (e) => {
-  if (over || e.isComposing || e.defaultPrevented || $("dialog").open || !$("preview").hidden || !$("context").hidden) return;
+  if (over || e.isComposing || e.keyCode === 229 || e.defaultPrevented || $("dialog").open || !$("preview").hidden || !$("context").hidden) return;
   if (e.target !== popUp) popUp = null;
   else if (!(CSS.supports("selector(:open)") && popUp.matches(":open"))) {
     // It has shut without another choice: the key is for the text.
@@ -1190,8 +1207,9 @@ document.addEventListener("keydown", (e) => {
   const part = PARTS.findIndex((p) => p.contains(document.activeElement));
   // The panels that leave the keyboard to the text close from there too.
   const beside = ["clipboard", "merge", "spelling"].map($).find((p) => !p.hidden && [keys, p].includes(PARTS[part]));
-  if (e.key === "Escape" && part >= 1 && part <= 3) focusText();
+  if (e.key === "Escape" && part >= 1 && part <= 4) focusText();
   else if (e.key === "Escape" && beside) beside.querySelector(".close").click();
+  else if (e.key === "Escape" && part === 0 && !wayBack.hidden && !wayBack.firstChild.disabled && !dragging) goBack();
   else if ((e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) && !e.ctrlKey && !e.altKey && part === 0) {
     if (hasContext()) contextByKey();
   }

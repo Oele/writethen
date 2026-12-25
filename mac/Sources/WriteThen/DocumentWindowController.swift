@@ -38,6 +38,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     private var dimmedNow: Set<String>?
     let page = PageView(frame: .zero)
     private(set) var ruler = RulerBar(frame: .zero)
+    private(set) var wayBack = WayBack(frame: .zero)
     private let scrollView = NSScrollView()
     private(set) lazy var styleBar = StyleBar(self)
     /// In the title bar.
@@ -92,7 +93,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         for name in [NSView.boundsDidChangeNotification, NSView.frameDidChangeNotification] {
             NotificationCenter.default.removeObserver(self, name: name, object: scrollView.contentView)
         }
-        (ruler, styleBar, popUps) = (RulerBar(frame: .zero), StyleBar(self), TitlePopUps())
+        (ruler, wayBack, styleBar, popUps) = (RulerBar(frame: .zero), WayBack(frame: .zero), StyleBar(self), TitlePopUps())
         layOut(window)
         page.fit()
         scroll(to: down(to: place))
@@ -103,6 +104,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
 
     private func layOut(_ window: NSWindow) {
         ruler.act = { [weak self] change in self?.act(change) }
+        (wayBack.button.target, wayBack.button.action) = (self, #selector(goBack))
         scrollView.documentView = page
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = true
@@ -119,7 +121,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         scrollView.setContentHuggingPriority(.defaultLow, for: .vertical)
         styleBar.setContentHuggingPriority(.required, for: .vertical)
         let content = NSView()
-        for view in [ruler, below] {
+        for view in [ruler, wayBack, below] {
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
             view.leadingAnchor.constraint(equalTo: content.leadingAnchor).isActive = true
@@ -128,7 +130,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         NSLayoutConstraint.activate([
             ruler.topAnchor.constraint(equalTo: content.topAnchor),
             ruler.heightAnchor.constraint(equalToConstant: RulerBar.height),
-            below.topAnchor.constraint(equalTo: ruler.bottomAnchor),
+            wayBack.topAnchor.constraint(equalTo: ruler.bottomAnchor), below.topAnchor.constraint(equalTo: wayBack.bottomAnchor),
             below.bottomAnchor.constraint(equalTo: content.bottomAnchor),
         ])
         Look.addCorner(to: content, of: scrollView)
@@ -194,12 +196,15 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
             told = place
             scroll(to: down(to: place))
         }
+        // It takes its room from the pages, which are where they belong by now: `resized` follows.
+        if wayBack.show(shown.view != .document && !Look.isClassic) { window?.layoutIfNeeded() }
         showCaret()
         showRuler()
         (document as? NSDocument)?.updateChangeCount(session.changed ? .changeDone : .changeCleared)
         let styles = session.styles
         styling = styles.dialog != nil || styles.list != nil
         styleBar.show(styles, defining: styling)
+        wayBack.button.isEnabled = !styling
         Panels.update(self)
         if let alert = shown.alert { answer(alert) }
     }
@@ -209,7 +214,9 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
 
     private func showRuler() {
         popUps.show(zoom: page.zoom)
-        ruler.show(format.ruler, paperLeft: page.paperLeft - scrollView.contentView.bounds.minX, zoom: page.zoom)
+        let left = page.paperLeft - scrollView.contentView.bounds.minX
+        ruler.show(format.ruler, paperLeft: left, zoom: page.zoom)
+        wayBack.lead(left)
     }
 
     /// Where the first page's top right corner is on the screen when the document is at its start; at the most a
@@ -313,6 +320,14 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         tellWindow()
         shown = read()
         page.needsDisplay = true
+    }
+
+    /// From the headers and footers, or the notes, to behind the number or the marker in the text: by the button above
+    /// them, or by Escape in them. In Classic only the menu does that.
+    @objc func goBack() {
+        guard shown.view != .document, !Look.isClassic, !styling else { return }
+        act { $0.show(.document) }
+        window?.makeFirstResponder(page)
     }
 
     /// The insertion point, or the end of the selection that moves, comes to the middle of the window.

@@ -130,6 +130,9 @@ extension PageView {
             }
         } else if commands == [#selector(centerSelectionInVisibleArea)] {
             controller?.centre()
+        } else if commands == [#selector(cancelOperation)] {
+            // Not of a picture that is being dragged.
+            if NSEvent.pressedMouseButtons == 0 { controller?.goBack() }
         } else if let command = commands.first, commands.count == 1, Self.commands.contains(command) {
             NSApp.sendAction(command, to: self, from: self)
         }
