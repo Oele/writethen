@@ -82,11 +82,17 @@ enum Panels {
     private(set) static var table = TablePalette()
     private(set) static var merge = MergeHelper()
     private(set) static var clipboard = ClipboardWindow()
+    private static var all: [ToolPanel] { [find, spelling, merge, clipboard, style, table] }
+
+    /// Above all windows, or among them, as long as the guide is in front.
+    static func float(_ isAbove: Bool) {
+        for panel in all { panel.panel.isFloatingPanel = isAbove }
+    }
 
     /// The look has been changed: other panels come where these were, with the same in them.
     static func renew() {
         let (before, helper) = (find, merge)
-        let places = ([find, spelling, merge, clipboard, style, table] as [ToolPanel]).map { $0.retire() }
+        let places = all.map { $0.retire() }
         (find, spelling, merge, clipboard) = (FindPanel(), SpellingPanel(), MergeHelper(), ClipboardWindow())
         // These two open by themselves.
         (style, table) = (StylePanel(), TablePalette())

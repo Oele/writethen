@@ -3,7 +3,7 @@ import Core
 import WebKit
 
 /// The guide (docs/guide), which the application has among its own files, in one window of its own.
-final class Guide: NSObject, WKNavigationDelegate {
+final class Guide: NSObject, WKNavigationDelegate, NSWindowDelegate {
     static let shared = Guide()
 
     static var folder: URL? { Bundle.main.resourceURL?.appendingPathComponent("guide", isDirectory: true) }
@@ -35,6 +35,7 @@ final class Guide: NSObject, WKNavigationDelegate {
         window.isReleasedWhenClosed = false
         window.isRestorable = false
         window.tabbingMode = .disallowed
+        window.delegate = self
         window.center()
         return window
     }()
@@ -55,6 +56,14 @@ final class Guide: NSObject, WKNavigationDelegate {
         }
         window.makeKeyAndOrderFront(nil)
     }
+
+    // The panels belong to the documents: over the guide they would only hide what it says.
+    func windowDidBecomeKey(_ notification: Notification) {
+        Panels.float(false)
+        window.orderFront(nil)
+    }
+
+    func windowDidResignKey(_ notification: Notification) { Panels.float(true) }
 
     func webView(
         _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,

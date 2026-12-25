@@ -1673,6 +1673,36 @@ final class SelfTest {
         wait { !visited.isEmpty }
         expect(visited.first?.host == "github.com", "a link to elsewhere: \(visited)")
         expect(guide.page.url?.lastPathComponent == "writenow.html", "and the guide stays")
+        // A panel floats above the documents, and not above the guide.
+        let panel = Panels.clipboard.panel
+        let isOver = { (one: NSWindow, other: NSWindow) in
+            let all = (NSWindow.windowNumbers(options: []) ?? []).map(\.intValue)
+            let places = [one, other].compactMap { all.firstIndex(of: $0.windowNumber) }
+            return places.count == 2 && places[0] < places[1]
+        }
+        // Here another program may have come in front, and then macOS tells no window that it has the keyboard.
+        func tell(_ name: Notification.Name) {
+            NSApp.activate(ignoringOtherApps: true)
+            let window = guide.window
+            let isDone = { window.isKeyWindow == (name == NSWindow.didBecomeKeyNotification) }
+            wait(until: isDone)
+            if NSApp.isActive, isDone() { return }
+            print("      the program is not in front, so the guide is told")
+            NotificationCenter.default.post(name: name, object: window)
+        }
+        controller.window?.makeKeyAndOrderFront(nil)
+        Panels.clipboard.open()
+        wait { controller.window.map { isOver(panel, $0) } == true }
+        expect(isOver(panel, guide.window), "the panel floats while the document is in front")
+        open()
+        tell(NSWindow.didBecomeKeyNotification)
+        wait { isOver(guide.window, panel) }
+        expect(panel.isVisible && isOver(guide.window, panel), "and is under the guide while that is")
+        controller.window?.makeKeyAndOrderFront(nil)
+        tell(NSWindow.didResignKeyNotification)
+        wait { isOver(panel, guide.window) }
+        expect(isOver(panel, guide.window), "and floats again")
+        panel.performClose(nil)
         guide.window.close()
         controller.window?.makeKeyAndOrderFront(nil)
         controller.comeToFront()
