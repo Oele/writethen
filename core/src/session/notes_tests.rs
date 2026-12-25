@@ -45,7 +45,7 @@ fn a_new_note_looks_as_the_others() {
         for story in &mut s.rest.footnotes {
             let p = &mut story.paragraphs[0];
             (p.format.left_margin, p.format.first_line) = (Twips(2160), Twips(1800));
-            p.change_format_on(0, |f| CharFormat { font: "Times".to_owned(), italic: true, ..f.clone() });
+            p.change_format_on(0, |f| CharFormat { font: "Times".into(), italic: true, ..f.clone() });
         }
         let made = |s: &mut S, at: usize, index: usize| {
             s.show(ViewKind::Document);
@@ -58,7 +58,7 @@ fn a_new_note_looks_as_the_others() {
             assert!(!typed.italic && number.vertical == VerticalPosition::Superscript(4));
             (number.font.clone(), typed.font.clone(), typed.size, p.format.left_margin)
         };
-        let has = |font: &str, left| (font.to_owned(), font.to_owned(), 10, Twips(left));
+        let has = |font: &str, left| (font.into(), font.into(), 10, Twips(left));
         let wanted = if habits == Habits::Today { has("Times", 2160) } else { has("Geneva", 1440) };
         let end = s.main_story().paragraphs[0].text().len();
         assert_eq!(made(&mut s, end, 2), wanted, "behind the others");
