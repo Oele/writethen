@@ -59,6 +59,8 @@ still.addEventListener("change", () => refresh());
 /** Asks the core what to show and shows it. The core scrolls to follow the insertion point
     and a drag. */
 function refresh() {
+  // A core that has stopped has nothing to show any more, also where the window becomes another size meanwhile.
+  if (over) return;
   const now = new Date();
   session.call("set_clock", now.getFullYear(), now.getMonth() + 1, now.getDate(), now.getHours(), now.getMinutes());
   view = pages.show();

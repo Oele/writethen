@@ -128,6 +128,7 @@ pageTest("in a program Close and Quit still answer when the core has stopped", a
 
 pageTest("the core stops before there is a copy", async (tab) => {
   await fault(tab);
+  await tab.page.setViewportSize({ width: 700, height: 500 }); // It is asked for nothing then.
   await wentWrong(tab, "What was changed since the document was last saved is lost.");
   await tab.answer("OK");
   await becomes("a new document", () => tab.page.evaluate(() => window.writethen?.session.at > 0).catch(() => false), true);
